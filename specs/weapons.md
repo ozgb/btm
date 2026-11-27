@@ -955,7 +955,7 @@ Otherwise 1.
   heading; the aim angles the script is given are relative too.
 - **Q6:** a spread shot's two draws use the spread truncated to unsigned 16-bit after the accuracy and
   health terms, and the health term divides by `maxHealth` as unsigned; a spread that wraps negative is
-  a large unsigned range.
+  a large unsigned range (the recorded spread draws are all positive).
 - **Q7:** the area damage's per-unit distance is truncated to a signed 16-bit whole part, so a distance
   of 32768 or more reads as a negative number and is always below the radius.
 - **Q8:** a created projectile keeps the entry's `range`, `cellX`, `cellZ`, `radius`, `propellerSpin`
@@ -1038,8 +1038,9 @@ reason:
 - A hit of a paralyser weapon (a DAMAGE event of kind 2), and PARALYZE's effect: the recorded DAMAGE
   events are of kinds 3 and 10.
 - `Apply` of REMOTE_DAMAGE, SET_STOCKPILES and ADD_STOCKPILE.
-- A burst weapon's copy and its `lifeRand` and `spread` draws: no recorded weapon with a burst reaches a
-  copy, so the burst's next projectile and Q6 are unrecorded.
+- A burst copy's `lifeRand` draw: the recordings hold burst copies and their spread draws (tick 53 of
+  `orders-guard-attacked` is the first), but the recorded burst weapon's `lifeRand` is 0, so the draw
+  that `time` gains is unrecorded. A spread that wraps negative is not recorded either.
 - A `dropped` weapon's shot: `long-greenhaven-8p` holds the suite's one dropped shot at tick 30518 (the
   kit's replay notes), but no committed weapons recording holds it.
 - A `meteor`, `burnBlow`, `twoPhase`, `cruise`, `beamWeapon` or `groundBounce` projectile's step: no
