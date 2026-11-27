@@ -16,7 +16,7 @@ weapon can target.
 
 ### Slots (`interfaces/weapons.h`, version 4.0)
 
-The module exports the first nine slots. The last six are engine slots (`engine` of the manifest
+The module exports the first nine slots. The other nine are engine slots (`engine` of the manifest
 entry, `docs/module-abi.md`, section 6): the engine runs its own implementation of them, and a module
 does not export them.
 
@@ -123,7 +123,9 @@ exactly (ABI 9.1). In full:
 - **The event** (`Apply`'s two arguments): the address of a `WeaponsEventHeader` and the size in
   bytes of the whole event (`docs/replay-format.md`, "Event arguments"). Each kind's payload is the
   struct `interfaces/weapons.h` names for it, laid out in declaration order with no padding: the
-  header's `kind` at byte 0 and `unit` at byte 4, then the payload's fields.
+  header's `kind` at byte 0 and `unit` at byte 4, then the payload's fields. The two kinds of other
+  interfaces that the module publishes have their interfaces' structs (the features' damage, 16 bytes,
+  and targeting's clear, 12).
 - **`name`** (`FindWeaponByName`): a NUL-terminated weapon name in the module's memory, read only.
 - **`from` and `to`** (`WeaponCanReachPos`): `Vec3`s in the caller's memory, read only: 32-bit *x*,
   *y* and *z*, 65536 to a map unit.
@@ -200,10 +202,10 @@ copy.
   `lifeRand`, `smokeRate`, `flightTime`, `holdTime`, `damage`, `areaOfEffect`, `edgeDamage`,
   `accuracy`, `tolerance`, `pitchTolerance`, `energyPerShot`, `metalPerShot`, `pitch`,
   `shakeMagnitude`, `shakeDuration`, `sound`, `soundHit`, `soundWater`, `explosionSeq`, `splash`,
-  `fire` and the damage table's entries. `fire` is the handler the engine selected at load by the
-  rule of "Routes in the recordings" (`turret`, else `vLaunch`, else `lineOfSight` or `selfProp`,
-  else `dropped`, else none); the module selects the handler from the same flags in that order and
-  never writes `fire`.
+  `fire` and the damage table's entries. `fire` names the weapon's fire handler (the kit's
+  `weaponFire` table); a weapon's handler is the first of `turret`, `vLaunch`, `lineOfSight` or
+  `selfProp`, and `dropped`, and a weapon with none of those flags has none. The module reads `fire`
+  as the presence test and never writes it.
 - **Each unit's weapon slots**: `Unit.weapons`, three `UnitWeaponSlot` records of 28 bytes at bytes
   4, 32 and 60 of the `Unit`. Weapons owns every field but the first two (`aimTargetXOrUnitId` and
   `aimTargetZOrUnitSentinel`, targeting's): `aimCob` (the callback's vtable word and
@@ -298,9 +300,8 @@ signed 64 bits, shifted arithmetically by 16 and truncated to 32 bits. Then, wit
 ÷ 5 capped at 5 (unsigned), the amount becomes `(25 − a) × amount × 4 ÷ 100`, truncating. For kind 10
 the amount is not changed.
 
-**The application** (a `damage packet`: `type` 11, the victim's id, the attacker's id 0 when none,
-the amount after armour truncated to 16 bits, the heading byte, and the damage kind). It ends as
-effects, in this order:
+**The application**, given the victim unit, the attacker unit or none, the amount after armour
+(truncated to 16 bits), the heading byte and the damage kind, ends as effects in this order:
 
 | Condition | Effects, in order |
 | --- | --- |
@@ -360,9 +361,9 @@ most one unit it hit) and does this:
    detonation deals no damage (the machine that owns the unit does). Otherwise, when the weapon's
    `areaOfEffect` is at most 16 and a unit was hit, the weapon's damage is applied to that unit with
    scale 1 and, if the projectile names an attacker, HIT is published on the attacker with the amount
-   as the enemy or the friendly damage (the enemy one when the projectile's owner differs from the hit
-   unit's `playerIndex`, the friendly one otherwise); otherwise the area damage rule runs at the
-   position.
+   (its low 16 bits) as the enemy or the friendly damage (the enemy one when the projectile's owner
+   differs from the hit unit's `playerIndex`, the friendly one otherwise); otherwise the area damage
+   rule runs at the position.
 
 **Untracking** a projectile that is `Game.tracked`: `Game.trackedPos` becomes its position,
 `Game.value_1434b` its weapon's `holdTime` (16 bits), and `Game.tracked` null; then its `dead` bit is
@@ -446,9 +447,11 @@ Given a projectile *p* and its weapon, at its position:
    already equal *cx* and *cz* the feature is dropped (the projectile already hit this cell), else they
    become *cx* and *cz*. A surviving feature detonates *p* with no unit and the rule ends.
 8. When the cell's `low` is above the whole *y*: a weapon with `groundBounce` set gets
-   `direction.y = −(direction.y >> 2)` (arithmetic shift) and the rule ends without a detonation.
-9. Otherwise: bit 16 of the weapon's `flags` ends the rule; a whole *y* at or above `Game.seaLevel` ends
-   it; `noSeaLevelTrigger` ends it. Any other case detonates *p* with no unit.
+   `direction.y = −(direction.y >> 2)` (arithmetic shift) and the rule ends without a detonation; any
+   other weapon detonates *p* with no unit and the rule ends.
+9. When the cell's `low` is not above the whole *y*: bit 16 of the weapon's `flags` ends the rule; a
+   whole *y* at or above `Game.seaLevel` ends it; `noSeaLevelTrigger` ends it. Any other case detonates
+   *p* with no unit.
 
 ### `Apply(event, size)`
 
@@ -459,13 +462,13 @@ and AIM_DONE, a `unit` that is not the block offset of a slot of `Game.units` th
 (`unit − Game.units` a multiple of 280, below `poolCount × 280`); RELEASE or CLAIM a `weapon` outside
 0 to 3; ADD_STOCKPILE a `weapon` outside 0 to 2; AIM_DONE a `callback` that is not `unit offset + 8 +
 28w` for a slot `w` of 0 to 2 of a live unit, or a zero one; SPAWN a `weapon` below −1 or above 255;
-AREA_DAMAGE a `weapon` below 0 or above 255. A SPAWN with `weapon` −1 is refused too: it names no weapon,
-the reference build faults on it, and no scenario reaches it (#25).
+AREA_DAMAGE a `weapon` below 0 or above 255. A SPAWN with `weapon` −1 is refused too: it names no
+weapon, and no scenario reaches one (#25).
 
 | Kind | What happens | Outcome |
 | --- | --- | --- |
 | DAMAGE 256 | the damage rule, on the unit as victim, with `source` as the attacker's offset, `amount`, `damageKind` and `direction` as the 16-bit direction, then the announcement | 1 |
-| REMOTE_DAMAGE 257 | the damage rule's application alone, with the packet the event's fields give (the amount as unsigned 16, the heading byte the direction's high byte, the damage kind), so no armour and no announcement | 1 |
+| REMOTE_DAMAGE 257 | the damage rule's application alone, with the victim, the attacker, the amount as unsigned 16, the heading byte the direction's high byte and the damage kind, so no armour and no announcement | 1 |
 | DETONATE 258 | `selfDestruct` selects the unit definition's `selfdestructas` when 1 and `explodeas` when 0; when the weapon is not null, a detonation at the unit's position with the unit's `playerIndex` as the owner, no attacker and no unit hit | 1 |
 | RELEASE 259 | for the slots named (one, or 0 to 2 when `weapon` is 3): when the slot has a weapon and is not released, it becomes released and targeting's CLEAR (kind 98) is published with the unit and the slot | 1 |
 | CLAIM 260 | for the slots named: when the slot has a weapon and is released, it stops being released and targeting's CLEAR is published with the unit and the slot | 1 |
@@ -539,8 +542,8 @@ bit 0 of its `flags` clear and is not the description's `firstFace`, while the d
   multiplying by the double 1.5259021893143654e-05 and rounding to nearest single. With *a*, *b*, *c*
   the first three vertices, *n* is the normalised cross product of (*c* − *b*) and (*a* − *b*), each
   component computed in double and rounded to single (section 5).
-- Two draws of `RandomInt(200)`: the first adds `draw × (short)truncate(n.x × 512)` to `vel.x`, the
-  second subtracts `draw × (short)truncate(n.z × 512)` from `vel.z`. Then vertices 4 to 7 lose
+- Two draws of `RandomInt(200)`: the first adds `draw ×` the truncation of `n.x × 512` to 16 bits as
+  signed to `vel.x`, the second subtracts the same of `n.z × 512` from `vel.z`. Then vertices 4 to 7 lose
   `truncate(n × 65535) × scale` per axis. The eight vertices are centred on their mean, each axis's sum
   divided by 8 truncating.
 - Each of the six pool faces copies the model face's `tex`, `flags` and `color`; a face whose flags have
@@ -626,13 +629,12 @@ Game.seaLevel) << 16` and returns it. Without `cruise`: a non-null `interceptedP
 returned; else the target unit's position when the target unit is alive (its `alive` bit set); else
 `p.target`.
 
-**Turning toward a point**: with `dx`, `dy`, `dz` = *p*.position − the point, `a1` =
-`heading(dx, dz)`, *dist* = the truncated `distance(dx, dz)`, `a2` =
-`heading` of minus *dy*'s whole part and of the truncated `distance` cut to 16 bits; the projectile's
-heading difference `a1 − heading` (16 bits): when
-its magnitude is above 27000 and the weapon has `burnBlow`, the turn fails (0); when it is below
-`turnRate` the heading becomes `a1`, else it moves by `turnRate` toward it. The pitch is treated the same
-way with `a2`. The result is 1.
+**Turning toward a point**: with `dx`, `dy` and `dz` = *p*.position − the point, the target heading is
+`heading(dx, dz)`, and the target pitch is `heading` of minus *dy*'s whole part and of the truncated
+`distance(dx, dz)` cut to 16 bits. The projectile's heading difference, the target heading minus its
+heading (16 bits): when its magnitude is above 27000 and the weapon has `burnBlow`, the turn fails
+(0); when it is below `turnRate` the heading becomes the target heading, else it moves by `turnRate`
+toward it. The pitch is treated the same way with the target pitch. The result is 1.
 
 **Allocating a projectile**: when the count is below 300, the entry at the count is taken and the
 count rises by one, its `dead` bit is cleared and its target unit is nulled; with the count at 300
@@ -696,7 +698,7 @@ For each slot *w* from 0 to 2, in order:
 2. `reloadTimer` drops by one when it is above 0.
 3. `targeting.GetWeaponTargetPos(u, &pos, w)` gives the position to aim at; when it returns 0 the slot's
    bit 0 is cleared and the slot is done.
-4. A slot with no handler (its weapon's flags select none of the four handlers) is done.
+4. A slot whose weapon names no handler is done.
 5. **A turret weapon** with its bit 0 clear: the aim angles are computed — a `ballistic` weapon's from
    `scripts.GetAimFromPosition(u, &aim, w)`, the differences to *pos*, `heading` and the launch angle
    rule (below); a `lineOfSight` weapon's by `scripts.GetAimFromPosition` and `heading` for both angles
@@ -719,9 +721,10 @@ For each slot *w* from 0 to 2, in order:
 9. `targeting.GetWeaponTargetUnit(u, w)` gives the target unit, and the slot's handler is called with
    the unit, the slot, the target and *pos* (below); a result of 0 ends the slot.
 10. A `stockpile` weapon's stockpile drops by one and `SIM_EVENT_BUILD_MENU_UPDATE` is recorded for the
-    unit; any other weapon's `reloadTimer` becomes `(120 − q) × (pct × reloadTime ÷ 100) ÷ 100`
-    truncated to 16 bits, where `q` = `u.health × 20 ÷ maxHealth` (unsigned division), `pct` =
-    `100 − n × 6` and `n` = `killCount ÷ 5` capped at 5.
+    unit; any other weapon's `reloadTimer` becomes `(120 − healthShare) × (reloadPercent × reloadTime ÷
+    100) ÷ 100`, truncated to 16 bits, where *healthShare* = `u.health × 20 ÷ maxHealth` (unsigned
+    division), *reloadPercent* = `100 − veteranPart × 6` and *veteranPart* = `killCount ÷ 5` capped at
+    5.
 11. COMMAND_SHOT_FIRED when the weapon has `commandFire`, else SHOT_FIRED, is published on the unit; a
     weapon without `stockpile` then calls `economy.Spend` with a spend of the unit's player, the unit's
     account, energy and metal, `energyPerShot` and `metalPerShot`.
@@ -737,11 +740,11 @@ For each slot *w* from 0 to 2, in order:
 - With no aim: the slot's bit 0 is cleared, OUT_OF_REACH is published and the handler returns 0. When
   the aim tolerance test (below) fails: the slot's bit 0 is cleared and it returns 0.
 - The muzzle is the unit's weapon piece position. The slot's `fireHeading` gains `u.heading` (16-bit).
-  The spread is `accuracy − (short)((u.health << 11) ÷ maxHealth) + 0x800`, truncated to 16 bits, with
+  The spread is `accuracy − ((u.health << 11) ÷ maxHealth) + 0x800`, cut to 16 bits as signed, with
   the division unsigned; when `killCount ÷ 12` is above 1 the spread becomes the unsigned 16-bit
   spread divided by that (truncating). A non-zero spread adds, to `fireHeading` and then to
-  `firePitch`, `(short)(draw − (range >> 1))` with `range` the spread read as unsigned 16-bit and
-  `draw` = `services.RandomInt(range)`, made in that order.
+  `firePitch`, `draw − (range >> 1)` cut to 16 bits as signed, with `range` the spread read as
+  unsigned 16-bit and `draw` = `services.RandomInt(range)`, made in that order.
 - The weapon's kind selects the projectile: `lineOfSight` or `selfProp` a line-of-sight projectile,
   `ballistic` a ballistic one (below), anything else none; with none the handler returns 0.
 - The aim callback's done word becomes 0, the slot's bit 0 is cleared, `network.SendWeaponFire` is
@@ -778,19 +781,22 @@ tolerance is the weapon's `pitchTolerance` when that is not 0, else the toleranc
 the absolute 16-bit `slot.fireHeading − heading` is at most the heading tolerance and the absolute 16-bit
 `slot.firePitch − pitch` is at most the pitch tolerance.
 
-**The launch angle rule** (*dx*, *height*, *dz*, *speed*, *angle*): with *g* = `Game.gravity`, *D* =
-`distance(dx, dz)`
-(double), *d* = *D*², *gh* = *g* × *height*, *h*² = *height*², *s*² = *speed*² and *sum* = *h*² + *d*:
+**The launch angle rule** (*dx*, *height*, *dz*, *speed*, *angle*): with *gravity* = `Game.gravity`,
+*horizontal* = `distance(dx, dz)` (a double), *square* = *horizontal*², *gravityHeight* = *gravity* ×
+*height*, *heightSquare* = *height*², *speedSquare* = *speed*² and *sumSquare* = *heightSquare* +
+*square*:
 
-- *disc* = ((*s*² + 2·*gh*)·*s*² + *h*²·*g*²) × *d*² − *d*²·*g*²·*sum*; a negative value gives 0x8000.
-- *disc* becomes its square root; *d* becomes (*s*² + *gh*)·*d*; *high* = (*disc* + *d*) ÷ (2·*sum*);
-  *low* = (*d* − *disc*) ÷ (2·*sum*).
-- The high solution is `acos(sqrt(high) / speed)` when *high* > 0, else π/2; the low solution is the
-  same from *low*.
+- *discriminant* = ((*speedSquare* + 2·*gravityHeight*)·*speedSquare* + *heightSquare*·*gravity*²) ×
+  *square*² − *square*²·*gravity*²·*sumSquare*; a negative value gives 0x8000.
+- *discriminant* becomes its square root; *square* becomes (*speedSquare* + *gravityHeight*)·*square*;
+  *highShare* = (*discriminant* + *square*) ÷ (2·*sumSquare*); *lowShare* = (*square* −
+  *discriminant*) ÷ (2·*sumSquare*).
+- The high solution is `acos(sqrt(highShare) / speed)` when *highShare* > 0, else π/2; the low
+  solution is the same from *lowShare*.
 - When *angle* is below the high solution and the high solution is at most π/4, the used angle is the
   high solution; else when the low solution is above *angle* and at most π/4 it is the low solution;
   else the result is 0x8000.
-- The result is `(short)truncate(used × 32768 ÷ π)`.
+- The result is `truncate(used × 32768 ÷ π)` cut to 16 bits as signed.
 
 **The line-of-sight projectile**: a free entry is allocated; the created projectile rule runs with the
 slot's weapon, the muzzle, the target position as the aim point, the tick and the unit. Then `dx`, `dy`,
@@ -817,11 +823,12 @@ weapon records `SIM_EVENT_WEAPON_SMOKE` at the muzzle with list 9.
 
 **The ballistic projectile**: a free entry is allocated (else 0). The created projectile rule runs with
 the slot's weapon, the muzzle, no aim point, the tick and the unit. Its heading becomes the slot's
-`fireHeading` and its pitch the slot's `firePitch`. *q* = (`muzzleAimFromDeltaZ` read as unsigned ÷
-`speed`) × `Game.gravity`; `direction.y` = `sine(pitch, speed) − q`; *scale* =
-`cosine(pitch, speed)`; `direction.x` = `−sine(heading, scale)` and `direction.z` =
-`−cosine(heading, scale)`. A `burnBlow` weapon's `time` is the truncated `distance(muzzle.x − aim.x,
-muzzle.z − aim.z) ÷ scale` plus the tick; any other is the tick plus `lifetime`. The target unit becomes
+`fireHeading` and its pitch the slot's `firePitch`. The drop is (`muzzleAimFromDeltaZ` read as
+unsigned ÷ `speed`) × `Game.gravity`; `direction.y` = `sine(pitch, speed) − drop`;
+*horizontalScale* = `cosine(pitch, speed)`; `direction.x` = `−sine(heading, horizontalScale)` and
+`direction.z` = `−cosine(heading, horizontalScale)`. A `burnBlow` weapon's `time` is the truncated
+`distance(muzzle.x − aim.x, muzzle.z − aim.z) ÷ horizontalScale` plus the tick; any other is the tick
+plus `lifetime`. The target unit becomes
 the target, `active` the weapon's `burst`, then the fire and recoil scripts and the start smoke as
 above.
 
@@ -883,7 +890,8 @@ Otherwise 1.
   slot's flags.
 - **`WriteState(writer)`** writes record 48: the four counts (projectiles, explosions, debris, pieces),
   each exploded piece and its record, each used debris entry and each pool piece it uses (its vertices
-  and six faces), each live unit's six slot words and each live projectile's fields, in the order
+  and six faces), each unit slot whose `unitDefIndex` is not 0 (its six slot words) and each projectile
+  whose `dead` bit is clear (its fields), in the order
   `docs/trace-format.md`, section 8.31, gives. A projectile whose `dead` bit is set is left out.
 
 ## 5. Exactness
@@ -998,7 +1006,8 @@ Otherwise 1.
    `range` is not written and stays 12173867 (Q8). The slot's flags become 18, its reload 270, its
    `fireHeading` 2791 and its `firePitch` −206. `Game.projectileCount` becomes 5.
 
-   The reload: `weapondef#130.reloadTime` is 270, `killCount` 0 gives *n* = 0 and *pct* = 100, and
+   The reload: `weapondef#130.reloadTime` is 270, `killCount` 0 gives a veteran part of 0 and a reload
+   percent of 100, and
    `health × 20 ÷ maxHealth` = 1250 × 20 ÷ 1250 = 20, so `(120 − 20) × (100 × 270 ÷ 100) ÷ 100` = 270.
    The spread is `0 − (1250 << 11) ÷ 1250 + 0x800` = 0, so no draw.
 5. **`tests/replay/weapons/mission-radius.txt`, `UpdateProjectiles` at ticks 1644 and 1645, projectile
