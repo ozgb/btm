@@ -89,8 +89,9 @@ In full:
 | `services.SimFree` | `[linear] -> void` | the old storage of a growing vector |
 | `services.Emit` | `[linear, int] -> void` | each effect and targeting intent |
 
-- Fuel: the reference's manifest entry is `blocked`, and the kit's entry sets neither `fuel_budget` nor
-  `size_budget`; a module cannot be built against it until the engine sets both (section 8).
+- Fuel: the metering rule is version 1 (ABI section 11). The reference's manifest entry is `blocked`, and the
+  kit's entry sets neither `fuel_budget` nor `size_budget`; a module cannot be built against it until the engine
+  sets both (section 8).
 
 ### Arguments outside the block
 
@@ -109,9 +110,10 @@ In full:
 
 ### Events
 
-`SIM_EVENT_BUILD_QUEUE_SOUND`: recorded when the build timer or the idle-factory code queues a build at a
-factory, once per unit type queued. Its arguments, flags and phase are `docs/sim-events.md`, and its terms are
-that page's Terms section (`docs/sim-events.md`, Terms).
+`SIM_EVENT_BUILD_QUEUE_SOUND`: recorded when the build timer queues a build at a factory, once per unit type
+queued. Its arguments, flags and phase are `docs/sim-events.md`, and its terms are that page's Terms section
+(`docs/sim-events.md`, Terms). The module records it through `services.RecordSimEvent`, which the kit's manifest
+entry and replay schema do not list (section 8).
 
 ### Effects and intents
 
@@ -133,6 +135,24 @@ weapon as its slot, 0 to 2. ADD_ORDER's `pos` holds world coordinates with 16 fr
 replace the unit's orders that are not marked to stay and 1 to queue behind them; `params` are the order's two
 arguments. Each effect is published after the module has written it, and the module's report of it carries
 outcome 1.
+
+**The limits of the effect kinds.** An effect that names no unit where its kind needs one (offset 0), a unit
+offset that is not a unit, or a value outside the range its kind allows changes nothing in the subscriber and
+does not trap (ozgb/btm#25). The fields each kind needs:
+
+| Kind | The unit it names | The rest of its limits |
+| --- | --- | --- |
+| 96 SET_UNIT | yes | `target` is a unit or 0, and `weapon` 0 to 2 |
+| 97 SET_POS | yes | `weapon` 0 to 2, and `pos` three words |
+| 98 CLEAR | yes | `weapon` 0 to 2 |
+| 240 ADD_ORDER | yes | `target` is a unit or 0, `hasPos` 0 or 1, `type` an order kind, `params` two words |
+| 241 QUEUE_BUILD | yes | `type` a unit type, `count` positive |
+| 243 STOP | yes | `all` 0 or 1 |
+| 245 ACTIVATE | yes | `bits` the state bits, `on` 0 or 1 |
+| 246 SET_STATES | yes | `movement` 0 to 2, `firing` 0 to 2 |
+
+The module's own publications are never malformed: every effect names a unit it holds, and every targeting
+intent the unit and slot it was made for.
 
 ## 3. State
 
@@ -379,11 +399,13 @@ in this order:
 **The unit-table reset.** For each unit type 0 to *n* − 1: `weights` becomes 0, plus 40 when the definition is not
 `mobile` and plus 20 when its `ids` is not null; `counts` 0; `vec_ad` 100; `vec_bd` 0; `values` −1; `locked` 0.
 
-**The base weights.** `vec_8d` becomes *n* bytes (each 0) and `vec_65` is set to 0 for every type. Then
-for each type 1 to *n* − 1:
+**The base weights.** When `vec_8d` is empty (its first run, from `CreatePlayerAI`) it is allocated as *n* bytes
+of 0, and when `vec_65` is empty it is allocated as *n* three-byte entries of 0; on a later run both are
+already *n* entries and their storage and contents are kept (their entry 0 included). Then for each type 1 to
+*n* − 1:
 
 - `vec_8d` becomes the low byte of its rating (below);
-- `vec_65.a` becomes *w*, `vec_65.b` and `vec_65.c` the metal and energy ratings below.
+- `vec_65.a` becomes *x* (below), `vec_65.b` and `vec_65.c` the metal and energy ratings below.
 
 **The type's rating** (of a definition). Let *r* be 1. When the definition extracts metal (`extractsMetal` is not 0), *r*
 becomes 11. When it makes metal (`makesMetal` is not 0), *r* grows by 10. When `economy.GetEnergyUse` of the
@@ -438,10 +460,10 @@ Nothing else is written, and no other import is called.
 ready, that is, its `Unit.alive` flag is set and `Unit.killPending` is clear. A unit whose player the owner is
 not allied with is skipped; of the rest, only a unit of the owner's own player whose `buildLeft` is exactly 0.0
 counts: its `counts` entry grows by 1; when its definition's `ids` is not null, `builders` grows by 1; and the
-four sums take the unit's `weights` entry as a signed byte *c*: *w* grows by *c*, *x* by −`pos.x` × *c*, *y* by
-−`pos.y` × *c*, *z* by −`pos.z` × *c*, each scaled by 2^−16 and each sum rounded to a 32-bit float after every
-unit. Then, when *w* is not 0, each of *x*, *y* and *z* is divided by *w* in double precision and rounded to a
-32-bit float. `centre` becomes (`bx_ftol(`*x*`× 65536.0)`, the same for *y* and *z*). The other fields are not
+four sums take the unit's `weights` entry as a signed byte *c*: *w* grows by *c*, *x* by +`pos.x` × *c*, *y* by
++`pos.y` × *c* and *z* by +`pos.z` × *c*, each scaled by 2^−16, and each sum is rounded to a 32-bit float after
+every unit. Then, when *w* is not 0, each of *x*, *y* and *z* is divided by *w* (a 32-bit float division).
+`centre` becomes (`bx_ftol` of *x* times 65536.0, the same for *y* and *z*). The other fields are not
 written.
 
 ### `RebuildFeatureCells(int player)`
@@ -499,12 +521,18 @@ are synchronous: the engine delivers targeting's inbox before each call.
 
 ### The squad timers
 
-A timer's run sets its own `next` and sends orders through its squad. A squad sends, through the squad's send,
-to each unit of the player's own range whose `unitDefIndex` is not 0 and whose `Unit.group` equals the squad's
-`id`: the order kind comes from `orders.GetOrderType`, asked with the mode, that unit, the target and the
-position as its arguments, and an ADD_ORDER effect is published for the unit with that kind, the queue
-argument, the target (a block offset, or none), the position (when one is given) and the two extra arguments.
-The mode, queue and extra arguments are the caller's.
+Each timer's run below sets its own `next` and may give orders; the plain timer of slot 5 does nothing at all.
+
+**Giving a squad orders.** Some timers give orders to a squad, one order per unit, over the units of the
+player's own range from `unitsBegin` through `unitsEnd` inclusive whose `unitDefIndex` is not 0 and whose
+`Unit.group` equals the squad's `id` (the order of that range is the units' order): for each, the order kind
+comes from `orders.GetOrderType`, asked with the timer's mode, that unit, the target and the position as its
+arguments, and an ADD_ORDER effect is published for the unit with that kind, the timer's queue argument, the
+target (a block offset, or none), the position (when one is given) and the timer's two extra arguments. Other
+timers give their orders by walking their squad's `items` instead; the two walks have the same members.
+
+**A direction of a length.** A direction of angle *a* and length *s* is the vector
+(`−S(a, s)`, 0, `−C(a, s)`) with S and C section 5's scaled sine and cosine.
 
 **`BuildTimer`.** `next` becomes `Game.ticks` + 30. For each unit of its squad's `items`: when the unit is a
 structure, alive and not dying (its `Unit.immobile`, `Unit.alive` and `Unit.killPending` flags), and:
@@ -526,54 +554,61 @@ The draw (`RandomInt(5)`) happens before the ACTIVATE and only on that path.
 1. Build units. A unit with `count` not 0, whose definition is not a `capture` unit, or is one while
    `PlayerAI.builders` is below 5 and `Game.ticks` is at least the manager's `nextAction` (unsigned), and with
    no order whose `Order.flags_42` bit 8 is set (a unit with `Unit.list` null passes): the build choice
-   gives a type; when it is not 0, the build position search (below) gives a position for it, and, for a `capture`
-   unit, the position is rejected when it lies more than `(Game.mapWidth + Game.mapHeight) / 3` (in whole map
-   units) from *base* (with *base*'s y set to the position's y first); when the position is accepted, publish
+   gives a type; when it is not 0, the build position search (below) gives a position for it, and, for a
+   `capture` unit, *base*'s y becomes that position's y, and the position is rejected when the length of the
+   vector from *base* to it is above `((Game.mapWidth + Game.mapHeight) / 3) << 16` (a 16.16 length, compared
+   with a 16.16 bound, not with a whole number of map units); when the position is accepted, publish
    ADD_ORDER with `GetOrderType(14, unit, null, pos)`, queue 0, the position, and `params` the type and 1.
 2. Movement. A unit with no orders or whose first order has `Order.flags_42` bit 0x4000 set, and that is not a
    `capture` unit, or is one while `builders` is 5 or more:
-   - a `capture` unit: aim at *base* with its y replaced by the unit's y; when the distance from the unit is
-     above 0x2800000, aim instead along `Direction(RandomInt(0x10000), 0x2800000)` from that point. Publish
-     ADD_ORDER for the unit with `GetOrderType(2, unit, null, target)`, queue 0, that position; then a second
-     ADD_ORDER with `GetOrderType(9, unit, null, base)`, queue 1, and *base*.
-   - otherwise: the target begins as *base* (with its y as the last build position left it, above). The vector
-     from the unit to *base* is its move: when the move's length is below 0x1400000, the target becomes the
-     unit's position plus it, where a length below 0x100000 replaces the move with
-     `Direction(RandomInt(0x10000), 0x1400000)` and any other length scales the direction to *base* to 0x1400000
-     (a fixed-point quotient and a fixed-point product, section 5). Publish
-     ADD_ORDER for the unit with `GetOrderType(9, unit, null, target)`, queue 0, the target.
+   - a `capture` unit: *base*'s y becomes the unit's y, *d* is the vector from the unit to *base*, and the
+     target becomes *base* plus *d* (so twice *base* minus the unit's position), except that when *d*'s length
+     is above 0x2800000 the target is *base* plus a direction of length 0x2800000 at a fresh
+     `RandomInt(0x10000)`. Publish ADD_ORDER for the unit with `GetOrderType(2, unit, null, target)`, queue 0,
+     that position; then a second ADD_ORDER with `GetOrderType(9, unit, null, base)`, queue 1, and *base*.
+   - otherwise: the target begins as *base* (with its y as the last pass left it). The vector from the unit to
+     *base* is its move: when the move's length is below 0x1400000, the target becomes the unit's position plus
+     it, where a length below 0x100000 replaces the move with a direction of length 0x1400000 at a fresh
+     `RandomInt(0x10000)`, and any other length scales the move to a length of 0x1400000 (a fixed-point
+     quotient and a fixed-point product, section 5). Publish ADD_ORDER for the unit with
+     `GetOrderType(9, unit, null, target)`, queue 0, the target.
 
 **`EscortTimer`.** `next` becomes `Game.ticks` + 150. When its squad and the squad of the timer it escorts
-(`other`) both have units, and that other timer's average position gives one, the squad is sent
-there: the squad's send with mode 2, queue 0, no target, that position, and the two extra arguments 0.
+(`other`) both have units, and that other timer's average position gives one, the squad is given orders
+there, with mode 2, queue 0, no target, that position, and the two extra arguments 0.
 
 **`AssaultTimer`.** `next` becomes `Game.ticks` + 300. The squads are rebalanced first (below). Then, when the
 squad has units:
 
-- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`: when `Rally` gives
-  a position (the first of the timers 5, 1 and 4 whose average position gives one), `attacking` becomes 0
-  and the squad is sent to that position with mode 2, queue 0, `params` 160 and 0, and the timer ends;
+- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`: when the average
+  position of the first of the timers 5, 1 and 4 that has one gives a position, `attacking` becomes 0 and the
+  squad is given orders there with mode 2, queue 0, `params` 160 and 0, and the timer ends;
 - otherwise `attacking` becomes 1, the squad's average position gives a position, the nearest enemy gives
-  one, and, when it does, the squad is sent against it: mode 3, queue 0, the target, no
+  one, and, when it does, the squad is given orders against it: mode 3, queue 0, the target, no
   position, `params` 0 and 0.
 
 **The assault rebalance** (with the other squad's timer, `kind` its squad's id and `limit` this timer's):
 when the other timer is not this one, and this squad is empty while the other is not, the other squad's first
-unit joins this squad. Then, with *cx* and *cz* the mean of the squad's units' whole x and z:
+unit joins this squad. Then the sums of the squad's units' whole x and z give *cx* and *cz*, each divided by
+the squad's size, and:
 
-- while the squad has more than one unit, the unit farthest from (*cx*, *cz*) leaves for the other squad when
-  its squared distance is at least `limit` times the squad's size; the sums and the mean are recomputed after
-  each move;
-- then each unit of the other squad whose squared distance to (*cx*, *cz*) is below `limit` times this squad's
-  size joins this one, in the order the other squad's vector holds them.
+- while the squad has more than one unit, the unit with the strictly largest squared distance from (*cx*,
+  *cz*) (the first such unit when two are equal) leaves for the other squad when that distance is at least
+  `limit` times the squad's size; the sums and the mean are recomputed after each move, and the two sums lose
+  the whole x and z of the unit now in the moved unit's place in the squad's vector, not of the moved unit (the
+  move replaced it with the vector's last entry);
+- then each unit of the other squad whose squared distance to (*cx*, *cz*) is below `limit` times the size this
+  squad had when the scan began joins this one, in the order the other squad's vector holds them (the scan
+  collects them before any of them moves).
 
 A unit moves between squads as the squad move does (`Apply`'s SET_SQUAD steps).
 
 **`SquadScoutTimer`.** `next` becomes `Game.ticks` + `RandomInt(900)` + 30. Then:
 
 - when the squad has fewer than 5 units, let *base* be the player's base position. When *base*'s x and z
-  whole parts are both 0, the squad's average position gives a position and the nearest enemy gives
-  an enemy: the squad is sent to that enemy's `pos` (mode 9, queue 1, the target, no position, `params` 0);
+  whole parts are both 0, the squad's average position gives a position and the nearest enemy gives an enemy:
+  the squad is given orders with mode 9, queue 1, no target, that enemy's `pos` as the position, and `params`
+  0;
   when there is no enemy the timer returns and sends nothing (quirk Q1). Otherwise *n* is `RandomInt(2)` + 2
   and *w*, *h* are `Game.baseX` and `Game.baseY` divided by 8; for *i* from 0 to *n* − 1 a destination is
   built from *base* by adding `(RandomInt(w) − w / 2) << 16` to x and `(RandomInt(h) − h / 2) << 16` to z,
@@ -587,7 +622,8 @@ A unit moves between squads as the squad move does (`Apply`'s SET_SQUAD steps).
 **`SpatialTimer`.** `next` becomes `Game.ticks` + `RandomInt(150)` + 30. When the squad is empty the timer
 ends. Otherwise:
 
-- when `RandomInt(10)` is 0, `probe` becomes `best`, `step` becomes `Offset(RandomInt(0x10000), 0x1400000)`;
+- when `RandomInt(10)` is 0, `probe` becomes `best`, `step` becomes a direction of length 0x1400000 at a
+  fresh `RandomInt(0x10000)`;
 - `probe` grows by `step`, componentwise with 32-bit wrap;
 - when the probe's position is visible to the player (below), *r* becomes the total of the seen units'
   ratings there (below) with a range of 0xa0, and when `RandomInt(r)` is above `RandomInt(bestRating)`, `bestRating` becomes *r* and `best`
@@ -605,26 +641,37 @@ explored width and height, and the byte at the row times the width plus the colu
 
 ### WriteState(writer)
 
-The engine slot the harness calls once per dump. It writes record 43, never hashed, exactly as
-`docs/trace-format.md`, section 8.30, gives it: the `commandsEnabled` and `count` lines and, in player order,
-each squad manager's `player`, `countdown`, `nextAction` and the ten timers' next ticks; then, for each player
-whose `PlayerAI` is not null, the `PlayerAI` table's fields in order; then, for each player with a manager, the
-manager's fields and each timer's class and fields; then, for each player with squads, each squad's fields and
-its unit vector. The field names, their order and the timer classes are the kit's: `data/trace_schema.json`'s
-`PlayerAI`, `SquadManager`, `Squad`, `SquadTimer` and each timer class, and
-`docs/trace-format.md`, section 8.14, for the classes. A vector is written as its element count and its bytes.
+The engine slot the harness calls once per dump. It writes record 43, never hashed, as
+`docs/trace-format.md`, section 8.30, gives it, with these orders:
 
-### The helpers
+- the `commandsEnabled` line, then the `count` line, then each squad manager's `player`, `countdown`,
+  `nextAction` and the ten timers' next ticks, over player slots 0 to 10 inclusive (the count line counts the
+  same range);
+- then, for each player slot 0 to 9 whose `PlayerAI` is not null, a record with the `PlayerAI` table's scalar
+  fields in order and, after them, the nine vectors `cells`, `vec_65`, `counts`, `vec_8d`, `weights`, `vec_ad`,
+  `vec_bd`, `values` and `locked`, each as its element count and its bytes (the order the table itself lists
+  them in is not this order);
+- then, for each player 0 to 9 with a manager, the manager's fields and, for each non-null timer, its class and
+  fields;
+- then, for each player 0 to 9 with squads, each squad's fields and its unit vector.
 
-**The build choice** (player, unit). `chosen` 0, `total` 0. For each of the definition's build entries,
-`ids[0]` to `ids[count − 1]`: the build rating of that type (below); when it is above 0, it grows `total` and,
-when `RandomInt(total)` is below the rating, `chosen` becomes the type. When `chosen` is not 0 and its
-definition's `side` differs from the building unit's definition's `side` (a byte compare of the two strings),
-`chosen` becomes 0. The result is `chosen`.
+The field names, their order and the timer classes are the kit's: `data/trace_schema.json`'s `PlayerAI`,
+`SquadManager`, `Squad`, `SquadTimer` and each timer class, and `docs/trace-format.md`, section 8.14, for the
+classes.
 
-**The build rating.** 0 when the player's `energy` is below 50.0, when its `metal` is below
-25.0, when the game type is 1 and the type's `flags1` bit 5 is set, or when `counts` of the type is not below
-the type's AI limit. Otherwise:
+### Definitions the slots share
+
+**The build choice.** Given a player and a unit, `chosen` is 0 and `total` 0. For each of the definition's build
+entries, `ids[0]` to `ids[count − 1]`: the build rating of that type (below); when it is above 0, it grows
+`total` and, when `RandomInt(total)` is below the rating, `chosen` becomes the type. When `chosen` is not 0 and
+its definition's `side` differs from the building unit's definition's `side` (a byte compare of the two
+strings), `chosen` becomes 0. The result is `chosen`.
+
+**The build rating.** Given a player and a unit type: 0 when the player's `energy` is below 50.0; else 0 when
+its `metal` is below 25.0; else the game type is asked (`mission.GetGameType`), and the rating is 0 when it is 1
+and the type's `flags1` bit 5 is set. The game type is asked for every type whose player passes the first two
+tests, whether or not the type is at its limit, and only then is the limit tested: 0 when `counts` of the type
+is not below the type's AI limit. Otherwise:
 
 - *e* = max(0, (min(1000, *energyCapacity*) − *energy*) × 0.125), truncated; *m* = max(0, (min(500,
   *metalCapacity*) − *metal*) × 0.25), truncated, with the two capacities converted from float to int first;
@@ -640,53 +687,42 @@ the type's AI limit. Otherwise:
 The type's AI limit is 1 (unlimited) when its `values` entry is −1, and otherwise `counts` compared as below
 the `values` entry.
 
-**The build position search** (player, from, type, out). Let *r* be `PlayerAI.searchRadius` and *maximum* the larger
-of `Game.baseX` and `Game.baseY`; when *r* is below *maximum*, *r* grows by 160 and is stored. The position to
-search from is `from` moved toward `PlayerAI.centre` by at most `r << 16` (section 5). With the mission's
-`surfaceMetal` from `GetMissionParams`:
+**The build position search.** Given a player, a start position and a unit type, and returning a cell: let *r*
+be `PlayerAI.searchRadius` and *maximum* the larger of `Game.baseX` and `Game.baseY`; when *r* is below
+*maximum*, *r* grows by 160 and is stored. The position to search from is the start moved toward
+`PlayerAI.centre` by at most `r << 16` (section 5). The mission's `surfaceMetal` is read with
+`mission.GetMissionParams` here:
 
 - when the type extracts metal and `surfaceMetal` is below `RandomInt(255)`, the cell is found near the
   player's cached cells (the feature placement search, below), with a range of *r* × 4;
 - otherwise the cell is found by a random placement (the random placement search, below), with a range of *r*.
 
-On success the cell is turned into a world position with `(origin.x + 2 × cell.x) << 19` for x and the same
-with z (the origin is the type's `origin`), `searchRadius` becomes 0, and the result is 1; on failure the
-result is 0 and nothing is written but `searchRadius`.
+On success the cell is turned into a world position (section 5, "Cell coordinates"), `searchRadius` becomes 0,
+and the result is 1; on failure the result is 0 and nothing is written but `searchRadius`.
 
-**The random placement search** (type, position, range, out). Up to 30 attempts, each: the distance is
-`RandomInt(range) << 16`, the angle `RandomInt(0x10000)`, the candidate is `Direction(angle, distance)` from
-`pos`; the cell is that position in cell coordinates (below); then, with the spacing, offset and margin of the
-type's water class (`spacing0`, `offset0` and `margin0` for a land type, `minwaterdepth` below 0; the `1`
-fields otherwise): cell x becomes the cell's x divided by the spacing's x, times the spacing's x, plus the
-offset's x, plus a draw of the spacing's x minus the margin minus `footprintx`; cell y the same with the z
-fields. The attempt succeeds when the footprint test of `map.CanPlaceUnitFootprint` (the type, 0, the cell and 1
-as its arguments) is not 0 and `SimGlobals.g_lastPlaceMetalSum` is at most
-`surfaceMetal × footprintz × footprintx × 2` (the products wrapping at 32 bits); the cell is then the result.
+**The random placement search.** Given a unit type, a position, a range and an output cell, up to 30 attempts,
+each: the distance is `RandomInt(range) << 16`, the angle `RandomInt(0x10000)`, the candidate is a direction of
+that angle and length from the position; the cell is the candidate in cell coordinates (section 5). The
+mission's params are read again with `mission.GetMissionParams` (a second call of the import, inside this
+search and not in the feature search). With the spacing, offset and margin of the type's water class
+(`spacing0`, `offset0` and `margin0` for a land type, `minwaterdepth` below 0; the `1` fields otherwise): the
+cell's x becomes its x divided by the spacing's x, times the spacing's x, plus the offset's x, plus a draw of
+the spacing's x minus the margin minus `footprintx`; its y the same with the z fields; each result is stored
+back in the cell's signed 16-bit coordinate, so it wraps. The attempt succeeds when the footprint test of
+`map.CanPlaceUnitFootprint` (the type, 0, the cell and 1 as its arguments) is not 0 and
+`SimGlobals.g_lastPlaceMetalSum` is at most `surfaceMetal × footprintz × footprintx × 2` (the products
+wrapping at 32 bits); the cell is then the result.
 
-**The feature placement search** (type, position, list, range and out). The cells of `list` whose cell-coordinate distance
-squared from `pos` is at most `range × range` are kept, each with a key of minus that distance. They are taken
-nearest first; for each, its position is shifted by `−((footprintx − 3) / 2)` in x and the same with z, the
-distance to `pos` is computed, and the search stops once that distance is above the first accepted distance
-plus 160. A cell is accepted when the build test of `map.CanBuildAt` (the type, the cell, 0 and 0 as its
-arguments) is not 0 and
-`SimGlobals.g_lastPlaceMetalSum` is above the best so far; the best cell wins. With no accepted cell the
-result is 0, and `out` is left alone.
-
-**The ratings in range** (player, position, range). `los_radar.GetSeenUnitsInRadius(player, pos, range, buffer,
-64)` gives the count of seen enemy units; when the count is above 64 the import is called again with a buffer
-of `count` entries. The result is the sum, wrapping at 32 bits, of the `vec_8d` entries of those units' types,
-each taken as a signed byte.
-
-**The nearest enemy** (a position). The nearest unit of another player that the player is not allied with, over
-player slots 0 to 9 whose player is active, of type 1, 2 or 3, whose index is not 10 and that the player is
-not allied with, and over their units from `unitsBegin` through `unitsEnd` inclusive: a unit counts when it is
-alive, its `Unit.mode` is not 2, `Unit.killPending` is clear and its `activateFlags` bit 0x4 is clear. The
-distance is `((dx × dx) >> 32) + ((dz × dz) >> 32)` with dx and dz the position's x and z minus the unit's
-(arithmetic shifts, then the sum), and the smallest distance wins; no unit gives null.
-
-**The average position** (into a `Vec3`). With *n* the squad's unit count: 0 when it is 0; otherwise the sums of the
-units' `pos.x`, `pos.y` and `pos.z` whole parts (their high 16 bits), each divided by *n* and shifted left 16
-bits, and 1.
+**The feature placement search.** Given a unit type, a position, the player's cell list, a range and an output
+cell: when the list is empty there is no result. The cell of the position is found (section 5), and the cells
+of the list whose squared distance from it is at most `range × range` are kept, each with a key of minus that
+distance, in the order the list holds them. They are taken nearest first, by the heap order section 5 gives.
+For each, its cell is shifted by `−((footprintx − 3) / 2)` in x and `−((footprintz − 3) / 2)` in y, its squared
+distance from the position's cell is computed, and the search stops once that distance is above the first
+accepted cell's distance plus 160. A cell is accepted when the build test of `map.CanBuildAt` (the type, the
+cell, 0 and 0 as its arguments) is not 0 and `SimGlobals.g_lastPlaceMetalSum` is above the best so far, the best
+starting at 0 (so a placement record of 0 or less is never accepted), a higher placement record replacing it.
+With no accepted cell the result is 0.
 
 ### Import results
 
@@ -705,8 +741,8 @@ tables above name.
   `targeting.FindWeaponTarget` for no target; `weapons.WeaponCanReachPos` gives the reach.
 - `map.CanBuildAt` and `map.CanPlaceUnitFootprint` give the fit and leave the placement record the caller reads
   as `SimGlobals.g_lastPlaceMetalSum`.
-- `orders.GetOrderType` gives the kind: the squad's send publishes the effect whatever the kind is, and the
-  spatial timer publishes it only when the kind is not 0.
+- `orders.GetOrderType` gives the kind: an order to a squad's units publishes the effect whatever the kind is,
+  and the spatial timer publishes it only when the kind is not 0.
 - `services.Emit` has no result.
 
 ### `Apply`'s effects on the block, and nothing else
@@ -719,8 +755,8 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 - **Random draws.** Every draw is `services.RandomInt`, whose generator is the recorded `rng.seed`; it is not a
   game logic stream, and `rng.main` and `rng.load` are never advanced by this module. A range below 2 gives 0
   and leaves the generator alone. A draw of range *r* gives a value from 0 to *r* − 1. The draws, in order:
-  - `CreatePlayerAI`: 8, with ranges 10, 3, the new `spacing0.x`, 3, 20, 3, the new `spacing1.x`, 3 (section
-    4's order);
+  - `CreatePlayerAI`: 8, with ranges 10, 3, the new `spacing0.x`, the new `spacing0.y`, 20, 3, the new
+    `spacing1.x` and the new `spacing1.y` (section 4's order);
   - `UpdatePlayerAI`: one of range 30, after the unit tables are refilled;
   - `BuildTimer`: one of range 5 per metal maker that passes its energy test;
   - `ScoutTimer`: one of range 0x10000 in each of the two places section 4 names;
@@ -758,8 +794,10 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 - **The metal and energy ratings** (section 4) are computed in double from the floats widened, each clamp's
   bounds converted to the argument's type by the comparison, and the truncation to an integer happens before
   the store to the signed byte. A value outside the byte's range keeps its low eight bits.
-- **The sine and cosine.** `Direction(angle, scale)` and `Offset(angle, scale)` are
-  `(−S(angle, scale), 0, −C(angle, scale))` where S and C are the scaled sine and cosine of
+- **A position moved toward another.** With `d` the vector to the destination, *L* its length (above) and *m*
+  the limit: when *m* is at least *L* the result is the destination; otherwise `d` is scaled by
+  (`m << 16`) / *L* (a fixed-point quotient) and added to the start.
+- **The sine and cosine.** S and C are the scaled sine and cosine of
   `runtime/vectors/README.md`, "Scaled sine and cosine": the entry of the 512-entry table is
   `((angle + 32) >> 7) & 511` for the sine and `((angle + 0x4020) >> 7) & 511` for the cosine, the angle taken as
   an unsigned 16-bit value, and the result is `(entry × scale + 4096) >> 13`, computed in 64 bits and kept as its
@@ -775,6 +813,17 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 - **Addresses.** A unit, player, squad or manager is stored in a `Ref` as its block offset: its address minus
   the data word `g_blockBase`. Offset 0 is null, and a null pointer is stored as offset 0. A loaded offset is
   the address the block base gives it.
+- **Cell coordinates.** A world position's cell is its x minus the type's `origin.x` shifted left 19, plus
+  0x80000, shifted right 20 (arithmetic), and its z minus `origin.y` shifted left 19, plus 0x80000, shifted
+  right 20; each is a signed 16-bit value, so a value outside that range wraps. `UnitDef.origin` shares its two
+  words with `footprintx` and `footprintz` (`layout.json` gives them the same offset), so the origin a cell is
+  measured from is the unit type's footprint. A cell becomes a world position with x = (`origin.x` + 2 × cell x)
+  shifted left 19 and z = the same with cell y; its y is not written.
+- **The visit order of equal keys.** The feature placement search visits its kept cells by a max-heap on their
+  key. To build it, each index from half the list's size down to 0 is sifted down: the entry moves up while the
+  entry above it is below it, and at each step the larger of the two children takes its place, the right child
+  taken unless it is below the left. Each visit takes the first entry and refills the first with the last, sifted
+  down the same way.
 - **Comparisons of `Game.ticks`.** `next` and `lastTick` are unsigned 32-bit; a timer runs when `next` is at
   most `Game.ticks` as unsigned values, and `UpdatePlayerAI` recomputes when `Game.ticks` is at least `lastTick`
   + 30 as unsigned values.
@@ -818,6 +867,9 @@ handlers, and its targeting intents through targeting's. The state it writes is 
   calls it once per rating would diverge from the recording on that type.
 - **Q14. `values` starts unlimited.** A fresh `PlayerAI` has every `values` entry −1, which the limit test
   reads as unlimited, and `vec_ad` 100, so a type's build rating starts at full weight.
+- **Q15. The origin is the footprint.** A unit type's `origin`, which a cell is measured from and a cell becomes
+  a world position from, is the same two words as `footprintx` and `footprintz`: the placement searches put a
+  cell on the footprint's lattice.
 
 ## 7. Examples
 
@@ -878,7 +930,7 @@ The two draws are `RandomInt 900 = 623` and `RandomInt 150 = 13`, so 653 = 0 + 6
 timer is due, `RandomInt 150 = 142` gives `SpatialTimer#2.next` 254 + 142 + 30 = 426, and because squad 9 has
 no units the timer makes no other draw and writes nothing else.
 
-**A build position that fails**, `skirmish2.txt`, call at tick 270 of `UpdateSquads` (`a player 1`): tthe build
+**A build position that fails**, `skirmish2.txt`, call at tick 270 of `UpdateSquads` (`a player 1`): the build
 and scout timers are both due and write `next` 300 and 360. `ScoutTimer`'s first pass rates the build entries, drawing
 `RandomInt 19 = 15`, `RandomInt 38 = 12` and `RandomInt 43 = 29`; `mission.GetMissionParams` gives
 `surfaceMetal` 3; `RandomInt 255 = 109` is above 3, so the cell search runs near the player's features with a
@@ -898,7 +950,7 @@ published (`i services.SchedPublish 10 44`) and `searchRadius` becomes 0.
 are refilled and `lastTick` becomes 270, and `RandomInt 30 = 22` is not 0, so the base weights are not
 recomputed. One unit counts: `Unit#1`, a ready unit of type 34 with `buildLeft` 0.0 and
 `posX` 33742842, and the weight of type 34 is 20, so the only sum is 20 and *x* is −33742842 × 20 × 2^−16 =
-−10296.0 as a 32-bit float. `centre` x becomes `bx_ftol((−10296.0 / 20) × 65536.0)`, which as float arithmetic
++10296.0 as a 32-bit float. `centre` x becomes `bx_ftol((10296.0 / 20) × 65536.0)`, which as float arithmetic
 is 33742840, and the recording writes `PlayerAI#1.centreX 33742840`; `centreY` is 65536 (1.0 whole). The same
 rule at tick 480, when `Unit#1` and `Unit#2` are the counted units and their weights sum to 60, writes
 `centreX` 35364860.
