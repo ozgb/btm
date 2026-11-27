@@ -586,7 +586,8 @@ adds is not stepped by that pass. Each entry *p*, with *type* = its weapon and i
   `(range + 0x100000) ÷ speed` (unsigned) added to the tick; `time` gains `RandomInt(lifeRand) − (lifeRand >> 1)`
   when `lifeRand` is not 0; a `soundTrigger` weapon records `SIM_EVENT_SOUND_AT` with its `sound` and
   *p*'s position; and a `spread` weapon draws `RandomInt(spread)` and sets *p*'s direction from the
-  angle `draw + (heading − spread ÷ 2)` with the pitch scaled by the weapon's `speed`. When *p*'s
+  angle `draw + (heading − spread ÷ 2)`, its *x* and *z* the negative sine and cosine of that angle at
+  the scale `cosine(pitch, speed)`. The copy keeps the direction *p* had before the spread. When *p*'s
   `active` became 0 it
   is untracked. The pass then goes to the next entry.
 - A `propeller` weapon adds 0x400 to `propellerSpin`.
@@ -1022,6 +1023,18 @@ Otherwise 1.
    level 47, so neither is at or below it; *dx* = 15400003 and *dz* = 11506829, so the squared
    distance is (15400003² >> 32) + (11506829² >> 32) = 55218 + 30828 = 86046, at most 604² = 364816:
    the result is 1, as recorded.
+
+7. **`tests/replay/weapons/orders-guard-attacked.txt`, `UpdateProjectiles` at tick 53, projectile 0.**
+   The weapon is `weapondef#16` (`burst` 3, `burstRate` 3, `spread` 1024, `lifetime` 30, `lifeRand` 0,
+   `speed` 655360). The projectile's `active` is 3, its `spawnTick` 50 and its `time` 68, so the burst
+   fires: `burstRate` 3 is odd, and the projectile's position becomes its attacker's piece position
+   212847674, 1388216, 88061747. `active` drops to 2 and `spawnTick` becomes 53; a copy is allocated
+   as projectile 1 with the parent's fields, its `spawnTick` 53, `active` 0 and `time` 83 (53 +
+   `lifetime` 30); the parent's direction is then set from the draw 271: the angle is
+   271 + (44523 − 512) = 44282, the scale is `cosine(−73, 655360)` = 655280, and the direction is
+   (−585289, unchanged −8080, −294604) — the recording's `Projectile#0.directionX` 585289 and
+   `directionZ` 294604. The copy keeps the direction the parent had, (592328, −8080, 280206), and
+   `Game.projectileCount` becomes 2.
 
 A call of `UpdateExplosions` that lands a debris piece, which the recordings hold many of, is left out
 of the examples: its removal shifts the later entries down, so the call's `w` lines are the entries'
