@@ -153,9 +153,10 @@ order, and this section gives only when this module records it.
 - `SIM_EVENT_SOUND_AT`: a projectile is created (any creation), and a projectile detonates with the
   water or the hit sound (`Apply` of DETONATE and AREA_DAMAGE, and `UpdateProjectiles`).
 
-The module also records no event for a burst projectile's sound trigger unless the burst projectile's
-creation path records it (`SIM_EVENT_SOUND_AT`, which `UpdateProjectiles` records only when a slot was
-allocated for it).
+A `SIM_EVENT_SOUND_AT` the module records is preceded by `los_radar.SoundHeardMask` of the same
+position, whose result is the event's fifth argument (`docs/sim-events.md`, `SIM_EVENT_SOUND_AT`). A
+burst projectile's sound trigger records `SIM_EVENT_SOUND_AT` only when a slot was allocated for its
+copy.
 
 ## 3. State
 
