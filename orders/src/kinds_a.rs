@@ -163,7 +163,7 @@ pub fn k_air_strike(r: &Run) -> u32 {
 }
 
 fn upos_of(v: u32) -> V3 {
-    pos3(v + U_POS)
+    pos3(if v == 0 { base() } else { v } + U_POS)
 }
 
 pub fn k_air_to_air(r: &Run) -> u32 {
@@ -689,7 +689,7 @@ pub fn k_building_build(r: &Run) -> u32 {
         }
         1 => stance_wait(r, 2),
         2 => {
-            let e = def_of(ticks as u32);
+            let e = def_of(ticks as u32 & 0xffff);
             let mut p = [-1i32; 1];
             unsafe { query_script(r.u_script(), b"QueryBuildInfo\0".as_ptr() as u32, p.as_mut_ptr() as u32, 0, 0, 0) };
             let p = unsafe { core::ptr::read_volatile(&p) }[0];

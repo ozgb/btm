@@ -71,3 +71,14 @@ Other notes:
 - Findings 3 to 5 (fuel spent on `hyp`/`head` before the state match, duplicated helpers, bare kind
   literals, unused imports): not changed. They do not alter behaviour; budgets are `not_judged`.
   Deliberately left to avoid risk to the recorded paths.
+
+## Second review
+
+6. req6: `equal` on all eight recordings.
+
+- Finding 1 (list caps): kept. The statics must fit the 32768-byte window, so the lists cannot grow to 5001 entries. The recordings never exceed them. Not settled by the spec.
+- Finding 2: fixed. `def_of` takes the order's `ticks` masked to 16 bits (the spec's id rule), so no read leaves `Game.defs`.
+- Finding 3: fixed. `upos_of` of a null target reads the record at the block base, as SPEC-QUESTIONS #5 says.
+- Finding 4: fixed. The scratch is cleared with one `write_bytes` (memory.fill) instead of loops.
+- Finding 5: unused `rt` imports removed; other dead code left.
+- Finding 6 (aliasing in `scratch()`): not changed; the fields are disjoint and the build is correct.

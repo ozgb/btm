@@ -5,7 +5,6 @@ use crate::gettype::*;
 use crate::kinds_a::*;
 use crate::mem::*;
 use crate::ord::*;
-use crate::rt;
 
 pub fn k_mobile_build(r: &Run) -> u32 {
     let (u, o, c) = (r.u, r.o, r.c);
@@ -20,7 +19,7 @@ pub fn k_mobile_build(r: &Run) -> u32 {
         return 5;
     }
     let ticks = otick(o);
-    let e = def_of(ticks as u32);
+    let e = def_of(ticks as u32 & 0xffff);
     let fx = ri16(e + D_FP_X);
     let fz = ri16(e + D_FP_Z);
     let size: [i16; 2] = [fx as i16, fz as i16];

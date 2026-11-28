@@ -48,28 +48,7 @@ pub fn clear_scratch() {
             return;
         }
     }
-    let s = scratch();
-    let mut i = 0;
-    while i < IDS_LEN {
-        s.ids[i] = 0;
-        i += 1;
-    }
-    i = 0;
-    while i < 64 {
-        s.words[i] = 0;
-        i += 1;
-    }
-    i = 0;
-    while i < BIG_LEN {
-        s.big[i] = 0;
-        i += 1;
-    }
-    i = 0;
-    while i < 512 {
-        s.all[i] = 0;
-        s.list[i] = 0;
-        i += 1;
-    }
+    unsafe { core::ptr::write_bytes(core::ptr::addr_of_mut!(SCRATCH), 0, 1) }
 }
 
 // ---- vectors ----

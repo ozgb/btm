@@ -6,14 +6,13 @@ use crate::kinds_a::*;
 use crate::kinds_b::*;
 use crate::mem::*;
 use crate::ord::*;
-use crate::rt;
 
 fn weapon0_range(u: u32) -> i32 {
     ri32(blk(r32(u + 4 + 12)) + W_RANGE)
 }
 
 fn upos_of(v: u32) -> V3 {
-    pos3(v + U_POS)
+    pos3(if v == 0 { base() } else { v } + U_POS)
 }
 
 /// Snapping P to the footprint f = (fx, fz): x and z become the centre of their cell.
@@ -470,7 +469,7 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
         return 8;
     }
     let ticks = otick(o);
-    let b = def_of(ticks as u32);
+    let b = def_of(ticks as u32 & 0xffff);
     let fx = ri16(b + D_FP_X);
     let fz = ri16(b + D_FP_Z);
     match state(o) {
