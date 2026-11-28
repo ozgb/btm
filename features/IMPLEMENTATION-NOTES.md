@@ -14,17 +14,13 @@ fields are read and written at the offsets of `layout.json`, with unaligned acce
 static function table, which keeps the table import ABI 9.1 requires.
 
 ## Verdicts, in order
-1. req1: differs. Three recordings equal; `mission-build-unit` and `orders-air-fights` at `scripts.ObjectStateSize`,
-   `edges-targeting-lead` at `import 1 services.GameRand` (call 787, tick 117).
-2. req2 (the object address plus the block base): the same.
-3. req3 to req8: probes (one import call added to print a value, see `SPEC-QUESTIONS.md`); all differ, at the probe.
-   The probes are not in the committed source.
-
-The committed source is req1's module. No verdict `equal` on all six was reached; the open questions are in
-`SPEC-QUESTIONS.md` (Q-A, Q-B).
+1. (first session, kit interfaces-v77) req1 to req8: differs. `mission-build-unit` and `orders-air-fights` at
+   `scripts.ObjectStateSize`, `edges-targeting-lead` at `services.GameRand`; req3 to req8 were probes, not committed.
+2. (second session, kit interfaces-v81, spec-features merged) req1: `equal` on all six recordings, with the same
+   source as the first session's req1. The differences were in the kit, fixed in v81.
 
 ## Where the spec or kit was unclear
-- `Feature.object` (Q-A) and `GetGafSequenceFrame` of the `anim` cursor (Q-B), as above.
+- `Feature.object` and `GetGafSequenceFrame` of the `anim` cursor differed at kit v77 and are fine at v81.
 - D8's table: "FREE_STATE ... then PASS_MAPS" with a "when" that I read as applying to FREE_STATE only; the
   recordings that pass (console-features' REMOVE_ALL, 550 placements) agree.
 - Apply's limits for PLACE on `feature`: I test the integer as given (below `featureCount`, or 0xffff, or 0xfffc), and
