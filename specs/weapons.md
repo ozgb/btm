@@ -956,7 +956,7 @@ Otherwise 1.
   heading; the aim angles the script is given are relative too.
 - **Q6:** a spread shot's two draws use the spread truncated to unsigned 16-bit after the accuracy and
   health terms, and the health term divides by `maxHealth` as unsigned; a spread that wraps negative is
-  a large unsigned range (the recorded spread draws are all positive).
+  a large unsigned range (no recorded spread wraps negative).
 - **Q7:** the area damage's per-unit distance is truncated to a signed 16-bit whole part, so a distance
   of 32768 or more reads as a negative number and is always below the radius.
 - **Q8:** a created projectile keeps the entry's `range`, `cellX`, `cellZ`, `radius`, `propellerSpin`
@@ -1027,12 +1027,13 @@ Otherwise 1.
 7. **`tests/replay/weapons/orders-guard-attacked.txt`, `UpdateProjectiles` at tick 53, projectile 0.**
    The weapon is `weapondef#16` (`burst` 3, `burstRate` 3, `spread` 1024, `lifetime` 30, `lifeRand` 0,
    `speed` 655360). The projectile's `active` is 3, its `spawnTick` 50 and its `time` 68, so the burst
-   fires: `burstRate` 3 is odd, and the projectile's position becomes its attacker's piece position
-   212847674, 1388216, 88061747. `active` drops to 2 and `spawnTick` becomes 53; a copy is allocated
+   fires; `active` 3 is odd (`burstRate` 3 is below 5), so the projectile's position becomes its
+   attacker's piece position 212847674, 1388216, 88061747. `active` drops to 2 and `spawnTick` becomes
+   53; a copy is allocated
    as projectile 1 with the parent's fields, its `spawnTick` 53, `active` 0 and `time` 83 (53 +
    `lifetime` 30); the parent's direction is then set from the draw 271: the angle is
    271 + (44523 − 512) = 44282, the scale is `cosine(−73, 655360)` = 655280, and the direction is
-   (−585289, unchanged −8080, −294604) — the recording's `Projectile#0.directionX` 585289 and
+   (585289, unchanged −8080, 294604) — the recording's `Projectile#0.directionX` 585289 and
    `directionZ` 294604. The copy keeps the direction the parent had, (592328, −8080, 280206), and
    `Game.projectileCount` becomes 2.
 
