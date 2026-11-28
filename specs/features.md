@@ -194,13 +194,13 @@ left there (Q3, Q4, Q5).
 | `Game.weapons` | the 256 weapon definitions, `WeaponDef`, 277 bytes each: `damage` (u16) and `fireStarter` (u8) |
 | `Game.ticks` | the tick |
 | `Game.uiOptionFlags` | bit 3 (value 8): features can be damaged |
-| `Game.playerIndex`, `Game.players` | this machine's player, and `Player.info` (a block offset, never 0 for this machine's player) of each player: `PlayerInfo.host` (bit 0 of the word at `flags_97`) |
+| `Game.playerIndex`, `Game.players` | this machine's player, and `Player.info` (a block offset, never 0 for this machine's player) of each player: `PlayerInfo.host` (bit 0 of the word at `flags_97`). `Game.players` is 10 `Player` records of 331 bytes in a row, so this machine's `Player` starts at `Game.players` + 331 × `Game.playerIndex`; its `info` is the block offset in its 4 bytes at offset 39, and `PlayerInfo.host` is bit 0 of the byte at offset 151 of that |
 | `Game.windX`, `Game.windZ` | the wind, signed |
 | `Game.seaLevel` | u8, the sea level in world units |
 | `Game.gravity` | int |
 | `Cell.unit` | the unit on a cell, 0 for none (map's) |
 | `Cell.height` | u8, the cell's height (map's) |
-| `Unit.playerIndex` | u8, the reclaiming unit's player |
+| `Unit.playerIndex` | u8, the reclaiming unit's player: the only field of the unit that RECLAIM's behaviour uses (the recordings restore `Unit.cell` and `Unit.footprint` before the call too; they are inputs the module does not use) |
 | `Game.units`, `Game.unitsEnd` | block offsets: the unit table's first unit and its end, units of 280 bytes (`Unit`) |
 
 The fields of a feature type (`Feature`, by `layout.json`) that the slots read: `footprint` (two signed 16-bit numbers,
@@ -217,6 +217,10 @@ block offset of a `WeaponDef` of `Game.weapons`, or 0), `burnTime`, `damage` (u1
 | 4 | `flamable` | the feature can burn |
 | 5 | `geothermal` | a vent: a placement records the plume |
 | 9 | `indestructible` | a plain remove (D8) refuses it, and DAMAGE does nothing |
+
+A slot writes the fields it names above and no other byte of the block: `Pool.featureUnit` and the spot bytes a spot's
+type does not use stay as they are. `Cell.spot` is the same two bytes as `Cell.offsetY` and `Cell.offsetX`, so a write of
+one shows in the recording as a write of both.
 
 ### Between ticks
 
@@ -480,7 +484,7 @@ import. Nothing else is written.
 
 ### `Apply(event, size)`
 
-A size below 4 gives 0 before `kind` is read. Then by `kind`; an unknown kind gives 0 with no change. A size below the
+The module reads no more of an event than the kind's payload, and never beyond `size`. A size below 4 gives 0 before `kind` is read. Then by `kind`; an unknown kind gives 0 with no change. A size below the
 kind's payload (PLACE 48, REMOVE 16, DAMAGE 16, RECLAIM 20) gives 0 with no change, and so does an event outside the
 limits below (ozgb/btm#25: a malformed event changes nothing and does not trap). The recordings hold no event outside
 them.
@@ -515,7 +519,8 @@ The PLACE row of `Apply` for the payload `place`, with its limits, and its outco
 ### Draws
 
 - `RandomInt(n)` is `services.RandomInt` (ABI 9.3): for n below 2 it gives 0 and draws nothing (no stream word
-  moves). Features draws `RandomInt(100)` in the scan (one per scanned cell that holds a feature with no spot), then
+  moves), but the import is still called: every `RandomInt` named below is one call in the import trace whatever its
+  argument, including a `burnTime` or `seedSpread` of 0 or 1. Features draws `RandomInt(100)` in the scan (one per scanned cell that holds a feature with no spot), then
   `RandomInt(seedSpread)` twice, x first, when the seed test passes; `RandomInt(burnTime / 2)` once per lighting
   (D10), after the cursors are started and before the sound; `RandomInt(100)` once per tested cell of a spread (D17),
   in the order of D17, each draw before the lighting it may cause, so a lighting's own draw comes between two of the
@@ -666,8 +671,12 @@ animated type among them.
 **Not recorded.** No recording holds a plain REMOVE (`force` 0), a RECLAIM that is refused or that fells a model, a
 DAMAGE sent in game type 3, a full pool, an `Apply` with a size below its kind's payload, an unknown kind or an event
 outside the limits, `FindFeatureAtPos` on a covered cell, a marker or off the map, `GetCellFeature` on a covered cell or
-a marker (the recorded results are 65535, 1 and 231), and the overlays of Q3, Q4 and Q5 (the recordings name the
-overlaid fields one by one).
+a marker (the recorded results are 65535, 1464 times, and 1, 3 times), the overlays of Q3, Q4 and Q5 (the recordings name
+the overlaid fields one by one), a scan whose type has a `seedChance` above 0 (D19's seeding, Q1 and Q2: the `RandomInt`
+of `seedSpread` and the placement it makes), game type 3 in D14 and D15 (`GetGameType` is 2 in every recording, so the
+arguments of `SendFeatureHit` and `SendFeatureKilled` and the read of `PlayerInfo.host` are unrecorded), a burning or
+dying spot with a shadow (`seqburnshad` is null in every recording), a spread by a type with a `burnweapon`, and the
+limits of `Apply` (each row of its table).
 
 ## 8. Kit version
 
