@@ -114,22 +114,31 @@ says adds import lines its recordings do not have. That kit gap is filed too.
   in bytes. The event is an intent, validated as section 4 says; a rejected one changes nothing and
   has outcome 0.
 - **The script data handle** (`SetCob`, `CreatePlayerObjectState`) is a handle to a unit type's script
-  data (ozgb/btm#41), a `block` address that names one unit type's compiled script. It is not read as
-  a `ScriptTable`; the module reads these values through it, and the recording writes it as the unit
-  type, `UnitDef#N`:
-  - `count`: the number of named scripts;
-  - `pieceCount`: the number of pieces of the unit's model;
-  - `staticCount`: the number of 32-bit statics;
-  - `names`: the `count` NUL-terminated script names;
-  - `entries`: the `count` start offsets of those scripts in `code`;
-  - `pieceNames`: the `pieceCount` NUL-terminated names of the model's pieces, in model order;
-  - `code`: the 32-bit words the threads run;
-  - `checksum`: the four-byte checksum of the script's file, as section 5 computes it.
+  data (ozgb/btm#41): a `block` address that names one unit type's compiled script, written in a
+  recording as the unit type, `UnitDef#N`. The record there is nine 32-bit words, every pointer in it a
+  block offset (0 null):
+
+  | Offset | Field | Meaning |
+  | --- | --- | --- |
+  | 0 | `count` | the number of named scripts |
+  | 4 | `pieceCount` | the number of pieces of the unit's model |
+  | 8 | `staticCount` | the number of 32-bit statics |
+  | 12 | `checksum` | the four-byte checksum of the script's file (section 5) |
+  | 16 | `names` | a block offset to `count` NUL-terminated script names |
+  | 20 | `entries` | a block offset to `count` start indices of those scripts in `code` |
+  | 24 | `pieceNames` | a block offset to `pieceCount` NUL-terminated names of the model's pieces, in model order |
+  | 28 | `code` | a block offset to the 32-bit words the threads run |
+  | 32 | unused | |
+
+  The host builds the record when it loads a unit type's script, and computes the checksum over the
+  file's bytes; the compiled code, names and entries are load-time data in the shared memory.
 - **A callback** arrives as the `linear` address of an object the engine owns, 0 for none; the value
   a channel stores and AIM_DONE publishes is that object's block offset, 0 for none (ABI 7.1). The
   module converts between the two and never calls through the object. A callback object is virtual,
   and its offset is the offset of an object whose first word is a table pointer; the module reads
   nothing of it.
+- **A model** arrives as the engine loaded it, mirrored into the shared memory; the module reads its
+  nodes and never loads or mirrors its file.
 - **`out`** (`GetPieceOffset`, `GetPiecePosition`, `GetNanoPiecePosition`, `GetAimFromPosition`,
   `GetSweetSpot`) is a `Vec3` of three 32-bit integers in the caller's memory, written whole.
   `GetPieceAngles` writes an `Angles16`: three 16-bit values, bank, heading and pitch in that order.
@@ -154,6 +163,12 @@ arguments, flags and phases are as `docs/sim-events.md` gives them:
 The kit's manifest entry for this module imports no `services.RecordSimEvent`, so the entry as the kit
 has it cannot record them; a module built from this spec records none of the five until the entry
 lists the import (the kit gap of section 2, "The manifest entry").
+
+`Apply` takes only the four kinds of 416 to 419. The routed effects of other interfaces that carry
+scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are translated by
+the engine into those events before delivery, as the reference's own translation does. The kit
+defines no such translation (its `adapters` is empty), so the payload mapping is the engine's and
+this spec cannot state it; that is a kit gap, filed with the others.
 
 ### Effects
 
@@ -237,11 +252,13 @@ fields; the slots here read only the shared prefix.
 at 42, `child` at 46 and `parent` at 50, `Ref<ModelPiece>`.
 
 **`ModelPieceFlags`** (2 bytes): bit 0 `visible`, bit 1 `colored`, bit 2 `lit`, bits 3 to 15 `rest`.
+This subsystem reads bits 1 and 2 as the piece's `cached` and `shaded` bits; the layout's names for
+them are `colored` and `lit`.
 
-**`ScriptTable`** (40 bytes): the kit's record of the script data a handle names; its fields at 4
-(`count`), 8 (`pieceCount`), 16 (`staticCount`), 24 (`entries`), 28 (`names`) and 36 (`code`) are
-those of section 2, "Arguments outside the block". The compiled data itself is load-time data outside
-the block; the module reads it and never writes it.
+**The script data handle** (section 2, "Arguments outside the block"): nine words at a block
+address; the compiled data it names is load-time data in the shared memory, which the module reads
+and never writes. The kit's `ScriptTable` record is the reference's version of the same data; the
+handle adds the checksum and the piece names at the offsets section 2 gives.
 
 **List and copy rules.** A null `Ref` stores the value 0; any other stores `address - g_blockBase`.
 A record the slot allocates is not initialised beyond what section 4 says, so its bytes are whatever
@@ -309,7 +326,7 @@ The START forms, with *name* the event's 32-byte name copied into a 32-byte buff
 | Form | Effect |
 | --- | --- |
 | 0, by name | The thread of the first script whose name equals *name* starts; when it starts, its callback is *callback*, and when *update* is not 0 every channel runs with elapsed 0 and the piece animation step runs with 0. If no script has that name or no channel is free, nothing starts and nothing is published. |
-| 1, by name with arguments | The with-arguments start of section 4 with the index of the first script whose name equals *name*, the callback, *update*, *count* and *args*. |
+| 1, by name with arguments | The with-arguments start of section 4 with the index of the first script whose name equals *name* (a name no script has gives index −1, so no thread starts and, when the callback is not 0, AIM_DONE is published with result 0), the callback, *update*, *count* and *args*. |
 | 2, by index with arguments | The with-arguments start of section 4 with *index*, the callback, *update*, *count* and *args*. |
 
 The outcome is 1 for forms 0, 1 and 2 whether or not a thread started, and 0 only for a unit whose
@@ -341,6 +358,11 @@ the value of a null argument pointer being 0: they are stored in `stack[0]` to `
 becomes 3, the thread runs at once with elapsed 0, and each non-null argument pointer then receives
 `stack[0]`, `stack[1]`, `stack[2]` and `stack[3]`. The result is 1 when the thread started, and 0,
 with nothing written, not even through the argument pointers, when it did not.
+
+**The bounds of the arguments.** A piece index outside 0 to the model state's `count`−1, a piece
+whose object has fewer vertices than the slot reads, a feature index outside `Game.features`, a null
+model, a null unit, and a script data handle whose words do not describe its blocks are outside the
+contract; a module need not check them.
 
 ### `FindScript(script, name)`
 
@@ -448,8 +470,9 @@ to (0,0,0) and its `modified` 0; the pieces below the root's first child are res
 top-level pieces only when their `modified` is 0. Then every piece is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
-then adds the visiting piece's delta to each of them. The visiting piece's angles are its `short_14`,
-`short_12` and `short_10` as x, y and z, with the state's `pos` added first for the root; its delta is
+then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
+`short_14`, heading `short_12` and pitch `short_10`, with the state's `pos` added first when it is
+the root; its delta is
 `rot_x + object.box_x`, `rot_y + object.box_y` and `rot_z + object.box_z`. A visit does not change
 `modified`.
 
@@ -461,18 +484,20 @@ The size `CreateObjectState` allocates, as section 4 gives it, without allocatin
 
 A `UnitScript` of 1348 bytes is allocated with `SimAlloc` and stored in the unit's `script`. Its
 fields are written as a new script is: `scale` 30, `table` 0, `statics` 0, `pieces` 0, `activeCount` 0,
-and each of the eight channels' `state` 0. Its other bytes are what the allocation gives them.
+and each of the eight channels' `state` 0. The word at offset 0 is not game state: the reference
+writes a native table pointer there, no slot reads it and no recording compares it, so a module leaves
+it 0. Its other bytes are what the allocation gives them.
 
 ### `SetCob(script, data)`
 
 `script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise:
 
 - `script.checksum` becomes the handle's `checksum`;
-- `script.pieces` becomes a block of `pieceCount * 76` bytes, set to 0;
-- `script.statics` becomes a block of `staticCount * 4` bytes, and its bytes are what the block holds:
-  a fresh block gives zeros, and a block that grows in place keeps its old bytes.
+- `script.pieces` becomes a block of `pieceCount * 76` bytes whose whole extent is 0;
+- `script.statics` becomes a block of `staticCount * 4` bytes holding what the script's statics held
+  before, a byte the old block did not have holding whatever the allocation gives it.
 
-The reference grows the two blocks in place (section 2, "The manifest entry", the kit gap); a module
+The blocks grow in place in the reference (section 2, "The manifest entry", the kit gap); a module
 that only allocates and frees gives the same bytes for a script that had none, and differs for one
 that had them.
 
@@ -508,8 +533,8 @@ The thread run of a channel and an elapsed count, with *c* the channel:
    under the mask 0xfff00000 and whose `waiting` is its index become 0x01000000.
 
 The opcode is the word at `code[pc]`, and the dispatch is on `opcode & 0x100ff000`; the table below
-gives each case. The stack pointer moves down by one when a word is pushed (the word written at the
-new position) and up by one when a word is taken (the word read at the old position); *op1* and *op2*
+gives each case. The stack pointer adds 1 when a word is pushed (the word written at the new
+position) and subtracts 1 when a word is taken (the word read at the old position); *op1* and *op2*
 are the words at `code[pc+1]` and `code[pc+2]`; *a* is the word taken first (the top) and *b* the one
 taken next. All arithmetic is 32-bit and wraps.
 
@@ -560,8 +585,8 @@ taken next. All arithmetic is 32-bit and wraps.
 | 0x10058000 (LOGICAL_OR) | *b* || *a*, as 1 or 0; `pc += 1`. |
 | 0x10059000 (LOGICAL_XOR) | *a* is taken, then the next word, and their bitwise xor is pushed; `pc += 1`. |
 | 0x1005a000 (LOGICAL_NOT) | push 1 when *a* is 0, else 0; `pc += 1`. |
-| 0x10061000 (START) | *op1* is the child's entry offset and *op2* the count: a child thread starts by that index (the thread start of section 4), and when it started, the top *count* words are moved into its `stack[count-1]` down to `stack[0]` (the words taken one by one, so the first pushed becomes `stack[0]`), and its `signal` becomes the parent's; `pc += 3`. |
-| 0x10062000 (START_WAIT) | as START, and then the parent's `waiting` becomes the child's index, its state 0x02800000, `pc += 3`, and the parent stops this call. |
+| 0x10061000 (START) | *op1* is the child's script index and *op2* the count: the child thread starts by that index (the thread start of section 4), and when it started, the top *count* words are moved into its `stack[count-1]` down to `stack[0]` (the words taken one by one, so the first pushed becomes `stack[0]`), and its `signal` becomes the parent's; the child's `sp` stays −1, so it reads its arguments by index; `pc += 3`. When the child cannot start, nothing is taken and nothing is moved. |
+| 0x10062000 (START_WAIT) | as START, and then the parent's `waiting` becomes the child's index (a child that could not start gives −1, which nothing ever wakes), its state 0x02800000, `pc += 3`, and the parent stops this call. |
 | 0x10063000 (SET_ARG) | *op2* words are taken and discarded; `pc += 3`. |
 | 0x10064000 (JUMP) | `pc` becomes *op1*. |
 | 0x10065000 (RETURN) | when the channel's callback is not 0, *a* is taken and AIM_DONE is published with the callback and *a*; otherwise the stack is untouched. Then state 0, `activeCount` subtracts 1, the wake rule of the thread run runs for the channel, and the channel stops this call. |
@@ -585,7 +610,10 @@ the state's `animDirty` 1, and when the piece's `cached` bit is set, the state's
 Setting its visible bit writes nothing when the bit already has that value; a write sets `modified` 0,
 and when the piece is cached, `cacheDrawCount` 0 (but not `animDirty`).
 
-**Unit values**, with *u* the unit the script belongs to and *a*, *b*, *d*, *e* the arguments:
+**Unit values**, with *u* the unit the script belongs to. The read's number and arguments are: for
+GET_UNIT_VALUE the number is *a* and there are no arguments; for GET_UNIT_VALUE_4 the number is *f*
+and the arguments are *e*, *d*, *b*, *a* in that order. In the table, *a* and *b* are the first and
+second arguments.
 
 | Value | Result |
 | --- | --- |
@@ -633,7 +661,10 @@ and *v2* are the unit's position plus each of the piece's first two posed vertic
 | any other | nothing recorded |
 
 As section 2, "Events" says, the kit's entry has no `RecordSimEvent` import, so the module records
-none of these five.
+none of these five. The reference records a publish as an engine call of its own, which the
+recordings show as a `services.SchedPublish` line; a module publishes through `Emit`, which the
+engine records as the same effect, so the effect's kind and fields are what is compared, not the
+import's name (ABI 7.2 and 9.3).
 
 **The attach operation** of an id, a piece *a* and a mode *b*: the unit whose `id` is the 16-bit *id*,
 when it exists, is alive (bit 28 of `flags`) and has no carrier or this unit as its carrier:
@@ -673,25 +704,23 @@ clear.
 
 ### `SaveScriptState(script, bank)`
 
-The bank is sought to item 0, and a saved header record of 0x528 bytes is written: the script's
-`checksum`, the eight channels with their callbacks 0, and `activeCount`. Then the statics,
-`staticCount × 4` bytes. Then, for each piece from 0 to `pieceCount`−1, a `SavedPiece` of 0x6c bytes:
+The bank holds a header record of 0x528 bytes, then the statics (`staticCount × 4` bytes), then for
+each piece from 0 to `pieceCount`−1 a `SavedPiece` of 0x6c bytes. The header holds the script's
+`checksum`, the eight channels with their callbacks 0 and `activeCount`; a saved piece holds
 `visible`, `cached` and `shaded` from the piece's flags, the six arrays, and `translation` and
 `rotation` from the model's pieces. This is an engine slot; the module does not export it.
 
 ### `LoadScriptState(script, bank)`
 
 When the bank's size is not `pieceCount × 0x6c + 0x528 + staticCount × 4`, the result is 0 and nothing
-changes. Otherwise the bank is sought to item 0, a saved header record is read (when the read returns
-fewer bytes than 0x528, the result is 0), and the script's `checksum` must equal the saved one (else
-0). Then the eight channels take the saved ones with their callbacks 0, `activeCount` the saved one,
-the statics are read into the script's statics (a read of fewer bytes than asked gives 0 and leaves
-what was copied), and the pieces are read: each piece becomes `active` 1, its `visible`, `cached` and
-`shaded` are set, the six arrays copied, `translation` and `rotation` set through the model's pieces,
-and `changed` 1. The result is 1. The pieces are read through a buffer of `pieceCount × 0x6c` bytes
-from `SimAllocTagged` with the tag `"Piece States"`, freed on success; a short read of the statics
-returns 0 with nothing allocated, and a short read of the pieces returns 0 with the buffer still
-allocated. This is an engine slot; the module does not export it.
+changes. Otherwise a header read of fewer bytes than 0x528 gives 0, and the script's `checksum` must
+equal the saved one (else 0). Then the eight channels take the saved ones with their callbacks 0 and
+`activeCount` the saved one, the statics take the saved ones (a statics read of fewer bytes than asked
+gives 0 then and there, after the channels and the count were already taken), and the pieces take the
+saved ones: each becomes `active` 1, its `visible`, `cached` and `shaded` are set, the six arrays
+copied, `translation` and `rotation` set through the model's pieces, and `changed` 1. A piece read of
+fewer bytes than asked gives 0. The result is 1. This is an engine slot; the module does not export
+it.
 
 ### `WriteState(writer)`
 
@@ -726,14 +755,15 @@ module does not export it.
   product rounded to the nearest double, the results are *rx* = *x* × C − *z* × S and *rz* = *z* × C +
   *x* × S each a double, and each is rounded to the nearest int, ties to even, with −2147483648 when
   it is outside the int range.
-- **The three-angle rotation of a point**: the point is rotated by the bank (angle 0), then the result's second
-  coordinate and the original z by the pitch (angle 2), then that result's second and the first by the
-  heading (angle 1): each step is the rule above, in that order.
+- **The three-angle rotation of a point** (x, y, z) by the angles bank, heading and pitch: with
+  rotate(p, q, a) the point rotation of p and q by angle a (section 5), the steps are
+  (x, y) = rotate(x, y, bank); (y, z) = rotate(y, z, pitch); and (x, z) = rotate(x, z, heading), each
+  step on the values the one before it left, in that order.
 - **The angle of a vector** (*x*, *z*): the rule is `runtime/vectors/README.md`, "Angle of a
-  vector": (0, 0) gives 0; otherwise atan2(|x|, z) in [0, π], computed as the double-double
-  `internal.h`'s `bx_dd_atan2_nonneg` gives it, rounded to the nearest double with a 64-bit mantissa
-  (`bx_dd_to_x87_double`), multiplied by the double nearest 10430.37835047, rounded to the nearest int
-  ties to even, and negated when x is negative.
+  vector": (0, 0) gives 0; otherwise atan2(|x|, z) in [0, π], computed as the double-double the kit's
+  `runtime/internal.h` gives it (`bx_dd_atan2_nonneg`), rounded to the nearest double with a 64-bit
+  mantissa (`bx_dd_to_x87_double`), multiplied by the double nearest 10430.37835047, rounded to the
+  nearest int ties to even, and negated when x is negative.
 - **hypot and the conversion to int**: `hypot(x, y)` follows `runtime/vectors/README.md`, "hypot"
   (each step rounded to a 64-bit mantissa and then to a double, except the squares). `bx_ftol(x)`:
   the result is 0 when |x| < 1; otherwise the integer part of |x| truncated, its low 32 bits, negated
@@ -753,16 +783,15 @@ module does not export it.
 
 ## 6. Quirks
 
-- **Q1: the query's word for `sp` and its stack.** `QueryScript` addresses the channel's `sp` as
-  the query count and writes its in-values through it: the count starts at −1, each `++` of it is the
-  next `stack` word, so the four values land at `stack[0]` to `stack[3]`, and it is then set to 3.
-  The word it clears is the channel's `callback`, and the answers are read from `stack[0]` to
-  `stack[3]`.
+- **Q1: the query's words.** `QueryScript` counts its in-values in the channel's `sp`: it starts at
+  −1 and each value is written one word further up, so the four values land at `stack[0]` to
+  `stack[3]`, and `sp` is then set to 3. The word it clears is the channel's `callback`, and the
+  answers are read from `stack[0]` to `stack[3]`.
 - **Q2: a piece of −1.** `GetPieceAngles` with *piece* −1 adds the low 16 bits of the model state's
   `count` to the bank, where a piece 0 or more adds its own `short_14`; its pitch and heading are the
   unit's alone. A *piece* below −1 is outside the contract.
-- **Q3: the operations with no effect.** EXPLODE_LEGACY and PLAY_SOUND pop their arguments or not and
-  change nothing; they are the 3.1c operations the engine does not implement.
+- **Q3: the operations with no effect.** EXPLODE_LEGACY takes two words and changes nothing;
+  PLAY_SOUND takes none and changes nothing. They are 3.1c operations this engine does not implement.
 - **Q4: the turn step.** A piece's rotation step in the piece animation is `elapsed × turnSpeed`,
   with no further scaling.
 - **Q5: the sweet spot's pose.** With the flag `units.render-pose-reads` off (the default), the slot
@@ -806,12 +835,12 @@ unless written with `0x`.
 7. **`FindScript`, from `orders-factory`, call at tick 19.** `FindScript(CobScript#1,
    "StartBuilding")` is 17; a name the script data does not hold is −1.
 8. **`GetPieceOffset` and `GetPiecePosition`, from `orders-air`, calls at tick 1025.**
-   `GetPieceOffset(Unit#3, 0)` is (0, 0, 0), because Unit#3's model pieces are all at their object's
-   box and its angles are 0. `GetPiecePosition(Unit#2, 1)` is (45681211, 80821, 21015042), which is
-   Unit#2's pos (41943040, 65536, 16777216) plus the piece's offset (3738171, 15285, 4237826); that
-   offset comes from the parent chain of section 4, with piece 1's own `object` box and `rot` (all
-   `rot` 0) and then piece 0's box, its angles adding Unit#2's heading −32768 to the rotation. The
-   boxes are the node data of `objects3d\ARMAP.3DO` (`orders-air`'s `load model UnitDef#14` line).
+   `GetPieceOffset(Unit#3, 0)` is (0, 0, 0), because Unit#3's root piece has `rot` 0 and its object's
+   box 0. `GetPiecePosition(Unit#2, 1)` is (45681211, 80821, 21015042), which is Unit#2's pos
+   (45613056, 65536, 19922944) plus the piece's offset (68155, 15285, 1092098); that offset comes from
+   the piece-offset rule, with piece 1's own `object` box and `rot` (all `rot` 0) and then piece 0's
+   box, its angles adding Unit#2's heading −32768 to the rotation. The boxes are the node data of
+   `objects3d\ARMAP.3DO` (`orders-air`'s `load model UnitDef#14` line).
 9. **`GetPieceAngles`, from `orders-air`, calls at ticks 1025, 1026 and 1027.** `GetPieceAngles(
    Unit#2, 1)` is (0, 32768, 0), then (0, 32950, 0), then (0, 33132, 0): Unit#2's bank and pitch are
    0 and its heading is −32768 (0x8000); `pieces[1].short_10` and `pieces[1].short_14` are 0, so bank
@@ -850,8 +879,8 @@ through `Apply`), `GetNanoPiecePosition`, `GetAimFromPosition`, `GetSweetSpot`, 
 `UpdateObjectState`, `ObjectStateSize`, `CreateObjectState`, `DeleteScript`, `SaveScriptState`,
 `LoadScriptState`, `WriteState`, the DETACH_PIECE, FREE_STATE and INIT_STATE events, the START form
 whose name matches no script and the one whose thread cannot start, the effect command (and so all five
-sim events), recording `StartScriptWithArgsByIndex`'s failure, and every unit value (4, 7 to 17, 19, 20)
-and every opcode whose effect no recorded thread produces.
+sim events), recording `StartScriptWithArgsByIndex`'s failure, and every unit value but 17 (the write
+of value 5 is recorded, its read is not), and every opcode whose effect no recorded thread produces.
 
 ## 8. Kit version
 
