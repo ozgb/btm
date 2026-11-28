@@ -104,7 +104,7 @@ on the index before mapping.
 #### Terrain
 
 At another size or depth the rule still holds in map pixels: the item's area is the camera's view (cut to the clip rectangle, section 4.6), the position `sx sy` is the map pixel
-at the area's top left corner, the tiles are 32 by 32 map pixels on the lattice, and the byte of a tile is a palette index. A host that
+at the view's top left corner (the area's, when the area is the whole view), the tiles are 32 by 32 map pixels on the lattice, and the byte of a tile is a palette index. A host that
 draws at another scale or in true colour maps every tile byte through the palette of the frame (`palette` of the `frame` line) and scales the
 map pixel rectangle the same way as the area; a host that scrolls smoothly may use fractions of a map pixel, since only whole pixels are judged.
 
@@ -769,15 +769,15 @@ largest grid value 2372, and no tile has a byte 0.
 
 #### Which pixels
 
-Let the item's area be `x0 y0 x1 y1`. For every pixel `x y` of the area (`x0 <= x < x1`, `y0 <= y < y1`):
+Let the item's area be `x0 y0 x1 y1`, and `vx vy` the top left corner of the view of the map on the target (`vx vy` is `x0 y0` when the area is the whole view, which is the case of every stored list; for a cut area see section 7.8, "Terrain"). For every pixel `x y` of the area (`x0 <= x < x1`, `y0 <= y < y1`):
 
-    mx = sx + x - x0
-    my = sy + y - y0
+    mx = sx + x - vx
+    my = sy + y - vy
     pixel(x, y) = tile[ grid[my div 32][mx div 32] ][my mod 32][mx mod 32]
 
 with `div` and `mod` the floor division and remainder on non-negative numbers (`sx`, `sy` are never negative in a stored list and
 a map position is never outside the map: see Unreached). `tile[t][r][c]` is byte `c` of row `r` of tile `t`, and
-`grid[row][column]` the value at that place of the grid. That is the whole rule for an area that is the whole of the camera's view, which is the case of every stored list (for a cut area, `x0 y0` is the view's top left corner and not the area's: section 7.8, "Terrain"): the area is the camera's view of the map, its
+`grid[row][column]` the value at that place of the grid. That is the whole rule for an area that is the whole of the camera's view, which is the case of every stored list (for a cut area `vx vy` is the view's top left corner and not `x0 y0`: section 7.8, "Terrain"): the area is the camera's view of the map, its
 top left corner at the map pixel `sx sy`, and the tiles lie on a 32-pixel lattice of the map, so a partial tile shows at the top and
 at the left when `sx mod 32` or `sy mod 32` is not 0, and at the right and the bottom when the area's size is not a multiple of 32
 past that.
@@ -1528,9 +1528,9 @@ All of this holds to the pixel for the 640 by 480 frame.
 ### 5.4 Terrain
 
 - Every pixel of the area is written, once, with the tile byte of the rule above; no pixel is left, skipped or blended.
-- `sx` and `sy` are the map position of the area's top left corner, as given; the host does not clamp or round them. A host that
-  scrolls by whole pixels shows `sx mod 32` columns of the first tile column and `sy mod 32` rows of the first tile row.
-- The number of tiles across the area is `ceil((x1 - x0 + sx mod 32) / 32)` and down `ceil((y1 - y0 + sy mod 32) / 32)`; it follows from the rule
+- `sx` and `sy` are the map position of the view's top left corner (the area's, when the area is the whole view), as given; the host does not clamp or round them. A host that
+  scrolls by whole pixels hides the first `sx mod 32` columns of the first tile column and the first `sy mod 32` rows of the first tile row of the view (the area's, when the area is the whole view).
+- For an area that is the whole view (every stored list), the number of tiles across the area is `ceil((x1 - x0 + sx mod 32) / 32)` and down `ceil((y1 - y0 + sy mod 32) / 32)`; it follows from the rule
   above and is not a second rule.
 - The item does not change the palette.
 - No host receives an item for the tiles of the map's border or inside: the terrain item stands for all of them
@@ -2007,7 +2007,7 @@ No stored list or frame reaches these (a host must implement them as stated):
 - A language directory: when the game's language is set the game first looks for `Maps-<language>\<name>.TNT` and uses it if it exists. No stored
   scenario has one; a host without a language reads `Maps\<name>.TNT`.
 - An area that is a cut of a larger view (the view partly outside the target's clip rectangle at the time): the item's `sx sy` is the position of the *view's*
-  top left corner in the game, which is then not the top left corner of the logged area. No stored list cuts a terrain item (all are the full `128 32 640 448`), so the result is not judged. A host that follows this rule conforms: at 640 by 480 the view's top left corner is at `128 32` on the screen, so a pixel `(x, y)` of the area shows `mx = sx + x - 128`, `my = sy + y - 32` in the formula of section 4.6 (that formula's `x0 y0` is the view's top left, which is the area's only when the area is the whole view).
+  top left corner in the game, which is then not the top left corner of the logged area. No stored list cuts a terrain item (all are the full `128 32 640 448`), so the result is not judged. A host that follows this rule conforms: at 640 by 480 the view's top left corner is at `128 32` on the screen, so a pixel `(x, y)` of the area shows `mx = sx + x - 128`, `my = sy + y - 32` in the formula of section 4.6 (that formula's `vx vy` is the view's top left, which is `x0 y0` only when the area is the whole view).
 - The `sprite_opaque` item (the picture copied with every pixel, the transparent index included, its origin at `x y` as for a `sprite`) is drawn only
   inside the terrain item's scope and never reaches the log; a host that implements the kind from `docs/display-log.md` can copy every pixel of the
   picture's rectangle (clipped to the area) with no test of the transparent index. No frame judges it.
