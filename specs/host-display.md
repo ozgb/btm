@@ -2002,6 +2002,7 @@ No stored frame or list reaches, so the rules below are stated as the behaviour 
 No stored list or frame reaches these (a host must implement them as stated):
 
 - `sprite_opaque` (every case) and `lens` (every case).
+- A picture entry whose name another entry of the same file also has (the first of them in the file is the one, ignoring case): in the files the stored lists draw from, only three names repeat (two entries each, in the trees file), and no stored list names any of them, so no stored frame judges the rule.
 - A compressed picture with a drawn pixel equal to `transparent` (Q2.9): none of the 409 compressed or layered GAF pictures that stored items name has one.
 - A layer with `blend` not 0 in a `sprite`; layers in `sprite_gray`, `sprite_erase`, `sprite_shadow`, `sprite_lit` and `sprite_blend`
   (the stored layered pictures are only drawn as `sprite`, all layers with `blend` 0 and compressed); a layer with layers of its own.
