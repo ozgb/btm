@@ -28,8 +28,10 @@ pub struct Scratch {
     pub ids: [u16; IDS_LEN],
     pub words: [u32; 64],
     pub big: [u32; BIG_LEN],
+    pub all: [u32; 512],
+    pub list: [u32; 512],
 }
-pub static mut SCRATCH: Scratch = Scratch { ids: [0; IDS_LEN], words: [0; 64], big: [0; BIG_LEN] };
+pub static mut SCRATCH: Scratch = Scratch { ids: [0; IDS_LEN], words: [0; 64], big: [0; BIG_LEN], all: [0; 512], list: [0; 512] };
 
 pub fn scratch() -> &'static mut Scratch {
     unsafe { &mut *core::ptr::addr_of_mut!(SCRATCH) }
@@ -60,6 +62,12 @@ pub fn clear_scratch() {
     i = 0;
     while i < BIG_LEN {
         s.big[i] = 0;
+        i += 1;
+    }
+    i = 0;
+    while i < 512 {
+        s.all[i] = 0;
+        s.list[i] = 0;
         i += 1;
     }
 }
@@ -785,9 +793,9 @@ pub fn repairable(u: u32, v: u32) -> bool {
 
 /// The repairable list (r) of U.
 pub fn repairable_list(u: u32, rad: i32, out: &mut [u32; 512]) -> usize {
-    let mut all = [0u32; 512];
+    let all = &mut scratch().all;
     let up = u + U_POS;
-    let n = units_in_range(up, rad, &mut all);
+    let n = units_in_range(up, rad, all);
     let mut k = 0;
     let mut i = 0;
     while i < n {
@@ -802,8 +810,8 @@ pub fn repairable_list(u: u32, rad: i32, out: &mut [u32; 512]) -> usize {
 
 /// The ground allies (r) of U.
 pub fn ground_allies(u: u32, rad: i32, out: &mut [u32; 512]) -> usize {
-    let mut all = [0u32; 512];
-    let n = units_in_range(u + U_POS, rad, &mut all);
+    let all = &mut scratch().all;
+    let n = units_in_range(u + U_POS, rad, all);
     let up = unit_player(u);
     let ui = player_index(up);
     let mut k = 0;

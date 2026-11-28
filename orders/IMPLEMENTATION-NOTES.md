@@ -59,3 +59,15 @@ Other notes:
   depends on it).
 - A freed order is written after its end (`state` after a result 5), as the spec's frame says; the
   replayer ignores freed blocks.
+
+## Review response
+
+5. req5 (after the review): `equal` on all eight recordings.
+
+- Finding 1 (stack overflow, bug): fixed. The 512-word lists (`list`, `all`) now live in `SCRATCH`
+  (`all`, `list`), zeroed with the rest; the largest stack frame in the module is 192 bytes (stack is 4096).
+- Finding 2 (second-call clamp to `BIG_LEN` = 1024): kept. The block holds fewer than 1024 visible units or
+  factories, so `n > 1024` is unreachable; the clamp only avoids a write outside the buffer.
+- Findings 3 to 5 (fuel spent on `hyp`/`head` before the state match, duplicated helpers, bare kind
+  literals, unused imports): not changed. They do not alter behaviour; budgets are `not_judged`.
+  Deliberately left to avoid risk to the recorded paths.
