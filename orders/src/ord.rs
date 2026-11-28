@@ -22,16 +22,14 @@ impl Run {
 // ---- scratch space in the module's window ----
 
 pub const IDS_LEN: usize = 256;
-pub const BIG_LEN: usize = 1024;
+pub const BIG_LEN: usize = 5001;
 #[repr(C)]
 pub struct Scratch {
     pub ids: [u16; IDS_LEN],
     pub words: [u32; 64],
     pub big: [u32; BIG_LEN],
-    pub all: [u32; 512],
-    pub list: [u32; 512],
 }
-pub static mut SCRATCH: Scratch = Scratch { ids: [0; IDS_LEN], words: [0; 64], big: [0; BIG_LEN], all: [0; 512], list: [0; 512] };
+pub static mut SCRATCH: Scratch = Scratch { ids: [0; IDS_LEN], words: [0; 64], big: [0; BIG_LEN] };
 
 pub fn scratch() -> &'static mut Scratch {
     unsafe { &mut *core::ptr::addr_of_mut!(SCRATCH) }
@@ -724,7 +722,7 @@ pub fn climb(r: &Run) {
 // ---- unit lists from imports ----
 
 /// The units in range (P, rad): their records, appended to `out`; returns the count.
-pub fn units_in_range(p: u32, rad: i32, out: &mut [u32; 512]) -> usize {
+pub fn units_in_range(p: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
     let mut n = 0usize;
     let mut skip = 0i32;
     let ids = scratch().ids.as_ptr() as u32;
@@ -733,7 +731,7 @@ pub fn units_in_range(p: u32, rad: i32, out: &mut [u32; 512]) -> usize {
         let g = if got < 0 { 0 } else if got > 256 { 256 } else { got } as usize;
         let mut i = 0;
         while i < g {
-            if n < 512 {
+            if n < BIG_LEN {
                 out[n] = g_units().wrapping_add(UNIT_SIZE.wrapping_mul(scratch().ids[i] as u32));
                 n += 1;
             }
@@ -771,15 +769,14 @@ pub fn repairable(u: u32, v: u32) -> bool {
 }
 
 /// The repairable list (r) of U.
-pub fn repairable_list(u: u32, rad: i32, out: &mut [u32; 512]) -> usize {
-    let all = &mut scratch().all;
+pub fn repairable_list(u: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
     let up = u + U_POS;
-    let n = units_in_range(up, rad, all);
+    let n = units_in_range(up, rad, out);
     let mut k = 0;
     let mut i = 0;
     while i < n {
-        if repairable(u, all[i]) {
-            out[k] = all[i];
+        if repairable(u, out[i]) {
+            out[k] = out[i];
             k += 1;
         }
         i += 1;
@@ -788,15 +785,14 @@ pub fn repairable_list(u: u32, rad: i32, out: &mut [u32; 512]) -> usize {
 }
 
 /// The ground allies (r) of U.
-pub fn ground_allies(u: u32, rad: i32, out: &mut [u32; 512]) -> usize {
-    let all = &mut scratch().all;
-    let n = units_in_range(u + U_POS, rad, all);
+pub fn ground_allies(u: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
+    let n = units_in_range(u + U_POS, rad, out);
     let up = unit_player(u);
     let ui = player_index(up);
     let mut k = 0;
     let mut i = 0;
     while i < n {
-        let v = all[i];
+        let v = out[i];
         let vp = unit_player(v);
         if allied(vp, ui) && !has(def_flags1(unit_def(v)), 0x800) && v != u {
             out[k] = v;

@@ -91,3 +91,11 @@ Other notes:
 - Finding 1 (list caps): kept, as in the second review; the 32768-byte window cannot hold lists of 5001 entries, and the recordings stay far below 512.
 - Finding 2 (kind literals): kept. Section 4 lists the kinds by index of the table, and the run dispatch is by that index; the literals match the recordings' table. A table with other indices is not handled by name. Untested beyond the recordings.
 - Finding 3 (aliasing in `scratch()`): kept; the fields are disjoint. Finding 5/6 (fuel): budgets are `not_judged`. Findings 7/8 (dead code, duplicates): left to avoid risk to the recorded paths.
+
+## Spec change: list sizes
+
+8. req8: `equal` on all eight recordings. The spec's new "List sizes" bullet removes the caps. The 512-word
+   `all`/`list` buffers are gone; one 5001-word pool (`SCRATCH.big`) holds the units in range (filtered in place for the
+   repairable and ground-ally lists) and the second-call buffers of the enemy and pad queries (never live together),
+   with capacity up to the 5000-unit cap. The scratch is still zeroed at the end of the outermost slot call.
+   The earlier "list caps kept" answers in the reviews are superseded.
