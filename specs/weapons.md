@@ -93,7 +93,7 @@ exactly (ABI 9.1). In full:
   | `network.SendWeaponFire` | `[block, block, block, block, block] -> void` | announcing a shot in a network game |
   | `network.SendWeaponFireAt` | `[int, block, block] -> void` | announcing a spawned projectile in a network game |
   | `network.SendProjectileDetonated` | `[block, block] -> void` | announcing an intercepted projectile in a network game |
-  | `network.SendScriptCallByName` | `[block, linear, int, int, int, int, int, int] -> int` | telling the other machines which aim script started |
+  | `network.SendScriptCallByName` | `[block, linear, int, int, int, int, int] -> int` | telling the other machines which aim script started |
   | `scripts.QueryScript` | `[block, linear, linear, linear, linear, linear] -> int` | asking a unit's script for the piece a weapon fires from |
   | `scripts.GetPieceOffset` | `[block, int, linear] -> void` | the offset of that piece from the unit |
   | `scripts.GetPiecePosition` | `[block, int, linear] -> void` | the position of a piece, for the explosions an explode opcode adds |
@@ -114,8 +114,8 @@ exactly (ABI 9.1). In full:
   through the import of the same argument list (`docs/module-abi.md`, "Routes in the recordings").
 
 - Hooks: the header names `VeterancyLevel` on `Apply`'s WEAPONS_DAMAGE, `UpdateProjectiles` and
-  `UpdateUnitWeapons`, `WeaponSlotsForOrder` on WEAPONS_CLAIM and `WeaponSpread` on
-  `UpdateUnitWeapons`. This module raises no hook: the kit defines no hook interface for a module,
+  `UpdateUnitWeapons`, `ProjectileExpired` and `VeterancyLevel` on `UpdateProjectiles`, and
+  `WeaponSlotsForOrder` on WEAPONS_CLAIM and `WeaponSpread` on `UpdateUnitWeapons`. This module raises no hook: the kit defines no hook interface for a module,
   and the gate's treatment of a hook is not defined (the kit's gap, section 7).
 
 ### Arguments outside the block
@@ -147,8 +147,9 @@ order, and this section gives only when this module records it.
   attacker's player and the victim's (`Apply` of DAMAGE and REMOTE_DAMAGE).
 - `SIM_EVENT_BUILD_MENU_UPDATE`: a stockpile weapon fires and its stockpile drops by one
   (`UpdateUnitWeapons`).
-- `SIM_EVENT_SMOKE`: an explosion effect is added over water above sea level, with its last argument
-  0 (`Apply` of DETONATE and AREA_DAMAGE, `UpdateExplosions`, and `UpdateProjectiles`).
+- `SIM_EVENT_SMOKE`: an explosion effect is added with its last argument 0 and the high 16 bits of
+  its position's *y* above sea level (`Apply` of DETONATE and AREA_DAMAGE, `UpdateExplosions`, and
+  `UpdateProjectiles`).
 - `SIM_EVENT_WHITE_SMOKE`: a detonation has the end-smoke property and is not the water case, a
   ballistic projectile with a lifetime expires without exploding, and a projectile with `smokeTrail`
   smokes on its interval (`Apply` of DETONATE and AREA_DAMAGE, and `UpdateProjectiles`).
@@ -172,14 +173,17 @@ copy.
   `speed`, `range`, `spawnTick`, `time`, `nextSmokeTick`, `targetUnit` (a unit index, and the
   `targetUnitPtr` view of it), `attacker`, `field_56` (and the `interceptedProjectile` view of it),
   `cellX`, `cellZ`, `radius`, `active`, `piece`, `propellerSpin`, `owner`, `compactIndex` and
-  `flags` (with the bits `b0`, `dead`, `b2` and `state`). A dead projectile (`dead` set) stays in the
-  table until the next compaction that reaches it.
+  `flags`, whose bits are `b0` at bit 0, `dead` at bit 1, `b2` at bits 2 and 3 and `state` at bits 4
+  and 5 (`layout.json`). Its `angles` are an `Angles16`: `bank`, `heading` and `pitch`, each an
+  unsigned 16-bit word. A dead projectile (`dead` set) stays in the table until the next compaction
+  that reaches it.
 - **The explosion and debris table**: `Game.count_1491b` (int) and `Game.debris`, 300 `Debris`
   records of 84 bytes. The first `count` entries are used. A `Debris` holds `obj` (a `Ref` to a
-  `DebrisPiece`), two animation cursors `ref1` and `ref2` (`Handle`s), `pos`, `size`, `vel`, `spin`,
+  `DebrisPiece`), two animation cursors `ref1` and `ref2` (12-byte `Handle` records of frame index,
+  ticks left, kind and animation, which the GAF services write), `pos`, `size`, `vel`, `spin`,
   `angle_x`, `angle_y`, `angle_z` and `flags` (bit 0 is `flag`).
 - **The debris piece pool**: `Game.slots`, 300 `DebrisPiece` records of 52 bytes; `Game.vertices`
-  (300 arrays of eight `Vec3`) and `Game.frames` (300 arrays of six `PieceFrame`, which is a `Face`).
+  (300 arrays of eight `Vec3`) and `Game.frames` (300 arrays of six `PieceFrame` faces).
   The engine sets the pool up at load (`DebrisPiece.state` −1 means free, `vertexCount` 8,
   `faceCount` 6, `firstFace` −1, `name` `"explodepiece"`, `verts` and `faces` into
   `Game.vertices` and `Game.frames`, every face's `flags` bit 0, `color` 200, `nverts` 4 and the
@@ -374,8 +378,10 @@ set regardless.
 Given a weapon's definition and a centre (a `Vec3`), the radius is `areaOfEffect ÷ 2` (unsigned 16-bit),
 *r* = radius ÷ 16 + 1, and the cell range is *x* from `centre.x.whole ÷ 16 − r` to that plus `2r` and
 *z* likewise, clamped to 0 and `Game.width` and `Game.height`; the loop visits *x* below the upper
-bound and *z* likewise. The rule keeps a list of at most 20 units and a list of at most 64 cells, each
-one added once, in the order it is met.
+bound and *z* likewise. For each row *z*, `los_radar.GetMapCell(x0, z)` is called once, and the cells
+from *x0* are taken by stepping the pointer it returned; a row whose cell is null is skipped. The rule
+keeps a list of at most 20 units and a list of at most 64 cells, each one added once, in the order it
+is met.
 
 For each cell, in *z* then *x* order, for the cell's `unit` and then its `unit2` (each a unit index,
 0 being none):
@@ -390,13 +396,13 @@ For each cell, in *z* then *x* order, for the cell's `unit` and then its `unit2`
   equals the unit's `playerIndex`, else to the enemy total.
 
 For the cell's features, when the weapon does not have bit 14 of `flags` set: a cell whose `feature`
-is 0xfffe is first replaced by its origin cell (the cell at its `offsetX` and `offsetY` back); a feature
-number 0xfffb or above is skipped. The distance from the centre to the feature is, when the cell's
-`flags` bit 0 is set, the length of the centre minus `Game.spots[cell.spot].pos`; otherwise
-`features.GetFootprintCentre` of the cell's coordinates and the feature, and the length of the gap to
-the centre it writes. A distance below the radius adds the origin cell to the list (once) and publishes
-the features' DAMAGE (kind 34) with the origin cell's *x* and *z* and the weapon's index in
-`Game.weapons`.
+is 0xfffe is first replaced by its origin cell, read with `los_radar.GetMapCell` at (*x* − its
+`offsetX`, *z* − its `offsetY`); a `feature` of 0xfffb or above is skipped. The distance from the
+centre to the feature is, when the visited cell's `flags` bit 0 is set, the length of the centre minus
+`Game.spots[cell.spot].pos`; otherwise `features.GetFootprintCentre` of the visited cell's coordinates
+and the feature, and the length of the gap to the centre it writes. A distance below the radius adds
+the origin cell to the list (once) and publishes the features' DAMAGE (kind 34) with the origin cell's
+*x* and *z* and the weapon's index in `Game.weapons`.
 
 When the weapon has `interceptor` set, every projectile in the table that has its `dead` bit clear and
 is not this weapon, and whose squared distance from its position to the centre (each difference taken in
@@ -435,9 +441,9 @@ Given a projectile *p* and its weapon, at its position:
 3. `p.radius` becomes `(cell.high + cell.low) ÷ 2`.
 4. When the cell's `unit` is not 0: the unit whose index it is detonates *p* with itself when its
    `playerIndex` differs from the projectile's owner and the projectile's *y* is below
-   `unit.def.modelMaxY + unit.pos.y`; the rule then ends.
+   `unit.def.modelMaxY + unit.pos.y`; when it does, the rule ends, and otherwise the rule goes on.
 5. When the cell's `unit2` is not 0: likewise when the *y* is from `modelMinY + pos.y` to
-   `modelMaxY + pos.y` inclusive; the rule then ends.
+   `modelMaxY + pos.y` inclusive; a detonation ends the rule.
 6. When the weapon's `flags` has bit 14 set (`unitsOnly`), the rule ends.
 7. Features: *cx* = the whole *x* ÷ 16 and *cz* = the whole *z* ÷ 16, both as signed 16-bit. The cell's
    `feature` *f* is resolved: *f* below 0xfffb is `Game.features[f]` when *f* is below
@@ -467,7 +473,7 @@ weapon, and no scenario reaches one (#25).
 
 | Kind | What happens | Outcome |
 | --- | --- | --- |
-| DAMAGE 256 | the damage rule, on the unit as victim, with `source` as the attacker's offset, `amount`, `damageKind` and `direction` as the 16-bit direction, then the announcement | 1 |
+| DAMAGE 256 | the damage rule, on the unit as victim, with `source` as the attacker's offset, `amount`, `damageKind` and the heading byte the high byte of `direction`, then the announcement | 1 |
 | REMOTE_DAMAGE 257 | the damage rule's application alone, with the victim, the attacker, the amount as unsigned 16, the heading byte the direction's high byte and the damage kind, so no armour and no announcement | 1 |
 | DETONATE 258 | `selfDestruct` selects the unit definition's `selfdestructas` when 1 and `explodeas` when 0; when the weapon is not null, a detonation at the unit's position with the unit's `playerIndex` as the owner, no attacker and no unit hit | 1 |
 | RELEASE 259 | for the slots named (one, or 0 to 2 when `weapon` is 3): when the slot has a weapon and is not released, it becomes released and targeting's CLEAR (kind 98) is published with the unit and the slot | 1 |
@@ -497,7 +503,9 @@ network game (`Game.flags_2a44` bit 0).
 **The weapon piece's position** (`u`, *w*): `scripts.QueryScript(u.script, one of "QueryPrimary",
 "QuerySecondary", "QueryTertiary" by *w*, &piece, null, null, null)`, its result ignored, gives the
 piece *p* (the out value; the recording shows it in `o arg0`); then `scripts.GetPieceOffset(u, p, &o)`
-and the position is `u.pos + o`. When a piece index is given the query is not made.
+and the position is `u.pos + o`. When a piece index is given the query is not made. A slot index of
+3 — no slot's weapon matches — is outside the contract: the query would name a fourth script, which
+does not exist.
 
 **An explode opcode** (EXPLODE_PIECE): given `piece` and `flags`:
 
@@ -507,20 +515,21 @@ and the position is `u.pos + o`. When a piece index is given the query is not ma
   flags: bit 0 is the opcode's 0x10; bit 1 is 0x8; bit 3 is 0x4; bit 5 is 0x2 when the opcode has 0x1
   set, and when it does not, bits 2 and 5 are 0 and bit 4 is 0x2 (bits 6 to 31 zero); `scale` is 1
   when the opcode has 0x1 set and 0 otherwise; `ticks` 900; `vel_x` = `(20 − r4) << 14`, `vel_y` =
-  `r5 << 16`, `vel_z` = `(20 − r6) << 14`; `angVelX`, `angVelY` and `angVelZ` are the first three draws;
-  then a piece explosion at the unit (below).
+  `r5 << 16`, `vel_z` = `(20 − r6) << 14`; of the angular speeds, `angVelZ` is the first draw,
+  `angVelX` the second and `angVelY` the third; then a piece explosion at the unit (below).
 - When `flags` has any of bits 8 to 13 set, the unit's piece position is read once
   (`scripts.GetPiecePosition(u, piece, &v)`) and, for each of bits 0x100, 0x200, 0x400, 0x800, 0x1000
   and 0x2000 in that order that is set, an explosion effect is added at that position with
   `Game.sources[0]` to `[5]`, index 2 and a last argument of 0.
 
-**A piece explosion**: the piece is detaching, and its model's piece record is read (the model state's
-records of 54 bytes, the first at byte 0x22). DETACH_PIECE is published with the piece and `pose` 1
-(with every quirk flag off). When `bits` bit 2 is set the piece shatters into debris (below). Otherwise
-a free exploded piece slot is taken (the first of the 100 whose block is null); with none the rule ends.
-The block is allocated from the debris cache (below) at `vertexCount × 12 + 0x66` bytes; with no room
-the rule ends. The block's first 0x30 bytes are the exploded piece and its record at 0x30, copied from
-the model's piece record, its `verts` word pointing at the block's 0x36, and the record's `pos` moved by
+**A piece explosion**: the piece is detaching, and its model's piece record is read — the entry of the
+unit's model state (`ModelState.pieces`, 54-byte `ModelPiece` records) at the piece's index. DETACH_PIECE
+is published with the piece and `pose` 1 (with every quirk flag off). When `bits` bit 2 is set the
+piece shatters into debris (below). Otherwise a free exploded piece slot is taken (the first of the 100
+whose block is null); with none the rule ends. The block is allocated from the debris cache (below) at
+`vertexCount × 12 + 102` bytes (the 48-byte exploded piece, its 54-byte piece record and the vertices);
+with no room the rule ends. The exploded piece is copied into the block, followed by its piece record,
+copied from the model's, whose `verts` word points at the vertices after it and whose `pos` is moved by
 the unit's position.
 
 **Shattering a piece into debris** (a piece explosion whose `bits` bit 2 is set): with the model's
@@ -537,15 +546,16 @@ bit 0 of its `flags` clear and is not the description's `firstFace`, while the d
   `(0x50 − draw) << 9`, the *y* one plus `Game.gravity × 30`; then three draws `RandomInt(0x640)` for
   `spin.x`, `spin.y` and `spin.z`, each giving `800 − draw`. `angle_x`, `angle_y`, `angle_z` become 0
   and `ref1.src` and `ref2.src` null.
-- The pool piece's eight vertices: vertices 0 to 3 are the model's vertices at the face's four indices,
-  and 4 to 7 are the same in reverse order. Their 16-bit values are converted to single precision by
+- The pool piece's eight vertices: vertices 0 to 3 are the model piece's vertices (`ModelPiece`'s
+  `object`, an `Object3D`, with its `verts`) at the face's four indices, and 4 to 7 are the same in
+  reverse order. Their 16-bit values are converted to single precision by
   multiplying by the double 1.5259021893143654e-05 and rounding to nearest single. With *a*, *b*, *c*
   the first three vertices, *n* is the normalised cross product of (*c* − *b*) and (*a* − *b*), each
   component computed in double and rounded to single (section 5).
 - Two draws of `RandomInt(200)`: the first adds `draw ×` the truncation of `n.x × 512` to 16 bits as
   signed to `vel.x`, the second subtracts the same of `n.z × 512` from `vel.z`. Then vertices 4 to 7 lose
-  `truncate(n × 65535) × scale` per axis. The eight vertices are centred on their mean, each axis's sum
-  divided by 8 truncating.
+  `truncate(n × 65535) ×` the exploded piece's `scale` per axis. The eight vertices are centred on
+  their mean, each axis's sum divided by 8 truncating.
 - Each of the six pool faces copies the model face's `tex`, `flags` and `color`; a face whose flags have
   bit 0 clear, bit 1 set and bit 2 set takes `services.GetGafFrame(tex.src, u.player.info.color)` as its
   `tex.pic` and loses bit 1.
@@ -564,13 +574,12 @@ becomes it; otherwise the whole total is taken, the cursor becomes the start plu
 `first` when that reaches the end), and the block's size is the total. The start's owner becomes the
 slot and its size the size; the slot becomes the start plus 8; the allocation succeeds.
 
-**Compacting the projectile table**: with *count* the current count, *dest* null and two arrays, walk
-the entries from 0: each entry's `compactIndex` becomes its index; a dead entry lowers *count* and, when
-*dest* is null, makes *dest* this entry; a live entry, when *dest* is not null, is copied to *dest* (with
-`Game.tracked` following when it pointed at the entry), the pair (dest's index, the entry's
-`interceptedProjectile`'s index) is remembered when the entry has one, and *dest* advances. Then, for
-each remembered pair, the entry at the first index's `interceptedProjectile` becomes the first entry of
-the table below the new count whose `compactIndex` is the second index. The count becomes *count*.
+**Compacting the projectile table**: every entry's `compactIndex` becomes its index, and the live
+entries are packed from index 0 in their order — a dead entry is dropped and the live entries after it
+move down, with `Game.tracked` following the entry it pointed at. A live entry that moves and names an
+`interceptedProjectile` remembers its old index and that target's old index; after the packing, the
+entry at the first index names the first entry below the new count whose `compactIndex` is the second
+index. The count becomes the number of live entries.
 
 ### `UpdateProjectiles()`
 
@@ -583,7 +592,8 @@ adds is not stepped by that pass. Each entry *p*, with *type* = its weapon and i
   weapon is *type* (index 3 when none); `active` drops by one and `spawnTick` rises by `burstRate`; a
   projectile is allocated and, when one was, it becomes a copy of *p* with `spawnTick` the
   current tick, `active` 0 and `time` the current tick plus `lifetime` when that is not 0, else
-  `(range + 0x100000) ÷ speed` (unsigned) added to the tick; `time` gains `RandomInt(lifeRand) − (lifeRand >> 1)`
+  `(the projectile's range + 0x100000) ÷ its speed` (unsigned) added to the tick; `time` gains
+  `RandomInt(lifeRand) − (lifeRand >> 1)`
   when `lifeRand` is not 0; a `soundTrigger` weapon records `SIM_EVENT_SOUND_AT` with its `sound` and
   *p*'s position; and a `spread` weapon draws `RandomInt(spread)` and sets *p*'s direction from the
   angle `draw + (heading − spread ÷ 2)`, its *x* and *z* the negative sine and cosine of that angle at
@@ -593,10 +603,11 @@ adds is not stepped by that pass. Each entry *p*, with *type* = its weapon and i
 - A `propeller` weapon adds 0x400 to `propellerSpin`.
 - **A `selfProp` weapon**: when `time` is above the tick: a `waterWeapon` at or above sea level
   (`positionWords.yWhole`) loses `Game.gravity` from `direction.y` and its pitch becomes 0; otherwise its
-  speed rises by `acceleration` toward `type.speed` (not above it), and when it seeks (`twoPhase` with
-  its `state` bit above 0, or `guidance`) its aim point is taken (below) and it is turned toward it
-  (below); a turn of 0 detonates it with no unit; then its direction is recomputed from its heading and
-  pitch with its speed. When `time` is not above the tick: a `burnBlow` weapon detonates; otherwise it
+  speed rises by `acceleration` toward `type.speed` (not above it), and when it seeks — a `twoPhase`
+  weapon whose `state` bits are above 0, or any other weapon with `guidance` — its aim point is taken
+  (below) and it is turned toward it (below); a turn of 0 detonates it with no unit, and otherwise its
+  direction is recomputed from its heading and pitch with its speed. When `time` is not above the tick:
+  a `burnBlow` weapon detonates and does not move; otherwise it
   loses gravity from `direction.y` and, for a `twoPhase` weapon whose `state` bit is 0, its `time`
   becomes the tick plus `flightTime`, its `state` bit rises by one, and a weapon without `tracks` loses
   its `interceptedProjectile` and its target unit. Then its position gains its direction, and the
@@ -659,7 +670,8 @@ position.
 **The exploded pieces**: for each of the 100 slots in order, a slot whose block is not null is updated
 (below) and becomes null when the update returns 0.
 
-**The debris entries**: for each entry below `Game.count_1491b`, in order:
+**The debris entries**: the loop compares its index with `Game.count_1491b` as it stands at each step,
+so an entry that a landing in the same pass adds is visited too; entries are visited in order:
 
 - A debris piece (`obj` not null): its position gains its `size` and then its `vel` per axis; its
   `vel.y` loses `Game.gravity`; its `angle_x`, `angle_y` and `angle_z` gain its `spin` per axis
@@ -669,7 +681,8 @@ position.
   becomes `−(vel.y ÷ 2)` (truncating division, then negation), and when the high 16 bits of `vel.y`
   (signed) are at or below 0 the piece ends: with `flag` set an explosion effect is added at its
   position with `Game.src3`, index 0 and a last argument of 0, and its pool piece's `state` becomes 0xff and `obj`
-  becomes null. When neither height test holds: with `flag` set and `mission.GetMissionParams`'s
+  becomes null. When the first condition does not hold (the whole *y* is not above
+  `seaLevel << 16` and *r* is below sea level): with `flag` set and `mission.GetMissionParams`'s
   `noSeaLevelTrigger` clear, an explosion effect is added at its position with `Game.src2` when
   `lavaWorld` is set and `Game.src1` otherwise, index −1 and a last argument of 1; and the piece ends as above
   (`state` 0xff, `obj` null).
@@ -695,25 +708,26 @@ with the exploded piece's bit 3 set `vel_y` loses gravity; the update returns 1.
 
 For each slot *w* from 0 to 2, in order:
 
-1. A slot without a weapon (value 2 of its flags clear) is skipped.
+1. A slot without a weapon (bit 1 of its flags clear) is skipped.
 2. `reloadTimer` drops by one when it is above 0.
 3. `targeting.GetWeaponTargetPos(u, &pos, w)` gives the position to aim at; when it returns 0 the slot's
    bit 0 is cleared and the slot is done.
 4. A slot whose weapon names no handler is done.
 5. **A turret weapon** with its bit 0 clear: the aim angles are computed — a `ballistic` weapon's from
-   `scripts.GetAimFromPosition(u, &aim, w)`, the differences to *pos*, `heading` and the launch angle
-   rule (below); a `lineOfSight` weapon's by `scripts.GetAimFromPosition` and `heading` for both angles
-   (below); any other turret weapon has no aim. With aim angles, the
-   slot's `firePitch` and `fireHeading` become them, the aim callback's done word becomes 0,
+   `scripts.GetAimFromPosition(u, &aim, w)` and the differences to *pos*: the heading is `heading`
+   minus `u.heading` and the pitch the launch angle rule of the raw differences; a `lineOfSight`
+   weapon's as the line-of-sight handler computes them (below): the heading is `heading` of the
+   differences minus `u.heading`, and the pitch is `heading` of minus *dy*'s whole part and of the
+   truncated `distance(dx, dz)` cut to 16 bits; any other turret weapon has no aim. With aim angles,
+   the slot's `firePitch` and `fireHeading` become them, the aim callback's done word becomes 0,
    START_SCRIPT AIM_PRIMARY + *w* is published with the callback's offset, update 0 and two arguments
-   (the heading and the pitch), `network.SendScriptCallByName` is called with the unit, the aim script's
-   name (`"AimPrimary"`, `"AimSecondary"`, `"AimTertiary"`), 2, the heading, the pitch and three zeros,
-   and the slot's bit 0 is set.
-6. **Any other weapon** with `vLaunch` set, a stockpile weapon with stock or a weapon without
-   `stockpile`, and its bit 0 clear: the aim callback's done word becomes 0, START_SCRIPT AIM_PRIMARY +
-   *w* is published with the callback's offset, update 0 and two zero arguments, and
-   `network.SendScriptCallByName` is called with the same script's name and four zeros after the 2; the
-   slot's bit 0 is set.
+   (the heading and the pitch), `network.SendScriptCallByName` is called with the unit, the aim
+   script's name (`"AimPrimary"`, `"AimSecondary"`, `"AimTertiary"`), the count 2, the heading, the
+   pitch and two zeros, and the slot's bit 0 is set.
+6. **Any other weapon** with `vLaunch` set, with a non-zero stockpile when it has `stockpile`, and its
+   bit 0 clear: the aim callback's done word becomes 0, START_SCRIPT AIM_PRIMARY + *w* is published
+   with the callback's offset, update 0 and two zero arguments, and `network.SendScriptCallByName` is
+   called with the same script's name, the count 2 and four zeros; the slot's bit 0 is set.
 7. A `reloadTimer` still above 0 ends this slot.
 8. `WeaponCanReachPos(u, &u.pos, &pos, w)` (below): when it returns 0, OUT_OF_REACH is published on the
    unit and the slot ends. When it returns 1: the shot is affordable — for a `stockpile` weapon, a
@@ -782,7 +796,8 @@ tolerance is the weapon's `pitchTolerance` when that is not 0, else the toleranc
 the absolute 16-bit `slot.fireHeading − heading` is at most the heading tolerance and the absolute 16-bit
 `slot.firePitch − pitch` is at most the pitch tolerance.
 
-**The launch angle rule** (*dx*, *height*, *dz*, *speed*, *angle*): with *gravity* = `Game.gravity`,
+**The launch angle rule** (*dx*, *height*, *dz*, *speed*, *angle*), the differences and the height the
+raw signed 32-bit values: with *gravity* = `Game.gravity`,
 *horizontal* = `distance(dx, dz)` (a double), *square* = *horizontal*², *gravityHeight* = *gravity* ×
 *height*, *heightSquare* = *height*², *speedSquare* = *speed*² and *sumSquare* = *heightSquare* +
 *square*:
@@ -805,7 +820,8 @@ slot's weapon, the muzzle, the target position as the aim point, the tick and th
 and the pitch is `heading` of minus *dy*'s whole part and of the truncated `distance(dx, dz)` cut to
 16 bits; the speed is `startSpeed`, else `speed`
 when `acceleration` is 0, else 0; the direction is recomputed from the heading and pitch with that
-speed; `time` is `(weapon.range << 16) ÷ speed + tick` when `speed` is not 0 and `noAutoRange` is clear,
+speed; `time` is `(the weapon's range << 16) ÷ its speed + tick` when that speed is not 0 and
+`noAutoRange` is clear,
 else the tick plus `lifetime`; the target unit becomes the target; `active` the weapon's `burst`;
 START_SCRIPT FIRE_PRIMARY + *w* is published with no callback and update 0 (the fire script); the
 heading difference `u.weapons[w].fireHeading − u.heading` gives two arguments
@@ -816,8 +832,8 @@ created and the handler returns 0.
 **The vertical-launch projectile**: a free entry is allocated (else 0). The created projectile rule runs
 with the slot's weapon, the muzzle, the target position as the aim point, the tick and the unit; then
 its heading 0, its pitch 0x4000 and its aim callback's done word 0. The speed is selected as the
-line-of-sight one's; the direction becomes zero; `time` is `(range << 16) ÷ speed + tick` when `speed`
-is not 0 and `noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target;
+line-of-sight one's; the direction becomes zero; `time` is `(the weapon's range << 16) ÷ its speed +
+tick` when that speed is not 0 and `noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target;
 `interceptedProjectile` becomes the projectile to intercept (or null); `active` the weapon's `burst`;
 then the fire script and the recoil script as the line-of-sight one starts them; and a `startSmoke`
 weapon records `SIM_EVENT_WEAPON_SMOKE` at the muzzle with list 9.
@@ -855,8 +871,8 @@ where the squared distance is the sum of the high 32 bits of the squared *x* and
 Without `waterWeapon`: 0 when the shooter's whole *y* plus its `modelMaxYHigh` is at or below sea level,
 0 when the target's is, 0 when the weapon is `toAirWeapon` and the target's `flags` bits 0 and 1 are not
 2; for a `ballistic` weapon, 0 when the launch angle rule, of the differences (the shooter's position
-minus the target's, with the whole parts of *y*) and the weapon's speed and pitch, gives 0x8000;
-otherwise 1 when the squared distance is at most
+minus the target's, raw) and the weapon's speed and pitch, gives 0x8000; otherwise 1 when the squared
+distance is at most
 `range²`, else 0.
 
 ### `FindTargetableProjectile(u, w)`
@@ -898,8 +914,8 @@ Otherwise 1.
 ## 5. Exactness
 
 - **Random draws:** every draw is `services.RandomInt`, on the `rng.seed` generator of ABI section 9.3,
-  in the order section 4 gives. The draws of the explode opcode are six then two; a shattered piece's
-  are four then three then two; a spread shot's are one for the heading and one for the pitch when the
+  in the order section 4 gives. The explode opcode draws six; a shattered piece's debris entry draws
+  three, then three, then two; a spread shot's are one for the heading and one for the pitch when the
   spread is not 0; a `lifeRand` and a `spread` draw are made for a burst projectile's copy only when the
   copy was allocated and the weapon has them. A bound below 2 gives 0 and leaves the generator alone.
   Every value is a signed 32-bit int.
@@ -1044,37 +1060,50 @@ final positions, not the rule's arithmetic.
 Not recorded in the kit's recordings (`docs/replay-format.md`, "Not recorded"), each with the kit's
 reason:
 
-- An interceptor shot (a vertical-launch weapon with `interceptor`): no recording fires one, so
-  `FindTargetableProjectile`'s hit, `interceptedProjectile`'s chase and `SendProjectileDetonated` are
-  unrecorded. The anti-nuke of `orders-weapon-build` searches and finds none.
+- An interceptor shot: the recorded interceptor is the anti-nuke of `orders-weapon-build`, which
+  searches and finds no projectile, so `FindTargetableProjectile`'s hit, a projectile's chase of its
+  `interceptedProjectile` and `SendProjectileDetonated` are unrecorded.
 - `network.SendWeaponFire`, `network.SendUnitDamage`, `network.SendWeaponFireAt` and
   `network.SendProjectileDetonated`: they act only in a network game.
-- A hit of a paralyser weapon (a DAMAGE event of kind 2), and PARALYZE's effect: the recorded DAMAGE
-  events are of kinds 3 and 10.
-- `Apply` of REMOTE_DAMAGE, SET_STOCKPILES and ADD_STOCKPILE.
+- A hit of a paralyser weapon (a DAMAGE event of kind 2), PARALYZE's effect, damage of kind 11 and the
+  recorded kinds' other values: the recorded DAMAGE events are of kinds 3 and 10.
+- `Apply` of REMOTE_DAMAGE, SET_STOCKPILES and ADD_STOCKPILE, and a stockpile weapon's shot.
 - A burst copy's `lifeRand` draw: the recordings hold burst copies and their spread draws (tick 53 of
   `orders-guard-attacked` is the first), but the recorded burst weapon's `lifeRand` is 0, so the draw
   that `time` gains is unrecorded. A spread that wraps negative is not recorded either.
-- A `dropped` weapon's shot: `long-greenhaven-8p` holds the suite's one dropped shot at tick 30518 (the
-  kit's replay notes), but no committed weapons recording holds it.
-- A `meteor`, `burnBlow`, `twoPhase`, `cruise`, `beamWeapon` or `groundBounce` projectile's step: no
-  recorded window fires one.
-- The water branch of `WeaponCanReachUnit` and the sea splash of `UpdateProjectiles`: no recorded call
-  takes them with the values they test.
-- A detonation on ground below sea level with no unit hit (step 5 of the detonation rule): the recorded
-  detonations are over ground.
-- The 300-entry debris cap, a full debris pool (Q4) and an allocation that wraps the arena: the kit's
-  replay notes say no recording reaches them.
-- `WeaponCanReachPos` as a slot call: it is only made inside `UpdateUnitWeapons`.
+- A `cruise` or `groundBounce` projectile's step: no recorded weapon has either flag (the recorded
+  flags carry `meteor`, `beamWeapon`, `burnBlow`, `twoPhase`, `dropped`, `interceptor` and
+  `waterWeapon` definitions, and their steps are recorded).
+- A weapon with `endSmoke`, `shellWeapon`, `noRadar`, `targetable` or `paralyzer`, and a stockpile
+  weapon's stockpile effects.
+- Every refusal of `Apply`: the recordings never deliver a malformed event, and the pool check needs
+  `Game.poolCount`, which no recording writes.
+- The 300-entry projectile, explosion and debris caps, a full debris pool (Q4) and an allocation that
+  wraps the arena: the kit's replay notes say no recording reaches them.
+- `WeaponCanReachPos` as a slot call: it is only made inside `UpdateUnitWeapons`, and its last
+  argument is the weapon index (the header calls it `flags`).
 
 Questions the kit leaves open, which this spec does not answer:
 
-- The `VeterancyLevel`, `WeaponSlotsForOrder` and `WeaponSpread` hooks: the header names them and the
-  kit defines no hook interface, so the gate's treatment of a module that raises none is undefined.
-- The `fire` word's value in a module's block: the engine's load sets it to a function address outside
-  the block, and a module reads the handler from the flags instead (section 3).
+- The `VeterancyLevel`, `ProjectileExpired`, `WeaponSlotsForOrder` and `WeaponSpread` hooks: the header
+  names them and the kit defines no hook interface, so the gate's treatment of a module that raises
+  none is undefined.
+- The `fire` word's value in a module's block: the engine's load sets it to a handler named by the
+  flags (the kit's `weaponFire` table), and a module reads it as the presence test.
 - The word at byte 32 of a unit's motion, which the dropped handler reads: the kit names it `speed`,
-  and the same word serves as a dropped weapon's range. No recording reaches the handler.
+  and the same word serves as a dropped weapon's range.
+- A `SPAWN` naming no weapon: the header allows −1, the reference build cannot create a projectile
+  for it, and no recording holds one; the module refuses it (section 4).
+- The effect payloads as the replay sees them: a recording carries `services.SchedPublish` with the
+  outbox and the size only, so the fields of an effect are the interface's, not the recording's
+  (`docs/replay-format.md`, "Routes in the recordings").
+- The addresses of the load-time frames and animations (`Game.lists`, `Game.sources` and the
+  definitions' `explosionSeq`, `splash` and model faces): the kit gives them as outer addresses, and
+  the module passes them to the GAF services as the kit's `linear` kind says.
+- The faces of a model: the `load model` bytes do not give the loaded faces' order, flags or
+  textures, so the shatter's face walk is checked only by the writes it makes in the recordings.
+- `FaceFlags`'s bit names: the kit gives only `FaceFlags.raw` and a `bits` union with no fields, so
+  this spec numbers the face flags' bits 0, 1 and 2 as the code's `& 1`, `& 2` and `& 4` read them.
 
 ## 8. Kit version
 
