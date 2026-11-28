@@ -65,8 +65,11 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
   the route table carries from features' outbox to economy, and features' own FREE_STATE (`FeaturesFreeState`, 8),
   INIT_STATE (`FeaturesInitState`, 12), PASS_MAPS (`FeaturesPassMaps`, 20) and AREA_DAMAGE (`FeaturesAreaDamage`, 20).
   `Emit` takes any kind a route carries from the calling module's outbox (ABI 9.3).
-- Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`. The
-  entry has no `fuel_budget` and no `size_budget` ("Kit gaps", below).
+- `blocked`: the kit's entry is blocked and has no `fuel_budget` or `size_budget` (ABI 4.2). The gate judges a module
+  of it on the recordings route, without budgets (ABI section 15, "A blocked entry is judged without budgets"): every
+  recording of `tests/replay/features/`, with `budgets: not_judged`. A module built from this spec still meters itself
+  by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`; its fuel and size are judged once the
+  entry has budgets.
 - Slot kinds, as the entry gives them:
 
 | Slot | Kinds |
@@ -97,42 +100,21 @@ The `unsigned short` results of `GetCellFeature` and `FindFeatureAtPos` are retu
 | `network.SendFeatureBurning` | `[int, int] -> void` | a feature that started to burn (x, z) |
 | `network.SendFeatureReclaimed` | `[block, int, int] -> void` | a feature that a unit reclaimed, in game type 3 (the unit, x, z) |
 | `scripts.ObjectStateSize` | `[linear] -> int` | the size of the piece state of a feature type's model |
+| `services.GameRand` | `[int] -> int` | the two draws of a burning feature's smoke, from stream 0 (section 5, "Draws") |
+| `services.RandomInt` | `[int] -> int` | the scan's seeding, a fire's burn time and its spread (section 5, "Draws") |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | the piece state of a placed feature with a model, tag `"Object State"` |
+| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the three sim event kinds below |
 | `services.InitGafSequence` | `[linear, linear, int] -> void` | starting a spot's animation and its shadow on a sequence of the type |
 | `services.StepGafSequence` | `[linear] -> int` | advancing a type's or a spot's animation by a tick |
+| `services.GetGafSequenceFrame` | `[linear] -> linear` | the frame a burning spot's animation shows, for its smoke (0 when the cursor has no entry) |
 | `services.Emit` | `[linear, int] -> void` | publishing INCOME, FREE_STATE, INIT_STATE, PASS_MAPS and AREA_DAMAGE |
-
-The behaviour of section 4 makes four more imports, which the entry does not list ("Kit gaps"):
-
-| Import | Kinds | Used for |
-| --- | --- | --- |
-| `services.RandomInt` | `[int] -> int` | the scan's seeding, a fire's burn time and its spread (section 5, "Draws") |
-| `services.GameRand` | `[int] -> int` | the two draws of a burning feature's smoke, from stream 0 (section 5, "Draws") |
-| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the three sim event kinds below |
-| `services.GetGafFrame` | `[linear, int] -> linear` | the current frame of a burning spot's animation, for its smoke |
 
 - Hooks: every slot of `interfaces/features.h` says "Hooks: none", and the module raises none.
 
 ### Kit gaps
 
-At `interfaces-v66` these are gaps in the kit, not in the module:
-
-- **The budgets.** Features' entry has no `fuel_budget` or `size_budget`, which ABI 4.2 requires of an entry that is
-  not `blocked`.
-- **The missing imports.** The entry's `imports.services` lists `Emit`, `InitGafSequence`, `SimAllocTagged` and
-  `StepGafSequence` only. The draws of the scan, of a fire and of its smoke (`RandomInt`, `GameRand`), the three sim
-  events (`RecordSimEvent`) and the smoke's frame are not listed. The kit has no import that reads a cursor's current
-  frame; `GetGafFrame` of the cursor's `src` and `index` is the same frame for a running sequence, whose index is
-  always below its table's count, and the spec names it for that reason. The recordings carry no line for a
-  draw (`docs/replay-format.md`, "A random draw inside an import": the replayer advances the stream words), and no
-  recording reaches a fire, its smoke or a geothermal placement, so the recordings give no line for the other two.
-  Until the entry lists them, a module that imports them is refused by the loader (ABI 9.1).
-- **The publish payloads.** The recordings carry a publish as a `services.SchedPublish` line with 5 and the size (the
-  publisher, features, and the payload size; the payload's fields are not recorded), which is `services.Emit` (ABI
-  9.3, "Routes in the recordings"). The replay compares only the size of each publish and its order among the
-  imports; the fields of section 4 are judged by the scenario traces.
-- **The phase driver.** No recording holds an `UpdateFeatures` call (the replay schema names it the phase driver,
-  "unrecorded"): the recordings hold the calls of the type loop, the scan and the spot loop, each as its own slot.
+At `interfaces-v76` the kit has one gap that the module works around: the entry is blocked and has no `fuel_budget` or
+`size_budget`, so the gate does not judge fuel or size until it has them.
 
 ### Arguments outside the block
 
@@ -413,7 +395,7 @@ update.
 
 The results of `StepGafSequence` are ignored.
 
-**The smoke:** the footprint centre of (`s.x`, `s.z`) for T (D3); `GetGafFrame(s.anim.src, s.anim.index)`, the current
+**The smoke:** the footprint centre of (`s.x`, `s.z`) for T (D3); `GetGafSequenceFrame(address of s.anim)`, the current
 frame f, which is never 0 (a burning spot's `anim.src` is not 0 when its smoke is made, and its `index` is below the
 table's count); two `GameRand(0)` draws; then `RecordSimEvent(28, 0, [x, y, z, 5], 4)` (`SIM_EVENT_WHITE_SMOKE`),
 with x and y moved as section 5, "The smoke", gives.
@@ -452,7 +434,7 @@ the z draw. The test reads the scanned cell's unit, not the target's (Q2).
 
 The features phase. Its effects, in order: for k from 0 to `Game.featureCount` - 1 (the count read once, first), D18
 for k; then D19; then, from i = `Pool.usedHead` (read once, after the scan) while i is not -1, D16 for spot i, i
-becoming D16's result. No recording holds it ("Kit gaps").
+becoming D16's result. `edges-targeting-lead` holds it (1,300 calls).
 
 ### `AnimateFeatureType(type)`
 
@@ -574,7 +556,7 @@ The PLACE row of `Apply` for the payload `place`, with its limits, and its outco
 
 ### The smoke
 
-Let (x, y, z) be the footprint centre of (`s.x`, `s.z`) for T, f the frame `GetGafFrame` returns, w its `width` and
+Let (x, y, z) be the footprint centre of (`s.x`, `s.z`) for T, f the frame `GetGafSequenceFrame` returns, w its `width` and
 h its `height` (`GafFrame`, u16), and dx, dy the two draws scaled to w halved and h halved (above). Each move is on the
 high 16 bits of the word as a signed 16-bit number, wrapping in 16 bits, the low 16 bits unchanged:
 
@@ -641,7 +623,7 @@ null), `InitGafSequence Spot#0.anim FrameTable#9 0` and no shadow. The free head
 **E3.** `tests/replay/features/orders-air-fights.txt`, `Apply` at tick 709: PLACE (`size` 48), `x` 47, `z` 20,
 `feature` 321, `flags` 3, `owner` 1, `pos` (50462720, 65536, 22282240), `rot` (0, 0, 0). The type has a model and a
 footprint (2, 2) of free cells, so no remove. Imports: `scripts.ObjectStateSize Object3do#304` = 88; `SimAllocTagged
-"Object State" 88` = `ModelState#1`; the INIT_STATE (`SchedPublish 5 12`); the PASS_MAPS (`SchedPublish 5 20`). The
+"Object State" 88` = `ModelState#1`; the INIT_STATE (`Emit (49,ModelState#1,321) 12`); the PASS_MAPS (`Emit (50,47,20,2,2) 20`). The
 free head was 2: `usedHead` 2, `freeHead` 3, `Spot#1.next` 2, `Spot#2.prev` 1, `Spot#3.next` -1; `Spot#2` gets the
 state, `pos` (50462720, 65536, 22282240), `cell` (47, 20), `feature` 321. `Cell#4527` (20 × 224 + 47) gets
 `feature` 321, `Cell.spot` 2, `Cell.flags` 9 (bit 0, owner 1); `Cell#4528` gets 0xfffe and `Cell.spot` 256
@@ -654,7 +636,7 @@ spot's `prev` before the move.
 **E5.** `tests/replay/features/orders-reclaim-feature.txt`, `Apply` at tick 245: RECLAIM (`size` 20), `unit` `Unit#1`
 (`Unit.playerIndex` 0), `pos` (41943040, 65536, 17039360). x = 41943040 / 2^20 = 40, z = 16. Imports:
 `GetMapCell 40 16` twice (`Cell#3624`, which holds type 1, a sprite type with no spot); the two INCOMEs
-(`SchedPublish 5 24`, twice); the felling with r = 1: `GetMapCell 40 16`, then `InitGafSequence Spot#0.anim
+(`Emit (4,0,Unit#1,1,f32:0x437a0000,f32:0x00000000) 24` and `Emit (4,0,Unit#1,2,f32:0x00000000,f32:0x00000000) 24`); the felling with r = 1: `GetMapCell 40 16`, then `InitGafSequence Spot#0.anim
 FrameTable#3 0` (the reclaim pair, no shadow); `mission.GetGameType` = 2, so no network call. Spot 0 is taken
 (`usedHead` 0, `freeHead` 1) with `cell` (40, 16), `feature` 1 and `flags` 18 (`reclaimed` and `bit4`);
 `Cell#3624.flags` becomes 85. Outcome 1.
@@ -664,8 +646,8 @@ its cursor each tick, `StepGafSequence Spot#1.anim` returning 0, 0, 1, 0, 0 at t
 `prev`), with no other import while `anim.src` stays `FrameTable#2`.
 
 **E7.** `tests/replay/features/console-features.txt`, `Apply` at tick 90: REMOVE_ALL (`size` 4). Every feature of the
-map is removed by a forced remove in cell order; each makes one PASS_MAPS (`SchedPublish 5 20`) and none holds a spot,
-so there is no FREE_STATE. Outcome 1.
+map is removed by a forced remove in cell order; each makes one PASS_MAPS (`Emit (50,50,1,1,1) 20`, then `Emit (50,216,1,1,1) 20`, and so on: x, z, then the footprint
+1 by 1) and none holds a spot, so there is no FREE_STATE. Outcome 1.
 
 **E8.** `tests/replay/features/console-features.txt`, `ScanFeatureCell` at tick 90: `Game.scanIndex` goes from 22759
 to 22758; the cell of index 22758 holds no feature, so nothing else is written and no stream word moves.
@@ -674,17 +656,21 @@ to 22758; the cell of index 22758 holds no feature, so nothing else is written a
 cell at (33, 19), `Cell#4289`, holds type 0, whose `flags16` 777 has the indestructible bit (bit 9). Outcome 0, with no
 import (`mission.GetGameType` is not called) and no write.
 
-**Not recorded.** No recording holds `UpdateFeatures` or `Place`, a scan that draws (every scanned cell holds no
-feature or a feature with its spot flag), a PLACE of a sprite type, the removes inside a
-placement, a refused or forced plain REMOVE, a DAMAGE that lights a feature, that damages a model or that is sent in
-game type 3, a RECLAIM that is refused or that fells a model, a burning spot (the smoke, the burn out, the spread and
-the fire's damage), the end of a dying animation (D12), a falling model, a seed that lands, a geothermal placement, a
-full pool, an animated type (`AnimateFeatureType` with the animating bit), `GetCellFeature` on a covered cell or a
-marker (the recorded results are 65535 and 1), `FindFeatureAtPos` on a covered cell, a marker or off the map, an
-`Apply` with a size below its kind's payload, an unknown kind or an event outside the limits, and the overlays of Q3,
-Q4 and Q5 (the recordings name the overlaid fields one by one).
+**Recorded behaviours.** Beyond E1 to E9, `tests/replay/features/edges-targeting-lead.txt` holds the phase driver
+(`UpdateFeatures`, 1,300 calls), a DAMAGE that sets a tree on fire (D10), its smoke, a spread (D17) and two burn-outs
+(D13), the end of a dying animation (D12), scans that draw, and `Place` (9 calls) of corpses over water; and
+`tests/replay/features/console-features.txt` a forced REMOVE (D8) at tick 40, a PLACE at tick 50 and the REMOVE_ALL.
+`tests/replay/features/mission-build-unit.txt` holds the PLACE events of a match load, a geothermal placement and an
+animated type among them.
+
+**Not recorded.** No recording holds a plain REMOVE (`force` 0), a RECLAIM that is refused or that fells a model, a
+DAMAGE sent in game type 3, a full pool, an `Apply` with a size below its kind's payload, an unknown kind or an event
+outside the limits, `FindFeatureAtPos` on a covered cell, a marker or off the map, `GetCellFeature` on a covered cell or
+a marker (the recorded results are 65535, 1 and 231), and the overlays of Q3, Q4 and Q5 (the recordings name the
+overlaid fields one by one).
 
 ## 8. Kit version
 
-`interfaces-v66` / `reference-traces-v55` (ozgb/byte-tactics-moddable@74bdf5ef6). Features interface 5.1
-(`interfaces/features.h`, version 5.1).
+Kit `interfaces-v76` (ozgb/byte-tactics-moddable 8f597c20f) and `reference-traces-v58` (58285ea1b), the versions the
+gate judges against. Features interface 5.1
+(`interfaces/features.h`, version 5.1). Services 4.3.
