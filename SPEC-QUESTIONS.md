@@ -20,6 +20,8 @@ not run (exit 2). The spec (sections 2 and 8) says the kit's entry for `ai` sets
 `__fuel_set(fuel_budget)`. I think the budgets are why the run stops after the import check, but I cannot see the
 gate's log.
 
+Update: req11 was answered (verdict `refused`, 2 seconds): "ai before the match: the manifest and the glue tables disagree on whether the module builds". The engine's glue tables and the manifest entry for `ai` disagree about whether it is built, so the host refuses any `ai` module at load; nothing in the module can change that. The earlier exit 2 answers were probably the same fault.
+
 Question: are `fuel_budget` and `size_budget` set for `ai` in the gate's manifest? Until a run gets past that stage I
 have no verdict on the scenarios; I know only that the recordings replay clean in my own replayer
 (`ai/tools/replay.js`: 814 and 1804 calls, no mismatches, 49592 fuel in the busiest tick). The module is 25826

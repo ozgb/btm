@@ -20,7 +20,8 @@
 ### Verdicts, in order
 1. req1, req2, req3: no verdict. The gate answered at once with `the gate wrote no usable result (exit 2)`.
 2. req4: `refused`: "the manifest lists services.RecordSimEvent, which the module does not import". Fixed: the module imports it and records the build queue sound.
-3. req5 onwards: `no usable result (exit 2)` again, with the module passing every check I can run (see SPEC-QUESTIONS.md, Q-A). No verdict on any scenario or recording has come back.
+3. req5 to req10: `no usable result (exit 2)` again, with the module passing every check I can run (see SPEC-QUESTIONS.md, Q-A). 
+4. req11: `refused` before the match: "the manifest and the glue tables disagree on whether the module builds" (the engine side: the `ai` entry is not set up to build). No verdict on any scenario or recording has come back.
 
 ### Unclear points in the spec or kit
 See `SPEC-QUESTIONS.md` (Q-A the gate, Q-B `RecordSimEvent`, Q-C the readings I had to choose). In short:
