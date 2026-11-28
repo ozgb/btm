@@ -307,7 +307,7 @@ the amount is not changed.
 | --- | --- |
 | the victim is missing, not `alive`, or `killPending` | none: nothing changes |
 | the kind is 10 | HEALTH: the health becomes `u.health + amount` when that sum, read as unsigned, is below `u.def.maxHealth`, else `maxHealth`; dying 0; and nothing else |
-| any other kind | MARK_DAMAGED; then, when the kind is not 11, ATTACKED with the attacker's offset and the packet's amount; then DAMAGE_RECORD with the kind and the attacker's offset; then, when an attacker is named and either the attacker's or the victim's `playerIndex` is `Game.localPlayer`, `SIM_EVENT_CD_ACTIVITY` is recorded (amount 1, the attacker's player, the victim's) |
+| any other kind | MARK_DAMAGED; then, when the kind is not 11, ATTACKED with the attacker's offset and the amount; then DAMAGE_RECORD with the kind and the attacker's offset; then, when an attacker is named and either the attacker's or the victim's `playerIndex` is `Game.localPlayer`, `SIM_EVENT_CD_ACTIVITY` is recorded (amount 1, the attacker's player, the victim's) |
 
 Then, for kind 2, when the unit is still alive and not dying, its player is active and of type 1 or 2,
 and `u.def.flags1` bit 26 is clear, PARALYZE is published with the amount as ticks; nothing else. For
@@ -323,7 +323,7 @@ The CD activity, the health's effect and the two damage scripts come after ATTAC
 and the two scripts are the last effects.
 
 **The announcement.** A damage of a kind other than 11 is announced through `network.SendUnitDamage`
-when the victim's player is active and of type 3, whatever the packet did.
+when the victim's player is active and of type 3, whatever the application did.
 
 ### A weapon's damage
 
