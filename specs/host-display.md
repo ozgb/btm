@@ -29,8 +29,10 @@ log), not by a gate of its own.
 | A display list: the frames of a scenario up to the last frame whose pixels are stored, with a `picture` line for each picture the game made | `docs/display-log.md`, "The display list" and "Kinds"; the lists of `reference/displaylists/` |
 | The game data: the pictures, fonts, maps, models and palette files the list names, read from the game directory | `interfaces/files.h`, version 3.0, whose behaviour `docs/files-gate.md` judges; the install of `docs/reference-traces.md` |
 
-The host reads nothing else. It reads no clock and no random source: a frame is a function of the list and the game
-data.
+The rasteriser reads nothing else: no clock and no random source. A frame is a function of the list and the game
+data. (The audio part reads the host's millisecond clock for the 100 ms notice of finished sounds: section Audio, "The count of sounds".)
+
+**The presenting path.** The display slots of `interfaces/host.h` (the `host_display_*`, `host_frame_*` and `host_palette_*` slots) are the native host's to provide: they carry the frame to the player. For a 640 by 480, 8-bit frame they do this. `host_display_mode_set(640, 480, flags, palette)` sets up an 8-bit mode with a back frame of 640 by 480 and a palette of 256 four-byte entries (red, green, blue, 0; `NULL` for none), and with `HOST_DISPLAY_WINDOWED` makes the back frame an 8-bit bitmap of the window's size instead. `host_frame_lock(HOST_FRAME_BACK, &frame)` gives the first pixel, the pitch (the distance in bytes from a row to the next, at least 640), the width 640 and the height 480 of the frame, for drawing into until `host_frame_unlock`. `host_frame_present(flip)` shows the back frame, by swapping it with the frame on the screen or by copying it to the window, and `host_frame_present_rect` (a rectangle: its left, top, width and height) copies a rectangle of the windowed bitmap to the same place in the window (the frame's present asks for the whole 640 by 480 rectangle; the cursor's overlay of a windowed display asks for small rectangles). The palette slots set the display palette: `host_palette_create` all 256 entries, `host_palette_set(start, count, entries)` a run of them, `host_palette_get` reads them back and `host_palette_apply` attaches the palette to the frame on the screen again. `host_frame_fill` fills a frame with one palette index, `host_frame_text` writes a string in the host's own font, and `host_frame_is_lost` and `host_frame_restore` report and mend lost frames. The `raster` calls judge the frame the rasteriser makes (its pixels and its palette, section 2.2), not this presenting path: how the frame reaches a window (flip or copy, scale, palette handling) is not judged.
 
 ### 2.2 What the core gate asks (the `raster` group)
 
@@ -43,7 +45,7 @@ mounted read-only. It makes two calls:
 | `frame-dump` | list, tick | that frame as the frame dump's file image, one lowercase hex string |
 
 A host answers `draw` and `frame-dump` as `docs/core-gate.md` states, by drawing the list from blank targets through
-the frame of the tick. The frame of a tick is the first frame line of the list with that tick; a later frame line of
+the frame of the tick: every frame line before it is drawn first, the frames of tick 0 and the redraws included, so that the clock of the animated textures of the 3D items (section The 3D items, "The clock of an animated texture") has run the `steps` of all of them. The frame of a tick is the first frame line of the list with that tick; a later frame line of
 the same tick is a redraw that no stored frame holds (an open dialog draws several frames at one tick). A redraw has `steps` 0
 (`docs/display-log.md`, "Frames"): in the stored lists the first frame of each stored tick is the only frame of that tick with `steps` above 0
 (the stored ticks are the `frames` line of `reference/scenarios/<scenario>.txt`), and the frames after it at the same tick, which only the dialogs of `ui-dialogs`
@@ -224,6 +226,7 @@ A display list (`docs/display-log.md`) is read from the first line to the last. 
 - A target is a plane of palette indices with its top left corner at 0,0 and `x` growing right, `y` growing down. The positions in an item line are in the pixels of its target.
 - `screen` is 640 by 480. Every other target is named in the list (`RADAR%20FINAL`, `SAVE%20UNDER`, `ARMMAIN2.GUI`, `FLIPSURFACE` ...), and its size is found from the list alone, by this rule: a target is a plane that starts all 0 and grows to the bounding rectangle, from 0,0, of the areas of the items drawn on it, and a pixel that no item has written reads as 0. A `clear` has the whole plane for its area (`docs/display-log.md`, "The area"), so a cleared target has exactly the extent of that area (only `screen` is cleared in the stored lists). A host may hold the plane in any way that gives this, for example as a plane that grows to any area an item names.
 - The **extent** of a target is the part that items have written. A `blit` reads the rectangle its own area names, whatever the extent of its source (in `ui-debug-keys`, `RADAR%20MAPPED` is written 30 by 16 and read 126 by 53, and the rest reads 0; only `orders-air-fights` gives it the extent 126 by 53). No item needs a size beyond that. A `blit` names its source rectangle itself: its area, moved back by the position `x y`, is the rectangle of `source` that is copied (the area is that copy cut to the target's clip), and a pixel of it that no item has written is 0. A picture `target:<name>` takes its width and height from the plane by the same rule; in the stored lists the only one is `target:FLIPSURFACE` (the `quad` items of `ui-dialogs`), a plane that one `pixels` item of the area `0 0 128 352` wrote whole, so `W` is 128 and the height 352. A target read as a picture whose plane the list does not write whole from 0,0 has no size in the list: no stored list reaches it, it is not judged, and a host defines what it reads there.
+- **How a target is sized.** The area of an item is already cut to the clip of its target, so the growth rule gives a size only where some item names the whole plane. Every target of the 14 stored lists other than `screen` is sized by one of three things: a `clear` (the whole plane, `screen`); a `pixels` item at 0,0 that writes the whole plane (the pictures, `RADAR%20PICTURE`, `ARMMAIN2.GUI`, `CORMAIN2.GUI`, `FLIPSURFACE`); or the source rectangle, from 0,0, of the later `blit` that reads it (every `blit` that reads a target other than `screen` reads from its 0,0): `RADAR%20MAPPED` and `RADAR%20FINAL` are read 126 by 53 in every list, and each menu or dialog plane is read by the same rectangle as the first `blit` onto it, which starts at 0,0 and is its whole plane. A target that none of the three sizes is not drawn on in any stored list, so the rule for it is not judged: a host may size it by the clip it is given.
 - Every name of the stored lists is one of these: `screen`; the planes that one `pixels` item writes whole from 0,0 (`bitmaps\loadgame2bg.PCX` 640 by 480, `RADAR%20PICTURE` 126 by 53, `ARMMAIN2.GUI` and `CORMAIN2.GUI` 128 by 352, `FLIPSURFACE` 128 by 352); `RADAR%20MAPPED` and `RADAR%20FINAL`, which `pixels` items write in rectangles of a few pixels (the first is 19 by 16 pixels at 11,0, or 16 by 16 at 110,37) and which a `blit` of area `0 0 126 53` copies from `RADAR%20MAPPED` to `RADAR%20FINAL` and a `blit` of `RADAR%20FINAL` puts on the screen at `0 36` (area `0 36 126 89`), so `RADAR%20FINAL` is 126 by 53 and what `RADAR%20MAPPED` has not been given reads as 0; and the menu and dialog planes (the `.GUI` targets, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`), whose first item is a `blit` whose area starts at 0,0 and is the whole plane (128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480). A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354, 150 by 155 and 400 by 100 in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them, because every `blit` of the stored lists reads a source rectangle that items have written, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
 - Every target is all 0 when the list starts. A target keeps its pixels from frame to frame until an item changes them: a frame draws on what the frames before it left (the stored frames are not redrawn from blank each time; the first frames of a list start with `clear` items for `screen`).
 - The name of a target (after the escaping of `docs/display-log.md`, "Names") denotes one plane for the whole list, `SAVE%20UNDER#2` and `SAVE%20UNDER#3` being planes of their own. A plane that a later `blit` or `pixels` item fills completely before anything reads it has no earlier content that matters.
@@ -231,7 +234,9 @@ A display list (`docs/display-log.md`) is read from the first line to the last. 
 
 #### The area and the clip
 
-The `x0 y0 x1 y1` of an item line is its **area**: the rectangle `x0..x1-1`, `y0..y1-1` of the target. In this part every item is drawn with the clip rectangle equal to its area (the rectangle `x0..x1-1` by `y0..y1-1`, both ends included), and the rules below say what that does. Using the area as the clip gives the stored pixels; a host needs no other clip rectangle. An item draws no pixel outside its area, except where the dither rule in "Quirks" says so (Q1.4): that is the one case where the logged area is smaller than the pixels written. No stored list reaches it, and a host must reproduce it for conformity.
+The `x0 y0 x1 y1` of an item line is its **area**: the rectangle `x0..x1-1`, `y0..y1-1` of the target. In this part every item but `blit` is drawn with the clip rectangle equal to its area (the rectangle `x0..x1-1` by `y0..y1-1`, both ends included), and the rules below say what that does. Using the area as the clip gives the stored pixels; a host needs no other clip rectangle. An item draws no pixel outside its area, except where the dither rule in "Quirks" says so (Q1.4): that is the one case where the logged area is smaller than the pixels written. No stored list reaches it, and a host must reproduce it for conformity.
+
+A `blit` is cut by the size of its target and not by a clip rectangle: it writes its whole copied rectangle (section blit) cut to the target's width and height. Its logged area is that rectangle cut to the target's clip rectangle. In every stored `blit` the area is exactly the copied rectangle cut to the target's size, so the clip rectangle of the target is the target and the item writes exactly its area. A `blit` whose copied rectangle cut to the target is larger than its area (a clip smaller than the target) would write pixels outside its area that the list does not give; no stored list has one, a host that has only the area draws the pixels of the area, and the case is not judged.
 
 An item whose area is empty is not in the list.
 
@@ -347,7 +352,7 @@ So a polygon fills the columns from the left boundary up to but not including th
 
 #### blit
 
-`blit <source> <x> <y>`: all of target `source` is copied with its top left corner at `x y`; the item's area is that copy cut to the clip. Every pixel `(px, py)` of the area is set to the pixel `(px - x, py - y)` of `source`, read as `source` is when the item is applied. Colour 0 is copied like any other. `x` and `y` may be negative: the area then shows the part of `source` that starts at `-x`, `-y` (`blit EXITMENU.GUI 0 0 150 155 screen -309 -162` copies the 150 by 155 pixels of `screen` that start at 309,162). No stored item has the same target as its `source`.
+`blit <source> <x> <y>`: all of target `source` is copied with its top left corner at `x y`; the item's area is that copy cut to the target's clip rectangle, and the pixels it writes are that copy cut to the target's size ("The area and the clip"). Every pixel `(px, py)` of the area is set to the pixel `(px - x, py - y)` of `source`, read as `source` is when the item is applied. Colour 0 is copied like any other. `x` and `y` may be negative: the area then shows the part of `source` that starts at `-x`, `-y` (`blit EXITMENU.GUI 0 0 150 155 screen -309 -162` copies the 150 by 155 pixels of `screen` that start at 309,162). No stored item has the same target as its `source`.
 
 #### copy
 
@@ -733,7 +738,7 @@ name rules of `docs/display-log.md`, "Names"). The file is the game's path `Maps
 interface (`interfaces/files.h`), and not compressed. Its fields are little-endian signed 32-bit integers (a "word") and
 unsigned 16-bit integers; every offset below is a byte offset from the start of the file.
 
-Header words (word `i` is at byte `4 * i`); only these are read by the terrain:
+Header words (word `i` is at byte `4 * i`); only these are read, the terrain item reading all but word 4:
 
 | Word | Meaning |
 | --- | --- |
@@ -741,10 +746,11 @@ Header words (word `i` is at byte `4 * i`); only these are read by the terrain:
 | 1 | `width`: the map's width in cells of 16 pixels |
 | 2 | `height`: the map's height in cells of 16 pixels |
 | 3 | `tilemap`: the byte offset of the tile index grid |
+| 4 | `attributes`: the byte offset of the attribute table (not read by the tiles of this item; the ground height of the 3D items reads it, section The 3D items) |
 | 5 | `tileset`: the byte offset of the tile pixels |
 | 6 | `tilecount`: the number of tiles |
 
-These six positions are the same in both versions (the other words differ by version and belong to the sim's map loading, not to
+These seven positions are the same in both versions (the other words differ by version and belong to the sim's map loading, not to
 drawing).
 
 - The **tile index grid** is `gw` columns by `gh` rows of unsigned 16-bit values, row after row, row 0 the top, no padding,
@@ -838,7 +844,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
      `steps` of the frame lines up to and including the frame being drawn equals its `tick`). One tick: if the time left
      is less than 2 (as an unsigned 16-bit number) the texture goes to the next frame and takes that frame's `duration` as
      its time left; at the last frame it goes back to frame 0 if the entry's `loop` byte is not 0, else it has ended and
-     never draws again; otherwise the time left falls by 1. (No stored frame draws an animated texture other than as
+     never draws again; otherwise the time left falls by 1. The clock therefore depends on every earlier frame line of the list, the frames of tick 0 included, and a `draw` call draws all of them first (section 2.2); a host that draws a frame in isolation must be given that sum of `steps` as the tick of the clock. In every stored list that sum equals the frame's tick (the frames of tick 0 and the redraws have `steps` 0), so a host given the tick has it. (No stored frame draws an animated texture other than as
      frame 0 ("Unreached").)
 3. **The ground height at the unit's place** (for the shadow), `ground(wx, wz)`: the map the `terrain` items name
    (`maps/<name>.tnt`, the file of section Terrain; its header words 1 and 2 are the map's width and
@@ -1070,7 +1076,7 @@ All three draw faces straight on the target, with the polygon and quad rules bel
 
 *The projection.* Each vertex `v` of the model piece is rotated, `(rx, ry, rz) = rot(v, a0, a1, a2)`, with the item's
 `ax ay az` as `a0 a1 a2`; with the item's offset `(ox, oy, oz)` the **point** is
-`(whole(rx + ox) + 128, whole(oz - rz) - (whole(ry + oy) >> 1) + 32)`.
+`(whole(rx + ox) + 128, whole(oz - rz) - (whole(ry + oy) >> 1) + 32)`. The origin `(128, 32)` is a constant: the top left corner, on the 640 by 480 screen, of the game's main view (512 by 416 pixels), to which the offset `ox oy oz` is relative. It is not derived from the item's area, which is the clip rectangle; in every stored item of these five kinds (and of `model` and `cargo`) the area happens to be `128 32 640 448`, so that its `x0 y0` equals the constant (`debris screen 128 32 640 448 armsolar:dish1 0 22370587 533499 16236923 2896 1434 371` is a stored debris), and a host uses the constant.
 
 - **`projectile <piece> ox oy oz ax ay az`**: `piece` is `<model>:<piece>` of a 3DO model (the piece is found by its name
   in the model's pieces); its vertices are its mirrored vertices. A projectile whose turn is `- - -` is not drawn (its
@@ -1112,7 +1118,9 @@ that log does not record.
 **There is no stored oracle for the mix.** Nothing in the kit judges the audio that comes out: the sound logs
 (`reference/sounds/*.txt`) hold what the game asked for, never what a device did with it, and no stored file holds a mixed
 buffer. What the host does with a request is therefore specified here and judged only by listening. The list of what stays
-unjudged is at the end of the audio section ("Not judged").
+unjudged is in section 7.8, "Audio".
+
+Nothing judges these rules; a host may differ wherever the audible result is the same. The statement of them is exact so that the result can be matched. The voices, the count and the cuts below describe how the audible result arises; a host may use any method that gives the same audible result.
 
 #### The requests
 
@@ -1130,9 +1138,7 @@ setting is not 0, the sound mode setting is not "off", and the sound device is o
 is not logged and not played. A request that names no entry of the sound table (a logical name the table does not hold)
 is not logged and not played either.
 
-**Who holds what.** The host holds the sound table below and resolves the logical name that a request carries (the `name` field as the log writes it) to a
-file by that table; the presentation passes the name, the volume and the position. The host also owns the count `N` of sounds and the rules that cut a sound
-("The count of sounds"), and the master volumes. What the host cannot resolve (a name the table lacks) is not played.
+**Who holds what.** A request is the log-level request of the table above: its kind, its logical name, its volume in hundredths of a decibel and, for a placed one, a position, as `docs/sound-log.md` records it; the presentation passes nothing else. The host owns the rest. It owns the sound table below, which it builds by reading the game's data files through the files layer (`gamedata/allsound.tdf` and the sound names of the weapon definitions, which are game files, so it can read both) and by which it resolves the logical name of a request; the count `N` and the cuts ("The count of sounds"); and the master volumes. It maps the requests onto the platform's own buffers (the buffer calls of `interfaces/host.h`) in any way that gives the audible result this section states. What the table lacks (a name it does not hold) is not played.
 
 **The sound table.** The sound table is read once, when a game is loaded. Its entries come from two sources, read in this order:
 
@@ -1141,7 +1147,7 @@ file by that table; the presentation passes the name, the volume and the positio
   in the table (first 32 characters, ignoring case) adds no entry and does not count toward the cap below: the earlier entry
   stands. Lookup by logical name ignores case and takes the first entry that has that name. The log's `name`
   field holds the logical name (`BGM`, `BIGBUTTON`, and `Victory Condition`, which holds a space).
-- Then each weapon definition names up to three sounds (its firing, hit and water-hit sounds) by file name; a weapon with no
+- Then each weapon definition (a record of the `.tdf` files of the game's `weapons` directory, the files in the order of the files layer's listing of that directory (the disk's entries first, sorted by name, then each mounted archive's in search order, an entry hidden by the disk or an earlier archive left out; `docs/files-gate.md`, "The order of a disk listing"), a loose file of the disk being read only when no archive is in use, and the records of each in the file's order) names up to three sounds by file name, in its fields `soundstart` (the firing sound), `soundhit` (the hit sound) and `soundwater` (the water-hit sound); a weapon with no
   sound name for one of them gets no sound for it. Such an entry has no logical name, and the log's `name` holds its file name
   as the definition spells it (`lasrfir3`, `armsml2`). An entry is shared by every definition that names the same file, and a
   weapon sound whose file name equals the file name of an entry already in the table (an `allsound.tdf` entry first of all) is
@@ -1211,11 +1217,7 @@ whatever its distance. A request with a position is placed, and the placement is
 - The distance is `d = sqrt(x*x + z*z)`. The distance gain is 1 for `d <= dmin`, `dmin / d` for `dmin < d <= dmax`
   and `dmin / dmax` beyond.
 - The pan is `p = x / d` (0 when `d` is 0), and the gains are `left = sqrt((1 - p) / 2)` and `right = sqrt((1 + p) / 2)`.
-- A placed request has the position `x y z` of the log (as three single-precision numbers, `y` 0) and two distance limits that the sound log does not
-  record: the limits are the `min_distance` and `max_distance` arguments of the call that places the sound (`host_sound_buffer_place` of `interfaces/host.h`,
-  single-precision numbers), given with each placed play. Their values are `dmin = ((cx + cy) / 2) * 16` (integer division) with `cx` and
-  `cy` the width and height of the main view in 16-unit cells, and `dmax = (mw + mh) * 16` with `mw` and `mh` the map's
-  width and height in 16-unit cells. A host that is driven by the log alone defines the two limits with these values.
+- A placed request has the position `x y z` of the log (three numbers, `y` 0) and two distance limits that the sound log does not record: `dmin = ((cx + cy) / 2) * 16` (integer division) and `dmax = (mw + mh) * 16`, with `cx` and `cy` the width and height of the main view in cells of 16 world units and `mw` and `mh` the map's width and height in the same cells. The view is a constant of the 640 by 480 game screen: 512 by 416 pixels (the area `128 32 640 448`), so `cx` is 32, `cy` is 26 and `dmin` is 464. The map's width and height are the words 1 and 2 of the header of the map file of the game in progress ("The map file", section Terrain), which the host reads through the files layer, so `dmax` is 5216 for `The Pass` (224 by 102). The position comes with the placed request; neither limit does, and the log carries none of the three inputs beyond the position, so the placement is not judged. (The platform's placing call takes the limits as `min_distance` and `max_distance` with each placed play.)
 
 The position itself is computed by the presentation (`x = wx - sx - (cx / 2) * 16` and
 `z = sy + (cy / 2) * 16 + (wy >> 1) - wz`, with `(wx, wy, wz)` the sound's world position, `wy` its height and `(sx, sy)` the
@@ -1223,7 +1225,7 @@ camera's scroll, all in whole units), so the host takes it as given. A placed re
 its place on the screen. Unplaced requests are the normal mode: the presentation picks -585 for a sound inside the main
 view and -1585 for one outside it, a choice the sound logs judge.
 
-**Starting a table sound.** A table entry has four voices, numbered 0 to 3, of which only some may exist yet (the first `play` of an entry has voice 0 alone). The voices that exist are examined in order, from voice 0 to voice 3. The first one that has finished or been stopped is the one restarted, from its beginning, and the examination ends there. If the platform reports an error for a voice examined before such a one is reached (when none has finished, every voice that exists is examined), the request ends: nothing starts (the cuts made for room, below, stay made). If none has finished or been stopped, the request has two cases. When a voice does not yet exist at an index above 0 (fewer than four exist), a new voice is made as a copy of voice 0 at the highest such index and started; if the copy cannot be made, the request ends and nothing starts. When all four sound, the one that has played the furthest is cut and restarted from its beginning (the lowest numbered of equal positions, which is voice 0 when every position is 0). The sound is placed or unplaced as above and starts from the beginning at the request's volume.
+**Starting a table sound.** A table entry has four voices, numbered 0 to 3, of which only some may exist yet (the first `play` of an entry has voice 0 alone). The voices that exist are examined in order, from voice 0 to voice 3. The first one that has finished or been stopped is the one restarted, from its beginning, and the examination ends there. Where the platform reports an error for a voice examined before such a one is reached (when none has finished, every voice that exists is examined), the request ends: nothing starts (the cuts made for room, below, stay made). If none has finished or been stopped, the request has two cases. When a voice does not yet exist at an index above 0 (fewer than four exist), a new voice is made as a copy of voice 0 at the highest such index and started; where the platform cannot make the copy, the request ends and nothing starts. When all four sound, the one that has played the furthest is cut and restarted from its beginning (the lowest numbered of equal positions, which is voice 0 when every position is 0). The sound is placed or unplaced as above and starts from the beginning at the request's volume.
 
 **The count of sounds.** At most `N` sounds are counted at once, `N` being the mixing-voices setting, 8 when it is not set; a
 setting from 1 to 32 is meaningful. Each *start* of a sound counts once, even when it restarts a voice that is still counted for an
@@ -1327,17 +1329,17 @@ and plays on.
 
 ### 4.9 Input
 
-This section says in what form raw input reaches the presentation, what each event carries, and every place the game's
-interface reads a modifier key. `docs/ui-log.md` ("Scripted input") says what a scenario gives; this section is the host's
+This section says in what form raw input reaches the presentation, what each event carries, and, in the appendix (section 9), every place the
+game's interface reads a modifier key. `docs/ui-log.md` ("Scripted input") says what a scenario gives; this section is the host's
 side of the same events. The events and their fields are those of `struct host_event` and the `HOST_EVENT_*` and
 `HOST_BUTTON_*` values of `interfaces/host.h`.
 
-**What is the host's and what is listed for completeness.** The host's part of this section is: the events and their fields, the order they arrive in, the
+**What is the host's.** The host's part of this section is: the events and their fields, the order they arrive in, the
 queues and their depths (19 mouse events, 29 key presses), the latest move that replaces the earlier ones, the delivery of one mouse event and one press to the
-interface in each frame, the timestamps, the `buttons` bits and the polled key state, with the exact tables below. The rest is the behaviour of the game's interface
-that reads those events and that state (which layer takes an event, a click or a box, what a modifier changes, what a key press does, the scroll by the screen edge and by the
-arrow keys, the translation of a key event to a press). Those are the rules of the presentation specs (#1288 and the others), and they are listed here, each marked as
-interface behaviour listed for completeness, so that the host provides every state they need; the host's obligation is only that the state is available at the stated moments.
+interface in each frame, the timestamps, the `buttons` bits and the polled key state, with the exact tables below. What the game's interface does with those events and
+that state (which layer takes an event, a click or a box, what a modifier changes, what a key press does, the scroll by the screen edge and by the arrow keys) is the
+rules of the presentation specs; section 9 lists it for completeness, so that the host provides every state it needs, and the host's obligation is only that the
+state is available at the stated moments.
 
 #### The events
 
@@ -1366,7 +1368,7 @@ During the intro movie the game reads the queue itself: Alt+F4 (a `SYS_KEY_DOWN`
 **Timestamps.** A mouse event's time is its `time_ms`, the host's millisecond clock (32 bits, wrapping) when the host
 received it, not the platform's own message time. The game turns it into ticks of 30 a second as
 `time = (time_ms * 30) mod 2^32 / 1000` (unsigned 32-bit multiplication, then integer division), and the only use of it is
-the click rule ("The mouse", Exactness). A scripted event's `time_ms` is `(tick * 1000 + 29) / 30` (integer division),
+the click rule (section 9, "Click or box"). A scripted event's `time_ms` is `(tick * 1000 + 29) / 30` (integer division),
 which the formula reads back as exactly `tick` for every tick from 0 to 200000. Key and character events carry no time that
 the game reads.
 
@@ -1376,7 +1378,7 @@ for each tick. Everything else the game reads of time it reads from the host's c
 30 a second (`host_time_ms() * 30 / 1000`, unsigned 32 bits) for its timers (the 2-tick steps of the music fade, the
 60-tick delay of the stream, the 120-tick delay between tracks), for the decay of the score panel's kill and loss flashes (once
 for each tick) and for the number of ticks that passed since the previous frame, which
-is the factor of the camera's scroll by the keys and the screen edge ("Edge and key scroll"); and the millisecond clock
+is the factor of the camera's scroll by the keys and the screen edge (section 9, "Edge and key scroll"); and the millisecond clock
 for the slide of the status panel (a step at most every 15 ms; the score panel steps in every frame it is drawn). A test-mode run does not read
 the clock for the frame rate and the animated cursor: it advances a clock by 33 ms for each frame it draws
 (`docs/display-log.md`), so the animated cursor of the menus is the same picture at a given frame on every run. In a test-mode run
@@ -1406,18 +1408,8 @@ by the screen edge never moves the camera in a stored run: no stored scenario sh
   the latest move (`x`, `y`, `buttons`, the time, the type "move"), and is never queued. A press, a release or a double
   click is appended to the queue; the queue holds 19 events, and an event that arrives when it is full is dropped. When the
   queue is empty the game's mouse event of the frame is the latest move.
-- **One event for each frame.** (The host's part is the queue of 19 events, the latest move and the delivery of one mouse event of the frame; the choice
-  below of the layer that takes `E1`, and of which of `E1` and `E2` the battle view gets, is interface behaviour listed for completeness.) Let `E1` be the oldest queued event, or the latest move when the queue is empty. When the
-  queue is not empty and a menu or dialog layer is on top, that layer removes `E1` from the queue and keeps it as its own
-  event of the frame if `E1`'s position is inside the layer's own rectangle or `E1`'s `buttons` field is 0; otherwise
-  it leaves it. Let `E2` be the oldest queued event, or the latest move, after that. The battle view's event of the frame is:
-  the oldest queued event, removed (the latest move when the queue is empty), when `E1` and `E2` have the same type (only the
-  types are compared: move, left press, left release, and so on); otherwise `E1` when `E1` is a left or a right release;
-  otherwise `E2`, which then stays queued and is read again in the next frame. This is the rule behind `docs/ui-log.md`:
-  the interface handles one mouse event for each frame.
-- **Click or box.** (Interface behaviour, listed for completeness; the host's part is the timestamps above.) A left press at time `p` and its release at time `r` in ticks are a click when `r - p` is under 25 and the
-  ground position under the cursor, in the frame before the release, is less than 32 world units from the ground position under the press on
-  each axis; a box otherwise (this is the rule of `docs/ui-log.md`, "A click or a box", the stamp being the time above).
+- **One event for each frame.** The host's part is the queue of 19 events, the latest move and the delivery of one mouse event in each frame; which event of the queue the interface takes (the layer that takes the first event, and which of two the battle view gets) is the interface's rule (section 9, "Which mouse event the interface takes"). This is the rule behind `docs/ui-log.md`: the interface handles one mouse event for each frame.
+- **Click or box.** Whether a left press and its release are a click or a box is decided by the interface (section 9, "Click or box") from the timestamps above.
 - **Double click.** The window is created to receive double clicks. The platform sends, in place of the second press of a
   quick pair (the same button, within the system's double-click time and distance, 500 ms and 4 by 4 pixels by default), a
   double-click event, followed by the usual release. The menus read a double click as a press, and a list reads it as
@@ -1484,83 +1476,7 @@ game takes the event, which in a stored run is at the start of the frame after t
 | In a mouse event | `buttons`: 0x01 `LEFT` (the left button is held), 0x02 `RIGHT`, 0x04 `SHIFT` (either Shift key is down), 0x08 `CONTROL` (either Ctrl key is down), 0x10 `MIDDLE` | Alt has no bit. A press carries the state after the event (a left press carries `LEFT`) and a release the state before it (a left release does not carry `LEFT`) ("The mouse"). |
 | Polled | `host_key_state` for the virtual keys Shift 16, Ctrl 17, Alt 18, the space bar 32 and the arrows 37 to 40: bit 15 set while the key is held | The state at the moment of the call, not of the event being handled; for Shift, Ctrl and Alt the left or the right key down is held ("Key state"). |
 
-**(b) Places where the game's interface reads this state.** These are the rules of the presentation specs (#1288 and the others), listed so that the host provides
-every state they need; the host's obligation is only that the state is available at the stated moments. Every place the game's interface reads a modifier or another
-key state is in the lists below. "Event" means the `buttons` bits of the mouse event the game acts on; "polled" means the key state, read when the place is reached.
-
-**Carried by the mouse event** (Shift 0x04, Ctrl 0x08):
-
-1. **Shift, the queue bit.** The `queue` field of a group command (`docs/commands.md`) is the Shift bit (0 or 1) of the
-   battle view's mouse event of the frame in which the command is made, whatever kind of event that is (a move included). A left
-   press that gives an order in an order mode, a right press that gives an order in the right-click interface (interface type 1)
-   and a left press that places a building are *queued* orders when the event has Shift: **the event is the press**. The same
-   bit is read for the order-panel buttons (stop, the standing move and fire orders, activate and deactivate, cloak on and off),
-   for Ctrl+D when it issues self-destruct rather than cancelling it, and for the console's order commands, whose event is the
-   frame's, whatever it is.
-2. **Shift, the mode stays.** After such a left press with Shift in the event, the order mode (the cursor and the building to
-   place) stays, so that the next click gives the next order. The mode ends in the first battle frame in which the *polled*
-   Shift is not held. Without Shift in the event the mode ends with the click.
-3. **Shift, selecting by click.** A click that selects (a left release that is a click, as in "Click or box", over one of the
-   player's own units) *toggles* that unit's selection when the event has Shift, and replaces the selection when it has not.
-   **The event is the release.** A toggle that selects a unit also makes it speak.
-4. **Shift, selecting by box.** A box (a left release that is not a click) selects, with Shift in the event, by toggling every
-   selectable unit of the player inside the box (a selected unit is deselected, an unselected one selected), and replaces the
-   selection otherwise. **The event is the release.**
-5. **Ctrl, mouse scroll.** In the default interface (type 0), a right press with the pointer in the main view and Ctrl in the
-   event starts a scroll by the mouse: the pointer is moved to the middle of the screen (320 240 in the 640 by 480 display) and
-   the cursor is hidden. In each frame after that the camera's scroll is set to `(d + s) * 16` on each axis, with
-   `d = (pointer - middle) / 4` (integer division, truncating toward 0) and `s` the camera's scroll divided by 16
-   as it was after the previous frame (the scroll at the press for the first frame), and the pointer is moved back to the middle.
-   The scroll ends in the first frame whose mouse event has no `RIGHT` bit (that frame still scrolls); the pointer is then moved
-   to where the mouse event was at the press and the cursor is shown. Without Ctrl, the right press clears the selection.
-6. **Buttons held.** A menu control stays in focus while the last mouse event the menu took has `LEFT` or `RIGHT` in its
-   `buttons`; the same two bits end a drag of a slider or a list. A mouse event whose `buttons` is not 0 and whose position is
-   outside the top layer is not taken by that layer ("One event for each frame"), so Shift or Ctrl held changes which layer takes an event
-   outside its rectangle (Q6.15).
-
-**Polled:**
-
-7. **Shift**
-   - ends the order mode that "the mode stays" kept (item 2);
-   - makes a click on a build-menu button (or on a unit's build-queue button) order 5 units instead of 1 (the left click adds, the right click subtracts);
-   - with the camera-follow option on, the camera follows the selected units in turn, a unit for each 90 ticks counted; the count stops
-     while Shift is held;
-   - draws the orders of the selected units over the main view while it is held;
-   - is read when a key press is handled: `Alt`+digit recalls a control group and **with Shift keeps the units already selected** (without it
-     the selection is replaced by the group); `Ctrl`+letter selects the units of a category and **with Shift adds them** to the selection;
-     F1 (the press 226) with Shift tracks the unit under the cursor in the unit-information window and without Shift opens the window;
-     F2 (227), and Tab (9) outside the multiplayer rules, with Shift track the unit under the cursor in the builder window and
-     without Shift open the in-game options (under the multiplayer rules, game type 3 (`docs/sim-events.md`, Terms), Tab toggles the tab menu instead);
-   - in a menu, makes Tab (the press 9) move the focus to the other neighbour of the focused gadget than the one it moves to
-     without Shift;
-   - on the main menu's intro button (frontend): the intro movie loops when Shift is held (the polled state at the click).
-8. **Ctrl**, polled when a key event is translated ("Key presses"): Ctrl makes the function keys and the digits and letters their
-   Ctrl presses. `Ctrl`+digit `n` (the presses 197 to 205 for the digits 1 to 9) makes control group `n` of the selected units
-   (the units now in group `n` are the selected ones, and every other unit of that group leaves it: records `group` of
-   `docs/ui-log.md`). `Ctrl+F5` to `Ctrl+F8` (presses 210 to 213) save the camera in slot 0 to 3, and `F5` to `F8` (230 to 233) restore it.
-   `Ctrl+F9` (214) saves a screenshot in every state: it is taken before the battle view or a menu reads keys. `Ctrl+F10` (215),
-   when a debug option is set, starts the capture of the frames as a movie, and stops one that is running.
-   `Ctrl+A` (170) selects every idle unit, `Ctrl+S` (188) every visible unit of the player, `Ctrl+Z` (195) every unit of the types
-   already selected, `Ctrl+D` (173) toggles self-destruct, and the other letters except `Ctrl+C` select the units of
-   the category the unit definitions name for that letter (`Ctrl+C` does so for the commander's category and finds the
-   commander).
-9. **Alt**
-   - decides what a digit press (49 to 57) means when it is handled: with Alt held it recalls control group `n`, and without
-     Alt it opens page `n` of the build menu. A game option swaps the two meanings (`ui-groups` has the option off);
-   - lets the hotkeys of the gadgets of a menu work while a text field has the focus (a text field with the focus ignores them
-     unless Alt is held), and, while Alt is held, hands the text field no typed key.
-10. **Space** (32), held, slides the score panel (the multiplayer one) and the status panel into view and, released, out of
-    it. The score panel ignores Space (it slides out) while a text field has the focus, and while bit 0x80 of the visual options
-    is set it is in view whatever Space does. The status panel ignores Space when the local team's entry of the team table has the
-    value 3 (and the game has a local team).
-11. **The four arrows** (37 to 40), held, scroll the camera in the direction of the arrow, unless the chat dialog is the top
-    screen ("Edge and key scroll").
-
-**Edge and key scroll.** (Interface behaviour, listed for completeness; the host's part is the pointer position and the polled arrow keys above.) In each frame, the camera moves by `min(scroll_speed * ticks_since_the_last_frame, 128)` world units in each
-direction asked, where `scroll_speed` is the scroll-speed setting (default 32) and the direction is asked by an arrow key
-that is held (and no chat) or by the pointer at the edge of the screen: `x` = 0 and `y` above the bottom row of the screen for left,
-`x` one less than the screen's width for right, `y` = 0 and `x` inside the screen's width for up, `y` one less than the
-screen's height for down (the screen is 640 by 480 in the stored runs). Left wins over right and up over down. A camera moved this way stops following a unit.
+**(b)** Where the game's interface reads this state is listed in section 9 ("Where the interface reads modifiers and key state"); the host's obligation is only that the state is available at the stated moments.
 
 ## 5. Exactness
 
@@ -1568,13 +1484,13 @@ screen's height for down (the screen is 640 by 480 in the stored runs). Left win
 
 All of this holds to the pixel for the 640 by 480 frame.
 
-1. A 2D item's pixels are exactly those of its kind's rule, with the clip rectangle equal to the item's area. No kind but `dither` (Q1.4) changes a pixel outside its area.
+1. A 2D item's pixels are exactly those of its kind's rule, with the clip rectangle equal to the item's area (a `blit` is cut by the size of its target, not by a clip: "The area and the clip"). No kind but `dither` (Q1.4) changes a pixel outside its area in a stored list.
 2. Lines: the end clipping uses 32-bit products and divisions that truncate toward zero, applied in the eight steps in that order, with `toRight`, `down`, `dx`, `dy` fixed from the item's own ends. The pixels are those of the two loops above (the line is drawn from the end with the smaller `x`; for a line that steps in `y` every pixel the decision `e >= 0` steps in `x`).
 3. `outline`, `outline_lit`, `circle`, `circle_dashed` are made of lines by that rule, each line clipped on its own.
 4. `circle` and `circle_dashed` use the 512-entry sine table and the two formulas, with a 64-bit product, `+ 4096` and a shift of 13 that rounds down. Each point is `(cos + x, sin + y)`.
 5. `polygon` columns come from `fx >> 16` of a fixed-point accumulator with the 32-bit slope and an initial `+ 65535`; the right boundary is cut to `R` (so column `R` is never set) and the bottom row is `ye - 1`.
 6. `fade` and `gray` and `outline_lit` use the tables of section Palette and tables to the byte; `fade` has the sign rule of Q1.1; `outline_lit` and `gray` index with the pixel as 0 to 255.
-7. `blit` copies the whole of the area from the source as it is at that moment; `pixels` copies the picture; `clear` sets the whole plane.
+7. `blit` copies the whole of the area from the source as it is at that moment (the copied rectangle cut to the target: the area in every stored list); `pixels` copies the picture; `clear` sets the whole plane.
 8. The order of the items in the list is the order they are applied in.
 
 ### 5.2 Pictures and sprites
@@ -1652,9 +1568,11 @@ All of this holds to the pixel for the 640 by 480 frame.
 - **E6.8** The `buttons` bits and the rule that a press carries its own button and a release does not.
 - **E6.9** The timestamp formula, the click rule (25 ticks, 32 world units), and that a scripted event's time reads back as its tick.
 - **E6.10** The mouse queue (19 events, a dropped newest), the key press queue (29 presses, a dropped newest), the latest-move rule, and the one-event-for-each-frame rule.
-- **E6.11** The modifier uses of the list above, and which event each one reads.
+- **E6.11** The modifier uses of the list of section 9, and which event each one reads.
 
 ## 6. Quirks
+
+A quirk is a behaviour of the game that a conforming host reproduces, including the ones that no stored frame reaches.
 
 ### 6.1 Palette, frame model and the 2D items
 
@@ -1763,7 +1681,7 @@ There are none for the terrain: the arithmetic above is plain.
 - **Q6.13** A double click is not a click in the battle view (see "Double click").
 - **Q6.14** Holding a key sends a press for each platform repeat. At the repeat rates of the platform the queue of 29 presses
   can fill, and the rest are dropped.
-- **Q6.15** A mouse event outside the top layer with a modifier bit set is not taken by it (item 6); a menu has the event only after the
+- **Q6.15** A mouse event outside the top layer with a modifier bit set is not taken by it (item 6 of section 9); a menu has the event only after the
   layer has taken the ones before.
 - **Q6.16** On the platform a key pressed with Ctrl also sends a `CHAR` event with the control character (1 for `A` to 26 for `Z`),
   and `Ctrl+I` and `Ctrl+M` are the characters 9 and 13, which the game reads as Tab and Enter. A key pressed with Alt sends no
@@ -2038,10 +1956,10 @@ No stored frame or list reaches, so the rules below are stated as the behaviour 
 - Sloped lines are checked only in part (see "What the stored frames show"): the 32 sloped `line` items of dumped frames are partly covered by a later `model` item, so a pixel the rules put in a line that the frame does not show cannot be told from a pixel that was covered. The exact checks of lines are the horizontal and vertical ones and the 32 chords of a `circle`, which are of many slopes.
 - Any `pixel` item (the 72 are on `RADAR%20FINAL` and in frames that no dump holds); the rule is one pixel at `x y`.
 - `polygon` of any shape but the rectangles of the lists (all 152 are four corners, an axis-parallel rectangle running clockwise on the screen); the slope, the rounding, the cut at the top and the bottom and the winding rule of Q1.2 are not checked by a stored frame.
-- `fade` with a row of 0 and a colour of 128 or more, and any `fade` level other than -20, -24 and 30; `gray` and `outline_lit` pixel by pixel (they were checked to lie in the table's image only).
+- `fade` with a row of 0 and a colour of 128 or more, and any `fade` level other than -20, -24 and 30; `gray` and `outline_lit` pixel by pixel.
 - The tint table, and the retail tables for a palette other than `PALETTE.PAL`.
 - `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4, Q1.4) or with a phase of 1.
-- A `blit` whose source is the target it draws on, and a `copy`; a `blit` whose area is cut by a clip rectangle smaller than the copied rectangle (a blit is limited by the size of its target, not its clip rectangle).
+- A `blit` whose source is the target it draws on, and a `copy`; a `blit` whose target has a clip rectangle smaller than the target, so that its copied rectangle cut to the target is larger than its area (the `blit` is cut by the target's size, the list gives only the area, and a host draws the area: "The area and the clip").
 - A `fade`, `gray`, `outline_lit` or `dither` on a target other than `screen` or a `.GUI` target of the lists.
 - A palette other than the retail one.
 
@@ -2081,7 +1999,7 @@ No stored list or frame reaches these (a host must implement them as stated):
 
 #### Terrain
 
-- A map other than `The Pass`, and the version `0x1020` header (the words 1, 2, 3, 5 and 6 are at the same positions in both versions, and nothing else of the header is read by the drawing).
+- A map other than `The Pass`, and the version `0x1020` header (the words 1 to 6 are at the same positions in both versions, and nothing else of the header is read by the drawing).
 - A grid value at or above `tilecount`, an odd `width` or `height` (the grid has `width / 2` columns; the last cell column of 16 pixels
   past an odd width is not in the grid), and a map position whose tile row or column is outside the grid. No stored list has a terrain
   area outside the map; a host may do anything outside it.
@@ -2131,6 +2049,15 @@ a `Ctrl` + letter whose effect shows in a stored log other than `Ctrl+A`, `Ctrl+
 `ui-scroll-groups` leave the selection as it was), the F-key presses `Ctrl+F5` and `F5` (the stored camera does not change), the space bar and Shift
 for the panels and order overlays, the Shift-click in a build menu, text entry in a frontend menu, and the movie.
 
+#### Cases the rules leave undefined
+
+No stored list has any of these, and a host may do what it likes in them:
+
+- `sprite_lit` of an uncompressed picture with a byte `s` of 32 or more: not defined.
+- `sprite_shadow` of a picture with an index outside 79 to 110: not defined.
+- `lens`: not defined from a list (the displacement map is not in it).
+- Which frame of the cursor's entry the host draws: not defined by the list.
+
 ### 7.9 Notes
 #### Pictures and sprites
 
@@ -2150,3 +2077,91 @@ debris and shards. Where a tick has several frames in the list (a dialog open), 
 ## 8. Kit version
 
 Judged against the kit tags `interfaces-v78` and `reference-traces-v58`; `interfaces/host.h` version 3.1. The pair moves when the maintainer merges (the tag is set at merge).
+
+## 9. Appendix: where the interface reads input (informative)
+
+This appendix lists what the game's interface does with the events and the key state of section Input (`docs/ui-log.md` records its effects). These are rules of the presentation specs, listed so that the host provides every state they need; nothing here is a rule for the host, whose obligation is only that the state is available at the stated moments.
+
+#### Which mouse event the interface takes
+
+The host's part is the queue, the latest move and the delivery of one mouse event in each frame ("The mouse", "One event for each frame"); which event of the queue the interface takes is this rule. Let `E1` be the oldest queued event, or the latest move when the queue is empty. When the queue is not empty and a menu or dialog layer is on top, that layer removes `E1` from the queue and keeps it as its own event of the frame if `E1`'s position is inside the layer's own rectangle or `E1`'s `buttons` field is 0; otherwise it leaves it. Let `E2` be the oldest queued event, or the latest move, after that. The battle view's event of the frame is: the oldest queued event, removed (the latest move when the queue is empty), when `E1` and `E2` have the same type (only the types are compared: move, left press, left release, and so on); otherwise `E1` when `E1` is a left or a right release; otherwise `E2`, which then stays queued and is read again in the next frame.
+
+#### Click or box
+
+The host's part is the timestamps of section Input. A left press at time `p` and its release at time `r` in ticks are a click when `r - p` is under 25 and the ground position under the cursor, in the frame before the release, is less than 32 world units from the ground position under the press on each axis; a box otherwise (this is the rule of `docs/ui-log.md`, "A click or a box", the stamp being the time above).
+
+#### Where the interface reads modifiers and key state
+
+Every place the game's interface reads a modifier or another key state is in the lists below. "Event" means the `buttons` bits of the mouse event the game acts on; "polled" means the key state, read when the place is reached.
+
+**Carried by the mouse event** (Shift 0x04, Ctrl 0x08):
+
+1. **Shift, the queue bit.** The `queue` field of a group command (`docs/commands.md`) is the Shift bit (0 or 1) of the
+   battle view's mouse event of the frame in which the command is made, whatever kind of event that is (a move included). A left
+   press that gives an order in an order mode, a right press that gives an order in the right-click interface (interface type 1)
+   and a left press that places a building are *queued* orders when the event has Shift: **the event is the press**. The same
+   bit is read for the order-panel buttons (stop, the standing move and fire orders, activate and deactivate, cloak on and off),
+   for Ctrl+D when it issues self-destruct rather than cancelling it, and for the console's order commands, whose event is the
+   frame's, whatever it is.
+2. **Shift, the mode stays.** After such a left press with Shift in the event, the order mode (the cursor and the building to
+   place) stays, so that the next click gives the next order. The mode ends in the first battle frame in which the *polled*
+   Shift is not held. Without Shift in the event the mode ends with the click.
+3. **Shift, selecting by click.** A click that selects (a left release that is a click, as in "Click or box", over one of the
+   player's own units) *toggles* that unit's selection when the event has Shift, and replaces the selection when it has not.
+   **The event is the release.** A toggle that selects a unit also makes it speak.
+4. **Shift, selecting by box.** A box (a left release that is not a click) selects, with Shift in the event, by toggling every
+   selectable unit of the player inside the box (a selected unit is deselected, an unselected one selected), and replaces the
+   selection otherwise. **The event is the release.**
+5. **Ctrl, mouse scroll.** In the default interface (type 0), a right press with the pointer in the main view and Ctrl in the
+   event starts a scroll by the mouse: the pointer is moved to the middle of the screen (320 240 in the 640 by 480 display) and
+   the cursor is hidden. In each frame after that the camera's scroll is set to `(d + s) * 16` on each axis, with
+   `d = (pointer - middle) / 4` (integer division, truncating toward 0) and `s` the camera's scroll divided by 16
+   as it was after the previous frame (the scroll at the press for the first frame), and the pointer is moved back to the middle.
+   The scroll ends in the first frame whose mouse event has no `RIGHT` bit (that frame still scrolls); the pointer is then moved
+   to where the mouse event was at the press and the cursor is shown. Without Ctrl, the right press clears the selection.
+6. **Buttons held.** A menu control stays in focus while the last mouse event the menu took has `LEFT` or `RIGHT` in its
+   `buttons`; the same two bits end a drag of a slider or a list. A mouse event whose `buttons` is not 0 and whose position is
+   outside the top layer is not taken by that layer ("Which mouse event the interface takes"), so Shift or Ctrl held changes which layer takes an event
+   outside its rectangle (Q6.15).
+
+**Polled:**
+
+7. **Shift**
+   - ends the order mode that "the mode stays" kept (item 2);
+   - makes a click on a build-menu button (or on a unit's build-queue button) order 5 units instead of 1 (the left click adds, the right click subtracts);
+   - with the camera-follow option on, the camera follows the selected units in turn, a unit for each 90 ticks counted; the count stops
+     while Shift is held;
+   - draws the orders of the selected units over the main view while it is held;
+   - is read when a key press is handled: `Alt`+digit recalls a control group and **with Shift keeps the units already selected** (without it
+     the selection is replaced by the group); `Ctrl`+letter selects the units of a category and **with Shift adds them** to the selection;
+     F1 (the press 226) with Shift tracks the unit under the cursor in the unit-information window and without Shift opens the window;
+     F2 (227), and Tab (9) outside the multiplayer rules, with Shift track the unit under the cursor in the builder window and
+     without Shift open the in-game options (under the multiplayer rules, game type 3 (`docs/sim-events.md`, Terms), Tab toggles the tab menu instead);
+   - in a menu, makes Tab (the press 9) move the focus to the other neighbour of the focused gadget than the one it moves to
+     without Shift;
+   - on the main menu's intro button (frontend): the intro movie loops when Shift is held (the polled state at the click).
+8. **Ctrl**, polled when a key event is translated ("Key presses"): Ctrl makes the function keys and the digits and letters their
+   Ctrl presses. `Ctrl`+digit `n` (the presses 197 to 205 for the digits 1 to 9) makes control group `n` of the selected units
+   (the units now in group `n` are the selected ones, and every other unit of that group leaves it: records `group` of
+   `docs/ui-log.md`). `Ctrl+F5` to `Ctrl+F8` (presses 210 to 213) save the camera in slot 0 to 3, and `F5` to `F8` (230 to 233) restore it.
+   `Ctrl+F9` (214) saves a screenshot in every state: it is taken before the battle view or a menu reads keys. `Ctrl+F10` (215),
+   when a debug option is set, starts the capture of the frames as a movie, and stops one that is running.
+   `Ctrl+A` (170) selects every idle unit, `Ctrl+S` (188) every visible unit of the player, `Ctrl+Z` (195) every unit of the types
+   already selected, `Ctrl+D` (173) toggles self-destruct, and the other letters except `Ctrl+C` select the units of
+   the category the unit definitions name for that letter (`Ctrl+C` does so for the commander's category and finds the
+   commander).
+9. **Alt**
+   - decides what a digit press (49 to 57) means when it is handled: with Alt held it recalls control group `n`, and without
+     Alt it opens page `n` of the build menu. A game option swaps the two meanings (`ui-groups` has the option off);
+   - lets the hotkeys of the gadgets of a menu work while a text field has the focus (a text field with the focus ignores them
+     unless Alt is held), and, while Alt is held, hands the text field no typed key.
+10. **Space** (32), held, slides the score panel (the multiplayer one) and the status panel into view and, released, out of
+    it. The score panel ignores Space (it slides out) while a text field has the focus, and while bit 0x80 of the visual options
+    is set it is in view whatever Space does. The status panel ignores Space when the local team's entry of the team table has the
+    value 3 (and the game has a local team).
+11. **The four arrows** (37 to 40), held, scroll the camera in the direction of the arrow, unless the chat dialog is the top
+    screen ("Edge and key scroll").
+
+#### Edge and key scroll
+
+The host's part is the pointer position and the polled arrow keys of section Input. In each frame, the camera moves by `min(scroll_speed * ticks_since_the_last_frame, 128)` world units in each direction asked, where `scroll_speed` is the scroll-speed setting (default 32) and the direction is asked by an arrow key that is held (and no chat) or by the pointer at the edge of the screen: `x` = 0 and `y` above the bottom row of the screen for left, `x` one less than the screen's width for right, `y` = 0 and `x` inside the screen's width for up, `y` one less than the screen's height for down (the screen is 640 by 480 in the stored runs). Left wins over right and up over down. A camera moved this way stops following a unit.
