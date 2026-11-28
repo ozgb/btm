@@ -947,14 +947,15 @@ fn cell_of(v: i32, o: i32) -> i32 {
     ((v.wrapping_sub(o.wrapping_shl(19))).wrapping_add(0x80000) >> 20) as i16 as i32
 }
 
-/// Sifts `val` down from `hole` over `n` entries of the heap in BUF (two words per entry:
-/// the cell as a Point16 word, then the key), then back up.
-unsafe fn heap_sift(h: *mut u32, hole: usize, n: usize, val: (u32, i32)) {
+/// Sifts `val` down from `hole` over `n` entries of the heap in BUF (two words per entry: the cell as a
+/// Point16 word, then its key as the bits of a float), then back up.
+unsafe fn heap_sift(h: *mut u32, hole: usize, n: usize, val: (u32, u32)) {
+    let key = |i: usize| f32::from_bits(*h.add(2 * i + 1));
     let top = hole;
     let mut idx = hole;
     let mut k = 2 * idx + 2;
     while k < n {
-        if (*h.add(2 * k + 1) as i32) < (*h.add(2 * (k - 1) + 1) as i32) {
+        if key(k) < key(k - 1) {
             k -= 1;
         }
         *h.add(2 * idx) = *h.add(2 * k);
@@ -967,9 +968,10 @@ unsafe fn heap_sift(h: *mut u32, hole: usize, n: usize, val: (u32, i32)) {
         *h.add(2 * idx + 1) = *h.add(2 * (n - 1) + 1);
         idx = n - 1;
     }
+    let vk = f32::from_bits(val.1);
     while idx > top {
         let p = (idx - 1) / 2;
-        if (*h.add(2 * p + 1) as i32) < val.1 {
+        if key(p) < vk {
             *h.add(2 * idx) = *h.add(2 * p);
             *h.add(2 * idx + 1) = *h.add(2 * p + 1);
             idx = p;
@@ -978,7 +980,7 @@ unsafe fn heap_sift(h: *mut u32, hole: usize, n: usize, val: (u32, i32)) {
         }
     }
     *h.add(2 * idx) = val.0;
-    *h.add(2 * idx + 1) = val.1 as u32;
+    *h.add(2 * idx + 1) = val.1;
 }
 
 /// The feature placement search: the cell found for the type near `pos`, within `range`.
@@ -1005,7 +1007,7 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
         if d <= r2 && n < BUF_WORDS / 2 {
             unsafe {
                 *h.add(2 * n) = ru32(cells + 8 * i);
-                *h.add(2 * n + 1) = d.wrapping_neg() as u32;
+                *h.add(2 * n + 1) = (-(d as f32)).to_bits();
             }
             n += 1;
         }
@@ -1018,7 +1020,7 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
             let mut hole = n / 2 + 1;
             while hole > 0 {
                 hole -= 1;
-                let v = (*h.add(2 * hole), *h.add(2 * hole + 1) as i32);
+                let v = (*h.add(2 * hole), *h.add(2 * hole + 1));
                 heap_sift(h, hole, n, v);
             }
             let mut best = 0i32;
@@ -1028,7 +1030,7 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
             while len > 0 {
                 let top = *h;
                 // take the first entry; the last sifts down from the first over the rest
-                let last = (*h.add(2 * (len - 1)), *h.add(2 * (len - 1) + 1) as i32);
+                let last = (*h.add(2 * (len - 1)), *h.add(2 * (len - 1) + 1));
                 len -= 1;
                 if len > 0 {
                     heap_sift(h, 0, len, last);
