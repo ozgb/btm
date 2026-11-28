@@ -190,7 +190,7 @@ All in the caller's memory (`linear`), little-endian, read in place:
   `StopBuilding`, `QueryBuildInfo`, `QueryLandingPad`, `QueryTransport`, `BeginTransport`, and the QUEUE_BUILD and
   `Resurrect` type names) for `scripts.FindScript`, `scripts.QueryScript`, `network.SendScriptCallByName` and
   `units.FindUnitTypeId`; a buffer of 256 unsigned 16-bit unit ids for `map.UnitsInRange`; a buffer of 64 unit block
-  offsets (or the larger buffer of section 4) for `units.GetFactoriesInRadius` and
+  offsets (or the larger buffer of section 4, "List sizes") for `units.GetFactoriesInRadius` and
   `los_radar.GetVisibleEnemiesInRadius`; a `MissionParams` (`interfaces/mission.h`) for `mission.GetMissionParams`;
   the unit reference imports (`units.UnitRefInit`, `UnitRefSetValue`, `UnitRefSetUnit`, `UnitRefGet`) take the
   address of the order's own `Order.link` in the block (the order's address + 18); every effect payload of `services.Emit`; the argument array of `services.RecordSimEvent`.
@@ -755,6 +755,13 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 - **The pad query**: `units.GetFactoriesInRadius(p, U.pos, 0xf00, buf, 64)`, *p* the `Player.index` of `U.player`,
   *buf* 64 unit words; when its answer *n* is above 64, a second call with the same arguments and a buffer of *n* words
   (capacity *n*) answers *n2*. The pads are the first min(last answer, last capacity) words.
+- **List sizes**: no list of this section has a cap. The units in range, the repairable list, the ground allies, the
+  enemy list and the pads each hold every unit their calls answer, and every count, index and `services.RandomInt`
+  bound taken from one is the whole list's. The most units a list holds is the unit cap, `VIEW_MAX_UNITS` − 1 (5000,
+  `interfaces/view.h`), so a second call's capacity *n* is at most 5000. A list that does not fit the 4096-byte stack
+  (ABI section 2.2) is held in the module's statics, never in the block, whose bytes are game state; the module
+  restores those bytes before the slot returns, because the host hashes the statics after each tick (ABI section 12).
+  This kit version does not yet state the bound or the rule itself; ozgb/byte-tactics-moddable#1296 (task 5) adds them.
 - **The pad diversion**: when *U* is damaged: the pad query; when it gives at least one pad: release the target;
   `services.RandomInt(count)` = *k*; a new order (`VTOL_LANDING` (`VTOL_Landing`, 53), target pad *k*, no position, 0,
   0, 0) at the front; `flags` becomes 0; the diversion *happens*. When *U* is not damaged nothing is called; when there
