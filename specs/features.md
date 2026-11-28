@@ -113,7 +113,7 @@ The `unsigned short` results of `GetCellFeature` and `FindFeatureAtPos` are retu
 
 ### Kit gaps
 
-At `interfaces-v77` the kit has one gap that the module works around: the entry is blocked and has no `fuel_budget` or
+At `interfaces-v81` the kit has one gap that the module works around: the entry is blocked and has no `fuel_budget` or
 `size_budget`, so the gate does not judge fuel or size until it has them.
 
 ### Arguments outside the block
@@ -680,6 +680,6 @@ limits of `Apply` (each row of its table).
 
 ## 8. Kit version
 
-Kit `interfaces-v77` (ozgb/byte-tactics-moddable 549a54c29) and `reference-traces-v58` (58285ea1b), the versions the
+Kit `interfaces-v81` (ozgb/byte-tactics-moddable 1bc4d11b5) and `reference-traces-v58` (58285ea1b), the versions the
 gate judges against. Features interface 5.1
 (`interfaces/features.h`, version 5.1). Services 4.3.
