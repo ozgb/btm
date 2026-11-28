@@ -212,7 +212,7 @@ state.
 | `waiting` | 24 | the index of the child a 0x02800000 wait waits for |
 | `signal` | 28 | the signal word a KILL operation matches |
 | `callback` | 32 | `Ref<Callback>`: the aim callback told when the thread returns |
-| `stack` | 36 | 32 words; `Push` writes at `++sp`, `Pop` reads and decrements |
+| `stack` | 36 | 32 words; a word is pushed at `sp` after `sp` adds 1, and popped from `sp` before `sp` subtracts 1 |
 
 The waiting substate is `state & 0x00f00000` and the state class is `state & 0xff000000`; the fields
 `delay`, `piece` and `axis` are meaningful only in the substate that uses them.
@@ -332,9 +332,9 @@ push did not write.
 
 **A query run** of a name and one input word: the thread whose script name equals *name* starts (the
 thread start of section 4). When it cannot start (no free channel or no matching name), the run does
-nothing and its result is 0. When it starts, *input* is stored in `stack[0]`; `sp` becomes 3; the
-thread runs at once with elapsed 0; and the answer is `stack[0]` as the run left it. The channel is
-left as the run left it.
+nothing and its result is 0. When it starts, *input* is stored in `stack[0]`, `stack[1]` to
+`stack[3]` are 0; `sp` becomes 3; the thread runs at once with elapsed 0; and the answer is
+`stack[0]` as the run left it. The channel is left as the run left it.
 
 `QueryScript` takes the script, the name and four argument pointers and runs the query of *name* with four input words,
 the value of a null argument pointer being 0: they are stored in `stack[0]` to `stack[3]`, `sp`
@@ -503,9 +503,9 @@ The thread run of a channel and an elapsed count, with *c* the channel:
    channel's `axis` is 0, a move wait (0x02200000) when its `moveSpeed` at that axis is 0, and a
    sleep (0x02400000) subtracts *elapsed* from `delay` and ends when it is 0 or less; each that ends
    sets the state to 0x01000000. The 0x02800000 wait has no condition here.
-2. A channel whose state class is 0x01000000 runs opcodes until it stops, ends or waits. When a
-   channel's state becomes 0, every channel whose state matches 0x02800000 under the mask 0xfff00000
-   and whose `waiting` is its index becomes 0x01000000.
+2. A channel whose state class is 0x01000000 runs opcodes until it stops, ends or waits. A channel
+   ends through RETURN or KILL (below); either makes every channel whose state matches 0x02800000
+   under the mask 0xfff00000 and whose `waiting` is its index become 0x01000000.
 
 The opcode is the word at `code[pc]`, and the dispatch is on `opcode & 0x100ff000`; the table below
 gives each case. The stack pointer moves down by one when a word is pushed (the word written at the
@@ -560,7 +560,7 @@ taken next. All arithmetic is 32-bit and wraps.
 | 0x10058000 (LOGICAL_OR) | *b* || *a*, as 1 or 0; `pc += 1`. |
 | 0x10059000 (LOGICAL_XOR) | *a* is taken, then the next word, and their bitwise xor is pushed; `pc += 1`. |
 | 0x1005a000 (LOGICAL_NOT) | push 1 when *a* is 0, else 0; `pc += 1`. |
-| 0x10061000 (START) | *op1* is the child's entry offset and *op2* the count: a child thread starts by that index (the thread start of section 4), and when it started, the top *count* words are moved into its `stack[count-1]` down to `stack[0]` (the words taken one by one, so the last pushed becomes `stack[0]`), and its `signal` becomes the parent's; `pc += 3`. |
+| 0x10061000 (START) | *op1* is the child's entry offset and *op2* the count: a child thread starts by that index (the thread start of section 4), and when it started, the top *count* words are moved into its `stack[count-1]` down to `stack[0]` (the words taken one by one, so the first pushed becomes `stack[0]`), and its `signal` becomes the parent's; `pc += 3`. |
 | 0x10062000 (START_WAIT) | as START, and then the parent's `waiting` becomes the child's index, its state 0x02800000, `pc += 3`, and the parent stops this call. |
 | 0x10063000 (SET_ARG) | *op2* words are taken and discarded; `pc += 3`. |
 | 0x10064000 (JUMP) | `pc` becomes *op1*. |
@@ -839,8 +839,8 @@ unless written with `0x`.
     the same channel had just started: state 0x01000000, `pc` 1431, `delay` 0.
 15. **`RunScripts` and a spin, from `orders-air`, call at tick 1026.** A script sets `pieces[1]`
     (bytes 76 to 151 of the piece array): `active` 1 (byte 76), `turn[1]` −1 (bytes 108 to 111),
-    `turnSpeed[1]` 182 (bytes 120 to 123) and `acceleration[1]` 182 (bytes 132 to 135), and `changed`
-    1. The piece animation step of 1 sets the model's `pieces[1].short_12` to 182 (and its
+    `turnSpeed[1]` 182 (bytes 120 to 123) and `spin[1]` 182 (bytes 132 to 135), with its
+    `acceleration[1]` 0, and `changed` 1. The piece animation step of 1 sets the model's `pieces[1].short_12` to 182 (and its
     `animDirty` to 1), then to 364 at tick 1027 (example 9).
 16. **`RunScripts` that changes nothing.** A script whose `activeCount` is 0 and whose `changed` is 0
     makes no write and no import, whatever the elapsed.
