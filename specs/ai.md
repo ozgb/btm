@@ -89,6 +89,12 @@ In full:
 | `services.SimFree` | `[linear] -> void` | the old storage of a growing vector |
 | `services.Emit` | `[linear, int] -> void` | each effect and targeting intent |
 
+A recording carries the scheduler's own names for some of these calls: `services.SchedPublish` is `services.Emit`
+(the `10` a publish line gives is the module's own outbox), `services.ScheduleTargetingTargetUnit` is
+`targeting.GetWeaponTargetUnit`, `services.ScheduleTargetingFind` is `targeting.FindWeaponTarget`,
+`services.ScheduleMapCanBuildAt` is `map.CanBuildAt` and `services.ScheduleMapCanPlaceUnitFootprint` is
+`map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
+
 - Fuel: the metering rule is version 1 (ABI section 11). The reference's manifest entry is `blocked`, and the
   kit's entry sets neither `fuel_budget` nor `size_budget`; a module cannot be built against it until the engine
   sets both (section 8).
@@ -202,7 +208,7 @@ index). The extra fields of each class are `AssaultTimer`: `minimum` 3, `maximum
   `unitDefIndex`, `group`, `list`, `buildLeft`, `motion`, `weapons` (three slots) and `activateFlags`. The
   recording names a weapon slot's fields `weapon0Def`, `weapon1Def`, `weapon2Def` and `weapon0Flags`,
   `weapon1Flags`, `weapon2Flags`.
-- `UnitDef`: `count`, `ids`, `mobile`, `energyCost`, `metalCost`, `energymake`, `extractsMetal`, `makesMetal`,
+- `UnitDef`: `count`, `ids` (a vector of unit type numbers as unsigned 16-bit values), `mobile`, `energyCost`, `metalCost`, `energymake`, `extractsMetal`, `makesMetal`,
   `windgenerator`, `minwaterdepth`, `sonardistance`, `radardistance`, `footprintx`, `footprintz`, `origin`,
   `side`, `flags1`, `flags2`, `weapons[0]` to `weapons[2]`, `weaponCategories[0]` to `weaponCategories[2]`,
   `aiWeight`, `unitname`, `name`.
@@ -214,10 +220,11 @@ index). The extra fields of each class are `AssaultTimer`: `minimum` 3, `maximum
 
 The flag bits read are the ones `layout.json` names: `Unit.selectable` (0x20), `Unit.immobile` (0x20000000),
 `Unit.armed` (0x80000000), `Unit.alive` (0x10000000), `Unit.killPending` (0x4000), `Unit.fireOrder` (bits 20
-and 21, value 2 for fire at will), `UnitDef.downloadable` (flags1 bit 5), `UnitDef.canbuild` (bit 6),
+and 21, value 2 for fire at will), `Unit.mode` (bits 0 and 1), `UnitDef.downloadable` (flags1 bit 5), `UnitDef.canbuild` (bit 6),
 `UnitDef.flying` (bit 11), `UnitDef.c08` (flags2 bit 8), `UnitDef.c04` (flags2 bit 4), `UnitDef.capture`
-(flags2 bit 12), and `WeaponDef.dropped` (bit 8), `WeaponDef.commandFire` (bit 26) and
-`WeaponDef.paralyzer` (bit 7).
+(flags2 bit 12), and `WeaponDef.dropped` (bit 8), `WeaponDef.commandFire` (bit 26),
+`WeaponDef.paralyzer` (bit 7) and `WeaponDef.interceptor` (bit 30). The fourth argument of
+`weapons.WeaponCanReachPos` is 0.
 
 ### Between ticks
 
@@ -275,7 +282,8 @@ to `unitDefCount` − 1 whose bit is set in `types` and whose `locked` entry is 
 when `fix` is not 0, `locked` becomes 1.
 
 **RELOAD_PROFILES.** For each player slot 0 to 9 that is active and of type 2, the unit tables of its
-`PlayerAI` are reset (the unit-table reset, below). The reload of the profile files that `ResetAIPlayers` does
+`PlayerAI` are reset (the unit-table reset, below). The profile files' reload is the engine slot `LoadProfiles`,
+which the host does; no recording carries this event. The reload of the profile files that `ResetAIPlayers` does
 next is the engine slot `LoadProfiles`, which the host runs (section 8).
 
 **The type set.** `types` is a set of unit type numbers: type n is bit n mod 32 of word n divided by 32, its
@@ -299,9 +307,9 @@ Writes a report of one player's AI to the file, each line terminated by `\r\n`:
    when it is negative; then ` - `, the `vec_65.a`, `vec_65.b` and `vec_65.c` entries each right-aligned in
    three columns and joined by ` : `; then ` = `, the `vec_ad` entry right-aligned in three columns; then
    ` - '`, the definition's `unitname`, two tabs, `:`, the definition's `name`, and `'`.
-The slot reads the state above and the mission's names, and writes nothing in the block. No recording covers it, and no import
-writes to a file (section 8), so a module built to this manifest cannot produce the text; a module leaves the
-file unwritten.
+The slot reads the state above and the mission's names, and writes nothing in the block. No recording covers
+it, and no import writes to a file (section 8): a module built to this manifest cannot produce the text, so it
+leaves the file as it is.
 
 ### `ResetAIPlayers()`
 
@@ -410,9 +418,9 @@ already *n* entries and their storage and contents are kept (their entry 0 inclu
 
 **The type's rating** (of a definition). Let *r* be 1. When the definition extracts metal (`extractsMetal` is not 0), *r*
 becomes 11. When it makes metal (`makesMetal` is not 0), *r* grows by 10. When `economy.GetEnergyUse` of the
-type is below 0, *r* grows by 10. *r* becomes the integer part of *r* minus `metalCost` × −0.01 minus
-`energyCost` × −0.002, each product in double precision from the float widened to double and each subtraction
-truncated to an integer in turn (so *r* is truncated twice). *r* grows by the weapon rating below, taken as a
+type is below 0, *r* grows by 10. *r* becomes the integer part of *r* minus `metalCost` times the 32-bit float
+−0.01 minus `energyCost` times the 32-bit float −0.002: each cost is widened to double and multiplied there by
+that float widened, and each subtraction is truncated to an integer in turn (so *r* is truncated twice). *r* grows by the weapon rating below, taken as a
 signed byte. The result is *r* clamped to −100 to 100 (compare with 100 first, then with −100).
 
 **The weapon rating.** Let *r* be 1, or 11 when `UnitDef.c04` (flags2 bit 4) is set. For each of the three
@@ -489,13 +497,14 @@ whose `Unit.selectable` flag is set:
 
 - publish SET_STATES with `movement` 1 when the definition's `UnitDef.capture` (flags2 bit 12) is set and 2
   otherwise, and `firing` 2; and
-- when `Unit.group` is 0 (the unit is in no squad), put the unit in a squad as the squad move does, by these
-  tests in order: a structure (`Unit.immobile` set) joins squad 5 when `Unit.armed` is set and squad 1
+- when `Unit.group` is 0, put the unit in a squad as the squad move does, by these tests in order: a structure (`Unit.immobile` set) joins squad 5 when `Unit.armed` is set and squad 1
   otherwise; else a builder (`flags1` bit 6) joins squad 4; else a flying unit (`flags1` bit 11) joins squad 8;
   else a unit whose definition's `minwaterdepth` is above 0 joins squad 7; else an armed unit joins squad 3;
   any other unit stays in no squad.
 
-A unit already in a squad keeps it (but still gets SET_STATES on every assignment pass).
+Squad 0 is a squad like the others, and it is the one a unit is made in; so every unit the assignment has
+placed keeps its squad, and only a unit whose `Unit.group` is still 0, or is -1, is placed again. Every
+selectable unit gets SET_STATES on every assignment pass.
 
 **The cursor pass.** The manager walks a slice of the player's units, one step per iteration, for
 `i` from 0 through `Game.maxUnitsSetting` divided by 30 inclusive:
@@ -530,7 +539,8 @@ player's own range from `unitsBegin` through `unitsEnd` inclusive whose `unitDef
 comes from `orders.GetOrderType`, asked with the timer's mode, that unit, the target and the position as its
 arguments, and an ADD_ORDER effect is published for the unit with that kind, the timer's queue argument, the
 target (a block offset, or none), the position (when one is given) and the timer's two extra arguments. Other
-timers give their orders by walking their squad's `items` instead; the two walks have the same members.
+timers give their orders by walking their squad's `items` instead: the same units start in it, but a unit that
+left the squad's vector was replaced by its last entry, so the vector's order and the range's differ.
 
 **A direction of a length.** A direction of angle *a* and length *s* is the vector
 (`−S(a, s)`, 0, `−C(a, s)`) with S and C section 5's scaled sine and cosine.
@@ -588,7 +598,8 @@ squad has units:
   one, and, when it does, the squad is given orders against it: mode 3, queue 0, the target, no
   position, `params` 0 and 0.
 
-**The assault rebalance** (with the other squad's timer, `kind` its squad's id and `limit` this timer's):
+**The assault rebalance** (with the other timer, the one in manager slot `kind` whose squad is squad `kind`,
+and `limit` this timer's):
 when the other timer is not this one, and this squad is empty while the other is not, the other squad's first
 unit joins this squad. Then the sums of the squad's units' whole x and z give *cx* and *cz*, each divided by
 the squad's size, and:
@@ -701,12 +712,12 @@ be `PlayerAI.searchRadius` and *maximum* the larger of `Game.baseX` and `Game.ba
 On success the cell is turned into a world position (section 5, "Cell coordinates"), `searchRadius` becomes 0,
 and the result is 1; on failure the result is 0 and nothing is written but `searchRadius`.
 
-**The random placement search.** Given a unit type, a position, a range and an output cell, up to 30 attempts,
-each: the distance is `RandomInt(range) << 16`, the angle `RandomInt(0x10000)`, the candidate is a direction of
+**The random placement search.** Given a unit type, a position, a range and an output cell: the mission's
+params are read again with `mission.GetMissionParams` (a second call of the import, once and before the first
+attempt; the feature search makes none). Then up to 30 attempts, each: the distance is `RandomInt(range) << 16`, the angle `RandomInt(0x10000)`, the candidate is a direction of
 that angle and length from the position; the cell is the candidate in cell coordinates (section 5). The
-mission's params are read again with `mission.GetMissionParams` (a second call of the import, inside this
-search and not in the feature search). With the spacing, offset and margin of the type's water class
-(`spacing0`, `offset0` and `margin0` for a land type, `minwaterdepth` below 0; the `1` fields otherwise): the
+With the spacing, offset and margin of the type's water class
+(`spacing0`, `offset0` and `margin0` for a land type, `minwaterdepth` below 0; the `1` fields otherwise) the
 cell's x becomes its x divided by the spacing's x, times the spacing's x, plus the offset's x, plus a draw of
 the spacing's x minus the margin minus `footprintx`; its y the same with `spacing.y`, `offset.y` and
 `footprintz`; each result is stored
@@ -726,8 +737,9 @@ cell, 0 and 0 as its arguments) is not 0 and `SimGlobals.g_lastPlaceMetalSum` is
 starting at 0 (so a placement record of 0 or less is never accepted), a higher placement record replacing it.
 With no accepted cell the result is 0.
 
-**The ratings in range.** For a player, a position and a range: `los_radar.GetSeenUnitsInRadius` gives the count
-of seen enemy units, into a buffer of 64 entries; when the count is above 64 the import is called again with a
+**The ratings in range.** For a player, a position and a radius in whole map units: `los_radar.GetSeenUnitsInRadius`
+gives the count of seen enemy units within it, into a buffer of 64 entries (the radius it compares against each
+unit's x and z squared, the same rule as the nearest enemy below); when the count is above 64 the import is called again with a
 buffer of `count` entries. The result is the sum, wrapping at 32 bits, of the `vec_8d` entries of those units'
 types, each taken as a signed byte.
 
@@ -771,8 +783,8 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 ## 5. Exactness
 
 - **Random draws.** Every draw is `services.RandomInt`, whose generator is the recorded `rng.seed`; it is not a
-  game logic stream, and `rng.main` and `rng.load` are never advanced by this module. A range below 2 gives 0
-  and leaves the generator alone. A draw of range *r* gives a value from 0 to *r* − 1. The draws, in order:
+  game logic stream, and `rng.main` and `rng.load` are never advanced by this module. A range below 2 is still
+  a call: the import returns 0 and leaves the generator alone. A draw of range *r* gives a value from 0 to *r* − 1. The draws, in order:
   - `CreatePlayerAI`: 8, with ranges 10, 3, the new `spacing0.x`, the new `spacing0.y`, 20, 3, the new
     `spacing1.x` and the new `spacing1.y` (section 4's order);
   - `UpdatePlayerAI`: one of range 30, after the unit tables are refilled;
@@ -852,9 +864,10 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 ## 6. Quirks
 
 - **Q1. The squad scout's null enemy.** When a squad of fewer than 5 units has the origin as its rally point
-  and there is no enemy on the map, 3.1c sends the squad to the position of a null unit. The
-  `ai.patrol-null-enemy-skip` quirk makes the timer return without sending anything; the reference's behaviour
-  on that path is not defined by this spec, and no recording reaches it.
+  and there is no enemy on the map, 3.1c sends the squad to the position of a null unit. The timer returns
+  without sending anything, which is the `ai.patrol-null-enemy-skip` quirk's behaviour; the module has no way to
+  read the flag, so it always returns, and the reference's crash on that path is not defined by this spec. No
+  recording reaches it.
 - **Q2. The scout's base height.** `ScoutTimer`'s first pass writes the y of the position it last tried to
   build at into the base position's y, and the second pass's move for a non-capture unit uses that y. The x and
   z of the base are unchanged.
@@ -870,9 +883,10 @@ handlers, and its targeting intents through targeting's. The state it writes is 
   so the last `plan` line of a profile decides, and a line with no difficulty word turns the commands off.
 - **Q7. A reset clears the limits.** Resetting the unit tables sets every `vec_bd`,
   `values` and `locked` entry back, so a reloaded profile starts from unlimited values and unlocked entries.
-- **Q8. The squad assignment's own flag.** A unit is assigned a squad only while `Unit.group` is 0; a unit
-  moved to squad -1 keeps -1 and is never assigned again, and a unit in any other squad keeps it. The ten
-  squads are numbered, not typed: the timers' squad numbers are conventions of the default.
+- **Q8. Only group 0 is replaced.** A unit is placed in a squad only while its `Unit.group` is 0, the value a
+  unit is made with; a unit moved to squad -1 keeps -1 and is never placed again, and a unit in squad 0 that is
+  assigned again joins its squad's tests' squad. The ten squads are numbered, not typed: the timers' squad
+  numbers are conventions of the default.
 - **Q9. `Unit.armed`, not the definition's flag.** Squad assignment's armed test reads `Unit.armed`, the bit set
   when the unit was made from a type with a weapon, not the definition's `flags1` bit.
 - **Q10. A countdown that is not reset.** Only a player that is active and of type 2 decrements the manager's
@@ -897,6 +911,11 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 
 From `tests/replay/ai/` of the kit. Calls are given by tick and slot; the arguments and the recorded results
 are quoted exactly.
+
+The replay gate compares each call's imports (their order, arguments and results), the slot's own arguments and
+result, and the fields `data/replay_schema.json` lists in that slot's read and write sets
+(`docs/replay-format.md`); a field the schema does not list for a slot is not compared, and an effect only as the
+publish's outbox and size. So the examples below are what the gate can see.
 
 **The squads**, `console-sight.txt`, call at tick 0 of `CreateSquads` (`a player Player#0`):
 `i services.SimAllocTagged "SQUADS" 320` gives the ten-squad table; `Player#0.groups` becomes
@@ -972,8 +991,9 @@ published (`i services.SchedPublish 10 44`) and `searchRadius` becomes 0.
 are refilled and `lastTick` becomes 270, and `RandomInt 30 = 22` is not 0, so the base weights are not
 recomputed. One unit counts: `Unit#1`, a ready unit of type 34 with `buildLeft` 0.0 and
 `posX` 33742842, and the weight of type 34 is 20, so the only sum is 20 and *x* is 33742842 × 20 × 2^−16 =
-+10296.0 as a 32-bit float. `centre` x becomes `bx_ftol((10296.0 / 20) × 65536.0)`, which as float arithmetic
-is 33742840, and the recording writes `PlayerAI#1.centreX 33742840`; `centreY` is 65536 (1.0 whole). The same
+10297.498…, which as a 32-bit float is 10297.498046875. `centre` x becomes `bx_ftol((10297.498046875 / 20) ×
+65536.0)`, the division a 32-bit float one, and the result is 33742840, the value the recording writes as
+`PlayerAI#1.centreX`; `centreY` is 65536 (1.0 whole). The same
 rule at tick 480, when `Unit#1` and `Unit#2` are the counted units and their weights sum to 60, writes
 `centreX` 35364860.
 
