@@ -21,7 +21,7 @@ into one command per unit, and answers which order a click would give.
 
 | Slot | When the engine calls it |
 | --- | --- |
-| `Apply` | for each event of orders' inbox, in the order it was published (`docs/schedule.md`, "Routes") |
+| `Apply` | for each event delivered to orders, in the order it was published: from the inbox, or at once on a synchronous route and for an effect published outside the tick (`docs/schedule.md`, "Routes") |
 | `RunOrders` | once a tick for each unit of an active player of type 1 or 2, in the unit's update, before movement's `UpdateMotion` |
 | `RunSecondaryOrders` | right after `RunOrders`, for the same unit |
 | `GetOrderFlags` | when another module asks for the flags of a unit's first order (a query) |
@@ -34,9 +34,9 @@ The five engine slots are the entry's `engine` slots: the module does not export
 engine's native slot, which reads and writes the module's records in the block as section 3 lays them out (ABI
 section 6, "Engine slots", and section 9.3, "What stays in the engine"). `RegisterAllOrderTypes` fills the order
 type table before the game starts and `ClearOrderTypeTable` empties it; `LoadOrders` and `SaveOrders` read and
-write a unit's two lists for a saved game; `WriteState` writes the lists for the dump. So the module's `Order`
-records must be exactly the `layout.json` record of section 3, linked as section 3 says, for those slots to read,
-and the module reads the order type table but never writes it.
+write a unit's two lists for a saved game; `WriteState` writes the lists for the dump. These slots read and write
+the module's `Order` records in the `layout.json` layout of section 3, linked as section 3 says. The module reads the
+order type table and never writes it.
 
 ### The manifest entry
 
@@ -152,12 +152,10 @@ as `services.ScheduleTargetingTargetUnit` and `map.CanPlaceUnitFootprint` as
 **Two calls that are not in the entry.** Section 4 names two more calls: "the reclaim pick"
 (`map.PickRandomReclaimableResourcesInRadius`, whose signature the manifest has under `signatures.map`, and which
 `docs/schedule.md` lists among the imports of `orders.RunOrders`), in `RepairPatrol` and `VTOL_RepairPatrol`, and
-`economy.RequestGranted`, in `BuildWeapon` state 1. Neither is an import of the entry above, which the module must
-match exactly, so the entry stays as the kit has it. Until the entry lists them, a module of it can't import them
-(ABI 9.1: the module imports the entry's imports and nothing else), so it can't make these calls and can't produce
-the rows of section 4 that follow them. The host runs the engine's native orders for a `blocked` entry (ABI 4.2),
-and the gate judges the module on the recordings alone, none of which reaches either call (section 7), so those rows
-are judged by no check until the kit lists the imports ("Gaps in the kit").
+`economy.RequestGranted`, in `BuildWeapon` state 1. Neither is an import of the entry above, and the module imports
+the entry's imports and nothing else (ABI 9.1). Both are kit gaps ("Gaps in the kit"): the rows of section 4 that
+use them are the behaviour, and no recording reaches either call (section 7). The host runs the engine's native
+orders for a `blocked` entry (ABI 4.2).
 
 - Hooks: `interfaces/orders.h` names AllowBuild, AircraftSeekRepair, GuardResponse and IdleBuilderAction on
   `RunOrders`, and AllowCommand on `GetOrderType` and on the event kind COMMAND; every other slot says "Hooks:
@@ -244,7 +242,8 @@ record here has flags 0):
 - `SIM_EVENT_TELEPORT_PARTICLES`: `Teleport`, for each unit it moves.
 - `SIM_EVENT_SELECTION_ORDERS_DIRTY`: "the orders dirty mark", when a build or help order starts, ends or is cut short,
   and when a unit under construction is finished.
-- `SIM_EVENT_BUILD_MENU_UPDATE`: "the build menu update", when a factory's build count or a stockpile count changes.
+- `SIM_EVENT_BUILD_MENU_UPDATE`: "the build menu update", from `BuildingBuild` and `BuildWeapon`, on the rows of
+  section 4 that name it. `Apply` of QUEUE_BUILD records no build menu update.
 
 `Apply`, `ExpandGroupCommand` and the queries record none of their own; `Apply` records what the runs of code 2 it
 reaches record.
@@ -337,8 +336,19 @@ the kind's name). The engine fills it (`RegisterAllOrderTypes`) and empties it (
 only reads it. It holds 68 entries, sorted by `name` compared without case, entry 0 being `Ready` (name "", flags 0).
 The recordings carry it whole at the first call (`r SimGlobals.g_missionOrderTableVec [68/68]` and a line per field).
 
-**Which behaviour runs.** The run of an order of kind K is the behaviour of the code table entry `orderNotify[j]` that
-entry K's `notify` names (`r SimGlobals.g_missionOrderTableVec[K].notify orderNotify[j]`); `data/replay_schema.json`
+The vector is the 16-byte `BlockVector` of `docs/replay-format.md` ("Vectors", "A vector in the sim globals"): after
+its padding, three words, *first* (the block offset of entry 0), *last* (the block offset one past the last entry)
+and *end* (the block offset one past the storage), each a `Ref` stored as a block offset (ABI 7.1). Entry K is at
+*first* + 25 × K; the entry count is (*last* − *first*) / 25.
+
+`value` and `name` are text the engine slot sets: the `name` and `value` columns of the table below, as the
+recordings carry them (`r SimGlobals.g_missionOrderTableVec[K].name "..."`, a text line). The module never writes
+them. What kind of pointer these two words hold for a module is a kit gap ("Gaps in the kit").
+
+**Which behaviour runs.** `notify` is an engine code address: the module never calls through it or computes with
+it. The engine slot fills the table identically every game, so the behaviour of an order of kind K is the
+`orderNotify` index j that the table below gives for K (the recordings write the field as that index, `r
+SimGlobals.g_missionOrderTableVec[K].notify orderNotify[j]`); `data/replay_schema.json`
 (`annotations.code_tables.orderNotify.entries`) names entry j by the order type it stands for. Section 4, "Order
 kinds", gives the behaviour each index j runs, under the kind whose entry names it: `orderNotify[64]` is the behaviour
 of both `QMove` and `QPatrol`, and `orderNotify[54]` of both `SelfDestruct` and `SelfDestructFG`. The run is given (the
@@ -419,7 +429,9 @@ The table as the recordings hold it (flags in hex; `notify` as the `orderNotify`
 
 **`Unit` fields.** The module writes two `Unit` fields directly: `Unit.list` and `Unit.list2`, as orders are put in,
 moved and taken out. Every other change to a unit, a player, a feature or a weapon is an effect it publishes, or an
-import's own write.
+import's own write. `data/replay_schema.json`'s `objectWrites` for `RunOrders`, `Apply`, `ExpandGroupCommand` and
+`GetOrderType` lists a superset (`Unit.flags`, `Debris.*`, `PieceRec.*`: fields that other code reached in the same
+calls can write); the module's own writes are those section 4 states, and it writes no `Unit.flags`.
 
 ### Read
 
@@ -460,7 +472,12 @@ read and write the module's records in the block, so they must be laid out exact
 
 Within one call, only the order of import calls (and so of `services.RandomInt` draws and of publishes) is
 observable. The block writes are compared at the end of the call, so the order they are listed in carries no meaning.
-Two rules of the replay bound that comparison:
+Three rules of the replay bound that comparison:
+
+- **The random streams.** The module writes no stream word. Each `services.RandomInt` advances `rng.seed` (the
+  replayer advances it as the game does), so the `w rng.seed` line at the end of a call that draws is the import's
+  doing; an `o rng.seed` line after another import is a draw made inside that import, which the replayer sets
+  (`docs/replay-format.md`, "A random draw inside an import").
 
 - **An order freed in the call.** An object that `services.SimFree` frees is not walked again until
   `services.SimAlloc` hands its address out again (`docs/replay-format.md`, "An object field that an import
@@ -473,9 +490,9 @@ Two rules of the replay bound that comparison:
   imports deliver movement's ORDER_FLAGS at once, which reaches `Apply` as STATUS_FLAGS (section 2) and ORs its `flags`
   into `Order.subFlags`; the recording shows it as an `o` line after the import (`i movement.NewApproachRadius Order#4
   45878325 19689825 16 = ApproachRadius#1`, then `o Order#4.subFlags 128`; `docs/replay-format.md`, "An object field
-  that an import changes"). The module reads such a field from the block after the import, never from a copy taken
-  before it: the end-of-call `w` line compares the value the block holds at the end, the import's bits included, and
-  the next pass of `RunOrders` sees them (a condition the run then waits on may already be pending).
+  that an import changes"). A read of such a field after the import gives the value the import left, its bits
+  included; the end-of-call `w` line is the value the block holds at the end, and the next pass of `RunOrders` reads
+  that value.
 
 Every publish is `services.Emit(payload, size)`, recorded as `services.SchedPublish 3 <size>`, and named here KIND
 (size) with its payload. Whether a publish is delivered at once (its subscriber's writes follow it in the recording) or
@@ -497,7 +514,10 @@ Each term is defined once; section 4 uses it by its name, in quotes where the na
   block base) before they are passed as `block` or `linear` arguments.
 - **The unit array.** The unit records sit one after another, 280 bytes apart, from `Game.units` to `Game.unitsEnd`
   (the last record). Unit *i* is the record at `Game.units` + 280 × *i*; "the unit *i* records after *u*" is the
-  record at *u*'s offset + 280 × *i*.
+  record at *u*'s offset + 280 × *i*. The recordings name unit *i* `Unit#i` (`docs/replay-format.md`, "Objects":
+  `Unit#17` is slot 17 of the unit pool, the index zero-based), so `Unit#0` is the record at `Game.units`. Every unit
+  record's `Unit.id` holds its own index *i*, from the first record to the last, so the speech, dirty mark and build
+  menu update arguments `[U.id]` are U's index in the unit array.
 - **Order type names.** A rule that names an order type by a string, such as `MOBILEBUILD`, means the index that
   `MissionTypeFromName` gives that string at the moment the rule uses it (0, `Ready`, when the table lacks it). The
   indices of the recordings' table are given in brackets: `MOBILEBUILD` (`MobileBuild`, 25). The rule is the name.
@@ -540,8 +560,8 @@ Each term is defined once; section 4 uses it by its name, in quotes where the na
   becomes O, and `O.next` becomes 0. No flag changes.
 - **Removing O** (measured against an order F that the operation names): O is looked for in its list from the start.
   When it is found, the order (or list start) that pointed to it now points to `O.next`; when O is not F, `O.flags_42`
-  gains 0x10000; then "the end of an order" for O. When O is not in its list, nothing happens. The 0x10000 bit is set
-  before the end's effects, so an order removed while it is not F publishes no weapons RELEASE (Q14).
+  gains 0x10000; then "the end of an order" for O. When O is not in its list, nothing happens. An order removed
+  while it is not F publishes no weapons RELEASE at its end (Q14).
 - **Deleting an order** O is removing O measured against the unit's first order at that moment.
 - **Deleting the unit's orders (all *a*)**: let F be the unit's first order at the start. Each order of the first list
   in turn, from the start: when *a* is 0 and its `flags_42` has bit 0x4, it stays; otherwise it is unlinked (the list
@@ -886,7 +906,7 @@ is 0. Then, with *u* as the running unit *U*:
 | When | Result |
 | --- | --- |
 | `size` below 112 | 0, nothing published |
-| `unit` (the header's, the first unit of the range) is not a valid unit (as `Apply`'s limits say) | 0 |
+| `unit` (the header's, the first unit of the range) is not a valid unit (`Apply`, check 4) | 0 |
 | `kind` 297 (GROUP_COMMAND), with `target` 0 or a valid unit, and, when `mode` is 0, `type` valid | the group order (below) |
 | `kind` 298 (GROUP_BUILD) | the group build (below) |
 | any other case | 0 |
@@ -901,6 +921,14 @@ Every COMMAND published is an `OrdersAdd` of 44 bytes (recorded as `services.Sch
 the unit, `type` the kind, `queue` the command's `queue`, `target` as stated, `hasPos` 1 and `pos` the position when
 there is one, `hasPos` 0 and `pos` (0, 0, 0) when there is none, `params` the command's `params[0]`, `params[1]`. The
 result is the count of COMMANDs published.
+
+**Where each COMMAND goes.** `data/routes.csv` routes orders' COMMAND (295) back to orders, queued. The engine calls
+`ExpandGroupCommand` for a command published outside the tick, and a queued effect published outside the tick is
+delivered at once (`docs/schedule.md`, "Routes"), so each COMMAND reaches `Apply` (the COMMAND row of section 4,
+`Apply`) before its `services.Emit` returns, member by member. A slot called inside a slot of the same subsystem has
+no line of its own in a recording (`docs/replay-format.md`, "Lines"): that `Apply`, its `services.SimAlloc` and its
+other imports are inside the `i services.SchedPublish 3 44` line, and its writes show in the `r` lines of the next
+call (`orders-move-attack.txt`, tick 100: the next `RunOrders` reads `Unit#1.list Order#3`).
 
 **The group order (GROUP_COMMAND).**
 
@@ -977,7 +1005,7 @@ named, and only when the tests before them did not answer.
 
 | Mode | Rule |
 | --- | --- |
-| 1 | when `Game.interfaceType` is 1: (a) `D.flags2` has 0x10 and enemy: the mode-3 answer (same arguments); (b) `D.flags2` has 0x400 and enemy: Pick(`VTOL_RECLAIMUNIT` 59, `RECLAIMUNIT` 33); (c) friendly and `units.CanRepair(u, T)` not 0 and `T.buildLeft` ≠ 0.0: Pick(`VTOL_HELPBUILD` 51, `HELPBUILD` 23); (d) friendly and `units.CanRepair(u, T)` not 0 (asked again): Pick(`VTOL_REPAIRUNIT` 61, `REPAIRUNIT` 35); (e) `D.flags1` has 0x800 (`flying`), friendly, and T's `UnitDef.flags1` has 0x200: `VTOL_LANDING` (53); (f) T not 0 and `units.CanLoad(u, T)` not 0: Pick(`VTOL_PICKUP` 57, `GROUND_PICKUP` 20); (g) `D.flags2` has 0x20 and friendly: Pick(`VTOL_FOLLOW` 49, `FOLLOW_GROUND` 18); (h) the feature check (0x800): `RESURRECT` (37); (i) the feature check (0x400): Pick(`VTOL_RECLAIM` 58, `RECLAIM` 32); (j) `D.flags2` lacks 0x80 or `Unit.motion` is 0: 0; (k) Pick(`VTOL_MOVE` 55, `MOVE_GROUND` 26). Otherwise (`interfaceType` not 1): (a) `D.flags2` has 0x10 and enemy: the mode-3 answer; (b) `D.flags2` has 0x400 and enemy: the mode-12 answer; (c) T not 0 and `units.CanRepair(u, T)` not 0 and `T.buildLeft` ≠ 0.0: the mode-8 answer (which asks `CanRepair` again); (d) T not 0, `T.playerIndex` equals `Game.localPlayer`, `T.flags` has 0x20 (`selectable`), `T.buildLeft` = 0.0, `T.postTransferHoldoff` is 0, and either `T.carrier` is 0 or the carrier's `Unit.flags` has 0x40000000 (`cargoSelectable`): 0; (e) the feature check (0x800): `RESURRECT`; (f) the feature check (0x400): Pick(`VTOL_RECLAIM`, `RECLAIM`); (g) `D.flags2` lacks 0x80 or `Unit.motion` is 0: 0; (h) Pick(`VTOL_MOVE`, `MOVE_GROUND`) |
+| 1 | when `Game.interfaceType` is 1: (a) `D.flags2` has 0x10 and enemy: the mode-3 answer (the answer of `GetOrderType` with mode 3 and the same unit, target and position); (b) `D.flags2` has 0x400 and enemy: Pick(`VTOL_RECLAIMUNIT` 59, `RECLAIMUNIT` 33); (c) friendly and `units.CanRepair(u, T)` not 0 and `T.buildLeft` ≠ 0.0: Pick(`VTOL_HELPBUILD` 51, `HELPBUILD` 23); (d) friendly and `units.CanRepair(u, T)` not 0 (asked again): Pick(`VTOL_REPAIRUNIT` 61, `REPAIRUNIT` 35); (e) `D.flags1` has 0x800 (`flying`), friendly, and T's `UnitDef.flags1` has 0x200: `VTOL_LANDING` (53); (f) T not 0 and `units.CanLoad(u, T)` not 0: Pick(`VTOL_PICKUP` 57, `GROUND_PICKUP` 20); (g) `D.flags2` has 0x20 and friendly: Pick(`VTOL_FOLLOW` 49, `FOLLOW_GROUND` 18); (h) the feature check (0x800): `RESURRECT` (37); (i) the feature check (0x400): Pick(`VTOL_RECLAIM` 58, `RECLAIM` 32); (j) `D.flags2` lacks 0x80 or `Unit.motion` is 0: 0; (k) Pick(`VTOL_MOVE` 55, `MOVE_GROUND` 26). Otherwise (`interfaceType` not 1): (a) `D.flags2` has 0x10 and enemy: the mode-3 answer; (b) `D.flags2` has 0x400 and enemy: the mode-12 answer; (c) T not 0 and `units.CanRepair(u, T)` not 0 and `T.buildLeft` ≠ 0.0: the mode-8 answer (which asks `CanRepair` again); (d) T not 0, `T.playerIndex` equals `Game.localPlayer`, `T.flags` has 0x20 (`selectable`), `T.buildLeft` = 0.0, `T.postTransferHoldoff` is 0, and either `T.carrier` is 0 or the carrier's `Unit.flags` has 0x40000000 (`cargoSelectable`): 0; (e) the feature check (0x800): `RESURRECT`; (f) the feature check (0x400): Pick(`VTOL_RECLAIM`, `RECLAIM`); (g) `D.flags2` lacks 0x80 or `Unit.motion` is 0: 0; (h) Pick(`VTOL_MOVE`, `MOVE_GROUND`) |
 | 2 | `D.flags2` lacks 0x80: 0; `Unit.motion` 0: `QMOVE` (30); T 0: Pick(`VTOL_MOVE`, `MOVE_GROUND`); `D.flags2` has 0x1000 (`capture`) and enemy: `CAPTURE` (14); `D.flags2` has 0x400 and enemy: Pick(`VTOL_RECLAIMUNIT`, `RECLAIMUNIT`); friendly and `units.CanRepair(u, T)` not 0 and `T.buildLeft` ≠ 0.0: Pick(`VTOL_HELPBUILD`, `HELPBUILD`); friendly and `units.CanRepair(u, T)` not 0 (asked again) and T's health below T's `UnitDef.maxHealth`: Pick(`VTOL_REPAIRUNIT`, `REPAIRUNIT`); `D.flags1` has 0x800 (`flying`), friendly, and T's `UnitDef.flags1` has 0x200: `VTOL_LANDING`; `units.CanLoad(u, T)` not 0: Pick(`VTOL_PICKUP`, `GROUND_PICKUP`); `D.flags2` has 0x20 and friendly: Pick(`VTOL_FOLLOW`, `FOLLOW_GROUND`); else Pick(`VTOL_MOVE`, `MOVE_GROUND`) |
 | 3 | the mode-3 rule (below) |
 | 4 | `D.flags2` has 0x4000: `ATTACKSPECIAL` (9); else 0 |
@@ -990,7 +1018,7 @@ named, and only when the tests before them did not answer.
 | 11 | `TELEPORT` (47) |
 | 12 | `D.flags2` lacks 0x400: 0. Otherwise the feature at P is looked up first (`los_radar.GetMapCellAtPosition(P)` is asked even when P is 0, with the address 0, Q7). Then: P not 0, `D.flags2` has 0x800, P visible and the feature marked: `RESURRECT`; P not 0, P visible and the feature marked: Pick(`VTOL_RECLAIM`, `RECLAIM`); T 0: 0; else Pick(`VTOL_RECLAIMUNIT`, `RECLAIMUNIT`) |
 | 13 | `D.flags2` has 0x1000 (`capture`), T not 0, and `T.player` is not *u*'s `Unit.player` (offsets compared): `CAPTURE`; else 0 |
-| 14 | `UnitDef.ids` is 0 or `Unit.motion` is 0: 0; else Pick(`VTOL_MOBILEBUILD` 54, `MOBILEBUILD` 25) |
+| 14 | `UnitDef.ids` is null or `Unit.motion` is 0: 0; else Pick(`VTOL_MOBILEBUILD` 54, `MOBILEBUILD` 25) |
 | 0, 15 to 255 | 0 |
 
 Friendly and enemy both need T not 0, so a test "friendly and `CanRepair`" makes no import when T is 0 or an enemy.
@@ -1762,7 +1790,7 @@ Every run starts with the site cell and size (one `features.FindFeatureAtPos`), 
 | state 2 | takes the build stance wait (0) | its writes | its answer |
 | state 3 or 4, `ticks` − 2 is 0 or less | state 3 only: speech (11, 0) | a wake delay of 2; `ticks` − 2 | 1 |
 | state 3 or 4, `ticks` − 2 in 1 to 15 | state 3 only: speech (11, 0); then BUSY (300) | a wake delay of 2; `ticks` − 2 | 2 |
-| state 3 or 4, `ticks` − 2 above 15 | state 3 only: speech (11, 0); then BUSY (300); the nano point of *U*; the feature box (one `GetGroundHeight`); the reverse spray (the feature box, that point), recorded twice | a wake delay of 2; `ticks` − 2 | 2 |
+| state 3 or 4, `ticks` − 2 above 15 | state 3 only: speech (11, 0); then BUSY (300); the nano point of *U*; the feature box (one `GetGroundHeight`); the reverse spray (the feature box, that point) twice: two identical `services.RecordSimEvent(4, ...)` calls, one after the other | a wake delay of 2; `ticks` − 2 | 2 |
 | state 5 | features' RECLAIM 35 (20): `unit` *U*, `pos` `O.pos` | none | 5 |
 | any other state | none | none | 7 |
 
@@ -1792,7 +1820,7 @@ Every run starts with `units.UnitRefGet(link)` = V. When V is 0 or *c* has any o
 
 In reach: with *dx* = `U.posX` − `V.posX` and *dz* = `U.posZ` − `V.posZ` (wrapping), *q* = hi(*dx*²) + hi(*dz*²), signed
 32-bit; L = `D.buildRange` + V's `UnitDef.radius184` (unsigned 16-bit plus signed 16-bit); in reach when *q* ≤ L × L
-(signed 32-bit). The second `UnitRefGet` of state 5 comes after the DAMAGE, which weapons applies at once, and its
+(signed 32-bit). The second `UnitRefGet` of state 5 comes after the DAMAGE (a synchronous route: weapons' writes come before it), and its
 answer is used without a check (Q29). Recorded: unrecorded.
 
 #### `RepairPatrol` (kind 34)
@@ -1895,7 +1923,7 @@ When `state` is 5 or less, the run starts with the site cell and size; its answe
 | state 4, `radius` 0 | none | `radius` becomes −1 | 1 |
 | state 5, `units.CreateUnit` answers 0 | `units.CreateUnit(U.playerIndex, ticks, &O.pos, 0, 1, 0)`; `units.UnitRefSetUnit(link, 0)`; speech (7, 36) | a wake delay of 300 | 2 |
 | state 5, new unit N, `features.GetCellFeature(c)` 0xfffb or more | `CreateUnit`; `units.UnitRefSetUnit(link, N)`; `los_radar.GetOriginCellAtPosition(&O.pos)` = *c*; `features.GetCellFeature(c)` | none | 8 |
-| state 5, N made, the cell's feature below 0xfffb | as above; then orders' SET_ANGLES 316 (20): `unit` N, `bank`, `heading`, `pitch` the three signed 16-bit words of the `FeatureSpot.rot` of entry `c.spot` of `Game.spots`; `los_radar.GetMapCellAtPosition(&O.pos)` = *mc*; features' REMOVE 33 (20): `x` = *k* mod `Game.width`, `z` = *k* div `Game.width`, `force` 0, *k* the index of *mc* in `Game.cells`; `mission.GetGameType()`; when it answers 3 (game type 3), `network.SendFeatureReclaimed(U, x, z)` with *x*, *z* the column and row of *c*'s index in `Game.cells` (each kept as 16 bits); orders' SET_BUILD_STATE 317 (16): `unit` N, `buildLeft` 0.0, `health` 1; the orders dirty mark | none | 1 |
+| state 5, N made, the cell's feature below 0xfffb | as above; then orders' SET_ANGLES 316 (20): `unit` N, `bank`, `heading`, `pitch` the three signed 16-bit words of the `FeatureSpot.rot` of entry `c.spot` of `Game.spots`; `los_radar.GetMapCellAtPosition(&O.pos)` = *mc*; features' REMOVE 33 (16): `x` = *k* mod `Game.width`, `z` = *k* div `Game.width`, `force` 0, *k* the index of *mc* in `Game.cells`; `mission.GetGameType()`; when it answers 3 (game type 3), `network.SendFeatureReclaimed(U, x, z)` with *x*, *z* the column and row of *c*'s index in `Game.cells` (each kept as 16 bits); orders' SET_BUILD_STATE 317 (16): `unit` N, `buildLeft` 0.0, `health` 1; the orders dirty mark | none | 1 |
 | state 6 | speech (8, 28); `GetOrderType(8, U, T, none)` = K | when K is not 0, a new order (K, target T, no position, 0, 0, 0) at the front | 5 |
 | any other state | none | none | 7 |
 
@@ -1908,9 +1936,8 @@ compared with 3. Recorded: unrecorded.
 
 #### `SelfDestruct` (kind 38) and `SelfDestructFG` (kind 39)
 
-Table entries: `SelfDestruct` flags 0x40040 (second list, so it runs from `RunSecondaryOrders` with code 0);
-`SelfDestructFG` flags 0 (first list, so it runs from `RunOrders`). Both name `orderNotify[54]`, and both run as below. `Order.radius` (here: the countdown word: bits 28 to 31 all set once it is armed, the count in bits
-0 to 27), `Order.ticks` (here: the done mark). *n* = `D.selfdestructcountdown` (3 bits, 0 to 7).
+Table entries: `SelfDestruct` flags 0x40040 (second list: it runs from `RunSecondaryOrders` with code 0);
+`SelfDestructFG` flags 0 (first list: it runs from `RunOrders`). Both name `orderNotify[54]`, and both run as below. `Order.radius` (here: the countdown word: not yet armed while `radius` AND 0xf0000000 is 0; armed, 0xf0000000 + the count, the count from 0 to 0x0fffffff), `Order.ticks` (here: the done mark). *n* = `D.selfdestructcountdown` (3 bits, 0 to 7).
 
 First, always: when `radius` AND 0xf0000000 is 0, `radius` becomes *n* OR 0xf0000000. Then, with *k* = `radius` AND
 0x0fffffff read after that:
@@ -1957,7 +1984,7 @@ Table entry: flags 0x20000 (`ORDER_FLAG_IDLE`). The unit's idle order: it watche
 | state 1, otherwise | the targeting import (and the attack order's, when V ≠ 0); `services.RandomInt(30)` = *r* | `flags` gains 0x10000; a wake delay of *r* + 30 | 2 |
 | any other state | none | none | 7 |
 
-Recorded: state 1 in every file. Runs that do something: `orders-air-repair.txt` tick 848 (`Unit#251`, `Order#4`).
+Recorded: state 1 in every file; state 0 in `orders-guard-attacked.txt` (`Order#3`, `Order#4` and `Order#5`, each made by the default order at tick 10, then run in state 0 and in state 1). Runs that do something: `orders-air-repair.txt` tick 848 (`Unit#251`, `Order#4`).
 
 #### `Standby_Mine` (kind 42)
 
@@ -2278,7 +2305,7 @@ Otherwise, when `F.flags` lacks 0x80: result 8.
 | 1 | | a path target to `O.pos`; attach target *t*; `flags` becomes 0xe0 | 1 |
 | 2 | *c* has 0x40 | none | 8 |
 | 2 | | `ticks` becomes ftol(30 + (`F.metal` + `F.energy`) × 0.5), in double; speech (11, 0) | 1 |
-| 3 | | a wake delay of 2; `ticks` − 2; when that is 0 or less: result 1. Else BUSY (300); when `ticks` > 30: the nano point of *U*; the feature box (one `GetGroundHeight`); the reverse spray (the feature box, that point), recorded twice | 2 (1 when done) |
+| 3 | | a wake delay of 2; `ticks` − 2; when that is 0 or less: result 1. Else BUSY (300); when `ticks` > 30: the nano point of *U*; the feature box (one `GetGroundHeight`); the reverse spray (the feature box, that point) twice: two identical `services.RecordSimEvent(4, ...)` calls, one after the other | 2 (1 when done) |
 | 4 | | features' RECLAIM 35 (20): `unit` *U*, `pos` `O.pos` | 5 |
 | other | | none | 7 |
 
@@ -2375,7 +2402,7 @@ Table entry: flags 0x600. `Order.ticks` (here: the circling angle), `Order.radiu
 | state 0, the same, T not 0, the attack order answers 0 | no import (Q40) | 1 |
 | state 0, the same, T 0 | when `O.posX`, `posY`, `posZ` are all 0, `O.pos` becomes `U.pos`; `services.RandomInt(0x10000)` = `ticks`; `radius` `ticks` AND 1; the climb preparation | 1 |
 | state 0, otherwise | none | 7 |
-| state 1 | RELEASE (3); the pad diversion (result 0 when it happens); `targeting.FindBestTargetIfFireAtWill(U)` = V; V not 0 and the attack order (V, 0) answering 1: result 5. Else when *c* has any of 0xe0: `services.RandomInt(0x2000)` = *q*, `ticks` += −*q* − 0x5555; the move goal (`O.pos` + Step(`ticks`, (*w* + 160) << 16), 128); `services.RandomInt(30)` = *r*; a wake delay of *r* + 30; `flags` gains 0xe0 | 2 |
+| state 1 | RELEASE (3); the pad diversion (result 0 when it happens); `targeting.FindBestTargetIfFireAtWill(U)` = V; V not 0 and the attack order (V, 0) answering 1: result 5. Else: when *c* has any of 0xe0, `services.RandomInt(0x2000)` = *q* and `ticks` += −*q* − 0x5555 (with no draw and no change otherwise); then, whatever *c*, the move goal (`O.pos` + Step(`ticks`, (*w* + 160) << 16), 128); `services.RandomInt(30)` = *r*; a wake delay of *r* + 30; `flags` gains 0xe0 | 2 |
 | other | none | 7 |
 
 Recorded: unrecorded.
@@ -2625,7 +2652,7 @@ runtime's `strcmpi`. The `SelfDestruct` voice slot L(*k*) is 22 − *k* for *k* 
 - **Q27**: `HelpBuild`'s ring radius adds the footprint's z twice instead of squaring it.
 - **Q28**: `MobileBuild` keeps its CLAIM and the snapped position when `units.CreateUnit` fails and retries every 300
   ticks; its blocked count is never reset after a success.
-- **Q29**: `ReclaimUnit` state 5 asks `units.UnitRefGet` a second time after the DAMAGE (which weapons applies at once)
+- **Q29**: `ReclaimUnit` state 5 asks `units.UnitRefGet` a second time after the DAMAGE (delivered before the import returns)
   and draws the reverse spray at the unit it answers, without testing for 0.
 - **Q30**: `RepairPatrol` tests the alliance of the drawn unit again after the list required it, and its first reclaim
   row releases the target twice.
@@ -2769,7 +2796,7 @@ From the kit's recordings. Each was recomputed from this spec's definitions, and
   Order#3.wakeFrame 4294967295` (`subFlags` is back to 0, so it has no line).
 - **`RunSecondaryOrders`**: every call of every file: `Unit.list2` is 0, no import, no write.
 
-No recording covers: `Apply` of COMMAND, QUEUE_BUILD, STOP, BE_CARRIED, ATTACKED, PARALYZE or CANCEL, or a refused
+No recording covers: `Apply` of COMMAND as a call of its own (it runs inside `ExpandGroupCommand`'s publishes, section 4), of QUEUE_BUILD, STOP, BE_CARRIED, ATTACKED, PARALYZE or CANCEL, or a refused
 event (outcome 0); GROUP_BUILD; `GetOrderFlags`; `MissionTypeFromName`; `GetOrderType` modes other than 14 as a call
 of its own (modes 1, 3, 7 and 9 run inside `ExpandGroupCommand`, and 2, 7 and 8 inside runs); the results 4, 7, 8 and 9
 of `RunOrders` (results 0, 1, 2, 3, 5 and 6 are recorded, 6 at `orders-build-patrol.txt` tick 150, `RepairPatrol`); a pending 0x10000; any order in `Unit.list2`; the end of an order with code 2 or with the building
@@ -2798,6 +2825,12 @@ can't judge a call of them; only the scenarios would, and those are not played w
 
 ### Gaps in the kit
 
+- **The table's text words.** `OrderTableEntry.value` and `name` are not `Ref`s in `layout.json` (`const char *`,
+  `char *`), and the kit does not say what kind of pointer these words hold for a module (a block offset, a linear
+  address, or neither); the recordings give only their text.
+- **A module's own COMMAND inside its `Emit`.** ABI 9.3 refuses a slot call of a WASM module made while an import
+  runs, and the kit does not say how the host delivers a COMMAND that `ExpandGroupCommand` publishes outside the tick
+  to the same module's `Apply` before `services.Emit` returns (section 4, `ExpandGroupCommand`).
 - **Payloads by size.** The recordings carry each publish as `services.SchedPublish 3 <size>`, without its fields, so the
   gate compares an effect by its size and by what its subscribers write (the `o` lines after it), not by its payload.
 - **The reclaim pick.** `RepairPatrol` and `VTOL_RepairPatrol` choose resources to reclaim through
