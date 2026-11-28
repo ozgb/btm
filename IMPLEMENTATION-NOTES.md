@@ -1,4 +1,37 @@
-# wind_meteors implementation notes
+# Implementation notes
+
+## ai implementation notes
+
+### What was built
+`ai/` is a `no_std` Rust cdylib (`src/lib.rs`) built by `ai/build.sh`:
+- `ld-wrap.sh` (the wind_meteors wrapper) drops `--stack-first`, `--allow-undefined` and the `__heap_base` and `__data_end` exports.
+- Link options: data base 294912, table base 144, stack 4096, `--import-memory --import-table --gc-sections`.
+- Codegen: `target-cpu=mvp` with `+sign-ext,+bulk-memory,-nontrapping-fptoint,-multivalue,-reference-types` (rustc 1.87's `mvp` still enables non-trapping conversions; the explicit `-nontrapping-fptoint` removes `trunc_sat`). Every float-to-int conversion goes through `ftol`, which implements `bx_ftol` (guard, then truncate to 64 bits, keep 32).
+- The fuel pass is the kit's `tools/wasm_fuel.py` (`build.sh` runs it last). The module is about 25.8 KB.
+- `sqrt` is declared `extern "C"`; LLVM lowers it to `f64.sqrt`, which is correctly rounded.
+- The module has no state of its own. Two static areas exist: the sine table (read only) and a 14336-byte work area (`BUF`) used by the feature placement heap and by the assault rebalance. It is zeroed again before each of those returns, so the statics hash does not move. The 4 KB stack holds the other temporaries (a probe's seen-unit buffer is 64 entries; a larger count is read into the memory's scratch area at 0xF0000, because the spec asks for a buffer of `count` entries and the module may not allocate).
+- Block fields are read and written unaligned at the offsets of `layout.json`. A `BlockVector` is a pad word and then begin, end and capacity as block offsets (+4, +8, +12).
+- Slots follow the spec section by section. `DumpPlayerAI` writes nothing (no import writes a file); it calls `GetNameSlot` for the two names the report would print, because the manifest lists that import and the check wants every listed import present, and it reads a one-entry function-pointer table to keep the `env.__indirect_function_table` import and the element segment (ABI 9.1).
+
+### Tests I ran here
+- `ai/tools/replay.js` replays `tests/replay/ai/*.txt` under node against `module.wasm`: it builds the recorded state from the `r` lines, answers each import from its `i` line, checks the module's arguments, and checks every `w` line. `console-sight` (814 calls) and `skirmish2` (1804 calls) replay with no mismatch; the most fuel any tick burns is 49592 (set-up) and 7003.
+- `ai/tools/unit.js` runs hand-made cases for the paths no recording reaches (Apply kinds 224 to 230, the assault rebalance, the escort, squad scout, spatial and build timers) and prints their effects; I checked the output against the spec by hand.
+
+### Verdicts, in order
+1. req1, req2, req3: no verdict. The gate answered at once with `the gate wrote no usable result (exit 2)`.
+2. req4: `refused`: "the manifest lists services.RecordSimEvent, which the module does not import". Fixed: the module imports it and records the build queue sound.
+3. req5 onwards: `no usable result (exit 2)` again, with the module passing every check I can run (see SPEC-QUESTIONS.md, Q-A). No verdict on any scenario or recording has come back.
+
+### Unclear points in the spec or kit
+See `SPEC-QUESTIONS.md` (Q-A the gate, Q-B `RecordSimEvent`, Q-C the readings I had to choose). In short:
+- the kit's `wasm/modules.json` lacks `services.RecordSimEvent`, and it has no `fuel_budget` or `size_budget` for `ai`;
+- section 4 says `BlockVector` is "a pad byte and three block offsets"; the layout needs 16 bytes, so I read the pad as a word;
+- the build position search never says whose position it starts from; the recordings fit the player's centre (a position moved toward the centre by at most `r << 16` is then the centre itself), so the scout passes its base;
+- section 4 on the scout's length limit and base height reads either as "capture units only" or as "every unit"; I took capture units only;
+- an assault squad at or below its minimum with no other squad to rally to ends the timer (the text does not say);
+- the unit-list refresh's sums: the product `pos x weight` is formed in double (it does not fit 32 bits) and each sum is rounded to a float, as the text says.
+
+## wind_meteors implementation notes
 
 ## What was built
 `wind_meteors/` is a `no_std` Rust cdylib (`src/lib.rs`) built by `wind_meteors/build.sh`:
