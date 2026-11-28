@@ -13,8 +13,8 @@ fn blk_valid_unit(off_: u32) -> bool {
     off_ != 0 && off_ >= first && off_ <= last && (off_ - first) % UNIT_SIZE == 0
 }
 
-/// `block_size` of the manifest entry.
-const BLOCK_SIZE: u32 = 33554432;
+/// `block_max` of the manifest entry: the block's largest extent.
+const BLOCK_SIZE: u32 = 268435456;
 
 fn valid_order(off_: u32) -> bool {
     off_ != 0 && off_ <= BLOCK_SIZE - ORDER_SIZE && r32(base() + off_) == order_class_word()

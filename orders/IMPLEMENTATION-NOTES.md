@@ -99,3 +99,12 @@ Other notes:
    repairable and ground-ally lists) and the second-call buffers of the enemy and pad queries (never live together),
    with capacity up to the 5000-unit cap. The scratch is still zeroed at the end of the outermost slot call.
    The earlier "list caps kept" answers in the reviews are superseded.
+
+## Fourth review
+
+9. req9: `equal` on all eight recordings.
+
+- Finding 1 (valid_order bound): fixed. The bound is now the entry's `block_max` (268435456), the block's real extent.
+- Finding 2 (delete_all second list): fixed. The head of `Unit.list2` is unlinked directly, so progress is guaranteed.
+- Finding 3 (`OrderTableEntry.name` as a Ref): kept. SPEC-QUESTIONS #6 records the evidence that the replayer stores the pointer as a linear address; no recording calls the slot, so it is untested.
+- Findings 4 and 5 (dead stub code, full scratch clear, hyp/head before the match): kept. Budgets are `not_judged`; changing them risks the recorded paths.

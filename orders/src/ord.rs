@@ -454,7 +454,11 @@ pub fn delete_all(u: u32, a: bool) {
             }
             let o = lin(v);
             let f = first_order(u);
-            remove(u, o, f);
+            w32(u + U_LIST2, r32(o + O_NEXT));
+            if o != f {
+                set42(o, flags42(o) | 0x10000);
+            }
+            end_of_order(o);
         }
     }
 }
