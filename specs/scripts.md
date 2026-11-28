@@ -114,24 +114,16 @@ says adds import lines its recordings do not have. That kit gap is filed too.
   in bytes. The event is an intent, validated as section 4 says; a rejected one changes nothing and
   has outcome 0.
 - **The script data handle** (`SetCob`, `CreatePlayerObjectState`) is a handle to a unit type's script
-  data (ozgb/btm#41): a `block` address that names one unit type's compiled script, written in a
-  recording as the unit type, `UnitDef#N`. The record there is nine 32-bit words, every pointer in it a
-  block offset (0 null):
-
-  | Offset | Field | Meaning |
-  | --- | --- | --- |
-  | 0 | `count` | the number of named scripts |
-  | 4 | `pieceCount` | the number of pieces of the unit's model |
-  | 8 | `staticCount` | the number of 32-bit statics |
-  | 12 | `checksum` | the four-byte checksum of the script's file (section 5) |
-  | 16 | `names` | a block offset to `count` NUL-terminated script names |
-  | 20 | `entries` | a block offset to `count` start indices of those scripts in `code` |
-  | 24 | `pieceNames` | a block offset to `pieceCount` NUL-terminated names of the model's pieces, in model order |
-  | 28 | `code` | a block offset to the 32-bit words the threads run |
-  | 32 | unused | |
-
-  The host builds the record when it loads a unit type's script, and computes the checksum over the
-  file's bytes; the compiled code, names and entries are load-time data in the shared memory.
+  data (ozgb/btm#41). In a recording it is written as the holder, `UnitDef#N`; the kit's replay gives
+  the linear address of its copy of the unit type's compiled script, outside the block. The record
+  there is the kit's `ScriptTable`: `count` at 4, `pieceCount` at 8, `staticCount` at 16, `entries`
+  at 24 (block-independent start indices into `code`), `names` at 28 (`count` NUL-terminated names),
+  the model's piece names at 32 (`pieceCount` NUL-terminated names) and `code` at 36. The compiled
+  data is load-time data, which the module reads and never writes.
+  The file's checksum is not in the record: the reference keeps it beside the table, computed over
+  the file's bytes (section 5). The kit gives a module no file bytes at `SetCob` and no word for that
+  checksum, and its manifest kind for the argument is `block` although the table is outside the block;
+  both are kit gaps, raised on ozgb/byte-tactics-moddable#1197.
 - **A callback** arrives as the `linear` address of an object the engine owns, 0 for none; the value
   a channel stores and AIM_DONE publishes is that object's block offset, 0 for none (ABI 7.1). The
   module converts between the two and never calls through the object. A callback object is virtual,
@@ -166,9 +158,9 @@ lists the import (the kit gap of section 2, "The manifest entry").
 
 `Apply` takes only the four kinds of 416 to 419. The routed effects of other interfaces that carry
 scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are translated by
-the engine into those events before delivery, as the reference's own translation does. The kit
-defines no such translation (its `adapters` is empty), so the payload mapping is the engine's and
-this spec cannot state it; that is a kit gap, filed with the others.
+the engine into those events before delivery, as the reference's seam translates them. The kit
+defines no payload mapping for that translation, so this spec cannot state it; that is a kit gap,
+filed with the others.
 
 ### Effects
 
@@ -255,10 +247,11 @@ at 42, `child` at 46 and `parent` at 50, `Ref<ModelPiece>`.
 This subsystem reads bits 1 and 2 as the piece's `cached` and `shaded` bits; the layout's names for
 them are `colored` and `lit`.
 
-**The script data handle** (section 2, "Arguments outside the block"): nine words at a block
-address; the compiled data it names is load-time data in the shared memory, which the module reads
-and never writes. The kit's `ScriptTable` record is the reference's version of the same data; the
-handle adds the checksum and the piece names at the offsets section 2 gives.
+**The script data handle** (section 2, "Arguments outside the block"): a handle to a unit type's
+compiled script, whose record is the kit's `ScriptTable` (40 bytes: `count` at 4, `pieceCount` 8,
+`staticCount` 16, `entries` 24, `names` 28, the model's piece names 32, `code` 36). The compiled
+data is load-time data, which the module reads and never writes; the file's checksum is kept beside
+the record.
 
 **List and copy rules.** A null `Ref` stores the value 0; any other stores `address - g_blockBase`.
 A record the slot allocates is not initialised beyond what section 4 says, so its bytes are whatever
@@ -359,10 +352,11 @@ becomes 3, the thread runs at once with elapsed 0, and each non-null argument po
 `stack[0]`, `stack[1]`, `stack[2]` and `stack[3]`. The result is 1 when the thread started, and 0,
 with nothing written, not even through the argument pointers, when it did not.
 
-**The bounds of the arguments.** A piece index outside 0 to the model state's `count`−1, a piece
-whose object has fewer vertices than the slot reads, a feature index outside `Game.features`, a null
-model, a null unit, and a script data handle whose words do not describe its blocks are outside the
-contract; a module need not check them.
+**The bounds of the arguments.** The piece-offset rule gives (0, 0, 0) for a null unit or model
+state and for a piece outside 0 to `count`−1, and `GetPieceAngles` defines a piece of −1. Everything
+else is the caller's: the effect command's piece index, DETACH_PIECE's piece, INIT_STATE's feature
+index, a model with fewer vertices than a slot reads, and a script data handle that does not describe
+its data are outside the contract, and a module need not check them.
 
 ### `FindScript(script, name)`
 
@@ -484,9 +478,9 @@ The size `CreateObjectState` allocates, as section 4 gives it, without allocatin
 
 A `UnitScript` of 1348 bytes is allocated with `SimAlloc` and stored in the unit's `script`. Its
 fields are written as a new script is: `scale` 30, `table` 0, `statics` 0, `pieces` 0, `activeCount` 0,
-and each of the eight channels' `state` 0. The word at offset 0 is not game state: the reference
-writes a native table pointer there, no slot reads it and no recording compares it, so a module leaves
-it 0. Its other bytes are what the allocation gives them.
+and each of the eight channels' `state` 0. The word at offset 0 is the object's table pointer: the
+reference writes a native address there, no slot reads it, and no recording compares its bytes; a
+module writes 0. Its other bytes are what the allocation gives them.
 
 ### `SetCob(script, data)`
 
@@ -494,12 +488,11 @@ it 0. Its other bytes are what the allocation gives them.
 
 - `script.checksum` becomes the handle's `checksum`;
 - `script.pieces` becomes a block of `pieceCount * 76` bytes whose whole extent is 0;
-- `script.statics` becomes a block of `staticCount * 4` bytes holding what the script's statics held
-  before, a byte the old block did not have holding whatever the allocation gives it.
+- `script.statics` becomes a block of `staticCount * 4` bytes: a byte the statics block already held
+  keeps its value, and a byte beyond it holds whatever the allocation gives (zero for a new block).
 
-The blocks grow in place in the reference (section 2, "The manifest entry", the kit gap); a module
-that only allocates and frees gives the same bytes for a script that had none, and differs for one
-that had them.
+The kit's entry has no reallocation service, so a module allocates the two blocks and frees the old
+ones; the reference's own growth leaves no recorded import (the kit gap of section 2).
 
 ### `CreatePlayerObjectState(model, data, owner)`
 
@@ -611,7 +604,7 @@ Setting its visible bit writes nothing when the bit already has that value; a wr
 and when the piece is cached, `cacheDrawCount` 0 (but not `animDirty`).
 
 **Unit values**, with *u* the unit the script belongs to. The read's number and arguments are: for
-GET_UNIT_VALUE the number is *a* and there are no arguments; for GET_UNIT_VALUE_4 the number is *f*
+GET_UNIT_VALUE the number is *a* and its four arguments are 0; for GET_UNIT_VALUE_4 the number is *f*
 and the arguments are *e*, *d*, *b*, *a* in that order. In the table, *a* and *b* are the first and
 second arguments.
 
@@ -760,9 +753,8 @@ module does not export it.
   (x, y) = rotate(x, y, bank); (y, z) = rotate(y, z, pitch); and (x, z) = rotate(x, z, heading), each
   step on the values the one before it left, in that order.
 - **The angle of a vector** (*x*, *z*): the rule is `runtime/vectors/README.md`, "Angle of a
-  vector": (0, 0) gives 0; otherwise atan2(|x|, z) in [0, π], computed as the double-double the kit's
-  `runtime/internal.h` gives it (`bx_dd_atan2_nonneg`), rounded to the nearest double with a 64-bit
-  mantissa (`bx_dd_to_x87_double`), multiplied by the double nearest 10430.37835047, rounded to the
+  vector": (0, 0) gives 0; otherwise atan2(|x|, z) in [0, π], rounded to nearest with a 64-bit
+  mantissa and then to a double, multiplied by the double nearest 10430.37835047, rounded to the
   nearest int ties to even, and negated when x is negative.
 - **hypot and the conversion to int**: `hypot(x, y)` follows `runtime/vectors/README.md`, "hypot"
   (each step rounded to a 64-bit mantissa and then to a double, except the squares). `bx_ftol(x)`:
@@ -791,7 +783,7 @@ module does not export it.
   `count` to the bank, where a piece 0 or more adds its own `short_14`; its pitch and heading are the
   unit's alone. A *piece* below −1 is outside the contract.
 - **Q3: the operations with no effect.** EXPLODE_LEGACY takes two words and changes nothing;
-  PLAY_SOUND takes none and changes nothing. They are 3.1c operations this engine does not implement.
+  PLAY_SOUND takes none and changes nothing.
 - **Q4: the turn step.** A piece's rotation step in the piece animation is `elapsed × turnSpeed`,
   with no further scaling.
 - **Q5: the sweet spot's pose.** With the flag `units.render-pose-reads` off (the default), the slot
