@@ -264,7 +264,7 @@ bit names. The unit's *first order* is the order at `Unit.list` (0 when the list
 
 | Offset | Size | Field (recordings' name) | Meaning common to every kind |
 |---|---|---|---|
-| 0 | 4 | the class word | names the record's class; written when the order is made. The kit gives no value for it ("Gaps in the kit"). |
+| 0 | 4 | the class word | names the record's class: the word of the `Order` entry of the class word table (below); written when the order is made, never changed. |
 | 4 | 1 | `kind` | the order's kind: its index in the order type table. |
 | 5 | 1 | `state` | the kind's step counter, unsigned 8-bit; the frame sets it to 0 or adds 1 by result, and some runs write it. |
 | 6 | 4 | `flags` | the wake mask: the conditions the order waits on; 0 means the order runs at every pass of its list. |
@@ -282,6 +282,12 @@ bit names. The unit's *first order* is the order at `Unit.list` (0 when the list
 | 74 | 4 | `next` | the next order of the same list, or 0. |
 | 78 | 4 | `subFlags` | the pending flags: conditions that have happened and that the order has not yet been run for. |
 | 82 | 4 | `attached` | the movement target the order has given its unit (a block offset that movement's `New*` imports answer), or 0. |
+
+**The class word table** (ABI 2.1 and 7.1, `class_words` of `layout.json`) is the read-only table of 32-bit words the
+host writes at the base of the `load_data` region (0x10100000) before the first slot runs: entry *i* is the word at
+0x10100000 + 4 × *i*. The `Order` entry is index 19, offset 0, so an order's class word is the word at 0x1010004C. The
+module copies that word into each order it makes and compares an order's word with it; it never computes with the word
+and never writes the table.
 
 Section 4 calls `Order.target` *the target* of the order. A kind that gives a union word a meaning says so: "`Order.ticks`
 (here: the countdown)".
@@ -571,7 +577,7 @@ Each term is defined once; section 4 uses it by its name, in quotes where the na
   3. `units.UnitRefSetValue(link, order)`;
   4. only when the order's `flags_42` (below) has no `ORDER_FLAG_TARGET`: `units.UnitRefSetUnit(link, 0)`.
 
-  Fields: the class word; `kind` K (8-bit); `state` 0; `flags` 0; `subFlags` 0; `wakeFrame` 0xffffffff;
+  Fields: the class word, a copy of the `Order` entry of the class word table; `kind` K (8-bit); `state` 0; `flags` 0; `subFlags` 0; `wakeFrame` 0xffffffff;
   `posX`/`posY`/`posZ` the 12 bytes at P, or 0, 0, 0 when there is no P; `start` (0,0); `cached` (0,0); `ticks` *a*;
   `radius` *b*; `progress` *c*; `created` the tick; `unit` 0; `next` 0; `attached` 0; `flags_42` the `flags` of table
   entry K, less `ORDER_FLAG_TARGET` (0x200) when T is 0, less `ORDER_FLAG_POSITION` (0x400) when there is no P. The
@@ -792,8 +798,8 @@ The checks, in order, each refusing with outcome 0, no change and no import:
 4. the event's limits, which a malformed event fails, without a trap:
    - a *unit* is valid when it is not 0, at least `Game.units`, at most `Game.unitsEnd`, and a multiple of 280 bytes
      (the `Unit` record) from `Game.units`;
-   - an *order* is valid when it is not 0 and its 86 bytes lie inside the block (its class word can't be checked:
-     "Gaps in the kit");
+   - an *order* is valid when it is not 0, its 86 bytes lie inside the block and its class word is the `Order`
+     entry of the class word table;
    - a *type* is valid when its kind byte is below the count of entries of the order type table;
    - for STATUS_FLAGS, `order` must be valid, and `unit` is not looked at; for every other kind, `unit` must be valid;
    - ADD and COMMAND: `type` must be valid, and `target` 0 or a valid unit; ATTACKED: `attacker` 0 or a valid unit;
@@ -2792,21 +2798,17 @@ can't judge a call of them; only the scenarios would, and those are not played w
 
 ### Gaps in the kit
 
-- **Class words.** The `Order` record and the movement targets start with a class word (`docs/replay-format.md`,
-  "Polymorphic objects"), but no file of the kit gives the value a module writes there (the same gap the players and
-  movement specs name). A module built from this spec can't make an `Order` that the replay or an engine slot
-  recognises until the kit gives it, and STATUS_FLAGS's order limit can't test it.
 - **Payloads by size.** The recordings carry each publish as `services.SchedPublish 3 <size>`, without its fields, so the
   gate compares an effect by its size and by what its subscribers write (the `o` lines after it), not by its payload.
 - **The reclaim pick.** `RepairPatrol` and `VTOL_RepairPatrol` choose resources to reclaim through
   `map.PickRandomReclaimableResourcesInRadius`, which the manifest has under `signatures.map` but the entry does not
-  import; no recording carries it, and no row of ABI 9.3's table maps a recorded call to it. The pick's choice and draws
-  are map's; ozgb/byte-tactics-moddable#1208 adds the import to the entry, and until then a module can't make the
-  call (section 2, "Two calls that are not in the entry").
+  import; no recording carries it (the kit's `docs/replay-format.md`, "Not recorded", has map's slot as `record:
+  false`), and no row of ABI 9.3's table maps a recorded call to it. The pick's choice and draws are map's; until the
+  entry lists the import, a module can't make the call (section 2, "Two calls that are not in the entry").
 - **`economy.RequestGranted`.** `BuildWeapon` state 1 asks it (recorded as `services.ScheduleEconomyRequestGranted`), but
   the entry has no `economy` import group, so a module can't make the call until the entry lists it.
 - **A blocked entry.** `blocked` is `true` in the kit's manifest, so the entry has no `fuel_budget` and no `size_budget`
-  until ozgb/byte-tactics-moddable#1208 sets them; the gate judges a module of it on the recordings route (ABI 4.2, section 15), with `scenarios: not_judged`.
+  until the kit sets them; the gate judges a module of it on the recordings route (ABI 4.2, section 15), with `scenarios: not_judged`.
 - **Unrecorded imports.** The 23 imports of section 7 that no recording calls have no recorded argument or answer form,
   so no check judges them while the entry is blocked.
 - **Fields no recording carries.** No recording has a line of a `UnitTypeSet` (`bits`), `Cell` (`feature`, `offsetX`,
@@ -2824,6 +2826,6 @@ can't judge a call of them; only the scenarios would, and those are not played w
 
 ## 8. Kit version
 
-Kit `interfaces-v68` and `reference-traces-v55`, the versions the gate judges against. Interface `orders` 6.2. The
+Kit `interfaces-v78` and `reference-traces-v58`, the versions the gate judges against. Interface `orders` 6.2. The
 imports are against `movement` 5, `units` 7, `scripts` 3, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
 `features` 5, `targeting` 4, `mission` 2 and `services` 4.
