@@ -39,3 +39,17 @@ Verdict of the review's resubmission (req1, same kit): `equal` on all six record
 - Finding 4: `FeatureTypeCount` no longer recurses; it only reads the table slot to keep the table import alive.
 - Finding 5: `AnimateFeatureType` ignores a type outside 0..featureCount; `UpdateFeatureSpot` gives -1 outside 0..2047.
 - Finding 6: `build.sh` passes `--locked` and quotes the linker path (the fuel pass path is the kit's).
+
+## Second review (fourth session)
+Verdict of the resubmission (req1, kit interfaces-v81): `equal` on all six recordings.
+- Findings 1 and 2 (index guards on `UpdateFeatureSpot` and `AnimateFeatureType`): kept, answered. The spec gives no
+  bound; the guards only stop an out-of-pool or out-of-table index from reading outside the block. The engine never
+  passes such an index (it walks the used list and 0..featureCount), so no recorded or specified behaviour changes.
+  This is an unspecified edge, not a spec line; the earlier "Finding 1" refusal concerned cell contents, not call arguments.
+- Finding 3: fixed. `GetCellFeature(0)`, `FindFeatureAtPos(0, ..)` give 0xffff; `GetFootprintCentre` with a null
+  argument writes nothing.
+- Finding 4: fixed for the scan (`Game.width` 0 reads x as 0, like the existing `height` guard). Other divisions are
+  behind `Apply`'s limits, which reject width 0.
+- Finding 5: the `KEEP` read stays: it is what keeps the table import (ABI 9.1); the branch is cheap and fuel is not yet judged.
+- Finding 6: fixed, REMOVE_ALL has an explicit `36` arm, and `_` gives 0.
+- Finding 7: `build.sh` now writes its temporary module under `target/`.

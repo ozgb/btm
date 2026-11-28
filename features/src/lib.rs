@@ -697,7 +697,7 @@ fn scan() {
     let ss = r8(t + 253) as i32;
     let dx = unsafe { random_int(ss) };
     let dz = unsafe { random_int(ss) };
-    let x = idx.wrapping_rem(w).wrapping_add(dx).wrapping_sub(ss / 2);
+    let x = (if w != 0 { idx.wrapping_rem(w) } else { 0 }).wrapping_add(dx).wrapping_sub(ss / 2);
     let z = (if h != 0 { idx / h } else { 0 }).wrapping_add(dz).wrapping_sub(ss / 2);
     let tc = unsafe { get_map_cell(x, z) };
     if tc != 0 && r16(c) == 0 && c_feature(tc) == 0xffff {
@@ -825,6 +825,9 @@ pub extern "C" fn UpdateFeatures() {
 
 #[no_mangle]
 pub extern "C" fn GetCellFeature(cell: u32) -> i32 {
+    if cell == 0 {
+        return 0xffff;
+    }
     let f = c_feature(cell);
     if f < 0xfffb {
         f as i32
@@ -839,6 +842,9 @@ pub extern "C" fn GetCellFeature(cell: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn GetFootprintCentre(cell: u32, def: u32, out: u32) {
+    if cell == 0 || def == 0 || out == 0 {
+        return;
+    }
     let p = centre(t_fx(def), t_fz(def), r16s(cell), r16s(cell + 2));
     w32(out, p[0]);
     w32(out + 4, p[1]);
@@ -936,7 +942,7 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
             }
             reclaim(base().wrapping_add(unit as u32), r32(e + 8), r32(e + 16))
         }
-        _ => {
+        36 => {
             let n = width().wrapping_mul(height());
             for idx in 0..n {
                 let c = cell_at(idx);
@@ -947,6 +953,7 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
             }
             1
         }
+        _ => 0,
     }
 }
 
@@ -989,6 +996,9 @@ pub extern "C" fn UpdateFeatureSpot(i: i32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn FindFeatureAtPos(pos: u32, cell: u32, size: u32) -> i32 {
+    if pos == 0 {
+        return 0xffff;
+    }
     let mut x = (r32(pos) >> 20) as i16 as i32;
     let mut z = (r32(pos + 8) >> 20) as i16 as i32;
     let mut p = unsafe { get_map_cell(x, z) };
