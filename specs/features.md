@@ -113,7 +113,7 @@ The `unsigned short` results of `GetCellFeature` and `FindFeatureAtPos` are retu
 
 ### Kit gaps
 
-At `interfaces-v76` the kit has one gap that the module works around: the entry is blocked and has no `fuel_budget` or
+At `interfaces-v77` the kit has one gap that the module works around: the entry is blocked and has no `fuel_budget` or
 `size_budget`, so the gate does not judge fuel or size until it has them.
 
 ### Arguments outside the block
@@ -658,7 +658,7 @@ import (`mission.GetGameType` is not called) and no write.
 
 **Recorded behaviours.** Beyond E1 to E9, `tests/replay/features/edges-targeting-lead.txt` holds the phase driver
 (`UpdateFeatures`, 1,300 calls), a DAMAGE that sets a tree on fire (D10), its smoke, a spread (D17) and two burn-outs
-(D13), the end of a dying animation (D12), scans that draw, and `Place` (9 calls) of corpses over water; and
+(D13), the end of a dying animation (D12), scans that draw, and `Place` (9 calls); and
 `tests/replay/features/console-features.txt` a forced REMOVE (D8) at tick 40, a PLACE at tick 50 and the REMOVE_ALL.
 `tests/replay/features/mission-build-unit.txt` holds the PLACE events of a match load, a geothermal placement and an
 animated type among them.
@@ -671,6 +671,6 @@ overlaid fields one by one).
 
 ## 8. Kit version
 
-Kit `interfaces-v76` (ozgb/byte-tactics-moddable 8f597c20f) and `reference-traces-v58` (58285ea1b), the versions the
+Kit `interfaces-v77` (ozgb/byte-tactics-moddable 549a54c29) and `reference-traces-v58` (58285ea1b), the versions the
 gate judges against. Features interface 5.1
 (`interfaces/features.h`, version 5.1). Services 4.3.
