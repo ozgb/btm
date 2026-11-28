@@ -597,7 +597,7 @@ pub fn k_vtol_patrol(r: &Run) -> u32 {
             }
             let up = upos(u);
             let op = opos(o);
-            move_goal(r, padd(up, step(head(up, op), 0x1400000)), 0x150);
+            move_goal(r, padd(op, step(head(up, op), 0x1400000)), 0x150);
             gain(o, 0xe0);
             if pad_diversion(r) {
                 return 0;

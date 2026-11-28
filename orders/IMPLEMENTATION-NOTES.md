@@ -1,0 +1,61 @@
+# orders implementation notes
+
+## What was built
+
+`orders/` is a `no_std` Rust cdylib for the `orders` subsystem (interface 6.2), built by `build.sh`
+(`cargo rustc` for `wasm32-unknown-unknown`, then the kit's `wasm_fuel.py` for fuel rule v1):
+
+- `src/lib.rs`: the seven exported slots (`Apply`, `RunOrders`, `RunSecondaryOrders`, `GetOrderFlags`,
+  `GetOrderType`, `MissionTypeFromName`, `ExpandGroupCommand`) and the four data words.
+- `src/mem.rs`: raw (unaligned) access to the shared memory and the field offsets of `layout.json`
+  that the module reads (every block record is packed). Pointers in the block are offsets; the code
+  keeps linear addresses and converts with `lin` / `off`.
+- `src/api.rs`: the 52 imports of the manifest entry and one function per publish (`services.Emit`
+  payloads) and sim event.
+- `src/ord.rs`: making an order, the list operations, the end of an order, the movement goals
+  (release / attach / approach / ring / marker / move), the shared helpers of the kinds (build gap,
+  leash, climb preparation, pad query, units in range, enemy list, attack and repair order, free
+  weapons) and the module's scratch buffers (zeroed at the end of each slot call).
+- `src/slots.rs`: `Apply` (all nine kinds), `ExpandGroupCommand`, the `RunOrders` frame with its
+  result table and default order, `RunSecondaryOrders`.
+- `src/gettype.rs`: `GetOrderType` (modes 1 to 14, the mode-3 table) and `MissionTypeFromName`.
+- `src/kinds.rs`, `kinds_a.rs`, `kinds_b.rs`, `kinds_c.rs`: the run of each of the 68 order kinds,
+  one function per kind, dispatched by the order's `kind`.
+- `src/rt.rs`, `src/tables.rs`: the kit runtime's arithmetic ported from `runtime/*.c` (scaled sine
+  and cosine, angle of a vector with the double-double arctangent, the extended-precision hypot,
+  sqrt, ftol). `tools/gen_tables.py` writes `tables.rs` from the kit's table generator. The port was
+  checked against `runtime/vectors/*.bin` (angle_of_vector, hypot, sqrt, ftol, scaled_sine,
+  scaled_cosine: no difference).
+- No float-to-int `as` cast is used where the value can be out of range (`ftol` is the kit's);
+  build flags are `target-cpu=mvp` plus sign-ext and bulk-memory, so no non-trapping conversions.
+- `submit.sh N` builds, validates and submits request N and prints the verdict (the gate answers in
+  about six seconds).
+
+## Verdicts, in order
+
+1. req1: `differs` on six of the eight recordings: `units.UnitRefSetValue PathOrderAttach#1 Order#?`.
+   The replayer names a block as an `Order` by its class word, so the word has to be written right
+   after `services.SimAlloc`, before the reference imports (it was written last).
+2. req2: `differs` on `orders-air` (tick 4100, `VTOL_Patrol` state 2): the move goal is
+   `O.pos + Step(...)`, the module added the step to `U.pos`.
+3. req3: `equal` on all eight recordings (`orders-air`, `orders-air-repair`, `orders-build-patrol`,
+   `orders-factory`, `orders-guard-attacked`, `orders-move-attack`, `ui-right-click`,
+   `units-transport`). Budgets, scenarios, digest and view are `not_judged` (the entry is `blocked`).
+4. req4 (scratch zeroed only by the outermost slot call): `equal` on all eight recordings.
+
+Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy.
+
+## Where the spec or kit was unclear
+
+See `SPEC-QUESTIONS.md`. In short: the two calls the entry does not import (`economy.RequestGranted`,
+the reclaim pick), the BUSY placement in `ReclaimUnit` state 5, the `VTOL_Follow` circle row (the
+example settles it), the `SelfDestruct` voice slots for 6 and 7, reads through a null target, and the
+pointer kind of the order table's `name`.
+
+Other notes:
+- Only recorded paths are checked by the gate; every other kind follows the spec text and was
+  reviewed against it, but is untested.
+- The class word of a new order is written before the first reference import (the replayer's naming
+  depends on it).
+- A freed order is written after its end (`state` after a result 5), as the spec's frame says; the
+  replayer ignores freed blocks.

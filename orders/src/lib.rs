@@ -26,6 +26,7 @@ static KEEP: [extern "C" fn(u32) -> i32; 1] = [GetOrderFlags];
 
 #[no_mangle]
 pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
+    ord::enter();
     let r = slots::apply(ev, size);
     ord::clear_scratch();
     r as i32
@@ -33,12 +34,14 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn RunOrders(unit: u32) {
+    ord::enter();
     slots::run_orders(unit);
     ord::clear_scratch();
 }
 
 #[no_mangle]
 pub extern "C" fn RunSecondaryOrders(unit: u32) {
+    ord::enter();
     slots::run_secondary_orders(unit);
     ord::clear_scratch();
 }
@@ -51,6 +54,7 @@ pub extern "C" fn GetOrderFlags(unit: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn GetOrderType(mode: i32, unit: u32, target: u32, pos: u32) -> i32 {
+    ord::enter();
     let r = gettype::get_order_type(mode as u32, unit, target, pos);
     ord::clear_scratch();
     r as i32
@@ -63,6 +67,7 @@ pub extern "C" fn MissionTypeFromName(name: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn ExpandGroupCommand(cmd: u32, size: u32) -> i32 {
+    ord::enter();
     let r = slots::expand_group_command(cmd, size);
     ord::clear_scratch();
     r as i32

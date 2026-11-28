@@ -34,7 +34,18 @@ pub static mut SCRATCH: Scratch = Scratch { ids: [0; IDS_LEN], words: [0; 64], b
 pub fn scratch() -> &'static mut Scratch {
     unsafe { &mut *core::ptr::addr_of_mut!(SCRATCH) }
 }
+pub static mut DEPTH: u32 = 0;
+pub fn enter() {
+    unsafe { DEPTH += 1 }
+}
+/// Leaves a slot call; the scratch is zeroed when the outermost call ends.
 pub fn clear_scratch() {
+    unsafe {
+        DEPTH -= 1;
+        if DEPTH != 0 {
+            return;
+        }
+    }
     let s = scratch();
     let mut i = 0;
     while i < IDS_LEN {
@@ -283,6 +294,7 @@ pub fn new_order(k: u32, t: u32, p: Option<V3>, a: i32, b: i32, c: i32) -> u32 {
         f &= !0x400;
     }
     let o = unsafe { sim_alloc(86) };
+    w32(o, order_class_word());
     let link = o + O_LINK;
     unsafe {
         unit_ref_init(link, t, 0);
@@ -291,7 +303,6 @@ pub fn new_order(k: u32, t: u32, p: Option<V3>, a: i32, b: i32, c: i32) -> u32 {
             unit_ref_set_unit(link, 0);
         }
     }
-    w32(o, order_class_word());
     w8(o + O_KIND, k);
     w8(o + O_STATE, 0);
     w32(o + O_FLAGS, 0);
