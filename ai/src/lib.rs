@@ -12,6 +12,8 @@ extern "C" {
 extern "C" {
     #[link_name = "GetGameType"]
     fn get_game_type() -> i32;
+    #[link_name = "GetNameSlot"]
+    fn get_name_slot(slot: i32) -> u32;
     #[link_name = "GetMissionParams"]
     fn get_mission_params(out: *mut i32);
 }
@@ -1821,7 +1823,12 @@ static KEEP: [extern "C" fn(i32, u32); 1] = [DumpPlayerAI];
 
 #[no_mangle]
 pub extern "C" fn DumpPlayerAI(_player: i32, _file: u32) {
-    unsafe { read_volatile(&raw const KEEP) };
+    unsafe {
+        read_volatile(&raw const KEEP);
+        // The names the report would print; nothing here writes them anywhere.
+        read_volatile(&get_name_slot(1));
+        read_volatile(&get_name_slot(7));
+    }
 }
 
 #[no_mangle]
