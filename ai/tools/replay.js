@@ -545,6 +545,7 @@ const imports = {
       doImport('services.SimFree', [], nm.startsWith('?') ? cur.lastFreeText(p) : nm, () => 0);
     },
     Emit: (p, n) => doImport('services.SchedPublish', [], `10 ${n}`, () => 0),
+    RecordSimEvent: () => {},
   },
 };
 

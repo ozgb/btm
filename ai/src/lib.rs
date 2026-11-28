@@ -64,6 +64,8 @@ extern "C" {
     fn sim_free(p: u32);
     #[link_name = "Emit"]
     fn emit(effect: *const i32, size: i32);
+    #[link_name = "RecordSimEvent"]
+    fn record_sim_event(kind: i32, flags: i32, args: *const u32, count: i32);
 }
 extern "C" {
     fn sqrt(x: f64) -> f64;
@@ -1176,6 +1178,9 @@ fn run_build(pl: u32, a: u32, t: u32) {
             let ty = build_choice(pl, a, u);
             if ty != 0 {
                 publish(&[241, of(u) as i32, ty, 1]);
+                // SIM_EVENT_BUILD_QUEUE_SOUND: the unit's player and the change in the build count
+                let args = [ru8(u + U_PLAYERIDX), 1];
+                unsafe { record_sim_event(23, 0, args.as_ptr(), 2) };
             }
         }
     }
