@@ -13,8 +13,11 @@ fn blk_valid_unit(off_: u32) -> bool {
     off_ != 0 && off_ >= first && off_ <= last && (off_ - first) % UNIT_SIZE == 0
 }
 
+/// `block_size` of the manifest entry.
+const BLOCK_SIZE: u32 = 33554432;
+
 fn valid_order(off_: u32) -> bool {
-    off_ != 0 && off_ <= 0x1000_0000 - ORDER_SIZE && r32(base() + off_) == order_class_word()
+    off_ != 0 && off_ <= BLOCK_SIZE - ORDER_SIZE && r32(base() + off_) == order_class_word()
 }
 
 fn valid_type(t: u32) -> bool {

@@ -82,3 +82,12 @@ Other notes:
 - Finding 4: fixed. The scratch is cleared with one `write_bytes` (memory.fill) instead of loops.
 - Finding 5: unused `rt` imports removed; other dead code left.
 - Finding 6 (aliasing in `scratch()`): not changed; the fields are disjoint and the build is correct.
+
+## Third review
+
+7. req7: `equal` on all eight recordings.
+
+- Finding 4: fixed. `valid_order` bounds the offset by the entry's `block_size` (33554432), not 256 MiB.
+- Finding 1 (list caps): kept, as in the second review; the 32768-byte window cannot hold lists of 5001 entries, and the recordings stay far below 512.
+- Finding 2 (kind literals): kept. Section 4 lists the kinds by index of the table, and the run dispatch is by that index; the literals match the recordings' table. A table with other indices is not handled by name. Untested beyond the recordings.
+- Finding 3 (aliasing in `scratch()`): kept; the fields are disjoint. Finding 5/6 (fuel): budgets are `not_judged`. Findings 7/8 (dead code, duplicates): left to avoid risk to the recorded paths.
