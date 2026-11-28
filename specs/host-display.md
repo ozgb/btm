@@ -34,6 +34,8 @@ data. (The audio part reads the host's millisecond clock for the 100 ms notice o
 
 **The presenting path.** The display slots of `interfaces/host.h` (the `host_display_*`, `host_frame_*` and `host_palette_*` slots) are the native host's to provide: they carry the frame to the player. For a 640 by 480, 8-bit frame they do this. `host_display_mode_set(640, 480, flags, palette)` sets up an 8-bit mode with a back frame of 640 by 480 and a palette of 256 four-byte entries (red, green, blue, 0; `NULL` for none), and with `HOST_DISPLAY_WINDOWED` makes the back frame an 8-bit bitmap of the window's size instead. `host_frame_lock(HOST_FRAME_BACK, &frame)` gives the first pixel, the pitch (the distance in bytes from a row to the next, at least 640), the width 640 and the height 480 of the frame, for drawing into until `host_frame_unlock`. `host_frame_present(flip)` shows the back frame, by swapping it with the frame on the screen or by copying it to the window, and `host_frame_present_rect` (a rectangle: its left, top, width and height) copies a rectangle of the windowed bitmap to the same place in the window (the frame's present asks for the whole 640 by 480 rectangle; the cursor's overlay of a windowed display asks for small rectangles). The palette slots set the display palette: `host_palette_create` all 256 entries, `host_palette_set(start, count, entries)` a run of them, `host_palette_get` reads them back and `host_palette_apply` attaches the palette to the frame on the screen again. `host_frame_fill` fills a frame with one palette index, `host_frame_text` writes a string in the host's own font, and `host_frame_is_lost` and `host_frame_restore` report and mend lost frames. The `raster` calls judge the frame the rasteriser makes (its pixels and its palette, section 2.2), not this presenting path: how the frame reaches a window (flip or copy, scale, palette handling) is not judged.
 
+**How the other requests reach the host.** The display list, the sound requests and the stream request do not reach the native host through `interfaces/host.h`, whose display slots are the native host's to provide ("The presenting path") and whose sound-buffer and event slots are the platform side the host drives; they reach it through the interface between the presentation and the host. This spec defines what each request means and says nothing about how the host is called; the `raster` calls of section 2.2 are the only judged entry. The host must receive: for the display list, the lines of `docs/display-log.md`; for a sound request, the fields of a line of `docs/sound-log.md` (kind, name, volume and, for a placed sound, a position); for the stream request, the file path exactly as the mission data gives it (read through the files layer as written, with no directory or extension added), the volume 0 and a delay of 60 ticks (two seconds at 30 ticks a second) before the file starts (the stream request is not logged and not judged; `stop_stream` cancels one that has not started). The music requests are the `host_music_*` and `host_mixer_*` slots of `interfaces/host.h` (section Audio, "Music").
+
 ### 2.2 What the core gate asks (the `raster` group)
 
 The core gate (`docs/core-gate.md`, "raster") runs the host as `CORE raster --game DIR CALLS OUT`, with the game directory
@@ -101,7 +103,7 @@ on the index before mapping.
 
 #### Terrain
 
-At another size or depth the rule still holds in map pixels: the item's area is the camera's view, the position `sx sy` is the map pixel
+At another size or depth the rule still holds in map pixels: the item's area is the camera's view (cut to the clip rectangle, section 4.6), the position `sx sy` is the map pixel
 at the area's top left corner, the tiles are 32 by 32 map pixels on the lattice, and the byte of a tile is a palette index. A host that
 draws at another scale or in true colour maps every tile byte through the palette of the frame (`palette` of the `frame` line) and scales the
 map pixel rectangle the same way as the area; a host that scrolls smoothly may use fractions of a map pixel, since only whole pixels are judged.
@@ -156,8 +158,8 @@ The host keeps no state in the shared state block. Between the calls of one run 
 - **Targets.** Each named target of a display list is one plane of 8-bit pixels that starts all 0 when the run starts and
   persists from frame to frame; the target `screen` is the frame (section Frame model and targets).
 - **The palette.** The 256-entry palette of the frame and the tables derived from it (section Palette and tables).
-- **Picture caches.** What a part says a kept picture, a loaded file or a decoded font is. Nothing a cache holds
-  may change a pixel.
+- **Picture caches.** What a part says a kept picture, a loaded file or a decoded font is. Apart from what the key and
+  cache rules say, nothing a cache holds may change a pixel.
 - **Audio.** The sounds that are playing and counted, and the music state, of section Audio.
 - **Input.** The mouse queue, the pressed keys and the modifier state of section Input.
 
@@ -189,7 +191,7 @@ Indices used as examples: entry 0 is (0,0,0), entry 159 is (7,0,19), entry 198 i
 | gray | 256 | `c` | none |
 | tint | 256 | `c` | none |
 
-A file is the raw bytes of its table, row after row, nothing else (65536, 8192 and 8192 bytes). Every stored list is drawn with all five tables; a display without them is not defined. A host may read the three files or compute the tables as below, and the two give the same bytes for the retail palette. The kit holds no game file, so what a host can check from the kit is that the tables built as below from the palette bytes of a stored frame have the values and the hashes of "Example values". The gray table and the tint table have no file and are always computed.
+In this spec `shade` always names the table built from `palettes\PALETTE.SHD` and `light` the table built from `palettes\PALETTE.LHT`; the row that a vertex of a model takes in `shade` is its shade row. A file is the raw bytes of its table, row after row, nothing else (65536, 8192 and 8192 bytes). Every stored list is drawn with all five tables; a display without them is not defined. A host may read the three files or compute the tables as below, and the two give the same bytes for the retail palette. The kit holds no game file, so what a host can check from the kit is that the tables built as below from the palette bytes of a stored frame have the values and the hashes of "Example values". The gray table and the tint table have no file and are always computed.
 
 `blend[a*256+b]` is the colour that mixes `a` and `b`; it equals `blend[b*256+a]`, so it does not matter which of the two a sprite passes first. Row `r` of the shade table darkens or brightens by the factor below, row 0 of the shade table is all 0, and row 0 of the light table maps a colour to the palette entry nearest to itself (not always itself, since the palette has duplicate colours).
 
@@ -197,7 +199,7 @@ A file is the raw bytes of its table, row after row, nothing else (65536, 8192 a
 
 All of it is integer arithmetic except the two row factors, which are IEEE 754 binary64.
 
-**Brightness order.** Let `sum(i) = R_i + G_i + B_i` of palette entry `i`. The brightness order is a list of 256 positions, each holding a palette index and its sum. It is the list the following exchange sort gives: start with position `p` holding index `p`; then for `k` from 0 to 255, and for each `j` from `k+1` to 255 in turn, if the sum at position `k` is greater than the sum at position `j`, exchange the two positions (index and sum together). The sums end non-decreasing along the positions, and entries of equal sum end in the order this exchange sort leaves them, which is not their order of index in general; that order must be reproduced exactly (a stable sort by sum changes 83 positions and changes every table).
+**Brightness order.** Let `sum(i) = R_i + G_i + B_i` of palette entry `i`. The brightness order is a list of 256 positions, each holding a palette index and its sum. It is the list the following exchange sort gives: start with position `p` holding index `p`; then for `k` from 0 to 255, and for each `j` from `k+1` to 255 in turn, if the sum at position `k` is greater than the sum at position `j`, exchange the two positions (index and sum together). The sums end non-decreasing along the positions, and entries of equal sum end in the order this exchange sort leaves them, which is not their order of index in general; that order must be reproduced exactly.
 
 **Nearest(r, g, b)** for a target colour of three integers 0 to 255. Let `s = r+g+b`. Among the positions of the brightness order whose sum lies in `s-40 .. s+40`, compute `d = (R-r)^2 + (G-g)^2 + (B-b)^2` for the palette entry there; the answer is the palette index at the first of those positions (the lowest position) that has the least `d` (a later position with an equal `d` does not replace it). When no position has a sum in that range, the answer is the palette index at the first position whose sum is greater than `s+40` (not defined when there is none); no entry of any of the five tables comes to that.
 
@@ -225,7 +227,7 @@ A display list (`docs/display-log.md`) is read from the first line to the last. 
 
 - A target is a plane of palette indices with its top left corner at 0,0 and `x` growing right, `y` growing down. The positions in an item line are in the pixels of its target.
 - `screen` is 640 by 480. Every other target is named in the list (`RADAR%20FINAL`, `SAVE%20UNDER`, `ARMMAIN2.GUI`, `FLIPSURFACE` ...), and its size is found from the list alone, by this rule: a target is a plane that starts all 0 and grows to the bounding rectangle, from 0,0, of the areas of the items drawn on it, and a pixel that no item has written reads as 0. A `clear` has the whole plane for its area (`docs/display-log.md`, "The area"), so a cleared target has exactly the extent of that area (only `screen` is cleared in the stored lists). A host may hold the plane in any way that gives this, for example as a plane that grows to any area an item names.
-- The **extent** of a target is the part that items have written. A `blit` reads the rectangle its own area names, whatever the extent of its source (in `ui-debug-keys`, `RADAR%20MAPPED` is written 30 by 16 and read 126 by 53, and the rest reads 0; only `orders-air-fights` gives it the extent 126 by 53). No item needs a size beyond that. A `blit` names its source rectangle itself: its area, moved back by the position `x y`, is the rectangle of `source` that is copied (the area is that copy cut to the target's clip), and a pixel of it that no item has written is 0. A picture `target:<name>` takes its width and height from the plane by the same rule; in the stored lists the only one is `target:FLIPSURFACE` (the `quad` items of `ui-dialogs`), a plane that one `pixels` item of the area `0 0 128 352` wrote whole, so `W` is 128 and the height 352. A target read as a picture whose plane the list does not write whole from 0,0 has no size in the list: no stored list reaches it, it is not judged, and a host defines what it reads there.
+- The **extent** of a target is the part that items have written. A `blit` reads the rectangle its own area names, whatever the extent of its source (in `ui-debug-keys`, `RADAR%20MAPPED` is written 30 by 16 and read 126 by 53, and the rest reads 0; only `orders-air-fights` gives it the extent 126 by 53). No item needs a size beyond that. A `blit` names its source rectangle itself: its area, moved back by the position `x y`, is the rectangle of `source` that is copied (the area is that copy cut to the target's clip), and a pixel of it that no item has written is 0. A picture `target:<name>` takes its width and height from the plane by the same rule; in the stored lists the only one is `target:FLIPSURFACE` (the `quad` items of `ui-dialogs`), a plane that one `pixels` item of the area `0 0 128 352` wrote whole, so `W` is 128 and the height 352. A target read as a picture whose plane the list does not write whole from 0,0 has no size in the list: no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
 - **How a target is sized.** The area of an item is already cut to the clip of its target, so the growth rule gives a size only where some item names the whole plane. Every target of the 14 stored lists other than `screen` is sized by one of three things: a `clear` (the whole plane, `screen`); a `pixels` item at 0,0 that writes the whole plane (the pictures, `RADAR%20PICTURE`, `ARMMAIN2.GUI`, `CORMAIN2.GUI`, `FLIPSURFACE`); or the source rectangle, from 0,0, of the later `blit` that reads it (every `blit` that reads a target other than `screen` reads from its 0,0): `RADAR%20MAPPED` and `RADAR%20FINAL` are read 126 by 53 in every list, and each menu or dialog plane is read by the same rectangle as the first `blit` onto it, which starts at 0,0 and is its whole plane. A target that none of the three sizes is not drawn on in any stored list, so the rule for it is not judged: a host may size it by the clip it is given.
 - Every name of the stored lists is one of these: `screen`; the planes that one `pixels` item writes whole from 0,0 (`bitmaps\loadgame2bg.PCX` 640 by 480, `RADAR%20PICTURE` 126 by 53, `ARMMAIN2.GUI` and `CORMAIN2.GUI` 128 by 352, `FLIPSURFACE` 128 by 352); `RADAR%20MAPPED` and `RADAR%20FINAL`, which `pixels` items write in rectangles of a few pixels (the first is 19 by 16 pixels at 11,0, or 16 by 16 at 110,37) and which a `blit` of area `0 0 126 53` copies from `RADAR%20MAPPED` to `RADAR%20FINAL` and a `blit` of `RADAR%20FINAL` puts on the screen at `0 36` (area `0 36 126 89`), so `RADAR%20FINAL` is 126 by 53 and what `RADAR%20MAPPED` has not been given reads as 0; and the menu and dialog planes (the `.GUI` targets, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`), whose first item is a `blit` whose area starts at 0,0 and is the whole plane (128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480). A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354, 150 by 155 and 400 by 100 in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them, because every `blit` of the stored lists reads a source rectangle that items have written, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
 - Every target is all 0 when the list starts. A target keeps its pixels from frame to frame until an item changes them: a frame draws on what the frames before it left (the stored frames are not redrawn from blank each time; the first frames of a list start with `clear` items for `screen`).
@@ -236,7 +238,7 @@ A display list (`docs/display-log.md`) is read from the first line to the last. 
 
 The `x0 y0 x1 y1` of an item line is its **area**: the rectangle `x0..x1-1`, `y0..y1-1` of the target. In this part every item but `blit` is drawn with the clip rectangle equal to its area (the rectangle `x0..x1-1` by `y0..y1-1`, both ends included), and the rules below say what that does. Using the area as the clip gives the stored pixels; a host needs no other clip rectangle. An item draws no pixel outside its area, except where the dither rule in "Quirks" says so (Q1.4): that is the one case where the logged area is smaller than the pixels written. No stored list reaches it, and a host must reproduce it for conformity.
 
-A `blit` is cut by the size of its target and not by a clip rectangle: it writes its whole copied rectangle (section blit) cut to the target's width and height. Its logged area is that rectangle cut to the target's clip rectangle. In every stored `blit` the area is exactly the copied rectangle cut to the target's size, so the clip rectangle of the target is the target and the item writes exactly its area. A `blit` whose copied rectangle cut to the target is larger than its area (a clip smaller than the target) would write pixels outside its area that the list does not give; no stored list has one, a host that has only the area draws the pixels of the area, and the case is not judged.
+A `blit` is cut by the size of its target and not by a clip rectangle: it writes its whole copied rectangle (section blit) cut to the target's width and height. Its logged area is that rectangle cut to the target's clip rectangle. In every stored `blit` the area is exactly the copied rectangle cut to the target's size, so the clip rectangle of the target is the target and the item writes exactly its area. A `blit` whose copied rectangle cut to the target is larger than its area (a clip smaller than the target) writes its whole copied rectangle cut to the target's size, also outside its logged area; the list does not give those pixels and no stored list has one, so the pixels outside the area are not judged.
 
 An item whose area is empty is not in the list.
 
@@ -275,7 +277,7 @@ Notation: an item has area `x0 y0 x1 y1`; `L = x0`, `T = y0`, `R = x1-1`, `B = y
 - A `level` below 0: let `l = max(level, -32)`. The table is the shade table and the row is `l + 32`.
 - A `level` of 0 or more: the table is the light table and the row is `min(level, 31)`.
 
-A pixel of value `c` below 128 becomes the table entry at `row*256 + c`. A pixel of value `c` of 128 or more becomes the table entry at `row*256 + c - 256`: the entry of the same colour in the row before (see Q1.1). For a row 0 and a `c` of 128 or more the entry would be before the table: no stored list reaches it (Unreached).
+A pixel of value `c` below 128 becomes the table entry at `row*256 + c`. A pixel of value `c` of 128 or more becomes the table entry at `row*256 + c - 256`: the entry of the same colour in the row before (see Q1.1). For a row 0 and a `c` of 128 or more the entry would be before the table: no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
 
 #### dither
 
@@ -311,7 +313,7 @@ The area of the item is this rectangle cut to the clip.
 7. If `x1 > R`: draw nothing when `toRight` is false or `dx = 0`; else `y1 = y1 + (R - x1)*dy/dx`, `x1 = R`.
 8. If `y1 > B`: draw nothing when `down` is false or `dy = 0`; else `x1 = x1 + (B - y1)*dx/dy`, `y1 = B`.
 
-Each product is a 32-bit product and each `/` truncates toward zero. The line drawn is the one between the ends as they stand after step 8.
+Each product is a 32-bit product and each `/` truncates toward zero. The line drawn is the one between the ends as they stand after step 8. An end still outside the clip rectangle after step 8: no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
 
 **Which pixels.** Let the ends be `(ax,ay)` and `(bx,by)` after the clipping. If `ax > bx` exchange them (so `ax <= bx`). Let `dx = bx - ax` and `dy = by - ay`.
 
@@ -348,7 +350,7 @@ The pixels are set in the order they are generated; for a line of one colour the
 4. An edge from corner `a = (xa, ya)` to corner `b = (xb, yb)` with `ya < yb` has `slope = ((xb - xa) << 16) / (yb - ya)` and gives, for every row `y` with `ya <= y < yb`, the column `(((xa << 16) + 65535) + (y - ya)*slope) >> 16` (32-bit arithmetic, `>>` rounding down). An edge with `ya >= yb` gives no row. The column of a side at row `y` is the one given by the edge of that side that has the row `y`.
 5. For the row `y` take `l = max(left column, L)` and `r = min(right column, R)`. If `r - l > 0`, the pixels `l..r-1` of the row are set to `colour`.
 
-So a polygon fills the columns from the left boundary up to but not including the right boundary (and never the column `R` itself), and the rows from `ys` up to but not including `ye` (never the row `B`). A polygon whose corners run in the other direction, so that the side called left is the right boundary, draws nothing (Q1.2). A row that no edge of one side has (a polygon that is not monotone in `y`) is not defined and no stored list has one.
+So a polygon fills the columns from the left boundary up to but not including the right boundary (and never the column `R` itself), and the rows from `ys` up to but not including `ye` (never the row `B`). A polygon whose corners run in the other direction, so that the side called left is the right boundary, draws nothing (Q1.2). A row that no edge of one side has (a polygon that is not monotone in `y`): no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
 
 #### blit
 
@@ -565,7 +567,7 @@ Take an edge with `y0 = Di.y` and `y1 = Dk.y`. An edge with `y0 >= y1` gives no 
 and for every row `y` of the quadrilateral (`ymin <= y < ymax`) with `y0 <= y < y1` the edge gives the record
 `((x0 + (y - y0)*dx) >> 16, u0 + (y - y0)*du, v0 + (y - y0)*dv)`, in 32-bit arithmetic. The record of a side at a row is the
 one of the edge of that side that has the row. The left side's record is `(left, ul, vl)`, the right side's `(right, ur, vr)`.
-(A row that no edge of one side has: its content is not defined; "Unreached".)
+(A row that no edge of one side has: no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.)
 
 *A row.* A row whose `right - left` is not above 0 draws nothing. Otherwise, with `n0 = right - left`:
 
@@ -661,8 +663,8 @@ of the item is the box, cut to the target's clip rectangle; a string whose box i
 drawn and is not an item. The box is inside when all of these hold, with the clip rectangle `cl ct cr cb` whose `cr` and `cb`
 are the last included column and row (a 640x480 target has `0 0 639 479`): `x >= cl`, `x <= cr`, `x + width >= cl`,
 `x + width <= cr`, `y >= ct`, `y <= cb`, `y + H >= ct`, `y + H <= cb`. A box inside the clip rectangle is not cut, so
-the area of every item is its box. (On the 640x480 screen a box that ends at column 640 or row 480 is therefore not
-drawn, and the stored lists hold boxes down to row 479 and to column 627.) A string of width 0 has an empty area, draws
+the area of every item is its box. (On the 640x480 screen a box whose right edge is at column 640 or whose bottom edge is at row 480 is therefore not
+drawn; in the stored lists the largest right edge is column 627 and the largest bottom edge is row 479, both not included, so the last column drawn is 626 and the last row 478.) A string of width 0 has an empty area, draws
 nothing and is not an item.
 
 The string the game draws is the string the item names: where the game cut a string to fit a width, the item has the
@@ -775,13 +777,13 @@ Let the item's area be `x0 y0 x1 y1`. For every pixel `x y` of the area (`x0 <= 
 
 with `div` and `mod` the floor division and remainder on non-negative numbers (`sx`, `sy` are never negative in a stored list and
 a map position is never outside the map: see Unreached). `tile[t][r][c]` is byte `c` of row `r` of tile `t`, and
-`grid[row][column]` the value at that place of the grid. That is the whole rule: the area is the camera's view of the map, its
+`grid[row][column]` the value at that place of the grid. That is the whole rule for an area that is the whole of the camera's view, which is the case of every stored list (for a cut area, `x0 y0` is the view's top left corner and not the area's: section 7.8, "Terrain"): the area is the camera's view of the map, its
 top left corner at the map pixel `sx sy`, and the tiles lie on a 32-pixel lattice of the map, so a partial tile shows at the top and
 at the left when `sx mod 32` or `sy mod 32` is not 0, and at the right and the bottom when the area's size is not a multiple of 32
 past that.
 
 The area is the whole of what the item changes. Nothing is drawn outside it, whatever the target's clip rectangle is: the tile
-at a border of the view is cut to the area (the area is the view rectangle, the clip rectangle at the time of the item). All 640x480 stored lists
+at a border of the view is cut to the area (the area is the view rectangle cut to the clip rectangle at the time of the item). All 640x480 stored lists
 show one area, `128 32 640 448` (512 by 416 pixels), and the item is always the whole of the area (never a part of it).
 
 ### 4.7 The 3D items: `model`, `cargo`, `projectile`, `debris`, `shard`
@@ -792,7 +794,7 @@ fields, the 3DO files and texture files of the game, the palette's tables, the m
 view and the tick of the frame; no `picture` line holds a pixel of them. This section says what they draw, pixel for pixel, at 640x480 with 256
 colours.
 
-The kept picture, the depth plane, the shadow picture and the animated texture clock describe how the pixels of a model arise; a host may use any method that gives the same pixels.
+The kept picture, the depth plane, the shadow picture and the animated texture clock describe how the pixels of a model arise; a host may use any method that gives the same pixels. The names "kept picture" and "depth plane" name a mechanism that a host may replace by another that gives the same pixels. The rules that fix pixels are exact and not optional: the key and cache rules (an item whose `cache` is `k` uses the picture kept for its key, whatever its own pose is), the build at twice the size and the shrink arithmetic of the lit mode, and the depth test. Apart from what the key and cache rules say, nothing a cache holds may change a pixel (section 3).
 
 #### Words and conventions
 
@@ -810,8 +812,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
   `(px, pz - (py >> 1))`. The screen shows the world from above and in front: east is right, north (greater `vz` before
   the sign change) is up, and height lifts a point by half its height in pixels. The **height byte** of a vertex is
   `py + bias`, with `bias = 50` (125 for a model whose `draw` has `h`).
-- A model's **pieces** are the `pieces` fields of the item, in the order given. The item draws them **last first**: every
-  rule below that walks "the pieces" walks them from the last field to the first.
+- A model's **pieces** are the `pieces` fields of the item. The fields are in the order of the model's piece list, and the item draws the **last field first** and the first field last (the stored `armcom` has `torso` as its first field and `ground` as its last: `ground` is drawn first, `torso` last). Every rule below that walks "the pieces" walks them from the last field to the first; "last first" below means this same order, and the order of the fields is not reversed again.
 
 #### What the host needs besides the item
 
@@ -857,7 +858,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
 4. **The sea level** of the view (`seaLevel`, `docs/view.md`), a number 0 to 255 (0 on the map of every stored scenario). The `raster` calls
    carry no view, so for them it is 0.
 5. **Tables of the palette**: the blend table `palettes/PALETTE.ALP` (65536 bytes, `blend[(s << 8) + d]` is the colour
-   that source colour `s` makes of destination colour `d`) and the shade table `palettes/PALETTE.SHD` (8192 bytes: 32
+   that source colour `s` makes of destination colour `d`) and the shade table `shade` of section Palette and tables (32
    rows of 256, `shade[(r << 8) + c]` is the colour `c` shaded to row `r`, row 0 the darkest), and the **tint table**
    `tint[0..255]`, which has no file and is made from the 256 colours of `palettes/PALETTE.PAL` as section Palette and
    tables gives it (`tint[i]` is the nearest colour of `(red div 2, green div 2, b)` of colour `i`, with `b = 255` when
@@ -896,9 +897,9 @@ its parent's, and so on to the root:
 #### The picture rasterisers
 
 The pictures of models are built by four fills of convex polygons into a two-plane picture `W` wide and `H` high. Each
-takes the polygon's vertices in order, each `(x, y, z)` (and `s`, the shade, for the shaded ones; the texture ones add
+takes the polygon's vertices in order, each `(x, y, z)` (and `s`, the shade row, for the shaded ones; the texture ones add
 the texture), with `x y` integers in the picture and `z` the height byte of the vertex. They are the **flat fill** (a
-colour `c`), the **shaded fill** (a colour and a shade `s` for each vertex), the **textured fill** and the **lit textured
+colour `c`), the **shaded fill** (a colour and a shade row `s` for each vertex), the **textured fill** and the **lit textured
 fill** (a texture of width `tw` and height `th`; the corner `i` of the quadrilateral takes the texel `(0,0)`,
 `(tw-1,0)`, `(tw-1,th-1)`, `(0,th-1)`, for `i` = 0 to 3).
 
@@ -915,7 +916,7 @@ values; the left (right) values of a row are those of the edge of the left (righ
 - `z` is `(z_i << 16) + (r - y_i) * dz` with `dz = ((z_j << 16) - (z_i << 16)) / dy` (the same for `s`; for a texture fill
   the texel coordinates `u` and `v` are `(tu_i << 16) + (r - y_i) * du` with `du = ((tu_j << 16) - (tu_i << 16)) / dy`, and
   likewise `v` from `tv`, with the texels `(tu, tv)` of the corners `i` and `j`).
-All of this is 32-bit arithmetic. A row that no edge of one side has is not defined by this text; no stored polygon has one.
+All of this is 32-bit arithmetic. A row that no edge of one side has: no stored frame reaches it; the result is not judged, and a host may draw whatever it likes for that face, or nothing, as long as it goes on with the next face.
 
 *The spans.* For each row `r` from `ymin` to `ymax - 1` with left values `L` and right values `R`, when `R.x - L.x > 0`:
 the **width** is `n = R.x - L.x`; the step of each quantity is `(R.q - L.q) / n`; the starting values are `L`'s, moved on
@@ -928,7 +929,7 @@ pixel; it writes the depth plane's byte with `byte(z >> 16)` too. The value writ
 - textured fill: the texel at index `(u >> 16) + t(v)` of the texture's pixels, where, for a texture whose width `tw` is
   8, 16, 32, 64 or 128, `t(v) = (v >> (16 - log2 tw)) & ~(tw - 1)` (the row `v >> 16`, times `tw`), and for any other
   width `t(v) = (v >> 16) * tw`;
-- lit textured fill: `shade[(texel + ((s >> 16) * 256))]` for the texel of the textured fill, `s` the interpolated shade.
+- lit textured fill: `shade[(texel + ((s >> 16) * 256))]` for the texel of the textured fill, `s` the interpolated shade row.
 After each column `z`, `s`, `u` and `v` have moved by their steps.
 
 #### The picture of a model (the kept picture)
@@ -943,7 +944,7 @@ with `xo = -x0` and `yo = -y0`. Both planes are made with the colour plane all t
 
 *Faces.* Each vertex of a piece is placed at the picture point plus the origin, with the height byte as `z`:
 `x = qx + xo`, `y = qy + yo`, `z = py + bias` (`py` here is the posed vertex's own, not changed by the origin). The faces
-are drawn in the order of the pieces (last first); the faces of a piece in the order of its primitives; a face is drawn
+are drawn in the order of the pieces (the last field first, as in "Words and conventions"); the faces of a piece in the order of its primitives; a face is drawn
 by the fill of its kind (below). **Which pieces:** those that are visible and, for the kept picture, kept (flags bit 1
 set); when the item's `build` is not `00000000`, every visible piece. (The live pieces of the composite, below, are the
 visible pieces that are not kept, or, with `build`, all of them, except that a model with `s` in `draw` and `build` not `00000000` has no live pieces: composite, step 4.)
@@ -958,8 +959,8 @@ pieces). A face whose texture or frame is missing draws nothing.
 - **Lit**, for a model whose `draw` has `s` (a structure): the picture is built at **twice the size** and shrunk. The big
   picture is `2 * width` by `2 * height` with its origin `(2 * xo, 2 * yo)`, key 1, colour plane all 1, depth plane all 0.
   Its vertices are `x = 2 * px + 2 * xo`, `y = 2 * pz - (2 * py >> 1) + 2 * yo`, `z = py + bias`. Each face is drawn with
-  the shaded fill or the lit textured fill, with a shade for each vertex found as follows. A piece whose flag bit 2 is
-  clear has the shade 15 at every vertex. Otherwise, for each face of the piece (of the faces above), a **face normal**:
+  the shaded fill or the lit textured fill, with a shade row for each vertex found as follows. A piece whose flag bit 2 is
+  clear has the shade row 15 at every vertex. Otherwise, for each face of the piece (of the faces above), a **face normal**:
   with the face's first three vertex indices `i0, i1, i2` of the piece's posed vertices `P`, if no two of them are equal,
   the vector `a = float(P[i0] - P[i1])` and `b = float(P[i2] - P[i1])` (each component a 32-bit subtraction, then
   converted to single precision), their cross product (with each component computed in double precision as the difference
@@ -968,7 +969,7 @@ pieces). A face whose texture or frame is missing draws nothing.
   sum of the squares of the single-precision components, each component divided by that double, then rounded to single
   precision); otherwise the face's normal is `(0, 1, 0)`. The **vertex normal** of a vertex is the sum of the normals of
   all the faces of the piece that list it (a running single-precision sum, face by face in order; a face that lists the
-  vertex twice counts twice), divided (in single precision) by the number of those faces (counted the same way); a vertex of no face has the sum 0. The **shade** of a vertex of a face is
+  vertex twice counts twice), divided (in single precision) by the number of those faces (counted the same way); a vertex of no face has the sum 0. The **shade row** of a vertex of a face is
   `byte5(trunc(5.0 * ((nx * lx + ny * ly) + nz * lz)))`, where the vertex normal is `(nx, ny, nz)` and the products and
   sums are in double precision, `trunc` truncates toward zero and `byte5` is the low 5 bits, 0 to 31 (a negative number
   wraps: -1 is 31). The big picture is then shrunk to the picture's size: each pixel `(x, y)` is
@@ -1058,7 +1059,7 @@ depth byte is less than `low`, `above` if it is `level` or more, else `between`:
 - `alpha > 30`: level `byte((30 - alpha) * 255 / 85 - 1)`, actions `above = c1`, `below = -1`, `between = c2`;
 - otherwise: level `byte(alpha * 255 / 30)`, actions `-1, -1, c1`.
 (`/` truncating toward zero, so a negative quotient is wrapped by `byte`.) Then the model's **outline** in colour `c2`:
-for every visible piece (last first) and every face of it, the polygon `v0 ... v(n-1), v0` of `n + 1` points, each
+for every visible piece (the last field first) and every face of it, the polygon `v0 ... v(n-1), v0` of `n + 1` points, each
 `(qx + xo, qy + yo, py + bias)` of the picture being drawn (not doubled), has its **edge walk** done as the fills' left and
 right sides give it (no clipping to the picture, all rows from the least `y` to the greatest `y` exclusive), and for each
 row where the left `x` is less than the right `x`: the pixel at the left `x` and the pixel at the right `x`
@@ -1120,7 +1121,7 @@ that log does not record.
 buffer. What the host does with a request is therefore specified here and judged only by listening. The list of what stays
 unjudged is in section 7.8, "Audio".
 
-Nothing judges these rules; a host may differ wherever the audible result is the same. The statement of them is exact so that the result can be matched. The voices, the count and the cuts below describe how the audible result arises; a host may use any method that gives the same audible result.
+**What is heard.** A requested sound is heard at the stated gain and pan ("Volume" and "Placement" below). At most `N` sounds are heard at once (`N` is the mixing-voices setting, 8 when it is not set), and a request beyond that cuts the sound that started earliest among those that do not loop; a second looping sound is not heard. A table entry is heard at most four times at once: a fifth request of it cuts the one that has played the furthest and starts it again from its beginning. At most eight sounds read from files are heard at once, and a request for a ninth is not heard. Two facts of the count are audible and are part of the rules: a sound that has finished still counts against `N` until finished sounds are next noticed (at a `play_file` request, or in the first frame drawn after 100 ms of the clock), so a request can cut a sound that is still playing while finished sounds are still counted; and a sound that restarts a voice that is still counted for an earlier start counts twice, so the cut for room (the oldest start) can stop the voice that has just been restarted. Q6.1 and Q6.2 state both exactly. The statements below that give voice numbers, copies, counted starts and the 100 ms notice are the exact form of these rules; they are non-normative, and a host may use any mechanism that gives the same audible result. Nothing judges them; a host may differ wherever the audible result is the same.
 
 #### The requests
 
@@ -1274,8 +1275,8 @@ output only and never changes the machine's mixer.** The effects line scales eve
 voice and the stream by `value / 65535` in amplitude, the music line scales the music by the same. An effects setting of 0
 is a request filter, not a gain (the first condition above).
 
-**The stream.** The campaign briefing and the glamour sound of a mission are played as a stream, not as one of the counted sounds: the game asks the host, two seconds (60 ticks of 30 a second) after a screen opens, to play the file the mission data
-names, as a stream, at volume 0 (full), unplaced. The file's path is the mission's own and is read through the files
+**The stream.** The campaign briefing and the glamour sound of a mission are played as a stream, not as one of the counted sounds: when a screen opens the game asks the host at once to play the file the mission data
+names, as a stream, at volume 0 (full), unplaced, and the request carries a delay of 60 ticks (two seconds at 30 ticks a second) before the file starts; `stop_stream` cancels a request whose delay has not run out. The file's path is the mission's own and is read through the files
 service; the layouts are those of "The sound files". It plays once and the stream ends by itself at the end of the
 file. `stop_stream` stops it at once. Starting a stream while one plays stops the first. The start of a stream
 has no line in the sound log (Unjudged), and a `stop_stream` has one, tick and name `-`, volume `-`. No stored log has either.
@@ -1338,7 +1339,7 @@ side of the same events. The events and their fields are those of `struct host_e
 queues and their depths (19 mouse events, 29 key presses), the latest move that replaces the earlier ones, the delivery of one mouse event and one press to the
 interface in each frame, the timestamps, the `buttons` bits and the polled key state, with the exact tables below. What the game's interface does with those events and
 that state (which layer takes an event, a click or a box, what a modifier changes, what a key press does, the scroll by the screen edge and by the arrow keys) is the
-rules of the presentation specs; section 9 lists it for completeness, so that the host provides every state it needs, and the host's obligation is only that the
+rules of the presentation specs; section 9 (informative) lists it for completeness, so that the host provides every state it needs, and the host's obligation is only that the
 state is available at the stated moments.
 
 #### The events
@@ -1541,12 +1542,12 @@ All of this holds to the pixel for the 640 by 480 frame.
   the composite's blit. Within a fill the polygons are drawn in the order above, each pixel by the depth test, and a
   later fill never changes an earlier pixel whose depth byte is above its own.
 - **Wrap:** every product in the edge walks and every `<< 16` is a 32-bit wrap; every angle is a signed 16-bit number.
-- **Rounding:** `round` in the pose is to nearest, ties even; the shade is truncated toward zero then masked to 5 bits;
+- **Rounding:** `round` in the pose is to nearest, ties even; the shade row is truncated toward zero then masked to 5 bits;
   the quotients in the edge walks and in the build effect truncate toward zero.
 - **The clip:** the shadow, the composite and the screen faces change nothing outside the item's area; the picture
   rasterisers' right column and last row (`W - 1`, `H - 1`) are never written.
 - **Depth bytes** are compared and stored as unsigned bytes; the cargo's sum is compared as an integer.
-- **Shaded colour:** the shade table index is `shade * 256 + colour`; a shade outside 0..31 is not made by any rule here.
+- **Shaded colour:** the shade table index is `shade row * 256 + colour`; a shade row outside 0..31 is not made by any rule here.
 
 ### 5.6 Audio
 
@@ -1568,7 +1569,7 @@ All of this holds to the pixel for the 640 by 480 frame.
 - **E6.8** The `buttons` bits and the rule that a press carries its own button and a release does not.
 - **E6.9** The timestamp formula, the click rule (25 ticks, 32 world units), and that a scripted event's time reads back as its tick.
 - **E6.10** The mouse queue (19 events, a dropped newest), the key press queue (29 presses, a dropped newest), the latest-move rule, and the one-event-for-each-frame rule.
-- **E6.11** The modifier uses of the list of section 9, and which event each one reads.
+- **E6.11** The state the host provides for the modifiers: the `buttons` bits Shift and Ctrl in a mouse event (the event the game acts on), and the polled key state at the moment of the call; section 9 lists, for information, where the interface reads each.
 
 ## 6. Quirks
 
@@ -1639,11 +1640,11 @@ There are none for the terrain: the arithmetic above is plain.
   drawing).
 - **Q5.3** A live piece of a structure is drawn in the plain mode (flat, unlit, at the picture's scale) even though the
   structure's kept picture is lit and antialiased.
-- **Q5.4** A negative lit shade wraps: `byte5(-1)` is 31 (not reached by the stored data: the products are above -0.2).
+- **Q5.4** A negative lit shade row wraps: `byte5(-1)` is 31 (not reached by the stored data: the products are above -0.2).
 - **Q5.5** The water cut and tint compare with `byte(d + bias)`, so a sum above 255 wraps (unreached).
 - **Q5.6** A textured fill of a texture 128 wide into a picture with no depth plane draws every span twice, the second
   time as if the width were 64 (unreached: no texture is 128 wide and every picture has a depth plane).
-- **Q5.7** A lit textured fill into a picture with no depth plane ignores the shade (unreached).
+- **Q5.7** A lit textured fill into a picture with no depth plane ignores the shade row (unreached).
 - **Q5.9** An edge's `x` starts at `(x << 16) + 0xFFFF`: the edge covers the pixel to its right on a row where its `x`
   is a whole number; and the last column and the last row of a picture or clip are left out (above).
 
@@ -1651,7 +1652,7 @@ There are none for the terrain: the arithmetic above is plain.
 
 - **Q6.1** A sound that has finished keeps counting until finished sounds are next noticed (at a `play_file` request, or in the
   first frame drawn after 100 ms of the clock). A game that fires many short sounds therefore fills the count with finished
-  sounds, and the next request cuts one that was never audible.
+  sounds, and the next request cuts the oldest start, which may be a sound that is still playing (Q6.2).
 - **Q6.2** The start cut for room is the oldest *start*, even when a newer start belongs to a sound that has
   finished and would do. A voice that was restarted still counts for its old start, which is older than every start since, so
   cutting that start stops the voice that has just been restarted.
@@ -1681,7 +1682,7 @@ There are none for the terrain: the arithmetic above is plain.
 - **Q6.13** A double click is not a click in the battle view (see "Double click").
 - **Q6.14** Holding a key sends a press for each platform repeat. At the repeat rates of the platform the queue of 29 presses
   can fill, and the rest are dropped.
-- **Q6.15** A mouse event outside the top layer with a modifier bit set is not taken by it (item 6 of section 9); a menu has the event only after the
+- **Q6.15** A mouse event outside the top layer with a modifier bit set is not taken by it (the host's part is that the event carries its `buttons` bits; section 9, item 6, informs); a menu has the event only after the
   layer has taken the ones before.
 - **Q6.16** On the platform a key pressed with Ctrl also sends a `CHAR` event with the control character (1 for `A` to 26 for `Z`),
   and `Ctrl+I` and `Ctrl+M` are the characters 9 and 13, which the game reads as Tab and Enter. A key pressed with Alt sends no
@@ -1856,7 +1857,7 @@ after `xz -d`.
   to `(557382, 1073480, -111410)` after the steps of `rloarm`, its parents, and the root with `ax ay az` 0, whose
   picture position is `px = 8`, `py = 16`, `pz = 1`, the picture point (8, -7).
 - **The light.** `reference/displaylists/ui-build-menu.txt.xz` line 4843 (tick 45), `armlab` with the light
-  `(-0.800000011920929, 1, 0.25)`: the first face of the piece `base` has the vertex indices 20, 23, 22, 21; the shades of
+  `(-0.800000011920929, 1, 0.25)`: the first face of the piece `base` has the vertex indices 20, 23, 22, 21; the shade rows of
   its vertices come out 1, 1, 0, 0 (vertex 20: averaged normal over 2 faces, `light = 0.239...`, `trunc(5 * light) = 1`).
   The whole item's 5534 pixels that are not the key agree with `reference/frames/ui-build-menu/45.bin`.
 - **The build effect.** `orders-factory` line 178683 again: `build` is `3d29af12` (0.0414...), `alpha = 10`, key 2 and tick
@@ -1942,7 +1943,7 @@ Each follows from the stored scenarios and logs.
 
 ### 7.8 Not reached by any stored frame
 
-The kit holds the frames of 7 of the 14 scenarios (the others are listed in `data/raster_heldout.csv`). What only a scenario whose frame the kit does not hold shows is
+The kit holds the lists of all 14 scenarios and the frames of 7 of them. The frames of the other seven are not in the kit: `commander-death`, `display-debug-overlay`, `orders-air-fights`, `ui-antinuke-range`, `ui-click-select`, `ui-dialogs` and `ui-share-chat`. What only a scenario whose frame the kit does not hold shows is
 judged only by the `raster` group on the game directory, and is not a rule that a stored frame of the kit checks: the `polygon` items, the `circle_dashed` items, the `pixel` items,
 the `sprite_lit` items, the quad of 11 pixels, the cloaked model, the terrain at the position `3040 1088` and the skewed quad. The sections below list, in
 addition, what no stored list reaches at all.
@@ -2006,9 +2007,7 @@ No stored list or frame reaches these (a host must implement them as stated):
 - A language directory: when the game's language is set the game first looks for `Maps-<language>\<name>.TNT` and uses it if it exists. No stored
   scenario has one; a host without a language reads `Maps\<name>.TNT`.
 - An area that is a cut of a larger view (the view partly outside the target's clip rectangle at the time): the item's `sx sy` is the position of the *view's*
-  top left corner in the game, which is then not the top left corner of the logged area. No stored list cuts a terrain
-  item (all are the full `128 32 640 448`); a host must then place the area's pixels by the map position of the uncut view, that is
-  `mx = sx + x - vx0` with `vx0` the uncut view's left edge. This is Unreached, and is not specified further.
+  top left corner in the game, which is then not the top left corner of the logged area. No stored list cuts a terrain item (all are the full `128 32 640 448`), so the result is not judged. A host that follows this rule conforms: at 640 by 480 the view's top left corner is at `128 32` on the screen, so a pixel `(x, y)` of the area shows `mx = sx + x - 128`, `my = sy + y - 32` in the formula of section 4.6 (that formula's `x0 y0` is the view's top left, which is the area's only when the area is the whole view).
 - The `sprite_opaque` item (the picture copied with every pixel, the transparent index included, its origin at `x y` as for a `sprite`) is drawn only
   inside the terrain item's scope and never reaches the log; a host that implements the kind from `docs/display-log.md` can copy every pixel of the
   picture's rectangle (clipped to the area) with no test of the transparent index. No frame judges it.
@@ -2023,7 +2022,7 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
   are judged), an animated texture drawn live (the commanders' glow textures are drawn from the kept picture, frame 0),
   `draw` letters `n`, `h` and `v` and a `cache` of `-`.
 - **The path of a model without `z` in `draw`** (the kept picture has no depth plane): it is built with the same size and
-  faces (the lit textured fill, with no depth plane, ignores the shade: Q5.7); the shadow rules are the same; the picture
+  faces (the lit textured fill, with no depth plane, ignores the shade row: Q5.7); the shadow rules are the same; the picture
   is drawn as a `sprite` (a `sprite_blend` when `cloak` is 1); then every visible live piece of the model and every visible
   piece of each cargo is drawn straight on the target with the faces rule of `debris`, each vertex `(vx, vy, vz)`
   of a unit at the world position `(wx, wy, wz)` placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz -
@@ -2032,6 +2031,10 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
 - **The water**: the cut and the tint of the composite when `seaLevel - Wy` is above 0, and the 128-wide textures.
 - **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
   face's normal reads past its indices).
+
+#### The cursor
+
+Which picture of the cursor's animation the host draws is the host's own: the list does not give it (every list has cursor lines); the cursor lines themselves are as in section 4.4, "cursor".
 
 #### Audio
 
@@ -2051,12 +2054,16 @@ for the panels and order overlays, the Shift-click in a build menu, text entry i
 
 #### Cases the rules leave undefined
 
-No stored list has any of these, and a host may do what it likes in them:
+For each of these no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item:
 
 - `sprite_lit` of an uncompressed picture with a byte `s` of 32 or more: not defined.
 - `sprite_shadow` of a picture with an index outside 79 to 110: not defined.
 - `lens`: not defined from a list (the displacement map is not in it).
-- Which frame of the cursor's entry the host draws: not defined by the list.
+- A `quad` or `polygon` row that no edge of one side has.
+- `fade` at row 0 of a colour of 128 or more.
+- A `line` end still outside the clip rectangle after step 8.
+- A `blit` whose copied rectangle cut to the target is larger than its logged area.
+- A target read as a picture that no item has written whole from 0,0.
 
 ### 7.9 Notes
 #### Pictures and sprites
@@ -2080,7 +2087,7 @@ Judged against the kit tags `interfaces-v78` and `reference-traces-v58`; `interf
 
 ## 9. Appendix: where the interface reads input (informative)
 
-This appendix lists what the game's interface does with the events and the key state of section Input (`docs/ui-log.md` records its effects). These are rules of the presentation specs, listed so that the host provides every state they need; nothing here is a rule for the host, whose obligation is only that the state is available at the stated moments.
+This appendix is non-normative. It lists what the game's interface does with the events and the key state of section Input (`docs/ui-log.md` records its effects). These are rules of the presentation specs, listed so that the host provides every state they need; nothing here is a rule for the host, whose obligation is only that the state is available at the stated moments.
 
 #### Which mouse event the interface takes
 
