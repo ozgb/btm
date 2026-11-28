@@ -590,12 +590,13 @@ fn smoke(s: u32, t: u32) {
     let f = unsafe { get_gaf_sequence_frame(s + 4) };
     let rx = unsafe { game_rand(0) } as u32;
     let ry = unsafe { game_rand(0) } as u32;
-    let w = r16(f);
-    let h = r16(f + 2);
+    let (w, h, xo, yo) = if f == 0 {
+        (0, 0, 0, 0)
+    } else {
+        (r16(f), r16(f + 2), r16(f + 4) as i32, r16(f + 6) as i32)
+    };
     let dx = (rx.wrapping_mul((w >> 1) & 0xffff) >> 15) as i32;
     let dy = (ry.wrapping_mul((h >> 1) & 0xffff) >> 15) as i32;
-    let xo = r16(f + 4) as i32;
-    let yo = r16(f + 6) as i32;
     let ddx = dx - xo + (w >> 2) as i32;
     let ddy = 2 * (yo - dy) - 2 * (h >> 2) as i32;
     let x = p[0].wrapping_add(ddx.wrapping_shl(16));
@@ -706,7 +707,7 @@ fn scan() {
 
 // D14
 fn hit(x: i32, z: i32, wpn: i32) -> i32 {
-    if gi(G_UIFLAGS) & 8 == 0 {
+    if r16(game() + G_UIFLAGS) & 8 == 0 {
         return 0;
     }
     let c = cell_at(z.wrapping_mul(width()).wrapping_add(x));
@@ -954,14 +955,17 @@ static KEEP: [extern "C" fn() -> i32; 1] = [FeatureTypeCount];
 
 #[no_mangle]
 pub extern "C" fn FeatureTypeCount() -> i32 {
-    if gi(G_FEATURE_COUNT) == i32::MIN {
-        return unsafe { read_volatile(&raw const KEEP) }[0]();
+    if unsafe { read_volatile(&raw const KEEP) }[0] as usize == 0 {
+        return 0;
     }
     gi(G_FEATURE_COUNT)
 }
 
 #[no_mangle]
 pub extern "C" fn AnimateFeatureType(k: i32) {
+    if k < 0 || k >= gi(G_FEATURE_COUNT) {
+        return;
+    }
     animate(k);
 }
 
@@ -977,6 +981,9 @@ pub extern "C" fn FirstFeatureSpot() -> i32 {
 
 #[no_mangle]
 pub extern "C" fn UpdateFeatureSpot(i: i32) -> i32 {
+    if !(0..2048).contains(&i) {
+        return -1;
+    }
     update_spot(i)
 }
 

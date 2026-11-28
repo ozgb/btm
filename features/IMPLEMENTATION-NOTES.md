@@ -27,3 +27,15 @@ static function table, which keeps the table import ABI 9.1 requires.
   place its low 16 bits. No recording has an event outside the limits.
 - What the spec does not show and the recordings do not hold (a plain REMOVE, a model RECLAIM, game type 3, a full
   pool, the scan's seeding) is written from the spec alone and has not been run against a recording.
+
+## Review (third session)
+Verdict of the review's resubmission (req1, same kit): `equal` on all six recordings.
+- Finding 1 (type index unchecked against `featureCount`): answered, not changed. The spec's D8, D9, D10 and D14 read
+  the type of a cell's `Cell.feature` below 0xfffb as an index with no check, and the engine never builds a cell
+  that holds a number at or above `featureCount`; a check would be an invented behaviour.
+- Finding 2: `smoke` reads width, height and offsets as 0 when `GetGafSequenceFrame` gives 0 (the draws and the event
+  are unchanged).
+- Finding 3: `uiOptionFlags` is read as u16.
+- Finding 4: `FeatureTypeCount` no longer recurses; it only reads the table slot to keep the table import alive.
+- Finding 5: `AnimateFeatureType` ignores a type outside 0..featureCount; `UpdateFeatureSpot` gives -1 outside 0..2047.
+- Finding 6: `build.sh` passes `--locked` and quotes the linker path (the fuel pass path is the kit's).
