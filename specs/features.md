@@ -194,7 +194,7 @@ left there (Q3, Q4, Q5).
 | `Game.weapons` | the 256 weapon definitions, `WeaponDef`, 277 bytes each: `damage` (u16) and `fireStarter` (u8) |
 | `Game.ticks` | the tick |
 | `Game.uiOptionFlags` | bit 3 (value 8): features can be damaged |
-| `Game.playerIndex`, `Game.players` | this machine's player, and `Player.info` (a block offset, never 0 for this machine's player) of each player: `PlayerInfo.host` (bit 0 of the word at `flags_97`). `Game.players` is 10 `Player` records of 331 bytes in a row, so this machine's `Player` starts at `Game.players` + 331 × `Game.playerIndex`; its `info` is the block offset in its 4 bytes at offset 39, and `PlayerInfo.host` is bit 0 of the byte at offset 151 of that |
+| `Game.playerIndex`, `Game.players` | this machine's player, and `Player.info` (a block offset, never 0 for this machine's player) of each player: `PlayerInfo.host` (bit 0 of the byte at `flags_97`). `Game.players` is 10 `Player` records of 331 bytes in a row, so this machine's `Player` starts at `Game.players` + 331 × `Game.playerIndex`; its `info` is the block offset in its 4 bytes at offset 39, and `PlayerInfo.host` is bit 0 of the byte at offset 151 of that |
 | `Game.windX`, `Game.windZ` | the wind, signed |
 | `Game.seaLevel` | u8, the sea level in world units |
 | `Game.gravity` | int |
@@ -484,7 +484,7 @@ import. Nothing else is written.
 
 ### `Apply(event, size)`
 
-The module reads no more of an event than the kind's payload, and never beyond `size`. A size below 4 gives 0 before `kind` is read. Then by `kind`; an unknown kind gives 0 with no change. A size below the
+A size below 4 gives 0 before `kind` is read. The module reads no more of an event than its kind's payload, never beyond `size`. Then by `kind`; an unknown kind gives 0 with no change. A size below the
 kind's payload (PLACE 48, REMOVE 16, DAMAGE 16, RECLAIM 20) gives 0 with no change, and so does an event outside the
 limits below (ozgb/btm#25: a malformed event changes nothing and does not trap). The recordings hold no event outside
 them.
@@ -671,11 +671,11 @@ animated type among them.
 **Not recorded.** No recording holds a plain REMOVE (`force` 0), a RECLAIM that is refused or that fells a model, a
 DAMAGE sent in game type 3, a full pool, an `Apply` with a size below its kind's payload, an unknown kind or an event
 outside the limits, `FindFeatureAtPos` on a covered cell, a marker or off the map, `GetCellFeature` on a covered cell or
-a marker (the recorded results are 65535, 1464 times, and 1, 3 times), the overlays of Q3, Q4 and Q5 (the recordings name
+a marker (the recorded results are 65535, 1464 times, 1, 3 times, and 231, once: ordinary feature numbers apart from 65535, the no-feature marker), the overlays of Q3, Q4 and Q5 (the recordings name
 the overlaid fields one by one), a scan whose type has a `seedChance` above 0 (D19's seeding, Q1 and Q2: the `RandomInt`
 of `seedSpread` and the placement it makes), game type 3 in D14 and D15 (`GetGameType` is 2 in every recording, so the
 arguments of `SendFeatureHit` and `SendFeatureKilled` and the read of `PlayerInfo.host` are unrecorded), a burning or
-dying spot with a shadow (`seqburnshad` is null in every recording), a spread by a type with a `burnweapon`, and the
+dying spot with a shadow (`seqburnshad` is null in every recording), a spread by a type whose `burnweapon` is 0, and the
 limits of `Apply` (each row of its table).
 
 ## 8. Kit version
