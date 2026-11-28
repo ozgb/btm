@@ -283,8 +283,7 @@ when `fix` is not 0, `locked` becomes 1.
 
 **RELOAD_PROFILES.** For each player slot 0 to 9 that is active and of type 2, the unit tables of its
 `PlayerAI` are reset (the unit-table reset, below). The profile files' reload is the engine slot `LoadProfiles`,
-which the host does; no recording carries this event. The reload of the profile files that `ResetAIPlayers` does
-next is the engine slot `LoadProfiles`, which the host runs (section 8).
+which the host does; no recording carries this event (section 8).
 
 **The type set.** `types` is a set of unit type numbers: type n is bit n mod 32 of word n divided by 32, its
 low five bits of n selecting the bit. Only types 1 to `unitDefCount` − 1 are looked at, so type 0 and the bits
@@ -502,9 +501,9 @@ whose `Unit.selectable` flag is set:
   else a unit whose definition's `minwaterdepth` is above 0 joins squad 7; else an armed unit joins squad 3;
   any other unit stays in no squad.
 
-Squad 0 is a squad like the others, and it is the one a unit is made in; so every unit the assignment has
-placed keeps its squad, and only a unit whose `Unit.group` is still 0, or is -1, is placed again. Every
-selectable unit gets SET_STATES on every assignment pass.
+Squad 0 is a squad like the others, and it is the one a unit is made in; so a unit whose `Unit.group` is 0 is
+placed, and every other unit (a squad of its own, or -1) keeps what it has. Every selectable unit gets
+SET_STATES on every assignment pass.
 
 **The cursor pass.** The manager walks a slice of the player's units, one step per iteration, for
 `i` from 0 through `Game.maxUnitsSetting` divided by 30 inclusive:
@@ -585,18 +584,20 @@ The draw (`RandomInt(5)`) happens before the ACTIVATE and only on that path.
      `GetOrderType(9, unit, null, target)`, queue 0, the target.
 
 **`EscortTimer`.** `next` becomes `Game.ticks` + 150. When its squad and the squad of the timer it escorts
-(`other`) both have units, and that other timer's average position gives one, the squad is given orders
-there, with mode 2, queue 0, no target, that position, and the two extra arguments 0.
+(`other`) both have units, and that other timer's average position gives one, every unit of the player's range
+in that squad (the range walk above) is given orders there, with mode 2, queue 0, no target, that position,
+and the two extra arguments 0.
 
 **`AssaultTimer`.** `next` becomes `Game.ticks` + 300. The squads are rebalanced first (below). Then, when the
 squad has units:
 
 - when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`: when the average
   position of the first of the timers 5, 1 and 4 that has one gives a position, `attacking` becomes 0 and the
-  squad is given orders there with mode 2, queue 0, `params` 160 and 0, and the timer ends;
+  squad's units of the player's range are given orders there with mode 2, queue 0, `params` 160 and 0, and the
+  timer ends;
 - otherwise `attacking` becomes 1, the squad's average position gives a position, the nearest enemy gives
-  one, and, when it does, the squad is given orders against it: mode 3, queue 0, the target, no
-  position, `params` 0 and 0.
+  one, and, when it does, the squad's units of the player's range are given orders against it: mode 3, queue
+  0, the target, no position, `params` 0 and 0.
 
 **The assault rebalance** (with the other timer, the one in manager slot `kind` whose squad is squad `kind`,
 and `limit` this timer's):
@@ -619,17 +620,17 @@ A unit moves between squads as the squad move does (`Apply`'s SET_SQUAD steps).
 
 - when the squad has fewer than 5 units, let *base* be the player's base position. When *base*'s x and z
   whole parts are both 0, the squad's average position gives a position and the nearest enemy gives an enemy:
-  the squad is given orders with mode 9, queue 1, no target, that enemy's `pos` as the position, and `params`
-  0;
+  the squad's units of the player's range are given orders with mode 9, queue 1, no target, that enemy's `pos`
+  as the position, and `params` 0;
   when there is no enemy the timer returns and sends nothing (quirk Q1). Otherwise *n* is `RandomInt(2)` + 2
   and *w*, *h* are `Game.baseX` and `Game.baseY` divided by 8; for *i* from 0 to *n* − 1 a destination is
   built from *base* by adding `(RandomInt(w) − w / 2) << 16` to x and `(RandomInt(h) − h / 2) << 16` to z,
   keeping y; the first destination is sent with mode 2 and the others with mode 9 (queue 0 for the first,
-  1 for the rest), no target and `params` 0;
+  1 for the rest), no target and `params` 0, over the same range walk;
 - otherwise (5 units or more) a destination is chosen: `dest.y` is 0; when `RandomInt(2)` is not 0, x is
   `RandomInt(baseX) << 16` and z is 0 or `(baseY − 1) << 16` by `RandomInt(2)`; otherwise x is 0 or
-  `(baseX − 1) << 16` by `RandomInt(2)` and z is `RandomInt(baseY) << 16`. The squad is sent there with mode 9,
-  queue 0, no target, `params` 0.
+  `(baseX − 1) << 16` by `RandomInt(2)` and z is `RandomInt(baseY) << 16`. The squad's units of the player's
+  range are given orders there with mode 9, queue 0, no target, `params` 0.
 
 **`SpatialTimer`.** `next` becomes `Game.ticks` + `RandomInt(150)` + 30. When the squad is empty the timer
 ends. Otherwise:
@@ -640,7 +641,7 @@ ends. Otherwise:
 - when the probe's position is visible to the player (below), *r* becomes the total of the seen units'
   ratings there (below) with a range of 0xa0, and when `RandomInt(r)` is above `RandomInt(bestRating)`, `bestRating` becomes *r* and `best`
   the probe;
-- for each unit of the squad whose definition has `UnitDef.c04` set, when the unit has a motion, or its
+- for each unit of the squad's `items` whose definition has `UnitDef.c04` set, when the unit has a motion, or its
   weapon can reach `best` (`weapons.WeaponCanReachPos` from the unit's position), `GetOrderType(3, unit, null,
   best)` gives a kind; when it is not 0, publish ADD_ORDER for the unit with it, queue 0, the position
   `best`, `params` 0 and 0.
@@ -714,9 +715,10 @@ and the result is 1; on failure the result is 0 and nothing is written but `sear
 
 **The random placement search.** Given a unit type, a position, a range and an output cell: the mission's
 params are read again with `mission.GetMissionParams` (a second call of the import, once and before the first
-attempt; the feature search makes none). Then up to 30 attempts, each: the distance is `RandomInt(range) << 16`, the angle `RandomInt(0x10000)`, the candidate is a direction of
-that angle and length from the position; the cell is the candidate in cell coordinates (section 5). The
-With the spacing, offset and margin of the type's water class
+attempt; the feature search makes none). Then up to 30 attempts, each: the distance is
+`RandomInt(range) << 16`, the angle `RandomInt(0x10000)`, the candidate is a direction of that angle and
+length from the position; the cell is the candidate in cell coordinates (section 5). With the spacing, offset
+and margin of the type's water class
 (`spacing0`, `offset0` and `margin0` for a land type, `minwaterdepth` below 0; the `1` fields otherwise) the
 cell's x becomes its x divided by the spacing's x, times the spacing's x, plus the offset's x, plus a draw of
 the spacing's x minus the margin minus `footprintx`; its y the same with `spacing.y`, `offset.y` and
