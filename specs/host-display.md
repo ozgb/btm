@@ -53,9 +53,11 @@ the same tick is a redraw that no stored frame holds (an open dialog draws sever
 (the stored ticks are the `frames` line of `reference/scenarios/<scenario>.txt`), and the frames after it at the same tick, which only the dialogs of `ui-dialogs`
 have (6 frames at tick 11, 24 at tick 21 and 33 at tick 61, the first included), all have `steps` 0.
 
+The program that runs these calls (the core gate) is not part of the kit; a host is judged by the gate's verdict.
+
 The two calls carry nothing but the list and the tick: no view, no sea level and no option settings. A host draws every call with the sea level 0 (the
 sea level of the map of every stored scenario) and with every option on that the 3D items name: the unit shadow, the vehicle shadow, the lit structure and the
-anti-aliasing (section The 3D items). The extent of each named target other than `screen` is found from the list alone, by the rule of section The frame model and the targets ("Targets").
+anti-aliasing (section The 3D items). A target other than `screen` is held as the rule of section The frame model and the targets ("Targets") says, from the list alone.
 
 ### 2.3 What is judged and what is free
 
@@ -226,19 +228,29 @@ A display list (`docs/display-log.md`) is read from the first line to the last. 
 #### Targets
 
 - A target is a plane of palette indices with its top left corner at 0,0 and `x` growing right, `y` growing down. The positions in an item line are in the pixels of its target.
-- `screen` is 640 by 480. Every other target is named in the list (`RADAR%20FINAL`, `SAVE%20UNDER`, `ARMMAIN2.GUI`, `FLIPSURFACE` ...), and its size is found from the list alone, by this rule: a target is a plane that starts all 0 and grows to the bounding rectangle, from 0,0, of the areas of the items drawn on it, and a pixel that no item has written reads as 0. A `clear` has the whole plane for its area (`docs/display-log.md`, "The area"), so a cleared target has exactly the extent of that area (only `screen` is cleared in the stored lists). A host may hold the plane in any way that gives this, for example as a plane that grows to any area an item names.
-- The **extent** of a target is the part that items have written. A `blit` reads the rectangle its own area names, whatever the extent of its source (in `ui-debug-keys`, `RADAR%20MAPPED` is written 30 by 16 and read 126 by 53, and the rest reads 0; only `orders-air-fights` gives it the extent 126 by 53). No item needs a size beyond that. A `blit` names its source rectangle itself: its area, moved back by the position `x y`, is the rectangle of `source` that is copied (the area is that copy cut to the target's clip), and a pixel of it that no item has written is 0. A picture `target:<name>` takes its width and height from the plane by the same rule; in the stored lists the only one is `target:FLIPSURFACE` (the `quad` items of `ui-dialogs`), a plane that one `pixels` item of the area `0 0 128 352` wrote whole, so `W` is 128 and the height 352. A target read as a picture whose plane the list does not write whole from 0,0 has no size in the list: no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
-- **How a target is sized.** The area of an item is already cut to the clip of its target, so the growth rule gives a size only where some item names the whole plane. Every target of the 14 stored lists other than `screen` is sized by one of three things: a `clear` (the whole plane, `screen`); a `pixels` item at 0,0 that writes the whole plane (the pictures, `RADAR%20PICTURE`, `ARMMAIN2.GUI`, `CORMAIN2.GUI`, `FLIPSURFACE`); or the source rectangle, from 0,0, of the later `blit` that reads it (every `blit` that reads a target other than `screen` reads from its 0,0): `RADAR%20MAPPED` and `RADAR%20FINAL` are read 126 by 53 in every list, and each menu or dialog plane is read by the same rectangle as the first `blit` onto it, which starts at 0,0 and is its whole plane. A target that none of the three sizes is not drawn on in any stored list, so the rule for it is not judged: a host may size it by the clip it is given.
-- Every name of the stored lists is one of these: `screen`; the planes that one `pixels` item writes whole from 0,0 (`bitmaps\loadgame2bg.PCX` 640 by 480, `RADAR%20PICTURE` 126 by 53, `ARMMAIN2.GUI` and `CORMAIN2.GUI` 128 by 352, `FLIPSURFACE` 128 by 352); `RADAR%20MAPPED` and `RADAR%20FINAL`, which `pixels` items write in rectangles of a few pixels (the first is 19 by 16 pixels at 11,0, or 16 by 16 at 110,37) and which a `blit` of area `0 0 126 53` copies from `RADAR%20MAPPED` to `RADAR%20FINAL` and a `blit` of `RADAR%20FINAL` puts on the screen at `0 36` (area `0 36 126 89`), so `RADAR%20FINAL` is 126 by 53 and what `RADAR%20MAPPED` has not been given reads as 0; and the menu and dialog planes (the `.GUI` targets, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`), whose first item is a `blit` whose area starts at 0,0 and is the whole plane (128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480). A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354, 150 by 155 and 400 by 100 in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them: every `blit` of the stored lists reads a source rectangle that items have written, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
+- `screen` is 640 by 480. Every other target is named in the list (`RADAR%20FINAL`, `SAVE%20UNDER`, `ARMMAIN2.GUI`, `FLIPSURFACE` ...). A host may keep every target other than `screen` as a plane of 640 by 480 pixels from 0,0, all 0 when the list starts, in which a pixel that no item has written reads 0: every item area on a target other than `screen` in the 14 stored lists, and every rectangle that a `blit` reads from such a target, lies inside `0 0 640 480`, so that plane holds all of them and no target needs a size from the list. A host may hold a plane in any other way that gives the same reads, for example one that grows to any area or source rectangle an item names.
+- A `blit` reads the rectangle of `source` that its own area names, moved back by the position `x y` (the area is that copy cut to the target's clip), whatever has been written to `source`; a pixel of that rectangle that no item has written is 0 (in `ui-debug-keys`, `RADAR%20MAPPED` is written 30 by 16 and read 126 by 53, and the rest reads 0). Every `blit` of the stored lists that reads a target other than `screen` reads a rectangle that starts at 0,0 (its sizes are in the list below); the rectangles that read `screen` (for example `0 0 300 480` and `0 126 128 480`) lie inside it.
+- **The size of a `target:<name>` picture.** It is the extent of the whole write that filled the plane: the area of the one `pixels` item that wrote the target from 0,0, and nothing else drew on it. In the stored lists the only such picture is `target:FLIPSURFACE` (the `quad` items of `ui-dialogs`): the only item on `FLIPSURFACE` is one `pixels` item of the area `0 0 128 352`, so the picture's `W` is 128 and its height 352. A target read as a picture that no single `pixels` item wrote whole from 0,0 has no size in the list: no stored list has it, the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
+- The `pixels` items on the targets other than `screen` in the 14 stored lists are exactly these (target, area); every other item on such a target is a drawing item or a `blit`, and a `clear` is on `screen` only:
+
+  | Target | Areas of its `pixels` items |
+  | --- | --- |
+  | `bitmaps\loadgame2bg.PCX` | `0 0 640 480` |
+  | `RADAR%20PICTURE` | `0 0 126 53` |
+  | `ARMMAIN2.GUI`, `CORMAIN2.GUI`, `FLIPSURFACE` | `0 0 128 352` |
+  | `RADAR%20FINAL` | `11 0 30 16`, `110 37 126 53` |
+  | `RADAR%20MAPPED` | 29 distinct rectangles, every one inside `0 0 126 53` and none larger than 24 wide by 19 high, among them `11 0 30 16`, `11 0 31 16` and `110 37 126 53` |
+
+  The other targets (the `.GUI` menu and dialog planes, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`) have no `pixels` item. The rectangles that a `blit` reads from a target other than `screen` are, from 0,0: `126 by 53` from `RADAR%20MAPPED` and `RADAR%20FINAL` (the latter put on the screen at `0 36`), and, for each menu or dialog plane, the whole of it: 128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480. A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354, 150 by 155 and 400 by 100 in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them, because every rectangle that a `blit` of the stored lists reads from such a plane has been written by items, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
 - Every target is all 0 when the list starts. A target keeps its pixels from frame to frame until an item changes them: a frame draws on what the frames before it left (the stored frames are not redrawn from blank each time; the first frames of a list start with `clear` items for `screen`).
 - The name of a target (after the escaping of `docs/display-log.md`, "Names") denotes one plane for the whole list, `SAVE%20UNDER#2` and `SAVE%20UNDER#3` being planes of their own. A plane that a later `blit` or `pixels` item fills completely before anything reads it has no earlier content that matters.
-- A picture whose name is `target:<name>` is the plane of that target taken whole, read when the item draws.
+- A picture whose name is `target:<name>` is the plane of that target taken whole (its size is given above), read when the item draws.
 
 #### The area and the clip
 
-The `x0 y0 x1 y1` of an item line is its **area**: the rectangle `x0..x1-1`, `y0..y1-1` of the target. In this part every item but `blit` is drawn with the clip rectangle equal to its area (the rectangle `x0..x1-1` by `y0..y1-1`, both ends included), and the rules below say what that does. Using the area as the clip gives the stored pixels; a host needs no other clip rectangle. An item draws no pixel outside its area, except where the dither rule in "Quirks" says so (Q1.4): that is the one case where the logged area is smaller than the pixels written. No stored list reaches it, and a host must reproduce it for conformity.
+The `x0 y0 x1 y1` of an item line is its **area**: the rectangle `x0..x1-1`, `y0..y1-1` of the target. In this part every item but `blit` is drawn with the clip rectangle equal to its area (the rectangle `x0..x1-1` by `y0..y1-1`, both ends included), and the rules below say what that does. Using the area as the clip gives the stored pixels; a host needs no other clip rectangle. An item draws no pixel outside its area except in two cases: `dither` (Q1.4: up to two pixels just past the right edge of the area) and `text` (Q3.1: the cell's first rows, one for `console` and `comix`, lie above the box and so outside the area, and are blank in every font of the stored lists). In those two the logged area is smaller than the pixels written. No stored list reaches either, and a host must reproduce both for conformity.
 
-A `blit` is cut by the size of its target and not by a clip rectangle: it writes its whole copied rectangle (section blit) cut to the target's width and height. Its logged area is that rectangle cut to the target's clip rectangle. In every stored `blit` the area is exactly the copied rectangle cut to the target's size, so the clip rectangle of the target is the target and the item writes exactly its area. A `blit` whose copied rectangle cut to the target is larger than its area (a clip smaller than the target) writes its whole copied rectangle cut to the target's size, also outside its logged area; the list does not give those pixels and no stored list has one, so the pixels outside the area are not judged.
+A `blit` is cut by the size of its target and not by a clip rectangle: it writes its whole copied rectangle (section blit) cut to the target's width and height (for a target other than `screen`, the plane of section "Targets"). Its logged area is that rectangle cut to the target's clip rectangle. In every stored `blit` the area is exactly the copied rectangle cut to the target's size, so the clip rectangle of the target is the target and the item writes exactly its area. A `blit` whose copied rectangle cut to the target is larger than its area (a clip smaller than the target) writes its whole copied rectangle cut to the target's size, also outside its logged area; the list does not give those pixels and no stored list has one, so the pixels outside the area are not judged.
 
 An item whose area is empty is not in the list.
 
@@ -256,7 +268,7 @@ Notation: an item has area `x0 y0 x1 y1`; `L = x0`, `T = y0`, `R = x1-1`, `B = y
 
 #### clear
 
-`clear <colour>`: every pixel of the target, not only the area, is set to the colour. The area is the whole plane `0 0 width height`, so it names the plane's extent. In the stored lists `clear` is on `screen` only (`clear screen 0 0 640 480 0`).
+`clear <colour>`: every pixel of the target, not only the area, is set to the colour. The area is the whole plane `0 0 width height`. In the stored lists `clear` is on `screen` only (`clear screen 0 0 640 480 0`).
 
 #### fill
 
@@ -354,7 +366,7 @@ So a polygon fills the columns from the left boundary up to but not including th
 
 #### blit
 
-`blit <source> <x> <y>`: all of target `source` is copied with its top left corner at `x y`; the item's area is that copy cut to the target's clip rectangle, and the pixels it writes are that copy cut to the target's size ("The area and the clip"). Every pixel `(px, py)` of the area is set to the pixel `(px - x, py - y)` of `source`, read as `source` is when the item is applied. Colour 0 is copied like any other. `x` and `y` may be negative: the area then shows the part of `source` that starts at `-x`, `-y` (`blit EXITMENU.GUI 0 0 150 155 screen -309 -162` copies the 150 by 155 pixels of `screen` that start at 309,162). No stored item has the same target as its `source`.
+`blit <source> <x> <y>`: all of target `source` is copied with its top left corner at `x y`; the item's area is that copy cut to the target's clip rectangle, and the pixels it writes are that copy cut to the target's size ("The area and the clip"). Every pixel `(px, py)` of the area is set to the pixel `(px - x, py - y)` of `source`, read as `source` is when the item is applied (a pixel that no item has written to `source` reads 0). Colour 0 is copied like any other. `x` and `y` may be negative: the area then shows the part of `source` that starts at `-x`, `-y` (`blit EXITMENU.GUI 0 0 150 155 screen -309 -162` copies the 150 by 155 pixels of `screen` that start at 309,162). No stored item has the same target as its `source`.
 
 #### copy
 
@@ -982,7 +994,7 @@ pieces). A face whose texture or frame is missing draws nothing.
   half the key, takes a mixed colour), and each pixel of the depth plane is the big picture's depth at `(2x, 2y)`.
 
 *What is kept.* The item's `key` names the kept picture: the two planes, `xo`, `yo`, and the shadow (below) if one has
-been made. An item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. An item whose `cache`
+been made. An item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key's picture is replaced only by a `cache` `n` item with that key; nothing else ends it (no item other than an `n` item with that key replaces the picture; the shadow of a structure, made by the first item that needs it, is kept with the picture, below):** no frame, tick, target or end of a list does, and an item of another model or a reused unit number under the key does not, unless its `cache` is `n`. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item is not judged. An item whose `cache`
 is `k` uses the picture kept for its key, whatever its own pose is (the pieces that are kept in its fields are not
 drawn again). The kept picture is not changed by being drawn. (`cache` `-` is unreached; every stored model has `z` in
 its `draw`, which is the path described here.)
@@ -1127,7 +1139,7 @@ that log does not record.
 buffer. What the host does with a request is therefore specified here and judged only by listening. The list of what stays
 unjudged is in section 7.8, "Audio".
 
-**What is heard.** A requested sound is heard at the stated gain and pan ("Volume" and "Placement" below). At most `N` sounds are heard at once (`N` is the mixing-voices setting, 8 when it is not set), and a request beyond that cuts the sound that started earliest among those that do not loop; a second looping sound is not heard. A table entry is heard at most four times at once: a fifth request of it cuts the one that has played the furthest and starts it again from its beginning. At most eight sounds read from files are heard at once, and a request for a ninth is not heard. Two facts of the count are audible and are part of the rules: a sound that has finished still counts against `N` until finished sounds are next noticed (at a `play_file` request, or in the first frame drawn after 100 ms of the clock), so a request can cut a sound that is still playing while finished sounds are still counted; and a sound that restarts a voice that is still counted for an earlier start counts twice, so the cut for room (the oldest start) can stop the voice that has just been restarted. Q6.1 and Q6.2 state both exactly; they are not judged by any gate. The statements below that give voice numbers, copies, counted starts and the 100 ms notice are the exact form of these rules; they are non-normative, and a host may use any mechanism that gives the same audible result. Nothing judges them; a host may differ wherever the audible result is the same.
+**What is heard.** A requested sound is heard at the stated gain and pan ("Volume" and "Placement" below). At most `N` sounds are heard at once (`N` is the mixing-voices setting, 8 when it is not set), and a request beyond that cuts the sound that started earliest among those that do not loop; a second looping sound is not heard. A table entry is heard at most four times at once: a fifth request of it cuts the one that has played the furthest and starts it again from its beginning. At most eight sounds read from files are heard at once, and a request for a ninth is not heard. Two facts of the count are audible and are part of the rules: a sound that has finished still counts against `N` until finished sounds are next noticed (at a `play_file` request, or in the first frame drawn after 100 ms of the clock), so a request can cut a sound that is still playing while finished sounds are still counted; and a sound that restarts a voice that is still counted for an earlier start counts twice, so the cut for room (the oldest start) can stop the voice that has just been restarted. Q6.1 and Q6.2 state both exactly; they are not judged by any gate. The voice statements (Q6.1, Q6.2 and below) and the queue depths are informative; the audible result and the delivered events are what a host must give. The statements below that give voice numbers, copies, counted starts and the 100 ms notice are the exact form of these rules; they are non-normative, and a host may use any mechanism that gives the same audible result. Nothing judges them; a host may differ wherever the audible result is the same.
 
 #### The requests
 
@@ -1276,8 +1288,8 @@ placement and no count of sounds apply on this path. No stored log has a plain-p
 
 **Master volumes.** The effects volume setting `e` and the music volume setting `m` (integers; the game's defaults are 27 and
 32) reach the host as the volume of a mixer line, `min(setting * 1024, 65535)`, the same value for the left and the right
-channel. **A host applies them to its own
-output only and never changes the machine's mixer.** The effects line scales every sound
+channel. The effects setting is the volume of the logical line `HOST_MIXER_WAVE` and the music setting the volume of `HOST_MIXER_CD` (`interfaces/host.h`). **A host applies them to its own
+output only and never changes the machine's mixer**: the two lines are the host's own, not the machine's. The effects line scales every sound
 voice and the stream by `value / 65535` in amplitude, the music line scales the music by the same. An effects setting of 0
 is a request filter, not a gain (the first condition above).
 
@@ -1339,10 +1351,10 @@ and plays on.
 This section says in what form raw input reaches the presentation, what each event carries, and, in the appendix (section 9), every place the
 game's interface reads a modifier key. `docs/ui-log.md` ("Scripted input") says what a scenario gives; this section is the host's
 side of the same events. The events and their fields are those of `struct host_event` and the `HOST_EVENT_*` and
-`HOST_BUTTON_*` values of `interfaces/host.h`.
+`HOST_BUTTON_*` values of `interfaces/host.h`. The voice statements (Q6.1, Q6.2 and below) and the queue depths are informative; the audible result and the delivered events are what a host must give.
 
 **What is the host's.** The host's part of this section is: the events and their fields, the order they arrive in, the
-queues and their depths (19 mouse events, 29 key presses), the latest move that replaces the earlier ones, the delivery of one mouse event and one press to the
+queues that hold the events until the game reads them (the depths, 19 mouse events and 29 key presses, are informative), the latest move (every move is queued as an event, and each replaces the earlier ones when the game reads it), the delivery of one mouse event and one press to the
 interface in each frame, the timestamps, the `buttons` bits and the polled key state, with the exact tables below. What the game's interface does with those events and
 that state (which layer takes an event, a click or a box, what a modifier changes, what a key press does, the scroll by the screen edge and by the arrow keys) is the
 rules of the presentation specs; section 9 (informative) lists it for completeness (the host provides every state it needs), and the host's obligation is only that the
@@ -1358,8 +1370,8 @@ each frame, in the order they arrived, and handles all of them at once.
 | --- | --- | --- |
 | `HOST_EVENT_KEY_DOWN`, `HOST_EVENT_SYS_KEY_DOWN` | `a`: the Windows virtual-key code | Makes a key press by the rules of "Key presses". The `SYS` form is a key that goes down while Alt is held, and F10. |
 | `HOST_EVENT_KEY_UP`, `HOST_EVENT_SYS_KEY_UP` | `a`: the virtual-key code | **Ignored.** A key's going up matters only through the key state ("Key state"). |
-| `HOST_EVENT_CHAR` | `a`: the character code, 1 to 255 | Makes the key press whose value is the code ("Key presses"). |
-| `HOST_EVENT_MOUSE_MOVE` | `x y buttons time_ms` | Replaces the *latest move* of the mouse ("The mouse"). |
+| `HOST_EVENT_CHAR` | `a`: the character code, 1 to 255 ("The character set") | Makes the key press whose value is the code ("Key presses"). |
+| `HOST_EVENT_MOUSE_MOVE` | `x y buttons time_ms` | The game, reading it, replaces the *latest move* of the mouse ("The mouse"). |
 | `HOST_EVENT_LBUTTON_DOWN`, `HOST_EVENT_LBUTTON_UP`, `HOST_EVENT_RBUTTON_DOWN`, `HOST_EVENT_RBUTTON_UP` | `x y buttons time_ms` | Adds the event to the mouse queue. |
 | `HOST_EVENT_LBUTTON_DOUBLE`, `HOST_EVENT_RBUTTON_DOUBLE` | same | Adds the event to the mouse queue, with the double-click flag set. |
 | `HOST_EVENT_FOCUS` | `a`: 0 lost, nonzero gained | While the game does not have the focus it runs no frame, only events (unless a game flag keeps it running), and it closes the music device ("Music"). |
@@ -1411,11 +1423,10 @@ by the screen edge never moves the camera in a stored run: no stored scenario sh
   being 0 (so `MIDDLE`, or Shift or Ctrl alone, counts there): the title screen of the frontend moves on, before its own delay has passed,
   at a key press or a battle-frame mouse event with a `buttons` field that is not 0, and the glamour screen that follows a mission is
   dismissed by a key press or by such an event once its delay has passed.
-- **The latest move and the queue.** The game holds one *latest move* and a queue of button events. A move event replaces
-  the latest move (`x`, `y`, `buttons`, the time, the type "move"), and is never queued. A press, a release or a double
-  click is appended to the queue; the queue holds 19 events, and an event that arrives when it is full is dropped. When the
+- **The latest move and the queue.** The game holds one *latest move* and a queue of button events. The host puts every move in the event queue, in order with the other events, and does not drop or merge moves that arrive between two reads. The game reads all the queued events at the start of each frame, in order: each move it reads replaces the latest move (`x`, `y`, `buttons`, the time, the type "move"), and no move is added to the game's mouse queue, so the game's own queue never holds a move. The game is what keeps only the last move; a host may drop a move that a later move follows with no button event between them, since the result is the same. A press, a release or a double
+  click is appended to the queue; the queue holds 19 events (informative), and an event that arrives when it is full is dropped. When the
   queue is empty the game's mouse event of the frame is the latest move.
-- **One event for each frame.** The host's part is the queue of 19 events, the latest move and the delivery of one mouse event in each frame; which event of the queue the interface takes (the layer that takes the first event, and which of two the battle view gets) is the interface's rule (section 9, "Which mouse event the interface takes"). This is the rule behind `docs/ui-log.md`: the interface handles one mouse event for each frame.
+- **One event for each frame.** The host's part is a queue of the mouse events (19 deep: informative), the latest move and the delivery of one mouse event in each frame; which event of the queue the interface takes (the layer that takes the first event, and which of two the battle view gets) is the interface's rule (section 9, "Which mouse event the interface takes"). This is the rule behind `docs/ui-log.md`: the interface handles one mouse event for each frame.
 - **Click or box.** Whether a left press and its release are a click or a box is decided by the interface (section 9, "Click or box") from the timestamps above.
 - **Double click.** The window is created to receive double clicks. The platform sends, in place of the second press of a
   quick pair (the same button, within the system's double-click time and distance, 500 ms and 4 by 4 pixels by default), a
@@ -1426,9 +1437,9 @@ by the screen edge never moves the camera in a stored run: no stored scenario sh
 
 #### Key presses
 
-The game has one queue of key *presses*, 29 deep (a press that arrives when it is full is dropped), and the battle
-view takes at most one press for each frame (the oldest; a menu or a dialog that has the focus reads the same queue); the depth and the one press for
-each frame are the host's part. The translation of a key event to a press, in the table below and in "Characters and keys", is interface behaviour
+The game has one queue of key *presses*, 29 deep (informative; a press that arrives when it is full is dropped), and the battle
+view takes at most one press for each frame (the oldest; a menu or a dialog that has the focus reads the same queue); the depth is informative, and the one press for
+each frame is the host's part. The translation of a key event to a press, in the table below and in "Characters and keys", is interface behaviour
 listed for completeness: the host's part is to give the `CHAR`, `KEY_DOWN` and `SYS_KEY_DOWN` events with the codes of "The events" and the key state of "Key state". A press is an integer from 1 to
 255. The press values are the character codes where a press is a character, and the following where it is not; the
 values are one space, so a character and a key can have the same value (Q6.11).
@@ -1466,6 +1477,8 @@ comes from a key event (a `SYS_KEY_DOWN` makes the press that is the digit's cha
 key pressed with Alt). In the scenario form of `docs/ui-log.md`, `key down 1` with Ctrl held is the press 197, `char 49`
 is the press 49, and the harness delivers `key down` and `key up` as the `SYS` events while Alt is held (and for Alt's own key).
 
+**The character set.** A `CHAR` event carries one byte, 1 to 255, in the game's 8-bit character set: for the platform's current keyboard layout the host gives the code of the character that was typed, so a dead key or an AltGr composition gives the composed character. A code from 128 to 255 is passed as that byte, unsigned (never negative). The game takes whatever value it is given as the press of that value, with no range check, and a value of 0 reads as no press; the host never gives 0 or a value above 255. A code from 128 to 255 may also be the value of a function key or a Ctrl combination (Q6.11); some codes of that range belong to no key. No stored scenario has a `char` above 127, a 27 or a Backspace (8), so these are not judged.
+
 #### Key state
 
 The game also asks the host, at the moment it needs it, whether a key is held (`host_key_state`: bit 15 set while the virtual key is
@@ -1491,7 +1504,7 @@ game takes the event, which in a stored run is at the start of the frame after t
 
 All of this holds to the pixel for the 640 by 480 frame.
 
-1. A 2D item's pixels are exactly those of its kind's rule, with the clip rectangle equal to the item's area (a `blit` is cut by the size of its target, not by a clip: "The area and the clip"). No kind but `dither` (Q1.4) changes a pixel outside its area in a stored list.
+1. A 2D item's pixels are exactly those of its kind's rule, with the clip rectangle equal to the item's area (a `blit` is cut by the size of its target, not by a clip: "The area and the clip"). Only `dither` (Q1.4) and `text` (Q3.1) can change a pixel outside their area, and no stored list does.
 2. Lines: the end clipping uses 32-bit products and divisions that truncate toward zero, applied in the eight steps in that order, with `toRight`, `down`, `dx`, `dy` fixed from the item's own ends. The pixels are those of the two loops above (the line is drawn from the end with the smaller `x`; for a line that steps in `y` every pixel the decision `e >= 0` steps in `x`).
 3. `outline`, `outline_lit`, `circle`, `circle_dashed` are made of lines by that rule, each line clipped on its own.
 4. `circle` and `circle_dashed` use the 512-entry sine table and the two formulas, with a 64-bit product, `+ 4096` and a shift of 13 that rounds down. Each point is `(cos + x, sin + y)`.
@@ -1563,7 +1576,7 @@ All of this holds to the pixel for the 640 by 480 frame.
   Every stored `play` and `loop` name (59) and every stored `play_file` name but one (49 of 50) resolves to a file the retail
   files hold.
 - **E6.3** Amplitude `10 ^ (v / 2000)` for `-10000 < v <= 0`.
-- **E6.4** The voice rules ("Starting a table sound" and "The count of sounds"): four voices to an entry, at most `N` sounds
+- **E6.4** (Informative as to the mechanism, section 4.8.) The voice rules ("Starting a table sound" and "The count of sounds"): four voices to an entry, at most `N` sounds
   counted, the oldest start among the non-looping ones cut for room, one count for each start, a finished sound counting until
   finished sounds are next noticed.
 - **E6.5** The sample layouts and the rates of "What is in the file", with the RIFF reading rules.
@@ -1574,7 +1587,7 @@ All of this holds to the pixel for the 640 by 480 frame.
 - **E6.7** The press table above, including the shared value space.
 - **E6.8** The `buttons` bits and the rule that a press carries its own button and a release does not.
 - **E6.9** The timestamp formula, the click rule (25 ticks, 32 world units), and that a scripted event's time reads back as its tick.
-- **E6.10** The mouse queue (19 events, a dropped newest), the key press queue (29 presses, a dropped newest), the latest-move rule, and the one-event-for-each-frame rule.
+- **E6.10** The mouse queue (19 events, a dropped newest), the key press queue (29 presses, a dropped newest) (the depths are informative, section 4.9; the delivered events are what a host gives), the latest-move rule, and the one-event-for-each-frame rule.
 - **E6.11** The state the host provides for the modifiers: the `buttons` bits Shift and Ctrl in a mouse event (the event the game acts on), and the polled key state at the moment of the call; section 9 lists, for information, where the interface reads each.
 
 ## 6. Quirks
@@ -1589,7 +1602,7 @@ A quirk is a behaviour of the game that a conforming host reproduces in the judg
 
 **Q1.3. A polygon never sets the last column or the last row of its area.** The columns end before the right boundary (and the boundary is cut at `R`), the rows end before `ye` (cut to `B`). A polygon with corners at `x = 640` (area to 640, clip right 639) fills up to column 638 and not column 639.
 
-**Q1.4. `dither` also sets pixels to the right of its area.** In each row the pixels set are all `x >= L` with `x + y` of the parity of `phase` and `x` below `max(R + 1, (R + 3) with its two lowest bits cleared)`. For `R` of 3 mod 4 or 0 mod 4 that is `R + 1`, so nothing beyond the area; for `R` of 1 mod 4 it is up to `R + 2` and for `R` of 2 mod 4 up to `R + 1`: the pixels there that have the parity are set to 0 although they are outside the area. This is the one case where the logged area (`docs/display-log.md`, "The area") is smaller than the pixels written; no stored list has a `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4; every stored `dither` ends at a multiple of 32), so no stored frame shows it, and a host must reproduce it for conformity.
+**Q1.4. `dither` also sets pixels to the right of its area.** In each row the pixels set are all `x >= L` with `x + y` of the parity of `phase` and `x` below `max(R + 1, (R + 3) with its two lowest bits cleared)`. For `R` of 3 mod 4 or 0 mod 4 that is `R + 1`, so nothing beyond the area; for `R` of 1 mod 4 it is up to `R + 2` and for `R` of 2 mod 4 up to `R + 1`: the pixels there that have the parity are set to 0 although they are outside the area. This is one of the two cases (the other is the `text` cell of Q3.1) where the logged area (`docs/display-log.md`, "The area") is smaller than the pixels written; no stored list has a `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4; every stored `dither` ends at a multiple of 32), so no stored frame shows it, and a host must reproduce it for conformity.
 
 **Q1.5. A lit corner is lit twice.** The four corners of an `outline_lit` rectangle go through the light table twice (once for each of the two lines that reach them).
 
@@ -1683,8 +1696,7 @@ Q6.1 and Q6.2 are not judged by any gate; the statements are exact so that the a
 ### 6.7 Input
 
 - **Q6.10** A key event makes a press only for the keys of the table: a letter, a digit, Escape, Tab, Enter and Backspace make
-  none, except a letter or digit that goes down with Ctrl or Alt held. A scenario's `key down esc` therefore makes no press;
-  Escape is a `char 27`, Tab a `char 9` and Enter a `char 13`.
+  none, except a letter or digit that goes down with Ctrl or Alt held. A scenario's `key down esc` (virtual key 27) and its `key up esc` therefore do nothing: no press is made and no state the game reads changes. Escape is a `char 27`, Tab a `char 9` and Enter a `char 13`; the scenario `ui-keys` has `key down esc` and `key up esc` at ticks 70 and 71, and the game does nothing at them.
 - **Q6.11** Characters and key presses share one value space. A character 128 to 255 is a press of the same value as the
   function key or the Ctrl combination that has it: `char 226` is F1, and `char 170` is Ctrl+A. The scenario loader
   accepts `char` codes from 1 to 255.
@@ -1692,7 +1704,7 @@ Q6.1 and Q6.2 are not judged by any gate; the statements are exact so that the a
   handled in one frame, a modifier that changed between them has its last state for both. The stored scenarios change a modifier
   at most once in a frame.
 - **Q6.13** A double click is not a click in the battle view (see "Double click").
-- **Q6.14** Holding a key sends a press for each platform repeat. At the repeat rates of the platform the queue of 29 presses
+- **Q6.14** Holding a key sends a press for each platform repeat. At the repeat rates of the platform the queue of 29 presses (informative)
   can fill, and the rest are dropped.
 - **Q6.15** A mouse event outside the top layer with a modifier bit set is not taken by it (the host's part is that the event carries its `buttons` bits; section 9, item 6, informs); a menu has the event only after the
   layer has taken the ones before.
