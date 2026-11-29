@@ -100,3 +100,4 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
 - Review 4 (damage table over 65536 entries ignored), 5 (32-byte name compare), 6, 7: left as they were; none is judged
   by the kit. Review 8: agreed, the code follows the recording (AREA_DAMAGE records no sim events); the spec list is
   worth correcting.
+- Verdict after this change: req1 equal on all 9 recordings.
