@@ -42,7 +42,9 @@ not an integer from 1 to 2147483647 (section 11.3), and a `blocked` when it is n
 the memory and starts at or above the block's ceiling and the scratch area's end; the kit's is
 `[269484032, 67108864]`, and the game refuses a manifest without one at its start-up, with `the manifest has no load_data region`
 (no call of the `loader` or `fuel` groups checks that start-up refusal; `docs/module-abi.md`, sections 2.1 and 13). An entry with `blocked` is the subsystem's default that does not build to WASM yet: it has no
-`.wasm` and no budgets, and the host runs the native default for every slot. An entry's `engine` names the slots
+`.wasm` and needs no budgets, and the host runs the native default for every slot. A `load` call does not read
+`blocked`, and a blocked entry that carries `fuel_budget` or `size_budget` passes the loader as any entry's do.
+An entry's `engine` names the slots
 that stay in the engine (loading and saving, the network, the presentation, and the queries the dump, a saved game
 or the campaign makes): the module does not export them, and the host calls the native slot. The kit's
 game manifest has the 15 entries, wind_meteors first and 14 blocked, each entry *i* with its window at
@@ -74,7 +76,7 @@ of another subsystem's interface under its name (`weapons.FindWeaponByName`), wh
 that subsystem's slot of the same name (section 9.2); the world views (`econworld`, the `EconomyWorldView` of
 `economy.h`, and `pathworld`, the `PathWorldView` of `pathfinding.h`), which the host keeps from a slot's `world`
 argument and a module reaches through the view's imports, and an import of one when no view is set is refused with
-`the world view is not set` (`docs/module-abi.md`, sections 5.2, 7 and 13); and the `services` group of `interfaces/services.h`,
+`the world view is not set` (`docs/module-abi.md`, sections 4.2, 7.2 and 13); and the `services` group of `interfaces/services.h`,
 version 4.4. The core defines every import of the services group, with the kinds of `signatures.services` of the manifest and the behaviour
 of `docs/module-abi.md`, section 9.3:
 
@@ -84,11 +86,11 @@ of `docs/module-abi.md`, section 9.3:
 | `FatalError` | ends the run with the message once the call has unwound (`docs/module-abi.md`, section 13) |
 | `BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | reads the game data through the files service (`interfaces/files.h`, version 3.0) and hands the records out as handles; `TdfFile_Destruct` releases its records' handles, and the next new object gets the lowest free number (section 5) |
 | `HapiBank_OpenAccount`, `HapiBank_SetIntegerItem`, `HapiBank_GetIntegerItem` | a saved-game bank's items, as handles; used only by save and load, which are outside the contract |
-| `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc` | allocations in the state block, zeroed and 8-byte aligned, that last until they are freed; `SimRealloc` may move one, keeps the bytes up to the smaller size, zeroes those past the old size, frees for a size of 0 and allocates for a null address |
+| `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc` | allocations in the state block, zeroed and 8-byte aligned, that last until they are freed; a `SimAlloc` or `SimAllocTagged` of size 0 is the block's smallest chunk, so its address is never null; `SimRealloc` may move one, keeps the bytes up to the smaller size, zeroes those past the old size, frees for a size of 0 and allocates for a null address; a null address changes nothing (or allocates, for `SimRealloc`), any other address of the memory outside the current block traps `the pointer is outside the sim block`, and one in the block that is no live allocation changes nothing |
 | `RecordSimEvent`, `SimCaptureAlloc` | the sim event queue and the radar arena of `specs/engine-core.md`, section 4.5 |
 | `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame` | the frames of a frame table, load data outside the block (`docs/module-abi.md`, section 7.1), and the sequence cursors in the block that step through them; `GetGafFrame` is a pure query, answered by its arguments alone |
 | `GetSlotDpid`, `FindSlotByDpid` | the network ids of the game record's player slots |
-| `Emit` | puts an effect in the calling module's outbox (section 4.2 below), after the checks of section 9.3 in its order: a pointer outside the module memory, a size outside 4 to 128 bytes, an effect that runs past the module memory, a kind not in the entry's `publishes` table, a kind of that table that no route takes from the module's outbox (`data/routes.csv`), a size other than that kind's; then the kind's hook (wind_meteors' SPAWN: the weapon slot is one of the 256 of `Game.weapons` in `layout.json`, 0 to 255) |
+| `Emit` | puts an effect in the calling module's outbox (section 4.2 below), after the checks of section 9.3 in its order: a pointer outside the module memory, a size outside 4 to 128 bytes, an effect that runs past the module memory, a kind not in the entry's `publishes` table, a kind of that table that no route takes from the module's outbox (`data/routes.csv`; no vector reaches this one), a size other than that kind's; then the kind's hook (wind_meteors' SPAWN: the weapon slot is one of the 256 of `Game.weapons` in `layout.json`, 0 to 255) |
 
 A malformed argument to one of the services of minors 1 to 4 changes nothing and does not trap, except a GAF
 service given an address that is not a load address (below): the call returns 0 (`-1` for `GetSlotDpid`, `10` for
@@ -132,10 +134,12 @@ which the host refuses outside the block (`docs/module-abi.md`, section 8.2).
 in the kit (`docs/module-abi.md`, section 2.1). Its first bytes are the **class word table**: `layout.json`'s
 `class_words`, one 32-bit word per entry, and the load data
 starts at the next 8-byte boundary after it. The table has 49 entries today, entry `index` at the base plus 4 × `index`. The host writes the words of its own build before the first slot runs
-and before any load data is copied. A word is opaque: a module compares an object's word with an entry to learn its
+and before any load data is copied; no call of the gate's `loader` group writes it, so a core's own words are never compared with the
+reference's. The words are the core's own: distinct and not 0. A word is opaque: a module compares an object's word with an entry to learn its
 class, and copies an entry into an object it makes, and never computes with one or calls through it. The table, and
-every frame and model the host copies into the region, is bytes a module reads and never writes: a write to the
-region, or a region with no room, ends the game as a load data error (`docs/module-abi.md`, sections 7.1 and 13).
+every frame and model the host copies into the region, is bytes a module reads and never writes: the host checks
+the copies and the table after each tick, and a write to one of them, or a region with no room, ends the game as a
+load data error (`docs/module-abi.md`, sections 7.1 and 13).
 The core gate's `host` group judges the table's words with the class word vectors, and no group reaches the copies
 (`docs/core-gate.md`, "host").
 
@@ -190,7 +194,7 @@ The sim event queue is drained between the phases, as `docs/sim-events.md`, "Dra
 - **The route table** is `docs/schedule.md`, "Routes" (the kit's `data/routes.csv`): a row for each publisher, kind and subscriber, in the
   order the effect is delivered, with whether the route is queued or synchronous, the size of an inbox, and when
   each inbox is delivered (`docs/module-abi.md`, section 6.1, "Where routes are stated"). The core keeps that
-  table and those rules.
+  table, the kit's `data/routes.csv`, as it keeps the manifest, and those rules.
 
 ### 4.3 Calling a slot
 
@@ -198,7 +202,8 @@ Before each slot call the core writes the module's data words. At the first oute
 sets the module's fuel to its `fuel_budget` (`docs/module-abi.md`, sections 5.1, 8.2 and 11.2); a trap in
 `__fuel_set` is a trap of that slot call, and the slot does not run (vector `fuel_set_trap`). A slot call of
 another module, or another slot of the same module, made while an import runs does nothing and ends the game once
-the outer call returns (`slot <name>: called inside an import`, `docs/module-abi.md`, section 13); the one exception is the module's own
+the outer call returns, as a `glue` error whose message is `slot <name>: called inside an import`
+(`docs/module-abi.md`, section 13); the one exception is the module's own
 `Apply`, delivered at once by its own `Emit` (section 4.2). A slot's arguments follow the kinds of `signatures` and the
 pointer rule (sections 7 and 7.1); handles are valid until the outermost call returns (section 8.1).
 
@@ -214,10 +219,15 @@ recording. The core gate's `host` group judges the same replay from the other si
 taken out of the recording, and the core writes them for each call, a `w` line for each field of the write set
 whose value after the call differs from its last known value (`docs/replay-format.md`, "Lines"), then the closing
 lines (`docs/core-gate.md`, "host"). The write set's fields are the block's and those of each object the call
-reaches, and a `w` line names an object's field as the recordings do (`w Player#0.type 0`). The core also writes
+reaches, and a `w` line names an object's field as the recordings do (`w Player#0.type 0`). A slot that takes a
+`region` argument (economy's, pathfinding's, los_radar's and players' slots have one) is given the region at the
+block offset its recording's `a region` line names, of the size its `a size` line gives, and the module's
+`g_region` is set to it (section 3). The core also writes
 the `i` lines of the imports the module makes once the recording's import lines for that call have run out
-(`docs/core-gate.md`, "host"). They come first in the call's list, before its `w` lines and closing `o` lines, and
-such an import answers 0 (vector `find_slot_none`); an import that differs from the next recorded line is a
+(`docs/core-gate.md`, "host"). They come first in the call's list, before its `w` lines and closing `o` lines, in the
+recording's form, `i <import> <arguments>` (`docs/replay-format.md`, "Lines"); a line of the recording may add
+` = <result>` for an import that returns one. An import the recording's lines have run out on answers 0, so its line
+carries no result (vector `find_slot_none`); an import that differs from the next recorded line is a
 mismatch instead, which the call's list does not show.
 
 - **The module** is the `replay` call's second argument, a path like every file a call names: `module.wasm`, the
@@ -268,8 +278,10 @@ mismatch instead, which the call's list does not show.
 - **Handles.** An opaque u32, index plus 1 into a table of 32 that the core clears when the outermost call
   returns (`docs/module-abi.md`, section 8.1): 32 handles live at once in one outermost call are numbered 1 to 32,
   and a 33rd is the glue error of a full table (vectors `handles_32`, `handles_full`). `TdfFile_Destruct` releases
-  its records' handles, and the next new object gets the lowest free number, so a slot may load and destroy any number
-  of files one after another; a released handle is unknown to every import. Handle 0 is `null handle`, and a handle above
+  its root, its current record and every record it selected, and the next new object gets the lowest free number, so a
+  slot may load and destroy any number of files one after another; a walk over more than 32 records of one file in one
+  call still runs out, since every record it selects keeps its handle until the file is destroyed; a released handle
+  is unknown to every import. Handle 0 is `null handle`, and a handle above
   the number issued in this outermost call is `unknown handle <n>`: a handle kept from an earlier call is garbage,
   and is unknown when the current call has issued fewer (`import_stale_handle`).
 
