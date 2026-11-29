@@ -194,6 +194,11 @@ has `owner` (its manager), `group` (its squad), `next` (the tick it next runs) a
 index). The extra fields of each class are `AssaultTimer`: `minimum` 3, `maximum` 6, `limit`, `kind`,
 `attacking`; `EscortTimer`: `other`; `SpatialTimer`: `best`, `probe` and `step` (`Vec3`) and `bestRating`.
 
+The first word of every timer, at offset 0, holds the class word of the timer's class: the entry of the kit's
+`class_words` table (`layout.json`) whose `class` is the class's name, read from the table that starts the
+`load_data` region (`docs/module-abi.md`, "The class word table"). The slot 5 timer's class is `PlainTimer`. The
+manager, the squads and the player's record have no class word.
+
 ### Read
 
 - `Game.ticks`, `Game.difficulty`, `Game.maxUnitsSetting`, `Game.unitDefCount`, `Game.unitsPerPlayer`,
@@ -373,7 +378,8 @@ is null already.
 player, `index` = the player's `index`, `countdown` 30, `unused_9` 0, `nextAction` 0, `cursor` null, and the
 ten `timers` as section 3 gives them, each a `SimAlloc` of its class's size (20 for the three plain classes,
 40 for `AssaultTimer`, 24 for `EscortTimer`, 60 for `SpatialTimer`), its `owner` the manager, its `group` the
-squad of its slot, `next` 0 and `player` the manager's `index`. The `SpatialTimer`'s `best`, `probe` and `step`
+squad of its slot, `next` 0 and `player` the manager's `index`, and its first word the class word of its class
+(section 3). The `SpatialTimer`'s `best`, `probe` and `step`
 become (`bx_ftol` of `Game.baseX` divided by 2 as an integer, times 65536.0, then 0, then the same with
 `Game.baseY`), and `bestRating` 0.
 
