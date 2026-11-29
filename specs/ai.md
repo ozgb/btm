@@ -508,8 +508,8 @@ whose `Unit.selectable` flag is set:
   else a unit whose definition's `minwaterdepth` is above 0 joins squad 7; else an armed unit joins squad 3;
   any other unit is left as it is: its `Unit.group` stays 0 and no squad's `items` changes.
 
-Squad 0 is a squad like the others, and it is the one a unit is made in; so a unit whose `Unit.group` is 0 is
-placed, and every other unit (a squad of its own, or -1) keeps what it has. Every selectable unit gets
+A unit whose `Unit.group` is 0, the value a unit is made with, is tested, and every other unit (a squad of its
+own, or -1) keeps what it has. Every selectable unit gets
 SET_STATES on every assignment pass.
 
 **The cursor pass.** The manager walks a slice of the player's units, one step per iteration, for
@@ -893,8 +893,8 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 - **Q7. A reset clears the limits.** Resetting the unit tables sets every `vec_bd`,
   `values` and `locked` entry back, so a reloaded profile starts from unlimited values and unlocked entries.
 - **Q8. Only group 0 is replaced.** A unit is placed in a squad only while its `Unit.group` is 0, the value a
-  unit is made with; a unit moved to squad -1 keeps -1 and is never placed again, and a unit in squad 0 that is
-  assigned again joins its squad's tests' squad. The ten squads are numbered, not typed: the timers' squad
+  unit is made with; a unit moved to squad -1 keeps -1 and is never placed again, and a unit whose `Unit.group` is
+  0 that matches none of the tests stays at 0. The ten squads are numbered, not typed: the timers' squad
   numbers are conventions of the default.
 - **Q9. `Unit.armed`, not the definition's flag.** Squad assignment's armed test reads `Unit.armed`, the bit set
   when the unit was made from a type with a weapon, not the definition's `flags1` bit.
