@@ -393,6 +393,8 @@ manager, and `Player.ai` becomes null.
 
 ### `CreatePlayerAI(player)`
 
+*player* is a player slot 0 to 9. The callers never pass 10, so slot 10 never gets a `PlayerAI` or a manager.
+
 `SimGlobals.g_playerAI[player]` becomes `SimAlloc(269)`, stored as a block offset, and the record is written
 in this order:
 
@@ -491,7 +493,9 @@ feature's `metal` are appended to the vector. Pushing grows the vector as sectio
 
 ### `UpdateSquads(player)`
 
-Let *m* be `Player.ai`; when it is null, nothing happens. Then:
+Let *m* be `Player.ai`; when it is null, nothing happens. A player with a manager always has a `PlayerAI`, as the
+two are created together and neither is destroyed while the timers run; what the timers do for a manager whose
+`g_playerAI` entry is null is not defined by this spec. Then:
 
 - when the player is active and of type 2: *m*'s `countdown` decreases by 1; when it is 0 or below, it becomes
   30 and the assignment pass runs; then, for each timer slot 0 to 9 whose timer is not null and whose `next` is at
@@ -598,8 +602,8 @@ and the two extra arguments 0.
 **`AssaultTimer`.** `next` becomes `Game.ticks` + 300. The squads are rebalanced first (below). Then, when the
 squad has units:
 
-- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`: when the average
-  position of the first of the timers 5, 1 and 4 that has one gives a position, `attacking` becomes 0 and the
+- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`: when the
+  average position of the squad of timer 5, else of timer 1, else of timer 4 (the first that gives one) gives a position, `attacking` becomes 0 and the
   squad's units of the player's range are given orders there with mode 2, queue 0, `params` 160 and 0, and the
   timer ends;
 - otherwise `attacking` becomes 1, the squad's average position gives a position, the nearest enemy gives
