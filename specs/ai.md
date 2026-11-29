@@ -506,7 +506,7 @@ whose `Unit.selectable` flag is set:
 - when `Unit.group` is 0, put the unit in a squad as the squad move does, by these tests in order: a structure (`Unit.immobile` set) joins squad 5 when `Unit.armed` is set and squad 1
   otherwise; else a builder (`flags1` bit 6) joins squad 4; else a flying unit (`flags1` bit 11) joins squad 8;
   else a unit whose definition's `minwaterdepth` is above 0 joins squad 7; else an armed unit joins squad 3;
-  any other unit stays in no squad.
+  any other unit is left as it is: its `Unit.group` stays 0 and no squad's `items` changes.
 
 Squad 0 is a squad like the others, and it is the one a unit is made in; so a unit whose `Unit.group` is 0 is
 placed, and every other unit (a squad of its own, or -1) keeps what it has. Every selectable unit gets
