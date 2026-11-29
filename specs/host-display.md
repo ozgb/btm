@@ -8,6 +8,8 @@ A reference to "section Palette and tables" (or any other title) in a part of th
 section 4 with that title; a title is matched without its leading "The" and without its quoted code words. "(Unreached)" marks a rule that no stored list or frame reaches
 (section 7.8 lists them); "(Unjudged)" marks what no gate judges (section 2.5).
 
+A path of a game file is written in this spec, as in the display lists, with `/` between directories (`palettes/PALETTE.PAL`, `objects3d/<model>.3do`). The host looks a file up as the files service of `docs/files-gate.md` finds a name: the separator of a name is the backslash (`palettes\PALETTE.PAL`), a `/` is an ordinary character of a name there, and the `/` of a path written here stands for the backslash.
+
 ## 1. Role
 
 In the clean-room engine, presentation draws through the display interface: it hands the host, for each frame, a
@@ -413,7 +415,7 @@ A picture named by an item (or by the `cursor` line) is one of four forms, by th
 `docs/display-log.md` ("Names"; decode `%XX` back to the byte, and compare names after decoding):
 
 1. **A GAF picture**, `<file>:<entry>:<frame>` or `<file>:<entry>:<frame>:<xo>,<yo>`. `<file>` is a path in the game's
-   archives (`anims/trees.gaf`, `textures/logos.gaf`), read through the loader of `docs/files-gate.md` ("COB, GAF and 3DO"
+   archives, written in the list with `/` between directories (`anims/trees.gaf`, `textures/logos.gaf`); the host looks it up with the backslash as the separator (`anims\trees.gaf`), as the files service finds a name (a `/` is an ordinary character of a name there, and a list's `/` stands for the backslash). The file is read through the loader of `docs/files-gate.md` ("COB, GAF and 3DO"
    gives the layout of the GAF file: its entries, the 24-byte frame record, subframes, the `compressed` byte and the row
    commands). `<entry>` is the entry whose 32-byte name equals `<entry>` when both are compared without regard to the case of
    ASCII letters; when a file holds several entries of that name the first of them in the file is the one. `<frame>` is the
@@ -639,8 +641,8 @@ Every string of the stored lists is on the target `screen`; the rules hold on ev
 ##### Fonts: which file
 
 - A font name is the file's name without directory and extension, in lower case (`comix`, `console`).
-  The file is `fonts/<name>.fnt` in the game's files, found as `docs/files-gate.md` finds a file (case-insensitive,
-  `/` or `\` as separator, the disk before the archives, an earlier archive of the mount sequence before a later
+  The file is `fonts\<name>.fnt` in the game's files, found as `docs/files-gate.md` finds a file (case-insensitive,
+  the backslash as the separator, the disk before the archives, an earlier archive of the mount sequence before a later
   one). `console` is in `rev31.gp3` (2700 bytes) and in `totala1.hpi` (2704 bytes, a different file): the earlier archive
   wins, so the stored frames use the 2700-byte file. `comix` is only in `totala1.hpi` (1640 bytes).
 - The names in the stored lists are `comix` (the game's own small font, 150 items, the debug overlay's text) and
@@ -757,7 +759,7 @@ part (the header words, the grid, the tile set and its offsets) are judged only 
 The host reads the map by the item's `map` field: the name with its `%XX` escapes undone (`The%20Pass` is `The Pass`; the
 name rules of `docs/display-log.md`, "Names"). The file is the game's path `Maps\<name>.TNT` (the file layer of
 `docs/files-gate.md` looks names up without regard to case and holds the archive files, `maps/the pass.tnt` is in
-`totala2.hpi` for `The Pass`; backslash and `/` are the same separator). The file is a whole file read through the files
+`totala2.hpi` for `The Pass`; the separator of a name is the backslash). The file is a whole file read through the files
 interface (`interfaces/files.h`), and not compressed. Its fields are little-endian signed 32-bit integers (a "word") and
 unsigned 16-bit integers; every offset below is a byte offset from the start of the file.
 
