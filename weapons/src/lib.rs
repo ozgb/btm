@@ -3,6 +3,7 @@
 
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
+mod kmath;
 mod sine;
 use sine::SIN;
 
@@ -39,7 +40,7 @@ extern "C" {
 #[link(wasm_import_module = "network")]
 extern "C" {
     #[link_name = "SendUnitDamage"]
-    fn net_unit_damage(victim: u32, attacker: u32, amount: i32, heading: i32, kind: i32);
+    fn net_unit_damage(source: u32, target: u32, amount: i32, kind: i32, extra: i32);
     #[link_name = "SendWeaponFire"]
     fn net_weapon_fire(unit: u32, slot: u32, target: u32, muzzle: u32, pos: u32);
     #[link_name = "SendWeaponFireAt"]
@@ -91,7 +92,6 @@ extern "C" {
 // The compiler's own correctly rounded maths.
 extern "C" {
     fn sqrt(x: f64) -> f64;
-    fn acos(x: f64) -> f64;
     fn atan2(y: f64, x: f64) -> f64;
 }
 
@@ -149,8 +149,6 @@ const G_DEBRIS_COUNT: u32 = 84251;
 const G_DEBRIS: u32 = 84255;
 const G_LISTS: u32 = 109455;
 const G_SLOTS: u32 = 109471;
-const G_VERTICES: u32 = 125071;
-const G_FRAMES: u32 = 153871;
 const G_WIND: u32 = 229068;
 const G_UIFLAGS: u32 = 229167;
 const G_TICKS: u32 = 232007;
@@ -189,11 +187,9 @@ const SL_FLAGS: u32 = 27;
 const D_NAME: u32 = 32;
 const D_MIN_X: u32 = 350;
 const D_MIN_Y: u32 = 354;
-const D_MIN_Z: u32 = 358;
 const D_MAX_X: u32 = 362;
 const D_MAX_Y: u32 = 366;
 const D_MAX_Y_HIGH: u32 = 368;
-const D_MAX_Z: u32 = 370;
 const D_DAMAGE_MOD: u32 = 426;
 const D_WEAPONS: u32 = 494;
 const D_MAX_HEALTH: u32 = 506;
@@ -246,7 +242,6 @@ const W_HOLD: u32 = 254;
 const W_ACCURACY: u32 = 260;
 const W_TOL: u32 = 262;
 const W_PITCH_TOL: u32 = 264;
-const W_INDEX: u32 = 266;
 const W_FLAGS: u32 = 273;
 
 const WF_LOS: u32 = 1 << 0;
@@ -378,6 +373,9 @@ fn gs() -> u32 {
 fn gb() -> u32 {
     unsafe { read_volatile(&raw const g_blockBase) }
 }
+/// The class word table, at the load data base (ABI 7.1); `WeaponAimCobCb` is entry 48 of `layout.json`.
+const CLASS_WORDS: u32 = 0x1010_0000;
+const CLASS_AIM_CB: u32 = 48;
 const MEM_LIMIT: u32 = 336_592_896;
 #[inline(always)]
 fn r32(a: u32) -> i32 {
@@ -576,16 +574,7 @@ fn heading(x: i32, z: i32) -> i32 {
 }
 
 fn hypot(x: f64, y: f64) -> f64 {
-    let ax = fabs(x);
-    let ay = fabs(y);
-    if ax == 0.0 && ay == 0.0 {
-        return 0.0;
-    }
-    let big = if ax > ay { ax } else { ay };
-    let ra = ax / big;
-    let rb = ay / big;
-    let s = ra * ra + rb * rb;
-    unsafe { sqrt(s) * big }
+    kmath::hypot(x, y)
 }
 #[inline(always)]
 fn distance(x: i32, y: i32) -> f64 {
@@ -636,8 +625,8 @@ fn launch_angle(dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> i32 {
     let high = (disc + sq2) / (2.0 * sum);
     let low = (sq2 - disc) / (2.0 * sum);
     let sp = speed as f64;
-    let hi_sol = if high > 0.0 { unsafe { acos(sqrt(high) / sp) } } else { PI / 2.0 };
-    let lo_sol = if low > 0.0 { unsafe { acos(sqrt(low) / sp) } } else { PI / 2.0 };
+    let hi_sol = if high > 0.0 { kmath::acos(unsafe { sqrt(high) } / sp) } else { PI / 2.0 };
+    let lo_sol = if low > 0.0 { kmath::acos(unsafe { sqrt(low) } / sp) } else { PI / 2.0 };
     let used;
     if angle < hi_sol && hi_sol <= PI / 4.0 {
         used = hi_sol;
@@ -956,7 +945,7 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
     if announce && kind != 11 {
         let p = unit_player(u);
         if r32(p + PL_ACTIVE) != 0 && r8(p + PL_TYPE) == 3 {
-            unsafe { net_unit_damage(u, att, a, hb, kind) };
+            unsafe { net_unit_damage(att, u, a, kind, hb) };
         }
     }
 }
@@ -1003,17 +992,17 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
     let mut base = r16u(wd + W_DAMAGE);
     let table = lin(r32(wd + W_TABLE));
     if table != 0 {
-        let first = ptr_any(ru32(table + 1));
-        let last = ptr_any(ru32(table + 5));
+        let first = ptr_any(ru32(table + 5));
+        let last = ptr_any(ru32(table + 9));
         let mut n = last.wrapping_sub(first) / 8;
-        if n > 4096 {
+        if n > 65536 {
             n = 0;
         }
         let uname = unit_def(unit) + D_NAME;
         let mut i = 0;
         while i < n {
             let e = first + i * 8;
-            if streq_i(ptr_any(ru32(e)), uname, 32) {
+            if streq_i(ptr_any(ru32(e)), uname, 4096) {
                 base = r32(e + 4);
                 break;
             }
@@ -2056,12 +2045,7 @@ fn piece_explosion(u: u32, piece: i32, ep: &mut [i32; 12]) {
         return;
     }
     let slot = arr + 4 * i;
-    let mut vcount = r32(desc + 4);
-    if vcount <= 0 {
-        // the model file is not readable here: the points block's allocation header holds its byte size
-        let pts = lin(r32(mp + 34));
-        vcount = if pts >= 0x10000 { r32(pts - 4) / 12 } else { 0 };
-    }
+    let vcount = r32(desc + 4);
     if !cache_alloc(slot, vcount.wrapping_mul(12).wrapping_add(102)) {
         return;
     }
@@ -2380,8 +2364,7 @@ fn handler_los(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     set_fire_angles(slot, &muzzle, pos);
     if aim_tolerance(u, slot, wd, r16(u + U_HEADING), r16(u + 104)) && make_los(u, w, wd, &muzzle, pos, tu) {
         if netgame() {
-            let up = rd3(u + U_POS);
-            unsafe { net_weapon_fire(u, slot, tu, up.as_ptr() as u32, pos as *const V3 as u32) };
+            unsafe { net_weapon_fire(u, slot, tu, u + U_POS, pos as *const V3 as u32) };
         }
         return true;
     }
@@ -2684,6 +2667,7 @@ fn init_slots(u: u32) {
         let f = (r8(slot + SL_FLAGS) & 0xe0) | ((w as i32) << 2) | 0x10 | if has { 2 } else { 0 };
         w8(slot + SL_FLAGS, f);
         w32(slot + SL_WEAPON, dw);
+        w32(slot + SL_AIMCOB, r32(CLASS_WORDS + 4 * CLASS_AIM_CB));
         w8(slot + SL_STOCK, 0);
         let a = piece_pos(u, w, None);
         let b = aim_from(u, w);
@@ -2830,7 +2814,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             create_projectile(p, wd, &rd3(ev + 12), None, ticks(), 0);
             wr3(p + P_DIR, &rd3(ev + 24));
             if r32(ev + 36) != 0 && netgame() {
-                unsafe { net_weapon_fire_at(widx, ev + 12, ev + 24) };
+                unsafe { net_weapon_fire_at(widx, p + P_POS, p + P_DIR) };
             }
             1
         }
