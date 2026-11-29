@@ -25,3 +25,9 @@ piece overlap differently from the kept picture's). The program does that.
 
 "Ignores the shade row" is read as the neutral row 15 (the `model-noz-lit-textured` frame matches it; the interpolated row is
 15 in that list too, so the stored frame does not tell the two readings apart, but the raw texel and row 0 do differ).
+
+## Q5.7 (merged spec a77ffb7): "writes each texel as it is, with no shade row" against the stored frame
+
+Drawing the raw texel in a lit textured fill with no depth plane makes `model-noz-lit-textured` differ from the stored frame at
+15 pixels (bbox 181,217 to 216,225, first at 190,217 of the item); with `shade[15*256 + texel]` all 15 vectors are equal. So the
+frame says row 15 (not an identity row of the retail palette), not the raw texel. The program keeps row 15.

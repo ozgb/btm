@@ -336,7 +336,7 @@ fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
                         let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
                         if nodepth {
-                            shade[(texel as usize + 256 * 15) & 8191] // the shade row is ignored: the neutral row 15 (Q5.7)
+                            shade[(texel as usize + 256 * 15) & 8191] // no shade row: the stored frame equals the neutral row 15, not the raw texel (Q5.7, SPEC-QUESTIONS.md)
                         } else {
                             shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191]
                         }
@@ -775,7 +775,7 @@ impl Renderer {
         let build = it.build.to_bits() != 0;
         let noz = !it.has('z') && !build;
         // `cache` `-` on this path: no kept picture, so no shadow and every visible piece is drawn live
-        let nokept = noz && it.cache == b'-';
+        let nokept = noz && it.cache == b'-' && !structure;
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
         if it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key) {
             let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
