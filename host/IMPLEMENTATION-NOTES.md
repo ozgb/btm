@@ -36,6 +36,7 @@ not be tested here at all; they are written from the spec alone.
    display-debug-overlay, display-tab-menu, orders-air-fights, orders-factory, ui-antinuke-range, ui-build-menu,
    ui-click-select, ui-debug-keys, ui-dialogs, ui-scroll-groups, ui-share-chat). The other groups were `failed`
    (no output file), as expected: this program answers `raster` only.
+2. req1 of the second session (commit 75dbb2d, after the review): `raster` equal on all 14 vectors; the other groups `failed` (no output), as expected.
 
 ## Spec and kit notes
 
