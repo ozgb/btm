@@ -1142,6 +1142,8 @@ impl Renderer {
 }
 
 fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
+    // Pixels off the plane are not in the frame: cut the area to it only to bound the work.
+    let clip = &Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(t.w), b: clip.b.min(t.h) };
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();

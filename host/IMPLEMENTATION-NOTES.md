@@ -194,3 +194,11 @@ bounded by the archive, the compressed one grows with real output), 4 (leftover 
 in the spec, the other fills keep it as before). 6: left, the two clamps differ by the inclusive/exclusive bound and are now
 commented. 5: the ninth-session and eighth-session lines on `fill_spans_x` and the polygon clip are superseded by this section
 and the tenth. Local run: all 20 `raster-made` vectors equal.
+
+## Twelfth session (answers to the review of the eleventh)
+
+Merged `main` (the `h` cut of a model needs no water; the code already did that: the `h` loop sits outside the `d > 0` test).
+Review: 1 fixed (`draw_screen_face` cuts the area to the plane before filling, only to bound the work). 6 answered: the lines of
+the eighth and ninth sessions naming `fill_spans_x`/`xtest` are history; the current state is the tenth and eleventh sections.
+2 (clipping a line to the plane would change the Bresenham walk), 3, 4, 5 (bounds on pathological input no list reaches): not done.
+7: the second extent test is harmless. Local run: all 20 `raster-made` vectors equal; the executable has no dynamic section.
