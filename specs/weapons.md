@@ -90,8 +90,8 @@ exactly (ABI 9.1). In full:
   | `map.GetGroundHeight` | `[linear] -> int` | the ground under a cruise projectile's aim point |
   | `mission.GetMissionParams` | `[linear] -> void` | the mission's sea-level and lava settings |
   | `network.SendUnitDamage` | `[block, block, int, int, int] -> void` | announcing damage to a remote unit's machine |
-  | `network.SendWeaponFire` | `[block, block, block, block, block] -> void` | announcing a shot in a network game |
-  | `network.SendWeaponFireAt` | `[int, block, block] -> void` | announcing a spawned projectile in a network game |
+  | `network.SendWeaponFire` | `[block, block, block, linear, linear] -> void` | announcing a shot in a network game |
+  | `network.SendWeaponFireAt` | `[int, linear, linear] -> void` | announcing a spawned projectile in a network game |
   | `network.SendProjectileDetonated` | `[block, block] -> void` | announcing an intercepted projectile in a network game |
   | `network.SendScriptCallByName` | `[block, linear, int, int, int, int, int] -> int` | telling the other machines which aim script started |
   | `scripts.QueryScript` | `[block, linear, linear, linear, linear, linear] -> int` | asking a unit's script for the piece a weapon fires from |
@@ -129,6 +129,13 @@ exactly (ABI 9.1). In full:
 - **`name`** (`FindWeaponByName`): a NUL-terminated weapon name in the module's memory, read only.
 - **`from` and `to`** (`WeaponCanReachPos`): `Vec3`s in the caller's memory, read only: 32-bit *x*,
   *y* and *z*, 65536 to a map unit.
+- **The points of the two network calls** (`network.SendWeaponFire`'s fourth and fifth arguments, the
+  origin and the aim point or velocity, and `network.SendWeaponFireAt`'s second and third): each the
+  address of a `Vec3` (three 32-bit coordinates, 65536 to a map unit) that holds the value and that
+  the module keeps unchanged until the call returns. The host reads it in place. Each point lives in
+  the module's own memory for the call, on its stack or in a static that the module restores before
+  the call returns (`docs/module-abi.md`, section 12), and the module passes that address: never 0,
+  and no address the module has not written for the call.
 - Every other argument is a block offset or a number (section 3).
 
 ### Events
@@ -410,7 +417,8 @@ When the weapon has `interceptor` set, every projectile in the table that has it
 is not this weapon, and whose squared distance from its position to the centre (each difference taken in
 signed 64 bits, squared, the high 32 bits summed) is below `areaOfEffect²`, is detonated with no unit,
 and `network.SendProjectileDetonated` is called twice: with the attacker and that projectile, then with
-the attacker and this weapon.
+the attacker and this weapon. The sweep has no limit on how deep it nests: a detonated interceptor
+projectile whose own detonation reaches the area damage sweeps in turn, to any depth.
 
 Finally, when the weapon's attacker is not null, HIT is published on it with the enemy and then the
 friendly total.
@@ -579,7 +587,8 @@ entries are packed from index 0 in their order — a dead entry is dropped and t
 move down, with `Game.tracked` following the entry it pointed at. A live entry that moves and names an
 `interceptedProjectile` remembers its old index and that target's old index; after the packing, the
 entry at the first index names the first entry below the new count whose `compactIndex` is the second
-index. The count becomes the number of live entries.
+index; when no entry below the new count has it (the target was dead), the moved entry's
+`interceptedProjectile` stays as it was. The count becomes the number of live entries.
 
 ### `UpdateProjectiles()`
 
@@ -1064,7 +1073,10 @@ reason:
   searches and finds no projectile, so `FindTargetableProjectile`'s hit, a projectile's chase of its
   `interceptedProjectile` and `SendProjectileDetonated` are unrecorded.
 - `network.SendWeaponFire`, `network.SendUnitDamage`, `network.SendWeaponFireAt` and
-  `network.SendProjectileDetonated`: they act only in a network game.
+  `network.SendProjectileDetonated`: they act only in a network game. The kit's stated limits
+  (`docs/replay-format.md`, "Not recorded", weapons) also leave unjudged the two points' addresses,
+  interceptor chains deeper than four, a moved interceptor with a dead target, writes through a corrupt
+  pointer of the block and a damage table above 65536 entries.
 - A hit of a paralyser weapon (a DAMAGE event of kind 2), PARALYZE's effect, damage of kind 11 and the
   recorded kinds' other values: the recorded DAMAGE events are of kinds 3 and 10.
 - `Apply` of REMOTE_DAMAGE, SET_STOCKPILES and ADD_STOCKPILE, and a stockpile weapon's shot.
@@ -1110,5 +1122,5 @@ Questions the kit leaves open, which this spec does not answer:
 
 ## 8. Kit version
 
-Kit `interfaces-v89` and `reference-traces-v59`, the versions the gate judges against. Interface
+Kit `interfaces-v92` and `reference-traces-v60`, the versions the gate judges against. Interface
 `weapons` 4.0.
