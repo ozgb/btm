@@ -202,3 +202,6 @@ Review: 1 fixed (`draw_screen_face` cuts the area to the plane before filling, o
 the eighth and ninth sessions naming `fill_spans_x`/`xtest` are history; the current state is the tenth and eleventh sections.
 2 (clipping a line to the plane would change the Bresenham walk), 3, 4, 5 (bounds on pathological input no list reaches): not done.
 7: the second extent test is harmless. Local run: all 20 `raster-made` vectors equal; the executable has no dynamic section.
+
+### Verdicts (twelfth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.
