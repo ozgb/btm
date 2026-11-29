@@ -1101,12 +1101,14 @@ Questions the kit leaves open, which this spec does not answer:
 - The addresses of the load-time frames and animations (`Game.lists`, `Game.sources` and the
   definitions' `explosionSeq`, `splash` and model faces): the kit gives them as outer addresses, and
   the module passes them to the GAF services as the kit's `linear` kind says.
-- The faces of a model: the `load model` bytes do not give the loaded faces' order, flags or
-  textures, so the shatter's face walk is checked only by the writes it makes in the recordings.
+- The faces of a model: a recording's `load model` lines do not give the loaded faces' order, flags
+  or textures. The module reads them from the model's copy in the `load_data` region, in the order
+  that copy holds (`docs/module-abi.md`, section 7.1), so the shatter's face walk is checked by the
+  writes it makes in the recordings.
 - `FaceFlags`'s bit names: the kit gives only `FaceFlags.raw` and a `bits` union with no fields, so
   this spec numbers the three low bits of `FaceFlags.raw` as bits 0, 1 and 2, with no names.
 
 ## 8. Kit version
 
-Kit `interfaces-v66` and `reference-traces-v55`, the versions the gate judges against. Interface
+Kit `interfaces-v89` and `reference-traces-v59`, the versions the gate judges against. Interface
 `weapons` 4.0.
