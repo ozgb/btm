@@ -108,3 +108,16 @@ Other notes:
 - Finding 2 (delete_all second list): fixed. The head of `Unit.list2` is unlinked directly, so progress is guaranteed.
 - Finding 3 (`OrderTableEntry.name` as a Ref): kept. SPEC-QUESTIONS #6 records the evidence that the replayer stores the pointer as a linear address; no recording calls the slot, so it is untested.
 - Findings 4 and 5 (dead stub code, full scratch clear, hyp/head before the match): kept. Budgets are `not_judged`; changing them risks the recorded paths.
+
+## Fifth session (economy import, review of `ce211bf`)
+
+- `ce211bf`: `economy.RequestGranted` is imported and called by `BuildWeapon`; judged `equal` on all sixteen recordings.
+- An earlier attempt at review finding 1 (kinds by `MissionTypeFromName`) was submitted several times and every
+  submission was `differs`, because the replay's order type table `name` words hold no addresses the module can read
+  the names at. That is a kit gap (SPEC-QUESTIONS #7). Finding 1 is **not fixed**; the attempt was discarded and the
+  tree reset to `ce211bf`.
+- Resubmitted `ce211bf` unchanged: `equal` (req1 of this session).
+- Finding 2 (two live `&mut` borrows of `SCRATCH`): fixed. `scratch()` is gone; `scratch_ids/words/big()` return raw
+  field pointers, so no reference to the whole static is formed, and the helpers that run while a list is live touch
+  only other fields. req2: `equal` on all sixteen recordings.
+- Findings 3 to 6: unchanged (reclaim pick is still a kit gap; budgets `not_judged`).

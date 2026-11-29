@@ -31,8 +31,15 @@ pub struct Scratch {
 }
 pub static mut SCRATCH: Scratch = Scratch { ids: [0; IDS_LEN], words: [0; 64], big: [0; BIG_LEN] };
 
-pub fn scratch() -> &'static mut Scratch {
-    unsafe { &mut *core::ptr::addr_of_mut!(SCRATCH) }
+/// Raw field pointers: no reference to the whole static is ever formed.
+pub fn scratch_ids() -> *mut [u16; IDS_LEN] {
+    unsafe { core::ptr::addr_of_mut!(SCRATCH.ids) }
+}
+pub fn scratch_words() -> *mut [u32; 64] {
+    unsafe { core::ptr::addr_of_mut!(SCRATCH.words) }
+}
+pub fn scratch_big() -> *mut [u32; BIG_LEN] {
+    unsafe { core::ptr::addr_of_mut!(SCRATCH.big) }
 }
 pub static mut DEPTH: u32 = 0;
 pub fn enter() {
@@ -729,14 +736,14 @@ pub fn climb(r: &Run) {
 pub fn units_in_range(p: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
     let mut n = 0usize;
     let mut skip = 0i32;
-    let ids = scratch().ids.as_ptr() as u32;
+    let ids = scratch_ids() as u32;
     loop {
         let got = unsafe { crate::api::units_in_range(p, rad, skip, ids, 256) };
         let g = if got < 0 { 0 } else if got > 256 { 256 } else { got } as usize;
         let mut i = 0;
         while i < g {
             if n < BIG_LEN {
-                out[n] = g_units().wrapping_add(UNIT_SIZE.wrapping_mul(scratch().ids[i] as u32));
+                out[n] = g_units().wrapping_add(UNIT_SIZE.wrapping_mul(unsafe { (*scratch_ids())[i] } as u32));
                 n += 1;
             }
             i += 1;
@@ -809,38 +816,37 @@ pub fn ground_allies(u: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
 
 /// The enemy list (P, rad): pointer to the words and their count.
 pub fn enemy_list(u: u32, p: u32, rad: i32) -> (u32, usize) {
-    let s = scratch();
-    let n = unsafe { get_visible_enemies_in_radius(r8(u + U_PLAYER_INDEX) as i32, p, rad, 0, s.words.as_ptr() as u32, 64) };
+    let (words, big) = (scratch_words() as u32, scratch_big() as u32);
+    let n = unsafe { get_visible_enemies_in_radius(r8(u + U_PLAYER_INDEX) as i32, p, rad, 0, words, 64) };
     if n > 64 {
         let cap = if (n as usize) > BIG_LEN { BIG_LEN } else { n as usize };
-        let n2 = unsafe { get_visible_enemies_in_radius(r8(u + U_PLAYER_INDEX) as i32, p, rad, 0, s.big.as_ptr() as u32, cap as i32) };
+        let n2 = unsafe { get_visible_enemies_in_radius(r8(u + U_PLAYER_INDEX) as i32, p, rad, 0, big, cap as i32) };
         let m = if n2 < 0 { 0 } else if (n2 as usize) < cap { n2 as usize } else { cap };
-        (s.big.as_ptr() as u32, m)
+        (big, m)
     } else {
         let m = if n < 0 { 0 } else { n as usize };
-        (s.words.as_ptr() as u32, m)
+        (words, m)
     }
 }
 
 /// The enemy count (P, rad) only: one call.
 pub fn enemy_count(u: u32, p: u32, rad: i32) -> i32 {
-    let s = scratch();
-    unsafe { get_visible_enemies_in_radius(r8(u + U_PLAYER_INDEX) as i32, p, rad, 0, s.words.as_ptr() as u32, 64) }
+    unsafe { get_visible_enemies_in_radius(r8(u + U_PLAYER_INDEX) as i32, p, rad, 0, scratch_words() as u32, 64) }
 }
 
 /// The pad query: (pointer to the pad words, count).
 pub fn pad_query(u: u32) -> (u32, usize) {
-    let s = scratch();
+    let (words, big) = (scratch_words() as u32, scratch_big() as u32);
     let pi = player_index(unit_player(u)) as i32;
-    let n = unsafe { get_factories_in_radius(pi, u + U_POS, 0xf00, s.words.as_ptr() as u32, 64) };
+    let n = unsafe { get_factories_in_radius(pi, u + U_POS, 0xf00, words, 64) };
     if n > 64 {
         let cap = if (n as usize) > BIG_LEN { BIG_LEN } else { n as usize };
-        let n2 = unsafe { get_factories_in_radius(pi, u + U_POS, 0xf00, s.big.as_ptr() as u32, cap as i32) };
+        let n2 = unsafe { get_factories_in_radius(pi, u + U_POS, 0xf00, big, cap as i32) };
         let m = if n2 < 0 { 0 } else if (n2 as usize) < cap { n2 as usize } else { cap };
-        (s.big.as_ptr() as u32, m)
+        (big, m)
     } else {
         let m = if n < 0 { 0 } else { n as usize };
-        (s.words.as_ptr() as u32, m)
+        (words, m)
     }
 }
 

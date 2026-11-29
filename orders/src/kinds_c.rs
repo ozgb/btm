@@ -862,7 +862,7 @@ pub fn k_vtol_repair_patrol(r: &Run) -> u32 {
             let mut a1 = 0;
             let mut a2 = 0;
             if en >= enc * 0.2 {
-                let list = &mut scratch().big;
+                let list = unsafe { &mut *scratch_big() };
                 let n = repairable_list(u, ri16(d + D_RANGE).wrapping_shl(16), list);
                 if n > 0 {
                     let i = unsafe { random_int(n as i32) } as usize;
@@ -1036,7 +1036,7 @@ pub fn k_vtol_seek_guard(r: &Run) -> u32 {
             if pad_diversion(r) {
                 return 0;
             }
-            let list = &mut scratch().big;
+            let list = unsafe { &mut *scratch_big() };
             let n = ground_allies(u, ri16(d + D_RANGE).wrapping_shl(16), list);
             if n >= 1 {
                 let a = list[0];
