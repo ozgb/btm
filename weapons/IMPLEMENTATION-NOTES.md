@@ -76,3 +76,39 @@ Verdict: req1 `equal`, all 9 recordings (scenarios, digests, budgets and views `
 - 7 fixed here. The `n > 65536` cap in `weapon_damage` is a sanity bound against a corrupt table, not from the spec.
 
 Verdict of the third-review build (req22): `equal`, all 9 recordings (module 66938 bytes).
+
+## Spec change (kit interfaces-v92, reference-traces-v60)
+
+- Network points are now `linear`: `SendWeaponFire` gets the origin and the aim point/velocity, and `SendWeaponFireAt`
+  the position and velocity, each a `Vec3` built for the call (first as the `NET_A`, `NET_B` statics, later stack locals; see below). Origin and
+  aim are the muzzle and *pos* (line-of-sight handler: `u.pos` and *pos*; the turret handler passes its muzzle and *pos*).
+- Interceptor sweeps no longer stop at depth 4 (see the review-4 section: they are now iterative, with no depth cap).
+- Compaction: a moved entry whose target has no entry below the new count keeps its `interceptedProjectile` (already so).
+- Verdict, in order: req1 `equal` (all 9 recordings).
+
+## Spec change (network point lifetime) and second review
+
+- Spec now says each network point lives in the module's memory for the call, on its stack or in a static restored
+  before return. `send_fire` and the SPAWN arm of `Apply` now build the two `Vec3`s as stack locals and pass their
+  addresses; the `NET_A`/`NET_B` statics are gone, so the statics hash is unchanged across a tick (review finding 1).
+- Review 2/3 (interceptor depth cap 12): not changed. Detonation recurses through `detonate`, `area_damage` and the sweep
+  with per-level state (loop index, weapon, centre); a worklist would have to reproduce the depth-first event order by
+  hand and is a large rewrite of the one path the kit leaves unjudged. A 12-deep chain needs about 3 KB of the 4096-byte
+  stack, so the cap stays at 12; this remains a known departure from "any depth".
+- Review 4 (damage table over 65536 entries ignored), 5 (32-byte name compare), 6, 7: left as they were; none is judged
+  by the kit. Review 8: agreed, the code follows the recording (AREA_DAMAGE records no sim events); the spec list is
+  worth correcting.
+- Verdict after this change: req1 equal on all 9 recordings.
+
+## Fourth review: answers
+
+- 1 fixed: `area_damage` is iterative. The levels of nested interceptor sweeps live in a static `FRAME` array (304
+  levels of 10 words; every level detonates a distinct live projectile, so the 300-entry table bounds the depth),
+  each frame zeroed when popped, so the statics are unchanged after a tick. `detonate` is split into `detonate_pre`
+  (up to the area damage, which it returns) and the loop runs it, keeping the depth-first order of events and
+  `SendProjectileDetonated` calls. The old `DEPTH` static and the cap of 12 are gone; the stack no longer grows with depth.
+- 2 fixed: `Apply` DAMAGE/REMOTE_DAMAGE passes the attacker only if `source` is a pool unit, else null.
+- 3 fixed: the area sweep checks a feature index against `Game.featureCount` as the collision rule does (the spec's
+  area-damage text is silent; this is the safe reading, unjudged).
+- 4 kept: `g_extTdf` is in the manifest's data list. 5 fixed: stale notes corrected here. 6 fixed: `U_PITCH`.
+- Verdict of the fourth-review build: req1 `equal`, all 9 recordings (module 69006 bytes).

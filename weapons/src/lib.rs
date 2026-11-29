@@ -161,6 +161,7 @@ const S_CACHE: u32 = 540;
 const U_MOTION: u32 = 0;
 const U_WEAPONS: u32 = 4;
 const U_HEADING: u32 = 102;
+const U_PITCH: u32 = 104;
 const U_POS: u32 = 106;
 const U_DEF: u32 = 146;
 const U_PLAYER: u32 = 150;
@@ -1059,6 +1060,14 @@ fn is_dead(p: u32) -> bool {
     r16u(p + P_FLAGS) & 2 != 0
 }
 
+fn send_fire(u: u32, slot: u32, tu: u32, origin: &V3, pos: &V3) {
+    // The points live on the module's stack for the call, which the host reads in place.
+    let a: V3 = *origin;
+    let b: V3 = *pos;
+    unsafe { net_weapon_fire(u, slot, tu, core::ptr::addr_of!(a) as u32, core::ptr::addr_of!(b) as u32) };
+    core::hint::black_box((&a, &b));
+}
+
 fn alloc_projectile() -> u32 {
     let n = r32(game(G_PROJ_COUNT));
     if n >= 300 {
@@ -1166,6 +1175,13 @@ fn weapon_index(wd: u32) -> i32 {
 }
 
 fn detonate(p: u32, hit: u32) {
+    if let Some((wd, pos, owner, att)) = detonate_pre(p, hit) {
+        area_damage(wd, &pos, owner, att);
+    }
+}
+
+/// A detonation up to its area damage, which it returns for the caller to run.
+fn detonate_pre(p: u32, hit: u32) -> Option<(u32, V3, i32, u32)> {
     let wd = lin(r32(p + P_TYPE));
     let fl = wflags(wd);
     let cell = unsafe { lr_cell_at(p + P_POS) };
@@ -1176,7 +1192,7 @@ fn detonate(p: u32, hit: u32) {
     let (_, nosea) = mission_flags();
     if nosea != 0 && hostile && hit == 0 {
         untrack(p);
-        return;
+        return None;
     }
     let pos = rd3(p + P_POS);
     let mag = r32(wd + W_SHAKE_MAG);
@@ -1195,7 +1211,7 @@ fn detonate(p: u32, hit: u32) {
     let owner = r8(p + P_OWNER);
     let po = player_at(owner);
     if r32(po + PL_ACTIVE) != 0 && r8(po + PL_TYPE) == 3 {
-        return;
+        return None;
     }
     let att = lin(r32(p + P_ATTACKER));
     if r16u(wd + W_AOE) <= 16 && hit != 0 {
@@ -1209,8 +1225,9 @@ fn detonate(p: u32, hit: u32) {
             }
         }
     } else {
-        area_damage(wd, &pos, owner, att);
+        return Some((wd, pos, owner, att));
     }
+    None
 }
 
 fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
@@ -1223,11 +1240,81 @@ fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
     }
 }
 
-/// Nesting of interceptor detonations; the 4096-byte stack holds a few area-damage frames only.
-static mut DEPTH: u32 = 0;
-const MAX_DEPTH: u32 = 4;
+/// One level of an interceptor sweep: the weapon, its centre, the attacker, the damage totals, the
+/// next projectile index, the count and the projectile whose detonation is running.
+const FRAME_WORDS: usize = 10;
+/// Every level detonates a distinct live projectile of the table, so 300 levels are the most.
+const FRAMES: usize = 304;
+static mut FRAME: [u32; FRAMES * FRAME_WORDS] = [0; FRAMES * FRAME_WORDS];
 
+/// The area damage of a detonation, and the sweeps of the interceptor projectiles it detonates in
+/// turn, depth first: the levels live in `FRAME`, which is all zero again when this returns.
 fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
+    let frame = unsafe { &mut *core::ptr::addr_of_mut!(FRAME) };
+    let mut sp = 0usize;
+    let mut cur = Some((wd, *c, owner, att));
+    loop {
+        if let Some((wd, c, owner, att)) = cur.take() {
+            let (enemy, friendly) = area_sweep(wd, &c, owner, att);
+            if wflags(wd) & WF_INTERCEPTOR != 0 && sp < FRAMES {
+                let f = &mut frame[sp * FRAME_WORDS..(sp + 1) * FRAME_WORDS];
+                f[0] = wd;
+                f[1] = c[0] as u32;
+                f[2] = c[1] as u32;
+                f[3] = c[2] as u32;
+                f[4] = att;
+                f[5] = enemy as u32;
+                f[6] = friendly as u32;
+                f[7] = 0;
+                f[8] = r32(game(G_PROJ_COUNT)) as u32;
+                f[9] = 0;
+                sp += 1;
+            } else if att != 0 {
+                hit_effect(att, enemy, friendly);
+            }
+        }
+        if sp == 0 {
+            return;
+        }
+        let f = &mut frame[(sp - 1) * FRAME_WORDS..sp * FRAME_WORDS];
+        let (wd, att) = (f[0], f[4]);
+        if f[9] != 0 {
+            unsafe {
+                net_projectile_detonated(att, f[9]);
+                net_projectile_detonated(att, wd);
+            }
+            f[9] = 0;
+        }
+        let c = [f[1] as i32, f[2] as i32, f[3] as i32];
+        let r2 = (r16u(wd + W_AOE) * r16u(wd + W_AOE)) as i32;
+        while f[7] < f[8] {
+            let q = proj_at(f[7] as i32);
+            f[7] += 1;
+            if is_dead(q) || r32(q + P_TYPE) == boff(wd) {
+                continue;
+            }
+            let s = sq_hi64(r32(q + P_POS) as i64 - c[0] as i64)
+                .wrapping_add(sq_hi64(r32(q + P_POS + 4) as i64 - c[1] as i64))
+                .wrapping_add(sq_hi64(r32(q + P_POS + 8) as i64 - c[2] as i64));
+            if s < r2 {
+                f[9] = q;
+                cur = detonate_pre(q, 0);
+                break;
+            }
+        }
+        if f[9] == 0 {
+            if att != 0 {
+                hit_effect(att, f[5] as i32, f[6] as i32);
+            }
+            f.fill(0);
+            sp -= 1;
+        }
+    }
+}
+
+/// The cell sweep, apart so that its large frame is gone before an interceptor sweep nests.
+#[inline(never)]
+fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
     let radius = (r16u(wd + W_AOE) as u32 / 2) as i32;
     let r = radius / 16 + 1;
     let width = r32(game(G_WIDTH));
@@ -1326,7 +1413,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
                             f = r16u(origin + C_FEATURE);
                         }
                     }
-                    if ok && f < 0xfffb {
+                    if ok && f < 0xfffb && f < r32(game(G_FEATURE_COUNT)) {
                         let feature = lin(r32(game(G_FEATURES))) + f as u32 * 256;
                         let mut fc: V3 = [0; 3];
                         if r8(cell + C_FLAGS) & 1 != 0 {
@@ -1360,33 +1447,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
         }
         z += 1;
     }
-    if fl & WF_INTERCEPTOR != 0 && unsafe { DEPTH } < MAX_DEPTH {
-        unsafe { DEPTH += 1 };
-        let n = r32(game(G_PROJ_COUNT));
-        let r2 = (r16u(wd + W_AOE) * r16u(wd + W_AOE)) as i32;
-        let mut i = 0;
-        while i < n {
-            let q = proj_at(i);
-            i += 1;
-            if is_dead(q) || r32(q + P_TYPE) == boff(wd) {
-                continue;
-            }
-            let s = sq_hi64(r32(q + P_POS) as i64 - c[0] as i64)
-                .wrapping_add(sq_hi64(r32(q + P_POS + 4) as i64 - c[1] as i64))
-                .wrapping_add(sq_hi64(r32(q + P_POS + 8) as i64 - c[2] as i64));
-            if s < r2 {
-                detonate(q, 0);
-                unsafe {
-                    net_projectile_detonated(att, q);
-                    net_projectile_detonated(att, wd);
-                }
-            }
-        }
-        unsafe { DEPTH -= 1 };
-    }
-    if att != 0 {
-        hit_effect(att, enemy, friendly);
-    }
+    (enemy, friendly)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2327,7 +2388,7 @@ fn handler_turret(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     w32(slot + SL_AIMCOB + 4, 0);
     w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
     if netgame() {
-        unsafe { net_weapon_fire(u, slot, tu, 0, 0) };
+        send_fire(u, slot, tu, &muzzle, pos);
     }
     true
 }
@@ -2357,7 +2418,7 @@ fn handler_vlaunch(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     }
     if make_vlaunch(u, w, wd, &muzzle, pos, tu, inter) {
         if netgame() {
-            unsafe { net_weapon_fire(u, slot, tu, 0, 0) };
+            send_fire(u, slot, tu, &muzzle, pos);
         }
         w32(slot + SL_AIMCOB + 4, 0);
         w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
@@ -2371,9 +2432,9 @@ fn handler_los(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     let slot = slot_of(u, w);
     let muzzle = piece_pos(u, w, None);
     set_fire_angles(slot, &muzzle, pos);
-    if aim_tolerance(u, slot, wd, r16(u + U_HEADING), r16(u + 104)) && make_los(u, w, wd, &muzzle, pos, tu) {
+    if aim_tolerance(u, slot, wd, r16(u + U_HEADING), r16(u + U_PITCH)) && make_los(u, w, wd, &muzzle, pos, tu) {
         if netgame() {
-            unsafe { net_weapon_fire(u, slot, tu, u + U_POS, 0) };
+            send_fire(u, slot, tu, &rd3(u + U_POS), pos);
         }
         return true;
     }
@@ -2381,7 +2442,7 @@ fn handler_los(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
 }
 
 /// A dropped weapon's handler.
-fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, _pos: &V3) -> bool {
+fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     let slot = slot_of(u, w);
     let muzzle = piece_pos(u, w, None);
     let p = alloc_projectile();
@@ -2397,7 +2458,7 @@ fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, _pos: &V3) -> bool {
     w32(p + P_DIR, sine(hd, range).wrapping_neg());
     w32(p + P_DIR + 8, cosine(hd, range).wrapping_neg());
     if netgame() {
-        unsafe { net_weapon_fire(u, slot, tu, 0, 0) };
+        send_fire(u, slot, tu, &muzzle, pos);
     }
     true
 }
@@ -2718,7 +2779,8 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     let u = lin(uo as i32);
     match kind {
         256 | 257 => {
-            let att = lin(r32(ev + 8));
+            let so = r32(ev + 8);
+            let att = if pool_unit(so as u32) { lin(so) } else { 0 };
             let amount = r32(ev + 12);
             let dk = r32(ev + 16);
             let dir = r32(ev + 20);
@@ -2823,7 +2885,10 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             create_projectile(p, wd, &rd3(ev + 12), None, ticks(), 0);
             wr3(p + P_DIR, &rd3(ev + 24));
             if r32(ev + 36) != 0 && netgame() {
-                unsafe { net_weapon_fire_at(widx, p + P_POS, p + P_DIR) };
+                let a: V3 = rd3(p + P_POS);
+                let b: V3 = rd3(p + P_DIR);
+                unsafe { net_weapon_fire_at(widx, core::ptr::addr_of!(a) as u32, core::ptr::addr_of!(b) as u32) };
+                core::hint::black_box((&a, &b));
             }
             1
         }
