@@ -43,9 +43,10 @@ The engine slots, which the module does not export and the engine's own code ans
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) carries this module's entry without budgets, and the
-reference repository's own manifest carries a `blocked` reason for it; the entry the module must have
-is this one with the budgets its build picks:
+The kit's manifest (`wasm/modules.json`) carries this module's entry with a `blocked` reason, so the entry
+has neither `fuel_budget` nor `size_budget` and the host runs the native default for every slot of it. The gate
+judges a module of the entry on its recordings alone, with no scenario, fuel budget or size budget
+(`docs/module-abi.md`, sections 4.2 and 15). The module is still built to the entry as this section gives it:
 
 - `name` and `interface`: `scripts`.
 - `exports`, in this order: `Apply`, `StartScriptWithArgsByIndex`, `QueryScript`, `FindScript`,
@@ -60,11 +61,8 @@ is this one with the budgets its build picks:
 - `majors`: `scripts` 3, and for its import groups `map` 9, `los_radar` 5, `services` 4.
 - `data_base` and `table_base`: `0x90000` and 432, from the entry (ABI 2). The window is 32768 bytes
   and the table range 32 entries.
-- `fuel_budget` and `size_budget`: the build picks them (ABI 11.1 and 11.3). The host sets the fuel
-  counter once for all of the module's slot calls of a tick (ABI 11.2), so `fuel_budget` is ten times
-  the most fuel any one tick of the gate's scenarios burns across every slot this module runs, queries
-  and piece getters included; `size_budget` is the most bytes the build's `.wasm` may be. The module
-  meters itself by rule version 1 and exports `__fuel_set` and `__fuel_get`.
+- `fuel_budget` and `size_budget`: none, as the entry is `blocked`. The module still meters itself by rule
+  version 1 and exports `__fuel_set` and `__fuel_get` (ABI 11).
 - `publishes`: `{"164": 12, "263": 16, "264": 16, "357": 20, "386": 16}`, the five effect kinds of
   section 4 (`docs/schedule.md`, "Routes"; `data/routes.csv`).
 - Slot kinds:
@@ -92,20 +90,20 @@ is this one with the budgets its build picks:
 | Import | Kinds | Used for |
 | --- | --- | --- |
 | `map.GetGroundHeight` | `[linear] -> int` | unit value 16 |
+| `map.CanPlaceUnitFootprint` | `[block, int, linear, int] -> int` | the drop operation of section 4 |
 | `los_radar.IsUnitVisibleToPlayer` | `[block, block] -> int` | the visibility test of the effect command |
-| `services.SimAlloc` | `[int] -> linear` | a unit's script; the statics and piece records of `SetCob` |
+| `services.SimAlloc` | `[int] -> linear` | a unit's script |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | a model state and the point lists of its pieces |
 | `services.SimFree` | `[linear] -> void` | freeing them again |
+| `services.SimRealloc` | `[linear, int] -> linear` | the statics and piece records of `SetCob` |
+| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the five sim events of the effect command |
+| `services.RandomInt` | `[int] -> int` | listed by the entry; no recording calls it, and the module makes the draw of section 5 from `rng.seed` itself |
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
 - Hooks: none. The header annotates every slot "Hooks: none".
 
-The kit's entry also lacks `services.RecordSimEvent`, which section 4's effect command needs to record its
-five sim events; no recording reaches that command, so the entry has no such import. The kit gap is filed
-as its own issue, and a module built against the kit's entry records none of those five events. The
-entry also has no reallocation service, which `SetCob` needs (section 4): the reference's own
-reallocation is not a recorded import, so a module that allocates the two blocks the way section 4
-says adds import lines its recordings do not have. That kit gap is filed too.
+A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
+`map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
 
 ### Arguments outside the block
 
@@ -118,8 +116,10 @@ says adds import lines its recordings do not have. That kit gap is filed too.
   the linear address of its copy of the unit type's compiled script, outside the block. The record
   there is the kit's `ScriptTable`: `count` at 4, `pieceCount` at 8, `staticCount` at 16, `entries`
   at 24 (block-independent start indices into `code`), `names` at 28 (`count` NUL-terminated names),
-  the model's piece names at 32 (`pieceCount` NUL-terminated names) and `code` at 36. The compiled
-  data is load-time data, which the module reads and never writes.
+  the model's piece names at 32 (`pieceCount` NUL-terminated names) and `code` at 36. `names` and
+  the piece names are linear addresses of arrays of linear addresses of the names; `entries` is an
+  array of `count` indices into `code`; `code` is a linear address. The compiled data is load-time
+  data, which the module reads and never writes.
   The file's checksum is not in the record: the reference keeps it beside the table, computed over
   the file's bytes (section 5). The kit gives a module no file bytes at `SetCob` and no word for that
   checksum, and its manifest kind for the argument is `block` although the table is outside the block;
@@ -152,9 +152,9 @@ arguments, flags and phases are as `docs/sim-events.md` gives them:
   bubbles, puff white smoke and puff black smoke. The numbers each kind answers to, and its arguments,
   are as `docs/sim-events.md`, Terms, gives them.
 
-The kit's manifest entry for this module imports no `services.RecordSimEvent`, so the entry as the kit
-has it cannot record them; a module built from this spec records none of the five until the entry
-lists the import (the kit gap of section 2, "The manifest entry").
+The module records each through `services.RecordSimEvent` with flags 0, the arguments in the order
+`docs/sim-events.md` gives them, and their count: nine for THRUST_PARTICLES, eight for WAKE_PARTICLES and
+BUBBLES, and four for WHITE_SMOKE and BLACK_SMOKE.
 
 `Apply` takes only the four kinds of 416 to 419. The routed effects of other interfaces that carry
 scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are translated by
@@ -452,6 +452,9 @@ none), then the state itself is freed with `SimFree`. Nothing is written.
 
 ### The update rule and `UpdateObjectState(view)`
 
+The view is the unit record itself: its model state is the `Ref<ModelState>` at 158 and its angles are
+the six bytes at 100 (bank, heading, pitch).
+
 *state* is the view's model state. When the view's angles are far from the state's `pos` (any of x, y
 and z differs by 8 or more as a 16-bit signed difference), `pos` becomes the view's angles,
 `animDirty` 1, the root's `modified` 0, and, when the root's `colored` bit is set, `cacheDrawCount` 0.
@@ -460,8 +463,8 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 **The pose rule.** The pieces are restored first: a piece whose `modified` is 0 has its
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0; the pieces below the root's first child are restored whatever their
-`modified` (that child, its descendants and their siblings), and the root and the model's other
-top-level pieces only when their `modified` is 0. Then every piece is visited once for itself and once
+`modified` (that child, its descendants and their siblings), and a piece with no parent (the root
+and the model's other top-level pieces) only when its `modified` is 0. Then every piece is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
@@ -484,13 +487,15 @@ gives them.
 
 ### `SetCob(script, data)`
 
-`script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise:
+`script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise, in this order:
 
 - `script.checksum` becomes the checksum of the script's file (section 5), which the handle carries
   (section 2 states the kit gap: the kit gives a module no word for it);
-- `script.pieces` becomes a block of `pieceCount * 76` bytes whose whole extent is 0;
-- `script.statics` becomes a block of `staticCount * 4` bytes: an extent the statics block already
-  held keeps its bytes, and a new extent is 0.
+- `script.pieces` becomes the result of `services.SimRealloc(script.pieces, pieceCount * 76)` (a null
+  `pieces` allocates; a size of 0 frees the block and gives null);
+- `script.statics` becomes the result of `services.SimRealloc(script.statics, staticCount * 4)`: an extent
+  the statics block already held keeps its bytes, and a new extent is 0;
+- the whole extent of the `pieces` block, `pieceCount * 76` bytes, is set to 0 (when `pieces` is not null).
 
 ### `CreatePlayerObjectState(model, data, owner)`
 
@@ -501,7 +506,8 @@ for each *i* from 0 to `pieceCount`−1, the lowest *j* from *i* to `count`−1 
 found, and when *i* differs from *j* the two 54-byte records are swapped; a name with no match moves
 nothing for that *i*. Then the links are rebuilt from the object graph: each record's `sibling`,
 `child` and `parent` become the records whose objects are its object's `sibling`, `child` and
-`parent`, and 0 when the object has none. The result is the state's address.
+`parent`, and 0 when the object has none; the root becomes the record whose object is the model's
+root. The result is the state's address.
 
 ### `SetObjectState(script, state)`
 
@@ -532,7 +538,8 @@ taken next. All arithmetic is 32-bit and wraps.
 | Case | Behaviour |
 | --- | --- |
 | 0x10001000 (MOVE) | piece = *op1*, axis = *op2*: `move[axis]` = *a*, `moveSpeed[axis]` = *b* / 30; when `move[axis]` is below the model piece's translation (`rot_x`, `rot_y` or `rot_z`), `moveSpeed[axis]` is negated; `active` 1, `changed` 1; `pc += 3`. |
-| 0x10002000 (TURN) | piece, axis: `turn[axis]` = *a* & 0xffff, `acceleration[axis]` 0, `turnSpeed[axis]` = *b* / 30; delta = `turn[axis]` − the model piece's rotation (`short_10`, `short_12`, `short_14`); when delta is 0, `turnSpeed[axis]` 0, else when (|delta| > 0x8000) differs from (delta < 0), `turnSpeed[axis]` is negated; `active` 1, `changed` 1; `pc += 3`. |
+| 0x10002000 (TURN) | piece, axis: `turn[axis]` = *a* & 0xffff, `acceleration[axis]` 0, `turnSpeed[axis]` = *b* / 30; delta = `turn[axis]` − the model piece's rotation on that axis as an unsigned 16-bit
+value (`short_10`, `short_12`, `short_14`); when delta is 0, `turnSpeed[axis]` 0, else when (|delta| > 0x8000) differs from (delta < 0), `turnSpeed[axis]` is negated; `active` 1, `changed` 1; `pc += 3`. |
 | 0x10003000 (SPIN) | piece, axis: `turn[axis]` = −1, `spin[axis]` = *a* / 30, `acceleration[axis]` = *b* / 30; when `acceleration[axis]` is 0, `turnSpeed[axis]` = `spin[axis]`; `active` 1, `changed` 1; `pc += 3`. |
 | 0x10004000 (STOP_SPIN) | piece, axis: `spin[axis]` 0, `acceleration[axis]` = −(*a* / 30); when `acceleration[axis]` is 0, `turnSpeed[axis]` 0; `pc += 3`. |
 | 0x10005000 (SHOW) | the piece *op1* becomes visible: when its bit 0 was clear, it is set, the piece's `modified` becomes 0, and when its `cached` bit is set the state's `cacheDrawCount` becomes 0; `pc += 2`. |
@@ -616,9 +623,9 @@ second arguments.
 | 7 | the piece position of piece *a*: (`v.x & 0xffff0000`) + (`v.z >> 16`), *v* being its world position |
 | 8 | that position's y |
 | 9, 10, 11 | the unit at index `a & 0xffff` of the unit table, when it is alive (bit 28 of its `flags`): 9, (`pos.z >> 16`) + (`pos.x & 0xffff0000`); 10, `pos.y`; 11, `def.modelMaxY`. Otherwise these give 0. |
-| 12 | *a*'s two halves *hi* = `a & 0xffff0000` and *lo* = `a << 16`, *lo* negative adding 0x10000 to *hi*: the angle of the vector (*hi*, *lo*) minus `u.heading`, wrapped to 16 bits |
+| 12 | *a*'s two halves *hi* = `a & 0xffff0000` and *lo* = `a << 16`, *lo* negative adding 0x10000 to *hi*: the angle of the vector (*hi*, *lo*) minus `u.heading`, as an unsigned 16-bit value |
 | 13 | the same *hi* and *lo*: `bx_ftol(hypot(hi, lo))` (section 5) |
-| 14 | the angle of the vector (*a*, *b*) wrapped to 16 bits |
+| 14 | the angle of the vector (*a*, *b*), as an unsigned 16-bit value |
 | 15 | `bx_ftol(hypot(a, b))` |
 | 16 | a `Vec3` of x = `a & 0xffff0000`, z = `a << 16` (x adding 0x10000 when z is negative), y 0: `map.GetGroundHeight(&v) << 16` |
 | 17 | 0 when `u.buildLeft` is 0.0; otherwise 1 − `bx_ftol(u.buildLeft * −99.0)`, as a 32-bit float multiply and a conversion to 32 bits |
@@ -631,7 +638,7 @@ the unit and *value* as `open`; then SCRIPT_VALUE is published with the unit, *w
 
 **The effect command** of a piece and an effect: when
 `los_radar.IsUnitVisibleToPlayer(&Game.players[Game.playerIndex], unit)` returns 0, nothing happens
-and nothing is recorded. Otherwise the model is posed (section 4), and the two positions are
+and nothing is recorded. Otherwise the model is updated by the update rule, and the two positions are
 computed: when `effect & 0x100` is not 0, *v1* is the unit's position plus the piece's posed offset
 (`pos.x + pieces[piece].offset.x`, `pos.y + ...y`, `pos.z − ...z`) and *v2* is unused; otherwise *v1*
 and *v2* are the unit's position plus each of the piece's first two posed vertices: *v1* adds
@@ -651,8 +658,7 @@ and *v2* are the unit's position plus each of the piece's first two posed vertic
 | 0x103 | BUBBLES from *v1* to *v2*, where *v2* is *v1* with y = `Game.seaLevel << 16`, period 8, list 7 |
 | any other | nothing recorded |
 
-As section 2, "Events" says, the kit's entry has no `RecordSimEvent` import, so the module records
-none of these five. The reference records a publish as an engine call of its own, which the
+The module records each row through `services.RecordSimEvent` (section 2, "Events"). The reference records a publish as an engine call of its own, which the
 recordings show as a `services.SchedPublish` line; a module publishes through `Emit`, which the
 engine records as the same effect, so the effect's kind and fields are what is compared, not the
 import's name (ABI 7.2 and 9.3).
@@ -662,10 +668,10 @@ when it exists, is alive (bit 28 of `flags`) and has no carrier or this unit as 
 ATTACH_TO_PIECE is published with it, the target this unit, piece *a*, mode *b*.
 
 **The drop operation** of an id: the unit whose `id` is the 16-bit *id*, when it exists, is alive and
-this unit is its carrier: when the map says the unit's footprint fits at its cell, ATTACH_TO_PIECE is
-published with it, target 0, piece −1, mode 1. The map's answer is the engine's call
-(`ScheduleMapCanPlaceUnitFootprint`), which this module does not import; a module built against the
-kit's entry cannot make it, so it cannot drop a carried unit. The kit gap is filed as its own issue.
+this unit is its carrier: when `map.CanPlaceUnitFootprint` with the unit's `def` (as a block offset), the
+unit's `id` as a 16-bit value, the address of a copy of the unit's `cell` (a `Point16`, two 16-bit values) in
+the module's own memory and the flags 1 returns a value that is not 0, ATTACH_TO_PIECE is published with it,
+target 0, piece −1, mode 1. No recording reaches this operation.
 
 **The piece animation step** of an elapsed count: returns when *elapsed* is 0 or `changed` is 0;
 otherwise sets `changed` 0 and, for each piece *p* from 0 to `pieceCount`−1 whose `active` is not 0,
@@ -839,7 +845,8 @@ unless written with `0x`.
 10. **`NewUnitScript` and `SetCob`, from `orders-air`, call at tick 1025.** `NewUnitScript(Unit#3)`
     allocates 1348 bytes (the import's line `services.SimAlloc 1348`) and writes Unit#3's `script` to
     that CobScript, `scale` 30, `table` null, `statics` null, `pieces` null, `activeCount` 0. Then
-    `SetCob(CobScript#3, UnitDef#21)` writes `table` UnitDef#21, `checksum` −2122848590, `statics` 16
+    `SetCob(CobScript#3, UnitDef#21)` makes the import lines `services.SimRealloc null 608` (the pieces)
+    and `services.SimRealloc null 16` (the statics), and writes `table` UnitDef#21, `checksum` −2122848590, `statics` 16
     zero bytes (4 words) and `pieces` 608 zero bytes (8 records).
 11. **The checksum of example 10.** The file `scripts\ARMATLAS.COB`'s 3846 bytes (`orders-air`'s
     `load cob UnitDef#21` line) give, by section 5's formula, −2122848590: the four bytes are 0xb2,
@@ -869,11 +876,19 @@ through `Apply`), `GetNanoPiecePosition`, `GetAimFromPosition`, `GetSweetSpot`, 
 `UpdateObjectState`, `ObjectStateSize`, `CreateObjectState`, `DeleteScript`, `SaveScriptState`,
 `LoadScriptState`, `WriteState`, the DETACH_PIECE, FREE_STATE and INIT_STATE events, the START form
 whose name matches no script and the one whose thread cannot start, the effect command (and so all five
-sim events), recording `StartScriptWithArgsByIndex`'s failure, and every unit value but 17 (the write
+sim events), the drop operation, recording `StartScriptWithArgsByIndex`'s failure, and every unit value but 17 (the write
 of value 5 is recorded, its read is not), and every opcode whose effect no recorded thread produces.
 
 ## 8. Kit version
 
-Kit `interfaces-v66` and `reference-traces-v55`, the versions the gate judges against, at commit
-`74bdf5ef`. Interface `scripts` 3.0. The imports are against `map` 9, `los_radar` 5 and `services`
-4.2.
+Kit `interfaces-v89` and `reference-traces-v59`, the versions the gate judges against. Interface `scripts` 3.0.
+The imports are against `map` 9, `los_radar` 5 and `services` 4.5.
+
+The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the
+native default for every slot of it. The gate judges a module of the entry on its recordings, with no fuel or
+size budget (`docs/module-abi.md`, sections 4.2 and 15). The gaps left in the kit, which the spec works around
+(section 2):
+
+- the file checksum of a script, which a module has no word for;
+- the manifest kind of the script data handle, `block`, although the table is outside the block;
+- the translation of the routed effects of other interfaces into the four events `Apply` takes.
