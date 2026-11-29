@@ -1,0 +1,367 @@
+//! The game directory: loose files and HPI-format archives, looked up as the files gate states.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
+
+use crate::util::{inflate_raw, zlib_inflate};
+
+enum Node {
+    Dir(HashMap<Vec<u8>, Node>),
+    File { off: u32, size: u32, flag: u8 },
+}
+
+struct Archive {
+    file: File,
+    key: u8,
+    root: HashMap<Vec<u8>, Node>,
+}
+
+fn derived_key(stored: u8) -> u8 {
+    if stored == 0 {
+        0
+    } else {
+        !((stored << 2) | (stored >> 6))
+    }
+}
+
+fn decrypt(buf: &mut [u8], start: u64, key: u8) {
+    if key == 0 {
+        return;
+    }
+    for (i, b) in buf.iter_mut().enumerate() {
+        *b = *b ^ 0xFF ^ ((start.wrapping_add(i as u64)) & 0xFF) as u8 ^ key;
+    }
+}
+
+fn fold(name: &str) -> Vec<u8> {
+    name.bytes().map(|b| b.to_ascii_lowercase()).collect()
+}
+
+fn rd32(b: &[u8], at: usize) -> Option<u32> {
+    b.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn cstr(b: &[u8], at: usize) -> Option<Vec<u8>> {
+    let s = b.get(at..)?;
+    let n = s.iter().position(|&c| c == 0)?;
+    Some(s[..n].to_vec())
+}
+
+fn parse_dir(blob: &[u8], at: usize, depth: u32) -> Option<HashMap<Vec<u8>, Node>> {
+    let mut m = HashMap::new();
+    if depth > 32 {
+        return Some(m);
+    }
+    let count = rd32(blob, at)? as usize;
+    let table = rd32(blob, at + 4)? as usize;
+    for i in 0..count.min(1 << 20) {
+        let e = table + 9 * i;
+        let name = rd32(blob, e)? as usize;
+        let info = rd32(blob, e + 4)? as usize;
+        let flag = *blob.get(e + 8)?;
+        let name = cstr(blob, name)?;
+        let name: Vec<u8> = name.iter().map(|b| b.to_ascii_lowercase()).collect();
+        if flag & 1 != 0 {
+            let d = parse_dir(blob, info, depth + 1)?;
+            m.insert(name, Node::Dir(d));
+        } else {
+            let off = rd32(blob, info)?;
+            let size = rd32(blob, info + 4)?;
+            let fl = *blob.get(info + 8)?;
+            m.insert(name, Node::File { off, size, flag: fl });
+        }
+    }
+    Some(m)
+}
+
+impl Archive {
+    fn open(path: &Path) -> Option<Archive> {
+        let file = File::open(path).ok()?;
+        let len = file.metadata().ok()?.len();
+        if len < 20 + 36 {
+            return None;
+        }
+        let mut head = [0u8; 20];
+        file.read_exact_at(&mut head, 0).ok()?;
+        if &head[0..4] != b"HAPI" || head[4..8] != [0, 0, 1, 0] {
+            return None;
+        }
+        let mut foot = [0u8; 36];
+        file.read_exact_at(&mut foot, len - 36).ok()?;
+        let ok = foot.starts_with(b"Copyright ")
+            && foot[10..14].iter().all(|c| c.is_ascii_digit())
+            && &foot[14..] == b" Cavedog Entertainment";
+        if !ok {
+            return None;
+        }
+        let dirsize = u32::from_le_bytes([head[8], head[9], head[10], head[11]]) as u64;
+        let key = derived_key(head[12]);
+        let root = u32::from_le_bytes([head[16], head[17], head[18], head[19]]) as usize;
+        if dirsize < 20 || dirsize > len {
+            return None;
+        }
+        let mut blob = vec![0u8; dirsize as usize];
+        blob[..20].copy_from_slice(&head);
+        file.read_exact_at(&mut blob[20..], 20).ok()?;
+        decrypt(&mut blob[20..], 20, key);
+        let root = parse_dir(&blob, root, 0)?;
+        Some(Archive { file, key, root })
+    }
+
+    fn lookup(&self, path: &[Vec<u8>]) -> Option<(u32, u32, u8)> {
+        let mut cur = &self.root;
+        for (i, comp) in path.iter().enumerate() {
+            match cur.get(comp)? {
+                Node::Dir(d) => {
+                    if i + 1 == path.len() {
+                        return None;
+                    }
+                    cur = d;
+                }
+                Node::File { off, size, flag } => {
+                    if i + 1 == path.len() {
+                        return Some((*off, *size, *flag));
+                    }
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
+    fn read_at(&self, pos: u64, n: usize) -> Option<Vec<u8>> {
+        let mut v = vec![0u8; n];
+        self.file.read_exact_at(&mut v, pos).ok()?;
+        decrypt(&mut v, pos, self.key);
+        Some(v)
+    }
+
+    fn read(&self, off: u32, size: u32, flag: u8) -> Option<Vec<u8>> {
+        let off = off as u64;
+        let size = size as usize;
+        if flag == 0 {
+            return self.read_at(off, size);
+        }
+        let nchunks = (size + 65535) / 65536;
+        let table = self.read_at(off, 4 * nchunks)?;
+        let mut pos = off + 4 * nchunks as u64;
+        let mut out = Vec::with_capacity(size);
+        for c in 0..nchunks {
+            let csize = u32::from_le_bytes([table[4 * c], table[4 * c + 1], table[4 * c + 2], table[4 * c + 3]]) as usize;
+            let chunk = self.read_at(pos, csize)?;
+            pos += csize as u64;
+            if chunk.len() < 19 || &chunk[0..4] != b"SQSH" {
+                return None;
+            }
+            let method = chunk[5];
+            let enc = chunk[6];
+            let clen = i32::from_le_bytes([chunk[7], chunk[8], chunk[9], chunk[10]]);
+            let ulen = i32::from_le_bytes([chunk[11], chunk[12], chunk[13], chunk[14]]);
+            if clen < 0 || ulen < 0 || 19 + clen as usize > chunk.len() {
+                return None;
+            }
+            let mut body = chunk[19..19 + clen as usize].to_vec();
+            if enc != 0 {
+                for (i, b) in body.iter_mut().enumerate() {
+                    *b = (b.wrapping_sub(i as u8)) ^ (i as u8);
+                }
+            }
+            let data = match method {
+                0 => body,
+                1 => lz77(&body, ulen as usize)?,
+                2 => zlib_inflate(&body)?,
+                _ => return None,
+            };
+            if data.len() != ulen as usize {
+                return None;
+            }
+            out.extend_from_slice(&data);
+        }
+        if out.len() != size {
+            return None;
+        }
+        Some(out)
+    }
+}
+
+fn lz77(src: &[u8], want: usize) -> Option<Vec<u8>> {
+    let mut win = [0u8; 4096];
+    let mut wpos = 1usize;
+    let mut out = Vec::with_capacity(want);
+    let mut i = 0usize;
+    'outer: loop {
+        let flags = *src.get(i)?;
+        i += 1;
+        for bit in 0..8 {
+            if flags & (1 << bit) == 0 {
+                let b = *src.get(i)?;
+                i += 1;
+                out.push(b);
+                win[wpos] = b;
+                wpos = (wpos + 1) & 0xFFF;
+            } else {
+                let lo = *src.get(i)? as usize;
+                let hi = *src.get(i + 1)? as usize;
+                i += 2;
+                let v = lo | (hi << 8);
+                let off = v >> 4;
+                if off == 0 {
+                    break 'outer;
+                }
+                let count = (v & 15) + 2;
+                let mut p = off;
+                for _ in 0..count {
+                    let b = win[p];
+                    p = (p + 1) & 0xFFF;
+                    out.push(b);
+                    win[wpos] = b;
+                    wpos = (wpos + 1) & 0xFFF;
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+pub struct Vfs {
+    root: PathBuf,
+    archives: Vec<(String, Archive)>,
+    dircache: HashMap<PathBuf, Vec<(String, PathBuf)>>,
+}
+
+fn sort_key(n: &str) -> Vec<u8> {
+    n.bytes().map(|b| b.to_ascii_uppercase()).collect()
+}
+
+impl Vfs {
+    pub fn mount(root: &Path) -> Vfs {
+        let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new() };
+        let mut names: Vec<String> = match std::fs::read_dir(root) {
+            Ok(rd) => rd.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).collect(),
+            Err(_) => Vec::new(),
+        };
+        names.sort_by_key(|n| sort_key(n));
+        let mut groups: Vec<Vec<String>> = vec![Vec::new(); 4];
+        for n in &names {
+            let l = n.to_ascii_lowercase();
+            if l == "rev31.gp3" {
+                groups[0].push(n.clone());
+            } else if l.ends_with(".ccx") {
+                groups[1].push(n.clone());
+            } else if l.ends_with(".ufo") {
+                groups[2].push(n.clone());
+            } else if l.ends_with(".hpi") {
+                groups[3].push(n.clone());
+            }
+        }
+        let mut hpis = 0;
+        for (gi, g) in groups.iter().enumerate() {
+            for n in g {
+                if gi == 3 && hpis >= 10 {
+                    break;
+                }
+                if v.archives.iter().any(|(m, _)| m == n) {
+                    continue;
+                }
+                if let Some(a) = Archive::open(&root.join(n)) {
+                    v.archives.push((n.clone(), a));
+                    if gi == 3 {
+                        hpis += 1;
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    fn disk_list(&mut self, dir: &Path) -> &Vec<(String, PathBuf)> {
+        if !self.dircache.contains_key(dir) {
+            let mut v = Vec::new();
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.filter_map(|e| e.ok()) {
+                    if let Ok(n) = e.file_name().into_string() {
+                        v.push((n.to_ascii_lowercase(), e.path()));
+                    }
+                }
+            }
+            self.dircache.insert(dir.to_path_buf(), v);
+        }
+        &self.dircache[dir]
+    }
+
+    fn disk_find(&mut self, comps: &[Vec<u8>]) -> Option<PathBuf> {
+        let mut cur = self.root.clone();
+        for c in comps {
+            let want = String::from_utf8_lossy(c).to_string();
+            let list = self.disk_list(&cur);
+            let p = list.iter().find(|(n, _)| *n == want)?.1.clone();
+            cur = p;
+        }
+        Some(cur)
+    }
+
+    /// Components of a game path: split at either separator, folded to lower case.
+    fn comps(name: &str) -> Vec<Vec<u8>> {
+        name.split(|c| c == '/' || c == '\\').filter(|s| !s.is_empty()).map(fold).collect()
+    }
+
+    pub fn read(&mut self, name: &str) -> Option<Vec<u8>> {
+        let comps = Self::comps(name);
+        if comps.is_empty() {
+            return None;
+        }
+        if let Some(p) = self.disk_find(&comps) {
+            if p.is_file() {
+                return std::fs::read(p).ok();
+            }
+        }
+        for (_, a) in &self.archives {
+            if let Some((off, size, flag)) = a.lookup(&comps) {
+                return a.read(off, size, flag);
+            }
+        }
+        None
+    }
+
+    /// The names of the files directly in a directory, on disk and in every archive.
+    pub fn list_files(&mut self, dir: &str) -> Vec<String> {
+        let comps = Self::comps(dir);
+        let mut out: Vec<String> = Vec::new();
+        if let Some(p) = self.disk_find(&comps) {
+            if p.is_dir() {
+                for (n, path) in self.disk_list(&p).clone() {
+                    if path.is_file() {
+                        out.push(n);
+                    }
+                }
+            }
+        }
+        for (_, a) in &self.archives {
+            let mut cur = &a.root;
+            let mut ok = true;
+            for c in &comps {
+                match cur.get(c) {
+                    Some(Node::Dir(d)) => cur = d,
+                    _ => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                for (n, node) in cur {
+                    if let Node::File { .. } = node {
+                        let n = String::from_utf8_lossy(n).to_string();
+                        if !out.contains(&n) {
+                            out.push(n);
+                        }
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+}
