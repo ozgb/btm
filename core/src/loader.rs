@@ -45,6 +45,7 @@ pub struct Manifest {
     pub block_base: Option<u64>,
     pub block_size: u64,
     pub scratch: Option<(u64, u64)>,
+    pub load_data: Option<(u64, u64)>,
     pub modules: Vec<Entry>,
 }
 
@@ -91,6 +92,7 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
     // the block
     let mut block_base = None;
     let mut block_size = 0u64;
+    let mut block_ceiling = 0u64;
     if let Some(bb) = obj.get("block_base") {
         let bb = nonneg(bb).ok_or_else(m)?;
         block_size = obj.get("block_size").and_then(nonneg).ok_or_else(m)?;
@@ -105,6 +107,7 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
             return Result::Err(Err::new("layout"));
         }
         block_base = Some(bb);
+        block_ceiling = bb + block_max;
     }
     // the scratch area
     let mut scratch = None;
@@ -124,6 +127,24 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
             }
         }
         scratch = Some((base, size));
+    }
+    // the load data region
+    let mut load_data = None;
+    if let Some(l) = obj.get("load_data") {
+        let a = l.as_array().ok_or_else(m)?;
+        if a.len() != 2 {
+            return Result::Err(m());
+        }
+        let base = nonneg(&a[0]).ok_or_else(m)?;
+        let size = nonneg(&a[1]).ok_or_else(m)?;
+        if size == 0 {
+            return Result::Err(m());
+        }
+        let scratch_end = scratch.map_or(0, |(b, z)| b + z);
+        if base + size > mem_bytes || base < block_ceiling || base < scratch_end {
+            return Result::Err(Err::new("layout"));
+        }
+        load_data = Some((base, size));
     }
     // the modules
     let list = match obj.get("modules").and_then(|v| v.as_array()) {
@@ -156,6 +177,11 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
         if let Some(v) = eo.get("size_budget") {
             nonneg(v).ok_or_else(|| Err::new("manifest"))?;
         }
+        match eo.get("blocked") {
+            None | Some(Value::Bool(true)) => {}
+            Some(Value::String(t)) if !t.is_empty() => {}
+            _ => return Result::Err(Err::new("manifest")),
+        }
         let exports = match eo.get("exports") {
             None => Vec::new(),
             Some(v) => names(v).ok_or_else(|| named("module_entry"))?,
@@ -185,6 +211,11 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
                 return Result::Err(Err::named("window_reaches", &a.name));
             }
         }
+        if let Some((lb, _)) = load_data {
+            if end > lb {
+                return Result::Err(Err::named("window_reaches", &a.name));
+            }
+        }
         for b in &modules[i + 1..] {
             let ov = |x: u64, y: u64, w: u64| x < y + w && y < x + w;
             if ov(a.data_base, b.data_base, window) || ov(a.table_base, b.table_base, table_slots) {
@@ -201,6 +232,7 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
         block_base,
         block_size,
         scratch,
+        load_data,
         modules,
     })
 }
