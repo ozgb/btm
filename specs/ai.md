@@ -376,7 +376,7 @@ is null already.
 
 `Player.ai` becomes `SimAlloc(64)`, stored as a block offset, and the manager is written: `player` = the
 player, `index` = the player's `index`, `countdown` 30, `unused_9` 0, `nextAction` 0, `cursor` null, and the
-ten `timers` as section 3 gives them, each a `SimAlloc` of its class's size (20 for the three plain classes,
+ten `timers` as section 3 gives them, each a `SimAlloc` of its class's size (20 for the four plain classes,
 40 for `AssaultTimer`, 24 for `EscortTimer`, 60 for `SpatialTimer`), its `owner` the manager, its `group` the
 squad of its slot, `next` 0 and `player` the manager's `index`, and its first word the class word of its class
 (section 3). The `SpatialTimer`'s `best`, `probe` and `step`
