@@ -97,6 +97,7 @@ judges a module of the entry on its recordings alone, with no scenario, fuel bud
 | `services.SimFree` | `[linear] -> void` | freeing them again |
 | `services.SimRealloc` | `[linear, int] -> linear` | the statics and piece records of `SetCob` |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the five sim events of the effect command |
+| `services.RandomInt` | `[int] -> int` | listed by the entry; no recording calls it, and the module makes the draw of section 5 from `rng.seed` itself |
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
 - Hooks: none. The header annotates every slot "Hooks: none".
