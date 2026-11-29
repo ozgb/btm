@@ -961,10 +961,9 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
     }
 }
 
-const MEM_END: u32 = 336_592_896;
 #[inline(always)]
 fn inmem(a: u32, n: u32) -> bool {
-    a >= 0x10000 && a < MEM_END && n < MEM_END - a
+    a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a
 }
 
 /// A stored pointer as an address: a block offset below the block base is turned into an address.
@@ -1007,7 +1006,7 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
         let first = ptr_any(ru32(table + 1));
         let last = ptr_any(ru32(table + 5));
         let mut n = last.wrapping_sub(first) / 8;
-        if n > 512 {
+        if n > 4096 {
             n = 0;
         }
         let uname = unit_def(unit) + D_NAME;
@@ -1082,9 +1081,6 @@ fn compact() {
         i += 1;
     }
     let mut j = 0;
-    // (new index, the target's old index) of the moved entries that name a target
-    let mut fix = [(0i32, 0i32); 32];
-    let mut nfix = 0;
     i = 0;
     while i < n {
         let p = proj_at(i);
@@ -1095,27 +1091,27 @@ fn compact() {
                 if r32(game(G_TRACKED)) == boff(p) {
                     w32(game(G_TRACKED), boff(q));
                 }
-                let t = r32(q + P_INTERCEPT);
-                if t != 0 && nfix < 32 {
-                    let old = (lin(t).wrapping_sub(proj_base()) / P_SIZE) as i32;
-                    fix[nfix] = (j, old);
-                    nfix += 1;
-                }
             }
             j += 1;
         }
         i += 1;
     }
+    // A moved entry (its compactIndex is no longer its index) that names a target is re-pointed at
+    // the entry below the new count whose compactIndex is the target's old index.
     let mut f = 0;
-    while f < nfix {
-        let (idx, old) = fix[f];
-        let mut k = 0;
-        while k < j {
-            if r16(proj_at(k) + P_COMPACT) == old {
-                w32(proj_at(idx) + P_INTERCEPT, boff(proj_at(k)));
-                break;
+    while f < j {
+        let q = proj_at(f);
+        let t = r32(q + P_INTERCEPT);
+        if r16(q + P_COMPACT) != f && t != 0 {
+            let old = (lin(t).wrapping_sub(proj_base()) / P_SIZE) as i32;
+            let mut k = 0;
+            while k < j {
+                if r16(proj_at(k) + P_COMPACT) == old {
+                    w32(q + P_INTERCEPT, boff(proj_at(k)));
+                    break;
+                }
+                k += 1;
             }
-            k += 1;
         }
         f += 1;
     }
@@ -1228,6 +1224,10 @@ fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
         v
     }
 }
+
+/// Nesting of interceptor detonations; the 4096-byte stack holds a few area-damage frames only.
+static mut DEPTH: u32 = 0;
+const MAX_DEPTH: u32 = 4;
 
 fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
     let radius = (r16u(wd + W_AOE) as u32 / 2) as i32;
@@ -1362,7 +1362,8 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
         }
         z += 1;
     }
-    if fl & WF_INTERCEPTOR != 0 {
+    if fl & WF_INTERCEPTOR != 0 && unsafe { DEPTH } < MAX_DEPTH {
+        unsafe { DEPTH += 1 };
         let n = r32(game(G_PROJ_COUNT));
         let r2 = (r16u(wd + W_AOE) * r16u(wd + W_AOE)) as i32;
         let mut i = 0;
@@ -1383,6 +1384,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
                 }
             }
         }
+        unsafe { DEPTH -= 1 };
     }
     if att != 0 {
         hit_effect(att, enemy, friendly);
@@ -1393,11 +1395,9 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
 // UpdateProjectiles
 // ---------------------------------------------------------------------------------------------
 
-/// The cell index and its (x, z) coordinates for a cell address.
-fn cell_xz(cell: u32) -> (i32, i32, i32) {
-    let idx = (cell.wrapping_sub(lin(r32(game(G_CELLS)))) / C_SIZE) as i32;
-    let w = r32(game(G_WIDTH));
-    (idx, sdiv(idx, w), 0)
+/// The index of a cell address in the cell table.
+fn cell_idx(cell: u32) -> i32 {
+    (cell.wrapping_sub(lin(r32(game(G_CELLS)))) / C_SIZE) as i32
 }
 
 fn collide_unit(p: u32, ua: u32, lo_check: bool) -> bool {
@@ -1453,7 +1453,7 @@ fn collision(p: u32) {
     let cz = (whole(r32(p + P_POS + 8)) / 16) as i16 as i32;
     let mut f = r16u(cell + C_FEATURE);
     if f == 0xfffe {
-        let (idx, _, _) = cell_xz(cell);
+        let idx = cell_idx(cell);
         let w = r32(game(G_WIDTH));
         let oi = idx - r8(cell + C_OFF_Y) * w - r8(cell + C_OFF_X);
         let o = lin(r32(game(G_CELLS))).wrapping_add((oi as u32).wrapping_mul(C_SIZE));
@@ -1660,9 +1660,12 @@ pub extern "C" fn UpdateProjectiles() {
                         let a = aim_point(p, wd);
                         if turn_toward(p, wd, &a) == 0 {
                             detonate(p, 0);
+                        } else {
+                            set_direction(p, sp);
                         }
+                    } else {
+                        set_direction(p, sp);
                     }
-                    set_direction(p, sp);
                 }
             } else if fl & WF_BURN_BLOW != 0 {
                 detonate(p, 0);
@@ -1863,6 +1866,8 @@ pub extern "C" fn UpdateExplosions() {
             }
         }
     }
+    // Each empty entry is removed by shifting the tail down, which leaves the old last entry's bytes in
+    // place past the new count: the stored state shows them, so this is not a single filter pass.
     loop {
         let n = r32(game(G_DEBRIS_COUNT));
         let mut k = 0;
@@ -2172,7 +2177,7 @@ fn pick_speed(wd: u32) -> i32 {
     }
 }
 
-fn shot_time(wd: u32, _speed: i32, tick: i32) -> i32 {
+fn shot_time(wd: u32, tick: i32) -> i32 {
     let speed = r32(wd + W_SPEED);
     if speed != 0 && wflags(wd) & WF_NO_AUTO_RANGE == 0 {
         (udiv((r32(wd + W_RANGE) as u32) << 16, speed as u32) as i32).wrapping_add(tick)
@@ -2199,7 +2204,7 @@ fn make_los(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32) -> bool 
     let speed = pick_speed(wd);
     w32(p + P_SPEED, speed);
     set_direction(p, speed);
-    w32(p + P_TIME, shot_time(wd, speed, tick));
+    w32(p + P_TIME, shot_time(wd, tick));
     w32(p + P_TARGET_UNIT, boff(tu));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
     rock_and_fire(u, w, wd, muzzle);
@@ -2220,7 +2225,7 @@ fn make_vlaunch(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32, inte
     let speed = pick_speed(wd);
     w32(p + P_SPEED, speed);
     wr3(p + P_DIR, &[0, 0, 0]);
-    w32(p + P_TIME, shot_time(wd, speed, tick));
+    w32(p + P_TIME, shot_time(wd, tick));
     w32(p + P_TARGET_UNIT, boff(tu));
     w32(p + P_INTERCEPT, boff(inter));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
@@ -2508,8 +2513,6 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
         }
         emit_words([if fl & WF_COMMAND_FIRE != 0 { E_COMMAND_SHOT_FIRED } else { E_SHOT_FIRED }, boff(u)]);
         if !stock_flag {
-            let pl = unit_player(u);
-            let _ = pl;
             let rec = [3i32, r8(u + U_PLAYER_INDEX), boff(u), 3, r32(wd + W_ENERGY), r32(wd + W_METAL)];
             unsafe { econ_spend(rec.as_ptr() as u32) };
         }
@@ -2791,6 +2794,9 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             let rem = d % U_SIZE;
             let idx = d / U_SIZE;
             if cb == 0 || idx >= r16u(game(G_POOL_COUNT)) as u32 || !(rem == 8 || rem == 36 || rem == 64) {
+                return 0;
+            }
+            if ru32(units_base() + idx * U_SIZE + U_FLAGS) & UF_ALIVE == 0 {
                 return 0;
             }
             if r32(ev + 12) != 0 {

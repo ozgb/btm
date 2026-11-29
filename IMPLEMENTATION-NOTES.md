@@ -78,3 +78,18 @@ from the compiler's built-in libm; `hypot` follows the kit's steps in plain doub
 - The kit has no `check-module` tool, so the surface was checked with `wasm-tools` and `wasm_fuel.py --check` only.
 
 - Q-B items 1 and 3 are fixed in the spec (spec-weapons merged); Q-A is closed.
+
+## Review answers (after the v89 merge)
+Verdicts: req1 `differs` (two review edits regressed: AREA_DAMAGE through the detonation path made an extra
+`los_radar.GetMapCellAtPosition` in mission-timer, and a single-pass debris filter changed the bytes left past the count);
+req2 `equal`, all 9 recordings (scenarios, digests, budgets, views `not_judged`).
+- 1 fixed: AIM_DONE also requires the slot's unit to be `alive`.
+- 2 fixed: the direction is recomputed only when the turn did not detonate.
+- 3 kept: the recording mission-timer shows the reference's AREA_DAMAGE makes no cell query, so it does not go through the detonation path; the gate says equal.
+- 4 fixed: compaction re-points with no cap (the old target index is read from the pointer after packing; a moved entry is one whose compactIndex is not its index).
+- 5 fixed: interceptor chains nest at most 4 deep (`MAX_DEPTH`), which fits the 4096-byte stack.
+- 6 open: `SendWeaponFire` takes `block` arguments and the muzzle is a stack temporary; no recording is a network game. Written to SPEC-QUESTIONS.md.
+- 7 partly: the cap is now 4096 entries; the table's layout and pointer form stay a guess (the spec gives neither).
+- 8 kept: the shifting removal leaves the old last entry's bytes past the count and the stored state shows them (req1 proved it).
+- 9 fixed (dead code, `MEM_END`, `cell_xz`, `shot_time` argument). 10 left: the literals match layout.json today.
+- 11 kept: the local LLD rejects `--no-stack-first`; the stack top is inside the window.
