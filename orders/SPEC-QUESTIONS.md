@@ -3,11 +3,9 @@
 None of these blocks the recordings route (every recording is `equal`); they are points where
 the spec or kit leaves a choice that no recording settles. Each was resolved the way stated.
 
-1. **`economy.RequestGranted` and `map.PickRandomReclaimableResourcesInRadius` are not imports of
-   the entry** (spec section 2, "Two calls that are not in the entry"; section 7, "Gaps in the kit").
-   The module cannot make either call. `BuildWeapon` state 1 therefore takes the request as granted
-   (progress advances, the REQUEST is still published), and the reclaim pick of `RepairPatrol` and
-   `VTOL_RepairPatrol` answers "none". If the entry gains the imports, both need one call each.
+1. **`map.PickRandomReclaimableResourcesInRadius` is not an import of the entry** (spec section 7,
+   "Gaps in the kit"). The reclaim pick of `RepairPatrol` and `VTOL_RepairPatrol` answers "none".
+   `economy.RequestGranted` is now imported and called (commit `ce211bf`); `BuildWeapon` uses its answer.
 2. **`ReclaimUnit` state 5, BUSY (900).** The row reads "when `radius` >= 15: DAMAGE (V, `ticks`, 5);
    BUSY (900); the nano point of U; ...". It is not clear whether BUSY belongs to the `radius` >= 15
    condition. The module publishes BUSY on every pulse of the row (as `Capture` and `Reclaim` do
@@ -24,3 +22,8 @@ the spec or kit leaves a choice that no recording settles. Each was resolved the
    record at the block base in each case.
 6. **Name pointer of the order type table** (`OrderTableEntry.name`): `MissionTypeFromName` reads it
    as a linear address (what the replayer stores for a `char *`). No recording calls the slot.
+7. **Open, waits on the kit: the table `name` words of a replay hold no readable addresses.** Review
+   finding 1 (order kinds decided through `MissionTypeFromName`, spec section 3 "Order type names") needs
+   the names of the order type table. In a replay the `name` words of `OrderTableEntry` are not addresses
+   at which the module can read the names, so every attempt at it was judged `differs`. Not fixed; the
+   module keeps the kind numbers of the recordings' table. The kit's maintainers are to supply readable names.
