@@ -164,3 +164,44 @@ Not done: 5 (per-item time bounds: clipping the line walk to the target would ch
 left to M3), 6 (build from `host/` as `.cargo/config.toml` needs; checked with readelf), 7 (polygon keeps the clip to the
 target as well as the area; differs only for areas spilling past the plane), 9 (dead code kept, harmless).
 Verdicts: req1 (commit f5fc652): `raster` equal on 14 vectors; `raster-made` equal on all 15 (model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon); other groups failed (no output), as expected.
+
+## Ninth session (spec v97: five new raster-made lists)
+
+Local run on the made directory: the first 15 vectors and model-noz-structure-hv, model-noz-lit-rows, model-archive-order were already equal.
+Two changes: `polygon` now takes the extent test in x (`fill_spans_x` with `xtest` true; wrap-polygon-outside), and `dither` with
+`x1` past the target width stops at the last column instead of wrapping into the next row (dither-wide).
+All 20 vectors equal locally; `raster` fake-content check output is identical before and after the change.
+Spec: no unclear place found.
+
+### Verdicts (ninth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (the 15 earlier plus dither-wide, model-archive-order, model-noz-lit-rows, model-noz-structure-hv, wrap-polygon-outside); other groups failed (no output), as expected.
+
+## Tenth session (review of the ninth)
+
+Fixed: 1 (polygon clips to the item's area, cut to the plane only to bound the work: `fill_spans` now takes that clip), 3 (an archive entry of
+more than 2^28 bytes is refused), 6 (dead `xtest` removed), 7 (dead nodepth LitTex branch removed).
+Not done: 2, 5 (time bounds on pathological input; no list reaches them), 4 (`h` cut outside the water step: the spec text can be read
+both ways and no list reaches it; kept as is), 8, 9 (unreached / harmless). Local run: all 20 `raster-made` vectors equal.
+
+### Verdicts (tenth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (dither-wide, model-archive-order, model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-rows, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure-hv, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon-outside, wrap-polygon); other groups failed (no output), as expected.
+
+## Eleventh session (answers to the review of the tenth)
+
+Fixed: 1 (`polygon` runs the extent test on the item's own area, then walks the area clamped to the plane only to bound the work),
+2 (a `LitTex` fill with `nodepth` writes the raw texel, Q5.7), 3 (the 2^28 cap on an entry's size is gone; the stored path is
+bounded by the archive, the compressed one grows with real output), 4 (leftover parenthesis removed; only `polygon` has the x-test
+in the spec, the other fills keep it as before). 6: left, the two clamps differ by the inclusive/exclusive bound and are now
+commented. 5: the ninth-session and eighth-session lines on `fill_spans_x` and the polygon clip are superseded by this section
+and the tenth. Local run: all 20 `raster-made` vectors equal.
+
+## Twelfth session (answers to the review of the eleventh)
+
+Merged `main` (the `h` cut of a model needs no water; the code already did that: the `h` loop sits outside the `d > 0` test).
+Review: 1 fixed (`draw_screen_face` cuts the area to the plane before filling, only to bound the work). 6 answered: the lines of
+the eighth and ninth sessions naming `fill_spans_x`/`xtest` are history; the current state is the tenth and eleventh sections.
+2 (clipping a line to the plane would change the Bresenham walk), 3, 4, 5 (bounds on pathological input no list reaches): not done.
+7: the second extent test is harmless. Local run: all 20 `raster-made` vectors equal; the executable has no dynamic section.
+
+### Verdicts (twelfth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.

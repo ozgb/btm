@@ -128,7 +128,9 @@ impl Renderer {
                 };
                 let t = self.target_mut(tname);
                 let (tw, th) = (t.w, t.h);
-                                for y in y0.max(0)..y1.min(th) {
+                // an area reaching past the right edge shows only the columns up to the edge (no wrap)
+                let last = if x1 > tw { last.min(tw - 1) } else { last };
+                for y in y0.max(0)..y1.min(th) {
                     let room = (tw as i64 * th as i64 - y as i64 * tw as i64 - 1).min(last as i64);
                     for x in x0.max(0) as i64..=room {
                         let x = x as i32;
@@ -215,8 +217,22 @@ impl Renderer {
                         EV { x, y, a: [0; 4] }
                     })
                     .collect();
+                // spec "polygon" step 2: the extent test is against the item's own area, before any clamp to the plane
+                let (mut pxmin, mut pxmax) = (i32::MAX, i32::MIN);
+                let (mut pymin, mut pymax) = (i32::MAX, i32::MIN);
+                for p in &v {
+                    pxmin = pxmin.min(p.x);
+                    pxmax = pxmax.max(p.x);
+                    pymin = pymin.min(p.y);
+                    pymax = pymax.max(p.y);
+                }
+                if v.len() < 2 || pxmax < clip.l || pxmin > clip.r || pymax < clip.t || pymin > clip.b {
+                    return;
+                }
                 let t = self.target_mut(tname);
-                fill_spans_x(&v, &pclip, false, |x, y, _| t.set(x, y, c));
+                // the walk is clamped to the plane (columns past it are not in the frame); only bounds the work
+                let aclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw), b: clip.b.min(th) };
+                fill_spans(&v, &aclip, |x, y, _| t.set(x, y, c));
             }
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");

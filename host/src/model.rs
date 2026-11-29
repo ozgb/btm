@@ -335,11 +335,7 @@ fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool
                     Mode::LitTex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
                         let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
-                        if nodepth {
-                            shade[(texel as usize + 256 * 15) & 8191] // no shade row: the stored frame equals the neutral row 15, not the raw texel (Q5.7, SPEC-QUESTIONS.md)
-                        } else {
-                            shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191]
-                        }
+                        if nodepth { texel } else { shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191] }
                     }
                 };
             }
@@ -1146,6 +1142,8 @@ impl Renderer {
 }
 
 fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
+    // Pixels off the plane are not in the frame: cut the area to it only to bound the work.
+    let clip = &Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(t.w), b: clip.b.min(t.h) };
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();
