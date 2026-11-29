@@ -23,6 +23,36 @@ fn rot2(u: i32, w: i32, a: i32) -> (i32, i32) {
     (r0 as i32, r1 as i32)
 }
 
+/// The sine and cosine of the three turns of a rotation step, taken once for many vertices.
+type Trig = [(f64, f64); 3];
+
+fn trig(a: [i32; 3]) -> Trig {
+    let mut r = [(0.0, 1.0); 3];
+    for i in 0..3 {
+        let t = (a[i] as i16 as f64) * K_TURN;
+        r[i] = (t.sin(), t.cos());
+    }
+    r
+}
+
+fn rot2t(u: i32, w: i32, a: i32, sc: (f64, f64)) -> (i32, i32) {
+    if a == 0 {
+        return (u, w);
+    }
+    let (s, c) = sc;
+    let (uf, wf) = (u as f64, w as f64);
+    let r0 = (uf * c - wf * s).round_ties_even();
+    let r1 = (uf * s + wf * c).round_ties_even();
+    (r0 as i32, r1 as i32)
+}
+
+fn rot_t(v: [i32; 3], a: [i32; 3], tr: &Trig) -> [i32; 3] {
+    let (x1, y1) = rot2t(v[0], v[1], a[0], tr[0]);
+    let (y2, z2) = rot2t(y1, v[2], a[2], tr[2]);
+    let (x3, z3) = rot2t(x1, z2, a[1], tr[1]);
+    [x3, y2, z3]
+}
+
 pub fn rot(v: [i32; 3], a0: i32, a1: i32, a2: i32) -> [i32; 3] {
     let (x1, y1) = rot2(v[0], v[1], a0);
     let (y2, z2) = rot2(y1, v[2], a2);
@@ -154,6 +184,22 @@ fn pose(m: &Model, it: &MItem) -> Posed {
             }
         }
     }
+    // per piece: the three angles of its step and their sines and cosines
+    let steps: Vec<([i32; 3], Trig)> = (0..n)
+        .map(|qi| {
+            let (t, _) = match fld[qi] {
+                Some(f) => (f.t, f.m),
+                None => ([0; 3], [0; 3]),
+            };
+            let (mut a0, mut a1, mut a2) = (t[2], t[1], t[0]);
+            if m.pieces[qi].parent.is_none() {
+                a0 = (a0.wrapping_add(it.a[0])) as i16 as i32;
+                a1 = (a1.wrapping_add(it.a[1])) as i16 as i32;
+                a2 = (a2.wrapping_add(it.a[2])) as i16 as i32;
+            }
+            ([a0, a1, a2], trig([a0, a1, a2]))
+        })
+        .collect();
     let mut verts = Vec::with_capacity(n);
     for p in 0..n {
         let mut out = Vec::with_capacity(m.pieces[p].verts.len());
@@ -166,17 +212,11 @@ fn pose(m: &Model, it: &MItem) -> Posed {
                     // the siblings of the root are not stepped
                     break;
                 }
-                let (t, mv) = match fld[qi] {
-                    Some(f) => (f.t, f.m),
-                    None => ([0; 3], [0; 3]),
+                let mv = match fld[qi] {
+                    Some(f) => f.m,
+                    None => [0; 3],
                 };
-                let (mut a0, mut a1, mut a2) = (t[2], t[1], t[0]);
-                if piece.parent.is_none() {
-                    a0 = (a0.wrapping_add(it.a[0])) as i16 as i32;
-                    a1 = (a1.wrapping_add(it.a[1])) as i16 as i32;
-                    a2 = (a2.wrapping_add(it.a[2])) as i16 as i32;
-                }
-                let r = rot(cur, a0, a1, a2);
+                let r = rot_t(cur, steps[qi].0, &steps[qi].1);
                 cur = [
                     r[0].wrapping_add(mv[0]).wrapping_add(piece.offset[0]),
                     r[1].wrapping_add(mv[1]).wrapping_add(piece.offset[1]),
@@ -498,6 +538,11 @@ impl Renderer {
         let w = b.2 - x0 + 2;
         let h = b.3 - y0 + 2;
         let (xo, yo) = (-x0, -y0);
+        // a picture over the plane limit (the lit mode builds a doubled one) is empty
+        let scale = if it.has('s') { 4 } else { 1 };
+        if (w.max(0) as i64) * (h.max(0) as i64) * scale > (1 << 26) {
+            return Pic2::new(0, 0, 0, 0, 1);
+        }
         let sel = move |p: &PI| p.visible() && (!only_kept || p.kept());
         if !it.has('s') {
             let mut pic = Pic2::new(w, h, xo, yo, 1);
@@ -726,20 +771,20 @@ impl Renderer {
         let sea = self.sea_level;
         let tab = self.tab.clone();
         let (blend, tint) = (&tab.blend, &tab.tint);
-        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        self.with_target(tname, |this, mut t| {
         // 1. the shadow
         if !it.has('n') {
-            let g = match &self.cur_map {
+            let g = match &this.cur_map {
                 Some(mn) => {
                     let mn = mn.clone();
-                    self.map(&mn).map(|mp| mp.ground(it.w[0], it.w[2])).unwrap_or(-1)
+                    this.map(&mn).map(|mp| mp.ground(it.w[0], it.w[2])).unwrap_or(-1)
                 }
                 None => -1,
             };
             let sx = it.x + 5;
             let sy = it.y + (wy >> 1) - (g >> 1);
             if it.has('h') {
-                let k = &self.kept[&key];
+                let k = &this.kept[&key];
                 let mut c = vec![1u8; k.c_len()];
                 for i in 0..k.color.len() {
                     if k.color[i] != 1 && k.depth[i] > 125 {
@@ -749,19 +794,19 @@ impl Renderer {
                 blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             } else if structure {
                 if it.has('u') || wy >= sea {
-                    if self.kept[&key].shadow.is_none() {
+                    if this.kept[&key].shadow.is_none() {
                         let sh = {
-                            let k = &self.kept[&key];
+                            let k = &this.kept[&key];
                             Self::make_shadow(&m, &ps, k)
                         };
-                        self.kept.get_mut(&key).unwrap().shadow = Some(sh);
+                        this.kept.get_mut(&key).unwrap().shadow = Some(sh);
                     }
-                    let k = &self.kept[&key];
+                    let k = &this.kept[&key];
                     let sh = k.shadow.as_ref().unwrap();
                     blit_plane(&mut t, clip, blend, &sh.color, sh.w, sh.h, sh.xo, sh.yo, sx, sy);
                 }
             } else if !it.has('v') {
-                let k = &self.kept[&key];
+                let k = &this.kept[&key];
                 let d = sea - wy;
                 let mut c = vec![1u8; k.color.len()];
                 for i in 0..k.color.len() {
@@ -787,14 +832,14 @@ impl Renderer {
                 continue;
             }
             if let Some(ci) = parse_mitem(&c[6..]) {
-                if let Some(cm) = self.model(&ci.model) {
+                if let Some(cm) = this.model(&ci.model) {
                     let cps = pose(&cm, &ci);
                     cgs.push(Cg { it: ci, ps: cps, m: cm });
                 }
             }
         }
         // 2. the composite
-        let k = &self.kept[&key];
+        let k = &this.kept[&key];
         let mb = bounds(&ps, |p| p.visible(), |px, py, pz| (px, pz - (py >> 1)));
         let mut rect = (-k.xo, -k.yo, -k.xo + k.w, -k.yo + k.h);
         let mrect = (mb.0 - 2, mb.1 - 2, mb.2 + 2, mb.3 + 2);
@@ -808,6 +853,9 @@ impl Renderer {
         }
         let cw = rect.2 - rect.0;
         let ch = rect.3 - rect.1;
+        if (cw.max(0) as i64) * (ch.max(0) as i64) > (1 << 26) {
+            return;
+        }
         let mut comp = Pic2::new(cw, ch, -rect.0, -rect.1, 1);
         {
             let (kx, ky) = (comp.xo - k.xo, comp.yo - k.yo);
@@ -834,24 +882,27 @@ impl Renderer {
         }
         // 3. the build effect
         if build {
-            self.build_effect(&mut comp, &m, &ps, &it, bias);
+            this.build_effect(&mut comp, &m, &ps, &it, bias);
         }
         // 4. the live pieces
         if !structure || !build {
             let sel = move |p: &PI| p.visible() && (build || !p.kept());
-            self.draw_plain(&mut comp, &m, &ps, &sel, bias, it.colour, true);
+            this.draw_plain(&mut comp, &m, &ps, &sel, bias, it.colour, true);
         }
         // 5. the cargo
         for cg in &cgs {
             let cb = bounds(&cg.ps, |p| p.visible(), |px, py, pz| (px, pz - (py >> 1)));
             let (x0, y0) = (cb.0 - 2, cb.1 - 2);
             let (w, h) = (cb.2 - x0 + 2, cb.3 - y0 + 2);
+            if (w.max(0) as i64) * (h.max(0) as i64) > (1 << 26) {
+                continue;
+            }
             let mut cp = Pic2::new(w, h, -x0, -y0, 1);
             let sel = |p: &PI| p.visible();
             let cbias = if cg.it.has('h') { 125 } else { 50 };
-            self.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, cbias, cg.it.colour, false);
+            this.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, cbias, cg.it.colour, false);
             if cg.it.build.to_bits() != 0 {
-                self.build_effect(&mut cp, &cg.m, &cg.ps, &cg.it, cbias);
+                this.build_effect(&mut cp, &cg.m, &cg.ps, &cg.it, cbias);
             }
             let d = [cg.it.w[0].wrapping_sub(it.w[0]), cg.it.w[1].wrapping_sub(it.w[1]), cg.it.w[2].wrapping_sub(it.w[2])];
             let (ddx, ddy, ddz) = (whole(d[0]), whole(d[1]), whole(d[2]));
@@ -908,7 +959,7 @@ impl Renderer {
         } else {
             blit_plane_copy(&mut t, clip, &comp.c, comp.w, comp.h, comp.xo, comp.yo, it.x, it.y);
         }
-        self.targets.insert(tname.to_string(), t);
+        });
     }
 
     pub fn fly_item(&mut self, kind: &str, tname: &str, clip: &Clip, f: &[&str]) {
@@ -941,7 +992,7 @@ impl Renderer {
                 whole(o[2].wrapping_sub(r[2])) - (whole(r[1].wrapping_add(o[1])) >> 1) + 32,
             )
         };
-        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        self.with_target(tname, |this, mut t| {
         if kind == "shard" {
             let verts: Vec<[i32; 3]> = (0..8)
                 .map(|i| {
@@ -951,39 +1002,34 @@ impl Renderer {
                 .collect();
             let faces: [[usize; 4]; 6] = [[1, 2, 3, 4], [3, 2, 7, 6], [1, 4, 5, 8], [2, 1, 8, 7], [4, 3, 6, 5], [5, 6, 7, 8]];
             let flat = pspec.strip_prefix('#').map(|s| pnum(s) as u8);
-            let tex = if flat.is_none() { self.picture(pspec) } else { None };
+            let tex = if flat.is_none() { this.picture(pspec) } else { None };
             if flat.is_none() && tex.is_none() {
-                self.targets.insert(tname.to_string(), t);
                 return;
             }
             for fc in faces.iter() {
                 let pts: Vec<(i32, i32)> = fc.iter().map(|&i| point(verts[i - 1])).collect();
                 draw_screen_face(&mut t, clip, &pts, flat, tex.as_deref());
             }
-            self.targets.insert(tname.to_string(), t);
             return;
         }
         // projectile / debris: <model>:<piece>
         let (mname, pname) = match pspec.rsplit_once(':') {
             Some(v) => v,
             None => {
-                self.targets.insert(tname.to_string(), t);
                 return;
             }
         };
         let mname = String::from_utf8_lossy(&decode_name(mname)).to_ascii_lowercase();
         let pname = String::from_utf8_lossy(&decode_name(pname)).to_string();
-        let model = match self.model(&mname) {
+        let model = match this.model(&mname) {
             Some(m) => m,
             None => {
-                self.targets.insert(tname.to_string(), t);
                 return;
             }
         };
         let pi = match model.find(&pname) {
             Some(i) => i,
             None => {
-                self.targets.insert(tname.to_string(), t);
                 return;
             }
         };
@@ -999,10 +1045,10 @@ impl Renderer {
             let (flat, tex) = match &prim.tex {
                 None => (Some(prim.colour as u8), None),
                 Some(name) => {
-                    if self.tex_lookup(name).is_none() {
+                    if this.tex_lookup(name).is_none() {
                         (Some(209u8), None)
                     } else {
-                        match self.texture(name, colour, true) {
+                        match this.texture(name, colour, true) {
                             Some(p) => (None, Some(p)),
                             None => continue,
                         }
@@ -1014,7 +1060,7 @@ impl Renderer {
             }
             draw_screen_face(&mut t, clip, &pts, flat, tex.as_deref());
         }
-        self.targets.insert(tname.to_string(), t);
+        });
     }
 }
 

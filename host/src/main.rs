@@ -17,7 +17,6 @@ struct Run {
     pos: usize,
     /// ticks whose first frame has been drawn: tick -> (palette sha, pixels sha)
     done: HashMap<i32, (String, String)>,
-    last_tick: i32,
 }
 
 /// Run one item; a panic inside it loses that item only.
@@ -210,7 +209,7 @@ fn main() {
         let value: String = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name {
             "draw" => {
                 if run.is_none() {
-                    run = make_renderer(&game).map(|r| Run { r, pos: 0, done: HashMap::new(), last_tick: -1 });
+                    run = make_renderer(&game).map(|r| Run { r, pos: 0, done: HashMap::new() });
                 }
                 match run.as_mut() {
                     None => "null".to_string(),
@@ -222,7 +221,6 @@ fn main() {
                             let a = util::hex(&util::sha256(&run.r.tab.pal));
                             let b = util::hex(&util::sha256(&pixels_of(&run.r)));
                             run.done.insert(tick, (a.clone(), b.clone()));
-                            run.last_tick = tick;
                             format!("[\"{}\",\"{}\"]", a, b)
                         }
                     }
@@ -231,7 +229,7 @@ fn main() {
             "frame-dump" => match make_renderer(&game) {
                 None => "null".to_string(),
                 Some(r) => {
-                    let mut fresh = Run { r, pos: 0, done: HashMap::new(), last_tick: -1 };
+                    let mut fresh = Run { r, pos: 0, done: HashMap::new() };
                     advance(&mut fresh, &lines, tick);
                     format!("\"{}\"", util::hex(&frame_file(&fresh.r, tick)))
                 }

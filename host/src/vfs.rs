@@ -166,7 +166,7 @@ impl Archive {
             let enc = chunk[6];
             let clen = i32::from_le_bytes([chunk[7], chunk[8], chunk[9], chunk[10]]);
             let ulen = i32::from_le_bytes([chunk[11], chunk[12], chunk[13], chunk[14]]);
-            if clen < 0 || ulen < 0 || 19 + clen as usize > chunk.len() {
+            if clen < 0 || !(0..=65536).contains(&ulen) || 19 + clen as usize > chunk.len() {
                 return None;
             }
             let mut body = chunk[19..19 + clen as usize].to_vec();
@@ -189,6 +189,9 @@ impl Archive {
                 return None;
             }
             out.extend_from_slice(&data);
+            if out.len() > size {
+                return None;
+            }
         }
         if out.len() != size {
             return None;

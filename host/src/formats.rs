@@ -54,6 +54,7 @@ impl Gaf {
     pub fn parse(data: Vec<u8>) -> Option<Gaf> {
         let count = (u16at(&data, 4)? as i16).max(0) as usize;
         let mut entries = Vec::new();
+        let mut total = 0usize;
         for i in 0..count {
             let eo = u32at(&data, 12 + 4 * i)? as usize;
             let nframes = u16at(&data, eo)? as usize;
@@ -61,6 +62,10 @@ impl Gaf {
             let nm = data.get(eo + 8..eo + 40)?;
             let n = nm.iter().position(|&c| c == 0).unwrap_or(32);
             let name = String::from_utf8_lossy(&nm[..n]).to_string();
+            total += nframes;
+            if total > (1 << 22) {
+                return None;
+            }
             let mut frames = Vec::new();
             for j in 0..nframes {
                 let fo = u32at(&data, eo + 40 + 8 * j)? as usize;

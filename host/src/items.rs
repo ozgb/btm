@@ -129,9 +129,11 @@ impl Renderer {
                 let t = self.target_mut(tname);
                 let (tw, th) = (t.w, t.h);
                 for y in y0.max(0)..y1.min(th) {
-                    for x in x0.max(0)..=last.min(tw - 1) {
-                        if (x.wrapping_add(y).wrapping_add(phase)) & 1 == 0 {
-                            t.pix[(y * tw + x) as usize] = 0;
+                    for x in x0.max(0)..=last {
+                        // a pixel X >= W of row y is the pixel X - W of row y + 1 (Q1.4); dropped on the last row
+                        let i = y as i64 * tw as i64 + x as i64;
+                        if (x.wrapping_add(y).wrapping_add(phase)) & 1 == 0 && i < tw as i64 * th as i64 {
+                            t.pix[i as usize] = 0;
                         }
                     }
                 }
@@ -217,18 +219,18 @@ impl Renderer {
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");
                 let (bx, by) = (arg(1), arg(2));
-                let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+                self.with_target(tname, |this, mut t| {
                 if src == tname {
                     let spix = t.pix.clone();
                     let (sw, sh) = (t.w, t.h);
                     blit_copy(&mut t, (x0, y0, x1, y1), &spix, sw, sh, bx, by);
-                } else if let Some(s) = self.targets.get(src) {
+                } else if let Some(s) = this.targets.get(src) {
                     blit_copy(&mut t, (x0, y0, x1, y1), &s.pix, s.w, s.h, bx, by);
                 } else {
                     let z = vec![0u8; 640 * 480];
                     blit_copy(&mut t, (x0, y0, x1, y1), &z, 640, 480, bx, by);
                 }
-                self.targets.insert(tname.to_string(), t);
+                });
             }
             "copy" => {
                 let src = f.get(0).copied().unwrap_or("");
@@ -306,7 +308,7 @@ impl Renderer {
     fn draw_sprite(&mut self, tname: &str, clip: &Clip, p: &Picture, x: i32, y: i32, sk: SK) {
         let tab = self.tab.clone();
         let (blend, gray, light) = (&tab.blend, &tab.gray, &tab.light);
-        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        self.with_target(tname, |_this, mut t| {
         let layers: Vec<&Picture> = if p.layers.is_empty() { vec![p] } else { p.layers.iter().collect() };
         let layered = !p.layers.is_empty();
         match sk {
@@ -410,7 +412,7 @@ impl Renderer {
                 }
             }
         }
-        self.targets.insert(tname.to_string(), t);
+        });
     }
 
     fn quad(&mut self, tname: &str, clip: &Clip, f: &[&str], area: (i32, i32, i32, i32)) {
@@ -436,7 +438,7 @@ impl Renderer {
             (0..4).map(|i| (n[2 * i], n[2 * i + 1])).collect()
         };
         let v: Vec<EV> = (0..4).map(|i| EV { x: d[i].0, y: d[i].1, a: [s[i].0, s[i].1, 0, 0] }).collect();
-        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        self.with_target(tname, |_this, t| {
         fill_spans(&v, clip, |x, y, a| {
             let off = quad_offset(w, a[0], a[1]);
             if off >= 0 {
@@ -445,7 +447,7 @@ impl Renderer {
                 }
             }
         });
-        self.targets.insert(tname.to_string(), t);
+        });
     }
 
     fn text(&mut self, tname: &str, f: &[&str], area: (i32, i32, i32, i32)) {
@@ -494,7 +496,6 @@ impl Renderer {
         }
         let name = String::from_utf8_lossy(&decode_name(f[0])).to_string();
         let (sx, sy) = (pnum(f[1]), pnum(f[2]));
-        self.scroll = (sx, sy);
         self.cur_map = Some(name.clone());
         let map = match self.map(&name) {
             Some(m) => m,

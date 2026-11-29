@@ -342,7 +342,6 @@ pub struct Renderer {
     pub clock: u64,
     pub tick: i32,
     pub sea_level: i32,
-    pub scroll: (i32, i32),
     pub anim: HashMap<(String, usize), AnimState>,
 }
 
@@ -406,11 +405,11 @@ impl Renderer {
             clock: 0,
             tick: 0,
             sea_level: 0,
-            scroll: (0, 0),
             anim: HashMap::new(),
         }
     }
 
+    #[cfg(feature = "testhooks")]
     pub fn rnd(&mut self) -> u8 {
         let s = self.fake.get_or_insert(1);
         *s ^= *s << 13;
@@ -419,7 +418,21 @@ impl Renderer {
         (*s >> 24) as u8
     }
 
+    /// Run `f` on the target `tname`, taken out of the map; it is put back also when `f` panics.
+    pub fn with_target<F: FnOnce(&mut Renderer, &mut Target)>(&mut self, tname: &str, f: F) {
+        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut t)));
+        self.targets.insert(tname.to_string(), t);
+        if let Err(e) = res {
+            std::panic::resume_unwind(e);
+        }
+    }
+
+    #[cfg(not(feature = "testhooks"))]
+    pub fn fake_fill(&mut self, _tname: &str, _x0: i32, _y0: i32, _x1: i32, _y1: i32) {}
+
     /// Unknown content (a file the host could not read): only used by the tests that make the data up.
+    #[cfg(feature = "testhooks")]
     pub fn fake_fill(&mut self, tname: &str, x0: i32, y0: i32, x1: i32, y1: i32) {
         if self.fake.is_none() {
             return;

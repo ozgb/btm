@@ -70,3 +70,23 @@ Not done, with reasons:
   5 vectors as differing; see SPEC-QUESTIONS.md).
 - 25 (debug-build overflow): the release profile wraps, as spec 4.3 says; no change.
 - 27: not a defect.
+
+## Answers to the code review (third round)
+
+Fixed: 1 (`Renderer::with_target` takes the target out and puts it back also when the item panics, so a panic loses that item only),
+2 (a kept, lit-doubled, composite or cargo picture over 2^26 cells makes the item empty before any plane is indexed),
+4 (the sum of the frame counts of a GAF is capped at 2^22), 5 (a chunk `ulen` over 65536 is refused, and the output is
+stopped when it passes `size`), 6 (the sine and cosine of each piece's step are taken once per piece, not per vertex),
+7 (`dither` continues the overshoot into the next row by linear index, dropped on the last row), 8 (`last_tick` and `scroll`
+removed; `rnd` and `fake_fill` exist only with `testhooks`; `edge_walk` is kept as a copy of the fill walk because its callback
+has another shape), spec change `ce30dc5` (the list's `/` stands for the backslash: every name the raster reads comes from a
+list with `/`, so splitting a name at both separators gives the same lookups; a literal `/` in an archive name is not
+reachable from a list).
+
+Not done:
+- 3 (the path of a model without `z` and `build` `00000000`): spec 7.8 and "The `draw` letters" say no stored list has one, and
+  the gate judges the stored lists only (the 14 vectors, all equal); the path cannot be tested here, and a wrong guess at it
+  costs nothing the gate sees. Left as it was; it would be the first thing to write if the gate gained such a list.
+- 9 (pin the musl target): the toolchain here is musl-native (`rustc -vV` host `x86_64-alpine-linux-musl`), the `x86_64-unknown-linux-musl`
+  target is not installed as a separate std, so setting `build.target` fails to build. The executable is checked static (no
+  dynamic section, no interpreter).
