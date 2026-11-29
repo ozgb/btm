@@ -1,4 +1,64 @@
-# wind_meteors implementation notes
+# scripts implementation notes
+
+## What was built
+`scripts/` is a `no_std` Rust cdylib (`src/lib.rs`, with the bit-exact maths in `src/math.rs`), built by
+`scripts/build.sh`:
+- `ld-wrap.sh` is the linker wrapper of the wind_meteors module (drops `--stack-first`, `--allow-undefined`
+  and the `__heap_base`/`__data_end` exports; adds `--no-stack-first` when the linker lists it).
+- Link options: data base 589824, table base 432, stack 4096, `--import-memory --import-table`.
+- The fuel pass is the kit's `tools/wasm_fuel.py` (rule v1); `--check` accepts the module (29255 bytes).
+- `target-cpu=mvp` plus sign-ext and bulk-memory. No saturating float conversion is left in the module
+  (`trunc64` in `math.rs` truncates a double by its bits).
+- All 21 slots of the entry are exported. `UpdateObjectState` keeps the table import alive and does
+  nothing (`UnitDrawView` has no layout in the kit). The three engine slots are not exported.
+- Imports: `map.GetGroundHeight`, `los_radar.IsUnitVisibleToPlayer`, `services.SimAlloc`, `SimAllocTagged`,
+  `SimFree` and `Emit`, nothing else. `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
+  SCRIPT_VALUE with the sizes of the entry's `publishes` (12, 16, 16, 20, 16).
+- No statics but the four data words and constants (the strings, the table anchor, the maths tables).
+- Rotation of a point, the angle of a vector, hypot and `bx_ftol` are the kit's runtime ported to Rust
+  (`runtime/*.c`; the double-double arctangent tables are in `math.rs`). The sine and cosine of a 16-bit
+  angle at 64 bits are computed (a 120-bit fixed-point Taylor series, rounded to nearest even) rather than
+  read from the 65536-entry table, which would not fit the 32 KB window. `mathtest/` (a std crate that
+  includes `math.rs`) checks them against `runtime/vectors` (`rotate_point`, `angle_of_vector`, `hypot`,
+  `ftol`: no difference) and against the kit's generator for all 65536 angles (no difference).
+- A direct-mapped cache of 16 `Trig` entries lives on the stack of one slot call (no static).
+- `tools/replay.js` replays the four recordings of `tests/replay/scripts/` against the module with node
+  (`node tools/replay.js module.wasm RECORDING [--cob=ptr|off] [--smoke]`). It names objects as the format
+  does, sets the `r` lines, calls the slot, compares imports, `w` and `o` lines. `--smoke` also poses every
+  unit's model and checks that the posed `offset` of each piece equals the piece-offset rule, and prints
+  the stack depth reached (about 1.1 KB of the 4 KB).
+
+## Verdicts, in order
+1. req1: `refused`, `scripts: the manifest has no size_budget` (no scenario played).
+2. req2: `refused`, the same, with budgets given as extra files in the request directory.
+3. req3: `refused`, the same, with more file names tried.
+4. req4 (the final 29255-byte module, nothing but `module.wasm` and `subsystem`): `refused`, the same.
+
+The gate never reached the module, so there is no gate verdict on its behaviour. The local replay of the
+four recordings (78 calls, `--cob=ptr` and `--cob=off`) is equal except for the two `SetCob` calls of
+`orders-air` and `orders-factory`, whose recorded import lists are empty while the spec (2, "The manifest
+entry") says a module that allocates the two blocks adds `SimAlloc` lines; the module makes them.
+The most fuel any one call of those recordings burns is 1885.
+
+## Unclear points in the spec or kit
+All are in `SPEC-QUESTIONS.md`; in short:
+0. no way to give the gate the budgets (above);
+1. the file checksum of `SetCob` has no input; the module rebuilds it from the table's memory (the file is
+   taken to start at the table's address, its length is the end of the last name, relocated words are
+   un-relocated by subtracting the table address);
+2. whether the `ScriptTable` pointers are addresses or offsets (the module accepts either);
+3. `UnitDrawView` has no layout, so `UpdateObjectState` does nothing;
+4. TURN's delta uses the rotation as a signed `short`;
+5. unit values 12 and 14 are masked to 16 bits unsigned;
+6. the pose's restore of the other top-level pieces;
+7. the order and re-run behaviour of the two allocations of `SetCob`;
+8. `root` after the player state's reordering;
+9. the effect command's pose (PoseUnitModel's or the update rule's);
+10. the arguments of GET_UNIT_VALUE_4.
+The kit has no `RecordSimEvent` import for scripts, so no sim event is recorded, and no `map` import for
+the drop of a carried unit, so DROP_UNIT takes its word and does nothing (spec 2 and 4).
+
+# wind_meteors implementation notes (an earlier task)
 
 ## What was built
 `wind_meteors/` is a `no_std` Rust cdylib (`src/lib.rs`) built by `wind_meteors/build.sh`:
