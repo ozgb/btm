@@ -246,7 +246,7 @@ pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, mut f: F) {
         xmin = xmin.min(p.x);
         xmax = xmax.max(p.x);
     }
-    if (xmax < c.l || xmin > c.r) || ymax < c.t || ymin > c.b {
+    if xmax < c.l || xmin > c.r || ymax < c.t || ymin > c.b {
         return;
     }
     let ys = ymin.max(c.t);

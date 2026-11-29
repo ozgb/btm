@@ -335,7 +335,7 @@ fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool
                     Mode::LitTex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
                         let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
-                        shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191]
+                        if nodepth { texel } else { shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191] }
                     }
                 };
             }

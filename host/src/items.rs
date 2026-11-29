@@ -217,8 +217,20 @@ impl Renderer {
                         EV { x, y, a: [0; 4] }
                     })
                     .collect();
+                // spec "polygon" step 2: the extent test is against the item's own area, before any clamp to the plane
+                let (mut pxmin, mut pxmax) = (i32::MAX, i32::MIN);
+                let (mut pymin, mut pymax) = (i32::MAX, i32::MIN);
+                for p in &v {
+                    pxmin = pxmin.min(p.x);
+                    pxmax = pxmax.max(p.x);
+                    pymin = pymin.min(p.y);
+                    pymax = pymax.max(p.y);
+                }
+                if v.len() < 2 || pxmax < clip.l || pxmin > clip.r || pymax < clip.t || pymin > clip.b {
+                    return;
+                }
                 let t = self.target_mut(tname);
-                // the area's R and B, not the plane's last column and row: only the part off the plane is cut
+                // the walk is clamped to the plane (columns past it are not in the frame); only bounds the work
                 let aclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw), b: clip.b.min(th) };
                 fill_spans(&v, &aclip, |x, y, _| t.set(x, y, c));
             }

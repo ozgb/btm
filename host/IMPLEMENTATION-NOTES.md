@@ -185,3 +185,12 @@ both ways and no list reaches it; kept as is), 8, 9 (unreached / harmless). Loca
 
 ### Verdicts (tenth session)
 1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (dither-wide, model-archive-order, model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-rows, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure-hv, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon-outside, wrap-polygon); other groups failed (no output), as expected.
+
+## Eleventh session (answers to the review of the tenth)
+
+Fixed: 1 (`polygon` runs the extent test on the item's own area, then walks the area clamped to the plane only to bound the work),
+2 (a `LitTex` fill with `nodepth` writes the raw texel, Q5.7), 3 (the 2^28 cap on an entry's size is gone; the stored path is
+bounded by the archive, the compressed one grows with real output), 4 (leftover parenthesis removed; only `polygon` has the x-test
+in the spec, the other fills keep it as before). 6: left, the two clamps differ by the inclusive/exclusive bound and are now
+commented. 5: the ninth-session and eighth-session lines on `fill_spans_x` and the polygon clip are superseded by this section
+and the tenth. Local run: all 20 `raster-made` vectors equal.
