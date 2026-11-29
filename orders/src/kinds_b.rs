@@ -484,7 +484,7 @@ pub fn k_repair_patrol(r: &Run) -> u32 {
             let low = en < enc * 0.2 || me < mec * 0.2;
             let mut found = 0u32;
             if en >= enc * 0.2 {
-                let list = &mut scratch().big;
+                let list = unsafe { &mut *scratch_big() };
                 let n = repairable_list(u, ri16(d + D_RANGE).wrapping_shl(16), list);
                 if n > 0 {
                     let i = unsafe { random_int(n as i32) } as usize;
