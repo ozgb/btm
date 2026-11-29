@@ -76,3 +76,14 @@ Verdict: req1 `equal`, all 9 recordings (scenarios, digests, budgets and views `
 - 7 fixed here. The `n > 65536` cap in `weapon_damage` is a sanity bound against a corrupt table, not from the spec.
 
 Verdict of the third-review build (req22): `equal`, all 9 recordings (module 66938 bytes).
+
+## Spec change (kit interfaces-v92, reference-traces-v60)
+
+- Network points are now `linear`: `SendWeaponFire` gets the origin and the aim point/velocity, and `SendWeaponFireAt`
+  the position and velocity, each copied to a module-owned scratch `Vec3` (`NET_A`, `NET_B`) for the call. Origin and
+  aim are the muzzle and *pos* (line-of-sight handler: `u.pos` and *pos*; the turret handler passes its muzzle and *pos*).
+- Interceptor sweeps no longer stop at depth 4: the cell sweep moved to its own function so its frame is gone before a
+  nested sweep, and the cap is now 12, limited only by the 4096-byte stack (about 200 bytes a level). The spec says "any
+  depth"; a stack that size cannot give that, and the kit leaves chains deeper than four unjudged.
+- Compaction: a moved entry whose target has no entry below the new count keeps its `interceptedProjectile` (already so).
+- Verdict, in order: req1 `equal` (all 9 recordings).
