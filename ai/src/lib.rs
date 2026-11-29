@@ -1086,9 +1086,9 @@ fn random_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 2
         let mut cx = cell_of(cand[0], fx);
         let mut cy = cell_of(cand[2], fz);
         let rx = rnd(spx - mg - fx);
-        cx = ((cx / spx) * spx + ox + rx) as i16 as i32;
+        cx = ((cx / spx.max(1)) * spx + ox + rx) as i16 as i32;
         let ry = rnd(spy - mg - fz);
-        cy = ((cy / spy) * spy + oy + ry) as i16 as i32;
+        cy = ((cy / spy.max(1)) * spy + oy + ry) as i16 as i32;
         let cell = [cx as i16, cy as i16];
         let ok = unsafe { can_place(def, 0, cell.as_ptr(), 1) };
         if ok != 0 {
@@ -1842,6 +1842,9 @@ pub extern "C" fn DumpPlayerAI(_player: i32, _file: u32) {
 
 #[no_mangle]
 pub extern "C" fn CreatePlayerAI(player: i32) {
+    if !(0..10).contains(&player) {
+        return;
+    }
     let g = gm();
     let a = alloc(269);
     wu32(sg() + S_PLAYERAI + 4 * player as u32, of(a));
@@ -1881,6 +1884,9 @@ pub extern "C" fn CreatePlayerAI(player: i32) {
 
 #[no_mangle]
 pub extern "C" fn DestroyPlayerAI(player: i32) {
+    if !(0..10).contains(&player) {
+        return;
+    }
     let e = sg() + S_PLAYERAI + 4 * player as u32;
     let a = ad(ru32(e));
     if a != 0 {
@@ -2062,7 +2068,7 @@ pub extern "C" fn UpdateSquads(player: i32) {
         let mut slot = 0;
         while slot < 10 {
             let t = ad(ru32(m + M_TIMERS + 4 * slot));
-            if t != 0 && a != 0 && ru32(t + T_NEXT) <= ticks() {
+            if t != 0 && (a != 0 || !matches!(slot, 1 | 4 | 8 | 9)) && ru32(t + T_NEXT) <= ticks() {
                 run_timer(slot, t, m, pl, a);
             }
             slot += 1;

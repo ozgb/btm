@@ -25,7 +25,18 @@
 
    - Session after merging the changed spec-ai (class word, unit left at group 0) and the review: req1 `equal` on both recordings (module 25911 bytes, kit interfaces-v86).
 
-### Answers to review.md
+   - Session merging spec-ai 7dd75ea and the second review: req1 `equal` on both recordings (module 25926 bytes, kit interfaces-v87).
+
+### Answers to the second review.md
+1. Fixed: `CreatePlayerAI` and `DestroyPlayerAI` ignore a player outside 0 to 9 (the spec now says slot 10 never gets one).
+2. Fixed: with a null `PlayerAI`, only timers 1, 4, 8, 9 (which read it) are skipped; the others run.
+3. Kept: caps are the work area's size; stated as a limit, no recording nears them.
+4. Left: the zeroing is harmless.
+5. Fixed: spacings are divided with a floor of 1.
+6. Reading chosen: timer 5, else 1, else 4, taking the first whose squad gives an average position (the spec now says so).
+7. Stale note: probes use BUF, the scratch area is unused.
+
+### Answers to review.md (first round)
 1. Fixed: a probe seeing more than 64 units reads into `BUF` (zeroed afterwards), not the scratch area; the request is capped at 3584 entries.
 2. Kept: the caps (1792 feature cells, 3584 units) are the work area's size; no recording nears them. Stated here as a limit.
 3. Fixed: `UpdateSquads` skips the timers when `g_playerAI[player]` is null (the spec is silent).
