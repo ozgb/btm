@@ -83,7 +83,8 @@ A unit, an order, a target and a reference are block offsets (0 for none) where 
 carries them, and where a block field holds them (`Unit.list`, `Order.next`, `Order.target`, `Order.attached`)
 (`interfaces/orders.h`, `OrdersEventHeader`). Every pointer argument of a slot or an import, and every pointer an import
 returns (the `block` and `linear` kinds), is a linear address (`g_blockBase` + the offset; 0 is null); the `int`-kind
-order arguments and answers of the `movement.New*` imports and the `int` answer of `movement.UnitTarget` are offsets. The `mode` of `GetOrderType` is the `int` kind
+order arguments and answers of the `movement.New*` imports, the `int` answer of `movement.UnitTarget` and the unit
+argument of `economy.RequestGranted` (an `EconUnit`, `interfaces/economy.h`) are offsets. The `mode` of `GetOrderType` is the `int` kind
 and only its low byte is used.
 
 - Imports, every one listed and nothing else (ABI 9.1: every listed import is imported, even one no exported slot
@@ -138,6 +139,7 @@ and only its low byte is used.
 | `targeting.ChooseWeapon` | `[block] -> int` | `Attack_Chase` state 0 |
 | `mission.GetGameType` | `[] -> int` | `Resurrect` state 5 |
 | `mission.GetMissionParams` | `[linear] -> void` | `AirStrike` state 4: the gravity |
+| `economy.RequestGranted` | `[int, int] -> int` | `BuildWeapon` state 1: whether the reload's charge is granted |
 | `services.RandomInt` | `[int] -> int` | every draw (section 5) |
 | `services.SimAlloc` | `[int] -> linear` | "a new order" (86 bytes) |
 | `services.SimFree` | `[linear] -> void` | "the end of an order" |
@@ -146,16 +148,17 @@ and only its low byte is used.
 
 The recordings carry `services.Emit` as `services.SchedPublish 3 <size>` (3 is orders' outbox),
 `targeting.FindBestTargetIfFireAtWill` as `services.ScheduleTargetingFireAtWill`, `targeting.GetWeaponTargetUnit`
-as `services.ScheduleTargetingTargetUnit` and `map.CanPlaceUnitFootprint` as
-`services.ScheduleMapCanPlaceUnitFootprint` (ABI 9.3, "Routes in the recordings").
+as `services.ScheduleTargetingTargetUnit`, `map.CanPlaceUnitFootprint` as
+`services.ScheduleMapCanPlaceUnitFootprint` and `economy.RequestGranted` as `services.ScheduleEconomyRequestGranted`
+(ABI 9.3, "Routes in the recordings"). A line of the last gives the unit and the resources, then the answer:
+`i services.ScheduleEconomyRequestGranted Unit#2 3 = 1` (`orders-weapon-build.txt`, tick 700).
 
-**Two calls that are not in the entry.** Section 4 names two more calls: "the reclaim pick"
+**A call that is not in the entry.** Section 4 names one more call, "the reclaim pick"
 (`map.PickRandomReclaimableResourcesInRadius`, whose signature the manifest has under `signatures.map`, and which
-`docs/schedule.md` lists among the imports of `orders.RunOrders`), in `RepairPatrol` and `VTOL_RepairPatrol`, and
-`economy.RequestGranted`, in `BuildWeapon` state 1. Neither is an import of the entry above, and the module imports
-the entry's imports and nothing else (ABI 9.1). Both are kit gaps ("Gaps in the kit"): the rows of section 4 that
-use them are the behaviour, and no recording reaches either call (section 7). The host runs the engine's native
-orders for a `blocked` entry (ABI 4.2).
+`docs/schedule.md` lists among the imports of `orders.RunOrders`), in `RepairPatrol` and `VTOL_RepairPatrol`. It is
+not an import of the entry above, and the module imports the entry's imports and nothing else (ABI 9.1). It is a kit
+gap ("Gaps in the kit"): the rows of section 4 that use it are the behaviour, and no recording of orders reaches the
+call (section 7). The host runs the engine's native orders for a `blocked` entry (ABI 4.2).
 
 - Hooks: `interfaces/orders.h` names AllowBuild, AircraftSeekRepair, GuardResponse and IdleBuilderAction on
   `RunOrders`, and AllowCommand on `GetOrderType` and on the event kind COMMAND; every other slot says "Hooks:
@@ -343,7 +346,10 @@ and *end* (the block offset one past the storage), each a `Ref` stored as a bloc
 
 `value` and `name` are text the engine slot sets: the `name` and `value` columns of the table below, as the
 recordings carry them (`r SimGlobals.g_missionOrderTableVec[K].name "..."`, a text line). The module never writes
-them. What kind of pointer these two words hold for a module is a kit gap ("Gaps in the kit").
+them. `name` is a `char *` (`layout.json`), so the word holds the linear address of the kind's zero-terminated name,
+not a block offset: the replayer allocates each recorded string and stores its address in the word
+(`docs/replay-format.md`, the field of kind `cstring`). The module reads the bytes for the comparison of
+`MissionTypeFromName` only; it never keeps the address or changes the bytes. No slot of orders reads `value`.
 
 **Which behaviour runs.** `notify` is an engine code address: the module never calls through it or computes with
 it. The engine slot fills the table identically every game, so the behaviour of an order of kind K is the
@@ -761,7 +767,7 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
   `interfaces/view.h`), so a second call's capacity *n* is at most 5000. A list that does not fit the 4096-byte stack
   (ABI section 2.2) is held in the module's statics, never in the block, whose bytes are game state; the module
   restores those bytes before the slot returns, because the host hashes the statics after each tick (ABI section 12).
-  This kit version does not yet state the bound or the rule itself; ozgb/byte-tactics-moddable#1296 (task 5) adds them.
+  The kit states the bound (`VIEW_MAX_UNITS`, `interfaces/view.h`) and the statics rule (ABI section 12).
 - **The pad diversion**: when *U* is damaged: the pad query; when it gives at least one pad: release the target;
   `services.RandomInt(count)` = *k*; a new order (`VTOL_LANDING` (`VTOL_Landing`, 53), target pad *k*, no position, 0,
   0, 0) at the front; `flags` becomes 0; the diversion *happens*. When *U* is not damaged nothing is called; when there
@@ -801,13 +807,16 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 - **The feature box**: lo = (cell.x << 20, *h* << 16, cell.y << 20) with *h* = `map.GetGroundHeight` of lo (its y word
   not set before the call); hi = lo + (`F.footprintX` << 20, `F.height` << 16, `F.footprintZ` << 20), wrapping.
 - **The reclaim pick (P, r)** answers four things: an energy point and amount and a metal point and amount. It is a
-  call to map, `map.PickRandomReclaimableResourcesInRadius(P, r, &E, &eAmount, &M, &mAmount)`: P a `Vec3` passed by
-  address, E and M two words of the module that hold, before the call, the linear addresses of two `Vec3` records of the
-  module (the import writes a chosen point into the record a word points at, or sets the word to 0 for a kind with
-  none), eAmount and mAmount two floats the import sets (an import the entry does not list yet: "Gaps in the
-  kit"). The choice and its `services.RandomInt` draws are map's, not the module's: the module makes no draw for it. The module reads back the
-  answer (1 when either kind has a resource, else 0) and, when it is 1, E and M (each either 0, none, or the linear
-  address of a `Vec3` holding the point) and the two amounts (0 for a kind with none).
+  call to map, `map.PickRandomReclaimableResourcesInRadius(P, r, &E, &eAmount, &M, &mAmount)` (an import the entry
+  does not list yet: "Gaps in the kit"): P a `Vec3` passed by address; E and M two words of the module that hold,
+  before the call, the linear addresses of two `Vec3` records of the module; eAmount and mAmount two floats. For a kind
+  the pick found, map writes the chosen point's `x` and `z` into the record the word points at (its `y` is never set,
+  so it is not compared), writes the amount into the float, and leaves the word as it is; for a kind it found nothing
+  of, it writes 0 (null) into the word and 0 into the float (`docs/replay-format.md`, the `outptr` and `scalar` out
+  argument forms, which give map's recorded slot). The answer is 1 when either kind
+  was found, else 0. The choice and its draws are map's, not the module's: the module makes no draw for it. The module
+  reads back the answer and, when it is 1, E and M (each either 0, none, or the address of the record holding the
+  point) and the two amounts.
 - **The reclaim pulse (a, b, n)**: a number, at least 1, for unit *a* working on unit *b* over *n* ticks:
   m = `UnitDef.metalCost` of *b* when it is greater than 10.0, else 10.0 (also when it is not a number); p =
   `UnitDef.buildRate` of *a* × ((`Unit.killCount` of *a* + 5) / 5, integer division) × `UnitDef.maxHealth` of *b* × *n*,
@@ -932,7 +941,9 @@ result is the count of COMMANDs published.
 **Where each COMMAND goes.** `data/routes.csv` routes orders' COMMAND (295) back to orders, queued. The engine calls
 `ExpandGroupCommand` for a command published outside the tick, and a queued effect published outside the tick is
 delivered at once (`docs/schedule.md`, "Routes"), so each COMMAND reaches `Apply` (the COMMAND row of section 4,
-`Apply`) before its `services.Emit` returns, member by member. A slot called inside a slot of the same subsystem has
+`Apply`) before its `services.Emit` returns, member by member. In a WASM game the host calls the module's own `Apply`
+inside the `Emit` import, on top of the suspended `ExpandGroupCommand` call, with the memory and globals that call has
+(ABI 9.3, "A module's publish to its own subsystem"); what `Apply` writes is there when `Emit` returns. A slot called inside a slot of the same subsystem has
 no line of its own in a recording (`docs/replay-format.md`, "Lines"): that `Apply`, its `services.SimAlloc` and its
 other imports are inside the `i services.SchedPublish 3 44` line, and its writes show in the `r` lines of the next
 call (`orders-move-attack.txt`, tick 100: the next `RunOrders` reads `Unit#1.list Order#3`).
@@ -1197,7 +1208,7 @@ Then, with *d* = ftol(hyp(`O.posX` − `U.posX`, `O.posZ` − `U.posZ`)) and *a*
 | other | | none | 7 |
 
 Failure answers: the path imports' answers are used as they come (0 attaches nothing). The pad query giving none: no
-draw, result 0 in state 6. `GetMissionParams` gravity 0: result 7 with no move. Recorded: unrecorded.
+draw, result 0 in state 6. `GetMissionParams` gravity 0: result 7 with no move. Recorded: `orders-air-fights.txt` ticks 1000 to 1224, `Unit#4` with `Order#10` (from state 0; it writes states 3 and 4).
 
 #### `AirToAir` (kind 3)
 
@@ -1459,8 +1470,9 @@ Table entry: flags 0xc0140 (second list: it runs from `RunSecondaryOrders` with 
 
 With P = `progress` and Tr = `reloadTime`: N = min(P + 5, Tr); Me = ftol(N × `metalPerShot` / Tr) − ftol(P ×
 `metalPerShot` / Tr), En the same with `energyPerShot`, each converted to a float for the payload. The REQUEST is
-published whatever *g* is (Q24). `economy.RequestGranted` is not an import of the entry today ("Gaps in the kit").
-Failure answers: *g* 0 retries in 10 ticks with `progress` unchanged. Recorded: unrecorded.
+published whatever *g* is (Q24). The unit argument of `economy.RequestGranted` is *U*'s block offset (section 2).
+Failure answers: *g* 0 retries in 10 ticks with `progress` unchanged. Recorded: `orders-weapon-build.txt` ticks 700 to 780, `Unit#2` with `Order#2` in `Unit.list2` (state 1, every five
+ticks, *g* 1).
 
 #### `Capture` (kind 14)
 
@@ -1609,7 +1621,7 @@ Only the low byte of *c* is read (Q26). Before the table: when T is 0 or *c* has
 | state 5 | release the target | none | 0 |
 | any other state | none | none | 7 |
 
-Recorded: unrecorded.
+Recorded: `units-transport-ship.txt` tick 20, `Unit#2` with `Order#4` (from state 0, ending in state 3).
 
 #### `Ground_Unload` (kind 21)
 
@@ -1650,7 +1662,7 @@ Table entry: flags 0x20. `Order.pos` (here: the guarded spot), `Order.ticks` (he
 | state 3, the list is empty | the enemy count's call | none | 0 |
 | other | none | none | 7 |
 
-Recorded: unrecorded.
+Recorded: `mission-build-unit.txt` tick 72, `Unit#38` with `Order#34`, and tick 74, `Unit#252` with `Order#56` (state 2).
 
 #### `HelpBuild` (kind 23)
 
@@ -1828,7 +1840,7 @@ Every run starts with `units.UnitRefGet(link)` = V. When V is 0 or *c* has any o
 In reach: with *dx* = `U.posX` − `V.posX` and *dz* = `U.posZ` − `V.posZ` (wrapping), *q* = hi(*dx*²) + hi(*dz*²), signed
 32-bit; L = `D.buildRange` + V's `UnitDef.radius184` (unsigned 16-bit plus signed 16-bit); in reach when *q* ≤ L × L
 (signed 32-bit). The second `UnitRefGet` of state 5 comes after the DAMAGE (a synchronous route: weapons' writes come before it), and its
-answer is used without a check (Q29). Recorded: unrecorded.
+answer is used without a check (Q29). Recorded: `orders-guard-reclaim.txt` ticks 250 to 262, `Unit#1` with `Order#1` (from state 0; it writes states 1, 3 and 5).
 
 #### `RepairPatrol` (kind 34)
 
@@ -2185,7 +2197,7 @@ draw first); P is snapped to `U.footprint`; `map.CanPlaceFootprintAt(U, P)`; the
 | no try fits, the low byte of *c* has any of 0xe0 | the move goal (`O.pos` + Step(`ticks`, 0xa00000), 0x40), with `ticks` as now written | `ticks` becomes `ticks` − 0x5555 (wrapping); `flags` gains 0xe0 | 2 |
 | no try fits, otherwise | the move goal (`O.pos` + Step(`ticks`, 0xa00000), 0x40) | `flags` gains 0xe0 | 2 |
 
-Recorded: unrecorded.
+Recorded: `orders-air-fights.txt` tick 927, `Unit#3` with `Order#4`.
 
 #### `VTOL_Landing` (kind 53)
 
@@ -2210,8 +2222,7 @@ Table entry: flags 0x600. T (here: the pad unit H); `Order.ticks` (here: first t
 | state 6, no cargo | `IsPadSlotFree`; ATTACH_TO_PIECE (*U*, H, `ticks`, 0); then when *U*'s health is below `D.maxHealth`, H's `UnitDef.flags1` has 0x200 and 0x40, and `H.buildLeft` is 0.0: release the target; a new order (`SELFREPAIR` (`SelfRepair`, 40), target H, no position, 0, 0, 0) at the front | 5 |
 | other states | none | 7 |
 
-Failure answers: `QueryScript`'s answer is ignored; the four words keep −1 where the script writes nothing. Recorded:
-unrecorded.
+Failure answers: `QueryScript`'s answer is ignored; the four words keep −1 where the script writes nothing. Recorded: `sensors-los-off.txt` tick 7000, `Unit#8` with `Order#10` (from state 0, ending in state 3).
 
 #### `VTOL_MobileBuild` (kind 54)
 
@@ -2394,7 +2405,7 @@ Checked first, in this order: T is 0: speech (7, 26), result 8; the leash test h
 | state 3 | speech (10, 40) | none | 5 |
 | any other state | none | none | 7 |
 
-T is read as the block holds it after REPAIR. Recorded: unrecorded.
+T is read as the block holds it after REPAIR. Recorded: `orders-air-fights.txt` ticks 992 to 1201, `Unit#5` with `Order#6` (states 2 and 3; state 3 at tick 1201).
 
 #### `VTOL_SeekAttack` (kind 62)
 
@@ -2412,7 +2423,7 @@ Table entry: flags 0x600. `Order.ticks` (here: the circling angle), `Order.radiu
 | state 1 | RELEASE (3); the pad diversion (result 0 when it happens); `targeting.FindBestTargetIfFireAtWill(U)` = V; V not 0 and the attack order (V, 0) answering 1: result 5. Else: when *c* has any of 0xe0, `services.RandomInt(0x2000)` = *q* and `ticks` += −*q* − 0x5555 (with no draw and no change otherwise); then, whatever *c*, the move goal (`O.pos` + Step(`ticks`, (*w* + 160) << 16), 128); `services.RandomInt(30)` = *r*; a wake delay of *r* + 30; `flags` gains 0xe0 | 2 |
 | other | none | 7 |
 
-Recorded: unrecorded.
+Recorded: `orders-air-fights.txt` ticks 929 to 982, `Unit#4` with `Order#5` (state 1).
 
 #### `VTOL_SeekGuard` (kind 63)
 
@@ -2801,55 +2812,45 @@ From the kit's recordings. Each was recomputed from this spec's definitions, and
   whose subscriber clears the unit's bit at once (`o Unit#3.netDirtyFlags 0`); the run again sets `flags` 12, result
   2. The third pass finds `flags` 12 and nothing pending, and the call ends: `w Order#3.flags 12`, `w
   Order#3.wakeFrame 4294967295` (`subFlags` is back to 0, so it has no line).
-- **`RunSecondaryOrders`**: every call of every file: `Unit.list2` is 0, no import, no write.
+- **`RunSecondaryOrders`**: every call but those of `orders-weapon-build.txt` finds `Unit.list2` 0, with no import and
+  no write. In `orders-weapon-build.txt`, `Unit#2`'s `Unit.list2` is `Order#2`, a `BuildWeapon` in state 1 (section 4).
 
-No recording covers: `Apply` of COMMAND as a call of its own (it runs inside `ExpandGroupCommand`'s publishes, section 4), of QUEUE_BUILD, STOP, BE_CARRIED, ATTACKED, PARALYZE or CANCEL, or a refused
-event (outcome 0); GROUP_BUILD; `GetOrderFlags`; `MissionTypeFromName`; `GetOrderType` modes other than 14 as a call
-of its own (modes 1, 3, 7 and 9 run inside `ExpandGroupCommand`, and 2, 7 and 8 inside runs); the results 4, 7, 8 and 9
-of `RunOrders` (results 0, 1, 2, 3, 5 and 6 are recorded, 6 at `orders-build-patrol.txt` tick 150, `RepairPatrol`); a pending 0x10000; any order in `Unit.list2`; the end of an order with code 2 or with the building
-script started; the runs of `Ready`, `Activate`, `AirStrike`, `AirToAir`, `AirToGround`, `AirToGroundHover`,
-`Attack_Kamikaze`, `Attack_NoMove`, `AttackSpecial`, `AttackUType`, `BuildWeapon`, `Capture`, `Cloak_Off`, `Cloak_On`,
-`Deactivate`, `Ground_Pickup`, `Guard_NoMove`, `MakeSelectable`, `Paralyze`, `Park`, `Patrol`, `QMove`,
-`QPatrol`, `Reclaim`, `ReclaimUnit`, `RepairUnit`, `RepairUnitNoMove`, `Resurrect`, `SelfDestruct`, `SelfDestructFG`,
+No recording covers: `Apply` of COMMAND as a call of its own (it runs inside `ExpandGroupCommand`'s publishes, section 4), of STOP, BE_CARRIED, PARALYZE or CANCEL, or a refused
+event (outcome 0); GROUP_BUILD; `MissionTypeFromName`; `GetOrderType` modes other than 14 as a call of its own (the
+other modes run inside `ExpandGroupCommand` and inside runs); an order in `Unit.list2` other than `BuildWeapon`; the
+runs of `Ready`, `Activate`, `AirToAir`, `AirToGround`, `AirToGroundHover`,
+`Attack_Kamikaze`, `Attack_NoMove`, `AttackSpecial`, `AttackUType`, `Capture`, `Cloak_Off`, `Cloak_On`,
+`Deactivate`, `MakeSelectable`, `Paralyze`, `Park`, `Patrol`, `QMove`,
+`QPatrol`, `Reclaim`, `RepairUnit`, `RepairUnitNoMove`, `Resurrect`, `SelfDestruct`, `SelfDestructFG`,
 `Standby_Mine`, `Standing_FireOrder`, `Standing_MoveOrder`, `Stop`, `Suppress`, `Teleport`, `VTOL_Evade`,
-`VTOL_GetRepaired`, `VTOL_HelpBuild`, `VTOL_LandIfCan`, `VTOL_Landing`, `VTOL_MobileBuild`, `VTOL_Move`, `VTOL_Reclaim`,
-`VTOL_ReclaimUnit`, `VTOL_RepairPatrol`, `VTOL_RepairUnit`, `VTOL_SeekAttack`, `VTOL_Unload`, `Wait` and
-`WaitForAttack`; and of the recorded kinds, the `BuildingBuild` states other than 3, the `GetBuilt` finish rule,
-`SelfRepair` state 0, `BeCarried` state 0, the `MobileBuild` placement refusals and `CreateUnit` failure, the
-`RepairPatrol` reclaim, `VTOL_Patrol` with a pad diversion or a target, `VTOL_SeekGuard`'s circle and the `Follow_Ground`
-rows other than the last. `Ground_Unload` is recorded in state 1 only.
+`VTOL_GetRepaired`, `VTOL_HelpBuild`, `VTOL_MobileBuild`, `VTOL_Move`, `VTOL_Reclaim`,
+`VTOL_ReclaimUnit`, `VTOL_RepairPatrol`, `VTOL_Unload`, `Wait` and
+`WaitForAttack`; and of the recorded kinds, `SelfRepair` state 0, `BeCarried` state 0, the `RepairPatrol` reclaim and
+`VTOL_Patrol` with a pad diversion or a target. `Ground_Unload` is recorded in state 1 only. QUEUE_BUILD
+(`mission-passes-z.txt` tick 30), ATTACKED (`mission-build-unit.txt` ticks 73 and 74) and `GetOrderFlags`
+(`mission-build-unit.txt` ticks 73 and 74) are recorded as calls of their own.
 
-No recording calls 23 of the entry's 52 imports: `movement.NewPathOrderToUnitAt`, `movement.NewPathOrderToUnitAtAngle`,
-`movement.NewAirManeuverOrder`, `units.FindUnitTypeId`, `units.CanLoad`, `units.CanReclaim`,
-`units.GetFactoriesInRadius`, `units.UnitRefGet`, `scripts.QueryScript`, `scripts.GetPieceOffset`,
-`scripts.GetPiecePosition`, `map.CanPlaceFootprintAt`, `map.IsPadSlotFree`, `map.GetGroundHeight`,
-`network.SendFeatureReclaimed`, `network.SendScriptCallByName`, `los_radar.GetOriginCellAtPosition`,
-`los_radar.GetVisibleEnemiesInRadius`, `features.GetCellFeature`, `features.FindFeatureAtPos`,
-`targeting.GetWeaponTargetUnit` (`services.ScheduleTargetingTargetUnit`), `mission.GetGameType` and
-`mission.GetMissionParams`. The recordings give no line form for their arguments or answers, so the recordings route
-can't judge a call of them; only the scenarios would, and those are not played while the entry is blocked
-("Gaps in the kit").
+No recording calls 10 of the entry's 53 imports: `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
+`units.GetFactoriesInRadius`, `scripts.GetPieceOffset`, `network.SendFeatureReclaimed`,
+`network.SendScriptCallByName`, `los_radar.GetOriginCellAtPosition`, `features.GetCellFeature`,
+`features.FindFeatureAtPos` and `mission.GetGameType`. The kit gives the reason for each (`data/replay_schema.json`,
+`annotations.subsystems.orders.unrecorded_imports`; `docs/replay-format.md`). Its list has twelve names: the other two,
+`movement.LoadTarget` and `units.LoadUnit`, are calls of the engine's `LoadOrders` (load class), not imports of the entry. The recordings route can't judge a call of them; only the
+scenarios would, and those are not played while the entry is blocked ("Gaps in the kit").
 
 ### Gaps in the kit
 
-- **The table's text words.** `OrderTableEntry.value` and `name` are not `Ref`s in `layout.json` (`const char *`,
-  `char *`), and the kit does not say what kind of pointer these words hold for a module (a block offset, a linear
-  address, or neither); the recordings give only their text.
-- **A module's own COMMAND inside its `Emit`.** ABI 9.3 refuses a slot call of a WASM module made while an import
-  runs, and the kit does not say how the host delivers a COMMAND that `ExpandGroupCommand` publishes outside the tick
-  to the same module's `Apply` before `services.Emit` returns (section 4, `ExpandGroupCommand`).
 - **Payloads by size.** The recordings carry each publish as `services.SchedPublish 3 <size>`, without its fields, so the
   gate compares an effect by its size and by what its subscribers write (the `o` lines after it), not by its payload.
 - **The reclaim pick.** `RepairPatrol` and `VTOL_RepairPatrol` choose resources to reclaim through
   `map.PickRandomReclaimableResourcesInRadius`, which the manifest has under `signatures.map` but the entry does not
-  import; no recording carries it (the kit's `docs/replay-format.md`, "Not recorded", has map's slot as `record:
-  false`), and no row of ABI 9.3's table maps a recorded call to it. The pick's choice and draws are map's; until the
-  entry lists the import, a module can't make the call (section 2, "Two calls that are not in the entry").
-- **`economy.RequestGranted`.** `BuildWeapon` state 1 asks it (recorded as `services.ScheduleEconomyRequestGranted`), but
-  the entry has no `economy` import group, so a module can't make the call until the entry lists it.
+  import, and no row of ABI 9.3's table maps a recorded call to it. The kit records map's slot (`docs/replay-format.md`,
+  the map recordings, with the `outptr` and `scalar` out argument forms), but no recording of
+  orders carries the call. The pick's choice and draws are map's; until the entry lists the import, a module can't make
+  the call (section 2, "A call that is not in the entry").
 - **A blocked entry.** `blocked` is `true` in the kit's manifest, so the entry has no `fuel_budget` and no `size_budget`
   until the kit sets them; the gate judges a module of it on the recordings route (ABI 4.2, section 15), with `scenarios: not_judged`.
-- **Unrecorded imports.** The 23 imports of section 7 that no recording calls have no recorded argument or answer form,
+- **Unrecorded imports.** The 10 imports of section 7 that no recording calls have no recorded argument or answer form,
   so no check judges them while the entry is blocked.
 - **Fields no recording carries.** No recording has a line of a `UnitTypeSet` (`bits`), `Cell` (`feature`, `offsetX`,
   `offsetY`, `spot`), `Feature` or `FeatureSpot` field. An object an import answers starts zeroed in the replay
@@ -2860,12 +2861,12 @@ can't judge a call of them; only the scenarios would, and those are not played w
   7 speaks with a voice slot the kit does not give.
 - **Unset position words.** "The site point" and "the feature box" pass `map.GetGroundHeight` a position whose y word
   was never written; a replay that compared that word could not be matched from this spec.
-- **The float precision of unrecorded paths.** No recording runs `BuildingBuild`'s refund, `BuildWeapon`'s charges,
-  the capture time, `Reclaim`'s time, `AirStrike`'s state 4, the repair patrols' thresholds or `Resurrect`'s countdown, so
+- **The float precision of unrecorded paths.** No recording runs `BuildingBuild`'s refund,
+  the capture time, `Reclaim`'s time, the repair patrols' thresholds or `Resurrect`'s countdown, so
   the precision section 5 states for them (double, no rounding to float) is settled by no recording and is judged only by scenarios.
 
 ## 8. Kit version
 
-Kit `interfaces-v78` and `reference-traces-v58`, the versions the gate judges against. Interface `orders` 6.2. The
+Kit `interfaces-v84` and `reference-traces-v58`, the versions the gate judges against. Interface `orders` 6.2. The
 imports are against `movement` 5, `units` 7, `scripts` 3, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
-`features` 5, `targeting` 4, `mission` 2 and `services` 4.
+`features` 5, `targeting` 4, `mission` 2, `economy` 5 and `services` 4.
