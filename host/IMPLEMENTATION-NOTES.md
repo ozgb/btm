@@ -37,6 +37,7 @@ not be tested here at all; they are written from the spec alone.
    ui-click-select, ui-debug-keys, ui-dialogs, ui-scroll-groups, ui-share-chat). The other groups were `failed`
    (no output file), as expected: this program answers `raster` only.
 2. req1 of the second session (commit 75dbb2d, after the review): `raster` equal on all 14 vectors; the other groups `failed` (no output), as expected.
+3. req1 of the third session (commit 94e234a, after the third review and the spec change `ce30dc5`): `raster` equal on all 14 vectors; the other groups `failed` (no output), as expected.
 
 ## Spec and kit notes
 
