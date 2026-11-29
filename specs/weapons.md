@@ -173,8 +173,9 @@ copy.
   `speed`, `range`, `spawnTick`, `time`, `nextSmokeTick`, `targetUnit` (a unit index, and the
   `targetUnitPtr` view of it), `attacker`, `field_56` (and the `interceptedProjectile` view of it),
   `cellX`, `cellZ`, `radius`, `active`, `piece`, `propellerSpin`, `owner`, `compactIndex` and
-  `flags`, whose bits are `b0` at bit 0, `dead` at bit 1, `b2` at bits 2 and 3 and `state` at bits 4
-  and 5, which is this spec's definition (the kit gives the word and no bit list). Its `angles` are
+  `flags`, 16 bits, of which bit 1 is the *dead* bit, bit 0 the beam flag and bits 2 and 3 and bits 4
+  and 5 its two state fields (this spec's definition: the kit gives the word and no bit list). Its
+  `angles` are
   an `Angles16`: `bank` and `pitch`, signed 16-bit, and `heading`, unsigned 16-bit (`layout.json`). A dead projectile (`dead` set) stays in the table until the next compaction
   that reaches it.
 - **The explosion and debris table**: `Game.count_1491b` (int) and `Game.debris`, 300 `Debris`
@@ -545,9 +546,8 @@ bit 0 of its `flags` clear and is not the description's `firstFace`, while the d
   `(0x50 − draw) << 9`, the *y* one plus `Game.gravity × 30`; then three draws `RandomInt(0x640)` for
   `spin.x`, `spin.y` and `spin.z`, each giving `800 − draw`. `angle_x`, `angle_y`, `angle_z` become 0
   and `ref1.src` and `ref2.src` null.
-- The pool piece's eight vertices: vertices 0 to 3 are the model piece's vertices
-  (`ModelPiece.object`, an `Object3do`, with its `vertices`) at the face's four indices, and 4 to 7
-  are the same in reverse order. Their 16-bit values are converted to single precision by
+- The pool piece's eight vertices: vertices 0 to 3 are the model piece's own vertices
+  (`ModelPiece.points`) at the face's four indices, and 4 to 7 are the same in reverse order. Their 16-bit values are converted to single precision by
   multiplying by the double 1.5259021893143654e-05 and rounding to nearest single. With *a*, *b*, *c*
   the first three vertices, *n* is the normalised cross product of (*c* − *b*) and (*a* − *b*), each
   component computed in double and rounded to single (section 5).
@@ -1078,7 +1078,8 @@ reason:
 - Every refusal of `Apply`: the recordings never deliver a malformed event, and the pool check needs
   `Game.poolCount`, which no recording writes.
 - The 300-entry projectile, explosion and debris caps, a full debris pool (Q4) and an allocation that
-  wraps the arena: `docs/replay-format.md`, "Not recorded", says no recording reaches them.
+  wraps the arena: no recording reaches them, and the kit's self-test rather than a recording checks
+  the allocator (`docs/replay-format.md`, "The start state of the debris cache").
 - `WeaponCanReachPos` as a slot call: it is only made inside `UpdateUnitWeapons`, and its last
   argument is the weapon index (the header calls it `flags`).
 
