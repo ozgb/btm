@@ -46,8 +46,12 @@ mounted read-only. It makes two calls:
 | `draw` | list, tick | `[palette_sha256, pixels_sha256]` of the frame the list makes at that tick |
 | `frame-dump` | list, tick | that frame as the frame dump's file image, one lowercase hex string |
 
-A host answers `draw` and `frame-dump` as `docs/core-gate.md` states, by drawing the list from blank targets through
-the frame of the tick: every frame line before it is drawn first, the frames of tick 0 and the redraws included; the clock of the animated textures of the 3D items (section The 3D items, "The clock of an animated texture") has run the `steps` of all of them. The frame of a tick is the first frame line of the list with that tick; a later frame line of
+A host answers `draw` and `frame-dump` as `docs/core-gate.md` states. A run starts from blank targets. The first `draw` of a run
+draws every frame line of the list up to and including the frame of its tick, the frames of tick 0 and the redraws included. A later `draw` of the same run (its tick is not below the
+tick of the previous call: ticks ascend within a run) does not start again: it continues from the frame line the previous call stopped at, with the
+targets as that call left them (no clear between the calls), and draws the frame lines after it up to and including the frame of its tick; so the redraw frames
+of the earlier tick that follow its first frame line are drawn by the next call, before the frames after them. `frame-dump` starts from blank targets
+again and draws the list from its first frame line through the frame of its tick. The clock of the animated textures of the 3D items (section The 3D items, "The clock of an animated texture") is the sum of the `steps` of all the frame lines drawn so far in the run, whichever call drew them, so it keeps running across the calls of a run. The frame of a tick is the first frame line of the list with that tick; a later frame line of
 the same tick is a redraw that no stored frame holds (an open dialog draws several frames at one tick). A redraw has `steps` 0
 (`docs/display-log.md`, "Frames"): in the stored lists the first frame of each stored tick is the only frame of that tick with `steps` above 0
 (the stored ticks are the `frames` line of `reference/scenarios/<scenario>.txt`), and the frames after it at the same tick, which only the dialogs of `ui-dialogs`
@@ -219,7 +223,7 @@ All of it is integer arithmetic except the two row factors, which are IEEE 754 b
 
 The values below come from the retail palette. `blend[1*256+255]` is 20, `blend[0*256+255]` is 248, `blend[159*256+198]` is 182, `blend[5*256+5]` is 5. `shade[8*256+159]` is 159 and `shade[7*256+159]` is 0; `shade[31*256+233]` is 160. `light[6*256+233]` is 162, `light[30*256+233]` is 8, `light[31*256+159]` is 157. `gray[198]` is 248, `gray[233]` is 248, `gray[159]` is 63, `gray[1]` is 93, `gray[255]` is 255. The first positions of the brightness order are the indices 0, 10 to 15 and 240 (all with sum 0).
 
-These values are fixed by the palette bytes of any stored frame (offset 16, 1024 bytes of `reference/frames/<scenario>/<tick>.bin`; all 20 are equal): the tables built as above from the palette of `reference/frames/display-tab-menu/20.bin` give every value of this section, and the SHA-256 of the 65536 bytes of the blend table is `93ec860f8a5cc85789c3d4b349f1c8f653eca7528a861594da073f9caa17f874`, of the 8192 bytes of the shade table `0fb5eca91b7d339b39760f901ac8f071253fbfebefe84e6653647f8ab379db1c`, of the 8192 bytes of the light table `54ab5e151e3f44d73316c05b3155b2d8bdd16e74f3e00c9fd5abbb0242804cb7` and of the 256 bytes of the gray table `1e0b7ad7dfe21ad57b92a03dedeadcf9b8a0f65a91dcd249ff376b559764ce6b`.
+These values are fixed by the palette bytes of any stored frame (offset 16, 1024 bytes of `reference/frames/<scenario>/<tick>.bin`; all 20 are equal): the tables built as above from the palette of `reference/frames/display-tab-menu/20.bin` give every value of this section, and the SHA-256 of the 65536 bytes of the blend table is `93ec860f8a5cc85789c3d4b349f1c8f653eca7528a861594da073f9caa17f874`, of the 8192 bytes of the shade table `0fb5eca91b7d339b39760f901ac8f071253fbfebefe84e6653647f8ab379db1c`, of the 8192 bytes of the light table `54ab5e151e3f44d73316c05b3155b2d8bdd16e74f3e00c9fd5abbb0242804cb7`, and of the 256 bytes of the gray table `1e0b7ad7dfe21ad57b92a03dedeadcf9b8a0f65a91dcd249ff376b559764ce6b` and of the 256 bytes of the tint table `f64e0f7f424beffd08f7f254ad5a36c87c1939a0d713681c5b832fe913e906aa`. The tint table built as above has the values `tint[0]` 231, `tint[1]` 222, `tint[198]` 23 and `tint[255]` 116 (62 distinct values).
 
 ### 4.2 The frame model and the targets
 
@@ -453,7 +457,7 @@ A picture of one piece (no layers) is a grid of `width` x `height` cells, each c
   (the layers). The parent record's own width, height, offsets and data are not used by any kind. A layer with layers of
   its own is not defined and no stored picture has one.
 
-The `blend` byte of a frame record matters only for a layer, and only for the kind `sprite` (below).
+The `blend` byte of a frame record matters only for a layer, and only for the kinds `sprite` and `sprite_opaque` (below).
 
 **Palette.** The cells are indices into the palette of the frame the item is drawn in; a GAF file holds no palette,
 and no kind converts a picture's index to a colour. A host that draws in true colour looks the index up in the frame's
@@ -478,8 +482,9 @@ rectangle cut to the clip rectangle.
 `sprite <picture> <x> <y>`: each drawn pixel is written: the target pixel becomes the picture pixel's index.
 
 A picture with layers is drawn layer by layer, first to last, each layer placed at `x y` with the layer's own offsets;
-a layer whose `blend` byte is not 0 is drawn as the layer of a `sprite_blend` would be (below), and every other layer as
-a `sprite` of that layer.
+the `blend` byte of a layer is a flag, not an index: a layer whose `blend` byte is not 0 is drawn as `sprite_blend` draws that
+layer (each drawn pixel `s` over the target pixel `d` writes `Blend(s, d)`, with the one blend table), and a layer whose
+`blend` byte is 0 is drawn as `sprite` draws a picture of one piece. Every value of the byte from 1 to 255 acts alike.
 
 ##### `sprite_opaque`
 
@@ -594,14 +599,11 @@ When `right > cr`: `right = cr` (so the clip's right column `cr` is never drawn:
 
     u_j = ul + j*du_row        v_j = vl + j*dv_row
 
-(each wrapped to 32 bits; the same as adding `du_row` and `dv_row` `j` times), and writes the picture byte at the offset `T(u_j, v_j)`:
+(each wrapped to 32 bits; the same as adding `du_row` and `dv_row` `j` times), and writes the picture byte at the offset `T(u_j, v_j)`. Write `U` and `V` for `u` and `v` taken as unsigned 32-bit numbers and `div` for the whole-number quotient:
 
 | `W` | offset `T(u, v)` |
 | --- | --- |
-| 128 | `((((v << 7) & 0xff800000) + u) mod 2^32) >> 16`, the shift logical (zero fill) |
-| 64 | the same with `v << 6` and the mask `0xffc00000` |
-| 32 | the same with `v << 5` and the mask `0xffe00000` |
-| 16 | the same with `v << 4` and the mask `0xfff00000` |
+| 128, 64, 32 or 16 | `(W * ((V div 65536) mod (65536 div W)) + (U div 65536)) mod 65536`: the row index `V div 65536` is taken modulo 512, 1024, 2048 or 4096 for `W` of 128, 64, 32 or 16, and the column `U div 65536` is not reduced (it can pass `W` and run into the next rows) |
 | 8 | `u` shifted right by 16, plus `v` shifted right by 13 with the low 3 bits of that cleared, both shifts keeping the sign |
 | any other | `u` shifted right by 16, plus `v` shifted right by 16 and multiplied by `W`, both shifts keeping the sign |
 
@@ -862,7 +864,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
      `steps` of the frame lines up to and including the frame being drawn equals its `tick`). One tick: if the time left
      is less than 2 (as an unsigned 16-bit number) the texture goes to the next frame and takes that frame's `duration` as
      its time left; at the last frame it goes back to frame 0 if the entry's `loop` byte is not 0, else it has ended and
-     never draws again; otherwise the time left falls by 1. The clock therefore depends on every earlier frame line of the list, the frames of tick 0 included, and a `draw` call draws all of them first (section 2.2); a host that draws a frame in isolation must be given that sum of `steps` as the tick of the clock. In every stored list that sum equals the frame's tick (the frames of tick 0 and the redraws have `steps` 0), so a host given the tick has it. (No stored frame draws an animated texture other than as
+     never draws again; otherwise the time left falls by 1. The clock therefore depends on every earlier frame line of the list, the frames of tick 0 included: the clock at a frame is the sum of the `steps` of all the frame lines of the run up to and including it, as the calls of a run draw them (section 2.2); a host that draws a frame in isolation must be given that sum of `steps` as the tick of the clock. In every stored list that sum equals the frame's tick (the frames of tick 0 and the redraws have `steps` 0), so a host given the tick has it. (No stored frame draws an animated texture other than as
      frame 0 ("Unreached").)
 3. **The ground height at the unit's place** (for the shadow), `ground(wx, wz)`: the map the `terrain` items name
    (`maps/<name>.tnt`, the file of section Terrain; its header words 1 and 2 are the map's width and
@@ -891,8 +893,15 @@ its parent's, and so on to the root:
 - **The rotation** `rot(v, a0, a1, a2)` of a vertex `v = (x, y, z)` by three angles, each a signed 16-bit number of units
   of 1/65536 of a turn. The turn about one plane by angle `a` takes a pair `(u, w)` to
   `(round(u cos t - w sin t), round(u sin t + w cos t))`, with `t = a * k` (the angle `a` taken as signed, `k` the 64-bit IEEE double nearest to `9.587379924285e-05`: bits `0x3F1921FB54442C5A`, exactly `0.00009587379924284999813989538441916238298290409147739410400390625`, which is `0x1.921fb54442c5ap-14` and prints as `9.5873799242849998e-05` to 17 significant digits; it is not `2 * pi / 65536`, which is `9.587379924285257e-05`; the product `a * k` is taken in double or extended precision) and `round` the nearest integer, ties to the even one; an angle of 0 leaves the pair
-  as it is. `cos` and `sin` are evaluated to at least double precision and the products and sums too (the stored lists
-  give the same pixels in double and in extended precision). `rot` is the three turns in this order: the pair `(x, y)`
+  as it is. `cos t` and `sin t` are evaluated to within 1 unit in the last place of the double nearest to the true value (at least double precision), and the products and sums to at least double precision too. In the stored lists the turns are 268872 distinct combinations of an angle (2370 distinct nonzero angles) and a pair `(u, w)`: a difference of one unit in the last place in `cos t` or in `sin t` (up, down, or both), or of one unit in `t`, changes the rounded result of none of them, and the results in double and in extended precision are equal for all of them (the exact value `u cos t - w sin t` or `u sin t + w cos t` is at least 1.6e-8 from a tie in every one). Test vectors (`t` is the double `a * k`; the digits are 17 significant digits of the double):
+
+  | `a` | `t` | `cos t` | `sin t` |
+  | --- | --- | --- | --- |
+  | 16384 | `1.5707963267948544` (`0x1.921fb54442c5ap+0`) | `4.2249707275713316e-14` | `1` |
+  | 32760 | `3.1408256631957658` (`0x1.92069348ee817p+1`) | `-0.99999970586288212` | `0.00076699031882728451` |
+  | -32610 | `-3.1264445933093383` (`-0x1.902f562082833p+1`) | `-0.99988527032875318` | `-0.015147480965365182` |
+
+`rot` is the three turns in this order: the pair `(x, y)`
   by `a0`, giving `(x1, y1)`; then the pair `(y1, z)` by `a2`, giving `(y2, z2)`; then the pair `(x1, z2)` by `a1`,
   giving `(x3, z3)`. The result is `(x3, y2, z3)`.
 - Each piece starts with its vertices as the file gives them (mirrored). The **step** of a piece `P` replaces every
@@ -967,7 +976,7 @@ visible pieces that are not kept, or, with `build`, all of them, except that a m
 
 *Face fills.* A flat face: the flat fill with its colour (the shaded fill with its colour for the lit mode below). A still
 texture or a player texture: the textured fill with that frame. An animated texture: the textured fill with frame 0
-(for the kept picture, and for any face drawn into a picture that is kept) or with the frame of the clock (for live
+(for the kept picture, for the picture a cargo is built into, and for any face drawn into a picture that is kept) or with the frame of the clock (for live
 pieces). A face whose texture or frame is missing draws nothing.
 
 *The two modes of the kept picture.*
@@ -998,6 +1007,23 @@ been made. An item whose `cache` is `n` makes a new picture from its own pose an
 is `k` uses the picture kept for its key, whatever its own pose is (the pieces that are kept in its fields are not
 drawn again). The kept picture is not changed by being drawn. (`cache` `-` is unreached; every stored model has `z` in
 its `draw`, which is the path described here.)
+
+#### The `draw` letters
+
+The `draw` field of a `model` or `cargo` item is a string of letters from `s m t z u n h v` in this order (`-` when there is none). The letters are separate facts the item gives: each is present or absent on its own, and the host reads each as follows. In particular `m` is not a kind of `s`: `s` says the item is a structure, `m` only says that a unit is moving or that a structure is active, and any combination occurs (a structure with `s` and no `m` is the usual one).
+
+- `s`: a structure. The picture is built in the lit mode (twice the size, shrunk), its shadow is the shadow picture (step 1 of "Drawing a `model` item"), and with `build` not `00000000` it has no live pieces (step 4).
+- `m`: moving, or a structure that is active. It changes no pixel of a model with `z`. In a model without `z` it chooses the picture of an animated texture on the live pieces: with `m` the frame of the clock, without `m` frame 0 ("A model without `z`").
+- `t`: drawn as the viewing player's own. It changes only the water step (step 6): with `t` the pixels at or below the water level become `tint[pixel]`, without it they become the key.
+- `z`: the picture of the model has a depth plane (a model with a nonzero `build` has one whether or not `z` is present). This is the path described in the rest of this section, and every stored model has it. A model without `z` and with `build` `00000000` takes the path of "A model without `z`".
+- `u`: the shadow picture of a structure is drawn even when `Wy` is below `seaLevel` (step 1).
+- `n`: no shadow at all (step 1).
+- `h`: the shadow is the silhouette with every pixel of depth byte 125 or less made the key (a cut by the depth byte, not by the sea level), for a structure in place of its shadow picture, and a unit's or a feature's shadow likewise in place of its silhouette cut by the sea; the bias is 125 instead of 50 ("Words and conventions"), and the water step also makes every pixel with a depth byte of 125 or less the key (steps 1 and 6).
+- `v`: a unit's or a feature's silhouette shadow is not drawn (step 1); a structure's shadow is not affected.
+
+*A model without `z` and with `build` `00000000`* (the picture has no depth plane: no depth test, and the lit textured fill ignores the shade row, Q5.7). It is drawn like a model with `z`, with these differences:
+- The kept picture is built with the same size and faces, in the lit mode for a structure and the plain mode otherwise, and the shadow rules of step 1 are the same, except that a structure with `h` takes the rule of a unit or a feature (the silhouette, with no cut by the sea level or by `h`: there is no depth byte to cut by), and the silhouette of a unit or a feature is not cut below the sea level.
+- There is no composite, build effect or water step: the kept picture is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin (a `sprite_blend` when `cloak` is 1), and then every visible live piece of the model (visible and not kept, flags bit 1 clear) and every visible piece of each cargo (kept or not) is drawn straight on the target, clipped to the area, with the faces rule of `debris`: each vertex `(vx, vy, vz)` of a unit at the world position `(wx, wy, wz)` is placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz - (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item. The pieces are drawn last field first, the faces of a piece in the order of its primitives; a flat face is the polygon rule with colour `byte(colour word)`, a textured face the quad rule. An animated texture is at frame 0 when `m` is not in `draw` and at the frame of the clock when it is; a still or a player texture is as in a model with `z`.
 
 #### Drawing a `model` item
 
@@ -1602,7 +1628,7 @@ A quirk is a behaviour of the game that a conforming host reproduces in the judg
 
 **Q1.3. A polygon never sets the last column or the last row of its area.** The columns end before the right boundary (and the boundary is cut at `R`), the rows end before `ye` (cut to `B`). A polygon with corners at `x = 640` (area to 640, clip right 639) fills up to column 638 and not column 639.
 
-**Q1.4. `dither` also sets pixels to the right of its area.** In each row the pixels set are all `x >= L` with `x + y` of the parity of `phase` and `x` below `max(R + 1, (R + 3) with its two lowest bits cleared)`. For `R` of 3 mod 4 or 0 mod 4 that is `R + 1`, so nothing beyond the area; for `R` of 1 mod 4 it is up to `R + 2` and for `R` of 2 mod 4 up to `R + 1`: the pixels there that have the parity are set to 0 although they are outside the area. This is one of the two cases (the other is the `text` cell of Q3.1) where the logged area (`docs/display-log.md`, "The area") is smaller than the pixels written; no stored list has a `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4; every stored `dither` ends at a multiple of 32), so no stored frame shows it, and a host must reproduce it for conformity.
+**Q1.4. `dither` also sets pixels to the right of its area.** In each row the pixels set are all `x >= L` with `x + y` of the parity of `phase`, up to the last column `X` of the row: `X = R` for `R` of 0 or 3 mod 4 (nothing beyond the area), `X = R + 1` for `R` of 2 mod 4 and `X = R + 2` for `R` of 1 mod 4. The pixels beyond `R` that have the parity are set to 0 although they are outside the area. This is one of the two cases (the other is the `text` cell of Q3.1) where the logged area (`docs/display-log.md`, "The area") is smaller than the pixels written; no stored list has a `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4; every stored `dither` ends at a multiple of 32), so no stored frame shows it, and a host must reproduce it for conformity.
 
 **Q1.5. A lit corner is lit twice.** The four corners of an `outline_lit` rectangle go through the light table twice (once for each of the two lines that reach them).
 
@@ -1628,8 +1654,9 @@ A quirk is a behaviour of the game that a conforming host reproduces in the judg
 - **Q2.6 Shadow rows.** `sprite_shadow` reads row `s - 79` of the light table for a picture index `s`, so the made shadow pictures hold
   indices 79 to 110 (32 values, one per row of the table).
 - **Q2.7 Layered `sprite_opaque`.** On a picture with layers `sprite_opaque` draws keyed layers, not opaque ones.
-- **Q2.8 A picture's `blend` byte.** For a picture of one piece it is never read; in a `sprite` of a picture with layers,
-  it chooses the blend table for that layer. `sprite_blend` blends every layer.
+- **Q2.8 A picture's `blend` byte.** For a picture of one piece it is never read; in a `sprite` or `sprite_opaque` of a picture with layers,
+  a nonzero byte makes that layer blend (`Blend(s, d)`, the one blend table, whatever the value from 1 to 255) and a zero byte
+  makes it a plain `sprite` layer. `sprite_blend` blends every layer.
 - **Q2.9 Pixels equal to the transparent index in compressed pictures.** A pixel that a compressed row copies or repeats is drawn
   by `sprite`, `sprite_blend`, `sprite_shadow` and `sprite_lit` even when it equals the frame's `transparent` byte; only an
   uncompressed picture is keyed (no stored compressed picture holds such a pixel: "Unreached").
@@ -1668,8 +1695,8 @@ There are none for the terrain: the arithmetic above is plain.
 - **Q5.6** A textured fill of a texture 128 wide into a picture with no depth plane draws every span twice, the second
   time as if the width were 64 (unreached: no texture is 128 wide and every picture has a depth plane).
 - **Q5.7** A lit textured fill into a picture with no depth plane ignores the shade row (unreached).
-- **Q5.9** An edge's `x` starts at `(x << 16) + 0xFFFF`: the edge covers the pixel to its right on a row where its `x`
-  is a whole number; and the last column and the last row of a picture or clip are left out (above).
+- **Q5.9** On a row where an edge's `x` is a whole number the edge covers the pixel to its right (the start `+ 0xFFFF` of
+  the edge rule in "The picture rasterisers"); and the last column and the last row of a picture or clip are left out (above).
 
 ### 6.6 Audio
 
@@ -1722,7 +1749,7 @@ Every number below follows from the stored list and the stored frame by the rule
 
 **Palette.** `reference/frames/display-tab-menu/20.bin` bytes 16 to 1039 are the palette (entry `i` is the four bytes at offset `4*i`, the fourth 0), and `HB` of them is `28d82e7e3b99a38e`, the `palette` field of every `frame` line of `reference/displaylists/display-tab-menu.txt.xz`. All 20 files of `reference/frames/` (the frames of 7 of the 14 scenarios) have the same 1024 bytes, whose SHA-256 `cda95c32d22297103ac0e375602a2480a9530fe7f7315c9d270aab3abd7367fa` is the palette hash of each of the 20 `draw` answers of `reference/core/raster.json`.
 
-**Tables.** Building the blend, shade, light and gray tables from the palette bytes of `reference/frames/display-tab-menu/20.bin` with the rules above gives the values of "Example values": `blend[1*256+255]` is 20, `blend[0*256+255]` is 248, `shade[8*256+159]` is 159, `shade[7*256+159]` is 0, `light[6*256+233]` is 162, `gray[198]` is 248, the gray table has the 22 values 0, 62, 63, 80 to 95, 247, 248, 255, and the first positions of the brightness order are 0, 10 to 15 and 240. The SHA-256 of the tables are those of "Example values" (blend `93ec860f...`, shade `0fb5eca9...`, light `54ab5e15...`, gray `1e0b7ad7...`).
+**Tables.** Building the blend, shade, light and gray tables from the palette bytes of `reference/frames/display-tab-menu/20.bin` with the rules above gives the values of "Example values": `blend[1*256+255]` is 20, `blend[0*256+255]` is 248, `shade[8*256+159]` is 159, `shade[7*256+159]` is 0, `light[6*256+233]` is 162, `gray[198]` is 248, the gray table has the 22 values 0, 62, 63, 80 to 95, 247, 248, 255, and the first positions of the brightness order are 0, 10 to 15 and 240. The SHA-256 of the tables are those of "Example values" (blend `93ec860f...`, shade `0fb5eca9...`, light `54ab5e15...`, gray `1e0b7ad7...`, tint `f64e0f7f...`).
 
 **`clear`.** Line 3 of `reference/displaylists/display-tab-menu.txt.xz` is `clear screen 0 0 640 480 0`; the screen of `reference/frames/display-tab-menu/20.bin` is built on it.
 
@@ -1982,7 +2009,7 @@ No stored frame or list reaches, so the rules below are stated as the behaviour 
 - Any `pixel` item (the 72 are on `RADAR%20FINAL` and in frames that no dump holds); the rule is one pixel at `x y`.
 - `polygon` of any shape but the rectangles of the lists (all 152 are four corners, an axis-parallel rectangle running clockwise on the screen); the slope, the rounding, the cut at the top and the bottom and the winding rule of Q1.2 are not checked by a stored frame.
 - `fade` with a row of 0 and a colour of 128 or more, and any `fade` level other than -20, -24 and 30; `gray` and `outline_lit` pixel by pixel.
-- The tint table, and the retail tables for a palette other than `PALETTE.PAL`.
+- The retail tables for a palette other than `PALETTE.PAL`; the use of the tint table by the 3D items (the water).
 - `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4, Q1.4) or with a phase of 1.
 - A `blit` whose source is the target it draws on, and a `copy`; a `blit` whose target has a clip rectangle smaller than the target, so that its copied rectangle cut to the target is larger than its area (the `blit` is cut by the target's size, the list gives only the area, and a host draws the area: "The area and the clip").
 - A `fade`, `gray`, `outline_lit` or `dither` on a target other than `screen` or a `.GUI` target of the lists.
@@ -2045,13 +2072,7 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
 - **A flat (`#`) shard**, a `debris` of a colour other than 0, a player texture of a colour of 2 or more (colours 0 and 1
   are judged), an animated texture drawn live (the commanders' glow textures are drawn from the kept picture, frame 0),
   `draw` letters `n`, `h` and `v` and a `cache` of `-`.
-- **The path of a model without `z` in `draw`** (the kept picture has no depth plane): it is built with the same size and
-  faces (the lit textured fill, with no depth plane, ignores the shade row: Q5.7); the shadow rules are the same; the picture
-  is drawn as a `sprite` (a `sprite_blend` when `cloak` is 1); then every visible live piece of the model and every visible
-  piece of each cargo is drawn straight on the target with the faces rule of `debris`, each vertex `(vx, vy, vz)`
-  of a unit at the world position `(wx, wy, wz)` placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz -
-  (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item, an animated texture at
-  frame 0 when `m` is not in `draw` and with the clock when it is.
+- **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): no stored list has one; no `m` either.
 - **The water**: the cut and the tint of the composite when `seaLevel - Wy` is above 0, and the 128-wide textures.
 - **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
   face's normal reads past its indices).
