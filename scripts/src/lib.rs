@@ -192,6 +192,7 @@ const G_FEATURES: u32 = 82543;
 const G_UNITS: u32 = 82775;
 const FEATURE_SIZE: u32 = 256;
 const F_OBJECT: u32 = 152;
+const LOAD_DATA: u32 = 0x1010_0000;
 const G_SEA_LEVEL: u32 = 82559;
 const G_RANDOM_SEED: u32 = 48172;
 // CobScript
@@ -290,14 +291,11 @@ fn script_value(unit: u32, which: i32, value: i32) {
 
 // ---------------------------------------------------------------- script data
 
-/// A pointer field of a script table: a linear address, or an offset into the file.
+/// A pointer field of a script table: a linear address (the code and the name arrays need not
+/// lie after the record).
 #[inline(always)]
-fn tptr(t: u32, v: u32) -> u32 {
-    if v >= t {
-        v
-    } else {
-        t + v
-    }
+fn tptr(_t: u32, v: u32) -> u32 {
+    v
 }
 #[inline(always)]
 fn t_count(t: u32) -> i32 {
@@ -1749,7 +1747,8 @@ pub extern "C" fn ObjectStateSize(model: u32) -> u32 {
 pub extern "C" fn NewUnitScript(unit: u32) {
     let sc = unsafe { sim_alloc(SCRIPT_SIZE) };
     w32(unit + U_SCRIPT, off(sc));
-    w32(sc, 0);
+    // the class word of CobScript (class_words[5]): the engine names the object by it
+    w32(sc, r32(LOAD_DATA + 4 * 5));
     wi(sc + 4, 30);
     w32(sc + S_TABLE, 0);
     w32(sc + S_STATICS, 0);

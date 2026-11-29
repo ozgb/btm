@@ -14,7 +14,7 @@ const COB = (flags.find((f) => f.startsWith('--cob=')) || '--cob=ptr').slice(6);
 const VERBOSE = flags.includes('-v');
 
 const BLOCK = 0x100000;
-const PAGES = 4112;
+const PAGES = 4128;
 const mem = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES });
 const table = new WebAssembly.Table({ element: 'anyfunc', initial: 528, maximum: 528 });
 const u8 = () => new Uint8Array(mem.buffer);

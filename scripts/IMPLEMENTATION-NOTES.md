@@ -97,3 +97,32 @@ the drop of a carried unit, so DROP_UNIT takes its word and does nothing (spec 2
 - `fuel.py` is my own pass (the kit now has `tools/wasm_fuel.py`; its `--check` accepts the module).
 - `SaveMeteors`, `LoadMeteors`, `FatalError` and the Q3 outcomes follow the spec text only; no recording has them.
 - The header's DISABLE comment ("drops no meteor") reads differently from spec Q4 (a due shower starts and is then made inactive); the module follows the spec and was equal.
+
+## Second session (kit interfaces-v89, v90 from req27)
+
+Changes: the merge of `main` and `spec-scripts`; imports now `map.CanPlaceUnitFootprint`, `services.SimRealloc`,
+`RecordSimEvent`, `RandomInt` (kept alive by a branch on `i32::MIN`, a range no recording draws) beside the old
+ones, as the entry lists; `SetCob` uses `SimRealloc` (pieces, then statics, new statics extent zeroed, pieces
+zeroed); the effect command updates the model by the update rule and records THRUST/WAKE/BUBBLES/WHITE_SMOKE/
+BLACK_SMOKE through `RecordSimEvent`; DROP_UNIT calls `CanPlaceUnitFootprint` (flags 1, a copy of the cell);
+`UpdateObjectState(view)` runs the update rule on the unit record (model state at 158, angles at 100); TURN's
+rotation is unsigned; `CreatePlayerObjectState` sets `root`; `NewUnitScript` copies the `CobScript` class word
+(`class_words[5]`, load data base + 20) into offset 0; table pointers are plain linear addresses.
+`tools/replay.js` knows the new imports and a memory big enough for the class table; my replayer is equal on all
+40+8+20+10 calls of the four recordings.
+
+Verdicts, in order (all `differs`, a gate that plays the recordings):
+1. req1 (first build): console-iwin call 1 `CobScript#2.activeCount`, orders-air call 0 `CobScript#1.activeCount`,
+   orders-factory call 1 `Unit#2.script` (`CobScript#?`), orders-move-attack call 1 `CobScript#1.statics`.
+2. req2 (table pointers as plain addresses): the same four.
+3. req3 to req26, req28 to req31: probe builds (a number written into `activeCount`, `Unit.script` variants, a
+   no-op `SetCob`). They showed that the script table is not in the memory (SPEC-QUESTIONS 11), that the class
+   word is needed (13) and that `SetCob` is refused by the glue (12). req13 and req29 were my own mistakes (a
+   scan past the memory end: `failed`; a build without the `SimRealloc` import: `refused`).
+4. req27 (class word written, kit v90): orders-factory now fails at `SetCob` as a glue `failed`; the others as before.
+5. req32 (the final module): the same as req27.
+
+The module is therefore blocked on the questions 11 and 12 of SPEC-QUESTIONS.md: the gate does not give the module
+the script data, so no recording that runs a thread, starts a script or reads a script table can be equal.
+Unclear in the spec or kit besides: the spec's "writes 0 at offset 0" of `NewUnitScript` (13), the kit moving to
+v90 during the session (14), and the file checksum of `SetCob` (1 above), which could not be tested.

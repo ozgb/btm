@@ -85,3 +85,62 @@ is visible to the player and whose unit turned by less than 8.
 
 The spec's opcode row takes "*a*, *b*, *d*, *e*, *f*" (no *c*). The module pops five words in that
 order and uses the fifth as the number, the fourth and third as the first and second argument.
+
+# Second session (kit interfaces-v89, then v90 from req27; the gate now plays the recordings)
+
+Item 0 above is answered: the gate no longer refuses; it plays the four recordings. Nothing below is a guess:
+each fact comes from a verdict (req1 to req31; req3 to req26 and req28 to req31 are probe builds, see
+IMPLEMENTATION-NOTES.md for how they read the memory: a probe writes a number into `CobScript.activeCount`
+and the verdict prints it as `value`).
+
+## 11. The compiled script data (`ScriptTable`) is not in the module's memory (blocks every call that runs code)
+
+Spec section 2 ("Arguments outside the block") says the handle is the linear address of the kit's copy of the
+unit type's compiled script. In a `RunScripts` call the field `CobScript.table` holds 1919240 (0x1d4b88) in
+all four recordings (the same unit type, `ARMCOM`, so the same value). The memory there is zero: `count`
+(offset 4), `names` (28) and `code` (36) read 0, and a scan of the 64 words around it finds no non-zero word.
+Scans for the header of `ARMCOM.COB` (`count` 20 at 4, `pieceCount` 14 at 8, `staticCount` 4 at 16, word 4 at 0)
+over 0x0..0x100000, the whole block (0x100000..0x10100000) and the whole load data region
+(0x10100000..0x14100000) find nothing. The load data holds only the class word table and the models
+(its last non-zero word is at word 48 in `console-iwin`, 4490 in `orders-air`). `UnitDef#34.data` is 0.
+So 1919240 looks like a native address of the replayer's own heap, not a copy in the shared memory. The
+effect: every thread run reads `code` and finds 0, so a thread ends at its first step (`activeCount`
+falls where the recording keeps it), `Apply`'s START finds no script name, and `SetCob` and
+`CreatePlayerObjectState` have no names or counts to read. The verdicts show it: `console-iwin` call 1,
+`orders-air` call 0 and `orders-move-attack` call 1 differ only because of code that cannot be read.
+Question: is the cob load mapped into the load data (as models are) in the gate? Which field or argument
+holds its address?
+
+## 12. `SetCob` ends in a glue failure before the module's code runs
+
+With the class word of item 13 written, `orders-factory` passes `NewUnitScript` (call 1) and then fails
+at `SetCob` (call 2) as `{"class": "glue", "reason": "module-trap", "status": "failed"}`. A build whose
+`SetCob` returns at once after storing `table` fails the same way, so the module does not cause it. The
+ABI lists as a glue error `slot <name>: an object argument is not in the sim block`: the manifest kind of
+`data` is `block` although the table is outside the block (spec section 2 states this as a kit gap,
+ozgb/byte-tactics-moddable#1197). Question: has that gap been closed in the gate's manifest? Without it
+`SetCob` and `CreatePlayerObjectState` cannot be played at all.
+
+## 13. `NewUnitScript` must write the class word of `CobScript` at offset 0 (spec says write 0)
+
+Spec section 4 says the module writes 0 at offset 0 of the new `UnitScript` and that "it is not one of the
+fields a recording compares". With 0 there, `w Unit#2.script CobScript#2` came back as the value
+`CobScript#?` (the replayer names a target by its class word). With
+`class_words[5]` (`CobScript`, at `load_data` base + 20) copied into offset 0, the call passes. The ABI
+(section 7.1, "The class word table") says the same: a module copies an entry into an object it makes. The
+spec should say so. The module now writes it.
+
+## 14. The kit under the gate changed during the session
+
+req1 to req26 report `interfaces-v89` / `reference-traces-v59`; req27 on report `interfaces-v90` /
+`reference-traces-v60`, while /data holds v89. The v90 changes are not in the kit I can read. Results
+did not change between the two except `orders-factory`, which now gets past `NewUnitScript` only because
+of item 13.
+
+## 15. What the module does meanwhile
+
+The module follows the v89 spec for everything else (SimRealloc in `SetCob`, the five sim events through
+`RecordSimEvent`, the drop operation through `map.CanPlaceUnitFootprint`, `UpdateObjectState` on the unit
+record, TURN's unsigned rotation) and equals the four recordings in my own replayer
+(`tools/replay.js`, which builds the script table in the module's memory the way the spec says). Pointer
+fields of the table are read as plain linear addresses.
