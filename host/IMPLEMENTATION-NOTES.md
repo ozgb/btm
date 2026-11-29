@@ -163,4 +163,4 @@ polygon rows made `wrapping_*`; a build with `-C overflow-checks=on` ran 1500 ex
 Not done: 5 (per-item time bounds: clipping the line walk to the target would change the Bresenham start and so the pixels;
 left to M3), 6 (build from `host/` as `.cargo/config.toml` needs; checked with readelf), 7 (polygon keeps the clip to the
 target as well as the area; differs only for areas spilling past the plane), 9 (dead code kept, harmless).
-Verdicts: (pending, see below)
+Verdicts: req1 (commit f5fc652): `raster` equal on 14 vectors; `raster-made` equal on all 15 (model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon); other groups failed (no output), as expected.
