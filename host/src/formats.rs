@@ -61,7 +61,7 @@ impl Gaf {
             let looping = *data.get(eo + 2)?;
             let nm = data.get(eo + 8..eo + 40)?;
             let n = nm.iter().position(|&c| c == 0).unwrap_or(32);
-            let name = String::from_utf8_lossy(&nm[..n]).to_string();
+            let name = crate::raster::name_str(&nm[..n]);
             total += nframes;
             if total > (1 << 22) {
                 return None;
@@ -231,7 +231,7 @@ impl Model {
             } else {
                 let s = d.get(name_off..)?;
                 let n = s.iter().position(|&c| c == 0)?;
-                String::from_utf8_lossy(&s[..n]).to_string()
+                crate::raster::name_str(&s[..n])
             };
             let mut verts = Vec::new();
             for i in 0..nv.max(0) as usize {
@@ -259,7 +259,7 @@ impl Model {
                 } else {
                     let s = d.get(to..)?;
                     let n = s.iter().position(|&c| c == 0)?;
-                    Some(String::from_utf8_lossy(&s[..n]).to_string())
+                    Some(crate::raster::name_str(&s[..n]))
                 };
                 prims.push(Prim { colour, idx, tex });
             }
