@@ -174,3 +174,4 @@ All 20 vectors equal locally; `raster` fake-content check output is identical be
 Spec: no unclear place found.
 
 ### Verdicts (ninth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (the 15 earlier plus dither-wide, model-archive-order, model-noz-lit-rows, model-noz-structure-hv, wrap-polygon-outside); other groups failed (no output), as expected.
