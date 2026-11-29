@@ -361,7 +361,8 @@ most one unit it hit) and does this:
    position, then an explosion effect (below) at the position with the weapon's `splash`, index 0 and
    a last argument of 1. Otherwise: `SIM_EVENT_SOUND_AT` with `soundHit` and the position; then, when
    the weapon has `endSmoke` set, `SIM_EVENT_WHITE_SMOKE` with the position and list 9, else an
-   explosion effect at the position with `explosionSeq`, index 0 and a last argument of 0.
+   explosion effect at the position with `explosionSeq`, index 0 and a last argument of *hostile*
+   (so a unit hit over water adds no smoke).
 6. With *p* = the projectile's `owner` byte: when `Game.players[p]` is active and of type 3 the
    detonation deals no damage (the machine that owns the unit does). Otherwise, when the weapon's
    `areaOfEffect` is at most 16 and a unit was hit, the weapon's damage is applied to that unit with
@@ -390,8 +391,8 @@ For each cell, in *z* then *x* order, for the cell's `unit` and then its `unit2`
 - A unit already in the list, or the weapon's attacker, is skipped; when the list is full the unit is
   skipped too.
 - The distance is the length of the gap between the centre and the unit's box (`unit.pos` plus the
-  definition's `modelMin` and `modelMax` on each axis, 0 inside it), as the low 16 bits of the
-  truncated length, read as a signed 16-bit value. When it is below the radius, the weapon's damage is
+  definition's `modelMin` and `modelMax` on each axis, 0 inside it), as its whole part (the truncated
+  length shifted right 16), read as a signed 16-bit value. When it is below the radius, the weapon's damage is
   applied with a scale of 1 when the distance is 0, else of `(1 − edgeDamage) × t² + edgeDamage` with
   *t* = the distance ÷ radius − 1; and the amount is added to the friendly total when the weapon's owner
   equals the unit's `playerIndex`, else to the enemy total.
@@ -632,9 +633,9 @@ adds is not stepped by that pass. Each entry *p*, with *type* = its weapon and i
 At the end the table is compacted. A projectile that explodes, ends or leaves the table during the walk
 is still stepped at its index; the count is not re-read.
 
-**A projectile's aim point**: with `cruise` set, the low 16 bits of the truncated length of
-(*p*.position − *p*.target), read as signed, above 0x400 set `p.start` to `p.target` with its whole *y*
-0x2bc and return `p.start`; otherwise a
+**A projectile's aim point**: with `cruise` set, the whole part of the truncated length of
+(*p*.position − *p*.target), read as signed, above 0x400 sets `p.start` to `p.target` with its whole *y*
+0x2bc and returns `p.start`; otherwise a
 `cruise` weapon sets `p.start` to `p.target` with its *y* `max(map.GetGroundHeight(target),
 Game.seaLevel) << 16` and returns it. Without `cruise`: a non-null `interceptedProjectile`'s position is
 returned; else the target unit's position when the target unit is alive (its `alive` bit set); else
