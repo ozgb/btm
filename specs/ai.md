@@ -87,6 +87,7 @@ In full:
 | `services.SimAlloc` | `[int] -> linear` | each allocation |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | each allocation of a squad table |
 | `services.SimFree` | `[linear] -> void` | the old storage of a growing vector |
+| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the build-queue sound event |
 | `services.Emit` | `[linear, int] -> void` | each effect and targeting intent |
 
 A recording carries the scheduler's own names for some of these calls: `services.SchedPublish` is `services.Emit`
@@ -95,9 +96,9 @@ A recording carries the scheduler's own names for some of these calls: `services
 `services.ScheduleMapCanBuildAt` is `map.CanBuildAt` and `services.ScheduleMapCanPlaceUnitFootprint` is
 `map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
 
-- Fuel: the metering rule is version 1 (ABI section 11). The reference's manifest entry is `blocked`, and the
-  kit's entry sets neither `fuel_budget` nor `size_budget`; a module cannot be built against it until the engine
-  sets both (section 8).
+- Fuel: the metering rule is version 1 (ABI section 11). The kit's manifest entry is `blocked`, so it has neither
+  `fuel_budget` nor `size_budget`, and the gate judges the module on its recordings alone, with no fuel or size
+  budget (section 8).
 
 ### Arguments outside the block
 
@@ -119,7 +120,7 @@ A recording carries the scheduler's own names for some of these calls: `services
 `SIM_EVENT_BUILD_QUEUE_SOUND`: recorded when the build timer queues a build at a factory, once per unit type
 queued. Its arguments, flags and phase are `docs/sim-events.md`, and its terms are that page's Terms section
 (`docs/sim-events.md`, Terms). The module records it through `services.RecordSimEvent`, which the kit's manifest
-entry does not list (section 8).
+entry lists.
 
 ### Effects and intents
 
@@ -1024,24 +1025,21 @@ freeing the one before.
 **Not in any recording:** `DumpPlayerAI`, `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
 `ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; the `FreeSquads`,
 `FreeSquadManager` and `DestroyPlayerAI` calls (their scenarios never shut down inside the recording window);
-REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`; a `SquadScoutTimer` with five or more
+REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`; the build-queue sound event
+(`services.RecordSimEvent`); a `SquadScoutTimer` with five or more
 units and one with no enemy; an `EscortTimer` with both squads non-empty; an `AssaultTimer` that sends its
 squad; and a `SpatialTimer` that turns its probe, sees it and sends orders. Only the scenario traces check
 these.
 
 ## 8. Kit version
 
-Kit `interfaces-v66` and `reference-traces-v55`, the versions the gate judges against. Interface `ai` 6.1. The
+Kit `interfaces-v85` and `reference-traces-v58`, the versions the gate judges against. Interface `ai` 6.1. The
 imports are against `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9 and
 `services` 4.
 
-The reference's manifest entry is `blocked` (its vectors, its file output and its console parser do not build
-to WebAssembly), so the kit's entry has no `blocked` line, no `fuel_budget` and no `size_budget`: a module
-built against this kit has no fuel or size budget to meet, and the engine has to set both. Four gaps are left,
-and the spec works around each:
+The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the native default for
+every slot of it. The gate judges a module of the entry on its recordings, with no fuel or size budget
+(`docs/module-abi.md`, sections 4.2 and 15). Two gaps are left, and the spec works around each:
 
-- the kit's entry lacks the `services.RecordSimEvent` import the recorded build-queue sound needs (the replay
-  schema lists the service; the entry does not);
 - `DumpPlayerAI` has no import that writes a file, so a module cannot produce its report;
-- `AI_RELOAD_PROFILES` has no way to call `LoadProfiles`, so a module cannot reload the profile files;
-- the fuel and size budgets are unset, above.
+- `AI_RELOAD_PROFILES` has no way to call `LoadProfiles`, so a module cannot reload the profile files.
