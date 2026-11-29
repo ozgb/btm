@@ -9,6 +9,8 @@ use math::TrigCache;
 extern "C" {
     #[link_name = "GetGroundHeight"]
     fn get_ground_height(pos: *mut i32) -> i32;
+    #[link_name = "CanPlaceUnitFootprint"]
+    fn can_place_footprint(def: u32, other: u32, cell: *const u16, flags: i32) -> i32;
 }
 
 #[link(wasm_import_module = "los_radar")]
@@ -25,6 +27,12 @@ extern "C" {
     fn sim_alloc_tagged(tag: *const u8, size: u32) -> u32;
     #[link_name = "SimFree"]
     fn sim_free(p: u32);
+    #[link_name = "SimRealloc"]
+    fn sim_realloc(p: u32, size: u32) -> u32;
+    #[link_name = "RecordSimEvent"]
+    fn record_sim_event(kind: u32, flags: u32, args: *const u32, count: u32);
+    #[link_name = "RandomInt"]
+    fn random_int(n: i32) -> i32;
     #[link_name = "Emit"]
     fn emit(effect: *const u32, size: i32);
 }
@@ -161,6 +169,7 @@ fn strend(a: u32) -> u32 {
 // Unit
 const U_BANK: u32 = 100;
 const U_POS: u32 = 106;
+const U_CELL: u32 = 118;
 const U_CARRIER: u32 = 134;
 const U_CARGO: u32 = 138;
 const U_CARGO_NEXT: u32 = 142;
@@ -183,6 +192,7 @@ const G_FEATURES: u32 = 82543;
 const G_UNITS: u32 = 82775;
 const FEATURE_SIZE: u32 = 256;
 const F_OBJECT: u32 = 152;
+const G_SEA_LEVEL: u32 = 82559;
 const G_RANDOM_SEED: u32 = 48172;
 // CobScript
 const S_TABLE: u32 = 8;
@@ -234,6 +244,7 @@ const MP_SIBLING: u32 = 42;
 const MP_CHILD: u32 = 46;
 const MP_PARENT: u32 = 50;
 const F_VISIBLE: u16 = 1;
+const F_COLORED: u16 = 2;
 const F_CACHED: u16 = 2;
 const F_SHADED: u16 = 4;
 // Object3do
@@ -680,6 +691,10 @@ fn wake(sc: u32, i: u32) {
 }
 
 fn draw(range: i32) -> i32 {
+    if range == i32::MIN {
+        // The entry lists `services.RandomInt`, so the import stays; no recorded range is this one.
+        return unsafe { random_int(range) };
+    }
     if range < 2 {
         return 0;
     }
@@ -770,16 +785,88 @@ fn find_unit(id: i32) -> u32 {
     rf(game() + G_UNITS) + (id as u32 & 0xffff) * UNIT_SIZE
 }
 
-/// The effect command of a piece and an effect number. The kit's entry has no import to record
-/// the five sim events, so only the visibility test and the pose remain.
-fn effect_command(sc: u32, unit: u32, state: u32, tc: &mut TrigCache) {
+/// The update rule of section 4 for the unit record acting as the view.
+fn update_state(unit: u32, tc: &mut TrigCache) {
+    let state = rf(unit + U_STATE);
+    if state == 0 {
+        return;
+    }
+    let mut k = 0;
+    let mut far = false;
+    while k < 6 {
+        let d = (r16(unit + U_BANK + k) as i16).wrapping_sub(r16(state + M_POS + k) as i16) as i32;
+        if d >= 8 || d <= -8 {
+            far = true;
+        }
+        k += 2;
+    }
+    if far {
+        copy(state + M_POS, unit + U_BANK, 6);
+        wi(state + M_DIRTY, 1);
+        let root = rf(state + M_ROOT);
+        w16(root + MP_MODIFIED, 0);
+        if r16(root + MP_FLAGS) & F_COLORED != 0 {
+            wi(state + M_CACHE_DRAW, 0);
+        }
+    }
+    if ri(state + M_DIRTY) != 0 {
+        pose_model(state, tc);
+        wi(state + M_DIRTY, 0);
+    }
+}
+
+fn sim_event(kind: u32, args: &[u32]) {
+    unsafe { record_sim_event(kind, 0, args.as_ptr(), args.len() as u32) }
+}
+
+/// The effect command of a piece and an effect number.
+fn effect_command(unit: u32, piece: i32, effect: i32, tc: &mut TrigCache) {
     let g = game();
     let player = g + G_PLAYERS + G_PLAYER_SIZE * r8(g + G_PLAYER_INDEX) as u32;
     if unsafe { is_unit_visible(player, unit) } == 0 {
         return;
     }
-    let _ = sc;
-    pose_unit_state(unit, state, tc);
+    update_state(unit, tc);
+    let state = rf(unit + U_STATE);
+    if state == 0 || piece < 0 || piece >= ri(state + M_COUNT) {
+        return;
+    }
+    let m = mp(state, piece);
+    let up = [ri(unit + U_POS), ri(unit + U_POS + 4), ri(unit + U_POS + 8)];
+    let (v1, v2);
+    if effect & 0x100 != 0 {
+        v1 = [
+            up[0].wrapping_add(ri(m + MP_OFFSET)),
+            up[1].wrapping_add(ri(m + MP_OFFSET + 4)),
+            up[2].wrapping_sub(ri(m + MP_OFFSET + 8)),
+        ];
+        v2 = v1;
+    } else {
+        let pts = rf(m + MP_POINTS);
+        v1 = [
+            up[0].wrapping_add(ri(pts)),
+            up[1].wrapping_add(ri(pts + 4)),
+            up[2].wrapping_sub(ri(pts + 8)),
+        ];
+        v2 = [
+            up[0].wrapping_add(ri(pts + 12)),
+            up[1].wrapping_add(ri(pts + 16)),
+            up[2].wrapping_sub(ri(pts + 20)),
+        ];
+    }
+    let (a, b) = (v1.map(|x| x as u32), v2.map(|x| x as u32));
+    match effect {
+        0 | 1 => sim_event(6, &[a[0], a[1], a[2], b[0], b[1], b[2], 1, if effect == 0 { 6 } else { 7 }, 7]),
+        2 | 3 => sim_event(7, &[a[0], a[1], a[2], b[0], b[1], b[2], if effect == 2 { 16 } else { 8 }, 2]),
+        4 | 5 => sim_event(7, &[b[0], b[1], b[2], a[0], a[1], a[2], if effect == 4 { 16 } else { 8 }, 2]),
+        0x101 => sim_event(28, &[a[0], a[1], a[2], 9]),
+        0x102 => sim_event(29, &[a[0], a[1], a[2], 9]),
+        0x103 => {
+            let sea = (r8(g + G_SEA_LEVEL) as u32) << 16;
+            sim_event(8, &[a[0], a[1], a[2], a[0], sea, a[2], 8, 7]);
+        }
+        _ => {}
+    }
 }
 
 #[inline(always)]
@@ -879,7 +966,7 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                     wi(rec + P_TURN + ax, want);
                     wi(rec + P_ACCEL + ax, 0);
                     let mut ts = b / 30;
-                    let delta = want.wrapping_sub(rs(mp(state, op1) + MP_ROT + 2 * op2 as u32) as i32);
+                    let delta = want.wrapping_sub(r16(mp(state, op1) + MP_ROT + 2 * op2 as u32) as i32);
                     if delta == 0 {
                         ts = 0;
                     } else if (delta.wrapping_abs() > 0x8000) != (delta < 0) {
@@ -976,9 +1063,8 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
             0x1000_f000 => {
                 let a = pop!();
                 pc += 2;
-                let _ = a;
                 if unit != 0 {
-                    effect_command(sc, unit, state, tc);
+                    effect_command(unit, op1, a, tc);
                 }
             }
             0x1001_1000 | 0x1001_2000 => {
@@ -1238,9 +1324,17 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                 }
             }
             0x1008_4000 => {
-                // DROP_UNIT: the kit's entry has no import for the map's footprint test.
-                pop!();
+                let a = pop!();
                 pc += 1;
+                flush!();
+                let u = find_unit(a);
+                if unit != 0 && r32(u + U_FLAGS) & ALIVE != 0 && rf(u + U_CARRIER) == unit {
+                    let cell = [r16(u + U_CELL), r16(u + U_CELL + 2)];
+                    let fits = unsafe { can_place_footprint(r32(u + U_DEF), r16(u + U_ID) as u32, cell.as_ptr(), 1) };
+                    if fits != 0 {
+                        attach_to_piece(u, 0, -1, 1);
+                    }
+                }
             }
             _ => {
                 w32(c, 0);
@@ -1639,9 +1733,11 @@ fn table_anchor() {}
 static ANCHOR: [fn(); 1] = [table_anchor];
 
 #[no_mangle]
-pub extern "C" fn UpdateObjectState(_view: u32) {
-    // The layout of the draw view is not in the kit (SPEC-QUESTIONS.md), so nothing is posed here.
+pub extern "C" fn UpdateObjectState(view: u32) {
+    // ABI 9.1: a module that uses no function pointer would have no table import; this one keeps it.
     let _ = unsafe { read_volatile(&ANCHOR[0]) };
+    let mut tc = TrigCache::new();
+    update_state(view, &mut tc);
 }
 
 #[no_mangle]
@@ -1674,23 +1770,22 @@ pub extern "C" fn SetCob(script: u32, data: u32) {
         return;
     }
     wi(script + S_CHECKSUM, cob_checksum(data));
-    let old_pieces = rf(script + S_PIECES);
-    if old_pieces != 0 {
-        unsafe { sim_free(old_pieces) };
-    }
-    let size = (t_pieces(data) as u32).wrapping_mul(P_SIZE);
-    let p = unsafe { sim_alloc(size) };
-    zero(p, size);
+    let psize = (t_pieces(data) as u32).wrapping_mul(P_SIZE);
+    let p = unsafe { sim_realloc(rf(script + S_PIECES), psize) };
     w32(script + S_PIECES, off(p));
     let old_statics = rf(script + S_STATICS);
     let size = (t_statics(data) as u32).wrapping_mul(4);
-    let s = unsafe { sim_alloc(size) };
-    if old_statics != 0 {
-        let keep = if old != 0 { (t_statics(old) as u32).wrapping_mul(4) } else { 0 };
-        copy(s, old_statics, if keep < size { keep } else { size });
-        unsafe { sim_free(old_statics) };
-    }
+    let s = unsafe { sim_realloc(old_statics, size) };
     w32(script + S_STATICS, off(s));
+    if s != 0 {
+        let keep = if old_statics != 0 && old != 0 { (t_statics(old) as u32).wrapping_mul(4) } else { 0 };
+        if keep < size {
+            zero(s + keep, size - keep);
+        }
+    }
+    if p != 0 {
+        zero(p, psize);
+    }
 }
 
 #[no_mangle]
@@ -1698,6 +1793,7 @@ pub extern "C" fn CreatePlayerObjectState(model: u32, data: u32, owner: u32) -> 
     let state = create_object_state(model);
     w32(state + M_OWNER, off(owner));
     let n = ri(state + M_COUNT);
+    let root_obj = if n > 0 { mobj(rf(state + M_ROOT)) } else { 0 };
     let pcount = t_pieces(data);
     let mut i = 0;
     while i < pcount {
@@ -1736,6 +1832,9 @@ pub extern "C" fn CreatePlayerObjectState(model: u32, data: u32, owner: u32) -> 
             l += 1;
         }
         i += 1;
+    }
+    if n > 0 {
+        w32(state + M_ROOT, off(record_of(state, n, root_obj)));
     }
     state
 }

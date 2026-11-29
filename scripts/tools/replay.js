@@ -335,6 +335,19 @@ const imports = {
       unnamed.push({ addr: a, size: n });
       return a;
     },
+    SimRealloc: (p, n) => {
+      const a = alloc(n);
+      if (p) u8().copyWithin(a, p, p + n);
+      callLog.push(['SimRealloc', p, n]);
+      unnamed.push({ addr: a, size: n });
+      return a;
+    },
+    RecordSimEvent: (kind, flags, p, n) => {
+      const words = [];
+      for (let i = 0; i < n; i++) words.push(rd32(p + 4 * i));
+      callLog.push(['RecordSimEvent', kind, words]);
+    },
+    RandomInt: (n) => 0,
     SimFree: (p) => { callLog.push(['SimFree', p]); },
     Emit: (p, n) => {
       const words = [];
@@ -342,7 +355,7 @@ const imports = {
       callLog.push(['Emit', n, words]);
     },
   },
-  map: { GetGroundHeight: (p) => 0 },
+  map: { GetGroundHeight: (p) => 0, CanPlaceUnitFootprint: () => 1 },
   los_radar: { IsUnitVisibleToPlayer: (a, b) => 1 },
 };
 let callLog = [];
@@ -471,7 +484,7 @@ function runCall(c, idx) {
   }
   // imports
   const expectedImports = I.map((s) => s.split(' ')[0]);
-  const gotImports = callLog.filter((x) => x[0] !== 'Emit');
+  const gotImports = callLog.filter((x) => x[0] !== 'Emit' && x[0] !== 'RecordSimEvent');
   const publishes = callLog.filter((x) => x[0] === 'Emit');
   const wantPub = I.filter((s) => s.startsWith('services.SchedPublish'));
   const wantAlloc = I.filter((s) => !s.startsWith('services.SchedPublish'));
@@ -481,6 +494,11 @@ function runCall(c, idx) {
       const g = gotImports[k];
       const m = /^services\.(\w+)(?: "(.*)")? ?(\d+)?/.exec(s);
       if (m[1] !== g[0]) errs.push(`import ${k}: want ${m[1]} got ${g[0]}`);
+      else if (m[1] === 'SimRealloc') {
+        const mr = /^services\.SimRealloc (\S+) (\d+)/.exec(s);
+        if (+mr[2] !== g[2]) errs.push(`SimRealloc size ${mr[2]} vs ${g[2]}`);
+        if ((mr[1] === 'null') !== (g[1] === 0)) errs.push(`SimRealloc old ${mr[1]} vs ${g[1]}`);
+      }
       else if (m[1] === 'SimAlloc' && +m[3] !== g[1]) errs.push(`SimAlloc size ${m[3]} vs ${g[1]}`);
       else if (m[1] === 'SimAllocTagged' && (m[2] !== g[1] || +m[3] !== g[2])) errs.push(`SimAllocTagged ${s} vs ${g}`);
       // name the results
@@ -492,7 +510,7 @@ function runCall(c, idx) {
   {
     let ui = 0;
     for (const s of wantAlloc) {
-      if (/^services\.SimAlloc/.test(s)) {
+      if (/^services\.Sim(Alloc|Realloc)/.test(s)) {
         const mm = / = (\S+)$/.exec(s);
         const u = unnamed[ui++];
         if (mm && u && /^[A-Z]\w+#\d+$/.test(mm[1]) && !names.has(mm[1])) names.set(mm[1], { addr: u.addr, size: u.size });
