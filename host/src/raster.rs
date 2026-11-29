@@ -1,0 +1,575 @@
+//! Targets, the 2D drawing rules, pictures, text and terrain.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::formats::{Font, Gaf, Model, Picture, Tnt};
+use crate::tables::Tables;
+use crate::vfs::Vfs;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Clip {
+    pub l: i32,
+    pub t: i32,
+    pub r: i32, // inclusive
+    pub b: i32, // inclusive
+}
+
+pub struct Target {
+    pub w: i32,
+    pub h: i32,
+    pub pix: Vec<u8>,
+    /// Extent of the one `pixels` item that wrote the target from 0,0.
+    pub ext: Option<(i32, i32)>,
+}
+
+impl Target {
+    pub fn new(w: i32, h: i32) -> Target {
+        Target { w, h, pix: vec![0u8; (w * h) as usize], ext: None }
+    }
+    #[inline]
+    pub fn set(&mut self, x: i32, y: i32, c: u8) {
+        if x >= 0 && y >= 0 && x < self.w && y < self.h {
+            self.pix[(y * self.w + x) as usize] = c;
+        }
+    }
+    #[inline]
+    pub fn get(&self, x: i32, y: i32) -> u8 {
+        if x >= 0 && y >= 0 && x < self.w && y < self.h {
+            self.pix[(y * self.w + x) as usize]
+        } else {
+            0
+        }
+    }
+}
+
+// ---------------------------------------------------------------- lines
+
+pub fn clip_line(ax: i32, ay: i32, bx: i32, by: i32, c: &Clip) -> Option<(i32, i32, i32, i32)> {
+    let to_right = ax <= bx;
+    let down = ay <= by;
+    let dx = bx.wrapping_sub(ax);
+    let dy = by.wrapping_sub(ay);
+    let (mut x0, mut y0, mut x1, mut y1) = (ax, ay, bx, by);
+    let mul = |a: i32, b: i32| a.wrapping_mul(b);
+    if x0 < c.l {
+        if !to_right || dx == 0 {
+            return None;
+        }
+        y0 = y0.wrapping_add(mul(c.l - x0, dy).wrapping_div(dx));
+        x0 = c.l;
+    }
+    if y0 < c.t {
+        if !down || dy == 0 {
+            return None;
+        }
+        x0 = x0.wrapping_add(mul(c.t - y0, dx).wrapping_div(dy));
+        y0 = c.t;
+    }
+    if x0 > c.r {
+        if to_right || dx == 0 {
+            return None;
+        }
+        y0 = y0.wrapping_add(mul(c.r - x0, dy).wrapping_div(dx));
+        x0 = c.r;
+    }
+    if y0 > c.b {
+        if down || dy == 0 {
+            return None;
+        }
+        x0 = x0.wrapping_add(mul(c.b - y0, dx).wrapping_div(dy));
+        y0 = c.b;
+    }
+    if x1 < c.l {
+        if to_right || dx == 0 {
+            return None;
+        }
+        y1 = y1.wrapping_add(mul(c.l - x1, dy).wrapping_div(dx));
+        x1 = c.l;
+    }
+    if y1 < c.t {
+        if down || dy == 0 {
+            return None;
+        }
+        x1 = x1.wrapping_add(mul(c.t - y1, dx).wrapping_div(dy));
+        y1 = c.t;
+    }
+    if x1 > c.r {
+        if !to_right || dx == 0 {
+            return None;
+        }
+        y1 = y1.wrapping_add(mul(c.r - x1, dy).wrapping_div(dx));
+        x1 = c.r;
+    }
+    if y1 > c.b {
+        if !down || dy == 0 {
+            return None;
+        }
+        x1 = x1.wrapping_add(mul(c.b - y1, dx).wrapping_div(dy));
+        y1 = c.b;
+    }
+    // an end still outside the clip is not defined: draw nothing
+    for &(x, y) in &[(x0, y0), (x1, y1)] {
+        if x < c.l || x > c.r || y < c.t || y > c.b {
+            return None;
+        }
+    }
+    Some((x0, y0, x1, y1))
+}
+
+pub fn draw_line<F: FnMut(&mut Target, i32, i32)>(t: &mut Target, c: &Clip, ax: i32, ay: i32, bx: i32, by: i32, mut f: F) {
+    let (x0, y0, x1, y1) = match clip_line(ax, ay, bx, by, c) {
+        Some(v) => v,
+        None => return,
+    };
+    let (ax, ay, bx, by) = if x0 > x1 { (x1, y1, x0, y0) } else { (x0, y0, x1, y1) };
+    let dx = bx - ax;
+    let dy = by - ay;
+    if dx == 0 {
+        for y in ay.min(by)..=ay.max(by) {
+            f(t, ax, y);
+        }
+    } else if dy == 0 {
+        for x in ax..=bx {
+            f(t, x, ay);
+        }
+    } else {
+        let sy = if dy > 0 { 1 } else { -1 };
+        let m = dy.abs();
+        let (mut x, mut y) = (ax, ay);
+        if m <= dx {
+            let mut e = 2 * m - dx;
+            for _ in 0..=dx {
+                f(t, x, y);
+                x += 1;
+                if e < 0 {
+                    e += 2 * m;
+                } else {
+                    e += 2 * m - 2 * dx;
+                    y += sy;
+                }
+            }
+        } else {
+            let mut e = 2 * dx - m;
+            for _ in 0..=m {
+                f(t, x, y);
+                y += sy;
+                if e < 0 {
+                    e += 2 * dx;
+                } else {
+                    e += 2 * dx - 2 * m;
+                    x += 1;
+                }
+            }
+        }
+    }
+}
+
+pub fn sin_table() -> Vec<i32> {
+    (0..512).map(|k| (8192.0 * (2.0 * std::f64::consts::PI * k as f64 / 512.0).sin()).round() as i32).collect()
+}
+
+pub fn circ_sin(st: &[i32], angle: i32, scale: i32) -> i32 {
+    ((st[(((angle.wrapping_add(32)) >> 7) & 511) as usize] as i64 * scale as i64 + 4096) >> 13) as i32
+}
+pub fn circ_cos(st: &[i32], angle: i32, scale: i32) -> i32 {
+    ((st[(((angle.wrapping_add(16416)) >> 7) & 511) as usize] as i64 * scale as i64 + 4096) >> 13) as i32
+}
+
+// ---------------------------------------------------------------- polygon scan conversion
+
+#[derive(Clone, Copy)]
+pub struct EV {
+    pub x: i32,
+    pub y: i32,
+    pub a: [i32; 4],
+}
+
+#[derive(Clone, Copy)]
+struct Side {
+    x: i32,
+    a: [i32; 4],
+    ok: bool,
+}
+
+const NOSIDE: Side = Side { x: 0, a: [0; 4], ok: false };
+
+fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, rows: &mut [Side]) {
+    let n = v.len();
+    let mut i = imin;
+    while i != imax {
+        let j = ((i as isize + step).rem_euclid(n as isize)) as usize;
+        let (p, q) = (&v[i], &v[j]);
+        if p.y < q.y {
+            let dy = q.y - p.y;
+            let dx = (q.x.wrapping_sub(p.x).wrapping_shl(16)).wrapping_div(dy);
+            let mut da = [0i32; 4];
+            for k in 0..4 {
+                da[k] = (q.a[k].wrapping_shl(16).wrapping_sub(p.a[k].wrapping_shl(16))).wrapping_div(dy);
+            }
+            let r0 = p.y.max(ys);
+            let r1 = q.y.min(ye);
+            for r in r0..r1 {
+                let k = r - p.y;
+                let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
+                let mut a = [0i32; 4];
+                for m in 0..4 {
+                    a[m] = p.a[m].wrapping_shl(16).wrapping_add(k.wrapping_mul(da[m]));
+                }
+                rows[(r - ys) as usize] = Side { x, a, ok: true };
+            }
+        }
+        i = j;
+    }
+}
+
+/// Fill the rows of a convex polygon; `f(x, y, attrs)` is called for each pixel (attributes interpolated, 16.16).
+pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, mut f: F) {
+    if v.len() < 2 {
+        return;
+    }
+    let mut ymin = v[0].y;
+    let mut ymax = v[0].y;
+    let mut xmin = v[0].x;
+    let mut xmax = v[0].x;
+    let mut imin = 0;
+    let mut imax = 0;
+    for (i, p) in v.iter().enumerate() {
+        if p.y < ymin {
+            ymin = p.y;
+            imin = i;
+        }
+        if p.y > ymax {
+            ymax = p.y;
+            imax = i;
+        }
+        xmin = xmin.min(p.x);
+        xmax = xmax.max(p.x);
+    }
+    if xmax < c.l || xmin > c.r || ymax < c.t || ymin > c.b {
+        return;
+    }
+    let ys = ymin.max(c.t);
+    let ye = ymax.min(c.b);
+    if ys >= ye {
+        return;
+    }
+    let nrows = (ye - ys) as usize;
+    let mut left = vec![NOSIDE; nrows];
+    let mut right = vec![NOSIDE; nrows];
+    walk_side(v, imin, imax, -1, ys, ye, &mut left);
+    walk_side(v, imin, imax, 1, ys, ye, &mut right);
+    for r in 0..nrows {
+        let (l, rr) = (left[r], right[r]);
+        if !l.ok || !rr.ok {
+            continue;
+        }
+        let n0 = rr.x.wrapping_sub(l.x);
+        if n0 <= 0 {
+            continue;
+        }
+        let mut step = [0i32; 4];
+        for k in 0..4 {
+            step[k] = rr.a[k].wrapping_sub(l.a[k]).wrapping_div(n0);
+        }
+        let mut start = l.a;
+        let mut lx = l.x;
+        if lx < c.l {
+            let m = c.l - lx;
+            for k in 0..4 {
+                start[k] = start[k].wrapping_add(step[k].wrapping_mul(m));
+            }
+            lx = c.l;
+        }
+        let rx = rr.x.min(c.r);
+        let y = ys + r as i32;
+        let mut cur = start;
+        let mut x = lx;
+        while x < rx {
+            f(x, y, &cur);
+            for k in 0..4 {
+                cur[k] = cur[k].wrapping_add(step[k]);
+            }
+            x += 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the renderer
+
+pub struct Kept {
+    pub w: i32,
+    pub h: i32,
+    pub xo: i32,
+    pub yo: i32,
+    pub color: Vec<u8>,
+    pub depth: Vec<u8>,
+    pub shadow: Option<Shadow>,
+}
+
+pub struct Shadow {
+    pub w: i32,
+    pub h: i32,
+    pub xo: i32,
+    pub yo: i32,
+    pub color: Vec<u8>,
+}
+
+#[cfg(feature = "testhooks")]
+fn fake_seed() -> Option<u64> {
+    std::env::var("RASTER_FAKE").ok().and_then(|s| s.parse().ok())
+}
+#[cfg(not(feature = "testhooks"))]
+fn fake_seed() -> Option<u64> {
+    None
+}
+
+pub struct Renderer {
+    pub tab: Rc<Tables>,
+    pub cur_map: Option<String>,
+    pub vfs: Vfs,
+    pub targets: HashMap<String, Target>,
+    pub pics: HashMap<String, Rc<Picture>>,
+    pub gafs: HashMap<String, Option<Rc<Gaf>>>,
+    pub gaf_pics: HashMap<String, Option<Rc<Picture>>>,
+    pub fonts: HashMap<String, Option<Rc<Font>>>,
+    pub maps: HashMap<String, Option<Rc<Tnt>>>,
+    pub models: HashMap<String, Option<Rc<Model>>>,
+    pub tex_index: Option<HashMap<String, (String, usize)>>,
+    pub kept: HashMap<String, Kept>,
+    pub sin_t: Vec<i32>,
+    pub fake: Option<u64>,
+    pub clock: u64,
+    pub tick: i32,
+    pub sea_level: i32,
+    pub anim: HashMap<(String, usize), AnimState>,
+}
+
+#[derive(Clone)]
+pub struct AnimState {
+    pub at: u64,
+    pub frame: usize,
+    pub left: u16,
+    pub ended: bool,
+}
+
+pub fn decode_name(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let h = |c: u8| -> Option<u8> {
+                match c {
+                    b'0'..=b'9' => Some(c - b'0'),
+                    b'a'..=b'f' => Some(c - b'a' + 10),
+                    b'A'..=b'F' => Some(c - b'A' + 10),
+                    _ => None,
+                }
+            };
+            if let (Some(x), Some(y)) = (h(b[i + 1]), h(b[i + 2])) {
+                out.push(x * 16 + y);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+pub fn pnum(s: &str) -> i32 {
+    s.parse::<i64>().map(|v| v as i32).unwrap_or(0)
+}
+
+impl Renderer {
+    pub fn new(vfs: Vfs, tab: Tables) -> Renderer {
+        let mut targets = HashMap::new();
+        targets.insert("screen".to_string(), Target::new(640, 480));
+        Renderer {
+            tab: Rc::new(tab),
+            cur_map: None,
+            vfs,
+            targets,
+            pics: HashMap::new(),
+            gafs: HashMap::new(),
+            gaf_pics: HashMap::new(),
+            fonts: HashMap::new(),
+            maps: HashMap::new(),
+            models: HashMap::new(),
+            tex_index: None,
+            kept: HashMap::new(),
+            sin_t: sin_table(),
+            fake: fake_seed(),
+            clock: 0,
+            tick: 0,
+            sea_level: 0,
+            anim: HashMap::new(),
+        }
+    }
+
+    #[cfg(feature = "testhooks")]
+    pub fn rnd(&mut self) -> u8 {
+        let s = self.fake.get_or_insert(1);
+        *s ^= *s << 13;
+        *s ^= *s >> 7;
+        *s ^= *s << 17;
+        (*s >> 24) as u8
+    }
+
+    /// Run `f` on the target `tname`, taken out of the map; it is put back also when `f` panics.
+    pub fn with_target<F: FnOnce(&mut Renderer, &mut Target)>(&mut self, tname: &str, f: F) {
+        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut t)));
+        self.targets.insert(tname.to_string(), t);
+        if let Err(e) = res {
+            std::panic::resume_unwind(e);
+        }
+    }
+
+    #[cfg(not(feature = "testhooks"))]
+    pub fn fake_fill(&mut self, _tname: &str, _x0: i32, _y0: i32, _x1: i32, _y1: i32) {}
+
+    /// Unknown content (a file the host could not read): only used by the tests that make the data up.
+    #[cfg(feature = "testhooks")]
+    pub fn fake_fill(&mut self, tname: &str, x0: i32, y0: i32, x1: i32, y1: i32) {
+        if self.fake.is_none() {
+            return;
+        }
+        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        for y in y0.max(0)..y1.min(t.h) {
+            for x in x0.max(0)..x1.min(t.w) {
+                let v = self.rnd();
+                t.pix[(y * t.w + x) as usize] = v;
+            }
+        }
+        self.targets.insert(tname.to_string(), t);
+    }
+
+    pub fn gaf(&mut self, file: &str) -> Option<Rc<Gaf>> {
+        if let Some(g) = self.gafs.get(file) {
+            return g.clone();
+        }
+        let g = self.vfs.read(file).and_then(Gaf::parse).map(Rc::new);
+        self.gafs.insert(file.to_string(), g.clone());
+        g
+    }
+
+    /// A GAF frame by file, entry and frame, with the offsets of the name when given.
+    pub fn gaf_frame(&mut self, file: &str, entry: &str, frame: usize, offs: Option<(i32, i32)>) -> Option<Rc<Picture>> {
+        let key = format!("{}\u{1}{}\u{1}{}\u{1}{:?}", file, entry, frame, offs);
+        if let Some(p) = self.gaf_pics.get(&key) {
+            return p.clone();
+        }
+        let r = (|| {
+            let g = self.gaf(file)?;
+            let e = g.find(entry)?;
+            let mut p = g.frame(e, frame)?;
+            if let Some((xo, yo)) = offs {
+                p.xo = xo;
+                p.yo = yo;
+            }
+            Some(Rc::new(p))
+        })();
+        self.gaf_pics.insert(key, r.clone());
+        r
+    }
+
+    /// The picture a name stands for (not a target picture).
+    pub fn picture(&mut self, raw: &str) -> Option<Rc<Picture>> {
+        if raw.starts_with('@') || raw.starts_with('?') {
+            return self.pics.get(raw).cloned();
+        }
+        // <file>:<entry>:<frame>[:<xo>,<yo>] split from the right
+        let mut parts: Vec<&str> = raw.rsplitn(2, ':').collect(); // [last, rest]
+        if parts.len() < 2 {
+            return None;
+        }
+        let mut offs = None;
+        let mut rest = parts.pop().unwrap();
+        let last = parts.pop().unwrap();
+        let frame_s;
+        if last.contains(',') {
+            let mut it = last.splitn(2, ',');
+            let xo = pnum(it.next()?);
+            let yo = pnum(it.next()?);
+            offs = Some((xo, yo));
+            let mut p2: Vec<&str> = rest.rsplitn(2, ':').collect();
+            if p2.len() < 2 {
+                return None;
+            }
+            rest = p2.pop().unwrap();
+            frame_s = p2.pop().unwrap();
+        } else {
+            frame_s = last;
+        }
+        let frame: usize = frame_s.parse().ok()?;
+        let mut p3: Vec<&str> = rest.rsplitn(2, ':').collect();
+        if p3.len() < 2 {
+            return None;
+        }
+        let file = p3.pop().unwrap();
+        let entry = p3.pop().unwrap();
+        let file = String::from_utf8_lossy(&decode_name(file)).to_string();
+        let entry = String::from_utf8_lossy(&decode_name(entry)).to_string();
+        self.gaf_frame(&file, &entry, frame, offs)
+    }
+
+    pub fn target_mut(&mut self, name: &str) -> &mut Target {
+        self.targets.entry(name.to_string()).or_insert_with(|| Target::new(640, 480))
+    }
+
+    pub fn font(&mut self, name: &str) -> Option<Rc<Font>> {
+        if let Some(f) = self.fonts.get(name) {
+            return f.clone();
+        }
+        let lname = name.to_ascii_lowercase();
+        let f = self.vfs.read(&format!("fonts/{}.fnt", lname)).and_then(Font::parse).map(Rc::new);
+        self.fonts.insert(name.to_string(), f.clone());
+        f
+    }
+
+    pub fn map(&mut self, name: &str) -> Option<Rc<Tnt>> {
+        if let Some(f) = self.maps.get(name) {
+            return f.clone();
+        }
+        let f = self.vfs.read(&format!("maps/{}.tnt", name)).and_then(Tnt::parse).map(Rc::new);
+        self.maps.insert(name.to_string(), f.clone());
+        f
+    }
+
+    pub fn model(&mut self, name: &str) -> Option<Rc<Model>> {
+        if let Some(f) = self.models.get(name) {
+            return f.clone();
+        }
+        let f = self.vfs.read(&format!("objects3d/{}.3do", name)).and_then(|d| Model::parse(&d)).map(Rc::new);
+        self.models.insert(name.to_string(), f.clone());
+        f
+    }
+}
+
+// ---------------------------------------------------------------- picture drawing
+
+/// Draw a one-piece picture: for each present cell inside the clip, `f(dst, src)`.
+pub fn draw_cells<F: FnMut(&mut u8, u8)>(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32, mut f: F) {
+    let ox = x.wrapping_sub(p.xo);
+    let oy = y.wrapping_sub(p.yo);
+    let x0 = c.l.max(ox).max(0);
+    let x1 = (c.r + 1).min(ox + p.w).min(t.w);
+    let y0 = c.t.max(oy).max(0);
+    let y1 = (c.b + 1).min(oy + p.h).min(t.h);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    for ty in y0..y1 {
+        let py = (ty - oy) as usize;
+        for tx in x0..x1 {
+            let px = (tx - ox) as usize;
+            let i = py * p.w as usize + px;
+            if p.present(i) {
+                f(&mut t.pix[(ty * t.w + tx) as usize], p.pix[i]);
+            }
+        }
+    }
+}
