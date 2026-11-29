@@ -271,11 +271,28 @@ pub fn bx_ftol(x: u64) -> i32 {
     (if hi >> 31 != 0 { 0u32.wrapping_sub(low) } else { low }) as i32
 }
 
+/// `v` truncated toward zero, for a finite `v` of magnitude below 2^63 (no saturating conversion).
+fn trunc64(v: f64) -> i64 {
+    let b = v.to_bits();
+    let e = ((b >> 52) & 0x7ff) as i32;
+    if e < 1023 {
+        return 0;
+    }
+    let m = (b & 0xf_ffff_ffff_ffff) | (1 << 52);
+    let sh = e - 1075;
+    let a = if sh >= 0 { m << (sh as u32) } else { m >> ((-sh) as u32) } as i64;
+    if (b >> 63) != 0 {
+        a.wrapping_neg()
+    } else {
+        a
+    }
+}
+
 pub fn round_to_int(v: f64) -> i32 {
     if !(v > -4e18 && v < 4e18) {
         return i32::MIN;
     }
-    let mut t = v as i64;
+    let mut t = trunc64(v);
     let f = v - t as f64;
     if v >= 0.0 {
         if f > 0.5 || (f == 0.5 && (t & 1) != 0) {
@@ -406,7 +423,7 @@ fn dd_atan_ratio(n: f64, d: f64) -> Dd {
     if n == 0.0 {
         return dd_of(0.0);
     }
-    let k = (n * 16.0 / d + 0.5) as i32;
+    let k = trunc64(n * 16.0 / d + 0.5) as i32;
     let k = k.clamp(0, 16);
     let num = dd_add(dd_of(16.0 * n), dd_neg(dd_product(k as f64, d)));
     let den = dd_add(dd_of(16.0 * d), dd_product(k as f64, n));

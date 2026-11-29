@@ -355,6 +355,35 @@ fn cob_checksum(t: u32) -> i32 {
     }
     let (mut a, mut b, mut c, mut d) = (0u32, 0u32, 0u32, 0u32);
     let mut i = 0u32;
+    // one word at a time (the four bytes of a word are all relocated or none is), four words a pass
+    macro_rules! word {
+        ($w:expr) => {{
+            let w = $w;
+            let fix = w < 44 || (w >= names && w < names + 4 * cnt) || (w >= pnames && w < pnames + 4 * pcnt);
+            let v = if fix { un(r32(t + w)) } else { r32(t + w) };
+            macro_rules! byte {
+                ($k:expr) => {{
+                    let byte = (v >> (8 * $k)) & 255;
+                    let n = w + $k;
+                    a = (a + byte) & 255;
+                    b ^= byte;
+                    c = (c + (n ^ byte)) & 255;
+                    d ^= (n + byte) & 255;
+                }};
+            }
+            byte!(0);
+            byte!(1);
+            byte!(2);
+            byte!(3);
+        }};
+    }
+    while i + 16 <= len {
+        word!(i);
+        word!(i + 4);
+        word!(i + 8);
+        word!(i + 12);
+        i += 16;
+    }
     while i < len {
         let w = i & !3;
         let fix = w < 44 || (w >= names && w < names + 4 * cnt) || (w >= pnames && w < pnames + 4 * pcnt);
@@ -673,8 +702,12 @@ fn unit_value(unit: u32, num: i32, a: i32, b: i32, tc: &mut TrigCache) -> i32 {
         3 => ((r32(unit + U_FLAGS) >> 20) & 3) as i32,
         4 => {
             let h = (rs(unit + U_HEALTH) as i32).wrapping_mul(100) as u32;
-            let def = rf(unit + U_DEF);
-            (h / r32(def + 506)) as i32
+            let mh = r32(rf(unit + U_DEF) + 506);
+            if mh == 0 {
+                0
+            } else {
+                (h / mh) as i32
+            }
         }
         5 => (r8(unit + U_COB_FLAGS) & 1) as i32,
         6 => ((r8(unit + U_COB_FLAGS) >> 1) & 1) as i32,
