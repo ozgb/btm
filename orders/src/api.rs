@@ -2,6 +2,12 @@
 
 use crate::mem::*;
 
+#[link(wasm_import_module = "economy")]
+extern "C" {
+    #[link_name = "RequestGranted"]
+    pub fn request_granted(u: u32, resources: u32) -> i32;
+}
+
 #[link(wasm_import_module = "movement")]
 extern "C" {
     #[link_name = "NewPathOrderAt"]

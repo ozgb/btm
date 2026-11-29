@@ -786,8 +786,7 @@ pub fn k_build_weapon(r: &Run) -> u32 {
             1
         }
         1 => {
-            // economy.RequestGranted is not an import of the entry: the request is taken as granted.
-            let g = true;
+            let g = unsafe { request_granted(off(u), 3) } != 0;
             let p = progress(o);
             let tr = r16(wd + W_RELOAD) as i32;
             let n = if p.wrapping_add(5) < tr { p.wrapping_add(5) } else { tr };
