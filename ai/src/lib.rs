@@ -1984,6 +1984,17 @@ pub extern "C" fn CreateSquadManager(player: u32) {
         let (slot, size) = order[i];
         let t = alloc(size);
         wu32(mgr + M_TIMERS + 4 * slot, of(t));
+        // The class word of the timer's class, copied from the table that starts `load_data`.
+        let cls: u32 = match slot {
+            1 => 4,
+            2 | 6 => 3,
+            3 | 7 => 17,
+            4 => 28,
+            5 => 25,
+            8 => 30,
+            _ => 29,
+        };
+        wu32(t, ru32(0x1010_0000 + 4 * cls));
         wu32(t + T_OWNER, of(mgr));
         wu32(t + T_GROUP, if groups != 0 { of(groups) + 32 * slot } else { 0 });
         w32(t + T_PLAYER, idx as i32);

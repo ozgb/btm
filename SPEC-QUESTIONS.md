@@ -1,5 +1,7 @@
 # Spec questions: ai
 
+## Status: Q-A and Q-B are answered (kit v85: the gate judges recordings only and the entry lists `services.RecordSimEvent`; verdict `equal`). Q-C remains as readings no recording checks.
+
 ## Q-A. The gate returns no result for the `ai` module
 
 Submissions req1 to req3, then req5 to req8 (the same valid module apart from the import fixes below: `wasm-tools

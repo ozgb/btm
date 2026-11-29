@@ -18,12 +18,14 @@
 - `ai/tools/unit.js` runs hand-made cases for the paths no recording reaches (Apply kinds 224 to 230, the assault rebalance, the escort, squad scout, spatial and build timers) and prints their effects; I checked the output against the spec by hand.
 
 ### Verdicts, in order
-1. req1, req2, req3: no verdict. The gate answered at once with `the gate wrote no usable result (exit 2)`.
-2. req4: `refused`: "the manifest lists services.RecordSimEvent, which the module does not import". Fixed: the module imports it and records the build queue sound.
-3. req5 to req10: `no usable result (exit 2)` again, with the module passing every check I can run (see SPEC-QUESTIONS.md, Q-A). 
-4. req11: `refused` before the match: "the manifest and the glue tables disagree on whether the module builds" (the engine side: the `ai` entry is not set up to build). No verdict on any scenario or recording has come back.
+1. Earlier sessions (kit v66 era): req1 to req3, req5 to req10 had no usable result (exit 2); req4 `refused` (missing `services.RecordSimEvent` import); req11 `refused` (glue tables). None judged a recording.
+2. Session on kit interfaces-v85 (spec-ai merged; the entry lists `services.RecordSimEvent`, the gate judges recordings only):
+   - req1: `differs`, `ai/console-sight` call 1 (`CreateSquadManager`), `SquadManager#1.timers[1]`, value `SquadTimer#?`; `ai/skirmish2` equal. Cause: `SquadTimer` has a vptr in `layout.json`; a timer's first word must be its class's word from the `load_data` class word table, and the module left it 0, so the replayer could not name the timer's class.
+   - req2: `equal` on both recordings (`ai/console-sight`, `ai/skirmish2`). Module 25864 bytes.
 
 ### Unclear points in the spec or kit
+- The spec's `CreateSquadManager` never says the timers carry a class word (`SquadTimer` has `vptr: true`). I found it from the verdict: each timer's word 0 is the entry of `class_words` for its class (Assault 3, Build 4, Escort 17, Plain 25, Scout 28, SquadScout 30, Spatial 29) read at `load_data` base (0x10100000) + 4 x index (ABI section 2.1). The spec should say so.
+- Q-A and Q-B of `SPEC-QUESTIONS.md` are answered by the gate now: budgets are not judged, and `RecordSimEvent` is in the entry.
 See `SPEC-QUESTIONS.md` (Q-A the gate, Q-B `RecordSimEvent`, Q-C the readings I had to choose). In short:
 - the kit's `wasm/modules.json` lacks `services.RecordSimEvent`, and it has no `fuel_budget` or `size_budget` for `ai`;
 - section 4 says `BlockVector` is "a pad byte and three block offsets"; the layout needs 16 bytes, so I read the pad as a word;
