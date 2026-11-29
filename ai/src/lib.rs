@@ -1472,16 +1472,18 @@ fn seen_rating(pl_idx: i32, a: u32, pos: &[i32; 3], radius: i32) -> i32 {
     let v8 = vbeg(a + A_VEC8D);
     let mut sum = 0i32;
     if cnt > 64 {
-        // a buffer of `cnt` entries: the scratch area of the memory is the only room for it
-        let big = 0xF0000 as *mut u32;
-        let cnt2 = unsafe { get_seen_units(pl_idx, pos.as_ptr(), radius, big, cnt) };
-        let n = if cnt2 < cnt { cnt2 } else { cnt };
+        // a buffer of `cnt` entries: the work area, zeroed again before returning
+        let big = (&raw mut BUF) as *mut u32;
+        let want = if (cnt as usize) < BUF_WORDS { cnt } else { BUF_WORDS as _ };
+        let cnt2 = unsafe { get_seen_units(pl_idx, pos.as_ptr(), radius, big, want) };
+        let n = if cnt2 < want { cnt2 } else { want };
         let mut i = 0;
         while i < n {
             let u = ad(unsafe { *big.add(i as usize) });
             sum = sum.wrapping_add(r8s(v8 + ru16(u + U_DEFIDX)));
             i += 1;
         }
+        unsafe { core::ptr::write_bytes(big, 0, BUF_WORDS) };
     } else {
         let mut i = 0;
         while i < cnt {
@@ -2060,7 +2062,7 @@ pub extern "C" fn UpdateSquads(player: i32) {
         let mut slot = 0;
         while slot < 10 {
             let t = ad(ru32(m + M_TIMERS + 4 * slot));
-            if t != 0 && ru32(t + T_NEXT) <= ticks() {
+            if t != 0 && a != 0 && ru32(t + T_NEXT) <= ticks() {
                 run_timer(slot, t, m, pl, a);
             }
             slot += 1;

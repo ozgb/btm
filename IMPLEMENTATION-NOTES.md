@@ -23,16 +23,25 @@
    - req1: `differs`, `ai/console-sight` call 1 (`CreateSquadManager`), `SquadManager#1.timers[1]`, value `SquadTimer#?`; `ai/skirmish2` equal. Cause: `SquadTimer` has a vptr in `layout.json`; a timer's first word must be its class's word from the `load_data` class word table, and the module left it 0, so the replayer could not name the timer's class.
    - req2: `equal` on both recordings (`ai/console-sight`, `ai/skirmish2`). Module 25864 bytes.
 
+   - Session after merging the changed spec-ai (class word, unit left at group 0) and the review: req1 `equal` on both recordings (module 25911 bytes, kit interfaces-v86).
+
+### Answers to review.md
+1. Fixed: a probe seeing more than 64 units reads into `BUF` (zeroed afterwards), not the scratch area; the request is capped at 3584 entries.
+2. Kept: the caps (1792 feature cells, 3584 units) are the work area's size; no recording nears them. Stated here as a limit.
+3. Fixed: `UpdateSquads` skips the timers when `g_playerAI[player]` is null (the spec is silent).
+4. The spec now says such a unit stays at group 0 and no `items` changes; the code does that.
+5. Left: the class-word indices are literals from `layout.json` `class_words`; the spec now documents the class word.
+6. The tools' memories do not reach 0x10100000, so they do not model the class word; they were not re-run after that change. The recordings are judged by the gate (equal).
+7. Stale notes below removed.
+
 ### Unclear points in the spec or kit
-- The spec's `CreateSquadManager` never says the timers carry a class word (`SquadTimer` has `vptr: true`). I found it from the verdict: each timer's word 0 is the entry of `class_words` for its class (Assault 3, Build 4, Escort 17, Plain 25, Scout 28, SquadScout 30, Spatial 29) read at `load_data` base (0x10100000) + 4 x index (ABI section 2.1). The spec should say so.
-- Q-A and Q-B of `SPEC-QUESTIONS.md` are answered by the gate now: budgets are not judged, and `RecordSimEvent` is in the entry.
-See `SPEC-QUESTIONS.md` (Q-A the gate, Q-B `RecordSimEvent`, Q-C the readings I had to choose). In short:
-- the kit's `wasm/modules.json` lacks `services.RecordSimEvent`, and it has no `fuel_budget` or `size_budget` for `ai`;
-- section 4 says `BlockVector` is "a pad byte and three block offsets"; the layout needs 16 bytes, so I read the pad as a word;
-- the build position search never says whose position it starts from; the recordings fit the player's centre (a position moved toward the centre by at most `r << 16` is then the centre itself), so the scout passes its base;
-- section 4 on the scout's length limit and base height reads either as "capture units only" or as "every unit"; I took capture units only;
-- an assault squad at or below its minimum with no other squad to rally to ends the timer (the text does not say);
-- the unit-list refresh's sums: the product `pos x weight` is formed in double (it does not fit 32 bits) and each sum is rounded to a float, as the text says.
+- `BlockVector` is described as "a pad byte and three block offsets"; the layout needs 16 bytes, so I read the pad as a word.
+- The build position search never says whose position it starts from; the recordings fit the player's centre.
+- Scout length limit and base height: I took "capture units only".
+- An assault squad at or below its minimum with no other squad to rally to ends the timer (text silent).
+- Unit-list refresh sums: product formed in double, each sum rounded to float.
+- A null `PlayerAI` with a live manager in `UpdateSquads` is unspecified; the timers are skipped.
+- Resolved by the spec/kit now: the class word, `RecordSimEvent` in the entry, no budgets judged.
 
 ## wind_meteors implementation notes
 

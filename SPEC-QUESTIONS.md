@@ -1,6 +1,6 @@
 # Spec questions: ai
 
-## Status: Q-A and Q-B are answered (kit v85: the gate judges recordings only and the entry lists `services.RecordSimEvent`; verdict `equal`). Q-C remains as readings no recording checks.
+## Status: all questions answered by verdict `equal` (kit v86). Q-C remains as readings no recording checks.
 
 ## Q-A. The gate returns no result for the `ai` module
 
