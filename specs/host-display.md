@@ -47,7 +47,7 @@ mounted read-only. It makes two calls:
 | `frame-dump` | list, tick | that frame as the frame dump's file image, one lowercase hex string |
 
 A host answers `draw` and `frame-dump` as `docs/core-gate.md` states, by drawing the list from blank targets through
-the frame of the tick: every frame line before it is drawn first, the frames of tick 0 and the redraws included, so that the clock of the animated textures of the 3D items (section The 3D items, "The clock of an animated texture") has run the `steps` of all of them. The frame of a tick is the first frame line of the list with that tick; a later frame line of
+the frame of the tick: every frame line before it is drawn first, the frames of tick 0 and the redraws included; the clock of the animated textures of the 3D items (section The 3D items, "The clock of an animated texture") has run the `steps` of all of them. The frame of a tick is the first frame line of the list with that tick; a later frame line of
 the same tick is a redraw that no stored frame holds (an open dialog draws several frames at one tick). A redraw has `steps` 0
 (`docs/display-log.md`, "Frames"): in the stored lists the first frame of each stored tick is the only frame of that tick with `steps` above 0
 (the stored ticks are the `frames` line of `reference/scenarios/<scenario>.txt`), and the frames after it at the same tick, which only the dialogs of `ui-dialogs`
@@ -77,18 +77,18 @@ The frame the lists judge is the 640 by 480 8-bit `screen`. A host that draws at
 - Positions, areas, the order of items, the dependence of items, which target an item draws on, the persistence of a target from frame to frame, which pictures are written by `pixels`, and which pixels of the area each kind changes in the target's own pixels (a `blit` copies the area from the source, a `clear` the whole target) are in the target's pixels and are the same whatever the size of the display.
 - The palette index of every pixel is a colour of the retail palette; the tables are tables of palette indices and are only meaningful for an 8-bit target. A truecolour host that keeps indices in its targets can use them unchanged; one that keeps colours can apply the tables to the colours of the palette entries, and then the results of `fade`, `gray` and the lit and blended items are those colours of the entries the tables give.
 - The pixels of lines, circles, polygons and the dither are those of 8-bit device pixels; a host at another resolution is free to draw them at its own resolution as long as the same area is covered.
-- The quirks of the 640 by 480 frame (Q1.1 to Q1.6) are needed only where the pixels of the stored frame are compared.
+- The quirks of the 640 by 480 frame (Q1.1 to Q1.6) are behaviour that a conforming host reproduces in the judged 640 by 480 frame, whether or not a stored frame reaches the case; at another size or depth they hold as the bullets above allow.
 
 #### Pictures and sprites
 
 A host that draws at another size, at another depth or in a window is free outside the judged 640 x 480 8-bit frame. What still
-holds at any size and depth, because it is a rule of the list and not of the pixels:
+holds at any size and depth (it is a rule of the list, not of the pixels):
 
 - The naming, lookup and offset rules of a picture; the rectangle of a picture and the area of an item; which pixels an item
   touches (the present cells, `sprite_erase`'s parity, `sprite_opaque`'s whole rectangle); the order of layers and of items.
 - The kinds that change the colour of what is under the picture (`sprite_blend`, `sprite_gray`, `sprite_shadow`, `sprite_lit`) are
   functions from palette indices to palette indices (the three tables); a host with true colour may replace them by a colour
-  operation of its own, since it is judged only on its list and not on its pixels, and still must draw the same pixels.
+  operation of its own, judged only on its list and not on its pixels, and still must draw the same pixels.
 - A `quad`'s texel for a destination pixel is the one the arithmetic above gives at the 640 x 480 scale; a host that scales the
   whole picture may scale the quad's destination corners with it and sample a texture position of its choice.
 - The cursor is the host's own (its frame and its look are free).
@@ -106,7 +106,7 @@ on the index before mapping.
 At another size or depth the rule still holds in map pixels: the item's area is the camera's view (cut to the clip rectangle, section 4.6), the position `sx sy` is the map pixel
 at the view's top left corner (the area's, when the area is the whole view), the tiles are 32 by 32 map pixels on the lattice, and the byte of a tile is a palette index. A host that
 draws at another scale or in true colour maps every tile byte through the palette of the frame (`palette` of the `frame` line) and scales the
-map pixel rectangle the same way as the area; a host that scrolls smoothly may use fractions of a map pixel, since only whole pixels are judged.
+map pixel rectangle the same way as the area; a host that scrolls smoothly may use fractions of a map pixel (only whole pixels are judged).
 
 #### The 3D items
 
@@ -193,7 +193,7 @@ Indices used as examples: entry 0 is (0,0,0), entry 159 is (7,0,19), entry 198 i
 
 In this spec `shade` always names the table built from `palettes\PALETTE.SHD` and `light` the table built from `palettes\PALETTE.LHT`; the row that a vertex of a model takes in `shade` is its shade row. A file is the raw bytes of its table, row after row, nothing else (65536, 8192 and 8192 bytes). Every stored list is drawn with all five tables; a display without them is not defined. A host may read the three files or compute the tables as below, and the two give the same bytes for the retail palette. The kit holds no game file, so what a host can check from the kit is that the tables built as below from the palette bytes of a stored frame have the values and the hashes of "Example values". The gray table and the tint table have no file and are always computed.
 
-`blend[a*256+b]` is the colour that mixes `a` and `b`; it equals `blend[b*256+a]`, so it does not matter which of the two a sprite passes first. Row `r` of the shade table darkens or brightens by the factor below, row 0 of the shade table is all 0, and row 0 of the light table maps a colour to the palette entry nearest to itself (not always itself, since the palette has duplicate colours).
+`blend[a*256+b]` is the colour that mixes `a` and `b`; it equals `blend[b*256+a]`, so it does not matter which of the two a sprite passes first. Row `r` of the shade table darkens or brightens by the factor below, row 0 of the shade table is all 0, and row 0 of the light table maps a colour to the palette entry nearest to itself (not always itself: the palette has duplicate colours).
 
 #### Constructing the tables
 
@@ -229,7 +229,7 @@ A display list (`docs/display-log.md`) is read from the first line to the last. 
 - `screen` is 640 by 480. Every other target is named in the list (`RADAR%20FINAL`, `SAVE%20UNDER`, `ARMMAIN2.GUI`, `FLIPSURFACE` ...), and its size is found from the list alone, by this rule: a target is a plane that starts all 0 and grows to the bounding rectangle, from 0,0, of the areas of the items drawn on it, and a pixel that no item has written reads as 0. A `clear` has the whole plane for its area (`docs/display-log.md`, "The area"), so a cleared target has exactly the extent of that area (only `screen` is cleared in the stored lists). A host may hold the plane in any way that gives this, for example as a plane that grows to any area an item names.
 - The **extent** of a target is the part that items have written. A `blit` reads the rectangle its own area names, whatever the extent of its source (in `ui-debug-keys`, `RADAR%20MAPPED` is written 30 by 16 and read 126 by 53, and the rest reads 0; only `orders-air-fights` gives it the extent 126 by 53). No item needs a size beyond that. A `blit` names its source rectangle itself: its area, moved back by the position `x y`, is the rectangle of `source` that is copied (the area is that copy cut to the target's clip), and a pixel of it that no item has written is 0. A picture `target:<name>` takes its width and height from the plane by the same rule; in the stored lists the only one is `target:FLIPSURFACE` (the `quad` items of `ui-dialogs`), a plane that one `pixels` item of the area `0 0 128 352` wrote whole, so `W` is 128 and the height 352. A target read as a picture whose plane the list does not write whole from 0,0 has no size in the list: no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
 - **How a target is sized.** The area of an item is already cut to the clip of its target, so the growth rule gives a size only where some item names the whole plane. Every target of the 14 stored lists other than `screen` is sized by one of three things: a `clear` (the whole plane, `screen`); a `pixels` item at 0,0 that writes the whole plane (the pictures, `RADAR%20PICTURE`, `ARMMAIN2.GUI`, `CORMAIN2.GUI`, `FLIPSURFACE`); or the source rectangle, from 0,0, of the later `blit` that reads it (every `blit` that reads a target other than `screen` reads from its 0,0): `RADAR%20MAPPED` and `RADAR%20FINAL` are read 126 by 53 in every list, and each menu or dialog plane is read by the same rectangle as the first `blit` onto it, which starts at 0,0 and is its whole plane. A target that none of the three sizes is not drawn on in any stored list, so the rule for it is not judged: a host may size it by the clip it is given.
-- Every name of the stored lists is one of these: `screen`; the planes that one `pixels` item writes whole from 0,0 (`bitmaps\loadgame2bg.PCX` 640 by 480, `RADAR%20PICTURE` 126 by 53, `ARMMAIN2.GUI` and `CORMAIN2.GUI` 128 by 352, `FLIPSURFACE` 128 by 352); `RADAR%20MAPPED` and `RADAR%20FINAL`, which `pixels` items write in rectangles of a few pixels (the first is 19 by 16 pixels at 11,0, or 16 by 16 at 110,37) and which a `blit` of area `0 0 126 53` copies from `RADAR%20MAPPED` to `RADAR%20FINAL` and a `blit` of `RADAR%20FINAL` puts on the screen at `0 36` (area `0 36 126 89`), so `RADAR%20FINAL` is 126 by 53 and what `RADAR%20MAPPED` has not been given reads as 0; and the menu and dialog planes (the `.GUI` targets, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`), whose first item is a `blit` whose area starts at 0,0 and is the whole plane (128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480). A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354, 150 by 155 and 400 by 100 in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them, because every `blit` of the stored lists reads a source rectangle that items have written, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
+- Every name of the stored lists is one of these: `screen`; the planes that one `pixels` item writes whole from 0,0 (`bitmaps\loadgame2bg.PCX` 640 by 480, `RADAR%20PICTURE` 126 by 53, `ARMMAIN2.GUI` and `CORMAIN2.GUI` 128 by 352, `FLIPSURFACE` 128 by 352); `RADAR%20MAPPED` and `RADAR%20FINAL`, which `pixels` items write in rectangles of a few pixels (the first is 19 by 16 pixels at 11,0, or 16 by 16 at 110,37) and which a `blit` of area `0 0 126 53` copies from `RADAR%20MAPPED` to `RADAR%20FINAL` and a `blit` of `RADAR%20FINAL` puts on the screen at `0 36` (area `0 36 126 89`), so `RADAR%20FINAL` is 126 by 53 and what `RADAR%20MAPPED` has not been given reads as 0; and the menu and dialog planes (the `.GUI` targets, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`), whose first item is a `blit` whose area starts at 0,0 and is the whole plane (128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480). A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354, 150 by 155 and 400 by 100 in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them: every `blit` of the stored lists reads a source rectangle that items have written, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
 - Every target is all 0 when the list starts. A target keeps its pixels from frame to frame until an item changes them: a frame draws on what the frames before it left (the stored frames are not redrawn from blank each time; the first frames of a list start with `clear` items for `screen`).
 - The name of a target (after the escaping of `docs/display-log.md`, "Names") denotes one plane for the whole list, `SAVE%20UNDER#2` and `SAVE%20UNDER#3` being planes of their own. A plane that a later `blit` or `pixels` item fills completely before anything reads it has no earlier content that matters.
 - A picture whose name is `target:<name>` is the plane of that target taken whole, read when the item draws.
@@ -350,7 +350,7 @@ The pixels are set in the order they are generated; for a line of one colour the
 4. An edge from corner `a = (xa, ya)` to corner `b = (xb, yb)` with `ya < yb` has `slope = ((xb - xa) << 16) / (yb - ya)` and gives, for every row `y` with `ya <= y < yb`, the column `(((xa << 16) + 65535) + (y - ya)*slope) >> 16` (32-bit arithmetic, `>>` rounding down). An edge with `ya >= yb` gives no row. The column of a side at row `y` is the one given by the edge of that side that has the row `y`.
 5. For the row `y` take `l = max(left column, L)` and `r = min(right column, R)`. If `r - l > 0`, the pixels `l..r-1` of the row are set to `colour`.
 
-So a polygon fills the columns from the left boundary up to but not including the right boundary (and never the column `R` itself), and the rows from `ys` up to but not including `ye` (never the row `B`). A polygon whose corners run in the other direction, so that the side called left is the right boundary, draws nothing (Q1.2). A row that no edge of one side has (a polygon that is not monotone in `y`): no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
+So a polygon fills the columns from the left boundary up to but not including the right boundary (and never the column `R` itself), and the rows from `ys` up to but not including `ye` (never the row `B`). A polygon whose corners run in the other direction (the side called left is the right boundary) draws nothing (Q1.2). A row that no edge of one side has (a polygon that is not monotone in `y`): no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
 
 #### blit
 
@@ -398,8 +398,8 @@ A picture named by an item (or by the `cursor` line) is one of four forms, by th
    commands). `<entry>` is the entry whose 32-byte name equals `<entry>` when both are compared without regard to the case of
    ASCII letters; when a file holds several entries of that name the first of them in the file is the one. `<frame>` is the
    index of the frame in the entry from 0. The two fields after it, when present, are the offsets the picture is drawn
-   with (see "Offsets" below). A name is split from the right: a field that holds a `,` can only be the offsets, because a
-   `,` inside a name is written `%2C`; the last `:` before the frame number separates the entry.
+   with (see "Offsets" below). A name is split from the right: a field that holds a `,` can only be the offsets (a
+   `,` inside a name is written `%2C`); the last `:` before the frame number separates the entry.
 2. **A made picture**, `@<name>:<W>x<H>:<hash>`. Its pixels, offsets and transparent index are in the `picture` line of
    the list (below); `<hash>` may be `-`; no `picture` line holds a picture with that hash, so a host can draw nothing of
    it, and no stored list has one.
@@ -505,6 +505,9 @@ the blend table, and with the cells to skip being those whose byte equals `row` 
 rectangle whose byte `s` differs from `row` writes the byte of the light table at index `256*s + d` (Q2.2; for `s` of 32
 or more that index lies beyond the 8192-byte table and the result is not defined). No stored list has this form
 ("Unreached").
+
+A made picture with a hash (`@name:WxH:hash` or `?WxH:hash`) is uncompressed, so `sprite_lit` of one is drawn by this uncompressed rule
+(the key is `row`, and the light table index is `256*s + d`). No stored item shows it: every stored `sprite_lit` item is a compressed glyph of a GAF font.
 
 A picture with layers is drawn layer by layer, each layer as a `sprite_blend` (Q2.2): `row` is not used.
 
@@ -664,11 +667,11 @@ drawn and is not an item. The box is inside when all of these hold, with the cli
 are the last included column and row (a 640x480 target has `0 0 639 479`): `x >= cl`, `x <= cr`, `x + width >= cl`,
 `x + width <= cr`, `y >= ct`, `y <= cb`, `y + H >= ct`, `y + H <= cb`. A box inside the clip rectangle is not cut, so
 the area of every item is its box. (On the 640x480 screen a box whose right edge is at column 640 or whose bottom edge is at row 480 is therefore not
-drawn; in the stored lists the largest right edge is column 627 and the largest bottom edge is row 479, both not included, so the last column drawn is 626 and the last row 478.) A string of width 0 has an empty area, draws
-nothing and is not an item.
+drawn; in the stored lists the largest right edge is column 627 and the largest bottom edge is row 479, both not included, so the last column drawn is 626 and the last row 478. The right edge may equal `cr`: `x + width = 639` passes and `x + width = 640` does not; the bottom edge may equal `cb`: `y + H = 479` passes and `y + H = 480` does not. The stored item with the largest bottom edge has `y = 468` and `H = 11`, so `y + H = 479`.) A string of width 0 has an empty area, draws
+nothing and is not an item, with one exception (Q3.3): a string that was cut to a width and whose first character alone does not fit is an item whose text is empty (`-`) and whose area is the box of that first character.
 
 The string the game draws is the string the item names: where the game cut a string to fit a width, the item has the
-cut string and its box is the cut string's box, so a rasteriser does no cutting.
+cut string and its box is the cut string's box, so a rasteriser does no cutting. The exception is the one of Q3.3, the only item whose area is not the box of its text.
 
 ##### The pixels
 
@@ -677,7 +680,9 @@ has its top left pixel at column `pen`, row `y - R`; each of its pixels is writt
 (bit 0), except that a pixel whose colour equals `key` is left as it is (not written); then the pen moves right by `W`.
 Cells do not overlap. The pixel's colour is compared and written as a byte (the low 8 bits of the field). No pixel is
 clipped one by one: the whole cell is written when the box passed the test above, rows included that lie outside the
-box.
+box. The one exception is the target's own edge: a cell row whose row on the target is above row 0 (negative, which happens
+only when `y < R`) is not written, and every other row of the cell is written, including rows above the clip rectangle's top
+`ct` when `ct > 0` and `y - R >= 0`. The columns of a cell lie from `x` to `x + width - 1`, inside the box.
 
 So `back` fills the whole cell around the glyph's strokes, and the strokes are `fore`. A text with a transparent
 background is a text whose `back` equals its `key` (every stored item: `back` and `key` are both 254, so only
@@ -873,8 +878,7 @@ its parent's, and so on to the root:
 
 - **The rotation** `rot(v, a0, a1, a2)` of a vertex `v = (x, y, z)` by three angles, each a signed 16-bit number of units
   of 1/65536 of a turn. The turn about one plane by angle `a` takes a pair `(u, w)` to
-  `(round(u cos t - w sin t), round(u sin t + w cos t))`, with `t = a * 9.587379924285e-05` (that decimal number as a
-  double, the angle taken as signed) and `round` the nearest integer, ties to the even one; an angle of 0 leaves the pair
+  `(round(u cos t - w sin t), round(u sin t + w cos t))`, with `t = a * k` (the angle `a` taken as signed, `k` the 64-bit IEEE double nearest to `9.587379924285e-05`: bits `0x3F1921FB54442C5A`, exactly `0.00009587379924284999813989538441916238298290409147739410400390625`, which is `0x1.921fb54442c5ap-14` and prints as `9.5873799242849998e-05` to 17 significant digits; it is not `2 * pi / 65536`, which is `9.587379924285257e-05`; the product `a * k` is taken in double or extended precision) and `round` the nearest integer, ties to the even one; an angle of 0 leaves the pair
   as it is. `cos` and `sin` are evaluated to at least double precision and the products and sums too (the stored lists
   give the same pixels in double and in extended precision). `rot` is the three turns in this order: the pair `(x, y)`
   by `a0`, giving `(x1, y1)`; then the pair `(y1, z)` by `a2`, giving `(y2, z2)`; then the pair `(x1, z2)` by `a1`,
@@ -988,7 +992,7 @@ its `draw`, which is the path described here.)
 Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole(wy)`. In this order:
 
 1. **The shadow**, unless `draw` has `n` (unreached). Its origin is `X = ox + 5` and `Y = oy + (Wy >> 1) - (G >> 1)` with
-   `G = ground(wx, wz)`. Shadows are drawn only when the unit-shadow option is on (for a unit or feature the vehicle-shadow
+   `G = ground(wx, wz)` (when `ground` is -1 (its rule above), `G = -1` and `G >> 1 = -1` with an arithmetic shift, so `Y = oy + (Wy >> 1) + 1`; no case is special). Shadows are drawn only when the unit-shadow option is on (for a unit or feature the vehicle-shadow
    option too); a structure's picture is lit only when the lit-structure option is on and is built at twice the size and
    shrunk only when the anti-alias option is on. This spec describes the game with all of these on, and the `raster` calls carry no option
    (section 2.2), so a host draws with all of them on.
@@ -1004,12 +1008,12 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
      every visible piece). Each face of every piece that is visible and kept (flags bits 0 and 1) is drawn with the flat
      fill, colour 0, vertices `(px + (py >> 2) + xo_s, pz - (py >> 2) + yo_s, py + 25)`, into a picture with a depth plane
      (all 0). Then the kept picture cuts the shadow out: with `dx = 5 + xo_k - xo_s` and `dy = yo_s - yo_k` (the origins
-     of the kept picture and of the shadow), the source row starts at `-dy` and the destination row at 0 when `dy < 0`,
-     else 0 and `dy`; the source column starts at `dx` and the destination column at 0 when `dx > 0`, else 0 and `-dx`;
-     the run length is `n = min(width_k - source column, w_s)`; for each source row from its start to the last row of the
-     kept picture while the destination row is above `h_s`, and for `i` from 0 to `n - 1`: when the kept picture's colour
-     plane at (source column + `i`, row) is not its key, the shadow picture's colour plane at the **linear** index
-     `destination row * w_s + destination column + i` becomes the key (a run that passes the right end continues in the
+     of the kept picture and of the shadow), the cut starts at source row `sr` and destination row `dr`, with `sr = -dy` and `dr = 0` when `dy < 0`, and `sr = 0` and
+     `dr = dy` when `dy >= 0`; and at source column `sc` and destination column `dc`, with `sc = dx` and `dc = 0` when
+     `dx > 0`, and `sc = 0` and `dc = -dx` when `dx <= 0`; the run length is `n = min(width_k - sc, w_s)`; for each source row `r` from `sr` to the last row of the
+     kept picture while the destination row (`dr` for `r = sr`, then one more for each next row) is below `h_s` (less than `h_s`), and for `i` from 0 to `n - 1`: when the kept picture's colour
+     plane at (`sc + i`, `r`) is not its key, the shadow picture's colour plane at the **linear** index
+     `destination row * w_s + dc + i` becomes the key (a run that passes the right end continues in the
      next row; an index outside the plane is skipped).
    - Otherwise (a unit or a feature): when `draw` has no `v` (the rule with `v` is unreached), the
      silhouette of the kept picture is drawn at `(X, Y)` as a `sprite_blend` item draws it, after removing, when
@@ -1030,7 +1034,9 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
 5. **The cargo**: for each `cargo` item that follows this model item in the list (before the next `model` item), in order:
    build its own picture (size and faces as the kept picture's *plain* mode, the pieces of the cargo item, all visible
    pieces), apply the build effect to it with the cargo's own `build`, `key` and pose, and copy it into the composite:
-   with `(ddx, ddy, ddz) = (whole(dx), whole(dy), whole(dz))` and the cargo picture's origin and the composite's, the
+   with `(ddx, ddy, ddz) = (whole(dx), whole(dy), whole(dz))` and, writing `(xo_c, yo_c)` for the origin of the composite and
+   `(xo_cargo, yo_cargo)` for the origin of the cargo picture (each the picture's `x` and `y` offset: the number of columns and rows
+   from the picture's top left pixel to its point of reference), the
    cargo picture's pixel `(i, j)` that is not the key goes to the composite pixel `(i + ex, j + ey)` with
    `ex = xo_c - xo_cargo + ddx`, `ey = yo_c - yo_cargo + (ddz - (ddy >> 1))`, when the composite's depth byte there is not
    above `(cargo depth byte) + ddy` (that sum, not wrapped, so a negative sum never passes), and then the composite's
@@ -1077,7 +1083,7 @@ All three draw faces straight on the target, with the polygon and quad rules bel
 
 *The projection.* Each vertex `v` of the model piece is rotated, `(rx, ry, rz) = rot(v, a0, a1, a2)`, with the item's
 `ax ay az` as `a0 a1 a2`; with the item's offset `(ox, oy, oz)` the **point** is
-`(whole(rx + ox) + 128, whole(oz - rz) - (whole(ry + oy) >> 1) + 32)`. The origin `(128, 32)` is a constant: the top left corner, on the 640 by 480 screen, of the game's main view (512 by 416 pixels), to which the offset `ox oy oz` is relative. It is not derived from the item's area, which is the clip rectangle; in every stored item of these five kinds (and of `model` and `cargo`) the area happens to be `128 32 640 448`, so that its `x0 y0` equals the constant (`debris screen 128 32 640 448 armsolar:dish1 0 22370587 533499 16236923 2896 1434 371` is a stored debris), and a host uses the constant.
+`(whole(rx + ox) + 128, whole(oz - rz) - (whole(ry + oy) >> 1) + 32)`. The origin `(128, 32)` is a constant: the top left corner, on the 640 by 480 screen, of the game's main view (512 by 416 pixels), to which the offset `ox oy oz` is relative. It is not derived from the item's area, which is the clip rectangle; in every stored item of these five kinds (and of `model` and `cargo`) the area happens to be `128 32 640 448`, and its `x0 y0` equals the constant (`debris screen 128 32 640 448 armsolar:dish1 0 22370587 533499 16236923 2896 1434 371` is a stored debris), and a host uses the constant.
 
 - **`projectile <piece> ox oy oz ax ay az`**: `piece` is `<model>:<piece>` of a 3DO model (the piece is found by its name
   in the model's pieces); its vertices are its mirrored vertices. A projectile whose turn is `- - -` is not drawn (its
@@ -1121,7 +1127,7 @@ that log does not record.
 buffer. What the host does with a request is therefore specified here and judged only by listening. The list of what stays
 unjudged is in section 7.8, "Audio".
 
-**What is heard.** A requested sound is heard at the stated gain and pan ("Volume" and "Placement" below). At most `N` sounds are heard at once (`N` is the mixing-voices setting, 8 when it is not set), and a request beyond that cuts the sound that started earliest among those that do not loop; a second looping sound is not heard. A table entry is heard at most four times at once: a fifth request of it cuts the one that has played the furthest and starts it again from its beginning. At most eight sounds read from files are heard at once, and a request for a ninth is not heard. Two facts of the count are audible and are part of the rules: a sound that has finished still counts against `N` until finished sounds are next noticed (at a `play_file` request, or in the first frame drawn after 100 ms of the clock), so a request can cut a sound that is still playing while finished sounds are still counted; and a sound that restarts a voice that is still counted for an earlier start counts twice, so the cut for room (the oldest start) can stop the voice that has just been restarted. Q6.1 and Q6.2 state both exactly. The statements below that give voice numbers, copies, counted starts and the 100 ms notice are the exact form of these rules; they are non-normative, and a host may use any mechanism that gives the same audible result. Nothing judges them; a host may differ wherever the audible result is the same.
+**What is heard.** A requested sound is heard at the stated gain and pan ("Volume" and "Placement" below). At most `N` sounds are heard at once (`N` is the mixing-voices setting, 8 when it is not set), and a request beyond that cuts the sound that started earliest among those that do not loop; a second looping sound is not heard. A table entry is heard at most four times at once: a fifth request of it cuts the one that has played the furthest and starts it again from its beginning. At most eight sounds read from files are heard at once, and a request for a ninth is not heard. Two facts of the count are audible and are part of the rules: a sound that has finished still counts against `N` until finished sounds are next noticed (at a `play_file` request, or in the first frame drawn after 100 ms of the clock), so a request can cut a sound that is still playing while finished sounds are still counted; and a sound that restarts a voice that is still counted for an earlier start counts twice, so the cut for room (the oldest start) can stop the voice that has just been restarted. Q6.1 and Q6.2 state both exactly; they are not judged by any gate. The statements below that give voice numbers, copies, counted starts and the 100 ms notice are the exact form of these rules; they are non-normative, and a host may use any mechanism that gives the same audible result. Nothing judges them; a host may differ wherever the audible result is the same.
 
 #### The requests
 
@@ -1339,7 +1345,7 @@ side of the same events. The events and their fields are those of `struct host_e
 queues and their depths (19 mouse events, 29 key presses), the latest move that replaces the earlier ones, the delivery of one mouse event and one press to the
 interface in each frame, the timestamps, the `buttons` bits and the polled key state, with the exact tables below. What the game's interface does with those events and
 that state (which layer takes an event, a click or a box, what a modifier changes, what a key press does, the scroll by the screen edge and by the arrow keys) is the
-rules of the presentation specs; section 9 (informative) lists it for completeness, so that the host provides every state it needs, and the host's obligation is only that the
+rules of the presentation specs; section 9 (informative) lists it for completeness (the host provides every state it needs), and the host's obligation is only that the
 state is available at the stated moments.
 
 #### The events
@@ -1456,7 +1462,7 @@ game does not filter them, and each one is a press (Q6.14). The game reads no re
 **Characters and keys.** The letters of the commands (`a` attack, `p` patrol, `m` move, `s` stop, `d` special attack, and
 the others of the interface) come from `CHAR` events: the press of `a` is 97. `Ctrl+<letter>` and `Alt+<letter>` come
 from key events (the table). A digit comes from a `CHAR` event, and its plain `KEY_DOWN` makes no press (Q6.10); `Alt+<digit>`
-comes from a key event (a `SYS_KEY_DOWN` makes the press that is the digit's character, since the platform sends no character for a
+comes from a key event (a `SYS_KEY_DOWN` makes the press that is the digit's character; the platform sends no character for a
 key pressed with Alt). In the scenario form of `docs/ui-log.md`, `key down 1` with Ctrl held is the press 197, `char 49`
 is the press 49, and the harness delivers `key down` and `key up` as the `SYS` events while Alt is held (and for Alt's own key).
 
@@ -1573,7 +1579,7 @@ All of this holds to the pixel for the 640 by 480 frame.
 
 ## 6. Quirks
 
-A quirk is a behaviour of the game that a conforming host reproduces, including the ones that no stored frame reaches.
+A quirk is a behaviour of the game that a conforming host reproduces in the judged 640 by 480 frame, including the ones that no stored frame reaches; at another size or depth it holds as section 2.3 allows.
 
 ### 6.1 Palette, frame model and the 2D items
 
@@ -1624,9 +1630,13 @@ A quirk is a behaviour of the game that a conforming host reproduces, including 
   `console` and `comix` glyph used is blank, and the rows written are `y` to `y + 9` of `console` and `y` to `y + 10` of `comix`).
 - **Q3.2** A string stops at byte 10 (`FRATE: 19` followed by a line feed is drawn and measured as `FRATE: 19`),
   and the line feed is in the item's text. 50 stored items end so (`comix`).
-- **Q3.3** (Unreached) When a string is cut to a width and not even its first character fits, the game logs and draws an
-  empty string whose box is as wide as that first character: the item is `text` with the text `-` and an
-  area of the first character's width, and no pixel is written.
+- **Q3.3** (Unreached: no stored list has a `text` item with the text `-`.) A string drawn with a maximum width `M` that is
+  wider than `M` loses its last character, again and again, until its width is at most `M`. If that leaves nothing (even the
+  first character alone is wider than `M`, so its glyph width `W` is above 0), the string is empty and the item is `text`
+  with the text `-` (the empty string) and the width `W` of that first character: its area is the box `x y` to `x + W, y + H`,
+  when that box passes the test of "Width, box and area" (otherwise there is no item). No pixel is written. This is the only
+  item whose area is not the box of its own text; a string that is empty from the start, or whose characters have no glyph, has
+  width 0 and is not an item.
 
 ### 6.4 Terrain
 
@@ -1650,10 +1660,12 @@ There are none for the terrain: the arithmetic above is plain.
 
 ### 6.6 Audio
 
-- **Q6.1** A sound that has finished keeps counting until finished sounds are next noticed (at a `play_file` request, or in the
+Q6.1 and Q6.2 are not judged by any gate; the statements are exact so that the audible result can be matched.
+
+- **Q6.1** (Not judged: see the sentence above.) A sound that has finished keeps counting until finished sounds are next noticed (at a `play_file` request, or in the
   first frame drawn after 100 ms of the clock). A game that fires many short sounds therefore fills the count with finished
   sounds, and the next request cuts the oldest start, which may be a sound that is still playing (Q6.2).
-- **Q6.2** The start cut for room is the oldest *start*, even when a newer start belongs to a sound that has
+- **Q6.2** (Not judged: see the sentence above.) The start cut for room is the oldest *start*, even when a newer start belongs to a sound that has
   finished and would do. A voice that was restarted still counts for its old start, which is older than every start since, so
   cutting that start stops the voice that has just been restarted.
 - **Q6.3** A second `loop` is dropped, not queued. Looping voices are never cut for room.
@@ -1718,7 +1730,7 @@ Every number below follows from the stored list and the stored frame by the rule
 
 **`outline_lit`.** The 60 `outline_lit` items of `reference/displaylists/display-tab-menu.txt.xz` are on `TABMENU.GUI`; 1,824 pixels of `reference/frames/display-tab-menu/20.bin` that come from them through a `blit` hold values that the light row of their item has (the pixels they replaced are not known here, so only that is checked). The 456 `outline_lit` items of `reference/displaylists/ui-dialogs.txt.xz` are on `ARMOPT.GUI`, `EXITMENU.GUI`, `SPEEDSRT.GUI`, `YESORNO.GUI` and `PREFS.GUI`; the kit does not hold a frame of that scenario.
 
-**What the stored frames show.** The rules above, applied to the list of each of the 7 scenarios whose frames the kit holds, from blank targets, for every kind of this part, give the stored frame's value at each of the 20 stored frames for the pixels the rules know exactly (all that do not lie under an item of another part's kind, or under a pixel the rules for those kinds cannot give): of 1,038,978 such pixels none differs. Of them, by what drew them last: 590,188 `fill`, 276,228 `pixels`, 45,056 `fade` through the exact table, 438 `dither`, 1,232 `line` and `outline`, 444 `circle`, and 125,392 pixels still at their initial 0 (a `blit` copy keeps what drew the pixel it copies). Where an item reads pixels that another part's item drew (so the pixel cannot be known here), the result is a value of the table that the item reads: 58,213 pixels for `gray`, 46,012 for `fade` at the levels -20 and 30 and for the other panels, 1,824 for `outline_lit`. The sloped `line` items are shown only in part, because a later `model` item has the whole view as its area and may cover what they drew: the 32 sloped `line` items of the 8 stored frames of `ui-scroll-groups` and `ui-build-menu` have 1,868 pixels by these rules (all colour 233); 1,178 of them show 233 in the frame, and no pixel of 233 inside those lines' areas lies outside the rules' pixels. No frame that the kit holds has a `polygon`, `circle_dashed` or `pixel` item. In total the 14 lists hold 16,563 `blit`, 459,354 `fill`, 8,151 `outline`, 16,162 `line`, 834 `circle`, 2 `circle_dashed`, 152 `polygon`, 29,944 `gray`, 161 `fade`, 516 `outline_lit`, 8 `dither`, 72 `pixel`, 43 `clear`, 101 `pixels`.
+**What the stored frames show.** The rules above, applied to the list of each of the 7 scenarios whose frames the kit holds, from blank targets, for every kind of this part, give the stored frame's value at each of the 20 stored frames for the pixels the rules know exactly (all that do not lie under an item of another part's kind, or under a pixel the rules for those kinds cannot give): of 1,038,978 such pixels none differs. Of them, by what drew them last: 590,188 `fill`, 276,228 `pixels`, 45,056 `fade` through the exact table, 438 `dither`, 1,232 `line` and `outline`, 444 `circle`, and 125,392 pixels still at their initial 0 (a `blit` copy keeps what drew the pixel it copies). Where an item reads pixels that another part's item drew (so the pixel cannot be known here), the result is a value of the table that the item reads: 58,213 pixels for `gray`, 46,012 for `fade` at the levels -20 and 30 and for the other panels, 1,824 for `outline_lit`. The sloped `line` items are shown only in part, a later `model` item has the whole view as its area and may cover what they drew: the 32 sloped `line` items of the 8 stored frames of `ui-scroll-groups` and `ui-build-menu` have 1,868 pixels by these rules (all colour 233); 1,178 of them show 233 in the frame, and no pixel of 233 inside those lines' areas lies outside the rules' pixels. No frame that the kit holds has a `polygon`, `circle_dashed` or `pixel` item. In total the 14 lists hold 16,563 `blit`, 459,354 `fill`, 8,151 `outline`, 16,162 `line`, 834 `circle`, 2 `circle_dashed`, 152 `polygon`, 29,944 `gray`, 161 `fade`, 516 `outline_lit`, 8 `dither`, 72 `pixel`, 43 `clear`, 101 `pixels`.
 
 ### 7.2 Pictures and sprites
 
@@ -1831,7 +1843,7 @@ What the stored frames show: of the 20 stored frame files
 in `reference/frames`, the 18 whose frame has no `projectile`, `debris` or `shard` after the terrain item (those three
 also have the whole clip as area) agree with the rule above on every pixel of the area that no later item of the frame covers (later items on `screen`
 other than `model` and `cargo`: by area; `model` and `cargo`: the square with `x` from `cx - 90` up to but not including `cx + 90` and `y` from `cy - 90` up to but not including `cy + 90`, `cx cy` being their `x y`): 16 of them have such pixels, 1,961,261 in all, and none differs; the other two
-have none. Of the two frames that have debris and shards after the terrain, tick 870 of `combat-deaths` agrees on its 92,158 such pixels and tick 900 differs on 798 of its 90,927, and those 798 pixels are all drawn by the `debris` and `shard` items of that frame (section 7.5). The scroll positions in the 14 stored lists are, for `sx`: 182, 183, 184, 186 to 203, 205, 207, 211, 217, 228, 249, 283, 288, 290, 294, 296, 298, 299, 301 to 308, 313, 316, 371, 389, 425, 498, 643, 963, 1283, 1435, 1603, 1923, 1999, 2243, 2563 and 3040; for `sy`: 14, 16, 18, 22, 25, 27, 30 to 39, 42 to 45, 92, 93, 94, 96, 101, 110, 128, 134, 155, 166, 172, 176, 178 to 190, 448, 756, 768 and 1088 (so that offsets of 0 and not 0 are both in the lists; 8,197 terrain items in all, every one on the target `screen` and of the map `The Pass`). Of these, the items in the first frame of a stored tick are covered as above; the others have no stored pixels.
+have none. Of the two frames that have debris and shards after the terrain, tick 870 of `combat-deaths` agrees on its 92,158 such pixels and tick 900 differs on 798 of its 90,927, and those 798 pixels are all drawn by the `debris` and `shard` items of that frame (section 7.5). The scroll positions in the 14 stored lists are, for `sx`: 182, 183, 184, 186 to 203, 205, 207, 211, 217, 228, 249, 283, 288, 290, 294, 296, 298, 299, 301 to 308, 313, 316, 371, 389, 425, 498, 643, 963, 1283, 1435, 1603, 1923, 1999, 2243, 2563 and 3040; for `sy`: 14, 16, 18, 22, 25, 27, 30 to 39, 42 to 45, 92, 93, 94, 96, 101, 110, 128, 134, 155, 166, 172, 176, 178 to 190, 448, 756, 768 and 1088 (offsets of 0 and not 0 are both in the lists; 8,197 terrain items in all, every one on the target `screen` and of the map `The Pass`). Of these, the items in the first frame of a stored tick are covered as above; the others have no stored pixels.
 
 ### 7.5 The 3D items
 
@@ -1992,11 +2004,11 @@ No stored list or frame reaches these (a host must implement them as stated):
 - The characters 0 to 31 other than 10 and the characters 126 to 255 in a string (only 10 and 32 to 121 occur); a character
   without a glyph other than 10.
 - A target that is not `screen`; a clip rectangle that is not the whole target; strings with `x`, `y` at the target's
-  first row or column (the rows `y - R` of the cell may be off the target when `y < R`; the host drops pixels it cannot
-  hold: no stored pixel is there); a language variant of a font; a font name other than `console` and `comix`.
+  first row or column (the rows `y - R` of the cell may be off the target when `y < R`; the rows above row 0 are not written:
+  no stored pixel is there); a language variant of a font; a font name other than `console` and `comix`.
 - The `smlfont` font, which no stored item uses.
 - A very long string (none is made).
-- Centred and outlined strings, Q3.3.
+- Centred and outlined strings, and Q3.3.
 
 #### Terrain
 
@@ -2087,7 +2099,7 @@ Judged against the kit tags `interfaces-v78` and `reference-traces-v58`; `interf
 
 ## 9. Appendix: where the interface reads input (informative)
 
-This appendix is non-normative. It lists what the game's interface does with the events and the key state of section Input (`docs/ui-log.md` records its effects). These are rules of the presentation specs, listed so that the host provides every state they need; nothing here is a rule for the host, whose obligation is only that the state is available at the stated moments.
+This appendix is non-normative. It lists what the game's interface does with the events and the key state of section Input (`docs/ui-log.md` records its effects). These are rules of the presentation specs, listed as the states the host provides; nothing here is a rule for the host, whose obligation is only that the state is available at the stated moments.
 
 #### Which mouse event the interface takes
 
@@ -2111,7 +2123,7 @@ Every place the game's interface reads a modifier or another key state is in the
    for Ctrl+D when it issues self-destruct rather than cancelling it, and for the console's order commands, whose event is the
    frame's, whatever it is.
 2. **Shift, the mode stays.** After such a left press with Shift in the event, the order mode (the cursor and the building to
-   place) stays, so that the next click gives the next order. The mode ends in the first battle frame in which the *polled*
+   place) stays, and the next click gives the next order. The mode ends in the first battle frame in which the *polled*
    Shift is not held. Without Shift in the event the mode ends with the click.
 3. **Shift, selecting by click.** A click that selects (a left release that is a click, as in "Click or box", over one of the
    player's own units) *toggles* that unit's selection when the event has Shift, and replaces the selection when it has not.
