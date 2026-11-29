@@ -182,3 +182,6 @@ Fixed: 1 (polygon clips to the item's area, cut to the plane only to bound the w
 more than 2^28 bytes is refused), 6 (dead `xtest` removed), 7 (dead nodepth LitTex branch removed).
 Not done: 2, 5 (time bounds on pathological input; no list reaches them), 4 (`h` cut outside the water step: the spec text can be read
 both ways and no list reaches it; kept as is), 8, 9 (unreached / harmless). Local run: all 20 `raster-made` vectors equal.
+
+### Verdicts (tenth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (dither-wide, model-archive-order, model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-rows, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure-hv, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon-outside, wrap-polygon); other groups failed (no output), as expected.
