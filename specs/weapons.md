@@ -132,9 +132,10 @@ exactly (ABI 9.1). In full:
 - **The points of the two network calls** (`network.SendWeaponFire`'s fourth and fifth arguments, the
   origin and the aim point or velocity, and `network.SendWeaponFireAt`'s second and third): each the
   address of a `Vec3` (three 32-bit coordinates, 65536 to a map unit) that holds the value and that
-  the module keeps unchanged until the call returns. The host reads it in place. The module copies
-  each point into its own memory for the call and passes that address: never 0, and no address the
-  module has not written for the call.
+  the module keeps unchanged until the call returns. The host reads it in place. Each point lives in
+  the module's own memory for the call, on its stack or in a static that the module restores before
+  the call returns (`docs/module-abi.md`, section 12), and the module passes that address: never 0,
+  and no address the module has not written for the call.
 - Every other argument is a block offset or a number (section 3).
 
 ### Events
