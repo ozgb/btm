@@ -1090,8 +1090,8 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    player textures take the cargo item's own `colour` field.
 6. **The water**: when `d = seaLevel - Wy` is above 0: with `level = byte(d + bias)`, every composite pixel whose depth byte
    is not above `level` is made the key if `draw` has no `t`, and, if it has `t`, every such pixel that is not the key
-   becomes `tint[pixel]` (unreached: `seaLevel` is 0 and no unit is below 0). With `h` in `draw` every pixel whose depth
-   byte is not above 125 is made the key (unreached).
+   becomes `tint[pixel]` (unreached: `seaLevel` is 0 and no unit is below 0). Whether or not `d` is above 0, when `draw` has `h`, every composite pixel whose depth
+   byte is not above 125 is then made the key (unreached).
 7. **The picture is drawn**: the composite is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin,
    clipped to the area, or, when `cloak` is 1, as a `sprite_blend` item.
 
