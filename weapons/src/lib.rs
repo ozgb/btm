@@ -1059,16 +1059,12 @@ fn is_dead(p: u32) -> bool {
     r16u(p + P_FLAGS) & 2 != 0
 }
 
-/// Scratch copies of the points the network calls read in place.
-static mut NET_A: V3 = [0; 3];
-static mut NET_B: V3 = [0; 3];
-
 fn send_fire(u: u32, slot: u32, tu: u32, origin: &V3, pos: &V3) {
-    unsafe {
-        NET_A = *origin;
-        NET_B = *pos;
-        net_weapon_fire(u, slot, tu, core::ptr::addr_of!(NET_A) as u32, core::ptr::addr_of!(NET_B) as u32);
-    }
+    // The points live on the module's stack for the call, which the host reads in place.
+    let a: V3 = *origin;
+    let b: V3 = *pos;
+    unsafe { net_weapon_fire(u, slot, tu, core::ptr::addr_of!(a) as u32, core::ptr::addr_of!(b) as u32) };
+    core::hint::black_box((&a, &b));
 }
 
 fn alloc_projectile() -> u32 {
@@ -2850,11 +2846,10 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             create_projectile(p, wd, &rd3(ev + 12), None, ticks(), 0);
             wr3(p + P_DIR, &rd3(ev + 24));
             if r32(ev + 36) != 0 && netgame() {
-                unsafe {
-                    NET_A = rd3(p + P_POS);
-                    NET_B = rd3(p + P_DIR);
-                    net_weapon_fire_at(widx, core::ptr::addr_of!(NET_A) as u32, core::ptr::addr_of!(NET_B) as u32);
-                }
+                let a: V3 = rd3(p + P_POS);
+                let b: V3 = rd3(p + P_DIR);
+                unsafe { net_weapon_fire_at(widx, core::ptr::addr_of!(a) as u32, core::ptr::addr_of!(b) as u32) };
+                core::hint::black_box((&a, &b));
             }
             1
         }

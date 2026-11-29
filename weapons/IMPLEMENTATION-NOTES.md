@@ -87,3 +87,16 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
   depth"; a stack that size cannot give that, and the kit leaves chains deeper than four unjudged.
 - Compaction: a moved entry whose target has no entry below the new count keeps its `interceptedProjectile` (already so).
 - Verdict, in order: req1 `equal` (all 9 recordings).
+
+## Spec change (network point lifetime) and second review
+
+- Spec now says each network point lives in the module's memory for the call, on its stack or in a static restored
+  before return. `send_fire` and the SPAWN arm of `Apply` now build the two `Vec3`s as stack locals and pass their
+  addresses; the `NET_A`/`NET_B` statics are gone, so the statics hash is unchanged across a tick (review finding 1).
+- Review 2/3 (interceptor depth cap 12): not changed. Detonation recurses through `detonate`, `area_damage` and the sweep
+  with per-level state (loop index, weapon, centre); a worklist would have to reproduce the depth-first event order by
+  hand and is a large rewrite of the one path the kit leaves unjudged. A 12-deep chain needs about 3 KB of the 4096-byte
+  stack, so the cap stays at 12; this remains a known departure from "any depth".
+- Review 4 (damage table over 65536 entries ignored), 5 (32-byte name compare), 6, 7: left as they were; none is judged
+  by the kit. Review 8: agreed, the code follows the recording (AREA_DAMAGE records no sim events); the spec list is
+  worth correcting.
