@@ -406,7 +406,10 @@ For each cell, in *z* then *x* order, for the cell's `unit` and then its `unit2`
 
 For the cell's features, when the weapon does not have bit 14 of `flags` set: a cell whose `feature`
 is 0xfffe is first replaced by its origin cell, read with `los_radar.GetMapCell` at (*x* − its
-`offsetX`, *z* − its `offsetY`); a `feature` of 0xfffb or above is skipped. The distance from the
+`offsetX`, *z* − its `offsetY`); a `feature` of 0xfffb or above is skipped. A `feature` below 0xfffb is
+an index below `Game.featureCount` in every valid block, so the rule has no case for one at or above it:
+the reference reads `Game.features` there as it is, and a module may treat such a cell as having no
+feature. The distance from the
 centre to the feature is, when the visited cell's `flags` bit 0 is set, the length of the centre minus
 `Game.spots[cell.spot].pos`; otherwise `features.GetFootprintCentre` of the visited cell's coordinates
 and the feature, and the length of the gap to the centre it writes. A distance below the radius adds
@@ -418,7 +421,24 @@ is not this weapon, and whose squared distance from its position to the centre (
 signed 64 bits, squared, the high 32 bits summed) is below `areaOfEffect²`, is detonated with no unit,
 and `network.SendProjectileDetonated` is called twice: with the attacker and that projectile, then with
 the attacker and this weapon. The sweep has no limit on how deep it nests: a detonated interceptor
-projectile whose own detonation reaches the area damage sweeps in turn, to any depth.
+projectile whose own detonation reaches the area damage sweeps in turn, to any depth. The two
+announcements of a projectile follow everything its detonation does, the sweeps nested in it included:
+in `ai-antinuke-pair` at tick 5926, interceptor projectile 3 (attacker `Unit#252`) detonates projectile
+4, whose own sweep detonates projectile 5, and the calls come in the order (`Unit#253`, 5), (`Unit#253`,
+4), (`Unit#252`, 4), (`Unit#252`, 3).
+
+A projectile whose weapon does not have `noExplode` set has its `dead` bit set by its detonation before
+its area damage runs (step 2 of "A detonation"), so no later sweep detonates it again, and a chain of
+such projectiles has at most as many levels as the table has projectiles (300). A projectile whose
+weapon has `noExplode` set keeps its `dead` bit clear, unless step 3 of "A detonation" ends its
+detonation (which sets the bit and runs no area damage), so each later sweep that reaches one whose
+detonation ran the area damage detonates it again: a chain through one can pass the table's size, and two such interceptor projectiles that are in
+each other's reach (directly, or through the sweeps of others) detonate each other without end. That
+cycle is outside the contract: the reference has no result for it, because its stack overflows, and no
+recording or vector holds one. Short of a cycle every chain ends, and the sweep detonates it to its
+end. A module may bound the depth, provided no chain that ends in the reference reaches the bound.
+Whatever work the module keeps for a sweep outside its stack, it clears at the start of each sweep, so a
+trap in the middle of one leaves nothing that a later call reads (`docs/module-abi.md`, section 12).
 
 Finally, when the weapon's attacker is not null, HIT is published on it with the enemy and then the
 friendly total.
@@ -496,6 +516,11 @@ weapon, and no scenario reaches one (#25).
 | SPAWN 266 | when the projectile table has room, a projectile is created as "A spawned projectile" below says; outcome 1, else 0 with no change | 1 / 0 |
 | SET_STOCKPILES 267 | each slot that has a weapon gets the stockpile `stockpiles[w]` (its low 8 bits) | 1 |
 | ADD_STOCKPILE 269 | the slot's stockpile rises by one (8 bits) | 1 |
+
+**The `source` of DAMAGE and REMOTE_DAMAGE** is 0 (no attacker) or the block offset of a slot of
+`Game.units` inside the pool, as the `unit` of the other kinds is. Any other value is outside the
+contract: the reference takes it for a unit's address as it stands, so it has no defined result, and no
+recording holds one. The event is not refused for it; a module may take such a `source` for no attacker.
 
 **A unit's slots set up** (INIT_SLOTS): for each slot *w*: `reloadTimer` 0; `flags` keeps bits 5 to 7,
 its bit 0 becomes 0, bits 2 and 3 become *w*, its bit 4 becomes 1 and its bit 1 becomes 1 when the
@@ -1070,12 +1095,14 @@ Not recorded in the kit's recordings (`docs/replay-format.md`, "Not recorded"), 
 reason:
 
 - An interceptor shot: the recorded interceptor is the anti-nuke of `orders-weapon-build`, which
-  searches and finds no projectile, so `FindTargetableProjectile`'s hit, a projectile's chase of its
-  `interceptedProjectile` and `SendProjectileDetonated` are unrecorded.
+  searches and finds no projectile, so `FindTargetableProjectile`'s hit and a projectile's chase of its
+  `interceptedProjectile` are unrecorded. `ai-antinuke-pair` (ticks 5920 to 5930) holds the
+  detonation of interceptor projectiles and its two `SendProjectileDetonated` calls each, in a chain of
+  two levels.
 - `network.SendWeaponFire`, `network.SendUnitDamage`, `network.SendWeaponFireAt` and
   `network.SendProjectileDetonated`: they act only in a network game. The kit's stated limits
   (`docs/replay-format.md`, "Not recorded", weapons) also leave unjudged the two points' addresses,
-  interceptor chains deeper than four, a moved interceptor with a dead target, writes through a corrupt
+  interceptor chains deeper than two levels, a moved interceptor with a dead target, writes through a corrupt
   pointer of the block and a damage table above 65536 entries.
 - A hit of a paralyser weapon (a DAMAGE event of kind 2), PARALYZE's effect, damage of kind 11 and the
   recorded kinds' other values: the recorded DAMAGE events are of kinds 3 and 10.
@@ -1122,5 +1149,5 @@ Questions the kit leaves open, which this spec does not answer:
 
 ## 8. Kit version
 
-Kit `interfaces-v92` and `reference-traces-v60`, the versions the gate judges against. Interface
+Kit `interfaces-v99` and `reference-traces-v63`, the versions the gate judges against. Interface
 `weapons` 4.0.
