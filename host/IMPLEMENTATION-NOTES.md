@@ -116,3 +116,13 @@ the order of archive entries in a listing is not kept (sorted by name), which no
 
 ### Verdicts (fourth session)
 1. req1 (commit 628026c): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon). The other groups `failed` (no output), as expected.
+
+## Fifth session (merge of spec-host-display-wrap, a77ffb7)
+
+Merged the spec change. `cache` `-` on a structure (`s`) is now drawn as an `n` item (kept picture and shadow); only a non-structure
+`-` item has no picture and no shadow. The ground under a frame with no `terrain` item is 0 (as the program already did). Q5.7 now
+says "each texel as it is", but that makes `model-noz-lit-textured` differ at 15 pixels from the stored frame; the program keeps
+the neutral row 15, which equals the stored frame (SPEC-QUESTIONS.md).
+
+### Verdicts (fifth session)
+1. req1 (after the merge): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (same names as the fourth session). Other groups `failed` (no output), as expected.
