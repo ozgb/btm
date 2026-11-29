@@ -115,4 +115,4 @@ Unclear places: the shadow origin without a terrain item, `cache` `-`, and "igno
 the order of archive entries in a listing is not kept (sorted by name), which no list of the kit reaches.
 
 ### Verdicts (fourth session)
-(to be filled in below)
+1. req1 (commit 628026c): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon). The other groups `failed` (no output), as expected.
