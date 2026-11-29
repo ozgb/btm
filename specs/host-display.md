@@ -62,6 +62,8 @@ have (6 frames at tick 11, 24 at tick 21 and 33 at tick 61, the first included),
 
 The program that runs these calls (the core gate) is not part of the kit; a host is judged by the gate's verdict.
 
+The gate runs the same two calls in a second group, `raster-made` (`docs/core-gate.md`, "raster-made"), as `CORE raster-made --game DIR CALLS OUT`. There `DIR` is a game directory that `tools/rastermade.py` of the kit builds (a palette and its tables, models, texture archives and an archive of its own), and the lists are the made lists of the group, each one frame at tick 20 whose `steps` is 20. Everything in this spec holds for them as for the stored lists, and the cases that no stored list reaches are judged there.
+
 The two calls carry nothing but the list and the tick: no view, no sea level and no option settings. A host draws every call with the sea level 0 (the
 sea level of the map of every stored scenario) and with every option on that the 3D items name: the unit shadow, the vehicle shadow, the lit structure and the
 anti-aliasing (section The 3D items). A target other than `screen` is held as the rule of section The frame model and the targets ("Targets") says, from the list alone.
@@ -826,7 +828,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
   top left corner, as a picture's offsets in `docs/display-log.md`, "Kinds", `sprite`), a **key** (the transparent index; "the key" below is this index, and the `key` field of a `model` item is always called "the item's key field")
   and two planes of `width * height` bytes: the **colour plane** and the **depth plane**. The depth plane holds, for each
   pixel, the height byte (below) of what was last drawn there.
-- All integers are signed 32 bit and wrap at 32 bits unless a width is given. `>>` is the arithmetic shift (a negative
+- All integers are signed 32 bit and wrap at 32 bits unless a width is given: a sum, a difference, a product or a shift that overflows keeps its low 32 bits, in every build of a host, and never traps, saturates or is computed in a wider type. The `raster-made` lists reach this (`polygon`, `line`, `circle` and `circle_dashed` items whose coordinates span 30000 pixels or more). `>>` is the arithmetic shift (a negative
   number stays negative). `a / b` is the integer division that truncates toward zero. `whole(v)` is `v >> 16` as a signed
   16-bit number (the top 16 bits of the fixed-point number `v`, the low 16 bits of the shifted result taken as signed).
   `byte(v)` is the low 8 bits of `v`, 0 to 255.
@@ -872,7 +874,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
      its time left; at the last frame it goes back to frame 0 if the entry's `loop` byte is not 0, else it has ended and
      never draws again; otherwise the time left falls by 1. The clock therefore depends on every earlier frame line of the list, the frames of tick 0 included: the clock at a frame is the sum of the `steps` of all the frame lines of the run up to and including it, as the calls of a run draw them (section 2.2); the clock of a frame drawn in isolation is the sum of the `steps` of the frame lines of its list up to and including the frame. In every stored list that sum equals the frame's tick (the frames of tick 0 and the redraws have `steps` 0), so a host given the tick has it. (No stored frame draws an animated texture other than as
      frame 0 ("Unreached").)
-3. **The ground height at the unit's place** (for the shadow), `ground(wx, wz)`: the map the `terrain` items name
+3. **The ground height at the unit's place** (for the shadow), `ground(wx, wz)`: -1 when the frame has no `terrain` item; otherwise the map the `terrain` items name
    (`maps/<name>.tnt`, the file of section Terrain; its header words 1 and 2 are the map's width and
    height `W` and `H` in cells of 16 world units, and the attribute table, at the byte offset that header word 4 gives, holds
    `W * H` records, one for each cell, row by row, of 4 bytes (version 0x2000) or 8 bytes (version 0x1020), whose first byte
@@ -1027,9 +1029,9 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 - `h`: the shadow is the silhouette with every pixel of depth byte 125 or less made the key (a cut by the depth byte, not by the sea level), for a structure in place of its shadow picture, and a unit's or a feature's shadow likewise in place of its silhouette cut by the sea; the bias is 125 instead of 50 ("Words and conventions"), and the water step also makes every pixel with a depth byte of 125 or less the key (steps 1 and 6).
 - `v`: a unit's or a feature's silhouette shadow is not drawn (step 1); a structure's shadow is not affected.
 
-*A model without `z` and with `build` `00000000`* (the picture has no depth plane: no depth test, the lit textured fill ignores the shade row, Q5.7, and a textured fill of a 128-wide texture draws each span twice, the second time with the width taken as 64, Q5.6; both unreached). It is drawn like a model with `z`, with these differences:
+*A model without `z` and with `build` `00000000`* (the picture has no depth plane: no depth test, the lit textured fill ignores the shade row, Q5.7, and a textured fill of a 128-wide texture draws each span twice, the second time with the width taken as 64, Q5.6; both reached only by the `raster-made` lists). It is drawn like a model with `z`, with these differences:
 - The kept picture is built with the same size and faces, in the lit mode for a structure and the plain mode otherwise, and the shadow rules of step 1 are the same, except that a structure with `h` takes the rule of a unit or a feature (the silhouette, with no cut by the sea level or by `h`: there is no depth byte to cut by), and the silhouette of a unit or a feature is not cut below the sea level.
-- There is no composite, build effect or water step: the kept picture is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin (a `sprite_blend` when `cloak` is 1), and then every visible live piece of the model (visible and not kept, flags bit 1 clear) and every visible piece of each cargo (kept or not) is drawn straight on the target, clipped to the area, with the faces rule of `debris`: each vertex `(vx, vy, vz)` of a unit at the world position `(wx, wy, wz)` is placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz - (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item. The pieces are drawn last field first, the faces of a piece in the order of its primitives; a flat face is the polygon rule with colour `byte(colour word)`, a textured face the quad rule. An animated texture is at frame 0 when `m` is not in `draw` and at the frame of the clock when it is; a still or a player texture is as in a model with `z`.
+- There is no composite, build effect or water step: the kept picture is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin (a `sprite_blend` when `cloak` is 1), and then every visible live piece of the model (visible and not kept, flags bit 1 clear) and every visible piece of each cargo (kept or not) is drawn straight on the target, clipped to the area, with the faces rule of `debris`: each vertex `(vx, vy, vz)` of a unit at the world position `(wx, wy, wz)` is placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz - (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item (`(0, 0)` when the frame has none). The pieces are drawn last field first, the faces of a piece in the order of its primitives; a flat face is the polygon rule with colour `byte(colour word)`, a textured face the quad rule. An animated texture is at frame 0 when `m` is not in `draw` and at the frame of the clock when it is; a still or a player texture is as in a model with `z`.
 
 #### Drawing a `model` item
 
@@ -1698,8 +1700,8 @@ There are none for the terrain: the arithmetic above is plain.
 - **Q5.4** A negative lit shade row wraps: `byte5(-1)` is 31 (not reached by the stored data: the products are above -0.2).
 - **Q5.5** The water cut and tint compare with `byte(d + bias)`, so a sum above 255 wraps (unreached).
 - **Q5.6** A textured fill of a texture 128 wide into a picture with no depth plane draws every span twice, the second
-  time as if the width were 64 (unreached: no texture is 128 wide and every picture has a depth plane).
-- **Q5.7** A lit textured fill into a picture with no depth plane ignores the shade row (unreached).
+  time as if the width were 64 (no stored list reaches it: no texture is 128 wide and every picture has a depth plane; a `raster-made` list does).
+- **Q5.7** A lit textured fill into a picture with no depth plane ignores the shade row (no stored list reaches it; a `raster-made` list does).
 - **Q5.8** An edge's column is its fixed-point `x` rounded up to a whole pixel (a whole `x` stays), so a pixel is covered from the first whole column at or after the edge's position (an edge at 10.3 starts at column 11) (the start `+ 0xFFFF` of
   the edge rule in "The picture rasterisers"); and the last column and the last row of a picture or clip are left out (above).
 
@@ -2075,7 +2077,7 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
 - **A flat (`#`) shard**, a `debris` of a colour other than 0, a player texture of a colour of 2 or more (colours 0 and 1
   are judged), an animated texture drawn live (the commanders' glow textures are drawn from the kept picture, frame 0),
   `draw` letters `n`, `h` and `v` and a `cache` of `-`.
-- **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): no stored list has one; no `m` either.
+- **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): no stored list has one; no `m` either. The `raster-made` lists have them (with `m`, `s`, `h`, a `cache` of `-`, a cloak, an animated texture, a lit textured fill and a texture 128 wide), and the gate judges them there.
 - **The water**: the cut and the tint of the composite when `seaLevel - Wy` is above 0, and the 128-wide textures.
 - **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
   face's normal reads past its indices).
@@ -2153,7 +2155,7 @@ debris and shards. (The one cloaked model is in a held-out frame only.) Where a 
 
 ## 8. Kit version
 
-Judged against the kit tags `interfaces-v78` and `reference-traces-v58`; `interfaces/host.h` version 3.1. The pair moves when the maintainer merges (the tag is set at merge).
+Judged against the kit tags `interfaces-v93` and `reference-traces-v61`; `interfaces/host.h` version 3.1. The pair moves when the maintainer merges (the tag is set at merge).
 
 ## 9. Appendix: where the interface reads input (informative)
 
