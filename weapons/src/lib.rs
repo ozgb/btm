@@ -378,7 +378,7 @@ fn gs() -> u32 {
 fn gb() -> u32 {
     unsafe { read_volatile(&raw const g_blockBase) }
 }
-const MEM_LIMIT: u32 = 269_484_032;
+const MEM_LIMIT: u32 = 336_592_896;
 #[inline(always)]
 fn r32(a: u32) -> i32 {
     if a > MEM_LIMIT - 4 {
@@ -961,7 +961,7 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
     }
 }
 
-const MEM_END: u32 = 269_484_032;
+const MEM_END: u32 = 336_592_896;
 #[inline(always)]
 fn inmem(a: u32, n: u32) -> bool {
     a >= 0x10000 && a < MEM_END && n < MEM_END - a

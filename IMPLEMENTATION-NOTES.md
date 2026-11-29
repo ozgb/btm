@@ -58,9 +58,13 @@ from the compiler's built-in libm; `hypot` follows the kit's steps in plain doub
 6. req20 (final): `differs`, 8 recordings equal, `combat-deaths` differs at call 56 (a shatter, needs the model's faces).
 7. Merged spec-weapons (detonation's last argument is *hostile*; area damage and cruise distances use the whole part, `>> 16`). The module already did both, as found from the recordings. req21 (final): `differs`, 8 recordings equal, `combat-deaths` differs at call 56 only (Q-A, the model's faces).
 
+8. After merging the v89 spec: req1 `differs` (`combat-deaths` call 56, the shatter read no faces). The cause was mine, not the spec's: the
+   read bounds stopped at the load-data base, so the model copy in `load_data` read as 0. They now reach the memory's end (336592896).
+   req2: `equal`, all 9 recordings. Scenarios, digests, budgets and views were `not_judged`.
+
 ## Where the spec or the kit was unclear (details and evidence in SPEC-QUESTIONS.md)
-- The 3DO model is not readable by the module in the recordings, so a shatter cannot be reproduced (Q-A).
-  `vertexCount` is taken from the allocator's size word before `points` when the object reads 0.
+- The model is read from the `load_data` copy (spec v89 and ABI 7.1 say so; Q-A was my bounds fault and is closed).
+  `vertexCount` still falls back to the allocator's size word before `points` when the object reads 0.
 - The explosion effect of a non-water detonation takes the *hostile* flag as its last argument (spec says 0).
 - A line-of-sight projectile's `time` divides by the weapon's `speed`, not its start speed.
 - Distances of the area damage are whole parts (`>> 16`), not the low 16 bits of the raw length.
@@ -73,4 +77,4 @@ from the compiler's built-in libm; `hypot` follows the kit's steps in plain doub
   when it names slot 0 to 2 of a unit inside the pool.
 - The kit has no `check-module` tool, so the surface was checked with `wasm-tools` and `wasm_fuel.py --check` only.
 
-- Q-B items 1 and 3 are now fixed in the spec (spec-weapons merged); Q-A remains open.
+- Q-B items 1 and 3 are fixed in the spec (spec-weapons merged); Q-A is closed.
