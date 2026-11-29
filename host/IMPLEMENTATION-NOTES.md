@@ -126,3 +126,9 @@ the neutral row 15, which equals the stored frame (SPEC-QUESTIONS.md).
 
 ### Verdicts (fifth session)
 1. req1 (after the merge): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (same names as the fourth session). Other groups `failed` (no output), as expected.
+
+## Sixth session (spec 11018a5: Q5.7 corrected)
+
+Merged `spec-host-display-wrap`. A structure's kept picture is built on the doubled picture, which has a depth plane, so its
+lit fills now use the depth test (they were built with `nodepth`); the stored `raster-made` frames are still all equal (15 of 15
+locally), and the Q5.7 conflict in SPEC-QUESTIONS.md is gone.

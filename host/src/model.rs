@@ -601,7 +601,7 @@ impl Renderer {
                     Mode::Tex(t) => Mode::LitTex(t),
                     o => o,
                 };
-                fill_face(&mut big, &fv, &mode, &self.tab.shade, nodepth);
+                fill_face(&mut big, &fv, &mode, &self.tab.shade, false);
             }
         }
         let mut pic = Pic2::new(w, h, xo, yo, 1);
