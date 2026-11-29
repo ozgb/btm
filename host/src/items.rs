@@ -49,7 +49,7 @@ impl Renderer {
             return;
         }
         let (x0, y0, x1, y1) = (pnum(tk[2]), pnum(tk[3]), pnum(tk[4]), pnum(tk[5]));
-        let clip = Clip { l: x0, t: y0, r: x1 - 1, b: y1 - 1 };
+        let clip = Clip { l: x0, t: y0, r: x1.wrapping_sub(1), b: y1.wrapping_sub(1) };
         self.model_item(tk[1], &clip, &tk[6..], frame_tick, cargos);
     }
 
@@ -60,7 +60,7 @@ impl Renderer {
         }
         let tname = tk[1];
         let (x0, y0, x1, y1) = (pnum(tk[2]), pnum(tk[3]), pnum(tk[4]), pnum(tk[5]));
-        let clip = Clip { l: x0, t: y0, r: x1 - 1, b: y1 - 1 };
+        let clip = Clip { l: x0, t: y0, r: x1.wrapping_sub(1), b: y1.wrapping_sub(1) };
         let (tw, th) = self.targets.get(tname).map(|t| (t.w, t.h)).unwrap_or((640, 480));
         let pclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw - 1), b: clip.b.min(th - 1) };
         let f = &tk[6..];
@@ -128,9 +128,10 @@ impl Renderer {
                 };
                 let t = self.target_mut(tname);
                 let (tw, th) = (t.w, t.h);
-                let last = last.min(tw.saturating_add(2));
-                for y in y0.max(0)..y1.min(th) {
-                    for x in x0.max(0)..=last {
+                                for y in y0.max(0)..y1.min(th) {
+                    let room = (tw as i64 * th as i64 - y as i64 * tw as i64 - 1).min(last as i64);
+                    for x in x0.max(0) as i64..=room {
+                        let x = x as i32;
                         // a pixel X >= W of row y is the pixel X - W of row y + 1 (Q1.4); dropped on the last row
                         let i = y as i64 * tw as i64 + x as i64;
                         if (x.wrapping_add(y).wrapping_add(phase)) & 1 == 0 && i < tw as i64 * th as i64 {
@@ -215,7 +216,7 @@ impl Renderer {
                     })
                     .collect();
                 let t = self.target_mut(tname);
-                fill_spans(&v, &pclip, |x, y, _| t.set(x, y, c));
+                fill_spans_x(&v, &pclip, false, |x, y, _| t.set(x, y, c));
             }
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");
@@ -324,8 +325,8 @@ impl Renderer {
                 if !layered && p.compressed == 0 {
                     let ox = x.wrapping_sub(p.xo);
                     let oy = y.wrapping_sub(p.yo);
-                    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + p.h).min(t.h) {
-                        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + p.w).min(t.w) {
+                    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
+                        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
                             t.pix[(ty * t.w + tx) as usize] = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
                         }
                     }
@@ -376,8 +377,8 @@ impl Renderer {
                     // uncompressed: the key is the row, the light table is read at 256*s + d
                     let ox = x.wrapping_sub(p.xo);
                     let oy = y.wrapping_sub(p.yo);
-                    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + p.h).min(t.h) {
-                        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + p.w).min(t.w) {
+                    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
+                        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
                             let s = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
                             if s as i32 != row {
                                 let di = (ty * t.w + tx) as usize;
@@ -399,8 +400,8 @@ impl Renderer {
                         let ox = x.wrapping_sub(l.xo);
                         let oy = y.wrapping_sub(l.yo);
                         let (cl, ct, cr, cb) = (clip.l, clip.t, clip.r, clip.b);
-                        for ty in ct.max(oy).max(0)..(cb + 1).min(oy + l.h).min(t.h) {
-                            for tx in cl.max(ox).max(0)..(cr + 1).min(ox + l.w).min(t.w) {
+                        for ty in ct.max(oy).max(0)..(cb.wrapping_add(1)).min(oy.wrapping_add(l.h)).min(t.h) {
+                            for tx in cl.max(ox).max(0)..(cr.wrapping_add(1)).min(ox.wrapping_add(l.w)).min(t.w) {
                                 let i = ((ty - oy) * l.w + (tx - ox)) as usize;
                                 if l.present(i) && ((tx + ty) & 1) == (parity & 1) {
                                     t.pix[(ty * t.w + tx) as usize] = 0;

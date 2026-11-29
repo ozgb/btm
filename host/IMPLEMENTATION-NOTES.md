@@ -149,3 +149,18 @@ capped picture's size), 7 (an archive's listing keeps the stored order; the dedu
 1. req1: `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (model-disk-order, model-high-byte-name,
    model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving,
    model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon).
+
+## Eighth session (raster-made, review of the seventh)
+
+Merged `spec-host-display-wrap` (`v` stops the shadow of a structure with `h` and no `z`; Q5.7 never reached; the separator is the
+backslash and a `/` of a name is an ordinary character). Both entries of SPEC-QUESTIONS.md are answered by it and removed.
+Local run on the made directory: all 15 `raster-made` vectors equal the stored hashes; the 20 stored `raster` frames pass `tools/fakecheck.py` as before.
+
+Review findings: 1 fixed (`polygon` has no x-extent test: `fill_spans_x`), 2 fixed (`dither` bounded by the linear index, not W+2),
+3 fixed by the spec (unit rule, `v` drops the shadow), 4 fixed (remaining plain arithmetic in lines, clipping, pictures,
+polygon rows made `wrapping_*`; a build with `-C overflow-checks=on` ran 1500 extreme-coordinate items with no panic,
+`RASTER_PANIC=1` prints panics), 8 fixed (the list is read as bytes), 10 fixed (disk listing and mount ties broken on raw bytes).
+Not done: 5 (per-item time bounds: clipping the line walk to the target would change the Bresenham start and so the pixels;
+left to M3), 6 (build from `host/` as `.cargo/config.toml` needs; checked with readelf), 7 (polygon keeps the clip to the
+target as well as the area; differs only for areas spilling past the plane), 9 (dead code kept, harmless).
+Verdicts: (pending, see below)

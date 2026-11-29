@@ -271,7 +271,7 @@ impl Vfs {
             Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.file_name().as_bytes().iter().map(|&c| c as char).collect()).collect(),
             Err(_) => Vec::new(),
         };
-        names.sort_by_cached_key(|n| sort_key(n));
+        names.sort_by_cached_key(|n| (sort_key(n), n.clone()));
         let mut groups: Vec<Vec<String>> = vec![Vec::new(); 4];
         for n in &names {
             let l = n.to_ascii_lowercase();
@@ -309,10 +309,10 @@ impl Vfs {
         if !self.dircache.contains_key(dir) {
             let mut v = Vec::new();
             if let Ok(rd) = std::fs::read_dir(dir) {
-                for e in rd.filter_map(|e| e.ok()) {
-                    use std::os::unix::ffi::OsStrExt;
-                    let n: String = e.file_name().as_bytes().iter().map(|&c| c.to_ascii_lowercase() as char).collect();
-                    v.push((n, e.path()));
+                let mut raw: Vec<(Vec<u8>, PathBuf)> = rd.filter_map(|e| e.ok()).map(|e| (e.file_name().as_bytes().to_vec(), e.path())).collect();
+                raw.sort_by_cached_key(|(b, _)| (b.iter().map(|c| c.to_ascii_uppercase()).collect::<Vec<u8>>(), b.clone()));
+                for (b, p) in raw {
+                    v.push((b.iter().map(|&c| c.to_ascii_lowercase() as char).collect(), p));
                 }
             }
             self.dircache.insert(dir.to_path_buf(), v);

@@ -765,7 +765,7 @@ impl Renderer {
         let m = match self.model(&it.model) {
             Some(m) => m,
             None => {
-                self.fake_fill(tname, it.x - 90, it.y - 90, it.x + 90, it.y + 90);
+                self.fake_fill(tname, it.x.wrapping_sub(90), it.y.wrapping_sub(90), it.x.wrapping_add(90), it.y.wrapping_add(90));
                 return;
             }
         };
@@ -800,8 +800,8 @@ impl Renderer {
                 // no `terrain` item: the stored frames of the made lists put the shadow as if `G >> 1` were 0, not -1 (SPEC-QUESTIONS.md)
                 None => 0,
             };
-            let sx = it.x + 5;
-            let sy = it.y + (wy >> 1) - (g >> 1);
+            let sx = it.x.wrapping_add(5);
+            let sy = it.y.wrapping_add(wy >> 1).wrapping_sub(g >> 1);
             if it.has('h') && !noz {
                 let k = &this.kept[&key];
                 let mut c = vec![1u8; k.c_len()];
@@ -1209,7 +1209,7 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
             let j = ((i as isize + step).rem_euclid(v.len() as isize)) as usize;
             let (p, q) = (&v[i], &v[j]);
             if p.y < q.y {
-                let dy = q.y - p.y;
+                let dy = q.y.wrapping_sub(p.y);
                 let dx = (q.x.wrapping_sub(p.x).wrapping_shl(16)).wrapping_div(dy);
                 let dz = (q.a[0].wrapping_shl(16).wrapping_sub(p.a[0].wrapping_shl(16))).wrapping_div(dy);
                 for r in p.y..q.y {
@@ -1239,8 +1239,8 @@ fn blit_plane(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i3
 fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
-    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + h).min(t.h) {
-        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + w).min(t.w) {
+    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
+        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
             if s != 1 {
                 let di = (ty * t.w + tx) as usize;
@@ -1254,8 +1254,8 @@ fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32,
 fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
-    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + h).min(t.h) {
-        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + w).min(t.w) {
+    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
+        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
             if s != 1 {
                 t.pix[(ty * t.w + tx) as usize] = s;
