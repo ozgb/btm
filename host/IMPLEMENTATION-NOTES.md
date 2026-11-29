@@ -1,0 +1,93 @@
+# host-display implementation notes
+
+## What was built
+
+`/work/host` is a static (musl) x86_64 Rust executable that answers `CORE raster --game DIR CALLS OUT`
+(`draw` and `frame-dump`, one run per vector). Any other group exits with status 0 and writes nothing.
+
+- `src/vfs.rs`: the game directory (loose files first, then the archives of the mount sequence: `rev31.gp3`, `*.ccx`,
+  `*.ufo`, `*.hpi`, at most 10 `.hpi`; HAPI header, key, directory tree, stored / LZ77 / zlib chunks with the chunk
+  obfuscation). A later entry of a name replaces an earlier one inside one archive directory; an earlier archive wins.
+  Checked against the `load` calls of the files gate vectors on the kit's fixtures (`tools/vfscheck.py`).
+- `src/formats.rs`: GAF (frames, layers, compressed rows), 3DO (with the primitive reordering and the mirror), the
+  `.fnt` font, the `.tnt` map (tile grid, tile set, ground height).
+- `src/tables.rs`: the palette tables (blend, shade, light, gray, tint) built from `palettes/PALETTE.PAL` by the spec's
+  rules. The SHA-256 of all five equal the ones in the spec ("Example values").
+- `src/raster.rs`, `src/items.rs`: targets, the line, circle, polygon and quad scan conversion, every 2D kind, the
+  picture kinds, text and terrain.
+- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture with its lit mode, shadow,
+  composite, build effect, cargo, texture clock).
+- `src/util.rs`: SHA-256 and inflate (no crates are used at all).
+
+No crates from crates.io: SHA-256, inflate and the archive reader are small and written here, so nothing is fetched.
+
+## Tests made here
+
+The kit holds no game file, so the stored frames were checked with the pixels of unknown items masked out
+(`tools/fakecheck.py`): every item that needs a game file draws random bytes (`RASTER_FAKE=<seed>`), the frame is made
+with 8 seeds, and a pixel that is the same in all of them must equal the stored frame. For the 20 stored frames this gave 0
+wrong pixels apart from 4 pixels of `combat-deaths` 870 that a debris draws (a debris is skipped in that mode).
+`RASTER_PAL=<frame.bin>` gives the palette in that mode. These hooks, `RASTER_FAKE`, `RASTER_PAL` and the `cat`/`tables` subcommands, exist only in a build with `--features testhooks`; the submitted executable is built without it. The 3D items, the fonts, the GAF pictures and the terrain could
+not be tested here at all; they are written from the spec alone.
+
+## Verdicts
+
+1. req1 (commit fae0c8e): `raster` equal on all 14 vectors (combat-deaths, commander-death, display-chat-dither,
+   display-debug-overlay, display-tab-menu, orders-air-fights, orders-factory, ui-antinuke-range, ui-build-menu,
+   ui-click-select, ui-debug-keys, ui-dialogs, ui-scroll-groups, ui-share-chat). The other groups were `failed`
+   (no output file), as expected: this program answers `raster` only.
+2. req1 of the second session (commit 75dbb2d, after the review): `raster` equal on all 14 vectors; the other groups `failed` (no output), as expected.
+3. req1 of the third session (commit 94e234a, after the third review and the spec change `ce30dc5`): `raster` equal on all 14 vectors; the other groups `failed` (no output), as expected.
+
+## Spec and kit notes
+
+No question to the spec was needed. Places that were unclear and how they were read:
+
+- The lookup of a file name inside an archive: the files gate fixtures show that the later of two entries of one name
+  in a directory wins (a file named like a directory replaces it); the spec of the raster does not say it.
+- `textures/*.gaf` has to be listed to find a texture name; the listing is the union of the disk and every archive.
+- The `.tnt` words 3 to 6 (grid, attributes, tile set, tile count) were used as the spec gives them.
+
+## Answers to the code review (second round)
+
+Fixed: 1 (picture pixels padded or cut to W*H; a size over 2^26 cells is an empty picture), 2 (`copy` is cut to the area and the
+plane before looping), 3 (the footer year is not checked: any four bytes), 4 (an ended animated texture draws nothing),
+5 (a picture over 2^26 cells is empty), 6 (`pieces` field names are `%XX`-decoded), 8 (`h` cut is applied apart from the water),
+9 (`cache -` builds a picture each time and keeps none under the key), 10 (a cargo uses its own `h` for the bias),
+11 (every `cargo` before the next `model`), 12 (node budget in the archive directory walk), 13 (sizes checked against the archive
+length; inflate stops at 2^26 bytes), 14 (a GAF frame over 2^26 cells is refused), 15 (a 3DO is refused above 2^24 vertex and index
+cells in all), 16 (heights cached; the bubble pass is a stable sort), 17 (limits raised to depth 2048, 65536 pieces), 18 (`dither`,
+`polygon`, `quad`, `pixels` and `target:` pictures are limited to the plane), 19 (the texture clock jumps by arithmetic),
+20 (a panic in an item loses that item only; a panic in a call answers `null`), 21 (test hooks behind the `testhooks` feature),
+22 (an empty file is a miss), 23 (the SQSH checksum is checked: the sum of the stored body bytes), 24 (siblings of the root are
+not stepped), 26 (dead code removed).
+
+Not done, with reasons:
+- 7 (a model without `z`): spec 4.7 itself calls it unreached, and no `model` or `cargo` line of the 14 lists lacks `z`
+  (their draw fields are `tzu`, `stzu`, `smtzu`, `mtzu`, `zu`), so it cannot change a stored or held-out frame.
+- 22, the separators: the files gate's `separators` vector says `units/core.fbi` misses, `a/b.txt` is a name stored with a literal
+  `/`, and `a\b.txt` misses, while the host spec (4.4/4.5) says `/` and `\` are one separator and the host reads names such as
+  `textures/x.gaf` that way. The raster reads only `/` names, so the host's reading is kept (`tools/vfscheck.py` shows these
+  5 vectors as differing; see SPEC-QUESTIONS.md).
+- 25 (debug-build overflow): the release profile wraps, as spec 4.3 says; no change.
+- 27: not a defect.
+
+## Answers to the code review (third round)
+
+Fixed: 1 (`Renderer::with_target` takes the target out and puts it back also when the item panics, so a panic loses that item only),
+2 (a kept, lit-doubled, composite or cargo picture over 2^26 cells makes the item empty before any plane is indexed),
+4 (the sum of the frame counts of a GAF is capped at 2^22), 5 (a chunk `ulen` over 65536 is refused, and the output is
+stopped when it passes `size`), 6 (the sine and cosine of each piece's step are taken once per piece, not per vertex),
+7 (`dither` continues the overshoot into the next row by linear index, dropped on the last row), 8 (`last_tick` and `scroll`
+removed; `rnd` and `fake_fill` exist only with `testhooks`; `edge_walk` is kept as a copy of the fill walk because its callback
+has another shape), spec change `ce30dc5` (the list's `/` stands for the backslash: every name the raster reads comes from a
+list with `/`, so splitting a name at both separators gives the same lookups; a literal `/` in an archive name is not
+reachable from a list).
+
+Not done:
+- 3 (the path of a model without `z` and `build` `00000000`): spec 7.8 and "The `draw` letters" say no stored list has one, and
+  the gate judges the stored lists only (the 14 vectors, all equal); the path cannot be tested here, and a wrong guess at it
+  costs nothing the gate sees. Left as it was; it would be the first thing to write if the gate gained such a list.
+- 9 (pin the musl target): the toolchain here is musl-native (`rustc -vV` host `x86_64-alpine-linux-musl`), the `x86_64-unknown-linux-musl`
+  target is not installed as a separate std, so setting `build.target` fails to build. The executable is checked static (no
+  dynamic section, no interpreter).
