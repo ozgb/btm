@@ -478,21 +478,19 @@ The size `CreateObjectState` allocates, as section 4 gives it, without allocatin
 
 A `UnitScript` of 1348 bytes is allocated with `SimAlloc` and stored in the unit's `script`. Its
 fields are written as a new script is: `scale` 30, `table` 0, `statics` 0, `pieces` 0, `activeCount` 0,
-and each of the eight channels' `state` 0. The word at offset 0 is the object's table pointer: the
-reference writes a native address there, no slot reads it, and no recording compares its bytes; a
-module writes 0. Its other bytes are what the allocation gives them.
+and each of the eight channels' `state` 0. Offset 0 holds the object's table pointer; a module writes
+0 there, and it is not one of the fields a recording compares. Its other bytes are what the allocation
+gives them.
 
 ### `SetCob(script, data)`
 
 `script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise:
 
-- `script.checksum` becomes the handle's `checksum`;
+- `script.checksum` becomes the checksum of the script's file (section 5), which the handle carries
+  (section 2 states the kit gap: the kit gives a module no word for it);
 - `script.pieces` becomes a block of `pieceCount * 76` bytes whose whole extent is 0;
-- `script.statics` becomes a block of `staticCount * 4` bytes: a byte the statics block already held
-  keeps its value, and a byte beyond it holds whatever the allocation gives (zero for a new block).
-
-The kit's entry has no reallocation service, so a module allocates the two blocks and frees the old
-ones; the reference's own growth leaves no recorded import (the kit gap of section 2).
+- `script.statics` becomes a block of `staticCount * 4` bytes: an extent the statics block already
+  held keeps its bytes, and a new extent is 0.
 
 ### `CreatePlayerObjectState(model, data, owner)`
 
