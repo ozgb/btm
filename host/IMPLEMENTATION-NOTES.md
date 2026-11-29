@@ -136,3 +136,16 @@ locally), and the Q5.7 conflict in SPEC-QUESTIONS.md is gone.
 ### Verdicts (sixth session)
 1. req1 (after the merge and the depth-test change): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors
    (same names as the fourth session). Other groups `failed` (no output), as expected.
+
+## Seventh session (answers to the review)
+
+Fixed: 1 (`cur_map` cleared at each `frame` line), 2 (the root directory is read as bytes; names are Latin-1 strings, the path is
+opened from the bytes), 3 (`overflow-checks = false` in both profiles; the 15 made lists are equal in debug and release),
+4 (`dither` clamps the column to the target width + 2), 5 (`pixels` starts at the first on-target pixel), 6 (the shadow takes the
+capped picture's size), 7 (an archive's listing keeps the stored order; the dedupe uses a set), 10 (`nokept` builds no picture),
+9 (stale SPEC-QUESTIONS entries removed), 11 (asked in SPEC-QUESTIONS.md). Not done: 8 (dead branch, harmless).
+
+### Verdicts (seventh session)
+1. req1: `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (model-disk-order, model-high-byte-name,
+   model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving,
+   model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon).
