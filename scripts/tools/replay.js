@@ -525,5 +525,41 @@ function zero(a, n) { u8().fill(0, a, a + n); }
 calls.forEach((c, i) => {
   try { runCall(c, i); } catch (e) { bad++; total++; console.log(`call ${i} ${c.tick} ${c.slot}: ERROR ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
 });
+if (flags.includes('--smoke')) smoke();
 console.log(`${recPath.split('/').pop()}: ${total - bad}/${total} calls equal, most fuel of a call ${fuelMax}`);
+function smoke() {
+  const STACK_TOP = 594608;
+  const lo = STACK_TOP - 4096;
+  const mark = () => u8().fill(0xaa, lo, STACK_TOP);
+  const depth = () => { let a = lo; while (a < STACK_TOP && u8()[a] === 0xaa) a++; return STACK_TOP - a; };
+  let worst = 0;
+  setWords();
+  const out = scratch + 1024;
+  for (const [n, o] of names) {
+    if (!n.startsWith('Unit#')) continue;
+    const st = rdu32(o.addr + 158);
+    if (!st) continue;
+    const t = (what, f) => { mark(); callLog = []; f(); worst = Math.max(worst, depth()); console.log(`smoke ${n} ${what}: stack ${depth()}`); };
+    t('PoseUnitModel', () => inst.PoseUnitModel(o.addr));
+    t('GetSweetSpot', () => { inst.GetSweetSpot(o.addr, out); console.log('   ', rd32(out), rd32(out + 4), rd32(out + 8)); });
+    t('GetNano', () => { inst.GetNanoPiecePosition(o.addr, out); console.log('   ', rd32(out), rd32(out + 4), rd32(out + 8)); });
+    t('GetAim', () => { inst.GetAimFromPosition(o.addr, out, 0); });
+    const cnt = rd32(deref(st));
+    inst.PoseUnitModel(o.addr);
+    let badp = 0;
+    for (let p = 0; p < cnt; p++) {
+      inst.GetPieceOffset(o.addr, p, out);
+      const m = deref(st) + 34 + 54 * p;
+      const off3 = [rd32(m + 22), rd32(m + 26), -rd32(m + 30) | 0];
+      const got = [rd32(out), rd32(out + 4), rd32(out + 8)];
+      if (off3.some((v, k) => v !== got[k])) { badp++; console.log('   piece', p, 'posed', off3, 'offset rule', got); }
+    }
+    console.log(`smoke ${n}: ${cnt} pieces, ${badp} differ between the pose and the offset rule`);
+    t('Apply DETACH', () => {
+      const ev = scratch + 512; zero(ev, 80); wr32(ev, 417); wr32(ev + 4, ref(o.addr)); wr32(ev + 8, 1); wr32(ev + 12, 1);
+      console.log('   outcome', inst.Apply(ev, 16));
+    });
+  }
+  console.log('smoke stack worst', worst);
+}
 process.exit(bad ? 1 : 0);

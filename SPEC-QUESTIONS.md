@@ -2,6 +2,22 @@
 
 Each item says what the spec leaves open, the evidence, and what the module does meanwhile.
 
+## 0. The gate cannot judge this module: the manifest it holds has no budgets
+
+Every submission (req1, req2, req3) came back at once, in 0 seconds, as
+`{"verdict": "refused", "message": "scripts: the manifest has no size_budget"}`, before any scenario or
+recording was played. The kit's `wasm/modules.json` gives `fuel_budget` and `size_budget` to
+`wind_meteors` alone (250 and 13100); the entry of `scripts` has neither (spec section 2: "the build
+picks them"), and so has no other subsystem's. The mailbox takes `module.wasm` and `subsystem` and
+nothing else is documented, so the budgets cannot be given to the gate. req2 and req3 added the same
+two numbers as files (`fuel_budget`, `size_budget`, `budgets.json`, `manifest.json`, `entry.json`,
+`modules.json`, `wasm/modules.json`, `gate.toml`) and the verdict did not change.
+Question: how does a build give the gate its `fuel_budget` and `size_budget`, or does the gate's
+manifest get them? Until that is answered no verdict on this module's behaviour exists; the module
+meets the surface (`wasm_fuel.py --check`, 29255 bytes, imports and exports as the entry lists) and
+equals every call of the four recordings but the two `SetCob` import lists the spec names as a kit
+gap (see IMPLEMENTATION-NOTES.md).
+
 ## 1. The script-file checksum has no input (`SetCob`, spec 2 "Arguments outside the block", 4, 5)
 
 The spec says the kit gives a module no file bytes and no checksum word at `SetCob`. The module cannot
@@ -55,3 +71,17 @@ reallocation service.
 After the records are swapped into the name order, the spec rebuilds `sibling`, `child` and `parent` but
 does not say what `root` becomes. The module leaves it as the first record. `Object3do` has no `parent`
 field, so the parent link is the record whose object has the node in its child chain.
+
+## 9. The effect command's pose (spec 4, "The effect command")
+
+The kit's replay notes say `UpdateObjectState` is "called by the renderer and by a script's
+sound-and-smoke effect"; the spec's effect command says "the model is posed (section 4)". The module
+poses as `PoseUnitModel` does (the unit's angles into `pos`, always posed). If the original goes
+through the update rule (pose only when the angles are 8 or more away from `pos` or `animDirty` is
+set, and `cacheDrawCount` cleared for a coloured root), the model state differs after an effect that
+is visible to the player and whose unit turned by less than 8.
+
+## 10. Names of the unit-value arguments of GET_UNIT_VALUE_4
+
+The spec's opcode row takes "*a*, *b*, *d*, *e*, *f*" (no *c*). The module pops five words in that
+order and uses the fifth as the number, the fourth and third as the first and second argument.
