@@ -37,3 +37,37 @@
 - `fuel.py` is my own pass (the kit now has `tools/wasm_fuel.py`; its `--check` accepts the module).
 - `SaveMeteors`, `LoadMeteors`, `FatalError` and the Q3 outcomes follow the spec text only; no recording has them.
 - The header's DISABLE comment ("drops no meteor") reads differently from spec Q4 (a due shower starts and is then made inactive); the module follows the spec and was equal.
+
+# weapons implementation notes
+
+## What was built
+`weapons/` is a `no_std` Rust cdylib (`src/lib.rs`, `src/sine.rs`) built by `weapons/build.sh`: `ld-wrap.sh` strips the
+link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
+`tools/wasm_fuel.py` meters the result (rule v1). All nine slots of the manifest entry are implemented from the
+spec; the other nine are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
+pointer reads 0 instead of trapping. The module is about 48 KB; the kit names no size or fuel budget for weapons.
+The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt`, `acos` and `atan2` come
+from the compiler's built-in libm; `hypot` follows the kit's steps in plain doubles.
+
+## Verdicts, in order (recordings only; scenarios, digests, budgets and views were "not_judged")
+1. req1 differs: 5 recordings (cache cursor, area-damage rows, projectile `time`, meteor position).
+2. req2 differs/failed: traps in two recordings (a damage-table pointer, see below), one smoke event.
+3. req3-req10: probes for the model pointer (see SPEC-QUESTIONS.md Q-A); same verdict, only combat-deaths differing.
+4. req11, req12, req14, req16: combat-deaths failed (memory access) after the cache fix; the other 8 recordings equal.
+5. req17: after the bounds-checked reads, combat-deaths differs at call 56; the other 8 equal.
+6. req20 (final): `differs`, 8 recordings equal, `combat-deaths` differs at call 56 (a shatter, needs the model's faces).
+
+## Where the spec or the kit was unclear (details and evidence in SPEC-QUESTIONS.md)
+- The 3DO model is not readable by the module in the recordings, so a shatter cannot be reproduced (Q-A).
+  `vertexCount` is taken from the allocator's size word before `points` when the object reads 0.
+- The explosion effect of a non-water detonation takes the *hostile* flag as its last argument (spec says 0).
+- A line-of-sight projectile's `time` divides by the weapon's `speed`, not its start speed.
+- Distances of the area damage are whole parts (`>> 16`), not the low 16 bits of the raw length.
+- A meteor moves by its direction only (no wind, gravity).
+- Guesses that no recording checks: the 3D length is `hypot(hypot(dx, dz), dy)`; the damage-table vector words and
+  name pointers are read as addresses (a value below the block base is taken as an offset); the argument order of
+  `network.SendUnitDamage` (victim, attacker, amount, heading byte, kind); the heading of a line-of-sight turret's
+  handler subtracts the unit's heading as the ballistic one does; `INIT_SLOTS` does not store the aim callback's
+  vtable word (the replay sets it by hand and the module does not know its address); an AIM_DONE callback is valid
+  when it names slot 0 to 2 of a unit inside the pool.
+- The kit has no `check-module` tool, so the surface was checked with `wasm-tools` and `wasm_fuel.py --check` only.

@@ -378,51 +378,64 @@ fn gs() -> u32 {
 fn gb() -> u32 {
     unsafe { read_volatile(&raw const g_blockBase) }
 }
+const MEM_LIMIT: u32 = 269_484_032;
 #[inline(always)]
 fn r32(a: u32) -> i32 {
+    if a > MEM_LIMIT - 4 {
+        return 0;
+    }
     unsafe { read_unaligned(a as *const i32) }
 }
 #[inline(always)]
 fn ru32(a: u32) -> u32 {
-    unsafe { read_unaligned(a as *const u32) }
+    r32(a) as u32
 }
 #[inline(always)]
 fn r16(a: u32) -> i32 {
+    if a > MEM_LIMIT - 2 {
+        return 0;
+    }
     unsafe { read_unaligned(a as *const i16) as i32 }
 }
 #[inline(always)]
 fn r16u(a: u32) -> i32 {
-    unsafe { read_unaligned(a as *const u16) as i32 }
+    r16(a) & 0xffff
 }
 #[inline(always)]
 fn r8(a: u32) -> i32 {
+    if a > MEM_LIMIT - 1 {
+        return 0;
+    }
     unsafe { *(a as *const u8) as i32 }
 }
 #[inline(always)]
 fn rf32(a: u32) -> f32 {
-    unsafe { read_unaligned(a as *const f32) }
+    f32::from_bits(r32(a) as u32)
 }
 #[inline(always)]
 fn w32(a: u32, v: i32) {
-    unsafe { write_unaligned(a as *mut i32, v) }
+    if a <= MEM_LIMIT - 4 {
+        unsafe { write_unaligned(a as *mut i32, v) }
+    }
 }
 #[inline(always)]
 fn w16(a: u32, v: i32) {
-    unsafe { write_unaligned(a as *mut u16, v as u16) }
+    if a <= MEM_LIMIT - 2 {
+        unsafe { write_unaligned(a as *mut u16, v as u16) }
+    }
 }
 #[inline(always)]
 fn w8(a: u32, v: i32) {
-    unsafe { *(a as *mut u8) = v as u8 }
+    if a <= MEM_LIMIT - 1 {
+        unsafe { *(a as *mut u8) = v as u8 }
+    }
 }
 #[inline(always)]
 fn copy(dst: u32, src: u32, n: u32) {
-    unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, n as usize) }
+    if n < MEM_LIMIT && dst <= MEM_LIMIT - n && src <= MEM_LIMIT - n {
+        unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, n as usize) }
+    }
 }
-#[inline(always)]
-fn zero(dst: u32, n: u32) {
-    unsafe { core::ptr::write_bytes(dst as *mut u8, 0, n as usize) }
-}
-
 /// A block offset (a stored pointer) as an address.
 #[inline(always)]
 fn lin(off: i32) -> u32 {
@@ -948,6 +961,21 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
     }
 }
 
+const MEM_END: u32 = 269_484_032;
+#[inline(always)]
+fn inmem(a: u32, n: u32) -> bool {
+    a >= 0x10000 && a < MEM_END && n < MEM_END - a
+}
+
+/// A stored pointer as an address: a block offset below the block base is turned into an address.
+fn ptr_any(v: u32) -> u32 {
+    if v != 0 && v < gb() {
+        gb() + v
+    } else {
+        v
+    }
+}
+
 fn streq_i(a: u32, b: u32, max: u32) -> bool {
     let mut i = 0;
     while i < max {
@@ -976,14 +1004,17 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
     let mut base = r16u(wd + W_DAMAGE);
     let table = lin(r32(wd + W_TABLE));
     if table != 0 {
-        let first = ru32(table + 1);
-        let last = ru32(table + 5);
-        let n = last.wrapping_sub(first) / 8;
+        let first = ptr_any(ru32(table + 1));
+        let last = ptr_any(ru32(table + 5));
+        let mut n = last.wrapping_sub(first) / 8;
+        if n > 512 {
+            n = 0;
+        }
         let uname = unit_def(unit) + D_NAME;
         let mut i = 0;
         while i < n {
             let e = first + i * 8;
-            if streq_i(ru32(e), uname, 32) {
+            if streq_i(ptr_any(ru32(e)), uname, 32) {
                 base = r32(e + 4);
                 break;
             }
@@ -1164,7 +1195,7 @@ fn detonate(p: u32, hit: u32) {
         if fl & WF_END_SMOKE != 0 {
             sim_event(SE_WHITE_SMOKE, [pos[0], pos[1], pos[2], 9]);
         } else {
-            explosion_effect(&pos, ru32(wd + W_EXPLOSION), 0, 0);
+            explosion_effect(&pos, ru32(wd + W_EXPLOSION), 0, hostile as i32);
         }
     }
     let owner = r8(p + P_OWNER);
@@ -1266,7 +1297,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
                         };
                         a += 1;
                     }
-                    let dist = (truncate(len3(d[0], d[1], d[2])) as i16) as i32;
+                    let dist = ((truncate(len3(d[0], d[1], d[2])) >> 16) as i16) as i32;
                     if dist < radius {
                         let scale = if dist == 0 {
                             1.0f32
@@ -1307,7 +1338,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
                             let pt: u32 = (x as u16 as u32) | ((z as u16 as u32) << 16);
                             unsafe { features_footprint_centre(&pt as *const u32 as u32, feature, fc.as_mut_ptr() as u32) };
                         }
-                        let dist = truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2])));
+                        let dist = truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2]))) >> 16;
                         if dist < radius {
                             let mut seen = false;
                             let mut i = 0;
@@ -1468,7 +1499,7 @@ fn aim_point(p: u32, wd: u32) -> V3 {
     if wflags(wd) & WF_CRUISE != 0 {
         let pos = rd3(p + P_POS);
         let t = rd3(p + P_TARGET);
-        let len = (truncate(len3(pos[0].wrapping_sub(t[0]), pos[1].wrapping_sub(t[1]), pos[2].wrapping_sub(t[2]))) as i16) as i32;
+        let len = ((truncate(len3(pos[0].wrapping_sub(t[0]), pos[1].wrapping_sub(t[1]), pos[2].wrapping_sub(t[2]))) >> 16) as i16) as i32;
         let mut s = t;
         if len > 0x400 {
             s[1] = 0x2bc << 16;
@@ -1682,8 +1713,6 @@ pub extern "C" fn UpdateProjectiles() {
             move_ballistic(p);
         } else if fl & WF_METEOR != 0 {
             add3(p + P_POS, p + P_DIR);
-            add3(p + P_POS, game(G_WIND));
-            w32(p + P_DIR + 4, r32(p + P_DIR + 4).wrapping_sub(gravity()));
             w16(p + P_BANK, r16(p + P_BANK) + (((r32(p + P_DIR) >> 16) as i16 as i32) << 8));
             w16(p + P_PITCH, r16(p + P_PITCH) + (((r32(p + P_DIR + 8) >> 16) as i16 as i32) << 8));
             collision(p);
@@ -1865,7 +1894,10 @@ fn f16(v: i32) -> f32 {
 /// Shatters the piece into debris; `ep` is the exploded piece being built.
 fn shatter(u: u32, mp: u32, desc: u32, ep: &[i32; 12]) {
     let faces = ru32(desc + 40);
-    let nfaces = r32(desc + 8);
+    let mut nfaces = r32(desc + 8);
+    if !inmem(desc, 52) || !inmem(faces, 32) || !(0..=1024).contains(&nfaces) {
+        nfaces = 0;
+    }
     let first = r32(desc + 12);
     let points = lin(r32(mp + 34));
     let color = r8(lin(r32(unit_player(u) + PL_INFO)) + PI_COLOR);
@@ -1931,8 +1963,8 @@ fn shatter(u: u32, mp: u32, desc: u32, ep: &[i32; 12]) {
         let mut v = [[0i32; 3]; 8];
         let mut i = 0;
         while i < 4 {
-            let idx = r16u(vi + 2 * i) as u32;
-            v[i as usize] = rd3(points + 12 * idx);
+            let idx = if inmem(vi, 8) { r16u(vi + 2 * i) as u32 } else { 0 };
+            v[i as usize] = if inmem(points + 12 * idx, 12) { rd3(points + 12 * idx) } else { [0; 3] };
             v[7 - i as usize] = v[i as usize];
             i += 1;
         }
@@ -2019,7 +2051,12 @@ fn piece_explosion(u: u32, piece: i32, ep: &mut [i32; 12]) {
         return;
     }
     let slot = arr + 4 * i;
-    let vcount = r32(desc + 4);
+    let mut vcount = r32(desc + 4);
+    if vcount <= 0 {
+        // the model file is not readable here: the points block's allocation header holds its byte size
+        let pts = lin(r32(mp + 34));
+        vcount = if pts >= 0x10000 { r32(pts - 4) / 12 } else { 0 };
+    }
     if !cache_alloc(slot, vcount.wrapping_mul(12).wrapping_add(102)) {
         return;
     }
@@ -2031,7 +2068,9 @@ fn piece_explosion(u: u32, piece: i32, ep: &mut [i32; 12]) {
     let upos = rd3(u + U_POS);
     let pos = body + 48 + 22;
     wr3(pos, &[r32(pos).wrapping_add(upos[0]), r32(pos + 4).wrapping_add(upos[1]), r32(pos + 8).wrapping_add(upos[2])]);
-    copy(body + 102, lin(r32(mp + 34)), (vcount as u32).wrapping_mul(12));
+    if (0..=4096).contains(&vcount) {
+        copy(body + 102, lin(r32(mp + 34)), (vcount as u32) * 12);
+    }
 }
 
 fn explode_piece(u: u32, piece: i32, flags: u32) {
@@ -2133,7 +2172,8 @@ fn pick_speed(wd: u32) -> i32 {
     }
 }
 
-fn shot_time(wd: u32, speed: i32, tick: i32) -> i32 {
+fn shot_time(wd: u32, _speed: i32, tick: i32) -> i32 {
+    let speed = r32(wd + W_SPEED);
     if speed != 0 && wflags(wd) & WF_NO_AUTO_RANGE == 0 {
         (udiv((r32(wd + W_RANGE) as u32) << 16, speed as u32) as i32).wrapping_add(tick)
     } else {
