@@ -128,7 +128,9 @@ impl Renderer {
                 };
                 let t = self.target_mut(tname);
                 let (tw, th) = (t.w, t.h);
-                                for y in y0.max(0)..y1.min(th) {
+                // an area reaching past the right edge shows only the columns up to the edge (no wrap)
+                let last = if x1 > tw { last.min(tw - 1) } else { last };
+                for y in y0.max(0)..y1.min(th) {
                     let room = (tw as i64 * th as i64 - y as i64 * tw as i64 - 1).min(last as i64);
                     for x in x0.max(0) as i64..=room {
                         let x = x as i32;
@@ -216,7 +218,7 @@ impl Renderer {
                     })
                     .collect();
                 let t = self.target_mut(tname);
-                fill_spans_x(&v, &pclip, false, |x, y, _| t.set(x, y, c));
+                fill_spans_x(&v, &pclip, true, |x, y, _| t.set(x, y, c));
             }
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");

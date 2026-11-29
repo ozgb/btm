@@ -164,3 +164,13 @@ Not done: 5 (per-item time bounds: clipping the line walk to the target would ch
 left to M3), 6 (build from `host/` as `.cargo/config.toml` needs; checked with readelf), 7 (polygon keeps the clip to the
 target as well as the area; differs only for areas spilling past the plane), 9 (dead code kept, harmless).
 Verdicts: req1 (commit f5fc652): `raster` equal on 14 vectors; `raster-made` equal on all 15 (model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon); other groups failed (no output), as expected.
+
+## Ninth session (spec v97: five new raster-made lists)
+
+Local run on the made directory: the first 15 vectors and model-noz-structure-hv, model-noz-lit-rows, model-archive-order were already equal.
+Two changes: `polygon` now takes the extent test in x (`fill_spans_x` with `xtest` true; wrap-polygon-outside), and `dither` with
+`x1` past the target width stops at the last column instead of wrapping into the next row (dither-wide).
+All 20 vectors equal locally; `raster` fake-content check output is identical before and after the change.
+Spec: no unclear place found.
+
+### Verdicts (ninth session)
