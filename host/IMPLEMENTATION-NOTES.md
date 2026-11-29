@@ -175,3 +175,10 @@ Spec: no unclear place found.
 
 ### Verdicts (ninth session)
 1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (the 15 earlier plus dither-wide, model-archive-order, model-noz-lit-rows, model-noz-structure-hv, wrap-polygon-outside); other groups failed (no output), as expected.
+
+## Tenth session (review of the ninth)
+
+Fixed: 1 (polygon clips to the item's area, cut to the plane only to bound the work: `fill_spans` now takes that clip), 3 (an archive entry of
+more than 2^28 bytes is refused), 6 (dead `xtest` removed), 7 (dead nodepth LitTex branch removed).
+Not done: 2, 5 (time bounds on pathological input; no list reaches them), 4 (`h` cut outside the water step: the spec text can be read
+both ways and no list reaches it; kept as is), 8, 9 (unreached / harmless). Local run: all 20 `raster-made` vectors equal.

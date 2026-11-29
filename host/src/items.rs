@@ -218,7 +218,9 @@ impl Renderer {
                     })
                     .collect();
                 let t = self.target_mut(tname);
-                fill_spans_x(&v, &pclip, true, |x, y, _| t.set(x, y, c));
+                // the area's R and B, not the plane's last column and row: only the part off the plane is cut
+                let aclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw), b: clip.b.min(th) };
+                fill_spans(&v, &aclip, |x, y, _| t.set(x, y, c));
             }
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");

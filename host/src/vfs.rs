@@ -163,6 +163,9 @@ impl Archive {
     fn read(&self, off: u32, size: u32, flag: u8) -> Option<Vec<u8>> {
         let off = off as u64;
         let size = size as usize;
+        if size > 1 << 28 {
+            return None;
+        }
         if flag == 0 {
             return self.read_at(off, size);
         }

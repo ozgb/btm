@@ -224,12 +224,7 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
 }
 
 /// Fill the rows of a convex polygon; `f(x, y, attrs)` is called for each pixel (attributes interpolated, 16.16).
-pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, f: F) {
-    fill_spans_x(v, c, true, f)
-}
-
-/// `xtest` is the "nothing is drawn when the extent misses the area in x" test of the fills; the polygon rule has none.
-pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xtest: bool, mut f: F) {
+pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, mut f: F) {
     if v.len() < 2 {
         return;
     }
@@ -251,7 +246,7 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xtest: bo
         xmin = xmin.min(p.x);
         xmax = xmax.max(p.x);
     }
-    if (xtest && (xmax < c.l || xmin > c.r)) || ymax < c.t || ymin > c.b {
+    if (xmax < c.l || xmin > c.r) || ymax < c.t || ymin > c.b {
         return;
     }
     let ys = ymin.max(c.t);
