@@ -56,6 +56,7 @@ from the compiler's built-in libm; `hypot` follows the kit's steps in plain doub
 4. req11, req12, req14, req16: combat-deaths failed (memory access) after the cache fix; the other 8 recordings equal.
 5. req17: after the bounds-checked reads, combat-deaths differs at call 56; the other 8 equal.
 6. req20 (final): `differs`, 8 recordings equal, `combat-deaths` differs at call 56 (a shatter, needs the model's faces).
+7. Merged spec-weapons (detonation's last argument is *hostile*; area damage and cruise distances use the whole part, `>> 16`). The module already did both, as found from the recordings. req21 (final): `differs`, 8 recordings equal, `combat-deaths` differs at call 56 only (Q-A, the model's faces).
 
 ## Where the spec or the kit was unclear (details and evidence in SPEC-QUESTIONS.md)
 - The 3DO model is not readable by the module in the recordings, so a shatter cannot be reproduced (Q-A).
@@ -71,3 +72,5 @@ from the compiler's built-in libm; `hypot` follows the kit's steps in plain doub
   vtable word (the replay sets it by hand and the module does not know its address); an AIM_DONE callback is valid
   when it names slot 0 to 2 of a unit inside the pool.
 - The kit has no `check-module` tool, so the surface was checked with `wasm-tools` and `wasm_fuel.py --check` only.
+
+- Q-B items 1 and 3 are now fixed in the spec (spec-weapons merged); Q-A remains open.
