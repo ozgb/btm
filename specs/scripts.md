@@ -43,9 +43,10 @@ The engine slots, which the module does not export and the engine's own code ans
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) carries this module's entry without budgets, and the
-reference repository's own manifest carries a `blocked` reason for it; the entry the module must have
-is this one with the budgets its build picks:
+The kit's manifest (`wasm/modules.json`) carries this module's entry with a `blocked` reason, so the entry
+has neither `fuel_budget` nor `size_budget` and the host runs the native default for every slot of it. The gate
+judges a module of the entry on its recordings alone, with no scenario, fuel budget or size budget
+(`docs/module-abi.md`, sections 4.2 and 15). The module is still built to the entry as this section gives it:
 
 - `name` and `interface`: `scripts`.
 - `exports`, in this order: `Apply`, `StartScriptWithArgsByIndex`, `QueryScript`, `FindScript`,
@@ -60,11 +61,8 @@ is this one with the budgets its build picks:
 - `majors`: `scripts` 3, and for its import groups `map` 9, `los_radar` 5, `services` 4.
 - `data_base` and `table_base`: `0x90000` and 432, from the entry (ABI 2). The window is 32768 bytes
   and the table range 32 entries.
-- `fuel_budget` and `size_budget`: the build picks them (ABI 11.1 and 11.3). The host sets the fuel
-  counter once for all of the module's slot calls of a tick (ABI 11.2), so `fuel_budget` is ten times
-  the most fuel any one tick of the gate's scenarios burns across every slot this module runs, queries
-  and piece getters included; `size_budget` is the most bytes the build's `.wasm` may be. The module
-  meters itself by rule version 1 and exports `__fuel_set` and `__fuel_get`.
+- `fuel_budget` and `size_budget`: none, as the entry is `blocked`. The module still meters itself by rule
+  version 1 and exports `__fuel_set` and `__fuel_get` (ABI 11).
 - `publishes`: `{"164": 12, "263": 16, "264": 16, "357": 20, "386": 16}`, the five effect kinds of
   section 4 (`docs/schedule.md`, "Routes"; `data/routes.csv`).
 - Slot kinds:
@@ -92,20 +90,19 @@ is this one with the budgets its build picks:
 | Import | Kinds | Used for |
 | --- | --- | --- |
 | `map.GetGroundHeight` | `[linear] -> int` | unit value 16 |
+| `map.CanPlaceUnitFootprint` | `[block, int, linear, int] -> int` | the drop operation of section 4 |
 | `los_radar.IsUnitVisibleToPlayer` | `[block, block] -> int` | the visibility test of the effect command |
-| `services.SimAlloc` | `[int] -> linear` | a unit's script; the statics and piece records of `SetCob` |
+| `services.SimAlloc` | `[int] -> linear` | a unit's script |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | a model state and the point lists of its pieces |
 | `services.SimFree` | `[linear] -> void` | freeing them again |
+| `services.SimRealloc` | `[linear, int] -> linear` | the statics and piece records of `SetCob` |
+| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the five sim events of the effect command |
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
 - Hooks: none. The header annotates every slot "Hooks: none".
 
-The kit's entry also lacks `services.RecordSimEvent`, which section 4's effect command needs to record its
-five sim events; no recording reaches that command, so the entry has no such import. The kit gap is filed
-as its own issue, and a module built against the kit's entry records none of those five events. The
-entry also has no reallocation service, which `SetCob` needs (section 4): the reference's own
-reallocation is not a recorded import, so a module that allocates the two blocks the way section 4
-says adds import lines its recordings do not have. That kit gap is filed too.
+A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
+`map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
 
 ### Arguments outside the block
 
@@ -154,9 +151,9 @@ arguments, flags and phases are as `docs/sim-events.md` gives them:
   bubbles, puff white smoke and puff black smoke. The numbers each kind answers to, and its arguments,
   are as `docs/sim-events.md`, Terms, gives them.
 
-The kit's manifest entry for this module imports no `services.RecordSimEvent`, so the entry as the kit
-has it cannot record them; a module built from this spec records none of the five until the entry
-lists the import (the kit gap of section 2, "The manifest entry").
+The module records each through `services.RecordSimEvent` with flags 0, the arguments in the order
+`docs/sim-events.md` gives them, and their count: nine for THRUST_PARTICLES, eight for WAKE_PARTICLES and
+BUBBLES, and four for WHITE_SMOKE and BLACK_SMOKE.
 
 `Apply` takes only the four kinds of 416 to 419. The routed effects of other interfaces that carry
 scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are translated by
@@ -493,9 +490,11 @@ gives them.
 
 - `script.checksum` becomes the checksum of the script's file (section 5), which the handle carries
   (section 2 states the kit gap: the kit gives a module no word for it);
-- `script.pieces` becomes a block of `pieceCount * 76` bytes whose whole extent is 0;
-- `script.statics` becomes a block of `staticCount * 4` bytes: an extent the statics block already
-  held keeps its bytes, and a new extent is 0.
+- `script.pieces` becomes the result of `services.SimRealloc(script.pieces, pieceCount * 76)` (a null
+  `pieces` allocates; a size of 0 frees the block and gives null);
+- `script.statics` becomes the result of `services.SimRealloc(script.statics, staticCount * 4)`: an extent
+  the statics block already held keeps its bytes, and a new extent is 0;
+- the whole extent of the `pieces` block, `pieceCount * 76` bytes, is set to 0 (when `pieces` is not null).
 
 ### `CreatePlayerObjectState(model, data, owner)`
 
@@ -658,8 +657,7 @@ and *v2* are the unit's position plus each of the piece's first two posed vertic
 | 0x103 | BUBBLES from *v1* to *v2*, where *v2* is *v1* with y = `Game.seaLevel << 16`, period 8, list 7 |
 | any other | nothing recorded |
 
-As section 2, "Events" says, the kit's entry has no `RecordSimEvent` import, so the module records
-none of these five. The reference records a publish as an engine call of its own, which the
+The module records each row through `services.RecordSimEvent` (section 2, "Events"). The reference records a publish as an engine call of its own, which the
 recordings show as a `services.SchedPublish` line; a module publishes through `Emit`, which the
 engine records as the same effect, so the effect's kind and fields are what is compared, not the
 import's name (ABI 7.2 and 9.3).
@@ -669,10 +667,10 @@ when it exists, is alive (bit 28 of `flags`) and has no carrier or this unit as 
 ATTACH_TO_PIECE is published with it, the target this unit, piece *a*, mode *b*.
 
 **The drop operation** of an id: the unit whose `id` is the 16-bit *id*, when it exists, is alive and
-this unit is its carrier: when the map says the unit's footprint fits at its cell, ATTACH_TO_PIECE is
-published with it, target 0, piece −1, mode 1. The map's answer is the engine's call
-(`ScheduleMapCanPlaceUnitFootprint`), which this module does not import; a module built against the
-kit's entry cannot make it, so it cannot drop a carried unit. The kit gap is filed as its own issue.
+this unit is its carrier: when `map.CanPlaceUnitFootprint` with the unit's `def` (as a block offset), the
+unit's `id` as a 16-bit value, the address of a copy of the unit's `cell` (a `Point16`, two 16-bit values) in
+the module's own memory and the flags 1 returns a value that is not 0, ATTACH_TO_PIECE is published with it,
+target 0, piece −1, mode 1. No recording reaches this operation.
 
 **The piece animation step** of an elapsed count: returns when *elapsed* is 0 or `changed` is 0;
 otherwise sets `changed` 0 and, for each piece *p* from 0 to `pieceCount`−1 whose `active` is not 0,
@@ -846,7 +844,8 @@ unless written with `0x`.
 10. **`NewUnitScript` and `SetCob`, from `orders-air`, call at tick 1025.** `NewUnitScript(Unit#3)`
     allocates 1348 bytes (the import's line `services.SimAlloc 1348`) and writes Unit#3's `script` to
     that CobScript, `scale` 30, `table` null, `statics` null, `pieces` null, `activeCount` 0. Then
-    `SetCob(CobScript#3, UnitDef#21)` writes `table` UnitDef#21, `checksum` −2122848590, `statics` 16
+    `SetCob(CobScript#3, UnitDef#21)` makes the import lines `services.SimRealloc null 608` (the pieces)
+    and `services.SimRealloc null 16` (the statics), and writes `table` UnitDef#21, `checksum` −2122848590, `statics` 16
     zero bytes (4 words) and `pieces` 608 zero bytes (8 records).
 11. **The checksum of example 10.** The file `scripts\ARMATLAS.COB`'s 3846 bytes (`orders-air`'s
     `load cob UnitDef#21` line) give, by section 5's formula, −2122848590: the four bytes are 0xb2,
@@ -876,11 +875,19 @@ through `Apply`), `GetNanoPiecePosition`, `GetAimFromPosition`, `GetSweetSpot`, 
 `UpdateObjectState`, `ObjectStateSize`, `CreateObjectState`, `DeleteScript`, `SaveScriptState`,
 `LoadScriptState`, `WriteState`, the DETACH_PIECE, FREE_STATE and INIT_STATE events, the START form
 whose name matches no script and the one whose thread cannot start, the effect command (and so all five
-sim events), recording `StartScriptWithArgsByIndex`'s failure, and every unit value but 17 (the write
+sim events), the drop operation, recording `StartScriptWithArgsByIndex`'s failure, and every unit value but 17 (the write
 of value 5 is recorded, its read is not), and every opcode whose effect no recorded thread produces.
 
 ## 8. Kit version
 
-Kit `interfaces-v66` and `reference-traces-v55`, the versions the gate judges against, at commit
-`74bdf5ef`. Interface `scripts` 3.0. The imports are against `map` 9, `los_radar` 5 and `services`
-4.2.
+Kit `interfaces-v89` and `reference-traces-v59`, the versions the gate judges against. Interface `scripts` 3.0.
+The imports are against `map` 9, `los_radar` 5 and `services` 4.5.
+
+The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the
+native default for every slot of it. The gate judges a module of the entry on its recordings, with no fuel or
+size budget (`docs/module-abi.md`, sections 4.2 and 15). The gaps left in the kit, which the spec works around
+(section 2):
+
+- the file checksum of a script, which a module has no word for;
+- the manifest kind of the script data handle, `block`, although the table is outside the block;
+- the translation of the routed effects of other interfaces into the four events `Apply` takes.
