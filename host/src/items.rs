@@ -26,7 +26,7 @@ impl Renderer {
     /// A picture for a name, the target pictures included (read as the item is drawn).
     pub fn picture_or_target(&mut self, raw: &str) -> Option<Rc<Picture>> {
         if let Some(tn) = raw.strip_prefix("target:") {
-            let name = String::from_utf8_lossy(&decode_name(tn)).to_string();
+            let name = name_str(&decode_name(tn));
             let raw_name = tn.to_string();
             let t = self.targets.get(&raw_name).or_else(|| self.targets.get(&name))?;
             let (w, h) = t.ext?;
@@ -454,7 +454,7 @@ impl Renderer {
         if f.len() < 7 {
             return;
         }
-        let fname = String::from_utf8_lossy(&decode_name(f[0])).to_string();
+        let fname = name_str(&decode_name(f[0]));
         let (fore, back, key) = (pnum(f[1]) as u8, pnum(f[2]) as u8, pnum(f[3]) as u8);
         let (x, y) = (pnum(f[4]), pnum(f[5]));
         let raw = if f[6] == "-" { Vec::new() } else { decode_name(f[6]) };
@@ -494,9 +494,10 @@ impl Renderer {
         if f.len() < 3 {
             return;
         }
-        let name = String::from_utf8_lossy(&decode_name(f[0])).to_string();
+        let name = name_str(&decode_name(f[0]));
         let (sx, sy) = (pnum(f[1]), pnum(f[2]));
         self.cur_map = Some(name.clone());
+        self.scroll = (sx, sy);
         let map = match self.map(&name) {
             Some(m) => m,
             None => {

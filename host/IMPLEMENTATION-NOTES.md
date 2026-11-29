@@ -91,3 +91,28 @@ Not done:
 - 9 (pin the musl target): the toolchain here is musl-native (`rustc -vV` host `x86_64-alpine-linux-musl`), the `x86_64-unknown-linux-musl`
   target is not installed as a separate std, so setting `build.target` fails to build. The executable is checked static (no
   dynamic section, no interpreter).
+
+## Fourth session: `raster-made`
+
+The program now also answers `CORE raster-made --game DIR CALLS OUT` (same calls and values as `raster`). Added:
+
+- The path of a model without `z` and with `build` `00000000` (`model.rs`, `noz`): kept picture built with no depth test
+  (`fill_face(.., nodepth)`), a 128-wide texture drawn twice (the second time 64 wide, Q5.6), the lit textured fill using the
+  neutral shade row 15 (Q5.7), shadow as the silhouette for a unit or a structure with `h` (no cut), the kept picture drawn as a
+  sprite (blend for `cloak`), then the live pieces and every cargo piece straight on the target (`draw_live_noz`, scroll of the
+  frame's `terrain` item kept in `Renderer::scroll`, reset at each frame line); `m` picks the animated frame (clock or 0).
+- `cache` `-` on that path: no shadow, every visible piece drawn live (see SPEC-QUESTIONS.md).
+- Names are bytes: a name from a list is kept as a Latin-1 string (`name_str`), the vfs turns it back into bytes (`caf%E9`);
+  the disk listing keeps raw bytes and is sorted with the letters folded to upper case; the disk entries come first.
+- A frame with no `terrain` item has `G >> 1 = 0` for the shadow (spec says -1; SPEC-QUESTIONS.md).
+- The 32-bit wrap: the code already used wrapping arithmetic; `wrap-polygon`, `wrap-line`, `wrap-circle` are equal in the debug
+  and the release profile (checked with `tools/madecheck.py`).
+
+`tools/madecheck.py CORE DIR` runs all 15 vectors against `reference/core/raster-made.json`; `tools/madediff.py` and
+`tools/madeshow.py` compare a frame with the stored one. Local result: 15 of 15 equal, release and debug.
+
+Unclear places: the shadow origin without a terrain item, `cache` `-`, and "ignores the shade row" (all in SPEC-QUESTIONS.md);
+the order of archive entries in a listing is not kept (sorted by name), which no list of the kit reaches.
+
+### Verdicts (fourth session)
+(to be filled in below)

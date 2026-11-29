@@ -62,6 +62,7 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
                 frame_tick = t;
                 run.r.clock += steps.max(0) as u64;
                 run.r.tick = t;
+                run.r.scroll = (0, 0);
                 in_target = t == tick && !run.done.contains_key(&t);
             }
             "picture" => {
@@ -169,7 +170,7 @@ fn main() {
         return;
     }
     }
-    if args.len() < 2 || args[1] != "raster" {
+    if args.len() < 2 || args[1] != "raster" && args[1] != "raster-made" {
         return;
     }
     // CORE raster --game DIR CALLS OUT

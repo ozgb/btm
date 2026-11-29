@@ -36,8 +36,22 @@ fn decrypt(buf: &mut [u8], start: u64, key: u8) {
     }
 }
 
+/// The bytes of a name: a char below 256 is a byte (see `name_str`), any other is its UTF-8.
+fn name_bytes(name: &str) -> Vec<u8> {
+    let mut v = Vec::new();
+    for c in name.chars() {
+        if (c as u32) < 256 {
+            v.push(c as u32 as u8);
+        } else {
+            let mut b = [0u8; 4];
+            v.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
+        }
+    }
+    v
+}
+
 fn fold(name: &str) -> Vec<u8> {
-    name.bytes().map(|b| b.to_ascii_lowercase()).collect()
+    name_bytes(name).iter().map(|b| b.to_ascii_lowercase()).collect()
 }
 
 fn rd32(b: &[u8], at: usize) -> Option<u32> {
@@ -246,7 +260,7 @@ pub struct Vfs {
 }
 
 fn sort_key(n: &str) -> Vec<u8> {
-    n.bytes().map(|b| b.to_ascii_uppercase()).collect()
+    name_bytes(n).iter().cloned().map(|b| b.to_ascii_uppercase()).collect()
 }
 
 impl Vfs {
@@ -295,9 +309,9 @@ impl Vfs {
             let mut v = Vec::new();
             if let Ok(rd) = std::fs::read_dir(dir) {
                 for e in rd.filter_map(|e| e.ok()) {
-                    if let Ok(n) = e.file_name().into_string() {
-                        v.push((n.to_ascii_lowercase(), e.path()));
-                    }
+                    use std::os::unix::ffi::OsStrExt;
+                    let n: String = e.file_name().as_bytes().iter().map(|&c| c.to_ascii_lowercase() as char).collect();
+                    v.push((n, e.path()));
                 }
             }
             self.dircache.insert(dir.to_path_buf(), v);
@@ -308,7 +322,7 @@ impl Vfs {
     fn disk_find(&mut self, comps: &[Vec<u8>]) -> Option<PathBuf> {
         let mut cur = self.root.clone();
         for c in comps {
-            let want = String::from_utf8_lossy(c).to_string();
+            let want: String = c.iter().map(|&b| b as char).collect();
             let list = self.disk_list(&cur);
             let p = list.iter().find(|(n, _)| *n == want)?.1.clone();
             cur = p;
@@ -345,11 +359,9 @@ impl Vfs {
         let mut out: Vec<String> = Vec::new();
         if let Some(p) = self.disk_find(&comps) {
             if p.is_dir() {
-                for (n, path) in self.disk_list(&p).clone() {
-                    if path.is_file() {
-                        out.push(n);
-                    }
-                }
+                let mut l: Vec<String> = self.disk_list(&p).iter().filter(|(_, path)| path.is_file()).map(|(n, _)| n.clone()).collect();
+                l.sort_by_key(|n| sort_key(n));
+                out = l;
             }
         }
         for (_, a) in &self.archives {
@@ -365,17 +377,15 @@ impl Vfs {
                 }
             }
             if ok {
-                for (n, node) in cur {
-                    if let Node::File { .. } = node {
-                        let n = String::from_utf8_lossy(n).to_string();
-                        if !out.contains(&n) {
-                            out.push(n);
-                        }
+                let mut l: Vec<String> = cur.iter().filter(|(_, nd)| matches!(nd, Node::File { .. })).map(|(n, _)| n.iter().map(|&b| b as char).collect()).collect();
+                l.sort_by_key(|n| sort_key(n));
+                for n in l {
+                    if !out.contains(&n) {
+                        out.push(n);
                     }
                 }
             }
         }
-        out.sort();
         out
     }
 }

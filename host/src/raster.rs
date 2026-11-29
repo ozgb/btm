@@ -342,6 +342,7 @@ pub struct Renderer {
     pub clock: u64,
     pub tick: i32,
     pub sea_level: i32,
+    pub scroll: (i32, i32),
     pub anim: HashMap<(String, usize), AnimState>,
 }
 
@@ -379,6 +380,11 @@ pub fn decode_name(s: &str) -> Vec<u8> {
     out
 }
 
+/// A name of raw bytes as a string of one char a byte (Latin-1), so that no byte is lost.
+pub fn name_str(b: &[u8]) -> String {
+    b.iter().map(|&c| c as char).collect()
+}
+
 pub fn pnum(s: &str) -> i32 {
     s.parse::<i64>().map(|v| v as i32).unwrap_or(0)
 }
@@ -405,6 +411,7 @@ impl Renderer {
             clock: 0,
             tick: 0,
             sea_level: 0,
+            scroll: (0, 0),
             anim: HashMap::new(),
         }
     }
@@ -511,8 +518,8 @@ impl Renderer {
         }
         let file = p3.pop().unwrap();
         let entry = p3.pop().unwrap();
-        let file = String::from_utf8_lossy(&decode_name(file)).to_string();
-        let entry = String::from_utf8_lossy(&decode_name(entry)).to_string();
+        let file = name_str(&decode_name(file));
+        let entry = name_str(&decode_name(entry));
         self.gaf_frame(&file, &entry, frame, offs)
     }
 
