@@ -1,6 +1,7 @@
 //! The game directory: loose files and HPI-format archives, looked up as the files gate states.
 
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use crate::util::zlib_inflate;
 
 enum Node {
     Dir(HashMap<Vec<u8>, Node>),
-    File { off: u32, size: u32, flag: u8 },
+    File { off: u32, size: u32, flag: u8, seq: usize },
 }
 
 struct Archive {
@@ -89,7 +90,7 @@ fn parse_dir(blob: &[u8], at: usize, depth: u32, budget: &mut usize) -> Option<H
             let off = rd32(blob, info)?;
             let size = rd32(blob, info + 4)?;
             let fl = *blob.get(info + 8)?;
-            m.insert(name, Node::File { off, size, flag: fl });
+            m.insert(name, Node::File { off, size, flag: fl, seq: i });
         }
     }
     Some(m)
@@ -138,7 +139,7 @@ impl Archive {
                     }
                     cur = d;
                 }
-                Node::File { off, size, flag } => {
+                Node::File { off, size, flag, .. } => {
                     if i + 1 == path.len() {
                         return Some((*off, *size, *flag));
                     }
@@ -267,10 +268,10 @@ impl Vfs {
     pub fn mount(root: &Path) -> Vfs {
         let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new() };
         let mut names: Vec<String> = match std::fs::read_dir(root) {
-            Ok(rd) => rd.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).collect(),
+            Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.file_name().as_bytes().iter().map(|&c| c as char).collect()).collect(),
             Err(_) => Vec::new(),
         };
-        names.sort_by_key(|n| sort_key(n));
+        names.sort_by_cached_key(|n| sort_key(n));
         let mut groups: Vec<Vec<String>> = vec![Vec::new(); 4];
         for n in &names {
             let l = n.to_ascii_lowercase();
@@ -293,7 +294,7 @@ impl Vfs {
                 if v.archives.iter().any(|(m, _)| m == n) {
                     continue;
                 }
-                if let Some(a) = Archive::open(&root.join(n)) {
+                if let Some(a) = Archive::open(&root.join(std::ffi::OsStr::from_bytes(&name_bytes(n)))) {
                     v.archives.push((n.clone(), a));
                     if gi == 3 {
                         hpis += 1;
@@ -360,10 +361,11 @@ impl Vfs {
         if let Some(p) = self.disk_find(&comps) {
             if p.is_dir() {
                 let mut l: Vec<String> = self.disk_list(&p).iter().filter(|(_, path)| path.is_file()).map(|(n, _)| n.clone()).collect();
-                l.sort_by_key(|n| sort_key(n));
+                l.sort_by_cached_key(|n| sort_key(n));
                 out = l;
             }
         }
+        let mut seen: std::collections::HashSet<String> = out.iter().cloned().collect();
         for (_, a) in &self.archives {
             let mut cur = &a.root;
             let mut ok = true;
@@ -377,10 +379,16 @@ impl Vfs {
                 }
             }
             if ok {
-                let mut l: Vec<String> = cur.iter().filter(|(_, nd)| matches!(nd, Node::File { .. })).map(|(n, _)| n.iter().map(|&b| b as char).collect()).collect();
-                l.sort_by_key(|n| sort_key(n));
-                for n in l {
-                    if !out.contains(&n) {
+                let mut l: Vec<(usize, String)> = cur
+                    .iter()
+                    .filter_map(|(n, nd)| match nd {
+                        Node::File { seq, .. } => Some((*seq, n.iter().map(|&b| b as char).collect())),
+                        _ => None,
+                    })
+                    .collect();
+                l.sort_by_key(|(q, _)| *q);
+                for (_, n) in l {
+                    if seen.insert(n.clone()) {
                         out.push(n);
                     }
                 }

@@ -120,14 +120,15 @@ impl Renderer {
             }
             "dither" => {
                 let phase = arg(0);
-                let r = x1 - 1;
+                let r = x1.wrapping_sub(1);
                 let last = match r & 3 {
-                    1 => r + 2,
-                    2 => r + 1,
+                    1 => r.wrapping_add(2),
+                    2 => r.wrapping_add(1),
                     _ => r,
                 };
                 let t = self.target_mut(tname);
                 let (tw, th) = (t.w, t.h);
+                let last = last.min(tw.saturating_add(2));
                 for y in y0.max(0)..y1.min(th) {
                     for x in x0.max(0)..=last {
                         // a pixel X >= W of row y is the pixel X - W of row y + 1 (Q1.4); dropped on the last row
@@ -261,11 +262,9 @@ impl Renderer {
                     let t = self.target_mut(tname);
                     let (tw, th) = (t.w as i64, t.h as i64);
                     let (w, h) = (w as i64, h as i64);
-                    for j in 0..h.min(th - y0 as i64) {
-                        for i in 0..w.min(tw - x0 as i64) {
-                            if (x0 as i64 + i) < 0 || (y0 as i64 + j) < 0 {
-                                continue;
-                            }
+                    let (ilo, jlo) = ((-(x0 as i64)).max(0), (-(y0 as i64)).max(0));
+                    for j in jlo..h.min(th - y0 as i64) {
+                        for i in ilo..w.min(tw - x0 as i64) {
                             if let Some(&v) = p.pix.get((j * w + i) as usize) {
                                 t.set((x0 as i64 + i) as i32, (y0 as i64 + j) as i32, v);
                             }

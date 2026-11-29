@@ -628,6 +628,7 @@ impl Renderer {
         let h = b.3 - y0 + 2;
         let (xo, yo) = (-x0, -y0);
         let mut pic = Pic2::new(w, h, xo, yo, 1);
+        let (w, h) = (pic.w, pic.h);
         for pi in ps.order.iter() {
             if !(pi.visible() && pi.kept()) {
                 continue;
@@ -777,7 +778,7 @@ impl Renderer {
         // `cache` `-` on this path: no kept picture, so no shadow and every visible piece is drawn live
         let nokept = noz && it.cache == b'-' && !structure;
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
-        if it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key) {
+        if !nokept && (it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key)) {
             let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
             self.kept.insert(
                 key.clone(),

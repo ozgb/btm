@@ -63,6 +63,7 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
                 run.r.clock += steps.max(0) as u64;
                 run.r.tick = t;
                 run.r.scroll = (0, 0);
+                run.r.cur_map = None;
                 in_target = t == tick && !run.done.contains_key(&t);
             }
             "picture" => {
