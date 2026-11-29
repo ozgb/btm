@@ -194,6 +194,11 @@ has `owner` (its manager), `group` (its squad), `next` (the tick it next runs) a
 index). The extra fields of each class are `AssaultTimer`: `minimum` 3, `maximum` 6, `limit`, `kind`,
 `attacking`; `EscortTimer`: `other`; `SpatialTimer`: `best`, `probe` and `step` (`Vec3`) and `bestRating`.
 
+The first word of every timer, at offset 0, holds the class word of the timer's class: the entry of the kit's
+`class_words` table (`layout.json`) whose `class` is the class's name, read from the table that starts the
+`load_data` region (`docs/module-abi.md`, "The class word table"). The slot 5 timer's class is `PlainTimer`. The
+manager, the squads and the player's record have no class word.
+
 ### Read
 
 - `Game.ticks`, `Game.difficulty`, `Game.maxUnitsSetting`, `Game.unitDefCount`, `Game.unitsPerPlayer`,
@@ -371,9 +376,10 @@ is null already.
 
 `Player.ai` becomes `SimAlloc(64)`, stored as a block offset, and the manager is written: `player` = the
 player, `index` = the player's `index`, `countdown` 30, `unused_9` 0, `nextAction` 0, `cursor` null, and the
-ten `timers` as section 3 gives them, each a `SimAlloc` of its class's size (20 for the three plain classes,
+ten `timers` as section 3 gives them, each a `SimAlloc` of its class's size (20 for the four plain classes,
 40 for `AssaultTimer`, 24 for `EscortTimer`, 60 for `SpatialTimer`), its `owner` the manager, its `group` the
-squad of its slot, `next` 0 and `player` the manager's `index`. The `SpatialTimer`'s `best`, `probe` and `step`
+squad of its slot, `next` 0 and `player` the manager's `index`, and its first word the class word of its class
+(section 3). The `SpatialTimer`'s `best`, `probe` and `step`
 become (`bx_ftol` of `Game.baseX` divided by 2 as an integer, times 65536.0, then 0, then the same with
 `Game.baseY`), and `bestRating` 0.
 
@@ -500,10 +506,10 @@ whose `Unit.selectable` flag is set:
 - when `Unit.group` is 0, put the unit in a squad as the squad move does, by these tests in order: a structure (`Unit.immobile` set) joins squad 5 when `Unit.armed` is set and squad 1
   otherwise; else a builder (`flags1` bit 6) joins squad 4; else a flying unit (`flags1` bit 11) joins squad 8;
   else a unit whose definition's `minwaterdepth` is above 0 joins squad 7; else an armed unit joins squad 3;
-  any other unit stays in no squad.
+  any other unit is left as it is: its `Unit.group` stays 0 and no squad's `items` changes.
 
-Squad 0 is a squad like the others, and it is the one a unit is made in; so a unit whose `Unit.group` is 0 is
-placed, and every other unit (a squad of its own, or -1) keeps what it has. Every selectable unit gets
+A unit whose `Unit.group` is 0, the value a unit is made with, is tested, and every other unit (a squad of its
+own, or -1) keeps what it has. Every selectable unit gets
 SET_STATES on every assignment pass.
 
 **The cursor pass.** The manager walks a slice of the player's units, one step per iteration, for
@@ -887,8 +893,8 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 - **Q7. A reset clears the limits.** Resetting the unit tables sets every `vec_bd`,
   `values` and `locked` entry back, so a reloaded profile starts from unlimited values and unlocked entries.
 - **Q8. Only group 0 is replaced.** A unit is placed in a squad only while its `Unit.group` is 0, the value a
-  unit is made with; a unit moved to squad -1 keeps -1 and is never placed again, and a unit in squad 0 that is
-  assigned again joins its squad's tests' squad. The ten squads are numbered, not typed: the timers' squad
+  unit is made with; a unit moved to squad -1 keeps -1 and is never placed again, and a unit whose `Unit.group` is
+  0 that matches none of the tests stays at 0. The ten squads are numbered, not typed: the timers' squad
   numbers are conventions of the default.
 - **Q9. `Unit.armed`, not the definition's flag.** Squad assignment's armed test reads `Unit.armed`, the bit set
   when the unit was made from a type with a weapon, not the definition's `flags1` bit.
