@@ -5,9 +5,9 @@
 link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
 `tools/wasm_fuel.py` meters the result (rule v1). All nine slots of the manifest entry are implemented from the
 spec; the other nine are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
-pointer reads 0 instead of trapping. The module is about 48 KB; the kit names no size or fuel budget for weapons.
-The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt`, `acos` and `atan2` come
-from the compiler's built-in libm; `hypot` follows the kit's steps in plain doubles.
+pointer reads 0 instead of trapping. The module is about 67 KB; the kit names no size or fuel budget for weapons.
+The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt` and `atan2` come from the compiler's built-in libm; `hypot` and `acos` are in `src/kmath.rs` (the kit's 64-bit
+mantissa steps and double-double arctangent).
 
 ## Verdicts, in order (recordings only; scenarios, digests, budgets and views were "not_judged")
 1. req1 differs: 5 recordings (cache cursor, area-damage rows, projectile `time`, meteor position).
@@ -64,3 +64,15 @@ Verdict: req1 `equal`, all 9 recordings (scenarios, digests, budgets and views `
 - 7 fixed: name comparison runs to the NUL.
 - 8 fixed: the unused constants and the allocator-size fallback for `vertexCount` are gone (still `equal`).
 - 9 kept: the write helpers check the top of memory only; some writes go to stack temporaries, so a window check would need two kinds of helper. Reads are the safe ones.
+
+## Third review: answers
+- 1 changed: `SendWeaponFire` now passes 0 (a valid `block`) for the muzzle and aim point, never a stack address; the
+  muzzle has no block place, so the host sees 0 there. Q-C stays open.
+- 2 kept: the cap of 4 nested interceptor sweeps comes from the 4096-byte stack; the spec gives no cap or stack size. An
+  iterative sweep would change the depth-first event order the recordings show.
+- 3 fixed: every write (`w8/w16/w32/copy`) must land in the state block (below the load data) or in the module's own window.
+- 4 open: a moved interceptor whose target was dead keeps its old pointer; the spec is silent (SPEC-QUESTIONS.md Q-D).
+- 5, 6 kept: no budget is named; the inputs of 6 cannot occur.
+- 7 fixed here. The `n > 65536` cap in `weapon_damage` is a sanity bound against a corrupt table, not from the spec.
+
+Verdict of the third-review build (req22): `equal`, all 9 recordings (module 66938 bytes).

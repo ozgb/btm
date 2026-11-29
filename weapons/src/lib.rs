@@ -410,27 +410,36 @@ fn r8(a: u32) -> i32 {
 fn rf32(a: u32) -> f32 {
     f32::from_bits(r32(a) as u32)
 }
+/// A write may land in the state block (up to its ceiling, where the load data starts) or in the
+/// module's own window (ABI 2.2), nowhere else.
+#[inline(always)]
+fn wok(a: u32, n: u32) -> bool {
+    let end = a.wrapping_add(n);
+    end >= a && ((a >= gb() && end <= CLASS_WORDS) || (a >= WIN_BASE && end <= WIN_BASE + WIN_SIZE))
+}
+const WIN_BASE: u32 = 360448;
+const WIN_SIZE: u32 = 32768;
 #[inline(always)]
 fn w32(a: u32, v: i32) {
-    if a <= MEM_LIMIT - 4 {
+    if wok(a, 4) {
         unsafe { write_unaligned(a as *mut i32, v) }
     }
 }
 #[inline(always)]
 fn w16(a: u32, v: i32) {
-    if a <= MEM_LIMIT - 2 {
+    if wok(a, 2) {
         unsafe { write_unaligned(a as *mut u16, v as u16) }
     }
 }
 #[inline(always)]
 fn w8(a: u32, v: i32) {
-    if a <= MEM_LIMIT - 1 {
+    if wok(a, 1) {
         unsafe { *(a as *mut u8) = v as u8 }
     }
 }
 #[inline(always)]
 fn copy(dst: u32, src: u32, n: u32) {
-    if n < MEM_LIMIT && dst <= MEM_LIMIT - n && src <= MEM_LIMIT - n {
+    if n < MEM_LIMIT && wok(dst, n) && src <= MEM_LIMIT - n {
         unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, n as usize) }
     }
 }
@@ -2318,7 +2327,7 @@ fn handler_turret(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     w32(slot + SL_AIMCOB + 4, 0);
     w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
     if netgame() {
-        unsafe { net_weapon_fire(u, slot, tu, &muzzle as *const V3 as u32, pos as *const V3 as u32) };
+        unsafe { net_weapon_fire(u, slot, tu, 0, 0) };
     }
     true
 }
@@ -2348,7 +2357,7 @@ fn handler_vlaunch(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     }
     if make_vlaunch(u, w, wd, &muzzle, pos, tu, inter) {
         if netgame() {
-            unsafe { net_weapon_fire(u, slot, tu, &muzzle as *const V3 as u32, pos as *const V3 as u32) };
+            unsafe { net_weapon_fire(u, slot, tu, 0, 0) };
         }
         w32(slot + SL_AIMCOB + 4, 0);
         w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
@@ -2364,7 +2373,7 @@ fn handler_los(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     set_fire_angles(slot, &muzzle, pos);
     if aim_tolerance(u, slot, wd, r16(u + U_HEADING), r16(u + 104)) && make_los(u, w, wd, &muzzle, pos, tu) {
         if netgame() {
-            unsafe { net_weapon_fire(u, slot, tu, u + U_POS, pos as *const V3 as u32) };
+            unsafe { net_weapon_fire(u, slot, tu, u + U_POS, 0) };
         }
         return true;
     }
@@ -2372,7 +2381,7 @@ fn handler_los(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
 }
 
 /// A dropped weapon's handler.
-fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
+fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, _pos: &V3) -> bool {
     let slot = slot_of(u, w);
     let muzzle = piece_pos(u, w, None);
     let p = alloc_projectile();
@@ -2388,7 +2397,7 @@ fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     w32(p + P_DIR, sine(hd, range).wrapping_neg());
     w32(p + P_DIR + 8, cosine(hd, range).wrapping_neg());
     if netgame() {
-        unsafe { net_weapon_fire(u, slot, tu, &muzzle as *const V3 as u32, pos as *const V3 as u32) };
+        unsafe { net_weapon_fire(u, slot, tu, 0, 0) };
     }
     true
 }
