@@ -118,8 +118,10 @@ says adds import lines its recordings do not have. That kit gap is filed too.
   the linear address of its copy of the unit type's compiled script, outside the block. The record
   there is the kit's `ScriptTable`: `count` at 4, `pieceCount` at 8, `staticCount` at 16, `entries`
   at 24 (block-independent start indices into `code`), `names` at 28 (`count` NUL-terminated names),
-  the model's piece names at 32 (`pieceCount` NUL-terminated names) and `code` at 36. The compiled
-  data is load-time data, which the module reads and never writes.
+  the model's piece names at 32 (`pieceCount` NUL-terminated names) and `code` at 36. `names` and
+  the piece names are linear addresses of arrays of linear addresses of the names; `entries` is an
+  array of `count` indices into `code`; `code` is a linear address. The compiled data is load-time
+  data, which the module reads and never writes.
   The file's checksum is not in the record: the reference keeps it beside the table, computed over
   the file's bytes (section 5). The kit gives a module no file bytes at `SetCob` and no word for that
   checksum, and its manifest kind for the argument is `block` although the table is outside the block;
@@ -452,6 +454,9 @@ none), then the state itself is freed with `SimFree`. Nothing is written.
 
 ### The update rule and `UpdateObjectState(view)`
 
+The view is the unit record itself: its model state is the `Ref<ModelState>` at 158 and its angles are
+the six bytes at 100 (bank, heading, pitch).
+
 *state* is the view's model state. When the view's angles are far from the state's `pos` (any of x, y
 and z differs by 8 or more as a 16-bit signed difference), `pos` becomes the view's angles,
 `animDirty` 1, the root's `modified` 0, and, when the root's `colored` bit is set, `cacheDrawCount` 0.
@@ -460,8 +465,8 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 **The pose rule.** The pieces are restored first: a piece whose `modified` is 0 has its
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0; the pieces below the root's first child are restored whatever their
-`modified` (that child, its descendants and their siblings), and the root and the model's other
-top-level pieces only when their `modified` is 0. Then every piece is visited once for itself and once
+`modified` (that child, its descendants and their siblings), and a piece with no parent (the root
+and the model's other top-level pieces) only when its `modified` is 0. Then every piece is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
@@ -484,7 +489,7 @@ gives them.
 
 ### `SetCob(script, data)`
 
-`script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise:
+`script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise, in this order:
 
 - `script.checksum` becomes the checksum of the script's file (section 5), which the handle carries
   (section 2 states the kit gap: the kit gives a module no word for it);
@@ -501,7 +506,8 @@ for each *i* from 0 to `pieceCount`−1, the lowest *j* from *i* to `count`−1 
 found, and when *i* differs from *j* the two 54-byte records are swapped; a name with no match moves
 nothing for that *i*. Then the links are rebuilt from the object graph: each record's `sibling`,
 `child` and `parent` become the records whose objects are its object's `sibling`, `child` and
-`parent`, and 0 when the object has none. The result is the state's address.
+`parent`, and 0 when the object has none; the root becomes the record whose object is the model's
+root. The result is the state's address.
 
 ### `SetObjectState(script, state)`
 
@@ -532,7 +538,8 @@ taken next. All arithmetic is 32-bit and wraps.
 | Case | Behaviour |
 | --- | --- |
 | 0x10001000 (MOVE) | piece = *op1*, axis = *op2*: `move[axis]` = *a*, `moveSpeed[axis]` = *b* / 30; when `move[axis]` is below the model piece's translation (`rot_x`, `rot_y` or `rot_z`), `moveSpeed[axis]` is negated; `active` 1, `changed` 1; `pc += 3`. |
-| 0x10002000 (TURN) | piece, axis: `turn[axis]` = *a* & 0xffff, `acceleration[axis]` 0, `turnSpeed[axis]` = *b* / 30; delta = `turn[axis]` − the model piece's rotation (`short_10`, `short_12`, `short_14`); when delta is 0, `turnSpeed[axis]` 0, else when (|delta| > 0x8000) differs from (delta < 0), `turnSpeed[axis]` is negated; `active` 1, `changed` 1; `pc += 3`. |
+| 0x10002000 (TURN) | piece, axis: `turn[axis]` = *a* & 0xffff, `acceleration[axis]` 0, `turnSpeed[axis]` = *b* / 30; delta = `turn[axis]` − the model piece's rotation on that axis as an unsigned 16-bit
+value (`short_10`, `short_12`, `short_14`); when delta is 0, `turnSpeed[axis]` 0, else when (|delta| > 0x8000) differs from (delta < 0), `turnSpeed[axis]` is negated; `active` 1, `changed` 1; `pc += 3`. |
 | 0x10003000 (SPIN) | piece, axis: `turn[axis]` = −1, `spin[axis]` = *a* / 30, `acceleration[axis]` = *b* / 30; when `acceleration[axis]` is 0, `turnSpeed[axis]` = `spin[axis]`; `active` 1, `changed` 1; `pc += 3`. |
 | 0x10004000 (STOP_SPIN) | piece, axis: `spin[axis]` 0, `acceleration[axis]` = −(*a* / 30); when `acceleration[axis]` is 0, `turnSpeed[axis]` 0; `pc += 3`. |
 | 0x10005000 (SHOW) | the piece *op1* becomes visible: when its bit 0 was clear, it is set, the piece's `modified` becomes 0, and when its `cached` bit is set the state's `cacheDrawCount` becomes 0; `pc += 2`. |
@@ -616,9 +623,9 @@ second arguments.
 | 7 | the piece position of piece *a*: (`v.x & 0xffff0000`) + (`v.z >> 16`), *v* being its world position |
 | 8 | that position's y |
 | 9, 10, 11 | the unit at index `a & 0xffff` of the unit table, when it is alive (bit 28 of its `flags`): 9, (`pos.z >> 16`) + (`pos.x & 0xffff0000`); 10, `pos.y`; 11, `def.modelMaxY`. Otherwise these give 0. |
-| 12 | *a*'s two halves *hi* = `a & 0xffff0000` and *lo* = `a << 16`, *lo* negative adding 0x10000 to *hi*: the angle of the vector (*hi*, *lo*) minus `u.heading`, wrapped to 16 bits |
+| 12 | *a*'s two halves *hi* = `a & 0xffff0000` and *lo* = `a << 16`, *lo* negative adding 0x10000 to *hi*: the angle of the vector (*hi*, *lo*) minus `u.heading`, as an unsigned 16-bit value |
 | 13 | the same *hi* and *lo*: `bx_ftol(hypot(hi, lo))` (section 5) |
-| 14 | the angle of the vector (*a*, *b*) wrapped to 16 bits |
+| 14 | the angle of the vector (*a*, *b*), as an unsigned 16-bit value |
 | 15 | `bx_ftol(hypot(a, b))` |
 | 16 | a `Vec3` of x = `a & 0xffff0000`, z = `a << 16` (x adding 0x10000 when z is negative), y 0: `map.GetGroundHeight(&v) << 16` |
 | 17 | 0 when `u.buildLeft` is 0.0; otherwise 1 − `bx_ftol(u.buildLeft * −99.0)`, as a 32-bit float multiply and a conversion to 32 bits |
@@ -631,7 +638,7 @@ the unit and *value* as `open`; then SCRIPT_VALUE is published with the unit, *w
 
 **The effect command** of a piece and an effect: when
 `los_radar.IsUnitVisibleToPlayer(&Game.players[Game.playerIndex], unit)` returns 0, nothing happens
-and nothing is recorded. Otherwise the model is posed (section 4), and the two positions are
+and nothing is recorded. Otherwise the model is updated by the update rule, and the two positions are
 computed: when `effect & 0x100` is not 0, *v1* is the unit's position plus the piece's posed offset
 (`pos.x + pieces[piece].offset.x`, `pos.y + ...y`, `pos.z − ...z`) and *v2* is unused; otherwise *v1*
 and *v2* are the unit's position plus each of the piece's first two posed vertices: *v1* adds
