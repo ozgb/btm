@@ -305,7 +305,6 @@ pub struct Kept {
     pub color: Vec<u8>,
     pub depth: Vec<u8>,
     pub shadow: Option<Shadow>,
-    pub model: String,
 }
 
 pub struct Shadow {
@@ -314,6 +313,15 @@ pub struct Shadow {
     pub xo: i32,
     pub yo: i32,
     pub color: Vec<u8>,
+}
+
+#[cfg(feature = "testhooks")]
+fn fake_seed() -> Option<u64> {
+    std::env::var("RASTER_FAKE").ok().and_then(|s| s.parse().ok())
+}
+#[cfg(not(feature = "testhooks"))]
+fn fake_seed() -> Option<u64> {
+    None
 }
 
 pub struct Renderer {
@@ -394,7 +402,7 @@ impl Renderer {
             tex_index: None,
             kept: HashMap::new(),
             sin_t: sin_table(),
-            fake: std::env::var("RASTER_FAKE").ok().and_then(|s| s.parse().ok()),
+            fake: fake_seed(),
             clock: 0,
             tick: 0,
             sea_level: 0,
@@ -550,21 +558,5 @@ pub fn draw_cells<F: FnMut(&mut u8, u8)>(t: &mut Target, c: &Clip, p: &Picture, 
                 f(&mut t.pix[(ty * t.w + tx) as usize], p.pix[i]);
             }
         }
-    }
-}
-
-/// The rectangle of a picture's rectangle (all layers) at x y: x0 y0 x1 y1.
-pub fn picture_rect(p: &Picture, x: i32, y: i32) -> (i32, i32, i32, i32) {
-    if p.layers.is_empty() {
-        let ox = x.wrapping_sub(p.xo);
-        let oy = y.wrapping_sub(p.yo);
-        (ox, oy, ox + p.w, oy + p.h)
-    } else {
-        let mut r = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-        for l in &p.layers {
-            let (a, b, c, d) = picture_rect(l, x, y);
-            r = (r.0.min(a), r.1.min(b), r.2.max(c), r.3.max(d));
-        }
-        r
     }
 }

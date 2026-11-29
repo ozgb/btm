@@ -20,14 +20,25 @@ struct Run {
     last_tick: i32,
 }
 
+/// Run one item; a panic inside it loses that item only.
+fn guarded<F: FnOnce(&mut Renderer)>(r: &mut Renderer, target: &str, f: F) {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(r)));
+    if res.is_err() && !r.targets.contains_key(target) {
+        r.targets.insert(target.to_string(), raster::Target::new(640, 480));
+    }
+}
+
 fn make_renderer(game: &str) -> Option<Renderer> {
     let mut vfs = vfs::Vfs::mount(std::path::Path::new(game));
+    #[cfg(feature = "testhooks")]
     let pal = if let Ok(p) = std::env::var("RASTER_PAL") {
         let d = std::fs::read(p).ok()?;
-        d[16..1040].to_vec()
+        d.get(16..1040)?.to_vec()
     } else {
         vfs.read("palettes/PALETTE.PAL")?
     };
+    #[cfg(not(feature = "testhooks"))]
+    let pal = vfs.read("palettes/PALETTE.PAL")?;
     if pal.len() < 1024 {
         return None;
     }
@@ -57,8 +68,13 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
             "picture" => {
                 if tk.len() >= 6 {
                     let w_h = picture_dims(tk[1]);
-                    let pix = util::unhex(tk[5].as_bytes());
-                    let (w, h) = w_h.unwrap_or((0, 0));
+                    let mut pix = util::unhex(tk[5].as_bytes());
+                    let (mut w, mut h) = w_h.unwrap_or((0, 0));
+                    if w < 0 || h < 0 || (w as i64) * (h as i64) > (1 << 26) {
+                        w = 0;
+                        h = 0;
+                    }
+                    pix.resize((w * h) as usize, 0);
                     let p = formats::Picture {
                         w,
                         h,
@@ -83,14 +99,17 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
             "cargo" => {}
             "model" => {
                 let mut cargos: Vec<Vec<&str>> = Vec::new();
-                while i < lines.len() && lines[i].starts_with("cargo ") {
-                    cargos.push(lines[i].split(' ').collect());
-                    i += 1;
+                let mut k = i;
+                while k < lines.len() && !lines[k].starts_with("model ") {
+                    if lines[k].starts_with("cargo ") {
+                        cargos.push(lines[k].split(' ').collect());
+                    }
+                    k += 1;
                 }
-                run.r.item_with_cargo(&tk, frame_tick, &cargos);
+                guarded(&mut run.r, tk.get(1).copied().unwrap_or(""), |r| r.item_with_cargo(&tk, frame_tick, &cargos));
             }
             "bt-display" => {}
-            _ => run.r.item(&tk, frame_tick),
+            _ => guarded(&mut run.r, tk.get(1).copied().unwrap_or(""), |r| r.item(&tk)),
         }
     }
     run.pos = i;
@@ -128,7 +147,10 @@ fn frame_file(r: &Renderer, tick: i32) -> Vec<u8> {
 }
 
 fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(feature = "testhooks")]
+    {
     if args.len() >= 4 && args[1] == "cat" {
         let mut v = vfs::Vfs::mount(std::path::Path::new(&args[2]));
         match v.read(&args[3]) {
@@ -146,6 +168,7 @@ fn main() {
             println!("{} {}", n, util::hex(&util::sha256(v)));
         }
         return;
+    }
     }
     if args.len() < 2 || args[1] != "raster" {
         return;
@@ -184,7 +207,7 @@ fn main() {
             run = None;
         }
         let lines: Vec<&str> = text.lines().collect();
-        let value: String = match name {
+        let value: String = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name {
             "draw" => {
                 if run.is_none() {
                     run = make_renderer(&game).map(|r| Run { r, pos: 0, done: HashMap::new(), last_tick: -1 });
@@ -213,7 +236,14 @@ fn main() {
                     format!("\"{}\"", util::hex(&frame_file(&fresh.r, tick)))
                 }
             },
-            _ => continue,
+            _ => String::new(),
+        })) {
+            Ok(v) if v.is_empty() => continue,
+            Ok(v) => v,
+            Err(_) => {
+                run = None;
+                "null".to_string()
+            }
         };
         writeln!(out, "{}\t{}", name, value).ok();
         out.flush().ok();

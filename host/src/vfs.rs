@@ -5,7 +5,7 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
-use crate::util::{inflate_raw, zlib_inflate};
+use crate::util::zlib_inflate;
 
 enum Node {
     Dir(HashMap<Vec<u8>, Node>),
@@ -15,6 +15,7 @@ enum Node {
 struct Archive {
     file: File,
     key: u8,
+    len: u64,
     root: HashMap<Vec<u8>, Node>,
 }
 
@@ -49,7 +50,7 @@ fn cstr(b: &[u8], at: usize) -> Option<Vec<u8>> {
     Some(s[..n].to_vec())
 }
 
-fn parse_dir(blob: &[u8], at: usize, depth: u32) -> Option<HashMap<Vec<u8>, Node>> {
+fn parse_dir(blob: &[u8], at: usize, depth: u32, budget: &mut usize) -> Option<HashMap<Vec<u8>, Node>> {
     let mut m = HashMap::new();
     if depth > 32 {
         return Some(m);
@@ -57,14 +58,18 @@ fn parse_dir(blob: &[u8], at: usize, depth: u32) -> Option<HashMap<Vec<u8>, Node
     let count = rd32(blob, at)? as usize;
     let table = rd32(blob, at + 4)? as usize;
     for i in 0..count.min(1 << 20) {
-        let e = table + 9 * i;
+        if *budget == 0 {
+            return None;
+        }
+        *budget -= 1;
+        let e = table.checked_add(9usize.checked_mul(i)?)?;
         let name = rd32(blob, e)? as usize;
         let info = rd32(blob, e + 4)? as usize;
         let flag = *blob.get(e + 8)?;
         let name = cstr(blob, name)?;
         let name: Vec<u8> = name.iter().map(|b| b.to_ascii_lowercase()).collect();
         if flag & 1 != 0 {
-            let d = parse_dir(blob, info, depth + 1)?;
+            let d = parse_dir(blob, info, depth + 1, budget)?;
             m.insert(name, Node::Dir(d));
         } else {
             let off = rd32(blob, info)?;
@@ -90,9 +95,7 @@ impl Archive {
         }
         let mut foot = [0u8; 36];
         file.read_exact_at(&mut foot, len - 36).ok()?;
-        let ok = foot.starts_with(b"Copyright ")
-            && foot[10..14].iter().all(|c| c.is_ascii_digit())
-            && &foot[14..] == b" Cavedog Entertainment";
+        let ok = foot.starts_with(b"Copyright ") && &foot[14..] == b" Cavedog Entertainment";
         if !ok {
             return None;
         }
@@ -106,8 +109,9 @@ impl Archive {
         blob[..20].copy_from_slice(&head);
         file.read_exact_at(&mut blob[20..], 20).ok()?;
         decrypt(&mut blob[20..], 20, key);
-        let root = parse_dir(&blob, root, 0)?;
-        Some(Archive { file, key, root })
+        let mut budget = blob.len() / 9 + 16;
+        let root = parse_dir(&blob, root, 0, &mut budget)?;
+        Some(Archive { file, key, len, root })
     }
 
     fn lookup(&self, path: &[Vec<u8>]) -> Option<(u32, u32, u8)> {
@@ -132,6 +136,9 @@ impl Archive {
     }
 
     fn read_at(&self, pos: u64, n: usize) -> Option<Vec<u8>> {
+        if n as u64 > self.len.saturating_sub(pos) {
+            return None;
+        }
         let mut v = vec![0u8; n];
         self.file.read_exact_at(&mut v, pos).ok()?;
         decrypt(&mut v, pos, self.key);
@@ -145,9 +152,9 @@ impl Archive {
             return self.read_at(off, size);
         }
         let nchunks = (size + 65535) / 65536;
-        let table = self.read_at(off, 4 * nchunks)?;
+        let table = self.read_at(off, 4usize.checked_mul(nchunks)?)?;
         let mut pos = off + 4 * nchunks as u64;
-        let mut out = Vec::with_capacity(size);
+        let mut out = Vec::with_capacity(size.min(1 << 24));
         for c in 0..nchunks {
             let csize = u32::from_le_bytes([table[4 * c], table[4 * c + 1], table[4 * c + 2], table[4 * c + 3]]) as usize;
             let chunk = self.read_at(pos, csize)?;
@@ -163,6 +170,10 @@ impl Archive {
                 return None;
             }
             let mut body = chunk[19..19 + clen as usize].to_vec();
+            let sum = body.iter().fold(0u32, |a, &b| a.wrapping_add(b as u32));
+            if sum != u32::from_le_bytes([chunk[15], chunk[16], chunk[17], chunk[18]]) {
+                return None;
+            }
             if enc != 0 {
                 for (i, b) in body.iter_mut().enumerate() {
                     *b = (b.wrapping_sub(i as u8)) ^ (i as u8);
@@ -170,7 +181,7 @@ impl Archive {
             }
             let data = match method {
                 0 => body,
-                1 => lz77(&body, ulen as usize)?,
+                1 => lz77(&body, (ulen as usize).min(1 << 20))?,
                 2 => zlib_inflate(&body)?,
                 _ => return None,
             };
@@ -314,12 +325,12 @@ impl Vfs {
         }
         if let Some(p) = self.disk_find(&comps) {
             if p.is_file() {
-                return std::fs::read(p).ok();
+                return std::fs::read(p).ok().filter(|d| !d.is_empty());
             }
         }
         for (_, a) in &self.archives {
             if let Some((off, size, flag)) = a.lookup(&comps) {
-                return a.read(off, size, flag);
+                return a.read(off, size, flag).filter(|d| !d.is_empty());
             }
         }
         None

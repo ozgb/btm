@@ -1,7 +1,5 @@
 //! GAF, 3DO, font and TNT readers.
 
-use std::rc::Rc;
-
 #[derive(Clone, Default)]
 pub struct Picture {
     pub w: i32,
@@ -107,6 +105,9 @@ impl Gaf {
             return Some(p);
         }
         let (wu, hu) = (w as usize, h as usize);
+        if wu * hu > (1 << 26) {
+            return None;
+        }
         if compressed == 0 {
             let src = d.get(ptr..ptr + wu * hu).map(|s| s.to_vec()).unwrap_or_else(|| {
                 let mut v = vec![0u8; wu * hu];
@@ -192,11 +193,12 @@ pub struct Piece {
 pub struct Model {
     /// Pieces in tree order (a piece, its children and theirs, then its next sibling); 0 is the root.
     pub pieces: Vec<Piece>,
+    cells: usize,
 }
 
 impl Model {
     pub fn parse(d: &[u8]) -> Option<Model> {
-        let mut m = Model { pieces: Vec::new() };
+        let mut m = Model { pieces: Vec::new(), cells: 0 };
         m.chain(d, 0, None, 0)?;
         if m.pieces.is_empty() {
             return None;
@@ -205,11 +207,11 @@ impl Model {
     }
 
     fn chain(&mut self, d: &[u8], mut at: usize, parent: Option<usize>, depth: u32) -> Option<()> {
-        if depth > 64 {
+        if depth > 2048 {
             return None;
         }
         loop {
-            if self.pieces.len() > 4096 {
+            if self.pieces.len() > (1 << 16) || self.cells > (1 << 24) {
                 return None;
             }
             let nv = i32at(d, at + 4)?;
@@ -228,6 +230,7 @@ impl Model {
             };
             let mut verts = Vec::new();
             for i in 0..nv.max(0) as usize {
+                self.cells += 1;
                 let b = vo + 12 * i;
                 verts.push([i32at(d, b)?, i32at(d, b + 4)?, i32at(d, b + 8)?]);
             }
@@ -240,6 +243,10 @@ impl Model {
                 let to = i32at(d, b + 16)? as usize;
                 let mut idx = Vec::new();
                 for k in 0..n {
+                    self.cells += 1;
+                    if self.cells > (1 << 24) {
+                        return None;
+                    }
                     idx.push(u16at(d, io + 2 * k)?);
                 }
                 let tex = if to == 0 {
@@ -259,29 +266,21 @@ impl Model {
                 }
                 selection = 0;
             }
-            let height = |p: &Prim| -> i32 {
-                if p.idx.is_empty() {
-                    return 0;
-                }
-                let mut s: i32 = 0;
-                for &i in &p.idx {
-                    s = s.wrapping_add(verts.get(i as usize).map(|v| v[1]).unwrap_or(0));
-                }
-                s / p.idx.len() as i32
-            };
             if prims.len() > 2 {
-                loop {
-                    let mut swapped = false;
-                    for i in 1..prims.len() - 1 {
-                        if height(&prims[i]) > height(&prims[i + 1]) {
-                            prims.swap(i, i + 1);
-                            swapped = true;
-                        }
+                let height = |p: &Prim| -> i32 {
+                    if p.idx.is_empty() {
+                        return 0;
                     }
-                    if !swapped {
-                        break;
+                    let mut s: i32 = 0;
+                    for &i in &p.idx {
+                        s = s.wrapping_add(verts.get(i as usize).map(|v| v[1]).unwrap_or(0));
                     }
-                }
+                    s.wrapping_div(p.idx.len() as i32)
+                };
+                // the bubble pass of the game is a stable sort of every primitive after the first
+                let mut rest: Vec<(i32, Prim)> = prims.drain(1..).map(|p| (height(&p), p)).collect();
+                rest.sort_by_key(|(h, _)| *h);
+                prims.extend(rest.into_iter().map(|(_, p)| p));
             }
             // mirror
             let off = [off[0].wrapping_neg(), off[1], off[2].wrapping_neg()];
@@ -361,7 +360,6 @@ pub struct Tnt {
     tilemap: usize,
     attrs: usize,
     tileset: usize,
-    pub tilecount: i32,
 }
 
 impl Tnt {
@@ -372,8 +370,7 @@ impl Tnt {
         let tilemap = i32at(&data, 12)? as usize;
         let attrs = i32at(&data, 16)? as usize;
         let tileset = i32at(&data, 20)? as usize;
-        let tilecount = i32at(&data, 24)?;
-        Some(Tnt { data, width, height, version, tilemap, attrs, tileset, tilecount })
+        Some(Tnt { data, width, height, version, tilemap, attrs, tileset })
     }
 
     pub fn grid_w(&self) -> i32 {
@@ -423,4 +420,3 @@ impl Tnt {
     }
 }
 
-pub type Pic = Rc<Picture>;

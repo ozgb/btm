@@ -243,6 +243,9 @@ pub fn inflate_raw(data: &[u8]) -> Option<Vec<u8>> {
                     dist = Huff::new(&lens[nlen..]);
                 }
                 loop {
+                    if out.len() > (1 << 26) {
+                        return None;
+                    }
                     let sym = lit.decode(&mut b)? as usize;
                     if sym < 256 {
                         out.push(sym as u8);

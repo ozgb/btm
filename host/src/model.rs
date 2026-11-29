@@ -41,6 +41,7 @@ pub struct Pic2 {
 
 impl Pic2 {
     fn new(w: i32, h: i32, xo: i32, yo: i32, fill: u8) -> Pic2 {
+        let (w, h) = if (w.max(0) as i64) * (h.max(0) as i64) > (1 << 26) { (0, 0) } else { (w, h) };
         let n = (w.max(0) * h.max(0)) as usize;
         Pic2 { w, h, xo, yo, c: vec![fill; n], d: vec![0u8; n] }
     }
@@ -99,7 +100,7 @@ pub fn parse_mitem(f: &[&str]) -> Option<MItem> {
             continue;
         }
         pieces.push(PField {
-            name: q[0].to_string(),
+            name: String::from_utf8_lossy(&decode_name(q[0])).to_string(),
             flags: pnum(q[1]),
             t: [pnum(q[2]), pnum(q[3]), pnum(q[4])],
             m: [pnum(q[5]), pnum(q[6]), pnum(q[7])],
@@ -161,9 +162,13 @@ fn pose(m: &Model, it: &MItem) -> Posed {
             let mut q = Some(p);
             while let Some(qi) = q {
                 let piece = &m.pieces[qi];
-                let (t, mv, _fl) = match fld[qi] {
-                    Some(f) => (f.t, f.m, f.flags),
-                    None => ([0; 3], [0; 3], 0),
+                if piece.parent.is_none() && qi != 0 {
+                    // the siblings of the root are not stepped
+                    break;
+                }
+                let (t, mv) = match fld[qi] {
+                    Some(f) => (f.t, f.m),
+                    None => ([0; 3], [0; 3]),
                 };
                 let (mut a0, mut a1, mut a2) = (t[2], t[1], t[0]);
                 if piece.parent.is_none() {
@@ -247,12 +252,10 @@ fn tex_index(tw: i32, u: i32, v: i32) -> i64 {
 
 fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8]) {
     let n = fv.len();
-    let (tex, lit) = match mode {
-        Mode::Tex(t) => (Some(t.clone()), false),
-        Mode::LitTex(t) => (Some(t.clone()), true),
-        _ => (None, false),
+    let tex = match mode {
+        Mode::Tex(t) | Mode::LitTex(t) => Some(t.clone()),
+        _ => None,
     };
-    let _ = lit;
     let mut ev: Vec<EV> = Vec::with_capacity(n);
     for (i, v) in fv.iter().enumerate() {
         let (u, w) = match &tex {
@@ -339,11 +342,9 @@ impl Renderer {
         self.tex_index.as_ref().unwrap().get(&name.to_ascii_lowercase()).cloned()
     }
 
-    fn anim_frame(&mut self, file: &str, entry: usize) -> usize {
-        let g = match self.gaf(file) {
-            Some(g) => g,
-            None => return 0,
-        };
+    /// The frame of an animated texture at the clock; None once a non-looping entry has ended.
+    fn anim_frame(&mut self, file: &str, entry: usize) -> Option<usize> {
+        let g = self.gaf(file)?;
         let e = &g.entries[entry];
         let key = (file.to_string(), entry);
         let st = self.anim.entry(key.clone()).or_insert_with(|| AnimState {
@@ -353,25 +354,32 @@ impl Renderer {
             ended: false,
         });
         // advance to the clock lazily: `ended`/`frame`/`left` hold the state at `at`
-        while st.at < self.clock {
-            if !st.ended {
-                if st.left < 2 {
-                    if st.frame + 1 < e.frames.len() {
-                        st.frame += 1;
-                        st.left = e.frames[st.frame].1;
-                    } else if e.looping != 0 {
-                        st.frame = 0;
-                        st.left = e.frames[0].1;
-                    } else {
-                        st.ended = true;
-                    }
-                } else {
-                    st.left -= 1;
-                }
+        let cycle: u64 = e.frames.iter().map(|f| (f.1 as u64).max(1)).sum::<u64>().max(1);
+        let mut rem = self.clock.saturating_sub(st.at);
+        st.at = st.at.max(self.clock);
+        while rem > 0 && !st.ended {
+            let cost = (st.left as u64).max(1);
+            if rem < cost {
+                st.left -= rem as u16;
+                break;
             }
-            st.at += 1;
+            rem -= cost;
+            if st.frame + 1 < e.frames.len() {
+                st.frame += 1;
+                st.left = e.frames[st.frame].1;
+            } else if e.looping != 0 {
+                st.frame = 0;
+                st.left = e.frames[0].1;
+                rem %= cycle;
+            } else {
+                st.ended = true;
+            }
         }
-        st.frame
+        if st.ended {
+            None
+        } else {
+            Some(st.frame)
+        }
     }
 
     /// The texture picture of a face's texture name; None when the face is flat.
@@ -388,7 +396,7 @@ impl Renderer {
             colour as usize
         } else if nf >= 2 {
             if live {
-                self.anim_frame(&file, entry)
+                self.anim_frame(&file, entry)?
             } else {
                 0
             }
@@ -706,12 +714,12 @@ impl Renderer {
         let ps = pose(&m, &it);
         let structure = it.has('s');
         let build = it.build.to_bits() != 0;
-        let key = it.key.clone();
-        if it.cache == b'n' || !self.kept.contains_key(&key) {
+        let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
+        if it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key) {
             let pic = self.build_kept(&m, &ps, &it, bias, !build);
             self.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow: None, model: it.model.clone() },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow: None },
             );
         }
         let wy = whole(it.w[1]);
@@ -840,9 +848,10 @@ impl Renderer {
             let (w, h) = (cb.2 - x0 + 2, cb.3 - y0 + 2);
             let mut cp = Pic2::new(w, h, -x0, -y0, 1);
             let sel = |p: &PI| p.visible();
-            self.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, bias, cg.it.colour, false);
+            let cbias = if cg.it.has('h') { 125 } else { 50 };
+            self.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, cbias, cg.it.colour, false);
             if cg.it.build.to_bits() != 0 {
-                self.build_effect(&mut cp, &cg.m, &cg.ps, &cg.it, bias);
+                self.build_effect(&mut cp, &cg.m, &cg.ps, &cg.it, cbias);
             }
             let d = [cg.it.w[0].wrapping_sub(it.w[0]), cg.it.w[1].wrapping_sub(it.w[1]), cg.it.w[2].wrapping_sub(it.w[2])];
             let (ddx, ddy, ddz) = (whole(d[0]), whole(d[1]), whole(d[2]));
@@ -875,8 +884,7 @@ impl Renderer {
         if d > 0 {
             let level = (d + bias) as u8;
             for i in 0..comp.c.len() {
-                let low = comp.d[i] <= level || (it.has('h') && comp.d[i] <= 125);
-                if low {
+                if comp.d[i] <= level {
                     if it.has('t') {
                         if comp.c[i] != 1 {
                             comp.c[i] = tint[comp.c[i] as usize];
@@ -884,6 +892,13 @@ impl Renderer {
                     } else {
                         comp.c[i] = 1;
                     }
+                }
+            }
+        }
+        if it.has('h') {
+            for i in 0..comp.c.len() {
+                if comp.d[i] <= 125 {
+                    comp.c[i] = 1;
                 }
             }
         }

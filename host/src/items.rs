@@ -30,6 +30,9 @@ impl Renderer {
             let raw_name = tn.to_string();
             let t = self.targets.get(&raw_name).or_else(|| self.targets.get(&name))?;
             let (w, h) = t.ext?;
+            if w <= 0 || h <= 0 || (w as i64) * (h as i64) > (1 << 24) {
+                return None;
+            }
             let mut pix = Vec::with_capacity((w * h) as usize);
             for y in 0..h {
                 for x in 0..w {
@@ -50,7 +53,7 @@ impl Renderer {
         self.model_item(tk[1], &clip, &tk[6..], frame_tick, cargos);
     }
 
-    pub fn item(&mut self, tk: &[&str], frame_tick: i32) {
+    pub fn item(&mut self, tk: &[&str]) {
         let kind = tk[0];
         if tk.len() < 6 {
             return;
@@ -58,6 +61,8 @@ impl Renderer {
         let tname = tk[1];
         let (x0, y0, x1, y1) = (pnum(tk[2]), pnum(tk[3]), pnum(tk[4]), pnum(tk[5]));
         let clip = Clip { l: x0, t: y0, r: x1 - 1, b: y1 - 1 };
+        let (tw, th) = self.targets.get(tname).map(|t| (t.w, t.h)).unwrap_or((640, 480));
+        let pclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw - 1), b: clip.b.min(th - 1) };
         let f = &tk[6..];
         let arg = |i: usize| -> i32 { f.get(i).map(|s| pnum(s)).unwrap_or(0) };
         match kind {
@@ -122,13 +127,11 @@ impl Renderer {
                     _ => r,
                 };
                 let t = self.target_mut(tname);
-                for y in y0..y1 {
-                    for x in x0..=last {
+                let (tw, th) = (t.w, t.h);
+                for y in y0.max(0)..y1.min(th) {
+                    for x in x0.max(0)..=last.min(tw - 1) {
                         if (x.wrapping_add(y).wrapping_add(phase)) & 1 == 0 {
-                            let lin = y as i64 * t.w as i64 + x as i64;
-                            if x >= 0 && y >= 0 && lin >= 0 && (lin as usize) < t.pix.len() {
-                                t.pix[lin as usize] = 0;
-                            }
+                            t.pix[(y * tw + x) as usize] = 0;
                         }
                     }
                 }
@@ -209,7 +212,7 @@ impl Renderer {
                     })
                     .collect();
                 let t = self.target_mut(tname);
-                fill_spans(&v, &clip, |x, y, _| t.set(x, y, c));
+                fill_spans(&v, &pclip, |x, y, _| t.set(x, y, c));
             }
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");
@@ -235,34 +238,39 @@ impl Renderer {
                     None => (640, 480, vec![0u8; 640 * 480]),
                 };
                 let t = self.target_mut(tname);
-                for j in 0..=(sy1 - sy0) {
-                    for i in 0..=(sx1 - sx0) {
-                        let (x, y) = (dx + i, dy + j);
-                        if x < x0 || x >= x1 || y < y0 || y >= y1 {
-                            continue;
-                        }
+                let (sx1, sy1) = (sx1 as i64, sy1 as i64);
+                let (sx0, sy0, dx, dy) = (sx0 as i64, sy0 as i64, dx as i64, dy as i64);
+                let (ilo, ihi) = ((x0 as i64 - dx).max(0).max(-dx), (sx1 - sx0).min(x1 as i64 - 1 - dx).min(t.w as i64 - 1 - dx));
+                let (jlo, jhi) = ((y0 as i64 - dy).max(0).max(-dy), (sy1 - sy0).min(y1 as i64 - 1 - dy).min(t.h as i64 - 1 - dy));
+                for j in jlo..=jhi {
+                    for i in ilo..=ihi {
                         let (sx, sy) = (sx0 + i, sy0 + j);
-                        let v = if sx >= 0 && sy >= 0 && sx < sw && sy < sh { spix[(sy * sw + sx) as usize] } else { 0 };
-                        t.set(x, y, v);
+                        let v = if sx >= 0 && sy >= 0 && sx < sw as i64 && sy < sh as i64 { spix[(sy * sw as i64 + sx) as usize] } else { 0 };
+                        t.set((dx + i) as i32, (dy + j) as i32, v);
                     }
                 }
             }
             "pixels" => {
                 let name = f.get(0).copied().unwrap_or("");
-                let w = x1 - x0;
-                let h = y1 - y0;
+                let w = x1.wrapping_sub(x0);
+                let h = y1.wrapping_sub(y0);
                 let pic = self.pics.get(name).cloned();
                 if let Some(p) = pic {
                     let t = self.target_mut(tname);
-                    for j in 0..h {
-                        for i in 0..w {
+                    let (tw, th) = (t.w as i64, t.h as i64);
+                    let (w, h) = (w as i64, h as i64);
+                    for j in 0..h.min(th - y0 as i64) {
+                        for i in 0..w.min(tw - x0 as i64) {
+                            if (x0 as i64 + i) < 0 || (y0 as i64 + j) < 0 {
+                                continue;
+                            }
                             if let Some(&v) = p.pix.get((j * w + i) as usize) {
-                                t.set(x0 + i, y0 + j, v);
+                                t.set((x0 as i64 + i) as i32, (y0 as i64 + j) as i32, v);
                             }
                         }
                     }
                     if x0 == 0 && y0 == 0 {
-                        t.ext = Some((w, h));
+                        t.ext = Some((w as i32, h as i32));
                     }
                 }
             }
@@ -287,10 +295,9 @@ impl Renderer {
                     }
                 }
             }
-            "quad" => self.quad(tname, &clip, f, (x0, y0, x1, y1)),
-            "text" => self.text(tname, &clip, f, (x0, y0, x1, y1)),
+            "quad" => self.quad(tname, &pclip, f, (x0, y0, x1, y1)),
+            "text" => self.text(tname, f, (x0, y0, x1, y1)),
             "terrain" => self.terrain(tname, (x0, y0, x1, y1), f),
-            "model" => self.model_item(tname, &clip, f, frame_tick, &[]),
             "projectile" | "debris" | "shard" => self.fly_item(kind, tname, &clip, f),
             _ => {}
         }
@@ -441,7 +448,7 @@ impl Renderer {
         self.targets.insert(tname.to_string(), t);
     }
 
-    fn text(&mut self, tname: &str, clip: &Clip, f: &[&str], area: (i32, i32, i32, i32)) {
+    fn text(&mut self, tname: &str, f: &[&str], area: (i32, i32, i32, i32)) {
         if f.len() < 7 {
             return;
         }
@@ -459,14 +466,6 @@ impl Renderer {
         let end = raw.iter().position(|&c| c == 0 || c == 10).unwrap_or(raw.len());
         let s = &raw[..end];
         let h = font.height;
-        let mut width = 0;
-        for &c in s {
-            if let Some((w, _)) = font.glyph(c) {
-                width += w;
-            }
-        }
-        let _ = (width, h);
-        let _ = clip;
         let t = self.target_mut(tname);
         let mut pen = x;
         for &c in s {
