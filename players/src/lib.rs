@@ -285,6 +285,11 @@ unsafe fn player(p: u32) -> u32 {
 unsafe fn info_of(p: u32) -> u32 {
     rf_ref(r32(player(p) + P_INFO))
 }
+/// A byte of player p's info; 0 when the info is null.
+unsafe fn info8(p: u32, off: u32) -> u32 {
+    let i = info_of(p);
+    if i == 0 { 0 } else { r8(i + off) }
+}
 /// Unit slot n of the unit table.
 #[inline(always)]
 unsafe fn unit_slot(n: u32) -> u32 {
@@ -303,7 +308,7 @@ unsafe fn still_in(p: u32) -> bool {
 }
 #[inline(always)]
 unsafe fn info_flag40(p: u32) -> bool {
-    r8(info_of(p) + I_F9B) & 0x40 != 0
+    info8(p, I_F9B) & 0x40 != 0
 }
 unsafe fn count_ai() -> u32 {
     let mut n = 0;
@@ -319,7 +324,7 @@ unsafe fn count_combat() -> u32 {
     for p in 0..10 {
         if still_in(p) {
             let t = r8(player(p) + P_TYPE);
-            if (t == 1 || (t == 3 && r8(info_of(p) + I_KIND) == 1)) && !info_flag40(p) {
+            if (t == 1 || (t == 3 && info8(p, I_KIND) == 1)) && !info_flag40(p) {
                 n += 1;
             }
         }
@@ -328,7 +333,7 @@ unsafe fn count_combat() -> u32 {
 }
 unsafe fn host_slot() -> u32 {
     for p in 0..10 {
-        if r8(player(p) + P_TYPE) != 0 && r8(info_of(p) + I_F97) & 1 != 0 {
+        if r8(player(p) + P_TYPE) != 0 && info8(p, I_F97) & 1 != 0 {
             return p;
         }
     }
@@ -412,7 +417,7 @@ unsafe fn scan<F: FnMut(u32) -> bool>(p: u32, mut f: F) {
     }
     let e = r32(pl + P_UEND);
     let mut u = b;
-    while u <= e {
+    while u <= e && u.wrapping_add(280) > u {
         let ua = rf_ref(u);
         if r16(ua + U_DEFIDX) != 0 && f(ua) {
             break;
@@ -562,10 +567,16 @@ unsafe fn check(victory: bool, l: u32) -> bool {
             if r32(cnt) == 0 {
                 if victory {
                     let a = sim_alloc(12);
+                    if a == 0 {
+                        return false;
+                    }
                     w32(a, r32(CLASS_TABLE + 4 * 34));
                     w32(list, off_of(a));
                 } else {
                     let a = sim_alloc(16);
+                    if a == 0 {
+                        return false;
+                    }
                     w32(a, r32(CLASS_TABLE + 4 * 6));
                     w32(a + 12, r32(CLASS_TABLE + 4 * 7));
                     w32(list, off_of(a));
@@ -623,8 +634,8 @@ unsafe fn allied_victory(l: u32) -> bool {
         }
         if r16(pi + P_UCOUNT) != 0 {
             let la = player(l);
-            if r8(info_of(i) + I_F9D) & 2 == 0
-                || r8(info_of(l) + I_F9D) & 2 == 0
+            if info8(i, I_F9D) & 2 == 0
+                || info8(l, I_F9D) & 2 == 0
                 || r8(la + P_ALLIED + i) == 0
                 || r8(la + P_ALLIED_BY + i) == 0
             {
@@ -798,10 +809,12 @@ unsafe fn watch_mode(l: u32) {
     let h = host_slot();
     let la = player(l);
     let ai = count_ai();
-    let w = g2 == 3 && r8(la + P_REJECT) == 0 && (r8(info_of(h) + I_F9B) & 0x80 != 0 || ai != 0);
+    let w = g2 == 3 && r8(la + P_REJECT) == 0 && (info8(h, I_F9B) & 0x80 != 0 || ai != 0);
     if w {
-        let ia = info_of(l) + I_F9B;
-        w8(ia, r8(ia) | 0x40);
+        let il = info_of(l);
+        if il != 0 {
+            w8(il + I_F9B, r8(il + I_F9B) | 0x40);
+        }
         w16(game() + MAP_FLAGS, r16(game() + MAP_FLAGS) & !3);
         emit_recalculate();
         broadcast_player_info();
@@ -826,7 +839,7 @@ unsafe fn watch_mode(l: u32) {
 unsafe fn respawn(l: u32) {
     let h = host_slot();
     let hinfo = info_of(h);
-    let s = r8(info_of(l) + I_SIDE);
+    let s = info8(l, I_SIDE);
     let t = find_unit_type_id(game() + SIDEDEFS + 562u32.wrapping_mul(s) + 34) as u32 & 0xffff;
     let d = rf_ref(gr32(DEFS)).wrapping_add(585u32.wrapping_mul(t));
     let bx = gr32(BASE_X) as i32;
@@ -869,8 +882,8 @@ unsafe fn respawn(l: u32) {
     let u = create_unit(l as i32, t as i32, pos.as_ptr(), 1, 1, 0);
     let la = player(l);
     w16(la + P_FLAGS, r16(la + P_FLAGS) | 1);
-    let he = r16(hinfo + I_ENERGY) as i32;
-    let hm = r16(hinfo + I_METAL) as i32;
+    let he = if hinfo == 0 { 0 } else { r16(hinfo + I_ENERGY) } as i32;
+    let hm = if hinfo == 0 { 0 } else { r16(hinfo + I_METAL) } as i32;
     let eb = (he * 100).max(200);
     let mb = (hm * 100).max(200);
     w32(la + P_ESB, (eb as f32).to_bits());
@@ -887,14 +900,14 @@ unsafe fn respawn(l: u32) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn UpdatePlayerHead(player: i32) -> i32 {
-    let p = player as u32 & 0xff;
+pub unsafe extern "C" fn UpdatePlayerHead(pl: i32) -> i32 {
+    let p = pl as u32 & 0xff;
     (p < 10 && plays(p)) as i32
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn UpdatePlayerBody(player: i32, _stream: i32) -> i32 {
-    let p = player as u32 & 0xff;
+pub unsafe extern "C" fn UpdatePlayerBody(pl: i32, _stream: i32) -> i32 {
+    let p = pl as u32 & 0xff;
     if p > 9 {
         return 0;
     }
@@ -912,7 +925,7 @@ pub unsafe extern "C" fn UpdatePlayerBody(player: i32, _stream: i32) -> i32 {
             } else if check(false, l) {
                 advance(0);
             }
-        } else if r32(player_addr(l) + P_ACTIVE) != 0 && info_flag40(l) {
+        } else if r32(player(l) + P_ACTIVE) != 0 && info_flag40(l) {
             if check(true, l) {
                 advance(1);
             }
@@ -936,27 +949,22 @@ pub unsafe extern "C" fn UpdatePlayerBody(player: i32, _stream: i32) -> i32 {
             }
         }
     }
-    if still_in(p) && matches!(r8(player_addr(p) + P_TYPE), 1 | 2) && r16(game() + END_FLAGS) & 4 == 0 && countdown() < 0 {
+    if still_in(p) && matches!(r8(player(p) + P_TYPE), 1 | 2) && r16(game() + END_FLAGS) & 4 == 0 && countdown() < 0 {
         2
     } else {
         1
     }
 }
 
-#[inline(always)]
-unsafe fn player_addr(p: u32) -> u32 {
-    player(p)
-}
-
 #[no_mangle]
-pub unsafe extern "C" fn UpdatePlayerTail(player: i32) {
-    let p = player as u32 & 0xff;
+pub unsafe extern "C" fn UpdatePlayerTail(pl: i32) {
+    let p = pl as u32 & 0xff;
     if p == r8(game() + PINDEX) && get_game_type() == 3 {
         let a = sg() + ECON_TICK;
         let v = r32(a).wrapping_add(1);
         w32(a, v);
         if v & 3 == 0 {
-            broadcast_player_economy(player_addr(p));
+            broadcast_player_economy(player(p));
         }
     }
 }
@@ -1027,7 +1035,7 @@ unsafe fn pass(stream: i32) {
         let b = r32(player(p) + P_UBEGIN);
         if b != 0 {
             let mut u = b;
-            while u <= r32(player(p) + P_UEND) {
+            while u <= r32(player(p) + P_UEND) && u.wrapping_add(280) > u {
                 let ua = rf_ref(u);
                 if r32(ua + U_FLAGS) & 0x1000_0000 != 0 {
                     sched_pass_deliver(11);
@@ -1084,13 +1092,16 @@ fn event_size(kind: u32) -> u32 {
         199 => 12,
         201 => 16,
         203 | 204 => 12,
+        208 | 209 => 12,
+        210 => 48,
         _ => 8,
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Apply(event: u32, size: u32) -> i32 {
-    if size < 8 {
+pub unsafe extern "C" fn Apply(event: u32, size: i32) -> i32 {
+    let size = size as u32;
+    if size < 8 || size > 0x7fff_ffff {
         return 0;
     }
     let kind = r32(event);
@@ -1147,7 +1158,10 @@ pub unsafe extern "C" fn Apply(event: u32, size: u32) -> i32 {
             let t = r32(event + 12);
             w8(player(p) + P_TYPE, t);
             if t != 3 {
-                w8(info_of(p) + I_KIND, t);
+                let ip = info_of(p);
+                if ip != 0 {
+                    w8(ip + I_KIND, t);
+                }
             }
             1
         }
@@ -1249,7 +1263,7 @@ unsafe fn kill_units(k: u32) {
     }
     let e = r32(pa + P_UEND);
     let mut u = b;
-    while u <= e {
+    while u <= e && u.wrapping_add(280) > u {
         let ua = rf_ref(u);
         let fl = r32(ua + U_FLAGS);
         if fl & 0x1000_0000 != 0 && fl & 0x4000 == 0 {
