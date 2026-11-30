@@ -218,7 +218,6 @@ const CW_LITE: u32 = 18;
 const CW_PACKED: u32 = 20;
 const CW_PATHORDER: u32 = 21;
 const CW_PATROL: u32 = 23;
-const CW_PLAIN: u32 = 24;
 const CW_MARKER: u32 = 26;
 const CW_RING: u32 = 27;
 
@@ -1125,6 +1124,10 @@ pub extern "C" fn UpdateMotion(u: u32) {
 // ---- Apply ----------------------------------------------------------------------------------------
 
 fn destroy_target(t: u32) {
+    if target_kind(t) == 0 {
+        // already freed (and zeroed): a goal's stale target offset
+        return;
+    }
     if target_kind(t) == 2 {
         unsafe { unit_ref_unlink(t + PO_REF) };
     }
@@ -1433,14 +1436,7 @@ pub extern "C" fn TargetType(t: u32) -> i32 {
         return 0;
     }
     let a = base().wrapping_add(t);
-    let k = target_kind(a);
-    if k != 0 {
-        k
-    } else if ru32(a) == cw(CW_PLAIN) {
-        1
-    } else {
-        0
-    }
+    target_kind(a)
 }
 
 #[no_mangle]

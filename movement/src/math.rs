@@ -418,7 +418,8 @@ fn dd_atan_ratio(n: f64, d: f64) -> Dd {
     if n == 0.0 {
         return dd_from(0.0);
     }
-    let k = (n * 16.0 / d + 0.5) as i32;
+    let kv = n * 16.0 / d + 0.5;
+    let k = if kv > -1e9 && kv < 1e9 { kv as i32 } else { 0 };
     let kf = k as f64;
     let num = dd_add(dd_from(16.0 * n), dd_neg(dd_product(kf, d)));
     let den = dd_add(dd_from(16.0 * d), dd_product(kf, n));

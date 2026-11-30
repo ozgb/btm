@@ -71,3 +71,12 @@
 - The toolchain here is rustc 1.87 and LLD 20, whose `wasm-ld` does not list `--no-stack-first`; the stack falls after the data (top 628624, inside the window 622592..655360).
 - The bound of "its record lies inside the block" (Apply targets, ApplyPathEvent requesters) is not given; the module uses `block_max` since it cannot see the block's real size.
 - No recording reaches the patrol and packed goals, `ApplyPathEvent`, `HasNetState`, SET_SPEED, SET_HEADING, air maneuver targets, follow offsets or refused events: those paths follow the spec text only.
+
+## Second review (after the spec's block-bound change, d22b9bf merged)
+5. req5 (29375 bytes): `equal`, all 12 recordings; the rest `not_judged`.
+- Non-trapping float-to-int: `build.sh` now passes `-nontrapping-fptoint`; the two remaining `trunc_f` casts are range-guarded (`round_to_int`, `dd_atan_ratio`), so none traps.
+- Double free: `destroy_target` returns when the record's class word reads 0 (already freed and zeroed), so a packed goal's stale target is not freed twice.
+- Block bound: the spec now names it (`block_max` plus the record size); `valid_target` and `ApplyPathEvent` already used it.
+- `TargetType` gives 0 for anything but a kind 2 to 6; the plain-target branch is gone.
+- The keep-alive branch in `TargetType` stays: it is what keeps the `UnitRefSetUnit` import and the `UnitTarget` element segment past `--gc-sections` (ABI 9.1), and it never runs.
+- Stale notes fixed (`SimAlloc` is relied on to zero); `build.sh` removes its temp directory.
