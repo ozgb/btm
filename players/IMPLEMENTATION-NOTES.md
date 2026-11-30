@@ -8,7 +8,7 @@
 - All eleven exports and the five data words follow the manifest entry; imports are exactly the entry's list.
 - All block access is unaligned raw loads and stores at the offsets of `layout.json`. The module has no statics beyond the five data words and a one-entry function-pointer table that keeps the `env.__indirect_function_table` import (read volatile in `Shutdown`).
 - Buffers (path event 28 bytes, 64 waypoints, 256 unit ids, mission params) are on the stack, about 1 KiB at the deepest.
-- The module is 15242 bytes. The entry is `blocked`, so there is no size or fuel budget to meet.
+- The module is 15283 bytes. The entry is `blocked`, so there is no size or fuel budget to meet.
 
 ## Verdicts, in order
 1. req1 (first session): `equal` on all 11 recordings (`budgets: not_judged`, scenarios not judged: the entry is blocked).
@@ -23,9 +23,12 @@
 - `docs/module-abi.md` §3.1 asks for `--no-stack-first`; the local wasm-ld (20.1.8) doesn't list it, so the wrapper only adds it when the help does. The resulting layout (stack after data) was checked by hand.
 
 ## Answers to /srv/inbox/review.md
-1. Null `info`: reads give 0 and writes are skipped (`info8`, and guards in SET_TYPE, watch mode and the respawn's host figures). The spec defines no null case; this keeps the module off address 0.
+1. Null `info`: reads give 0 and writes are skipped (`info8`, and guards in SET_TYPE, watch mode and the respawn's host figures). A second review found `commander_name` and the unit-type name unguarded: both now return 0 (null player, info or def, or a side of 5 or more), and a name match against 0 is false. The spec defines no null case; this keeps the module off address 0.
 2. A null `services.SimAlloc` result: the check returns 0 and stores nothing.
 3. `Apply`'s size is read as `i32`; a negative size is refused like a size below 8.
 4. The slice walks stop when `u + 280` would wrap.
 5. `event_size` has arms for 208, 209 (12) and 210 (48); `player_addr` is removed.
 6. The stack top is 528544 (notes corrected). The wrapper adds `--no-stack-first` when the linker lists it; not run against 22.1.8 here.
+
+## Second review (findings 1-6)
+1-3: fixed as above; notes corrected. 4: `tg` read once. 5: left as is (the defeat and victory rules differ per class; the repetition is small). 6: `build.sh` quotes the linker path; `--no-stack-first` is added when the local wasm-ld lists it (20.1.8 doesn't; 22.1.8 does).

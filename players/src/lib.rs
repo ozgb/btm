@@ -395,6 +395,9 @@ unsafe fn lc(b: u32) -> u32 {
     }
 }
 unsafe fn names_match(a: u32, b: u32) -> bool {
+    if a == 0 || b == 0 {
+        return false;
+    }
     for i in 0..32 {
         let x = lc(r8(a + i));
         let y = lc(r8(b + i));
@@ -441,12 +444,29 @@ unsafe fn can_be_counted(u: u32) -> bool {
 }
 
 unsafe fn type_matches(u: u32, name: u32) -> bool {
-    r8(name) == 0 || names_match(name, rf_ref(r32(u + U_DEF)) + 32)
+    r8(name) == 0 || names_match(name, def_name(u))
 }
 
+/// The unit's type name, or 0 for a unit with no type.
+unsafe fn def_name(u: u32) -> u32 {
+    let d = rf_ref(r32(u + U_DEF));
+    if d == 0 { 0 } else { d + 32 }
+}
+
+/// The commander name of the unit's side, or 0 when the unit has no player, no info or a side past the five.
 unsafe fn commander_name(u: u32) -> u32 {
     let pl = rf_ref(r32(u + U_PLAYER));
-    let side = r8(rf_ref(r32(pl + P_INFO)) + I_SIDE);
+    if pl == 0 {
+        return 0;
+    }
+    let info = rf_ref(r32(pl + P_INFO));
+    if info == 0 {
+        return 0;
+    }
+    let side = r8(info + I_SIDE);
+    if side >= 5 {
+        return 0;
+    }
     game() + SIDEDEFS + 562u32.wrapping_mul(side) + 34
 }
 
@@ -508,7 +528,7 @@ unsafe fn met(c: u32) -> bool {
         }
         K_VPASS_X | K_VPASS_Z => {
             if r32(c + C_SAT) == 0 {
-                let (co, tg) = if k == K_VPASS_X { (U_CELL, r32(c + 48)) } else { (U_CELL + 2, r32(c + 48)) };
+                let (co, tg) = (if k == K_VPASS_X { U_CELL } else { U_CELL + 2 }, r32(c + 48));
                 scan(0, |u| {
                     if type_matches(u, c + 16) && near(read_unaligned((u + co) as *const i16) as i32 as u32, tg) {
                         w32(c + C_SAT, 1);
@@ -664,8 +684,7 @@ unsafe fn notice(u: u32, captured: bool) {
 
 unsafe fn notice_one(c: u32, u: u32, captured: bool) {
     let k = class_of(c);
-    let d = rf_ref(r32(u + U_DEF));
-    let uname = d + 32;
+    let uname = def_name(u);
     let pidx = r8(u + U_PIDX);
     if captured {
         if k == K_VCAPTURE && pidx == 1 && names_match(c + 12, uname) {
