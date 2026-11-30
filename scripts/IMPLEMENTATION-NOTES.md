@@ -9,10 +9,8 @@
 - The fuel pass is the kit's `tools/wasm_fuel.py` (rule v1); `--check` accepts the module (29255 bytes).
 - `target-cpu=mvp` plus sign-ext and bulk-memory. No saturating float conversion is left in the module
   (`trunc64` in `math.rs` truncates a double by its bits).
-- All 21 slots of the entry are exported. `UpdateObjectState` keeps the table import alive and does
-  nothing (`UnitDrawView` has no layout in the kit). The three engine slots are not exported.
-- Imports: `map.GetGroundHeight`, `los_radar.IsUnitVisibleToPlayer`, `services.SimAlloc`, `SimAllocTagged`,
-  `SimFree` and `Emit`, nothing else. `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
+- All 21 slots of the entry are exported. `UpdateObjectState` implements the update rule on the unit record. The three engine slots are not exported.
+- Imports: the eleven of the entry (some unused). `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
   SCRIPT_VALUE with the sizes of the entry's `publishes` (12, 16, 16, 20, 16).
 - No statics but the four data words and constants (the strings, the table anchor, the maths tables).
 - Rotation of a point, the angle of a vector, hypot and `bx_ftol` are the kit's runtime ported to Rust
@@ -63,3 +61,10 @@ carried unit, so DROP_UNIT calls `map.CanPlaceUnitFootprint` with the address of
 - The wind_meteors notes that were mixed into this file are removed.
 
 4. Session 3 (merged main and spec-scripts, review fixes): req1 `equal` on all four recordings (module 30162 bytes).
+
+5. Session 4 (merged main and spec-scripts; review round 2): req1 `equal` on all four recordings (module 30311 bytes).
+   - Pose rule: only the root's subtree is posed and `pos` is added only for the root itself (new spec); a top-level
+     sibling is restored but not posed. Piece offset adds the unit's angles for any parentless record.
+   - Null `root` is guarded in `pose_unit_state` and `update_state`. INIT_STATE with a null feature model is now
+     outside the contract (spec §4), so it is left. EXPLODE_PIECE out-of-range is not judged (left as dropped).
+   - Stale notes (UpdateObjectState, imports, TURN signedness) corrected: TURN reads the rotation unsigned (`r16`).

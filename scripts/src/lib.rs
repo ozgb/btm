@@ -460,14 +460,18 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
     i = 0;
     while i < n {
         let m = mp(state, i);
-        if rs(m + MP_MODIFIED) == 0 {
+        let mut top = m;
+        while rf(top + MP_PARENT) != 0 {
+            top = rf(top + MP_PARENT);
+        }
+        if rs(m + MP_MODIFIED) == 0 && top == rf(state + M_ROOT) {
             let vc = r32(mobj(m) + O_VERTEX_COUNT);
             let pts = rf(m + MP_POINTS);
             let mut v = m;
             loop {
                 let up = rf(v + MP_PARENT);
                 let (mut bank, mut heading, mut pitch) = (r16(v + MP_ROT + 4), r16(v + MP_ROT + 2), r16(v + MP_ROT));
-                if up == 0 {
+                if up == 0 && v == rf(state + M_ROOT) {
                     bank = bank.wrapping_add(r16(pos));
                     heading = heading.wrapping_add(r16(pos + 2));
                     pitch = pitch.wrapping_add(r16(pos + 4));
@@ -506,7 +510,9 @@ fn pose_unit_state(unit: u32, state: u32, tc: &mut TrigCache) {
     copy(state + M_POS, unit + U_BANK, 6);
     wi(state + M_DIRTY, 1);
     let root = rf(state + M_ROOT);
-    w16(root + MP_MODIFIED, 0);
+    if root != 0 {
+        w16(root + MP_MODIFIED, 0);
+    }
     pose_model(state, tc);
     wi(state + M_DIRTY, 0);
 }
@@ -738,6 +744,9 @@ fn update_state(unit: u32, tc: &mut TrigCache) {
         copy(state + M_POS, unit + U_BANK, 6);
         wi(state + M_DIRTY, 1);
         let root = rf(state + M_ROOT);
+        if root == 0 {
+            return;
+        }
         w16(root + MP_MODIFIED, 0);
         if r16(root + MP_FLAGS) & F_COLORED != 0 {
             wi(state + M_CACHE_DRAW, 0);
