@@ -839,6 +839,9 @@ unsafe fn create(p: u32, ty: u32, pos: [u32; 3], fin: u32, mode: u32, id: u32) -
     let ub = units_base();
     let begin = ad(r32(pl + P_UBEGIN));
     let end = ad(r32(pl + P_UEND));
+    if begin == 0 || end < begin {
+        return 0;
+    }
     let maxthis = r32(d + D_MAXTHIS) as i32;
     if maxthis != -1 {
         let mut n = 0i32;
@@ -1224,13 +1227,12 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
     };
     let l = if s != 10 { player_at(s) } else { 0 };
     if credited {
+        w16(p + P_LOSSES, r16(p + P_LOSSES).wrapping_add(1));
         if k == 3 {
-            w16(p + P_LOSSES, r16(p + P_LOSSES).wrapping_add(1));
             if c {
                 w16(p + P_CLOSSES, r16(p + P_CLOSSES).wrapping_add(1));
             }
         } else {
-            w16(p + P_LOSSES, r16(p + P_LOSSES).wrapping_add(1));
             if s != 10 && bl0 && pi != s {
                 w16(l + P_KILLS, r16(l + P_KILLS).wrapping_add(1));
             }
@@ -1383,6 +1385,10 @@ unsafe fn kill(u: u32, k: u32) {
 
 // ---------------------------------------------------------------- the references
 
+/// load_data base (ABI 7.1) and the `PathOrderAttach` index of layout.json `class_words`.
+const CLASS_WORD_BASE: u32 = 0x1010_0000;
+const CLASS_PATH_ORDER_ATTACH: u32 = 22;
+
 unsafe fn mem_ok(a: u32, len: u32) -> bool {
     a != 0 && (a as u64) + (len as u64) <= (core::arch::wasm32::memory_size(0) as u64) * 65536
 }
@@ -1428,16 +1434,16 @@ unsafe fn ref_link(r: u32, x: u32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn UnitRefInit(r: u32, unit: u32, value: u32) {
-    if r == 0 {
+    if !mem_ok(r, 16) {
         return;
     }
-    w32(r, r32(0x1010_0000 + 4 * 22));
+    w32(r, r32(CLASS_WORD_BASE + 4 * CLASS_PATH_ORDER_ATTACH));
     w32(r + 12, of(value));
     ref_link(r, unit);
 }
 #[no_mangle]
 pub unsafe extern "C" fn UnitRefSetUnit(r: u32, unit: u32) {
-    if r == 0 {
+    if !mem_ok(r, 16) {
         return;
     }
     ref_unlink(r);
@@ -1445,21 +1451,21 @@ pub unsafe extern "C" fn UnitRefSetUnit(r: u32, unit: u32) {
 }
 #[no_mangle]
 pub unsafe extern "C" fn UnitRefGet(r: u32) -> u32 {
-    if r == 0 {
+    if !mem_ok(r, 16) {
         return 0;
     }
     ad(r32(r + 4))
 }
 #[no_mangle]
 pub unsafe extern "C" fn UnitRefSetValue(r: u32, value: u32) {
-    if r == 0 {
+    if !mem_ok(r, 16) {
         return;
     }
     w32(r + 12, of(value));
 }
 #[no_mangle]
 pub unsafe extern "C" fn UnitRefUnlink(r: u32) {
-    if r == 0 {
+    if !mem_ok(r, 16) {
         return;
     }
     ref_unlink(r);
@@ -1808,7 +1814,7 @@ pub unsafe extern "C" fn KillUnit(u: u32, cause: i32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn CreateUnit(player: u32, ty: u32, pos: u32, fin: i32, mode: i32, id: u32) -> u32 {
-    if pos == 0 {
+    if !mem_ok(pos, 12) {
         return 0;
     }
     create(player & 0xff, ty & 0xffff, [r32(pos), r32(pos + 4), r32(pos + 8)], fin as u32, mode as u32, id & 0xffff)
@@ -1921,11 +1927,11 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     if ev == 0 || size < 8 {
         return 0;
     }
-    let kind = r32(ev);
-    let uo = r32(ev + 4);
     if !mem_ok(ev, size.min(64)) {
         return 0;
     }
+    let kind = r32(ev);
+    let uo = r32(ev + 4);
     let need: u32 = match kind {
         352 | 353 | 354 | 360 | 364 | 386 | 391 | 390 => 16,
         355 | 358 | 359 | 361 | 365 | 384 | 387 | 392 | 393 | 397 => 12,
@@ -1937,12 +1943,6 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         394 => 48,
         385 | 388 | 389 | 396 | 398 => 8,
         _ => return 0,
-    };
-    // 384 SET_MOVED is 12; 386 SCRIPT_VALUE 16; 387 NOTIFY_REFS 12; 390 DAMAGE_RECORD 16; 391 SET_HEALTH 16
-    let need = match kind {
-        384 => 12,
-        386 => 16,
-        _ => need,
     };
     if size < need {
         return 0;
@@ -1966,12 +1966,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     let u = ad(uo);
     // other unit fields must be valid
     match kind {
-        357 => {
-            if !valid_unit(r32(ev + 8)) {
-                return 0;
-            }
-        }
-        358 | 360 => {
+        357 | 358 | 360 => {
             if !valid_unit(r32(ev + 8)) {
                 return 0;
             }
@@ -2032,9 +2027,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if b == 0 && (health(u) as i32) < (r32(udef(u) + D_MAXHEALTH) as i32) {
                 return 0;
             }
-            if b != 0 || health(u) >= (r32(udef(u) + D_MAXHEALTH) as i32) {
-                repair(b, u, rf(ev + 12));
-            }
+            repair(b, u, rf(ev + 12));
             1
         }
         361 => {

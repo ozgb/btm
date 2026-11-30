@@ -42,3 +42,13 @@
 4. Fixed: the dead `psize` and the duplicate range test are gone.
 5. The UNLINK cap is now 4,000,000 steps, far above any list in memory; it only stops a cyclic list.
 9. req9 (second review fixes): `equal`, 9 of 9 recordings. This is the last submission.
+
+## Third review (review.md, findings 1-10)
+1. Fixed: `Apply` checks `mem_ok` before it reads `kind` and `unit`.
+2. Fixed: `create` answers 0 when the player's slice is unset (`begin` 0 or `end` < `begin`).
+3. Fixed for `CreateUnit` (`pos`) and the `UnitRef*` slots (`r`, 16 bytes), by `mem_ok`. `FindUnitType*` still scan `name` unbounded: the string is the engine's, NUL-terminated, and no bound is defined.
+4. Kept: the list caps only stop a corrupt or cyclic list; the cargo cap of 1,000 is far above `transportcapacity` of any type and no recording gets near it.
+5, 6, 7, 10. Fixed (one size table, the always-true REPAIR test removed, merged arms, losses hoisted).
+8. Fixed: named constants `CLASS_WORD_BASE`, `CLASS_PATH_ORDER_ATTACH` with their sources.
+9. Kept: the anchor read is one volatile load, needed on a hot slot only because any exported slot may be the first call; it keeps the table import ABI 9.1 requires.
+10. req10 (third review fixes): `equal`, 9 of 9 recordings.
