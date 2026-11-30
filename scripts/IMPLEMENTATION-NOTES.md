@@ -47,10 +47,15 @@
    question A is resolved.
 
 ## Unclear points in the spec or kit
-Question A of `SPEC-QUESTIONS.md` (above). Still true from before: `UnitDraw View` has no layout, so
-`UpdateObjectState` does nothing; TURN's delta reads the rotation as a signed `short`; unit values 12 and 14
-are masked to 16 bits unsigned. The kit has no `RecordSimEvent` use here and no `map` import for the drop of a
-carried unit, so DROP_UNIT calls `map.CanPlaceUnitFootprint` with the address of the unit's `def`.
+No question is open (`SPEC-QUESTIONS.md`: question A was the gate's length bug, resolved by the session-2 verdict).
+Points the spec left unclear and later settled, or that I resolved by reading it:
+- `UnitDraw View` has no layout in the kit; `UpdateObjectState` implements the spec's update rule on the unit record.
+- TURN reads the rotation as an unsigned 16-bit value (`r16`), as the spec says.
+- Unit values 12 and 14 are masked to 16 bits unsigned.
+- The kit has no `map` import for the drop of a carried unit, so DROP_UNIT calls `map.CanPlaceUnitFootprint` with the
+  address of the unit's `def`; `RecordSimEvent` is not used.
+- Old-kit claims (checksum code, relocation guesses, `CobScript.table` as an offset) are gone: the kit is interfaces-v103,
+  tables are linear addresses and `services.GetCobChecksum` gives the checksum.
 
 ## Review round 1 (this session)
 - `RandomInt` is kept by a never-called function pointer in a static (read volatile), not by a call in `draw`.
@@ -74,3 +79,6 @@ carried unit, so DROP_UNIT calls `map.CanPlaceUnitFootprint` with the address of
      returns 0 for index 0 and callers treat 0 as absent. This answers review item 5 (poolCount is deliberately not tested).
    - Review nits 1-3 (null-root early return in `update_state`, redundant ancestor walks, table anchor) left as they are: a built
      state always has a root, the walks only cost fuel, and the anchor keeps the table import for ABI 9.1. Item 4 (stale note) fixed.
+
+7. Session 6 (merged main and spec-scripts; spec pinned to interfaces-v103 / reference-traces-v65, a view region above the load
+   data that this module does not touch). Notes brought up to date; no source change. Gate: req1 `equal` on all four recordings (module 30273 bytes).
