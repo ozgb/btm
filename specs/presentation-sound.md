@@ -59,8 +59,8 @@ module, and the module must match it exactly (ABI 9.1; `docs/module-abi.md`, sec
 | `sound.WavFile` | `[linear] -> void` | not made (section 4.8) |
 | `sound.StopAll` | `[] -> void` | the stop at the start of a match, and the stops of section 4.8 |
 | `sound.StopStream` | `[] -> void` | not made at version 1.1 (section 4.9) |
-| `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick and the speech step's to the frame's tick |
-| `files.OpenRead`, `files.Close`, `files.Seek`, `files.Tell`, `files.Read`, `files.Length`, `files.LengthByName`, `files.ReadAt`, `files.MatchWildcard`, `files.FindFirst`, `files.FindNext`, `files.FindClose` | as the manifest | reading the sound tables of section 4.3 and the unit definitions of section 4.6 |
+| `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick, and the speech step's draw, made after the frame's last tick, counts into the next tick's record (`docs/ui-log.md`: "a draw made between two steps counts into the next tick") |
+| `files.OpenRead`, `files.Close`, `files.Seek`, `files.Tell`, `files.Read`, `files.Length`, `files.LengthByName`, `files.ReadAt`, `files.MatchWildcard`, `files.FindFirst`, `files.FindNext`, `files.FindClose`, `files.CountDirectoryEntries` | as the manifest | reading the sound tables of section 4.3 and the unit definitions of section 4.6 |
 
 ### Events
 
@@ -143,7 +143,7 @@ characters.
 
 ### 4.3 The sound table
 
-The module reads every game file of this section through the `files` imports (the kit holds none of them): `gamedata/allsound.tdf` (its record names and their `sound` field), `gamedata/sound.tdf` (the categories of 4.6), `weapons/*.tdf` (the fields `soundstart`, `soundhit` and `soundwater`) and each unit's definition file (its `soundcategory` field).
+The logged name of a table entry is its logical name exactly as the data file spells it (`ADDBUILD`, `TREEBURN`, `OPTIONS`), or its file name as the weapon's field spells it; a lookup by name is case-insensitive and does not change the case of the logged name. The module reads every game file of this section through the `files` imports (the kit holds none of them): `gamedata/allsound.tdf` (its record names and their `sound` field), `gamedata/sound.tdf` (the categories of 4.6), `weapons/*.tdf` (the fields `soundstart`, `soundhit` and `soundwater`) and each unit's definition file (its `soundcategory` field).
 
 The sound table numbers the sounds from 0. Step 1 is done once, at `Load`; step 2 is done when a match loads, before the match's first frame, and finds the entries of an earlier
 match already in the table (the lookup of step 2 returns them), so a rebuilt table is the same:
@@ -239,6 +239,8 @@ when the unit is not drawn on the screen in the frame being made. Then, in this 
 and removed. It is played with sound 1 when the frame's tick is at least the last speech tick plus 30,
 and the last speech tick then becomes the frame's tick; otherwise with sound 0. The text is always 1.
 
+**Unit identity.** The unit of a speech event (`args[0]`) is the `ViewUnit.id` of an entry of `PlayerView.units`; a unit with no entry (dead or not seen) is not alive for this spec. "Drawn on the screen" means the unit is among the units the battle view drew in the latest frame (the battle view's spec owns that set).
+
 **Playing a line** (the entry, a sound switch, a text switch): let the unit's definition be
 `ViewUnit.unitDefIndex`'s, and the kind be `k`.
 
@@ -251,7 +253,7 @@ and the last speech tick then becomes the frame's tick; otherwise with sound 0. 
   (empty when missing); call their count `n`.
 - The index is `i = (r * n) / 32768` (64-bit product, integer division; 0 when `n` is 0).
 - **The sound.** When the sound switch is 1, and the entry's priority is above 10 minus the unit chat
-  level, and `n` is above 0, and the speech sound switch is on: file `i`'s name with the extension `.WAV`
+  level, and `n` is above 0 (a kind with no files makes no request and sets no cooldown), and the speech sound switch is on: file `i`'s name with the extension `.WAV`
   is asked for with `PlayFile`, with volume -585, when also the effects volume is not 0 and the sound
   mode is not 0. Whether or not that last test allowed the request, the kind's cooldown tick becomes
   the tick counter plus 30 times the kind's cooldown of section 5. (A console option, when on, replaces
