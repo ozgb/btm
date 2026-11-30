@@ -191,7 +191,6 @@ pub const O_ATTACHED: u32 = 82;
 pub const ORDER_SIZE: u32 = 86;
 
 // ---- UnitDef ----
-pub const D_UNITNAME: u32 = 32;
 pub const D_MIN_X: u32 = 350;
 pub const D_MIN_Y: u32 = 354;
 pub const D_MIN_Z: u32 = 358;

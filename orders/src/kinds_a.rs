@@ -9,12 +9,11 @@ use crate::rt;
 pub const K_VTOL_SEEKATTACK: u32 = 62;
 pub const K_VTOL_SEEKGUARD: u32 = 63;
 pub const K_VTOL_EVADE: u32 = 48;
-pub const K_VTOL_LANDING: u32 = 53;
 pub const K_SELFDESTRUCT: u32 = 38;
 
 /// A copy of the order's position, to pass by address.
 fn seek_attack_tail(r: &Run, t: u32, p: V3) {
-    let o = new_order(K_VTOL_SEEKATTACK, t, Some(p), 0, 0, 0);
+    let o = new_order(kid(K_VTOL_SEEKATTACK), t, Some(p), 0, 0, 0);
     add_tail(r.u, o);
 }
 
@@ -232,7 +231,7 @@ pub fn k_air_to_air(r: &Run) -> u32 {
                 2
             } else {
                 release(r);
-                let e = new_order(K_VTOL_EVADE, t, None, 0, 0, 0);
+                let e = new_order(kid(K_VTOL_EVADE), t, None, 0, 0, 0);
                 insert_front(u, e);
                 set_ticks(o, 0);
                 set_oflags(o, 0);
@@ -244,7 +243,7 @@ pub fn k_air_to_air(r: &Run) -> u32 {
 }
 
 pub fn k_air_to_ground(r: &Run) -> u32 {
-    let (u, o, c, d) = (r.u, r.o, r.c, r.d);
+    let (u, o, d) = (r.u, r.o, r.d);
     let w = ri32(blk(r32(u + 4 + 12)) + W_RANGE);
     if let Some(x) = air_attack_prelude(r, 0x1000a) {
         return x;
@@ -260,7 +259,6 @@ pub fn k_air_to_ground(r: &Run) -> u32 {
     if leash(r) {
         return 5;
     }
-    let _ = c;
     let up = upos(u);
     let op = opos(o);
     let dist = ftol(rt::hyp(op[0].wrapping_sub(up[0]), op[2].wrapping_sub(up[2])));
@@ -321,12 +319,11 @@ pub fn k_air_to_ground(r: &Run) -> u32 {
 }
 
 pub fn k_air_to_ground_hover(r: &Run) -> u32 {
-    let (u, o, c, d) = (r.u, r.o, r.c, r.d);
+    let (u, o, d) = (r.u, r.o, r.d);
     let w = ri32(blk(r32(u + 4 + 12)) + W_RANGE);
     if let Some(x) = air_attack_prelude(r, 0x10008) {
         return x;
     }
-    let _ = c;
     let t = tgt(o);
     if off_map_return(r) {
         return 2;
@@ -534,7 +531,7 @@ pub fn k_attack_kamikaze(r: &Run) -> u32 {
         1 => {
             if has(c, 0x20) {
                 speech(u, 6, 0);
-                let s = new_order(K_SELFDESTRUCT, 0, None, 1, 0, 0);
+                let s = new_order(kid(K_SELFDESTRUCT), 0, None, 1, 0, 0);
                 insert_front(u, s);
                 5
             } else if has(c, 0x40) {
@@ -596,7 +593,6 @@ pub fn k_attack_utype(r: &Run) -> u32 {
             1
         }
         1 => {
-            let g = game();
             let end = g_units_end();
             let mut best = 0u32;
             let mut best_score = 0x7fff_ffffi32;
@@ -617,7 +613,6 @@ pub fn k_attack_utype(r: &Run) -> u32 {
                 }
                 v = v.wrapping_add(UNIT_SIZE);
             }
-            let _ = g;
             if best == 0 {
                 return 5;
             }
@@ -716,7 +711,7 @@ pub fn k_building_build(r: &Run) -> u32 {
             speech(u, 9, 30);
             attach_to_piece(v, u, p, 1);
             set_stance(v, 3, move_order(u), fire_order(u), 0);
-            add_order(v, 19, 1, u, None, 0, 0);
+            add_order(v, kid(19), 1, u, None, 0, 0);
             set_state_bits(u, 8, 1);
             menu_update(u);
             1
@@ -771,14 +766,14 @@ pub fn centre_of(c: [i16; 2], fx: i32, fy: i32) -> (i32, i32) {
 
 pub fn k_build_weapon(r: &Run) -> u32 {
     let (u, o) = (r.u, r.o);
-    let w = otick(o) as u32;
-    let wd = blk(u_weapon_def(u, w & 3));
+    let w = otick(o) as u32 & 3;
+    let wd = blk(u_weapon_def(u, w));
     match state(o) {
         0 => {
             if radius(o) <= 0 {
                 return 5;
             }
-            if u_weapon_stockpile(u, w & 3) >= 200 {
+            if u_weapon_stockpile(u, w) >= 200 {
                 wake(o, 300);
                 return 2;
             }
@@ -911,11 +906,6 @@ pub fn k_capture(r: &Run) -> u32 {
     }
 }
 
-/// The unit's first order of a guarded unit etc.
-fn kind_of(o: u32) -> u32 {
-    r8(o + O_KIND)
-}
-
 pub fn k_follow_ground(r: &Run) -> u32 {
     let (u, o, c, d) = (r.u, r.o, r.c, r.d);
     let g = tgt(o);
@@ -961,21 +951,21 @@ pub fn k_follow_ground(r: &Run) -> u32 {
                 }
             }
             let l = first_order(g);
-            if l != 0 && kind_of(l) != 0 && has(def_flags1(d), 0x40) && has(def_flags1(unit_def(g)), 0x40) && has(flags42(l), 0x100000) && tgt(l) != u {
-                let lk = kind_of(l);
+            if l != 0 && r8(l + O_KIND) != 0 && has(def_flags1(d), 0x40) && has(def_flags1(unit_def(g)), 0x40) && has(flags42(l), 0x100000) && tgt(l) != u {
+                let lk = r8(l + O_KIND);
                 let lf = flags42(l);
                 let lt = tgt(l);
                 let actionable = (has(lf, 0x200) && lt != 0) || has(lf, 0x400);
-                if lk != 25 && lk != 12 && actionable {
+                if lk != kid(25) && lk != kid(12) && actionable {
                     release(r);
                     let no = new_order(lk, lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
                 }
-                if (lk == 25 || lk == 12) && lt != 0 {
+                if (lk == kid(25) || lk == kid(12)) && lt != 0 {
                     release(r);
-                    let no = new_order(23, lt, Some(opos(l)), 0, 0, 0);
+                    let no = new_order(kid(23), lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
@@ -1039,7 +1029,7 @@ fn finish_rule(r: &Run) {
     if b != 0 {
         let mut q = first_order(b);
         while q != 0 {
-            let k = kind_of(q);
+            let k = crate::gettype::canon(r8(q + O_KIND));
             if k == 30 || k == 31 {
                 let mode = if k == 30 { 2 } else { 9 };
                 let kk = get_order_type(mode, u, 0, q + O_POS);
@@ -1061,7 +1051,7 @@ fn finish_rule(r: &Run) {
         }
     }
     if !added {
-        add_order(u, 28, 1, 0, None, 0, 0);
+        add_order(u, kid(28), 1, 0, None, 0, 0);
     }
 }
 
