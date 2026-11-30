@@ -644,10 +644,11 @@ From the kit's recordings. Each was recomputed from this spec's definitions.
   for the old target, whose order's unit is `Unit#4`), `target` null.
 - **UnitTarget**: `orders-air-fights.txt`, tick 15 (line 525): `Unit#1`'s goal has no target: null.
 
-No recording covers: SET_SPEED, SET_HEADING, a refused event (outcome 0), SET_ALTITUDE on an air maneuver target or on
-a target of another kind, SET_FLIGHT_MODE to mode 1, NEW for a player of type 3 (patrol and packed position goals) and
-everything those goals do, DESTROY of a lite goal, a move target's follow offset (flags 0x2), an air maneuver target,
-`ApplyPathEvent`, `HasNetState`, `NewPathOrderToUnitAt` and `NewAirManeuverOrder`.
+No recording covers: SET_SPEED, a refused event (outcome 0), SET_ALTITUDE on an air maneuver target or on a target of
+another kind, NEW for a player of type 3 (patrol and packed position goals) and everything those goals do, DESTROY of a
+lite goal, an air maneuver target, `ApplyPathEvent`, `HasNetState`, `NewPathOrderToUnitAt` and `NewAirManeuverOrder`.
+`orders-air-fights.txt` holds SET_HEADING (tick 300), a move target's follow offset (flags 0x2, from tick 1222) and
+SET_FLIGHT_MODE to mode 1 (tick 1230).
 
 ### Gaps in the kit
 
@@ -659,16 +660,10 @@ everything those goals do, DESTROY of a lite goal, a move target's follow offset
   every recorded call; the table's entries for −5 to −3 and 2 to 5 are judged by nothing.
 - **The flying roundings.** No recording separates the float and double steps of section 5 (Q8 included): a module
   that rounds them otherwise still replays the recordings equal. Only scenarios, or a kit vector, would judge them.
-- **A freed target's bytes.** The replay compares the bytes of a target that DESTROY_TARGET frees as 0 at the end of
-  the call (`orders-air` at tick 4095, `orders-air-repair` at tick 670), though those calls carry no `w` line for the
-  target, and the reference leaves its fields as they were before its `SimFree`. A module that leaves the record as it was differs
-  there; one that zeroes the record's bytes before `SimFree` replays equal. The goals and motions DESTROY frees are
-  not compared so. Filed as ozgb/byte-tactics-moddable#1380; until it is settled, zero a target's record before
-  freeing it.
 - **New objects in the recordings.** Which fields a recording lists as `w` lines for a newly made object follows the
   recorder's rules (`docs/replay-format.md`), not this spec: a name reused after a `SimFree` lists fields that are 0.
 
 ## 8. Kit version
 
-Kit `interfaces-v110` and `reference-traces-v65`, the versions the gate judges against. Interface `movement` 5.0.
+Kit `interfaces-v112` and `reference-traces-v65`, the versions the gate judges against. Interface `movement` 5.0.
 The imports are against `units` 7, `map` 9, `scripts` 3, `pathfinding` 4 and `services` 4.
