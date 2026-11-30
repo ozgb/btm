@@ -28,35 +28,27 @@
   unit's model and checks that the posed `offset` of each piece equals the piece-offset rule, and prints
   the stack depth reached (about 1.1 KB of the 4 KB).
 
-## Verdicts, in order
-1. req1: `refused`, `scripts: the manifest has no size_budget` (no scenario played).
-2. req2: `refused`, the same, with budgets given as extra files in the request directory.
-3. req3: `refused`, the same, with more file names tried.
-4. req4 (the final 29255-byte module, nothing but `module.wasm` and `subsystem`): `refused`, the same.
+## Update to spec v101/v102 (this session)
+- `SetCob` stores `services.GetCobChecksum(data)`; the checksum code and the relocation guesses are gone
+  (the table words are addresses). The entry's imports are all kept (`RandomInt`, `CanPlaceUnitFootprint`
+  stay imported, unused).
+- Pose rule: a record is restored when it or any ancestor has `modified` 0 (walk up the parent links).
+- The query, wait, unit value 4, SET_YARD and heading rules of the new spec were already as the code had them.
+- `tools/replay.js` now puts each script and model in the `load_data` region of a 5136-page memory, answers
+  `GetCobChecksum` from the recording and checks that a call leaves the load data, the table header and the
+  statics/pieces alone unless a `w` line says so. All 78 calls are equal locally.
 
-The gate never reached the module, so there is no gate verdict on its behaviour. The local replay of the
-four recordings (78 calls, `--cob=ptr` and `--cob=off`) is equal except for the two `SetCob` calls of
-`orders-air` and `orders-factory`, whose recorded import lists are empty while the spec (2, "The manifest
-entry") says a module that allocates the two blocks adds `SimAlloc` lines; the module makes them.
-The most fuel any one call of those recordings burns is 1885.
+## Verdicts, in order
+1. req1 (kit interfaces-v102 in the verdict): `differs` on all four recordings, call 0, `RunScripts`,
+   field `CobScript#1.statics`, value `0 elements`.
+2. req2 (the same module with `RunScripts` returning at once): the same verdict on all four, so the cause
+   is not in what the slot does. Raised as question A in `SPEC-QUESTIONS.md`.
 
 ## Unclear points in the spec or kit
-All are in `SPEC-QUESTIONS.md`; in short:
-0. no way to give the gate the budgets (above);
-1. the file checksum of `SetCob` has no input; the module rebuilds it from the table's memory (the file is
-   taken to start at the table's address, its length is the end of the last name, relocated words are
-   un-relocated by subtracting the table address);
-2. whether the `ScriptTable` pointers are addresses or offsets (the module accepts either);
-3. `UnitDrawView` has no layout, so `UpdateObjectState` does nothing;
-4. TURN's delta uses the rotation as a signed `short`;
-5. unit values 12 and 14 are masked to 16 bits unsigned;
-6. the pose's restore of the other top-level pieces;
-7. the order and re-run behaviour of the two allocations of `SetCob`;
-8. `root` after the player state's reordering;
-9. the effect command's pose (PoseUnitModel's or the update rule's);
-10. the arguments of GET_UNIT_VALUE_4.
-The kit has no `RecordSimEvent` import for scripts, so no sim event is recorded, and no `map` import for
-the drop of a carried unit, so DROP_UNIT takes its word and does nothing (spec 2 and 4).
+Question A of `SPEC-QUESTIONS.md` (above). Still true from before: `UnitDraw View` has no layout, so
+`UpdateObjectState` does nothing; TURN's delta reads the rotation as a signed `short`; unit values 12 and 14
+are masked to 16 bits unsigned. The kit has no `RecordSimEvent` use here and no `map` import for the drop of a
+carried unit, so DROP_UNIT takes its word and does nothing.
 
 # wind_meteors implementation notes (an earlier task)
 

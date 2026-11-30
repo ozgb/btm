@@ -33,6 +33,8 @@ extern "C" {
     fn record_sim_event(kind: u32, flags: u32, args: *const u32, count: u32);
     #[link_name = "RandomInt"]
     fn random_int(n: i32) -> i32;
+    #[link_name = "GetCobChecksum"]
+    fn get_cob_checksum(data: u32) -> i32;
     #[link_name = "Emit"]
     fn emit(effect: *const u32, size: i32);
 }
@@ -338,74 +340,6 @@ fn find_script_in(t: u32, name: u32) -> i32 {
     -1
 }
 
-/// The checksum of the script file the table was loaded from.
-fn cob_checksum(t: u32) -> i32 {
-    let un = |w: u32| if w >= t { w - t } else { w };
-    let cnt = t_count(t) as u32;
-    let pcnt = t_pieces(t) as u32;
-    let names = un(r32(t + 28));
-    let pnames = un(r32(t + 32));
-    let mut len = 44u32;
-    let mut i = 0;
-    while i < cnt {
-        let e = strend(t + un(r32(t + names + 4 * i)));
-        if e - t > len {
-            len = e - t;
-        }
-        i += 1;
-    }
-    i = 0;
-    while i < pcnt {
-        let e = strend(t + un(r32(t + pnames + 4 * i)));
-        if e - t > len {
-            len = e - t;
-        }
-        i += 1;
-    }
-    let (mut a, mut b, mut c, mut d) = (0u32, 0u32, 0u32, 0u32);
-    let mut i = 0u32;
-    // one word at a time (the four bytes of a word are all relocated or none is), four words a pass
-    macro_rules! word {
-        ($w:expr) => {{
-            let w = $w;
-            let fix = w < 44 || (w >= names && w < names + 4 * cnt) || (w >= pnames && w < pnames + 4 * pcnt);
-            let v = if fix { un(r32(t + w)) } else { r32(t + w) };
-            macro_rules! byte {
-                ($k:expr) => {{
-                    let byte = (v >> (8 * $k)) & 255;
-                    let n = w + $k;
-                    a = (a + byte) & 255;
-                    b ^= byte;
-                    c = (c + (n ^ byte)) & 255;
-                    d ^= (n + byte) & 255;
-                }};
-            }
-            byte!(0);
-            byte!(1);
-            byte!(2);
-            byte!(3);
-        }};
-    }
-    while i + 16 <= len {
-        word!(i);
-        word!(i + 4);
-        word!(i + 8);
-        word!(i + 12);
-        i += 16;
-    }
-    while i < len {
-        let w = i & !3;
-        let fix = w < 44 || (w >= names && w < names + 4 * cnt) || (w >= pnames && w < pnames + 4 * pcnt);
-        let byte = if fix { (un(r32(t + w)) >> (8 * (i & 3))) as u8 } else { r8(t + i) } as u32;
-        a = (a + byte) & 255;
-        b ^= byte;
-        c = (c + (i ^ byte)) & 255;
-        d ^= (i + byte) & 255;
-        i += 1;
-    }
-    ((d << 24) | (c << 16) | (b << 8) | a) as i32
-}
-
 // ---------------------------------------------------------------- model pieces
 
 #[inline(always)]
@@ -507,7 +441,20 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
     let mut i = 0;
     while i < n {
         let m = mp(state, i);
-        if r32(m + MP_PARENT) != 0 || rs(m + MP_MODIFIED) == 0 {
+        // restored when it or an ancestor (restored in this pass) has `modified` 0
+        let mut a = m;
+        let mut restore = false;
+        loop {
+            if rs(a + MP_MODIFIED) == 0 {
+                restore = true;
+                break;
+            }
+            a = rf(a + MP_PARENT);
+            if a == 0 {
+                break;
+            }
+        }
+        if restore {
             let o = mobj(m);
             let vc = r32(o + O_VERTEX_COUNT);
             copy(rf(m + MP_POINTS), r32(o + O_VERTICES), vc.wrapping_mul(12));
@@ -1768,7 +1715,7 @@ pub extern "C" fn SetCob(script: u32, data: u32) {
     if data == 0 {
         return;
     }
-    wi(script + S_CHECKSUM, cob_checksum(data));
+    wi(script + S_CHECKSUM, unsafe { get_cob_checksum(data) });
     let psize = (t_pieces(data) as u32).wrapping_mul(P_SIZE);
     let p = unsafe { sim_realloc(rf(script + S_PIECES), psize) };
     w32(script + S_PIECES, off(p));

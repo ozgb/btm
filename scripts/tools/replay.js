@@ -14,7 +14,7 @@ const COB = (flags.find((f) => f.startsWith('--cob=')) || '--cob=ptr').slice(6);
 const VERBOSE = flags.includes('-v');
 
 const BLOCK = 0x100000;
-const PAGES = 4128;
+const PAGES = 5136;
 const mem = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES });
 const table = new WebAssembly.Table({ element: 'anyfunc', initial: 528, maximum: 528 });
 const u8 = () => new Uint8Array(mem.buffer);
@@ -80,8 +80,10 @@ function relocModel(base, off, mirrored) {
     if (!o) break;
   }
 }
+let loadTop = 269484032 + 4 * 64;
 function installLoad(kind, holder, bytes) {
-  const base = alloc(bytes.length + 64);
+  const base = (loadTop + 15) & ~15;
+  loadTop = base + bytes.length + 64;
   u8().set(bytes, base);
   if (kind === 'cob') {
     if (COB === 'ptr') {
@@ -348,6 +350,11 @@ const imports = {
       callLog.push(['RecordSimEvent', kind, words]);
     },
     RandomInt: (n) => 0,
+    GetCobChecksum: (p) => {
+      if (!p) return 0;
+      for (const [h, v] of loads.cob) if (v.base === p) return checksums.get(h) | 0;
+      throw new Error('GetCobChecksum of an unknown address ' + p);
+    },
     SimFree: (p) => { callLog.push(['SimFree', p]); },
     Emit: (p, n) => {
       const words = [];
@@ -359,6 +366,8 @@ const imports = {
   los_radar: { IsUnitVisibleToPlayer: (a, b) => 1 },
 };
 let callLog = [];
+const checksums = new Map();
+for (const l of text) { const m = /^\s+i services\.GetCobChecksum (\S+) = (-?\d+)$/.exec(l); if (m) checksums.set(m[1], +m[2]); }
 const inst = new WebAssembly.Instance(new WebAssembly.Module(wasm), imports).exports;
 const gl = (n) => inst[n].value;
 function setWords() {
@@ -406,6 +415,14 @@ function runCall(c, idx) {
     const sp = r.indexOf(' ');
     setField(r.slice(0, sp), r.slice(sp + 1));
   }
+  const snap = new Map();
+  const hdrSnap = new Map();
+  if (c.slot === 'RunScripts') for (const [n, o] of names) if (n.startsWith('CobScript#')) hdrSnap.set(n, Buffer.from(Buffer.from(mem.buffer, o.addr, 1348)));
+  if (c.slot === 'RunScripts') for (const [n, o] of names) if (n.startsWith('CobScript#')) {
+    const take = (f, len) => { const r = rdu32(o.addr + f); return r ? Buffer.from(Buffer.from(mem.buffer, deref(r), len)) : null; };
+    snap.set(n, [take(16, 64), take(20, 1344), rdu32(o.addr + 16), rdu32(o.addr + 20)]);
+  }
+  const loadSnap = Buffer.from(Buffer.from(mem.buffer, 269484032, loadTop - 269484032));
   const errs = [];
   const ptrArg = (v) => (v === 'null' ? 0 : obj(v));
   let result;
@@ -464,6 +481,22 @@ function runCall(c, idx) {
     }
     default: throw new Error('slot ' + c.slot);
   }
+  for (const [n] of snap) {
+    const o = names.get(n).addr;
+    const now = Buffer.from(mem.buffer, o, 1348);
+    const pre = hdrSnap.get(n);
+    const d = [];
+    for (let k = 0; k < 28; k++) if (now[k] !== pre[k]) d.push(k);
+    if (d.length) errs.push(n + ' header bytes changed at ' + d);
+  }
+  for (const [n, [st, pc, sp, pp]] of snap) {
+    const o = names.get(n).addr;
+    if (rdu32(o + 16) !== sp || rdu32(o + 20) !== pp) errs.push(n + ': statics/pieces ref changed');
+    const now = (f, len) => (rdu32(o + f) ? Buffer.from(mem.buffer, deref(rdu32(o + f)), len) : null);
+    if (st && W.every((w) => !w.includes(n + '.statics')) && !now(16, 64).equals(st)) errs.push(n + ': statics bytes changed');
+    if (pc && W.every((w) => !w.includes(n + '.pieces')) && !now(20, 1344).equals(pc)) errs.push(n + ': pieces bytes changed (no w line)');
+  }
+  { const now = Buffer.from(mem.buffer, 269484032, loadSnap.length); for (let k = 0; k < now.length; k++) if (now[k] !== loadSnap[k]) { errs.push('load data written at +' + k); break; } }
   // results
   for (const o of O) {
     const sp = o.indexOf(' ');
@@ -487,7 +520,7 @@ function runCall(c, idx) {
   const gotImports = callLog.filter((x) => x[0] !== 'Emit' && x[0] !== 'RecordSimEvent');
   const publishes = callLog.filter((x) => x[0] === 'Emit');
   const wantPub = I.filter((s) => s.startsWith('services.SchedPublish'));
-  const wantAlloc = I.filter((s) => !s.startsWith('services.SchedPublish'));
+  const wantAlloc = I.filter((s) => !s.startsWith('services.SchedPublish') && !s.startsWith('services.GetCobChecksum'));
   if (wantAlloc.length !== gotImports.length) errs.push(`imports: want ${wantAlloc.length} got ${gotImports.length} ${JSON.stringify(gotImports)}`);
   else {
     wantAlloc.forEach((s, k) => {
