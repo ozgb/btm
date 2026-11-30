@@ -53,9 +53,21 @@
 2. req2 (every allocated record zeroed by the module): the same two differences.
 3. req3 (the freed target's record zeroed before `SimFree`): `equal`, all 12 recordings. Scenarios, view and budgets are `not_judged`.
 
+4. req4 (after the review fixes and the merge of spec-movement e089b23; 29123 bytes): `equal`, all 12 recordings. Scenarios, digest, view and budgets are `not_judged` (blocked entry).
+
+## Answers to /srv/inbox/review.md
+- 1 (blocked-cell clamp): fixed. `max(lo).min(hi)` replaces `clamp`, so crossed wrapped bounds cannot panic.
+- 2 (zeroing a freed target): kept. The spec (section 7, "A freed target's bytes", merged from `spec-movement`) now says to zero a target's record before `SimFree` until ozgb/byte-tactics-moddable#1380 is settled, and req1/req2 vs req3 showed the replayer needs it. The consequence the review names (a goal's stale target offset reads class 0, so no ORDER_FLAGS 0x80) follows from that; no recording is `differs` on it. DESTROY of a packed goal frees its target through the same path.
+- 3 (`alloc_zeroed`): the extra zeroing is removed; the module relies on `SimAlloc` returning zeroed records, as the spec and ABI 9.3 say.
+- 4 (`UnitTarget` null goal): guarded, gives 0.
+- 5 (block bound): left at the manifest's `block_max`. The module cannot learn the block's real end; the spec does not name a bound (see below).
+- 6 (null refs): left. A null `Ref` turns into address 0 plus the field offset, which lies in the unused region below the lowest window (ABI 2.1) that the loader leaves zero: the read is deterministic (0) and never traps.
+- 7 (sine table): trimmed to 512 entries.
+
 ## Unclear points in the spec or kit
 - DESTROY_TARGET: the replayer expects a freed target's bytes to read 0 after the call; the spec does not say so (SPEC-QUESTIONS.md, 1).
 - `SimAlloc`'s zeroing is promised by the spec, and the module does not rely on it (SPEC-QUESTIONS.md, 2).
 - The module-ABI text is clear that blocked entries have no budgets, but the kit has no local checker (`wasm_modules.py` is not in it): the exports, imports, window and element segment were checked by hand with `wasm-tools`.
 - The toolchain here is rustc 1.87 and LLD 20, whose `wasm-ld` does not list `--no-stack-first`; the stack falls after the data (top 628624, inside the window 622592..655360).
+- The bound of "its record lies inside the block" (Apply targets, ApplyPathEvent requesters) is not given; the module uses `block_max` since it cannot see the block's real size.
 - No recording reaches the patrol and packed goals, `ApplyPathEvent`, `HasNetState`, SET_SPEED, SET_HEADING, air maneuver targets, follow offsets or refused events: those paths follow the spec text only.

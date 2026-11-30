@@ -1,6 +1,6 @@
 # Spec questions: movement
 
-None of these blocks the module, which is `equal` (req3). Each was settled by a verdict, not by the spec.
+None of these blocks the module. Question 1 is now answered by the spec (section 7, "A freed target's bytes"), pending ozgb/byte-tactics-moddable#1380.
 
 1. **A freed target's bytes (spec 4, DESTROY_TARGET; 3, "Between ticks").** The spec says only
    `UnitRefUnlink`, then `SimFree`. With exactly that (req1, req2) the gate said `differs` in
