@@ -78,11 +78,12 @@ judges a module of the entry on its recordings alone, with no scenario, fuel bud
 | `GetAimFromPosition` | `[linear, linear, int] -> void` |
 | `PoseUnitModel`, `UpdateObjectState` | `[linear] -> void` |
 | `ObjectStateSize` | `[linear] -> int` |
-| `CreateObjectState` | `[block] -> block` |
+| `CreateObjectState` | `[linear] -> block` |
 | `FreeObjectState` | `[block] -> void` |
 | `NewUnitScript` | `[block] -> void` |
-| `SetCob`, `SetObjectState` | `[block, block] -> void` |
-| `CreatePlayerObjectState` | `[block, block, block] -> block` |
+| `SetCob` | `[block, linear] -> void` |
+| `SetObjectState` | `[block, block] -> void` |
+| `CreatePlayerObjectState` | `[linear, linear, block] -> block` |
 | `RunScripts` | `[block, int] -> void` |
 | `DeleteScript` | `[linear] -> void` |
 - Imports, every one listed and nothing else:
@@ -98,6 +99,7 @@ judges a module of the entry on its recordings alone, with no scenario, fuel bud
 | `services.SimRealloc` | `[linear, int] -> linear` | the statics and piece records of `SetCob` |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the five sim events of the effect command |
 | `services.RandomInt` | `[int] -> int` | listed by the entry; no recording calls it, and the module makes the draw of section 5 from `rng.seed` itself |
+| `services.GetCobChecksum` | `[linear] -> int` | the checksum `SetCob` stores (section 2, "Arguments outside the block") |
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
 - Hooks: none. The header annotates every slot "Hooks: none".
@@ -111,19 +113,25 @@ A recording carries the scheduler's own name for one of these calls: `services.S
   its kind (`ScriptsStart`, `ScriptsDetachPiece` or `ScriptsState`), and `size` is the payload's length
   in bytes. The event is an intent, validated as section 4 says; a rejected one changes nothing and
   has outcome 0.
-- **The script data handle** (`SetCob`, `CreatePlayerObjectState`) is a handle to a unit type's script
-  data (ozgb/btm#41). In a recording it is written as the holder, `UnitDef#N`; the kit's replay gives
-  the linear address of its copy of the unit type's compiled script, outside the block. The record
-  there is the kit's `ScriptTable`: `count` at 4, `pieceCount` at 8, `staticCount` at 16, `entries`
-  at 24 (block-independent start indices into `code`), `names` at 28 (`count` NUL-terminated names),
-  the model's piece names at 32 (`pieceCount` NUL-terminated names) and `code` at 36. `names` and
-  the piece names are linear addresses of arrays of linear addresses of the names; `entries` is an
-  array of `count` indices into `code`; `code` is a linear address. The compiled data is load-time
-  data, which the module reads and never writes.
-  The file's checksum is not in the record: the reference keeps it beside the table, computed over
-  the file's bytes (section 5). The kit gives a module no file bytes at `SetCob` and no word for that
-  checksum, and its manifest kind for the argument is `block` although the table is outside the block;
-  both are kit gaps, raised on ozgb/byte-tactics-moddable#1197.
+- **The script data** (`SetCob`, `CreatePlayerObjectState`) is a unit type's compiled script, which the
+  host maps into the `load_data` region (ABI 7.1) as the game holds it once loaded. The argument is
+  the `linear` address of its first byte, never an address inside it; in a recording it is written as
+  the holder, `UnitDef#N`. `CobScript.table` holds the same address once `SetCob` has run, stored as
+  the address and not as a block offset. A module reads the data and never writes it. The table there
+  is 44 bytes of 32-bit words: the format version (0), `count` (4), `pieceCount` (8), a word this
+  module never reads (12), `staticCount` (16) and the number of pairs (20); then five linear
+  addresses: `entries` (24), `names` (28), the model's piece names (32), `code` (36) and the pairs
+  (40). `entries` is an array of `count` indices into `code`, one per script; `names` is an array of
+  `count` addresses of NUL-terminated names; the piece names are an array of `pieceCount` addresses of
+  NUL-terminated names; `code` is an array of 32-bit words read by index, none of them an address. The
+  pairs are 8 bytes each, a word and an address that this module never reads. No other address in the
+  data is one the module may follow.
+  The file's checksum is not in the data and a module cannot compute it. `services.GetCobChecksum(data)`
+  returns it for the address `CobScript.table` holds, and `SetCob` stores it (section 4). The import is
+  a pure query: its answer depends on its argument alone and it changes nothing, so the gate answers it
+  by its argument and compares neither how many times a module asks nor where the calls fall among the
+  other imports (`docs/module-abi.md`, sections 9.3 and 15); a recording shows it as `i
+  services.GetCobChecksum UnitDef#N = <value>`. A null argument answers 0.
 - **A callback** arrives as the `linear` address of an object the engine owns, 0 for none; the value
   a channel stores and AIM_DONE publishes is that object's block offset, 0 for none (ABI 7.1). The
   module converts between the two and never calls through the object. A callback object is virtual,
@@ -195,7 +203,7 @@ All of it is in the block, allocated with `SimAlloc` or `SimAllocTagged` and rea
 | Field | Offset | Meaning |
 | --- | --- | --- |
 | `scale` | 4 | ticks per second the script's speeds are divided by: 30 |
-| `table` | 8 | the handle to the unit type's script data, 0 before one is set |
+| `table` | 8 | the address of the unit type's script data, 0 before one is set |
 | `checksum` | 12 | the unit type's script-file checksum |
 | `statics` | 16 | `Ref<int>`: `staticCount` words the script reads and writes |
 | `pieces` | 20 | `Ref<Piece>`: `pieceCount` animation records |
@@ -247,11 +255,10 @@ at 42, `child` at 46 and `parent` at 50, `Ref<ModelPiece>`.
 This subsystem reads bits 1 and 2 as the piece's `cached` and `shaded` bits; the layout's names for
 them are `colored` and `lit`.
 
-**The script data handle** (section 2, "Arguments outside the block"): a handle to a unit type's
-compiled script, whose record is the kit's `ScriptTable` (40 bytes: `count` at 4, `pieceCount` 8,
-`staticCount` 16, `entries` 24, `names` 28, the model's piece names 32, `code` 36). The compiled
-data is load-time data, which the module reads and never writes; the file's checksum is kept beside
-the record.
+**The script data** (section 2, "Arguments outside the block"): a unit type's compiled script, a 44-byte
+table of 32-bit words (`count` at 4, `pieceCount` 8, `staticCount` 16, `entries` 24, `names` 28, the
+model's piece names 32, `code` 36) in the `load_data` region. It is load data, which the module reads
+and never writes; the checksum of the file it came from comes from `services.GetCobChecksum`.
 
 **List and copy rules.** A null `Ref` stores the value 0; any other stores `address - g_blockBase`.
 A record the slot allocates is not initialised beyond what section 4 says, so its bytes are whatever
@@ -355,8 +362,8 @@ with nothing written, not even through the argument pointers, when it did not.
 **The bounds of the arguments.** The piece-offset rule gives (0, 0, 0) for a null unit or model
 state and for a piece outside 0 to `count`−1, and `GetPieceAngles` defines a piece of −1. Everything
 else is the caller's: the effect command's piece index, DETACH_PIECE's piece, INIT_STATE's feature
-index, a model with fewer vertices than a slot reads, and a script data handle that does not describe
-its data are outside the contract, and a module need not check them.
+index, a model with fewer vertices than a slot reads, and script data that does not describe
+its own counts are outside the contract, and a module need not check them.
 
 ### `FindScript(script, name)`
 
@@ -481,16 +488,16 @@ The size `CreateObjectState` allocates, as section 4 gives it, without allocatin
 
 A `UnitScript` of 1348 bytes is allocated with `SimAlloc` and stored in the unit's `script`. Its
 fields are written as a new script is: `scale` 30, `table` 0, `statics` 0, `pieces` 0, `activeCount` 0,
-and each of the eight channels' `state` 0. Offset 0 holds the object's table pointer; a module writes
-0 there, and it is not one of the fields a recording compares. Its other bytes are what the allocation
-gives them.
+and each of the eight channels' `state` 0. Offset 0 holds the `CobScript` class word: the entry named
+`CobScript` (index 5, offset 0) in the class word table that starts the `load_data` region (ABI 7.1; `class_words` of
+`layout.json`), copied as it is, so that the engine's slots recognise the object. Its other bytes are what
+the allocation gives them.
 
 ### `SetCob(script, data)`
 
 `script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise, in this order:
 
-- `script.checksum` becomes the checksum of the script's file (section 5), which the handle carries
-  (section 2 states the kit gap: the kit gives a module no word for it);
+- `script.checksum` becomes the result of `services.GetCobChecksum(data)` (section 2);
 - `script.pieces` becomes the result of `services.SimRealloc(script.pieces, pieceCount * 76)` (a null
   `pieces` allocates; a size of 0 frees the block and gives null);
 - `script.statics` becomes the result of `services.SimRealloc(script.statics, staticCount * 4)`: an extent
@@ -501,7 +508,7 @@ gives them.
 
 As `CreateObjectState(model)`, with these differences: the record's `owner` becomes *owner*; and,
 after the pieces are added and before the links are rebuilt, the records are reordered so that record
-*i* holds the object whose name matches, ignoring case, the *i*-th of the handle's `pieceCount` names:
+*i* holds the object whose name matches, ignoring case, the *i*-th of the script data's `pieceCount` names:
 for each *i* from 0 to `pieceCount`−1, the lowest *j* from *i* to `count`−1 whose name matches is
 found, and when *i* differs from *j* the two 54-byte records are swapped; a name with no match moves
 nothing for that *i*. Then the links are rebuilt from the object graph: each record's `sibling`,
@@ -764,10 +771,6 @@ module does not export it.
   (each step rounded to a 64-bit mantissa and then to a double, except the squares). `bx_ftol(x)`:
   the result is 0 when |x| < 1; otherwise the integer part of |x| truncated, its low 32 bits, negated
   when x is negative; a value whose exponent reaches 1023 + 63 gives 0.
-- **The script-file checksum**: four bytes over the file's bytes, *a*, *b*, *c* and *d*, all starting
-  0, for each byte at index *i*: *a* = (*a* + byte) mod 256, *b* = *b* xor byte, *c* = (*c* + (*i* xor
-  byte)) mod 256, *d* = *d* xor ((*i* + byte) mod 256). The value is (*d* << 24) | (*c* << 16) |
-  (*b* << 8) | *a*, as a signed 32-bit integer.
 - **Division and shifts**: `/` truncates toward zero on a negative result; `%` has the dividend's
   sign; `>>` is arithmetic on a signed value; a multiplication or addition wraps at 32 bits. Division
   by 0 and the most negative value divided by −1 are outside the contract.
@@ -845,12 +848,14 @@ unless written with `0x`.
 10. **`NewUnitScript` and `SetCob`, from `orders-air`, call at tick 1025.** `NewUnitScript(Unit#3)`
     allocates 1348 bytes (the import's line `services.SimAlloc 1348`) and writes Unit#3's `script` to
     that CobScript, `scale` 30, `table` null, `statics` null, `pieces` null, `activeCount` 0. Then
-    `SetCob(CobScript#3, UnitDef#21)` makes the import lines `services.SimRealloc null 608` (the pieces)
+    `SetCob(CobScript#3, UnitDef#21)` reads `checksum` (0 before), makes the import lines
+    `services.GetCobChecksum UnitDef#21 = -2122848590`, `services.SimRealloc null 608` (the pieces)
     and `services.SimRealloc null 16` (the statics), and writes `table` UnitDef#21, `checksum` −2122848590, `statics` 16
     zero bytes (4 words) and `pieces` 608 zero bytes (8 records).
-11. **The checksum of example 10.** The file `scripts\ARMATLAS.COB`'s 3846 bytes (`orders-air`'s
-    `load cob UnitDef#21` line) give, by section 5's formula, −2122848590: the four bytes are 0xb2,
-    0xe6, 0x77 and 0x81, and the value is 0x8177e6b2.
+11. **The checksum of example 10.** The module does not compute it: `GetCobChecksum` of the address
+    `CobScript#3.table` will hold, the loaded script of `UnitDef#21` (its table has 19 scripts, 8
+    pieces and 4 statics), answers −2122848590 (0x8177e6b2), and `SetCob` writes that answer to `checksum`
+    whole. In `orders-factory`, call at tick 19, the same import for `UnitDef#68` answers −938591297.
 12. **`CreatePlayerObjectState`, from `orders-air`, call at tick 1025.** `CreatePlayerObjectState(
     UnitDef#21's model, UnitDef#21, Unit#3)` allocates 466 bytes (`services.SimAllocTagged "Object
     State" 466`) and the eight point lists of 600, 12, 252, 24, 252, 24, 252 and 24 bytes, in that
@@ -881,14 +886,12 @@ of value 5 is recorded, its read is not), and every opcode whose effect no recor
 
 ## 8. Kit version
 
-Kit `interfaces-v89` and `reference-traces-v59`, the versions the gate judges against. Interface `scripts` 3.0.
-The imports are against `map` 9, `los_radar` 5 and `services` 4.5.
+Kit `interfaces-v101` and `reference-traces-v63`, the versions the gate judges against. Interface `scripts` 3.0.
+The imports are against `map` 9, `los_radar` 5 and `services` 4.6.
 
 The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the
 native default for every slot of it. The gate judges a module of the entry on its recordings, with no fuel or
-size budget (`docs/module-abi.md`, sections 4.2 and 15). The gaps left in the kit, which the spec works around
+size budget (`docs/module-abi.md`, sections 4.2 and 15). The gap left in the kit, which the spec works around
 (section 2):
 
-- the file checksum of a script, which a module has no word for;
-- the manifest kind of the script data handle, `block`, although the table is outside the block;
 - the translation of the routed effects of other interfaces into the four events `Apply` takes.
