@@ -98,7 +98,7 @@ judges a module of the entry on its recordings alone, with no scenario, fuel bud
 | `services.SimFree` | `[linear] -> void` | freeing them again |
 | `services.SimRealloc` | `[linear, int] -> linear` | the statics and piece records of `SetCob` |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the five sim events of the effect command |
-| `services.RandomInt` | `[int] -> int` | listed by the entry; no recording calls it, and the module makes the draw of section 5 from `rng.seed` itself |
+| `services.RandomInt` | `[int] -> int` | listed by the entry; no recording calls it, and the module makes every draw of section 5 from `rng.seed` itself, a range below 2 included, so the draw never calls it; how the module keeps the listed import in its import section is its own affair |
 | `services.GetCobChecksum` | `[linear] -> int` | the checksum `SetCob` stores (section 2, "Arguments outside the block") |
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
@@ -372,7 +372,7 @@ state and for a piece outside 0 to `count`−1, and `GetPieceAngles` defines a p
 else is the caller's: the effect command's piece index, DETACH_PIECE's piece, INIT_STATE's feature
 index, a model with fewer vertices than a slot reads, and script data that does not describe
 its own counts are outside the contract, and a module need not check them. So are the faults of a
-script's code: an opcode's piece, axis or statics index out of range, a stack that underflows or
+script's code: an opcode's piece, axis or statics index out of range (EXPLODE_PIECE's and the effect command's piece included: whether the module publishes or drops one outside the model's piece count is not judged), a stack that underflows or
 overflows its 32 words, a `pc` outside `code`, and a script run while its model state is null or its
 state has no owner (the operations that touch the pieces, the unit, an effect or a unit value need
 both).
@@ -488,7 +488,7 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
 was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
-is restored only when its `modified` is 0. Then every piece under the root is visited once for itself and once
+is restored only when its `modified` is 0. Equivalently, a piece is restored when it or any of its ancestors has `modified` 0 when the pass begins, whatever order the pass takes the records in. Then every piece under the root is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
@@ -694,7 +694,7 @@ when it exists, is alive (bit 28 of `flags`) and has no carrier or this unit as 
 ATTACH_TO_PIECE is published with it, the target this unit, piece *a*, mode *b*.
 
 **The drop operation** of an id: the unit whose `id` is the 16-bit *id*, when it exists, is alive and
-this unit is its carrier: when `map.CanPlaceUnitFootprint` with the unit's `def` (as a block offset), the
+this unit is its carrier: when `map.CanPlaceUnitFootprint` with the address of the unit's `def` (a `block` argument: `g_blockBase` plus the offset the unit's `def` holds), the
 unit's `id` as a 16-bit value, the address of a copy of the unit's `cell` (a `Point16`, two 16-bit values) in
 the module's own memory and the flags 1 returns a value that is not 0, ATTACH_TO_PIECE is published with it,
 target 0, piece −1, mode 1. No recording reaches this operation.
