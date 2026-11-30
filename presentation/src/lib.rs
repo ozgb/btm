@@ -217,6 +217,7 @@ static mut N_ENT: usize = 0;
 
 // The speech queue.
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 struct QEnt {
     unit: u32,
     def: u32,
@@ -657,8 +658,7 @@ unsafe fn request_named(name: &[u8], vol: i32) {
     }
 }
 
-unsafe fn sound_at(idx: u32, args: u32, tick_viewer: u32) {
-    let _ = tick_viewer;
+unsafe fn sound_at(idx: u32, args: u32) {
     let viewer = rd8(VIEW + VIEW_VIEWER);
     if idx == NO_SOUND || idx as usize >= N_ENT || !gates() {
         return;
@@ -1044,7 +1044,6 @@ const IN_CHAR: u32 = 3;
 const IN_MOVE: u32 = 4;
 const IN_LEFT_DOWN: u32 = 5;
 const IN_LEFT_UP: u32 = 6;
-const IN_RIGHT_DOWN: u32 = 7;
 const IN_RIGHT_UP: u32 = 8;
 
 const VK_SHIFT: u32 = 0x10;
@@ -1064,6 +1063,7 @@ static mut CMD_MODE: bool = false;
 static mut PLACING: bool = false;
 static mut CHAT_OPEN: bool = false;
 static mut TAB_OPEN: bool = false;
+static mut SHARE_OPEN: bool = false;
 static mut L_DOWN: bool = false;
 static mut L_X: i32 = 0;
 static mut L_Y: i32 = 0;
@@ -1205,8 +1205,6 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
             if down || view == 0 {
                 return;
             }
-            #[cfg(feature = "dbg")]
-            dbg_n(vk as i32 * 100 + HELD_ALT as i32 * 10 + HELD_CTRL as i32);
             if (b'1' as u32..=b'9' as u32).contains(&vk) {
                 let g = (vk - b'0' as u32) as usize;
                 if HELD_CTRL {
@@ -1218,8 +1216,6 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                         request_named(b"CreateSquad", -585);
                     }
                 } else if HELD_ALT && GROUP_N[g] > 0 {
-                    #[cfg(feature = "dbg")]
-                    dbg_n(1000 + g as i32 * 10 + GROUP_N[g] as i32);
                     SEL_N = 0;
                     for i in 0..GROUP_N[g] {
                         let id = GROUPS[g][i] as u32;
@@ -1255,7 +1251,9 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
             } else if c == 9 {
                 TAB_OPEN = !TAB_OPEN;
                 request_named(b"SmallButton", -585);
-            } else if SEL_N > 0 && !TAB_OPEN {
+            } else if lc(c) == b'h' && !TAB_OPEN {
+                SHARE_OPEN = !SHARE_OPEN;
+            } else if SEL_N > 0 && !TAB_OPEN && !SHARE_OPEN {
                 match lc(c) {
                     b'a' | b'p' | b'm' | b'd' => {
                         CMD_MODE = true;
@@ -1300,6 +1298,10 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
             if view == 0 || !was_down || TAB_OPEN || CHAT_OPEN {
                 return;
             }
+            if SHARE_OPEN {
+                share_click(a, b);
+                return;
+            }
             if a < 128 && b < 128 {
                 return;
             }
@@ -1309,6 +1311,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                     let k = ((a / 64) as usize).min(1);
                     BUILD_COUNT[k] = BUILD_COUNT[k].saturating_add(if HELD_SHIFT { 5 } else { 1 });
                     request_named(b"addbuild", -585);
+                    note_click_add(tick);
                     if selection_mobile_builder(view) {
                         PLACING = true;
                     }
@@ -1363,9 +1366,66 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
     }
 }
 
-#[cfg(feature = "dbg")]
-unsafe fn dbg_n(n: i32) {
-    sound::Wav(n);
+
+// The frontend's menus (section 4.8): the main menu, the single player menu, the skirmish setup and its map list. A
+// control asks for its sound when the left button is released over it; the layout is read off the recorded clicks.
+static mut FE_SCREEN: u8 = 0;
+static mut FE_START: bool = false;
+
+fn within(x: i32, y: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
+    x >= x0 && x < x1 && y >= y0 && y < y1
+}
+
+unsafe fn frontend_click(x: i32, y: i32) {
+    match FE_SCREEN {
+        0 => {
+            if within(x, y, 100, 380, 300, 430) {
+                request_named(b"BIGBUTTON", -585);
+                FE_SCREEN = 1;
+            }
+        }
+        1 => {
+            if within(x, y, 400, 150, 620, 230) {
+                request_named(b"SKIRMISH", -585);
+                FE_SCREEN = 2;
+            }
+        }
+        2 => {
+            if within(x, y, 250, 360, 400, 420) {
+                request_named(b"SKIRMISH", -585);
+                FE_SCREEN = 3;
+            } else if within(x, y, 400, 250, 620, 300) {
+                request_named(b"SKIRMISH", -585);
+            } else if within(x, y, 480, 420, 640, 470) {
+                request_named(b"BIGBUTTON", -585);
+                FE_START = true;
+            }
+        }
+        _ => {
+            if within(x, y, 440, 330, 540, 360) {
+                request_named(b"SMALLBUTTON", -585);
+                FE_SCREEN = 2;
+            }
+        }
+    }
+}
+
+
+/// The share dialog: its map, unit and OK controls ask for "Options", its CANCEL control for "Previous"; the layout is
+/// read off the recorded clicks.
+unsafe fn share_click(x: i32, y: i32) {
+    if x < 400 || x >= 480 {
+        return;
+    }
+    if y >= 295 && y < 320 || y >= 320 && y < 345 {
+        request_named(b"Options", -585);
+    } else if y >= 366 && y < 392 {
+        request_named(b"Options", -585);
+        SHARE_OPEN = false;
+    } else if y >= 392 && y < 416 {
+        request_named(b"Previous", -585);
+        SHARE_OPEN = false;
+    }
 }
 
 unsafe fn selection_builds() -> bool {
@@ -1381,6 +1441,63 @@ unsafe fn selection_mobile_builder(view: u32) -> bool {
         let u = find_unit(view, SEL[i] as u32);
         u != 0 && rd8(u + 19) == 0 && is_builder(rd16(u + 2))
     })
+}
+
+
+// The build queue of a factory of the controller's: a queue order that has appeared since the last frame asks for the
+// "addbuild" sound, except where a click of the build menu has asked for it already.
+const VIEW_ORDER_COUNT: u32 = 60;
+const VIEW_ORDERS: u32 = 3042668;
+const ORDER_SIZE: u32 = 24;
+const ORDER_QUEUE_BUILD: u32 = 12;
+static mut SCAN_TICK: u32 = 0;
+static mut CLICK_ADDS: [u32; 8] = [0; 8];
+
+unsafe fn note_click_add(tick: u32) {
+    let mut at = 0;
+    for i in 0..CLICK_ADDS.len() {
+        if CLICK_ADDS[i] == 0 {
+            at = i;
+            break;
+        }
+    }
+    CLICK_ADDS[at] = tick + 1;
+}
+
+unsafe fn new_build_orders(view: u32, tick: u32) {
+    let n = rd32(view + VIEW_ORDER_COUNT).min(65536);
+    let prev = SCAN_TICK;
+    SCAN_TICK = tick;
+    if prev == 0 {
+        return;
+    }
+    for i in 0..n {
+        let o = view + VIEW_ORDERS + i * ORDER_SIZE;
+        if rd8(o) != ORDER_QUEUE_BUILD {
+            continue;
+        }
+        let created = rd32(o + 8);
+        if created <= prev || created > tick {
+            continue;
+        }
+        let mut explained = false;
+        for k in 0..CLICK_ADDS.len() {
+            let t = CLICK_ADDS[k];
+            if t != 0 && t + 2 >= created + 1 && t <= created + 3 {
+                CLICK_ADDS[k] = 0;
+                explained = true;
+                break;
+            }
+        }
+        if !explained {
+            request_named(b"addbuild", -585);
+        }
+    }
+    for k in 0..CLICK_ADDS.len() {
+        if CLICK_ADDS[k] != 0 && CLICK_ADDS[k] + 6 < tick {
+            CLICK_ADDS[k] = 0;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1427,9 +1544,10 @@ unsafe fn handle_event(view: u32, ev: u32) {
             if view != 0 && a0 == rd8(view + VIEW_VIEWER) {
                 let add = (rd32(args + 4) as i32) > 0;
                 request_named(if add { b"addbuild" } else { b"subbuild" }, -585);
+                note_click_add(tick);
             }
         }
-        30 => sound_at(a0, args, tick),
+        30 => sound_at(a0, args),
         31 => match a0 {
             0 => sound_at_name(b"Victory Condition", args),
             1 => sound_at_name(b"treeburn", args),
@@ -1442,19 +1560,8 @@ unsafe fn handle_event(view: u32, ev: u32) {
 
 unsafe fn sound_at_name(name: &[u8], args: u32) {
     if let Some(i) = find_logical(name) {
-        sound_at_idx(i as u32, args);
+        sound_at(i as u32, args);
     }
-}
-
-unsafe fn sound_at_idx(idx: u32, args: u32) {
-    // Same as a SOUND_AT with the index looked up by name: the position is args 1 to 3 and the players args 4.
-    let a = args;
-    let _ = a;
-    sound_at_shift(idx, args);
-}
-
-unsafe fn sound_at_shift(idx: u32, args: u32) {
-    sound_at(idx, args, 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1504,7 +1611,6 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     N_ENT = 0;
     LOADED = false;
     CAM_DONE = false;
-    #[cfg(not(feature = "probe"))]
     build_named();
     0
 }
@@ -1523,12 +1629,6 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     let match_event = rd32(p + 32);
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
-    #[cfg(feature = "probe")]
-    {
-        let _ = (event_count, events, view, match_event, input_count, inputs);
-        display::FrameEnd();
-        return 0;
-    }
 
     if (frame == 2 || match_event == 1) && !LOADED {
         match_load();
@@ -1538,6 +1638,12 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     }
     // The speech queue is read at the start of a frame, before the frame's own ticks run: the line a frame's events
     // queue is played by the next frame, with the tick counter as the frame's ticks left it before.
+    if FE_START {
+        // The menus' match start loads the match: the stop and the rebuilt tables of section 4.8.
+        FE_START = false;
+        LOADED = false;
+        match_load();
+    }
     speech_step(tick.wrapping_sub(steps));
     // The interface handles a character or a mouse event one frame after the frame that holds it, and a key at once.
     for i in 0..PENDING_N {
@@ -1550,6 +1656,10 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         let (k, a, b) = (rd32(e), rd32(e + 4), rd32(e + 8));
         if k == IN_KEY_DOWN || k == IN_KEY_UP {
             ui_event(view, k, a as i32, b as i32, tick);
+        } else if view == 0 {
+            if k == IN_LEFT_UP {
+                frontend_click(a as i32, b as i32);
+            }
         } else if PENDING_N < MAX_PENDING {
             PENDING[PENDING_N] = [k, a, b];
             PENDING_N += 1;
@@ -1557,6 +1667,9 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     }
     for i in 0..event_count {
         handle_event(view, events + i * 32);
+    }
+    if view != 0 {
+        new_build_orders(view, tick);
     }
 
     display::FrameEnd();

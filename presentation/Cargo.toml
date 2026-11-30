@@ -15,7 +15,3 @@ debug = false
 
 [profile.dev]
 panic = "abort"
-
-[features]
-probe = []
-dbg = []
