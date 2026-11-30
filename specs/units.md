@@ -973,8 +973,8 @@ lines, or the last value an earlier line gave).
    `SchedPassDeliver 2`, `GetMissionParams` (the body, which answers 1), `SchedPassDeliver 3`, `RunOrders Unit#1`,
    `SchedPassDeliver 3`, `RunSecondaryOrders Unit#1`, `SchedPassDeliver 14`, `UpdateMotion Unit#1`, and
    `SchedPassDeliver 2` before the tail, which this time runs one event through `Apply`: `c units.Apply (385,Unit#1) 8
-   = 1` (SFX_OCCUPY). `Unit#251` then repeats the same sequence, its first delivery following the one before the tail of
-   `Unit#1` in the recording. The network step is made only in a network game, which no recording holds.
+   = 1` (SFX_OCCUPY). `Unit#251` repeats the sequence, its first `SchedPassDeliver 2` coming right after the one
+   before the tail of `Unit#1`. The network step is made only in a network game, which no recording holds.
 
 Not covered by any recording: `UpdateAllUnits`'s network step (the units of a network game), `KillUnit`, `FreeFactoryIndex`, `GetFactoriesInRadius`,
 `UnitRefUnlink`; `Apply` of FINISH_CONSTRUCTION, BUILD_DECAY, REPAIR, SET_STANCE, SET_BUILD_STATE, SEND,
