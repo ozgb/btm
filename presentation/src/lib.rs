@@ -1,0 +1,1182 @@
+//! The sound part of the presentation module (specs/presentation-sound.md), as a no_std WebAssembly module.
+//!
+//! The module makes the sound requests of a frame from the frame's input: the sim events, the raw input, the view and the
+//! game's files. It draws nothing (only the frame's FrameBegin and FrameEnd) and sends no command, but it imports every
+//! call of its manifest entry, as the ABI asks (docs/module-abi.md, sections 9.1 and 17).
+#![no_std]
+#![allow(static_mut_refs, non_snake_case, non_upper_case_globals, clippy::missing_safety_doc)]
+
+use core::ptr::{read_unaligned, read_volatile};
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    core::arch::wasm32::unreachable()
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The imports: the groups of the manifest entry `presentation`, each call as the manifest lists it.
+
+macro_rules! zero {
+    ($_a:ident) => {
+        0
+    };
+}
+
+macro_rules! import_group {
+    ($m:ident, $name:literal, { $( $f:ident ( $($a:ident),* ) $(-> $r:ty)? ; )* }) => {
+        mod $m {
+            #[link(wasm_import_module = $name)]
+            extern "C" {
+                $( pub fn $f($($a: i32),*) $(-> $r)?; )*
+            }
+            /// Calls every import once, so that the linker keeps them all; never run.
+            pub unsafe fn keep() {
+                $( let _ = $f($(zero!($a)),*); )*
+            }
+        }
+    };
+}
+
+import_group!(display, "display", {
+    FrameBegin(a, b, c);
+    FrameEnd();
+    Palette(a);
+    TargetCreate(a, b, c);
+    TargetFree(a);
+    Target(a);
+    Clip(a, b, c, d);
+    Picture(a, b, c, d, e, f, g);
+    Cursor(a, b, c);
+    Sprite(a, b, c);
+    SpriteOpaque(a, b, c);
+    SpriteBlend(a, b, c);
+    SpriteGray(a, b, c);
+    SpriteShadow(a, b, c);
+    SpriteLit(a, b, c, d);
+    SpriteErase(a, b, c, d);
+    Lens(a, b, c);
+    Quad(a, b, c);
+    Blit(a, b, c);
+    Copy(a, b, c, d, e, f, g);
+    Clear(a);
+    Fill(a, b, c, d, e);
+    Fade(a, b, c, d, e);
+    Gray(a, b, c, d);
+    Dither(a, b, c, d, e);
+    Outline(a, b, c, d, e);
+    OutlineLit(a, b, c, d, e);
+    Line(a, b, c, d, e);
+    Pixel(a, b, c);
+    Circle(a, b, c, d);
+    CircleDashed(a, b, c, d, e, f);
+    Polygon(a, b, c);
+    Text(a, b, c, d, e, f, g);
+    Pixels(a, b, c);
+    Terrain(a, b, c, d, e, f, g);
+    Model(a);
+    Cargo(a);
+    Projectile(a, b, c, d, e, f, g, h);
+    Debris(a, b, c, d, e, f, g, h);
+    Shard(a, b, c, d, e, f, g, h, i);
+});
+
+import_group!(sound, "sound", {
+    Play(a, b, c, d, e, f);
+    Loop(a, b, c, d, e, f);
+    PlayFile(a, b);
+    Wav(a);
+    WavLoop(a);
+    WavFile(a);
+    StopAll();
+    StopStream();
+});
+
+import_group!(interface, "interface", {
+    Scroll(a, b, c);
+    View(a, b);
+    Select(a, b);
+    Group(a, b, c);
+    Groupsel(a, b, c);
+    Pause(a);
+    Console(a);
+    StartMatch(a) -> i32;
+});
+
+import_group!(commands, "commands", {
+    Send(a, b);
+});
+
+import_group!(files, "files", {
+    OpenRead(a) -> i32;
+    Close(a) -> i32;
+    Seek(a, b) -> i32;
+    Tell(a) -> i32;
+    Read(a, b, c) -> i32;
+    Length(a) -> i32;
+    LengthByName(a) -> i32;
+    ReadAt(a, b, c, d) -> i32;
+    MatchWildcard(a, b) -> i32;
+    FindFirst(a, b, c, d) -> i32;
+    FindNext(a, b) -> i32;
+    FindClose(a) -> i32;
+    CountDirectoryEntries(a, b) -> i32;
+});
+
+static mut KEEP: u32 = 0;
+static TABLE: [unsafe extern "C" fn(); 1] = [keep_all];
+
+unsafe extern "C" fn keep_all() {
+    display::keep();
+    sound::keep();
+    interface::keep();
+    commands::keep();
+    files::keep();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Small helpers.
+
+const VIEW: u32 = 0x1410_0000;
+const VIEW_VIEWER: u32 = 8;
+const VIEW_MAP_W: u32 = 20;
+const VIEW_MAP_H: u32 = 24;
+const VIEW_UNIT_COUNT: u32 = 52;
+const VIEW_UNITS: u32 = 1144;
+const UNIT_SIZE: u32 = 84;
+const UNIT_ALIVE: u32 = 0x1000_0000;
+const UNIT_DYING: u32 = 0x4000;
+
+unsafe fn rd32(a: u32) -> u32 {
+    read_unaligned(a as *const u32)
+}
+unsafe fn rd16(a: u32) -> u32 {
+    read_unaligned(a as *const u16) as u32
+}
+unsafe fn rd8(a: u32) -> u32 {
+    *(a as *const u8) as u32
+}
+
+fn lc(c: u8) -> u8 {
+    if c.wrapping_sub(b'A') < 26 {
+        c + 32
+    } else {
+        c
+    }
+}
+
+fn eq_ci(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| lc(*x) == lc(*y))
+}
+
+fn cut(s: &[u8], n: usize) -> &[u8] {
+    &s[..s.len().min(n)]
+}
+
+fn trim(s: &[u8]) -> &[u8] {
+    let mut a = 0;
+    let mut b = s.len();
+    while a < b && s[a] <= b' ' {
+        a += 1;
+    }
+    while b > a && s[b - 1] <= b' ' {
+        b -= 1;
+    }
+    &s[a..b]
+}
+
+fn atoi(s: &[u8]) -> u32 {
+    let mut v = 0u32;
+    for &c in s {
+        if c.wrapping_sub(b'0') > 9 {
+            break;
+        }
+        v = v.wrapping_mul(10).wrapping_add((c - b'0') as u32);
+    }
+    v
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The module's own memory (specs/presentation-sound.md, section 3).
+
+const MAX_SOUNDS: usize = 255;
+const NO_SOUND: u32 = 65535;
+
+static mut OPT_EFFECTS: i32 = 27;
+static mut OPT_MODE: i32 = 1;
+static mut OPT_SPEECH: i32 = 1;
+static mut OPT_CHAT: i32 = 10;
+
+static mut RNG: u32 = 0;
+
+// The sound table: the strings live in a pool, an entry holds the offsets of its logical name (0 for none) and file name.
+static mut POOL: [u8; 6144] = [0; 6144];
+static mut POOL_N: usize = 0;
+static mut E_LOG: [u16; MAX_SOUNDS] = [0; MAX_SOUNDS];
+static mut E_FILE: [u16; MAX_SOUNDS] = [0; MAX_SOUNDS];
+static mut N_ENT: usize = 0;
+
+// The speech queue.
+#[derive(Clone, Copy)]
+struct QEnt {
+    unit: u32,
+    def: u32,
+    kind: u32,
+    tick: u32,
+    prio: u32,
+}
+static mut QUEUE: [QEnt; 8] = [QEnt { unit: 0, def: 0, kind: 0, tick: 0, prio: 0 }; 8];
+static mut QLEN: usize = 0;
+static mut COOLDOWN: [u32; 24] = [0; 24];
+static mut LAST_SPEECH: u32 = 0;
+
+static mut LOADED: bool = false;
+static mut CAM_DONE: bool = false;
+static mut SX: i32 = 0;
+static mut SZ: i32 = 0;
+
+const PRIO: [u32; 24] = [0, 10, 9, 4, 4, 5, 3, 8, 3, 4, 3, 2, 7, 7, 7, 7, 4, 10, 10, 10, 10, 10, 10, 10];
+const COOL: [u32; 24] = [0, 0, 20, 2, 2, 1, 4, 1, 3, 2, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+const SLOT: [&[u8]; 24] = [
+    b"", b"select", b"underattack", b"activate", b"deactivate", b"ok", b"arrived", b"cant", b"unitcomplete", b"build",
+    b"repair", b"working", b"load", b"unload", b"cloak", b"uncloak", b"capture", b"count5", b"count4", b"count3",
+    b"count2", b"count1", b"count0", b"canceldestruct",
+];
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reading the game's files: one file open at a time, read in chunks, and a streaming reader of the TDF syntax.
+
+static mut PATH: [u8; 128] = [0; 128];
+static mut RBUF: [u8; 512] = [0; 512];
+static mut RPOS: usize = 0;
+static mut RLEN: usize = 0;
+static mut RH: i32 = 0;
+static mut PB: i32 = -2;
+static mut UNG: i32 = -2;
+static mut TN: [u8; 64] = [0; 64];
+static mut TK: [u8; 64] = [0; 64];
+static mut TV: [u8; 64] = [0; 64];
+static mut FD: [u8; 400] = [0; 400];
+
+/// Writes `a` then `b` and a NUL in PATH and returns its address.
+unsafe fn set_path(a: &[u8], b: &[u8]) -> i32 {
+    let mut n = 0;
+    for &c in a.iter().chain(b.iter()) {
+        if n < PATH.len() - 1 {
+            PATH[n] = c;
+            n += 1;
+        }
+    }
+    PATH[n] = 0;
+    PATH.as_ptr() as i32
+}
+
+unsafe fn rd_open(path: i32) -> bool {
+    RH = files::OpenRead(path);
+    RPOS = 0;
+    RLEN = 0;
+    PB = -2;
+    UNG = -2;
+    RH != 0
+}
+
+unsafe fn rd_close() {
+    if RH != 0 {
+        files::Close(RH);
+        RH = 0;
+    }
+}
+
+unsafe fn raw() -> i32 {
+    if PB != -2 {
+        let c = PB;
+        PB = -2;
+        return c;
+    }
+    if RPOS >= RLEN {
+        if RH == 0 {
+            return -1;
+        }
+        let n = files::Read(RH, RBUF.as_mut_ptr() as i32, RBUF.len() as i32);
+        if n <= 0 {
+            RPOS = 0;
+            RLEN = 0;
+            return -1;
+        }
+        RLEN = n as usize;
+        RPOS = 0;
+    }
+    let c = RBUF[RPOS];
+    RPOS += 1;
+    c as i32
+}
+
+/// The next byte with the comments (`//` to the end of the line and `/* */`) taken out.
+unsafe fn getc() -> i32 {
+    let c = raw();
+    if c != b'/' as i32 {
+        return c;
+    }
+    let n = raw();
+    if n == b'/' as i32 {
+        loop {
+            let d = raw();
+            if d < 0 {
+                return -1;
+            }
+            if d == 10 {
+                return 10;
+            }
+        }
+    }
+    if n == b'*' as i32 {
+        let mut prev = 0;
+        loop {
+            let d = raw();
+            if d < 0 {
+                return -1;
+            }
+            if prev == b'*' as i32 && d == b'/' as i32 {
+                return 32;
+            }
+            prev = d;
+        }
+    }
+    PB = n;
+    c
+}
+
+unsafe fn pc() -> i32 {
+    if UNG != -2 {
+        let c = UNG;
+        UNG = -2;
+        return c;
+    }
+    getc()
+}
+
+unsafe fn skip_ws() -> i32 {
+    loop {
+        let c = pc();
+        if c < 0 || c > 32 {
+            return c;
+        }
+    }
+}
+
+const EV_OPEN: u8 = 0;
+const EV_FIELD: u8 = 1;
+const EV_CLOSE: u8 = 2;
+
+type Cb<'a> = &'a mut dyn FnMut(u8, usize, &[u8], &[u8]) -> bool;
+
+unsafe fn slice(p: &'static mut [u8; 64], n: usize) -> &'static [u8] {
+    core::slice::from_raw_parts(p.as_ptr(), n)
+}
+
+/// Reads the open file as a TDF file: `[name] { key=value; [inner] { ... } }`. The callback gets the event, the depth
+/// (1 inside a record of the file, 2 inside one of its sections), and the name, or the key and the value; it returns
+/// false to stop. The file is closed at the end.
+unsafe fn tdf(cb: Cb) {
+    let mut depth = 0usize;
+    'outer: loop {
+        let c = skip_ws();
+        if c < 0 {
+            break;
+        }
+        let c = c as u8;
+        match c {
+            b'[' => {
+                let mut n = 0;
+                loop {
+                    let d = pc();
+                    if d < 0 || d == b']' as i32 {
+                        break;
+                    }
+                    if n < TN.len() {
+                        TN[n] = d as u8;
+                        n += 1;
+                    }
+                }
+                let d = skip_ws();
+                if d == b'{' as i32 {
+                    depth += 1;
+                    if !cb(EV_OPEN, depth, trim(slice(&mut TN, n)), &[]) {
+                        break 'outer;
+                    }
+                } else {
+                    UNG = d;
+                }
+            }
+            b'{' => depth += 1,
+            b'}' => {
+                if depth > 0 {
+                    if !cb(EV_CLOSE, depth, &[], &[]) {
+                        break 'outer;
+                    }
+                    depth -= 1;
+                }
+            }
+            b';' => {}
+            _ => {
+                TK[0] = c;
+                let mut kn = 1;
+                let term;
+                loop {
+                    let d = pc();
+                    if d < 0 {
+                        term = -1;
+                        break;
+                    }
+                    let d8 = d as u8;
+                    if d8 == b'=' || d8 == b';' || d8 == b'}' || d8 == b'{' || d8 == b'[' {
+                        term = d;
+                        break;
+                    }
+                    if kn < TK.len() {
+                        TK[kn] = d8;
+                        kn += 1;
+                    }
+                }
+                if term == b'=' as i32 {
+                    let mut vn = 0;
+                    loop {
+                        let d = pc();
+                        if d < 0 || d == b';' as i32 {
+                            break;
+                        }
+                        if d == b'}' as i32 {
+                            UNG = d;
+                            break;
+                        }
+                        if vn < TV.len() {
+                            TV[vn] = d as u8;
+                            vn += 1;
+                        }
+                    }
+                    if !cb(EV_FIELD, depth, trim(slice(&mut TK, kn)), trim(slice(&mut TV, vn))) {
+                        break 'outer;
+                    }
+                } else if term == b'}' as i32 || term == b'{' as i32 || term == b'[' as i32 {
+                    UNG = term;
+                }
+            }
+        }
+    }
+    rd_close();
+}
+
+/// Opens `dir` + `name` and reads it as a TDF file; false when it is missing.
+unsafe fn tdf_file(dir: &[u8], name: &[u8], cb: Cb) -> bool {
+    if !rd_open(set_path(dir, name)) {
+        return false;
+    }
+    tdf(cb);
+    true
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The sound table (section 4.3).
+
+unsafe fn pool_add(s: &[u8]) -> u16 {
+    if POOL_N == 0 {
+        POOL_N = 1;
+    }
+    if POOL_N + s.len() + 1 > POOL.len() {
+        return 0;
+    }
+    let off = POOL_N;
+    for (i, &c) in s.iter().enumerate() {
+        POOL[off + i] = c;
+    }
+    POOL[off + s.len()] = 0;
+    POOL_N += s.len() + 1;
+    off as u16
+}
+
+unsafe fn pstr(off: u16) -> &'static [u8] {
+    let p = POOL.as_ptr().add(off as usize);
+    let mut n = 0;
+    while *p.add(n) != 0 {
+        n += 1;
+    }
+    core::slice::from_raw_parts(p, n)
+}
+
+unsafe fn find_logical(name: &[u8]) -> Option<usize> {
+    let name = cut(name, 32);
+    (0..N_ENT).find(|&i| E_LOG[i] != 0 && eq_ci(pstr(E_LOG[i]), name))
+}
+
+unsafe fn find_file(name: &[u8]) -> Option<usize> {
+    let name = cut(name, 32);
+    (0..N_ENT).find(|&i| eq_ci(pstr(E_FILE[i]), name))
+}
+
+unsafe fn add_entry(logical: Option<&[u8]>, file: &[u8]) {
+    if N_ENT >= MAX_SOUNDS {
+        return;
+    }
+    let l = match logical {
+        Some(n) => pool_add(cut(n, 32)),
+        None => 0,
+    };
+    let f = pool_add(cut(file, 32));
+    E_LOG[N_ENT] = l;
+    E_FILE[N_ENT] = f;
+    N_ENT += 1;
+}
+
+/// Step 1 of the table: the named sounds of gamedata\allsound.tdf.
+unsafe fn build_named() {
+    let mut name = [0u8; 33];
+    let mut nlen = 0usize;
+    let mut file = [0u8; 33];
+    let mut flen = 0usize;
+    let mut has = false;
+    tdf_file(b"gamedata\\", b"allsound.tdf", &mut |ev, depth, a, b| {
+        if depth == 1 {
+            match ev {
+                EV_OPEN => {
+                    let a = cut(a, 32);
+                    name[..a.len()].copy_from_slice(a);
+                    nlen = a.len();
+                    has = false;
+                }
+                EV_FIELD => {
+                    if !has && eq_ci(a, b"sound") {
+                        let b = cut(b, 32);
+                        file[..b.len()].copy_from_slice(b);
+                        flen = b.len();
+                        has = true;
+                    }
+                }
+                _ => {
+                    if has && find_logical(&name[..nlen]).is_none() {
+                        add_entry(Some(&name[..nlen]), &file[..flen]);
+                    }
+                }
+            }
+        }
+        true
+    });
+}
+
+/// The directory entry's name, from the buffer FindFirst or FindNext filled.
+unsafe fn fd_name() -> Option<&'static [u8]> {
+    let attr = rd32(FD.as_ptr() as u32);
+    if attr & 0x10 != 0 {
+        return None;
+    }
+    let mut n = 0;
+    while 44 + n < FD.len() && FD[44 + n] != 0 {
+        n += 1;
+    }
+    if n == 0 || n > 60 {
+        return None;
+    }
+    Some(core::slice::from_raw_parts(FD.as_ptr().add(44), n))
+}
+
+unsafe fn fd_clear() {
+    for b in FD.iter_mut() {
+        *b = 0;
+    }
+}
+
+/// Step 2 of the table: the weapons' sounds, from weapons\*.tdf in the order of the files listing.
+unsafe fn build_weapons() {
+    fd_clear();
+    let h = files::FindFirst(set_path(b"weapons\\*.tdf", b""), FD.as_ptr() as i32, -1, 1);
+    if h < 0 {
+        return;
+    }
+    loop {
+        if let Some(name) = fd_name() {
+            let mut nm = [0u8; 64];
+            nm[..name.len()].copy_from_slice(name);
+            weapon_file(&nm[..name.len()]);
+        }
+        fd_clear();
+        if files::FindNext(h, FD.as_ptr() as i32) != 0 {
+            break;
+        }
+    }
+    files::FindClose(h);
+}
+
+unsafe fn weapon_file(name: &[u8]) {
+    const KEYS: [&[u8]; 3] = [b"soundstart", b"soundhit", b"soundwater"];
+    let mut f = [[0u8; 33]; 3];
+    let mut fl = [0usize; 3];
+    let mut has = [false; 3];
+    tdf_file(b"weapons\\", name, &mut |ev, depth, a, b| {
+        if depth == 1 {
+            match ev {
+                EV_OPEN => has = [false; 3],
+                EV_FIELD => {
+                    for k in 0..3 {
+                        if eq_ci(a, KEYS[k]) {
+                            let b = cut(b, 32);
+                            f[k][..b.len()].copy_from_slice(b);
+                            fl[k] = b.len();
+                            has[k] = true;
+                        }
+                    }
+                }
+                _ => {
+                    for k in 0..3 {
+                        if has[k] && find_file(&f[k][..fl[k]]).is_none() {
+                            add_entry(None, &f[k][..fl[k]]);
+                        }
+                    }
+                }
+            }
+        }
+        true
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Requests (sections 4.2 and 4.5).
+
+unsafe fn gates() -> bool {
+    OPT_EFFECTS != 0 && OPT_MODE != 0
+}
+
+unsafe fn request(idx: usize, vol: i32, has_pos: i32, x: i32, y: i32, z: i32) {
+    if idx >= N_ENT || !gates() {
+        return;
+    }
+    let off = if E_LOG[idx] != 0 { E_LOG[idx] } else { E_FILE[idx] };
+    sound::Play(POOL.as_ptr().add(off as usize) as i32, vol, has_pos, x, y, z);
+}
+
+unsafe fn request_named(name: &[u8], vol: i32) {
+    if let Some(i) = find_logical(name) {
+        request(i, vol, 0, 0, 0, 0);
+    }
+}
+
+unsafe fn sound_at(idx: u32, args: u32, tick_viewer: u32) {
+    let _ = tick_viewer;
+    let viewer = rd8(VIEW + VIEW_VIEWER);
+    if idx == NO_SOUND || idx as usize >= N_ENT || !gates() {
+        return;
+    }
+    let set = rd32(args + 16);
+    if viewer >= 32 || (set >> viewer) & 1 == 0 {
+        return;
+    }
+    let px = (rd32(args + 4) as i32) >> 16;
+    let py = (rd32(args + 8) as i32) >> 16;
+    let pz = (rd32(args + 12) as i32) >> 16;
+    if OPT_MODE == 2 {
+        request(idx as usize, -585, 1, px - SX - 256, 0, SZ + 208 + (py >> 1) - pz);
+    } else {
+        let off = SX > px || SZ > pz || SX + 512 < px || SZ + 416 < pz;
+        request(idx as usize, if off { -1585 } else { -585 }, 0, 0, 0, 0);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Unit speech (section 4.6).
+
+unsafe fn draw() -> u32 {
+    RNG = RNG.wrapping_mul(214013).wrapping_add(2531011);
+    (RNG >> 16) & 0x7fff
+}
+
+/// The address of the view's unit with this id, or 0.
+unsafe fn find_unit(view: u32, id: u32) -> u32 {
+    if view == 0 {
+        return 0;
+    }
+    let n = rd32(view + VIEW_UNIT_COUNT);
+    let mut lo = 0u32;
+    let mut hi = n;
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let u = view + VIEW_UNITS + mid * UNIT_SIZE;
+        let uid = rd16(u);
+        if uid == id {
+            return u;
+        }
+        if uid < id {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    0
+}
+
+unsafe fn on_screen(u: u32) -> bool {
+    let x = (rd32(u + 20) as i32) >> 16;
+    let y = (rd32(u + 24) as i32) >> 16;
+    let z = (rd32(u + 28) as i32) >> 16;
+    let sy = z - (y >> 1);
+    x >= SX && x <= SX + 512 && sy >= SZ && sy <= SZ + 416
+}
+
+const CACHE_N: usize = 48;
+#[derive(Clone, Copy)]
+struct CacheEnt {
+    cat: u16,
+    kind: u8,
+    n: u8,
+    names: [[u8; 20]; 4],
+}
+static mut CACHE: [CacheEnt; CACHE_N] = [CacheEnt { cat: 0, kind: 0, n: 0, names: [[0; 20]; 4] }; CACHE_N];
+static mut CACHE_NEXT: usize = 0;
+/// The category record of each unit definition, plus one; 0 for not resolved yet.
+static mut DEFCAT: [u16; 1024] = [0; 1024];
+static mut CAT_NAME: [u8; 40] = [0; 40];
+
+/// The `soundcategory` field of the unit definition with this index: the index'th file of units\*.fbi.
+unsafe fn unit_category(def: u32) -> Option<usize> {
+    if def == 0 {
+        return None;
+    }
+    let mut want = def as i32 - 1;
+    fd_clear();
+    let h = files::FindFirst(set_path(b"units\\*.fbi", b""), FD.as_ptr() as i32, -1, 1);
+    if h < 0 {
+        return None;
+    }
+    let mut name = [0u8; 64];
+    let mut nlen = 0usize;
+    loop {
+        if let Some(nm) = fd_name() {
+            if want == 0 {
+                name[..nm.len()].copy_from_slice(nm);
+                nlen = nm.len();
+                break;
+            }
+            want -= 1;
+        }
+        fd_clear();
+        if files::FindNext(h, FD.as_ptr() as i32) != 0 {
+            break;
+        }
+    }
+    files::FindClose(h);
+    if nlen == 0 {
+        return None;
+    }
+    let mut len = 0usize;
+    let mut found = false;
+    tdf_file(b"units\\", &name[..nlen], &mut |ev, depth, a, b| {
+        if ev == EV_FIELD && depth >= 1 && eq_ci(a, b"soundcategory") {
+            let b = cut(b, 38);
+            CAT_NAME[..b.len()].copy_from_slice(b);
+            len = b.len();
+            found = true;
+            return false;
+        }
+        true
+    });
+    if found {
+        Some(len)
+    } else {
+        None
+    }
+}
+
+/// The record of gamedata\sound.tdf that is the sound category of the unit definition.
+unsafe fn category_of(def: u32) -> u32 {
+    if (def as usize) < DEFCAT.len() && DEFCAT[def as usize] != 0 {
+        return DEFCAT[def as usize] as u32 - 1;
+    }
+    let rec = match unit_category(def) {
+        None => 0,
+        Some(len) => {
+            let mut nm = [0u8; 40];
+            nm[..len].copy_from_slice(&CAT_NAME[..len]);
+            let nm = &nm[..len];
+            let mut idx = 0u32;
+            let mut found = None;
+            tdf_file(b"gamedata\\", b"sound.tdf", &mut |ev, depth, a, _| {
+                if ev == EV_OPEN && depth == 1 {
+                    if eq_ci(a, nm) {
+                        found = Some(idx);
+                        return false;
+                    }
+                    idx += 1;
+                }
+                true
+            });
+            match found {
+                Some(i) => i,
+                None => atoi(nm),
+            }
+        }
+    };
+    if (def as usize) < DEFCAT.len() {
+        DEFCAT[def as usize] = (rec + 1) as u16;
+    }
+    rec
+}
+
+/// `slot` followed by a number: the index of the file of the field, 0 for `slot` alone.
+fn slot_index(key: &[u8], slot: &[u8]) -> Option<usize> {
+    if key.len() < slot.len() || !eq_ci(&key[..slot.len()], slot) {
+        return None;
+    }
+    let rest = &key[slot.len()..];
+    if rest.is_empty() {
+        return Some(0);
+    }
+    if rest.len() > 2 || rest[0] == b'0' || rest.iter().any(|c| c.wrapping_sub(b'0') > 9) {
+        return None;
+    }
+    Some(atoi(rest) as usize)
+}
+
+/// The count of files of a line kind in a category record, and the names of the first four.
+unsafe fn category_files(cat: u32, kind: usize) -> CacheEnt {
+    for e in CACHE.iter() {
+        if e.cat == cat as u16 && e.kind == kind as u8 {
+            return *e;
+        }
+    }
+    let mut ent = CacheEnt { cat: cat as u16, kind: kind as u8, n: 0, names: [[0; 20]; 4] };
+    let mut present = 0u32;
+    let mut cur = 0u32;
+    let mut inrec = false;
+    tdf_file(b"gamedata\\", b"sound.tdf", &mut |ev, depth, a, b| {
+        if depth == 1 {
+            match ev {
+                EV_OPEN => {
+                    inrec = cur == cat;
+                    cur += 1;
+                }
+                EV_FIELD => {
+                    if inrec {
+                        if let Some(j) = slot_index(a, SLOT[kind]) {
+                            if j < 16 {
+                                present |= 1 << j;
+                                if j < 4 {
+                                    let b = cut(b, 19);
+                                    ent.names[j] = [0; 20];
+                                    ent.names[j][..b.len()].copy_from_slice(b);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    if inrec {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    });
+    let mut n = 0;
+    while n < 16 && (present >> n) & 1 == 1 {
+        n += 1;
+    }
+    ent.n = n as u8;
+    CACHE[CACHE_NEXT] = ent;
+    CACHE_NEXT = (CACHE_NEXT + 1) % CACHE_N;
+    ent
+}
+
+static mut WAVNAME: [u8; 48] = [0; 48];
+
+/// The file `i` of a category's line kind: its name with `.WAV`, in WAVNAME; its count of files.
+unsafe fn category_file(cat: u32, kind: usize, r: u32) -> (u32, bool) {
+    let ent = category_files(cat, kind);
+    let n = ent.n as u32;
+    if n == 0 {
+        return (0, false);
+    }
+    let i = ((r as u64 * n as u64) / 32768) as usize;
+    let mut name = [0u8; 20];
+    if i < 4 {
+        name = ent.names[i];
+    } else {
+        // Past the cached names: read the record again for the one file.
+        let mut cur = 0u32;
+        let mut inrec = false;
+        tdf_file(b"gamedata\\", b"sound.tdf", &mut |ev, depth, a, b| {
+            if depth == 1 {
+                match ev {
+                    EV_OPEN => {
+                        inrec = cur == cat;
+                        cur += 1;
+                    }
+                    EV_FIELD => {
+                        if inrec && slot_index(a, SLOT[kind]) == Some(i) {
+                            let b = cut(b, 19);
+                            name = [0; 20];
+                            name[..b.len()].copy_from_slice(b);
+                        }
+                    }
+                    _ => {
+                        if inrec {
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        });
+    }
+    let mut l = 0;
+    while l < 20 && name[l] != 0 {
+        WAVNAME[l] = name[l];
+        l += 1;
+    }
+    for (k, &c) in b".WAV\0".iter().enumerate() {
+        WAVNAME[l + k] = c;
+    }
+    (n, true)
+}
+
+/// Plays a speech line: one draw, then the sound when `with_sound` and the settings allow it.
+unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
+    let r = draw();
+    if !with_sound || OPT_SPEECH == 0 {
+        return;
+    }
+    let k = e.kind as usize;
+    if (e.prio as i32) <= 10 - OPT_CHAT {
+        return;
+    }
+    let cat = category_of(e.def);
+    let (n, ok) = category_file(cat, k, r);
+    if n == 0 || !ok {
+        return;
+    }
+    if gates() {
+        sound::PlayFile(WAVNAME.as_ptr() as i32, -585);
+    }
+    COOLDOWN[k] = tick.wrapping_add(30 * COOL[k]);
+}
+
+unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32) {
+    let k = kind as usize;
+    if tick < COOLDOWN[k] {
+        return;
+    }
+    for i in 0..QLEN {
+        if QUEUE[i].kind == kind {
+            return;
+        }
+    }
+    if QLEN == 8 {
+        let last = QUEUE[7];
+        QLEN = 7;
+        play_line(last, false, tick);
+    }
+    let prio = PRIO[k];
+    let mut at = QLEN;
+    for i in 0..QLEN {
+        if QUEUE[i].prio < prio {
+            at = i;
+            break;
+        }
+    }
+    let mut i = QLEN;
+    while i > at {
+        QUEUE[i] = QUEUE[i - 1];
+        i -= 1;
+    }
+    QUEUE[at] = QEnt { unit, def, kind, tick, prio };
+    QLEN += 1;
+}
+
+unsafe fn remove_unit(unit: u32) {
+    let mut w = 0;
+    for i in 0..QLEN {
+        if QUEUE[i].unit != unit {
+            QUEUE[w] = QUEUE[i];
+            w += 1;
+        }
+    }
+    QLEN = w;
+}
+
+unsafe fn speech_step(tick: u32) {
+    if QLEN == 0 {
+        return;
+    }
+    let first = QUEUE[0];
+    for i in 1..QLEN {
+        QUEUE[i - 1] = QUEUE[i];
+    }
+    QLEN -= 1;
+    let with_sound = tick >= LAST_SPEECH.wrapping_add(30);
+    if with_sound {
+        LAST_SPEECH = tick;
+    }
+    play_line(first, with_sound, tick);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The events of a frame (section 4.4).
+
+unsafe fn handle_event(view: u32, ev: u32) {
+    let tick = rd32(ev);
+    let kind = rd16(ev + 4);
+    let flags = rd16(ev + 6);
+    let args = ev + 8;
+    let a0 = rd32(args);
+    match kind {
+        1 => {
+            let k = rd32(args + 4);
+            let text = rd32(args + 8);
+            if k == 0 || k > 23 || text > 43 || view == 0 {
+                return;
+            }
+            let u = find_unit(view, a0);
+            if u == 0 || rd8(u + 4) != rd8(view + VIEW_VIEWER) || rd32(u + 8) & UNIT_ALIVE == 0 {
+                return;
+            }
+            if flags & 1 != 0 && on_screen(u) {
+                return;
+            }
+            queue_line(a0, rd16(u + 2), k, tick);
+        }
+        2 => match a0 {
+            0 => request_named(b"Victory Condition", -585),
+            1 => request_named(b"treeburn", -585),
+            _ => {}
+        },
+        13 => {
+            draw();
+            request_named(b"MessageArrived", -585);
+        }
+        22 => {
+            if view != 0 && a0 < 10 && rd8(view + 104 + a0 * 104) != 0 {
+                draw();
+                request_named(b"MessageArrived", -585);
+            }
+        }
+        23 => {
+            if view != 0 && a0 == rd8(view + VIEW_VIEWER) {
+                let add = (rd32(args + 4) as i32) > 0;
+                request_named(if add { b"addbuild" } else { b"subbuild" }, -585);
+            }
+        }
+        30 => sound_at(a0, args, tick),
+        31 => match a0 {
+            0 => sound_at_name(b"Victory Condition", args),
+            1 => sound_at_name(b"treeburn", args),
+            _ => {}
+        },
+        32 => remove_unit(a0),
+        _ => {}
+    }
+}
+
+unsafe fn sound_at_name(name: &[u8], args: u32) {
+    if let Some(i) = find_logical(name) {
+        sound_at_idx(i as u32, args);
+    }
+}
+
+unsafe fn sound_at_idx(idx: u32, args: u32) {
+    // Same as a SOUND_AT with the index looked up by name: the position is args 1 to 3 and the players args 4.
+    let a = args;
+    let _ = a;
+    sound_at_shift(idx, args);
+}
+
+unsafe fn sound_at_shift(idx: u32, args: u32) {
+    sound_at(idx, args, 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The match, the camera and the entries.
+
+unsafe fn init_camera(view: u32) {
+    CAM_DONE = true;
+    let viewer = rd8(view + VIEW_VIEWER);
+    let n = rd32(view + VIEW_UNIT_COUNT);
+    let mw = rd32(view + VIEW_MAP_W) as i32 * 16 - 544;
+    let mh = rd32(view + VIEW_MAP_H) as i32 * 16 - 544;
+    for i in 0..n {
+        let u = view + VIEW_UNITS + i * UNIT_SIZE;
+        if rd8(u + 4) == viewer {
+            let x = (rd32(u + 20) as i32) >> 16;
+            let z = (rd32(u + 28) as i32) >> 16;
+            SX = (x - 256).min(mw).max(0);
+            SZ = (z - 208).min(mh).max(0);
+            return;
+        }
+    }
+}
+
+unsafe fn match_load() {
+    if LOADED {
+        return;
+    }
+    LOADED = true;
+    sound::StopAll();
+    QLEN = 0;
+    COOLDOWN = [0; 24];
+    LAST_SPEECH = 0;
+    build_weapons();
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
+    OPT_EFFECTS = 27;
+    OPT_MODE = 1;
+    OPT_SPEECH = 1;
+    OPT_CHAT = 10;
+    RNG = *load;
+    QLEN = 0;
+    COOLDOWN = [0; 24];
+    LAST_SPEECH = 0;
+    POOL_N = 1;
+    N_ENT = 0;
+    LOADED = false;
+    CAM_DONE = false;
+    build_named();
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
+    let p = inp as u32;
+    let frame = rd32(p);
+    let tick = rd32(p + 4);
+    let steps = rd32(p + 8);
+    let event_count = rd32(p + 20);
+    let events = rd32(p + 24);
+    let view = rd32(p + 28);
+    let match_event = rd32(p + 32);
+
+    display::FrameBegin(frame as i32, tick as i32, steps as i32);
+
+    if (frame == 2 || match_event == 1) && !LOADED {
+        match_load();
+    }
+    if view != 0 && !CAM_DONE {
+        init_camera(view);
+    }
+    // The speech queue is read at the start of a frame, before the frame's own ticks run: the line a frame's events
+    // queue is played by the next frame, with the tick counter as the frame's ticks left it before.
+    speech_step(tick.wrapping_sub(steps));
+    for i in 0..event_count {
+        handle_event(view, events + i * 32);
+    }
+
+    display::FrameEnd();
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Shutdown() {
+    let k = read_volatile(&KEEP);
+    if k == 7 {
+        keep_all();
+    }
+    if k == 8 {
+        (read_volatile(&TABLE[0]))();
+    }
+}
