@@ -46,8 +46,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `units`, and the module m
 and 9.1):
 
 - `name` and `interface`: `units`.
-- `majors`: `units` 7, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `orders` 6, `scripts` 3, `economy` 5,
-  `services` 4.
+- `majors`: `units` 7, `economy` 5, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `movement` 5, `network` 2,
+  `orders` 6, `scripts` 3, `services` 4, `weapons` 4.
 - `data_base` 491520 (0x78000) and `table_base` 336: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
 - `blocked`: `true` in the kit's manifest. A blocked entry has no `fuel_budget` and no `size_budget` (ABI 4.2),
@@ -114,25 +114,36 @@ are taken as their low 16 bits, unsigned.
 | `network.SendAttach` | `[block, block, int, int] -> void` | an attach or a detach |
 | `network.SendOwnershipTransfer` | `[block, block] -> void` | SEND |
 | `network.SendActivateFlags` | `[block] -> void` | a change of a simulated player's unit's activation bits |
+| `network.SendUnitStates` | `[block] -> void` | the units pass, for a player's whole slice, in a network game |
+| `features.Place` | `[linear] -> int` | the wreck of a unit that died at or under the sea level |
+| `movement.UpdateMotion` | `[block] -> void` | the units pass, a unit's movement step |
 | `orders.GetOrderFlags` | `[block] -> int` | ATTACKED_SPEECH |
+| `orders.RunOrders` | `[block] -> void` | the units pass, a unit's orders |
+| `orders.RunSecondaryOrders` | `[block] -> void` | the units pass, a unit's secondary orders |
+| `weapons.UpdateUnitWeapons` | `[block] -> void` | the units pass, a unit's weapons |
+| `scripts.RunScripts` | `[block, int] -> void` | the units pass, a unit's script threads |
 | `scripts.QueryScript` | `[block, linear, linear, linear, linear, linear] -> int` | the `"Killed"` script of a dying unit |
-| `scripts.CreateObjectState` | `[block] -> block` | the model state of a unit whose type has no script |
+| `scripts.CreateObjectState` | `[linear] -> block` | the model state of a unit whose type has no script |
 | `scripts.FreeObjectState` | `[block] -> void` | a dead unit's model state |
 | `scripts.NewUnitScript` | `[block] -> void` | a new unit's script |
-| `scripts.SetCob` | `[block, block] -> void` | a new unit's script |
-| `scripts.CreatePlayerObjectState` | `[block, block, block] -> block` | a new unit's model state |
+| `scripts.SetCob` | `[block, linear] -> void` | a new unit's script |
+| `scripts.CreatePlayerObjectState` | `[linear, linear, block] -> block` | a new unit's model state |
 | `scripts.SetObjectState` | `[block, block] -> void` | a new unit's script |
 | `scripts.DeleteScript` | `[linear] -> void` | a dead unit's script |
 | `economy.UpdateMetalExtraction` | `[int] -> void` | every created unit |
 | `economy.RequestGranted` | `[int, int] -> int` | build and repair progress |
 | `services.RandomInt` | `[int] -> int` | a new unit's heading and hover phase |
 | `services.SimAlloc` | `[int] -> linear` | the factory index |
+| `services.SimFree` | `[linear] -> void` | the factory index, when a vector grows and when it is freed |
+| `services.SchedPassDeliver` | `[int] -> void` | the units pass, before each step that reads what the events change |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the sim events of "Events" |
 | `services.GetSlotDpid` | `[int] -> int` | a death: the network id of the killer's slot |
 | `services.FindSlotByDpid` | `[int] -> int` | a death: the killer's slot again |
 | `services.Emit` | `[linear, int] -> void` | every effect of "Effects" |
 
-The recordings carry `Emit` as `services.SchedPublish 2 <size>` (2 is units' outbox), `economy.RequestGranted`
+The recordings carry `Emit` as `services.Emit (<kind>,<field>,...) <size>`, the effect's kind and every field of its
+payload in order, then its size (`docs/replay-format.md`; for example `services.Emit (2,0,Unit#1,3,f32:0x4042f2ea,
+f32:0x3f14c6db) 24` is an ECON_REQUEST), and a replay compares them all. `economy.RequestGranted`
 as `services.ScheduleEconomyRequestGranted Unit#N <resources>` and `economy.UpdateMetalExtraction` as
 `services.ScheduleMetalExtraction Unit#N` (ABI 9.3, "Routes in the recordings"); each passes the unit's block
 offset, which the recordings name as the unit. `RecordSimEvent` is recorded as `services.RecordSimEvent <kind>
@@ -229,37 +240,15 @@ block offset (0 for none), and a name is NUL-padded. Section 4 names them as bel
 Writes the module makes before an `Emit` are in the block when the effect is delivered: a synchronous route
 (`data/routes.csv`, `delivery`) delivers the effect before `Emit` returns, and its subscriber's writes are in the
 block when the module reads it again. The recordings carry a subscriber's writes that the module then reads as
-`o` lines after the `Emit` (for example `o Unit#251.motion null` after MOVE_DESTROY).
+`m` lines after the `Emit` (for example `m Unit#251.motion null` after MOVE_DESTROY; `docs/replay-format.md`).
 
 ### Kit gaps
 
 What this spec needs and the kit doesn't give; the maintainer routes them:
 
-- **K1, the whole pass.** `UpdateAllUnits` is exported, but the units pass calls other subsystems' slots
-  (`docs/schedule.md`, the passes `units.players` and `units`, and the list of `units.UpdateAllUnits`: weapons,
-  scripts, orders, movement), and the entry lists none of them as an import. No recording holds the slot. The
-  same gap as players' `UpdatePlayers`.
-- **K2, a wreck under the sea.** A wreck whose cell is at or below the sea level is placed by a synchronous call
-  of `features.Place`, whose answer decides the smoke plume (Wreck). The entry has no import for it, the ABI's
-  table of recorded calls has none, and no recording holds the case (the kit's next interfaces tag adds it).
-- **K3, `services.SimFree`.** The factory index frees a vector's storage when the vector grows and when
-  `FreeFactoryIndex` frees it, which needs `services.SimFree`; the entry doesn't list it. No recording holds
-  either: the recorded vectors never grow and `FreeFactoryIndex` is not recorded.
-- **K4, the class word of a reference.** A `PathOrderAttach` (section 3) has a class word at bytes 0 to 3
-  (`vptr` true in `layout.json`), which the reference writes when `UnitRefInit` builds the reference and for
-  which the kit gives no value. The recordings name the object and never the word. The module leaves the word
-  as the caller left it. The same family as the class words that players' and movement's specs found.
-- **K5, the effects' fields.** The recordings carry an `Emit` by its size only (`SchedPublish 2 <size>`), so a
-  replay checks neither the kind nor the fields of section 2, "Effects"; only the full scenarios judge them, and
-  the order of two effects of the same size is checked by size alone. The same gap as other specs found.
 - **K6, the vector's words.** `layout.json` gives `FactoryIndexEntry.factories` as 16 bytes of type
   `BlockVector<struct Ref<struct Unit> >` with no fields, and `docs/replay-format.md`, "Vectors", names the
   first, last and end words without their offsets. Section 3 states the layout the engine slots read.
-- **K7, FORGET_ATTACKER.** The header says that the kind flags the unit's panel to refresh; the bit it sets is
-  bit 14 of `Unit.flags`, the dying flag (Q6). The Terms list of the writers of unit flag 0x4000
-  (`docs/sim-events.md`) leaves out this kind, KILL with `selfDestruct` 1 and SET_HEALTH with `dying` 1.
-- **K10, AddBuildProgress's result.** The header says the slot returns 1 when the construction is done; it
-  returns 1 when the progress was paid for (Build), as the recordings show (example 1).
 - **K8, the reload of a type.** RELOAD_TYPE reloads the type's definition through the load-class engine slot
   `ReloadUnitType`, which no import reaches; the module does the kills and not the reload. The case is
   unrecorded and load class.
@@ -322,7 +311,8 @@ the `sfxOccupy` word, `activateFlags`, `cobStateFlags`, `flags` and `zBufferFlag
 **The players' counters**: `Player.unitCount` (unsigned 16-bit), `unitsCreated` (32-bit), `kills`, `losses`,
 `commanderKills`, `commanderLosses` (signed 16-bit), `rank` (8-bit) and bit 0 of `flags`.
 
-**`Game.f14353`**, the count of unit heads (32-bit), and bit 4 (0x10) of `Game.flags_37ebe`.
+**`Game.f14353`**, the count of unit heads (32-bit; `UpdateAllUnits` makes it 0 and each head adds 1), bit 4 (0x10) of
+`Game.flags_37ebe`, and `Player.syncTick` (32-bit; `UpdateAllUnits`, in a network game).
 
 **The factory index**: `SimGlobals.g_factoryIndex`, a block offset to a `FactoryIndex` (240 bytes, 0 until the
 first `CreateFactoryIndex`), whose `players[p]` (`FactoryIndexEntry`, 24 bytes) is player *p*'s: `live` (1 while
@@ -334,17 +324,18 @@ Its storage is a `services.SimAlloc` allocation of 4 bytes per element of room. 
 
 **References** (`PathOrderAttach`, 16 bytes, in memory the caller owns): `owner` (the unit it points at, or 0),
 `next` (the next reference of that unit's list, or 0) and `value` (the order that listens, or 0). A unit's `head`
-starts its list: `head`, then each reference's `next`, until 0. Bytes 0 to 3 are the class word (K4).
+starts its list: `head`, then each reference's `next`, until 0. Bytes 0 to 3 are the class word, the entry `PathOrderAttach` of the class word table
+(`layout.json`, `class_words`; `docs/module-abi.md`, section 7.1), which `UnitRefInit` writes.
 
 **A unit's model state** (`ModelState`, made by scripts' imports): the module writes its `owner` (a unit
 without a script) and its `bitmap` (made 0), and stores the state in `u.state`.
 
 ### Read
 
-`Game`: `ticks`, `width`, `height`, `seaLevel` (unsigned 8-bit), `mapFlags`, `playerIndex`, `localPlayer`,
+`Game`: `ticks`, `netGameFlags`, `players`, `width`, `height`, `seaLevel` (unsigned 8-bit), `mapFlags`, `playerIndex`, `localPlayer`,
 `commanderDeath`, `windDirection`, `windSpeed`, `windEnabled`, `unitDefCount`, `defs`, `types`, `cells`,
 `features`, `players_1b63` (the 11 `Player` records; `Game.players` is the first 10), `sideDefs`. `Player`:
-`active`, `type`, `index`, `id`, `info`, `allied`, `shareVision`, the slice. `PlayerInfo`: `side`, `bit6`.
+`active`, `type`, `index`, `id`, `info`, `allied`, `shareVision`, the slice; of a unit also `script` and `motion`. `PlayerInfo`: `side`, `bit6`.
 `SideDef`: `commander`. `UnitDef` (the type *d*): `unitname`, `id`, `hp`, `maxHealth`, `buildtime`,
 `energyCost`, `metalCost`, `healtimeUnsigned`, `buildangleUnsigned`, `origin`, `footprintx`, `capacity`,
 `transportcapacity`, `draft`, `range`, `modelMaxY`, `modelMaxYHigh`, `maxwaterdepth`, `minwaterdepth`,
@@ -504,7 +495,7 @@ min(Tr(((*D* × *x*) − 1) / *T* + 1), 1) and
 *n2* = min(Tr(((*d*.`energyCost` × *x*) − 1) / *T* + 1), 1) (section 5), and in order:
 `economy.RequestGranted(b, 1)`; ECON_REQUEST(b, 1, float(*n2*), 0); when the request gave non-zero,
 DAMAGE(b, u, *n1*, 10) and the result is 1; otherwise the result is 0. The module writes nothing. The damage
-is of kind 10 (Terms), and the recordings show its subscriber's write as an `o Unit#N.health` line after it.
+is of kind 10 (Terms), and the recordings show its subscriber's write as an `m Unit#N.health` line after it.
 
 **Create(p, ty, pos, fin, mode, id)**, *p* a player index (0 to 255), *ty* a type index (0 to 65535), *id* a
 unit id or 0, the result a unit or 0. *Pl* is `Game.players_1b63[p]` and *d* = `Game.defs[ty]`. The result is 0,
@@ -517,7 +508,8 @@ with nothing written and no import, when:
 - *id* is not 0 and record *id* is outside *Pl*'s slice, or holds a unit.
 
 Otherwise *u* is the record *id*, or for *id* 0 the first record of *Pl*'s slice that holds no unit. *f* is
-*d*.`origin`, *S* the unit type's script *d*.`data` and *M* the model `Game.types[ty]`. The stages below come in
+*d*.`origin`, *S* the unit type's compiled script, the address *d*.`data` holds, and *M* the unit type's model, the
+address `Game.types[ty]` holds (both load data, addresses of the shared memory: ABI section 7.1). The stages below come in
 order; in each, the writes are made before its imports, so a synchronous subscriber of an effect sees the writes
 of its stage and of the stages before it. A bit of `flags` not named keeps its value.
 
@@ -611,9 +603,11 @@ and pitch sign-extended, heading zero-extended):
 
 | *h* | Imports | Smoke |
 | --- | --- | --- |
-| ≤ `seaLevel` | *Q* with `flags` gaining 4 (`FEATURES_SINK`) unless *d*.`flags1` has 0x1000000, placed by `features.Place` (K2) | when *smoke* and `Place` gave 0 |
+| ≤ `seaLevel` | *Q* with `flags` gaining 4 (`FEATURES_SINK`) unless *d*.`flags1` has 0x1000000, placed by `features.Place(&Q)` | when *smoke* and `Place` gave 0 |
 | > `seaLevel` | PLACE(*Q*) | when *smoke* |
 
+`features.Place` is a synchronous call into features: the module writes *Q* (a `FeaturesPlace`, 48 bytes) into its own
+memory and passes its address; the answer is 1 when the feature took a spot of the pool, else 0 (`interfaces/features.h`).
 The smoke is Event(`SIM_EVENT_SMOKE`, [`pos.x`, `pos.y`, `pos.z`, 15, 900, 9]), after the placement.
 
 **Kill(u, k)**, the death of *u* with kill type *k*: nothing unless *u* is alive. *C* = Commander(u); when *C*,
@@ -709,11 +703,39 @@ The writes come before those imports. Then Bits(n, *a*, 1) and Bits(n, ~*a*, 0),
 
 ### `UpdateAllUnits()`
 
-The units pass of `docs/schedule.md` (the passes `units.players` and `units`): for each player 0 to 9 that is
-active, of type 1, 2 or 3 and whose index is not 10, for each record of its slice that holds a unit, the head,
-the other subsystems' steps and the body, then (when the body gave 1) orders and movement, then the tail with
-*moved* the answer of movement. The steps of this module are `UpdateUnitHead`, `UpdateUnitBody` and
-`UpdateUnitTail`; the others need imports the entry doesn't list (K1). No recording holds the slot.
+The units pass (`docs/schedule.md`, the passes `units.players` and `units`). It is a phase driver: the recordings
+hold it whole, as one call, with the other subsystems' steps as imports (`docs/replay-format.md`, "The phase driver").
+
+`Game.f14353` becomes 0. Then for each player index *i* from 0 to 9 in order, *Pl* = `Game.players[i]`, unless
+*Pl*.`active` is 0, *Pl*.`type` is not 1, 2 or 3, or *Pl*.`index` is 10 (these are read as the pass reaches the
+player):
+
+1. *last* = *Pl*.`unitsEnd`, read once. For each record *u* from *Pl*.`unitsBegin` to *last*, both included, one
+   record after the other (each 280 bytes, 0x118), taking only those whose `unitDefIndex` is not 0 when the record
+   is reached (the earlier units' steps may have changed a later record), in this order:
+   1. `services.SchedPassDeliver(2)`; UpdateUnitHead(*u*).
+   2. When *u*.`player`.`active` ≠ 0 and *u*.`player`.`type` is 1 or 2: `SchedPassDeliver(6)`, then
+      `weapons.UpdateUnitWeapons(u)`.
+   3. `SchedPassDeliver(2)`. When *u*.`script` ≠ 0: `SchedPassDeliver(13)`, then `scripts.RunScripts(u.script, 1)`.
+   4. `SchedPassDeliver(2)`; *moved* = 0; UpdateUnitBody(*u*). When it answers non-zero: `SchedPassDeliver(3)`,
+      `orders.RunOrders(u)`, `SchedPassDeliver(3)`, `orders.RunSecondaryOrders(u)`; then, when *u*.`motion` ≠ 0 (read
+      after those two): `SchedPassDeliver(14)`, `movement.UpdateMotion(u)`, and *moved* = 1.
+   5. `SchedPassDeliver(2)`; UpdateUnitTail(*u*, *moved*).
+2. When `Game.netGameFlags` has bit 0, *Pl*.`active` ≠ 0 and *Pl*.`type` is 1 or 2: *Pl*.`syncTick` becomes
+   `Game.ticks`, then `network.SendUnitStates(Pl)`.
+
+The arguments of the imports are block offsets (a unit, a script) and the integers above; `RunScripts` takes the
+unit's `script` (a block offset) and 1. Each `SchedPassDeliver(m)` runs the events queued for the scheduler module
+*m* (the ids of `docs/module-abi.md`, the table of the imports: units 2, orders 3, weapons 6, scripts 13, movement
+14), and returns when its inbox is empty. For `SchedPassDeliver(2)` that is units' own inbox: each queued event goes
+through this module's `Apply` (section 4, `Apply`) before the call returns, in the order they were published, as
+`docs/module-abi.md` (the nesting rule of a phase driver's delivery to its own inbox) says. The recording
+carries each delivery as `i services.SchedPassDeliver <m>`, followed for `m` = 2 by one `c units.Apply
+(<event>) <size> = <result>` line for each event it ran, and the other imports of this slot as `i
+weapons.UpdateUnitWeapons Unit#N`, `i scripts.RunScripts CobScript#N 1`, `i orders.RunOrders Unit#N`, `i
+orders.RunSecondaryOrders Unit#N` and `i movement.UpdateMotion Unit#N`. What the other subsystems' slots and
+handlers write is in the block when the module reads it again; what they change in a unit's record is an `m` line, and a value an import returns through a pointer an `o` line, as for any
+import. The step 2 import is recorded in no stored window (a network game), and `syncTick` is in no `w` line.
 
 ### `UpdateUnitHead(u)`
 
@@ -746,7 +768,7 @@ When *moved* ≠ 0: Height(u). Then, when `flags` has 0x4000: Kill(u, `lastDamag
 
 Kill(`unit`, *cause*).
 
-### `CreateUnit(player, typeId, pos, finished, mode, id)`
+### `CreateUnit`
 
 Create(*player*, *typeId*, `pos`, *finished*, *mode*, *id*), with the arguments' widths of section 2. The result
 is the unit's block address, or 0. A *player* above 10 or a *typeId* at or above `Game.unitDefCount` has no
@@ -785,7 +807,7 @@ Unlinking *r* means: when `r.owner` is not 0, *r* is taken out of its owner's li
 
 | Slot | Effect |
 | --- | --- |
-| `UnitRefInit(ref, unit, value)` | `r.value` becomes `value`; then *r* is linked to `unit` (whatever `r.owner` and `r.next` held before) |
+| `UnitRefInit(ref, unit, value)` | bytes 0 to 3 of *r* become the word of the `PathOrderAttach` entry of the class word table; `r.value` becomes `value`; then *r* is linked to `unit` (whatever `r.owner` and `r.next` held before) |
 | `UnitRefSetUnit(ref, unit)` | *r* is unlinked, then linked to `unit` |
 | `UnitRefGet(ref)` | the result is `r.owner` as an address (0 for none) |
 | `UnitRefSetValue(ref, value)` | `r.value` becomes `value` |
@@ -801,14 +823,14 @@ has no defined result in the reference; the module does nothing, and `GetFactori
   `g_factoryIndex` becomes its block offset. Then *E*'s vector is emptied (*last* becomes *first*; its storage
   and room stay), `lastTick` becomes 0 and `live` 1.
 - **`FreeFactoryIndex(player)`**: when `g_factoryIndex` is 0, nothing. Otherwise *E*'s vector's storage is freed
-  (K3; the free is made even when the storage is 0) and its 16 bytes become 0, and `live` becomes 0; `lastTick` stays.
+  (`services.SimFree`, made even when the storage is 0) and its 16 bytes become 0, and `live` becomes 0; `lastTick` stays.
 - **`RefreshFactoryIndex(player)`**: nothing when `g_factoryIndex` is 0, when `live` is 0, or when `Game.ticks` <
   `lastTick` + 30 (unsigned 32-bit). Otherwise the vector is emptied and refilled, in table order, with each record
   *x* from `Game.units` + 1 to `Game.unitsEnd` that is alive and not dying, whose `x.player.index` is the index of
   *O* = `Game.players[player]` and for which *O*.`allied[x.player.index]` ≠ 0, whose `buildLeft` is 0.0, whose
   type's `flags1` has 0x40 and 0x200, and whose `activateFlags` has 1; and `lastTick` becomes `Game.ticks`. Each
   element added when the vector is full grows it (Grow, section 5).
-- **`GetFactoriesInRadius(player, pos, radius, out, capacity)`**: over *E*'s vector in order, each unit *x* whose
+- **`GetFactoriesInRadius`** (its arguments in order: the player, `pos`, the radius, `out`, the capacity): over *E*'s vector in order, each unit *x* whose
   type's `flags1` has 0x40 and 0x200 and whose `activateFlags` has 1, and whose distance *D* (section 5) to `pos`
   is at most `radius`², counts; the *i*-th that counts is written to `out[i]` (its block offset) when *i* <
   `capacity`. The result is the count. The entries of `out` from the count (or from `capacity`) on are not
@@ -860,8 +882,8 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
   `pos.z` − `x.pos.z`, hi being the high 32 bits of the signed 64-bit product (the runtime's `mul_hi`); `radius`² is
   32-bit and wraps; the comparison is signed.
 - **Grow**: a full vector of length *n* gets room for 1 when *n* is 0, 2 when *n* is 1 and 2*n* otherwise: in order,
-  `services.SimAlloc(4 × room)` for the new storage, the elements copied, the old storage freed (K3: the free
-  is made even when the old storage is 0, the first growth); *first*,
+  `services.SimAlloc(4 × room)` for the new storage, the elements copied, the old storage freed (`services.SimFree`,
+  made even when the old storage is 0, the first growth); *first*,
   *last* and *end* then point into the new storage.
 - **Cell(p, f)**, Place and Wreck's indices: as section 4 states them.
 
@@ -876,7 +898,7 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
 - **Q5**: Kill clears bit 0 of the player's `flags` when the unit is the commander, whether or not the player is
   simulated and whatever the commander-death rule.
 - **Q6**: FORGET_ATTACKER sets bit 14 of `Unit.flags`, the dying flag; the next unit pass kills the unit with its
-  `lastDamageType` (K7).
+  `lastDamageType`.
 - **Q7**: a SEND sends the unit and then damages it with 30000 of damage kind 4; a CAPTURE without `present`
   damages the captured unit the same way after its copy is made.
 - **Q8**: KILL with `selfDestruct` 0 is a damage of 30000 of kind 3 from the unit to itself; with `selfDestruct` 1
@@ -892,21 +914,25 @@ lines, or the last value an earlier line gave).
    `metalCost` 145.0) with `buildLeft` *L* 0x3f2ff7e6 (0.68737638) and `health` 102. *x* / *T* = 0.0040080160...;
    *N* = f32(0.68336836...) = 0x3f2ef13b; *S* = f32(*L* − *N*) = 0x3b835580 (0.0040079951); *E* = 0x4042f2ea
    (3.0460763), *Mc* = 0x3f14c6db (0.58115929); *hp* = Tr(224.08470) − Tr(222.77809) = 224 − 222 = 2. Imports:
-   `ScheduleEconomyRequestGranted Unit#1 3 = 1`, then `SchedPublish 2 24` (ECON_REQUEST). Writes:
+   `ScheduleEconomyRequestGranted Unit#1 3 = 1`, then `Emit (2,0,Unit#1,3,f32:0x4042f2ea,f32:0x3f14c6db) 24` (ECON_REQUEST:
+   player 0, builder, resources 3, *E*, *Mc*). Writes:
    `netDirtyFlags` −32768 (0x8000), `health` 104, `buildLeft` 0x3f2ef13b; result 1.
 2. **Repair.** `tests/replay/units/orders-air-repair.txt`, tick 848, `AddRepairProgress(Unit#2, Unit#4, 6.0)`.
    `Unit#4` is a `UnitDef#29` (`maxHealth` 280, `buildtime` 8844, `energyCost` 4320.0) with `health` 276. *n1* =
    Tr((1680 − 1) / 8844 + 1) = Tr(1.18985...) = 1; *n2* = Tr((25920 − 1) / 8844 + 1) = Tr(3.93068...) = 3, made 1.
-   Imports: `ScheduleEconomyRequestGranted Unit#2 1 = 1`, `SchedPublish 2 24` (ECON_REQUEST with energy 1.0),
-   `SchedPublish 2 24` (DAMAGE of 1, kind 10), after which the recording gives `o Unit#4.health 277`; result 1.
+   Imports: `ScheduleEconomyRequestGranted Unit#2 1 = 1`, `Emit (2,0,Unit#2,1,f32:0x3f800000,f32:0x00000000) 24` (ECON_REQUEST with energy 1.0),
+   `Emit (256,Unit#4,Unit#2,1,10,0) 24` (DAMAGE of 1, kind 10, from the builder), after which the recording gives `m Unit#4.health 277`; result 1.
 3. **Creation.** `tests/replay/units/orders-factory.txt`, tick 19, `CreateUnit(0, 68, (41943040, 65536,
    16777216), 0, 1, 0)`. `UnitDef#68` has `origin` (6, 6), `buildangle` 4096, `mobile` 0, `flags1` 0x008000c9 and a
    script. The first free record of `Player#0`'s slice is `Unit#2`. Cell: (41943040 − 3145728 + 524288) >> 20 = 37
    and (16777216 − 3145728 + 524288) >> 20 = 13. `RandomInt 4096 = 3957` gives the heading 3957 + 32768 − 2048 = 34677;
    `RandomInt 65536 = 39223` the `hoverBobPhase`. The imports are those of Create, in its order: the draw,
-   SIGHT_RESET (8), three pairs of TGT_RESET and RELEASE (12 each), ECON_RESET (12), the draw, SQUAD (12),
-   `NewUnitScript`, `SetCob`, `CreatePlayerObjectState`, `SetObjectState`, START `"Create"` (76), INIT_SLOTS (8),
-   `ScheduleMetalExtraction`, MAP_ADD (8), `SendNewUnit`, LOS_REVEAL (8), CREATED (8); no MOVE_NEW (`mobile` 0) and
+   `Emit (137,Unit#2) 8` (SIGHT_RESET), three pairs of `Emit (99,Unit#2,w) 12` and `Emit (259,Unit#2,w) 12` (TGT_RESET
+   and RELEASE, *w* 0 to 2), `Emit (0,0,Unit#2) 12` (ECON_RESET), the draw, `Emit (226,Unit#2,0) 12` (SQUAD),
+   `NewUnitScript`, `SetCob` (with *S*, the address `UnitDef#68.data` holds), `CreatePlayerObjectState` (with *M*, the
+   address of `UnitModel#68.model`, then *S*), `SetObjectState`, `Emit (416,Unit#2,0,0,"Create",null,1,0,0,0,0,0) 76` (START
+   `"Create"`), `Emit (261,Unit#2) 8` (INIT_SLOTS), `ScheduleMetalExtraction`, `Emit (160,Unit#2) 8` (MAP_ADD),
+   `SendNewUnit`, `Emit (130,Unit#2) 8` (LOS_REVEAL), `Emit (194,Unit#2) 8` (CREATED); no MOVE_NEW (`mobile` 0) and
    no Height import (`motion` 0). `flags` becomes 0x30e40221: mode 1, bits 5, 9, 18, 21, 22, 23, 28 and 29 (bit 16
    was set and Height cleared it); `buildLeft` 1.0; `Player#0.unitCount` and `unitsCreated` become 2.
 4. **A death.** `tests/replay/units/console-units.txt`, tick 150, `UpdateUnitTail(Unit#251, 1)`. `Unit#251` is
@@ -918,8 +944,8 @@ lines, or the last value an earlier line gave).
    (`playerIndex` is 0); DIED (8), STOP (12), REMOVE_UNIT_SPEECH `[251]`, SQUAD (12), REMOVE_SHOTS (8), MAP_CLEAR
    (8), LOS_REMOVE (8, `mapFlags` 15). The credit of kill type 3: `Player#0.shareVision[1]` is 0, so `losses` and
    `commanderLosses` of `Player#1` become 1; the rank pass (`Player#1` active, type 2, rank 1): `GetGameType = 2`
-   twice, no player below, no change; SCORE_FLASH `[1,1]`. DETONATE (12, severity 100, `buildLeft` 0). No wreck
-   (*w* 0). `DeleteScript`, `FreeObjectState`, MOVE_DESTROY (8, then `o Unit#251.motion null`). `unitCount` 2 → 1.
+   twice, no player below, no change; SCORE_FLASH `[1,1]`. DETONATE (12, `selfDestruct` 1: `Emit (258,Unit#251,1) 12`; *v* 100 and `buildLeft` 0). No wreck
+   (*w* 0). `DeleteScript`, `FreeObjectState`, MOVE_DESTROY (8, then `m Unit#251.motion null`). `unitCount` 2 → 1.
    The commander rule (`commanderDeath` 1): POP_TO_GAME_LAYOUT `[1]`, KILL_UNITS (12). Writes: `script`, `state`
    null, `unitDefIndex` 0, `def` `UnitDef#0`, `flags` 0x80e44001, `Player#1.flags` 0.
 5. **Repair query.** `tests/replay/units/orders-air-repair.txt`, tick 852, `CanRepair(Unit#4, Unit#1)` is 0:
@@ -937,11 +963,21 @@ lines, or the last value an earlier line gave).
    `unit` `Unit#4`, `target` 0, `piece` −1, `mode` 2. `Unit#4` (`flags` 0x10e40020: alive, not a structure, no
    cargo) is carried by `Unit#2`, whose `cargo` is `Unit#4`. Imports: `network.SendAttach Unit#4 null -1 2`; the
    unit leaves its carrier's list (`Unit#2.cargo` takes `Unit#4.cargoNext`, null); `transportPiece` 255, `carrier`
-   and `cargoNext` 0, then PREPEND_BUCKET (8), after which the recording gives `o Unit#4.cargoNext Unit#2` (map's
+   and `cargoNext` 0, then PREPEND_BUCKET (8), after which the recording gives `m Unit#4.cargoNext Unit#2` (map's
    write, which stands); MOVE_MODE (12) with mode 2; no BE_CARRIED (no target); DESELECT_IF_INELIGIBLE `[4]`.
    Writes: `Unit#4.transportPiece` 255, `Unit#4.carrier` null, `Unit#2.cargo` null; outcome 1.
+8. **The units pass.** `tests/replay/units/orders-air-fights.txt`, tick 8, `UpdateAllUnits()`: `Player#0` and `Player#1`
+   are active, of type 1, with index 0 and 1; each holds one unit (`Unit#1` and `Unit#251`, both with a script and a
+   `motion`, both of players of type 1); the other players are inactive. `Game.f14353` becomes 0, and each head adds 1
+   (2 at the end, the value it read). For `Unit#1`, in order: `SchedPassDeliver 2`, `SchedPassDeliver 6`,
+   `UpdateUnitWeapons Unit#1`, `SchedPassDeliver 2`, `SchedPassDeliver 13`, `RunScripts CobScript#1 1`,
+   `SchedPassDeliver 2`, `GetMissionParams` (the body, which answers 1), `SchedPassDeliver 3`, `RunOrders Unit#1`,
+   `SchedPassDeliver 3`, `RunSecondaryOrders Unit#1`, `SchedPassDeliver 14`, `UpdateMotion Unit#1`, and
+   `SchedPassDeliver 2` before the tail, which this time runs one event through `Apply`: `c units.Apply (385,Unit#1) 8
+   = 1`, the SFX_OCCUPY that the motion step published to units. Then the same for `Unit#251`, starting with
+   the delivery that follows the tail of `Unit#1`. The network step is made only in a network game, which no recording holds.
 
-Not covered by any recording: `UpdateAllUnits` (K1), `KillUnit`, `FreeFactoryIndex`, `GetFactoriesInRadius`,
+Not covered by any recording: `UpdateAllUnits`'s network step (the units of a network game), `KillUnit`, `FreeFactoryIndex`, `GetFactoriesInRadius`,
 `UnitRefUnlink`; `Apply` of FINISH_CONSTRUCTION, BUILD_DECAY, REPAIR, SET_STANCE, SET_BUILD_STATE, SEND,
 CAPTURE, FORGET_ATTACKER, KILL_ALL and RELOAD_TYPE; the water damage, the selection reset, the self-repair and a
 result of 0 of `UpdateUnitBody`; the wind of `UpdateUnitHead`; `FindUnitType` and `FindUnitTypeId` with a name
@@ -961,5 +997,6 @@ example `Order#N.link.owner`).
 
 ## 8. Kit version
 
-The gate judges against `interfaces-v68` and `reference-traces-v55` (commit 906e69ae4, the kit's
-`MANIFEST.json`). The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2).
+The gate judges against `interfaces-v111` and `reference-traces-v65` (commit 1ece31c2f, the kit's
+`MANIFEST.json`). The units interface is version 7.2
+(`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2).
