@@ -18,10 +18,10 @@ units, its grants of resources as events to economy.
 | Slot | When the engine calls it |
 | --- | --- |
 | `Apply` | for each event of players' inbox: before each run below, at each phase boundary, and at once for a synchronous route or an event published outside the tick (`docs/schedule.md`, "Routes"; `data/routes.csv`) |
-| `UpdatePlayerHead` | in the players phase, for each player slot 0 to 9 in order |
-| `UpdatePlayerBody` | in the same player's turn, when its head returned 1, after the other subsystems' work of the turn (`docs/schedule.md`, the pass `players`) |
-| `UpdatePlayerTail` | in the same turn, when the body returned 1 or 2, after economy's settlement and the viewed player's radar passes |
-| `UpdatePlayersFinish` | once per tick, after the tenth player's turn |
+| `UpdatePlayerHead` | in the players phase, for each player slot 0 to 9 in order (inside `UpdatePlayers`, section 4) |
+| `UpdatePlayerBody` | in the same player's turn, when its head returned 1, after the other subsystems' work of the turn (inside `UpdatePlayers`, section 4) |
+| `UpdatePlayerTail` | in the same turn, when the body returned 1 or 2, after economy's settlement and the viewed player's radar passes (inside `UpdatePlayers`, section 4) |
+| `UpdatePlayersFinish` | once per tick, after the tenth player's turn (inside `UpdatePlayers`, section 4) |
 | `UpdatePlayers`, `UpdatePlayersOnStream` | the whole players pass: `UpdatePlayers` once a tick in the players phase (`docs/schedule.md`, the phase `players`), and `UpdatePlayersOnStream` with the load stream at the load of a match (`docs/schedule.md`, "The load") |
 | `DeactivateConditions` | when a unit command stops the conditions of the mission |
 | `RegionSize`, `Init` | once per match, at its load, before any event and before the first tick |
@@ -571,7 +571,7 @@ The imports, in order:
 2. The path events: the module zeroes its 28-byte event buffer, then `pathfinding.Poll(event, 28, points, 64)`
    with its 64-point waypoint buffer (not cleared) gives *n*. When *n*, as a signed 32-bit number, is below 20
    (the size of a `PathfindingEventHeader`), the path events end. Otherwise
-   `movement.ApplyPathEvent(event, min(n, 28), points)` (*n* compared unsigned), and this step repeats from the
+   `movement.ApplyPathEvent(event, min(n, 28), points)`, and this step repeats from the
    zeroing.
 3. For each player *p* from 0 to 9:
    1. Deliver 4; the head of *p*. When it gives 0, *p*'s turn ends here.
@@ -580,7 +580,7 @@ The imports, in order:
    3. The line of sight: when player *p*'s `unitsBegin` (read once, here) is not null, for each unit *u* of the
       unit table from `unitsBegin` while *u* is not past `unitsEnd` (read again before each unit), 280 bytes
       apart: when *u*'s unit flag 0x10000000 is set, deliver 11 and `los_radar.UpdateUnitLineOfSight(u)`. The
-      test is that flag alone (an empty slot has it clear).
+      test is that flag alone.
    4. When *p* equals `Game.playerIndex` (read here): deliver 11, `los_radar.RecordRadarUnits`.
    5. Deliver 4; the body of *p* with *stream*, giving *b*. When *b* is 0, *p*'s turn ends here.
    6. When *b* is 2: deliver 1, `economy.UpdatePlayerEconomy(p)`.
