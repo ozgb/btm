@@ -1,0 +1,10 @@
+#!/bin/sh
+# Builds module.wasm: link at the manifest's data base 622592 and table base 464, then the kit's fuel pass.
+set -e
+cd "$(dirname "$0")"
+cargo rustc --release --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.sh -C target-cpu=mvp -C target-feature=+sign-ext,+bulk-memory \
+ -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=622592 -C link-arg=--table-base=464 \
+ -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
+T=$(mktemp -d)
+cp target/wasm32-unknown-unknown/release/movement.wasm "$T/raw.wasm"
+python3 -I /data/tools/wasm_fuel.py "$T/raw.wasm" -o module.wasm
