@@ -90,8 +90,14 @@ is the `int` kind, sign-extended from its low 16 bits (ABI 7).
 | `services.SimFree` | `[linear] -> void` | freeing them |
 | `services.Emit` | `[linear, int] -> void` | every publish of section 4, "Effects" |
 
-The recordings carry `map.CanPlaceUnitFootprint` as `services.ScheduleMapCanPlaceUnitFootprint` and `Emit` as
-`services.SchedPublish 14 <size>` (ABI 9.3, "Routes in the recordings"; 14 is movement's outbox).
+The recordings carry `map.CanPlaceUnitFootprint` as `services.ScheduleMapCanPlaceUnitFootprint` (ABI 9.3, "Routes
+in the recordings"), and each `Emit` as `i services.Emit (<payload>) <size>`: the payload written as the value of its
+kind's payload struct, in field order, from the first `size` bytes (`docs/replay-format.md`, the `effect` row of the
+argument kinds' table, and "Event arguments"). The
+replay compares the payload byte for byte, so every field of section 4, "Effects", is judged. A block offset in a
+payload is written as the object's name (`(336,Unit#1,Order#3,128)`). A named object's `services.SimFree` carries the
+size of the record it frees (`services.SimFree AiSearchGoal#1 size 101`); a block allocated in the recording's window
+is freed by its `alloc#N` name.
 `units.UnitRefSetUnit` is in the entry because the engine slot `LoadTarget` uses it; the module imports it (ABI
 9.1: every listed import is imported) and never calls it.
 
@@ -181,8 +187,12 @@ position `posX`, `posY`, `posZ`.
 
 **Class words.** Word 0 of a goal and of a target says its class, and is what the recordings name an object by
 (`LiteGoal#1`, `ApproachRadius#2`: `docs/replay-format.md`, "Polymorphic objects") and what the engine slots read
-to know the class. The module writes each class's word when it builds the object. The kit does not give the value of
-any class word ("Kit gaps", section 7). The embedded `PathOrderAttach` has a class word of its own, which
+to know the class. The words are the class word table at the `load_data` base (ABI 7.1, "The class word table starts
+the `load_data` region"; `class_words` of `layout.json`): the module copies the table's entry for a class into word 0
+of each object of that class it builds, and learns an object's class by comparing its word 0 with the entries. The
+entries movement uses, by `class`: `AiSearchGoal`, `LiteGoal`, `PatrolGoal` and `PackedPosGoal` for the goals;
+`PathOrder`, `AirManeuverOrder`, `ApproachRadius`, `RingApproach` and `PointMarker` for the targets (each at `offset`
+0). The module never writes the table. The embedded `PathOrderAttach` has a class word of its own, which
 `units.UnitRefInit` writes.
 
 ### Read
@@ -492,7 +502,9 @@ slots are only called with an order whose `unit` is a unit, and the `ToUnit` slo
 ### Effects
 
 Each publish is `services.Emit(&payload, size)`. Every payload starts with `MovementEventHeader` (or map's or
-los_radar's header) whose `unit` is the unit's block offset.
+los_radar's header) whose `unit` is the unit's block offset, and the fields follow in the order the table lists them,
+every byte of the `size` written. The recordings write it as the kind, the unit and then the fields, a `Vec3` as its
+three words and a cell as its two: `(342,Unit#5,66402231,22347776,21576404,62,20,2)` is a CHANGE_CELL.
 
 | Kind | Payload, size | Fields |
 | --- | --- | --- |
@@ -562,85 +574,90 @@ los_radar's header) whose `unit` is the unit's block offset.
 
 From the kit's recordings. Each was recomputed from this spec's definitions.
 
-- **NEW, an aircraft**: `tests/replay/movement/orders-air-fights.txt`, call at tick 10 of `Apply` (line 134), kind
+- **NEW, an aircraft**: `tests/replay/movement/orders-air-fights.txt`, call at tick 10 of `Apply` (line 118), kind
   320 for `Unit#2` (an aircraft of player 0, type 1): `SimAlloc 47` then `SimAlloc 40`; `Unit#2.motion` becomes
   `UnitMotion#3`, whose `obj` is `LiteGoal#1`, `flags` 1, `movementClass` null; the goal's `pos` is the unit's
   (39321600, 65536, 19660800), `heading` −32768, `netDirtyFlags` 1. Outcome 1.
-- **NEW, a ground unit**: the same file, tick 10 (line 294), `Unit#252` of player 1: `SimAlloc 47`, `SimAlloc 101`,
-  an `AiSearchGoal#3` with `flags` 8, `count` 0, and the motion's `movementClass` `MovementClass#5`.
-- **A disc**: `orders-build-patrol.txt`, tick 150 of `NewApproachRadius`: order `Order#3`, whose unit has footprint
-  (2,2), x 45878325, y 19689825, radius 16: (45878325 − 1048576 + 524288) >> 20 = 43 and (19689825 − 1048576 +
-  524288) >> 20 = 18, so `pos` (43,18), `radiusSq` 1; `SimAlloc 20`, the result `ApproachRadius#1`.
-- **A ring** (Q2): the same file, tick 150 of `NewRingApproach`: `inner` 107, `outer` 47 give the fields `inner` 47,
-  `outer` 107, `innerSq` (47 / 16)² = 4, `outerSq` (107 / 16)² = 36.
-- **A footprint marker**: `orders-air-fights.txt`, tick 20 of `NewPointMarker`: `pos` (41,19), `size` (5,5), the
-  unit's footprint (2,2): `x1` 39, `x2` 46, `y1` 17, `y2` 24.
-- **A move target to a unit**: `orders-air.txt`, tick 4095 of `NewPathOrderToUnit`: `Order#2`, unit `Unit#1`, not an
-  aircraft: `SimAlloc 54`, `UnitRefInit PathOrderAttach#1 Unit#1 null`, then `flags` 1, `piece` −1,
+- **NEW, a ground unit**: the same file, tick 10 (line 296), `Unit#252` of player 1: `SimAlloc 47`, `SimAlloc 101`,
+  an `AiSearchGoal#3` with `flags` 8, `count` 0, `points` all zero, and the motion's `movementClass`
+  `MovementClass#5`.
+- **DESTROY**: `console-ilose.txt`, tick 30 of `Apply` (line 119), `Unit#1` with an AI search goal: `pathfinding.Cancel
+  AiSearchGoal#1`, `services.SimFree AiSearchGoal#1 size 101`, `services.SimFree UnitMotion#1 size 47`; `Unit#1.motion`
+  null. Outcome 1.
+- **LOAD**: `load-targets.txt`, tick 150 of `Apply` (line 52), kind 322 of size 48 for `Unit#1`, every word of the state 0,
+  `mode` 1, `flag` 0: the motion keeps the values NEW gave it, so the call writes nothing. Outcome 1.
+- **A disc**: `orders-build-patrol.txt`, tick 150 of `NewApproachRadius` (line 153): order `Order#3`, whose unit has
+  footprint (2,2), x 45878325, y 19689825, radius 16: (45878325 − 1048576 + 524288) >> 20 = 43 and (19689825 −
+  1048576 + 524288) >> 20 = 18, so `pos` (43,18), `radiusSq` 1; `SimAlloc 20`, the result `ApproachRadius#1`.
+- **A ring** (Q2): the same file, tick 150 of `NewRingApproach` (line 184): `inner` 107, `outer` 47 give the fields
+  `inner` 47, `outer` 107, `innerSq` (47 / 16)² = 4, `outerSq` (107 / 16)² = 36.
+- **A footprint marker**: `orders-air-fights.txt`, tick 20 of `NewPointMarker` (line 640): `pos` (41,19), `size`
+  (5,5), the unit's footprint (2,2): `x1` 39, `x2` 46, `y1` 17, `y2` 24.
+- **TargetType**: `save-midgame.txt`, tick 900 (line 138): `PointMarker#2` gives 6.
+- **A move target to a unit**: `orders-air.txt`, tick 4095 of `NewPathOrderToUnit` (line 758): `Order#2`, unit
+  `Unit#1`, not an aircraft: `SimAlloc 54`, `UnitRefInit PathOrderAttach#1 Unit#1 null`, then `flags` 1, `piece` −1,
   `followOffset` 0, `unit` `Unit#3` (the order's), `pos` that unit's (51887393, 3014656, 25678911).
-- **At an angle** (Q3): `orders-air-repair.txt`, tick 670 of `NewPathOrderToUnitAtAngle`, `angle` 1: `flags` 5,
-  `piece` 1.
-- **SET_TARGET on an AI search goal**: `orders-air-fights.txt`, tick 20 of `Apply` (line 651): `Unit#1` at cell
+- **At an angle** (Q3): `orders-air-repair.txt`, tick 670 of `NewPathOrderToUnitAtAngle` (line 255), `angle` 1:
+  `flags` 5, `piece` 1.
+- **SET_TARGET on an AI search goal**: `orders-air-fights.txt`, tick 20 of `Apply` (line 658): `Unit#1` at cell
   (34,14), position (36700160, ·, 15728640), its goal with no points and `count` 0, its first order's `flags_42`
   1062153 (no 0x800000), target `PointMarker#1` (39, 46, 17, 24, footprint (2,2)). `Cancel AiSearchGoal#1`; no old
   target, so no report. Pos gives *x* = (2 + 42 × 2) << 19 = 45088768, *z* = (2 + 24 × 2) << 19 = 26214400, so
-  `count` 2 and the points (560,240), (688,400); `active`, `flag_1` and `flag_3` set (`flags` 11); then
-  `Submit (Unit#1,60,3,(0,0),0,0,39,46,17,24,AiSearchGoal#1,PointMarker#1,0,(0,0))`. (The recording carries no
-  `w` line for `points`; the next call's `r AiSearchGoal#1.points` holds them: "Gaps in the kit".)
-- **Ground steering on that route**: the same file, tick 20 of `UpdateMotion` (line 666), `Unit#1` heading 0,
-  speed 0, `turnrate` 1044, `acceleration` 9830, `maxvelocity` 78643: the unit turns by −1044 (TURN, 12 bytes;
-  units writes `heading` −1044), accelerates to 9830 (under the cap 78643), and `velocity` becomes Step(−1044,
-  9830): S(−1044, 9830) uses entry 504, −803, and (−803 × 9830 + 4096) >> 13 = −964, so `velocityX` 964 and
-  `velocityZ` −9783. The unit stays in its cell: MOVE (20). The rate becomes 1 from 0: START_SCRIPT StartMoving,
-  START_SCRIPT MoveRate1, MOVE_RATE (12 bytes each), then SFX_OCCUPY (8). `lastMoveTick` 20.
-- **Flying, with a cell change**: `orders-air.txt`, tick 4091 of `UpdateMotion` (line 469), `Unit#5` with
+  `count` 2 and the points (560,240), (688,400) (`points` `x:3002f000b0029001` then zeros); `active`, `flag_1` and
+  `flag_3` set (`flags` 11); then `Submit (Unit#1,60,3,(0,0),0,0,39,46,17,24,AiSearchGoal#1,PointMarker#1,0,(0,0))`.
+- **Ground steering on that route**: the same file, tick 20 of `UpdateMotion` (line 674), `Unit#1` heading 0,
+  speed 0, `pitch` 0, `turnrate` 1044, `acceleration` 9830, `maxvelocity` 78643: the unit turns by −1044
+  (`services.Emit (337,Unit#1,-1044) 12`; units' handler writes `heading` −1044), accelerates to 9830 (under the cap
+  78643), and `velocity` becomes Step(−1044, 9830): S(−1044, 9830) uses entry 504, −803, and (−803 × 9830 + 4096) >>
+  13 = −964, so `velocityX` 964 and `velocityZ` −9783. The unit stays in its cell: `(340,Unit#1,36701124,65536,15718857)`.
+  The rate becomes 1 from 0: `(347,Unit#1,0)` (StartMoving), `(347,Unit#1,2)` (MoveRate1), `(343,Unit#1,1)`, then
+  `(346,Unit#1)`. `lastMoveTick` 20.
+- **Flying, with a cell change**: `orders-air.txt`, tick 4091 of `UpdateMotion` (line 476), `Unit#5` with
   `LiteGoal#3` (`pos` (43530660, 22347776, 65093149), `vel` 0, `heading` 27720), the unit at (66662745, 22347776,
   21084818) heading 27720, `velocity` (−258360, 0, 488660), `speed` 552755, `p2` (−98618, −49661, 98627),
   `acceleration` 22937, `maxvelocity` 655360, `brakerate` 393216. The drag scale is 0x10000 − 2293 = 63243; *s*
   8.1392… > *m* 6.0, so the cap applies; the heading wants no turn (no TURN); *κ* −0.03037…, the correction
   steps −0.16223… and 0.31012…, so `velocityX` −260514, `velocityZ` 491586, `speed` 556349, then `p2` (−95841,
-  −47178, 96621) and TILT (16). The new position is in cell (62,20): `CanPlaceUnitFootprint UnitDef#51 5 (62,20) 2 =
-  1`, then REMOVE_UNIT (8), CHANGE_CELL (32), ADD_UNIT (8), MOVED (12), UPDATE_UNIT (8); the rate stays 2; SFX_OCCUPY
-  (8). `lastMoveTick` 4091.
-- **Carried**: `units-transport.txt`, `Unit#1` carried by `Unit#3`, `transportPiece` 255: `GetPiecePosition Unit#3
-  -1`, SET_POSITION (24), `GetPieceAngles Unit#3 -1 = (19,32865,0)`, ANGLES (20), MOVED (12), SFX_OCCUPY (8).
-- **SET_ALTITUDE** (Q1): `orders-air-fights.txt`, tick 30 of `Apply` (line 1048): `PathOrder#1` with `flags` 32 and
-  `pos` (41943040, 65536, 22282240), value 35: two `GetGroundHeight pos=(41943040,22282240) = 1` (1 is above the
-  water line 0), `altitude` 35, `flags` 40, `posY` (1 + 35) << 16 = 2359296.
-- **SET_APPROACH_RADIUS**: `orders-air.txt`, tick 4095: `PathOrder#4` `flags` 9 becomes 25, `approachRadius` 48.
-- **DESTROY_TARGET**: `orders-air-repair.txt`, tick 685: `UnitRefUnlink PathOrder#2.ref`, then `SimFree`.
-- **SET_TARGET 0 on a lite goal**: `orders-air-repair.txt`, tick 670: ORDER_FLAGS (16) on the old target, `target`
-  null.
-- **UnitTarget**: `orders-air-fights.txt`, tick 15: `Unit#1`'s goal has no target: null.
+  −47178, 96621) and `(338,Unit#5,-2501,0)`. The new position (66402231, 22347776, 21576404) is in cell (62,20):
+  `CanPlaceUnitFootprint UnitDef#51 5 (62,20) 2 = 1`, then `(161,Unit#5)`,
+  `(342,Unit#5,66402231,22347776,21576404,62,20,2)`, `(160,Unit#5)`, `(341,Unit#5,1)`, `(128,Unit#5)`; the rate stays
+  2; `(346,Unit#5)`. `lastMoveTick` 4091.
+- **Carried**: `units-transport.txt`, tick 4408 (line 3), `Unit#1` carried by `Unit#3`, `transportPiece` 255:
+  `GetPiecePosition Unit#3 -1 = (41945692,107263,37833406)`, `(344,Unit#1,41945692,107263,37833406,0)`,
+  `GetPieceAngles Unit#3 -1 = (19,32865,0)`, `(339,Unit#1,19,32865,0)` (the heading zero-extended), `(341,Unit#1,0)`,
+  `(346,Unit#1)`.
+- **SET_FLIGHT_MODE**: `orders-air-fights.txt`, tick 30 of `Apply` (line 1021), `Unit#5` from `mode` 1 to 2:
+  `(345,Unit#5,1,1)`, then `flags` 2.
+- **SET_ALTITUDE** (Q1): the same file, tick 30 of `Apply` (line 1055): `PathOrder#1` with `flags` 32 and `pos`
+  (41943040, 65536, 22282240), value 35: two `GetGroundHeight pos=(41943040,22282240) = 1` (1 is above the water
+  line 0), `altitude` 35, `flags` 40, `posY` (1 + 35) << 16 = 2359296.
+- **SET_APPROACH_RADIUS**: `orders-air.txt`, tick 4095 (line 822): `PathOrder#4` `flags` 9 becomes 25,
+  `approachRadius` 48.
+- **DESTROY_TARGET**: `orders-air-repair.txt`, tick 670 (line 308): `UnitRefUnlink PathOrder#1.ref`, then
+  `services.SimFree PathOrder#1 size 54`.
+- **SET_TARGET 0 on a lite goal**: the same file, tick 670 (line 300): `(336,Unit#4,Order#2,128)` (ORDER_FLAGS 0x80
+  for the old target, whose order's unit is `Unit#4`), `target` null.
+- **UnitTarget**: `orders-air-fights.txt`, tick 15 (line 525): `Unit#1`'s goal has no target: null.
 
-No recording covers: DESTROY, LOAD, SET_SPEED, SET_HEADING, a refused event (outcome 0), SET_ALTITUDE on an air
-maneuver target or on a target of another kind, NEW for a player of type 3 (patrol and packed position goals) and
-everything those goals do, a move target's follow offset (flags 0x2), an air maneuver target, `ApplyPathEvent`,
-`HasNetState`, `TargetType`, `NewPathOrderToUnitAt` and `NewAirManeuverOrder`.
+No recording covers: SET_SPEED, SET_HEADING, a refused event (outcome 0), SET_ALTITUDE on an air maneuver target or on
+a target of another kind, SET_FLIGHT_MODE to mode 1, NEW for a player of type 3 (patrol and packed position goals) and
+everything those goals do, DESTROY of a lite goal, a move target's follow offset (flags 0x2), an air maneuver target,
+`ApplyPathEvent`, `HasNetState`, `NewPathOrderToUnitAt` and `NewAirManeuverOrder`.
 
 ### Gaps in the kit
 
-- **Class words.** The kit names the objects of the recordings by their class (`docs/replay-format.md`,
-  "Polymorphic objects") and the engine slots read the class of a goal or target from its first word, but no file of
-  the kit gives the value a module writes there for each class. A module built from this spec can't make an object
-  the replay or an engine slot recognises until the kit gives those values.
 - **A blocked entry.** The entry is `blocked`, with no budgets (ABI 4.2); the gate's recordings route judges a module
   without them (ABI section 15).
-- **Payloads.** The recordings carry each publish as `services.SchedPublish 14 <size>`, without its fields, so the
-  gate compares an effect by its size and by what its subscribers write (the `o` lines after it), not by its
-  payload.
-- **SET_TARGET's points.** An AI search goal's new two-point route is not written as a `w` line in the `Apply` that
-  makes it; the following call's `r` line restores it.
 - **An unset position.** When Reached asks a followed move target whose unit is gone or off the map, the reference
   compares with a position it never set. No recording reaches it; this spec answers no (ozgb/btm#25).
-- **`Unit.pitch`.** The recordings carry no `pitch` line for the units they move, so the cap's slope index is 0 in
-  every recorded call.
+- **`Unit.pitch`.** The recordings carry `pitch` from −3563 to 3356, so the slope index of the cap is −2 to 1 in
+  every recorded call; the table's entries for −5 to −3 and 2 to 5 are judged by nothing.
 - **The flying roundings.** No recording separates the float and double steps of section 5 (Q8 included): a module
-  that rounds them otherwise still replays the six recordings equal. Only scenarios, or a kit vector, would judge them.
+  that rounds them otherwise still replays the recordings equal. Only scenarios, or a kit vector, would judge them.
 - **New objects in the recordings.** Which fields a recording lists as `w` lines for a newly made object follows the
   recorder's rules (`docs/replay-format.md`), not this spec: a name reused after a `SimFree` lists fields that are 0.
 
 ## 8. Kit version
 
-Kit `interfaces-v68` and `reference-traces-v55`, the versions the gate judges against. Interface `movement` 5.0.
+Kit `interfaces-v110` and `reference-traces-v65`, the versions the gate judges against. Interface `movement` 5.0.
 The imports are against `units` 7, `map` 9, `scripts` 3, `pathfinding` 4 and `services` 4.
