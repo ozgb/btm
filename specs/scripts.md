@@ -909,9 +909,10 @@ of value 5 is recorded), and every opcode whose effect no recorded thread produc
 
 ## 8. Kit version
 
-Kit `interfaces-v102` and `reference-traces-v64`, the versions the gate judges against. Interface `scripts` 3.0.
+Kit `interfaces-v103` and `reference-traces-v65`, the versions the gate judges against. Interface `scripts` 3.0.
 For this subsystem they hold what `interfaces-v101` and `reference-traces-v63` hold: the headers, the manifest
-entry, the ABI and the recordings of `scripts` are unchanged between them.
+entry, the layout, the schema, the ABI's rules for scripts and the recordings of `scripts` are unchanged between them
+(v103 adds a view region above the load data in the memory, which this module does not touch).
 The imports are against `map` 9, `los_radar` 5 and `services` 4.6.
 
 The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the
