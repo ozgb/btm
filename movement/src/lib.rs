@@ -296,8 +296,15 @@ fn valid_unit(o: u32) -> bool {
     o >= first && o < end && (o - first) % UNIT_SIZE == 0
 }
 
+/// SimAlloc, with the record zeroed (a recycled block may hold the bytes of the record freed before).
+fn alloc_zeroed(size: i32) -> u32 {
+    let p = unsafe { sim_alloc(size) };
+    unsafe { core::ptr::write_bytes(p as *mut u8, 0, size as usize) };
+    p
+}
+
 fn seed_target(size: i32, class: u32, order: u32) -> u32 {
-    let t = unsafe { sim_alloc(size) };
+    let t = alloc_zeroed(size);
     w32(t, cw(class) as i32);
     w32(t + T_SOURCE, order as i32);
     t
@@ -1122,6 +1129,7 @@ fn destroy_target(t: u32) {
     if target_kind(t) == 2 {
         unsafe { unit_ref_unlink(t + PO_REF) };
     }
+    unsafe { core::ptr::write_bytes(t as *mut u8, 0, target_size(target_kind(t)) as usize) };
     unsafe { sim_free(t) };
 }
 
@@ -1187,7 +1195,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     match kind {
         320 => {
             let d = udef(u);
-            let motion = unsafe { sim_alloc(47) };
+            let motion = alloc_zeroed(47);
             let player = rref(u + U_PLAYER);
             let air = ru32(d + D_FLAGS1) & (1 << 11) != 0;
             let (size, class) = if r32(player) != 0 && r8(player + 115) == 3 {
@@ -1201,7 +1209,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             } else {
                 (101, CW_AI)
             };
-            let goal = unsafe { sim_alloc(size) };
+            let goal = alloc_zeroed(size);
             w32(u + U_MOTION, off(motion) as i32);
             w32(motion + M_OBJ, off(goal) as i32);
             w32(motion + M_CLASS, r32(d + D_MCLASS));
