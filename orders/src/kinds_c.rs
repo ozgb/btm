@@ -372,8 +372,8 @@ pub fn k_vtol_landing(r: &Run) -> u32 {
             }
         }
         1 => {
-            let inner = landing_pad_search(r, h, -1);
-            let p = landing_pad_search(r, h, inner);
+            let inner = landing_pad_search(h, -1);
+            let p = landing_pad_search(h, inner);
             if p != -1 {
                 set_state(o, 2);
                 2
@@ -395,7 +395,7 @@ pub fn k_vtol_landing(r: &Run) -> u32 {
             1
         }
         3 => {
-            let p = landing_pad_search(r, h, -1);
+            let p = landing_pad_search(h, -1);
             set_ticks(o, p);
             if p == -1 {
                 speech(u, 7, 16);
@@ -412,7 +412,7 @@ pub fn k_vtol_landing(r: &Run) -> u32 {
             if has(c, 0x20) {
                 return 1;
             }
-            let p = landing_pad_search(r, h, otick(o));
+            let p = landing_pad_search(h, otick(o));
             set_ticks(o, p);
             if p == -1 {
                 speech(u, 7, 14);
@@ -522,7 +522,7 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
                 return 8;
             }
             speech(u, 9, 30);
-            add_order(t, 19, 1, u, None, 0, 0);
+            add_order(t, kid(19), 1, u, None, 0, 0);
             start_building_script(r, build_heading(u, upos_of(t)));
             dirty_mark(u);
             1

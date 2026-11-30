@@ -67,7 +67,7 @@ pub fn k_mobile_build(r: &Run) -> u32 {
             }
             speech(u, 9, 30);
             dirty_mark(u);
-            add_order(n, 19, 1, u, None, 0, 0);
+            add_order(n, kid(19), 1, u, None, 0, 0);
             start_building_script(r, build_heading(u, pos3(n + U_POS)));
             1
         }
@@ -469,6 +469,13 @@ static mut PICK: Pick = Pick { pos: [0; 3], e_cell: 0, m_cell: 0, e_rec: [0; 3],
 
 /// The reclaim pick (U.pos, rad): the energy and the metal it found, each a point and an amount.
 pub fn reclaim_pick(u: u32, rad: i32) -> Option<(Option<(V3, f32)>, Option<(V3, f32)>)> {
+    let out = reclaim_pick_run(u, rad);
+    // Statics are byte-identical between calls (ABI 12).
+    unsafe { core::ptr::write_bytes(core::ptr::addr_of_mut!(PICK), 0, 1) };
+    out
+}
+
+fn reclaim_pick_run(u: u32, rad: i32) -> Option<(Option<(V3, f32)>, Option<(V3, f32)>)> {
     use core::ptr::{addr_of_mut, read_volatile, write_volatile};
     let p = addr_of_mut!(PICK);
     unsafe {

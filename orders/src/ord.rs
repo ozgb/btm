@@ -253,11 +253,6 @@ pub fn allied(p: u32, idx: u32) -> bool {
 pub fn player_index(p: u32) -> u32 {
     r8(p + P_INDEX)
 }
-#[inline(always)]
-pub fn alloc_u16_of(u: u32) -> u32 {
-    r16(u + U_DEF_INDEX)
-}
-
 /// Whether a type set at block offset `s` contains type number t (unbounded read).
 pub fn set_contains(s: u32, t: u32) -> bool {
     let a = base().wrapping_add(s).wrapping_add(4 * (t >> 5));
@@ -871,7 +866,7 @@ pub fn pad_diversion(r: &Run) -> bool {
 }
 
 /// The landing pad search (H, p): the slot found, or -1.
-pub fn landing_pad_search(r: &Run, h: u32, p: i32) -> i32 {
+pub fn landing_pad_search(h: u32, p: i32) -> i32 {
     if p != -1 && unsafe { is_pad_slot_free(h, p) } != 0 {
         return p;
     }
@@ -887,7 +882,6 @@ pub fn landing_pad_search(r: &Run, h: u32, p: i32) -> i32 {
         );
     }
     let q = unsafe { core::ptr::read_volatile(&q) };
-    let _ = r;
     let mut i = 0;
     while i < 4 {
         if q[i] != -1 && unsafe { is_pad_slot_free(h, q[i]) } != 0 {

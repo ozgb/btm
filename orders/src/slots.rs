@@ -373,7 +373,7 @@ pub fn expand_group_command(cmd: u32, size: u32) -> u32 {
                 let d = unit_def(u);
                 let f1 = def_flags1(d);
                 if has(f1, 0x40) {
-                    let k = if has(f1, 0x800) { 54 } else { 25 };
+                    let k = if has(f1, 0x800) { kid(54) } else { kid(25) };
                     let (hp, pp) = if has_pos { (true, pos) } else { (false, [0, 0, 0]) };
                     command(u, k, queue, 0, hp, pp, p0, p1);
                     count += 1;
