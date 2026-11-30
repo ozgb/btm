@@ -648,7 +648,7 @@ second arguments.
 | 5, 6 | `u.bit0`, `u.bit1` |
 | 7 | the piece position of piece *a*: (`v.x & 0xffff0000`) + (`v.z >> 16`), *v* being its world position |
 | 8 | that position's y |
-| 9, 10, 11 | the unit at index `a & 0xffff` of the unit table, when it is alive (bit 28 of its `flags`): 9, (`pos.z >> 16`) + (`pos.x & 0xffff0000`); 10, `pos.y`; 11, `def.modelMaxY`. Otherwise these give 0. |
+| 9, 10, 11 | the unit at index `a & 0xffff` of the unit table (index 0 is no unit; `Game.poolCount` is not tested), when it is alive (bit 28 of its `flags`): 9, (`pos.z >> 16`) + (`pos.x & 0xffff0000`); 10, `pos.y`; 11, `def.modelMaxY`. Otherwise these give 0. |
 | 12 | *a*'s two halves *hi* = `a & 0xffff0000` and *lo* = `a << 16`, *lo* negative adding 0x10000 to *hi*: the angle of the vector (*hi*, *lo*) minus `u.heading`, as an unsigned 16-bit value |
 | 13 | the same *hi* and *lo*: `bx_ftol(hypot(hi, lo))` (section 5) |
 | 14 | the angle of the vector (*a*, *b*), as an unsigned 16-bit value |
@@ -690,11 +690,11 @@ which the engine records as the same effect, so the replay compares the outbox a
 the import's name (ABI 7.2 and 9.3), and the effect's kind and fields, as the tables of section 2 give
 them, are what the receiving modules act on.
 
-**The attach operation** of an id, a piece *a* and a mode *b*: the unit whose `id` is the 16-bit *id*,
-when it exists, is alive (bit 28 of `flags`) and has no carrier or this unit as its carrier:
+**The attach operation** of an id, a piece *a* and a mode *b*: the unit at index *id* (taken as a 16-bit
+value) of the unit table, index 0 being no unit and `Game.poolCount` not tested, when it is alive (bit 28 of `flags`) and has no carrier or this unit as its carrier:
 ATTACH_TO_PIECE is published with it, the target this unit, piece *a*, mode *b*.
 
-**The drop operation** of an id: the unit whose `id` is the 16-bit *id*, when it exists, is alive and
+**The drop operation** of an id: the unit at index *id* (a 16-bit value) of the unit table, as in the attach operation, when it is alive and
 this unit is its carrier: when `map.CanPlaceUnitFootprint` with the address of the unit's `def` (a `block` argument: `g_blockBase` plus the offset the unit's `def` holds), the
 unit's `id` as a 16-bit value, the address of a copy of the unit's `cell` (a `Point16`, two 16-bit values) in
 the module's own memory and the flags 1 returns a value that is not 0, ATTACH_TO_PIECE is published with it,
