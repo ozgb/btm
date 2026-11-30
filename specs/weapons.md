@@ -1149,5 +1149,5 @@ Questions the kit leaves open, which this spec does not answer:
 
 ## 8. Kit version
 
-Kit `interfaces-v99` and `reference-traces-v63`, the versions the gate judges against. Interface
+Kit `interfaces-v102` and `reference-traces-v64`, the versions the gate judges against. Interface
 `weapons` 4.0.
