@@ -135,3 +135,13 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
 - DETONATE 258 now passes the event record `ev` to `SendProjectileDetonated` (`detonate_as`), not a stack address.
 - The area radius squared uses `wrapping_mul`, so it does not depend on the overflow-checks profile.
 - Chain depth comment/notes corrected: 300 levels is the contract, not a guarantee for noExplode chains.
+
+## Spec change: event detonation argument and aim heading
+
+- Merged the new `spec-weapons-1338` commit. An AREA_DAMAGE or DETONATE event now passes 0 (not the event record) as the
+  second `SendProjectileDetonated` argument; a `lineOfSight` aim heading is `heading` minus `u.heading` (code already did).
+  This supersedes the earlier "passes the event record" note and the review's risks 2 and 3.
+- Review risk 1 fixed: the interceptor chase test in `collision` wraps each difference to 32 bits and squares
+  `areaOfEffect` as a signed 32-bit product, like the sweep.
+- Verdict of this build (req1): `equal` on all 10 recordings (module 69052 bytes).
+- Left as is: the table anchor and `g_extTdf` (needed by the manifest), and the raw frame array (nits 5, 6).

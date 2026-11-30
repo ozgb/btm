@@ -1489,11 +1489,11 @@ fn collision(p: u32) {
     let inter = r32(p + P_INTERCEPT);
     if inter != 0 {
         let q = lin(inter) + P_POS;
-        let s = sq_hi64(r32(p + P_POS) as i64 - r32(q) as i64)
-            .wrapping_add(sq_hi64(r32(p + P_POS + 4) as i64 - r32(q + 4) as i64))
-            .wrapping_add(sq_hi64(r32(p + P_POS + 8) as i64 - r32(q + 8) as i64));
+        let s = sq_hi64(r32(p + P_POS).wrapping_sub(r32(q)) as i64)
+            .wrapping_add(sq_hi64(r32(p + P_POS + 4).wrapping_sub(r32(q + 4)) as i64))
+            .wrapping_add(sq_hi64(r32(p + P_POS + 8).wrapping_sub(r32(q + 8)) as i64));
         let aoe = r16u(wd + W_AOE);
-        if s < aoe * aoe {
+        if s < (aoe as i32).wrapping_mul(aoe as i32) {
             detonate(p, 0);
         }
     }
@@ -2810,7 +2810,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 w32(p + P_TYPE, boff(wd));
                 wr3(p + P_POS, &rd3(u + U_POS));
                 w8(p + P_OWNER, r8(u + U_PLAYER_INDEX));
-                detonate_as(p, 0, ev);
+                detonate_as(p, 0, 0);
             }
             1
         }
@@ -2879,7 +2879,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 return 0;
             }
             let wd = weapons_base() + widx as u32 * W_SIZE;
-            area_damage(wd, &rd3(ev + 12), 0, 0, ev);
+            area_damage(wd, &rd3(ev + 12), 0, 0, 0);
             1
         }
         266 => {
