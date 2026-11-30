@@ -603,7 +603,7 @@ and pitch sign-extended, heading zero-extended):
 
 | *h* | Imports | Smoke |
 | --- | --- | --- |
-| ≤ `seaLevel` | *Q* with `flags` gaining 4 (`FEATURES_SINK`) unless *d*.`flags1` has 0x1000000, placed by `features.Place(&Q)` | when *smoke* and `Place` gave 0 |
+| ≤ `seaLevel` | *Q* with `flags` gaining 4 (`FEATURES_SINK`) unless *d*.`flags1` has 0x1000000, placed by `features.Place` with *Q*'s address | when *smoke* and `Place` gave 0 |
 | > `seaLevel` | PLACE(*Q*) | when *smoke* |
 
 `features.Place` is a synchronous call into features: the module writes *Q* (a `FeaturesPlace`, 48 bytes) into its own
@@ -712,7 +712,7 @@ player):
 
 1. *last* = *Pl*.`unitsEnd`, read once. For each record *u* from *Pl*.`unitsBegin` to *last*, both included, one
    record after the other (each 280 bytes, 0x118), taking only those whose `unitDefIndex` is not 0 when the record
-   is reached (the earlier units' steps may have changed a later record), in this order:
+   is reached, in this order:
    1. `services.SchedPassDeliver(2)`; UpdateUnitHead(*u*).
    2. When *u*.`player`.`active` ≠ 0 and *u*.`player`.`type` is 1 or 2: `SchedPassDeliver(6)`, then
       `weapons.UpdateUnitWeapons(u)`.
@@ -724,8 +724,7 @@ player):
 2. When `Game.netGameFlags` has bit 0, *Pl*.`active` ≠ 0 and *Pl*.`type` is 1 or 2: *Pl*.`syncTick` becomes
    `Game.ticks`, then `network.SendUnitStates(Pl)`.
 
-The arguments of the imports are block offsets (a unit, a script) and the integers above; `RunScripts` takes the
-unit's `script` (a block offset) and 1. Each `SchedPassDeliver(m)` runs the events queued for the scheduler module
+`RunScripts` takes the unit's `script` (a block offset) and 1. Each `SchedPassDeliver(m)` runs the events queued for the scheduler module
 *m* (the ids of `docs/module-abi.md`, the table of the imports: units 2, orders 3, weapons 6, scripts 13, movement
 14), and returns when its inbox is empty. For `SchedPassDeliver(2)` that is units' own inbox: each queued event goes
 through this module's `Apply` (section 4, `Apply`) before the call returns, in the order they were published, as
@@ -974,8 +973,8 @@ lines, or the last value an earlier line gave).
    `SchedPassDeliver 2`, `GetMissionParams` (the body, which answers 1), `SchedPassDeliver 3`, `RunOrders Unit#1`,
    `SchedPassDeliver 3`, `RunSecondaryOrders Unit#1`, `SchedPassDeliver 14`, `UpdateMotion Unit#1`, and
    `SchedPassDeliver 2` before the tail, which this time runs one event through `Apply`: `c units.Apply (385,Unit#1) 8
-   = 1`, the SFX_OCCUPY that the motion step published to units. Then the same for `Unit#251`, starting with
-   the delivery that follows the tail of `Unit#1`. The network step is made only in a network game, which no recording holds.
+   = 1` (SFX_OCCUPY). `Unit#251` then repeats the same sequence, its first delivery following the one before the tail of
+   `Unit#1` in the recording. The network step is made only in a network game, which no recording holds.
 
 Not covered by any recording: `UpdateAllUnits`'s network step (the units of a network game), `KillUnit`, `FreeFactoryIndex`, `GetFactoriesInRadius`,
 `UnitRefUnlink`; `Apply` of FINISH_CONSTRUCTION, BUILD_DECAY, REPAIR, SET_STANCE, SET_BUILD_STATE, SEND,
