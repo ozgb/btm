@@ -35,6 +35,9 @@ sends nothing (a frame is a `FrameBegin` and a `FrameEnd`).
    module as of the commit "Build queue orders ..."), req7 (an empty `presentation` file), req8 (`tier` and a line feed):
    the same error. A module with nothing in it gets it too, so I take it for a fault of the gate and not of the module.
 
+3. Second session, after the host fix was announced: req1 (`all`) and req2 (`tier`), the unchanged module: the same
+   `error`, reason `unknown`, after about two minutes.
+
 No scope has been judged, so there is no verdict of `equal` or of a difference on `sound`.
 
 ## What the local replay shows
