@@ -103,7 +103,7 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
 ## Fourth review: answers
 
 - 1 fixed: `area_damage` is iterative. The levels of nested interceptor sweeps live in a static `FRAME` array (304
-  levels of 10 words; every level detonates a distinct live projectile, so the 300-entry table bounds the depth),
+  levels of 10 words; a chain of up to 300 levels is the contract; a noExplode interceptor could chain deeper, which is out of contract, and the extra level takes the plain hit branch),
   each frame zeroed when popped, so the statics are unchanged after a tick. `detonate` is split into `detonate_pre`
   (up to the area damage, which it returns) and the loop runs it, keeping the depth-first order of events and
   `SendProjectileDetonated` calls. The old `DEPTH` static and the cap of 12 are gone; the stack no longer grows with depth.
@@ -128,3 +128,10 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
   (detonations disabled) to locate the cause; req4 `equal` on all 10 recordings.
 - Unclear: step 7's wording ("when a feature remains and its height plus low is above y: ... A surviving feature
   detonates") reads as if a feature below that height still survives; the recording says it does not.
+
+## Fifth review and spec merge (interfaces-v102)
+
+- Merged `spec-weapons-1338`. The step 7 feature rule (a feature not above the cell is dropped) was already what the code does; the spec now says it.
+- DETONATE 258 now passes the event record `ev` to `SendProjectileDetonated` (`detonate_as`), not a stack address.
+- The area radius squared uses `wrapping_mul`, so it does not depend on the overflow-checks profile.
+- Chain depth comment/notes corrected: 300 levels is the contract, not a guarantee for noExplode chains.

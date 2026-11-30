@@ -1175,8 +1175,13 @@ fn weapon_index(wd: u32) -> i32 {
 }
 
 fn detonate(p: u32, hit: u32) {
+    detonate_as(p, hit, p);
+}
+
+/// `detonate` with `proj` as the record the area damage announces (an event's record for events).
+fn detonate_as(p: u32, hit: u32, proj: u32) {
     if let Some((wd, pos, owner, att)) = detonate_pre(p, hit) {
-        area_damage(wd, &pos, owner, att, p);
+        area_damage(wd, &pos, owner, att, proj);
     }
 }
 
@@ -1243,7 +1248,7 @@ fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
 /// One level of an interceptor sweep: the weapon, its centre, the attacker, the damage totals, the
 /// next projectile index, the count, the projectile being detonated and the one whose announcement is due.
 const FRAME_WORDS: usize = 11;
-/// Every level detonates a distinct live projectile of the table, so 300 levels are the most.
+/// Room for every chain of up to 300 levels (the contract); a `noExplode` chain can be deeper, and is cut here.
 const FRAMES: usize = 304;
 static mut FRAME: [u32; FRAMES * FRAME_WORDS] = [0; FRAMES * FRAME_WORDS];
 
@@ -1287,7 +1292,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
             f[9] = 0;
         }
         let c = [f[1] as i32, f[2] as i32, f[3] as i32];
-        let r2 = (r16u(wd + W_AOE) * r16u(wd + W_AOE)) as i32;
+        let r2 = r16u(wd + W_AOE).wrapping_mul(r16u(wd + W_AOE));
         while f[7] < f[8] {
             let q = proj_at(f[7] as i32);
             f[7] += 1;
@@ -2805,7 +2810,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 w32(p + P_TYPE, boff(wd));
                 wr3(p + P_POS, &rd3(u + U_POS));
                 w8(p + P_OWNER, r8(u + U_PLAYER_INDEX));
-                detonate(p, 0);
+                detonate_as(p, 0, ev);
             }
             1
         }
