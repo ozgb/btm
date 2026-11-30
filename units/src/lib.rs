@@ -1383,6 +1383,10 @@ unsafe fn kill(u: u32, k: u32) {
 
 // ---------------------------------------------------------------- the references
 
+unsafe fn mem_ok(a: u32, len: u32) -> bool {
+    a != 0 && (a as u64) + (len as u64) <= (core::arch::wasm32::memory_size(0) as u64) * 65536
+}
+
 unsafe fn ref_unlink(r: u32) {
     let o = r32(r + 4);
     if o != 0 {
@@ -1394,7 +1398,7 @@ unsafe fn ref_unlink(r: u32) {
         } else {
             let mut x = r32(oa + U_HEAD);
             let mut n = 0;
-            while x != 0 && n < 100000 {
+            while x != 0 && n < 4000000 && mem_ok(ad(x), 12) {
                 let xa = ad(x);
                 if r32(xa + 8) == ro {
                     w32(xa + 8, next);
@@ -1607,6 +1611,9 @@ pub unsafe extern "C" fn CreateFactoryIndex(player: u32) {
     let sg = sim() + 48180;
     if r32(sg) == 0 {
         let i = svc_sim_alloc(240);
+        if i == 0 {
+            return;
+        }
         w32(sg, of(i));
     }
     let e = fi_entry(player);
@@ -1670,6 +1677,9 @@ unsafe fn fi_push(e: u32, v: u32) {
             2 * n
         };
         let ns = svc_sim_alloc((4 * room) as i32);
+        if ns == 0 {
+            return;
+        }
         let nso = of(ns);
         let mut i = 0;
         while i < n {
@@ -1687,7 +1697,7 @@ unsafe fn fi_push(e: u32, v: u32) {
 }
 #[no_mangle]
 pub unsafe extern "C" fn GetFactoriesInRadius(player: u32, pos: u32, radius: i32, out: u32, cap: i32) -> i32 {
-    if player > 9 || r32(sim() + 48180) == 0 {
+    if player > 9 || r32(sim() + 48180) == 0 || !mem_ok(pos, 12) {
         return 0;
     }
     let e = fi_entry(player);
@@ -1709,7 +1719,7 @@ pub unsafe extern "C" fn GetFactoriesInRadius(player: u32, pos: u32, radius: i32
             let dz = (pz.wrapping_sub(r32(x + U_POS + 8) as i32)) as i64;
             let dd = (((dx * dx) >> 32) as i32).wrapping_add(((dz * dz) >> 32) as i32);
             if dd <= r2 {
-                if cnt < cap {
+                if cnt < cap && mem_ok(out.wrapping_add(4 * cnt as u32), 4) {
                     w32(out + 4 * cnt as u32, of(x));
                 }
                 cnt += 1;
@@ -1913,11 +1923,9 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     }
     let kind = r32(ev);
     let uo = r32(ev + 4);
-    let psize: u32 = match kind {
-        352 | 353 | 354 | 355 | 358 | 360 | 361 | 364 | 365 | 366 | 367 => 0,
-        _ => 0,
-    };
-    let _ = psize;
+    if !mem_ok(ev, size.min(64)) {
+        return 0;
+    }
     let need: u32 = match kind {
         352 | 353 | 354 | 360 | 364 | 386 | 391 | 390 => 16,
         355 | 358 | 359 | 361 | 365 | 384 | 387 | 392 | 393 | 397 => 12,
@@ -1930,10 +1938,6 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         385 | 388 | 389 | 396 | 398 => 8,
         _ => return 0,
     };
-    // kinds 384 to 398 and 352 to 367 only
-    if !((352..=367).contains(&kind) || (384..=398).contains(&kind)) {
-        return 0;
-    }
     // 384 SET_MOVED is 12; 386 SCRIPT_VALUE 16; 387 NOTIFY_REFS 12; 390 DAMAGE_RECORD 16; 391 SET_HEALTH 16
     let need = match kind {
         384 => 12,
@@ -2051,7 +2055,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 let mut x = r32(oa + U_HEAD);
                 let mut found = false;
                 let mut n = 0;
-                while x != 0 && n < 100000 {
+                while x != 0 && n < 4000000 && mem_ok(ad(x), 12) {
                     if x == ro {
                         found = true;
                         break;

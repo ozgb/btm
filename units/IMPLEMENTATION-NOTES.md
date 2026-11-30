@@ -34,3 +34,11 @@
 3. Fixed: UNLINK checks that `ref` is non-zero and inside memory (not aligned or inside the block: references are in caller memory) before it reads `owner`, then that it is in its owner's list.
 4, 5, 7, 8. Not changed: no wrong result today, and the gate judges recordings; the list caps are a guard against a corrupt list, not spec behaviour.
 6. Fixed: the second `GetGameType` result must be 2.
+
+## Second review (review.md, findings 1-5)
+1. Fixed: every node the UNLINK membership walk and `ref_unlink` visit is checked to lie in memory; a walk that leaves memory answers 0 (UNLINK) or stops.
+2. Fixed: `Apply` answers 0 when the event (up to 64 bytes of it) is not inside memory; `GetFactoriesInRadius` answers 0 for a `pos` outside memory and skips `out` words outside memory. The spec names no such case, so this is the ABI 9.3 no-trap rule only.
+3. Fixed: a `SimAlloc` that gives 0 makes `CreateFactoryIndex` and the vector growth do nothing. The spec defines no failure result (non-blocking question in SPEC-QUESTIONS.md).
+4. Fixed: the dead `psize` and the duplicate range test are gone.
+5. The UNLINK cap is now 4,000,000 steps, far above any list in memory; it only stops a cyclic list.
+9. req9 (second review fixes): `equal`, 9 of 9 recordings. This is the last submission.
