@@ -132,7 +132,7 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
 ## Fifth review and spec merge (interfaces-v102)
 
 - Merged `spec-weapons-1338`. The step 7 feature rule (a feature not above the cell is dropped) was already what the code does; the spec now says it.
-- DETONATE 258 now passes the event record `ev` to `SendProjectileDetonated` (`detonate_as`), not a stack address.
+- DETONATE 258 went through `detonate_as` (first passing the event record; superseded below: it now passes 0).
 - The area radius squared uses `wrapping_mul`, so it does not depend on the overflow-checks profile.
 - Chain depth comment/notes corrected: 300 levels is the contract, not a guarantee for noExplode chains.
 
@@ -145,3 +145,8 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
   `areaOfEffect` as a signed 32-bit product, like the sweep.
 - Verdict of this build (req1): `equal` on all 10 recordings (module 69052 bytes).
 - Left as is: the table anchor and `g_extTdf` (needed by the manifest), and the raw frame array (nits 5, 6).
+
+## Sixth review
+
+- Nit fixed: stale notes corrected (`FRAME` has 11 words; event-started detonations pass 0). No code change; the
+  last submission (req1, `equal` on all 10 recordings) is of the current source.
