@@ -29,7 +29,7 @@
 ## Update to spec v101/v102 (this session)
 - `SetCob` stores `services.GetCobChecksum(data)`; the checksum code and the relocation guesses are gone
   (the table words are addresses). The entry's imports are all kept (`RandomInt`, `CanPlaceUnitFootprint`
-  stay imported, unused).
+  stay imported; only `RandomInt` is unused, `CanPlaceUnitFootprint` is called by DROP_UNIT).
 - Pose rule: a record is restored when it or any ancestor has `modified` 0 (walk up the parent links).
 - The query, wait, unit value 4, SET_YARD and heading rules of the new spec were already as the code had them.
 - `tools/replay.js` now puts each script and model in the `load_data` region of a 5136-page memory, answers
@@ -68,3 +68,9 @@ carried unit, so DROP_UNIT calls `map.CanPlaceUnitFootprint` with the address of
    - Null `root` is guarded in `pose_unit_state` and `update_state`. INIT_STATE with a null feature model is now
      outside the contract (spec §4), so it is left. EXPLODE_PIECE out-of-range is not judged (left as dropped).
    - Stale notes (UpdateObjectState, imports, TURN signedness) corrected: TURN reads the rotation unsigned (`r16`).
+
+6. Session 5 (merged main and spec-scripts; review round 3): req1 `equal` on all four recordings (module 30273 bytes).
+   - Spec change: unit index 0 is no unit and `Game.poolCount` is not tested (unit values 9-11, attach, drop). `find_unit`
+     returns 0 for index 0 and callers treat 0 as absent. This answers review item 5 (poolCount is deliberately not tested).
+   - Review nits 1-3 (null-root early return in `update_state`, redundant ancestor walks, table anchor) left as they are: a built
+     state always has a root, the walks only cost fuel, and the anchor keeps the table import for ABI 9.1. Item 4 (stale note) fixed.

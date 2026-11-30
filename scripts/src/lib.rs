@@ -675,8 +675,8 @@ fn unit_value(unit: u32, num: i32, a: i32, b: i32, tc: &mut TrigCache) -> i32 {
             }
         }
         9 | 10 | 11 => {
-            let u = rf(game() + G_UNITS) + (a as u32 & 0xffff) * UNIT_SIZE;
-            if r32(u + U_FLAGS) & ALIVE == 0 {
+            let u = find_unit(a);
+            if u == 0 || r32(u + U_FLAGS) & ALIVE == 0 {
                 return 0;
             }
             match num {
@@ -721,7 +721,11 @@ fn unit_value(unit: u32, num: i32, a: i32, b: i32, tc: &mut TrigCache) -> i32 {
     }
 }
 
+/// The unit at index `id` of the unit table, or 0 for index 0 (no unit).
 fn find_unit(id: i32) -> u32 {
+    if id as u32 & 0xffff == 0 {
+        return 0;
+    }
     rf(game() + G_UNITS) + (id as u32 & 0xffff) * UNIT_SIZE
 }
 
@@ -1259,7 +1263,7 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                 pc += 1;
                 flush!();
                 let u = find_unit(d);
-                if unit != 0 && r32(u + U_FLAGS) & ALIVE != 0 {
+                if unit != 0 && u != 0 && r32(u + U_FLAGS) & ALIVE != 0 {
                     let cr = rf(u + U_CARRIER);
                     if cr == 0 || cr == unit {
                         attach_to_piece(u, unit, b, a);
@@ -1271,7 +1275,7 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                 pc += 1;
                 flush!();
                 let u = find_unit(a);
-                if unit != 0 && r32(u + U_FLAGS) & ALIVE != 0 && rf(u + U_CARRIER) == unit {
+                if unit != 0 && u != 0 && r32(u + U_FLAGS) & ALIVE != 0 && rf(u + U_CARRIER) == unit {
                     let cell = [r16(u + U_CELL), r16(u + U_CELL + 2)];
                     let fits = unsafe { can_place_footprint(rf(u + U_DEF), r16(u + U_ID) as u32, cell.as_ptr(), 1) };
                     if fits != 0 {
