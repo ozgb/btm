@@ -1,0 +1,449 @@
+# presentation-sound
+
+## 1. Role
+
+Presentation is one module (`interfaces/presentation.h`): it draws the battle view, runs the in-game
+interface and the frontend, and plays the sound and the music. This spec is its sound part: which
+sound requests the module makes on each frame, in what order and with what volume and position, from
+the frame's input alone (the sim events, the raw input, the view and the game's files). A request is
+a call of the `sound` import group. What a host's mixer makes of a request is not part of the module
+and is not judged.
+
+The sound part has three sources of requests. The **sim events** of the frame's ticks ask for the
+sounds of the simulation: weapons, victory cues, build counts, announcements and unit speech. The
+**interface** asks for the sounds of its controls and actions. The **session** asks for the stop at
+the start of a match and for the menus' sounds. A fourth piece, the speech queue, turns the unit
+speech lines of the first two into at most one spoken line a frame and is the only part of the sound
+that draws from the view random stream.
+
+Music is not part of the interface at version 1.1: the module has no call that starts a track (section
+4.9). The play settings that gate every request are the module's own options (section 3).
+
+This spec states what the sound part asks for. The rest of the module is stated by the specs of the
+battle view, the in-game interface and the frontend; where a sound depends on a fact those specs own
+(the camera, the units drawn on the screen, which control was used), the dependency is named and the
+fact is not restated.
+
+## 2. Interface
+
+### Slots (`interfaces/presentation.h`, version 1.1)
+
+| Slot | When the engine calls it | What the sound part does |
+| --- | --- | --- |
+| `Load` | once, before the first frame of a session | takes `PresentationLoad.viewSeed`; sets the options of section 3 to their defaults |
+| `Frame` | once for each frame the run draws | makes the frame's sound requests (section 4) |
+| `Shutdown` | once, after the last frame | nothing |
+
+### The manifest entry
+
+The kit's manifest (`wasm/modules.json`, the entry named `presentation`) is the one entry of the whole
+module, and the module must match it exactly (ABI 9.1; `docs/module-abi.md`, section 17). In full:
+
+- `name` and `interface`: `presentation`.
+- `exports`, in this order: `Load`, `Frame`, `Shutdown`. `data`: none.
+- `majors`: `presentation` 1, `display` 1, `sound` 1, `interface` 1, `commands` 1, `files` 3, `view` 2.
+- `data_base` 688128, `table_base` 528. The entry is `blocked`: it has no fuel or size budget yet.
+- Slot kinds: `Load` `[linear] -> int`, `Frame` `[linear] -> int`, `Shutdown` `[] -> void`.
+- Imports, as the manifest lists them by group. The sound part uses the groups below. The other
+  imports of the entry are the imports of the other parts of the module (the `display` group, the
+  `commands` group, and the `interface` calls other than `View`), which this part does not use; the
+  complete lists are in the manifest and are not restated.
+
+| Import | Kinds | Used for |
+| --- | --- | --- |
+| `sound.Play` | `[linear, int, int, int, int, int] -> void` | a one-shot request of the sound table: name, volume, has-position, x, y, z |
+| `sound.Loop` | `[linear, int, int, int, int, int] -> void` | a looping request of the sound table, the fields of `Play` |
+| `sound.PlayFile` | `[linear, int] -> void` | a unit speech line, or a sound file the options screen plays: file name, volume |
+| `sound.Wav` | `[linear] -> void` | not made (section 4.8) |
+| `sound.WavLoop` | `[linear] -> void` | not made (section 4.8) |
+| `sound.WavFile` | `[linear] -> void` | not made (section 4.8) |
+| `sound.StopAll` | `[] -> void` | the stop at the start of a match, and the stops of section 4.8 |
+| `sound.StopStream` | `[] -> void` | not made at version 1.1 (section 4.9) |
+| `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick and the speech step's to the frame's tick |
+| `files.OpenRead`, `files.Close`, `files.Seek`, `files.Tell`, `files.Read`, `files.Length`, `files.LengthByName`, `files.ReadAt`, `files.MatchWildcard`, `files.FindFirst`, `files.FindNext`, `files.FindClose` | as the manifest | reading the sound tables of section 4.3 and the unit definitions of section 4.6 |
+
+### Events
+
+None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
+
+### Arguments
+
+- **`PresentationFrameInput`** (`interfaces/presentation.h`): `frame`, `tick`, `steps`, `events` (each
+  a `PresentationEvent`: the `tick` that raised it and a `ViewMessage`), `inputs`, `view` and
+  `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
+- **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480).
+- The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
+  host stamps it with the frame's tick (`docs/presentation-gate.md`, "Known gaps of the recording",
+  on sound stamps). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
+
+## 3. State
+
+### Owned (the module's own memory, never in the state block)
+
+| Item | Meaning | Value at `Load` |
+| --- | --- | --- |
+| the speech queue | up to 8 entries, each the unit, the line kind (1 to 23), the tick it was queued at, its priority and its text | empty |
+| the speech kind cooldowns | for each line kind 0 to 23, the first tick at which a line of the kind may be queued | 0 |
+| the last speech tick | the tick the last spoken line was asked for | 0 |
+| the sound table | the numbered list of sounds of section 4.3, built from the game's files | the named sounds (4.3, step 1) are read at `Load`; the weapons' sounds (step 2) are appended when a match loads, and a later match leaves the entries already there |
+| the view stream | the random stream of section 5 | seeded from `viewSeed` |
+| the sound options | the effects volume, the sound mode, the speech sound switch, the unit chat level and the unit chat text level | the defaults below |
+
+The sound options and their defaults at `Load`: the effects volume 27 (0 turns every request off), the
+sound mode 1 (0 turns every request off; 1 is flat sound; 2 is positional sound), the speech sound
+switch on, the unit chat level 10 and the unit chat text level 5. The module has no input that
+changes them but the options screens of the frontend (the frontend spec), which set the values the
+sound part then reads. The stored scenarios never change them.
+
+The queue, the cooldowns and the last speech tick are cleared when a match is loaded (section 4.8),
+and the queue's entries are removed as section 4.6 says.
+
+### Read
+
+- `PlayerView.viewer` (the local player), `PlayerView.tick` and the unit table of `PlayerView.units`
+  (`ViewUnit.owner`, `ViewUnit.unitDefIndex` and its alive state), `docs/view.md`.
+- The camera scroll in pixels of the map (x, then z): owned by the battle view's spec, and recorded as
+  the `scroll` record of the UI log (`docs/ui-log.md`). The size of the battle view, 512 by 416 pixels
+  (the rectangle `128 32 640 448` of `docs/presentation-gate.md`, "The four scopes").
+- Whether a unit is drawn on the screen in the frame being made: the battle view's spec owns it.
+- The game's files, through the `files` imports: section 4.3 and 4.6 name them.
+
+### Between ticks
+
+Everything of "Owned", and nothing else.
+
+## 4. Behaviour
+
+Within one call, only the order of the sound calls (and the draws of section 5) is observable. The
+calls of one `Frame` are made in the order of 4.1.
+
+### 4.1 The order within a frame
+
+In one `Frame` the requests are made in this order:
+
+1. The requests of the frame's input events, in the order the inputs were queued (4.7 and 4.8).
+2. The requests of the frame's sim events, in the order of `events` (so ticks in ascending order and,
+   within a tick, the order the events were raised): 4.4, 4.5 and the queueing of 4.6. A match start
+   (`matchEvent` 1) makes the stop of 4.8 before these.
+3. The one step of the speech queue (4.6), after every event of the frame.
+
+A sound's stamp is the frame's tick (the host's rule). The order of the sounds within a frame is what the sound scope judges (`docs/presentation-gate.md`, "The four
+scopes"). A stored frame that holds both an input and a sim event has a unit speech line and no other sound
+request, so the order of an input's request against a sim event's is unrecorded.
+
+### 4.2 The gates of a request from the sound table
+
+A request for an entry of the sound table (4.3) is made only when all of these hold: the entry's index
+is not 65535; the effects volume is not 0; the sound mode is not 0. Otherwise nothing is requested.
+Every request below that this section governs is made with the volume of its own subsection.
+
+A request from the sound table is `Play` for a one-shot sound and `Loop` for a looping one. Its name
+argument is the entry's logical name when it has one, and otherwise its file name (4.3), cut to 32
+characters.
+
+### 4.3 The sound table
+
+The sound table numbers the sounds from 0. Step 1 is done once, at `Load`; step 2 is done when a match loads, before the match's first frame, and finds the entries of an earlier
+match already in the table (the lookup of step 2 returns them), so a rebuilt table is the same:
+
+1. **The named sounds.** The records of the data file `gamedata/allsound.tdf` (a TDF file, `docs/files-gate.md`), in file
+   order. A record with no `sound` field is skipped. For each other record the logical name is the
+   record's name cut to 32 characters, and the file name is the `sound` field cut to 32 characters. The
+   record becomes an entry unless an entry with the same logical name (compared without regard to case, over
+   32 characters) already exists, in which case it is skipped.
+2. **The weapons' sounds.** For each file `weapons/*.tdf`, in the order the `files` listing gives
+   (`FindFirst` and `FindNext` on `weapons/*.tdf`), and for each record of the file in file order: the
+   record's fields `soundstart`, `soundhit` and `soundwater`, in that order. A field the record has
+   gives a file name (cut to 32 characters), and the field's index is the first entry of the table
+   whose file name equals it without regard to case, named or not, or else a new entry with no logical name
+   and that file name. A field the record lacks gives index 65535.
+
+A new entry is added only while the table holds fewer than 255 entries; past that, a lookup that finds
+nothing gives index 0 and adds nothing. The index a weapon gives for each of its three fields is the
+index the simulation records in `SIM_EVENT_SOUND_AT`.
+
+**Looking a sound up by name** (4.4 and 4.7) is the first entry that has a logical name and whose
+logical name equals the name without regard to case, over its whole length; no entry gives index 65535.
+
+The stored scenarios, which share one set of game files, show these entries (the recorded index and the
+name the sound log holds for it): 42 `bombrel`, 43 `xplomed2`, 46 `rocklit3`, 47 `xplosml2`, 48
+`torpedo1`, 49 `xplodep2`, 51 `torpedo2`, 52 `xplodep3`, 53 `armsml2`, 54 `lasrhit1`, 55 `armsml3`,
+57 `lasrfir1`, 58 `lasrhit2`, 59 `disigun1`, 60 `xplomas2`, 63 `xplosml3`, 65 `lashit`, 67
+`xplonuk3`, 68 `lasrlit1`, 69 `Rockhvy1`, 70 `xplomed4`, 72 `misicbm1`, 73 `rockhvy2`, 75
+`canlite3`, 76 `cannon1`, 77 `xplomed3`, 78 `rocklit1`, 79 `xplomed1`, 80 `xplolrg4`, 82
+`xplolrg3`, 83 `xplonuk4`, 84 `Lasrmas2`, 85 `cannhvy5`, 86 `lasrfir3`, 87 `lasrfast`, 88
+`lasrlit3`, 89 `cannon2`, 90 `cannon3`, 92 `cannhvy1`, 93 `splshbig`, 99 `exmine1`, 100
+`xplosml4`. Entries 0 to 41 are the file's named sounds: those the stored scenarios ask for by name
+are those of 4.4 and 4.7.
+
+### 4.4 Requests of the sim events
+
+Each event of the frame is handled by its `kind` (`interfaces/sim_events.h`; the arguments, flags and
+phases are in `docs/sim-events.md`, and are not restated).
+
+| Kind | What the sound part does |
+| --- | --- |
+| `SIM_EVENT_SOUND` | looks up (4.3) the name of number `args[0]` in the table "Sound names" of `docs/sim-events.md` (0 is "Victory Condition"); an `args[0]` past the table's two entries does nothing. A found entry is asked for by `Play` with volume -585 and no position under the gates of 4.2. `args[1]`, the play flag, is 0 in every use and has no effect on the requests. |
+| `SIM_EVENT_SOUND_AT` | `args[0]` is a sound table index (4.3); `args[1]` to `args[3]` is the position; `args[4]` is the set of players who hear it. See 4.5. |
+| `SIM_EVENT_SOUND_AT_NAME` | `args[0]` is a number of the "Sound names" table (1 is "treeburn"); the sound is looked up by name (4.3), and the rest is as `SIM_EVENT_SOUND_AT`. A number past the table's entries does nothing. |
+| `SIM_EVENT_BUILD_QUEUE_SOUND` | when `args[0]` is `PlayerView.viewer`: looks up the name "addbuild" when `args[1]` is above 0, and "subbuild" otherwise, and asks for it by `Play` with volume -585 and no position under the gates of 4.2. Another player's event does nothing. |
+| `SIM_EVENT_UNIT_SPEECH` | queues a speech line: 4.6. |
+| `SIM_EVENT_REMOVE_UNIT_SPEECH` | removes every entry of the unit `args[0]` from the speech queue: 4.6. |
+| `SIM_EVENT_FORCES_DESTROYED` | draws once from the view stream (section 5) and puts the announcement in the message log (the in-game interface's spec); the message log's adding of a line made for a player asks for the sound named "MessageArrived" (4.7) under the gates of 4.2. |
+| `SIM_EVENT_PLAYER_LEFT` | as `SIM_EVENT_FORCES_DESTROYED`, with a draw taken `& 7` (section 5), unless the local player was rejected or the id names no player slot, in which case it draws nothing and asks for nothing. |
+| `SIM_EVENT_CD_ACTIVITY` | adds the amount to the activity meter that picks the music (4.9) when either player is `PlayerView.controller`; no request. |
+| every other kind | no sound request. |
+
+An event of an unknown kind does nothing.
+
+### 4.5 A sound at a position
+
+A `SIM_EVENT_SOUND_AT` or `SIM_EVENT_SOUND_AT_NAME` that passes the gates of 4.2 is handled only when the bit
+`PlayerView.viewer` of `args[4]` is set, and only when its index is not 65535 (a weapon with no
+sound of that kind gives 65535, and nothing is asked for). Then:
+
+- The position's three arguments are signed 32-bit values with 16 fractional bits; the sound part uses
+  the whole part of each: `px` is the high 16 bits of `args[1]` as a signed value, `py` of `args[2]`
+  and `pz` of `args[3]`.
+- **With the sound mode 1 (flat sound, the default)**: let `sx` and `sz` be the camera scroll in pixels.
+  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz`
+  (`py` is not read). An off-screen sound is asked for by `Play` with volume -1585 and no position; an
+  on-screen sound with volume -585 and no position.
+- **With the sound mode 2 (positional sound)**: the request is `Play` with volume -585, has-position 1
+  and the position `x` = `px` - `sx` - 256, `y` = 0, `z` = `sz` + 208 + (`py` >> 1) - `pz` (the shift
+  is arithmetic). No stored scenario uses sound mode 2: the position is unrecorded.
+
+### 4.6 Unit speech
+
+A unit speaks through a queue that keeps one line of each kind, in priority order, and plays at most
+one line a frame.
+
+**Queueing a line** for the unit `u` of kind `k` (1 to 23) and text `t`: the sim events of 4.4 queue a
+line for the unit `args[0]` with kind `args[1]` and the text of number `args[2]` of the table "Speech
+texts" of `docs/sim-events.md` (0 is the text of the kind); an `args[2]` past that table does nothing. The
+interface queues the lines of 4.7 with text 0. A line is queued only when `u` is a unit of
+`PlayerView.viewer` that is alive (and, for a line the interface queues, not dying); and, for an event whose flag bit 0 is set (`docs/sim-events.md`), only
+when the unit is not drawn on the screen in the frame being made. Then, in this order:
+
+1. When the tick counter is below the kind's cooldown tick (set by "Playing a line" below), nothing happens. The tick counter is the tick the event was raised at; for a line the interface queues, and in the per-frame step, the frame's tick.
+2. When the queue already holds a line of kind `k`, nothing happens.
+3. When the queue holds 8 lines: its last line is played as in "Playing a line" with sound 0 and text
+   1 (so it makes one draw, section 5, and may put a text line in the message log), then removed.
+4. The new line is inserted before the first entry whose priority is strictly below its own, or at
+   the end when there is none; it records the unit, the kind, the tick counter, the kind's priority
+   and its text. The priority of each kind is in the table of section 5.
+
+**Each frame, after every event** (4.1, step 3), when the queue is not empty: the first line is played
+and removed. It is played with sound 1 when the frame's tick is at least the last speech tick plus 30,
+and the last speech tick then becomes the frame's tick; otherwise with sound 0. The text is always 1.
+
+**Playing a line** (the entry, a sound switch, a text switch): let the unit's definition be
+`ViewUnit.unitDefIndex`'s, and the kind be `k`.
+
+- One value is drawn from the view stream (section 5) whatever happens next; call it `r`.
+- The unit's sound category is the record of `gamedata/sound.tdf` (a TDF file, in file order) whose name
+  equals the `soundcategory` field of the unit's definition file without regard to case; when none does,
+  the field's value read as a decimal number (the record at that position; a position past the records is unrecorded); when the unit's definition has no such field, record 0. In that record, line kind
+  `k` has the files `<name>`, `<name>1`, `<name>2`, ... (read in turn until one is missing; `<name>` is
+  the kind's slot name in the table of section 5), each with its text field `<name>text`, `<name>1text`, ...
+  (empty when missing); call their count `n`.
+- The index is `i = (r * n) / 32768` (64-bit product, integer division; 0 when `n` is 0).
+- **The sound.** When the sound switch is 1, and the entry's priority is above 10 minus the unit chat
+  level, and `n` is above 0, and the speech sound switch is on: file `i`'s name with the extension `.WAV`
+  is asked for with `PlayFile`, with volume -585, when also the effects volume is not 0 and the sound
+  mode is not 0. Whether or not that last test allowed the request, the kind's cooldown tick becomes
+  the tick counter plus 30 times the kind's cooldown of section 5. (A console option, when on, replaces
+  the name by "sing" on 7 of every 8 seconds of the tick counter and "honk" on the 8th, the second being
+  `tick / 30` and the 8th the one whose `(tick / 30) & 7` is 0; unrecorded.)
+- **The text.** When the text switch is 1 and the entry's priority is above 10 minus the unit chat text level: the
+  line's own text if it has one, else text `i` of the category's files; when the text is not empty
+  and the unit is alive, the message log gets the line "`<unit definition name>: <text>`" (the
+  in-game interface's spec owns the log; it asks for no sound).
+
+**Removing a unit's lines** removes every queue entry whose unit is that unit; the queue closes up.
+
+### 4.7 Requests of the interface
+
+The interface asks for these sounds when the named control or action is used. Each is a request of the
+sound table by name (4.3), `Play` with volume -585 and no position, under the gates of 4.2, unless the
+row says it queues a speech line (4.6). The controls are those of the in-game interface's spec; the name
+column is the logical name of the table as a lookup is made (case does not matter). A row marked
+"recorded" names a scenario of the stored set that shows it.
+
+| Action | Name | Recorded |
+| --- | --- | --- |
+| A click selects a unit, a toggle click selects a unit that was not selected, or a rectangle leaves exactly one unit selected (counting units already selected under a toggle) | queues speech kind 1 for that unit; a toggle that deselects asks for nothing | `ui-click-select`, `ui-drag-select` |
+| A rectangle selects 2 or more units | "SelectMultipleUnits" | `ui-drag-select`, `ui-groups` |
+| Create-squad key (a control group made) | "CreateSquad" | `ui-groups`, `ui-scroll-groups` |
+| Recall a squad by its key, or save or restore a camera place | "SelectSquad" | `ui-groups`, `ui-scroll-groups` |
+| Open the chat entry (the talk key) | "SmallButton" | none |
+| A build site is placed on ground that accepts it | "oktobuild" | `ui-build-place` |
+| A build site is refused | "notoktobuild" | none |
+| The order buttons MOVE, STOP, ATTACK, BLAST, DEFEND, PATROL and LOAD (the first of the names MOVE, STOP, ATTACK, BLAST, DEFEND, REPAIR, PATROL, RECLAIM, CAPTURE, UNLOAD, LOAD that the button's name contains wins, so UNLOAD is not LOAD) | "immediateorders" | `ui-left-click-orders`, `ui-keys` |
+| The order buttons REPAIR, RECLAIM, CAPTURE and UNLOAD, and the on-off and cloak buttons | "specialorders" | none |
+| The standing move-order button and the standing fire-order button | "setmoveorders", "setfireorders" | none |
+| The ORDERS button and the BUILD button of a builder's panel | "ordersbutton", "buildbutton" | none |
+| A click on a unit type of a factory's build menu, for a factory of the viewer's (the same sound can also come from `SIM_EVENT_BUILD_QUEUE_SOUND`) | "addbuild" (the count goes up) or "subbuild" (it goes down) | `ui-build-menu` |
+| A click on a building type of a builder's build menu | "addbuild" | none |
+| A build menu's page changes, or the next-page control is used | "nextbuildmenu" | `ui-build-menu` |
+| The score panel or the status panel starts to slide, in either direction (a frame that moves it from its fully shown or fully hidden position) | "Panel" | `ui-dialogs` |
+| The score panel or the status panel reaches its fully shown or fully hidden position | "Options" | `ui-dialogs`, `ui-share-chat` |
+| The share dialog's MAPINFO, SHARUNIT and OK controls; its CANCEL control | "Options"; "Previous" | `ui-share-chat` |
+| The tab menu's OPTIONS, SHARE, CONTROL and ALLIES controls; the continue-watching dialog's button | "BigButton" | `display-tab-menu` |
+| The control dialog's WATCHING and OK controls, and the allies dialog's player toggles, VICTORY and OK controls | "Options" | none |
+| Opening or closing the tab menu; the chat dialog's player toggles, send-to and send-type controls | "SmallButton" | `display-tab-menu`, `display-chat-dither` |
+| The unit information dialog's button | "smlbutton" | none |
+| A chat or network message arrives from a player | "MessageArrived" | `ui-share-chat` |
+
+A message the message log takes with a last-player value other than "console line" (an announcement
+or a chat line from another player) asks for "MessageArrived"; a line from a console command or the
+game's own text asks for nothing. The message log takes no line while its length setting is 0 or the line's text is empty.
+
+Per scenario, the stored requests of the table are one for each action the scenario's input makes; the
+frame that asks is the frame of the event that completes the action (a mouse button's release for a click, the
+key for a key).
+
+### 4.8 The start of a match, and the other stops
+
+- **When a match loads** (the frame with `matchEvent` 1 for a scenario that does not start at the menus, and the frame
+  at which the menus' match start loads), before any other request of the frame: one `StopAll`, and the speech queue, the
+  cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such stop: every stored
+  scenario holds exactly one `stop_all`, at the match load. It is the first line of each log except in
+  `frontend-skirmish` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
+  tick).
+- **Playing a video** asks for `StopAll` (unrecorded).
+- **The options screen** (the frontend spec owns its controls) asks for `StopAll` when the sound mode is set to 0, for
+  `Loop` of "BGM" when it is set to 1 outside a network game, and, from its test button, for `PlayFile` of the file
+  `explode.wav` at -585 (a sound file played from the game's `sounds` directory); all unrecorded.
+- **The menus' sounds** (the frontend, the campaign and multiplayer screens, the end-of-game screen, the saved-game
+  screens, the options screen): each control asks for a sound of the table by name when it is used, at volume
+  -585 with no position, under the gates of 4.2; which control asks for which name is the frontend spec's.
+  `frontend-skirmish` records `Loop` "BGM" when the menus start and `BIGBUTTON`, `SKIRMISH` and `SMALLBUTTON` on the
+  releases of its clicks (section 7, example 8).
+- The three requests of the plain system sound path (`Wav`, `WavLoop`, `WavFile`) are made only
+  when the session runs with that path, which the module has no input to choose; the module never makes
+  them.
+
+### 4.9 Music
+
+At version 1.1 the module has no call that starts or changes a track, and the only music request is
+`StopStream`, which the stored scenarios never show. The music's mood (the "building" or "battle" set of
+tracks) follows an activity meter that `SIM_EVENT_CD_ACTIVITY` raises, in a network game only, and
+the network flags it reads are not in the view; so the mood is unobservable and not judged
+(`docs/presentation-gate.md`, "sound"). A request to change the music needs a call added at a minor
+version of the interface.
+
+## 5. Exactness
+
+**The view stream.** The state is a 32-bit unsigned value, set to `viewSeed` at `Load`. A draw is: the
+state becomes `state * 214013 + 2531011` (32-bit wrap-around), and the draw is `(state >> 16) & 0x7fff`.
+The stream is shared with the rest of the module, and the draws are counted from the start of the
+run: `interface.View` reports the count (`docs/ui-log.md`, "The view stream"). The sound part's draws:
+
+- one draw each time a speech line is played (4.6), including a line played with sound 0 and one
+  played to make room, and including a line whose unit's category has no files;
+- one draw for `SIM_EVENT_FORCES_DESTROYED`, used as `draw % 3`, and one for `SIM_EVENT_PLAYER_LEFT`, used as `draw & 7`.
+
+No other request of the sound part draws. (The music's track pick may draw from the view stream; that is outside this part and unrecorded.)
+
+**Speech kinds.** The priority, the cooldown (in seconds: 4.6 multiplies it by 30 ticks) and the slot
+name of each kind:
+
+| Kind | Slot name | Priority | Cooldown |
+| --- | --- | --- | --- |
+| 1 | select | 10 | 0 |
+| 2 | underattack | 9 | 20 |
+| 3 | activate | 4 | 2 |
+| 4 | deactivate | 4 | 2 |
+| 5 | ok | 5 | 1 |
+| 6 | arrived | 3 | 4 |
+| 7 | cant | 8 | 1 |
+| 8 | unitcomplete | 3 | 3 |
+| 9 | build | 4 | 2 |
+| 10 | repair | 3 | 1 |
+| 11 | working | 2 | 1 |
+| 12 | load | 7 | 1 |
+| 13 | unload | 7 | 1 |
+| 14 | cloak | 7 | 1 |
+| 15 | uncloak | 7 | 1 |
+| 16 | capture | 4 | 1 |
+| 17 | count5 | 10 | 0 |
+| 18 | count4 | 10 | 0 |
+| 19 | count3 | 10 | 0 |
+| 20 | count2 | 10 | 0 |
+| 21 | count1 | 10 | 0 |
+| 22 | count0 | 10 | 0 |
+| 23 | canceldestruct | 10 | 0 |
+
+The text of each kind is the one `docs/sim-events.md`, "Speech line kinds", gives.
+
+**Integer arithmetic.** The product of 4.6 is 64-bit; `px`, `py` and `pz` are signed 16-bit values
+taken from the high half of a 32-bit argument; the comparisons of 4.5 are signed; `>> 1` of `py` is
+arithmetic. Tick comparisons of the queue are unsigned.
+
+**Volumes.** 585 and 1585 are hundredths of a decibel of attenuation, written negative: the usual
+level is -585 and the level of a sound off the screen is -1585.
+
+## 6. Quirks
+
+- **Q1.** The cooldown of a speech kind starts when a line of the kind passes the speech gates of 4.6,
+  even when the effects volume or the sound mode then stops the request.
+- **Q2.** A line's draw is taken whenever the line is played, with or without its sound, and whatever
+  its category holds.
+- **Q3.** An off-screen sound ignores the height of the sound's position, and its comparisons use the
+  whole parts of the position as signed 16-bit values.
+- **Q4.** A sound table lookup by file name finds a named entry too: a weapon whose sound file is a
+  named sound's file shares that entry and is logged under its logical name.
+- **Q5.** A line of kind `k` with an equal priority to a queued one goes after it.
+- **Q6.** A sound at a position asks for nothing when its table index is 65535, and a sim event
+  records the index unconditionally, so every weapon with no sound of a kind makes such an event.
+
+## 7. Examples
+
+Each is recomputed from this spec's definitions against the stored recording `reference/presentation/<scenario>` and the sound log `reference/sounds/<scenario>.txt`.
+
+1. **Off screen, `orders-guard-attacked`, tick 598.** A `SIM_EVENT_SOUND_AT` (`args` 54, 220651768, 1231586,
+   92004546, 3) for the viewer (the set 3 holds the viewer's bit when the viewer is player 0 or 1): `px` =
+   220651768 >> 16 = 3366 and `pz` = 92004546 >> 16 = 1403. The camera scroll at that tick is (304, 32) (the
+   last `scroll` record at or before it in `reference/ui/orders-guard-attacked.txt`): `sx + 512` = 816 < 3366, so
+   the sound is off screen. Index 54 is `lasrhit1`: the log has `598 play lasrhit1 -1585 - - -`.
+2. **On screen, `combat-deaths`, tick 964.** A `SIM_EVENT_SOUND_AT` (`args` 79, 46137344, 65536, 19922944, 1):
+   `px` = 704, `py` = 1 and `pz` = 304. The scroll at tick 964 is (304, 32); 304 <= 704, 32 <= 304,
+   304 + 512 = 816 >= 704 and 32 + 416 = 448 >= 304, so it is on screen. Index 79 is `xplomed1`: the
+   log's last line is `964 play xplomed1 -585 - - -`.
+3. **Speech with a file, `combat-deaths`, tick 36.** A `SIM_EVENT_UNIT_SPEECH` (unit 1, kind 9, text 30) for
+   a unit of the viewer queues kind 9 (priority 4, cooldown 2). The frame's step plays it with sound 1
+   (tick 36 is at least 0 + 30): one draw, and `PlayFile` at -585: the log has `36 play_file nanlath1.WAV
+   -585 - - -`. The cooldown tick of kind 9 becomes 36 + 2 * 30 = 96; the next kind 9 line, at tick 433,
+   is past it and plays: `433 play_file nanlath1.WAV -585 - - -`.
+4. **The 30-tick rule, `combat-deaths`, ticks 700 to 950.** Unit 2's `count5` to `count0` lines (kinds 17 to
+   22, priority 10, cooldown 0) are queued at 700, 730, 760, 790, 820 and 850; each frame plays one, and
+   each is 30 ticks after the last played line, so each plays with sound: the log's `count1.WAV` to
+   `count6.WAV` lines at those ticks. Unit 3's kinds 17, 18 and 19 are queued at 800, 830 and 860, each
+   less than 30 ticks after the last played line (790, 820, 850), so each is played with sound 0: a
+   draw and its text, and no request. Unit 3's kinds 20, 21 and 22 at 890, 920 and 950 are 40, 30 and 30
+   ticks after the last (850, 890, 920), and play: `count4.WAV`, `count5.WAV`, `count6.WAV`. A kind 8
+   line at tick 933 is 13 ticks after 920: no request. The log's `play_file` lines of this scenario are
+   at exactly those 11 ticks (36, 433, 700, 730, 760, 790, 820, 850, 890, 920, 950). The file of each
+   line (`count1.WAV` for kind 17) is the unit's category's file, which the game's files give.
+5. **A weapon with no sound, `hailstorm-los-off`, tick 84.** A `SIM_EVENT_SOUND_AT` (`args` 65535, 332771752,
+   88473600, 174300536, 1) asks for nothing, though it is off screen at the scroll (4784, 1936): the stored log has no line at tick 84.
+6. **A named sound, `mission-victory`.** A `SIM_EVENT_SOUND` (`args` 0, 0) at tick 210 looks up "Victory Condition" and
+   asks for `Play` with that name, volume -585: the log has `210 play Victory Condition -585 - - -`.
+7. **The match start.** The match load asks for one `StopAll`: `0 stop_all - - - - -` is the first line of almost every stored
+   log (`load-midgame` has `900 stop_all`, `load-targets` has `150 stop_all`).
+8. **Frontend clicks, `frontend-skirmish`.** The sound requests are made at frames 3 (`Loop` `BGM`), 23
+   (`BIGBUTTON`), 73 (`SKIRMISH`), 123 (`SKIRMISH`), 193 (`SMALLBUTTON`), 223 (`SKIRMISH`), 273
+   (`BIGBUTTON`) and 274 (`StopAll`): frames 23 to 273 are the frames of a left button's release
+   (`mouse left up`) at the window positions (188, 402), (506, 187), (322, 388), (485, 346), (500, 276)
+   and (550, 445) (the click at (190, 167), frame 173, asks for none), each with volume -585 and no position.
+
+Not covered by any stored scenario: the positional sound mode (4.5), `Loop` of a sound other than
+the menu's loop, the order buttons of 4.7 marked "none", `notoktobuild`, the plain sound path, the
+changes of the sound options, the video stop, the kinds of unit speech other than 1, 2, 5, 9, 17 to 22
+that no scenario queues, a console-driven sound, the sound table past 255 entries, `StopStream`, and
+the music.
+
+## 8. Kit version
+
+The kit is `interfaces-v115` with `reference-traces-v66`. The presentation interface is `interfaces/presentation.h`, version 1.1.
