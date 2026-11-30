@@ -193,8 +193,9 @@ EXPLODE_PIECE, a unit offset that is a unit and a piece below the model's piece 
 a unit offset that is a unit, and, when the target is not 0, a target offset that is a unit; and
 SCRIPT_VALUE, a unit offset that is a unit. The module publishes none that a valid script does not
 produce: a null unit or a callback it never had is never published. It publishes the fields as its
-script gives them (a piece index, flags or a value are passed unchanged) and checks none of them; the attach
-operation's own tests of the unit and its carrier (section 4) are the exception.
+script gives them (a piece index, flags or a value are passed unchanged) and checks none of them, except the tests the attach and drop operations make of the unit and its
+carrier and the piece index of EXPLODE_PIECE, which section 4 puts outside the contract (a module may drop one
+that is outside the model's piece count or publish it).
 
 ## 3. State
 
@@ -372,7 +373,7 @@ state and for a piece outside 0 to `count`−1, and `GetPieceAngles` defines a p
 else is the caller's: the effect command's piece index, DETACH_PIECE's piece, INIT_STATE's feature
 index, a model with fewer vertices than a slot reads, and script data that does not describe
 its own counts are outside the contract, and a module need not check them. So are the faults of a
-script's code: an opcode's piece, axis or statics index out of range (EXPLODE_PIECE's and the effect command's piece included: whether the module publishes or drops one outside the model's piece count is not judged), a stack that underflows or
+script's code: a null model given to `CreateObjectState`, `CreatePlayerObjectState` or `ObjectStateSize`, or a feature whose model is null at INIT_STATE; an opcode's piece, axis or statics index out of range (EXPLODE_PIECE's and the effect command's piece included: whether the module publishes or drops one outside the model's piece count is not judged), a stack that underflows or
 overflows its 32 words, a `pc` outside `code`, and a script run while its model state is null or its
 state has no owner (the operations that touch the pieces, the unit, an effect or a unit value need
 both).
@@ -389,7 +390,7 @@ is below 0 or not below *state.count*, it is (0, 0, 0). Otherwise the running po
 record's `object.box_x` plus its `rot_x`, `object.box_y` plus its `rot_y`, and `object.box_z` plus its
 `rot_z`; then for each record *q* from *p*'s `parent` up to the root: the angles are the three 16-bit
 halves bank = `q.short_14`, heading = `q.short_12` and pitch = `q.short_10`, the unit's `bank`,
-`heading` and `pitch` being added to them for the root; the running point is rotated by those angles
+`heading` and `pitch` being added to them for a record with no parent (the root, or another top-level piece); the running point is rotated by those angles
 (the three-angle rotation, section 5); and (`q.object.box_x + q.rot_x`, `q.object.box_y + q.rot_y`,
 `q.object.box_z + q.rot_z`) is added to it. The offset is then (x, y, −z) of the running point.
 
@@ -488,7 +489,7 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
 was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
-is restored only when its `modified` is 0. Equivalently, a piece is restored when it or any of its ancestors has `modified` 0 when the pass begins, whatever order the pass takes the records in. Then every piece under the root is visited once for itself and once
+is restored only when its `modified` is 0. Equivalently, a piece is restored when it or any of its ancestors has `modified` 0 when the pass begins, whatever order the pass takes the records in. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
