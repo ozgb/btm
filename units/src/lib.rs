@@ -631,7 +631,7 @@ unsafe fn cell_of(px: i32, pz: i32, fx: i32, fy: i32) -> (u32, u32) {
 
 unsafe fn place(u: u32, pos: [u32; 3], mode: u32) {
     let (cx, cz) = cell_of(pos[0] as i32, pos[2] as i32, r16s(u + U_FOOT), r16s(u + U_FOOT + 2));
-    if cx == r16(u + U_CELL) && cz == r16(u + U_CELL + 2) && (mode & 3) == (flags(u) & 3) {
+    if cx == r16(u + U_CELL) && cz == r16(u + U_CELL + 2) && mode == (flags(u) & 3) {
         w32(u + U_POS, pos[0]);
         w32(u + U_POS + 4, pos[1]);
         w32(u + U_POS + 8, pos[2]);
@@ -1088,7 +1088,7 @@ unsafe fn rank_pass(l: u32) {
     let gt = game_type();
     if gt != 3 {
         let gt2 = game_type();
-        if gt2 != 2 && gt2 != 3 {
+        if gt2 != 2 {
             return;
         }
     }
@@ -2034,7 +2034,12 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             1
         }
         361 => {
-            let r = ad(r32(ev + 8));
+            let ro_ = r32(ev + 8);
+            let r = ad(ro_);
+            let mem = (core::arch::wasm32::memory_size(0) as u64) * 65536;
+            if (r as u64) + 16 > mem || r == 0 {
+                return 0;
+            }
             let o = r32(r + 4);
             if o != 0 {
                 // the reference must be in its owner's list

@@ -24,3 +24,13 @@
 - Loops over lists (references, cargo, vectors) have an iteration cap so that a corrupt list cannot hang the module; no recording reaches it.
 - Paths no recording reaches (the spec's "not covered" list: network step, FreeFactoryIndex, GetFactoriesInRadius, Build with a negative amount, SEND, CAPTURE, KILL_ALL, RELOAD_TYPE, wrecks that are placed, Align corner cases, rank changes) follow the spec text only and are untested.
 - K8: RELOAD_TYPE does the kills and not the reload (engine slot), as the spec says.
+
+6. req6, req7 (review fixes, with an alignment and a block-start check on UNLINK's `ref`): `differs` on 7 recordings; references live in memory the caller owns, unaligned and below the block.
+8. req8 (UNLINK checks only that `ref` is non-zero and inside memory): `equal`, 9 of 9 recordings.
+
+## Review answers (review.md)
+1. Fixed: Place compares the raw `mode` with `flags & 3`.
+2. Kept as is. The spec names only FINISH_CONSTRUCTION with a `state` of 0 as a read of `state` or `script` that has no defined result; the other table rows (SFX_OCCUPY, SET_STATE_BITS, SCRIPT_VALUE) only emit effects naming the unit and read neither word, so there is nothing to refuse. Refusing them on a missing script would change what a recording-covered call does. Asked as a non-blocking question in SPEC-QUESTIONS.md.
+3. Fixed: UNLINK checks that `ref` is non-zero and inside memory (not aligned or inside the block: references are in caller memory) before it reads `owner`, then that it is in its owner's list.
+4, 5, 7, 8. Not changed: no wrong result today, and the gate judges recordings; the list caps are a guard against a corrupt list, not spec behaviour.
+6. Fixed: the second `GetGameType` result must be 2.
