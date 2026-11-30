@@ -13,6 +13,7 @@
 ## Verdicts, in order
 1. req1 (first session): `equal` on all 11 recordings (`budgets: not_judged`, scenarios not judged: the entry is blocked).
 2. req1 (after the review fixes, 15245 bytes; the mailbox restarted at req1): `equal` on all 11 recordings.
+3. req1 (after the second review, 15283 bytes; the mailbox restarted again): `equal` on all 11 recordings.
 
 ## Unclear or open points in the spec and kit
 - A radius condition (`VictoryMoveUnitToRadius`) already satisfied: the spec states the clamp and the `UnitsInRange` walk without a `satisfied == 0` guard (unlike the passes and build classes), so the module repeats them on every check. No recording shows it.
