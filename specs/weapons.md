@@ -485,10 +485,12 @@ Given a projectile *p* and its weapon, at its position:
 7. Features: *cx* = the whole *x* ÷ 16 and *cz* = the whole *z* ÷ 16, both as signed 16-bit. The cell's
    `feature` *f* is resolved: *f* below 0xfffb is `Game.features[f]` when *f* is below
    `Game.featureCount`, else none; 0xfffe means the cell's origin (the cell at `offsetX` and `offsetY`
-   back, whose feature is used), and any other value of 0xfffb and above none. When a feature remains and
-   its `height` plus the cell's `low` is above the whole *y*: when the projectile's `cellX` and `cellZ`
-   already equal *cx* and *cz* the feature is dropped (the projectile already hit this cell), else they
-   become *cx* and *cz*. A surviving feature detonates *p* with no unit and the rule ends.
+   back, whose feature is used), and any other value of 0xfffb and above none. A feature whose `height`
+   plus the cell's `low` is not above the whole *y* is dropped, and a feature that is above it is dropped
+   too when the projectile's `cellX` and `cellZ` already equal *cx* and *cz* (the projectile already hit
+   this cell); otherwise `cellX` and `cellZ` become *cx* and *cz*, and that feature survives (`cellX` and
+   `cellZ` change only in this case). A surviving feature detonates *p* with no unit
+   and the rule ends.
 8. When the cell's `low` is above the whole *y*: a weapon with `groundBounce` set gets
    `direction.y = −(direction.y >> 2)` (arithmetic shift) and the rule ends without a detonation; any
    other weapon detonates *p* with no unit and the rule ends.
