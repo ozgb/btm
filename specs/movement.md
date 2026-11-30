@@ -654,6 +654,12 @@ everything those goals do, DESTROY of a lite goal, a move target's follow offset
   every recorded call; the table's entries for −5 to −3 and 2 to 5 are judged by nothing.
 - **The flying roundings.** No recording separates the float and double steps of section 5 (Q8 included): a module
   that rounds them otherwise still replays the recordings equal. Only scenarios, or a kit vector, would judge them.
+- **A freed target's bytes.** The replay compares the bytes of a target that DESTROY_TARGET frees as 0 at the end of
+  the call (`orders-air` at tick 4095, `orders-air-repair` at tick 670), though those calls carry no `w` line for the
+  target, and the reference leaves its fields as they were before its `SimFree`. A module that leaves the record as it was differs
+  there; one that zeroes the record's bytes before `SimFree` replays equal. The goals and motions DESTROY frees are
+  not compared so. Filed as ozgb/byte-tactics-moddable#1380; until it is settled, zero a target's record before
+  freeing it.
 - **New objects in the recordings.** Which fields a recording lists as `w` lines for a newly made object follows the
   recorder's rules (`docs/replay-format.md`), not this spec: a name reused after a `SimFree` lists fields that are 0.
 
