@@ -1,39 +1,55 @@
-# wind_meteors implementation notes
+# presentation (sound part) implementation notes
 
 ## What was built
-`wind_meteors/` is a `no_std` Rust cdylib (`src/lib.rs`) built by `wind_meteors/build.sh`:
-- `ld-wrap.sh` is the linker wrapper. rustc passes `--stack-first` and `--allow-undefined`, which the ABI forbids, so the wrapper removes them. The `__heap_base` and `__data_end` exports are removed the same way.
-- `fuel.py` is the fuel pass (ABI 11, rule v1). It works on the `wasm-tools print` text: it inserts the decrement at every function entry and loop top, then adds the counter global, `__fuel_set` and `__fuel_get`.
-- Link options: data base 196608, table base 48, stack 4096.
-- Flags: `target-cpu=mvp` plus sign-ext and bulk-memory, so no non-trapping float conversions. `d2i` does the guarded double-to-int conversion by hand.
-- Every helper is `#[inline(always)]`, to keep the fuel use of a tick small against the 250 budget.
-- Block fields are packed (unaligned), so all accesses are unaligned loads and stores at the offsets in `layout.json`.
-- The sine table is a 512-entry `static` generated from the spec formula.
-- `EmptyShutdownPreCleanup` volatile-reads a static function-pointer table. That keeps the `env.__indirect_function_table` import, which ABI 9.1 requires, and it is the element segment at table base 48.
-- The module is 6850 bytes against a 13100 budget.
 
-## Update to spec v59 / kit interfaces-v59 (wind_meteors 3.1)
-- `UpdateWind(stream)` is one slot now; `Apply(event, size)` replaces the Enable/Disable/SetMeteorParams/CmdMeteor entry points (kinds 64-69, size checks per the spec).
-- A meteor is published with `services.Emit` (a 36-byte SPAWN effect, weapon as a slot in `Game.weapons`, -1 for none) instead of `weapons.SpawnProjectile`. The `CommandArgs_GetIntArg` import is gone.
-- `SimGlobals` meteor offsets moved down by 4 bytes (checked in `layout.json`); `Game` offsets are unchanged.
-- `d2i` now follows the spec: truncate to 64 bits and keep the low 32; NaN, infinity or 2^63 and above gives 0 (the old one gave 0x80000000 on overflow).
+`presentation/` is a `no_std` Rust cdylib (`src/lib.rs`) built by `presentation/build.sh`. It is the sound part of the
+presentation module (`specs/presentation-sound.md`): the module makes the sound requests of each frame and draws and
+sends nothing (a frame is a `FrameBegin` and a `FrameEnd`).
+
+- **ABI.** The entry `presentation` of `wasm/modules.json`: exports `Load`, `Frame`, `Shutdown` and the two fuel
+  functions, which the kit's `tools/wasm_fuel.py` adds as the last step of `build.sh`. All 70 imports of the five groups are
+  declared with the manifest's kinds (a macro declares each, and `keep_all`, reached from `Shutdown` behind a volatile
+  read, calls each once so that the linker keeps them; `Shutdown` also reads a function-pointer table to keep the table
+  import). Linked at data base 688128 and table base 528, stack 4096 (`ld-wrap.sh` drops rustc's `--stack-first`,
+  `--allow-undefined` and the `__heap_base` and `__data_end` exports; the local LLD 20.1.8 has no `--no-stack-first`, and
+  puts the stack after the data). Data, bss and stack take 22 KB of the 32 KB window; the deepest stack of the replays is 800 bytes.
+  The imports and exports were checked against the manifest with a script and `wasm-tools validate`; the kit's
+  `check-module` is not in the kit.
+- **The files.** One chunked reader and a streaming TDF reader (`[name] { key=value; [inner] { } }`, `//` and `/* */`
+  comments): `gamedata\allsound.tdf` at `Load`, `weapons\*.tdf` (in the order `FindFirst` gives) at the match load,
+  `gamedata\sound.tdf` and `units\*.fbi` for the speech categories. The sound table is a 6 KB string pool and 255 entries.
+  Category lookups are cached (the category of a unit definition, the files of a category's line kind).
+- **The sound.** The events of spec 4.4 and 4.5 (volumes, off-screen test, positional mode, `SIM_EVENT_SOUND_AT_NAME`,
+  `BUILD_QUEUE_SOUND`, the two announcements with their draws), the speech queue of 4.6 (cooldowns, priorities, eight
+  entries, the 30-tick rule, the view stream) and the interface sounds of 4.7 that the recordings show: selection by click
+  and box (the select line, `SelectMultipleUnits`), control groups and camera places, the command characters, the build
+  menu's buttons and the placement, the tab menu, the chat key, the share dialog, the frontend's clicks.
+- **Local replay.** `presentation/tools/` replays the recordings through a host of my own (node) with made-up game files and
+  compares with `reference/sounds` and the `sc` counts of each frame (`tools/README.md`).
 
 ## Verdicts, in order
-1. req1: `equal` (3 recordings, every scenario, digest and view).
 
-2. req2, req3: no verdict. The gate answered at once with `the gate wrote no usable result (exit 2): No such file or directory: .../gate/reqN/out/result.json`. The module submitted is byte-identical to req1's (6850 bytes), so this is a gate fault, not a difference.
-3. req4 (after the review answers, same 6850-byte module): `equal` (3 recordings, every scenario).
+1. req1 (`tier`), req2 (`tier`), req3 (`all`): `{"error": "the gate stopped with an error", "reason": "unknown"}`, after one
+   to three minutes.
+2. req4 (a probe module: `FrameBegin` and `FrameEnd` only), req5 (a 283-byte module with no imports), req6 (`all`, the
+   module as of the commit "Build queue orders ..."), req7 (an empty `presentation` file), req8 (`tier` and a line feed):
+   the same error. A module with nothing in it gets it too, so I take it for a fault of the gate and not of the module.
 
-## Answers to /srv/inbox/review.md
-- 1 (`--no-stack-first`): `ld-wrap.sh` now appends `--no-stack-first` when the linker's help lists it. The local LLD 20.1.8 doesn't, and rejects it, so it's left off there and the stack falls after the data (top 202176, in the window). Not verifiable against 22.1.8 here.
-- 2 (`EmptyShutdownPreCleanup`): kept. The volatile read keeps the table import and element segment ABI 9.1 requires; commented in the source. Unobservable.
-- 3 (unterminated name): the spec calls it undefined; the copy is bounded at 32 bytes. Kept.
-- 4 (weapon slot range): the spec says it never happens in a match. No guard.
-- 5-8: nits, left. The dead `return` and spare NUL in `BAD` are harmless; `d2i` guards follow spec 5; the size-guarded arms are correct.
-- 9: `fuel.py` and `build.sh` now use temporary directories and the unused `ng` is gone.
+No scope has been judged, so there is no verdict of `equal` or of a difference on `sound`.
 
-## Unclear points in the spec or kit
-- ABI 3.1 says `--no-stack-first`; this toolchain's linker default already puts the stack after the data, so the option is not passed. rustc's `--stack-first` is removed by the linker wrapper. The stack top (202176) lies inside the window.
-- `fuel.py` is my own pass (the kit now has `tools/wasm_fuel.py`; its `--check` accepts the module).
-- `SaveMeteors`, `LoadMeteors`, `FatalError` and the Q3 outcomes follow the spec text only; no recording has them.
-- The header's DISABLE comment ("drops no meteor") reads differently from spec Q4 (a due shower starts and is then made inactive); the module follows the spec and was equal.
+## What the local replay shows
+
+With made-up game files (one sound category for each unit definition, the kinds a category lacks taken from the stored
+logs), 84 of the 104 scenarios match the stored sound log line by line (a stamp within one tick of the frame's) and in the
+sound count of each frame, among them `long-great-divide-2p`, `long-greenhaven-8p` and `skirmish4-long`, each with
+about 3,000 requests. The 20 that do not are in `SPEC-QUESTIONS.md`: the stop at frame 2 against `frontend-skirmish`
+(questions 2), scripted `qbuild` orders with nothing in the recording (5), `+iwin` and `+ilose` (6), sounds of the last
+tick (7), the camera of four missions (11), `ui-dialogs` (12), and `los-radar-cloak`, whose stored sound log is empty
+though its `sc` counts match.
+
+## Where the spec or the kit was unclear
+
+All in `SPEC-QUESTIONS.md`: the frame of the match-load stop; the frame of the speech step; the frame of character,
+mouse and key effects; the sounds of scripted commands and of the last tick; the unit definition index; the layout of
+`FindFirst`'s record; the TDF details; the shared view stream; the camera and the units drawn; the interface's controls.
+The choices I made on each (the rule that the replay supports) are in the code's comments and in that file.

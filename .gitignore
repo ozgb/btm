@@ -5,3 +5,7 @@ target/
 /core/target/
 core/core
 *.bundle
+presentation/tools/bins/
+presentation/tools/files*.json
+presentation/tools/absent.json
+presentation/raw.wasm

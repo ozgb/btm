@@ -970,6 +970,8 @@ unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
     if n == 0 || !ok {
         return;
     }
+    #[cfg(feature = "trace")]
+    sound::Wav(e.def as i32 * 100 + k as i32);
     if gates() {
         sound::PlayFile(WAVNAME.as_ptr() as i32, -585);
     }

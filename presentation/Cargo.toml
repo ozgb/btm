@@ -15,3 +15,7 @@ debug = false
 
 [profile.dev]
 panic = "abort"
+
+[features]
+# A build for the offline replay (tools/): every speech line that finds files also makes a `Wav` request of def * 100 + kind.
+trace = []
