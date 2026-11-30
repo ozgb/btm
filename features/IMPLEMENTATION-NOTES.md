@@ -1,0 +1,55 @@
+# features implementation notes
+
+## What was built
+`features/` is a `no_std` Rust cdylib (`src/lib.rs`), built by `build.sh` (the wind_meteors build: `ld-wrap.sh` filters
+the linker arguments, data base 262144, table base 112, stack 4096; the fuel pass is the kit's `tools/wasm_fuel.py`).
+It exports the eleven slots of the manifest entry and the four data words, and imports the entry's list exactly
+(checked with `wasm-tools print`). The module is about 12 KB.
+
+The code follows the spec's definitions one for one: D4 to D19 are `move_spot`, `take_spot`, `remove`, `place`, `light`,
+`fell`, `replace`, `burn_out`, `spread`, `hit`, `reclaim`, `animate` and `scan`; `smoke` is D16's smoke. Block
+fields are read and written at the offsets of `layout.json`, with unaligned accesses. A pointer in the block
+(`Game.cells`, `Game.features`, `Pool.entries`, a unit offset) is a block offset and gets `g_blockBase` added; the
+`Feature.seq*` and `Spot.anim.src` fields are linear addresses passed on as they are. `FeatureTypeCount` reads a
+static function table, which keeps the table import ABI 9.1 requires.
+
+## Verdicts, in order
+1. (first session, kit interfaces-v77) req1 to req8: differs. `mission-build-unit` and `orders-air-fights` at
+   `scripts.ObjectStateSize`, `edges-targeting-lead` at `services.GameRand`; req3 to req8 were probes, not committed.
+2. (second session, kit interfaces-v81, spec-features merged) req1: `equal` on all six recordings, with the same
+   source as the first session's req1. The differences were in the kit, fixed in v81.
+
+## Where the spec or kit was unclear
+- `Feature.object` and `GetGafSequenceFrame` of the `anim` cursor differed at kit v77 and are fine at v81.
+- D8's table: "FREE_STATE ... then PASS_MAPS" with a "when" that I read as applying to FREE_STATE only; the
+  recordings that pass (console-features' REMOVE_ALL, 550 placements) agree.
+- Apply's limits for PLACE on `feature`: I test the integer as given (below `featureCount`, or 0xffff, or 0xfffc), and
+  place its low 16 bits. No recording has an event outside the limits.
+- What the spec does not show and the recordings do not hold (a plain REMOVE, a model RECLAIM, game type 3, a full
+  pool, the scan's seeding) is written from the spec alone and has not been run against a recording.
+
+## Review (third session)
+Verdict of the review's resubmission (req1, same kit): `equal` on all six recordings.
+- Finding 1 (type index unchecked against `featureCount`): answered, not changed. The spec's D8, D9, D10 and D14 read
+  the type of a cell's `Cell.feature` below 0xfffb as an index with no check, and the engine never builds a cell
+  that holds a number at or above `featureCount`; a check would be an invented behaviour.
+- Finding 2: `smoke` reads width, height and offsets as 0 when `GetGafSequenceFrame` gives 0 (the draws and the event
+  are unchanged).
+- Finding 3: `uiOptionFlags` is read as u16.
+- Finding 4: `FeatureTypeCount` no longer recurses; it only reads the table slot to keep the table import alive.
+- Finding 5: `AnimateFeatureType` ignores a type outside 0..featureCount; `UpdateFeatureSpot` gives -1 outside 0..2047.
+- Finding 6: `build.sh` passes `--locked` and quotes the linker path (the fuel pass path is the kit's).
+
+## Second review (fourth session)
+Verdict of the resubmission (req1, kit interfaces-v81): `equal` on all six recordings.
+- Findings 1 and 2 (index guards on `UpdateFeatureSpot` and `AnimateFeatureType`): kept, answered. The spec gives no
+  bound; the guards only stop an out-of-pool or out-of-table index from reading outside the block. The engine never
+  passes such an index (it walks the used list and 0..featureCount), so no recorded or specified behaviour changes.
+  This is an unspecified edge, not a spec line; the earlier "Finding 1" refusal concerned cell contents, not call arguments.
+- Finding 3: fixed. `GetCellFeature(0)`, `FindFeatureAtPos(0, ..)` give 0xffff; `GetFootprintCentre` with a null
+  argument writes nothing.
+- Finding 4: fixed for the scan (`Game.width` 0 reads x as 0, like the existing `height` guard). Other divisions are
+  behind `Apply`'s limits, which reject width 0.
+- Finding 5: the `KEEP` read stays: it is what keeps the table import (ABI 9.1); the branch is cheap and fuel is not yet judged.
+- Finding 6: fixed, REMOVE_ALL has an explicit `36` arm, and `_` gives 0.
+- Finding 7: `build.sh` now writes its temporary module under `target/`.

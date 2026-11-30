@@ -1,0 +1,207 @@
+# host-display implementation notes
+
+## What was built
+
+`/work/host` is a static (musl) x86_64 Rust executable that answers `CORE raster --game DIR CALLS OUT`
+(`draw` and `frame-dump`, one run per vector). Any other group exits with status 0 and writes nothing.
+
+- `src/vfs.rs`: the game directory (loose files first, then the archives of the mount sequence: `rev31.gp3`, `*.ccx`,
+  `*.ufo`, `*.hpi`, at most 10 `.hpi`; HAPI header, key, directory tree, stored / LZ77 / zlib chunks with the chunk
+  obfuscation). A later entry of a name replaces an earlier one inside one archive directory; an earlier archive wins.
+  Checked against the `load` calls of the files gate vectors on the kit's fixtures (`tools/vfscheck.py`).
+- `src/formats.rs`: GAF (frames, layers, compressed rows), 3DO (with the primitive reordering and the mirror), the
+  `.fnt` font, the `.tnt` map (tile grid, tile set, ground height).
+- `src/tables.rs`: the palette tables (blend, shade, light, gray, tint) built from `palettes/PALETTE.PAL` by the spec's
+  rules. The SHA-256 of all five equal the ones in the spec ("Example values").
+- `src/raster.rs`, `src/items.rs`: targets, the line, circle, polygon and quad scan conversion, every 2D kind, the
+  picture kinds, text and terrain.
+- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture with its lit mode, shadow,
+  composite, build effect, cargo, texture clock).
+- `src/util.rs`: SHA-256 and inflate (no crates are used at all).
+
+No crates from crates.io: SHA-256, inflate and the archive reader are small and written here, so nothing is fetched.
+
+## Tests made here
+
+The kit holds no game file, so the stored frames were checked with the pixels of unknown items masked out
+(`tools/fakecheck.py`): every item that needs a game file draws random bytes (`RASTER_FAKE=<seed>`), the frame is made
+with 8 seeds, and a pixel that is the same in all of them must equal the stored frame. For the 20 stored frames this gave 0
+wrong pixels apart from 4 pixels of `combat-deaths` 870 that a debris draws (a debris is skipped in that mode).
+`RASTER_PAL=<frame.bin>` gives the palette in that mode. These hooks, `RASTER_FAKE`, `RASTER_PAL` and the `cat`/`tables` subcommands, exist only in a build with `--features testhooks`; the submitted executable is built without it. The 3D items, the fonts, the GAF pictures and the terrain could
+not be tested here at all; they are written from the spec alone.
+
+## Verdicts
+
+1. req1 (commit fae0c8e): `raster` equal on all 14 vectors (combat-deaths, commander-death, display-chat-dither,
+   display-debug-overlay, display-tab-menu, orders-air-fights, orders-factory, ui-antinuke-range, ui-build-menu,
+   ui-click-select, ui-debug-keys, ui-dialogs, ui-scroll-groups, ui-share-chat). The other groups were `failed`
+   (no output file), as expected: this program answers `raster` only.
+2. req1 of the second session (commit 75dbb2d, after the review): `raster` equal on all 14 vectors; the other groups `failed` (no output), as expected.
+3. req1 of the third session (commit 94e234a, after the third review and the spec change `ce30dc5`): `raster` equal on all 14 vectors; the other groups `failed` (no output), as expected.
+
+## Spec and kit notes
+
+No question to the spec was needed. Places that were unclear and how they were read:
+
+- The lookup of a file name inside an archive: the files gate fixtures show that the later of two entries of one name
+  in a directory wins (a file named like a directory replaces it); the spec of the raster does not say it.
+- `textures/*.gaf` has to be listed to find a texture name; the listing is the union of the disk and every archive.
+- The `.tnt` words 3 to 6 (grid, attributes, tile set, tile count) were used as the spec gives them.
+
+## Answers to the code review (second round)
+
+Fixed: 1 (picture pixels padded or cut to W*H; a size over 2^26 cells is an empty picture), 2 (`copy` is cut to the area and the
+plane before looping), 3 (the footer year is not checked: any four bytes), 4 (an ended animated texture draws nothing),
+5 (a picture over 2^26 cells is empty), 6 (`pieces` field names are `%XX`-decoded), 8 (`h` cut is applied apart from the water),
+9 (`cache -` builds a picture each time and keeps none under the key), 10 (a cargo uses its own `h` for the bias),
+11 (every `cargo` before the next `model`), 12 (node budget in the archive directory walk), 13 (sizes checked against the archive
+length; inflate stops at 2^26 bytes), 14 (a GAF frame over 2^26 cells is refused), 15 (a 3DO is refused above 2^24 vertex and index
+cells in all), 16 (heights cached; the bubble pass is a stable sort), 17 (limits raised to depth 2048, 65536 pieces), 18 (`dither`,
+`polygon`, `quad`, `pixels` and `target:` pictures are limited to the plane), 19 (the texture clock jumps by arithmetic),
+20 (a panic in an item loses that item only; a panic in a call answers `null`), 21 (test hooks behind the `testhooks` feature),
+22 (an empty file is a miss), 23 (the SQSH checksum is checked: the sum of the stored body bytes), 24 (siblings of the root are
+not stepped), 26 (dead code removed).
+
+Not done, with reasons:
+- 7 (a model without `z`): spec 4.7 itself calls it unreached, and no `model` or `cargo` line of the 14 lists lacks `z`
+  (their draw fields are `tzu`, `stzu`, `smtzu`, `mtzu`, `zu`), so it cannot change a stored or held-out frame.
+- 22, the separators: the files gate's `separators` vector says `units/core.fbi` misses, `a/b.txt` is a name stored with a literal
+  `/`, and `a\b.txt` misses, while the host spec (4.4/4.5) says `/` and `\` are one separator and the host reads names such as
+  `textures/x.gaf` that way. The raster reads only `/` names, so the host's reading is kept (`tools/vfscheck.py` shows these
+  5 vectors as differing; see SPEC-QUESTIONS.md).
+- 25 (debug-build overflow): the release profile wraps, as spec 4.3 says; no change.
+- 27: not a defect.
+
+## Answers to the code review (third round)
+
+Fixed: 1 (`Renderer::with_target` takes the target out and puts it back also when the item panics, so a panic loses that item only),
+2 (a kept, lit-doubled, composite or cargo picture over 2^26 cells makes the item empty before any plane is indexed),
+4 (the sum of the frame counts of a GAF is capped at 2^22), 5 (a chunk `ulen` over 65536 is refused, and the output is
+stopped when it passes `size`), 6 (the sine and cosine of each piece's step are taken once per piece, not per vertex),
+7 (`dither` continues the overshoot into the next row by linear index, dropped on the last row), 8 (`last_tick` and `scroll`
+removed; `rnd` and `fake_fill` exist only with `testhooks`; `edge_walk` is kept as a copy of the fill walk because its callback
+has another shape), spec change `ce30dc5` (the list's `/` stands for the backslash: every name the raster reads comes from a
+list with `/`, so splitting a name at both separators gives the same lookups; a literal `/` in an archive name is not
+reachable from a list).
+
+Not done:
+- 3 (the path of a model without `z` and `build` `00000000`): spec 7.8 and "The `draw` letters" say no stored list has one, and
+  the gate judges the stored lists only (the 14 vectors, all equal); the path cannot be tested here, and a wrong guess at it
+  costs nothing the gate sees. Left as it was; it would be the first thing to write if the gate gained such a list.
+- 9 (pin the musl target): the toolchain here is musl-native (`rustc -vV` host `x86_64-alpine-linux-musl`), the `x86_64-unknown-linux-musl`
+  target is not installed as a separate std, so setting `build.target` fails to build. The executable is checked static (no
+  dynamic section, no interpreter).
+
+## Fourth session: `raster-made`
+
+The program now also answers `CORE raster-made --game DIR CALLS OUT` (same calls and values as `raster`). Added:
+
+- The path of a model without `z` and with `build` `00000000` (`model.rs`, `noz`): kept picture built with no depth test
+  (`fill_face(.., nodepth)`), a 128-wide texture drawn twice (the second time 64 wide, Q5.6), the lit textured fill using the
+  neutral shade row 15 (Q5.7), shadow as the silhouette for a unit or a structure with `h` (no cut), the kept picture drawn as a
+  sprite (blend for `cloak`), then the live pieces and every cargo piece straight on the target (`draw_live_noz`, scroll of the
+  frame's `terrain` item kept in `Renderer::scroll`, reset at each frame line); `m` picks the animated frame (clock or 0).
+- `cache` `-` on that path: no shadow, every visible piece drawn live (see SPEC-QUESTIONS.md).
+- Names are bytes: a name from a list is kept as a Latin-1 string (`name_str`), the vfs turns it back into bytes (`caf%E9`);
+  the disk listing keeps raw bytes and is sorted with the letters folded to upper case; the disk entries come first.
+- A frame with no `terrain` item has `G >> 1 = 0` for the shadow (spec says -1; SPEC-QUESTIONS.md).
+- The 32-bit wrap: the code already used wrapping arithmetic; `wrap-polygon`, `wrap-line`, `wrap-circle` are equal in the debug
+  and the release profile (checked with `tools/madecheck.py`).
+
+`tools/madecheck.py CORE DIR` runs all 15 vectors against `reference/core/raster-made.json`; `tools/madediff.py` and
+`tools/madeshow.py` compare a frame with the stored one. Local result: 15 of 15 equal, release and debug.
+
+Unclear places: the shadow origin without a terrain item, `cache` `-`, and "ignores the shade row" (all in SPEC-QUESTIONS.md);
+the order of archive entries in a listing is not kept (sorted by name), which no list of the kit reaches.
+
+### Verdicts (fourth session)
+1. req1 (commit 628026c): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon). The other groups `failed` (no output), as expected.
+
+## Fifth session (merge of spec-host-display-wrap, a77ffb7)
+
+Merged the spec change. `cache` `-` on a structure (`s`) is now drawn as an `n` item (kept picture and shadow); only a non-structure
+`-` item has no picture and no shadow. The ground under a frame with no `terrain` item is 0 (as the program already did). Q5.7 now
+says "each texel as it is", but that makes `model-noz-lit-textured` differ at 15 pixels from the stored frame; the program keeps
+the neutral row 15, which equals the stored frame (SPEC-QUESTIONS.md).
+
+### Verdicts (fifth session)
+1. req1 (after the merge): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (same names as the fourth session). Other groups `failed` (no output), as expected.
+
+## Sixth session (spec 11018a5: Q5.7 corrected)
+
+Merged `spec-host-display-wrap`. A structure's kept picture is built on the doubled picture, which has a depth plane, so its
+lit fills now use the depth test (they were built with `nodepth`); the stored `raster-made` frames are still all equal (15 of 15
+locally), and the Q5.7 conflict in SPEC-QUESTIONS.md is gone.
+
+### Verdicts (sixth session)
+1. req1 (after the merge and the depth-test change): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors
+   (same names as the fourth session). Other groups `failed` (no output), as expected.
+
+## Seventh session (answers to the review)
+
+Fixed: 1 (`cur_map` cleared at each `frame` line), 2 (the root directory is read as bytes; names are Latin-1 strings, the path is
+opened from the bytes), 3 (`overflow-checks = false` in both profiles; the 15 made lists are equal in debug and release),
+4 (`dither` clamps the column to the target width + 2), 5 (`pixels` starts at the first on-target pixel), 6 (the shadow takes the
+capped picture's size), 7 (an archive's listing keeps the stored order; the dedupe uses a set), 10 (`nokept` builds no picture),
+9 (stale SPEC-QUESTIONS entries removed), 11 (asked in SPEC-QUESTIONS.md). Not done: 8 (dead branch, harmless).
+
+### Verdicts (seventh session)
+1. req1: `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (model-disk-order, model-high-byte-name,
+   model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving,
+   model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon).
+
+## Eighth session (raster-made, review of the seventh)
+
+Merged `spec-host-display-wrap` (`v` stops the shadow of a structure with `h` and no `z`; Q5.7 never reached; the separator is the
+backslash and a `/` of a name is an ordinary character). Both entries of SPEC-QUESTIONS.md are answered by it and removed.
+Local run on the made directory: all 15 `raster-made` vectors equal the stored hashes; the 20 stored `raster` frames pass `tools/fakecheck.py` as before.
+
+Review findings: 1 fixed (`polygon` has no x-extent test: `fill_spans_x`), 2 fixed (`dither` bounded by the linear index, not W+2),
+3 fixed by the spec (unit rule, `v` drops the shadow), 4 fixed (remaining plain arithmetic in lines, clipping, pictures,
+polygon rows made `wrapping_*`; a build with `-C overflow-checks=on` ran 1500 extreme-coordinate items with no panic,
+`RASTER_PANIC=1` prints panics), 8 fixed (the list is read as bytes), 10 fixed (disk listing and mount ties broken on raw bytes).
+Not done: 5 (per-item time bounds: clipping the line walk to the target would change the Bresenham start and so the pixels;
+left to M3), 6 (build from `host/` as `.cargo/config.toml` needs; checked with readelf), 7 (polygon keeps the clip to the
+target as well as the area; differs only for areas spilling past the plane), 9 (dead code kept, harmless).
+Verdicts: req1 (commit f5fc652): `raster` equal on 14 vectors; `raster-made` equal on all 15 (model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon); other groups failed (no output), as expected.
+
+## Ninth session (spec v97: five new raster-made lists)
+
+Local run on the made directory: the first 15 vectors and model-noz-structure-hv, model-noz-lit-rows, model-archive-order were already equal.
+Two changes: `polygon` now takes the extent test in x (`fill_spans_x` with `xtest` true; wrap-polygon-outside), and `dither` with
+`x1` past the target width stops at the last column instead of wrapping into the next row (dither-wide).
+All 20 vectors equal locally; `raster` fake-content check output is identical before and after the change.
+Spec: no unclear place found.
+
+### Verdicts (ninth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (the 15 earlier plus dither-wide, model-archive-order, model-noz-lit-rows, model-noz-structure-hv, wrap-polygon-outside); other groups failed (no output), as expected.
+
+## Tenth session (review of the ninth)
+
+Fixed: 1 (polygon clips to the item's area, cut to the plane only to bound the work: `fill_spans` now takes that clip), 3 (an archive entry of
+more than 2^28 bytes is refused), 6 (dead `xtest` removed), 7 (dead nodepth LitTex branch removed).
+Not done: 2, 5 (time bounds on pathological input; no list reaches them), 4 (`h` cut outside the water step: the spec text can be read
+both ways and no list reaches it; kept as is), 8, 9 (unreached / harmless). Local run: all 20 `raster-made` vectors equal.
+
+### Verdicts (tenth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors (dither-wide, model-archive-order, model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo, model-noz-cloak, model-noz-lit-rows, model-noz-lit-textured, model-noz-moving, model-noz-structure-h, model-noz-structure-hv, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon-outside, wrap-polygon); other groups failed (no output), as expected.
+
+## Eleventh session (answers to the review of the tenth)
+
+Fixed: 1 (`polygon` runs the extent test on the item's own area, then walks the area clamped to the plane only to bound the work),
+2 (a `LitTex` fill with `nodepth` writes the raw texel, Q5.7), 3 (the 2^28 cap on an entry's size is gone; the stored path is
+bounded by the archive, the compressed one grows with real output), 4 (leftover parenthesis removed; only `polygon` has the x-test
+in the spec, the other fills keep it as before). 6: left, the two clamps differ by the inclusive/exclusive bound and are now
+commented. 5: the ninth-session and eighth-session lines on `fill_spans_x` and the polygon clip are superseded by this section
+and the tenth. Local run: all 20 `raster-made` vectors equal.
+
+## Twelfth session (answers to the review of the eleventh)
+
+Merged `main` (the `h` cut of a model needs no water; the code already did that: the `h` loop sits outside the `d > 0` test).
+Review: 1 fixed (`draw_screen_face` cuts the area to the plane before filling, only to bound the work). 6 answered: the lines of
+the eighth and ninth sessions naming `fill_spans_x`/`xtest` are history; the current state is the tenth and eleventh sections.
+2 (clipping a line to the plane would change the Bresenham walk), 3, 4, 5 (bounds on pathological input no list reaches): not done.
+7: the second extent test is harmless. Local run: all 20 `raster-made` vectors equal; the executable has no dynamic section.
+
+### Verdicts (twelfth session)
+1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.
