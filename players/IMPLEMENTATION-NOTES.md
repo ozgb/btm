@@ -3,7 +3,7 @@
 ## What was built
 `players/` is a `no_std` Rust cdylib (`src/lib.rs`), built by `build.sh`:
 - `ld-wrap.sh` (the same linker wrapper as wind_meteors') drops rustc's `--stack-first`, `--allow-undefined`, `__heap_base` and `__data_end`.
-- Link options: data base 524288, table base 368, stack 4096. The stack falls after the data, inside the window (top 528544).
+- Link options: data base 524288, table base 368, stack 4096. The stack falls after the data, inside the window (`__stack_pointer` starts at 528560).
 - Fuel: `/data/tools/wasm_fuel.py` runs on the linked module (rule v1); `--check` passes.
 - All eleven exports and the five data words follow the manifest entry; imports are exactly the entry's list.
 - All block access is unaligned raw loads and stores at the offsets of `layout.json`. The module has no statics beyond the five data words and a one-entry function-pointer table that keeps the `env.__indirect_function_table` import (read volatile in `Shutdown`).
@@ -14,6 +14,8 @@
 1. req1 (first session): `equal` on all 11 recordings (`budgets: not_judged`, scenarios not judged: the entry is blocked).
 2. req1 (after the review fixes, 15245 bytes; the mailbox restarted at req1): `equal` on all 11 recordings.
 3. req1 (after the second review, 15283 bytes; the mailbox restarted again): `equal` on all 11 recordings.
+4. req1 (third review fixes, 15284 bytes): `failed` — `mission-kill-of-type` gave `host-runtime`, the other ten `equal`; the module was unchanged between this and the next.
+5. req2 (same module): `equal` on all 11 recordings.
 
 ## Unclear or open points in the spec and kit
 - A radius condition (`VictoryMoveUnitToRadius`) already satisfied: the spec states the clamp and the `UnitsInRange` walk without a `satisfied == 0` guard (unlike the passes and build classes), so the module repeats them on every check. No recording shows it.
@@ -29,7 +31,14 @@
 3. `Apply`'s size is read as `i32`; a negative size is refused like a size below 8.
 4. The slice walks stop when `u + 280` would wrap.
 5. `event_size` has arms for 208, 209 (12) and 210 (48); `player_addr` is removed.
-6. The stack top is 528544 (notes corrected). The wrapper adds `--no-stack-first` when the linker lists it; not run against 22.1.8 here.
+6. The stack top is 528560 (notes corrected). The wrapper adds `--no-stack-first` when the linker lists it; not run against 22.1.8 here.
 
 ## Second review (findings 1-6)
 1-3: fixed as above; notes corrected. 4: `tg` read once. 5: left as is (the defeat and victory rules differ per class; the repetition is small). 6: `build.sh` quotes the linker path; `--no-stack-first` is added when the local wasm-ld lists it (20.1.8 doesn't; 22.1.8 does).
+
+## Third review
+1. Fixed: null `player` of a unit in `kill_units` (selfDestruct 1) and `give_unit` (the owner doesn't play); null entries of a condition list are skipped (a victory check counts one as not met); a negative or large count is clamped to 0..16.
+2. Answered, not changed: the respawn follows section 4 for any type index and side byte, as the spec says ("for any *t*, 0 included"); the spec defines no guard, and a guard would change the imports the recordings expect. A side of 5 or more in the respawn reads past `sideDefs`; the engine keeps sides below 5.
+3. Fixed in these notes (528560).
+4. Left: `ld-wrap.sh` adds `--no-stack-first` whenever the linker lists it (22.1.8 does); the local 20.1.8 doesn't and already puts the stack after the data. `/data/tools/wasm_fuel.py` is the kit's path.
+5. Shutdown's table read is kept for the table import (ABI 9.1); the source comment says it isn't spec behaviour.

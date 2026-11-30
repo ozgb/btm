@@ -603,17 +603,19 @@ unsafe fn check(victory: bool, l: u32) -> bool {
                 }
                 w32(cnt, 1);
             }
-            let n = r32(cnt).min(16);
+            let n = (r32(cnt) as i32).clamp(0, 16) as u32;
             if victory {
                 for i in 0..n {
-                    if !met(rf_ref(r32(list + 4 * i))) {
+                    let c = rf_ref(r32(list + 4 * i));
+                    if c == 0 || !met(c) {
                         return false;
                     }
                 }
                 true
             } else {
                 for i in 0..n {
-                    if met(rf_ref(r32(list + 4 * i))) {
+                    let c = rf_ref(r32(list + 4 * i));
+                    if c != 0 && met(c) {
                         return true;
                     }
                 }
@@ -674,11 +676,13 @@ unsafe fn allied_victory(l: u32) -> bool {
 /// The died (`captured` false) or captured notice of the unit `u` to every condition.
 unsafe fn notice(u: u32, captured: bool) {
     let cs = conds();
-    let vc = r32(cs + MC_VCOUNT).min(16);
-    let dc = r32(cs + MC_DCOUNT).min(16);
+    let vc = (r32(cs + MC_VCOUNT) as i32).clamp(0, 16) as u32;
+    let dc = (r32(cs + MC_DCOUNT) as i32).clamp(0, 16) as u32;
     for i in 0..(vc + dc) {
         let c = if i < vc { rf_ref(r32(cs + 4 * i)) } else { rf_ref(r32(cs + MC_DEFEAT + 4 * (i - vc))) };
-        notice_one(c, u, captured);
+        if c != 0 {
+            notice_one(c, u, captured);
+        }
     }
 }
 
@@ -1017,7 +1021,7 @@ pub unsafe extern "C" fn Init(_info: u32, region: u32, _size: i32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn Shutdown() -> u32 {
-    // A volatile read of a function pointer keeps the table import and the element segment of ABI 9.1.
+    // Not a spec behaviour: a volatile read of a function pointer keeps the table import and the element segment of ABI 9.1.
     let f = read_volatile(&raw const KEEP_TABLE);
     let _ = f;
     region()
@@ -1245,7 +1249,7 @@ unsafe fn give_unit(event: u32, u: u32, r: u32) -> i32 {
     if fl & 0x1000_0000 == 0 || fl & 0x4000 != 0 {
         return 0;
     }
-    let o_plays = r32(o + P_ACTIVE) != 0 && matches!(r8(o + P_TYPE), 1 | 2);
+    let o_plays = o != 0 && r32(o + P_ACTIVE) != 0 && matches!(r8(o + P_TYPE), 1 | 2);
     let r_active = r32(ra + P_ACTIVE) != 0;
     let rt = r8(ra + P_TYPE);
     notice(u, true);
@@ -1287,7 +1291,7 @@ unsafe fn kill_units(k: u32) {
         let fl = r32(ua + U_FLAGS);
         if fl & 0x1000_0000 != 0 && fl & 0x4000 == 0 {
             let up = rf_ref(r32(ua + U_PLAYER));
-            let self_destruct = if r32(up + P_ACTIVE) != 0 && matches!(r8(up + P_TYPE), 1 | 2) { 0 } else { 1 };
+            let self_destruct = if up != 0 && r32(up + P_ACTIVE) != 0 && matches!(r8(up + P_TYPE), 1 | 2) { 0 } else { 1 };
             let ev = [208u32, u, self_destruct];
             emit(ev.as_ptr(), 12);
         }
