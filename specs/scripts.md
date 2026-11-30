@@ -490,14 +490,15 @@ A `UnitScript` of 1348 bytes is allocated with `SimAlloc` and stored in the unit
 fields are written as a new script is: `scale` 30, `table` 0, `statics` 0, `pieces` 0, `activeCount` 0,
 and each of the eight channels' `state` 0. Offset 0 holds the `CobScript` class word: the entry named
 `CobScript` (index 5, offset 0) in the class word table that starts the `load_data` region (ABI 7.1; `class_words` of
-`layout.json`), copied as it is, so that the engine's slots recognise the object. Its other bytes are what
+`layout.json`), copied as it is. Its other bytes are what
 the allocation gives them.
 
 ### `SetCob(script, data)`
 
 `script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise, in this order:
 
-- `script.checksum` becomes the result of `services.GetCobChecksum(data)` (section 2);
+- `script.checksum` becomes the result of `services.GetCobChecksum(data)` (section 2; the recordings show
+  the call first, and the gate does not compare where it falls);
 - `script.pieces` becomes the result of `services.SimRealloc(script.pieces, pieceCount * 76)` (a null
   `pieces` allocates; a size of 0 frees the block and gives null);
 - `script.statics` becomes the result of `services.SimRealloc(script.statics, staticCount * 4)`: an extent
@@ -848,7 +849,7 @@ unless written with `0x`.
 10. **`NewUnitScript` and `SetCob`, from `orders-air`, call at tick 1025.** `NewUnitScript(Unit#3)`
     allocates 1348 bytes (the import's line `services.SimAlloc 1348`) and writes Unit#3's `script` to
     that CobScript, `scale` 30, `table` null, `statics` null, `pieces` null, `activeCount` 0. Then
-    `SetCob(CobScript#3, UnitDef#21)` reads `checksum` (0 before), makes the import lines
+    `SetCob(CobScript#3, UnitDef#21)` (`checksum` is 0 before) makes the import lines
     `services.GetCobChecksum UnitDef#21 = -2122848590`, `services.SimRealloc null 608` (the pieces)
     and `services.SimRealloc null 16` (the statics), and writes `table` UnitDef#21, `checksum` −2122848590, `statics` 16
     zero bytes (4 words) and `pieces` 608 zero bytes (8 records).
