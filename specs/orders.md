@@ -360,7 +360,10 @@ SimGlobals.g_missionOrderTableVec[K].notify orderNotify[j]`); `data/replay_schem
 (`annotations.code_tables.orderNotify.entries`) names entry j by the order type it stands for. Section 4, "Order
 kinds", gives the behaviour each index j runs, under the kind whose entry names it: `orderNotify[64]` is the behaviour
 of both `QMove` and `QPatrol`, and `orderNotify[54]` of both `SelfDestruct` and `SelfDestructFG`. The run is given (the
-order's `Order.unit`, the order, the code) and answers a *result*.
+order's `Order.unit`, the order, the code) and answers a *result*. The `notify` word is an engine code address that a module
+cannot decode: it identifies the entry's behaviour by the entry's name, through the table below. An entry whose name the table
+below lacks has `notify` `orderNotify[0]` in the recordings (the two added entries of `mission-passes-z-renumbered.txt`) and
+runs as `Ready` (result 5, no import and no write).
 
 The table as the recordings hold it (flags in hex; `notify` as the `orderNotify` index):
 
@@ -533,8 +536,8 @@ Each term is defined once; section 4 uses it by its name, in quotes where the na
   mod's) gives a kind another index. Every kind this spec names, in a row, a heading or a bracket, is found by its name at
   the moment it is used; a module that compared with the recorded numbers would differ on `mission-passes-z-renumbered.txt`,
   which is `mission-passes-z.txt` with two entries added to its table, `Aa_Extra` at 1 and `Bu_Extra` at 13, and every kind
-  after each one up by one (`BuildingBuild` is 14 there). The run of an order is the `notify` word of the table entry at
-  the order's own kind, never a number fixed by the module.
+  after each one up by one (`BuildingBuild` is 14 there). The run of an order is that of the table entry at the order's own
+  kind, which a module identifies by the entry's name ("Which behaviour runs"), never by a number fixed by the module.
 - **A kind byte** is a 32-bit payload field truncated to its low 8 bits, as an index in the order type table.
 - **whole(v)**: the high 16 bits of a 32-bit word, as a signed 16-bit value (`Unit.xWhole` is whole(`Unit.posX`),
   `Unit.zWhole` whole(`Unit.posZ`)).
