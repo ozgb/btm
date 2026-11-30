@@ -424,8 +424,9 @@ each square summed as signed 32-bit numbers) is below `areaOfEffect²` (the 16-b
 value of 46341 or more squares to a negative number), is detonated with no unit, and
 `network.SendProjectileDetonated` is called twice: with the attacker and that projectile, then with the
 attacker and the projectile being detonated (the one whose sweep this is). A detonation that an
-AREA_DAMAGE or DETONATE event starts has no projectile of the table to pass: the second call's
-argument is the event's own record, which no recording holds (the call acts only in a network game). A detonated interceptor projectile whose own detonation reaches the area
+AREA_DAMAGE or DETONATE event starts has no projectile of the table to pass: the call's second
+argument is the event's own record, which is no block address, so a module passes 0 there (the call
+acts only in a network game, and no recording holds one). A detonated interceptor projectile whose own detonation reaches the area
 damage sweeps in turn, inside the sweep that detonated it. The two
 announcements of a projectile follow everything its detonation does, the sweeps nested in it included:
 in `ai-antinuke-pair` at tick 5926, interceptor projectile 3 (attacker `Unit#252`) detonates projectile
@@ -793,7 +794,7 @@ For each slot *w* from 0 to 2, in order:
 - With the slot's weapon `ballistic`: `scripts.GetAimFromPosition` gives the aim point; the differences
   to *pos* give the heading (`heading(dx, dz) − u.heading`, 16 bits) and the pitch (the launch angle
   rule of (dx, dy, dz, speed, pitch)); a pitch of 0x8000 means no aim. With `lineOfSight`: the heading
-  is `heading` of the differences, and the pitch is `heading` of minus *dy*'s whole part and of the
+  is `heading` of the differences minus `u.heading` (16 bits), and the pitch is `heading` of minus *dy*'s whole part and of the
   truncated `distance(dx, dz)` cut to 16 bits; any other weapon has no aim.
 - With no aim: the slot's bit 0 is cleared, OUT_OF_REACH is published and the handler returns 0. When
   the aim tolerance test (below) fails: the slot's bit 0 is cleared and it returns 0.
