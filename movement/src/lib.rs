@@ -296,11 +296,9 @@ fn valid_unit(o: u32) -> bool {
     o >= first && o < end && (o - first) % UNIT_SIZE == 0
 }
 
-/// SimAlloc, with the record zeroed (a recycled block may hold the bytes of the record freed before).
+/// SimAlloc: the host returns the record zeroed (spec 3, ABI 9.3).
 fn alloc_zeroed(size: i32) -> u32 {
-    let p = unsafe { sim_alloc(size) };
-    unsafe { core::ptr::write_bytes(p as *mut u8, 0, size as usize) };
-    p
+    unsafe { sim_alloc(size) }
 }
 
 fn seed_target(size: i32, class: u32, order: u32) -> u32 {
@@ -1051,8 +1049,9 @@ fn do_move(u: u32, m: u32, d: u32) {
     }
     if r8(m + M_FLAGS) & 4 != 0 {
         let (cx, cz) = centre(ucell.0, ucell.1, fx, fy);
-        p[0] = p[0].clamp(cx.wrapping_sub(0x7ffff), cx.wrapping_add(0x7ffff));
-        p[2] = p[2].clamp(cz.wrapping_sub(0x7ffff), cz.wrapping_add(0x7ffff));
+        // not `clamp`: the bounds wrap at 32 bits and may cross, which `clamp` makes a panic
+        p[0] = p[0].max(cx.wrapping_sub(0x7ffff)).min(cx.wrapping_add(0x7ffff));
+        p[2] = p[2].max(cz.wrapping_sub(0x7ffff)).min(cz.wrapping_add(0x7ffff));
         let half = r32(d + D_MAXV) / 2;
         if r32(m + M_SPEED) > half {
             w32(m + M_SPEED, half);
@@ -1451,6 +1450,9 @@ pub extern "C" fn UnitTarget(u: u32) -> i32 {
         return 0;
     }
     let g = rref(m + M_OBJ);
+    if g == 0 {
+        return 0;
+    }
     r32(g + GO_TARGET)
 }
 

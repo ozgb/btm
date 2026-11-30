@@ -4,8 +4,8 @@ import importlib.util, math, sys
 spec = importlib.util.spec_from_file_location("bt", sys.argv[1])
 bt = importlib.util.module_from_spec(spec); spec.loader.exec_module(bt)
 out = []
-sin = bt.sin_table()
-out.append("pub static SIN: [i16; 640] = [%s];\n" % ", ".join(str(v) for v in sin))
+sin = bt.sin_table()[:512]  # scaled sine and cosine index with & 511 only
+out.append("pub static SIN: [i16; 512] = [%s];\n" % ", ".join(str(v) for v in sin))
 atans = []
 for k in range(17):
     v = bt.atan_scaled(k * bt.ONE // 16)
