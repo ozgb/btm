@@ -112,3 +112,19 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
   area-damage text is silent; this is the safe reading, unjudged).
 - 4 kept: `g_extTdf` is in the manifest's data list. 5 fixed: stale notes corrected here. 6 fixed: `U_PITCH`.
 - Verdict of the fourth-review build: req1 `equal`, all 9 recordings (module 69006 bytes).
+
+## Spec change (interfaces-v102, reference-traces-v64): interceptor chains
+
+- Spec diff read: the sweep excludes the projectile being detonated (not every projectile of the same weapon); each
+  coordinate difference wraps as signed 32-bit before squaring; `areaOfEffect²` is a signed 32-bit product; the two
+  `SendProjectileDetonated` calls are (attacker, swept projectile) then (attacker, projectile being detonated), after
+  everything the detonation does; an event-started detonation passes the event record. `FRAME` has 11 words now (the
+  projectile being detonated is the new one); the bit-14 / 0xfffb feature rules and the DAMAGE `source` text already
+  matched the code.
+- New recording `ai-antinuke-pair` exposed a collision bug that no earlier recording reached: a feature in the cell was
+  detonating the projectile even when `feature.height + cell.low` was not above the whole y (the spec's step 7 only
+  lets a feature survive when that test holds). Fixed in `collision`.
+- Verdicts in order: req1 differs (ai-antinuke-pair, tick 5920, extra cell lookup); req2/req3 were probes
+  (detonations disabled) to locate the cause; req4 `equal` on all 10 recordings.
+- Unclear: step 7's wording ("when a feature remains and its height plus low is above y: ... A surviving feature
+  detonates") reads as if a feature below that height still survives; the recording says it does not.
