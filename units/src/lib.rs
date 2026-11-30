@@ -131,6 +131,10 @@ pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
 
+// A function pointer in a static keeps the table import and its element segment (ABI 9.1).
+extern "C" fn table_anchor() {}
+static ANCHOR: [extern "C" fn(); 1] = [table_anchor];
+
 // ---------------------------------------------------------------- raw access
 
 #[inline(always)]
@@ -171,11 +175,11 @@ unsafe fn bb() -> u32 {
 }
 #[inline(always)]
 unsafe fn game() -> u32 {
-    r32(read_volatile(&g_game))
+    read_volatile(&g_game)
 }
 #[inline(always)]
 unsafe fn sim() -> u32 {
-    r32(read_volatile(&g_simGlobals))
+    read_volatile(&g_simGlobals)
 }
 /// A block offset as an address (0 stays 0).
 #[inline(always)]
@@ -1331,8 +1335,8 @@ unsafe fn kill(u: u32, k: u32) {
     if c {
         w16(p + P_FLAGS, r16(p + P_FLAGS) & !1);
     }
-    let mut v: i32 = 0;
-    let mut w: i32 = 0;
+    let mut v: i32;
+    let mut w: i32;
     let mut query = false;
     if k == 7 {
         v = 0;
@@ -1629,7 +1633,6 @@ pub unsafe extern "C" fn RefreshFactoryIndex(player: u32) {
         return;
     }
     let e = fi_entry(player);
-    let g = game();
     if r32(e) == 0 || tick() < r32(e + 4).wrapping_add(30) {
         return;
     }
@@ -1638,7 +1641,6 @@ pub unsafe extern "C" fn RefreshFactoryIndex(player: u32) {
     let oi = r8(o + P_INDEX);
     let mut x = units_base() + U_SIZE;
     let end = units_end();
-    let _ = g;
     while x <= end {
         if alive(x) && !dying(x) {
             let xp = uplayer(x);
@@ -1739,7 +1741,6 @@ pub unsafe extern "C" fn UpdateUnitBody(u: u32) -> i32 {
         return 0;
     }
     let d = udef(u);
-    let g = game();
     let rt = r8(u + U_RECENT);
     if rt != 0 {
         w8(u + U_RECENT, rt - 1);
@@ -1906,6 +1907,7 @@ unsafe fn set_bits_field(u: u32, shift: u32, v: u32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
+    let _ = read_volatile(&ANCHOR[0]);
     if ev == 0 || size < 8 {
         return 0;
     }

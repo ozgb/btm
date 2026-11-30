@@ -1,0 +1,26 @@
+# units implementation notes
+
+## What was built
+`units/` is a `no_std` Rust cdylib written from `specs/units.md` and the data kit.
+- `src/lib.rs`: all 23 exported slots (Apply, the unit pass, Create/Kill/Death, Build/Repair, the queries, the references, the factory index), the four data words and the imports of the manifest entry, nothing else.
+- `src/math.rs`: the kit runtime's `rotate_point`, `angle_of_vector` and `scaled_cosine` (Align and Bob need them). `rotate_point` computes sin and cos to a correctly rounded 64-bit mantissa with 120-bit fixed-point (i128) Taylor series, then rounds each product to a double as the runtime rule says; there is no 65536-entry table because the window is 32 KiB. `angle_of_vector` is an f64 atan (table of atan(k/16) plus a short series). Both were checked off-line against `runtime/vectors/rotate_point.bin` and `angle_of_vector.bin` (0 mismatches of 5152 and 22795), and `scaled_cosine` against its vector.
+- `src/sine.rs`: the 512-entry sine table, made by `tools/gen_tables.py` and checked against `sine.bin`.
+- `build.sh` / `ld-wrap.sh`: link at data base 491520, table base 336, stack 4096, then the kit's `wasm_fuel.py` for the fuel rule v1. `tools/submit.sh N` builds and submits as reqN.
+- Every field access is an unaligned load or store at the `layout.json` offset (the records are packed).
+- Pointers in the block are offsets; slot `block` arguments and import `block` arguments are addresses; `economy.RequestGranted` and `UpdateMetalExtraction` take offsets (their kind is `int`).
+
+## Verdicts, in order
+1. req1: `refused`: the manifest lists `env.__indirect_function_table` and the module did not import it.
+2. req2: `differs` on 8 of 9 recordings (first field `Game.f14353`, `SimGlobals.g_factoryIndex`): my module read the data words one indirection too far.
+3. req3: `equal` (all 9 recordings, recordings route, budgets not judged).
+4. req4 (warning clean-up): `equal`.
+5. req5 (last unused variable removed, the submitted source): `equal`, 9 of 9 recordings.
+
+## Unclear points in the spec or kit
+- The data words: ABI 8.2 says each exported global is the address of a 4-byte location, and the host writes the address of the record there. Section 2 of the spec says the module "reads `g_game`"; it is the location's content that is the record's address (one indirection, not two).
+- ABI 9.1 requires the table import, which a module with no indirect call does not get; a static function pointer read (`ANCHOR`) keeps it, as the wind_meteors notes did.
+- The spec's `Apply` rule "any kind whose unit is not alive where the table reads its `state` or its script" is read narrowly: only FINISH_CONSTRUCTION, and only when Finish would reach `state` and it is 0, answers 0.
+- A death's reference loop: a reference at `head` whose `owner` is not the unit is taken out of the list and zeroed without an effect (the spec leaves its result to the module).
+- Loops over lists (references, cargo, vectors) have an iteration cap so that a corrupt list cannot hang the module; no recording reaches it.
+- Paths no recording reaches (the spec's "not covered" list: network step, FreeFactoryIndex, GetFactoriesInRadius, Build with a negative amount, SEND, CAPTURE, KILL_ALL, RELOAD_TYPE, wrecks that are placed, Align corner cases, rank changes) follow the spec text only and are untested.
+- K8: RELOAD_TYPE does the kills and not the reload (engine slot), as the spec says.
