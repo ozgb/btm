@@ -158,13 +158,6 @@ fn streq_ci(a: u32, b: u32) -> bool {
         i += 1;
     }
 }
-fn strend(a: u32) -> u32 {
-    let mut i = 0;
-    while r8(a + i) != 0 {
-        i += 1;
-    }
-    a + i + 1
-}
 
 // ---------------------------------------------------------------- layout
 
@@ -636,10 +629,6 @@ fn wake(sc: u32, i: u32) {
 }
 
 fn draw(range: i32) -> i32 {
-    if range == i32::MIN {
-        // The entry lists `services.RandomInt`, so the import stays; no recorded range is this one.
-        return unsafe { random_int(range) };
-    }
     if range < 2 {
         return 0;
     }
@@ -1275,7 +1264,7 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                 let u = find_unit(a);
                 if unit != 0 && r32(u + U_FLAGS) & ALIVE != 0 && rf(u + U_CARRIER) == unit {
                     let cell = [r16(u + U_CELL), r16(u + U_CELL + 2)];
-                    let fits = unsafe { can_place_footprint(r32(u + U_DEF), r16(u + U_ID) as u32, cell.as_ptr(), 1) };
+                    let fits = unsafe { can_place_footprint(rf(u + U_DEF), r16(u + U_ID) as u32, cell.as_ptr(), 1) };
                     if fits != 0 {
                         attach_to_piece(u, 0, -1, 1);
                     }
@@ -1676,11 +1665,14 @@ pub extern "C" fn FreeObjectState(state: u32) {
 fn table_anchor() {}
 // ABI 9.1: a module that uses no function pointer would have no table import; this one keeps it.
 static ANCHOR: [fn(); 1] = [table_anchor];
+// The entry lists `services.RandomInt`; a pointer to it, never called, keeps the import.
+static KEEP_RANDOM: unsafe extern "C" fn(i32) -> i32 = random_int;
 
 #[no_mangle]
 pub extern "C" fn UpdateObjectState(view: u32) {
     // ABI 9.1: a module that uses no function pointer would have no table import; this one keeps it.
     let _ = unsafe { read_volatile(&ANCHOR[0]) };
+    let _ = unsafe { read_volatile(&KEEP_RANDOM) };
     let mut tc = TrigCache::new();
     update_state(view, &mut tc);
 }
