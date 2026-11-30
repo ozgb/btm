@@ -71,7 +71,9 @@ and 9.1):
 | `TargetType` | `[int] -> int` |
 
 An order and a target are `int`: block offsets (0 for none) that the module stores and returns. A `short angle`
-is the `int` kind, sign-extended from its low 16 bits (ABI 7).
+is the `int` kind, sign-extended from its low 16 bits (ABI 7). The `size` of `Apply` and `ApplyPathEvent` is the header's
+`unsigned int`: every comparison of that size in section 4 is unsigned 32-bit, so a size of −1 is 4294967295 and is not
+below any payload's size.
 
 - Imports, every one listed and nothing else:
 
@@ -540,7 +542,7 @@ three words and a cell as its two: `(342,Unit#5,66402231,22347776,21576404,62,20
   `turnrate` and truncated, kept to 32 bits; `2 × brakerate` wraps at 32 bits; *lim* is hi(*k*²) times 4, wrapping.
   A `turnrate` of 0 here, a `brakerate` of 0 in the ground steering and a `maxvelocity` of 0 in the flying
   drag are in no recording; a module must not trap on them, and what it gives is not judged.
-- **Comparisons**: `repathClaimTick` against the tick is unsigned. Every other comparison is signed, `turnrate`
+- **Comparisons**: `repathClaimTick` against the tick and an event's `size` (section 2) are unsigned. Every other comparison is signed, `turnrate`
   and the ANGLES heading being unsigned 16-bit values widened to int.
 - **The carried water line**: `(seaLevel − draft)`, its low 16 bits as a signed whole, times 65536.
 - **Flying, in floating point.** *s* is the double hyp rounded to a float, then multiplied by the float 2⁻¹⁶
