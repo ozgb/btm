@@ -82,6 +82,8 @@ extern "C" {
 
 #[link(wasm_import_module = "map")]
 extern "C" {
+    #[link_name = "PickRandomReclaimableResourcesInRadius"]
+    pub fn pick_random_reclaimable(p: u32, r: i32, e: u32, e_amount: u32, m: u32, m_amount: u32) -> i32;
     #[link_name = "UnitsInRange"]
     pub fn units_in_range(p: u32, r: i32, skip: i32, ids: u32, cap: i32) -> i32;
     #[link_name = "CanPlaceUnitFootprint"]

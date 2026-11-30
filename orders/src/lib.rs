@@ -9,6 +9,7 @@ mod kinds_a;
 mod kinds_b;
 mod kinds_c;
 mod mem;
+mod names;
 mod ord;
 mod rt;
 mod slots;

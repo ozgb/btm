@@ -14,7 +14,7 @@ pub const K_SELFDESTRUCT: u32 = 38;
 
 /// A copy of the order's position, to pass by address.
 fn seek_attack_tail(r: &Run, t: u32, p: V3) {
-    let o = new_order(K_VTOL_SEEKATTACK, t, Some(p), 0, 0, 0);
+    let o = new_order(kid(K_VTOL_SEEKATTACK), t, Some(p), 0, 0, 0);
     add_tail(r.u, o);
 }
 
@@ -232,7 +232,7 @@ pub fn k_air_to_air(r: &Run) -> u32 {
                 2
             } else {
                 release(r);
-                let e = new_order(K_VTOL_EVADE, t, None, 0, 0, 0);
+                let e = new_order(kid(K_VTOL_EVADE), t, None, 0, 0, 0);
                 insert_front(u, e);
                 set_ticks(o, 0);
                 set_oflags(o, 0);
@@ -534,7 +534,7 @@ pub fn k_attack_kamikaze(r: &Run) -> u32 {
         1 => {
             if has(c, 0x20) {
                 speech(u, 6, 0);
-                let s = new_order(K_SELFDESTRUCT, 0, None, 1, 0, 0);
+                let s = new_order(kid(K_SELFDESTRUCT), 0, None, 1, 0, 0);
                 insert_front(u, s);
                 5
             } else if has(c, 0x40) {
@@ -966,16 +966,16 @@ pub fn k_follow_ground(r: &Run) -> u32 {
                 let lf = flags42(l);
                 let lt = tgt(l);
                 let actionable = (has(lf, 0x200) && lt != 0) || has(lf, 0x400);
-                if lk != 25 && lk != 12 && actionable {
+                if lk != kid(25) && lk != kid(12) && actionable {
                     release(r);
                     let no = new_order(lk, lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
                 }
-                if (lk == 25 || lk == 12) && lt != 0 {
+                if (lk == kid(25) || lk == kid(12)) && lt != 0 {
                     release(r);
-                    let no = new_order(23, lt, Some(opos(l)), 0, 0, 0);
+                    let no = new_order(kid(23), lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
@@ -1039,7 +1039,7 @@ fn finish_rule(r: &Run) {
     if b != 0 {
         let mut q = first_order(b);
         while q != 0 {
-            let k = kind_of(q);
+            let k = crate::gettype::canon(kind_of(q));
             if k == 30 || k == 31 {
                 let mode = if k == 30 { 2 } else { 9 };
                 let kk = get_order_type(mode, u, 0, q + O_POS);

@@ -67,7 +67,18 @@ fn feature_check(u: u32, d: u32, bit: u32, p: u32) -> bool {
     marked(feature_at(p))
 }
 
+/// The kind a click gives: its index in the order type table, found by the kind's name.
 pub fn get_order_type(mode: u32, u: u32, t: u32, p: u32) -> u32 {
+    let k = order_type_n(mode, u, t, p);
+    if k == 0 {
+        0
+    } else {
+        kid(k)
+    }
+}
+
+/// The same, as the number of the recordings' table.
+fn order_type_n(mode: u32, u: u32, t: u32, p: u32) -> u32 {
     let mode = mode & 0xff;
     let d = unit_def(u);
     let f1 = def_flags1(d);
@@ -92,7 +103,7 @@ pub fn get_order_type(mode: u32, u: u32, t: u32, p: u32) -> u32 {
         1 => {
             if ri32(game() + G_INTERFACE_TYPE) == 1 {
                 if has(f2, 0x10) && enemy {
-                    return get_order_type(3, u, t, p);
+                    return order_type_n(3, u, t, p);
                 }
                 if has(f2, 0x400) && enemy {
                     return pick(59, 33);
@@ -124,13 +135,13 @@ pub fn get_order_type(mode: u32, u: u32, t: u32, p: u32) -> u32 {
                 return pick(55, 26);
             }
             if has(f2, 0x10) && enemy {
-                return get_order_type(3, u, t, p);
+                return order_type_n(3, u, t, p);
             }
             if has(f2, 0x400) && enemy {
-                return get_order_type(12, u, t, p);
+                return order_type_n(12, u, t, p);
             }
             if t != 0 && can_repair(t) && build_left_nz(t) {
-                return get_order_type(8, u, t, p);
+                return order_type_n(8, u, t, p);
             }
             if t != 0 && r8(t + U_PLAYER_INDEX) == r8(game() + G_LOCAL_PLAYER) && has(unit_flags(t), 0x20) && !build_left_nz(t) && ri32(t + U_POST_TRANSFER) == 0 {
                 let c = lin(r32(t + U_CARRIER));
@@ -383,4 +394,30 @@ pub fn mission_type_from_name(name: u32) -> u32 {
         i += 1;
     }
     0
+}
+
+/// The kind named by entry `n` of the recordings' table, found by its name at the moment it is used
+/// (0, `Ready`, when the table lacks it).
+pub fn kid(n: u32) -> u32 {
+    if n == 0 || n >= 68 {
+        return n;
+    }
+    mission_type_from_name(crate::names::NAMES[n as usize].as_ptr() as u32)
+}
+
+/// The number the recordings' table gives the kind of table entry `k`, by the entry's name:
+/// 0xfe when `k` is outside the table, 0xff for a name the recordings' table lacks.
+pub fn canon(k: u32) -> u32 {
+    if k >= table_count() {
+        return 0xfe;
+    }
+    let nm = r32(table_first() + ENTRY_SIZE * k + E_NAME);
+    let mut j = 0;
+    while j < 68 {
+        if strcmpi(nm, crate::names::NAMES[j].as_ptr() as u32) == 0 {
+            return j as u32;
+        }
+        j += 1;
+    }
+    0xff
 }

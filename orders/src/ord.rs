@@ -2,6 +2,7 @@
 
 use crate::api::*;
 use crate::mem::*;
+use crate::gettype::kid;
 use crate::rt;
 
 /// A run of an order: the unit, the order, the code and the unit's type.
@@ -733,7 +734,7 @@ pub fn climb(r: &Run) {
 // ---- unit lists from imports ----
 
 /// The units in range (P, rad): their records, appended to `out`; returns the count.
-pub fn units_in_range(p: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
+pub fn units_in_range(p: u32, rad: i32, out: *mut u32) -> usize {
     let mut n = 0usize;
     let mut skip = 0i32;
     let ids = scratch_ids() as u32;
@@ -743,7 +744,8 @@ pub fn units_in_range(p: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
         let mut i = 0;
         while i < g {
             if n < BIG_LEN {
-                out[n] = g_units().wrapping_add(UNIT_SIZE.wrapping_mul(unsafe { (*scratch_ids())[i] } as u32));
+                let id = unsafe { scratch_ids().cast::<u16>().add(i).read() };
+                unsafe { out.add(n).write(g_units().wrapping_add(UNIT_SIZE.wrapping_mul(id as u32))) };
                 n += 1;
             }
             i += 1;
@@ -780,14 +782,14 @@ pub fn repairable(u: u32, v: u32) -> bool {
 }
 
 /// The repairable list (r) of U.
-pub fn repairable_list(u: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
+pub fn repairable_list(u: u32, rad: i32, out: *mut u32) -> usize {
     let up = u + U_POS;
     let n = units_in_range(up, rad, out);
     let mut k = 0;
     let mut i = 0;
     while i < n {
-        if repairable(u, out[i]) {
-            out[k] = out[i];
+        if repairable(u, unsafe { out.add(i).read() }) {
+            unsafe { out.add(k).write(out.add(i).read()) };
             k += 1;
         }
         i += 1;
@@ -796,17 +798,17 @@ pub fn repairable_list(u: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
 }
 
 /// The ground allies (r) of U.
-pub fn ground_allies(u: u32, rad: i32, out: &mut [u32; BIG_LEN]) -> usize {
+pub fn ground_allies(u: u32, rad: i32, out: *mut u32) -> usize {
     let n = units_in_range(u + U_POS, rad, out);
     let up = unit_player(u);
     let ui = player_index(up);
     let mut k = 0;
     let mut i = 0;
     while i < n {
-        let v = out[i];
+        let v = unsafe { out.add(i).read() };
         let vp = unit_player(v);
         if allied(vp, ui) && !has(def_flags1(unit_def(v)), 0x800) && v != u {
-            out[k] = v;
+            unsafe { out.add(k).write(v) };
             k += 1;
         }
         i += 1;
@@ -862,7 +864,7 @@ pub fn pad_diversion(r: &Run) -> bool {
     release(r);
     let k = unsafe { random_int(n as i32) };
     let pad = lin(r32(buf + 4 * (k as u32)));
-    let o = new_order(53, pad, None, 0, 0, 0);
+    let o = new_order(kid(53), pad, None, 0, 0, 0);
     insert_front(r.u, o);
     set_oflags(r.o, 0);
     true

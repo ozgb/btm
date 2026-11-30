@@ -8,7 +8,7 @@ use crate::ord::*;
 
 /// The run of the order's kind with the order's code: its result.
 pub fn run_kind(r: &Run) -> u32 {
-    match r8(r.o + O_KIND) {
+    match crate::gettype::canon(r8(r.o + O_KIND)) {
         0 => k_ready(r),
         1 => k_activate(r),
         2 => k_air_strike(r),
@@ -75,6 +75,7 @@ pub fn run_kind(r: &Run) -> u32 {
         65 => k_vtol_unload(r),
         66 => k_wait(r),
         67 => k_wait_for_attack(r),
+        0xff => k_ready(r),
         _ => 7,
     }
 }

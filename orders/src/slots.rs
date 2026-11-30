@@ -94,7 +94,7 @@ pub fn apply(ev: u32, size: u32) -> u32 {
             let c = lin(r32(u + U_CARRIER));
             if c != 0 {
                 delete_all(u, false);
-                let o = new_order(11, c, None, 0, 0, 0);
+                let o = new_order(kid(11), c, None, 0, 0, 0);
                 insert_front(u, o);
             }
             1
@@ -110,10 +110,10 @@ pub fn apply(ev: u32, size: u32) -> u32 {
         }
         294 => {
             let f = first_order(u);
-            if f != 0 && r8(f + O_KIND) == 27 {
+            if f != 0 && r8(f + O_KIND) == kid(27) {
                 set_ticks(f, otick(f).wrapping_add(ri32(ev + 8)));
             } else {
-                let o = new_order(27, 0, None, ri32(ev + 8), 0, 0);
+                let o = new_order(kid(27), 0, None, ri32(ev + 8), 0, 0);
                 insert_front(u, o);
             }
             1
@@ -193,7 +193,7 @@ fn queue_build(u: u32, count: i32, name_at: u32) {
     let k;
     let id: i32;
     if contains_bytes(&name, b"MAKENUKE") || contains_bytes(&name, b"MAKEANTI") {
-        k = 13u32;
+        k = kid(13);
         id = 0;
     } else {
         let a = unsafe { find_unit_type_id(name.as_ptr() as u32) } as u32 & 0xffff;
@@ -201,7 +201,7 @@ fn queue_build(u: u32, count: i32, name_at: u32) {
             return;
         }
         id = a as i32;
-        k = if has_motion(u) { 25 } else { 12 };
+        k = if has_motion(u) { kid(25) } else { kid(12) };
     }
     let second = table_flags(k) & 0x40000 != 0;
     let cell = u + if second { U_LIST2 } else { U_LIST };
@@ -344,7 +344,7 @@ pub fn expand_group_command(cmd: u32, size: u32) -> u32 {
                 if u != x {
                     let k = if mode == 0 { ty & 0xff } else { get_order_type(mode, u, x, cmd + 28) & 0xff };
                     let d = unit_def(u);
-                    let skip = k == 0 || (k == 43 && r8(d + D_FLAGS2) & 0x2 == 0) || (k == 44 && r8(d + D_FLAGS2) & 0x1 == 0);
+                    let skip = k == 0 || (k == kid(43) && r8(d + D_FLAGS2) & 0x2 == 0) || (k == kid(44) && r8(d + D_FLAGS2) & 0x1 == 0);
                     if !skip {
                         let mut ps = pos;
                         if has_pos && table_flags(k) & 0x2 != 0 {

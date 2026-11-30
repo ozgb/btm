@@ -73,7 +73,7 @@ pub fn k_vtol_follow(r: &Run) -> u32 {
     let t = tgt(o);
     if t == 0 || has(c, 0x48) {
         if r32(o + O_NEXT) == 0 {
-            let no = new_order(K_VTOL_SEEKGUARD, t, Some(opos(o)), 0, 0, 0);
+            let no = new_order(kid(K_VTOL_SEEKGUARD), t, Some(opos(o)), 0, 0, 0);
             add_tail(u, no);
         }
         return 5;
@@ -132,18 +132,19 @@ pub fn k_vtol_follow(r: &Run) -> u32 {
                 let lk = r8(l + O_KIND);
                 let lf = flags42(l);
                 let lt = tgt(l);
-                let building = lk == 25 || lk == 12 || lk == 54;
+                let lc = canon(lk);
+                let building = lc == 25 || lc == 12 || lc == 54;
                 let actionable = (has(lf, 0x200) && lt != 0) || has(lf, 0x400);
                 if !building && actionable {
                     release(r);
-                    let no = new_order(vtol_kind(lk), lt, Some(opos(l)), 0, 0, 0);
+                    let no = new_order(if vtol_kind(lc) == lc { lk } else { kid(vtol_kind(lc)) }, lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
                 }
                 if building && lt != 0 {
                     release(r);
-                    let no = new_order(51, lt, Some(opos(l)), 0, 0, 0);
+                    let no = new_order(kid(51), lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
@@ -446,7 +447,7 @@ pub fn k_vtol_landing(r: &Run) -> u32 {
                 let hd = unit_def(h);
                 if health_below(u, max_health(d)) && has(def_flags1(hd), 0x200) && has(def_flags1(hd), 0x40) && build_left_zero(h) {
                     release(r);
-                    let no = new_order(40, h, None, 0, 0, 0);
+                    let no = new_order(kid(40), h, None, 0, 0, 0);
                     insert_front(u, no);
                 }
             }
@@ -862,11 +863,11 @@ pub fn k_vtol_repair_patrol(r: &Run) -> u32 {
             let mut a1 = 0;
             let mut a2 = 0;
             if en >= enc * 0.2 {
-                let list = unsafe { &mut *scratch_big() };
+                let list = scratch_big().cast::<u32>();
                 let n = repairable_list(u, ri16(d + D_RANGE).wrapping_shl(16), list);
                 if n > 0 {
                     let i = unsafe { random_int(n as i32) } as usize;
-                    v = list[i];
+                    v = unsafe { list.add(i).read() };
                     a1 = unsafe { can_repair(u, v) };
                     if a1 == 0 || rf32(v + U_BUILD_LEFT) != 0.0 {
                         a2 = unsafe { can_repair(u, v) };
@@ -878,17 +879,25 @@ pub fn k_vtol_repair_patrol(r: &Run) -> u32 {
             }
             if v != 0 && a2 != 0 && rf32(v + U_BUILD_LEFT) != 0.0 {
                 release(r);
-                let no = new_order(51, v, None, 0, 0, 0);
+                let no = new_order(kid(51), v, None, 0, 0, 0);
                 insert_front(u, no);
                 set_oflags(o, 0);
                 return 3;
+            }
+            if let Some((e, m)) = reclaim_pick(u, 0xf00000) {
+                if let Some(x) = reclaim_point(p, e, m) {
+                    release(r);
+                    let no = new_order(kid(58), 0, Some(x), 0, 0, 0);
+                    insert_front(u, no);
+                    set_oflags(o, 0);
+                    return 3;
+                }
             }
             2
         }
         _ => 7,
     }
 }
-
 
 pub fn k_vtol_repair_unit(r: &Run) -> u32 {
     let (u, o, c, d) = (r.u, r.o, r.c, r.d);
@@ -1036,10 +1045,10 @@ pub fn k_vtol_seek_guard(r: &Run) -> u32 {
             if pad_diversion(r) {
                 return 0;
             }
-            let list = unsafe { &mut *scratch_big() };
+            let list = scratch_big().cast::<u32>();
             let n = ground_allies(u, ri16(d + D_RANGE).wrapping_shl(16), list);
             if n >= 1 {
-                let a = list[0];
+                let a = unsafe { list.read() };
                 release(r);
                 let k = get_order_type(7, u, a, 0);
                 let no = new_order(k, a, None, 0, 0, 0);
@@ -1097,7 +1106,7 @@ pub fn k_vtol_standby(r: &Run) -> u32 {
                     set_state(o, 1);
                     return 2;
                 }
-                let no = new_order(52, 0, Some(opos(o)), 0, 0, 0);
+                let no = new_order(kid(52), 0, Some(opos(o)), 0, 0, 0);
                 insert_front(u, no);
                 return 5;
             }

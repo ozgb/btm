@@ -133,8 +133,9 @@ pub fn k_park(r: &Run) -> u32 {
             }
             if flying(d) {
                 set_opos(o, upos(u));
-                w8(o + O_KIND, 55);
-                set42(o, (table_flags(55) & !0x600) | (flags42(o) & 0x600));
+                let vm = kid(55);
+                w8(o + O_KIND, vm);
+                set42(o, (table_flags(vm) & !0x600) | (flags42(o) & 0x600));
                 return 0;
             }
             let mut n = ri16(u + U_FOOTPRINT);
@@ -424,7 +425,7 @@ pub fn k_reclaim_unit(r: &Run) -> u32 {
 }
 
 /// The reclaim rows: the first that holds gives a point.
-fn reclaim_point(p: u32, e: Option<(V3, f32)>, m: Option<(V3, f32)>) -> Option<V3> {
+pub fn reclaim_point(p: u32, e: Option<(V3, f32)>, m: Option<(V3, f32)>) -> Option<V3> {
     let en = rf32(p + P_ENERGY) as f64;
     let me = rf32(p + P_METAL) as f64;
     let enc = rf32(p + P_ENERGY_CAP) as f64;
@@ -452,10 +453,55 @@ fn reclaim_point(p: u32, e: Option<(V3, f32)>, m: Option<(V3, f32)>) -> Option<V
     None
 }
 
-/// The reclaim pick: map.PickRandomReclaimableResourcesInRadius is not an import of the entry,
-/// so the pick is taken as answering 0.
-fn reclaim_pick(_u: u32, _rad: i32) -> Option<(Option<(V3, f32)>, Option<(V3, f32)>)> {
-    None
+/// The out arguments of the reclaim pick, in the module's window: two cells that hold the
+/// addresses of two `Vec3` records, and two floats.
+#[repr(C)]
+struct Pick {
+    pos: V3,
+    e_cell: u32,
+    m_cell: u32,
+    e_rec: V3,
+    m_rec: V3,
+    e_amount: f32,
+    m_amount: f32,
+}
+static mut PICK: Pick = Pick { pos: [0; 3], e_cell: 0, m_cell: 0, e_rec: [0; 3], m_rec: [0; 3], e_amount: 0.0, m_amount: 0.0 };
+
+/// The reclaim pick (U.pos, rad): the energy and the metal it found, each a point and an amount.
+pub fn reclaim_pick(u: u32, rad: i32) -> Option<(Option<(V3, f32)>, Option<(V3, f32)>)> {
+    use core::ptr::{addr_of_mut, read_volatile, write_volatile};
+    let p = addr_of_mut!(PICK);
+    unsafe {
+        write_volatile(addr_of_mut!((*p).pos), upos(u));
+        write_volatile(addr_of_mut!((*p).e_rec), [0; 3]);
+        write_volatile(addr_of_mut!((*p).m_rec), [0; 3]);
+        write_volatile(addr_of_mut!((*p).e_cell), addr_of_mut!((*p).e_rec) as u32);
+        write_volatile(addr_of_mut!((*p).m_cell), addr_of_mut!((*p).m_rec) as u32);
+        write_volatile(addr_of_mut!((*p).e_amount), 0.0);
+        write_volatile(addr_of_mut!((*p).m_amount), 0.0);
+        let a = pick_random_reclaimable(
+            addr_of_mut!((*p).pos) as u32,
+            rad,
+            addr_of_mut!((*p).e_cell) as u32,
+            addr_of_mut!((*p).e_amount) as u32,
+            addr_of_mut!((*p).m_cell) as u32,
+            addr_of_mut!((*p).m_amount) as u32,
+        );
+        if a == 0 {
+            return None;
+        }
+        let one = |cell: *mut u32, rec: *mut V3, amount: *mut f32| {
+            if read_volatile(cell) == 0 {
+                None
+            } else {
+                let q = read_volatile(rec);
+                Some(([q[0], 0, q[2]], read_volatile(amount)))
+            }
+        };
+        let e = one(addr_of_mut!((*p).e_cell), addr_of_mut!((*p).e_rec), addr_of_mut!((*p).e_amount));
+        let m = one(addr_of_mut!((*p).m_cell), addr_of_mut!((*p).m_rec), addr_of_mut!((*p).m_amount));
+        Some((e, m))
+    }
 }
 
 pub fn k_repair_patrol(r: &Run) -> u32 {
@@ -484,11 +530,11 @@ pub fn k_repair_patrol(r: &Run) -> u32 {
             let low = en < enc * 0.2 || me < mec * 0.2;
             let mut found = 0u32;
             if en >= enc * 0.2 {
-                let list = unsafe { &mut *scratch_big() };
+                let list = scratch_big().cast::<u32>();
                 let n = repairable_list(u, ri16(d + D_RANGE).wrapping_shl(16), list);
                 if n > 0 {
                     let i = unsafe { random_int(n as i32) } as usize;
-                    let v = list[i];
+                    let v = unsafe { list.add(i).read() };
                     if allied(p, player_index(unit_player(v))) {
                         let k = get_order_type(8, u, v, 0);
                         if k != 0 {
@@ -504,7 +550,7 @@ pub fn k_repair_patrol(r: &Run) -> u32 {
                 if let Some((e, m)) = reclaim_pick(u, ri16(d + D_RANGE).wrapping_shl(16)) {
                     if let Some(x) = reclaim_point(p, e, m) {
                         release(r);
-                        let no = new_order(32, 0, Some(x), 0, 0, 0);
+                        let no = new_order(kid(32), 0, Some(x), 0, 0, 0);
                         insert_front(u, no);
                         release(r);
                         set_oflags(o, 0);
@@ -875,7 +921,7 @@ pub fn k_standby_mine(r: &Run) -> u32 {
         1 => {
             let v = unsafe { find_best_target_if_fire_at_will(u) };
             if v != 0 && unit_flags(v) & 3 == 1 && has(unit_flags(u), UF_FIRE_ORDER) {
-                let s = new_order(K_SELFDESTRUCT, 0, None, 1, 0, 0);
+                let s = new_order(kid(K_SELFDESTRUCT), 0, None, 1, 0, 0);
                 insert_front(u, s);
                 return 5;
             }
@@ -916,7 +962,7 @@ pub fn k_stop(r: &Run) -> u32 {
     t_clear(u, 1);
     t_clear(u, 2);
     if unit_flags(u) & 3 == 2 && flying(r.d) {
-        let no = new_order(52, 0, Some(upos(u)), 0, 0, 0);
+        let no = new_order(kid(52), 0, Some(upos(u)), 0, 0, 0);
         insert_front(u, no);
     }
     5

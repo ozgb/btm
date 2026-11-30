@@ -121,3 +121,17 @@ Other notes:
   field pointers, so no reference to the whole static is formed, and the helpers that run while a list is live touch
   only other fields. req2: `equal` on all sixteen recordings.
 - Findings 3 to 6: unchanged (reclaim pick is still a kit gap; budgets `not_judged`).
+
+## Update for the v109 kit
+
+- Order kinds are found by name: `gettype::kid(n)` gives the index of the name of entry `n` of the recordings' table
+  (`names.rs`) through `MissionTypeFromName` semantics, at each use; `gettype::canon(k)` gives the recordings' number
+  of table entry `k` by its name. `new_order` callers, kind comparisons, `GetOrderType`'s answers and the queue build
+  kinds use `kid`; the run of an order is chosen by `canon` of the entry at the order's kind (see SPEC-QUESTIONS 8).
+- `map.PickRandomReclaimableResourcesInRadius` is imported; `reclaim_pick` (kinds_b.rs) passes a `PICK` static in the
+  window and is used by `RepairPatrol` and `VTOL_RepairPatrol` (new row).
+- The scratch statics are reached only through raw pointers (`scratch_*()` return `*mut`; the list helpers take
+  `*mut u32`); no `&mut` to them is formed.
+- Verdicts: req1: `equal` on all 20 recordings (including `mission-passes-z-renumbered`, `mission-build-unit`,
+  `mission-kill-of-type`).
+- Unclear: the opaque `notify` word (SPEC-QUESTIONS 8); the earlier questions 2 to 6 stand.
