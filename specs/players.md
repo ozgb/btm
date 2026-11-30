@@ -22,7 +22,7 @@ units, its grants of resources as events to economy.
 | `UpdatePlayerBody` | in the same player's turn, when its head returned 1, after the other subsystems' work of the turn (`docs/schedule.md`, the pass `players`) |
 | `UpdatePlayerTail` | in the same turn, when the body returned 1 or 2, after economy's settlement and the viewed player's radar passes |
 | `UpdatePlayersFinish` | once per tick, after the tenth player's turn |
-| `UpdatePlayers`, `UpdatePlayersOnStream` | the whole players pass, when the engine runs it outside the tick loop (`UpdatePlayersOnStream` with the load stream at the load of a match, `docs/schedule.md`, "The load"; `UpdatePlayers` from the in-game dialogs) |
+| `UpdatePlayers`, `UpdatePlayersOnStream` | the whole players pass: `UpdatePlayers` once a tick in the players phase (`docs/schedule.md`, the phase `players`), and `UpdatePlayersOnStream` with the load stream at the load of a match (`docs/schedule.md`, "The load") |
 | `DeactivateConditions` | when a unit command stops the conditions of the mission |
 | `RegionSize`, `Init` | once per match, at its load, before any event and before the first tick |
 | `Shutdown` | once per match, when it is unloaded |
@@ -45,7 +45,7 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 
 - `name` and `interface`: `players`.
 - `majors`: `players` 5, `mission` 2, `units` 7, `map` 9, `features` 5, `network` 2, `los_radar` 5,
-  `economy` 5, `services` 4.
+  `pathfinding` 4, `movement` 5, `ai` 6, `economy` 5, `services` 4.
 - `data_base` 524288 and `table_base` 368: the module's window is the 32768 bytes (the manifest's `window`)
   from 524288, and its table range the 32 entries (`table_slots`) from 368 (ABI 2).
 - `exports`, in this order: `Apply`, `UpdatePlayers`, `DeactivateConditions`, `UpdatePlayersOnStream`,
@@ -77,6 +77,7 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 | `mission.GetMissionParams` | `[linear] -> void` | the respawn's lava test (a `MissionParams` of the module's own) |
 | `units.CreateUnit` | `[int, int, linear, int, int, int] -> block` | the respawned commander |
 | `units.FindUnitTypeId` | `[linear] -> int` | a unit type by name (conditions, the respawn) |
+| `units.RefreshFactoryIndex` | `[int] -> void` | the pass, per player |
 | `map.UnitsInRange` | `[linear, int, int, linear, int] -> int` | the units inside a radius condition's circle |
 | `map.GetCellMeanHeight` | `[linear] -> int` | the respawn's lava test |
 | `map.CanPlaceUnitFootprint` | `[block, int, linear, int] -> int` | the respawn's footprint test (a `Point16` cell of the module's own) |
@@ -86,9 +87,22 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 | `network.SendShareEnergy` | `[int, int, f32] -> void` | an announced transfer of metal (Q1) |
 | `network.BroadcastPlayerEconomy` | `[block] -> void` | the viewed player's economy, in a multiplayer game |
 | `los_radar.ClampWorldPosToTerrain` | `[int, int, linear] -> void` | a radius condition's centre, once |
+| `los_radar.UpdateUnitLineOfSight` | `[block] -> void` | the pass, per live unit of a player |
+| `los_radar.RecordRadarUnits` | `[] -> void` | the pass, the viewed player |
+| `los_radar.UpdateSensorRadarAndCloak` | `[] -> void` | the pass, the viewed player |
+| `los_radar.RecordRadarMapped` | `[] -> void` | the pass, the viewed player |
+| `los_radar.RefreshUnitIndex` | `[int] -> void` | the pass, per player |
+| `pathfinding.Step` | `[] -> void` | the pass, first |
+| `pathfinding.Poll` | `[linear, int, linear, int] -> int` | the pass, the path events (a 28-byte event buffer and a 64-point waypoint buffer of the module's own) |
+| `movement.ApplyPathEvent` | `[linear, int, linear] -> void` | the pass, each path event |
+| `ai.UpdatePlayerAI` | `[int] -> void` | the pass, per player |
+| `ai.UpdateSquads` | `[int] -> void` | the pass, per player |
 | `economy.Spend` | `[linear] -> int` | the giver's spend of an announced transfer (an `EconomySpend` of the module's own) |
+| `economy.UpdatePlayerEconomy` | `[int] -> void` | the pass, a player whose body gives 2 |
 | `services.RandomInt` | `[int] -> int` | the respawn's position |
+| `services.SimAlloc` | `[int] -> linear` | the condition an empty list gets (section 4, "Checks") |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the sim events of section 2, "Events" |
+| `services.SchedPassDeliver` | `[int] -> void` | the pass, before each step (section 4, the pass) |
 | `services.Emit` | `[linear, int] -> void` | every effect and event the module publishes |
 
 - `publishes`, the kinds and sizes `Emit` takes (ABI 9.3): 0 (`ECONOMY_RESET`, 12), 4 (`ECONOMY_INCOME`, 24),
@@ -98,7 +112,8 @@ The kit's entry for players is the module's entry, and this spec follows it exac
   except economy's two (`data/routes.csv`), so an effect to units or los_radar has been applied when `Emit`
   returns, and its writes are in the block for what the module reads after it.
 - `blocked`: true. By ABI 4.2 an entry with `blocked` has no `.wasm` and no budgets (`fuel_budget`,
-  `size_budget`), and the host runs the native default for every slot. A module built from this spec meters
+  `size_budget`), and the host runs the native default for every slot; the gate judges a module of it on the
+  recordings of `tests/replay/players/` alone, without budgets. A module built from this spec meters
   itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`; its budgets come with a
   later entry.
 - Hooks: every slot of `interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
@@ -107,14 +122,18 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 
 ### Routes and the recordings
 
-A recording shows the module's `Emit` as `i services.SchedPublish 4 <size>` (the recorded call of ABI 9.3,
-"Routes in the recordings"; 4 is players' outbox), its `economy.Spend` as `i services.ScheduleEconomySpend`, and its `map.CanPlaceUnitFootprint` as
-`i services.ScheduleMapCanPlaceUnitFootprint`.
-An `o rng.seed` line after a publish is what the synchronous delivery of the effect changed in the game,
-which the replayer sets from the line (`docs/replay-format.md`, "A random draw inside an import"). The replayer
-makes no delivery, so no recording shows an effect's own writes, and a publish is compared by its outbox and
-size alone (`docs/replay-format.md`, "Against the WASM module"); the fields of every effect, event and spend this
-spec gives are judged by the scenario traces, through what their subscribers do. The `w Game.playerIndex`
+A recording shows the module's `Emit` as `i services.Emit (<payload>) <size>`, the payload written as the
+value of the payload struct of its kind (`docs/replay-format.md`, "Services", the `effect` form): INCOME as
+`(4,1,null,2,f32:0x00000000,f32:0x424c0000)` (`null` for `unit` 0), KILL_UNIT as `(208,Unit#251,0)`,
+CAPTURE_UNIT as `(210,Unit#282,0,0,0,0,0,0,0,0,0,0)`. The replayer compares every field of the payload and the
+size, so each field this spec gives an effect or event is judged. Its `economy.Spend` is recorded as
+`i services.ScheduleEconomySpend` (the spend's fields are not on the line), and its
+`map.CanPlaceUnitFootprint` as `i services.ScheduleMapCanPlaceUnitFootprint`.
+An `o rng.seed` line after a publish or an import of the pass is what the synchronous delivery of the effect, or
+the import, changed in the game, which the replayer sets from the line (`docs/replay-format.md`, "A random draw
+inside an import"); an `o Game.<field>` line after an import of the pass is the same for a `Game` field
+(`docs/replay-format.md`, "The phase driver"). The replayer makes no delivery, so no recording shows an
+effect's own writes. The `w Game.playerIndex`
 and `w Game.localPlayer` lines of the first `Apply` of a file are fields of the slot's write set that have no
 known value yet (`docs/replay-format.md`, "Lines"), not writes of the module; their values are the ones
 already in the block. A field the recorded write set leaves out (the `active` of `PLAYERS_DEACTIVATE_CONDITIONS`)
@@ -138,7 +157,8 @@ which a recording writes `Unit#n`.
   `economy.Spend` (24 bytes: `kind` 3, `player`, `unit` 0, `resources`, `energy`, `metal`), the effects and
   events it gives `Emit`, the argument array of `services.RecordSimEvent`, the `Vec3` of a position, the
   `MissionParams` (124 bytes; the module reads `lavaWorld`, the sixth 32-bit field, at offset 20), the id
-  buffer of `map.UnitsInRange` (256 unsigned 16-bit ids) and the NUL-terminated names given to
+  buffer of `map.UnitsInRange` (256 unsigned 16-bit ids), the pass's path event buffer (28 bytes, a
+  `PathfindingFinished`) and waypoint buffer (64 `PathPoint`s, 256 bytes) and the NUL-terminated names given to
   `units.FindUnitTypeId`. A name given to `units.FindUnitTypeId` may also be the field itself in the block
   (a condition's `name`, a `SideDef.commander`): the recording shows the text.
 - **The `Vec3` of a radius condition** is the condition's own `pos` in the block: `los_radar.ClampWorldPosToTerrain`
@@ -164,27 +184,15 @@ those of `docs/sim-events.md`, Terms.
 
 ### Kit gaps
 
-What this spec needs and the kit doesn't give; the maintainer routes them (K2 and K3 were closed by the kit at `interfaces-v68`, so the numbers skip them):
+What this spec needs and the kit doesn't give. K1, K5 and K6 (the class words, the pass and the empty list)
+were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, so the numbers skip them:
 
-- **K1, the class of a condition.** A condition (section 3) is told apart by its first word, the vtable
-  pointer of its class, which the engine's load-class slots write and the kit gives no value for (the
-  layout's `MissionCondition` has `vptr` true and no field for it; the recordings name the class,
-  `VictoryKillAllOfType#1`, but never the word). Every slot that runs a condition needs the class. Until the
-  kit gives the 18 words (or a class number in the block), this spec states each class's behaviour, and a
-  module can't pick it from the block alone.
 - **K4, the saved game's account names** serve only the engine
   slots `LoadConditions` and `SaveConditions`; no exported slot needs them.
-- **K5, the whole pass.** `UpdatePlayers` and `UpdatePlayersOnStream` are exported, but the players pass
-  calls other subsystems' slots (pathfinding, movement, ai, los_radar, units, economy; `docs/schedule.md`, the
-  passes `players` and `players.los`), and the entry lists none of them as an import. No recording holds
-  either slot.
-- **K6, a condition list that is empty.** A campaign check of an empty list adds a condition to it (section
-  4, "Checks"), which needs a block allocation (`services.SimAlloc`, not in the entry) and the class word of
-  K1. No recording has an empty list.
 - **K7, `PLAYERS_DEACTIVATE_CONDITIONS` with no conditions**: the header lists no refusal for it. This spec
   makes it change nothing with outcome 0 (section 4, `Apply`).
-- **K8, a respawn whose `units.CreateUnit` gives null.** The reference reads the new unit for its incomes
-  without a test, so the case has no defined result; the kit says nothing of it either.
+- **K8, a respawn whose `units.CreateUnit` gives null** has no defined result in the reference, and no
+  gate can judge one, so this spec leaves it open (section 4, "The respawn").
 
 ## 3. State
 
@@ -215,35 +223,42 @@ element 10 of `Game.players_1b63`, the 11-element array at the same offset): `ra
 
 **The conditions** (`Game.list_391ed`, a `Ref<MissionConditions>`, null when there are none): the record
 `MissionConditions` (140 bytes): `victory` and `defeat` (16 `Ref<MissionCondition>` each), `victoryCount`,
-`defeatCount` (at most 16) and `active`. Each condition starts with the class word (K1), then `satisfied` and
-`celebrated` at 4 and 8. The classes, by their `layout.json` record, and the fields the module writes:
+`defeatCount` (at most 16) and `active`. Each condition starts with its class word, then `satisfied` and
+`celebrated` at 4 and 8. The class word is a copy of an entry of the class word table (ABI section 7.1, "The
+class word table starts the `load_data` region"; `class_words` of `layout.json`): entry *i* is the 32-bit word
+at 0x10100000 + 4·*i*. A condition's class is the class of the entry (with no `base`) whose word equals its
+first word. The classes, their entry, by their `layout.json` record, and the fields the module writes:
 
-| Class | List | Fields after `celebrated` |
-| --- | --- | --- |
-| `VictoryKillEnemyCommander` | victory | none |
-| `VictoryDestroyAllUnits` | victory | none |
-| `VictoryKillAllMobileUnits` | victory | `numUnits` (16) |
-| `VictoryBuildUnitType` | victory | `name` (16, 32 bytes), `id` (48, 16 bits) |
-| `VictoryCaptureUnitType` | victory | `name` (12) |
-| `VictoryKillAllOfType` | victory | `name` (16), `id` (48), `count` (50, 32 bits) |
-| `VictoryKillUnitType` | victory | `name` (12), `numLeftToKill` (44) |
-| `VictoryMoveUnitToRadius` | victory | `name` (16), `pos` (48, a `Vec3`), `radius` (60) |
-| `VictoryUnitTypePassesX` | victory | `name` (16), `x` (48) |
-| `VictoryUnitTypePassesZ` | victory | `name` (16), `z` (48) |
-| `VictoryTimerRunsOut` | victory | `endTick` (12, unsigned) |
-| `DefeatCommanderKilled` | defeat | none |
-| `DefeatAllUnitsKilled` | defeat | none |
-| `DefeatAllUnitsKilledOfType` | defeat | `name` (16), `id` (48), `count` (50) |
-| `DefeatUnitTypeKilled` | defeat | `name` (12), `numLeftToKill` (44) |
-| `DefeatDeathTimerRunsOut` | defeat | `endTick` (12) |
-| `DefeatAnyUnitPassesX` | defeat | `x` (16) |
-| `DefeatAnyUnitPassesZ` | defeat | `z` (16) |
+| Class | Entry | List | Fields after `celebrated` |
+| --- | --- | --- | --- |
+| `VictoryKillEnemyCommander` | 39 | victory | none |
+| `VictoryDestroyAllUnits` | 34 | victory | none |
+| `VictoryKillAllMobileUnits` | 35 | victory | `numUnits` (16) |
+| `VictoryBuildUnitType` | 31 | victory | `name` (16, 32 bytes), `id` (48, 16 bits) |
+| `VictoryCaptureUnitType` | 33 | victory | `name` (12) |
+| `VictoryKillAllOfType` | 37 | victory | `name` (16), `id` (48), `count` (50, 32 bits) |
+| `VictoryKillUnitType` | 40 | victory | `name` (12), `numLeftToKill` (44) |
+| `VictoryMoveUnitToRadius` | 41 | victory | `name` (16), `pos` (48, a `Vec3`), `radius` (60) |
+| `VictoryUnitTypePassesX` | 44 | victory | `name` (16), `x` (48) |
+| `VictoryUnitTypePassesZ` | 46 | victory | `name` (16), `z` (48) |
+| `VictoryTimerRunsOut` | 43 | victory | `endTick` (12, unsigned) |
+| `DefeatCommanderKilled` | 14 | defeat | none |
+| `DefeatAllUnitsKilled` | 6 | defeat | none |
+| `DefeatAllUnitsKilledOfType` | 8 | defeat | `name` (16), `id` (48), `count` (50) |
+| `DefeatUnitTypeKilled` | 16 | defeat | `name` (12), `numLeftToKill` (44) |
+| `DefeatDeathTimerRunsOut` | 15 | defeat | `endTick` (12) |
+| `DefeatAnyUnitPassesX` | 10 | defeat | `x` (16) |
+| `DefeatAnyUnitPassesZ` | 12 | defeat | `z` (16) |
 
 Offsets are bytes from the condition's start; `id` and `count` are unaligned. In a class whose first field
 after `celebrated` is at 16, and in `DefeatAllUnitsKilled` (16 bytes, no such field), bytes 12 to 15 hold a
-second class word, which the module never reads or writes; `layout.json` leaves those bytes unnamed, and
-the word's value is unknown as K1's is. A `name` is NUL-terminated
-(empty for "any type" in the radius and passes classes). The module never writes a class word, a `name`, an
+second class word: the table's entry for that class with a `base` (`UnitScanVisitor`, or
+`RadiusUnitVisitor` for `VictoryMoveUnitToRadius`; entries 7, 9, 11, 13, 32, 36, 38, 42, 45 and 47). The
+module reads it never, and writes it only in the condition it makes (section 4, "Checks"). A condition
+whose first word is no entry of these 18 has no defined result in the reference; this spec treats it as a
+class that acts on no notice and is met when its `satisfied` is not 0 (ozgb/btm#25). A `name` is NUL-terminated
+(empty for "any type" in the radius and passes classes). The module writes a class word only in a condition it
+makes, and never writes a `name`, an
 `x`, a `z`, a `radius` or an `endTick`. A radius condition's `pos` holds the centre's x and z as given, and y
 the marker 0x12345678 until the centre is put on the ground (section 4).
 
@@ -406,9 +421,12 @@ is 0 the check gives 0 with no import. Otherwise its first import is `mission.Ge
 | 3 | the allied victory below | as for 2 |
 | other | 0 | 0 |
 
-An empty list, in a check of game type 1, first gets one condition: `VictoryDestroyAllUnits` for the victory
-list, `DefeatAllUnitsKilled` for the defeat list, both with `satisfied` and `celebrated` 0, as entry 0 of the list, and the list's count (`victoryCount` or
-`defeatCount`) becomes 1 (K6).
+An empty list (its count 0), in a check of game type 1, first gets one condition, made with the import
+`services.SimAlloc` straight after the check's `mission.GetGameType`: for the victory list `SimAlloc(12)`, a
+`VictoryDestroyAllUnits` (word 0 the class word table's entry 34); for the defeat list `SimAlloc(16)`, a
+`DefeatAllUnitsKilled` (word 0 entry 6, word 3, bytes 12 to 15, entry 7). Its `satisfied` and `celebrated` stay
+0 (the allocation is zeroed). Its address becomes entry 0 of the list, and the list's count (`victoryCount` or
+`defeatCount`) becomes 1; the check then runs the list as for any other.
 
 **The allied victory** is 0 when `Game.commanderDeath` is 2. Otherwise, for each player *i* from 0 to 9 other
 than *L* that plays and whose info flag 0x40 is clear: the result is 0 when its `unitsCreated` is 0; when its
@@ -537,11 +555,42 @@ The `active` of the given object becomes 0; a null object changes nothing. No im
 
 ### `UpdatePlayers()`, `UpdatePlayersOnStream(stream)`
 
-The players pass of `docs/schedule.md` (the passes `players` and `players.los`), with *stream* (the main
-stream for `UpdatePlayers`) given to each body: for each player 0 to 9, the head, and when it gives 1 the other
-subsystems' steps of the turn, the body, economy's settlement when the body gives 2, the viewed player's radar
-steps, and the tail when the body gives 1 or 2; then the finish. The steps of this module are the slots above.
-The other subsystems' steps need imports the entry doesn't list (K5); no recording holds either slot.
+The players pass of `docs/schedule.md` (the phase `players`), with *stream* 0 (the main stream) for
+`UpdatePlayers` and the argument for `UpdatePlayersOnStream`. *Deliver m* is the import
+`services.SchedPassDeliver(m)`, with the scheduler module ids of `docs/replay-format.md`, "The phase driver"
+(economy 1, units 2, players 4, ai 10, los_radar 11). A delivery to players (4) runs the events queued for
+players through this module's `Apply`, inside the import, in the order they were published; a recording shows
+each as a `c players.Apply` line under the import's `i` line (no stored recording has one). The pass's head,
+body, tail and finish have exactly the behaviour, imports and writes of `UpdatePlayerHead`,
+`UpdatePlayerBody`, `UpdatePlayerTail` and `UpdatePlayersFinish` above, at the places below, and add no import
+line of their own.
+
+The imports, in order:
+
+1. `pathfinding.Step`.
+2. The path events: the module zeroes its 28-byte event buffer, then `pathfinding.Poll(event, 28, points, 64)`
+   with its 64-point waypoint buffer (not cleared) gives *n*. When *n*, as a signed 32-bit number, is below 20
+   (the size of a `PathfindingEventHeader`), the path events end. Otherwise
+   `movement.ApplyPathEvent(event, min(n, 28), points)` (*n* compared unsigned), and this step repeats from the
+   zeroing.
+3. For each player *p* from 0 to 9:
+   1. Deliver 4; the head of *p*. When it gives 0, *p*'s turn ends here.
+   2. Deliver 10, `ai.UpdateSquads(p)`; deliver 11, `los_radar.RefreshUnitIndex(p)`; deliver 2,
+      `units.RefreshFactoryIndex(p)`; deliver 10, `ai.UpdatePlayerAI(p)`.
+   3. The line of sight: when player *p*'s `unitsBegin` (read once, here) is not null, for each unit *u* of the
+      unit table from `unitsBegin` while *u* is not past `unitsEnd` (read again before each unit), 280 bytes
+      apart: when *u*'s unit flag 0x10000000 is set, deliver 11 and `los_radar.UpdateUnitLineOfSight(u)`. The
+      test is that flag alone (an empty slot has it clear).
+   4. When *p* equals `Game.playerIndex` (read here): deliver 11, `los_radar.RecordRadarUnits`.
+   5. Deliver 4; the body of *p* with *stream*, giving *b*. When *b* is 0, *p*'s turn ends here.
+   6. When *b* is 2: deliver 1, `economy.UpdatePlayerEconomy(p)`.
+   7. When *p* equals `Game.playerIndex` (read again here): deliver 11,
+      `los_radar.UpdateSensorRadarAndCloak`; deliver 11, `los_radar.RecordRadarMapped`.
+   8. Deliver 4; the tail of *p*.
+4. Deliver 4; the finish.
+
+A delivery or an import of another subsystem can change the block, and each read above is made at its place
+in the order: the recordings set what those calls changed from their `o` lines.
 
 ## 5. Exactness
 
@@ -595,7 +644,8 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    *S* + `amount` = 2000.0: `w Player#0.energy f32:0x44fa0000`, result 1, no import.
 2. The same file, tick 40, `PLAYERS_TRANSFER` from 0 to 1, resource 1 (metal), `amount` f32:0x42c80000
    (100.0), announced. `Player#0.metal` is f32:0x424c0000 (51.0), so *a* becomes 51.0: `economy.Spend` (the line
-   `i services.ScheduleEconomySpend = 1`), `Emit` INCOME of 24 bytes (`i services.SchedPublish 4 24`), then
+   `i services.ScheduleEconomySpend = 1`), `Emit` INCOME of 24 bytes to player 1, `resources` 2, `energy` 0.0
+   and `metal` 51.0 (`i services.Emit (4,1,null,2,f32:0x00000000,f32:0x424c0000) 24`), then
    `i network.SendShareEnergy 0 1 f32:0x424c0000`; result 1. At tick 50, resource 0 with `Player#0.energy`
    1000.0 keeps 100.0 and sends `network.SendShareMetal 0 1 f32:0x42c80000`.
 3. `tests/replay/players/mission-defeat-all-units.txt`, tick 360, `UpdatePlayerBody(0)`: game type 1, clock 360
@@ -613,8 +663,8 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    0, size 48. *o* is `Player#1` (active, `type` 2) and *r* `Player#0` (active, `type` 1); the unit is alive
    (`flags` 0x30280321, bit 28 set, bit 14 clear). The captured notice: `VictoryCaptureUnitType#1` (`name`
    "CORGEO") matches `UnitDef#123` "CORGEO" and `playerIndex` 1, so `satisfied` and `celebrated` become 1 with
-   `i services.RecordSimEvent 2 0 [0,0] 2`; then `Emit` CAPTURE_UNIT, 48 bytes (`i services.SchedPublish 4
-   48`); result 1. The `UNIT_DIED` of `Unit#282` in the same tick runs `DefeatAllUnitsKilledOfType#1`:
+   `i services.RecordSimEvent 2 0 [0,0] 2`; then `Emit` CAPTURE_UNIT, 48 bytes, with *r* 0 and the event's nine
+   `record` words, all 0 (`i services.Emit (210,Unit#282,0,0,0,0,0,0,0,0,0,0) 48`); result 1. The `UNIT_DIED` of `Unit#282` in the same tick runs `DefeatAllUnitsKilledOfType#1`:
    `units.FindUnitTypeId "CORGEO" = 123`, `id` 123, and the scans give `count` 2.
 6. `tests/replay/players/skirmish2.txt`, tick 29 and 30, `UpdatePlayerHead`: players 0 and 1 (`active` 1,
    `type` 2, `index` 0 and 1) give 1, players 2 to 9 (`active` 0) give 0. At tick 30 the bodies of players 0 and 1 (clock 30)
@@ -625,7 +675,24 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    `map.UnitsInRange` with skip 0 and capacity 256 answers 14, under 256, so it is the only one; none of the 14
    units meets the condition.
 
-Not covered by any recording: `UpdatePlayers`, `UpdatePlayersOnStream`, `DeactivateConditions` and `Shutdown`;
+8. `tests/replay/players/orders-move-attack.txt`, `UpdatePlayers` at tick 180: `pathfinding.Step`, then one
+   `pathfinding.Poll` answering 0 (below 20), so no path event. Player 0 (`Game.playerIndex` 0, `localPlayer`
+   0): deliver 4, the head gives 1; deliver 10, `ai.UpdateSquads 0`, deliver 11, `los_radar.RefreshUnitIndex 0`,
+   deliver 2, `units.RefreshFactoryIndex 0`, deliver 10, `ai.UpdatePlayerAI 0`; its one live unit, deliver 11,
+   `los_radar.UpdateUnitLineOfSight Unit#1`; deliver 11, `los_radar.RecordRadarUnits`; deliver 4, the body:
+   clock 180 (`4:b4`) is not above the tick, so it becomes 210 (`4:d2`); game type 2, *D* (one more
+   `GetGameType`) 0 and *V* (one more) 0, so three `GetGameType`, and the body gives 2; deliver 1,
+   `economy.UpdatePlayerEconomy 0`; deliver 11, `los_radar.UpdateSensorRadarAndCloak`, deliver 11,
+   `los_radar.RecordRadarMapped`; deliver 4, the tail: `GetGameType` 2, nothing else. Player 1 the same up
+   to its body (`Unit#251`, no `RecordRadarUnits`), whose clock becomes 210 (`8:d2`) and which gives 2 with
+   no import, as 1 is not *L*: deliver 1, `economy.UpdatePlayerEconomy 1`, deliver 4 and the tail, which does
+   nothing. Players 2 to 9: deliver 4 each, the head gives 0. Then deliver 4 and the finish's `GetGameType`.
+   At tick 181 `Poll` answers 24 (a STARTED event, `movement.ApplyPathEvent` with size 24), then 28 (a FINISHED
+   event with its four waypoints, size 28), then 0; each body gives 0, as each clock, 210, is above 181, so
+   neither turn goes past its body.
+
+Not covered by any recording: `UpdatePlayersOnStream`, `DeactivateConditions` and `Shutdown`; a
+`c players.Apply` delivery inside the pass; a `Poll` answer above 28;
 the respawn and watch mode; `PLAYERS_SET_CHEATS`, `PLAYERS_LEAVE_GAME`, `PLAYERS_COMPACT_RANKS` and every
 refusal of `Apply`; SEND_UNIT and the refusals of the hand-over; an unannounced transfer and the zero amount;
 the classes `VictoryKillEnemyCommander`, `VictoryKillAllMobileUnits`, `VictoryBuildUnitType`,
@@ -640,5 +707,5 @@ a transfer with a NaN amount or store, or with `from` equal to `to`; and an `App
 
 ## 8. Kit version
 
-`interfaces-v68` and `reference-traces-v55` (commit 906e69ae4), with players at `interfaces/players.h` version
+`interfaces-v110` and `reference-traces-v65` (commit b9fe223ca), with players at `interfaces/players.h` version
 5.4.
