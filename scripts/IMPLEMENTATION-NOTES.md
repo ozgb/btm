@@ -1,0 +1,84 @@
+# scripts implementation notes
+
+## What was built
+`scripts/` is a `no_std` Rust cdylib (`src/lib.rs`, with the bit-exact maths in `src/math.rs`), built by
+`scripts/build.sh`:
+- `ld-wrap.sh` is the linker wrapper of the wind_meteors module (drops `--stack-first`, `--allow-undefined`
+  and the `__heap_base`/`__data_end` exports; adds `--no-stack-first` when the linker lists it).
+- Link options: data base 589824, table base 432, stack 4096, `--import-memory --import-table`.
+- The fuel pass is the kit's `tools/wasm_fuel.py` (rule v1); `--check` accepts the module (29255 bytes).
+- `target-cpu=mvp` plus sign-ext and bulk-memory. No saturating float conversion is left in the module
+  (`trunc64` in `math.rs` truncates a double by its bits).
+- All 21 slots of the entry are exported. `UpdateObjectState` implements the update rule on the unit record. The three engine slots are not exported.
+- Imports: the eleven of the entry (some unused). `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
+  SCRIPT_VALUE with the sizes of the entry's `publishes` (12, 16, 16, 20, 16).
+- No statics but the four data words and constants (the strings, the table anchor, the maths tables).
+- Rotation of a point, the angle of a vector, hypot and `bx_ftol` are the kit's runtime ported to Rust
+  (`runtime/*.c`; the double-double arctangent tables are in `math.rs`). The sine and cosine of a 16-bit
+  angle at 64 bits are computed (a 120-bit fixed-point Taylor series, rounded to nearest even) rather than
+  read from the 65536-entry table, which would not fit the 32 KB window. `mathtest/` (a std crate that
+  includes `math.rs`) checks them against `runtime/vectors` (`rotate_point`, `angle_of_vector`, `hypot`,
+  `ftol`: no difference) and against the kit's generator for all 65536 angles (no difference).
+- A direct-mapped cache of 16 `Trig` entries lives on the stack of one slot call (no static).
+- `tools/replay.js` replays the four recordings of `tests/replay/scripts/` against the module with node
+  (`node tools/replay.js module.wasm RECORDING [--cob=ptr|off] [--smoke]`). It names objects as the format
+  does, sets the `r` lines, calls the slot, compares imports, `w` and `o` lines. `--smoke` also poses every
+  unit's model and checks that the posed `offset` of each piece equals the piece-offset rule, and prints
+  the stack depth reached (about 1.1 KB of the 4 KB).
+
+## Update to spec v101/v102 (this session)
+- `SetCob` stores `services.GetCobChecksum(data)`; the checksum code and the relocation guesses are gone
+  (the table words are addresses). The entry's imports are all kept (`RandomInt`, `CanPlaceUnitFootprint`
+  stay imported; only `RandomInt` is unused, `CanPlaceUnitFootprint` is called by DROP_UNIT).
+- Pose rule: a record is restored when it or any ancestor has `modified` 0 (walk up the parent links).
+- The query, wait, unit value 4, SET_YARD and heading rules of the new spec were already as the code had them.
+- `tools/replay.js` now puts each script and model in the `load_data` region of a 5136-page memory, answers
+  `GetCobChecksum` from the recording and checks that a call leaves the load data, the table header and the
+  statics/pieces alone unless a `w` line says so. Locally 74 of 78 calls are equal; the other 4 are RunScripts calls flagged by my own extra check (a hash of a fixed 64 bytes of statics / 1344 bytes of pieces, not the real extent), which the gate judged `equal`.
+
+## Verdicts, in order
+1. req1 (kit interfaces-v102 in the verdict): `differs` on all four recordings, call 0, `RunScripts`,
+   field `CobScript#1.statics`, value `0 elements`.
+2. req2 (the same module with `RunScripts` returning at once): the same verdict on all four, so the cause
+   is not in what the slot does. Raised as question A in `SPEC-QUESTIONS.md`.
+
+3. Session 2, after merging main and spec-scripts (kit interfaces-v102, reference-traces-v64): req1 `equal` on all four
+   recordings (module 30143 bytes). The old `CobScript#N.statics` verdicts came from the gate's length bug, now fixed;
+   question A is resolved.
+
+## Unclear points in the spec or kit
+No question is open (`SPEC-QUESTIONS.md`: question A was the gate's length bug, resolved by the session-2 verdict).
+Points the spec left unclear and later settled, or that I resolved by reading it:
+- `UnitDraw View` has no layout in the kit; `UpdateObjectState` implements the spec's update rule on the unit record.
+- TURN reads the rotation as an unsigned 16-bit value (`r16`), as the spec says.
+- Unit values 12 and 14 are masked to 16 bits unsigned.
+- The kit has no `map` import for the drop of a carried unit, so DROP_UNIT calls `map.CanPlaceUnitFootprint` with the
+  address of the unit's `def`; `RecordSimEvent` is not used.
+- Old-kit claims (checksum code, relocation guesses, `CobScript.table` as an offset) are gone: the kit is interfaces-v103,
+  tables are linear addresses and `services.GetCobChecksum` gives the checksum.
+
+## Review round 1 (this session)
+- `RandomInt` is kept by a never-called function pointer in a static (read volatile), not by a call in `draw`.
+- DROP: `CanPlaceUnitFootprint` gets the address of `def` (block base + offset), as spec v102 says.
+- EXPLODE_PIECE/effect piece range: spec now says it is not judged; left as is. Pose rule: the spec now says
+  "equivalently, any ancestor with modified 0 at the start of the pass"; kept. `strend` removed.
+- INIT_STATE with a null feature model: feature index outside the contract; left.
+- The wind_meteors notes that were mixed into this file are removed.
+
+4. Session 3 (merged main and spec-scripts, review fixes): req1 `equal` on all four recordings (module 30162 bytes).
+
+5. Session 4 (merged main and spec-scripts; review round 2): req1 `equal` on all four recordings (module 30311 bytes).
+   - Pose rule: only the root's subtree is posed and `pos` is added only for the root itself (new spec); a top-level
+     sibling is restored but not posed. Piece offset adds the unit's angles for any parentless record.
+   - Null `root` is guarded in `pose_unit_state` and `update_state`. INIT_STATE with a null feature model is now
+     outside the contract (spec §4), so it is left. EXPLODE_PIECE out-of-range is not judged (left as dropped).
+   - Stale notes (UpdateObjectState, imports, TURN signedness) corrected: TURN reads the rotation unsigned (`r16`).
+
+6. Session 5 (merged main and spec-scripts; review round 3): req1 `equal` on all four recordings (module 30273 bytes).
+   - Spec change: unit index 0 is no unit and `Game.poolCount` is not tested (unit values 9-11, attach, drop). `find_unit`
+     returns 0 for index 0 and callers treat 0 as absent. This answers review item 5 (poolCount is deliberately not tested).
+   - Review nits 1-3 (null-root early return in `update_state`, redundant ancestor walks, table anchor) left as they are: a built
+     state always has a root, the walks only cost fuel, and the anchor keeps the table import for ABI 9.1. Item 4 (stale note) fixed.
+
+7. Session 6 (merged main and spec-scripts; spec pinned to interfaces-v103 / reference-traces-v65, a view region above the load
+   data that this module does not touch). Notes brought up to date; no source change. Gate: req1 `equal` on all four recordings (module 30273 bytes).
