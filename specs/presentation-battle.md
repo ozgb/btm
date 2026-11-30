@@ -8,6 +8,8 @@ A name of the form `4.X.n` is a part of the chapter `4.X` of section 4; the chap
 
 The module is one `presentation` module (`interfaces/presentation.h`). For each frame the run draws, the core calls `Frame` with the view at the end of the frame's last tick, the sim events and the raw input since the frame before, and the frame's time in steps. In a frame that has a view, the module makes the items of the battle view: the terrain, the features, the units and their models, the particles, the projectiles, the explosions, the fog of war, and the overlays of the world (selection boxes, order overlays, health bars, messages and the debug text). It also keeps, outside the view and between frames, what 3.1c keeps: the camera, the particles, the kept pictures of the models and the fog's tiles, all stepped once for each tick the frame covers. It draws the minimap's picture on the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`.
 
+Frame numbers count from 1. The first three frames of every stored run have no view (loading screens), so while each frame runs one tick, the frame of tick `t` is numbered `t + 3`; a frame with `steps` 0 (a pause or a dialog) repeats the tick of the frame before it.
+
 The battle view is judged by the `battle` scope of `docs/presentation-gate.md`: the items on the target `screen` whose clip rectangle lies inside the battle view `128 32 640 448`, counted and digested for each frame, in the order the module made them for the items that depend on each other (`docs/display-log.md`, "Which orders count"). The minimap's items are on other targets and are in the `interface` scope; they are in the whole-frame `display` digest, so they are specified here.
 
 ## 2. Interface
@@ -1503,7 +1505,7 @@ an edge, so the edge is from the layout of the battle view, not from a differenc
 3. for each `debris` row in order, when its point is in the view: when `vertexCount` is not 0 a `shard` item (4.D.6.2), then
    when `sprite` is not 0xffff a `sprite` of the explosion picture (4.D.6.1) at `(x, y)` **[V]**.
 
-**[V]** `combat-deaths`, all 900 frames of its list: every `debris` (but for the piece name, GAP-D4), `sprite_shadow`, `shard` and
+**[V]** `combat-deaths`, every frame of its stored list: every `debris` (but for the piece name, GAP-D4), `sprite_shadow`, `shard` and
 explosion `sprite` of the pass, in order ; `commander-death`, 250 frames: the sprites and
 shadows.
 
@@ -1583,8 +1585,8 @@ row (`y` = 0 to `S - 1`), column by column (`x` = 0 to `S - 1`):
     pixel = 255 when c >= 0x22;  0x6e when c >= 0x20;  else (c + 0x4f) & 0xff
 
 The module gives the host the picture with `Picture` and the pixels; its name in the list is `@ExplosionFrame:<S>x<S>:<hash>` with the
-hash of the `S * S` pixels (`docs/display-log.md`, "Names"). The item is `sprite_shadow`. **[V]** every `sprite_shadow` of
-`combat-deaths` (`crt_seed` 1402) and `commander-death` (1434): names, hashes and positions .
+hash `HB` of the `S * S` pixels, row by row (`docs/display-log.md`, "Names"; `HB` is the hash of `docs/trace-format.md`, section 3, applied once to the bytes: 8-byte little-endian words with the word step while at least 8 bytes remain, then the byte step for the rest). The item is `sprite_shadow`. **[V]** every `sprite_shadow` of
+`combat-deaths` (`crt_seed` 1402) and `commander-death` (1434): names, hashes and positions.
 
 ### 4.D.7 Screen shake
 
@@ -1964,7 +1966,7 @@ For each tick of a frame whose `steps` is at least 1, in tick order, the module 
 
 with, for a blip (one `ViewBlip`, `docs/view.md` "Blips"):
 
-- `bx = whole(x) * rw / MapW`, `by = (whole(z) - (whole(y) >> 1)) * rh / MapH` (`/` truncating, 32-bit; the whole parts are the 16-bit signed ones).
+- `bx = whole(x) * rw / MapW`, `by = (whole(z) - (whole(y) >> 1)) * rh / MapH` (`/` truncating, 32-bit; the whole parts are the 16-bit signed ones). The `Sprite` call's `x y` are `bx by` themselves; the picture's own offset puts its top left corner one pixel up and left of that point, which is what the item's area shows.
   `c = ViewPlayer.color` of `ViewBlip.owner`. Checked on every blip of every frame of the 14 lists, with the exceptions of the third bullet below.
 - The blip is **damaged** when `ViewBlip.flags` has `VIEW_BLIP_DAMAGED` (8). The picture is left out of the tick when the blip is damaged
   and `blink(t)` is 0; a damaged blip's hover and rings are not (they follow the blip's `id` and `selected` state).
@@ -2323,7 +2325,7 @@ The tile (2, 0)'s `Black2:0` is at origin `192 16` and its picture lies above ro
 
 **E-6. The fog's top edge** (`commander-death`, frame 189, tick 186, `scrollX` 294, `scrollY` 14): `gy0 = 14/32 - 1`: C division gives 0, minus 1 is -1 (`rY` is 14, below 16). The first row of tiles stands on sight row -1 (outside), and the top copy gives row 0 its bits 1 and 2 from bits 4 and 8: the stored tiles are `(lo, hi)` (15,15) (15,15) (15,15) (5,5) (0,0) ... for row 0 and (15,15) (15,15) (7,7) (1,1) (0,0) ... for row 1. The same tiles without the top copy do not equal the list.
 
-**What the recomputation establishes.** Over all 14 scenarios' frames (8,197 frames with a view) the module's items for the features equal the list's, as a sequence including order and areas (13 scenarios with no spot of a burning or dying feature; `commander-death` with the rule of 4.B.5); the fog tiles equal the list's fog items exactly in every frame, built afresh at each frame from the view (a fresh draw each frame).
+**What the recomputation establishes.** Over every frame with a view of the 14 stored lists the module's items for the features equal the list's, as a sequence including order and areas (13 scenarios with no spot of a burning or dying feature; `commander-death` with the rule of 4.B.5); the fog tiles equal the list's fog items exactly in every frame, built afresh at each frame from the view (a fresh draw each frame).
 
 ### 7.C Examples of chapter 4.C
 
