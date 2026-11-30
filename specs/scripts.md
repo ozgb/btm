@@ -193,7 +193,8 @@ EXPLODE_PIECE, a unit offset that is a unit and a piece below the model's piece 
 a unit offset that is a unit, and, when the target is not 0, a target offset that is a unit; and
 SCRIPT_VALUE, a unit offset that is a unit. The module publishes none that a valid script does not
 produce: a null unit or a callback it never had is never published. It publishes the fields as its
-script gives them (a piece index, flags or a value are passed unchanged) and checks none of them.
+script gives them (a piece index, flags or a value are passed unchanged) and checks none of them; the attach
+operation's own tests of the unit and its carrier (section 4) are the exception.
 
 ## 3. State
 
@@ -487,7 +488,7 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
 was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
-is restored only when its `modified` is 0. Then every piece is visited once for itself and once
+is restored only when its `modified` is 0. Then every piece under the root is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
@@ -907,7 +908,9 @@ of value 5 is recorded), and every opcode whose effect no recorded thread produc
 
 ## 8. Kit version
 
-Kit `interfaces-v101` and `reference-traces-v63`, the versions the gate judges against. Interface `scripts` 3.0.
+Kit `interfaces-v102` and `reference-traces-v64`, the versions the gate judges against. Interface `scripts` 3.0.
+For this subsystem they hold what `interfaces-v101` and `reference-traces-v63` hold: the headers, the manifest
+entry, the ABI and the recordings of `scripts` are unchanged between them.
 The imports are against `map` 9, `los_radar` 5 and `services` 4.6.
 
 The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the
