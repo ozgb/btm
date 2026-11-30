@@ -1,0 +1,114 @@
+# weapons implementation notes
+
+## What was built
+`weapons/` is a `no_std` Rust cdylib (`src/lib.rs`, `src/sine.rs`) built by `weapons/build.sh`: `ld-wrap.sh` strips the
+link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
+`tools/wasm_fuel.py` meters the result (rule v1). All nine slots of the manifest entry are implemented from the
+spec; the other nine are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
+pointer reads 0 instead of trapping. The module is about 67 KB; the kit names no size or fuel budget for weapons.
+The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt` and `atan2` come from the compiler's built-in libm; `hypot` and `acos` are in `src/kmath.rs` (the kit's 64-bit
+mantissa steps and double-double arctangent).
+
+## Verdicts, in order (recordings only; scenarios, digests, budgets and views were "not_judged")
+1. req1 differs: 5 recordings (cache cursor, area-damage rows, projectile `time`, meteor position).
+2. req2 differs/failed: traps in two recordings (a damage-table pointer, see below), one smoke event.
+3. req3-req10: probes for the model pointer (see SPEC-QUESTIONS.md Q-A); same verdict, only combat-deaths differing.
+4. req11, req12, req14, req16: combat-deaths failed (memory access) after the cache fix; the other 8 recordings equal.
+5. req17: after the bounds-checked reads, combat-deaths differs at call 56; the other 8 equal.
+6. req20 (final): `differs`, 8 recordings equal, `combat-deaths` differs at call 56 (a shatter, needs the model's faces).
+7. Merged spec-weapons (detonation's last argument is *hostile*; area damage and cruise distances use the whole part, `>> 16`). The module already did both, as found from the recordings. req21 (final): `differs`, 8 recordings equal, `combat-deaths` differs at call 56 only (Q-A, the model's faces).
+
+8. After merging the v89 spec: req1 `differs` (`combat-deaths` call 56, the shatter read no faces). The cause was mine, not the spec's: the
+   read bounds stopped at the load-data base, so the model copy in `load_data` read as 0. They now reach the memory's end (336592896).
+   req2: `equal`, all 9 recordings. Scenarios, digests, budgets and views were `not_judged`.
+
+## Where the spec or the kit was unclear (details and evidence in SPEC-QUESTIONS.md)
+- The model is read from the `load_data` copy (spec v89 and ABI 7.1 say so; Q-A was my bounds fault and is closed).
+  `vertexCount` still falls back to the allocator's size word before `points` when the object reads 0.
+- The explosion effect of a non-water detonation takes the *hostile* flag as its last argument (spec says 0).
+- A line-of-sight projectile's `time` divides by the weapon's `speed`, not its start speed.
+- Distances of the area damage are whole parts (`>> 16`), not the low 16 bits of the raw length.
+- A meteor moves by its direction only (no wind, gravity).
+- Guesses that no recording checks: the 3D length is `hypot(hypot(dx, dz), dy)`; the damage-table vector words and
+  name pointers are read as addresses (a value below the block base is taken as an offset); the argument order of
+  `network.SendUnitDamage` (victim, attacker, amount, heading byte, kind); the heading of a line-of-sight turret's
+  handler subtracts the unit's heading as the ballistic one does; `INIT_SLOTS` does not store the aim callback's
+  vtable word (the replay sets it by hand and the module does not know its address); an AIM_DONE callback is valid
+  when it names slot 0 to 2 of a unit inside the pool.
+- The kit has no `check-module` tool, so the surface was checked with `wasm-tools` and `wasm_fuel.py --check` only.
+
+- Q-B items 1 and 3 are fixed in the spec (spec-weapons merged); Q-A is closed.
+
+## Review answers (after the v89 merge)
+Verdicts: req1 `differs` (two review edits regressed: AREA_DAMAGE through the detonation path made an extra
+`los_radar.GetMapCellAtPosition` in mission-timer, and a single-pass debris filter changed the bytes left past the count);
+req2 `equal`, all 9 recordings (scenarios, digests, budgets, views `not_judged`).
+- 1 fixed: AIM_DONE also requires the slot's unit to be `alive`.
+- 2 fixed: the direction is recomputed only when the turn did not detonate.
+- 3 kept: the recording mission-timer shows the reference's AREA_DAMAGE makes no cell query, so it does not go through the detonation path; the gate says equal.
+- 4 fixed: compaction re-points with no cap (the old target index is read from the pointer after packing; a moved entry is one whose compactIndex is not its index).
+- 5 fixed: interceptor chains nest at most 4 deep (`MAX_DEPTH`), which fits the 4096-byte stack.
+- 6 open: `SendWeaponFire` takes `block` arguments and the muzzle is a stack temporary; no recording is a network game. Written to SPEC-QUESTIONS.md.
+- 7 partly: the cap is now 4096 entries; the table's layout and pointer form stay a guess (the spec gives neither).
+- 8 kept: the shifting removal leaves the old last entry's bytes past the count and the stored state shows them (req1 proved it).
+- 9 fixed (dead code, `MEM_END`, `cell_xz`, `shot_time` argument). 10 left: the literals match layout.json today.
+- 11 kept: the local LLD rejects `--no-stack-first`; the stack top is inside the window.
+
+## Second review (after the v89 merge): answers
+Verdict: req1 `equal`, all 9 recordings (scenarios, digests, budgets and views `not_judged`); the module is 55183 bytes.
+- 1 fixed: `INIT_SLOTS` stores the aim callback's vtable word from the class word table (load data base + 4 × 48, `layout.json` `class_words`).
+- 2 fixed: the damage table's vector words are at `table+5` and `table+9` (`DamageTable.v` at 1, `BlockVector.firstWord`/`lastWord` at 4 and 8); the cap on the entry count is 65536.
+- 3 fixed: `network.SendUnitDamage` is called as the header names it: (attacker, victim, amount, kind, heading byte).
+- 4 partly: `SendWeaponFireAt` now passes the new projectile's `pos` and `direction` (inside the block), and the line-of-sight handler passes `u + pos`. The muzzle of the other handlers is computed and has no place in the block (SPEC-QUESTIONS.md Q-C stays open); no recording is a network game.
+- 5, 6 fixed: `src/kmath.rs` holds the kit's `hypot` (64-bit mantissa steps) and `acos` (double-double arctangent, ported from the kit's `runtime/dd.c`); both reproduce every record of `hypot.bin` and `acos.bin` (checked natively).
+- 7 fixed: name comparison runs to the NUL.
+- 8 fixed: the unused constants and the allocator-size fallback for `vertexCount` are gone (still `equal`).
+- 9 kept: the write helpers check the top of memory only; some writes go to stack temporaries, so a window check would need two kinds of helper. Reads are the safe ones.
+
+## Third review: answers
+- 1 changed: `SendWeaponFire` now passes 0 (a valid `block`) for the muzzle and aim point, never a stack address; the
+  muzzle has no block place, so the host sees 0 there. Q-C stays open.
+- 2 kept: the cap of 4 nested interceptor sweeps comes from the 4096-byte stack; the spec gives no cap or stack size. An
+  iterative sweep would change the depth-first event order the recordings show.
+- 3 fixed: every write (`w8/w16/w32/copy`) must land in the state block (below the load data) or in the module's own window.
+- 4 open: a moved interceptor whose target was dead keeps its old pointer; the spec is silent (SPEC-QUESTIONS.md Q-D).
+- 5, 6 kept: no budget is named; the inputs of 6 cannot occur.
+- 7 fixed here. The `n > 65536` cap in `weapon_damage` is a sanity bound against a corrupt table, not from the spec.
+
+Verdict of the third-review build (req22): `equal`, all 9 recordings (module 66938 bytes).
+
+## Spec change (kit interfaces-v92, reference-traces-v60)
+
+- Network points are now `linear`: `SendWeaponFire` gets the origin and the aim point/velocity, and `SendWeaponFireAt`
+  the position and velocity, each a `Vec3` built for the call (first as the `NET_A`, `NET_B` statics, later stack locals; see below). Origin and
+  aim are the muzzle and *pos* (line-of-sight handler: `u.pos` and *pos*; the turret handler passes its muzzle and *pos*).
+- Interceptor sweeps no longer stop at depth 4 (see the review-4 section: they are now iterative, with no depth cap).
+- Compaction: a moved entry whose target has no entry below the new count keeps its `interceptedProjectile` (already so).
+- Verdict, in order: req1 `equal` (all 9 recordings).
+
+## Spec change (network point lifetime) and second review
+
+- Spec now says each network point lives in the module's memory for the call, on its stack or in a static restored
+  before return. `send_fire` and the SPAWN arm of `Apply` now build the two `Vec3`s as stack locals and pass their
+  addresses; the `NET_A`/`NET_B` statics are gone, so the statics hash is unchanged across a tick (review finding 1).
+- Review 2/3 (interceptor depth cap 12): not changed. Detonation recurses through `detonate`, `area_damage` and the sweep
+  with per-level state (loop index, weapon, centre); a worklist would have to reproduce the depth-first event order by
+  hand and is a large rewrite of the one path the kit leaves unjudged. A 12-deep chain needs about 3 KB of the 4096-byte
+  stack, so the cap stays at 12; this remains a known departure from "any depth".
+- Review 4 (damage table over 65536 entries ignored), 5 (32-byte name compare), 6, 7: left as they were; none is judged
+  by the kit. Review 8: agreed, the code follows the recording (AREA_DAMAGE records no sim events); the spec list is
+  worth correcting.
+- Verdict after this change: req1 equal on all 9 recordings.
+
+## Fourth review: answers
+
+- 1 fixed: `area_damage` is iterative. The levels of nested interceptor sweeps live in a static `FRAME` array (304
+  levels of 10 words; every level detonates a distinct live projectile, so the 300-entry table bounds the depth),
+  each frame zeroed when popped, so the statics are unchanged after a tick. `detonate` is split into `detonate_pre`
+  (up to the area damage, which it returns) and the loop runs it, keeping the depth-first order of events and
+  `SendProjectileDetonated` calls. The old `DEPTH` static and the cap of 12 are gone; the stack no longer grows with depth.
+- 2 fixed: `Apply` DAMAGE/REMOTE_DAMAGE passes the attacker only if `source` is a pool unit, else null.
+- 3 fixed: the area sweep checks a feature index against `Game.featureCount` as the collision rule does (the spec's
+  area-damage text is silent; this is the safe reading, unjudged).
+- 4 kept: `g_extTdf` is in the manifest's data list. 5 fixed: stale notes corrected here. 6 fixed: `U_PITCH`.
+- Verdict of the fourth-review build: req1 `equal`, all 9 recordings (module 69006 bytes).

@@ -130,14 +130,14 @@ pub fn parse_mitem(f: &[&str]) -> Option<MItem> {
             continue;
         }
         pieces.push(PField {
-            name: String::from_utf8_lossy(&decode_name(q[0])).to_string(),
+            name: name_str(&decode_name(q[0])),
             flags: pnum(q[1]),
             t: [pnum(q[2]), pnum(q[3]), pnum(q[4])],
             m: [pnum(q[5]), pnum(q[6]), pnum(q[7])],
         });
     }
     Some(MItem {
-        model: String::from_utf8_lossy(&decode_name(f[1])).to_string().to_ascii_lowercase(),
+        model: name_str(&decode_name(f[1])).to_ascii_lowercase(),
         x: pnum(f[2]),
         y: pnum(f[3]),
         w: [pnum(f[4]), pnum(f[5]), pnum(f[6])],
@@ -290,7 +290,7 @@ fn tex_index(tw: i32, u: i32, v: i32) -> i64 {
     ((u >> 16).wrapping_add(t)) as i64
 }
 
-fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8]) {
+fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool) {
     let n = fv.len();
     let tex = match mode {
         Mode::Tex(t) | Mode::LitTex(t) => Some(t.clone()),
@@ -312,27 +312,37 @@ fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8]) {
     let clip = Clip { l: 0, t: 0, r: pic.w - 1, b: pic.h - 1 };
     let w = pic.w;
     let (c, d) = (&mut pic.c, &mut pic.d);
-    fill_spans(&ev, &clip, |x, y, a| {
-        let idx = (y * w + x) as usize;
-        let zb = (a[0] >> 16) as u8;
-        if zb >= d[idx] {
-            d[idx] = zb;
-            c[idx] = match mode {
-                Mode::Flat(col) => *col,
-                Mode::Shaded(col) => shade[((((a[1] >> 16) << 8) + *col as i32) as usize) & 8191],
-                Mode::Tex(t) => {
-                    let i = tex_index(t.w, a[2], a[3]);
-                    if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 }
+    // a texture 128 wide into a picture with no depth plane: every span twice, the second time 64 wide (Q5.6)
+    let passes: &[i32] = match &tex {
+        Some(t) if nodepth && t.w == 128 => &[128, 64],
+        _ => &[0],
+    };
+    for &tw_over in passes {
+        fill_spans(&ev, &clip, |x, y, a| {
+            let idx = (y * w + x) as usize;
+            let zb = (a[0] >> 16) as u8;
+            if nodepth || zb >= d[idx] {
+                if !nodepth {
+                    d[idx] = zb;
                 }
-                Mode::LitTex(t) => {
-                    let i = tex_index(t.w, a[2], a[3]);
-                    let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
-                    shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191]
-                }
-            };
-        }
-    });
+                c[idx] = match mode {
+                    Mode::Flat(col) => *col,
+                    Mode::Shaded(col) => shade[((((a[1] >> 16) << 8) + *col as i32) as usize) & 8191],
+                    Mode::Tex(t) => {
+                        let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
+                        if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 }
+                    }
+                    Mode::LitTex(t) => {
+                        let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
+                        let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
+                        if nodepth { texel } else { shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191] }
+                    }
+                };
+            }
+        });
+    }
 }
+
 
 fn trunc_i32(v: f64) -> i32 {
     if v.is_nan() || v >= 2147483648.0 || v <= -2147483649.0 {
@@ -464,7 +474,7 @@ impl Renderer {
     }
 
     /// Draw faces of the selected pieces, plain mode, into `pic` (origin taken from the picture).
-    fn draw_plain(&mut self, pic: &mut Pic2, m: &Model, ps: &Posed, sel: &dyn Fn(&PI) -> bool, bias: i32, colour: i32, live: bool) {
+    fn draw_plain(&mut self, pic: &mut Pic2, m: &Model, ps: &Posed, sel: &dyn Fn(&PI) -> bool, bias: i32, colour: i32, live: bool, nodepth: bool) {
         let (xo, yo) = (pic.xo, pic.yo);
         for pi in ps.order.iter() {
             if !sel(pi) {
@@ -490,7 +500,7 @@ impl Renderer {
                     let (px, py, pz) = proj(v);
                     fv.push(FV { x: px + xo, y: pz - (py >> 1) + yo, z: py + bias, s: 0 });
                 }
-                fill_face(pic, &fv, &mode, &self.tab.shade);
+                fill_face(pic, &fv, &mode, &self.tab.shade, nodepth);
             }
         }
     }
@@ -532,7 +542,7 @@ impl Renderer {
     }
 
     /// The kept picture of an item (plain or lit mode).
-    fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool) -> Pic2 {
+    fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool, nodepth: bool) -> Pic2 {
         let b = bounds(ps, |p| p.visible(), |px, py, pz| (px, pz - (py >> 1)));
         let (x0, y0) = (b.0 - 2, b.1 - 2);
         let w = b.2 - x0 + 2;
@@ -546,7 +556,7 @@ impl Renderer {
         let sel = move |p: &PI| p.visible() && (!only_kept || p.kept());
         if !it.has('s') {
             let mut pic = Pic2::new(w, h, xo, yo, 1);
-            self.draw_plain(&mut pic, m, ps, &sel, bias, it.colour, false);
+            self.draw_plain(&mut pic, m, ps, &sel, bias, it.colour, false, nodepth);
             return pic;
         }
         // lit mode: twice the size, shrunk
@@ -587,7 +597,7 @@ impl Renderer {
                     Mode::Tex(t) => Mode::LitTex(t),
                     o => o,
                 };
-                fill_face(&mut big, &fv, &mode, &self.tab.shade);
+                fill_face(&mut big, &fv, &mode, &self.tab.shade, false);
             }
         }
         let mut pic = Pic2::new(w, h, xo, yo, 1);
@@ -614,6 +624,7 @@ impl Renderer {
         let h = b.3 - y0 + 2;
         let (xo, yo) = (-x0, -y0);
         let mut pic = Pic2::new(w, h, xo, yo, 1);
+        let (w, h) = (pic.w, pic.h);
         for pi in ps.order.iter() {
             if !(pi.visible() && pi.kept()) {
                 continue;
@@ -629,7 +640,7 @@ impl Renderer {
                         fv.push(FV { x: px + (py >> 2) + xo, y: pz - (py >> 2) + yo, z: py + 25, s: 0 });
                     }
                 }
-                fill_face(&mut pic, &fv, &Mode::Flat(0), &[]);
+                fill_face(&mut pic, &fv, &Mode::Flat(0), &[], false);
             }
         }
         // the kept picture cuts the shadow out
@@ -750,7 +761,7 @@ impl Renderer {
         let m = match self.model(&it.model) {
             Some(m) => m,
             None => {
-                self.fake_fill(tname, it.x - 90, it.y - 90, it.x + 90, it.y + 90);
+                self.fake_fill(tname, it.x.wrapping_sub(90), it.y.wrapping_sub(90), it.x.wrapping_add(90), it.y.wrapping_add(90));
                 return;
             }
         };
@@ -759,9 +770,12 @@ impl Renderer {
         let ps = pose(&m, &it);
         let structure = it.has('s');
         let build = it.build.to_bits() != 0;
+        let noz = !it.has('z') && !build;
+        // `cache` `-` on this path: no kept picture, so no shadow and every visible piece is drawn live
+        let nokept = noz && it.cache == b'-' && !structure;
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
-        if it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key) {
-            let pic = self.build_kept(&m, &ps, &it, bias, !build);
+        if !nokept && (it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key)) {
+            let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
             self.kept.insert(
                 key.clone(),
                 Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow: None },
@@ -773,17 +787,18 @@ impl Renderer {
         let (blend, tint) = (&tab.blend, &tab.tint);
         self.with_target(tname, |this, mut t| {
         // 1. the shadow
-        if !it.has('n') {
+        if !it.has('n') && !nokept {
             let g = match &this.cur_map {
                 Some(mn) => {
                     let mn = mn.clone();
                     this.map(&mn).map(|mp| mp.ground(it.w[0], it.w[2])).unwrap_or(-1)
                 }
-                None => -1,
+                // no `terrain` item: the stored frames of the made lists put the shadow as if `G >> 1` were 0, not -1 (SPEC-QUESTIONS.md)
+                None => 0,
             };
-            let sx = it.x + 5;
-            let sy = it.y + (wy >> 1) - (g >> 1);
-            if it.has('h') {
+            let sx = it.x.wrapping_add(5);
+            let sy = it.y.wrapping_add(wy >> 1).wrapping_sub(g >> 1);
+            if it.has('h') && !noz {
                 let k = &this.kept[&key];
                 let mut c = vec![1u8; k.c_len()];
                 for i in 0..k.color.len() {
@@ -792,7 +807,7 @@ impl Renderer {
                     }
                 }
                 blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
-            } else if structure {
+            } else if structure && !(noz && it.has('h')) {
                 if it.has('u') || wy >= sea {
                     if this.kept[&key].shadow.is_none() {
                         let sh = {
@@ -812,7 +827,7 @@ impl Renderer {
                 for i in 0..k.color.len() {
                     if k.color[i] != 1 {
                         c[i] = 0;
-                        if d > 0 && k.depth[i] <= ((d + bias) as u8) {
+                        if !noz && d > 0 && k.depth[i] <= ((d + bias) as u8) {
                             c[i] = 1;
                         }
                     }
@@ -837,6 +852,23 @@ impl Renderer {
                     cgs.push(Cg { it: ci, ps: cps, m: cm });
                 }
             }
+        }
+        if noz {
+            // a model without `z` and with `build` 00000000: the kept picture, then the live pieces straight on the target
+            if !nokept {
+                let k = &this.kept[&key];
+                if it.cloak {
+                    blit_plane_blend(&mut t, clip, blend, &k.color, k.w, k.h, k.xo, k.yo, it.x, it.y);
+                } else {
+                    blit_plane_copy(&mut t, clip, &k.color, k.w, k.h, k.xo, k.yo, it.x, it.y);
+                }
+            }
+            let (sx, sy) = this.scroll;
+            this.draw_live_noz(&mut t, clip, &m, &ps, &it, sx, sy, nokept);
+            for cg in &cgs {
+                this.draw_live_noz(&mut t, clip, &cg.m, &cg.ps, &cg.it, sx, sy, true);
+            }
+            return;
         }
         // 2. the composite
         let k = &this.kept[&key];
@@ -887,7 +919,7 @@ impl Renderer {
         // 4. the live pieces
         if !structure || !build {
             let sel = move |p: &PI| p.visible() && (build || !p.kept());
-            this.draw_plain(&mut comp, &m, &ps, &sel, bias, it.colour, true);
+            this.draw_plain(&mut comp, &m, &ps, &sel, bias, it.colour, true, false);
         }
         // 5. the cargo
         for cg in &cgs {
@@ -900,7 +932,7 @@ impl Renderer {
             let mut cp = Pic2::new(w, h, -x0, -y0, 1);
             let sel = |p: &PI| p.visible();
             let cbias = if cg.it.has('h') { 125 } else { 50 };
-            this.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, cbias, cg.it.colour, false);
+            this.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, cbias, cg.it.colour, false, false);
             if cg.it.build.to_bits() != 0 {
                 this.build_effect(&mut cp, &cg.m, &cg.ps, &cg.it, cbias);
             }
@@ -962,6 +994,51 @@ impl Renderer {
         });
     }
 
+    /// The visible live pieces (all visible pieces of a cargo) of a model without `z`, drawn on the target.
+    fn draw_live_noz(&mut self, t: &mut Target, clip: &Clip, m: &Model, ps: &Posed, it: &MItem, sx: i32, sy: i32, all: bool) {
+        let (wx, wy, wz) = (it.w[0], it.w[1], it.w[2]);
+        let live = it.has('m');
+        for pi in ps.order.iter() {
+            if !pi.visible() || (!all && pi.kept()) {
+                continue;
+            }
+            let piece = &m.pieces[pi.mi];
+            let start = if piece.selection != -1 { 1 } else { 0 };
+            let pv = &ps.verts[pi.mi];
+            for prim in piece.prims.iter().skip(start) {
+                let pts: Vec<(i32, i32)> = prim
+                    .idx
+                    .iter()
+                    .filter_map(|&i| pv.get(i as usize))
+                    .map(|v| {
+                        (
+                            128 + whole(v[0].wrapping_add(wx).wrapping_sub(sx.wrapping_shl(16))),
+                            32 + whole(wz.wrapping_sub(v[2]).wrapping_sub(sy.wrapping_shl(16)))
+                                - (whole(v[1].wrapping_add(wy)) >> 1),
+                        )
+                    })
+                    .collect();
+                let (flat, tex) = match &prim.tex {
+                    None => (Some(prim.colour as u8), None),
+                    Some(name) => {
+                        if self.tex_lookup(name).is_none() {
+                            (Some(209u8), None)
+                        } else {
+                            match self.texture(name, it.colour, live) {
+                                Some(p) => (None, Some(p)),
+                                None => continue,
+                            }
+                        }
+                    }
+                };
+                if flat.is_none() && pts.len() != 4 {
+                    continue;
+                }
+                draw_screen_face(t, clip, &pts, flat, tex.as_deref());
+            }
+        }
+    }
+
     pub fn fly_item(&mut self, kind: &str, tname: &str, clip: &Clip, f: &[&str]) {
         let a = |i: usize| -> i32 { f.get(i).map(|s| pnum(s)).unwrap_or(0) };
         // returns (piece spec, colour, offset, turn, extra start)
@@ -1019,8 +1096,8 @@ impl Renderer {
                 return;
             }
         };
-        let mname = String::from_utf8_lossy(&decode_name(mname)).to_ascii_lowercase();
-        let pname = String::from_utf8_lossy(&decode_name(pname)).to_string();
+        let mname = name_str(&decode_name(mname)).to_ascii_lowercase();
+        let pname = name_str(&decode_name(pname));
         let model = match this.model(&mname) {
             Some(m) => m,
             None => {
@@ -1065,6 +1142,8 @@ impl Renderer {
 }
 
 fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
+    // Pixels off the plane are not in the frame: cut the area to it only to bound the work.
+    let clip = &Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(t.w), b: clip.b.min(t.h) };
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();
@@ -1128,7 +1207,7 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
             let j = ((i as isize + step).rem_euclid(v.len() as isize)) as usize;
             let (p, q) = (&v[i], &v[j]);
             if p.y < q.y {
-                let dy = q.y - p.y;
+                let dy = q.y.wrapping_sub(p.y);
                 let dx = (q.x.wrapping_sub(p.x).wrapping_shl(16)).wrapping_div(dy);
                 let dz = (q.a[0].wrapping_shl(16).wrapping_sub(p.a[0].wrapping_shl(16))).wrapping_div(dy);
                 for r in p.y..q.y {
@@ -1158,8 +1237,8 @@ fn blit_plane(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i3
 fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
-    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + h).min(t.h) {
-        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + w).min(t.w) {
+    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
+        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
             if s != 1 {
                 let di = (ty * t.w + tx) as usize;
@@ -1173,8 +1252,8 @@ fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32,
 fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
-    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + h).min(t.h) {
-        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + w).min(t.w) {
+    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
+        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
             if s != 1 {
                 t.pix[(ty * t.w + tx) as usize] = s;

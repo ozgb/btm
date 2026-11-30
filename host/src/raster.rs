@@ -56,56 +56,56 @@ pub fn clip_line(ax: i32, ay: i32, bx: i32, by: i32, c: &Clip) -> Option<(i32, i
         if !to_right || dx == 0 {
             return None;
         }
-        y0 = y0.wrapping_add(mul(c.l - x0, dy).wrapping_div(dx));
+        y0 = y0.wrapping_add(mul(c.l.wrapping_sub(x0), dy).wrapping_div(dx));
         x0 = c.l;
     }
     if y0 < c.t {
         if !down || dy == 0 {
             return None;
         }
-        x0 = x0.wrapping_add(mul(c.t - y0, dx).wrapping_div(dy));
+        x0 = x0.wrapping_add(mul(c.t.wrapping_sub(y0), dx).wrapping_div(dy));
         y0 = c.t;
     }
     if x0 > c.r {
         if to_right || dx == 0 {
             return None;
         }
-        y0 = y0.wrapping_add(mul(c.r - x0, dy).wrapping_div(dx));
+        y0 = y0.wrapping_add(mul(c.r.wrapping_sub(x0), dy).wrapping_div(dx));
         x0 = c.r;
     }
     if y0 > c.b {
         if down || dy == 0 {
             return None;
         }
-        x0 = x0.wrapping_add(mul(c.b - y0, dx).wrapping_div(dy));
+        x0 = x0.wrapping_add(mul(c.b.wrapping_sub(y0), dx).wrapping_div(dy));
         y0 = c.b;
     }
     if x1 < c.l {
         if to_right || dx == 0 {
             return None;
         }
-        y1 = y1.wrapping_add(mul(c.l - x1, dy).wrapping_div(dx));
+        y1 = y1.wrapping_add(mul(c.l.wrapping_sub(x1), dy).wrapping_div(dx));
         x1 = c.l;
     }
     if y1 < c.t {
         if down || dy == 0 {
             return None;
         }
-        x1 = x1.wrapping_add(mul(c.t - y1, dx).wrapping_div(dy));
+        x1 = x1.wrapping_add(mul(c.t.wrapping_sub(y1), dx).wrapping_div(dy));
         y1 = c.t;
     }
     if x1 > c.r {
         if !to_right || dx == 0 {
             return None;
         }
-        y1 = y1.wrapping_add(mul(c.r - x1, dy).wrapping_div(dx));
+        y1 = y1.wrapping_add(mul(c.r.wrapping_sub(x1), dy).wrapping_div(dx));
         x1 = c.r;
     }
     if y1 > c.b {
         if !down || dy == 0 {
             return None;
         }
-        x1 = x1.wrapping_add(mul(c.b - y1, dx).wrapping_div(dy));
+        x1 = x1.wrapping_add(mul(c.b.wrapping_sub(y1), dx).wrapping_div(dy));
         y1 = c.b;
     }
     // an end still outside the clip is not defined: draw nothing
@@ -123,8 +123,8 @@ pub fn draw_line<F: FnMut(&mut Target, i32, i32)>(t: &mut Target, c: &Clip, ax: 
         None => return,
     };
     let (ax, ay, bx, by) = if x0 > x1 { (x1, y1, x0, y0) } else { (x0, y0, x1, y1) };
-    let dx = bx - ax;
-    let dy = by - ay;
+    let dx = bx.wrapping_sub(ax);
+    let dy = by.wrapping_sub(ay);
     if dx == 0 {
         for y in ay.min(by)..=ay.max(by) {
             f(t, ax, y);
@@ -135,30 +135,30 @@ pub fn draw_line<F: FnMut(&mut Target, i32, i32)>(t: &mut Target, c: &Clip, ax: 
         }
     } else {
         let sy = if dy > 0 { 1 } else { -1 };
-        let m = dy.abs();
+        let m = dy.wrapping_abs();
         let (mut x, mut y) = (ax, ay);
         if m <= dx {
-            let mut e = 2 * m - dx;
+            let mut e = m.wrapping_mul(2).wrapping_sub(dx);
             for _ in 0..=dx {
                 f(t, x, y);
-                x += 1;
+                x = x.wrapping_add(1);
                 if e < 0 {
-                    e += 2 * m;
+                    e = e.wrapping_add(m.wrapping_mul(2));
                 } else {
-                    e += 2 * m - 2 * dx;
-                    y += sy;
+                    e = e.wrapping_add(m.wrapping_mul(2).wrapping_sub(dx.wrapping_mul(2)));
+                    y = y.wrapping_add(sy);
                 }
             }
         } else {
-            let mut e = 2 * dx - m;
+            let mut e = dx.wrapping_mul(2).wrapping_sub(m);
             for _ in 0..=m {
                 f(t, x, y);
-                y += sy;
+                y = y.wrapping_add(sy);
                 if e < 0 {
-                    e += 2 * dx;
+                    e = e.wrapping_add(dx.wrapping_mul(2));
                 } else {
-                    e += 2 * dx - 2 * m;
-                    x += 1;
+                    e = e.wrapping_add(dx.wrapping_mul(2).wrapping_sub(m.wrapping_mul(2)));
+                    x = x.wrapping_add(1);
                 }
             }
         }
@@ -201,7 +201,7 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
         let j = ((i as isize + step).rem_euclid(n as isize)) as usize;
         let (p, q) = (&v[i], &v[j]);
         if p.y < q.y {
-            let dy = q.y - p.y;
+            let dy = q.y.wrapping_sub(p.y);
             let dx = (q.x.wrapping_sub(p.x).wrapping_shl(16)).wrapping_div(dy);
             let mut da = [0i32; 4];
             for k in 0..4 {
@@ -210,7 +210,7 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
             let r0 = p.y.max(ys);
             let r1 = q.y.min(ye);
             for r in r0..r1 {
-                let k = r - p.y;
+                let k = r.wrapping_sub(p.y);
                 let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
                 let mut a = [0i32; 4];
                 for m in 0..4 {
@@ -275,7 +275,7 @@ pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, mut f: F) {
         let mut start = l.a;
         let mut lx = l.x;
         if lx < c.l {
-            let m = c.l - lx;
+            let m = c.l.wrapping_sub(lx);
             for k in 0..4 {
                 start[k] = start[k].wrapping_add(step[k].wrapping_mul(m));
             }
@@ -342,6 +342,7 @@ pub struct Renderer {
     pub clock: u64,
     pub tick: i32,
     pub sea_level: i32,
+    pub scroll: (i32, i32),
     pub anim: HashMap<(String, usize), AnimState>,
 }
 
@@ -379,6 +380,11 @@ pub fn decode_name(s: &str) -> Vec<u8> {
     out
 }
 
+/// A name of raw bytes as a string of one char a byte (Latin-1), so that no byte is lost.
+pub fn name_str(b: &[u8]) -> String {
+    b.iter().map(|&c| c as char).collect()
+}
+
 pub fn pnum(s: &str) -> i32 {
     s.parse::<i64>().map(|v| v as i32).unwrap_or(0)
 }
@@ -405,6 +411,7 @@ impl Renderer {
             clock: 0,
             tick: 0,
             sea_level: 0,
+            scroll: (0, 0),
             anim: HashMap::new(),
         }
     }
@@ -511,8 +518,8 @@ impl Renderer {
         }
         let file = p3.pop().unwrap();
         let entry = p3.pop().unwrap();
-        let file = String::from_utf8_lossy(&decode_name(file)).to_string();
-        let entry = String::from_utf8_lossy(&decode_name(entry)).to_string();
+        let file = name_str(&decode_name(file));
+        let entry = name_str(&decode_name(entry));
         self.gaf_frame(&file, &entry, frame, offs)
     }
 
@@ -556,9 +563,9 @@ pub fn draw_cells<F: FnMut(&mut u8, u8)>(t: &mut Target, c: &Clip, p: &Picture, 
     let ox = x.wrapping_sub(p.xo);
     let oy = y.wrapping_sub(p.yo);
     let x0 = c.l.max(ox).max(0);
-    let x1 = (c.r + 1).min(ox + p.w).min(t.w);
+    let x1 = (c.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w);
     let y0 = c.t.max(oy).max(0);
-    let y1 = (c.b + 1).min(oy + p.h).min(t.h);
+    let y1 = (c.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h);
     if x0 >= x1 || y0 >= y1 {
         return;
     }

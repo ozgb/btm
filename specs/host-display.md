@@ -62,6 +62,8 @@ have (6 frames at tick 11, 24 at tick 21 and 33 at tick 61, the first included),
 
 The program that runs these calls (the core gate) is not part of the kit; a host is judged by the gate's verdict.
 
+The gate runs the same two calls in a second group, `raster-made` (`docs/core-gate.md`, "raster-made"), as `CORE raster-made --game DIR CALLS OUT`. There `DIR` is a game directory that `tools/rastermade.py` of the kit builds (a palette and its tables, models, texture archives and an archive of its own), and the lists are the made lists of the group, each one frame at tick 20 whose `steps` is 20. Everything in this spec holds for them as for the stored lists, and the cases that no stored list reaches are judged there.
+
 The two calls carry nothing but the list and the tick: no view, no sea level and no option settings. A host draws every call with the sea level 0 (the
 sea level of the map of every stored scenario) and with every option on that the 3D items name: the unit shadow, the vehicle shadow, the lit structure and the
 anti-aliasing (section The 3D items). A target other than `screen` is held as the rule of section The frame model and the targets ("Targets") says, from the list alone.
@@ -299,7 +301,7 @@ A pixel of value `c` below 128 becomes the table entry at `row*256 + c`. A pixel
 
 #### dither
 
-`dither <phase>`: pixels of the area are set to colour 0. In row `y` of the area the pixels set are those `x` with `x + y` of the same parity as `phase` (that is `x + y + phase` even, whatever the sign of `phase`). The area is the rectangle `L..R` by `T..B`. In addition the rule of Q1.4 sets pixels to the right of the area.
+`dither <phase>`: pixels of the area are set to colour 0. In row `y` of the area the pixels set are those `x` with `x + y` of the same parity as `phase` (that is `x + y + phase` even, whatever the sign of `phase`). The area is the rectangle `L..R` by `T..B`. In addition the rule of Q1.4 sets pixels to the right of the area. An area may reach past the right edge of a 640-wide `screen` (`x1` above 640): the frame holds only the columns 0 to 639, so on such an item it shows, in each row `y0..y1-1`, the pixels of the columns `L..639` with `x + y + phase` even, and nothing of the item lands on any other row of the frame (`dither-wide`, `raster-made`: `dither screen 0 20 641 32 0` to `dither screen 0 370 1000 382 1`, areas 1 to 360 columns wider than the target). What lies past column 639 is not in the frame and is not judged.
 
 #### outline
 
@@ -365,12 +367,14 @@ The area of a `circle_dashed` is the box of the `circle` above (`r = |radius|`, 
 `polygon <colour> <p1> ... <pn>`: a filled polygon. The corners are `p1..pn` in the order given, indexed 0 to n-1. Only the clip rectangle `L,T,R,B` of the area is used.
 
 1. `ys` and `ye` are the least and greatest `y` of the corners; `iMin` is the index of the first corner with `y = ys`, `iMax` the index of the first corner with `y = ye`.
-2. If `ys < T`, `ys = T`; if `ye > B`, `ye = B`. If `ys >= ye`, nothing is drawn.
+2. **The extent test.** First, from the corners as given: if the greatest `x` of the corners is below `L`, or the least `x` is above `R`, or `ye < T`, or `ys > B` (with `ys` and `ye` as in step 1, before the cut below), nothing is drawn. This is decided before any edge is walked. Then, if `ys < T`, `ys = T`; if `ye > B`, `ye = B`. If `ys >= ye`, nothing is drawn.
 3. Two sides of the polygon give, for each row `y` from `ys` to `ye - 1`, the column at which the row starts on the left and the column at which it ends on the right:
    - The left side is the edges from corner `i` to corner `i-1` for `i` from `iMin` stepping down by one (index `n-1` after index 0) until `i` reaches `iMax`.
    - The right side is the edges from corner `i` to corner `i+1` for `i` from `iMin` stepping up by one (index 0 after `n-1`) until `i` reaches `iMax`.
 4. An edge from corner `a = (xa, ya)` to corner `b = (xb, yb)` with `ya < yb` has `slope = ((xb - xa) << 16) / (yb - ya)` and gives, for every row `y` with `ya <= y < yb`, the column `(((xa << 16) + 65535) + (y - ya)*slope) >> 16` (32-bit arithmetic, `>>` rounding down). An edge with `ya >= yb` gives no row. The column of a side at row `y` is the one given by the edge of that side that has the row `y`.
 5. For the row `y` take `l = max(left column, L)` and `r = min(right column, R)`. If `r - l > 0`, the pixels `l..r-1` of the row are set to `colour`.
+
+The wrap of step 4 is seen only by a polygon that passes the extent test. In `wrap-polygon-outside` (`raster-made`), in the area `0 100 640 301`, `polygon screen 0 100 640 301 90 -61729,130 -54545,253 -11085,241` and the same polygon mirrored to the right of the area (`61729,130 54545,253 11085,241`, colour 120) draw nothing, and `polygon screen 0 100 640 301 150 -61729,130 -54545,253 400,241`, whose greatest `x` is 400, passes the test and draws colour 150 in the columns 400 to 638 of the frame only.
 
 So a polygon fills the columns from the left boundary up to but not including the right boundary (and never the column `R` itself), and the rows from `ys` up to but not including `ye` (never the row `B`). A polygon whose corners run in the other direction (the side called left is the right boundary) draws nothing (Q1.2). A row that no edge of one side has (a polygon that is not monotone in `y`): no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
 
@@ -826,7 +830,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
   top left corner, as a picture's offsets in `docs/display-log.md`, "Kinds", `sprite`), a **key** (the transparent index; "the key" below is this index, and the `key` field of a `model` item is always called "the item's key field")
   and two planes of `width * height` bytes: the **colour plane** and the **depth plane**. The depth plane holds, for each
   pixel, the height byte (below) of what was last drawn there.
-- All integers are signed 32 bit and wrap at 32 bits unless a width is given. `>>` is the arithmetic shift (a negative
+- All integers are signed 32 bit and wrap at 32 bits unless a width is given: a sum, a difference, a product or a shift that overflows keeps its low 32 bits, in every build of a host, and never traps, saturates or is computed in a wider type. The `raster-made` lists reach this (`polygon`, `line`, `circle` and `circle_dashed` items whose coordinates span 30000 pixels or more). `>>` is the arithmetic shift (a negative
   number stays negative). `a / b` is the integer division that truncates toward zero. `whole(v)` is `v >> 16` as a signed
   16-bit number (the top 16 bits of the fixed-point number `v`, the low 16 bits of the shifted result taken as signed).
   `byte(v)` is the low 8 bits of `v`, 0 to 255.
@@ -856,8 +860,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
      is flat or textured is decided by its texture name; this holds for every stock file.) A face that is not flat and has `n`
      other than 4 draws nothing.
 2. **The textures.** A texture name is looked up, without regard to case, among the entries of the GAF files of
-   `textures/` other than `logos.gaf` (each name is in one file only), and if it is in none, among the entries of
-   `textures/logos.gaf`. A GAF file is read as `docs/files-gate.md` reads it. The entry found gives the face's kind:
+   `textures/` other than `logos.gaf`, and if it is in none, among the entries of `textures/logos.gaf`. The files are taken in the order of the files service's listing of the directory `textures` (`docs/files-gate.md`, "The order of a disk listing": the disk's entries first, sorted by name, then each mounted archive's entries in search order, each archive's in **the order it stores them**, with an entry that the disk or an earlier archive hides left out), and the first file in that order that holds the name gives the entry. In the stock files a name is in one file only, so the order matters only for a name that two files hold: if an archive stores `zord.gaf` before `aord.gaf` and both hold the name, the entry of `zord.gaf` is the one used, though `aord.gaf` sorts first by name (`model-archive-order`, `raster-made`). A GAF file is read as `docs/files-gate.md` reads it. The entry found gives the face's kind:
    - an entry of one frame: a **still texture**, frame 0 of the entry;
    - an entry of exactly 10 frames found in `logos.gaf` (and in no other file): a **player texture**, drawn with the
      frame whose index is the item's `colour` (nothing is drawn if `colour` is 10 or more);
@@ -872,7 +875,7 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
      its time left; at the last frame it goes back to frame 0 if the entry's `loop` byte is not 0, else it has ended and
      never draws again; otherwise the time left falls by 1. The clock therefore depends on every earlier frame line of the list, the frames of tick 0 included: the clock at a frame is the sum of the `steps` of all the frame lines of the run up to and including it, as the calls of a run draw them (section 2.2); the clock of a frame drawn in isolation is the sum of the `steps` of the frame lines of its list up to and including the frame. In every stored list that sum equals the frame's tick (the frames of tick 0 and the redraws have `steps` 0), so a host given the tick has it. (No stored frame draws an animated texture other than as
      frame 0 ("Unreached").)
-3. **The ground height at the unit's place** (for the shadow), `ground(wx, wz)`: the map the `terrain` items name
+3. **The ground height at the unit's place** (for the shadow), `ground(wx, wz)`: 0 when the frame has no `terrain` item (every `raster-made` list is such a frame, and under each of its models the ground has height 0); otherwise the map the `terrain` items name
    (`maps/<name>.tnt`, the file of section Terrain; its header words 1 and 2 are the map's width and
    height `W` and `H` in cells of 16 world units, and the attribute table, at the byte offset that header word 4 gives, holds
    `W * H` records, one for each cell, row by row, of 4 bytes (version 0x2000) or 8 bytes (version 0x1020), whose first byte
@@ -990,8 +993,8 @@ pieces). A face whose texture or frame is missing draws nothing.
 - **Lit**, for a model whose `draw` has `s` (a structure): the picture is built at **twice the size** and shrunk. The big
   picture is `2 * width` by `2 * height` with its origin `(2 * xo, 2 * yo)`, key 1, colour plane all 1, depth plane all 0.
   Its vertices are `x = 2 * px + 2 * xo`, `y = 2 * pz - (2 * py >> 1) + 2 * yo`, `z = py + bias`. Each face is drawn with
-  the shaded fill or the lit textured fill, with a shade row for each vertex found as follows. A piece whose flag bit 2 is
-  clear has the shade row 15 at every vertex. Otherwise, for each face of the piece (of the faces above), a **face normal**:
+  the shaded fill (a flat face) or the lit textured fill (a textured face), with a shade row for each vertex found as follows. A piece whose flag bit 2 is
+  clear has the shade row 15 at every vertex. A piece whose flag bit 2 (value 4) is set has the rows of its vertices as found below, and its textured faces are drawn with them: the lit textured fill writes `shade[texel + 256 * (s >> 16)]` with `s` the row interpolated across the face, for a texture of any width, 64 and 128 included (`model-noz-lit-rows`, `raster-made`: twelve structures, three turns and four lights). For each face of the piece (of the faces above), a **face normal**:
   with the face's first three vertex indices `i0, i1, i2` of the piece's posed vertices `P`, if no two of them are equal,
   the vector `a = float(P[i0] - P[i1])` and `b = float(P[i2] - P[i1])` (each component a 32-bit subtraction, then
   converted to single precision), their cross product (with each component computed in double precision as the difference
@@ -1011,8 +1014,7 @@ pieces). A face whose texture or frame is missing draws nothing.
 *What is kept.* The item's key field names the kept picture (two keys are the same when their field texts are equal; the item's `id` is the decimal number of the text, or 0 when it starts with `f`, a feature): the two planes, `xo`, `yo`, and the shadow (below) if one has
 been made. An item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key field's picture is replaced only by a `cache` `n` item with that key field; nothing else ends it (no item other than an `n` item with that key replaces the picture; the shadow of a structure, made by the first item that needs it, is kept with the picture, below):** no frame, tick, target or end of a list does, and an item of another model or a reused unit number under the key does not, unless its `cache` is `n`. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item is not judged. An item whose `cache`
 is `k` uses the picture kept for its key field, whatever its own pose is (the pieces that are kept in its fields are not
-drawn again). The kept picture is not changed by being drawn. (`cache` `-` is unreached; every stored model has `z` in
-its `draw`, which is the path described here.)
+drawn again). The kept picture is not changed by being drawn. An item whose `cache` is `-` has no kept picture: when its `draw` has `s` or `z` it is drawn as an item whose `cache` is `n`; otherwise it has no picture and no shadow, and every visible piece, kept or not, is drawn live on the target as "A model without `z`" describes, in its order. (Every stored model has `z` in its `draw`, which is the path described here; a `-` item is reached only by the `raster-made` lists.)
 
 #### The `draw` letters
 
@@ -1024,12 +1026,12 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 - `z`: the picture of the model has a depth plane (a model with a nonzero `build` has one whether or not `z` is present). This is the path described in the rest of this section, and every stored model has it. A model without `z` and with `build` `00000000` takes the path of "A model without `z`".
 - `u`: the shadow picture of a structure is drawn even when `Wy` is below `seaLevel` (step 1).
 - `n`: no shadow at all (step 1).
-- `h`: the shadow is the silhouette with every pixel of depth byte 125 or less made the key (a cut by the depth byte, not by the sea level), for a structure in place of its shadow picture, and a unit's or a feature's shadow likewise in place of its silhouette cut by the sea; the bias is 125 instead of 50 ("Words and conventions"), and the water step also makes every pixel with a depth byte of 125 or less the key (steps 1 and 6).
-- `v`: a unit's or a feature's silhouette shadow is not drawn (step 1); a structure's shadow is not affected.
+- `h` (on a model with `z`): the shadow is the silhouette with every pixel of depth byte 125 or less made the key (a cut by the depth byte, not by the sea level), for a structure in place of its shadow picture, and a unit's or a feature's shadow likewise in place of its silhouette cut by the sea; the bias is 125 instead of 50 ("Words and conventions"), and the water step also makes every pixel with a depth byte of 125 or less the key (steps 1 and 6).
+- `v`: a unit's or a feature's silhouette shadow is not drawn (step 1); a structure's shadow is not affected, except that a structure whose `draw` has `h` on a model without `z` and with `build` `00000000` has as its shadow the silhouette, and `v` stops it: `sh` draws the silhouette, `shv` draws no shadow, and `sv` (no `h`) still draws the shadow picture (`model-noz-structure-hv`, `raster-made`).
 
-*A model without `z` and with `build` `00000000`* (the picture has no depth plane: no depth test, the lit textured fill ignores the shade row, Q5.7, and a textured fill of a 128-wide texture draws each span twice, the second time with the width taken as 64, Q5.6; both unreached). It is drawn like a model with `z`, with these differences:
-- The kept picture is built with the same size and faces, in the lit mode for a structure and the plain mode otherwise, and the shadow rules of step 1 are the same, except that a structure with `h` takes the rule of a unit or a feature (the silhouette, with no cut by the sea level or by `h`: there is no depth byte to cut by), and the silhouette of a unit or a feature is not cut below the sea level.
-- There is no composite, build effect or water step: the kept picture is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin (a `sprite_blend` when `cloak` is 1), and then every visible live piece of the model (visible and not kept, flags bit 1 clear) and every visible piece of each cargo (kept or not) is drawn straight on the target, clipped to the area, with the faces rule of `debris`: each vertex `(vx, vy, vz)` of a unit at the world position `(wx, wy, wz)` is placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz - (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item. The pieces are drawn last field first, the faces of a piece in the order of its primitives; a flat face is the polygon rule with colour `byte(colour word)`, a textured face the quad rule. An animated texture is at frame 0 when `m` is not in `draw` and at the frame of the clock when it is; a still or a player texture is as in a model with `z`.
+*A model without `z` and with `build` `00000000`* (the picture has no depth plane: a unit's picture is drawn with no depth test, and a textured fill of a 128-wide texture into it draws each span twice, the second time with the width taken as 64, Q5.6; a structure's picture is drawn on the doubled picture, which has a depth plane, and the plane is dropped when it is shrunk, so its fills are those of a model with `z`, and Q5.7 is never reached; the rest is reached only by the `raster-made` lists). It is drawn like a model with `z`, with these differences:
+- The kept picture is built with the same size and faces, in the lit mode for a structure and the plain mode otherwise, and the shadow rules of step 1 are the same, except that a structure with `h` has as its shadow the silhouette of the kept picture, drawn as a unit's is, with no cut by the sea level or by `h` (there is no depth byte to cut by), and `v` in its `draw` stops that shadow, as it does a unit's; the silhouette of a unit or a feature is not cut below the sea level.
+- There is no composite, build effect or water step: the kept picture is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin (a `sprite_blend` when `cloak` is 1), and then every visible live piece of the model (visible and not kept, flags bit 1 clear) and every visible piece of each cargo (kept or not) is drawn straight on the target, clipped to the area, with the faces rule of `debris`: each vertex `(vx, vy, vz)` of a unit at the world position `(wx, wy, wz)` is placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz - (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item (`(0, 0)` when the frame has none). The pieces are drawn last field first, the faces of a piece in the order of its primitives; a flat face is the polygon rule with colour `byte(colour word)`, a textured face the quad rule of `debris`, with the face's texture frame as the whole picture. An animated texture is at frame 0 when `m` is not in `draw` and at the frame of the clock when it is; a still or a player texture is as in a model with `z`.
 
 #### Drawing a `model` item
 
@@ -1040,7 +1042,7 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    option too); a structure's picture is lit only when the lit-structure option is on and is built at twice the size and
    shrunk only when the anti-alias option is on. This spec describes the game with all of these on, and the `raster` calls carry no option
    (section 2.2), so a host draws with all of them on.
-   - If `draw` has `h` (unreached; this rule comes before the structure rule): the **silhouette** of the kept picture (a copy
+   - If `draw` has `h` (on a model with `z`; this rule comes before the structure rule): the **silhouette** of the kept picture (a copy
      of both planes with every pixel that is not the key set to colour 0), with every pixel whose depth byte is 125 or less made
      the key, is drawn at `(X, Y)` as a `sprite_blend` item draws it.
    - Otherwise, if the model is a structure (`s` in `draw`): when `draw` has `u` or `Wy >= seaLevel`, the **shadow picture** is drawn
@@ -1059,7 +1061,7 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
      plane at (`sc + i`, `r`) is not its key, the shadow picture's colour plane at the **linear** index
      `destination row * w_s + dc + i` becomes the key (a run that passes the right end continues in the
      next row; an index outside the plane is skipped).
-   - Otherwise (a unit or a feature): when `draw` has no `v` (the rule with `v` is unreached), the
+   - Otherwise (a unit or a feature): when `draw` has no `v` (with `v` nothing is drawn), the
      silhouette of the kept picture is drawn at `(X, Y)` as a `sprite_blend` item draws it, after removing, when
      `d = seaLevel - Wy` is above 0, every pixel whose depth byte is `byte(d + bias)` or less (the pixel becomes the key).
 2. **The composite.** A new two-plane picture with the key 1 whose rectangle is the union of the kept picture's rectangle
@@ -1088,8 +1090,8 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    player textures take the cargo item's own `colour` field.
 6. **The water**: when `d = seaLevel - Wy` is above 0: with `level = byte(d + bias)`, every composite pixel whose depth byte
    is not above `level` is made the key if `draw` has no `t`, and, if it has `t`, every such pixel that is not the key
-   becomes `tint[pixel]` (unreached: `seaLevel` is 0 and no unit is below 0). With `h` in `draw` every pixel whose depth
-   byte is not above 125 is made the key (unreached).
+   becomes `tint[pixel]` (unreached: `seaLevel` is 0 and no unit is below 0). Whether or not `d` is above 0, when `draw` has `h`, every composite pixel whose depth
+   byte is not above 125 is then made the key (unreached).
 7. **The picture is drawn**: the composite is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin,
    clipped to the area, or, when `cloak` is 1, as a `sprite_blend` item.
 
@@ -1533,11 +1535,11 @@ game takes the event, which in a stored run is at the start of the frame after t
 
 All of this holds to the pixel for the 640 by 480 frame.
 
-1. A 2D item's pixels are exactly those of its kind's rule, with the clip rectangle equal to the item's area (a `blit` is cut by the size of its target, not by a clip: "The area and the clip"). Only `dither` (Q1.4) and `text` (Q3.1) can change a pixel outside their area, and no stored list does.
+1. A 2D item's pixels are exactly those of its kind's rule, with the clip rectangle equal to the item's area (a `blit` is cut by the size of its target, not by a clip: "The area and the clip"). Only `dither` (Q1.4) and `text` (Q3.1) can change a pixel outside their area, and no scenario list does (the `raster-made` list `dither-wide` has areas past the screen, which the frame crops: "dither" above).
 2. Lines: the end clipping uses 32-bit products and divisions that truncate toward zero, applied in the eight steps in that order, with `toRight`, `down`, `dx`, `dy` fixed from the item's own ends. The pixels are those of the two loops above (the line is drawn from the end with the smaller `x`; for a line that steps in `y` every pixel the decision `e >= 0` steps in `x`).
 3. `outline`, `outline_lit`, `circle`, `circle_dashed` are made of lines by that rule, each line clipped on its own.
 4. `circle` and `circle_dashed` use the 512-entry sine table and the two formulas, with a 64-bit product, `+ 4096` and a shift of 13 that rounds down. Each point is `(cos + x, sin + y)`.
-5. `polygon` columns come from `fx >> 16` of a fixed-point accumulator with the 32-bit slope and an initial `+ 65535`; the right boundary is cut to `R` (so column `R` is never set) and the bottom row is `ye - 1`.
+5. `polygon` draws nothing when its corners' extent misses the area (step 2); its columns come from `fx >> 16` of a fixed-point accumulator with the 32-bit slope and an initial `+ 65535`; the right boundary is cut to `R` (so column `R` is never set) and the bottom row is `ye - 1`.
 6. `fade` and `gray` and `outline_lit` use the tables of section Palette and tables to the byte; `fade` has the sign rule of Q1.1; `outline_lit` and `gray` index with the pixel as 0 to 255.
 7. `blit` copies the whole of the area from the source as it is at that moment (the copied rectangle cut to the target: the area in every stored list); `pixels` copies the picture; `clear` sets the whole plane.
 8. The order of the items in the list is the order they are applied in.
@@ -1631,7 +1633,7 @@ A quirk is a behaviour of the game that a conforming host reproduces in the judg
 
 **Q1.3. A polygon never sets the last column or the last row of its area.** The columns end before the right boundary (and the boundary is cut at `R`), the rows end before `ye` (cut to `B`). A polygon with corners at `x = 640` (area to 640, clip right 639) fills up to column 638 and not column 639.
 
-**Q1.4. `dither` also sets pixels to the right of its area.** In each row the pixels set are all `x >= L` with `x + y` of the parity of `phase`, up to the last column `X` of the row: `X = R` for `R` of 0 or 3 mod 4 (nothing beyond the area), `X = R + 1` for `R` of 2 mod 4 and `X = R + 2` for `R` of 1 mod 4. The pixels beyond `R` that have the parity are set to 0 although they are outside the area. The rule is the same for every `L` and `R`: it holds for an area of any width, including an area of 1 or 2 columns (for `L = R = 5`, `X = 7`: the pixels `5` to `7` with the parity are set; for `L = 1`, `R = 2`, `X = 3`), because the last column `X` is a function of `R` alone and the row starts at `L`. It holds on every target: the pixels beyond `R` are not cut by the clip rectangle and not cut at the width of the target. On `screen` (640 wide) the overshoot never reaches the width, since `R` of 1 or 2 mod 4 is at most 638 and `X` at most 639. On a target whose rows are as long as its width `W`, a pixel `X >= W` of a row `y` is the pixel `X - W` of the row `y + 1` of the same target (set to 0 if `X + y` has the parity of `phase`), and on the last row it is outside the target's pixels and is dropped. `W` is the width of the target as the game made it. For a target other than `screen` a list does not give it (4.2 "Targets": a host may keep such a target as a 640 by 480 plane, whose width is 640), and no stored list has a `dither` that ends within three columns of the right edge of such a target, so the wrap at `W` of a target other than `screen` is not judged: a host uses the width of its own plane. No stored list has a `dither` with an area end `x1` above 639 or an area that ends in the last three columns of a target. This is one of the two cases (the other is the `text` cell of Q3.1) where the logged area (`docs/display-log.md`, "The area") is smaller than the pixels written; no stored list has a `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4; every stored `dither` ends at a multiple of 32), so no stored frame shows it, and a host must reproduce it for conformity.
+**Q1.4. `dither` also sets pixels to the right of its area.** In each row the pixels set are all `x >= L` with `x + y` of the parity of `phase`, up to the last column `X` of the row: `X = R` for `R` of 0 or 3 mod 4 (nothing beyond the area), `X = R + 1` for `R` of 2 mod 4 and `X = R + 2` for `R` of 1 mod 4. The pixels beyond `R` that have the parity are set to 0 although they are outside the area. The rule is the same for every `L` and `R`: it holds for an area of any width, including an area of 1 or 2 columns (for `L = R = 5`, `X = 7`: the pixels `5` to `7` with the parity are set; for `L = 1`, `R = 2`, `X = 3`), because the last column `X` is a function of `R` alone and the row starts at `L`. It holds on every target: the pixels beyond `R` are not cut by the clip rectangle and not cut at the width of the target. The wrap to the next row does not apply to an item whose area reaches past column 639 of `screen`: it shows the same pixels of the frame as one that ends at 639 ("dither" above, `dither-wide`). On `screen` (640 wide) the overshoot never reaches the width, since `R` of 1 or 2 mod 4 is at most 638 and `X` at most 639. On a target whose rows are as long as its width `W`, a pixel `X >= W` of a row `y` is the pixel `X - W` of the row `y + 1` of the same target (set to 0 if `X + y` has the parity of `phase`), and on the last row it is outside the target's pixels and is dropped. `W` is the width of the target as the game made it. For a target other than `screen` a list does not give it (4.2 "Targets": a host may keep such a target as a 640 by 480 plane, whose width is 640), and no stored list has a `dither` that ends within three columns of the right edge of such a target, so the wrap at `W` of a target other than `screen` is not judged: a host uses the width of its own plane. No scenario list has a `dither` with an area end `x1` above 639 or an area that ends in the last three columns of a target; the `raster-made` list `dither-wide` has areas whose `x1` is 641 to 1000, judged as "dither" above says. This is one of the two cases (the other is the `text` cell of Q3.1) where the logged area (`docs/display-log.md`, "The area") is smaller than the pixels written; no scenario list has a `dither` with `R` of 1 or 2 mod 4 (an area end `x1` of 2 or 3 mod 4; every dither of a scenario list ends at a multiple of 32; the `dither-wide` areas that end at 1 or 2 mod 4 are cut at column 639, so their frame does not show it either), so no stored frame shows it, and a host must reproduce it for conformity.
 
 **Q1.5. A lit corner is lit twice.** The four corners of an `outline_lit` rectangle go through the light table twice (once for each of the two lines that reach them).
 
@@ -1698,8 +1700,8 @@ There are none for the terrain: the arithmetic above is plain.
 - **Q5.4** A negative lit shade row wraps: `byte5(-1)` is 31 (not reached by the stored data: the products are above -0.2).
 - **Q5.5** The water cut and tint compare with `byte(d + bias)`, so a sum above 255 wraps (unreached).
 - **Q5.6** A textured fill of a texture 128 wide into a picture with no depth plane draws every span twice, the second
-  time as if the width were 64 (unreached: no texture is 128 wide and every picture has a depth plane).
-- **Q5.7** A lit textured fill into a picture with no depth plane ignores the shade row (unreached).
+  time as if the width were 64 (no stored list reaches it: no texture is 128 wide and every picture has a depth plane; a `raster-made` list does).
+- **Q5.7** A lit textured fill into a picture with no depth plane writes each texel as it is, with no shade row (no list reaches it: every lit fill is made on the doubled picture, which has a depth plane).
 - **Q5.8** An edge's column is its fixed-point `x` rounded up to a whole pixel (a whole `x` stays), so a pixel is covered from the first whole column at or after the edge's position (an edge at 10.3 starts at column 11) (the start `+ 0xFFFF` of
   the edge rule in "The picture rasterisers"); and the last column and the last row of a picture or clip are left out (above).
 
@@ -2074,9 +2076,9 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
   dumped at a tick where one is drawn. The rule is the one of the shards and the debris, which the frames judge.
 - **A flat (`#`) shard**, a `debris` of a colour other than 0, a player texture of a colour of 2 or more (colours 0 and 1
   are judged), an animated texture drawn live (the commanders' glow textures are drawn from the kept picture, frame 0),
-  `draw` letters `n`, `h` and `v` and a `cache` of `-`.
-- **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): no stored list has one; no `m` either.
-- **The water**: the cut and the tint of the composite when `seaLevel - Wy` is above 0, and the 128-wide textures.
+  `draw` letters `n`, and `h` and `v` on a model with `z`, and a `cache` of `-`.
+- **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): no stored list has one; no `m` either. The `raster-made` lists have them (with `m`, `s`, `h`, a `cache` of `-`, a cloak, an animated texture, a lit textured fill and a texture 128 wide), and the gate judges them there.
+- **The water**: the cut and the tint of the composite when `seaLevel - Wy` is above 0. The 128-wide textures are reached by the `raster-made` lists `model-noz-wide` and `model-noz-lit-rows`.
 - **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
   face's normal reads past its indices).
 
@@ -2153,7 +2155,7 @@ debris and shards. (The one cloaked model is in a held-out frame only.) Where a 
 
 ## 8. Kit version
 
-Judged against the kit tags `interfaces-v78` and `reference-traces-v58`; `interfaces/host.h` version 3.1. The pair moves when the maintainer merges (the tag is set at merge).
+Judged against the kit tags `interfaces-v97` and `reference-traces-v62`; `interfaces/host.h` version 3.1. The pair moves when the maintainer merges (the tag is set at merge).
 
 ## 9. Appendix: where the interface reads input (informative)
 
