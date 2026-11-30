@@ -103,7 +103,7 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
 ## Fourth review: answers
 
 - 1 fixed: `area_damage` is iterative. The levels of nested interceptor sweeps live in a static `FRAME` array (304
-  levels of 10 words; every level detonates a distinct live projectile, so the 300-entry table bounds the depth),
+  levels of 10 words; a chain of up to 300 levels is the contract; a noExplode interceptor could chain deeper, which is out of contract, and the extra level takes the plain hit branch),
   each frame zeroed when popped, so the statics are unchanged after a tick. `detonate` is split into `detonate_pre`
   (up to the area damage, which it returns) and the loop runs it, keeping the depth-first order of events and
   `SendProjectileDetonated` calls. The old `DEPTH` static and the cap of 12 are gone; the stack no longer grows with depth.
@@ -112,3 +112,41 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
   area-damage text is silent; this is the safe reading, unjudged).
 - 4 kept: `g_extTdf` is in the manifest's data list. 5 fixed: stale notes corrected here. 6 fixed: `U_PITCH`.
 - Verdict of the fourth-review build: req1 `equal`, all 9 recordings (module 69006 bytes).
+
+## Spec change (interfaces-v102, reference-traces-v64): interceptor chains
+
+- Spec diff read: the sweep excludes the projectile being detonated (not every projectile of the same weapon); each
+  coordinate difference wraps as signed 32-bit before squaring; `areaOfEffect²` is a signed 32-bit product; the two
+  `SendProjectileDetonated` calls are (attacker, swept projectile) then (attacker, projectile being detonated), after
+  everything the detonation does; an event-started detonation passes the event record. `FRAME` has 11 words now (the
+  projectile being detonated is the new one); the bit-14 / 0xfffb feature rules and the DAMAGE `source` text already
+  matched the code.
+- New recording `ai-antinuke-pair` exposed a collision bug that no earlier recording reached: a feature in the cell was
+  detonating the projectile even when `feature.height + cell.low` was not above the whole y (the spec's step 7 only
+  lets a feature survive when that test holds). Fixed in `collision`.
+- Verdicts in order: req1 differs (ai-antinuke-pair, tick 5920, extra cell lookup); req2/req3 were probes
+  (detonations disabled) to locate the cause; req4 `equal` on all 10 recordings.
+- Unclear: step 7's wording ("when a feature remains and its height plus low is above y: ... A surviving feature
+  detonates") reads as if a feature below that height still survives; the recording says it does not.
+
+## Fifth review and spec merge (interfaces-v102)
+
+- Merged `spec-weapons-1338`. The step 7 feature rule (a feature not above the cell is dropped) was already what the code does; the spec now says it.
+- DETONATE 258 went through `detonate_as` (first passing the event record; superseded below: it now passes 0).
+- The area radius squared uses `wrapping_mul`, so it does not depend on the overflow-checks profile.
+- Chain depth comment/notes corrected: 300 levels is the contract, not a guarantee for noExplode chains.
+
+## Spec change: event detonation argument and aim heading
+
+- Merged the new `spec-weapons-1338` commit. An AREA_DAMAGE or DETONATE event now passes 0 (not the event record) as the
+  second `SendProjectileDetonated` argument; a `lineOfSight` aim heading is `heading` minus `u.heading` (code already did).
+  This supersedes the earlier "passes the event record" note and the review's risks 2 and 3.
+- Review risk 1 fixed: the interceptor chase test in `collision` wraps each difference to 32 bits and squares
+  `areaOfEffect` as a signed 32-bit product, like the sweep.
+- Verdict of this build (req1): `equal` on all 10 recordings (module 69052 bytes).
+- Left as is: the table anchor and `g_extTdf` (needed by the manifest), and the raw frame array (nits 5, 6).
+
+## Sixth review
+
+- Nit fixed: stale notes corrected (`FRAME` has 11 words; event-started detonations pass 0). No code change; the
+  last submission (req1, `equal` on all 10 recordings) is of the current source.

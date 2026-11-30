@@ -1175,8 +1175,13 @@ fn weapon_index(wd: u32) -> i32 {
 }
 
 fn detonate(p: u32, hit: u32) {
+    detonate_as(p, hit, p);
+}
+
+/// `detonate` with `proj` as the record the area damage announces (an event's record for events).
+fn detonate_as(p: u32, hit: u32, proj: u32) {
     if let Some((wd, pos, owner, att)) = detonate_pre(p, hit) {
-        area_damage(wd, &pos, owner, att);
+        area_damage(wd, &pos, owner, att, proj);
     }
 }
 
@@ -1241,20 +1246,20 @@ fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
 }
 
 /// One level of an interceptor sweep: the weapon, its centre, the attacker, the damage totals, the
-/// next projectile index, the count and the projectile whose detonation is running.
-const FRAME_WORDS: usize = 10;
-/// Every level detonates a distinct live projectile of the table, so 300 levels are the most.
+/// next projectile index, the count, the projectile being detonated and the one whose announcement is due.
+const FRAME_WORDS: usize = 11;
+/// Room for every chain of up to 300 levels (the contract); a `noExplode` chain can be deeper, and is cut here.
 const FRAMES: usize = 304;
 static mut FRAME: [u32; FRAMES * FRAME_WORDS] = [0; FRAMES * FRAME_WORDS];
 
 /// The area damage of a detonation, and the sweeps of the interceptor projectiles it detonates in
 /// turn, depth first: the levels live in `FRAME`, which is all zero again when this returns.
-fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
+fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
     let frame = unsafe { &mut *core::ptr::addr_of_mut!(FRAME) };
     let mut sp = 0usize;
-    let mut cur = Some((wd, *c, owner, att));
+    let mut cur = Some((wd, *c, owner, att, proj));
     loop {
-        if let Some((wd, c, owner, att)) = cur.take() {
+        if let Some((wd, c, owner, att, pj)) = cur.take() {
             let (enemy, friendly) = area_sweep(wd, &c, owner, att);
             if wflags(wd) & WF_INTERCEPTOR != 0 && sp < FRAMES {
                 let f = &mut frame[sp * FRAME_WORDS..(sp + 1) * FRAME_WORDS];
@@ -1268,6 +1273,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
                 f[7] = 0;
                 f[8] = r32(game(G_PROJ_COUNT)) as u32;
                 f[9] = 0;
+                f[10] = pj;
                 sp += 1;
             } else if att != 0 {
                 hit_effect(att, enemy, friendly);
@@ -1281,24 +1287,24 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32) {
         if f[9] != 0 {
             unsafe {
                 net_projectile_detonated(att, f[9]);
-                net_projectile_detonated(att, wd);
+                net_projectile_detonated(att, f[10]);
             }
             f[9] = 0;
         }
         let c = [f[1] as i32, f[2] as i32, f[3] as i32];
-        let r2 = (r16u(wd + W_AOE) * r16u(wd + W_AOE)) as i32;
+        let r2 = r16u(wd + W_AOE).wrapping_mul(r16u(wd + W_AOE));
         while f[7] < f[8] {
             let q = proj_at(f[7] as i32);
             f[7] += 1;
-            if is_dead(q) || r32(q + P_TYPE) == boff(wd) {
+            if is_dead(q) || q == f[10] {
                 continue;
             }
-            let s = sq_hi64(r32(q + P_POS) as i64 - c[0] as i64)
-                .wrapping_add(sq_hi64(r32(q + P_POS + 4) as i64 - c[1] as i64))
-                .wrapping_add(sq_hi64(r32(q + P_POS + 8) as i64 - c[2] as i64));
+            let s = sq_hi64(r32(q + P_POS).wrapping_sub(c[0]) as i64)
+                .wrapping_add(sq_hi64(r32(q + P_POS + 4).wrapping_sub(c[1]) as i64))
+                .wrapping_add(sq_hi64(r32(q + P_POS + 8).wrapping_sub(c[2]) as i64));
             if s < r2 {
                 f[9] = q;
-                cur = detonate_pre(q, 0);
+                cur = detonate_pre(q, 0).map(|(w, p, o, a)| (w, p, o, a, q));
                 break;
             }
         }
@@ -1483,11 +1489,11 @@ fn collision(p: u32) {
     let inter = r32(p + P_INTERCEPT);
     if inter != 0 {
         let q = lin(inter) + P_POS;
-        let s = sq_hi64(r32(p + P_POS) as i64 - r32(q) as i64)
-            .wrapping_add(sq_hi64(r32(p + P_POS + 4) as i64 - r32(q + 4) as i64))
-            .wrapping_add(sq_hi64(r32(p + P_POS + 8) as i64 - r32(q + 8) as i64));
+        let s = sq_hi64(r32(p + P_POS).wrapping_sub(r32(q)) as i64)
+            .wrapping_add(sq_hi64(r32(p + P_POS + 4).wrapping_sub(r32(q + 4)) as i64))
+            .wrapping_add(sq_hi64(r32(p + P_POS + 8).wrapping_sub(r32(q + 8)) as i64));
         let aoe = r16u(wd + W_AOE);
-        if s < aoe * aoe {
+        if s < (aoe as i32).wrapping_mul(aoe as i32) {
             detonate(p, 0);
         }
     }
@@ -1522,12 +1528,16 @@ fn collision(p: u32) {
     if f < 0xfffb && f < r32(game(G_FEATURE_COUNT)) {
         feature = lin(r32(game(G_FEATURES))) + f as u32 * 256;
     }
-    if feature != 0 && r8(feature + 250) + low > ywhole {
-        if r16(p + P_CELL_X) == cx && r16(p + P_CELL_Z) == cz {
-            feature = 0;
+    if feature != 0 {
+        if r8(feature + 250) + low > ywhole {
+            if r16(p + P_CELL_X) == cx && r16(p + P_CELL_Z) == cz {
+                feature = 0;
+            } else {
+                w16(p + P_CELL_X, cx);
+                w16(p + P_CELL_Z, cz);
+            }
         } else {
-            w16(p + P_CELL_X, cx);
-            w16(p + P_CELL_Z, cz);
+            feature = 0;
         }
     }
     if feature != 0 {
@@ -2800,7 +2810,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 w32(p + P_TYPE, boff(wd));
                 wr3(p + P_POS, &rd3(u + U_POS));
                 w8(p + P_OWNER, r8(u + U_PLAYER_INDEX));
-                detonate(p, 0);
+                detonate_as(p, 0, 0);
             }
             1
         }
@@ -2869,7 +2879,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 return 0;
             }
             let wd = weapons_base() + widx as u32 * W_SIZE;
-            area_damage(wd, &rd3(ev + 12), 0, 0);
+            area_damage(wd, &rd3(ev + 12), 0, 0, 0);
             1
         }
         266 => {
