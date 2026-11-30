@@ -78,11 +78,12 @@ judges a module of the entry on its recordings alone, with no scenario, fuel bud
 | `GetAimFromPosition` | `[linear, linear, int] -> void` |
 | `PoseUnitModel`, `UpdateObjectState` | `[linear] -> void` |
 | `ObjectStateSize` | `[linear] -> int` |
-| `CreateObjectState` | `[block] -> block` |
+| `CreateObjectState` | `[linear] -> block` |
 | `FreeObjectState` | `[block] -> void` |
 | `NewUnitScript` | `[block] -> void` |
-| `SetCob`, `SetObjectState` | `[block, block] -> void` |
-| `CreatePlayerObjectState` | `[block, block, block] -> block` |
+| `SetCob` | `[block, linear] -> void` |
+| `SetObjectState` | `[block, block] -> void` |
+| `CreatePlayerObjectState` | `[linear, linear, block] -> block` |
 | `RunScripts` | `[block, int] -> void` |
 | `DeleteScript` | `[linear] -> void` |
 - Imports, every one listed and nothing else:
@@ -98,6 +99,7 @@ judges a module of the entry on its recordings alone, with no scenario, fuel bud
 | `services.SimRealloc` | `[linear, int] -> linear` | the statics and piece records of `SetCob` |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the five sim events of the effect command |
 | `services.RandomInt` | `[int] -> int` | listed by the entry; no recording calls it, and the module makes the draw of section 5 from `rng.seed` itself |
+| `services.GetCobChecksum` | `[linear] -> int` | the checksum `SetCob` stores (section 2, "Arguments outside the block") |
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
 - Hooks: none. The header annotates every slot "Hooks: none".
@@ -107,23 +109,31 @@ A recording carries the scheduler's own name for one of these calls: `services.S
 
 ### Arguments outside the block
 
-- **The event** of `Apply` is a `ScriptsEventHeader` in the module's memory, followed by the payload of
-  its kind (`ScriptsStart`, `ScriptsDetachPiece` or `ScriptsState`), and `size` is the payload's length
-  in bytes. The event is an intent, validated as section 4 says; a rejected one changes nothing and
+- **The event** of `Apply` is a record in the module's memory that starts with a `ScriptsEventHeader` and
+  continues with the fields of its kind (`ScriptsStart`, `ScriptsDetachPiece` or `ScriptsState`, each
+  of which includes the header), and `size` is the record's length in bytes, header included: 76 for
+  `ScriptsStart` and 16 for the other two. Every offset this spec gives inside an event counts from the
+  first byte of the header. The event is an intent, validated as section 4 says; a rejected one changes nothing and
   has outcome 0.
-- **The script data handle** (`SetCob`, `CreatePlayerObjectState`) is a handle to a unit type's script
-  data (ozgb/btm#41). In a recording it is written as the holder, `UnitDef#N`; the kit's replay gives
-  the linear address of its copy of the unit type's compiled script, outside the block. The record
-  there is the kit's `ScriptTable`: `count` at 4, `pieceCount` at 8, `staticCount` at 16, `entries`
-  at 24 (block-independent start indices into `code`), `names` at 28 (`count` NUL-terminated names),
-  the model's piece names at 32 (`pieceCount` NUL-terminated names) and `code` at 36. `names` and
-  the piece names are linear addresses of arrays of linear addresses of the names; `entries` is an
-  array of `count` indices into `code`; `code` is a linear address. The compiled data is load-time
-  data, which the module reads and never writes.
-  The file's checksum is not in the record: the reference keeps it beside the table, computed over
-  the file's bytes (section 5). The kit gives a module no file bytes at `SetCob` and no word for that
-  checksum, and its manifest kind for the argument is `block` although the table is outside the block;
-  both are kit gaps, raised on ozgb/byte-tactics-moddable#1197.
+- **The script data** (`SetCob`, `CreatePlayerObjectState`) is a unit type's compiled script, which the
+  host maps into the `load_data` region (ABI 7.1) as the game holds it once loaded. The argument is
+  the `linear` address of its first byte, never an address inside it; in a recording it is written as
+  the holder, `UnitDef#N`. `CobScript.table` holds the same address once `SetCob` has run, stored as
+  the address and not as a block offset. A module reads the data and never writes it. The table there
+  is 44 bytes of 32-bit words: the format version (0), `count` (4), `pieceCount` (8), a word this
+  module never reads (12), `staticCount` (16) and the number of pairs (20); then five linear
+  addresses: `entries` (24), `names` (28), the model's piece names (32), `code` (36) and the pairs
+  (40). `entries` is an array of `count` indices into `code`, one per script; `names` is an array of
+  `count` addresses of NUL-terminated names; the piece names are an array of `pieceCount` addresses of
+  NUL-terminated names; `code` is an array of 32-bit words read by index, none of them an address. The
+  pairs are 8 bytes each, a word and an address that this module never reads. No other address in the
+  data is one the module may follow.
+  The file's checksum is not in the data and a module cannot compute it. `services.GetCobChecksum(data)`
+  returns it for the address `CobScript.table` holds, and `SetCob` stores it (section 4). The import is
+  a pure query: its answer depends on its argument alone and it changes nothing, so the gate answers it
+  by its argument and compares neither how many times a module asks nor where the calls fall among the
+  other imports (`docs/module-abi.md`, sections 9.3 and 15); a recording shows it as `i
+  services.GetCobChecksum UnitDef#N = <value>`. A null argument answers 0.
 - **A callback** arrives as the `linear` address of an object the engine owns, 0 for none; the value
   a channel stores and AIM_DONE publishes is that object's block offset, 0 for none (ABI 7.1). The
   module converts between the two and never calls through the object. A callback object is virtual,
@@ -133,7 +143,8 @@ A recording carries the scheduler's own name for one of these calls: `services.S
   nodes and never loads or mirrors its file.
 - **`out`** (`GetPieceOffset`, `GetPiecePosition`, `GetNanoPiecePosition`, `GetAimFromPosition`,
   `GetSweetSpot`) is a `Vec3` of three 32-bit integers in the caller's memory, written whole.
-  `GetPieceAngles` writes an `Angles16`: three 16-bit values, bank, heading and pitch in that order.
+  `GetPieceAngles` writes an `Angles16`: three 16-bit values, bank, heading and pitch in that order, bank and
+  pitch signed and heading unsigned (`layout.json`; a recording prints heading 0x8000 as 32768).
 - **Text** given to the slots (`QueryScript` and `FindScript`'s name, the names inside the script data)
   is NUL-terminated bytes in the caller's memory; the comparison is byte for byte, case sensitive.
   `Apply`'s START name is a 32-byte field that need not be terminated.
@@ -170,7 +181,7 @@ starts with the interface's event header, whose `kind` the effect's kind is, and
 
 | Effect | Kind | Payload | Fields |
 | --- | --- | --- | --- |
-| SET_YARD, to map | 164 | `MapSetYard`, 12 bytes | the unit; `open` 1 or 0 |
+| SET_YARD, to map | 164 | `MapSetYard`, 12 bytes | the unit; `open`, the value the script set (any 32-bit value) |
 | AIM_DONE, to weapons | 263 | `WeaponsAimDone`, 16 bytes | the unit is 0; the callback; what the aim script returned |
 | EXPLODE_PIECE, to weapons | 264 | `WeaponsExplodePiece`, 16 bytes | the unit; the piece; the flags of the explode operation |
 | ATTACH_TO_PIECE, to units | 357 | `UnitsAttachToPiece`, 20 bytes | the unit; the target, 0 to detach; the target's piece, -1 when none; the mode |
@@ -181,7 +192,8 @@ must be valid are: SET_YARD, a unit offset that is a unit; AIM_DONE, a callback 
 EXPLODE_PIECE, a unit offset that is a unit and a piece below the model's piece count; ATTACH_TO_PIECE,
 a unit offset that is a unit, and, when the target is not 0, a target offset that is a unit; and
 SCRIPT_VALUE, a unit offset that is a unit. The module publishes none that a valid script does not
-produce: a null unit or a callback it never had is never published.
+produce: a null unit or a callback it never had is never published. It publishes the fields as its
+script gives them (a piece index, flags or a value are passed unchanged) and checks none of them.
 
 ## 3. State
 
@@ -195,7 +207,7 @@ All of it is in the block, allocated with `SimAlloc` or `SimAllocTagged` and rea
 | Field | Offset | Meaning |
 | --- | --- | --- |
 | `scale` | 4 | ticks per second the script's speeds are divided by: 30 |
-| `table` | 8 | the handle to the unit type's script data, 0 before one is set |
+| `table` | 8 | the address of the unit type's script data, 0 before one is set |
 | `checksum` | 12 | the unit type's script-file checksum |
 | `statics` | 16 | `Ref<int>`: `staticCount` words the script reads and writes |
 | `pieces` | 20 | `Ref<Piece>`: `pieceCount` animation records |
@@ -204,7 +216,10 @@ All of it is in the block, allocated with `SimAlloc` or `SimAllocTagged` and rea
 | `activeCount` | 1340 | the number of channels that are not free |
 
 **`UnitScript`** (1348 bytes): `CobScript`, then `state` at 1344, `Ref<ModelState>`: the unit's model
-state.
+state. The unit that owns a script is the `owner` of this state, and "the unit" in section 4 means it.
+In `layout.json` the unit's own `state` field and this one are typed with the names `SpotState` and
+`ObjectState`; the record behind each is the `ModelState` below (a recording names it `ModelState#N`),
+which a `SpotState` extends with fields these slots do not touch.
 
 **`Channel`** (164 bytes):
 
@@ -247,11 +262,10 @@ at 42, `child` at 46 and `parent` at 50, `Ref<ModelPiece>`.
 This subsystem reads bits 1 and 2 as the piece's `cached` and `shaded` bits; the layout's names for
 them are `colored` and `lit`.
 
-**The script data handle** (section 2, "Arguments outside the block"): a handle to a unit type's
-compiled script, whose record is the kit's `ScriptTable` (40 bytes: `count` at 4, `pieceCount` 8,
-`staticCount` 16, `entries` 24, `names` 28, the model's piece names 32, `code` 36). The compiled
-data is load-time data, which the module reads and never writes; the file's checksum is kept beside
-the record.
+**The script data** (section 2, "Arguments outside the block"): a unit type's compiled script, a 44-byte
+table of 32-bit words (`count` at 4, `pieceCount` 8, `staticCount` 16, `entries` 24, `names` 28, the
+model's piece names 32, `code` 36) in the `load_data` region. It is load data, which the module reads
+and never writes; the checksum of the file it came from comes from `services.GetCobChecksum`.
 
 **List and copy rules.** A null `Ref` stores the value 0; any other stores `address - g_blockBase`.
 A record the slot allocates is not initialised beyond what section 4 says, so its bytes are whatever
@@ -300,7 +314,7 @@ an earlier one.
 ### `Apply(event, size)`
 
 The outcome is 0 and nothing changes when, in this order: `size` is below the 8 bytes of
-`ScriptsEventHeader`; `kind` is not 416 to 419; `size` is below the kind's payload (76 bytes for
+`ScriptsEventHeader`; `kind` is not 416 to 419; `size` is below the kind's record (76 bytes for
 START, 16 for each of the other three); the named object is null (the unit of START and DETACH_PIECE,
 the piece state of FREE_STATE and INIT_STATE); or, for START, `form` is not 0, 1 or 2. Otherwise the
 outcome is 1 and the kind's row applies:
@@ -313,7 +327,7 @@ outcome is 1 and the kind's row applies:
 | INIT_STATE (419) | The state is set to 0 and its pieces are added from the model of `Game.features[feature].object` by the piece-state build rule of section 4, and `animDirty` becomes 1. Outcome 1. |
 
 The START forms, with *name* the event's 32-byte name copied into a 32-byte buffer that holds at most
-31 of its bytes and a 0, *callback* the word at 48 of the payload as a callback, *update* the word at
+31 of its bytes and a 0, *callback* the word at 48 of the event as a callback, *update* the word at
 52, *count* the word at 56 and `args` the four words at 60:
 
 | Form | Effect |
@@ -355,8 +369,12 @@ with nothing written, not even through the argument pointers, when it did not.
 **The bounds of the arguments.** The piece-offset rule gives (0, 0, 0) for a null unit or model
 state and for a piece outside 0 to `count`−1, and `GetPieceAngles` defines a piece of −1. Everything
 else is the caller's: the effect command's piece index, DETACH_PIECE's piece, INIT_STATE's feature
-index, a model with fewer vertices than a slot reads, and a script data handle that does not describe
-its data are outside the contract, and a module need not check them.
+index, a model with fewer vertices than a slot reads, and script data that does not describe
+its own counts are outside the contract, and a module need not check them. So are the faults of a
+script's code: an opcode's piece, axis or statics index out of range, a stack that underflows or
+overflows its 32 words, a `pc` outside `code`, and a script run while its model state is null or its
+state has no owner (the operations that touch the pieces, the unit, an effect or a unit value need
+both).
 
 ### `FindScript(script, name)`
 
@@ -373,6 +391,11 @@ halves bank = `q.short_14`, heading = `q.short_12` and pitch = `q.short_10`, the
 `heading` and `pitch` being added to them for the root; the running point is rotated by those angles
 (the three-angle rotation, section 5); and (`q.object.box_x + q.rot_x`, `q.object.box_y + q.rot_y`,
 `q.object.box_z + q.rot_z`) is added to it. The offset is then (x, y, −z) of the running point.
+
+The nodes are read as the game holds a model once loaded, which mirrors it: the x and z of each node's box
+and of each of its vertices are the negation of the file's (`docs/module-abi.md`, section 7.1, for the
+vertices). A recording's `x` lines give the file's bytes, so a box read from them has the opposite x and z
+of what a module reads from its copy.
 
 ### The piece-offset rule and `GetPieceOffset(unit, piece, out)`
 
@@ -462,16 +485,16 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 
 **The pose rule.** The pieces are restored first: a piece whose `modified` is 0 has its
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
-to (0,0,0) and its `modified` 0; the pieces below the root's first child are restored whatever their
-`modified` (that child, its descendants and their siblings), and a piece with no parent (the root
-and the model's other top-level pieces) only when its `modified` is 0. Then every piece is visited once for itself and once
+to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
+was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
+is restored only when its `modified` is 0. Then every piece is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
 `short_14`, heading `short_12` and pitch `short_10`, with the state's `pos` added first when it is
 the root; its delta is
-`rot_x + object.box_x`, `rot_y + object.box_y` and `rot_z + object.box_z`. A visit does not change
-`modified`.
+`rot_x + object.box_x`, `rot_y + object.box_y` and `rot_z + object.box_z`. The pose leaves `modified`
+as the restore left it.
 
 ### `ObjectStateSize(model)`
 
@@ -481,16 +504,17 @@ The size `CreateObjectState` allocates, as section 4 gives it, without allocatin
 
 A `UnitScript` of 1348 bytes is allocated with `SimAlloc` and stored in the unit's `script`. Its
 fields are written as a new script is: `scale` 30, `table` 0, `statics` 0, `pieces` 0, `activeCount` 0,
-and each of the eight channels' `state` 0. Offset 0 holds the object's table pointer; a module writes
-0 there, and it is not one of the fields a recording compares. Its other bytes are what the allocation
-gives them.
+and each of the eight channels' `state` 0. Offset 0 holds the `CobScript` class word: the entry named
+`CobScript` (index 5, offset 0) in the class word table that starts the `load_data` region (ABI 7.1; `class_words` of
+`layout.json`), copied as it is. Its other bytes are what
+the allocation gives them.
 
 ### `SetCob(script, data)`
 
 `script.table` becomes *data*. When *data* is 0, nothing else happens. Otherwise, in this order:
 
-- `script.checksum` becomes the checksum of the script's file (section 5), which the handle carries
-  (section 2 states the kit gap: the kit gives a module no word for it);
+- `script.checksum` becomes the result of `services.GetCobChecksum(data)` (section 2; the recordings show
+  the call first, and the gate does not compare where it falls);
 - `script.pieces` becomes the result of `services.SimRealloc(script.pieces, pieceCount * 76)` (a null
   `pieces` allocates; a size of 0 frees the block and gives null);
 - `script.statics` becomes the result of `services.SimRealloc(script.statics, staticCount * 4)`: an extent
@@ -501,7 +525,7 @@ gives them.
 
 As `CreateObjectState(model)`, with these differences: the record's `owner` becomes *owner*; and,
 after the pieces are added and before the links are rebuilt, the records are reordered so that record
-*i* holds the object whose name matches, ignoring case, the *i*-th of the handle's `pieceCount` names:
+*i* holds the object whose name matches, ignoring case, the *i*-th of the script data's `pieceCount` names:
 for each *i* from 0 to `pieceCount`−1, the lowest *j* from *i* to `count`−1 whose name matches is
 found, and when *i* differs from *j* the two 54-byte records are swapped; a name with no match moves
 nothing for that *i*. Then the links are rebuilt from the object graph: each record's `sibling`,
@@ -521,8 +545,8 @@ piece animation step runs with *elapsed*. With `activeCount` 0 only the piece an
 The thread run of a channel and an elapsed count, with *c* the channel:
 
 1. A channel whose state class is 0 is skipped. In the waiting class 0x02000000, the substate decides
-   whether the wait is over: a turn wait (0x02100000) ends when the model piece's `turnSpeed` at the
-   channel's `axis` is 0, a move wait (0x02200000) when its `moveSpeed` at that axis is 0, and a
+   whether the wait is over: a turn wait (0x02100000) ends when `turnSpeed` at the channel's `axis` of the
+   script's animation record `pieces[piece]` (the channel's `piece`; a `Piece`, not a model piece) is 0, a move wait (0x02200000) when that record's `moveSpeed` at that axis is 0, and a
    sleep (0x02400000) subtracts *elapsed* from `delay` and ends when it is 0 or less; each that ends
    sets the state to 0x01000000. The 0x02800000 wait has no condition here.
 2. A channel whose state class is 0x01000000 runs opcodes until it stops, ends or waits. A channel
@@ -618,7 +642,7 @@ second arguments.
 | 1 | `u.activateFlags` bit 0 |
 | 2 | bits 18 and 19 of `u.flags` (0 to 3) |
 | 3 | bits 20 and 21 of `u.flags` (0 to 3) |
-| 4 | `u.health * 100 / u.maxHealth` (unsigned division; `maxHealth` 0 is outside the contract) |
+| 4 | `u.health` taken as a signed 16-bit value, times 100 in 32 bits, divided by `u.maxHealth` (the unit definition's, an unsigned 32-bit value) as an unsigned division of the product read as unsigned, the result as a 32-bit value; so a negative `health` gives a large quotient; `maxHealth` 0 is outside the contract |
 | 5, 6 | `u.bit0`, `u.bit1` |
 | 7 | the piece position of piece *a*: (`v.x & 0xffff0000`) + (`v.z >> 16`), *v* being its world position |
 | 8 | that position's y |
@@ -659,9 +683,10 @@ and *v2* are the unit's position plus each of the piece's first two posed vertic
 | any other | nothing recorded |
 
 The module records each row through `services.RecordSimEvent` (section 2, "Events"). The reference records a publish as an engine call of its own, which the
-recordings show as a `services.SchedPublish` line; a module publishes through `Emit`, which the
-engine records as the same effect, so the effect's kind and fields are what is compared, not the
-import's name (ABI 7.2 and 9.3).
+recordings show as a `services.SchedPublish <outbox> <size>` line; a module publishes through `Emit`,
+which the engine records as the same effect, so the replay compares the outbox and the size and not
+the import's name (ABI 7.2 and 9.3), and the effect's kind and fields, as the tables of section 2 give
+them, are what the receiving modules act on.
 
 **The attach operation** of an id, a piece *a* and a mode *b*: the unit whose `id` is the 16-bit *id*,
 when it exists, is alive (bit 28 of `flags`) and has no carrier or this unit as its carrier:
@@ -686,9 +711,9 @@ sets `active` 0 and for each axis *j* 0 to 2:
    positive and `turnSpeed[j]` reaches or passes `spin[j]`, `turnSpeed[j]` becomes `spin[j]` and
    `acceleration[j]` 0; when negative and `turnSpeed[j]` reaches or passes `spin[j]`, both likewise.
 3. When `turnSpeed[j]` is not 0: *r* is the model piece's rotation, *cur* = *r*, step = `elapsed ×
-   turnSpeed[j] *r* adds step, and *want* = `turn[j]`. When *want* is not −1: for a positive speed,
-   when (`want − cur + 0x10000) % 0x10000 ≤ step`, *r* = *want* and `turnSpeed[j]` 0, else `active` 1;
-   for a negative speed, when (`cur − want + 0x10000) % 0x10000 ≤ −step`, likewise. When *want* is
+   turnSpeed[j]`, *r* adds step, and *want* = `turn[j]`. When *want* is not −1: for a positive speed,
+   when `(want − cur + 0x10000) % 0x10000 ≤ step`, *r* = *want* and `turnSpeed[j]` 0, else `active` 1;
+   for a negative speed, when `(cur − want + 0x10000) % 0x10000 ≤ −step`, likewise. When *want* is
    −1, `active` 1. The model piece's rotation becomes *r* & 0xffff (the setter of section 4).
 
 When the piece is still active after the axes, `changed` becomes 1.
@@ -764,10 +789,6 @@ module does not export it.
   (each step rounded to a 64-bit mantissa and then to a double, except the squares). `bx_ftol(x)`:
   the result is 0 when |x| < 1; otherwise the integer part of |x| truncated, its low 32 bits, negated
   when x is negative; a value whose exponent reaches 1023 + 63 gives 0.
-- **The script-file checksum**: four bytes over the file's bytes, *a*, *b*, *c* and *d*, all starting
-  0, for each byte at index *i*: *a* = (*a* + byte) mod 256, *b* = *b* xor byte, *c* = (*c* + (*i* xor
-  byte)) mod 256, *d* = *d* xor ((*i* + byte) mod 256). The value is (*d* << 24) | (*c* << 16) |
-  (*b* << 8) | *a*, as a signed 32-bit integer.
 - **Division and shifts**: `/` truncates toward zero on a negative result; `%` has the dividend's
   sign; `>>` is arithmetic on a signed value; a multiplication or addition wraps at 32 bits. Division
   by 0 and the most negative value divided by −1 are outside the contract.
@@ -779,10 +800,9 @@ module does not export it.
 
 ## 6. Quirks
 
-- **Q1: the query's words.** `QueryScript` counts its in-values in the channel's `sp`: it starts at
-  −1 and each value is written one word further up, so the four values land at `stack[0]` to
-  `stack[3]`, and `sp` is then set to 3. The word it clears is the channel's `callback`, and the
-  answers are read from `stack[0]` to `stack[3]`.
+- **Q1: the query's words.** A query's four in-values are the words `stack[0]` to `stack[3]` of the
+  channel it starts, its `sp` is 3 and its `callback` is 0 when the thread first runs; the answers are
+  the words `stack[0]` to `stack[3]` after the run, whatever `sp` the run leaves.
 - **Q2: a piece of −1.** `GetPieceAngles` with *piece* −1 adds the low 16 bits of the model state's
   `count` to the bank, where a piece 0 or more adds its own `short_14`; its pitch and heading are the
   unit's alone. A *piece* below −1 is outside the contract.
@@ -836,7 +856,11 @@ unless written with `0x`.
    (45613056, 65536, 19922944) plus the piece's offset (68155, 15285, 1092098); that offset comes from
    the piece-offset rule, with piece 1's own `object` box and `rot` (all `rot` 0) and then piece 0's
    box, its angles adding Unit#2's heading −32768 to the rotation. The boxes are the node data of
-   `objects3d\ARMAP.3DO` (`orders-air`'s `load model UnitDef#14` line).
+   `objects3d\ARMAP.3DO` (`orders-air`'s `load model UnitDef#14` line) as the loaded model holds them,
+   mirrored: piece 1's box is (−68155, 15285, 1092098) where the file's bytes give (68155, 15285,
+   −1092098), and piece 0's is (0, 0, 0). The running point starts as (−68155, 15285, 1092098), the
+   root's rotation by 0x8000 in heading gives (68155, 15285, −1092098), and the offset is (68155, 15285,
+   1092098).
 9. **`GetPieceAngles`, from `orders-air`, calls at ticks 1025, 1026 and 1027.** `GetPieceAngles(
    Unit#2, 1)` is (0, 32768, 0), then (0, 32950, 0), then (0, 33132, 0): Unit#2's bank and pitch are
    0 and its heading is −32768 (0x8000); `pieces[1].short_10` and `pieces[1].short_14` are 0, so bank
@@ -845,12 +869,14 @@ unless written with `0x`.
 10. **`NewUnitScript` and `SetCob`, from `orders-air`, call at tick 1025.** `NewUnitScript(Unit#3)`
     allocates 1348 bytes (the import's line `services.SimAlloc 1348`) and writes Unit#3's `script` to
     that CobScript, `scale` 30, `table` null, `statics` null, `pieces` null, `activeCount` 0. Then
-    `SetCob(CobScript#3, UnitDef#21)` makes the import lines `services.SimRealloc null 608` (the pieces)
+    `SetCob(CobScript#3, UnitDef#21)` (`checksum` is 0 before) makes the import lines
+    `services.GetCobChecksum UnitDef#21 = -2122848590`, `services.SimRealloc null 608` (the pieces)
     and `services.SimRealloc null 16` (the statics), and writes `table` UnitDef#21, `checksum` −2122848590, `statics` 16
     zero bytes (4 words) and `pieces` 608 zero bytes (8 records).
-11. **The checksum of example 10.** The file `scripts\ARMATLAS.COB`'s 3846 bytes (`orders-air`'s
-    `load cob UnitDef#21` line) give, by section 5's formula, −2122848590: the four bytes are 0xb2,
-    0xe6, 0x77 and 0x81, and the value is 0x8177e6b2.
+11. **The checksum of example 10.** The module does not compute it: `GetCobChecksum` of the address
+    `CobScript#3.table` will hold, the loaded script of `UnitDef#21` (its table has 19 scripts, 8
+    pieces and 4 statics), answers −2122848590 (0x8177e6b2), and `SetCob` writes that answer to `checksum`
+    whole. In `orders-factory`, call at tick 19, the same import for `UnitDef#68` answers −938591297.
 12. **`CreatePlayerObjectState`, from `orders-air`, call at tick 1025.** `CreatePlayerObjectState(
     UnitDef#21's model, UnitDef#21, Unit#3)` allocates 466 bytes (`services.SimAllocTagged "Object
     State" 466`) and the eight point lists of 600, 12, 252, 24, 252, 24, 252 and 24 bytes, in that
@@ -876,19 +902,17 @@ through `Apply`), `GetNanoPiecePosition`, `GetAimFromPosition`, `GetSweetSpot`, 
 `UpdateObjectState`, `ObjectStateSize`, `CreateObjectState`, `DeleteScript`, `SaveScriptState`,
 `LoadScriptState`, `WriteState`, the DETACH_PIECE, FREE_STATE and INIT_STATE events, the START form
 whose name matches no script and the one whose thread cannot start, the effect command (and so all five
-sim events), the drop operation, recording `StartScriptWithArgsByIndex`'s failure, and every unit value but 17 (the write
-of value 5 is recorded, its read is not), and every opcode whose effect no recorded thread produces.
+sim events), the drop operation, recording `StartScriptWithArgsByIndex`'s failure, and most unit values (the recordings read values 4 and 17, and the write
+of value 5 is recorded), and every opcode whose effect no recorded thread produces.
 
 ## 8. Kit version
 
-Kit `interfaces-v89` and `reference-traces-v59`, the versions the gate judges against. Interface `scripts` 3.0.
-The imports are against `map` 9, `los_radar` 5 and `services` 4.5.
+Kit `interfaces-v101` and `reference-traces-v63`, the versions the gate judges against. Interface `scripts` 3.0.
+The imports are against `map` 9, `los_radar` 5 and `services` 4.6.
 
 The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the
 native default for every slot of it. The gate judges a module of the entry on its recordings, with no fuel or
-size budget (`docs/module-abi.md`, sections 4.2 and 15). The gaps left in the kit, which the spec works around
+size budget (`docs/module-abi.md`, sections 4.2 and 15). The gap left in the kit, which the spec works around
 (section 2):
 
-- the file checksum of a script, which a module has no word for;
-- the manifest kind of the script data handle, `block`, although the table is outside the block;
 - the translation of the routed effects of other interfaces into the four events `Apply` takes.
