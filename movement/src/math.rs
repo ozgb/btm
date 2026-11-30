@@ -560,6 +560,10 @@ fn dd_sincos(theta: f64) -> (Dd, Dd) {
         sin = dd_add(sin, ts);
         n += 1.0;
         i += 1;
+        // the rest are below double-double precision
+        if tc.hi.abs() < 1e-45 && ts.hi.abs() < 1e-45 {
+            break;
+        }
     }
     (sin, cos)
 }

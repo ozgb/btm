@@ -55,9 +55,14 @@ pub static mut g_extTdf: [u8; 8] = [0; 8];
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
 
-// Never written: keeps the import `UnitRefSetUnit` and the table import that the ABI lists.
-static mut NEVER: u32 = 0;
-static KEEP: [extern "C" fn(u32) -> i32; 1] = [UnitTarget];
+/// Never called by a slot: it only keeps the import `UnitRefSetUnit` the ABI lists, and (through the
+/// function-pointer table below, which `#[used]` retains) the table import and element segment.
+extern "C" fn keep_unit_ref_set_unit(a: u32) -> i32 {
+    unsafe { unit_ref_set_unit(a, a) };
+    0
+}
+#[used]
+static KEEP: [extern "C" fn(u32) -> i32; 2] = [UnitTarget, keep_unit_ref_set_unit];
 
 const BLOCK_MAX: u64 = 268435456;
 const CLASS_WORDS: u32 = 0x1010_0000;
@@ -295,13 +300,8 @@ fn valid_unit(o: u32) -> bool {
     o >= first && o < end && (o - first) % UNIT_SIZE == 0
 }
 
-/// SimAlloc: the host returns the record zeroed (spec 3, ABI 9.3).
-fn alloc_zeroed(size: i32) -> u32 {
-    unsafe { sim_alloc(size) }
-}
-
 fn seed_target(size: i32, class: u32, order: u32) -> u32 {
-    let t = alloc_zeroed(size);
+    let t = unsafe { sim_alloc(size) };
     w32(t, cw(class) as i32);
     w32(t + T_SOURCE, order as i32);
     t
@@ -326,12 +326,6 @@ fn udef(u: u32) -> u32 {
 }
 fn head(px: i32, pz: i32, qx: i32, qz: i32) -> i32 {
     angle_of_vector(px.wrapping_sub(qx), pz.wrapping_sub(qz)) as i16 as i32
-}
-fn s_scaled(a: i32, s: i32) -> i32 {
-    scaled_sine(a, s)
-}
-fn c_scaled(a: i32, s: i32) -> i32 {
-    scaled_cosine(a, s)
 }
 fn mulsh(a: i32, b: i32, k: u32) -> i32 {
     (((a as i64) * (b as i64)) >> k) as i32
@@ -415,8 +409,8 @@ fn target_pos(t: u32, out: &mut [i32; 3]) -> bool {
                         a = a.wrapping_add(r16(t + PO_HEADING)) as i16 as i32;
                     }
                     let fo = r32(t + PO_FOLLOW);
-                    q[0] = q[0].wrapping_add(s_scaled(a, fo));
-                    q[2] = q[2].wrapping_add(c_scaled(a, fo));
+                    q[0] = q[0].wrapping_add(scaled_sine(a, fo));
+                    q[2] = q[2].wrapping_add(scaled_cosine(a, fo));
                 }
                 q[1] = q[1].wrapping_add(r16(t + PO_ALT).wrapping_shl(16));
                 if q[1] > 0x1ff0000 {
@@ -475,8 +469,8 @@ fn target_pos(t: u32, out: &mut [i32; 3]) -> bool {
             let (cx, cz) = centre(r16(t + 8), r16(t + 10), r16(u + U_FP), r16(u + U_FP + 2));
             let a = head(r32(u + U_POS), r32(u + U_POS + 8), cx, cz);
             let r = (r32(t + 12).wrapping_add(r32(t + 16)) / 2).wrapping_shl(16);
-            out[0] = cx.wrapping_add(s_scaled(a, r));
-            out[2] = cz.wrapping_add(c_scaled(a, r));
+            out[0] = cx.wrapping_add(scaled_sine(a, r));
+            out[2] = cz.wrapping_add(scaled_cosine(a, r));
             true
         }
         6 => {
@@ -831,9 +825,9 @@ fn push(m: u32, u: u32, d: u32, a: i32) {
     }
     w32(m + M_SPEED, speed);
     let h = uheading(u);
-    w32(m + M_VEL, s_scaled(h, speed).wrapping_neg());
+    w32(m + M_VEL, scaled_sine(h, speed).wrapping_neg());
     w32(m + M_VEL + 4, 0);
-    w32(m + M_VEL + 8, c_scaled(h, speed).wrapping_neg());
+    w32(m + M_VEL + 8, scaled_cosine(h, speed).wrapping_neg());
 }
 
 fn waypoint(g: u32, kind: i32, i: i32) -> (i32, i32) {
@@ -940,8 +934,8 @@ fn steer_air(u: u32, m: u32, d: u32) {
         v[2] = mulsh(v[2], f, 16);
         let e = ftol(((s as f64) - (mm as f64)) * 65536.0);
         let uh = uheading(u);
-        v[0] = v[0].wrapping_sub(s_scaled(uh, e));
-        v[2] = v[2].wrapping_sub(c_scaled(uh, e));
+        v[0] = v[0].wrapping_sub(scaled_sine(uh, e));
+        v[2] = v[2].wrapping_sub(scaled_cosine(uh, e));
     }
     // 3.
     let pp = upos(u);
@@ -1055,9 +1049,9 @@ fn do_move(u: u32, m: u32, d: u32) {
         if r32(m + M_SPEED) > half {
             w32(m + M_SPEED, half);
             let h = uheading(u);
-            w32(m + M_VEL, s_scaled(h, half).wrapping_neg());
+            w32(m + M_VEL, scaled_sine(h, half).wrapping_neg());
             w32(m + M_VEL + 4, 0);
-            w32(m + M_VEL + 8, c_scaled(h, half).wrapping_neg());
+            w32(m + M_VEL + 8, scaled_cosine(h, half).wrapping_neg());
         }
         emit(&[340, uo, p[0], p[1], p[2]]);
     } else {
@@ -1197,7 +1191,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     match kind {
         320 => {
             let d = udef(u);
-            let motion = alloc_zeroed(47);
+            let motion = unsafe { sim_alloc(47) };
             let player = rref(u + U_PLAYER);
             let air = ru32(d + D_FLAGS1) & (1 << 11) != 0;
             let (size, class) = if r32(player) != 0 && r8(player + 115) == 3 {
@@ -1211,7 +1205,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             } else {
                 (101, CW_AI)
             };
-            let goal = alloc_zeroed(size);
+            let goal = unsafe { sim_alloc(size) };
             w32(u + U_MOTION, off(motion) as i32);
             w32(motion + M_OBJ, off(goal) as i32);
             w32(motion + M_CLASS, r32(d + D_MCLASS));
@@ -1426,12 +1420,6 @@ pub extern "C" fn HasNetState(u: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn TargetType(t: u32) -> i32 {
-    if unsafe { read_volatile(addr_of!(NEVER)) } != 0 {
-        unsafe {
-            unit_ref_set_unit(0, 0);
-            read_volatile(addr_of!(KEEP[0]))(0);
-        }
-    }
     if t == 0 {
         return 0;
     }
