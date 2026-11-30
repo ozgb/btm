@@ -731,6 +731,8 @@ static mut CACHE_NEXT: usize = 0;
 /// The category record of each unit definition, plus one; 0 for not resolved yet.
 static mut DEFCAT: [u16; 1024] = [0; 1024];
 static mut CAT_NAME: [u8; 40] = [0; 40];
+/// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
+static mut DEFINFO: [u8; 1024] = [0; 1024];
 
 /// The `soundcategory` field of the unit definition with this index: the index'th file of units\*.fbi.
 unsafe fn unit_category(def: u32) -> Option<usize> {
@@ -765,21 +767,39 @@ unsafe fn unit_category(def: u32) -> Option<usize> {
     }
     let mut len = 0usize;
     let mut found = false;
+    let mut builder = false;
     tdf_file(b"units\\", &name[..nlen], &mut |ev, depth, a, b| {
-        if ev == EV_FIELD && depth >= 1 && eq_ci(a, b"soundcategory") {
-            let b = cut(b, 38);
-            CAT_NAME[..b.len()].copy_from_slice(b);
-            len = b.len();
-            found = true;
-            return false;
+        if ev == EV_FIELD && depth >= 1 {
+            if !found && eq_ci(a, b"soundcategory") {
+                let b = cut(b, 38);
+                CAT_NAME[..b.len()].copy_from_slice(b);
+                len = b.len();
+                found = true;
+            } else if eq_ci(a, b"builder") {
+                builder = atoi(b) != 0;
+            }
         }
         true
     });
+    if (def as usize) < DEFINFO.len() {
+        DEFINFO[def as usize] = 1 + builder as u8;
+    }
     if found {
         Some(len)
     } else {
         None
     }
+}
+
+/// True when the unit definition is a builder (its file has `builder=1`).
+unsafe fn is_builder(def: u32) -> bool {
+    if (def as usize) >= DEFINFO.len() {
+        return false;
+    }
+    if DEFINFO[def as usize] == 0 {
+        category_of(def);
+    }
+    DEFINFO[def as usize] == 2
 }
 
 /// The record of gamedata\sound.tdf that is the sound category of the unit definition.
@@ -1016,6 +1036,354 @@ unsafe fn speech_step(tick: u32) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The interface's sounds (section 4.7): the selection, the control groups, the command characters, the build menu.
+
+const IN_KEY_DOWN: u32 = 1;
+const IN_KEY_UP: u32 = 2;
+const IN_CHAR: u32 = 3;
+const IN_MOVE: u32 = 4;
+const IN_LEFT_DOWN: u32 = 5;
+const IN_LEFT_UP: u32 = 6;
+const IN_RIGHT_DOWN: u32 = 7;
+const IN_RIGHT_UP: u32 = 8;
+
+const VK_SHIFT: u32 = 0x10;
+const VK_CTRL: u32 = 0x11;
+const VK_ALT: u32 = 0x12;
+const VK_F5: u32 = 0x74;
+
+const MAX_SEL: usize = 64;
+static mut SEL: [u16; MAX_SEL] = [0; MAX_SEL];
+static mut SEL_N: usize = 0;
+static mut GROUPS: [[u16; 16]; 10] = [[0; 16]; 10];
+static mut GROUP_N: [usize; 10] = [0; 10];
+static mut HELD_SHIFT: bool = false;
+static mut HELD_CTRL: bool = false;
+static mut HELD_ALT: bool = false;
+static mut CMD_MODE: bool = false;
+static mut PLACING: bool = false;
+static mut CHAT_OPEN: bool = false;
+static mut TAB_OPEN: bool = false;
+static mut L_DOWN: bool = false;
+static mut L_X: i32 = 0;
+static mut L_Y: i32 = 0;
+static mut L_TICK: u32 = 0;
+static mut L_MOVED: bool = false;
+static mut M_X: i32 = 0;
+static mut M_Y: i32 = 0;
+static mut BUILD_COUNT: [u8; 16] = [0; 16];
+static mut CAM_SAVED: [bool; 4] = [false; 4];
+static mut CAM_SX: [i32; 4] = [0; 4];
+static mut CAM_SZ: [i32; 4] = [0; 4];
+
+/// The input events of a frame that the interface handles one frame late: the characters and the mouse.
+const MAX_PENDING: usize = 24;
+static mut PENDING: [[u32; 3]; MAX_PENDING] = [[0; 3]; MAX_PENDING];
+static mut PENDING_N: usize = 0;
+
+unsafe fn sel_has(id: u32) -> bool {
+    (0..SEL_N).any(|i| SEL[i] as u32 == id)
+}
+
+unsafe fn sel_add(id: u32) {
+    if SEL_N < MAX_SEL && !sel_has(id) {
+        SEL[SEL_N] = id as u16;
+        SEL_N += 1;
+    }
+}
+
+unsafe fn sel_remove(id: u32) {
+    let mut w = 0;
+    for i in 0..SEL_N {
+        if SEL[i] as u32 != id {
+            SEL[w] = SEL[i];
+            w += 1;
+        }
+    }
+    SEL_N = w;
+}
+
+/// The window position of a unit: the world position less the camera, and the battle view's corner.
+unsafe fn unit_screen(u: u32) -> (i32, i32) {
+    let x = (rd32(u + 20) as i32) >> 16;
+    let y = (rd32(u + 24) as i32) >> 16;
+    let z = (rd32(u + 28) as i32) >> 16;
+    (x - SX + 128, z - SZ - (y >> 1) + 32)
+}
+
+const REL_CONTROLLED: u32 = 4;
+const REL_SELECTABLE: u32 = 8;
+
+unsafe fn selectable(u: u32) -> bool {
+    rd8(u + 5) & (REL_CONTROLLED | REL_SELECTABLE) == (REL_CONTROLLED | REL_SELECTABLE) && rd32(u + 8) & UNIT_ALIVE != 0
+}
+
+/// Queues the select line of a unit the interface has just selected.
+unsafe fn select_speech(view: u32, id: u32, tick: u32) {
+    let u = find_unit(view, id);
+    if u == 0 || rd8(u + 4) != rd8(view + VIEW_VIEWER) || rd32(u + 8) & (UNIT_ALIVE | UNIT_DYING) != UNIT_ALIVE {
+        return;
+    }
+    queue_line(id, rd16(u + 2), 1, tick);
+}
+
+/// The unit of the viewer's under a window position, the nearest within 16 pixels.
+unsafe fn unit_at(view: u32, x: i32, y: i32) -> u32 {
+    let n = rd32(view + VIEW_UNIT_COUNT);
+    let mut best = 0u32;
+    let mut best_d = 17 * 17 * 2;
+    for i in 0..n {
+        let u = view + VIEW_UNITS + i * UNIT_SIZE;
+        if !selectable(u) {
+            continue;
+        }
+        let (ux, uy) = unit_screen(u);
+        let (dx, dy) = (ux - x, uy - y);
+        if dx.abs() > 16 || dy.abs() > 16 {
+            continue;
+        }
+        let d = dx * dx + dy * dy;
+        if d < best_d {
+            best_d = d;
+            best = u;
+        }
+    }
+    best
+}
+
+unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool, tick: u32) {
+    let (xa, xb) = (x0.min(x1), x0.max(x1));
+    let (ya, yb) = (y0.min(y1), y0.max(y1));
+    if !shift {
+        SEL_N = 0;
+    }
+    let n = rd32(view + VIEW_UNIT_COUNT);
+    for i in 0..n {
+        let u = view + VIEW_UNITS + i * UNIT_SIZE;
+        if !selectable(u) {
+            continue;
+        }
+        let (ux, uy) = unit_screen(u);
+        if ux >= xa && ux <= xb && uy >= ya && uy <= yb {
+            sel_add(rd16(u));
+        }
+    }
+    if SEL_N >= 2 {
+        request_named(b"SelectMultipleUnits", -585);
+    } else if SEL_N == 1 {
+        select_speech(view, SEL[0] as u32, tick);
+    }
+}
+
+unsafe fn in_battle_view(x: i32, y: i32) -> bool {
+    x >= 128 && x < 640 && y >= 32 && y < 448
+}
+
+/// Centres the camera on the map position a click on the minimap names.
+unsafe fn minimap_scroll(view: u32, x: i32, y: i32) {
+    let mw = rd32(view + VIEW_MAP_W) as i32 * 16;
+    let mh = rd32(view + VIEW_MAP_H) as i32 * 16;
+    let side = mw.max(mh).max(1);
+    let wx = x.clamp(0, 127) * side / 128;
+    let wz = y.clamp(0, 127) * side / 128;
+    SX = (wx - 256).min(mw - 544).max(0);
+    SZ = (wz - 208).min(mh - 544).max(0);
+}
+
+/// One input event, with the state of the keys and the mouse the earlier ones left.
+unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
+    match kind {
+        IN_KEY_DOWN | IN_KEY_UP => {
+            let vk = a as u32;
+            let down = kind == IN_KEY_DOWN;
+            match vk {
+                VK_SHIFT => HELD_SHIFT = down,
+                VK_CTRL => HELD_CTRL = down,
+                VK_ALT => HELD_ALT = down,
+                _ => {}
+            }
+            if down || view == 0 {
+                return;
+            }
+            #[cfg(feature = "dbg")]
+            dbg_n(vk as i32 * 100 + HELD_ALT as i32 * 10 + HELD_CTRL as i32);
+            if (b'1' as u32..=b'9' as u32).contains(&vk) {
+                let g = (vk - b'0' as u32) as usize;
+                if HELD_CTRL {
+                    if SEL_N > 0 {
+                        GROUP_N[g] = SEL_N.min(16);
+                        for i in 0..GROUP_N[g] {
+                            GROUPS[g][i] = SEL[i];
+                        }
+                        request_named(b"CreateSquad", -585);
+                    }
+                } else if HELD_ALT && GROUP_N[g] > 0 {
+                    #[cfg(feature = "dbg")]
+                    dbg_n(1000 + g as i32 * 10 + GROUP_N[g] as i32);
+                    SEL_N = 0;
+                    for i in 0..GROUP_N[g] {
+                        let id = GROUPS[g][i] as u32;
+                        if find_unit(view, id) != 0 {
+                            sel_add(id);
+                        }
+                    }
+                    request_named(b"SelectSquad", -585);
+                }
+            } else if (VK_F5..VK_F5 + 4).contains(&vk) {
+                let k = (vk - VK_F5) as usize;
+                if HELD_CTRL {
+                    CAM_SAVED[k] = true;
+                    CAM_SX[k] = SX;
+                    CAM_SZ[k] = SZ;
+                    request_named(b"SelectSquad", -585);
+                } else if CAM_SAVED[k] {
+                    SX = CAM_SX[k];
+                    SZ = CAM_SZ[k];
+                    request_named(b"SelectSquad", -585);
+                }
+            }
+        }
+        IN_CHAR => {
+            let c = a as u8;
+            if CHAT_OPEN {
+                if c == 13 || c == 27 {
+                    CHAT_OPEN = false;
+                }
+            } else if c == 13 {
+                CHAT_OPEN = true;
+                request_named(b"SmallButton", -585);
+            } else if c == 9 {
+                TAB_OPEN = !TAB_OPEN;
+                request_named(b"SmallButton", -585);
+            } else if SEL_N > 0 && !TAB_OPEN {
+                match lc(c) {
+                    b'a' | b'p' | b'm' | b'd' => {
+                        CMD_MODE = true;
+                        request_named(b"immediateorders", -585);
+                    }
+                    b's' => request_named(b"immediateorders", -585),
+                    _ => {}
+                }
+            }
+        }
+        IN_MOVE => {
+            M_X = a;
+            M_Y = b;
+            if L_DOWN && ((a - L_X).abs() >= 32 || (b - L_Y).abs() >= 32) {
+                L_MOVED = true;
+            }
+            if L_DOWN && view != 0 && a < 128 && b < 128 && L_X < 128 && L_Y < 128 {
+                minimap_scroll(view, a, b);
+            }
+        }
+        IN_LEFT_DOWN => {
+            L_DOWN = true;
+            L_X = a;
+            L_Y = b;
+            L_TICK = tick;
+            L_MOVED = false;
+            if view == 0 || TAB_OPEN || CHAT_OPEN {
+                return;
+            }
+            if a < 128 && b < 128 {
+                minimap_scroll(view, a, b);
+            } else if PLACING && in_battle_view(a, b) {
+                request_named(b"oktobuild", -585);
+                if !HELD_SHIFT {
+                    PLACING = false;
+                }
+            }
+        }
+        IN_LEFT_UP => {
+            let was_down = L_DOWN;
+            L_DOWN = false;
+            if view == 0 || !was_down || TAB_OPEN || CHAT_OPEN {
+                return;
+            }
+            if a < 128 && b < 128 {
+                return;
+            }
+            if a < 128 {
+                // The panel below the minimap: a build button of a builder's menu.
+                if b >= 155 && b < 219 && selection_builds() {
+                    let k = ((a / 64) as usize).min(1);
+                    BUILD_COUNT[k] = BUILD_COUNT[k].saturating_add(if HELD_SHIFT { 5 } else { 1 });
+                    request_named(b"addbuild", -585);
+                    if selection_mobile_builder(view) {
+                        PLACING = true;
+                    }
+                }
+                return;
+            }
+            if !in_battle_view(L_X, L_Y) {
+                return;
+            }
+            if CMD_MODE {
+                CMD_MODE = false;
+                return;
+            }
+            if PLACING {
+                return;
+            }
+            let click = tick.wrapping_sub(L_TICK) < 25 && !L_MOVED;
+            if click {
+                let u = unit_at(view, a, b);
+                if u == 0 {
+                    if !HELD_SHIFT {
+                        SEL_N = 0;
+                    }
+                } else {
+                    let id = rd16(u);
+                    if HELD_SHIFT && sel_has(id) {
+                        sel_remove(id);
+                    } else {
+                        if !HELD_SHIFT {
+                            SEL_N = 0;
+                        }
+                        sel_add(id);
+                        select_speech(view, id, tick);
+                    }
+                }
+            } else {
+                select_box(view, L_X, L_Y, a, b, HELD_SHIFT, tick);
+            }
+        }
+        IN_RIGHT_UP => {
+            if view != 0 && a < 128 && b >= 155 && b < 219 && selection_builds() {
+                let k = ((a / 64) as usize).min(1);
+                if BUILD_COUNT[k] > 0 {
+                    BUILD_COUNT[k] = BUILD_COUNT[k].saturating_sub(if HELD_SHIFT { 5 } else { 1 });
+                    request_named(b"subbuild", -585);
+                }
+            } else if PLACING {
+                PLACING = false;
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(feature = "dbg")]
+unsafe fn dbg_n(n: i32) {
+    sound::Wav(n);
+}
+
+unsafe fn selection_builds() -> bool {
+    let view = VIEW;
+    (0..SEL_N).any(|i| {
+        let u = find_unit(view, SEL[i] as u32);
+        u != 0 && is_builder(rd16(u + 2))
+    })
+}
+
+unsafe fn selection_mobile_builder(view: u32) -> bool {
+    (0..SEL_N).any(|i| {
+        let u = find_unit(view, SEL[i] as u32);
+        u != 0 && rd8(u + 19) == 0 && is_builder(rd16(u + 2))
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The events of a frame (section 4.4).
 
 unsafe fn handle_event(view: u32, ev: u32) {
@@ -1136,6 +1504,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     N_ENT = 0;
     LOADED = false;
     CAM_DONE = false;
+    #[cfg(not(feature = "probe"))]
     build_named();
     0
 }
@@ -1146,12 +1515,20 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     let frame = rd32(p);
     let tick = rd32(p + 4);
     let steps = rd32(p + 8);
+    let input_count = rd32(p + 12);
+    let inputs = rd32(p + 16);
     let event_count = rd32(p + 20);
     let events = rd32(p + 24);
     let view = rd32(p + 28);
     let match_event = rd32(p + 32);
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
+    #[cfg(feature = "probe")]
+    {
+        let _ = (event_count, events, view, match_event, input_count, inputs);
+        display::FrameEnd();
+        return 0;
+    }
 
     if (frame == 2 || match_event == 1) && !LOADED {
         match_load();
@@ -1162,6 +1539,22 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     // The speech queue is read at the start of a frame, before the frame's own ticks run: the line a frame's events
     // queue is played by the next frame, with the tick counter as the frame's ticks left it before.
     speech_step(tick.wrapping_sub(steps));
+    // The interface handles a character or a mouse event one frame after the frame that holds it, and a key at once.
+    for i in 0..PENDING_N {
+        let e = PENDING[i];
+        ui_event(view, e[0], e[1] as i32, e[2] as i32, tick);
+    }
+    PENDING_N = 0;
+    for i in 0..input_count {
+        let e = inputs + i * 12;
+        let (k, a, b) = (rd32(e), rd32(e + 4), rd32(e + 8));
+        if k == IN_KEY_DOWN || k == IN_KEY_UP {
+            ui_event(view, k, a as i32, b as i32, tick);
+        } else if PENDING_N < MAX_PENDING {
+            PENDING[PENDING_N] = [k, a, b];
+            PENDING_N += 1;
+        }
+    }
     for i in 0..event_count {
         handle_event(view, events + i * 32);
     }
