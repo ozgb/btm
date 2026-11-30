@@ -26,7 +26,7 @@ impl Renderer {
     /// A picture for a name, the target pictures included (read as the item is drawn).
     pub fn picture_or_target(&mut self, raw: &str) -> Option<Rc<Picture>> {
         if let Some(tn) = raw.strip_prefix("target:") {
-            let name = String::from_utf8_lossy(&decode_name(tn)).to_string();
+            let name = name_str(&decode_name(tn));
             let raw_name = tn.to_string();
             let t = self.targets.get(&raw_name).or_else(|| self.targets.get(&name))?;
             let (w, h) = t.ext?;
@@ -49,7 +49,7 @@ impl Renderer {
             return;
         }
         let (x0, y0, x1, y1) = (pnum(tk[2]), pnum(tk[3]), pnum(tk[4]), pnum(tk[5]));
-        let clip = Clip { l: x0, t: y0, r: x1 - 1, b: y1 - 1 };
+        let clip = Clip { l: x0, t: y0, r: x1.wrapping_sub(1), b: y1.wrapping_sub(1) };
         self.model_item(tk[1], &clip, &tk[6..], frame_tick, cargos);
     }
 
@@ -60,7 +60,7 @@ impl Renderer {
         }
         let tname = tk[1];
         let (x0, y0, x1, y1) = (pnum(tk[2]), pnum(tk[3]), pnum(tk[4]), pnum(tk[5]));
-        let clip = Clip { l: x0, t: y0, r: x1 - 1, b: y1 - 1 };
+        let clip = Clip { l: x0, t: y0, r: x1.wrapping_sub(1), b: y1.wrapping_sub(1) };
         let (tw, th) = self.targets.get(tname).map(|t| (t.w, t.h)).unwrap_or((640, 480));
         let pclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw - 1), b: clip.b.min(th - 1) };
         let f = &tk[6..];
@@ -120,16 +120,20 @@ impl Renderer {
             }
             "dither" => {
                 let phase = arg(0);
-                let r = x1 - 1;
+                let r = x1.wrapping_sub(1);
                 let last = match r & 3 {
-                    1 => r + 2,
-                    2 => r + 1,
+                    1 => r.wrapping_add(2),
+                    2 => r.wrapping_add(1),
                     _ => r,
                 };
                 let t = self.target_mut(tname);
                 let (tw, th) = (t.w, t.h);
+                // an area reaching past the right edge shows only the columns up to the edge (no wrap)
+                let last = if x1 > tw { last.min(tw - 1) } else { last };
                 for y in y0.max(0)..y1.min(th) {
-                    for x in x0.max(0)..=last {
+                    let room = (tw as i64 * th as i64 - y as i64 * tw as i64 - 1).min(last as i64);
+                    for x in x0.max(0) as i64..=room {
+                        let x = x as i32;
                         // a pixel X >= W of row y is the pixel X - W of row y + 1 (Q1.4); dropped on the last row
                         let i = y as i64 * tw as i64 + x as i64;
                         if (x.wrapping_add(y).wrapping_add(phase)) & 1 == 0 && i < tw as i64 * th as i64 {
@@ -213,8 +217,22 @@ impl Renderer {
                         EV { x, y, a: [0; 4] }
                     })
                     .collect();
+                // spec "polygon" step 2: the extent test is against the item's own area, before any clamp to the plane
+                let (mut pxmin, mut pxmax) = (i32::MAX, i32::MIN);
+                let (mut pymin, mut pymax) = (i32::MAX, i32::MIN);
+                for p in &v {
+                    pxmin = pxmin.min(p.x);
+                    pxmax = pxmax.max(p.x);
+                    pymin = pymin.min(p.y);
+                    pymax = pymax.max(p.y);
+                }
+                if v.len() < 2 || pxmax < clip.l || pxmin > clip.r || pymax < clip.t || pymin > clip.b {
+                    return;
+                }
                 let t = self.target_mut(tname);
-                fill_spans(&v, &pclip, |x, y, _| t.set(x, y, c));
+                // the walk is clamped to the plane (columns past it are not in the frame); only bounds the work
+                let aclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw), b: clip.b.min(th) };
+                fill_spans(&v, &aclip, |x, y, _| t.set(x, y, c));
             }
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");
@@ -261,11 +279,9 @@ impl Renderer {
                     let t = self.target_mut(tname);
                     let (tw, th) = (t.w as i64, t.h as i64);
                     let (w, h) = (w as i64, h as i64);
-                    for j in 0..h.min(th - y0 as i64) {
-                        for i in 0..w.min(tw - x0 as i64) {
-                            if (x0 as i64 + i) < 0 || (y0 as i64 + j) < 0 {
-                                continue;
-                            }
+                    let (ilo, jlo) = ((-(x0 as i64)).max(0), (-(y0 as i64)).max(0));
+                    for j in jlo..h.min(th - y0 as i64) {
+                        for i in ilo..w.min(tw - x0 as i64) {
                             if let Some(&v) = p.pix.get((j * w + i) as usize) {
                                 t.set((x0 as i64 + i) as i32, (y0 as i64 + j) as i32, v);
                             }
@@ -325,8 +341,8 @@ impl Renderer {
                 if !layered && p.compressed == 0 {
                     let ox = x.wrapping_sub(p.xo);
                     let oy = y.wrapping_sub(p.yo);
-                    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + p.h).min(t.h) {
-                        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + p.w).min(t.w) {
+                    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
+                        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
                             t.pix[(ty * t.w + tx) as usize] = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
                         }
                     }
@@ -377,8 +393,8 @@ impl Renderer {
                     // uncompressed: the key is the row, the light table is read at 256*s + d
                     let ox = x.wrapping_sub(p.xo);
                     let oy = y.wrapping_sub(p.yo);
-                    for ty in clip.t.max(oy).max(0)..(clip.b + 1).min(oy + p.h).min(t.h) {
-                        for tx in clip.l.max(ox).max(0)..(clip.r + 1).min(ox + p.w).min(t.w) {
+                    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
+                        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
                             let s = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
                             if s as i32 != row {
                                 let di = (ty * t.w + tx) as usize;
@@ -400,8 +416,8 @@ impl Renderer {
                         let ox = x.wrapping_sub(l.xo);
                         let oy = y.wrapping_sub(l.yo);
                         let (cl, ct, cr, cb) = (clip.l, clip.t, clip.r, clip.b);
-                        for ty in ct.max(oy).max(0)..(cb + 1).min(oy + l.h).min(t.h) {
-                            for tx in cl.max(ox).max(0)..(cr + 1).min(ox + l.w).min(t.w) {
+                        for ty in ct.max(oy).max(0)..(cb.wrapping_add(1)).min(oy.wrapping_add(l.h)).min(t.h) {
+                            for tx in cl.max(ox).max(0)..(cr.wrapping_add(1)).min(ox.wrapping_add(l.w)).min(t.w) {
                                 let i = ((ty - oy) * l.w + (tx - ox)) as usize;
                                 if l.present(i) && ((tx + ty) & 1) == (parity & 1) {
                                     t.pix[(ty * t.w + tx) as usize] = 0;
@@ -454,7 +470,7 @@ impl Renderer {
         if f.len() < 7 {
             return;
         }
-        let fname = String::from_utf8_lossy(&decode_name(f[0])).to_string();
+        let fname = name_str(&decode_name(f[0]));
         let (fore, back, key) = (pnum(f[1]) as u8, pnum(f[2]) as u8, pnum(f[3]) as u8);
         let (x, y) = (pnum(f[4]), pnum(f[5]));
         let raw = if f[6] == "-" { Vec::new() } else { decode_name(f[6]) };
@@ -494,9 +510,10 @@ impl Renderer {
         if f.len() < 3 {
             return;
         }
-        let name = String::from_utf8_lossy(&decode_name(f[0])).to_string();
+        let name = name_str(&decode_name(f[0]));
         let (sx, sy) = (pnum(f[1]), pnum(f[2]));
         self.cur_map = Some(name.clone());
+        self.scroll = (sx, sy);
         let map = match self.map(&name) {
             Some(m) => m,
             None => {

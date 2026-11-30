@@ -62,6 +62,8 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
                 frame_tick = t;
                 run.r.clock += steps.max(0) as u64;
                 run.r.tick = t;
+                run.r.scroll = (0, 0);
+                run.r.cur_map = None;
                 in_target = t == tick && !run.done.contains_key(&t);
             }
             "picture" => {
@@ -146,7 +148,9 @@ fn frame_file(r: &Renderer, tick: i32) -> Vec<u8> {
 }
 
 fn main() {
-    std::panic::set_hook(Box::new(|_| {}));
+    if std::env::var_os("RASTER_PANIC").is_none() {
+        std::panic::set_hook(Box::new(|_| {}));
+    }
     let args: Vec<String> = std::env::args().collect();
     #[cfg(feature = "testhooks")]
     {
@@ -169,7 +173,7 @@ fn main() {
         return;
     }
     }
-    if args.len() < 2 || args[1] != "raster" {
+    if args.len() < 2 || args[1] != "raster" && args[1] != "raster-made" {
         return;
     }
     // CORE raster --game DIR CALLS OUT
@@ -201,7 +205,7 @@ fn main() {
         }
         let (name, list, tick) = (f[0], f[1], raster::pnum(f[2]));
         if list != cur_list {
-            text = std::fs::read(list).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
+            text = std::fs::read(list).map(|b| b.iter().map(|&c| c as char).collect::<String>()).unwrap_or_default();
             cur_list = list.to_string();
             run = None;
         }
