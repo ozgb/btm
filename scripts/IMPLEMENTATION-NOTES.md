@@ -44,6 +44,10 @@
 2. req2 (the same module with `RunScripts` returning at once): the same verdict on all four, so the cause
    is not in what the slot does. Raised as question A in `SPEC-QUESTIONS.md`.
 
+3. Session 2, after merging main and spec-scripts (kit interfaces-v102, reference-traces-v64): req1 `equal` on all four
+   recordings (module 30143 bytes). The old `CobScript#N.statics` verdicts came from the gate's length bug, now fixed;
+   question A is resolved.
+
 ## Unclear points in the spec or kit
 Question A of `SPEC-QUESTIONS.md` (above). Still true from before: `UnitDraw View` has no layout, so
 `UpdateObjectState` does nothing; TURN's delta reads the rotation as a signed `short`; unit values 12 and 14

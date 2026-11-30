@@ -4,7 +4,7 @@ Questions 0 to 2 and the checksum question of the old kit are answered by the sp
 (the budgets are not needed for a blocked entry, the checksum is `services.GetCobChecksum`, the table pointers
 are addresses). What is open:
 
-## A. Every recording differs before the module runs (verdict req1 and req2)
+## A. (RESOLVED: the gate's length reading was fixed; req1 of the new session is `equal`) Every recording differs before the module runs (verdict req1 and req2)
 
 req1 (the module of this branch) and req2 (the same module with `RunScripts` returning at once) got the same
 verdict: `differs` on all four recordings at call 0, phase `RunScripts`, field `CobScript#1.statics`,
