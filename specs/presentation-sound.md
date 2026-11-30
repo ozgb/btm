@@ -143,6 +143,8 @@ characters.
 
 ### 4.3 The sound table
 
+The module reads every game file of this section through the `files` imports (the kit holds none of them): `gamedata/allsound.tdf` (its record names and their `sound` field), `gamedata/sound.tdf` (the categories of 4.6), `weapons/*.tdf` (the fields `soundstart`, `soundhit` and `soundwater`) and each unit's definition file (its `soundcategory` field).
+
 The sound table numbers the sounds from 0. Step 1 is done once, at `Load`; step 2 is done when a match loads, before the match's first frame, and finds the entries of an earlier
 match already in the table (the lookup of step 2 returns them), so a rebuilt table is the same:
 
