@@ -2340,8 +2340,8 @@ Otherwise, when `F.flags` lacks 0x80: result 8.
 | other | | none | 7 |
 
 Recorded: `mission-kill-of-type.txt`, tick 128, `Unit#304`, `Order#198`, made by the `VTOL_RepairPatrol` run of the same call:
-`features.FindFeatureAtPos (46661632,0,9961472) = 22` (cell (44,8), size (2,2)), a 12-byte and a 16-byte publish, the find again,
-`movement.NewPathOrderAt Order#198 (46661632,0,9961472) = PathOrder#3`, a 12-byte publish; `state` 2, `attached` `PathOrder#3`, `flags` 224.
+`services.RandomInt 15 = 14`, a 12-byte publish, `features.FindFeatureAtPos (46661632,0,9961472) = 22` (cell (44,8), size (2,2)), publishes
+of 12, 16 and 12 bytes, the find again, `movement.NewPathOrderAt Order#198 (46661632,0,9961472) = PathOrder#3`, a 12-byte publish; `state` 2, `attached` `PathOrder#3`, `flags` 224.
 
 #### `VTOL_ReclaimUnit` (kind 59)
 
