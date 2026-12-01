@@ -2021,7 +2021,7 @@ fn shatter(u: u32, mp: u32, desc: u32, ep: &[i32; 12]) {
         if motion != 0 {
             let mut a = 0;
             while a < 3 {
-                w32(d + DB_SIZEV + 4 * a, r32(motion + 8 + 4 * a) / 2);
+                w32(d + DB_SIZEV + 4 * a, r32(motion + 8 + 4 * a) >> 1);
                 a += 1;
             }
         }
