@@ -27,6 +27,12 @@
 
    - Session merging spec-ai 7dd75ea and the second review: req1 `equal` on both recordings (module 25926 bytes, kit interfaces-v87).
 
+### Session on kit interfaces-v123 (spec-ai-1423)
+- Merged `spec-ai-1423`. The entry is no longer blocked (budgets 45100000 fuel, 59800 bytes); `DumpPlayerAI` is an engine slot, so the module does not export it (an earlier session dropped it). The earlier session's other changes (scout build search from the unit's position, capture base height, assault timer without the early return, squad scout destination draws, freeing the record's vectors in `DestroyPlayerAI`) were kept: the spec now states them, and the recordings and scenarios are equal with them.
+- Fix: the scout's first pass tested every order of the unit for bit 0x100; the spec says the first order only, bit of value 8. That made `ai/ai-react` diverge at tick 360 (the module skipped a build unit the game did not).
+- Verdicts: req1 `differs`, `ai/ai-react` call 360 `UpdateSquads`, `rng.seed` (the module stopped drawing after the fourth `RandomInt(5)`); req2 `equal` on all five recordings and all 45 scenarios, digest and view equal (module 26053 bytes, kit interfaces-v124).
+- Unclear: the spec's "bit of value 8" differs from the earlier "bit 8" reading (0x100); the recording settles it as 0x8. `ui-dialogs` shows 2 mismatches in my local replayer but the gate says `equal`.
+
 ### Answers to the second review.md
 1. Fixed: `CreatePlayerAI` and `DestroyPlayerAI` ignore a player outside 0 to 9 (the spec now says slot 10 never gets one).
 2. Fixed: with a null `PlayerAI`, only timers 1, 4, 8, 9 (which read it) are skipped; the others run.
