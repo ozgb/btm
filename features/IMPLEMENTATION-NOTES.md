@@ -53,3 +53,12 @@ Verdict of the resubmission (req1, kit interfaces-v81): `equal` on all six recor
 - Finding 5: the `KEEP` read stays: it is what keeps the table import (ABI 9.1); the branch is cheap and fuel is not yet judged.
 - Finding 6: fixed, REMOVE_ALL has an explicit `36` arm, and `_` gives 0.
 - Finding 7: `build.sh` now writes its temporary module under `target/`.
+
+## Fifth session (kit interfaces-v123, spec with D20)
+Changes: D8's PASS_MAPS is now emitted after every write of the removal (FREE_STATE still before any write); D9's
+INIT_STATE is emitted after the spot's writes and before the cell writes, and the plume and PASS_MAPS come last, after
+the owner and footprint cell writes (D20). The PLACE sink's `vel` words were already written after the placement.
+D17's timer drop already precedes the AREA_DAMAGE, which ends the update (the result `prev` is read first).
+Verdict: req1 `equal` on all six recordings; module 12258 bytes (size budget 15800).
+Unclear / not checked: the fuel budget (253430) is not judged by the gate and I have not measured it; the order of
+writes among imports is not visible in the recordings, so D20 is followed from the spec text alone.
