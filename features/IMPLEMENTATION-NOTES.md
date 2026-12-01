@@ -72,3 +72,11 @@ Verdict: req1 `equal` on all six recordings; module 12268 bytes (budget 15800).
 - Finding 2 (re-entrant `Apply` during the AREA_DAMAGE publish): spec D16/D17 says the walk continues from the `prev`
   read before the publish; followed literally, unchanged.
 - D20's write order is judged by the game only (spec "Kit gaps"); it is followed from the spec text.
+
+## Seventh session (review of the sixth, spec with the budgets)
+- Finding 2: the `.min(9)` on `Game.playerIndex` is dropped (D14 gives no clamp).
+- Finding 1 (fuel): the rule meters 1 per call and per loop iteration. The worst call is REMOVE_ALL: about 3 units per
+  cell of the 224x102 map plus each removal's calls, well under 253430; no local runner measured it.
+- Findings 3, 4: dead branches and the unguarded driver left; they cost a few units and change no specified behaviour.
+- Finding 5: SPEC-QUESTIONS.md rewritten.
+Verdicts this session: req1 (unchanged code) `equal` on six recordings; req2 (after the edits) `equal`, 12260 bytes.

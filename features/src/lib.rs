@@ -718,7 +718,7 @@ fn hit(x: i32, z: i32, wpn: i32) -> i32 {
     let gt = unsafe { get_game_type() };
     let wd = game() + G_WEAPONS + 277 * wpn as u32;
     if gt == 3 {
-        let pl = game() + G_PLAYERS + 331 * r8(game() + G_PLAYER_INDEX).min(9);
+        let pl = game() + G_PLAYERS + 331 * r8(game() + G_PLAYER_INDEX);
         let info = base().wrapping_add(r32(pl + 39) as u32);
         if r8(info + 151) & 1 == 0 {
             unsafe { send_feature_hit(wd, x, z) };
