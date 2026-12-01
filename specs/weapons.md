@@ -63,8 +63,9 @@ exactly (ABI 9.1). In full:
   | 276 (HEALTH) | 16 | 283 (OUT_OF_REACH) | 8 |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. Its fuel budget and its `size_budget` are its build's (ABI sections 11.1 and 11.3);
-  the game manifest has no build entry for weapons yet, so the kit names no budget for it.
+  `__fuel_get`. The manifest entry gives `fuel_budget` 3976070 and `size_budget` 87800 (ABI sections
+  11.1 and 11.3); the entry is `blocked`, so both are provisional, and the module's `.wasm` stays
+  within `size_budget` bytes.
 - Slot kinds:
 
   | Slot | Kinds |
@@ -602,8 +603,9 @@ bit 0 of its `flags` clear and is not the description's `firstFace`, while the d
 - The entry is `Game.debris[count]` (the count rises by one), its `pos` is the piece's position plus the
   unit's position, and its `obj` is the first of the 300 pool pieces whose `state` is −1, whose `state`
   then becomes 0; with none the rule ends.
-- Its `flag` becomes the exploded piece's `bits` bit 5; its `size` becomes half the unit's motion
-  `velocity` per axis, and is not written when the unit has no motion (Q3).
+- Its `flag` becomes the exploded piece's `bits` bit 5; its `size` becomes, per axis, the unit's
+  motion `velocity` shifted right by one (an arithmetic shift, section 5: half, rounded toward negative
+  infinity, so a `velocity` of -3 gives -2), and is not written when the unit has no motion (Q3).
 - Three draws: `RandomInt(160)` for `vel.x`, for `vel.z`, and for `vel.y`, in that order, each giving
   `(0x50 − draw) << 9`, the *y* one plus `Game.gravity × 30`; then three draws `RandomInt(0x640)` for
   `spin.x`, `spin.y` and `spin.z`, each giving `800 − draw`. `angle_x`, `angle_y`, `angle_z` become 0
@@ -885,9 +887,9 @@ slot's weapon, the muzzle, the target position as the aim point, the tick and th
 and the pitch is `heading` of minus *dy*'s whole part and of the truncated `distance(dx, dz)` cut to
 16 bits; the speed is `startSpeed`, else `speed`
 when `acceleration` is 0, else 0; the direction is recomputed from the heading and pitch with that
-speed; `time` is `(the weapon's range << 16) ÷ its speed + tick` when that speed is not 0 and
-`noAutoRange` is clear,
-else the tick plus `lifetime`; the target unit becomes the target; `active` the weapon's `burst`;
+speed; `time` is `(the weapon's range << 16) ÷ the weapon's speed field + tick` when that field (not
+the selected speed above, which can be 0 while the field is not) is not 0 and
+`noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target; `active` the weapon's `burst`;
 START_SCRIPT FIRE_PRIMARY + *w* is published with no callback and update 0 (the fire script); the
 heading difference `u.weapons[w].fireHeading − u.heading` gives two arguments
 `−cosine(diff, 800)` and `−sine(diff, 800)` for START_SCRIPT ROCK_UNIT; and a `startSmoke`
@@ -897,8 +899,8 @@ created and the handler returns 0.
 **The vertical-launch projectile**: a free entry is allocated (else 0). The created projectile rule runs
 with the slot's weapon, the muzzle, the target position as the aim point, the tick and the unit; then
 its heading 0, its pitch 0x4000 and its aim callback's done word 0. The speed is selected as the
-line-of-sight one's; the direction becomes zero; `time` is `(the weapon's range << 16) ÷ its speed +
-tick` when that speed is not 0 and `noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target;
+line-of-sight one's; the direction becomes zero; `time` is `(the weapon's range << 16) ÷ the weapon's speed field +
+tick` when that field is not 0 and `noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target;
 `interceptedProjectile` becomes the projectile to intercept (or null); `active` the weapon's `burst`;
 then the fire script and the recoil script as the line-of-sight one starts them; and a `startSmoke`
 weapon records `SIM_EVENT_WEAPON_SMOKE` at the muzzle with list 9.
@@ -1009,7 +1011,8 @@ Otherwise 1.
   single, the division is done in double, `t` is a double, `(1 − edge)` is a double, and the result is
   rounded to single when stored. The debris normal's cross product takes its six products in double and
   each difference is rounded to single; the normalisation's squares, sum and root are double and the
-  three results are single divisions. The debris normal's `truncate(n × 65535)` multiplies each
+  three results are each a double division, the single component widened to double over the double
+  root, the quotient rounded to single (the root is not rounded to single first). The debris normal's `truncate(n × 65535)` multiplies each
   component, widened exactly to double, by 65535 as a double, and truncates the double; a product
   that is just below a whole number in double stays below it, so it truncates to the number below.
   The 16-bit to single conversion multiplies by the double
