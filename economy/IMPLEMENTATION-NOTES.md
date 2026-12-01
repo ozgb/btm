@@ -41,3 +41,26 @@ Review findings:
 8. The kit's pin stays `interfaces-v72` as the spec gives it. The spec writer's answer: v73 differs from v72
    only in the gate's tooling and docs. That is their statement, not something the kit shows.
 9. This section marks the earlier statements as superseded.
+
+## Revision for spec-economy-1426 (kit interfaces-v124)
+Changed: `UpdatePlayerEconomy` zeroes `energyCapacity`/`metalCapacity` before the first walk and adds each finished
+unit's storage to them in step 2 (before the unit's CLOAK `Emit`); the bonus is added after the walk. The CLOAK
+payment and `Unit.extraction` writes already preceded their `Emit`s. The module now imports
+`services.RecordSimEvent` (kept by a `#[used]` static; never called). Module size 8902 bytes (budget 11100).
+
+Verdicts: req1: `equal` on all 9 recordings (interfaces-v124 / reference-traces-v68).
+
+Unclear: the spec asks for imports "in the manifest's order"; the linker orders them its own way (not the manifest's)
+and the kit has no check-module tool locally (`tools/wasm_modules.py` is absent), so the order was not verified
+here; the gate accepted the module. The gate does not judge budgets for a blocked entry, so size was checked by hand.
+
+## Code review round (review.md, 4 nits)
+1. Fixed: `UpdatePlayerEconomy` keeps local running sums `cap_e`/`cap_m` (still written to memory after each add for CLOAK
+   subscribers) and uses them for the final capacity and the clamp, so it no longer reads the fields back.
+2. Fixed: `Shutdown` returns `region()` directly; the function pointer stays in a `#[used]` static only to keep the table import.
+3. Answered: the earlier "Unclear" note about import order is moot. Spec section 2 and ABI 9.1 ask for the set to equal the
+   manifest entry, and `wasm-tools print` shows it does; no order is required.
+4. Fixed: RESET zeroes the 12 words once, then writes the `player` offset only when `unit == 0`.
+The three non-findings of the review (capacity through memory, `#[used]` RecordSimEvent, import order) need no change.
+
+Verdict req2 (after the review fixes): `equal` on all 9 recordings; module 8850 bytes.

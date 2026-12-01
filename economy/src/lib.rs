@@ -42,6 +42,15 @@ extern "C" {
     fn n_send_share_map_info(a: i32, b: i32);
 }
 
+#[link(wasm_import_module = "services")]
+extern "C" {
+    #[link_name = "RecordSimEvent"]
+    fn s_record_sim_event(a: i32, b: i32, p: *const i32, n: i32);
+}
+// No slot calls it; it is imported because the manifest entry lists it.
+#[used]
+static RECORD: unsafe extern "C" fn(i32, i32, *const i32, i32) = s_record_sim_event;
+
 #[no_mangle]
 pub static mut g_game: u32 = 0;
 #[no_mangle]
@@ -58,6 +67,7 @@ fn ident(x: u32) -> u32 {
 }
 // A function pointer (the linker then imports the table, as ABI 2.3 and the manifest entry require; the
 // element entry it adds at table_base is harmless because slots are called by export name). So that the module imports the table as its manifest entry lists.
+#[used]
 static IDENT: fn(u32) -> u32 = ident;
 
 // Set once by Init (before the first tick).
@@ -196,8 +206,7 @@ pub extern "C" fn Init(map: u32, _world: u32, _region: u32, _size: u32) {
 
 #[no_mangle]
 pub extern "C" fn Shutdown() -> u32 {
-    let f = unsafe { read_volatile(&raw const IDENT) };
-    f(region())
+    region()
 }
 
 // Common refusal checks and account lookup. Returns the account address, or None for a refusal.
@@ -251,14 +260,10 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     };
     match kind {
         0 => {
-            if unit != 0 {
-                for i in 0..12 {
-                    wr32(a + 4 * i, 0);
-                }
-            } else {
-                for i in 0..12 {
-                    wr32(a + 4 * i, 0);
-                }
+            for i in 0..12 {
+                wr32(a + 4 * i, 0);
+            }
+            if unit == 0 {
                 let idx = unsafe { *((player_addr(player) + P_INDEX) as *const u8) } as u32;
                 let off = game().wrapping_sub(base()).wrapping_add(P_BASE).wrapping_add(P_SIZE * idx);
                 wr32(a + 48, off);
@@ -389,8 +394,10 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
 
     // sums: [energy, metal] x make, use, paid, stall
     let mut sum = [[0f32; 4]; 2];
-    let mut ce = 0f32;
-    let mut cm = 0f32;
+    wf(p + P_ENERGY_CAP, 0.0);
+    wf(p + P_METAL_CAP, 0.0);
+    let mut cap_e = 0f32;
+    let mut cap_m = 0f32;
 
     while (u as u32) <= last {
         let mut ui = [0i32; 15];
@@ -446,8 +453,10 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
             if bl == 0.0 || bl.is_nan() {
                 wf(a + L_MAKE, income(rf(a + L_MAKE), tf(0) as f64, h));
                 wf(a + METAL + L_MAKE, income(rf(a + METAL + L_MAKE), tf(2) as f64, h));
-                cm += tf(9);
-                ce += tf(8);
+                cap_m += tf(9);
+                cap_e += tf(8);
+                wf(p + P_METAL_CAP, cap_m);
+                wf(p + P_ENERGY_CAP, cap_e);
             }
 
             if !(pinfo[0] != 0 && pinfo[1] == 3) {
@@ -496,6 +505,8 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
             sum[r][k] += rf(b + 4 * k as u32);
         }
     }
+    let mut ce = cap_e;
+    let mut cm = cap_m;
     if pinfo[8] != 0 {
         ce += rf(p + P_E_BONUS);
         cm += rf(p + P_M_BONUS);
