@@ -120,3 +120,4 @@
 - Review 4 (nit, `names()`): kept. The import and table must exist (ABI 9.1) and nothing in the spec calls `GetNameSlot`, so some reference is needed. The one volatile read in `CreatePlayerAI` is the cost. `build.sh` now checks the result so a dropped import fails the build instead of the gate.
 - Review 5 (nit, `work`/`work_end`): fixed, a `Work` value carries the pointer and the room; `end(used)` clamps to the room, so the two values cannot differ.
 - Local replay of all five recordings: 0 mismatches (module 26107 bytes). `wasm_modules.py check-module` is not in this machine (no `uv`, no tools file); I used `wasm-tools validate` only.
+- Verdict: req1 `equal` on all five recordings and every scenario, digest and view equal (module 26107 bytes, kit interfaces-v124).
