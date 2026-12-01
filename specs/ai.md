@@ -19,7 +19,6 @@ their native default, and the module does not export them.
 | Slot | When the engine calls it |
 | --- | --- |
 | `Apply` | once for each event in ai's inbox, in the order the events were published; the inbox is delivered before each of the two runs and at each phase boundary |
-| `DumpPlayerAI` | from the console's AI dump command, for one player and an open file, outside the tick |
 | `CreatePlayerAI` | at match set-up, for each player slot in use unless its player is both active and of type 3 |
 | `DestroyPlayerAI` | when a match shuts down, for a player that has a `SquadManager` |
 | `UpdatePlayerAI` | once each tick for each player whose head update reports it in use, in the players phase, right after the line of sight and factory indexes are refreshed |
@@ -29,6 +28,7 @@ their native default, and the module does not export them.
 | `UpdateSquads` | once each tick for each player whose head update reports it in use, in the players phase, before the line of sight and factory indexes are refreshed |
 | `CreateSquadManager` | at match set-up, for each player slot in use unless its player is both active and of type 3 |
 | `FreeSquadManager` | when a match shuts down, for a player that has a `SquadManager` |
+| `DumpPlayerAI` | an engine slot: the console's AI dump command, for one player and an open file, outside the tick |
 | `ResetAIPlayers` | an engine slot: the profile reload an `AI_RELOAD_PROFILES` event asks for |
 | `ParseDownloadableAiWeightScripts` | an engine slot: `LoadProfiles`, for each active computer player |
 | `ReparseAiWeightScriptsIfLimitNotSticky` | an engine slot: `LoadProfiles`, for each active computer player |
@@ -44,24 +44,25 @@ The kit's manifest (`wasm/modules.json`) has the module's entry, and a module mu
 In full:
 
 - `name` and `interface`: `ai`.
-- `exports`, in this order (the header's, without the engine slots): `Apply`, `DumpPlayerAI`, `CreatePlayerAI`,
+- `exports`, in this order (the header's, without the engine slots): `Apply`, `CreatePlayerAI`,
   `DestroyPlayerAI`, `UpdatePlayerAI`, `RebuildFeatureCells`, `CreateSquads`, `FreeSquads`, `UpdateSquads`,
   `CreateSquadManager`, `FreeSquadManager`.
-- `engine`: `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and
-  `LoadProfiles` (the load class), and `WriteState` (a dump query the harness calls).
+- `engine`: `DumpPlayerAI` (a dump query: it writes its report to a file, which no import gives a module),
+  `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and
+  `LoadProfiles` (the load class), and `WriteState` (a dump query the harness calls). The engine keeps the native
+  default of each, and a module does not export any of them.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
 - `majors`: `ai` 6, `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9,
   `services` 4.
 - `publishes`: `{"96": 16, "97": 24, "98": 12, "240": 44, "241": 16, "243": 12, "245": 16, "246": 16}`, the
   targeting intents SET_UNIT, SET_POS and CLEAR, and the effects ADD_ORDER, QUEUE_BUILD, STOP, ACTIVATE and
   SET_STATES (below, "Effects and intents").
-- `data_base` 294912, `table_base` 144.
+- `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 59800 (ABI 2, 11.3 and 16).
 - Slot kinds:
 
 | Slot | Kinds |
 | --- | --- |
 | `Apply` | `[linear, int] -> int` |
-| `DumpPlayerAI` | `[int, handle] -> void` |
 | `CreatePlayerAI`, `DestroyPlayerAI`, `UpdatePlayerAI`, `RebuildFeatureCells`, `UpdateSquads` | `[int] -> void` |
 | `CreateSquads`, `FreeSquads`, `CreateSquadManager`, `FreeSquadManager` | `[block] -> void` |
 
@@ -71,7 +72,7 @@ In full:
 | --- | --- | --- |
 | `orders.GetOrderType` | `[int, block, block, linear] -> int` | the order kind a squad sends its units |
 | `mission.GetGameType` | `[] -> int` | the build rating in a campaign match |
-| `mission.GetNameSlot` | `[int] -> linear` | the dump's terrain and profile names |
+| `mission.GetNameSlot` | `[int] -> linear` | none of the module's slots calls it; the manifest lists it, so the module imports it |
 | `mission.GetMissionParams` | `[linear] -> void` | the metal of a cell, for placement |
 | `los_radar.GetMapCell` | `[int, int] -> block` | the feature cells |
 | `los_radar.IsPointVisible` | `[block, linear] -> int` | a probe position |
@@ -90,15 +91,16 @@ In full:
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the build-queue sound event |
 | `services.Emit` | `[linear, int] -> void` | each effect and targeting intent |
 
-A recording carries the scheduler's own names for some of these calls: `services.SchedPublish` is `services.Emit`
-(the `10` a publish line gives is the module's own outbox), `services.ScheduleTargetingTargetUnit` is
+A recording shows a publish (`services.Emit`) as a line with the effect's fields in parentheses and its size in
+bytes, and carries the scheduler's own names for some of the other calls: `services.ScheduleTargetingTargetUnit` is
 `targeting.GetWeaponTargetUnit`, `services.ScheduleTargetingFind` is `targeting.FindWeaponTarget`,
 `services.ScheduleMapCanBuildAt` is `map.CanBuildAt` and `services.ScheduleMapCanPlaceUnitFootprint` is
 `map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
 
-- Fuel: the metering rule is version 1 (ABI section 11). The kit's manifest entry is `blocked`, so it has neither
-  `fuel_budget` nor `size_budget`, and the gate judges the module on its recordings alone, with no fuel or size
-  budget (section 8).
+- Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
+  The budget is 45100000 units per tick for all of the module's slot calls together (ABI section 11.3, which also
+  gives the load window, and the appendix in section 16). The entry is not `blocked`: the game loads the module,
+  so the gate judges it in the game's scenarios as well as on its recordings.
 
 ### Arguments outside the block
 
@@ -109,7 +111,6 @@ A recording carries the scheduler's own names for some of these calls: `services
   four-byte fields but for WEIGHT's and LIMIT's `types[16]`, a 64-byte array of 16 words.
 - **The effects** (the module's outbox): the same header followed by the payload of the kind, as section 4,
   "Effects", gives each one. The effect kinds and their sizes are the manifest's `publishes`.
-- **The file** (`DumpPlayerAI`): a `handle`, an object of the engine the slot only writes text to.
 - **The `StateWriter`** (`WriteState`): the engine's record writer; the slot calls it with `Begin`, `Int`,
   `Bytes` and `Handle`, whose names and field order `docs/trace-format.md`, section 8.30, fixes.
 - **The `Player`** (`CreateSquads`, `FreeSquads`, `CreateSquadManager`, `FreeSquadManager`) is a block offset to
@@ -297,24 +298,10 @@ past the last type change nothing.
 
 ### `DumpPlayerAI(player, file)`
 
-Writes a report of one player's AI to the file, each line terminated by `\r\n`:
-
-1. `gametime: '`*h*`:`*m*`:`*s*`'`, where *h* is `Game.ticks` divided by 108000, *m* the rest divided by 1800,
-   and *s* the rest after that divided by 30, each written as two digits; a tick count is unsigned.
-2. `player:   '`*name*`' num: `*player*, with the player's `name`.
-3. `controller: `*kind*, `HUMAN` for type 1, `AI` for type 2 and `INVALID` for any other.
-4. `terrain:    '`*terrain*`'`, the mission's name slot 1 (`mission.GetNameSlot`).
-5. `profile:    '`*profile*`'`, the mission's name slot 7.
-6. `difficulty: '`*difficulty*`'`, `EASY`, `MEDIUM` or `HARD` for `Game.difficulty` 0, 1 or 2.
-7. A line of 48 `=`.
-8. `<limit> - <base:baseML:baseEL> : <end result - before economy-based tweaks> - <unit name>`.
-9. For each unit type 1 to `unitDefCount` − 1: the `values` entry, right-aligned in four columns, or `n/a `
-   when it is negative; then ` - `, the `vec_65.a`, `vec_65.b` and `vec_65.c` entries each right-aligned in
-   three columns and joined by ` : `; then ` = `, the `vec_ad` entry right-aligned in three columns; then
-   ` - '`, the definition's `unitname`, two tabs, `:`, the definition's `name`, and `'`.
-The slot reads the state above and the mission's names, and writes nothing in the block. No recording covers
-it, and no import writes to a file (section 8): a module built to this manifest cannot produce the text, so it
-leaves the file as it is.
+An engine slot, from the console's AI dump command: the engine keeps its native default, which writes the
+player's report to the open file. The module does not export it and no import gives it a file to write, so
+nothing in this spec describes the report. The `DumpPlayerAI` calls of `ai-react.txt` are the engine's own: the
+replay runs the entry's engine slots natively (`docs/replay-format.md`, "Against the WASM module").
 
 ### `ResetAIPlayers()`
 
@@ -459,8 +446,10 @@ bit 8) is set, when `flags1` bit 24 is set, or when `windgenerator` is not 0 and
 
 ### `DestroyPlayerAI(player)`
 
-`SimGlobals.g_playerAI[player]`'s record is freed with `SimFree` and the entry becomes null. A null entry is
-left alone.
+For the player's `PlayerAI` record, the storage of each of its nine vectors is freed first, one `SimFree` each
+(its begin offset, null for an empty vector), in the order `locked`, `values`, `vec_bd`, `vec_ad`, `weights`,
+`vec_8d`, `counts`, `vec_65`, `cells`; then the record is freed with `SimFree` and the entry
+`SimGlobals.g_playerAI[player]` becomes null. A null entry is left alone.
 
 ### `UpdatePlayerAI(player)`
 
@@ -573,15 +562,19 @@ The draw (`RandomInt(5)`) happens before the ACTIVATE and only on that path.
 `centre` (the base position), a `Vec3` of 16.16 coordinates. Two passes over the squad's `items`:
 
 1. Build units. A unit with `count` not 0, whose definition is not a `capture` unit, or is one while
-   `PlayerAI.builders` is below 5 and `Game.ticks` is at least the manager's `nextAction` (unsigned), and with
-   no order whose `Order.flags_42` bit 8 is set (a unit with `Unit.list` null passes): the build choice
-   gives a type; when it is not 0, the build position search (below) gives a position for it, and, for a
-   `capture` unit, *base*'s y becomes that position's y, and the position is rejected when the length of the
-   vector from *base* to it is above `((Game.mapWidth + Game.mapHeight) / 3) << 16` (a 16.16 length, compared
-   with a 16.16 bound, not with a whole number of map units); when the position is accepted, publish
+   `PlayerAI.builders` is below 5 and `Game.ticks` is at least the manager's `nextAction` (unsigned), and whose
+   first order (the one `Unit.list` points to; later orders are not looked at) has the bit of value 8 of
+   `Order.flags_42` clear (a unit with `Unit.list` null passes): the build choice
+   gives a type; when it is not 0, the build position search (below) runs for the unit, with the unit's own
+   position (`Unit.pos`, all three coordinates) as its start position, and gives a result and, on success, a
+   position, whose x and z are the search's and whose y is 0 (a position is made afresh for each unit, and a
+   search that fails leaves it (0, 0, 0)); for a `capture` unit, *base*'s y becomes that position's y whether or
+   not the search succeeded, and the position is rejected when the length of the vector from *base* to it is
+   above `((Game.mapWidth + Game.mapHeight) / 3) << 16` (a 16.16 length, compared with a 16.16 bound, not with a
+   whole number of map units); when the position is accepted, publish
    ADD_ORDER with `GetOrderType(14, unit, null, pos)`, queue 0, the position, and `params` the type and 1.
-2. Movement. A unit with no orders or whose first order has `Order.flags_42` bit 0x4000 set, and that is not a
-   `capture` unit, or is one while `builders` is 5 or more:
+2. Movement. A unit with no orders or whose first order has the bit of value 0x4000 of `Order.flags_42` set,
+   and that is not a `capture` unit, or is one while `builders` is 5 or more:
    - a `capture` unit: *base*'s y becomes the unit's y, *d* is the vector from the unit to *base*, and the
      target becomes *base* plus *d* (so twice *base* minus the unit's position), except that when *d*'s length
      is above 0x2800000 the target is *base* plus a direction of length 0x2800000 at a fresh
@@ -602,11 +595,12 @@ and the two extra arguments 0.
 **`AssaultTimer`.** `next` becomes `Game.ticks` + 300. The squads are rebalanced first (below). Then, when the
 squad has units:
 
-- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`: when the
-  average position of the squad of timer 5, else of timer 1, else of timer 4 (the first that gives one) gives a position, `attacking` becomes 0 and the
-  squad's units of the player's range are given orders there with mode 2, queue 0, `params` 160 and 0, and the
-  timer ends;
-- otherwise `attacking` becomes 1, the squad's average position gives a position, the nearest enemy gives
+- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`, and the average
+  position of the squad of timer 5, else of timer 1, else of timer 4 (the first that gives one) gives a position:
+  `attacking` becomes 0 and the squad's units of the player's range are given orders there with mode 2, queue 0,
+  `params` 160 and 0, and the timer ends;
+- in every other case, including that condition with none of the three squads giving a position, `attacking`
+  becomes 1, the squad's average position gives a position, the nearest enemy gives
   one, and, when it does, the squad's units of the player's range are given orders against it: mode 3, queue
   0, the target, no position, `params` 0 and 0.
 
@@ -639,9 +633,10 @@ A unit moves between squads as the squad move does (`Apply`'s SET_SQUAD steps).
   keeping y; the first destination is sent with mode 2 and the others with mode 9 (queue 0 for the first,
   1 for the rest), no target and `params` 0, over the same range walk;
 - otherwise (5 units or more) a destination is chosen: `dest.y` is 0; when `RandomInt(2)` is not 0, x is
-  `RandomInt(baseX) << 16` and z is 0 or `(baseY − 1) << 16` by `RandomInt(2)`; otherwise x is 0 or
-  `(baseX − 1) << 16` by `RandomInt(2)` and z is `RandomInt(baseY) << 16`. The squad's units of the player's
-  range are given orders there with mode 9, queue 0, no target, `params` 0.
+  `RandomInt(baseX) << 16` and z is `(baseY − 1) << 16` when `RandomInt(2)` is 0 and 0 when it is not;
+  otherwise x is `(baseX − 1) << 16` when `RandomInt(2)` is 0 and 0 when it is not, and z is
+  `RandomInt(baseY) << 16`. The squad's units of the player's range are given orders there with mode 9, queue 0,
+  no target, `params` 0.
 
 **`SpatialTimer`.** `next` becomes `Game.ticks` + `RandomInt(150)` + 30. When the squad is empty the timer
 ends. Otherwise:
@@ -711,10 +706,11 @@ is not below the type's AI limit. Otherwise:
 The type's AI limit is 1 (unlimited) when its `values` entry is −1, and otherwise `counts` compared as below
 the `values` entry.
 
-**The build position search.** Given a player, a start position and a unit type, and returning a cell: let *r*
-be `PlayerAI.searchRadius` and *maximum* the larger of `Game.baseX` and `Game.baseY`; when *r* is below
+**The build position search.** Given a player, a start position (all three of its coordinates) and a unit type,
+and returning a cell: let *r* be `PlayerAI.searchRadius` and *maximum* the larger of `Game.baseX` and `Game.baseY`; when *r* is below
 *maximum*, *r* grows by 160 and is stored. The position to search from is the start moved toward
-`PlayerAI.centre` by at most `r << 16` (section 5). The mission's `surfaceMetal` is read with
+`PlayerAI.centre` by at most `r << 16` (section 5, "A position moved toward another": the centre itself when it is
+no farther than the limit). The mission's `surfaceMetal` is read with
 `mission.GetMissionParams` here:
 
 - when the type extracts metal and `surfaceMetal` is below `RandomInt(255)`, the cell is found near the
@@ -776,8 +772,7 @@ tables above name.
   allocation ends the game (ABI 13), so no call tests for a null one. `services.SimFree` has no result.
 - `services.RandomInt` gives each draw whose use section 5 lists.
 - `economy.GetEnergyUse` gives the energy figure whose sign and value section 4 reads.
-- `mission.GetGameType` counts only when it is 1. `mission.GetNameSlot` gives a string or null, which reads as
-  an empty name; `mission.GetMissionParams` only writes the record.
+- `mission.GetGameType` counts only when it is 1. `mission.GetMissionParams` only writes the record.
 - `los_radar.GetMapCell` gives the row read. `los_radar.IsPointVisible` gives the visibility, and
   `los_radar.GetSeenUnitsInRadius` the count of units it wrote.
 - `weapons.FindTargetableProjectile` and `targeting.GetWeaponTargetUnit` answer null for none, and
@@ -853,7 +848,13 @@ handlers, and its targeting intents through targeting's. The state it writes is 
   storage. `Clear` destroys the elements and keeps the storage.
 - **Allocations.** Every allocation's size is exactly the element size times the count, or the record's size
   (269 for `PlayerAI`, 61 for `SquadManager`, 32 for a `Squad`, 20, 24, 40 or 60 for a timer, 320 for the ten
-  squads). `SimAlloc` returns zeroed memory, so a field a call does not write is 0.
+  squads). `SimAlloc` returns zeroed memory, so a field a call does not write is 0. These are the only
+  allocations: a work area for a call (a list of cells, of units or of seen units) is made in the module's own
+  memory, never with `SimAlloc`, which a recording would show.
+- **Sizes of the work areas.** The lists of one call (feature cells, seen units, the units an assault rebalance
+  moves) have no bound in the behaviour. The recordings reach at most 4 feature cells and 80 seen units, so no
+  recording shows a list far larger than that. A module holds these lists in its own memory, inside its window
+  (ABI 2.2), and what it does with a list its window cannot hold is not defined by this spec.
 - **Addresses.** A unit, player, squad or manager is stored in a `Ref` as its block offset: its address minus
   the data word `g_blockBase`. Offset 0 is null, and a null pointer is stored as offset 0. A loaded offset is
   the address the block base gives it.
@@ -969,7 +970,7 @@ back as 279 entries.
 **A player that is not a computer player**, `console-sight.txt`, call at tick 0 of `UpdateSquads`
 (`a player 0`): `Player#0` is not active as a computer player, so the manager's `countdown` is not decremented,
 no timer runs, and the cursor pass without force gives `i services.ScheduleTargetingTargetUnit Unit#1 0 = null`, then
-`i services.ScheduleTargetingFind Unit#1 0 1 = null`, then `i services.SchedPublish 10 12` (one CLEAR); the
+`i services.ScheduleTargetingFind Unit#1 0 1 = null`, then a publish of 12 bytes (`services.Emit`, one CLEAR); the
 cursor becomes `Unit#9`. No draw is made.
 
 **One tick of a computer player**, `console-sight.txt`, call at tick 0 of `UpdateSquads` (`a player 1`): the
@@ -978,7 +979,7 @@ countdown goes from 30 to 29, all nine timers are due (`next` 0 at tick 0) and e
 `AssaultTimer#4.next` 300, `EscortTimer#4.next` 150, `SquadScoutTimer#2.next` 653 and `SpatialTimer#2.next` 43.
 The two draws are `RandomInt 900 = 623` and `RandomInt 150 = 13`, so 653 = 0 + 623 + 30 and 43 = 0 + 13 + 30;
 `PlainTimer#2` writes nothing: its run does nothing. The cursor pass with force then gives two CLEARs, one for
-`Unit#251` slot 0 and one for slot 2, each `i services.SchedPublish 10 12`, and the cursor becomes `Unit#259`.
+`Unit#251` slot 0 and one for slot 2, each a publish of 12 bytes, and the cursor becomes `Unit#259`.
 
 **An empty squad's probe**, `skirmish2.txt`, call at tick 254 of `UpdateSquads` (`a player 1`): the spatial
 timer is due, `RandomInt 150 = 142` gives `SpatialTimer#2.next` 254 + 142 + 30 = 426, and because squad 9 has
@@ -998,7 +999,7 @@ and its build pass rates the build options with `RandomInt 8 = 6`, `RandomInt 10
 four draws are `RandomInt 320 = 114`, `RandomInt 65536 = 18192`, `RandomInt 9 = 1` and `RandomInt 3 = 0` (a
 range of `searchRadius` 320); `services.ScheduleMapCanPlaceUnitFootprint UnitDef#112 0 (10,9) 1 = 1` accepts
 the cell, `orders.GetOrderType 14 Unit#1 null (13107200,0,12058624) = 25` gives the kind, one ADD_ORDER is
-published (`i services.SchedPublish 10 44`) and `searchRadius` becomes 0.
+published (a publish of 44 bytes) and `searchRadius` becomes 0.
 
 **The weighted centre**, `skirmish2.txt`, call at tick 270 of `UpdatePlayerAI` (`a player 0`): the unit tables
 are refilled and `lastTick` becomes 270, and `RandomInt 30 = 22` is not 0, so the base weights are not
@@ -1019,7 +1020,7 @@ takes six calls, and
 **A squad assignment**, `skirmish2.txt`, call at tick 269 of `UpdateSquads` (`a player 0`): the countdown falls
 to 0, so it becomes 30 and the assignment pass runs. `Unit#2` is a selectable structure that is not armed and is in
 no squad, so it gets `Player#0.groups[1].items [1/1] Unit#2`, `Unit#2.group` becomes 1, and its SET_STATES
-(`i services.SchedPublish 10 16`) is published.
+(a publish of 16 bytes) is published.
 
 **One event**, `console-sight.txt`, call at tick 0 of `Apply` (`a event.kind 226`, `a event.unit Unit#1`,
 `a event.squad 0`, `a size 12`): `Unit#1` leaves no squad and joins squad 0; `SimAlloc 4` allocates the squad's
@@ -1032,24 +1033,22 @@ non-zero metal and bit 0x200 of `flags16` set, `(33,19)`, `(188,29)`, `(9,52)` a
 key. The vector grows to one, two and four entries: `SimAlloc 8`, `SimAlloc 16` and `SimAlloc 32`, each
 freeing the one before.
 
-**Not in any recording:** `DumpPlayerAI`, `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
-`ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; the `FreeSquads`,
-`FreeSquadManager` and `DestroyPlayerAI` calls (their scenarios never shut down inside the recording window);
-REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`; the build-queue sound event
-(`services.RecordSimEvent`); a `SquadScoutTimer` with five or more
-units and one with no enemy; an `EscortTimer` with both squads non-empty; an `AssaultTimer` that sends its
-squad; and a `SpatialTimer` that turns its probe, sees it and sends orders. Only the scenario traces check
+**Not in any recording:** `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
+`ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`;
+a `SquadScoutTimer` with five or more
+units and one with no enemy; a build position search from a unit that is not at the player's base (every recorded
+builder is the commander, standing at it); an `EscortTimer` with both squads non-empty; an `AssaultTimer` that
+sends its squad; and a `SpatialTimer` that turns its probe, sees it and sends orders. Only the scenario traces check
 these.
 
 ## 8. Kit version
 
-Kit `interfaces-v85` and `reference-traces-v58`, the versions the gate judges against. Interface `ai` 6.1. The
+Kit `interfaces-v123` and `reference-traces-v68`, the versions the gate judges against. Interface `ai` 6.1. The
 imports are against `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9 and
 `services` 4.
 
-The kit's manifest entry is `blocked`, so it has no `fuel_budget` and no `size_budget`, and the host runs the native default for
-every slot of it. The gate judges a module of the entry on its recordings, with no fuel or size budget
-(`docs/module-abi.md`, sections 4.2 and 15). Two gaps are left, and the spec works around each:
+The kit's manifest entry is not `blocked`: it has a `fuel_budget` and a `size_budget` (section 2), and the game loads
+the module. `DumpPlayerAI` is an engine slot of the entry, and the module does not export it. One gap is left, and
+the spec works around it:
 
-- `DumpPlayerAI` has no import that writes a file, so a module cannot produce its report;
 - `AI_RELOAD_PROFILES` has no way to call `LoadProfiles`, so a module cannot reload the profile files.
