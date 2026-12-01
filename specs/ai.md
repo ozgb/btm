@@ -560,8 +560,9 @@ The draw (`RandomInt(5)`) happens before the ACTIVATE and only on that path.
 `centre` (the base position), a `Vec3` of 16.16 coordinates. Two passes over the squad's `items`:
 
 1. Build units. A unit with `count` not 0, whose definition is not a `capture` unit, or is one while
-   `PlayerAI.builders` is below 5 and `Game.ticks` is at least the manager's `nextAction` (unsigned), and with
-   no order whose `Order.flags_42` bit 8 is set (a unit with `Unit.list` null passes): the build choice
+   `PlayerAI.builders` is below 5 and `Game.ticks` is at least the manager's `nextAction` (unsigned), and whose
+   first order (the one `Unit.list` points to; later orders are not looked at) has the bit of value 8 of
+   `Order.flags_42` clear (a unit with `Unit.list` null passes): the build choice
    gives a type; when it is not 0, the build position search (below) runs for the unit, with the unit's own
    position (`Unit.pos`, all three coordinates) as its start position, and gives a result and, on success, a
    position, whose x and z are the search's and whose y is 0 (a position is made afresh for each unit, and a
@@ -570,8 +571,8 @@ The draw (`RandomInt(5)`) happens before the ACTIVATE and only on that path.
    above `((Game.mapWidth + Game.mapHeight) / 3) << 16` (a 16.16 length, compared with a 16.16 bound, not with a
    whole number of map units); when the position is accepted, publish
    ADD_ORDER with `GetOrderType(14, unit, null, pos)`, queue 0, the position, and `params` the type and 1.
-2. Movement. A unit with no orders or whose first order has `Order.flags_42` bit 0x4000 set, and that is not a
-   `capture` unit, or is one while `builders` is 5 or more:
+2. Movement. A unit with no orders or whose first order has the bit of value 0x4000 of `Order.flags_42` set,
+   and that is not a `capture` unit, or is one while `builders` is 5 or more:
    - a `capture` unit: *base*'s y becomes the unit's y, *d* is the vector from the unit to *base*, and the
      target becomes *base* plus *d* (so twice *base* minus the unit's position), except that when *d*'s length
      is above 0x2800000 the target is *base* plus a direction of length 0x2800000 at a fresh
