@@ -465,7 +465,7 @@ function doImport(rec, args, argText, resultFn) {
     mismatch(cur.call, `import ${rec}: args "${argText}", recorded "${argPart}"`);
   }
   nImports++;
-  if (process.env.TRACE && cur.call.tick == process.env.TRACE) console.log("   ", rec, argText);
+  if (process.env.TRACE && cur.call.ticks == process.env.TRACE) console.log("   ", rec, argText);
   // apply o lines
   for (const o of it.outs) {
     const mm = /^o (\S+) (.*)$/.exec(o);
@@ -610,15 +610,20 @@ function parseCall(call) {
   return items;
 }
 
+const ENGINE_SLOTS = new Set(['DumpPlayerAI', 'ResetAIPlayers', 'ParseDownloadableAiWeightScripts', 'ReparseAiWeightScriptsIfLimitNotSticky', 'WriteState', 'LoadProfiles']);
+
 function runCall(call) {
-  if (typeof ex[call.slot] !== "function") return; // an engine slot: the replay runs it natively
+  if (typeof ex[call.slot] !== "function") {
+    if (ENGINE_SLOTS.has(call.slot)) return; // an engine slot: the replay runs it natively
+    mismatch(call, 'the module does not export ' + call.slot);
+    return;
+  }
   dv = new DataView(memory.buffer);
   const items = parseCall(call);
   cur = { call, items, ipos: 0, lastFreeText: () => '?' };
+  seenLast = null;
   const args = {};
   // 1. state
-  const VARB = !!process.env.VARB;
-  const pre = VARB ? u8().slice(BLOCK, brk) : null;
   if (call.ticks !== '-') wr(gameAddr + gOff('ticks'), parseInt(call.ticks), 4);
   for (const it of items) {
     if (it.t === 'r') {
@@ -629,7 +634,6 @@ function runCall(call) {
       args[m[1]] = m[2];
     }
   }
-  const post = VARB ? u8().slice(BLOCK, brk) : null;
   setWord('g_game', gameAddr);
   setWord('g_simGlobals', simAddr);
   setWord('g_blockBase', BLOCK);
@@ -663,11 +667,6 @@ function runCall(call) {
   }
   { const used = 1000000000n - ex.__fuel_get(); if (used > maxFuel) maxFuel = used; }
   dv = new DataView(memory.buffer);
-  if (VARB) {
-    const m = u8();
-    const n = Math.min(pre.length, post.length);
-    for (let i = 0; i < n; i++) if (m[BLOCK + i] === post[i] && post[i] !== pre[i]) m[BLOCK + i] = pre[i];
-  }
   // 3. imports all consumed?
   for (let i = cur.ipos; i < items.length; i++) {
     if (items[i].t === 'i') { mismatch(call, 'recorded import not made: ' + items[i].text.slice(0, 100)); break; }
@@ -714,7 +713,7 @@ function checkWrite(call, target, val) {
       let a = base + f.offset + (m[3] ? 4 * +m[3] : 0);
       const actual = val.startsWith('Player') || val.startsWith('PlayerAI') ? nameOfAddr(adr(rd[4](a))) : String(f.size === 1 ? rd[1](a) : f.size === 2 ? rd[2](a) : rds[4](a));
       if (/^(\w+)#/.test(val) && !bound.has(val) && !/^(Player|Unit|UnitDef)#/.test(val)) { bind(val, adr(rd[4](a))); return; }
-      if (actual !== val) { mismatch(call, `${target}: ${actual}, recorded ${val}`); applyLine(target, val); }
+      if (actual !== val && !(val === "null" && actual === "0")) { mismatch(call, `${target}: ${actual}, recorded ${val}`); applyLine(target, val); }
       return;
     }
     m = /^(\w+)#(\d+)(?:\.(\w+))?((?:\[\d+\])?)(?:\.(\w+))?$/.exec(target);

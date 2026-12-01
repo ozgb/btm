@@ -33,6 +33,17 @@
 - Verdicts: req1 `differs`, `ai/ai-react` call 360 `UpdateSquads`, `rng.seed` (the module stopped drawing after the fourth `RandomInt(5)`); req2 `equal` on all five recordings and all 45 scenarios, digest and view equal (module 26053 bytes, kit interfaces-v124).
 - Unclear: the spec's "bit of value 8" differs from the earlier "bit 8" reading (0x100); the recording settles it as 0x8. `ui-dialogs` shows 2 mismatches in my local replayer but the gate says `equal`.
 
+### Session on the third review (spec-ai-1423 at c271d8c)
+- Merged `spec-ai-1423` again (destroy order, assault fall-through and scout destination now stated in the spec; the "not in any recording" list is corrected there).
+- Review 1 (risk, caps): fixed. `feature_search`, the squad rebalance and `seen_rating` take a work buffer from `work()`: the static `BUF` when the request fits, else block memory from `SimAlloc`, freed with `SimFree` afterwards. No cell, unit or squad member is dropped any more, and the second `GetSeenUnitsInRadius` call passes `count`. No recording reaches the `SimAlloc` path; the earlier "Kept: caps" answers are withdrawn.
+- Review 2: fixed, `O_NEXT` removed.
+- Review 3: fixed, `UpdateSquads` is defined before `CreateSquadManager`, so the export order is the manifest's.
+- Review 4: the spec text now states the destroy order (c271d8c); the code was already right and the notes' claim was early. Nothing else to change.
+- Review 5: the spec now states both branches (assault falls through to the attack branch, scout draws 0 means `base - 1`); this note's earlier "ends the timer" in the unclear list is withdrawn.
+- Review 6, local tool only (`tools/replay.js`): a missing export is now a mismatch unless the slot is a known engine slot; `TRACE` tests `ticks`; the `VARB` debug branch is removed; `seenLast` is reset on every call; a recorded `null` equals an unset pointer, so `ui-dialogs` now shows 0 mismatches (the earlier 2 were that representation). Not done: the `Emit` stub still compares only kind and size, so effect payloads no recording checks are verified by reading only.
+- Local replay on all five recordings: 0 mismatches (module 26124 bytes).
+- Unclear: `mission.GetNameSlot` is in the manifest imports though no slot calls it (the spec says so); the module imports it as required.
+
 ### Answers to the second review.md
 1. Fixed: `CreatePlayerAI` and `DestroyPlayerAI` ignore a player outside 0 to 9 (the spec now says slot 10 never gets one).
 2. Fixed: with a null `PlayerAI`, only timers 1, 4, 8, 9 (which read it) are skipped; the others run.
@@ -55,7 +66,7 @@
 - `BlockVector` is described as "a pad byte and three block offsets"; the layout needs 16 bytes, so I read the pad as a word.
 - The build position search never says whose position it starts from; the recordings fit the player's centre.
 - Scout length limit and base height: I took "capture units only".
-- An assault squad at or below its minimum with no other squad to rally to ends the timer (text silent).
+- An assault squad at or below its minimum with no other squad to rally to falls through to the attack branch (the spec now says so).
 - Unit-list refresh sums: product formed in double, each sum rounded to float.
 - A null `PlayerAI` with a live manager in `UpdateSquads` is unspecified; the timers are skipped.
 - Resolved by the spec/kit now: the class word, `RecordSimEvent` in the entry, no budgets judged.
