@@ -256,7 +256,7 @@ static mut UNG: i32 = -2;
 static mut TN: [u8; 64] = [0; 64];
 static mut TK: [u8; 64] = [0; 64];
 static mut TV: [u8; 64] = [0; 64];
-static mut FD: [u8; 400] = [0; 400];
+static mut FD: [u8; 700] = [0; 700];
 
 /// Writes `a` then `b` and a NUL in PATH and returns its address.
 unsafe fn set_path(a: &[u8], b: &[u8]) -> i32 {
@@ -564,18 +564,25 @@ unsafe fn build_named() {
 
 /// The directory entry's name, from the buffer FindFirst or FindNext filled.
 unsafe fn fd_name() -> Option<&'static [u8]> {
-    let attr = rd32(FD.as_ptr() as u32);
-    if attr & 0x10 != 0 {
-        return None;
+    // The record's layout is not documented: take the first run of printable bytes that holds a dot (a file name).
+    let mut i = 0;
+    while i < FD.len() {
+        if FD[i] >= 0x20 && FD[i] < 0x7f {
+            let st = i;
+            let mut dot = false;
+            while i < FD.len() && FD[i] >= 0x20 && FD[i] < 0x7f {
+                dot |= FD[i] == b'.';
+                i += 1;
+            }
+            let n = i - st;
+            if dot && n >= 5 && n <= 60 && (i == FD.len() || FD[i] == 0) {
+                return Some(core::slice::from_raw_parts(FD.as_ptr().add(st), n));
+            }
+        } else {
+            i += 1;
+        }
     }
-    let mut n = 0;
-    while 44 + n < FD.len() && FD[44 + n] != 0 {
-        n += 1;
-    }
-    if n == 0 || n > 60 {
-        return None;
-    }
-    Some(core::slice::from_raw_parts(FD.as_ptr().add(44), n))
+    None
 }
 
 unsafe fn fd_clear() {
