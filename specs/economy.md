@@ -46,8 +46,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `economy`, and the signat
 `signatures.economy` and `signatures.econworld`. The module must have that entry, which is:
 
 - `name` and `interface`: `economy`.
-- `majors`: `economy` 5, `econworld` 5 (the world view's major is its header's, ABI section 4.2) and
-  `network` 2.
+- `majors`: `economy` 5, `econworld` 5 (the world view's major is its header's, ABI section 4.2),
+  `network` 2 and `services` 4.
 - `data_base` 229376 (0x38000) and `table_base` 80: the window is `window` (32768) bytes from
   `data_base`, 0x38000 to 0x3FFFF, and the table range is `table_slots` (32) entries, 80 to 111 (ABI
   sections 2.2 and 2.3). Data, bss and the stack (`stack_size`, 4096 bytes) all lie in the window.
@@ -60,10 +60,12 @@ The kit's manifest (`wasm/modules.json`) has the entry `economy`, and the signat
   of the region `Init` was given).
 - `publishes`: `{"16": 16, "17": 16, "18": 28}`, the effects CLOAK, EXTRACTOR and SHARE with their
   payload sizes in bytes. Every `Emit` of the module passes one of these kinds with exactly that size.
-- `blocked`: the kit's entry is `"blocked": true`, so it has no `fuel_budget` and no `size_budget`,
-  and the kit has no economy `.wasm` (ABI section 4.2). The gate judges a module of it without budgets
-  (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged, and it runs
-  with the largest fuel budget of ABI section 11.3.
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no economy `.wasm` (ABI section 4.2).
+  The entry carries `fuel_budget` 136740 and `size_budget` 11100 (ABI section 11.3): provisional values,
+  measured from a clean-room module the game ran. The game gives a module of the entry those budgets
+  when it loads it, so the module must fit in 11100 bytes. The gate on the recordings judges it without
+  them (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged there, and
+  it runs with the largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.economy`):
 
 | Slot | Kinds |
@@ -105,9 +107,11 @@ to the world view, and follows (adding `g_blockBase`) only to write `Unit.extrac
 | `econworld.CellMetal` | `[int, int] -> int` | the metal under an extractor |
 | `econworld.Emit` | `[linear, int] -> void` | the effects CLOAK, EXTRACTOR and SHARE |
 | `network.SendShareMapInfo` | `[int, int] -> void` | sharing the map |
+| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | none of the module's slots calls it; the manifest lists it, so the module imports it |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`.
+  `__fuel_get`. The budget is 136740 units a tick for all of the module's slot calls together (ABI
+  section 11.3).
 - Hooks: `interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
   `UpdatePlayerEconomy` and `ResourceIncome` on the event kind INCOME; every other slot says "Hooks:
   none". The kit defines no hook in the module ABI and the import list above has none, so the module
@@ -162,8 +166,11 @@ field 4 bytes (a signed 32-bit int unless it says unsigned or float):
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`). The events
-of this spec are economy's own inbox kinds and effect kinds (`EconomyEventKind`, `EconomyEffectKind`).
+None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`); the one
+sim event of this subsystem's code, SIM_EVENT_MESSAGE, is recorded by console commands outside the
+slots. The module imports `services.RecordSimEvent` because the manifest lists it, and never calls it.
+The events of this spec are economy's own inbox kinds and effect kinds (`EconomyEventKind`,
+`EconomyEffectKind`).
 
 ## 3. State
 
@@ -344,6 +351,9 @@ Otherwise:
   product exact. This holds whatever `econworld.UnitInfo` returned (Q11).
 - When *u*.`hasScript` ≠ 0, imports `econworld.Emit` of an EXTRACTOR, after the last `CellMetal`:
   `kind` 17, `player` *u*.`player`, `unit` `unit`, `metal` *W* (sign-extended to 32 bits), size 16.
+  The `Unit.extraction` write is made before this `Emit`, not after: the engine delivers an EXTRACTOR to
+  its subscriber, the scripts, inside the import (`docs/schedule.md`, "Routes", a synchronous route), so
+  the block holds the write when the subscriber runs.
 
 ### `UpdatePlayerEconomy(player)`
 
@@ -409,6 +419,12 @@ A row that matches excludes the rows after it, whether or not its effect happens
 | otherwise, *ui*.`workTime` > *T* (unsigned), *T* the result of `econworld.Tick` | `econworld.Tick` | 0 |
 | otherwise, the cost *c* is not payable | `econworld.Tick` | 0 |
 | otherwise | `econworld.Tick` | 1: *o*.`energy` becomes *o*.`energy` ⊖ *c*, and *a*.`energy.use` adds *c* |
+
+   The payment of the last row (the writes to *o*.`energy` and *a*.`energy.use`) is made before the
+   `Emit`, and a unit's account has had its steps 1 and 2 written before its `Emit` too: the engine
+   delivers a CLOAK to its subscriber, the units, inside the import (`docs/schedule.md`, "Routes", a
+   synchronous route), so the block and the region hold those writes when it runs. The player's own writes, the sums and the settlement, come after the last
+   walk and so after every `Emit` of the call.
 
    *o* is `Game.players[`*ui*`.player]`, the unit's own player, which need not be `player` (Q6). The cost
    *c* is ftol(*ti*.`cloakCostMoving`) when *ui*.`moving` ≠ 0, else ftol(*ti*.`cloakCost`), converted back
@@ -493,7 +509,7 @@ and `metal` +0.0.
 `network.SendShareMapInfo(a, b)` right after the `Allied`, with *a* and *b* those low 8 bits,
 zero-extended. `player` itself is sent its own map when it passes (Q4).
 
-No block or region writes.
+No block or region writes. Its SHARE is queued (`docs/schedule.md`, "Routes"), so no subscriber runs inside the import.
 
 ## 5. Exactness
 
@@ -677,5 +693,9 @@ authority for each:
 
 ## 8. Kit version
 
-Kit `interfaces-v72` and `reference-traces-v57`, the versions the gate judges against. Interface
-`economy` 5.0.
+Kit `interfaces-v124` and `reference-traces-v68`, the versions the gate judges against. Interface
+`economy` 5.0. The imports are against `econworld` 5, `network` 2 and `services` 4.
+
+The kit's manifest entry is `blocked` and carries the provisional `fuel_budget` and `size_budget` of
+section 2. The recordings of `tests/replay/economy/` are those the spec was written against; no
+behaviour of this spec changed with the pin.
