@@ -1189,16 +1189,8 @@ fn run_build(pl: u32, a: u32, t: u32) {
 }
 
 fn order_flagged(u: u32) -> bool {
-    let mut o = ad(ru32(u + U_LIST));
-    let mut guard = 0;
-    while o != 0 && guard < 4096 {
-        if ru32(o + O_FLAGS42) & 0x100 != 0 {
-            return true;
-        }
-        o = ad(ru32(o + O_NEXT));
-        guard += 1;
-    }
-    false
+    let o = ad(ru32(u + U_LIST));
+    o != 0 && ru32(o + O_FLAGS42) & 0x8 != 0
 }
 
 fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
