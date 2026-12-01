@@ -87,3 +87,31 @@ Verdicts, in order (sound scope):
 Scenarios waiting on other specs (not touched): commander-respawn (`sound` frame 197 line 9), mission-build-unit (frame 90 line 32),
 mission-capture, mission-defeat-passes-x, mission-passes-x, mission-passes-z, mission-radius, ui-dialogs. Only the first two
 appeared as verdict lines; the others are hidden behind the first difference.
+
+## Sixth session (the code review, /srv/inbox/review.md)
+
+1. Fixed: a sound file name now stops at its first `.` before `.WAV` is appended (the extension is replaced, spec 4.9); the
+   20-byte cap is the size of the cached name (names are cut at 19 when read) and stays.
+2. Fixed: a repeated `sound=` (allsound.tdf) and a repeated `soundcategory` (.fbi) now take the last value. Names that differ
+   only in case are treated as the same name (last wins); the exact "first of the sorted spellings" rule is not modelled, as no
+   stored file repeats a field in two cases.
+3. Not changed, answered: spec 4.8 states that no stored data says how a module tells a menus run from a scenario run, and the
+   frame input is identical for frames 1 to 3. The seed test is the only discriminator the recordings offer and fits the one
+   stored menus run; I do not invent a rule beyond it. Open as SPEC-QUESTIONS.md question 2.
+4. Fixed: `Load` also resets the unit-definition caches and ranks, the pending input, the build scan and the click adds.
+   (The camera state is cleared by `CAM_DONE = false`; the selection and groups are rebuilt from the view.)
+5. Fixed: `MAX_PENDING` 24 -> 96.
+6. Fixed: "no previous frame" is now a flag (`SCAN_SEEN`), not tick 0.
+7. Fixed: an entry whose string did not fit the pool is not added (it no longer becomes an empty name). The pool size is unchanged;
+   a larger `allsound.tdf` than the stored ones would still lose its last entries.
+8. Not changed: the per-definition directory walk is cached per definition (category and builder flag), so each definition is
+   walked once; the recorded runs stay far from the fuel budget. A name cache would cost window space the layout lacks.
+9. Fixed: `DEFCAT` and `DEFINFO` have `UD_MAX + 1` slots, so index 1024 is cached. Definitions past 1024 are ignored (unrecorded).
+10. Not changed: `KEEP` exists only to keep the manifest's imports (the module must list them exactly); noted before. `selection_builds`
+    and `sound_at` use the recorded view constant; they coincide with the `view` argument in every recorded run.
+
+Verdicts of this session are listed below.
+
+Verdicts: req1 `all`, the fixed module: `differs`, sound scope first difference `commander-respawn` frame 197, tick 194, line 9
+(the known wait on another spec; the same as the fifth session's req1). The verdict names only the first difference, so the other
+scenarios are not listed. The local replay is line-for-line identical before and after the fixes (84 scenarios match in both).

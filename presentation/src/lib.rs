@@ -523,6 +523,9 @@ unsafe fn add_entry(logical: Option<&[u8]>, file: &[u8]) {
         None => 0,
     };
     let f = pool_add(cut(file, 32));
+    if f == 0 || (logical.is_some() && l == 0) {
+        return;
+    }
     E_LOG[N_ENT] = l;
     E_FILE[N_ENT] = f;
     N_ENT += 1;
@@ -545,7 +548,7 @@ unsafe fn build_named() {
                     has = false;
                 }
                 EV_FIELD => {
-                    if !has && eq_ci(a, b"sound") {
+                    if eq_ci(a, b"sound") {
                         let b = cut(b, 32);
                         file[..b.len()].copy_from_slice(b);
                         flen = b.len();
@@ -747,10 +750,10 @@ struct CacheEnt {
 static mut CACHE: [CacheEnt; CACHE_N] = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0, names: [[0; 20]; 4] }; CACHE_N];
 static mut CACHE_NEXT: usize = 0;
 /// The category record of each unit definition, plus one; 0 for not resolved yet.
-static mut DEFCAT: [u16; 1024] = [0; 1024];
+static mut DEFCAT: [u16; UD_MAX + 1] = [0; UD_MAX + 1];
 static mut CAT_NAME: [u8; 40] = [0; 40];
 /// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
-static mut DEFINFO: [u8; 1024] = [0; 1024];
+static mut DEFINFO: [u8; UD_MAX + 1] = [0; UD_MAX + 1];
 
 const UD_MAX: usize = 1024;
 const UD_KEY: usize = 24;
@@ -891,7 +894,7 @@ unsafe fn unit_category(def: u32) -> Option<usize> {
     let mut builder = false;
     tdf_file(b"units\\", &name[..nlen], &mut |ev, depth, a, b| {
         if ev == EV_FIELD && depth >= 1 {
-            if !found && eq_ci(a, b"soundcategory") {
+            if eq_ci(a, b"soundcategory") {
                 let b = cut(b, 38);
                 CAT_NAME[..b.len()].copy_from_slice(b);
                 len = b.len();
@@ -1070,7 +1073,7 @@ unsafe fn category_file(cat: u32, kind: usize, r: u32) -> (u32, bool) {
         });
     }
     let mut l = 0;
-    while l < 20 && name[l] != 0 {
+    while l < 20 && name[l] != 0 && name[l] != b'.' {
         WAVNAME[l] = name[l];
         l += 1;
     }
@@ -1204,7 +1207,7 @@ static mut CAM_SX: [i32; 4] = [0; 4];
 static mut CAM_SZ: [i32; 4] = [0; 4];
 
 /// The input events of a frame that the interface handles one frame late: the characters and the mouse.
-const MAX_PENDING: usize = 24;
+const MAX_PENDING: usize = 96;
 static mut PENDING: [[u32; 3]; MAX_PENDING] = [[0; 3]; MAX_PENDING];
 static mut PENDING_N: usize = 0;
 
@@ -1578,6 +1581,7 @@ const VIEW_ORDERS: u32 = 3042668;
 const ORDER_SIZE: u32 = 24;
 const ORDER_QUEUE_BUILD: u32 = 12;
 static mut SCAN_TICK: u32 = 0;
+static mut SCAN_SEEN: bool = false;
 static mut CLICK_ADDS: [u32; 8] = [0; 8];
 
 unsafe fn note_click_add(tick: u32) {
@@ -1594,8 +1598,10 @@ unsafe fn note_click_add(tick: u32) {
 unsafe fn new_build_orders(view: u32, tick: u32) {
     let n = rd32(view + VIEW_ORDER_COUNT).min(65536);
     let prev = SCAN_TICK;
+    let seen = SCAN_SEEN;
     SCAN_TICK = tick;
-    if prev == 0 {
+    SCAN_SEEN = true;
+    if !seen {
         return;
     }
     for i in 0..n {
@@ -1738,6 +1744,13 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     N_ENT = 0;
     LOADED = false;
     CAM_DONE = false;
+    UD_DONE = false;
+    DEFCAT = [0; UD_MAX + 1];
+    DEFINFO = [0; UD_MAX + 1];
+    PENDING_N = 0;
+    SCAN_TICK = 0;
+    SCAN_SEEN = false;
+    CLICK_ADDS = [0; 8];
     build_named();
     0
 }
