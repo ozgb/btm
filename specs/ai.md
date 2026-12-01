@@ -848,7 +848,13 @@ handlers, and its targeting intents through targeting's. The state it writes is 
   storage. `Clear` destroys the elements and keeps the storage.
 - **Allocations.** Every allocation's size is exactly the element size times the count, or the record's size
   (269 for `PlayerAI`, 61 for `SquadManager`, 32 for a `Squad`, 20, 24, 40 or 60 for a timer, 320 for the ten
-  squads). `SimAlloc` returns zeroed memory, so a field a call does not write is 0.
+  squads). `SimAlloc` returns zeroed memory, so a field a call does not write is 0. These are the only
+  allocations: a work area for a call (a list of cells, of units or of seen units) is made in the module's own
+  memory, never with `SimAlloc`, which a recording would show.
+- **Sizes of the work areas.** The lists of one call (feature cells, seen units, the units an assault rebalance
+  moves) have no bound in the behaviour. The recordings reach at most 4 feature cells and 80 seen units, so no
+  recording shows a list far larger than that. A module holds these lists in its own memory, inside its window
+  (ABI 2.2), and what it does with a list its window cannot hold is not defined by this spec.
 - **Addresses.** A unit, player, squad or manager is stored in a `Ref` as its block offset: its address minus
   the data word `g_blockBase`. Offset 0 is null, and a null pointer is stored as offset 0. A loaded offset is
   the address the block base gives it.
@@ -1028,8 +1034,8 @@ key. The vector grows to one, two and four entries: `SimAlloc 8`, `SimAlloc 16` 
 freeing the one before.
 
 **Not in any recording:** `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
-`ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`; the build-queue sound event
-(`services.RecordSimEvent`); a `SquadScoutTimer` with five or more
+`ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`;
+a `SquadScoutTimer` with five or more
 units and one with no enemy; a build position search from a unit that is not at the player's base (every recorded
 builder is the commander, standing at it); an `EscortTimer` with both squads non-empty; an `AssaultTimer` that
 sends its squad; and a `SpatialTimer` that turns its probe, sees it and sends orders. Only the scenario traces check
