@@ -121,3 +121,8 @@
 - Review 5 (nit, `work`/`work_end`): fixed, a `Work` value carries the pointer and the room; `end(used)` clamps to the room, so the two values cannot differ.
 - Local replay of all five recordings: 0 mismatches (module 26107 bytes). `wasm_modules.py check-module` is not in this machine (no `uv`, no tools file); I used `wasm-tools validate` only.
 - Verdict: req1 `equal` on all five recordings and every scenario, digest and view equal (module 26107 bytes, kit interfaces-v124).
+
+### Session on the fifth review (spec-ai-1423 already merged, nothing new)
+- Review 1 (bug, `DestroyPlayerAI`): fixed. Each of the nine vectors gets its `SimFree` even when empty (null offset), then the record's: ten calls.
+- Review 2 (nit, `build.sh`): fixed. The module is printed once and the check matches `(import "mission" "GetNameSlot"` and `(import "env" "__indirect_function_table"` exactly.
+- Module is 26108 bytes. Verdicts: see below.

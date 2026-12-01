@@ -1906,10 +1906,8 @@ pub extern "C" fn DestroyPlayerAI(player: i32) {
     if a != 0 {
         // the record's vectors go first, in the order the engine's destructor frees them
         for off in [A_LOCKED, A_VALUES, A_VECBD, A_VECAD, A_WEIGHTS, A_VEC8D, A_COUNTS, A_VEC65, A_CELLS] {
-            let b = vbeg(a + off);
-            if b != 0 {
-                free(b);
-            }
+            // an empty vector still gets its SimFree, with a null offset
+            free(vbeg(a + off));
         }
         free(a);
         wu32(e, 0);
