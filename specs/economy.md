@@ -61,8 +61,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `economy`, and the signat
 - `publishes`: `{"16": 16, "17": 16, "18": 28}`, the effects CLOAK, EXTRACTOR and SHARE with their
   payload sizes in bytes. Every `Emit` of the module passes one of these kinds with exactly that size.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no economy `.wasm` (ABI section 4.2).
-  The entry carries `fuel_budget` 136740 and `size_budget` 11100 (ABI section 11.3): provisional values,
-  measured from a clean-room module the game ran. The game gives a module of the entry those budgets
+  The entry carries `fuel_budget` 136740 and `size_budget` 11100 (ABI section 11.3), the manifest's
+  values, which may change with a later kit. The game gives a module of the entry those budgets
   when it loads it, so the module must fit in 11100 bytes. The gate on the recordings judges it without
   them (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged there, and
   it runs with the largest fuel budget of ABI section 11.3.
@@ -166,11 +166,9 @@ field 4 bytes (a signed 32-bit int unless it says unsigned or float):
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`); the one
-sim event of this subsystem's code, SIM_EVENT_MESSAGE, is recorded by console commands outside the
-slots. The module imports `services.RecordSimEvent` because the manifest lists it, and never calls it.
-The events of this spec are economy's own inbox kinds and effect kinds (`EconomyEventKind`,
-`EconomyEffectKind`).
+None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`), and the
+module never calls `services.RecordSimEvent`, which its manifest entry lists. The events of this spec
+are economy's own inbox kinds and effect kinds (`EconomyEventKind`, `EconomyEffectKind`).
 
 ## 3. State
 
@@ -353,7 +351,8 @@ Otherwise:
   `kind` 17, `player` *u*.`player`, `unit` `unit`, `metal` *W* (sign-extended to 32 bits), size 16.
   The `Unit.extraction` write is made before this `Emit`, not after: the engine delivers an EXTRACTOR to
   its subscriber, the scripts, inside the import (`docs/schedule.md`, "Routes", a synchronous route), so
-  the block holds the write when the subscriber runs.
+  the block holds the write when the subscriber runs. The module is not re-entered inside this `Emit`
+  either (ABI section 9.3).
 
 ### `UpdatePlayerEconomy(player)`
 
@@ -423,8 +422,15 @@ A row that matches excludes the rows after it, whether or not its effect happens
    The payment of the last row (the writes to *o*.`energy` and *a*.`energy.use`) is made before the
    `Emit`, and a unit's account has had its steps 1 and 2 written before its `Emit` too: the engine
    delivers a CLOAK to its subscriber, the units, inside the import (`docs/schedule.md`, "Routes", a
-   synchronous route), so the block and the region hold those writes when it runs. The player's own writes, the sums and the settlement, come after the last
-   walk and so after every `Emit` of the call.
+   synchronous route), so the block and the region hold those writes when it runs. The player's own
+   writes (the income, usage, totals and stock of "The player" below, and the accounts of
+   "Settlement") come after the first walk and so after every `Emit` of the call. The capacity is the
+   exception: *p*.`energyCapacity` and *p*.`metalCapacity` are +0.0 from before the first walk, and
+   each finished unit's step 2 adds its storage to them as it goes (the sums *Ce* and *Cm* below), so
+   a subscriber of a CLOAK reads the partial sums of the units before it and the unit's own; only the
+   storage bonus is added after the walk. No `Emit` of this module re-enters it: a slot call made
+   while an import runs is refused (ABI section 9.3), and no route of the module's effects takes one
+   to economy.
 
    *o* is `Game.players[`*ui*`.player]`, the unit's own player, which need not be `player` (Q6). The cost
    *c* is ftol(*ti*.`cloakCostMoving`) when *ui*.`moving` ≠ 0, else ftol(*ti*.`cloakCost`), converted back
@@ -509,7 +515,7 @@ and `metal` +0.0.
 `network.SendShareMapInfo(a, b)` right after the `Allied`, with *a* and *b* those low 8 bits,
 zero-extended. `player` itself is sent its own map when it passes (Q4).
 
-No block or region writes. Its SHARE is queued (`docs/schedule.md`, "Routes"), so no subscriber runs inside the import.
+No block or region writes.
 
 ## 5. Exactness
 
@@ -696,6 +702,4 @@ authority for each:
 Kit `interfaces-v124` and `reference-traces-v68`, the versions the gate judges against. Interface
 `economy` 5.0. The imports are against `econworld` 5, `network` 2 and `services` 4.
 
-The kit's manifest entry is `blocked` and carries the provisional `fuel_budget` and `size_budget` of
-section 2. The recordings of `tests/replay/economy/` are those the spec was written against; no
-behaviour of this spec changed with the pin.
+The kit's manifest entry is `blocked` and carries the `fuel_budget` and `size_budget` of section 2.
