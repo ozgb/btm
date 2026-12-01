@@ -62,3 +62,13 @@ D17's timer drop already precedes the AREA_DAMAGE, which ends the update (the re
 Verdict: req1 `equal` on all six recordings; module 12258 bytes (size budget 15800).
 Unclear / not checked: the fuel budget (253430) is not judged by the gate and I have not measured it; the order of
 writes among imports is not visible in the recordings, so D20 is followed from the spec text alone.
+
+## Sixth session (review of the fifth)
+Changes: a removal's PASS_MAPS x and z are kept to signed 16 bits like a placement's (finding 3); `hit` clamps the
+`playerIndex` to 9 before indexing `Game.players` (finding 5). Finding 4 (unreachable arm) is harmless, left.
+Verdict: req1 `equal` on all six recordings; module 12268 bytes (budget 15800).
+- Finding 1 (fuel): not measured here; there is no local runner, and the gate does not judge fuel for a blocked entry.
+  The recorded phase driver is the realistic load; a pool of 2048 spots burning out in one tick is outside the recordings.
+- Finding 2 (re-entrant `Apply` during the AREA_DAMAGE publish): spec D16/D17 says the walk continues from the `prev`
+  read before the publish; followed literally, unchanged.
+- D20's write order is judged by the game only (spec "Kit gaps"); it is followed from the spec text.

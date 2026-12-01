@@ -1,5 +1,4 @@
 # Spec questions
 
-None open. The two questions of the first pass (`Feature.object` passed to `scripts.ObjectStateSize`, and
-`GetGafSequenceFrame` of a burning spot's cursor) were kit problems: against `interfaces-v81` the unchanged module is
-`equal` on all six recordings.
+None open. D20's order of writes among imports is not visible in the recordings (the spec says so); the module follows
+the spec text. The earlier kit questions were resolved at later kit versions.
