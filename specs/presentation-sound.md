@@ -532,4 +532,4 @@ the music.
 
 ## 8. Kit version
 
-The kit is `interfaces-v115` with `reference-traces-v66`. The presentation interface is `interfaces/presentation.h`, version 1.1.
+The kit is `interfaces-v122` with `reference-traces-v68`. The presentation interface is `interfaces/presentation.h`, version 1.1.
