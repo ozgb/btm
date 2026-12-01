@@ -62,8 +62,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `economy`, and the signat
   payload sizes in bytes. Every `Emit` of the module passes one of these kinds with exactly that size.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no economy `.wasm` (ABI section 4.2).
   The entry carries `fuel_budget` 136740 and `size_budget` 11100 (ABI section 11.3), the manifest's
-  values, which may change with a later kit. The game gives a module of the entry those budgets
-  when it loads it, so the module must fit in 11100 bytes. The gate on the recordings judges it without
+  values. The game gives a module of the entry those budgets when it loads it, and the module is at
+  most 11100 bytes. The gate on the recordings judges it without
   them (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged there, and
   it runs with the largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.economy`):
@@ -107,11 +107,11 @@ to the world view, and follows (adding `g_blockBase`) only to write `Unit.extrac
 | `econworld.CellMetal` | `[int, int] -> int` | the metal under an extractor |
 | `econworld.Emit` | `[linear, int] -> void` | the effects CLOAK, EXTRACTOR and SHARE |
 | `network.SendShareMapInfo` | `[int, int] -> void` | sharing the map |
-| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | none of the module's slots calls it; the manifest lists it, so the module imports it |
+| `services.RecordSimEvent` | `[int, int, linear, int] -> void` | listed by the manifest; no slot of the module calls it |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. The budget is 136740 units a tick for all of the module's slot calls together (ABI
-  section 11.3).
+  `__fuel_get`. The budget is 136740 units a tick for all of the module's slot calls together, the load
+  window metered apart under the same budget (ABI section 11.3).
 - Hooks: `interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
   `UpdatePlayerEconomy` and `ResourceIncome` on the event kind INCOME; every other slot says "Hooks:
   none". The kit defines no hook in the module ABI and the import list above has none, so the module
@@ -352,7 +352,7 @@ Otherwise:
   The `Unit.extraction` write is made before this `Emit`, not after: the engine delivers an EXTRACTOR to
   its subscriber, the scripts, inside the import (`docs/schedule.md`, "Routes", a synchronous route), so
   the block holds the write when the subscriber runs. The module is not re-entered inside this `Emit`
-  either (ABI section 9.3).
+  either (ABI sections 9.3 and 13).
 
 ### `UpdatePlayerEconomy(player)`
 
@@ -429,8 +429,8 @@ A row that matches excludes the rows after it, whether or not its effect happens
    each finished unit's step 2 adds its storage to them as it goes (the sums *Ce* and *Cm* below), so
    a subscriber of a CLOAK reads the partial sums of the units before it and the unit's own; only the
    storage bonus is added after the walk. No `Emit` of this module re-enters it: a slot call made
-   while an import runs is refused (ABI section 9.3), and no route of the module's effects takes one
-   to economy.
+   while an import runs is refused (ABI sections 9.3 and 13), and no route of the module's own
+   effects (CLOAK, EXTRACTOR, SHARE) leads to economy.
 
    *o* is `Game.players[`*ui*`.player]`, the unit's own player, which need not be `player` (Q6). The cost
    *c* is ftol(*ti*.`cloakCostMoving`) when *ui*.`moving` ≠ 0, else ftol(*ti*.`cloakCost`), converted back
@@ -671,6 +671,9 @@ Values are given as decimals, with the 32-bit pattern where the rounding matters
 **Not recorded in the kit's recordings** (`docs/replay-format.md`, "Not recorded"), with this spec as the
 authority for each:
 
+- The block and the region inside an `Emit`: a recording keeps the writes of a call at its end, so the
+  order of the CLOAK payment, the `Unit.extraction` write and the capacity against their `Emit`s (section
+  4) shows in no recording, and in a scenario only through what a subscriber does with it.
 - Every refused event of `Apply` and `Spend` (section 4), a `kind` outside 0, 1, 2 and 4 included, and a
   `Spend` that the stock cannot pay.
 - A REQUEST with `resources` 2 or 0, and a `Spend` with `resources` 0 (Q10).
