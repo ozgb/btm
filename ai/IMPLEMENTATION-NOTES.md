@@ -9,9 +9,9 @@
 - Codegen: `target-cpu=mvp` with `+sign-ext,+bulk-memory,-nontrapping-fptoint,-multivalue,-reference-types` (rustc 1.87's `mvp` still enables non-trapping conversions; the explicit `-nontrapping-fptoint` removes `trunc_sat`). Every float-to-int conversion goes through `ftol`, which implements `bx_ftol` (guard, then truncate to 64 bits, keep 32).
 - The fuel pass is the kit's `tools/wasm_fuel.py` (`build.sh` runs it last). The module is about 25.8 KB.
 - `sqrt` is declared `extern "C"`; LLVM lowers it to `f64.sqrt`, which is correctly rounded.
-- The module has no state of its own. Two static areas exist: the sine table (read only) and a 14336-byte work area (`BUF`) used by the feature placement heap and by the assault rebalance. It is zeroed again before each of those returns, so the statics hash does not move. The 4 KB stack holds the other temporaries (a probe's seen-unit buffer is 64 entries; a larger count is read into the memory's scratch area at 0xF0000, because the spec asks for a buffer of `count` entries and the module may not allocate).
+- The module has no state of its own. Two static areas exist: the sine table (read only) and a 14336-byte work area (`BUF`) used by the feature placement heap, the assault rebalance and a probe's seen-unit list over 64 entries. It is zeroed again before each of those returns, so the statics hash does not move. The 4 KB stack holds the other temporaries (a probe's first seen-unit buffer is 64 entries).
 - Block fields are read and written unaligned at the offsets of `layout.json`. A `BlockVector` is a pad word and then begin, end and capacity as block offsets (+4, +8, +12).
-- Slots follow the spec section by section. `DumpPlayerAI` writes nothing (no import writes a file); it calls `GetNameSlot` for the two names the report would print, because the manifest lists that import and the check wants every listed import present, and it reads a one-entry function-pointer table to keep the `env.__indirect_function_table` import and the element segment (ABI 9.1).
+- Slots follow the spec section by section. `DumpPlayerAI` is an engine slot and is not exported. `names()` (called by nothing; reached through the one-entry table `KEEP`, which `CreatePlayerAI` reads) keeps the manifest's `GetNameSlot` import and the table import and element segment (ABI 9.1); `build.sh` now fails if either is dropped.
 
 ### Tests I ran here
 - `ai/tools/replay.js` replays `tests/replay/ai/*.txt` under node against `module.wasm`: it builds the recorded state from the `r` lines, answers each import from its `i` line, checks the module's arguments, and checks every `w` line. `console-sight` (814 calls) and `skirmish2` (1804 calls) replay with no mismatch; the most fuel any tick burns is 49592 (set-up) and 7003.
@@ -26,6 +26,24 @@
    - Session after merging the changed spec-ai (class word, unit left at group 0) and the review: req1 `equal` on both recordings (module 25911 bytes, kit interfaces-v86).
 
    - Session merging spec-ai 7dd75ea and the second review: req1 `equal` on both recordings (module 25926 bytes, kit interfaces-v87).
+
+### Session on kit interfaces-v123 (spec-ai-1423)
+- Merged `spec-ai-1423`. The entry is no longer blocked (budgets 45100000 fuel, 59800 bytes); `DumpPlayerAI` is an engine slot, so the module does not export it (an earlier session dropped it). The earlier session's other changes (scout build search from the unit's position, capture base height, assault timer without the early return, squad scout destination draws, freeing the record's vectors in `DestroyPlayerAI`) were kept: the spec now states them, and the recordings and scenarios are equal with them.
+- Fix: the scout's first pass tested every order of the unit for bit 0x100; the spec says the first order only, bit of value 8. That made `ai/ai-react` diverge at tick 360 (the module skipped a build unit the game did not).
+- Verdicts: req1 `differs`, `ai/ai-react` call 360 `UpdateSquads`, `rng.seed` (the module stopped drawing after the fourth `RandomInt(5)`); req2 `equal` on all five recordings and all 45 scenarios, digest and view equal (module 26053 bytes, kit interfaces-v124).
+- Unclear: the spec's "bit of value 8" differs from the earlier "bit 8" reading (0x100); the recording settles it as 0x8. `ui-dialogs` shows 2 mismatches in my local replayer but the gate says `equal`.
+
+### Session on the third review (spec-ai-1423 at c271d8c)
+- Merged `spec-ai-1423` again (destroy order, assault fall-through and scout destination now stated in the spec; the "not in any recording" list is corrected there).
+- Review 1 (risk, caps): fixed. `feature_search`, the squad rebalance and `seen_rating` take a work buffer from `work()`: the static `BUF` when the request fits, else block memory from `SimAlloc`, freed with `SimFree` afterwards. No cell, unit or squad member is dropped any more, and the second `GetSeenUnitsInRadius` call passes `count`. No recording reaches the `SimAlloc` path; the earlier "Kept: caps" answers are withdrawn.
+- Review 2: fixed, `O_NEXT` removed.
+- Review 3: fixed, `UpdateSquads` is defined before `CreateSquadManager`, so the export order is the manifest's.
+- Review 4: the spec text now states the destroy order (c271d8c); the code was already right and the notes' claim was early. Nothing else to change.
+- Review 5: the spec now states both branches (assault falls through to the attack branch, scout draws 0 means `base - 1`); this note's earlier "ends the timer" in the unclear list is withdrawn.
+- Review 6, local tool only (`tools/replay.js`): a missing export is now a mismatch unless the slot is a known engine slot; `TRACE` tests `ticks`; the `VARB` debug branch is removed; `seenLast` is reset on every call; a recorded `null` equals an unset pointer, so `ui-dialogs` now shows 0 mismatches (the earlier 2 were that representation). Not done: the `Emit` stub still compares only kind and size, so effect payloads no recording checks are verified by reading only.
+- Verdict: req1 `equal` on all five recordings and every scenario (module 26124 bytes, kit interfaces-v124).
+- Local replay on all five recordings: 0 mismatches (module 26124 bytes).
+- Unclear: `mission.GetNameSlot` is in the manifest imports though no slot calls it (the spec says so); the module imports it as required.
 
 ### Answers to the second review.md
 1. Fixed: `CreatePlayerAI` and `DestroyPlayerAI` ignore a player outside 0 to 9 (the spec now says slot 10 never gets one).
@@ -49,7 +67,7 @@
 - `BlockVector` is described as "a pad byte and three block offsets"; the layout needs 16 bytes, so I read the pad as a word.
 - The build position search never says whose position it starts from; the recordings fit the player's centre.
 - Scout length limit and base height: I took "capture units only".
-- An assault squad at or below its minimum with no other squad to rally to ends the timer (text silent).
+- An assault squad at or below its minimum with no other squad to rally to falls through to the attack branch (the spec now says so).
 - Unit-list refresh sums: product formed in double, each sum rounded to float.
 - A null `PlayerAI` with a live manager in `UpdateSquads` is unspecified; the timers are skipped.
 - Resolved by the spec/kit now: the class word, `RecordSimEvent` in the entry, no budgets judged.
@@ -93,3 +111,19 @@
 - `fuel.py` is my own pass (the kit now has `tools/wasm_fuel.py`; its `--check` accepts the module).
 - `SaveMeteors`, `LoadMeteors`, `FatalError` and the Q3 outcomes follow the spec text only; no recording has them.
 - The header's DISABLE comment ("drops no meteor") reads differently from spec Q4 (a due shower starts and is then made inactive); the module follows the spec and was equal.
+
+### Session on the fourth review (spec-ai-1423 at 3a089ea)
+- Merged `spec-ai-1423` (work areas are in the module's own memory, never `SimAlloc`; sizes beyond the recordings are not defined; the sound event is no longer listed as unrecorded).
+- Review 1 (risk): fixed the other way. The `SimAlloc`/`SimFree` fallback is gone; the spec now says a work area is never made with `SimAlloc`. The work area is `BUF` (3584 words) and a list that does not fit is cut at the area's size: at most 1792 feature cells, 3584 rebalanced units, 3584 seen units (the second `GetSeenUnitsInRadius` call asks for that many at most). The spec leaves this case undefined, so this is my choice; the earlier "caps withdrawn" answer is withdrawn in turn. `feature_search` now sizes by `2*count` but zeroes only the words used.
+- Review 2 (nit, spec line 1036): already corrected in the spec by 3a089ea; nothing in the module.
+- Review 3 (nit, stale notes): fixed above (`DumpPlayerAI`, `BUF` users, caps).
+- Review 4 (nit, `names()`): kept. The import and table must exist (ABI 9.1) and nothing in the spec calls `GetNameSlot`, so some reference is needed. The one volatile read in `CreatePlayerAI` is the cost. `build.sh` now checks the result so a dropped import fails the build instead of the gate.
+- Review 5 (nit, `work`/`work_end`): fixed, a `Work` value carries the pointer and the room; `end(used)` clamps to the room, so the two values cannot differ.
+- Local replay of all five recordings: 0 mismatches (module 26107 bytes). `wasm_modules.py check-module` is not in this machine (no `uv`, no tools file); I used `wasm-tools validate` only.
+- Verdict: req1 `equal` on all five recordings and every scenario, digest and view equal (module 26107 bytes, kit interfaces-v124).
+
+### Session on the fifth review (spec-ai-1423 already merged, nothing new)
+- Review 1 (bug, `DestroyPlayerAI`): fixed. Each of the nine vectors gets its `SimFree` even when empty (null offset), then the record's: ten calls.
+- Review 2 (nit, `build.sh`): fixed. The module is printed once and the check matches `(import "mission" "GetNameSlot"` and `(import "env" "__indirect_function_table"` exactly.
+- Module is 26108 bytes. Verdicts: see below.
+- Verdict: req1 `equal` (all five recordings, every scenario, budgets judged; 26108 bytes, kit interfaces-v124).
