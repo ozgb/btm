@@ -80,25 +80,25 @@ pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
 
-/// Work area for the placement heap and the squad rebalance; zero again at the end of every call.
+/// Work area for the placement heap, the squad rebalance and large seen-unit lists; zero again at the end of every call.
 static mut BUF: [u32; 3584] = [0; 3584];
 const BUF_WORDS: usize = 3584;
 
-/// A work buffer of `words` words: `BUF` when it fits, else block memory from `SimAlloc`.
-fn work(words: usize) -> *mut u32 {
-    if words <= BUF_WORDS {
-        (&raw mut BUF) as *mut u32
-    } else {
-        alloc(4 * words as u32) as *mut u32
-    }
+/// A work buffer in the module's own memory (never `SimAlloc`): `BUF`, with the room it offers for a request.
+/// A request over `BUF_WORDS` words gets `BUF_WORDS` (a limit the spec leaves open, section "Sizes of the work areas").
+struct Work {
+    p: *mut u32,
+    cap: usize,
 }
 
-/// Gives a buffer from `work` back: `BUF` is zeroed over the `used` words, else the block is freed.
-fn work_end(p: *mut u32, words: usize, used: usize) {
-    if words <= BUF_WORDS {
-        unsafe { write_bytes(p, 0, used) };
-    } else {
-        free(p as u32);
+impl Work {
+    fn new(want: usize) -> Work {
+        Work { p: (&raw mut BUF) as *mut u32, cap: if want < BUF_WORDS { want } else { BUF_WORDS } }
+    }
+
+    /// Zeroes the `used` words the call wrote (never more than the room) and gives the buffer back.
+    fn end(self, used: usize) {
+        unsafe { write_bytes(self.p, 0, if used < self.cap { used } else { self.cap }) };
     }
 }
 
@@ -1012,7 +1012,8 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
     let pcx = cell_of(pos[0], fx);
     let pcy = cell_of(pos[2], fz);
     let r2 = range.wrapping_mul(range);
-    let h = work(2 * count as usize);
+    let w = Work::new(2 * count as usize);
+    let h = w.p;
     let mut n = 0usize;
     let mut i = 0;
     while i < count {
@@ -1021,7 +1022,7 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
         let dx = cx.wrapping_sub(pcx);
         let dy = cy.wrapping_sub(pcy);
         let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
-        if d <= r2 {
+        if d <= r2 && 2 * n + 2 <= w.cap {
             unsafe {
                 *h.add(2 * n) = ru32(cells + 8 * i);
                 *h.add(2 * n + 1) = (-(d as f32)).to_bits();
@@ -1075,7 +1076,7 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
             }
         }
     }
-    work_end(h, 2 * count as usize, 2 * n);
+    w.end(2 * n);
     result
 }
 
@@ -1410,7 +1411,8 @@ fn rebalance(sq: u32, myid: i32, osq: u32, limit: i32) {
     }
     let thr = limit.wrapping_mul(squad_len(sq) as i32);
     let on = squad_len(osq);
-    let buf = work(on as usize);
+    let w = Work::new(on as usize);
+    let buf = w.p;
     let mut cnt = 0usize;
     let mut i = 0;
     while i < on {
@@ -1418,7 +1420,7 @@ fn rebalance(sq: u32, myid: i32, osq: u32, limit: i32) {
         let dx = whole(u, 0).wrapping_sub(cx);
         let dz = whole(u, 2).wrapping_sub(cz);
         let d = dx.wrapping_mul(dx).wrapping_add(dz.wrapping_mul(dz));
-        if d < thr {
+        if d < thr && cnt < w.cap {
             unsafe { *buf.add(cnt) = u };
             cnt += 1;
         }
@@ -1430,7 +1432,7 @@ fn rebalance(sq: u32, myid: i32, osq: u32, limit: i32) {
         squad_move(u, myid);
         k += 1;
     }
-    work_end(buf, on as usize, cnt);
+    w.end(cnt);
 }
 
 fn run_squad_scout(pl: u32, a: u32, t: u32) {
@@ -1488,16 +1490,18 @@ fn seen_rating(pl_idx: i32, a: u32, pos: &[i32; 3], radius: i32) -> i32 {
     let mut sum = 0i32;
     if cnt > 64 {
         // a buffer of `cnt` entries: the work area, zeroed again before returning
-        let big = work(cnt as usize);
-        let cnt2 = unsafe { get_seen_units(pl_idx, pos.as_ptr(), radius, big, cnt) };
-        let n = if cnt2 < cnt { cnt2 } else { cnt };
+        let w = Work::new(cnt as usize);
+        let big = w.p;
+        let want = w.cap as i32;
+        let cnt2 = unsafe { get_seen_units(pl_idx, pos.as_ptr(), radius, big, want) };
+        let n = if cnt2 < want { cnt2 } else { want };
         let mut i = 0;
         while i < n {
             let u = ad(unsafe { *big.add(i as usize) });
             sum = sum.wrapping_add(r8s(v8 + ru16(u + U_DEFIDX)));
             i += 1;
         }
-        work_end(big, cnt as usize, cnt as usize);
+        w.end(n as usize);
     } else {
         let mut i = 0;
         while i < cnt {

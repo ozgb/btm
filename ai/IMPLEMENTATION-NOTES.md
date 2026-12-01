@@ -9,9 +9,9 @@
 - Codegen: `target-cpu=mvp` with `+sign-ext,+bulk-memory,-nontrapping-fptoint,-multivalue,-reference-types` (rustc 1.87's `mvp` still enables non-trapping conversions; the explicit `-nontrapping-fptoint` removes `trunc_sat`). Every float-to-int conversion goes through `ftol`, which implements `bx_ftol` (guard, then truncate to 64 bits, keep 32).
 - The fuel pass is the kit's `tools/wasm_fuel.py` (`build.sh` runs it last). The module is about 25.8 KB.
 - `sqrt` is declared `extern "C"`; LLVM lowers it to `f64.sqrt`, which is correctly rounded.
-- The module has no state of its own. Two static areas exist: the sine table (read only) and a 14336-byte work area (`BUF`) used by the feature placement heap and by the assault rebalance. It is zeroed again before each of those returns, so the statics hash does not move. The 4 KB stack holds the other temporaries (a probe's seen-unit buffer is 64 entries; a larger count is read into the memory's scratch area at 0xF0000, because the spec asks for a buffer of `count` entries and the module may not allocate).
+- The module has no state of its own. Two static areas exist: the sine table (read only) and a 14336-byte work area (`BUF`) used by the feature placement heap, the assault rebalance and a probe's seen-unit list over 64 entries. It is zeroed again before each of those returns, so the statics hash does not move. The 4 KB stack holds the other temporaries (a probe's first seen-unit buffer is 64 entries).
 - Block fields are read and written unaligned at the offsets of `layout.json`. A `BlockVector` is a pad word and then begin, end and capacity as block offsets (+4, +8, +12).
-- Slots follow the spec section by section. `DumpPlayerAI` writes nothing (no import writes a file); it calls `GetNameSlot` for the two names the report would print, because the manifest lists that import and the check wants every listed import present, and it reads a one-entry function-pointer table to keep the `env.__indirect_function_table` import and the element segment (ABI 9.1).
+- Slots follow the spec section by section. `DumpPlayerAI` is an engine slot and is not exported. `names()` (called by nothing; reached through the one-entry table `KEEP`, which `CreatePlayerAI` reads) keeps the manifest's `GetNameSlot` import and the table import and element segment (ABI 9.1); `build.sh` now fails if either is dropped.
 
 ### Tests I ran here
 - `ai/tools/replay.js` replays `tests/replay/ai/*.txt` under node against `module.wasm`: it builds the recorded state from the `r` lines, answers each import from its `i` line, checks the module's arguments, and checks every `w` line. `console-sight` (814 calls) and `skirmish2` (1804 calls) replay with no mismatch; the most fuel any tick burns is 49592 (set-up) and 7003.
@@ -111,3 +111,12 @@
 - `fuel.py` is my own pass (the kit now has `tools/wasm_fuel.py`; its `--check` accepts the module).
 - `SaveMeteors`, `LoadMeteors`, `FatalError` and the Q3 outcomes follow the spec text only; no recording has them.
 - The header's DISABLE comment ("drops no meteor") reads differently from spec Q4 (a due shower starts and is then made inactive); the module follows the spec and was equal.
+
+### Session on the fourth review (spec-ai-1423 at 3a089ea)
+- Merged `spec-ai-1423` (work areas are in the module's own memory, never `SimAlloc`; sizes beyond the recordings are not defined; the sound event is no longer listed as unrecorded).
+- Review 1 (risk): fixed the other way. The `SimAlloc`/`SimFree` fallback is gone; the spec now says a work area is never made with `SimAlloc`. The work area is `BUF` (3584 words) and a list that does not fit is cut at the area's size: at most 1792 feature cells, 3584 rebalanced units, 3584 seen units (the second `GetSeenUnitsInRadius` call asks for that many at most). The spec leaves this case undefined, so this is my choice; the earlier "caps withdrawn" answer is withdrawn in turn. `feature_search` now sizes by `2*count` but zeroes only the words used.
+- Review 2 (nit, spec line 1036): already corrected in the spec by 3a089ea; nothing in the module.
+- Review 3 (nit, stale notes): fixed above (`DumpPlayerAI`, `BUF` users, caps).
+- Review 4 (nit, `names()`): kept. The import and table must exist (ABI 9.1) and nothing in the spec calls `GetNameSlot`, so some reference is needed. The one volatile read in `CreatePlayerAI` is the cost. `build.sh` now checks the result so a dropped import fails the build instead of the gate.
+- Review 5 (nit, `work`/`work_end`): fixed, a `Work` value carries the pointer and the room; `end(used)` clamps to the room, so the two values cannot differ.
+- Local replay of all five recordings: 0 mismatches (module 26107 bytes). `wasm_modules.py check-module` is not in this machine (no `uv`, no tools file); I used `wasm-tools validate` only.

@@ -9,3 +9,7 @@ T=$(mktemp -d)
 cp target/wasm32-unknown-unknown/release/ai.wasm "$T/raw.wasm"
 python3 -I /data/tools/wasm_fuel.py "$T/raw.wasm" -o module.wasm
 rm -r "$T"
+# ABI 9.1 wants every manifest import and the table import to survive linking: fail the build if one was dropped.
+for need in GetNameSlot __indirect_function_table; do
+  wasm-tools print module.wasm | grep -q "$need" || { echo "build: $need was dropped" >&2; exit 1; }
+done
