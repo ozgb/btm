@@ -59,3 +59,12 @@ All in `SPEC-QUESTIONS.md`: the frame of the match-load stop; the frame of the s
 mouse and key effects; the sounds of scripted commands and of the last tick; the unit definition index; the layout of
 `FindFirst`'s record; the TDF details; the shared view stream; the camera and the units drawn; the interface's controls.
 The choices I made on each (the rule that the replay supports) are in the code's comments and in that file.
+
+## Fourth session (the gate answers)
+
+Verdicts, in order (sound scope): req1 `all`: differs, `ai-antinuke-intercept` frame 23 count (scripted `qbuild`, a gap).
+req2 `tier`: differs, `commander-death` frame 185 count. req3 `tier` (units ranked by `UnitName`): the same.
+req4 `tier` (file name found by scanning the `FindFirst` record, not at byte 44): `conditions-dark-side` frame 724 count.
+req5 `tier` (a category's files may be `<name>1`, `<name>2` with no `<name>`): `conditions-dark-side` `tail` (a sound of
+the last tick, which no frame carries). So the `sound` scope is not `equal` on `all`; the two remaining differences are in
+`SPEC-QUESTIONS.md` 13. The record layout of `FindFirst` is undocumented in the kit (question 8 stands).

@@ -113,3 +113,23 @@ Is there a spec of the in-game interface and the frontend to read?
 ## Gate still answers `error` (reason `unknown`)
 
 Third session: req1 (`all`) and req2 (`tier`) with the module built from the merged spec's branch (passes `wasm_fuel.py --check` and `wasm-tools validate`) were answered `{"error": ..., "reason": "unknown"}` again, so no verdict on any scope is available. The earlier probe modules (empty frames, no imports) got the same, so it is not the module as far as I can tell. Not a spec question; recorded because nothing further can be checked against the gate.
+
+## 13. Gate verdicts of the fourth session: the sound scope and two gaps the gate judges
+
+Verdicts (sound scope, first difference in name order): `all` (req1): `ai-antinuke-intercept`, frame 23, tick 20, `count`
+(the two scripted `qbuild` orders at tick 20, question 5: the stored event log has no event at tick 20, only the `tick`
+digest line, and the frame has no input or view change that announces them). `tier` after the fixes below (req5):
+`conditions-dark-side`, frame null, item `tail` (question 7: the stored tail is one `play lasrhit2 -1585` stamped 3200,
+and the last frame is tick 3199, so no frame carries the event; `Shutdown` carries nothing).
+
+The spec says (section 4, "Scripted build-queue orders" and "The tail") that a module cannot reproduce these, and
+`docs/presentation-gate.md`, "Known gaps of the recording", does not list either as left out of the comparison. So the gate
+judges something the spec says no module can produce. Does the gate leave them out for the `sound` scope, or what in the
+frame input tells a module of them? Because a verdict names only the first difference, scenarios after these two in name
+order cannot be seen until they are decided.
+
+Found from the verdicts and fixed (not spec questions, but the spec or the kit left them open): the record `FindFirst` fills
+has no documented layout (the module now takes the first printable run holding a dot as the name, which made
+`commander-death` equal); a sound category's numbered files may start at `<name>1` with no `<name>` field (the spec says
+so in 4.9; the module wrongly needed `<name>` first, which made `conditions-dark-side` frame 724 equal); unit definitions
+are ranked by `UnitName` as 4.9 says.
