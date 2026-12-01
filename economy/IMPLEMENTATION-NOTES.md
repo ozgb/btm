@@ -53,3 +53,14 @@ Verdicts: req1: `equal` on all 9 recordings (interfaces-v124 / reference-traces-
 Unclear: the spec asks for imports "in the manifest's order"; the linker orders them its own way (not the manifest's)
 and the kit has no check-module tool locally (`tools/wasm_modules.py` is absent), so the order was not verified
 here; the gate accepted the module. The gate does not judge budgets for a blocked entry, so size was checked by hand.
+
+## Code review round (review.md, 4 nits)
+1. Fixed: `UpdatePlayerEconomy` keeps local running sums `cap_e`/`cap_m` (still written to memory after each add for CLOAK
+   subscribers) and uses them for the final capacity and the clamp, so it no longer reads the fields back.
+2. Fixed: `Shutdown` returns `region()` directly; the function pointer stays in a `#[used]` static only to keep the table import.
+3. Answered: the earlier "Unclear" note about import order is moot. Spec section 2 and ABI 9.1 ask for the set to equal the
+   manifest entry, and `wasm-tools print` shows it does; no order is required.
+4. Fixed: RESET zeroes the 12 words once, then writes the `player` offset only when `unit == 0`.
+The three non-findings of the review (capacity through memory, `#[used]` RecordSimEvent, import order) need no change.
+
+Verdict req2 (after the review fixes): `equal` on all 9 recordings; module 8850 bytes.
