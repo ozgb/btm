@@ -1229,12 +1229,18 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
         }
         let mut pos = [0i32; 3];
         let start = upos(u);
-        if let Some(p) = find_build_pos(a, &start, ty) {
+        let found = find_build_pos(a, &start, ty);
+        if let Some(p) = found {
             pos[0] = p[0];
             pos[2] = p[1];
         }
         if capture {
             base[1] = pos[1];
+        }
+        if found.is_none() {
+            continue;
+        }
+        if capture {
             let bound = ((r32(g + G_MAPW).wrapping_add(r32(g + G_MAPH))) / 3).wrapping_shl(16);
             if len3(&vsub(&pos, &base)) > bound {
                 continue;
@@ -1331,7 +1337,6 @@ fn run_assault(pl: u32, m: u32, t: u32) {
                 return;
             }
         }
-        return;
     }
     w32(t + 36, 1);
     if let Some(p) = avg_pos(sq) {
@@ -1458,9 +1463,9 @@ fn run_squad_scout(pl: u32, a: u32, t: u32) {
         let mut dest = [0i32; 3];
         if rnd(2) != 0 {
             dest[0] = rnd(bx).wrapping_shl(16);
-            dest[2] = if rnd(2) != 0 { (by - 1).wrapping_shl(16) } else { 0 };
+            dest[2] = if rnd(2) == 0 { (by - 1).wrapping_shl(16) } else { 0 };
         } else {
-            dest[0] = if rnd(2) != 0 { (bx - 1).wrapping_shl(16) } else { 0 };
+            dest[0] = if rnd(2) == 0 { (bx - 1).wrapping_shl(16) } else { 0 };
             dest[2] = rnd(by).wrapping_shl(16);
         }
         give(pl, sq, 9, 0, 0, Some(&dest), 0, 0);
@@ -1887,6 +1892,13 @@ pub extern "C" fn DestroyPlayerAI(player: i32) {
     let e = sg() + S_PLAYERAI + 4 * player as u32;
     let a = ad(ru32(e));
     if a != 0 {
+        // the record's vectors go first, in the order the engine's destructor frees them
+        for off in [A_LOCKED, A_VALUES, A_VECBD, A_VECAD, A_WEIGHTS, A_VEC8D, A_COUNTS, A_VEC65, A_CELLS] {
+            let b = vbeg(a + off);
+            if b != 0 {
+                free(b);
+            }
+        }
         free(a);
         wu32(e, 0);
     }

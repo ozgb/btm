@@ -14,9 +14,9 @@ const maxMis = parseInt(maxMisArg || '20');
 
 // ---------------------------------------------------------------------------------------------- memory
 const BLOCK = 0x100000;
-const PAGES = 520;
+const PAGES = 5267;
 const memory = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES });
-const table = new WebAssembly.Table({ element: 'anyfunc', initial: 528, maximum: 528 });
+const table = new WebAssembly.Table({ element: 'anyfunc', initial: 560, maximum: 560 });
 let dv = new DataView(memory.buffer);
 const u8 = () => new Uint8Array(memory.buffer);
 let brk = BLOCK;
@@ -465,6 +465,7 @@ function doImport(rec, args, argText, resultFn) {
     mismatch(cur.call, `import ${rec}: args "${argText}", recorded "${argPart}"`);
   }
   nImports++;
+  if (process.env.TRACE && cur.call.tick == process.env.TRACE) console.log("   ", rec, argText);
   // apply o lines
   for (const o of it.outs) {
     const mm = /^o (\S+) (.*)$/.exec(o);
@@ -473,6 +474,7 @@ function doImport(rec, args, argText, resultFn) {
   return resultFn(resPart);
 }
 
+let seenLast = null;
 let randCount = 0;
 let nImports = 0, nWrites = 0;
 const imports = {
@@ -496,8 +498,27 @@ const imports = {
   },
   los_radar: {
     GetMapCell: (a, y) => doImport('los_radar.GetMapCell', [], `${a} ${y}`, (r) => addrOfName(r)),
-    IsPointVisible: (p, pos) => doImport('los_radar.IsPointVisible', [], `${nameOfAddr(p)} ${fmtPos(pos)}`, (r) => parseInt(r)),
-    GetSeenUnitsInRadius: () => { throw new Error('GetSeenUnitsInRadius not recorded'); },
+    IsPointVisible: (p, pos) => doImport('los_radar.IsPointVisible', [], `${nameOfAddr(p)} pos=${fmtPos(pos)}`, (r) => parseInt(r)),
+    GetSeenUnitsInRadius: (pl, pos, radius, buf, cap) => {
+      const key = `${pl} pos=${fmtPos(pos)} ${radius}`;
+      let rec;
+      if (seenLast && seenLast.key === key && seenLast.list.length > seenLast.cap) rec = seenLast;
+      else {
+        let cnt = 0;
+        const it = nextImport('los_radar.GetSeenUnitsInRadius');
+        const m = /^i los_radar\.GetSeenUnitsInRadius (.*)$/.exec(it.text.trim());
+        if (!m) { mismatch(cur.call, `import GetSeenUnitsInRadius, recorded ${it.text.trim()}`); throw new Error('stop'); }
+        if (m[1] !== key) mismatch(cur.call, `import GetSeenUnitsInRadius: args "${key}", recorded "${m[1]}"`);
+        nImports++;
+        const o = it.outs.find((x) => x.startsWith('o out '));
+        const body = o ? o.slice(7, -1) : '';
+        rec = { key, cap, list: body ? body.split(',') : [] };
+        seenLast = rec;
+      }
+      rec.cap = cap;
+      for (let i = 0; i < Math.min(cap, rec.list.length); i++) dv.setUint32(buf + 4 * i, off(addrOfName(rec.list[i])), true);
+      return rec.list.length;
+    },
   },
   weapons: {
     FindTargetableProjectile: () => { throw new Error('not recorded'); },
@@ -544,8 +565,21 @@ const imports = {
       if (!allocs.has(p)) mismatch(cur.call, 'SimFree of a non-allocation ' + p);
       doImport('services.SimFree', [], nm.startsWith('?') ? cur.lastFreeText(p) : nm, () => 0);
     },
-    Emit: (p, n) => doImport('services.SchedPublish', [], `10 ${n}`, () => 0),
-    RecordSimEvent: () => {},
+    Emit: (p, n) => {
+      // a publish line carries the effect's fields: only its kind and size are compared here
+      const c = cur;
+      let j = c.ipos;
+      while (j < c.items.length && c.items[j].t !== 'i') j++;
+      const m = j < c.items.length && /^i services\.Emit (\((\d+),.*\) (\d+))$/.exec(c.items[j].text.trim());
+      const kind = dv.getUint32(p, true);
+      const text = m && m[2] == String(kind) && m[3] == String(n) ? m[1] : `(${kind}) ${n}`;
+      return doImport('services.Emit', [], text, () => 0);
+    },
+    RecordSimEvent: (k, f, p, n) => {
+      const vs = [];
+      for (let i = 0; i < n; i++) vs.push(dv.getInt32(p + 4 * i, true));
+      return doImport('services.RecordSimEvent', [], `${k} ${f} [${vs.join(',')}] ${n}`, () => 0);
+    },
   },
 };
 
@@ -577,6 +611,7 @@ function parseCall(call) {
 }
 
 function runCall(call) {
+  if (typeof ex[call.slot] !== "function") return; // an engine slot: the replay runs it natively
   dv = new DataView(memory.buffer);
   const items = parseCall(call);
   cur = { call, items, ipos: 0, lastFreeText: () => '?' };
@@ -609,6 +644,9 @@ function runCall(call) {
       for (const key of Object.keys(args)) {
         if (key === 'event.squad') wr(EVBUF + 8, +args[key], 4);
         else if (key === 'event.difficulties') wr(EVBUF + 8, +args[key], 4);
+        else if (key === 'event.scale') dv.setUint32(EVBUF + 8, parseInt(args[key].slice(4)), true);
+        else if (key === 'event.limit' || key === 'event.fix') wr(EVBUF + (key === 'event.fix' ? 12 : 8), +args[key], 4);
+        else if (/^event\.types\d+$/.test(key)) wr(EVBUF + 16 + 4 * +key.slice(11), +args[key], 4);
       }
       result = ex.Apply(EVBUF, size);
     } else if (/^(CreateSquads|FreeSquads|CreateSquadManager|FreeSquadManager)$/.test(slot)) {
