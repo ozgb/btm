@@ -38,6 +38,9 @@ sends nothing (a frame is a `FrameBegin` and a `FrameEnd`).
 3. Second session, after the host fix was announced: req1 (`all`) and req2 (`tier`), the unchanged module: the same
    `error`, reason `unknown`, after about two minutes.
 
+4. Third session, after the spec update (merged): req1 (`all`) and req2 (`tier`), module rebuilt, `wasm_fuel.py --check` and
+   `wasm-tools validate` pass: the same `error`, reason `unknown`, after about two minutes each.
+
 No scope has been judged, so there is no verdict of `equal` or of a difference on `sound`.
 
 ## What the local replay shows

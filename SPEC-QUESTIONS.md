@@ -109,3 +109,7 @@ a box of own units), the build menu's buttons (`y` 155 to 219, `x` below 128), t
 frontend's six controls (`frontend_click`) are read off the recordings. `ui-dialogs` (the F2 options and exit menus,
 `Panel`, `Options`, `Exit`) is not done: its 14 sounds do not follow from the spec's rows without the dialogs' layout.
 Is there a spec of the in-game interface and the frontend to read?
+
+## Gate still answers `error` (reason `unknown`)
+
+Third session: req1 (`all`) and req2 (`tier`) with the module built from the merged spec's branch (passes `wasm_fuel.py --check` and `wasm-tools validate`) were answered `{"error": ..., "reason": "unknown"}` again, so no verdict on any scope is available. The earlier probe modules (empty frames, no imports) got the same, so it is not the module as far as I can tell. Not a spec question; recorded because nothing further can be checked against the gate.
