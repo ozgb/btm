@@ -1,7 +1,7 @@
 #![no_std]
 #![allow(non_snake_case, non_upper_case_globals, clippy::too_many_arguments)]
 
-use core::ptr::{read_unaligned, read_volatile, write_unaligned};
+use core::ptr::{read_unaligned, read_volatile, write_unaligned, write_volatile};
 
 mod kmath;
 mod sine;
@@ -605,11 +605,17 @@ fn truncate(x: f64) -> i32 {
 /// The high 32 bits of the square of a 32-bit difference.
 #[inline(always)]
 fn sq_hi(d: i32) -> i32 {
-    ((d as i64 * d as i64) >> 32) as i32
+    sq_hi64(d as i64)
 }
 #[inline(always)]
 fn sq_hi64(d: i64) -> i32 {
     (d.wrapping_mul(d) >> 32) as i32
+}
+/// The summed high halves of the squared axis differences between the position at `a` and `c`.
+fn sq_dist3(a: u32, c: &V3) -> i32 {
+    sq_hi(r32(a).wrapping_sub(c[0]))
+        .wrapping_add(sq_hi(r32(a + 4).wrapping_sub(c[1])))
+        .wrapping_add(sq_hi(r32(a + 8).wrapping_sub(c[2])))
 }
 fn sq_dist(a: u32, b: u32) -> i32 {
     sq_hi(r32(a).wrapping_sub(r32(b))).wrapping_add(sq_hi(r32(a + 8).wrapping_sub(r32(b + 8))))
@@ -965,16 +971,8 @@ fn inmem(a: u32, n: u32) -> bool {
     a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a
 }
 
-/// A stored pointer as an address: a block offset below the block base is turned into an address.
-fn ptr_any(v: u32) -> u32 {
-    if v != 0 && v < gb() {
-        gb() + v
-    } else {
-        v
-    }
-}
-
-fn streq_i(a: u32, b: u32, max: u32) -> bool {
+/// Case-insensitive comparison of two zero-terminated strings: -1, 0 or 1.
+fn cmp_i(a: u32, b: u32, max: u32) -> i32 {
     let mut i = 0;
     while i < max {
         let mut x = r8(a + i);
@@ -986,14 +984,18 @@ fn streq_i(a: u32, b: u32, max: u32) -> bool {
             y += 32;
         }
         if x != y {
-            return false;
+            return if x < y { -1 } else { 1 };
         }
         if x == 0 {
-            return true;
+            return 0;
         }
         i += 1;
     }
-    true
+    0
+}
+
+fn streq_i(a: u32, b: u32, max: u32) -> bool {
+    cmp_i(a, b, max) == 0
 }
 
 /// A weapon's damage to one unit: computes the amount, applies it by the damage rule, returns the amount
@@ -1002,8 +1004,8 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
     let mut base = r16u(wd + W_DAMAGE);
     let table = lin(r32(wd + W_TABLE));
     if table != 0 {
-        let first = ptr_any(ru32(table + 5));
-        let last = ptr_any(ru32(table + 9));
+        let first = gb().wrapping_add(ru32(table + 5));
+        let last = gb().wrapping_add(ru32(table + 9));
         let mut n = last.wrapping_sub(first) / 8;
         if n > 65536 {
             n = 0;
@@ -1012,8 +1014,12 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
         let mut i = 0;
         while i < n {
             let e = first + i * 8;
-            if streq_i(ptr_any(ru32(e)), uname, 4096) {
+            let c = cmp_i(ru32(e), uname, 4096);
+            if c == 0 {
                 base = r32(e + 4);
+                break;
+            }
+            if c > 0 {
                 break;
             }
             i += 1;
@@ -1251,12 +1257,15 @@ const FRAME_WORDS: usize = 11;
 /// Room for every chain of up to 300 levels (the contract); a `noExplode` chain can be deeper, and is cut here.
 const FRAMES: usize = 304;
 static mut FRAME: [u32; FRAMES * FRAME_WORDS] = [0; FRAMES * FRAME_WORDS];
+/// The frames in use: a sweep started while another runs (re-entered across an import) starts above them.
+static mut FRAME_TOP: usize = 0;
 
 /// The area damage of a detonation, and the sweeps of the interceptor projectiles it detonates in
 /// turn, depth first: the levels live in `FRAME`, which is all zero again when this returns.
 fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
     let frame = unsafe { &mut *core::ptr::addr_of_mut!(FRAME) };
-    let mut sp = 0usize;
+    let base = unsafe { read_volatile(core::ptr::addr_of!(FRAME_TOP)) };
+    let mut sp = base;
     let mut cur = Some((wd, *c, owner, att, proj));
     loop {
         if let Some((wd, c, owner, att, pj)) = cur.take() {
@@ -1275,11 +1284,12 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
                 f[9] = 0;
                 f[10] = pj;
                 sp += 1;
+                unsafe { write_volatile(core::ptr::addr_of_mut!(FRAME_TOP), sp) };
             } else if att != 0 {
                 hit_effect(att, enemy, friendly);
             }
         }
-        if sp == 0 {
+        if sp == base {
             return;
         }
         let f = &mut frame[(sp - 1) * FRAME_WORDS..sp * FRAME_WORDS];
@@ -1299,9 +1309,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
             if is_dead(q) || q == f[10] {
                 continue;
             }
-            let s = sq_hi64(r32(q + P_POS).wrapping_sub(c[0]) as i64)
-                .wrapping_add(sq_hi64(r32(q + P_POS + 4).wrapping_sub(c[1]) as i64))
-                .wrapping_add(sq_hi64(r32(q + P_POS + 8).wrapping_sub(c[2]) as i64));
+            let s = sq_dist3(q + P_POS, &c);
             if s < r2 {
                 f[9] = q;
                 cur = detonate_pre(q, 0).map(|(w, p, o, a)| (w, p, o, a, q));
@@ -1314,6 +1322,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
             }
             f.fill(0);
             sp -= 1;
+            unsafe { write_volatile(core::ptr::addr_of_mut!(FRAME_TOP), sp) };
         }
     }
 }
@@ -1489,9 +1498,7 @@ fn collision(p: u32) {
     let inter = r32(p + P_INTERCEPT);
     if inter != 0 {
         let q = lin(inter) + P_POS;
-        let s = sq_hi64(r32(p + P_POS).wrapping_sub(r32(q)) as i64)
-            .wrapping_add(sq_hi64(r32(p + P_POS + 4).wrapping_sub(r32(q + 4)) as i64))
-            .wrapping_add(sq_hi64(r32(p + P_POS + 8).wrapping_sub(r32(q + 8)) as i64));
+        let s = sq_dist3(p + P_POS, &[r32(q), r32(q + 4), r32(q + 8)]);
         let aoe = r16u(wd + W_AOE);
         if s < (aoe as i32).wrapping_mul(aoe as i32) {
             detonate(p, 0);
@@ -1597,7 +1604,7 @@ fn turn_toward(p: u32, wd: u32, a: &V3) -> i32 {
     let dy = r32(p + P_POS + 4).wrapping_sub(a[1]);
     let dz = r32(p + P_POS + 8).wrapping_sub(a[2]);
     let th = heading(dx, dz);
-    let tp = heading((whole(dy)).wrapping_neg(), whole(truncate(distance(dx, dz))));
+    let tp = heading((whole(dy)).wrapping_neg(), whole(truncate(distance(dx, dz))) as i16 as i32);
     let rate = r16u(wd + W_TURN);
     let burn = wflags(wd) & WF_BURN_BLOW != 0;
     let cur_h = r16u(p + P_HEADING);
@@ -1667,7 +1674,7 @@ pub extern "C" fn UpdateProjectiles() {
                     let np = piece_pos(att, w, Some(r16u(p + P_PIECE)));
                     wr3(p + P_POS, &np);
                 }
-                w16(p + P_ACTIVE, active - 1);
+                w16(p + P_ACTIVE, r16(p + P_ACTIVE).wrapping_sub(1));
                 w32(p + P_SPAWN, r32(p + P_SPAWN).wrapping_add(rate));
                 let q = alloc_projectile();
                 if q != 0 {
@@ -2059,7 +2066,7 @@ fn shatter(u: u32, mp: u32, desc: u32, ep: &[i32; 12]) {
         wr3(d + DB_VEL, &vel);
         let mut a = 0;
         while a < 3 {
-            let s = truncate((nn[a] * 65535.0) as f64).wrapping_mul(scale);
+            let s = truncate(nn[a] as f64 * 65535.0).wrapping_mul(scale);
             let mut i = 4;
             while i < 8 {
                 v[i][a] = v[i][a].wrapping_sub(s);
@@ -2264,7 +2271,7 @@ fn make_los(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32) -> bool 
     let dist = truncate(distance(dx, dz));
     w32(p + P_RANGE, dist);
     w16(p + P_HEADING, heading(dx, dz));
-    w16(p + P_PITCH, heading(whole(dy).wrapping_neg(), whole(dist)));
+    w16(p + P_PITCH, heading(whole(dy).wrapping_neg(), whole(dist) as i16 as i32));
     let speed = pick_speed(wd);
     w32(p + P_SPEED, speed);
     set_direction(p, speed);
@@ -2329,7 +2336,7 @@ fn make_ballistic(u: u32, w: u32, wd: u32, muzzle: &V3, aim: &V3, tu: u32) -> bo
 }
 
 fn pitch_of(dy: i32, dx: i32, dz: i32) -> i32 {
-    heading(whole(dy).wrapping_neg(), whole(truncate(distance(dx, dz))))
+    heading(whole(dy).wrapping_neg(), whole(truncate(distance(dx, dz))) as i16 as i32)
 }
 
 /// A turret weapon's handler.
@@ -2765,7 +2772,7 @@ fn init_slots(u: u32) {
 
 #[no_mangle]
 pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
-    if size < 4 || unsafe { read_volatile(&ANCHOR[0]) } as usize == 0 {
+    if (size as i32) < 4 || unsafe { read_volatile(&ANCHOR[0]) } as usize == 0 {
         return 0;
     }
     let kind = r32(ev);
@@ -2779,7 +2786,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         267 => 20,
         _ => return 0,
     };
-    if size < need {
+    if (size as i32) < need as i32 {
         return 0;
     }
     let uo = ru32(ev + 4);

@@ -5,7 +5,7 @@
 link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
 `tools/wasm_fuel.py` meters the result (rule v1). All nine slots of the manifest entry are implemented from the
 spec; the other nine are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
-pointer reads 0 instead of trapping. The module is about 67 KB; the kit names no size or fuel budget for weapons.
+pointer reads 0 instead of trapping. The module is about 67 KB; the manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is about 70 KB.
 The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt` and `atan2` come from the compiler's built-in libm; `hypot` and `acos` are in `src/kmath.rs` (the kit's 64-bit
 mantissa steps and double-double arctangent).
 
@@ -29,8 +29,8 @@ mantissa steps and double-double arctangent).
 - A line-of-sight projectile's `time` divides by the weapon's `speed`, not its start speed.
 - Distances of the area damage are whole parts (`>> 16`), not the low 16 bits of the raw length.
 - A meteor moves by its direction only (no wind, gravity).
-- Guesses that no recording checks: the 3D length is `hypot(hypot(dx, dz), dy)`; the damage-table vector words and
-  name pointers are read as addresses (a value below the block base is taken as an offset); the argument order of
+- Guesses that no recording checks: the 3D length is `hypot(hypot(dx, dz), dy)`; the damage-table vector words are read as block offsets and
+  name pointers as addresses of load-data strings (as the spec's damage-table section says); the argument order of
   `network.SendUnitDamage` (victim, attacker, amount, heading byte, kind); the heading of a line-of-sight turret's
   handler subtracts the unit's heading as the ballistic one does; `INIT_SLOTS` does not store the aim callback's
   vtable word (the replay sets it by hand and the module does not know its address); an AIM_DONE callback is valid
@@ -150,3 +150,53 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
 
 - Nit fixed: stale notes corrected (`FRAME` has 11 words; event-started detonations pass 0). No code change; the
   last submission (req1, `equal` on all 10 recordings) is of the current source.
+
+## Revision for the spec's damage-table section (this round)
+Changes: the damage table's `v` words are block offsets (were read as addresses-or-offsets); entry names stay addresses of
+load-data strings; the lookup walks the sorted entries and stops at the first name not below the unit's name (case-insensitive,
+`cmp_i`), taking its value only on a match; the debris normal's `truncate(n × 65535)` multiplies the single widened to double
+by 65535 as a double (was a single product). The animated face's picture word is copied as found (already so); `ptr_any` removed.
+Verdicts: req1 `equal`, all 10 recordings (scenarios, digests, budgets, views `not_judged`).
+Unclear: the spec gives no tie rule for an unsorted table (a linear scan that stops at the first name not below is used);
+the 10 recordings do not exercise a table whose order differs from a plain scan.
+
+## Review 1 of this round (`.review/review1.md`): answers
+- 1 fixed: a static `FRAME_TOP` counts the live frames; an `area_damage` started while another runs (re-entered through
+  `Emit` / an import) starts above them, and every pop lowers it, so it is 0 again at the end of the outermost sweep (ABI 12;
+  spec "The area damage rule": work is empty when "a sweep started while none runs" starts). The burst branch of
+  `UpdateProjectiles` now re-reads `active` after `piece_pos` before decrementing. The sweep's count `f[8]` stays a snapshot
+  taken when the sweep starts: the spec does not say the count is re-read, and the recordings show no re-entrant compaction.
+- 2 fixed: `build.sh` adds `-nontrapping-fptoint`; no `trunc_sat` is left in the module (checked with `wasm-tools print`).
+- 3 open (Q-E in SPEC-QUESTIONS.md): the spec's "its speed" is read as the weapon's `speed`, as before; no recording pins it.
+- 4 open (Q-F): "single divisions" is read as a double division rounded to single; no recording pins it.
+- 5 changed, open (Q-G): the size is now `velocity / 2` (truncation toward zero, spec §5); no recording pins it.
+- 6 fixed: `Apply` compares `size` as signed, so a negative size is refused with 0.
+- 7 fixed: the distance argument of the three pitch headings is cut to 16 bits as signed.
+- 8 fixed: `streq_i` is `cmp_i == 0`, `sq_hi` calls `sq_hi64`, the three-axis square sum is `sq_dist3`.
+- 9 fixed: the budget sentence, the damage-table sentence and Q-C are corrected; the verdicts below name the kit.
+
+## Where the spec or kit was unclear (this round)
+Q-E, Q-F, Q-G above. Spec §2 "Fuel" still says the kit names no budgets, but `wasm/modules.json` does (finding 9).
+
+## Verdicts of this round, in order
+- The previous session's four requests (req1 to req4 of that session) each returned an `error` (the gate wrote no usable
+  result); they were a gate-side fault and gave no verdict.
+- This session, req1 (the module of the head `3c762f5`, 70594 bytes, sha256 a100e856...ccd199): `equal` on all 10
+  recordings (ai-antinuke-pair, combat-deaths, console-features, console-ilose, long-greenhaven-8p, mission-radius,
+  mission-timer, orders-air-fights, orders-guard-attacked, orders-weapon-build). Scenarios, digests, budgets and views
+  were `not_judged`. No code change was needed.
+- Kit: the verdict names interfaces-v132 and reference-traces-v70. `/data/MANIFEST.json` itself has `"version": null`,
+  `tags.interfaces` null and `tags.reference_traces` `reference-traces-v70` (commit 11e8a28f): the README calls such a
+  kit a trial, so the version is the gate's, not the manifest's.
+
+## Spec revision: Q-E, Q-F, Q-G answered (Q-E/F/G removed from SPEC-QUESTIONS.md)
+- Q-E (fuel/budgets, spec §2): `build.sh` meters by rule v1; budgets are the manifest's (`fuel_budget` 3976070, `size_budget` 87800, provisional). No code change.
+- Q-E (time of a line-of-sight / vertical-launch projectile): `shot_time` divides by the weapon's `speed` field and tests that field for 0 (not the selected speed). Already so.
+- Q-F (debris normal): each of the three results is `(component as f64 / len) as f32`, `len` the double root. Already so.
+- Q-G (shattered piece `size`): per axis the motion `velocity >> 1`, arithmetic (-3 gives -2). **Changed**: review round 1 (43d00a9) had
+  turned it into `/ 2` (toward zero), which is what made mission-build-unit (tick 155), mission-kill-mobile (183) and orders-tier2-vader (132) differ in game.
+- The other changes of `a9122d3..43d00a9` were checked against the spec and kept: the pitch casts to 16 bits (no-op: a whole part of an i32 fits),
+  `Apply`'s signed size test, `FRAME_TOP` (spec "a sweep started while none runs"), the re-read of `active` after an import, `cmp_i`-based name test,
+  `-nontrapping-fptoint` off in `build.sh` (ABI 3.2; no `trunc_sat` in the module). New open point: Q-H.
+- Verdict of this build (req1, module 70594 bytes, sha256 7a8795d1...e9e5d): `equal` on all 10 recordings (scenarios, digests, budgets, views `not_judged`);
+  the verdict names kit interfaces-v132, reference-traces-v70 (`/data/MANIFEST.json` itself has `"version": null`). The in-game scenarios are not covered by the gate.
