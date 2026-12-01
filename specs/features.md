@@ -118,7 +118,9 @@ The `unsigned short` results of `GetCellFeature` and `FindFeatureAtPos` are retu
 At `interfaces-v123` the kit has one gap that the module works around: the recordings do not hold the order of a
 module's writes among its imports (a recording lists an import's call in order, and the call's writes at its end,
 `docs/replay-format.md`), so a replay cannot judge what a publish's subscriber reads from the block. D20 states that
-order, and only the game judges it.
+order, and only the game judges it. `Spot.vel` is in no write set of `Apply` or `Place` (`data/replay_schema.json`), so
+the `vel` words that `FEATURES_SINK` writes show in the recordings only as the `r Spot#N.velY` of a later
+`UpdateFeatures` (`edges-targeting-lead.txt`).
 
 ### Arguments outside the block
 
@@ -286,6 +288,8 @@ x, z, fx, fz (20 bytes).
 | plain, and T has the indestructible bit | none | nothing | 0 |
 | otherwise | when `o.Cell.flag0` is set and T is not a sprite type: FREE_STATE (`FeaturesFreeState`, 8 bytes) with the spot's `state`; then PASS_MAPS (D7) for o and T's footprint | when `o.Cell.flag0` is set: for a model type the spot's `state` becomes 0, and the spot `o.Cell.spot` moves to the free list (D4). o is cleared (D6), and so is each cell of T's footprint from o (rows 0 to fz - 1, columns 0 to fx - 1) whose `Cell.feature` is 0xfffe | 1 |
 
+The publishes of a removal fall among its writes as D20 says.
+
 **D9. Placing type t on cell c, with a position or none, a rotation or none, and an owner.** Let (ax, az) be c's
 position (D1), and T the type t (taken without checking `Game.featureCount`).
 
@@ -298,6 +302,8 @@ position (D1), and T the type t (taken without checking `Game.featureCount`).
 | T is a model type and the pool is full after the removes | the removes' | the removes' | none |
 | T is a model type | the removes'; D3 when no position is given; `scripts.ObjectStateSize(T.object)`; `services.SimAllocTagged("Object State", size)`; INIT_STATE; a geothermal type's plume (below); PASS_MAPS (D7) for (ax, az) and T's footprint | below | the spot |
 | T is a sprite type | the removes'; a geothermal type's plume; PASS_MAPS | below | none |
+
+The publishes of a placement fall among its writes as D20 says.
 
 - **The removes.** The cells of the footprint from c are visited row by row (rows 0 to fz - 1, then columns 0 to
   fx - 1), and each whose `Cell.feature` is not 0xffff gets a plain remove (D8), with its imports and writes. The first
@@ -423,7 +429,8 @@ with x and y moved as section 5, "The smoke", gives.
    the draw and the lighting when the cell passes), and (lx, lz) becomes (x, z).
 3. **The fire's damage:** when `T.burnweapon` is not 0: the footprint centre of (cx, cz) for T (D3), then an
    AREA_DAMAGE (`FeaturesAreaDamage`, 20 bytes) of the weapon's number, (`burnweapon` - the block offset of
-   `Game.weapons`) / 277, and that centre.
+   `Game.weapons`) / 277, and that centre. The publish is delivered at once, and weapons' handling of it can publish
+   DAMAGE events to `Apply` (D14) before `Emit` returns; nothing of the update follows the publish but its result.
 
 **D18. Animating type k.** When `Game.features[k]` has the animating bit: `StepGafSequence(address of its anim)`,
 then `StepGafSequence(address of its shadowAnim)`. Otherwise nothing. The results are ignored.
@@ -456,7 +463,8 @@ after `pos` is moved:
 A removal or placement that another definition makes (D12, D13, D19) publishes as it does alone: a removal of D12 or
 D13 finishes, with its PASS_MAPS, before the placement after it begins, and the placement's PASS_MAPS is the last thing
 the placement does. A REMOVE_ALL (`Apply`) is a forced remove (D8) of each cell in turn, each publishing as it does
-alone.
+alone. The `vel` words that a PLACE with `FEATURES_SINK` writes (`Apply`, PLACE) are written after the placement's
+PASS_MAPS.
 
 ### `UpdateFeatures()`
 
@@ -686,7 +694,7 @@ cell at (33, 19), `Cell#4289`, holds type 0, whose `flags16` 777 has the indestr
 import (`mission.GetGameType` is not called) and no write.
 
 **E10.** `tests/replay/features/console-features.txt`, `Apply` at tick 90 (E7), the first publish: `Emit (50,50,1,1,1)`,
-the cell (50, 1), index 1 × 224 + 50 = 274 (`Game.width` 224). The call's closing lines hold `w Cell#274.feature
+the cell (50, 1), index 1 × 224 + 50 = 274 (`Game.width` 224). The call's `w` lines hold `w Cell#274.feature
 65535`, and map reads the block when it receives that PASS_MAPS, so `Cell#274.feature` is already 0xffff then (D20),
 not the type it held when the call began; the same holds for each of the 551 PASS_MAPS of the call, for its own cell.
 
@@ -704,8 +712,12 @@ a marker (the recorded results are 65535, 1464 times, 1, 3 times, and 231, once:
 the overlaid fields one by one), a scan whose type has a `seedChance` above 0 (D19's seeding, Q1 and Q2: the `RandomInt`
 of `seedSpread` and the placement it makes), game type 3 in D14 and D15 (`GetGameType` is 2 in every recording, so the
 arguments of `SendFeatureHit` and `SendFeatureKilled` and the read of `PlayerInfo.host` are unrecorded), a burning or
-dying spot with a shadow (`seqburnshad` is null in every recording), a spread by a type whose `burnweapon` is 0, and the
-limits of `Apply` (each row of its table).
+dying spot with a shadow (`seqburnshad` is null in every recording), a spread by a type whose `burnweapon` is 0, the
+limits of `Apply` (each row of its table), the fall of a model spot below the sea level and under gravity (only the
+floor hit is recorded), a hit of a sprite
+type that leaves `c.Cell.spot` below `T.damage` (D14), a hit on a covered cell, and a feature number from
+`Game.featureCount` to 0xfffa in a cell or a type's `dead`, `reclamate` or `burnt`, or a footprint that runs past the
+last cell of `Game.cells`: no recording holds one, and the module's behaviour there is not specified.
 
 ## 8. Kit version
 
