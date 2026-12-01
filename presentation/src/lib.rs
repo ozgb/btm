@@ -734,12 +734,115 @@ static mut CAT_NAME: [u8; 40] = [0; 40];
 /// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
 static mut DEFINFO: [u8; 1024] = [0; 1024];
 
-/// The `soundcategory` field of the unit definition with this index: the index'th file of units\*.fbi.
+const UD_MAX: usize = 1024;
+const UD_KEY: usize = 24;
+static mut UD_NAMES: [[u8; UD_KEY]; UD_MAX] = [[0; UD_KEY]; UD_MAX];
+/// The listing ordinal of the definition of each rank (rank 0 is index 1), once `UD_N` is set.
+static mut UD_RANK: [u16; UD_MAX] = [0; UD_MAX];
+static mut UD_TMP: [u16; UD_MAX] = [0; UD_MAX];
+static mut UD_N: usize = 0;
+static mut UD_DONE: bool = false;
+
+unsafe fn ud_less(a: u16, b: u16) -> bool {
+    let (x, y) = (&UD_NAMES[a as usize], &UD_NAMES[b as usize]);
+    for i in 0..UD_KEY {
+        if x[i] != y[i] {
+            return x[i] < y[i];
+        }
+        if x[i] == 0 {
+            break;
+        }
+    }
+    false
+}
+
+/// Reads the `UnitName` of every units\*.fbi file (in listing order) and ranks them by it, lower-cased (spec 4.9).
+unsafe fn ud_build() {
+    UD_DONE = true;
+    fd_clear();
+    let h = files::FindFirst(set_path(b"units\\*.fbi", b""), FD.as_ptr() as i32, -1, 1);
+    if h < 0 {
+        return;
+    }
+    let mut n = 0usize;
+    loop {
+        if let Some(nm) = fd_name() {
+            if n < UD_MAX {
+                let mut f = [0u8; 64];
+                f[..nm.len()].copy_from_slice(nm);
+                let key = &mut UD_NAMES[n];
+                *key = [0; UD_KEY];
+                tdf_file(b"units\\", &f[..nm.len()], &mut |ev, depth, a, b| {
+                    if ev == EV_FIELD && depth >= 1 && eq_ci(a, b"unitname") {
+                        for (i, &c) in b.iter().take(UD_KEY).enumerate() {
+                            key[i] = c.to_ascii_lowercase();
+                        }
+                        return false;
+                    }
+                    true
+                });
+                n += 1;
+            }
+        }
+        fd_clear();
+        if files::FindNext(h, FD.as_ptr() as i32) != 0 {
+            break;
+        }
+    }
+    files::FindClose(h);
+    UD_N = n;
+    for i in 0..n {
+        UD_RANK[i] = i as u16;
+    }
+    // bottom-up merge sort, stable
+    let mut w = 1;
+    while w < n {
+        let mut lo = 0;
+        while lo < n {
+            let mid = (lo + w).min(n);
+            let hi = (lo + 2 * w).min(n);
+            let (mut i, mut j, mut k) = (lo, mid, lo);
+            while i < mid && j < hi {
+                if ud_less(UD_RANK[j], UD_RANK[i]) {
+                    UD_TMP[k] = UD_RANK[j];
+                    j += 1;
+                } else {
+                    UD_TMP[k] = UD_RANK[i];
+                    i += 1;
+                }
+                k += 1;
+            }
+            while i < mid {
+                UD_TMP[k] = UD_RANK[i];
+                i += 1;
+                k += 1;
+            }
+            while j < hi {
+                UD_TMP[k] = UD_RANK[j];
+                j += 1;
+                k += 1;
+            }
+            lo += 2 * w;
+        }
+        for i in 0..n {
+            UD_RANK[i] = UD_TMP[i];
+        }
+        w *= 2;
+    }
+}
+
+/// The `soundcategory` field of the unit definition with this index: the one of that rank by `UnitName`.
 unsafe fn unit_category(def: u32) -> Option<usize> {
     if def == 0 {
         return None;
     }
-    let mut want = def as i32 - 1;
+    if !UD_DONE {
+        ud_build();
+    }
+    if def as usize > UD_N {
+        return None;
+    }
+    let mut want = UD_RANK[def as usize - 1] as i32;
     fd_clear();
     let h = files::FindFirst(set_path(b"units\\*.fbi", b""), FD.as_ptr() as i32, -1, 1);
     if h < 0 {
