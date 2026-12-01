@@ -72,7 +72,7 @@ In full:
 | --- | --- | --- |
 | `orders.GetOrderType` | `[int, block, block, linear] -> int` | the order kind a squad sends its units |
 | `mission.GetGameType` | `[] -> int` | the build rating in a campaign match |
-| `mission.GetNameSlot` | `[int] -> linear` | none of the module's slots calls it; the module imports it because the manifest lists it |
+| `mission.GetNameSlot` | `[int] -> linear` | none of the module's slots calls it; the manifest lists it, so the module imports it |
 | `mission.GetMissionParams` | `[linear] -> void` | the metal of a cell, for placement |
 | `los_radar.GetMapCell` | `[int, int] -> block` | the feature cells |
 | `los_radar.IsPointVisible` | `[block, linear] -> int` | a probe position |
@@ -98,10 +98,9 @@ bytes, and carries the scheduler's own names for some of the other calls: `servi
 `map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
-  The budget is 45100000 units per tick for all of the module's slot calls together, and the load window, the slot
-  calls before tick 1, is metered as one window under the same budget (ABI section 11.3, and the appendix in
-  section 16). The entry is not `blocked`: the game loads the module, so the gate judges it in the game's
-  scenarios as well as on its recordings.
+  The budget is 45100000 units per tick for all of the module's slot calls together (ABI section 11.3, which also
+  gives the load window, and the appendix in section 16). The entry is not `blocked`: the game loads the module,
+  so the gate judges it in the game's scenarios as well as on its recordings.
 
 ### Arguments outside the block
 
@@ -563,11 +562,12 @@ The draw (`RandomInt(5)`) happens before the ACTIVATE and only on that path.
 1. Build units. A unit with `count` not 0, whose definition is not a `capture` unit, or is one while
    `PlayerAI.builders` is below 5 and `Game.ticks` is at least the manager's `nextAction` (unsigned), and with
    no order whose `Order.flags_42` bit 8 is set (a unit with `Unit.list` null passes): the build choice
-   gives a type; when it is not 0, the build position search (below), given the unit's own position
-   (`Unit.pos`) as its start position, gives a position for it (the position begins
-   as (0, 0, 0), and a search that fails leaves it so), and, for a `capture` unit, *base*'s y becomes that
-   position's y, and the position is rejected when the length of the vector from *base* to it is above
-   `((Game.mapWidth + Game.mapHeight) / 3) << 16` (a 16.16 length, compared with a 16.16 bound, not with a
+   gives a type; when it is not 0, the build position search (below) runs for the unit, with the unit's own
+   position (`Unit.pos`, all three coordinates) as its start position, and gives a result and, on success, a
+   position, whose x and z are the search's and whose y is 0 (a position is made afresh for each unit, and a
+   search that fails leaves it (0, 0, 0)); for a `capture` unit, *base*'s y becomes that position's y whether or
+   not the search succeeded, and the position is rejected when the length of the vector from *base* to it is
+   above `((Game.mapWidth + Game.mapHeight) / 3) << 16` (a 16.16 length, compared with a 16.16 bound, not with a
    whole number of map units); when the position is accepted, publish
    ADD_ORDER with `GetOrderType(14, unit, null, pos)`, queue 0, the position, and `params` the type and 1.
 2. Movement. A unit with no orders or whose first order has `Order.flags_42` bit 0x4000 set, and that is not a
@@ -701,10 +701,11 @@ is not below the type's AI limit. Otherwise:
 The type's AI limit is 1 (unlimited) when its `values` entry is −1, and otherwise `counts` compared as below
 the `values` entry.
 
-**The build position search.** Given a player, a start position and a unit type, and returning a cell: let *r*
-be `PlayerAI.searchRadius` and *maximum* the larger of `Game.baseX` and `Game.baseY`; when *r* is below
+**The build position search.** Given a player, a start position (all three of its coordinates) and a unit type,
+and returning a cell: let *r* be `PlayerAI.searchRadius` and *maximum* the larger of `Game.baseX` and `Game.baseY`; when *r* is below
 *maximum*, *r* grows by 160 and is stored. The position to search from is the start moved toward
-`PlayerAI.centre` by at most `r << 16` (section 5). The mission's `surfaceMetal` is read with
+`PlayerAI.centre` by at most `r << 16` (section 5, "A position moved toward another": the centre itself when it is
+no farther than the limit). The mission's `surfaceMetal` is read with
 `mission.GetMissionParams` here:
 
 - when the type extracts metal and `surfaceMetal` is below `RandomInt(255)`, the cell is found near the
@@ -1026,8 +1027,9 @@ freeing the one before.
 `FreeSquadManager` and `DestroyPlayerAI` calls (their scenarios never shut down inside the recording window);
 REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`; the build-queue sound event
 (`services.RecordSimEvent`); a `SquadScoutTimer` with five or more
-units and one with no enemy; an `EscortTimer` with both squads non-empty; an `AssaultTimer` that sends its
-squad; and a `SpatialTimer` that turns its probe, sees it and sends orders. Only the scenario traces check
+units and one with no enemy; a build position search from a unit that is not at the player's base (every recorded
+builder is the commander, standing at it); an `EscortTimer` with both squads non-empty; an `AssaultTimer` that
+sends its squad; and a `SpatialTimer` that turns its probe, sees it and sends orders. Only the scenario traces check
 these.
 
 ## 8. Kit version
