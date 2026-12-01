@@ -179,8 +179,12 @@ the 10 recordings do not exercise a table whose order differs from a plain scan.
 Q-E, Q-F, Q-G above. Spec §2 "Fuel" still says the kit names no budgets, but `wasm/modules.json` does (finding 9).
 
 ## Verdicts of this round, in order
-- req1, req2 (this round's module), req3 (the previous HEAD, rebuilt unchanged), req4 (this round's module again): each
-  returned `{"error": "the gate wrote no usable result (exit 2): ... gate/reqN/out/result.json: No such file"}`. Since the
-  unchanged previous module fails the same way, this is a gate-side fault, not a verdict on the code. No `equal` was seen for
-  this round's changes; the module validates (`wasm-tools validate`), its surface check passes and it is 70594 bytes. The last
-  `equal` on record is the previous build (all 10 recordings), kit v132/v70 per spec §8 as I could tell from the notes above.
+- The previous session's four requests (req1 to req4 of that session) each returned an `error` (the gate wrote no usable
+  result); they were a gate-side fault and gave no verdict.
+- This session, req1 (the module of the head `3c762f5`, 70594 bytes, sha256 a100e856...ccd199): `equal` on all 10
+  recordings (ai-antinuke-pair, combat-deaths, console-features, console-ilose, long-greenhaven-8p, mission-radius,
+  mission-timer, orders-air-fights, orders-guard-attacked, orders-weapon-build). Scenarios, digests, budgets and views
+  were `not_judged`. No code change was needed.
+- Kit: the verdict names interfaces-v132 and reference-traces-v70. `/data/MANIFEST.json` itself has `"version": null`,
+  `tags.interfaces` null and `tags.reference_traces` `reference-traces-v70` (commit 11e8a28f): the README calls such a
+  kit a trial, so the version is the gate's, not the manifest's.
