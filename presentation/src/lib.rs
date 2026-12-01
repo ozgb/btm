@@ -731,9 +731,10 @@ struct CacheEnt {
     cat: u16,
     kind: u8,
     n: u8,
+    s: u8,
     names: [[u8; 20]; 4],
 }
-static mut CACHE: [CacheEnt; CACHE_N] = [CacheEnt { cat: 0, kind: 0, n: 0, names: [[0; 20]; 4] }; CACHE_N];
+static mut CACHE: [CacheEnt; CACHE_N] = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0, names: [[0; 20]; 4] }; CACHE_N];
 static mut CACHE_NEXT: usize = 0;
 /// The category record of each unit definition, plus one; 0 for not resolved yet.
 static mut DEFCAT: [u16; 1024] = [0; 1024];
@@ -969,7 +970,7 @@ unsafe fn category_files(cat: u32, kind: usize) -> CacheEnt {
             return *e;
         }
     }
-    let mut ent = CacheEnt { cat: cat as u16, kind: kind as u8, n: 0, names: [[0; 20]; 4] };
+    let mut ent = CacheEnt { cat: cat as u16, kind: kind as u8, n: 0, s: 0, names: [[0; 20]; 4] };
     let mut present = 0u32;
     let mut cur = 0u32;
     let mut inrec = false;
@@ -1003,11 +1004,14 @@ unsafe fn category_files(cat: u32, kind: usize) -> CacheEnt {
         }
         true
     });
+    // `<name>` when the field exists, else the run `<name>1`, `<name>2`, ...
+    let st = if present & 1 == 1 { 0 } else { 1 };
     let mut n = 0;
-    while n < 16 && (present >> n) & 1 == 1 {
+    while st + n < 16 && (present >> (st + n)) & 1 == 1 {
         n += 1;
     }
     ent.n = n as u8;
+    ent.s = st as u8;
     CACHE[CACHE_NEXT] = ent;
     CACHE_NEXT = (CACHE_NEXT + 1) % CACHE_N;
     ent
@@ -1024,8 +1028,9 @@ unsafe fn category_file(cat: u32, kind: usize, r: u32) -> (u32, bool) {
     }
     let i = ((r as u64 * n as u64) / 32768) as usize;
     let mut name = [0u8; 20];
-    if i < 4 {
-        name = ent.names[i];
+    let j = i + ent.s as usize;
+    if j < 4 {
+        name = ent.names[j];
     } else {
         // Past the cached names: read the record again for the one file.
         let mut cur = 0u32;
@@ -1038,7 +1043,7 @@ unsafe fn category_file(cat: u32, kind: usize, r: u32) -> (u32, bool) {
                         cur += 1;
                     }
                     EV_FIELD => {
-                        if inrec && slot_index(a, SLOT[kind]) == Some(i) {
+                        if inrec && slot_index(a, SLOT[kind]) == Some(j) {
                             let b = cut(b, 19);
                             name = [0; 20];
                             name[..b.len()].copy_from_slice(b);
