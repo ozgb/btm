@@ -41,6 +41,7 @@
 - Review 4: the spec text now states the destroy order (c271d8c); the code was already right and the notes' claim was early. Nothing else to change.
 - Review 5: the spec now states both branches (assault falls through to the attack branch, scout draws 0 means `base - 1`); this note's earlier "ends the timer" in the unclear list is withdrawn.
 - Review 6, local tool only (`tools/replay.js`): a missing export is now a mismatch unless the slot is a known engine slot; `TRACE` tests `ticks`; the `VARB` debug branch is removed; `seenLast` is reset on every call; a recorded `null` equals an unset pointer, so `ui-dialogs` now shows 0 mismatches (the earlier 2 were that representation). Not done: the `Emit` stub still compares only kind and size, so effect payloads no recording checks are verified by reading only.
+- Verdict: req1 `equal` on all five recordings and every scenario (module 26124 bytes, kit interfaces-v124).
 - Local replay on all five recordings: 0 mismatches (module 26124 bytes).
 - Unclear: `mission.GetNameSlot` is in the manifest imports though no slot calls it (the spec says so); the module imports it as required.
 
