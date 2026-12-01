@@ -1208,7 +1208,6 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
     let g = gm();
     let n = squad_len(sq);
     // pass 1: build
-    let mut pos = [0i32; 3];
     let mut i = 0;
     while i < n {
         let u = squad_item(sq, i);
@@ -1228,18 +1227,20 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
         if ty == 0 {
             continue;
         }
-        if let Some(p) = find_build_pos(a, &base, ty) {
+        let mut pos = [0i32; 3];
+        let start = upos(u);
+        if let Some(p) = find_build_pos(a, &start, ty) {
             pos[0] = p[0];
             pos[2] = p[1];
-            if capture {
-                base[1] = pos[1];
-                let bound = ((r32(g + G_MAPW).wrapping_add(r32(g + G_MAPH))) / 3).wrapping_shl(16);
-                if len3(&vsub(&pos, &base)) > bound {
-                    continue;
-                }
-            }
-            order1(u, 14, 0, &pos, ty, 1);
         }
+        if capture {
+            base[1] = pos[1];
+            let bound = ((r32(g + G_MAPW).wrapping_add(r32(g + G_MAPH))) / 3).wrapping_shl(16);
+            if len3(&vsub(&pos, &base)) > bound {
+                continue;
+            }
+        }
+        order1(u, 14, 0, &pos, ty, 1);
     }
     // pass 2: movement
     let mut i = 0;
@@ -1826,22 +1827,18 @@ pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
     }
 }
 
-// The module has no way to write the report (no import writes a file), so the slot leaves the file as it is.
-// The read keeps the table import and element segment that ABI 9.1 requires.
-static KEEP: [extern "C" fn(i32, u32); 1] = [DumpPlayerAI];
-
-#[no_mangle]
-pub extern "C" fn DumpPlayerAI(_player: i32, _file: u32) {
+// The manifest lists mission.GetNameSlot and ABI 9.1 wants every listed import and the table import present,
+// though no slot calls it: a table entry that calls it keeps both.
+fn names() {
     unsafe {
-        read_volatile(&raw const KEEP);
-        // The names the report would print; nothing here writes them anywhere.
         read_volatile(&get_name_slot(1));
-        read_volatile(&get_name_slot(7));
     }
 }
+static KEEP: [fn(); 1] = [names];
 
 #[no_mangle]
 pub extern "C" fn CreatePlayerAI(player: i32) {
+    unsafe { read_volatile(&raw const KEEP) };
     if !(0..10).contains(&player) {
         return;
     }
