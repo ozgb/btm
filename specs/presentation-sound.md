@@ -59,7 +59,7 @@ module, and the module must match it exactly (ABI 9.1; `docs/module-abi.md`, sec
 | `sound.WavFile` | `[linear] -> void` | not made (section 4.8) |
 | `sound.StopAll` | `[] -> void` | the stop at the start of a match, and the stops of section 4.8 |
 | `sound.StopStream` | `[] -> void` | not made at version 1.1 (section 4.9) |
-| `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick, and the speech step's draw, made after the frame's last tick, counts into the next tick's record (`docs/ui-log.md`: "a draw made between two steps counts into the next tick") |
+| `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick, and the speech step's draw, made at the start of the frame before its ticks run, counts into the record of the frame's first tick, or of the next tick when the frame runs none (`docs/ui-log.md`: "a draw made between two steps counts into the next tick") |
 | `files.OpenRead`, `files.Close`, `files.Seek`, `files.Tell`, `files.Read`, `files.Length`, `files.LengthByName`, `files.ReadAt`, `files.MatchWildcard`, `files.FindFirst`, `files.FindNext`, `files.FindClose`, `files.CountDirectoryEntries` | as the manifest | reading the sound tables of section 4.3 and the unit definitions of section 4.6 |
 
 ### Events
@@ -73,8 +73,8 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
   `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
 - **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480).
 - The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
-  host stamps it with the frame's tick (`docs/presentation-gate.md`, "Known gaps of the recording",
-  on sound stamps). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
+  host stamps it (the gate accepts the frame's tick or the tick before, `docs/presentation-gate.md`, "Known gaps of the
+  recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
 
 ## 3. State
 
@@ -121,15 +121,20 @@ calls of one `Frame` are made in the order of 4.1.
 
 In one `Frame` the requests are made in this order:
 
-1. The requests of the frame's input events, in the order the inputs were queued (4.7 and 4.8).
-2. The requests of the frame's sim events, in the order of `events` (so ticks in ascending order and,
-   within a tick, the order the events were raised): 4.4, 4.5 and the queueing of 4.6. A match start
-   (`matchEvent` 1) makes the stop of 4.8 before these.
-3. The one step of the speech queue (4.6), after every event of the frame.
+1. The step of the speech queue (4.6): the queue as the frames before left it, with the tick counter at the value
+   the frame's ticks started from, `tick` minus `steps`. A line queued by an event of a frame is therefore played in
+   the next frame (or a later one), never in its own. In the stored logs the `sc` count of the frame after the
+   frame that holds the event carries the line's `play_file` (`combat-deaths`: the event of tick 36 is in frame 39
+   and its request is counted in frame 40, stamped 36).
+2. The requests of the frame's sim events, in the order of `events` (so ticks in ascending order and, within a
+   tick, the order the events were raised): 4.4 and 4.5, and the queueing of 4.6. A request of a sim event is
+   counted in the frame that holds the event (every stored `SIM_EVENT_SOUND_AT` is).
+3. The requests of the frame's input events, each in the frame 4.7 says. The order of an input's request against a
+   sim event's in one frame is unrecorded: no stored frame holds both a request of an input and a request of a sim event.
 
-A sound's stamp is the frame's tick (the host's rule). The order of the sounds within a frame is what the sound scope judges (`docs/presentation-gate.md`, "The four
-scopes"). A stored frame that holds both an input and a sim event has a unit speech line and no other sound
-request, so the order of an input's request against a sim event's is unrecorded.
+A sound's stamp is the host's (see section 2). The order of the sounds within a frame is what the sound
+scope judges (`docs/presentation-gate.md`, "The four scopes"). A match load (4.8) makes its stop in the frame 4.8
+says.
 
 ### 4.2 The gates of a request from the sound table
 
@@ -227,7 +232,7 @@ interface queues the lines of 4.7 with text 0. A line is queued only when `u` is
 `PlayerView.viewer` that is alive (and, for a line the interface queues, not dying); and, for an event whose flag bit 0 is set (`docs/sim-events.md`), only
 when the unit is not drawn on the screen in the frame being made. Then, in this order:
 
-1. When the tick counter is below the kind's cooldown tick (set by "Playing a line" below), nothing happens. The tick counter is the tick the event was raised at; for a line the interface queues, and in the per-frame step, the frame's tick.
+1. When the tick counter is below the kind's cooldown tick (set by "Playing a line" below), nothing happens. The tick counter is the tick the event was raised at; for a line the interface queues, and in the per-frame step, the frame's `tick` minus its `steps`.
 2. When the queue already holds a line of kind `k`, nothing happens.
 3. When the queue holds 8 lines: its last line is played as in "Playing a line" with sound 0 and text
    1 (so it makes one draw, section 5, and may put a text line in the message log), then removed.
@@ -235,9 +240,10 @@ when the unit is not drawn on the screen in the frame being made. Then, in this 
    the end when there is none; it records the unit, the kind, the tick counter, the kind's priority
    and its text. The priority of each kind is in the table of section 5.
 
-**Each frame, after every event** (4.1, step 3), when the queue is not empty: the first line is played
-and removed. It is played with sound 1 when the frame's tick is at least the last speech tick plus 30,
-and the last speech tick then becomes the frame's tick; otherwise with sound 0. The text is always 1.
+**Each frame, first** (4.1, step 1), when the queue is not empty: the first line is played and removed. It is
+played with sound 1 when the frame's tick counter (`tick` minus `steps`) is at least the last speech tick plus 30, and
+the last speech tick then becomes that counter; otherwise with sound 0. The text is always 1. The counter is
+also the "tick counter" of a line played at that step (its cooldown tick, the stamp of its request).
 
 **Unit identity.** The unit of a speech event (`args[0]`) is the `ViewUnit.id` of an entry of `PlayerView.units`; a unit with no entry (dead or not seen) is not alive for this spec. "Drawn on the screen" means the unit is among the units the battle view drew in the latest frame (the battle view's spec owns that set).
 
@@ -303,14 +309,46 @@ A message the message log takes with a last-player value other than "console lin
 or a chat line from another player) asks for "MessageArrived"; a line from a console command or the
 game's own text asks for nothing. The message log takes no line while its length setting is 0 or the line's text is empty.
 
-Per scenario, the stored requests of the table are one for each action the scenario's input makes; the
-frame that asks is the frame of the event that completes the action (a mouse button's release for a click, the
-key for a key).
+**Scripted build-queue orders.** Every `qbuild` order of a scenario (`docs/scenario-format.md`) asks for "addbuild"
+(a count above 0) or "subbuild" when it is applied, whoever owns the unit, as a click on a build menu does, and no
+sim event or input of the module announces it. The stored scenarios that have such orders show one "ADDBUILD" line for
+each `qbuild` line: `ai-antinuke-intercept` 2, `ai-antinuke-pair` 6, `orders-weapon-build` 1, `ui-antinuke-range` 1,
+`sensors-los-off` 5, `orders-air` 4, `orders-factory` 1 and `units-transport` 1. A queue order of the viewer's factory
+appears in the view; the others cannot be told from silence. They are gaps of
+the stored recordings that a module cannot reproduce from its frame input.
+
+**The frame of an input's request.** In the stored recordings the frame that carries the request depends on the
+control and the kind of input that completes the action:
+
+- a release of the left button on a control of the frontend's menus, the options dialogs and the build placement is
+  counted in the frame that holds the release (`frontend-skirmish`; `ui-dialogs` frames 33, 41, 49, 53 and from 96;
+  `ui-build-place` frames 36, 39 and 65);
+- some controls count in other frames: a build-menu control of `ui-build-place` (frames 26 and 56) and the
+  build-menu clicks of `ui-build-menu` (frames 26, 36 and 46 after left releases, 55 and 66 after right releases) are
+  counted a frame after their release, and `ui-dialogs` has one request counted at the press (frame 36) and one a frame after a
+  right release (frame 64);
+- a key release of a control group or camera place key is counted in the frame that holds the release
+  (`ui-groups`, `ui-scroll-groups`);
+- a typed character (`PRESENTATION_INPUT_CHAR`: the command letters, the tab menu's keys) is counted in the frame
+  after the one that holds the character (`ui-keys`, `ui-left-click-orders`, `display-tab-menu`, `ui-share-chat`);
+- a left-button release in the battle view that selects two or more units is counted in the frame after the one that
+  holds the release (`ui-drag-select`, `ui-groups`: `SelectMultipleUnits`);
+- a left-button click release in the battle view that selects one unit is counted in the frame after the release for the selection, and its speech line (kind 1) is requested by the step of the frame after that (`ui-click-select`: release in frame 36, line counted in frame 38, stamp 34); a right-button release that orders is followed by its speech line one frame later (`ui-right-click`: release in 65, request in 66);
+- a left-button release that completes a click in the share dialog is counted in the frame after the release
+  (`ui-share-chat`).
+
+This spec states only the frame of each request; which control the input hits is the interface spec's.
 
 ### 4.8 The start of a match, and the other stops
 
-- **When a match loads** (the frame with `matchEvent` 1 for a scenario that does not start at the menus, and the frame
-  at which the menus' match start loads), before any other request of the frame: one `StopAll`, and the speech queue, the
+- **When a match loads**: one `StopAll`, made in the frame that is the second frame of a run that does not start at
+  the menus (frame 2 in 103 stored recordings,
+  with tick 0, or with the loaded save's tick in `load-midgame` and `load-targets`), and, for a match the menus
+  start with `StartMatch`, in the frame after the match is started (`frontend-skirmish`: the last click, a release, is in
+  frame 273, `StopAll` is counted in frame 274, `matchEvent` 1 is in frame 276). The frames 1 to 3 of a
+  menus run and of a scenario run carry the same input (no view, steps 0, no input, no event; tick 0, except that frames 2 and 3 of `load-midgame` and `load-targets` carry the loaded tick), so the
+  frame input alone does not tell a module which of the two it is in, and no stored data says how it should decide; the frame-2 rule above is that of the
+  scenario runs, and `frontend-skirmish`'s `Loop` of "BGM" at frame 3 is the menus' own. At that stop the speech queue, the
   cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such stop: every stored
   scenario holds exactly one `stop_all`, at the match load. It is the first line of each log except in
   `frontend-skirmish` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
@@ -416,8 +454,8 @@ Each is recomputed from this spec's definitions against the stored recording `re
    304 + 512 = 816 >= 704 and 32 + 416 = 448 >= 304, so it is on screen. Index 79 is `xplomed1`: the
    log's last line is `964 play xplomed1 -585 - - -`.
 3. **Speech with a file, `combat-deaths`, tick 36.** A `SIM_EVENT_UNIT_SPEECH` (unit 1, kind 9, text 30) for
-   a unit of the viewer queues kind 9 (priority 4, cooldown 2). The frame's step plays it with sound 1
-   (tick 36 is at least 0 + 30): one draw, and `PlayFile` at -585: the log has `36 play_file nanlath1.WAV
+   a unit of the viewer queues kind 9 (priority 4, cooldown 2). The event is in frame 39; the step at the
+   start of frame 40 (tick counter 36, which is at least 0 + 30) plays it with sound 1: one draw, and `PlayFile` at -585: the log has `36 play_file nanlath1.WAV
    -585 - - -`. The cooldown tick of kind 9 becomes 36 + 2 * 30 = 96; the next kind 9 line, at tick 433,
    is past it and plays: `433 play_file nanlath1.WAV -585 - - -`.
 4. **The 30-tick rule, `combat-deaths`, ticks 700 to 950.** Unit 2's `count5` to `count0` lines (kinds 17 to
