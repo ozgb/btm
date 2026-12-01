@@ -65,11 +65,13 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
   the route table carries from features' outbox to economy, and features' own FREE_STATE (`FeaturesFreeState`, 8),
   INIT_STATE (`FeaturesInitState`, 12), PASS_MAPS (`FeaturesPassMaps`, 20) and AREA_DAMAGE (`FeaturesAreaDamage`, 20).
   `Emit` takes any kind a route carries from the calling module's outbox (ABI 9.3).
-- `blocked`: the kit's entry is blocked and has no `fuel_budget` or `size_budget` (ABI 4.2). The gate judges a module
-  of it on the recordings route, without budgets (ABI section 15, "A blocked entry is judged without budgets"): every
-  recording of `tests/replay/features/`, with `budgets: not_judged`. A module built from this spec still meters itself
-  by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`; its fuel and size are judged once the
-  entry has budgets.
+- `blocked`: the kit's entry is blocked, and its `fuel_budget` 253430 and `size_budget` 15800 were measured from an
+  earlier clean-room module in the game (ABI 4.2 and 11.3). The gate judges a module of it on the recordings route,
+  without budgets (ABI section 15, "A blocked entry is judged without budgets"): every recording of
+  `tests/replay/features/`, with `budgets: not_judged`. A module built from this spec meters itself by rule version 1
+  (ABI section 11) and exports `__fuel_set` and `__fuel_get`; the game runs it on those budgets: a module of more
+  than 15800 bytes exceeds the entry's `size_budget`, and one that burns more than 253430 fuel in a tick or in the load
+  exceeds its `fuel_budget` (ABI 11.3).
 - Slot kinds, as the entry gives them:
 
 | Slot | Kinds |
@@ -113,8 +115,10 @@ The `unsigned short` results of `GetCellFeature` and `FindFeatureAtPos` are retu
 
 ### Kit gaps
 
-At `interfaces-v81` the kit has one gap that the module works around: the entry is blocked and has no `fuel_budget` or
-`size_budget`, so the gate does not judge fuel or size until it has them.
+At `interfaces-v123` the kit has one gap that the module works around: the recordings do not hold the order of a
+module's writes among its imports (a recording lists an import's call in order, and the call's writes at its end,
+`docs/replay-format.md`), so a replay cannot judge what a publish's subscriber reads from the block. D20 states that
+order, and only the game judges it.
 
 ### Arguments outside the block
 
@@ -232,8 +236,11 @@ one shows in the recording as a write of both.
 
 ## 4. Behaviour
 
-Within one call, only the order of import calls is observable. The block writes are compared at the end of the call,
-so the order they are listed in carries no meaning.
+Within one call, the order of import calls is observable, and so is the order of a write among them, where an
+import's callee reads the block: a publish through `services.Emit` of a kind whose route is synchronous, or any
+publish outside the tick, is delivered at once, and its subscriber reads the block as the writes made before the
+publish left it. D20 gives, for each kind features publishes, the writes the subscriber must find. Every other write
+is compared at the end of the call, so the order the definitions list it in carries no meaning.
 
 A **draw** is a call of `services.RandomInt`; `services.GameRand` is named where it is meant. Every import named
 below is made at the point of its definition, in the order the definitions give, and each publish is one
@@ -433,6 +440,23 @@ then `StepGafSequence(address of its shadowAnim)`. Otherwise nothing. The result
 x is the index modulo `Game.width` plus `RandomInt(T.seedSpread)` minus `T.seedSpread` / 2 (rounded down); z is the
 index divided by `Game.height` (Q1) plus `RandomInt(T.seedSpread)` minus `T.seedSpread` / 2. The x draw comes before
 the z draw. The test reads the scanned cell's unit, not the target's (Q2).
+
+**D20. What a publish finds in the block.** The tables above list a definition's imports and its writes in two
+columns. The order of a write among the imports matters for these publishes, whose subscribers read the block (the INCOME of
+D15 carries its payload and reads none of features' writes), and for the `GetCellMeanHeight` of D16, which D16 places
+after `pos` is moved:
+
+| Publish | Subscriber | The block it finds |
+| --- | --- | --- |
+| FREE_STATE (D8) | scripts | none of the removal's writes is made: the spot's `state` holds its offset, the spot is on its list, and every cell of the footprint holds what it held when the removal began |
+| INIT_STATE (D9) | scripts | the removes of D9 are made, and the spot's writes (D5's taking, `feature`, `damage`, `cell`, `pos`, `rot` and `state`), and none of the placement's cell writes: `Cell.feature`, `Cell.spot`, `Cell.flag0`, `Cell.owner` and the footprint's other cells are as the removes left them |
+| PASS_MAPS (D8, D9) | map | every write of the removal or placement that publishes it: in a removal, when `o.Cell.flag0` was set, the spot is on the free list and a model type's spot has `state` 0; o and each covered cell of the footprint are cleared (D6); in a placement the spot's and the cell's writes are made, `Cell.owner` is the owner's low 4 bits, and every other cell of the footprint holds `Cell.feature` 0xfffe, `Cell.offsetX` its column, `Cell.offsetY` its row and `Cell.flag0` 0 |
+| AREA_DAMAGE (D17) | weapons | every write of the update so far: the spread's lightings (D10) and `timer` already dropped |
+
+A removal or placement that another definition makes (D12, D13, D19) publishes as it does alone: a removal of D12 or
+D13 finishes, with its PASS_MAPS, before the placement after it begins, and the placement's PASS_MAPS is the last thing
+the placement does. A REMOVE_ALL (`Apply`) is a forced remove (D8) of each cell in turn, each publishing as it does
+alone.
 
 ### `UpdateFeatures()`
 
@@ -661,7 +685,12 @@ to 22758; the cell of index 22758 holds no feature, so nothing else is written a
 cell at (33, 19), `Cell#4289`, holds type 0, whose `flags16` 777 has the indestructible bit (bit 9). Outcome 0, with no
 import (`mission.GetGameType` is not called) and no write.
 
-**Recorded behaviours.** Beyond E1 to E9, `tests/replay/features/edges-targeting-lead.txt` holds the phase driver
+**E10.** `tests/replay/features/console-features.txt`, `Apply` at tick 90 (E7), the first publish: `Emit (50,50,1,1,1)`,
+the cell (50, 1), index 1 × 224 + 50 = 274 (`Game.width` 224). The call's closing lines hold `w Cell#274.feature
+65535`, and map reads the block when it receives that PASS_MAPS, so `Cell#274.feature` is already 0xffff then (D20),
+not the type it held when the call began; the same holds for each of the 551 PASS_MAPS of the call, for its own cell.
+
+**Recorded behaviours.** Beyond E1 to E10, `tests/replay/features/edges-targeting-lead.txt` holds the phase driver
 (`UpdateFeatures`, 1,300 calls), a DAMAGE that sets a tree on fire (D10), its smoke, a spread (D17) and two burn-outs
 (D13), the end of a dying animation (D12), scans that draw, and `Place` (9 calls); and
 `tests/replay/features/console-features.txt` a forced REMOVE (D8) at tick 40, a PLACE at tick 50 and the REMOVE_ALL.
@@ -680,6 +709,6 @@ limits of `Apply` (each row of its table).
 
 ## 8. Kit version
 
-Kit `interfaces-v81` (ozgb/byte-tactics-moddable 1bc4d11b5) and `reference-traces-v58` (58285ea1b), the versions the
+Kit `interfaces-v123` (ozgb/byte-tactics-moddable 8bc1ebeb8) and `reference-traces-v68` (5b32f9e42), the versions the
 gate judges against. Features interface 5.1
 (`interfaces/features.h`, version 5.1). Services 4.3.
