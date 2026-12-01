@@ -80,3 +80,12 @@ Verdict: req1 `equal` on all six recordings; module 12268 bytes (budget 15800).
 - Findings 3, 4: dead branches and the unguarded driver left; they cost a few units and change no specified behaviour.
 - Finding 5: SPEC-QUESTIONS.md rewritten.
 Verdicts this session: req1 (unchanged code) `equal` on six recordings; req2 (after the edits) `equal`, 12260 bytes.
+
+## Eighth session (second review, spec with D20 and budgets)
+Rechecked every D-definition against D20's table (FREE_STATE before any write; INIT_STATE after the spot's writes and
+before the cell writes; PASS_MAPS last; AREA_DAMAGE after the timer drop and ends the update; the sink's `vel` after
+PASS_MAPS): the code already does so. No code change. Verdict: req1 `equal` on six recordings, 12260 bytes.
+- Correction to the seventh session: REMOVE_ALL costs about 1 fuel per cell (the review measured 24,502 on the recorded
+  map), not 3. The review's finding 1 (about 1,580 simultaneous spreads would exceed 253430 in one tick, ~160 per
+  spread) is accepted as a limit: no recording or realistic fire reaches it; not optimised.
+- Review nits 2 and 3: answered as before (spec gives no clamp; dead branches are harmless).
