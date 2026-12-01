@@ -74,7 +74,7 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
 - **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480).
 - The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
   host stamps it (the gate accepts the frame's tick or the tick before, `docs/presentation-gate.md`, "Known gaps of the
-  recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
+  recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1; a request of an input is stamped with the frame's tick or the tick before it, both occurring). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
 
 ## 3. State
 
@@ -333,7 +333,7 @@ control and the kind of input that completes the action:
   after the one that holds the character (`ui-keys`, `ui-left-click-orders`, `display-tab-menu`, `ui-share-chat`);
 - a left-button release in the battle view that selects two or more units is counted in the frame after the one that
   holds the release (`ui-drag-select`, `ui-groups`: `SelectMultipleUnits`);
-- a left-button click release in the battle view that selects one unit is counted in the frame after the release for the selection, and its speech line (kind 1) is requested by the step of the frame after that (`ui-click-select`: release in frame 36, line counted in frame 38, stamp 34); a right-button release that orders is followed by its speech line one frame later (`ui-right-click`: release in 65, request in 66);
+- a left-button click release in the battle view that selects one unit: the selection is handled in the frame after the release, and its speech line (kind 1) is counted in the frame after that, two frames after the release (`ui-click-select`: release in frame 36, line counted in frame 38, stamp 34); a right-button release that orders is followed by its speech line one frame later (`ui-right-click`: release in 65, request in 66);
 - a left-button release that completes a click in the share dialog is counted in the frame after the release
   (`ui-share-chat`).
 
@@ -373,7 +373,51 @@ At version 1.1 the module has no call that starts or changes a track, and the on
 tracks) follows an activity meter that `SIM_EVENT_CD_ACTIVITY` raises, in a network game only, and
 the network flags it reads are not in the view; so the mood is unobservable and not judged
 (`docs/presentation-gate.md`, "sound"). A request to change the music needs a call added at a minor
-version of the interface.
+version of the interface. The track rules are unrecorded and unjudged; in outline: `SIM_EVENT_CD_ACTIVITY` adds its amount to an activity meter for a
+viewer who owns a side (a hit adds 1, recorded when the viewer owns the attacker or the target and an attacker
+exists; a kill adds 5, recorded when the viewer owns the killer); in a network game, about once a second of real
+time, the meter closes a sample of a ring of 30 and picks the building or the battle set of tracks from the ring's
+totals, the viewer's unit count and the number of checks since the last change (the thresholds are not stated
+here). The meter's mood and the track set elsewhere can differ, so a pick may be ignored.
+
+### 4.10 What this spec leaves to the other parts, and what no stored data decides
+
+- **The announcement lines of `+iwin` and `+ilose`.** `console-iwin` and `console-ilose` hold a "MessageArrived" at
+  tick 30. Their cause is unrecorded (the stored event logs hold only digests): a last-tick event no frame carries (the
+  tail, below); 4.4 states the request of a `SIM_EVENT_FORCES_DESTROYED`.
+- **The tail.** Nine stored scenarios have a `tail` row with sounds: `conditions-dark-side` (1), `console-ilose`
+  (2), `console-iwin` (1), `edges-targeting-lead` (1), `load-targets` (1), `mission-defeat-passes-x` (1),
+  `orders-guard-attacked` (3), `save-targets` (1) and `ten-lava-run` (1). They are the requests of the events of the
+  run's last tick or ticks, which no frame carries: the last frame of `conditions-dark-side` is tick 3199 and its
+  sound is stamped 3200. The gate compares the tail (`docs/presentation-gate.md`, "The four
+  scopes"), and the frame input has nothing from which a module asks for them; no stored data says how a module
+  is told. The module asks for nothing after its last frame. (`ui-dialogs` has three more sounds, at tick 61, that the tail row does not count; the gate leaves them out.)
+- **The unit definition of an index.** `ViewUnit.unitDefIndex` names a definition of the game's `units/*.fbi` files:
+  index 0 is a placeholder named "None", and the definitions the game keeps are numbered from 1 in ascending order
+  of their `UnitName` field, compared after lower-casing both names. Which definitions are kept (a check of the
+  file's `Version` field against the game's version, of its origin, and of its copyright line), the game's
+  version, and the order of two equal names are unrecorded: no stored datum decides them.
+- **The TDF files.** Every TDF file of this spec is read as `docs/files-gate.md`, "The TDF reading", says: sections
+  in file order, fields kept sorted by name without regard to case, a lookup by name without regard to case. A sound file named by `sound.tdf` or
+  `allsound.tdf` gets the extension `.WAV` (an extension the name already has is replaced; whether any stored
+  name has one is unrecorded), and the stored logs show `kbarmmov.WAV`. A category's list of a kind is its `<name>` field when it has one, then `<name>1`, `<name>2`, ...
+  up to the first missing number, and the numbered run is read even when `<name>` is absent.
+- **The shared view stream.** The stream is one for the whole module. A module of the sound part alone has a stream
+  state that differs from the reference's whenever another part drew first, so the file a speech line picks from a
+  category of more than one file of a kind, and the `interface.View` counts, are right only together with the
+  other parts' draws, in the order the code reaches them (event order within the frame, section 4.1). No stored
+  scenario shows a category with two files of a kind, so the pick is unobserved.
+- **The camera and the units drawn.** The camera scroll and the set of units the battle view drew belong to the
+  battle view's spec. The stored `scroll` records say where the camera is (the first one at tick 1, for example:
+  `mission-build-unit` 3648 352, `mission-defeat-passes-x` 4144 3552, `mission-passes-z` 1616 608 and
+  `mission-radius` 1632 384, in mission scenarios; no stored datum says how the camera's place at the start of a mission is chosen). A unit's screen position
+  is `(x - sx + 128, z - sz - y / 2 + 32)` (`docs/ui-log.md`); whether a unit on the edge of the view counts as drawn
+  is unrecorded.
+- **The interface's controls.** Where each control is, and which input hits it, belong to the specs of the in-game
+  interface and the frontend; this spec states only the sound a control asks for and the frame of the request
+  (4.7). A module of the sound part alone has to take the controls from the recordings: `ui-dialogs` (its dialogs and
+  panels, with "Panel", "Options" and "Exit") is not reproducible from this spec's rows without the
+  dialogs' layout.
 
 ## 5. Exactness
 
