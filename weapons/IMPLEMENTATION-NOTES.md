@@ -150,3 +150,12 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
 
 - Nit fixed: stale notes corrected (`FRAME` has 11 words; event-started detonations pass 0). No code change; the
   last submission (req1, `equal` on all 10 recordings) is of the current source.
+
+## Revision for the spec's damage-table section (this round)
+Changes: the damage table's `v` words are block offsets (were read as addresses-or-offsets); entry names stay addresses of
+load-data strings; the lookup walks the sorted entries and stops at the first name not below the unit's name (case-insensitive,
+`cmp_i`), taking its value only on a match; the debris normal's `truncate(n × 65535)` multiplies the single widened to double
+by 65535 as a double (was a single product). The animated face's picture word is copied as found (already so); `ptr_any` removed.
+Verdicts: req1 `equal`, all 10 recordings (scenarios, digests, budgets, views `not_judged`).
+Unclear: the spec gives no tie rule for an unsorted table (a linear scan that stops at the first name not below is used);
+the 10 recordings do not exercise a table whose order differs from a plain scan.

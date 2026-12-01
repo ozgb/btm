@@ -965,13 +965,27 @@ fn inmem(a: u32, n: u32) -> bool {
     a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a
 }
 
-/// A stored pointer as an address: a block offset below the block base is turned into an address.
-fn ptr_any(v: u32) -> u32 {
-    if v != 0 && v < gb() {
-        gb() + v
-    } else {
-        v
+/// Case-insensitive comparison of two zero-terminated strings: -1, 0 or 1.
+fn cmp_i(a: u32, b: u32, max: u32) -> i32 {
+    let mut i = 0;
+    while i < max {
+        let mut x = r8(a + i);
+        let mut y = r8(b + i);
+        if x >= 65 && x <= 90 {
+            x += 32;
+        }
+        if y >= 65 && y <= 90 {
+            y += 32;
+        }
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+        if x == 0 {
+            return 0;
+        }
+        i += 1;
     }
+    0
 }
 
 fn streq_i(a: u32, b: u32, max: u32) -> bool {
@@ -1002,8 +1016,8 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
     let mut base = r16u(wd + W_DAMAGE);
     let table = lin(r32(wd + W_TABLE));
     if table != 0 {
-        let first = ptr_any(ru32(table + 5));
-        let last = ptr_any(ru32(table + 9));
+        let first = gb().wrapping_add(ru32(table + 5));
+        let last = gb().wrapping_add(ru32(table + 9));
         let mut n = last.wrapping_sub(first) / 8;
         if n > 65536 {
             n = 0;
@@ -1012,8 +1026,12 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
         let mut i = 0;
         while i < n {
             let e = first + i * 8;
-            if streq_i(ptr_any(ru32(e)), uname, 4096) {
+            let c = cmp_i(ru32(e), uname, 4096);
+            if c == 0 {
                 base = r32(e + 4);
+                break;
+            }
+            if c > 0 {
                 break;
             }
             i += 1;
@@ -2059,7 +2077,7 @@ fn shatter(u: u32, mp: u32, desc: u32, ep: &[i32; 12]) {
         wr3(d + DB_VEL, &vel);
         let mut a = 0;
         while a < 3 {
-            let s = truncate((nn[a] * 65535.0) as f64).wrapping_mul(scale);
+            let s = truncate(nn[a] as f64 * 65535.0).wrapping_mul(scale);
             let mut i = 4;
             while i < 8 {
                 v[i][a] = v[i][a].wrapping_sub(s);
