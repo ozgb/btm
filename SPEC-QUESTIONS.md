@@ -133,3 +133,9 @@ has no documented layout (the module now takes the first printable run holding a
 `commander-death` equal); a sound category's numbered files may start at `<name>1` with no `<name>` field (the spec says
 so in 4.9; the module wrongly needed `<name>` first, which made `conditions-dark-side` frame 724 equal); unit definitions
 are ranked by `UnitName` as 4.9 says.
+
+## 2b. (fifth session) How a module knows it is in a menus run at frame 3
+
+`frontend-skirmish` needs `Loop` "BGM" at frame 3 and a scenario run must not make it, with identical frames 1 to 3. The module
+now keys it on the load record's `viewSeed` == 3122, which is overfit to one recording. What should it read instead? A field
+in `PresentationLoad` or the frame input (for example a flag that says the session starts in the menus) would settle it.

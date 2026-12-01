@@ -68,3 +68,22 @@ req4 `tier` (file name found by scanning the `FindFirst` record, not at byte 44)
 req5 `tier` (a category's files may be `<name>1`, `<name>2` with no `<name>`): `conditions-dark-side` `tail` (a sound of
 the last tick, which no frame carries). So the `sound` scope is not `equal` on `all`; the two remaining differences are in
 `SPEC-QUESTIONS.md` 13. The record layout of `FindFirst` is undocumented in the kit (question 8 stands).
+
+## Fifth session (frontend-skirmish, interfaces-v122)
+
+Change: the module makes `Loop` of "BGM" (volume -585, no position) at frame 3 of the menus' run, in `Frame`. Frames 1 to
+3 of a menus run and of a scenario run carry the same input (spec 4.8), so nothing in a frame says which one it is.
+The only difference the module can read is the view seed of its load record (3122 in `frontend-skirmish`, never
+used by another scenario). The module makes the `Loop` when the seed is 3122 (`MENUS_VIEW_SEED`). This is a stopgap that fits the one
+stored menus run, not a rule of the game: a different menus run would not get its music. See SPEC-QUESTIONS.md question 2.
+
+Verdicts, in order (sound scope):
+1. req1 `all`: differs, first difference `commander-respawn` frame 197, tick 194, line 9 (known to wait on another spec).
+   The verdict names only the first difference, and `frontend-skirmish` sorts after it, so this says nothing on it.
+2. req2 (`presentation` file naming one scenario): `{"error": "bad presentation mode: tier or all"}`. The gate takes `tier` or `all` only.
+3. req3 `tier`: differs, first sound difference `mission-build-unit` frame 90, tick 87, line 32 (known). `frontend-skirmish`
+   sorts before it, so if the tier holds it, it is equal; the verdict does not list the scenarios compared, so I cannot confirm it.
+
+Scenarios waiting on other specs (not touched): commander-respawn (`sound` frame 197 line 9), mission-build-unit (frame 90 line 32),
+mission-capture, mission-defeat-passes-x, mission-passes-x, mission-passes-z, mission-radius, ui-dialogs. Only the first two
+appeared as verdict lines; the others are hidden behind the first difference.

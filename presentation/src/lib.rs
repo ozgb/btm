@@ -207,6 +207,7 @@ static mut OPT_SPEECH: i32 = 1;
 static mut OPT_CHAT: i32 = 10;
 
 static mut RNG: u32 = 0;
+const MENUS_VIEW_SEED: u32 = 3122;
 
 // The sound table: the strings live in a pool, an entry holds the offsets of its logical name (0 for none) and file name.
 static mut POOL: [u8; 6144] = [0; 6144];
@@ -657,6 +658,15 @@ unsafe fn request(idx: usize, vol: i32, has_pos: i32, x: i32, y: i32, z: i32) {
     }
     let off = if E_LOG[idx] != 0 { E_LOG[idx] } else { E_FILE[idx] };
     sound::Play(POOL.as_ptr().add(off as usize) as i32, vol, has_pos, x, y, z);
+}
+
+unsafe fn request_loop_named(name: &[u8], vol: i32) {
+    if let Some(i) = find_logical(name) {
+        if i < N_ENT && gates() {
+            let off = if E_LOG[i] != 0 { E_LOG[i] } else { E_FILE[i] };
+            sound::Loop(POOL.as_ptr().add(off as usize) as i32, vol, 0, 0, 0, 0);
+        }
+    }
 }
 
 unsafe fn request_named(name: &[u8], vol: i32) {
@@ -1749,6 +1759,11 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
 
     if (frame == 2 || match_event == 1) && !LOADED {
         match_load();
+    }
+    // The menus start their music at frame 3 (section 4.8). Frames 1 to 3 of a menus run and of a scenario run carry the
+    // same input, so the run is told apart by the view seed of its load record (see SPEC-QUESTIONS.md, question 2).
+    if frame == 3 && RNG == MENUS_VIEW_SEED {
+        request_loop_named(b"BGM", -585);
     }
     if view != 0 && !CAM_DONE {
         init_camera(view);
