@@ -126,3 +126,4 @@
 - Review 1 (bug, `DestroyPlayerAI`): fixed. Each of the nine vectors gets its `SimFree` even when empty (null offset), then the record's: ten calls.
 - Review 2 (nit, `build.sh`): fixed. The module is printed once and the check matches `(import "mission" "GetNameSlot"` and `(import "env" "__indirect_function_table"` exactly.
 - Module is 26108 bytes. Verdicts: see below.
+- Verdict: req1 `equal` (all five recordings, every scenario, budgets judged; 26108 bytes, kit interfaces-v124).
