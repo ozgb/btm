@@ -41,3 +41,15 @@ Review findings:
 8. The kit's pin stays `interfaces-v72` as the spec gives it. The spec writer's answer: v73 differs from v72
    only in the gate's tooling and docs. That is their statement, not something the kit shows.
 9. This section marks the earlier statements as superseded.
+
+## Revision for spec-economy-1426 (kit interfaces-v124)
+Changed: `UpdatePlayerEconomy` zeroes `energyCapacity`/`metalCapacity` before the first walk and adds each finished
+unit's storage to them in step 2 (before the unit's CLOAK `Emit`); the bonus is added after the walk. The CLOAK
+payment and `Unit.extraction` writes already preceded their `Emit`s. The module now imports
+`services.RecordSimEvent` (kept by a `#[used]` static; never called). Module size 8902 bytes (budget 11100).
+
+Verdicts: req1: `equal` on all 9 recordings (interfaces-v124 / reference-traces-v68).
+
+Unclear: the spec asks for imports "in the manifest's order"; the linker orders them its own way (not the manifest's)
+and the kit has no check-module tool locally (`tools/wasm_modules.py` is absent), so the order was not verified
+here; the gate accepted the module. The gate does not judge budgets for a blocked entry, so size was checked by hand.

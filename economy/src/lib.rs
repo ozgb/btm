@@ -42,6 +42,15 @@ extern "C" {
     fn n_send_share_map_info(a: i32, b: i32);
 }
 
+#[link(wasm_import_module = "services")]
+extern "C" {
+    #[link_name = "RecordSimEvent"]
+    fn s_record_sim_event(a: i32, b: i32, p: *const i32, n: i32);
+}
+// No slot calls it; it is imported because the manifest entry lists it.
+#[used]
+static RECORD: unsafe extern "C" fn(i32, i32, *const i32, i32) = s_record_sim_event;
+
 #[no_mangle]
 pub static mut g_game: u32 = 0;
 #[no_mangle]
@@ -389,8 +398,8 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
 
     // sums: [energy, metal] x make, use, paid, stall
     let mut sum = [[0f32; 4]; 2];
-    let mut ce = 0f32;
-    let mut cm = 0f32;
+    wf(p + P_ENERGY_CAP, 0.0);
+    wf(p + P_METAL_CAP, 0.0);
 
     while (u as u32) <= last {
         let mut ui = [0i32; 15];
@@ -446,8 +455,8 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
             if bl == 0.0 || bl.is_nan() {
                 wf(a + L_MAKE, income(rf(a + L_MAKE), tf(0) as f64, h));
                 wf(a + METAL + L_MAKE, income(rf(a + METAL + L_MAKE), tf(2) as f64, h));
-                cm += tf(9);
-                ce += tf(8);
+                wf(p + P_METAL_CAP, rf(p + P_METAL_CAP) + tf(9));
+                wf(p + P_ENERGY_CAP, rf(p + P_ENERGY_CAP) + tf(8));
             }
 
             if !(pinfo[0] != 0 && pinfo[1] == 3) {
@@ -496,6 +505,8 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
             sum[r][k] += rf(b + 4 * k as u32);
         }
     }
+    let mut ce = rf(p + P_ENERGY_CAP);
+    let mut cm = rf(p + P_METAL_CAP);
     if pinfo[8] != 0 {
         ce += rf(p + P_E_BONUS);
         cm += rf(p + P_M_BONUS);
