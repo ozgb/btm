@@ -446,8 +446,10 @@ bit 8) is set, when `flags1` bit 24 is set, or when `windgenerator` is not 0 and
 
 ### `DestroyPlayerAI(player)`
 
-`SimGlobals.g_playerAI[player]`'s record is freed with `SimFree` and the entry becomes null. A null entry is
-left alone.
+For the player's `PlayerAI` record, the storage of each of its nine vectors is freed first, one `SimFree` each
+(its begin offset, null for an empty vector), in the order `locked`, `values`, `vec_bd`, `vec_ad`, `weights`,
+`vec_8d`, `counts`, `vec_65`, `cells`; then the record is freed with `SimFree` and the entry
+`SimGlobals.g_playerAI[player]` becomes null. A null entry is left alone.
 
 ### `UpdatePlayerAI(player)`
 
@@ -593,11 +595,12 @@ and the two extra arguments 0.
 **`AssaultTimer`.** `next` becomes `Game.ticks` + 300. The squads are rebalanced first (below). Then, when the
 squad has units:
 
-- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`: when the
-  average position of the squad of timer 5, else of timer 1, else of timer 4 (the first that gives one) gives a position, `attacking` becomes 0 and the
-  squad's units of the player's range are given orders there with mode 2, queue 0, `params` 160 and 0, and the
-  timer ends;
-- otherwise `attacking` becomes 1, the squad's average position gives a position, the nearest enemy gives
+- when its size is at most `minimum`, or `attacking` is 0 and its size is below `maximum`, and the average
+  position of the squad of timer 5, else of timer 1, else of timer 4 (the first that gives one) gives a position:
+  `attacking` becomes 0 and the squad's units of the player's range are given orders there with mode 2, queue 0,
+  `params` 160 and 0, and the timer ends;
+- in every other case, including that condition with none of the three squads giving a position, `attacking`
+  becomes 1, the squad's average position gives a position, the nearest enemy gives
   one, and, when it does, the squad's units of the player's range are given orders against it: mode 3, queue
   0, the target, no position, `params` 0 and 0.
 
@@ -630,9 +633,10 @@ A unit moves between squads as the squad move does (`Apply`'s SET_SQUAD steps).
   keeping y; the first destination is sent with mode 2 and the others with mode 9 (queue 0 for the first,
   1 for the rest), no target and `params` 0, over the same range walk;
 - otherwise (5 units or more) a destination is chosen: `dest.y` is 0; when `RandomInt(2)` is not 0, x is
-  `RandomInt(baseX) << 16` and z is 0 or `(baseY − 1) << 16` by `RandomInt(2)`; otherwise x is 0 or
-  `(baseX − 1) << 16` by `RandomInt(2)` and z is `RandomInt(baseY) << 16`. The squad's units of the player's
-  range are given orders there with mode 9, queue 0, no target, `params` 0.
+  `RandomInt(baseX) << 16` and z is `(baseY − 1) << 16` when `RandomInt(2)` is 0 and 0 when it is not;
+  otherwise x is `(baseX − 1) << 16` when `RandomInt(2)` is 0 and 0 when it is not, and z is
+  `RandomInt(baseY) << 16`. The squad's units of the player's range are given orders there with mode 9, queue 0,
+  no target, `params` 0.
 
 **`SpatialTimer`.** `next` becomes `Game.ticks` + `RandomInt(150)` + 30. When the squad is empty the timer
 ends. Otherwise:
@@ -1024,9 +1028,7 @@ key. The vector grows to one, two and four entries: `SimAlloc 8`, `SimAlloc 16` 
 freeing the one before.
 
 **Not in any recording:** `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
-`ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; the `FreeSquads`,
-`FreeSquadManager` and `DestroyPlayerAI` calls (their scenarios never shut down inside the recording window);
-REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`; the build-queue sound event
+`ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`; the build-queue sound event
 (`services.RecordSimEvent`); a `SquadScoutTimer` with five or more
 units and one with no enemy; a build position search from a unit that is not at the player's base (every recorded
 builder is the commander, standing at it); an `EscortTimer` with both squads non-empty; an `AssaultTimer` that
