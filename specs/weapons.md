@@ -63,8 +63,9 @@ exactly (ABI 9.1). In full:
   | 276 (HEALTH) | 16 | 283 (OUT_OF_REACH) | 8 |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. Its fuel budget and its `size_budget` are its build's (ABI sections 11.1 and 11.3);
-  the game manifest has no build entry for weapons yet, so the kit names no budget for it.
+  `__fuel_get`. The manifest entry gives `fuel_budget` 3976070 and `size_budget` 87800 (ABI sections
+  11.1 and 11.3); the entry is `blocked`, so both are provisional, and the module's `.wasm` stays
+  within `size_budget` bytes.
 - Slot kinds:
 
   | Slot | Kinds |
@@ -110,7 +111,7 @@ exactly (ABI 9.1). In full:
 
   The recordings carry a call of another subsystem under the engine's own service name
   (`services.ScheduleTargetingTargetPos`, `services.ScheduleTargetingTargetUnit`,
-  `services.ScheduleEconomySpend` and `services.SchedPublish` for `Emit`); the module makes each
+  `services.ScheduleEconomySpend`, and the scheduler's publish call for `Emit`); the module makes each
   through the import of the same argument list (`docs/module-abi.md`, "Routes in the recordings").
 
 - Hooks: the header names `VeterancyLevel` on `Apply`'s WEAPONS_DAMAGE, `UpdateProjectiles` and
@@ -218,6 +219,15 @@ copy.
   `weaponFire` table); a weapon's handler is the first of `turret`, `vLaunch`, `lineOfSight` or
   `selfProp`, and `dropped`, and a weapon with none of those flags has none. The module reads `fire`
   as the presence test and never writes it.
+- **A weapon's damage table.** `WeaponDef.table` is a block offset (0 when the weapon has none) of a
+  `DamageTable`. Its `v` vector (`BlockVector`) holds two block offsets, never addresses: `firstWord`
+  is the offset of the first entry and `lastWord` the offset just past the last, so the entries are
+  8 bytes each (`DamageTableEntry`, `name` then `value`) and their count is
+  (`lastWord` − `firstWord`) ÷ 8; the two are equal for an empty table. Each entry's `name` is not a
+  block offset: it holds the address of a zero-terminated string in load data (`docs/module-abi.md`,
+  section 7.1), which the module reads and never writes. The entries are in ascending order of
+  name, compared without regard to case; the entry a lookup finds is the first one whose name is
+  not below the unit type's name, when it matches it.
 - **Each unit's weapon slots**: `Unit.weapons`, three `UnitWeaponSlot` records of 28 bytes at bytes
   4, 32 and 60 of the `Unit`. Weapons owns every field but the first two (`aimTargetXOrUnitId` and
   `aimTargetZOrUnitSentinel`, targeting's): `aimCob` (the callback's vtable word and
@@ -287,6 +297,15 @@ through `services.RandomInt`, and `rng.*` is compared like any field (`docs/repl
 Within one call, only the order of import calls is observable. The block writes are compared at the
 end of the call, so the order they are listed in carries no meaning.
 
+**Across an import that can call back.** An import that publishes an effect (`Emit`) or reaches another
+subsystem may run a slot of another subsystem, or of this module, to its end before it returns
+(`docs/module-abi.md`, section 9.3, "A slot call made while an import runs"); the module may be
+re-entered. What the module wrote to the block before the import is there when
+that call runs, and what the call wrote is there when the import returns, so a field the module read
+before an import that could change it is read again after it when it matters. The module's own
+memory outside the block (its stack and window) is as it was left, apart from what a re-entered call
+wrote (`docs/module-abi.md`, section 9.3, "Re-entry").
+
 The rules below are shared by several slots. They are stated once, as behaviour, and each slot says
 where it uses them. `u` is a unit, `w` a weapon index (0, 1 or 2), "the slot" is `u`'s weapon slot
 `w`.
@@ -344,8 +363,8 @@ then apply it with the damage rule, kind 2 when the weapon has `paralyzer` set a
 and a direction of `heading(projectile.x − unit.x, projectile.z − unit.z) − unit.heading`.
 
 The base amount is the weapon's `damage` (zero-extended 16-bit); when the weapon has a damage table and
-the table has an entry whose name matches `unit.def.unitname` case-insensitively, the base amount is that
-entry's value (a signed 32-bit int). The base amount is then scaled: `truncate(base × scale)` in single
+the table (section 2, "A weapon's damage table") has an entry whose name matches `unit.def.unitname`
+case-insensitively, the base amount is that entry's value (a signed 32-bit int). The base amount is then scaled: `truncate(base × scale)` in single
 precision, the product rounded to nearest single and truncated toward zero. When the projectile names an
 attacker, *a* = the attacker's `killCount` ÷ 5 capped at 5, and the amount becomes
 `(a × 6 + 100) × amount ÷ 100`, truncating. When bit 7 of `Game.uiOptionFlags` is set the amount is
@@ -584,8 +603,9 @@ bit 0 of its `flags` clear and is not the description's `firstFace`, while the d
 - The entry is `Game.debris[count]` (the count rises by one), its `pos` is the piece's position plus the
   unit's position, and its `obj` is the first of the 300 pool pieces whose `state` is −1, whose `state`
   then becomes 0; with none the rule ends.
-- Its `flag` becomes the exploded piece's `bits` bit 5; its `size` becomes half the unit's motion
-  `velocity` per axis, and is not written when the unit has no motion (Q3).
+- Its `flag` becomes the exploded piece's `bits` bit 5; its `size` becomes, per axis, the unit's
+  motion `velocity` shifted right by one (an arithmetic shift, section 5: half, rounded toward negative
+  infinity, so a `velocity` of -3 gives -2), and is not written when the unit has no motion (Q3).
 - Three draws: `RandomInt(160)` for `vel.x`, for `vel.z`, and for `vel.y`, in that order, each giving
   `(0x50 − draw) << 9`, the *y* one plus `Game.gravity × 30`; then three draws `RandomInt(0x640)` for
   `spin.x`, `spin.y` and `spin.z`, each giving `800 − draw`. `angle_x`, `angle_y`, `angle_z` become 0
@@ -597,11 +617,14 @@ bit 0 of its `flags` clear and is not the description's `firstFace`, while the d
   component computed in double and rounded to single (section 5).
 - Two draws of `RandomInt(200)`: the first adds `draw ×` the truncation of `n.x × 512` to 16 bits as
   signed to `vel.x`, the second subtracts the same of `n.z × 512` from `vel.z`. Then vertices 4 to 7 lose
-  `truncate(n × 65535) ×` the exploded piece's `scale` per axis. The eight vertices are centred on
+  `truncate(n × 65535) ×` the exploded piece's `scale` per axis (the product is the single `n` widened
+  to double times 65535, and the truncation takes that double: section 5). The eight vertices are centred on
   their mean, each axis's sum divided by 8 truncating.
 - Each of the six pool faces copies the model face's `tex`, `flags` and `color`; a face whose flags have
   bit 0 clear, bit 1 set and bit 2 set takes `services.GetGafFrame(tex.src, u.player.info.color)` as its
-  `tex.pic` and loses bit 1.
+  `tex.pic` and loses bit 1. In the model's copy the module reads, the picture word of a face with
+  bit 1 set is the sequence's current index and duration (`docs/module-abi.md`, section 7.1), brought
+  up to date every tick after the sequences step; a pool face copies the word as it finds it.
 
 **The debris cache.** An allocation of *need* bytes, into a slot's word: with *need* at most 0 the slot
 is nulled and nothing else happens. The size is *need* + 8. A block the slot already holds whose header
@@ -864,9 +887,9 @@ slot's weapon, the muzzle, the target position as the aim point, the tick and th
 and the pitch is `heading` of minus *dy*'s whole part and of the truncated `distance(dx, dz)` cut to
 16 bits; the speed is `startSpeed`, else `speed`
 when `acceleration` is 0, else 0; the direction is recomputed from the heading and pitch with that
-speed; `time` is `(the weapon's range << 16) ÷ its speed + tick` when that speed is not 0 and
-`noAutoRange` is clear,
-else the tick plus `lifetime`; the target unit becomes the target; `active` the weapon's `burst`;
+speed; `time` is `(the weapon's range << 16) ÷ the weapon's speed field + tick` when that field (not
+the selected speed above, which can be 0 while the field is not) is not 0 and
+`noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target; `active` the weapon's `burst`;
 START_SCRIPT FIRE_PRIMARY + *w* is published with no callback and update 0 (the fire script); the
 heading difference `u.weapons[w].fireHeading − u.heading` gives two arguments
 `−cosine(diff, 800)` and `−sine(diff, 800)` for START_SCRIPT ROCK_UNIT; and a `startSmoke`
@@ -876,8 +899,8 @@ created and the handler returns 0.
 **The vertical-launch projectile**: a free entry is allocated (else 0). The created projectile rule runs
 with the slot's weapon, the muzzle, the target position as the aim point, the tick and the unit; then
 its heading 0, its pitch 0x4000 and its aim callback's done word 0. The speed is selected as the
-line-of-sight one's; the direction becomes zero; `time` is `(the weapon's range << 16) ÷ its speed +
-tick` when that speed is not 0 and `noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target;
+line-of-sight one's; the direction becomes zero; `time` is `(the weapon's range << 16) ÷ the weapon's speed field +
+tick` when that field is not 0 and `noAutoRange` is clear, else the tick plus `lifetime`; the target unit becomes the target;
 `interceptedProjectile` becomes the projectile to intercept (or null); `active` the weapon's `burst`;
 then the fire script and the recoil script as the line-of-sight one starts them; and a `startSmoke`
 weapon records `SIM_EVENT_WEAPON_SMOKE` at the muzzle with list 9.
@@ -988,7 +1011,11 @@ Otherwise 1.
   single, the division is done in double, `t` is a double, `(1 − edge)` is a double, and the result is
   rounded to single when stored. The debris normal's cross product takes its six products in double and
   each difference is rounded to single; the normalisation's squares, sum and root are double and the
-  three results are single divisions. The 16-bit to single conversion multiplies by the double
+  three results are each a double division, the single component widened to double over the double
+  root, the quotient rounded to single (the root is not rounded to single first). The debris normal's `truncate(n × 65535)` multiplies each
+  component, widened exactly to double, by 65535 as a double, and truncates the double; a product
+  that is just below a whole number in double stays below it, so it truncates to the number below.
+  The 16-bit to single conversion multiplies by the double
   1.5259021893143654e-05 and rounds to single. A comparison of `Player.energy` or `metal` against a
   weapon's cost is a single comparison.
 - **The launch angle rule's doubles:** every operation is a double, `acos` and `sqrt` are the correctly
@@ -1144,7 +1171,7 @@ Questions the kit leaves open, which this spec does not answer:
   and the same word serves as a dropped weapon's range.
 - A `SPAWN` naming no weapon: the header allows −1, the reference build cannot create a projectile
   for it, and no recording holds one; the module refuses it (section 4).
-- The effect payloads as the replay sees them: a recording carries `services.SchedPublish` with the
+- The effect payloads as the replay sees them: a recording carries the scheduler's publish call with the
   outbox and the size only, so the fields of an effect are the interface's, not the recording's
   (`docs/module-abi.md`, "Routes in the recordings").
 - The addresses of the load-time frames and animations (`Game.lists`, `Game.sources` and the
@@ -1159,5 +1186,5 @@ Questions the kit leaves open, which this spec does not answer:
 
 ## 8. Kit version
 
-Kit `interfaces-v102` and `reference-traces-v64`, the versions the gate judges against. Interface
+Kit `interfaces-v132` and `reference-traces-v70`, the versions the gate judges against. Interface
 `weapons` 4.0.
