@@ -303,7 +303,7 @@ What each other area's stage must know:
 - **Units (C).** A unit is a stage 9 unit when `ViewUnit.ground` is 1 and a stage 12 unit otherwise. For a unit, in either
   stage, the module makes in this order: the selection box of the unit when it is selected (4.A.5; made even when the unit
   has no model to draw), then the unit's `Model` (and the `Cargo`, `Shard` and other items C specifies) when the unit "has a
-  script": the rule of 4.C.2, that the file `scripts/<unitname>.cob` of its definition is present and not empty in the files
+  script": the rule of 4.C.2, that the file `scripts/<unitname>.cob` of its definition is present in the files
   service. `ViewUnit.pieceCount` is not that test (it is 0 too for a truncated view, and for a script with no pieces) and the module does not read it for this.
 
 #### 4.A.2.1 The visible list and the unit rows
@@ -591,7 +591,7 @@ So the log keeps the 9 newest only while `head` is below `textLines`; once `head
 emptied by the next one (that message is stored and then not in the log). Stage 22 shows at most `textLines - 1` of the newest messages of the log, whatever its count.
 
 **Expiry**, once per frame that has `steps` above 0, after its ticks: when `tail != head` and `time(head) + (textScroll + 1) * 30 < tick`,
-`head` becomes `(head + 1) mod 30`; at most one message a frame. It is the only thing that lowers `count` besides (1), and a `head` that expiry brings back below `textLines`
+`head` becomes `(head + 1) mod 30`; at most one message a frame. Expiry is the only thing that removes a message besides (1) (the count also falls to 0 when `tail` wraps onto `head`), and a `head` that expiry brings back below `textLines`
 (by wrapping from 29 to 0) makes (1) true again.
 
 Sources of entries (the log's use is A's; the triggers belong to the owner named). The module reads the kinds below from `events`
@@ -930,7 +930,7 @@ The simulation steps every sequence that loops **once for each tick**, not once 
 | the terrain | nothing | the `Terrain` item holds no frame: the map's tiles do not animate |
 | standing trees and rocks (`animating` 0) | nothing | frame 0 of the entry |
 
-**The clock of a feature type.** A feature type with `animating` 1 and a `seqname` that names an entry shows that entry's frames in order, and one with a `seqnameshad` that names an entry shows that entry's frames the same way for its shadow; the two run apart, each on its own entry's durations. Frame `i` of an entry with duration `d_i` stays for `L_i = max(d_i, 1)` ticks. At the match's first tick the entry shows frame 0. When the last frame's time is up, an entry whose kind byte is 1 starts again at frame 0, and an entry whose kind byte is 0 shows no picture from then on (its item is left out).
+**The clock of a feature type.** A feature type with `animating` 1 and a `seqname` that names an entry shows that entry's frames in order, and one with a `seqnameshad` that names an entry shows that entry's frames the same way for its shadow; the two run apart, each on its own entry's durations. Frame `i` of an entry with duration `d_i` stays for `L_i = max(d_i, 1)` ticks. Before any tick of the match has run (N = 0 below) the entry shows frame 0. When the last frame's time is up, an entry whose kind byte is 1 starts again at frame 0, and an entry whose kind byte is 0 shows no picture from then on (its item is left out).
 
 At a frame, `N` is the number of ticks run since the match loaded: the sum of `steps` of the frames from the one with `matchEvent` `PRESENTATION_MATCH_LOADED` on, that frame included; the frame shown is the one `N` ticks on from the first. For a new match `N` is `PlayerView.tick`. For a match loaded from a saved game (`PresentationLoad.fromSave` 1) the sequences start at the load, and `N` is `tick` minus the tick counter at the load, which is `tick - steps` of the frame that loads the match (900 for `load-midgame`, whose first view is at tick 901 with `steps` 1). In closed form, with `C_i = L_0 + ... + L_(i-1)` and `P = C_count` the period: a looping entry shows frame `i` with `C_i <= (N mod P) < C_(i+1)`; a once entry shows frame `i` with `C_i <= N < C_(i+1)` and nothing at `N >= P`. An entry of one frame that loops shows frame 0 always. The first frame with a view sees `N` equal to its `steps`.
 
@@ -1287,8 +1287,8 @@ and an end tick `T + n` are counted from it: it is first stepped by the next tic
 
 What a frame draws can make particles and draw numbers: the exploded pieces' trails (4.D.6.3) and the lightning of a projectile
 (4.D.5) do, in every frame drawn, whether or not a tick ran in it. In the stored recordings a frame with a view has `steps` 1
-except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), which have 0. Frames 1 to 3 of every scenario have `steps` 0, `tick` 0 and no view (frame 2
-holds the load's events of tick 0), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
+except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), which have 0. Frames 1 to 3 of every scenario have `steps` 0 and no view, and `tick` 0 but for the two loaded saved games (`load-midgame` and `load-targets`, whose frames 2 and 3 carry the saved tick; `frontend-skirmish` has no view in any frame); frame 2
+holds the load's events of tick 0, and the menu frames of `ui-dialogs` have `steps` 0 and no view.
 
 **A frame of several steps** **[S]** (no stored frame has one). The module steps by `steps`; the wind of every one of those steps is the
 `windX`, `windZ` and `gravity` of the frame's view, the last tick's. The shake and the
@@ -1541,7 +1541,7 @@ tick with two particles, the older at frame 1 and the newer at frame 0, at one p
 
 Made at tick `T` from `A` to `B` with period `p`, lifetime 1 (deadline `T + 1`): `dir = B - A`; `n = (length(dir) * 0x20000) >> 16`
 with the length from double-precision squares truncated (the product in 64 bits, so `n` is twice the length); `dir` components become `(c * g) >> 16`
-(64-bit) for `g = floor(2^32 / n)`, kept as a 32-bit number. An `n` of 0 (`A` and `B` less than 1 unit apart) is not defined by the stored data: the module makes no system for such an event and draws nothing for it; two emissions as for a beam (at `T` and `T + 1`).
+(64-bit) for `g = floor(2^32 / n)`, kept as a 32-bit number. An `n` of 0 (the truncated length of the 16.16 difference of `A` and `B` is 0) is not defined by the stored data: the module makes no system for such an event and draws nothing for it; two emissions as for a beam (at `T` and `T + 1`).
 
 An emission adds a particle at `A` with the whole part (the high 16 bits) of x, then y, then z changed by `scale(7) - 3`
 (three draws in that order, wrapping in 16 bits), end tick `T + 6 * p`, counter 0, and a colour value: a wake starts at 0x61
@@ -1913,7 +1913,7 @@ timing" says the same of the pictures. A frame that has no tick (`steps` 0) stil
 
 **The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; in every stored scenario that has one it is in frame 4, the first frame with a view, with `a` 0 or 1). The mouse events of a frame are handled before the event of the same frame takes effect, the key events after. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
 
-**When the mouse state changes.** The mouse state (below) changes only at the start of a frame: the mouse events of frame `F` take effect at the start of frame `F + 1`, before its first tick step, so the work of frame `F + 1` reads the state that the last mouse event of frames up to `F` left, and frame `F` itself never reads its own events (several mouse events in one frame leave the last one). The state is kept from frame to frame: with no new mouse event, every later frame reads the same kind and position again, and the rules below run again on it. A held button is therefore read every frame, which matters in one way: rule 3 or rule 4 may fail its tests in the frame that follows the press (the order mode is not 1, a box is in progress, or the Ctrl and pointer tests fail) and pass in a later frame with no new event, and the drag or mouse-scroll then starts in that later frame; once a drag is on, rule 1 takes every frame, so a held press cannot start a second one, and the drag ends only with the up event of its rule 1.
+**When the mouse state changes.** The mouse state (below) changes only at the start of a frame: the mouse events of frame `F` take effect at the start of frame `F + 1`, before its first tick step, so the work of frame `F + 1` reads the state that the last mouse event of frames up to `F` left, and frame `F` itself never reads its own events. The state is kept from frame to frame: with no new mouse event, every later frame reads the same kind and position again, and the rules below run again on it. A held button is therefore read every frame, which matters in one way: rule 3 or rule 4 may fail its tests in the frame that follows the press (the order mode is not 1, a box is in progress, or the Ctrl and pointer tests fail) and pass in a later frame with no new event, and the drag or mouse-scroll then starts in that later frame; once a drag is on, rule 1 takes every frame, so a held press cannot start a second one, and the drag ends only with the up event of its rule 1.
 
 **The mouse.** The mouse state is the last mouse event's kind and position (`mouse move`, `left down`, `left up`, `right down`,
 `right up`; before any event the position is 0 0). The **drag** is a flag of the camera; its rules, in this order, for the mouse
@@ -2016,7 +2016,7 @@ The cursor's world point `(cx, cz, ch)` (area A's cursor cross, #1288's orders, 
    and `t = y & ~15`: for `i` from `0x80` down to 0 in steps of 16, `z = t + i`, `s1 = z - (h(z) >> 1)`; the first `i` (largest `z`)
    with `s1 <= y` stops the search with that `z`, and when none does the result is the `z` of the last try (`i = 0`) with its
    height. After a stop: `z2 = z + 16`, `s2 = z2 - (h(z2) >> 1)`; when `(s1 < s2 and y >= s1) or y <= s2`, `z` becomes the 16.16 value
-   `(z << 16) + trunc(((y - s1) * 1048576) / (s2 - s1))` (32-bit; the case `s1 = s2` with `y <= s2` has no defined value of the fraction and the module takes it as 0, so `z` is `z << 16`: Unrecorded E-U8) and the height is
+   `(z << 16) + trunc(((y - s1) * 1048576) / (s2 - s1))` (32-bit; when `s2 = s1`, which with the stop's `s1 <= y` means `y = s1`, the reference divides by zero and the game ends with a processor exception, so there is no behaviour to match: the module takes the fraction as 0, so `z` stays `z << 16`: Unrecorded E-U8) and the height is
    `max(G(x, whole(z)), sea)` at the new `z`. The result is `cx = x`, `cz = z` (whole part of the 16.16 `z`), `ch` the height.
 
 The point never leaves the map; `ch` is `sea` over water and for the point outside the cell table (`G` returns -1 there).
@@ -2834,7 +2834,7 @@ records of catalogue indices 0, 15, 25 and 462 (water splashes and `hailstorm`'s
 - **E-U4 The mouse-scroll** (4.E.6): no stored scenario presses Ctrl and the right button.
 - **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in milliseconds, which `PresentationFrameInput` does not carry (only `steps`); a test-mode frame has none (0) and the stored scenarios are matched by not scrolling. What a real host's `dt` is (the milliseconds between two frames of its clock) cannot reach the module.
 - **E-U7 The minimap lock** of 4.E.8 (a bit that, when set, makes the pointer over the minimap count as over the view): nothing stored sets it.
-- **E-U8 `s1 == s2` in 4.E.8** with `y <= s2` (the quotient has a zero divisor; the reference does not define a value, no stored frame reaches it, and the module takes the fraction as 0).
+- **E-U8 `s1 == s2` in 4.E.8** with `y = s1` (the reference crashes there; no stored frame reaches it; the module takes the fraction as 0).
 - **E-U9 A map with no minimap.** When the minimap flag of the `.tnt` is clear the radar picture is built from the tiles: for each pixel `(i, j)` of a `2 rw` by `2 rh` image,
   `x = MapW * i' / (2 rw)`, `y = MapH * j' / (2 rh)` (`i'`, `j'` the column and row), tile index `value = mapValues[(y / 32) * (MW / 2) + x / 32]` (0 when
   not below the tile count), the pixel in row `y % 32`, column `x % 32` of tile `value`, then the same two-blend 2 by 2 reduction as 4.E.10 over this image. No stored map takes this path.
