@@ -12,7 +12,7 @@ sends nothing (a frame is a `FrameBegin` and a `FrameEnd`).
   read, calls each once so that the linker keeps them; `Shutdown` also reads a function-pointer table to keep the table
   import). Linked at data base 688128 and table base 528, stack 4096 (`ld-wrap.sh` drops rustc's `--stack-first`,
   `--allow-undefined` and the `__heap_base` and `__data_end` exports; the local LLD 20.1.8 has no `--no-stack-first`, and
-  puts the stack after the data). Data, bss and stack end at 718848, inside the 32 KB window (ends 720896); the deepest stack of the replays is 800 bytes (stack size 2560).
+  puts the stack after the data). Data, bss and stack end at 720384, inside the window (ends 720896), with the manifest's stack size 4096.
   The imports and exports were checked against the manifest with a script and `wasm-tools validate`; the kit's
   `check-module` is not in the kit.
 - **The files.** One chunked reader and a streaming TDF reader (`[name] { key=value; [inner] { } }`, `//` and `/* */`
@@ -134,11 +134,27 @@ Questions 2 and 2b of SPEC-QUESTIONS.md are answered by spec 4.8 and the `map` f
 ## Eighth session (review: window overflow)
 
 The seventh session's verdict line is not one I can stand behind: that build's `__stack_pointer` was 741088, 20 KB past the
-window (720896), as the review found. Fix: `UD_MAX` 1024 -> 480, `UD_KEY` 24 -> 16, stack 4096 -> 2560; the stack pointer is now
+window (720896), as the review found. Fix: `UD_MAX` 1024 -> 480, `UD_KEY` 24 -> 16 (the stack cut to 2560 here was undone in the ninth session); the stack pointer was then
 718848 (checked with `wasm-tools print`). `UD_MAX` caps the unit definitions read (the stored game has about 27 listed in the kit's
 vectors; more than 480 are ignored). The map offset is a named constant (`LOAD_MAP_OFFSET`, 28, from the struct's layout; the header
 gives no offset in prose). SPEC-QUESTIONS 2 and 2b bodies rewritten as closed. The 109 vs 90: the gate leaves 19 out of an `all`
 request for this session; `frontend-skirmish` is among the 90.
 
 Verdict: req1 `all` (module with the window fix): sound `equal`; battle, display, frontend, interface differ (nothing drawn).
+`wasm-tools validate` and `wasm_fuel.py --check` pass.
+
+## Ninth session (review of the eighth)
+
+1. Fixed: the stack is the manifest's 4096 again (`build.sh`); `__stack_pointer` is 720384, inside the window (ends 720896).
+2. and 3. Not changed, answered: the 480-definition cap and the 16-byte `UnitName` key are the price of the 32 KB window
+   (about 23 bytes of statics per definition); with the stack back at 4096 only 512 bytes are free. The kit lists about 27
+   unit files, and the `UnitName`s of the stored game are short; larger sets or names sharing 16 bytes are unrecorded, and
+   would need a larger window (an ABI matter). Stated as a limit, not a rule of the spec.
+4. Fixed: `tools/harness.js` no longer fills the stack with 0xAA and now writes a map name at byte 28 of the load record
+   (empty only for `frontend-skirmish`), as the real load does. The "800 bytes of stack" figure is withdrawn: not re-measured.
+5. Fixed: the seventh and eighth sessions' statements about the stack, the seed test and the cap are superseded by this
+   section; the seventh session's `equal` verdict was for a build outside the window and is withdrawn.
+6. Noted: an empty `map` always means the menus (the header says so); there is no fallback.
+
+Verdict: req1 `all` (stack 4096, window-fit build): sound `equal`; battle, display, frontend, interface differ (nothing drawn).
 `wasm-tools validate` and `wasm_fuel.py --check` pass.
