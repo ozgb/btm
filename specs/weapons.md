@@ -802,7 +802,9 @@ For each slot *w* from 0 to 2, in order:
 4. A slot whose weapon names no handler is done.
 5. **A turret weapon** with its bit 0 clear: the aim angles are computed — a `ballistic` weapon's from
    `scripts.GetAimFromPosition(u, &aim, w)` and the differences to *pos*: the heading is `heading`
-   minus `u.heading` and the pitch the launch angle rule of the raw differences; a `lineOfSight`
+   minus `u.heading` and the pitch the launch angle rule of the raw differences, and a pitch of 0x8000
+   means no aim at all (no script is started, the slot's `firePitch`, `fireHeading`, aim callback and
+   bit 0 are left as they were, and the slot goes on to step 7); a `lineOfSight`
    weapon's: the heading is `heading` of the differences minus `u.heading`, and the pitch is `heading`
    of minus *dy*'s whole part and of the truncated `distance(dx, dz)` cut to 16 bits; any other turret
    weapon has no aim. With aim angles,
