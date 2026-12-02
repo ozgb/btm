@@ -236,3 +236,5 @@ Scenarios named in the spec (`skirmish4-long` etc.) are not available locally, s
    the match's required fallthrough and costs nothing.
 5. Panic handler (nit): **fixed.** It now executes `unreachable` (a trap) instead of looping.
 6. `FindWeaponByName` (nit): **fixed.** Compares the whole text (4096-byte bound, as the unit-name tests) per `_strcmpi`, not 32 bytes.
+
+Verdict of the review-fix build: req1 (70625 bytes) `equal` on all 10 recordings. Unclear: nothing new.
