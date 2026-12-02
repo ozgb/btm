@@ -200,3 +200,52 @@ Q-E, Q-F, Q-G above. Spec §2 "Fuel" still says the kit names no budgets, but `w
   `-nontrapping-fptoint` off in `build.sh` (ABI 3.2; no `trunc_sat` in the module). New open point: Q-H.
 - Verdict of this build (req1, module 70594 bytes, sha256 7a8795d1...e9e5d): `equal` on all 10 recordings (scenarios, digests, budgets, views `not_judged`);
   the verdict names kit interfaces-v132, reference-traces-v70 (`/data/MANIFEST.json` itself has `"version": null`). The in-game scenarios are not covered by the gate.
+
+## Spec revision weapons-1481 (kit interfaces-v135)
+
+Changes:
+- Area damage: the unit list (20) and cell list (64) store only while there is room; a unit or cell meeting a full
+  list is still new (unit goes on to its distance test; feature publishes DAMAGE at every cell reaching it).
+- `len3` is now `length3`: double x²+y², then +z², one correctly rounded sqrt, truncated. It covers the unit box,
+  both feature distances and the cruise aim-point length. The feature distance is read as a signed 16-bit whole part.
+- `scaled`: weapon damage truncates the exact int × single product (sign-magnitude `u64` shift, see review-fix item 3), not a single product.
+- Other two-component lengths keep the kit's hypot. The remaining int×single sites (`f16`, scale) are unchanged by the spec.
+
+Verdicts in order: req1 (recordings scope) equal, all 10 recordings.
+
+Unclear: `wasm_modules.py check-module` is not in the kit on this machine, so only `wasm-tools validate` was run.
+Scenarios named in the spec (`skirmish4-long` etc.) are not available locally, so the full-list rules are untested here.
+
+## Spec weapons-1481 revision (no aim on a launch angle of 0x8000)
+
+- Merged `spec-weapons-1481`. Step 5 of the update now starts no aim when a ballistic turret weapon's launch angle is 0x8000: the slot's firePitch, fireHeading, aim callback and bit 0 stay as they were and the slot goes on to the reload step. The update loop (`lib.rs`, turret branch) now sets `have = pt != 0x8000` for ballistic weapons; `GetAimFromPosition` is still called, as the spec says.
+- Re-read the other places that act on 0x8000: the turret handler (no aim: bit 0 cleared, OUT_OF_REACH) and the two `WeaponCanReachPos`-style reach checks already matched the spec.
+- Verdicts: req1 `equal` (all 10 recordings). `check-module` is not in the kit (only referenced by the ABI doc); checked with `wasm-tools validate` and the gate.
+- Unclear: nothing new.
+
+## Code review of the weapons-1481 build (findings 1-6)
+
+1. Stack depth (risk): **answered, not changed.** The stack is the manifest's 4096 bytes (ABI 3, `stack_size`) and cannot grow. Re-entry
+   of `Apply` through `Emit` deeper than about five levels is not reached by any recording or scenario, and the sweep frames are the
+   cost of the spec's per-sweep lists; shrinking them risks the digests for no observed case. Judged not worth the risk.
+2. Counts (risk): **fixed.** `UpdateProjectiles`, `UpdateExplosions` (debris loop and the debris shift), `compact`, `find_targetable` and
+   event 262 clamp the projectile and debris counts to 300 when looping (spec §3, "Allocating a projectile").
+3. `scaled` (nit): **fixed.** Sign-magnitude `u64` shift instead of i128 division (no `u128_div_rem`); same results (0 at 2^63 or more, as `truncate`).
+4. Anchor (nit): **fixed.** The dead test in `Apply` and the unreachable arm stay out of the logic: the test is removed and `ANCHOR` is `#[used]`
+   (the element segment at 208 and the table import are still emitted; checked with `wasm-tools print`). The final `_ => 0` arm is kept: it is
+   the match's required fallthrough and costs nothing.
+5. Panic handler (nit): **fixed.** It now executes `unreachable` (a trap) instead of looping.
+6. `FindWeaponByName` (nit): **fixed.** Compares the whole text (4096-byte bound, as the unit-name tests) per `_strcmpi`, not 32 bytes.
+
+Verdict of the review-fix build: req1 (70625 bytes) `equal` on all 10 recordings. Unclear: nothing new.
+
+## Second code review (findings 1-3)
+
+1. `FindWeaponByName` (risk): **fixed.** The field side stops at the 32-byte `name` (layout.json); a match needs a NUL inside the field or the
+   query ending exactly after 32 bytes. This corrects review-fix item 6 above, whose 4096 bound read into `description`.
+2. Notes line contradicting item 3 (nit): **fixed.** The `scaled` line now says sign-magnitude `u64`.
+3. `.min(300)` clamps (nit): **answered, kept.** They only guard out-of-contract counts from reading past the 300-entry tables. In the debris loops
+   the count is re-read on purpose, because the loop body can change it; hoisting it would change behaviour, and the cost is one compare per
+   iteration, well inside the fuel budget (no recording reaches a full table). The citation is corrected: spec §3 gives the cap of 300 at allocation; the loop clamps are defensive.
+
+Verdicts of the second review fix: req1 and req2 (70705 bytes) `equal` on all 10 recordings. Unclear: nothing new.

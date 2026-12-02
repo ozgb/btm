@@ -110,11 +110,12 @@ pub static mut g_blockBase: u32 = 0;
 
 fn anchor() {}
 // Keeps the table import and an element segment at the table base (ABI 9.1).
+#[used]
 static ANCHOR: [fn(); 1] = [anchor];
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    loop {}
+    core::arch::wasm32::unreachable()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -591,7 +592,31 @@ fn distance(x: i32, y: i32) -> f64 {
     hypot(x as f64, y as f64)
 }
 fn len3(x: i32, y: i32, z: i32) -> f64 {
-    hypot(hypot(x as f64, z as f64), y as f64)
+    let (x, y, z) = (x as f64, y as f64, z as f64);
+    unsafe { sqrt(x * x + y * y + z * z) }
+}
+
+/// `truncate(base * scale)` of an int and a single, the product taken exactly.
+fn scaled(base: i32, scale: f32) -> i32 {
+    let bits = scale.to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32;
+    let frac = (bits & 0x7f_ffff) as i64;
+    let (m, e) = if exp == 0 { (frac, -149) } else { (frac | 0x80_0000, exp - 150) };
+    let m = if bits >> 31 != 0 { -m } else { m };
+    let neg = (base < 0) != (m < 0);
+    let p = (base as i64).unsigned_abs() * m.unsigned_abs();
+    let r: u64 = if p == 0 {
+        0
+    } else if e >= 0 {
+        if e >= p.leading_zeros() as i32 { return 0; }
+        p << e
+    } else if -e >= 64 {
+        0
+    } else {
+        p >> -e
+    };
+    if r >= 1u64 << 63 { return 0; }
+    (if neg { (r as i64).wrapping_neg() } else { r as i64 }) as i32
 }
 
 /// A double truncated toward zero to 64 bits, low 32 bits; 0 for NaN, infinity and 2^63 or more.
@@ -994,10 +1019,6 @@ fn cmp_i(a: u32, b: u32, max: u32) -> i32 {
     0
 }
 
-fn streq_i(a: u32, b: u32, max: u32) -> bool {
-    cmp_i(a, b, max) == 0
-}
-
 /// A weapon's damage to one unit: computes the amount, applies it by the damage rule, returns the amount
 /// before the unit's own armour.
 fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
@@ -1025,7 +1046,7 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
             i += 1;
         }
     }
-    let mut amt = truncate((base as f32 * scale) as f64);
+    let mut amt = scaled(base, scale);
     if att != 0 {
         let a = veteran(r16u(att + U_KILLS));
         amt = sdiv((a * 6 + 100).wrapping_mul(amt), 100);
@@ -1087,7 +1108,7 @@ fn alloc_projectile() -> u32 {
 }
 
 fn compact() {
-    let n = r32(game(G_PROJ_COUNT));
+    let n = r32(game(G_PROJ_COUNT)).min(300);
     let mut i = 0;
     while i < n {
         w16(proj_at(i) + P_COMPACT, i);
@@ -1364,7 +1385,7 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                         continue;
                     }
                     let ua = ub + idx * U_SIZE;
-                    if ua == att || nu == 20 {
+                    if ua == att {
                         continue;
                     }
                     let mut seen = false;
@@ -1379,8 +1400,10 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                     if seen {
                         continue;
                     }
-                    units[nu] = ua;
-                    nu += 1;
+                    if nu < 20 {
+                        units[nu] = ua;
+                        nu += 1;
+                    }
                     let def = unit_def(ua);
                     let up = ua + U_POS;
                     let mut d = [0i32; 3];
@@ -1438,7 +1461,7 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                             let pt: u32 = (x as u16 as u32) | ((z as u16 as u32) << 16);
                             unsafe { features_footprint_centre(&pt as *const u32 as u32, feature, fc.as_mut_ptr() as u32) };
                         }
-                        let dist = truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2]))) >> 16;
+                        let dist = ((truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2]))) >> 16) as i16) as i32;
                         if dist < radius {
                             let mut seen = false;
                             let mut i = 0;
@@ -1449,9 +1472,11 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                                 }
                                 i += 1;
                             }
-                            if !seen && nc < 64 {
-                                cells[nc] = origin;
-                                nc += 1;
+                            if !seen {
+                                if nc < 64 {
+                                    cells[nc] = origin;
+                                    nc += 1;
+                                }
                                 emit_words([E_FEATURE_DAMAGE, ox, oz, weapon_index(wd)]);
                             }
                         }
@@ -1655,7 +1680,7 @@ fn white_smoke(p: u32) {
 
 #[no_mangle]
 pub extern "C" fn UpdateProjectiles() {
-    let count = r32(game(G_PROJ_COUNT));
+    let count = r32(game(G_PROJ_COUNT)).min(300);
     let tick = ticks();
     let mut i = 0;
     while i < count {
@@ -1895,7 +1920,7 @@ pub extern "C" fn UpdateExplosions() {
         i += 1;
     }
     let mut i = 0;
-    while i < r32(game(G_DEBRIS_COUNT)) {
+    while i < r32(game(G_DEBRIS_COUNT)).min(300) {
         let d = debris_at(i);
         i += 1;
         if r32(d + DB_OBJ) != 0 {
@@ -1945,7 +1970,7 @@ pub extern "C" fn UpdateExplosions() {
     // Each empty entry is removed by shifting the tail down, which leaves the old last entry's bytes in
     // place past the new count: the stored state shows them, so this is not a single filter pass.
     loop {
-        let n = r32(game(G_DEBRIS_COUNT));
+        let n = r32(game(G_DEBRIS_COUNT)).min(300);
         let mut k = 0;
         while k < n {
             let d = debris_at(k);
@@ -2519,10 +2544,11 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
                     hd = heading(dx, dz).wrapping_sub(r16(u + U_HEADING));
                     if fl & WF_BALLISTIC != 0 {
                         pt = launch_angle(dx, dy, dz, r32(wd + W_SPEED), rf32(wd + W_PITCH) as f64);
+                        have = pt != 0x8000;
                     } else {
                         pt = pitch_of(dy, dx, dz);
+                        have = true;
                     }
-                    have = true;
                 }
                 if have {
                     w16(slot + SL_PITCH, pt);
@@ -2606,12 +2632,36 @@ pub extern "C" fn FindWeaponByName(name: u32) -> u32 {
     let mut i = 0;
     while i < 256 {
         let wd = base + i * W_SIZE;
-        if streq_i(wd, name, 32) {
+        if name_eq_32(wd, name) {
             return wd;
         }
         i += 1;
     }
     0
+}
+
+/// `_strcmpi` of a query against the 32-byte `name` field: equal when both end within the field, or the query
+/// ends right after the field's 32 bytes.
+fn name_eq_32(wd: u32, name: u32) -> bool {
+    let mut i = 0;
+    while i < 32 {
+        let mut x = r8(wd + i);
+        let mut y = r8(name + i);
+        if x >= 65 && x <= 90 {
+            x += 32;
+        }
+        if y >= 65 && y <= 90 {
+            y += 32;
+        }
+        if x != y {
+            return false;
+        }
+        if x == 0 {
+            return true;
+        }
+        i += 1;
+    }
+    r8(name + 32) == 0
 }
 
 #[no_mangle]
@@ -2664,7 +2714,7 @@ fn find_targetable(u: u32, w: u32) -> u32 {
     }
     let wd = lin(r32(slot + SL_WEAPON));
     let radius = r32(wd + W_COVERAGE) << 16;
-    let n = r32(game(G_PROJ_COUNT));
+    let n = r32(game(G_PROJ_COUNT)).min(300);
     let up = rd3(u + U_POS);
     let mut i = 0;
     while i < n {
@@ -2772,7 +2822,7 @@ fn init_slots(u: u32) {
 
 #[no_mangle]
 pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
-    if (size as i32) < 4 || unsafe { read_volatile(&ANCHOR[0]) } as usize == 0 {
+    if (size as i32) < 4 {
         return 0;
     }
     let kind = r32(ev);
@@ -2850,7 +2900,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         }
         262 => {
             let mut i = 0;
-            while i < r32(game(G_PROJ_COUNT)) {
+            while i < r32(game(G_PROJ_COUNT)).min(300) {
                 let p = proj_at(i);
                 if r16(p + P_ACTIVE) != 0 && lin(r32(p + P_ATTACKER)) == u {
                     untrack(p);
