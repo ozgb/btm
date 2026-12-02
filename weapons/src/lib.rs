@@ -591,7 +591,27 @@ fn distance(x: i32, y: i32) -> f64 {
     hypot(x as f64, y as f64)
 }
 fn len3(x: i32, y: i32, z: i32) -> f64 {
-    hypot(hypot(x as f64, z as f64), y as f64)
+    let (x, y, z) = (x as f64, y as f64, z as f64);
+    unsafe { sqrt(x * x + y * y + z * z) }
+}
+
+/// `truncate(base * scale)` of an int and a single, the product taken exactly.
+fn scaled(base: i32, scale: f32) -> i32 {
+    let bits = scale.to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32;
+    let frac = (bits & 0x7f_ffff) as i64;
+    let (m, e) = if exp == 0 { (frac, -149) } else { (frac | 0x80_0000, exp - 150) };
+    let m = if bits >> 31 != 0 { -m } else { m };
+    let p = base as i128 * m as i128;
+    let r: i128 = if e >= 0 {
+        if e > 64 { return 0; }
+        p << e
+    } else if -e >= 100 {
+        0
+    } else {
+        p / (1i128 << -e)
+    };
+    if r >= 1i128 << 63 || r <= -(1i128 << 63) { 0 } else { r as i64 as i32 }
 }
 
 /// A double truncated toward zero to 64 bits, low 32 bits; 0 for NaN, infinity and 2^63 or more.
@@ -1025,7 +1045,7 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
             i += 1;
         }
     }
-    let mut amt = truncate((base as f32 * scale) as f64);
+    let mut amt = scaled(base, scale);
     if att != 0 {
         let a = veteran(r16u(att + U_KILLS));
         amt = sdiv((a * 6 + 100).wrapping_mul(amt), 100);
@@ -1364,7 +1384,7 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                         continue;
                     }
                     let ua = ub + idx * U_SIZE;
-                    if ua == att || nu == 20 {
+                    if ua == att {
                         continue;
                     }
                     let mut seen = false;
@@ -1379,8 +1399,10 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                     if seen {
                         continue;
                     }
-                    units[nu] = ua;
-                    nu += 1;
+                    if nu < 20 {
+                        units[nu] = ua;
+                        nu += 1;
+                    }
                     let def = unit_def(ua);
                     let up = ua + U_POS;
                     let mut d = [0i32; 3];
@@ -1438,7 +1460,7 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                             let pt: u32 = (x as u16 as u32) | ((z as u16 as u32) << 16);
                             unsafe { features_footprint_centre(&pt as *const u32 as u32, feature, fc.as_mut_ptr() as u32) };
                         }
-                        let dist = truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2]))) >> 16;
+                        let dist = ((truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2]))) >> 16) as i16) as i32;
                         if dist < radius {
                             let mut seen = false;
                             let mut i = 0;
@@ -1449,9 +1471,11 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                                 }
                                 i += 1;
                             }
-                            if !seen && nc < 64 {
-                                cells[nc] = origin;
-                                nc += 1;
+                            if !seen {
+                                if nc < 64 {
+                                    cells[nc] = origin;
+                                    nc += 1;
+                                }
                                 emit_words([E_FEATURE_DAMAGE, ox, oz, weapon_index(wd)]);
                             }
                         }
