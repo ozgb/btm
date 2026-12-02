@@ -1,7 +1,7 @@
 #![no_std]
 #![allow(non_snake_case, non_upper_case_globals, clippy::too_many_arguments)]
 
-use core::ptr::{read_unaligned, read_volatile, write_unaligned};
+use core::ptr::{read_unaligned, read_volatile, write_unaligned, write_volatile};
 
 mod kmath;
 mod sine;
@@ -110,11 +110,12 @@ pub static mut g_blockBase: u32 = 0;
 
 fn anchor() {}
 // Keeps the table import and an element segment at the table base (ABI 9.1).
+#[used]
 static ANCHOR: [fn(); 1] = [anchor];
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    loop {}
+    core::arch::wasm32::unreachable()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -591,7 +592,31 @@ fn distance(x: i32, y: i32) -> f64 {
     hypot(x as f64, y as f64)
 }
 fn len3(x: i32, y: i32, z: i32) -> f64 {
-    hypot(hypot(x as f64, z as f64), y as f64)
+    let (x, y, z) = (x as f64, y as f64, z as f64);
+    unsafe { sqrt(x * x + y * y + z * z) }
+}
+
+/// `truncate(base * scale)` of an int and a single, the product taken exactly.
+fn scaled(base: i32, scale: f32) -> i32 {
+    let bits = scale.to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32;
+    let frac = (bits & 0x7f_ffff) as i64;
+    let (m, e) = if exp == 0 { (frac, -149) } else { (frac | 0x80_0000, exp - 150) };
+    let m = if bits >> 31 != 0 { -m } else { m };
+    let neg = (base < 0) != (m < 0);
+    let p = (base as i64).unsigned_abs() * m.unsigned_abs();
+    let r: u64 = if p == 0 {
+        0
+    } else if e >= 0 {
+        if e >= p.leading_zeros() as i32 { return 0; }
+        p << e
+    } else if -e >= 64 {
+        0
+    } else {
+        p >> -e
+    };
+    if r >= 1u64 << 63 { return 0; }
+    (if neg { (r as i64).wrapping_neg() } else { r as i64 }) as i32
 }
 
 /// A double truncated toward zero to 64 bits, low 32 bits; 0 for NaN, infinity and 2^63 or more.
@@ -605,11 +630,17 @@ fn truncate(x: f64) -> i32 {
 /// The high 32 bits of the square of a 32-bit difference.
 #[inline(always)]
 fn sq_hi(d: i32) -> i32 {
-    ((d as i64 * d as i64) >> 32) as i32
+    sq_hi64(d as i64)
 }
 #[inline(always)]
 fn sq_hi64(d: i64) -> i32 {
     (d.wrapping_mul(d) >> 32) as i32
+}
+/// The summed high halves of the squared axis differences between the position at `a` and `c`.
+fn sq_dist3(a: u32, c: &V3) -> i32 {
+    sq_hi(r32(a).wrapping_sub(c[0]))
+        .wrapping_add(sq_hi(r32(a + 4).wrapping_sub(c[1])))
+        .wrapping_add(sq_hi(r32(a + 8).wrapping_sub(c[2])))
 }
 fn sq_dist(a: u32, b: u32) -> i32 {
     sq_hi(r32(a).wrapping_sub(r32(b))).wrapping_add(sq_hi(r32(a + 8).wrapping_sub(r32(b + 8))))
@@ -965,16 +996,8 @@ fn inmem(a: u32, n: u32) -> bool {
     a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a
 }
 
-/// A stored pointer as an address: a block offset below the block base is turned into an address.
-fn ptr_any(v: u32) -> u32 {
-    if v != 0 && v < gb() {
-        gb() + v
-    } else {
-        v
-    }
-}
-
-fn streq_i(a: u32, b: u32, max: u32) -> bool {
+/// Case-insensitive comparison of two zero-terminated strings: -1, 0 or 1.
+fn cmp_i(a: u32, b: u32, max: u32) -> i32 {
     let mut i = 0;
     while i < max {
         let mut x = r8(a + i);
@@ -986,14 +1009,14 @@ fn streq_i(a: u32, b: u32, max: u32) -> bool {
             y += 32;
         }
         if x != y {
-            return false;
+            return if x < y { -1 } else { 1 };
         }
         if x == 0 {
-            return true;
+            return 0;
         }
         i += 1;
     }
-    true
+    0
 }
 
 /// A weapon's damage to one unit: computes the amount, applies it by the damage rule, returns the amount
@@ -1002,8 +1025,8 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
     let mut base = r16u(wd + W_DAMAGE);
     let table = lin(r32(wd + W_TABLE));
     if table != 0 {
-        let first = ptr_any(ru32(table + 5));
-        let last = ptr_any(ru32(table + 9));
+        let first = gb().wrapping_add(ru32(table + 5));
+        let last = gb().wrapping_add(ru32(table + 9));
         let mut n = last.wrapping_sub(first) / 8;
         if n > 65536 {
             n = 0;
@@ -1012,14 +1035,18 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
         let mut i = 0;
         while i < n {
             let e = first + i * 8;
-            if streq_i(ptr_any(ru32(e)), uname, 4096) {
+            let c = cmp_i(ru32(e), uname, 4096);
+            if c == 0 {
                 base = r32(e + 4);
+                break;
+            }
+            if c > 0 {
                 break;
             }
             i += 1;
         }
     }
-    let mut amt = truncate((base as f32 * scale) as f64);
+    let mut amt = scaled(base, scale);
     if att != 0 {
         let a = veteran(r16u(att + U_KILLS));
         amt = sdiv((a * 6 + 100).wrapping_mul(amt), 100);
@@ -1081,7 +1108,7 @@ fn alloc_projectile() -> u32 {
 }
 
 fn compact() {
-    let n = r32(game(G_PROJ_COUNT));
+    let n = r32(game(G_PROJ_COUNT)).min(300);
     let mut i = 0;
     while i < n {
         w16(proj_at(i) + P_COMPACT, i);
@@ -1251,12 +1278,15 @@ const FRAME_WORDS: usize = 11;
 /// Room for every chain of up to 300 levels (the contract); a `noExplode` chain can be deeper, and is cut here.
 const FRAMES: usize = 304;
 static mut FRAME: [u32; FRAMES * FRAME_WORDS] = [0; FRAMES * FRAME_WORDS];
+/// The frames in use: a sweep started while another runs (re-entered across an import) starts above them.
+static mut FRAME_TOP: usize = 0;
 
 /// The area damage of a detonation, and the sweeps of the interceptor projectiles it detonates in
 /// turn, depth first: the levels live in `FRAME`, which is all zero again when this returns.
 fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
     let frame = unsafe { &mut *core::ptr::addr_of_mut!(FRAME) };
-    let mut sp = 0usize;
+    let base = unsafe { read_volatile(core::ptr::addr_of!(FRAME_TOP)) };
+    let mut sp = base;
     let mut cur = Some((wd, *c, owner, att, proj));
     loop {
         if let Some((wd, c, owner, att, pj)) = cur.take() {
@@ -1275,11 +1305,12 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
                 f[9] = 0;
                 f[10] = pj;
                 sp += 1;
+                unsafe { write_volatile(core::ptr::addr_of_mut!(FRAME_TOP), sp) };
             } else if att != 0 {
                 hit_effect(att, enemy, friendly);
             }
         }
-        if sp == 0 {
+        if sp == base {
             return;
         }
         let f = &mut frame[(sp - 1) * FRAME_WORDS..sp * FRAME_WORDS];
@@ -1299,9 +1330,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
             if is_dead(q) || q == f[10] {
                 continue;
             }
-            let s = sq_hi64(r32(q + P_POS).wrapping_sub(c[0]) as i64)
-                .wrapping_add(sq_hi64(r32(q + P_POS + 4).wrapping_sub(c[1]) as i64))
-                .wrapping_add(sq_hi64(r32(q + P_POS + 8).wrapping_sub(c[2]) as i64));
+            let s = sq_dist3(q + P_POS, &c);
             if s < r2 {
                 f[9] = q;
                 cur = detonate_pre(q, 0).map(|(w, p, o, a)| (w, p, o, a, q));
@@ -1314,6 +1343,7 @@ fn area_damage(wd: u32, c: &V3, owner: i32, att: u32, proj: u32) {
             }
             f.fill(0);
             sp -= 1;
+            unsafe { write_volatile(core::ptr::addr_of_mut!(FRAME_TOP), sp) };
         }
     }
 }
@@ -1355,7 +1385,7 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                         continue;
                     }
                     let ua = ub + idx * U_SIZE;
-                    if ua == att || nu == 20 {
+                    if ua == att {
                         continue;
                     }
                     let mut seen = false;
@@ -1370,8 +1400,10 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                     if seen {
                         continue;
                     }
-                    units[nu] = ua;
-                    nu += 1;
+                    if nu < 20 {
+                        units[nu] = ua;
+                        nu += 1;
+                    }
                     let def = unit_def(ua);
                     let up = ua + U_POS;
                     let mut d = [0i32; 3];
@@ -1429,7 +1461,7 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                             let pt: u32 = (x as u16 as u32) | ((z as u16 as u32) << 16);
                             unsafe { features_footprint_centre(&pt as *const u32 as u32, feature, fc.as_mut_ptr() as u32) };
                         }
-                        let dist = truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2]))) >> 16;
+                        let dist = ((truncate(len3(c[0].wrapping_sub(fc[0]), c[1].wrapping_sub(fc[1]), c[2].wrapping_sub(fc[2]))) >> 16) as i16) as i32;
                         if dist < radius {
                             let mut seen = false;
                             let mut i = 0;
@@ -1440,9 +1472,11 @@ fn area_sweep(wd: u32, c: &V3, owner: i32, att: u32) -> (i32, i32) {
                                 }
                                 i += 1;
                             }
-                            if !seen && nc < 64 {
-                                cells[nc] = origin;
-                                nc += 1;
+                            if !seen {
+                                if nc < 64 {
+                                    cells[nc] = origin;
+                                    nc += 1;
+                                }
                                 emit_words([E_FEATURE_DAMAGE, ox, oz, weapon_index(wd)]);
                             }
                         }
@@ -1489,9 +1523,7 @@ fn collision(p: u32) {
     let inter = r32(p + P_INTERCEPT);
     if inter != 0 {
         let q = lin(inter) + P_POS;
-        let s = sq_hi64(r32(p + P_POS).wrapping_sub(r32(q)) as i64)
-            .wrapping_add(sq_hi64(r32(p + P_POS + 4).wrapping_sub(r32(q + 4)) as i64))
-            .wrapping_add(sq_hi64(r32(p + P_POS + 8).wrapping_sub(r32(q + 8)) as i64));
+        let s = sq_dist3(p + P_POS, &[r32(q), r32(q + 4), r32(q + 8)]);
         let aoe = r16u(wd + W_AOE);
         if s < (aoe as i32).wrapping_mul(aoe as i32) {
             detonate(p, 0);
@@ -1597,7 +1629,7 @@ fn turn_toward(p: u32, wd: u32, a: &V3) -> i32 {
     let dy = r32(p + P_POS + 4).wrapping_sub(a[1]);
     let dz = r32(p + P_POS + 8).wrapping_sub(a[2]);
     let th = heading(dx, dz);
-    let tp = heading((whole(dy)).wrapping_neg(), whole(truncate(distance(dx, dz))));
+    let tp = heading((whole(dy)).wrapping_neg(), whole(truncate(distance(dx, dz))) as i16 as i32);
     let rate = r16u(wd + W_TURN);
     let burn = wflags(wd) & WF_BURN_BLOW != 0;
     let cur_h = r16u(p + P_HEADING);
@@ -1648,7 +1680,7 @@ fn white_smoke(p: u32) {
 
 #[no_mangle]
 pub extern "C" fn UpdateProjectiles() {
-    let count = r32(game(G_PROJ_COUNT));
+    let count = r32(game(G_PROJ_COUNT)).min(300);
     let tick = ticks();
     let mut i = 0;
     while i < count {
@@ -1667,7 +1699,7 @@ pub extern "C" fn UpdateProjectiles() {
                     let np = piece_pos(att, w, Some(r16u(p + P_PIECE)));
                     wr3(p + P_POS, &np);
                 }
-                w16(p + P_ACTIVE, active - 1);
+                w16(p + P_ACTIVE, r16(p + P_ACTIVE).wrapping_sub(1));
                 w32(p + P_SPAWN, r32(p + P_SPAWN).wrapping_add(rate));
                 let q = alloc_projectile();
                 if q != 0 {
@@ -1888,7 +1920,7 @@ pub extern "C" fn UpdateExplosions() {
         i += 1;
     }
     let mut i = 0;
-    while i < r32(game(G_DEBRIS_COUNT)) {
+    while i < r32(game(G_DEBRIS_COUNT)).min(300) {
         let d = debris_at(i);
         i += 1;
         if r32(d + DB_OBJ) != 0 {
@@ -1938,7 +1970,7 @@ pub extern "C" fn UpdateExplosions() {
     // Each empty entry is removed by shifting the tail down, which leaves the old last entry's bytes in
     // place past the new count: the stored state shows them, so this is not a single filter pass.
     loop {
-        let n = r32(game(G_DEBRIS_COUNT));
+        let n = r32(game(G_DEBRIS_COUNT)).min(300);
         let mut k = 0;
         while k < n {
             let d = debris_at(k);
@@ -2059,7 +2091,7 @@ fn shatter(u: u32, mp: u32, desc: u32, ep: &[i32; 12]) {
         wr3(d + DB_VEL, &vel);
         let mut a = 0;
         while a < 3 {
-            let s = truncate((nn[a] * 65535.0) as f64).wrapping_mul(scale);
+            let s = truncate(nn[a] as f64 * 65535.0).wrapping_mul(scale);
             let mut i = 4;
             while i < 8 {
                 v[i][a] = v[i][a].wrapping_sub(s);
@@ -2264,7 +2296,7 @@ fn make_los(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32) -> bool 
     let dist = truncate(distance(dx, dz));
     w32(p + P_RANGE, dist);
     w16(p + P_HEADING, heading(dx, dz));
-    w16(p + P_PITCH, heading(whole(dy).wrapping_neg(), whole(dist)));
+    w16(p + P_PITCH, heading(whole(dy).wrapping_neg(), whole(dist) as i16 as i32));
     let speed = pick_speed(wd);
     w32(p + P_SPEED, speed);
     set_direction(p, speed);
@@ -2329,7 +2361,7 @@ fn make_ballistic(u: u32, w: u32, wd: u32, muzzle: &V3, aim: &V3, tu: u32) -> bo
 }
 
 fn pitch_of(dy: i32, dx: i32, dz: i32) -> i32 {
-    heading(whole(dy).wrapping_neg(), whole(truncate(distance(dx, dz))))
+    heading(whole(dy).wrapping_neg(), whole(truncate(distance(dx, dz))) as i16 as i32)
 }
 
 /// A turret weapon's handler.
@@ -2512,10 +2544,11 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
                     hd = heading(dx, dz).wrapping_sub(r16(u + U_HEADING));
                     if fl & WF_BALLISTIC != 0 {
                         pt = launch_angle(dx, dy, dz, r32(wd + W_SPEED), rf32(wd + W_PITCH) as f64);
+                        have = pt != 0x8000;
                     } else {
                         pt = pitch_of(dy, dx, dz);
+                        have = true;
                     }
-                    have = true;
                 }
                 if have {
                     w16(slot + SL_PITCH, pt);
@@ -2599,12 +2632,36 @@ pub extern "C" fn FindWeaponByName(name: u32) -> u32 {
     let mut i = 0;
     while i < 256 {
         let wd = base + i * W_SIZE;
-        if streq_i(wd, name, 32) {
+        if name_eq_32(wd, name) {
             return wd;
         }
         i += 1;
     }
     0
+}
+
+/// `_strcmpi` of a query against the 32-byte `name` field: equal when both end within the field, or the query
+/// ends right after the field's 32 bytes.
+fn name_eq_32(wd: u32, name: u32) -> bool {
+    let mut i = 0;
+    while i < 32 {
+        let mut x = r8(wd + i);
+        let mut y = r8(name + i);
+        if x >= 65 && x <= 90 {
+            x += 32;
+        }
+        if y >= 65 && y <= 90 {
+            y += 32;
+        }
+        if x != y {
+            return false;
+        }
+        if x == 0 {
+            return true;
+        }
+        i += 1;
+    }
+    r8(name + 32) == 0
 }
 
 #[no_mangle]
@@ -2657,7 +2714,7 @@ fn find_targetable(u: u32, w: u32) -> u32 {
     }
     let wd = lin(r32(slot + SL_WEAPON));
     let radius = r32(wd + W_COVERAGE) << 16;
-    let n = r32(game(G_PROJ_COUNT));
+    let n = r32(game(G_PROJ_COUNT)).min(300);
     let up = rd3(u + U_POS);
     let mut i = 0;
     while i < n {
@@ -2765,7 +2822,7 @@ fn init_slots(u: u32) {
 
 #[no_mangle]
 pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
-    if size < 4 || unsafe { read_volatile(&ANCHOR[0]) } as usize == 0 {
+    if (size as i32) < 4 {
         return 0;
     }
     let kind = r32(ev);
@@ -2779,7 +2836,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         267 => 20,
         _ => return 0,
     };
-    if size < need {
+    if (size as i32) < need as i32 {
         return 0;
     }
     let uo = ru32(ev + 4);
@@ -2843,7 +2900,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         }
         262 => {
             let mut i = 0;
-            while i < r32(game(G_PROJ_COUNT)) {
+            while i < r32(game(G_PROJ_COUNT)).min(300) {
                 let p = proj_at(i);
                 if r16(p + P_ACTIVE) != 0 && lin(r32(p + P_ATTACKER)) == u {
                     untrack(p);

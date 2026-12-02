@@ -1,0 +1,11 @@
+#!/bin/sh
+# Builds module.wasm: the release cdylib linked at data_base 688128 and table_base 528 (docs/module-abi.md, section 3.1),
+# then the fuel pass of the kit (docs/module-abi.md, section 11). FUEL_PASS names the kit's tools/wasm_fuel.py.
+set -e
+cd "$(dirname "$0")"
+FUEL_PASS=${FUEL_PASS:-/data/tools/wasm_fuel.py}
+cargo rustc --release $CARGO_FLAGS --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.sh -C target-cpu=mvp -C target-feature=+sign-ext,+bulk-memory \
+ -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=688128 -C link-arg=--table-base=528 \
+ -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
+cp target/wasm32-unknown-unknown/release/presentation.wasm raw.wasm
+python3 -I "$FUEL_PASS" raw.wasm -o module.wasm

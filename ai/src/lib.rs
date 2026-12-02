@@ -80,9 +80,27 @@ pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
 
-/// Work area for the placement heap and the squad rebalance; zero again at the end of every call.
+/// Work area for the placement heap, the squad rebalance and large seen-unit lists; zero again at the end of every call.
 static mut BUF: [u32; 3584] = [0; 3584];
 const BUF_WORDS: usize = 3584;
+
+/// A work buffer in the module's own memory (never `SimAlloc`): `BUF`, with the room it offers for a request.
+/// A request over `BUF_WORDS` words gets `BUF_WORDS` (a limit the spec leaves open, section "Sizes of the work areas").
+struct Work {
+    p: *mut u32,
+    cap: usize,
+}
+
+impl Work {
+    fn new(want: usize) -> Work {
+        Work { p: (&raw mut BUF) as *mut u32, cap: if want < BUF_WORDS { want } else { BUF_WORDS } }
+    }
+
+    /// Zeroes the `used` words the call wrote (never more than the room) and gives the buffer back.
+    fn end(self, used: usize) {
+        unsafe { write_bytes(self.p, 0, if used < self.cap { used } else { self.cap }) };
+    }
+}
 
 static SINE: [i16; 512] = [0,101,201,302,402,502,603,703,803,903,1003,1102,1202,1301,1401,1499,1598,1697,1795,1893,1990,2088,2185,2282,2378,2474,2570,2665,2760,2854,2948,3042,3135,3228,3320,3411,3503,3593,3683,3773,3862,3950,4038,4125,4212,4297,4383,4467,4551,4634,4717,4799,4880,4960,5040,5119,5197,5274,5351,5427,5501,5575,5649,5721,5793,5863,5933,6002,6070,6137,6203,6268,6333,6396,6458,6519,6580,6639,6698,6755,6811,6867,6921,6974,7027,7078,7128,7177,7225,7272,7317,7362,7405,7448,7489,7529,7568,7606,7643,7679,7713,7746,7779,7809,7839,7868,7895,7921,7946,7970,7993,8014,8035,8054,8071,8088,8103,8117,8130,8142,8153,8162,8170,8177,8182,8186,8190,8191,8192,8191,8190,8186,8182,8177,8170,8162,8153,8142,8130,8117,8103,8088,8071,8054,8035,8014,7993,7970,7946,7921,7895,7868,7839,7809,7779,7746,7713,7679,7643,7606,7568,7529,7489,7448,7405,7362,7317,7272,7225,7177,7128,7078,7027,6974,6921,6867,6811,6755,6698,6639,6580,6519,6458,6396,6333,6268,6203,6137,6070,6002,5933,5863,5793,5721,5649,5575,5501,5427,5351,5274,5197,5119,5040,4960,4880,4799,4717,4634,4551,4467,4383,4297,4212,4125,4038,3950,3862,3773,3683,3593,3503,3411,3320,3228,3135,3042,2948,2854,2760,2665,2570,2474,2378,2282,2185,2088,1990,1893,1795,1697,1598,1499,1401,1301,1202,1102,1003,903,803,703,603,502,402,302,201,101,0,-101,-201,-302,-402,-502,-603,-703,-803,-903,-1003,-1102,-1202,-1301,-1401,-1499,-1598,-1697,-1795,-1893,-1990,-2088,-2185,-2282,-2378,-2474,-2570,-2665,-2760,-2854,-2948,-3042,-3135,-3228,-3320,-3411,-3503,-3593,-3683,-3773,-3862,-3950,-4038,-4125,-4212,-4297,-4383,-4467,-4551,-4634,-4717,-4799,-4880,-4960,-5040,-5119,-5197,-5274,-5351,-5427,-5501,-5575,-5649,-5721,-5793,-5863,-5933,-6002,-6070,-6137,-6203,-6268,-6333,-6396,-6458,-6519,-6580,-6639,-6698,-6755,-6811,-6867,-6921,-6974,-7027,-7078,-7128,-7177,-7225,-7272,-7317,-7362,-7405,-7448,-7489,-7529,-7568,-7606,-7643,-7679,-7713,-7746,-7779,-7809,-7839,-7868,-7895,-7921,-7946,-7970,-7993,-8014,-8035,-8054,-8071,-8088,-8103,-8117,-8130,-8142,-8153,-8162,-8170,-8177,-8182,-8186,-8190,-8191,-8192,-8191,-8190,-8186,-8182,-8177,-8170,-8162,-8153,-8142,-8130,-8117,-8103,-8088,-8071,-8054,-8035,-8014,-7993,-7970,-7946,-7921,-7895,-7868,-7839,-7809,-7779,-7746,-7713,-7679,-7643,-7606,-7568,-7529,-7489,-7448,-7405,-7362,-7317,-7272,-7225,-7177,-7128,-7078,-7027,-6974,-6921,-6867,-6811,-6755,-6698,-6639,-6580,-6519,-6458,-6396,-6333,-6268,-6203,-6137,-6070,-6002,-5933,-5863,-5793,-5721,-5649,-5575,-5501,-5427,-5351,-5274,-5197,-5119,-5040,-4960,-4880,-4799,-4717,-4634,-4551,-4467,-4383,-4297,-4212,-4125,-4038,-3950,-3862,-3773,-3683,-3593,-3503,-3411,-3320,-3228,-3135,-3042,-2948,-2854,-2760,-2665,-2570,-2474,-2378,-2282,-2185,-2088,-1990,-1893,-1795,-1697,-1598,-1499,-1401,-1301,-1202,-1102,-1003,-903,-803,-703,-603,-502,-402,-302,-201,-101];
 static SQUADS_TAG: [u8; 7] = *b"SQUADS\0";
@@ -188,7 +206,6 @@ const W_INDEX: u32 = 266;
 const W_FLAGS: u32 = 273;
 
 const O_FLAGS42: u32 = 66;
-const O_NEXT: u32 = 74;
 
 // PlayerAI
 const A_OWNER: u32 = 0;
@@ -995,7 +1012,8 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
     let pcx = cell_of(pos[0], fx);
     let pcy = cell_of(pos[2], fz);
     let r2 = range.wrapping_mul(range);
-    let h = (&raw mut BUF) as *mut u32;
+    let w = Work::new(2 * count as usize);
+    let h = w.p;
     let mut n = 0usize;
     let mut i = 0;
     while i < count {
@@ -1004,7 +1022,7 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
         let dx = cx.wrapping_sub(pcx);
         let dy = cy.wrapping_sub(pcy);
         let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
-        if d <= r2 && n < BUF_WORDS / 2 {
+        if d <= r2 && 2 * n + 2 <= w.cap {
             unsafe {
                 *h.add(2 * n) = ru32(cells + 8 * i);
                 *h.add(2 * n + 1) = (-(d as f32)).to_bits();
@@ -1056,9 +1074,9 @@ fn feature_search(a: u32, def: u32, pos: &[i32; 3], range: i32) -> Option<[i16; 
                     }
                 }
             }
-            write_bytes(h, 0, 2 * n);
         }
     }
+    w.end(2 * n);
     result
 }
 
@@ -1189,16 +1207,8 @@ fn run_build(pl: u32, a: u32, t: u32) {
 }
 
 fn order_flagged(u: u32) -> bool {
-    let mut o = ad(ru32(u + U_LIST));
-    let mut guard = 0;
-    while o != 0 && guard < 4096 {
-        if ru32(o + O_FLAGS42) & 0x100 != 0 {
-            return true;
-        }
-        o = ad(ru32(o + O_NEXT));
-        guard += 1;
-    }
-    false
+    let o = ad(ru32(u + U_LIST));
+    o != 0 && ru32(o + O_FLAGS42) & 0x8 != 0
 }
 
 fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
@@ -1208,7 +1218,6 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
     let g = gm();
     let n = squad_len(sq);
     // pass 1: build
-    let mut pos = [0i32; 3];
     let mut i = 0;
     while i < n {
         let u = squad_item(sq, i);
@@ -1228,18 +1237,26 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
         if ty == 0 {
             continue;
         }
-        if let Some(p) = find_build_pos(a, &base, ty) {
+        let mut pos = [0i32; 3];
+        let start = upos(u);
+        let found = find_build_pos(a, &start, ty);
+        if let Some(p) = found {
             pos[0] = p[0];
             pos[2] = p[1];
-            if capture {
-                base[1] = pos[1];
-                let bound = ((r32(g + G_MAPW).wrapping_add(r32(g + G_MAPH))) / 3).wrapping_shl(16);
-                if len3(&vsub(&pos, &base)) > bound {
-                    continue;
-                }
-            }
-            order1(u, 14, 0, &pos, ty, 1);
         }
+        if capture {
+            base[1] = pos[1];
+        }
+        if found.is_none() {
+            continue;
+        }
+        if capture {
+            let bound = ((r32(g + G_MAPW).wrapping_add(r32(g + G_MAPH))) / 3).wrapping_shl(16);
+            if len3(&vsub(&pos, &base)) > bound {
+                continue;
+            }
+        }
+        order1(u, 14, 0, &pos, ty, 1);
     }
     // pass 2: movement
     let mut i = 0;
@@ -1330,7 +1347,6 @@ fn run_assault(pl: u32, m: u32, t: u32) {
                 return;
             }
         }
-        return;
     }
     w32(t + 36, 1);
     if let Some(p) = avg_pos(sq) {
@@ -1395,7 +1411,8 @@ fn rebalance(sq: u32, myid: i32, osq: u32, limit: i32) {
     }
     let thr = limit.wrapping_mul(squad_len(sq) as i32);
     let on = squad_len(osq);
-    let buf = (&raw mut BUF) as *mut u32;
+    let w = Work::new(on as usize);
+    let buf = w.p;
     let mut cnt = 0usize;
     let mut i = 0;
     while i < on {
@@ -1403,7 +1420,7 @@ fn rebalance(sq: u32, myid: i32, osq: u32, limit: i32) {
         let dx = whole(u, 0).wrapping_sub(cx);
         let dz = whole(u, 2).wrapping_sub(cz);
         let d = dx.wrapping_mul(dx).wrapping_add(dz.wrapping_mul(dz));
-        if d < thr && cnt < BUF_WORDS {
+        if d < thr && cnt < w.cap {
             unsafe { *buf.add(cnt) = u };
             cnt += 1;
         }
@@ -1415,7 +1432,7 @@ fn rebalance(sq: u32, myid: i32, osq: u32, limit: i32) {
         squad_move(u, myid);
         k += 1;
     }
-    unsafe { write_bytes(buf, 0, cnt) };
+    w.end(cnt);
 }
 
 fn run_squad_scout(pl: u32, a: u32, t: u32) {
@@ -1457,9 +1474,9 @@ fn run_squad_scout(pl: u32, a: u32, t: u32) {
         let mut dest = [0i32; 3];
         if rnd(2) != 0 {
             dest[0] = rnd(bx).wrapping_shl(16);
-            dest[2] = if rnd(2) != 0 { (by - 1).wrapping_shl(16) } else { 0 };
+            dest[2] = if rnd(2) == 0 { (by - 1).wrapping_shl(16) } else { 0 };
         } else {
-            dest[0] = if rnd(2) != 0 { (bx - 1).wrapping_shl(16) } else { 0 };
+            dest[0] = if rnd(2) == 0 { (bx - 1).wrapping_shl(16) } else { 0 };
             dest[2] = rnd(by).wrapping_shl(16);
         }
         give(pl, sq, 9, 0, 0, Some(&dest), 0, 0);
@@ -1473,8 +1490,9 @@ fn seen_rating(pl_idx: i32, a: u32, pos: &[i32; 3], radius: i32) -> i32 {
     let mut sum = 0i32;
     if cnt > 64 {
         // a buffer of `cnt` entries: the work area, zeroed again before returning
-        let big = (&raw mut BUF) as *mut u32;
-        let want = if (cnt as usize) < BUF_WORDS { cnt } else { BUF_WORDS as _ };
+        let w = Work::new(cnt as usize);
+        let big = w.p;
+        let want = w.cap as i32;
         let cnt2 = unsafe { get_seen_units(pl_idx, pos.as_ptr(), radius, big, want) };
         let n = if cnt2 < want { cnt2 } else { want };
         let mut i = 0;
@@ -1483,7 +1501,7 @@ fn seen_rating(pl_idx: i32, a: u32, pos: &[i32; 3], radius: i32) -> i32 {
             sum = sum.wrapping_add(r8s(v8 + ru16(u + U_DEFIDX)));
             i += 1;
         }
-        unsafe { core::ptr::write_bytes(big, 0, BUF_WORDS) };
+        w.end(n as usize);
     } else {
         let mut i = 0;
         while i < cnt {
@@ -1826,22 +1844,18 @@ pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
     }
 }
 
-// The module has no way to write the report (no import writes a file), so the slot leaves the file as it is.
-// The read keeps the table import and element segment that ABI 9.1 requires.
-static KEEP: [extern "C" fn(i32, u32); 1] = [DumpPlayerAI];
-
-#[no_mangle]
-pub extern "C" fn DumpPlayerAI(_player: i32, _file: u32) {
+// The manifest lists mission.GetNameSlot and ABI 9.1 wants every listed import and the table import present,
+// though no slot calls it: a table entry that calls it keeps both.
+fn names() {
     unsafe {
-        read_volatile(&raw const KEEP);
-        // The names the report would print; nothing here writes them anywhere.
         read_volatile(&get_name_slot(1));
-        read_volatile(&get_name_slot(7));
     }
 }
+static KEEP: [fn(); 1] = [names];
 
 #[no_mangle]
 pub extern "C" fn CreatePlayerAI(player: i32) {
+    unsafe { read_volatile(&raw const KEEP) };
     if !(0..10).contains(&player) {
         return;
     }
@@ -1890,6 +1904,11 @@ pub extern "C" fn DestroyPlayerAI(player: i32) {
     let e = sg() + S_PLAYERAI + 4 * player as u32;
     let a = ad(ru32(e));
     if a != 0 {
+        // the record's vectors go first, in the order the engine's destructor frees them
+        for off in [A_LOCKED, A_VALUES, A_VECBD, A_VECAD, A_WEIGHTS, A_VEC8D, A_COUNTS, A_VEC65, A_CELLS] {
+            // an empty vector still gets its SimFree, with a null offset
+            free(vbeg(a + off));
+        }
         free(a);
         wu32(e, 0);
     }
@@ -1977,6 +1996,35 @@ pub extern "C" fn FreeSquads(player: u32) {
 }
 
 #[no_mangle]
+pub extern "C" fn UpdateSquads(player: i32) {
+    let pl = pla(player as u32);
+    let m = ad(ru32(pl + P_AI));
+    if m == 0 {
+        return;
+    }
+    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 {
+        let c = r32(m + M_COUNTDOWN) - 1;
+        w32(m + M_COUNTDOWN, c);
+        if c <= 0 {
+            w32(m + M_COUNTDOWN, 30);
+            assign_pass(pl);
+        }
+        let a = pai(player as u32);
+        let mut slot = 0;
+        while slot < 10 {
+            let t = ad(ru32(m + M_TIMERS + 4 * slot));
+            if t != 0 && (a != 0 || !matches!(slot, 1 | 4 | 8 | 9)) && ru32(t + T_NEXT) <= ticks() {
+                run_timer(slot, t, m, pl, a);
+            }
+            slot += 1;
+        }
+        cursor_pass(m, pl, true);
+    } else {
+        cursor_pass(m, pl, false);
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn CreateSquadManager(player: u32) {
     let g = gm();
     let idx = ru8(player + P_INDEX);
@@ -2048,33 +2096,4 @@ pub extern "C" fn FreeSquadManager(player: u32) {
     }
     free(mgr);
     wu32(player + P_AI, 0);
-}
-
-#[no_mangle]
-pub extern "C" fn UpdateSquads(player: i32) {
-    let pl = pla(player as u32);
-    let m = ad(ru32(pl + P_AI));
-    if m == 0 {
-        return;
-    }
-    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 {
-        let c = r32(m + M_COUNTDOWN) - 1;
-        w32(m + M_COUNTDOWN, c);
-        if c <= 0 {
-            w32(m + M_COUNTDOWN, 30);
-            assign_pass(pl);
-        }
-        let a = pai(player as u32);
-        let mut slot = 0;
-        while slot < 10 {
-            let t = ad(ru32(m + M_TIMERS + 4 * slot));
-            if t != 0 && (a != 0 || !matches!(slot, 1 | 4 | 8 | 9)) && ru32(t + T_NEXT) <= ticks() {
-                run_timer(slot, t, m, pl, a);
-            }
-            slot += 1;
-        }
-        cursor_pass(m, pl, true);
-    } else {
-        cursor_pass(m, pl, false);
-    }
 }

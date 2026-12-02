@@ -285,14 +285,9 @@ fn remove(cell: u32, force: bool) -> bool {
         let s = spot(i);
         if !sprite {
             emit_words(&[48, r32(s + 4)]);
-        }
-        pass_maps(ox, oz, fx, fz);
-        if !sprite {
             w32(s + 4, 0);
         }
         move_spot(i, 2);
-    } else {
-        pass_maps(ox, oz, fx, fz);
     }
     let oidx = cell_index(o);
     clear_cell(o);
@@ -304,6 +299,7 @@ fn remove(cell: u32, force: bool) -> bool {
             }
         }
     }
+    pass_maps(ox as i16 as i32, oz as i16 as i32, fx, fz);
     true
 }
 
@@ -347,7 +343,6 @@ fn place(c: u32, t: u32, pos: Option<[i32; 3]>, rot: Option<[i32; 3]>, owner: u3
         let sz = unsafe { object_state_size(r32(ty + 152) as u32) };
         let st = unsafe { sim_alloc_tagged(b"Object State\0".as_ptr(), sz) };
         let off = st.wrapping_sub(base()) as i32;
-        emit_words(&[49, off, t as i32]);
         let i = take_spot();
         spot_i = i;
         let s = spot(i);
@@ -363,6 +358,7 @@ fn place(c: u32, t: u32, pos: Option<[i32; 3]>, rot: Option<[i32; 3]>, owner: u3
         w16(s + 34, rr[1]);
         w16(s + 36, rr[2]);
         w32(s + 4, off);
+        emit_words(&[49, off, t as i32]);
         w16(c + 8, t as i32);
         w16(c + 10, i);
         set_flag0(c, true);
@@ -371,14 +367,6 @@ fn place(c: u32, t: u32, pos: Option<[i32; 3]>, rot: Option<[i32; 3]>, owner: u3
         w16(c + 10, 0);
         set_flag0(c, false);
     }
-    if t_flags(ty) & (1 << 5) != 0 {
-        let p = match pos {
-            Some(p) => p,
-            None => centre(fx, fz, ax, az),
-        };
-        record(10, &[p[0], p[1], p[2], 4]);
-    }
-    pass_maps(ax, az, fx, fz);
     let f = r8(c + 12);
     w8(c + 12, (f & !0x78) | ((owner & 15) << 3));
     for r in 0..fz {
@@ -393,6 +381,14 @@ fn place(c: u32, t: u32, pos: Option<[i32; 3]>, rot: Option<[i32; 3]>, owner: u3
             set_flag0(cc, false);
         }
     }
+    if t_flags(ty) & (1 << 5) != 0 {
+        let p = match pos {
+            Some(p) => p,
+            None => centre(fx, fz, ax, az),
+        };
+        record(10, &[p[0], p[1], p[2], 4]);
+    }
+    pass_maps(ax, az, fx, fz);
     spot_i
 }
 
