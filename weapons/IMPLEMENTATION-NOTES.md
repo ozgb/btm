@@ -215,3 +215,10 @@ Verdicts in order: req1 (recordings scope) equal, all 10 recordings.
 
 Unclear: `wasm_modules.py check-module` is not in the kit on this machine, so only `wasm-tools validate` was run.
 Scenarios named in the spec (`skirmish4-long` etc.) are not available locally, so the full-list rules are untested here.
+
+## Spec weapons-1481 revision (no aim on a launch angle of 0x8000)
+
+- Merged `spec-weapons-1481`. Step 5 of the update now starts no aim when a ballistic turret weapon's launch angle is 0x8000: the slot's firePitch, fireHeading, aim callback and bit 0 stay as they were and the slot goes on to the reload step. The update loop (`lib.rs`, turret branch) now sets `have = pt != 0x8000` for ballistic weapons; `GetAimFromPosition` is still called, as the spec says.
+- Re-read the other places that act on 0x8000: the turret handler (no aim: bit 0 cleared, OUT_OF_REACH) and the two `WeaponCanReachPos`-style reach checks already matched the spec.
+- Verdicts: req1 `equal` (all 10 recordings). `check-module` is not in the kit (only referenced by the ABI doc); checked with `wasm-tools validate` and the gate.
+- Unclear: nothing new.

@@ -2543,10 +2543,11 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
                     hd = heading(dx, dz).wrapping_sub(r16(u + U_HEADING));
                     if fl & WF_BALLISTIC != 0 {
                         pt = launch_angle(dx, dy, dz, r32(wd + W_SPEED), rf32(wd + W_PITCH) as f64);
+                        have = pt != 0x8000;
                     } else {
                         pt = pitch_of(dy, dx, dz);
+                        have = true;
                     }
-                    have = true;
                 }
                 if have {
                     w16(slot + SL_PITCH, pt);
