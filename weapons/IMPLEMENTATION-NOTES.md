@@ -208,7 +208,7 @@ Changes:
   list is still new (unit goes on to its distance test; feature publishes DAMAGE at every cell reaching it).
 - `len3` is now `length3`: double x²+y², then +z², one correctly rounded sqrt, truncated. It covers the unit box,
   both feature distances and the cruise aim-point length. The feature distance is read as a signed 16-bit whole part.
-- `scaled`: weapon damage truncates the exact int × single product (integer arithmetic in i128), not a single product.
+- `scaled`: weapon damage truncates the exact int × single product (sign-magnitude `u64` shift, see review-fix item 3), not a single product.
 - Other two-component lengths keep the kit's hypot. The remaining int×single sites (`f16`, scale) are unchanged by the spec.
 
 Verdicts in order: req1 (recordings scope) equal, all 10 recordings.
@@ -238,3 +238,12 @@ Scenarios named in the spec (`skirmish4-long` etc.) are not available locally, s
 6. `FindWeaponByName` (nit): **fixed.** Compares the whole text (4096-byte bound, as the unit-name tests) per `_strcmpi`, not 32 bytes.
 
 Verdict of the review-fix build: req1 (70625 bytes) `equal` on all 10 recordings. Unclear: nothing new.
+
+## Second code review (findings 1-3)
+
+1. `FindWeaponByName` (risk): **fixed.** The field side stops at the 32-byte `name` (layout.json); a match needs a NUL inside the field or the
+   query ending exactly after 32 bytes. This corrects review-fix item 6 above, whose 4096 bound read into `description`.
+2. Notes line contradicting item 3 (nit): **fixed.** The `scaled` line now says sign-magnitude `u64`.
+3. `.min(300)` clamps (nit): **answered, kept.** They only guard out-of-contract counts from reading past the 300-entry tables. In the debris loops
+   the count is re-read on purpose, because the loop body can change it; hoisting it would change behaviour, and the cost is one compare per
+   iteration, well inside the fuel budget (no recording reaches a full table). The citation is corrected: spec §3 gives the cap of 300 at allocation; the loop clamps are defensive.

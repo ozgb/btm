@@ -2636,12 +2636,36 @@ pub extern "C" fn FindWeaponByName(name: u32) -> u32 {
     let mut i = 0;
     while i < 256 {
         let wd = base + i * W_SIZE;
-        if streq_i(wd, name, 4096) {
+        if name_eq_32(wd, name) {
             return wd;
         }
         i += 1;
     }
     0
+}
+
+/// `_strcmpi` of a query against the 32-byte `name` field: equal when both end within the field, or the query
+/// ends right after the field's 32 bytes.
+fn name_eq_32(wd: u32, name: u32) -> bool {
+    let mut i = 0;
+    while i < 32 {
+        let mut x = r8(wd + i);
+        let mut y = r8(name + i);
+        if x >= 65 && x <= 90 {
+            x += 32;
+        }
+        if y >= 65 && y <= 90 {
+            y += 32;
+        }
+        if x != y {
+            return false;
+        }
+        if x == 0 {
+            return true;
+        }
+        i += 1;
+    }
+    r8(name + 32) == 0
 }
 
 #[no_mangle]
