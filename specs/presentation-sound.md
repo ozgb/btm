@@ -74,7 +74,7 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
 - **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480), and `map`, the map's name, which is
   empty exactly when the session starts at the menus (`docs/presentation-interface.md`, section 2;
   `docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` alone has it
-  empty, and the other 108 hold the map of the match they start in. The sound part reads no other field of it.
+  empty, and the other 108 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
 - The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
   host stamps it (the gate accepts the frame's tick or the tick before, `docs/presentation-gate.md`, "Known gaps of the
   recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1; a request of an input is stamped with the frame's tick or the tick before it, both occurring). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
@@ -358,7 +358,7 @@ This spec states only the frame of each request; which control the input hits is
   in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log, counted in frame 3). A session that
   starts in a match makes none. The load record's `map` is what tells the two kinds of session apart: frames 1 to 3
   of both carry no view, no input, steps 0 and `matchEvent` 0, and differ only in that frame 2 of a session that starts
-  in a match carries the match load's events, with tick 0 (all 108 stored recordings that have a map; tick 0 in every
+  in a match carries the match load's events, with tick 0, and their radar snapshots (all 108 stored recordings that have a map; tick 0 in every
   frame 1 to 3, except that frames 2 and 3 of `load-midgame` and `load-targets` carry the loaded tick).
 - **Playing a video** asks for `StopAll` (unrecorded).
 - **The options screen** (the frontend spec owns its controls) asks for `StopAll` when the sound mode is set to 0, for
@@ -420,6 +420,8 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
   `mission-radius` 1632 384, in mission scenarios; no stored datum says how the camera's place at the start of a mission is chosen). A unit's screen position
   is `(x - sx + 128, z - sz - y / 2 + 32)` (`docs/ui-log.md`); whether a unit on the edge of the view counts as drawn
   is unrecorded.
+- **A return to the menus.** No stored scenario goes back to the menus after a match, so whether the menus make
+  another `Loop` of "BGM" when they open again is unrecorded; 4.8 states only the one at the start of a session.
 - **The interface's controls.** Where each control is, and which input hits it, belong to the specs of the in-game
   interface and the frontend; this spec states only the sound a control asks for and the frame of the request
   (4.7). A module of the sound part alone has to take the controls from the recordings: `ui-dialogs` (its dialogs and
