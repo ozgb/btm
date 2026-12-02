@@ -1796,7 +1796,7 @@ integer after `StartPos` minus 1, or, when no digit follows, 1, 2, ... in order 
 from the schema's first), minus 1. The section to use:
 
 - `gameType` 1: the schema whose `Type` field (`Easy`, `Medium`, `Hard`) is the first of the list for the difficulty: difficulty 0
-  `Easy, Medium, Hard`; 1 (the default) `Medium, Easy, Hard`; 2 `Hard, Medium, Easy`. The difficulty is a key of the scenario
+  `Easy, Medium, Hard`; 1 `Medium, Easy, Hard`; 2 `Hard, Medium, Easy`. The difficulty is a key of the scenario
   that is in no view: the stored campaign scenarios give 0 (12) and 2 (1), and the start position 0 is the same in the three
   schemas of every stored mission, so any of the three gives the same camera.
 - `gameType` 3: the schemas typed `Network 1`, `Network 2`, `Network 3`, `Network 4`, in that order; with `players` the highest
