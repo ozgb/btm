@@ -687,7 +687,7 @@ Every item of these stages is on the target `screen`, with the clip rectangle `1
 
 The camera is area E's. This chapter reads two integers of it, `scrollX` and `scrollY`: the map position, in pixels, of the top left corner of the view, as the `Terrain` call of the frame carries them (`sx`, `sy`, `docs/display-log.md`, `terrain`). They include any shake offset. They are 32-bit signed. The recorded data never has one below 0.
 
-The map's size is the view's `mapWidth` and `mapHeight`, in cells of 16 pixels (`W` and `Hm` below): the `+edge` console command does not change them (they are 224 and 102 on The Pass in `console-edge` before and after its `+edge 2000 1100`). `baseWidth` and `baseHeight` are the map's size in pixels, 16 times `mapWidth` and `mapHeight` in every stored view (3584 and 1632 on The Pass), and this chapter does not read them.
+The map's size is the view's `mapWidth` and `mapHeight`, in cells of 16 pixels (`W` and `Hm` below): the `+edge` console command does not change them (they are 224 and 102 on The Pass in `console-edge` before and after its `+edge 2000 1100`).
 
 The display is 640 by 480 in every scenario. The view of the map is 512 by 416 pixels, the rectangle `128 32 640 448`. Every constant below that depends on that size is given for it.
 
@@ -697,7 +697,7 @@ The display is 640 by 480 in every scenario. The view of the map is 512 by 416 p
 
 1. The names the map file lists (4.B.9), in the file's order. They take the indices 0 up.
 2. The features the mission file places, in its order, each appended when no feature of that name (ignoring case) is in the table yet. Nothing is appended for a saved game (`PresentationLoad.fromSave` 1) or for a map file of a version other than 0x2000 (4.B.9). The mission file is a TDF file: its record `GlobalHeader` holds the records `Schema 0`, `Schema 1`, ... (numbered from 0; the first missing number ends them), and the mission's features are those of one schema, its record `features`, whose records in order have the keys `Featurename`, `XPos` and `ZPos` (an absent integer key is -1). A record with an empty `Featurename`, or with `XPos` or `ZPos` below 0, places nothing and appends nothing. **The schema** is chosen by its key `type` (compared ignoring case):
-   - game type 1 (`PlayerView.gameType`): with `d` the match's difficulty, 0, 1 or 2, the types are tried in the order Easy, Medium, Hard for 0, Medium, Easy, Hard for 1 and Hard, Medium, Easy for 2; the schema is the first one, in file order, whose `type` is the first type of that list that any schema has;
+   - game type 1 (`PlayerView.gameType`): with `d` the difficulty of the `PresentationMatch` the module passed to `StartMatch`, and 0 for a run that begins in a match (0, 1 or 2), the types are tried in the order Easy, Medium, Hard for 0, Medium, Easy, Hard for 1 and Hard, Medium, Easy for 2; the schema is the first one, in file order, whose `type` is the first type of that list that any schema has;
    - game type 2: the types are `Network 1`, `Network 2`, `Network 3`, `Network 4`, and `p` is one more than the index of the last `ViewPlayer` row of the view with `active` 1. For each type in that order, and for each schema of that type in file order, with `n` the number of records of its `specials` whose key `specialwhat` begins with `StartPos` (ignoring case): when `n` is not 0 and (`n` is `p`, or `p` is 0, or `n` is above the `n` of the schema chosen so far while that one's is not `p`), this schema becomes the chosen one. The last one chosen is the schema; with none chosen, the mission places nothing;
    - game type 3: the same choice with the same types; its `p` is the number of players of the lobby, which the kit does not give (Unrecorded).
 3. The corpse of each unit type, in the order of the **unit type table** (the unit definitions of `ViewUnit.unitDefIndex`, which area C defines (4.C.3)), for each type whose FBI file has the key `corpse` and whose value names no feature of the table yet. A name is the same name as an earlier one when it is equal ignoring case. In game type 1 the unit type table holds only the unit types the mission allows: those whose `unitname` equals, ignoring case, the name of a record of the file `camps/useonly/<name>.tdf`, with `<name>` the key `UseOnlyUnits` of the mission's `GlobalHeader`; a mission without that key, or whose file is missing, allows every type.
@@ -1118,8 +1118,8 @@ the unit: every piece's turn, move, shown, cached and shaded. A frame that draws
 this, in order, before it asks for the item:
 
 1. **Changes since the last draw.** The kept picture is lost when any piece's bit 2 or bit 4 differs from the last drawn
-   pose. (A unit never drawn has no last pose: nothing happens.) The draw count is not read here: a turn, a move or a
-   shown change of a cached piece in a tick has set it to 0 through the poses (4.C.5, `dropped`).
+   pose. (A unit never drawn has no last pose: nothing happens.) The draw count is not read here: poses with `dropped`
+   have already cleared it (4.C.5).
 2. **The turn.** When the unit was turned (4.C.5) and the model's root piece (the first piece of the 3DO file, the one that
    is no piece's child) has bit 2 set, the draw count becomes 0.
 3. **The letter.** The item's `cache` is `n` when any of these holds; else `k` when a kept picture exists; else `-`:
@@ -1257,7 +1257,7 @@ What a frame draws can make particles and draw numbers: the exploded pieces' tra
 except the 60 frames of `ui-dialogs` at tick 11, which have 0.
 
 **A frame of several steps** **[S]** (no stored frame has one). The module steps by `steps`; the wind of every one of those steps is the
-`windX`, `windZ` and `gravity` of the frame's view, the last tick's, because no earlier tick's wind is given to the module. The shake and the
+`windX`, `windZ` and `gravity` of the frame's view, the last tick's. The shake and the
 view stream step once for each tick as in 2. A frame of 0 steps (not the load's): its events are acted on, no tick step runs, and the
 frame's own drawing is made as in 3, so exploded pieces make their trails again **[S]**.
 
@@ -1636,8 +1636,8 @@ Each frame drawn does, for each `explodedPieces` row in order:
    angles `(rotZ, rotY, rotX)`. `<model>` is the model name of the unit definition `unitDefIndex` (the name 4.C.3 gives a unit's `model` item) and `<piece>` the name of the
    piece number `piece` of that model's pose list (4.C.3a), written as a piece name is in a `projectile` item (a space is `%20`).
    **[GAP-D4]** Unrecorded: `unitDefIndex` is the definition of the unit slot the piece came from as the view is made, and a slot of a unit that died holds 0 (a unit with
-   `unitDefIndex` 0 is in no table): every piece of the 14 stored lists has `unitDefIndex` 0 (165594 rows, 5213 of them with another value, the
-   definition of another unit that took the slot), so the model, and with it the item's name (`armsolar:dish1` to `armsolar:dish4` for the four pieces of `combat-deaths`, whose `piece` is 1 to 4), is not given to the module for any
+   `unitDefIndex` 0 is in no table): every piece of the 14 stored lists has `unitDefIndex` 0 (across all the recordings, 5213 of 165594 rows hold the definition
+   of another unit that took the slot), so the model, and with it the item's name (`armsolar:dish1` to `armsolar:dish4` for the four pieces of `combat-deaths`, whose `piece` is 1 to 4), is not given to the module for any
    stored piece. The rest of the item (`colour`, offset, angles) is **[V]**.
 
 The creations (1, 2) are made whether or not the piece is in the view. The piece's own faces are drawn by the rasteriser (no
@@ -1784,7 +1784,7 @@ The camera starts at tick 1. The value the first tick's step sees is the **start
 
 | `gameType` | `(px, pz)` |
 |---|---|
-| any, when `PresentationLoad.fromSave` is 1 | `(cameraX, cameraZ)` themselves (the saved game's scroll, already within the limits), the target equal to the scroll and no follow state; the rows below are for a match from scratch. |
+| any, when `PresentationLoad.fromSave` is 1 | `(cameraX, cameraZ)` themselves (the saved game's scroll), the target equal to the scroll and no follow state; the rows below are for a match from scratch. |
 | 2 (skirmish) | `(whole(x), whole(z))` of the viewer's unit with the lowest `id` in the first view (its commander, at its start position; `y` is not used). |
 | 1 (campaign mission) | the map's start position 0 (below), which is the viewer's whatever the slot. |
 | 3 (multiplayer rules) | the start position of the **last** slot `s` (highest slot number) with `ViewPlayer.active` 1 and `ViewPlayer.type` 1, by the `StartPos` rule below with `n = s` (start positions fixed, the only case stored). With one human on this machine that is the viewer's own slot; **with several** (every human of a test-mode run is type 1) it is the last of them, not the viewer's (E-Q3). |
@@ -1875,7 +1875,7 @@ the timing the stored data shows (a `mouse move` listed at tick 152 moves the sc
 at tick 210 sets the target after tick 211's step, and the first approach is the record of tick 212), and area A's "input
 timing" says the same of the pictures. A frame that has no tick (`steps` 0) still handles the input.
 
-**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; in every stored scenario that has one it is in frame 4, the first frame with a view, with `a` 0 or 1). The mouse events of a frame are handled before the event of the same frame takes effect (the tick that made the type ran after them), the key events after. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
+**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; in every stored scenario that has one it is in frame 4, the first frame with a view, with `a` 0 or 1). The mouse events of a frame are handled before the event of the same frame takes effect, the key events after. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
 
 **The mouse.** The mouse state is the last mouse event's kind and position (`mouse move`, `left down`, `left up`, `right down`,
 `right up`; before any event the position is 0 0). The **drag** is a flag of the camera; its rules, in this order, for the mouse
@@ -1937,7 +1937,7 @@ Other chapters call these (the triggers are theirs); each leaves `scroll` and `t
 
 - **`Place(x, y)`**: `scroll = Clamp(x, y)`, `target = scroll`. Called by the start (4.E.3, with the start position's `x, y`),
   `Restore` (4.E.6) and the centre-on-mouse (which also clears the follow state).
-- **Commander focus**, at each `SIM_EVENT_FOCUS_COMMANDER` event, in the event order of its tick, before that tick's camera step: when the viewer (`PlayerView.viewer`) has a unit, the first in `PlayerView.units` order with `owner` the viewer, `VIEW_RELATION_SELECTABLE` set and `unitDefIndex` naming the commander of the viewer's side (the key `commander` of the section `[SIDE<ViewPlayer.side>]` of `gamedata/sidedata.tdf`, compared with the definition's unit name), the follow state is cleared and `Focus(P)` is made with that unit's `(x, y, z)`; with no such unit nothing happens. (The event's argument 0, always 1, also makes #1288 clear the selection, select that unit and close the open screens.) Checked on `commander-respawn`: the event of tick 360 (the new commander `(615, 51, 3607)`, unit 1) gives the target `(359, 3373)` and the records `360 scroll 3231 3382`, `361 scroll 2911 3378`, ... to the target, all 599 ticks of the scenario equal with the shake of its first blast.
+- **Commander focus**, at each `SIM_EVENT_FOCUS_COMMANDER` event, in the event order of its tick, before that tick's camera step: when the viewer (`PlayerView.viewer`) has a unit, the first in `PlayerView.units` order with `owner` the viewer, `VIEW_RELATION_SELECTABLE` set and `unitDefIndex` naming the commander of the viewer's side (the key `commander` of the section `[SIDE<ViewPlayer.side>]` of `gamedata/sidedata.tdf`, compared exactly, case-sensitively, with the definition's unit name), the follow state is cleared and `Focus(P)` is made with that unit's `(x, y, z)`; with no such unit nothing happens. (The event's argument 0, always 1, also makes #1288 clear the selection, select that unit and close the open screens.) Checked on `commander-respawn`: the event of tick 360 (the new commander `(615, 51, 3607)`, unit 1) gives the target `(359, 3373)` and the records `360 scroll 3231 3382`, `361 scroll 2911 3378`, ... to the target, all 599 ticks of the scenario equal with the shake of its first blast.
 - **`Focus(P)`**, `P = (px, py, pz)` 16.16: `target = Clamp(s16(px >> 16) - HX, s16((pz - (py >> 1)) >> 16) - HY)`, scroll unchanged:
   the camera moves there at the rate of the step (4.E.4). Used by the `n` key (#1288 chooses the unit) and by the commander focus. The follow state is **not** cleared by it.
 - **`FocusPoint(xw, zw)`**: `target = Clamp(xw - HX, zw - HY)` (whole coordinates, the height is not used), scroll unchanged. Used by
@@ -1987,8 +1987,8 @@ ticks after a line-of-sight recalculation); and rarely `RADAR_MAPPED, RADAR_UNIT
 `commander-respawn` tick 360). The module handles each event by itself, in order, whatever the sequence (E-Q11); no frame with no tick
 (`steps` 0) has a radar event.
 
-A **units snapshot** is a head of two 32-bit unsigned numbers, `unitCount` and `projectileCount`, then `unitCount` unit records of 48 bytes, then
-`projectileCount` projectile records of 12 bytes (all little-endian):
+A **units snapshot** is a head of two 32-bit unsigned numbers, the unit count and the projectile count, then as many unit records of 48 bytes as the unit count, then
+as many projectile records of 12 bytes as the projectile count (all little-endian):
 
 | Unit record | Offset | Type | Meaning |
 |---|---|---|---|
@@ -1997,7 +1997,7 @@ A **units snapshot** is a head of two 32-bit unsigned numbers, `unitCount` and `
 | `x` | 4 | i16 | the whole part of the unit's x |
 | `y` | 8 | i32 | `whole(z) - (whole(y) >> 1)` of the unit |
 | `color` | 12 | u8 | the owner's colour (`ViewPlayer.color`) |
-| `flags` | 13 | u8 | bit 1: recently damaged; bit 2: shows its ranges; bit 4: has interceptor weapons |
+| `flags` | 13 | u8 | mask 1: recently damaged; mask 2: shows its ranges; mask 4: has interceptor weapons |
 | `radar`, `sonar`, `radarJam`, `sonarJam` | 14, 16, 18, 20 | i16 each | the definition's distances, 0 for none |
 | weapon `w` = 0, 1, 2 | 24 + 8 w | 8 bytes | `coverage` i32, `interceptor` u8, `stocked` u8, two reserved bytes; all 0 unless `flags` bit 4 |
 
@@ -2063,8 +2063,7 @@ game palette `palettes/palette.pal` (256 entries of 4 bytes `r g b 0`; the table
   `d = (R_k - m)^2 + (G_k - m)^2 + (B_k - m)^2`; the nearest is the one with the smallest `d`, the lowest `q` on a tie. `GRAY[i] = order[q]` of it.
   (A scan with no candidate does not occur for this palette.)
 
-`GRAY[0xa8] = 0x5c` and `GRAY[0xa9] = 0x5d` as the stored pictures show. This is what a cell the viewer once saw and sees no more is
-drawn as.
+`GRAY[0xa8] = 0x5c` and `GRAY[0xa9] = 0x5d` as the stored pictures show.
 
 **The item.** An event with tick 1 or more makes, when the recomputed surface differs from the surface before the event: `Target("RADAR MAPPED")`, `Picture("RADAR MAPPED",
 w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` (`x1`, `y1` excluded) of the pixels that changed, `w = x1 - x0`, `h = y1 - y0`, the `pixels` of the *new* surface in that rectangle, row by row, and
@@ -2131,7 +2130,7 @@ The events raised while the tick counter is 0 (the match load's) come with tick 
 loaded from a saved game). Its radar events are, in the stored recordings, `RADAR_MAPPED, RADAR_UNITS, RADAR_UNITS` (101 scenarios), the same followed by a `RADAR_MAPPED` (the missions), and `RADAR_MAPPED, RADAR_UNITS`
 (`load-midgame`, `load-targets`). The module makes the geometry, the targets, the picture and the mapped surface at the first of them (4.E.9 to 4.E.11) and handles the events in order as above, with two differences:
 their draws on `RADAR MAPPED` and `RADAR FINAL` are not display items (the tick-0 events make no `blit`, `sprite` or `pixels RADAR MAPPED` item), and a units event draws no hover
-and no rings (nothing is hovered, selected or damaged-blinking at a match's start: `blink` is 0, so a damaged unit's picture is left out). The module keeps the two surfaces in memory and writes the
+and no rings (no stored load has a hovered or selected unit, and `blink` is 0, so a damaged unit's picture is left out; rings otherwise follow 4.E.12). The module keeps the two surfaces in memory and writes the
 draws of a units event into its copy of the final surface: the copy of the mapped surface, then the pixels of each unit's GAF frame `anims/fx.gaf:radlogo:<color>` (4 by 4, origin offset 1 1, transparent index 9; written over the surface at
 `(bx - 1, by - 1)`, a pixel outside it dropped), then the projectiles' pixels and sprites likewise. Each units event starts again from the mapped surface as it is at that event, so only the last one shows.
 
@@ -2284,8 +2283,7 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **C-Q7** (what `m` means for a structure): it is the activation bit, whatever the structure does.
 - **C-Q8** (the piece order): the pose list's second step swaps by position: the piece that stood at `i` moves to `j`.
 - **C-Q9** (what a tick hides): a script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece takes the unit's kept
-  picture away even when the piece's bit has the value it is set to; the view holds the bits at the end of the tick and the
-  poses hold no such drop, so the module sees only a bit that differs from the last draw.
+  picture away even when the piece's bit has the value it is set to.
 - **C-Q10** (unexplained, stored): `orders-factory` frame 732, the first frame the `armlab` (unit 2) is active, has `n`
   where 4.C.6 gives `k`; nothing in the view differs from the frames around it, and the frame's poses have no entry for
   the unit. The same rise of the activation bit in `ui-scroll-groups` frame 26 and `ui-build-menu` frame 26 has `k`. A
