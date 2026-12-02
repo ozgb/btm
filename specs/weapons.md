@@ -320,7 +320,7 @@ The rules use these words for the kit's own maths (`runtime/vectors`, "Rules"):
 - `length3(x, y, z)`: the length of a vector of three 32-bit components, an int: each component is converted
   exactly to a double, the three squares and their sum are double operations taken in the order *x*, *y*,
   *z* (*x*² + *y*², then + *z*²), and the result is `truncate` of the correctly rounded square root of that
-  sum. It is not `distance` applied twice: "Exactness" says what that would change. Where the rules below
+  sum. Where the rules below
   say "the length" of a gap of three components, they mean this.
 - `truncate(x)`: the truncated conversion ("the `ftol` entry"): a double truncated toward zero to a
   64-bit integer's low 32 bits, 0 for a NaN, an infinity or a magnitude of 2^63 or more.
@@ -370,7 +370,7 @@ and a direction of `heading(projectile.x − unit.x, projectile.z − unit.z) �
 The base amount is the weapon's `damage` (zero-extended 16-bit); when the weapon has a damage table and
 the table (section 2, "A weapon's damage table") has an entry whose name matches `unit.def.unitname`
 case-insensitively, the base amount is that entry's value (a signed 32-bit int). The base amount is then scaled: `truncate(base × scale)` where the product of the int *base* and
-the single *scale* is taken exactly (no rounding to single or to double: the product has at most 55 significant bits)
+the single *scale* is taken exactly (not rounded to single first)
 and truncated toward zero. A product just below a whole number, such as 50 × 0.16 (the single nearest 0.16 is a
 little below it, so the exact product is 7.9999998), truncates to the number below (7); a single-precision
 product would round up to 8. When the projectile names an
@@ -445,7 +445,7 @@ either. The distance from the
 centre to the feature is, when the visited cell's `flags` bit 0 is set, the length3 of the centre minus
 `Game.spots[cell.spot].pos`; otherwise `features.GetFootprintCentre` of the visited cell's coordinates
 and the feature, and the length3 of the gap to the centre it writes; its whole part is the length3 shifted
-right 16. A distance below the radius is new when the origin cell is not already in the list of cells, and
+right 16, read as a signed 16-bit value. A distance below the radius is new when the origin cell is not already in the list of cells, and
 then publishes the features' DAMAGE (kind 34) with the origin cell's *x* and *z* and the weapon's index in
 `Game.weapons`; a new origin cell is added to the list when the list has fewer than 64 cells and is not
 stored when the list is full, and it still counts as new and still publishes. A feature whose origin cell
@@ -454,9 +454,8 @@ radius.
 
 **The two lists.** Both rules are the same: a list is searched for the item first and the item is skipped
 only when found; when it is not found, it is new, and it is stored only if there is room. The lists never
-shrink during a sweep. They exist for one sweep (a nested sweep has its own), and a sweep that meets no more
-than 20 units and 64 feature cells never fills them, so every recording that holds no crowded sweep is
-unchanged by this rule. A sweep over a crowd does: the reference damages every unit of the crowd that is within the
+shrink during a sweep. They exist for one sweep (a nested sweep has its own). A sweep that meets no more
+than 20 units and 64 feature cells never fills them. In a crowd the reference damages every unit of the crowd that is within the
 radius, however many there are, and a unit past the twentieth is damaged once for every cell that names it.
 
 When the weapon has `interceptor` set, every projectile in the table that has its `dead` bit clear and
