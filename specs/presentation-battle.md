@@ -1287,8 +1287,8 @@ and an end tick `T + n` are counted from it: it is first stepped by the next tic
 
 What a frame draws can make particles and draw numbers: the exploded pieces' trails (4.D.6.3) and the lightning of a projectile
 (4.D.5) do, in every frame drawn, whether or not a tick ran in it. In the stored recordings a frame with a view has `steps` 1
-except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), which have 0. Frames 1 to 3 of every scenario have `steps` 0 and no view, and `tick` 0 but for the two loaded saved games (`load-midgame` and `load-targets`, whose frames 2 and 3 carry the saved tick; `frontend-skirmish` has no view in any frame); frame 2
-holds the load's events of tick 0, and the menu frames of `ui-dialogs` have `steps` 0 and no view.
+except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), which have 0. Frames 1 to 3 of every scenario have `steps` 0 and no view, and `tick` 0 but for the two loaded saved games (`load-midgame` and `load-targets`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
+holds the load's events (tick 0; `frontend-skirmish` starts at the menus: its load's events come with frame 274, and its frames 1 to 3 have none), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
 
 **A frame of several steps** **[S]** (no stored frame has one). The module steps by `steps`; the wind of every one of those steps is the
 `windX`, `windZ` and `gravity` of the frame's view, the last tick's. The shake and the
