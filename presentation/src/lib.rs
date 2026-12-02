@@ -755,8 +755,10 @@ static mut CAT_NAME: [u8; 40] = [0; 40];
 /// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
 static mut DEFINFO: [u8; UD_MAX + 1] = [0; UD_MAX + 1];
 
-const UD_MAX: usize = 1024;
-const UD_KEY: usize = 24;
+/// Byte offset of `PresentationLoad.map` (seven ints before it, interfaces/presentation.h).
+const LOAD_MAP_OFFSET: usize = 28;
+const UD_MAX: usize = 480;
+const UD_KEY: usize = 16;
 static mut UD_NAMES: [[u8; UD_KEY]; UD_MAX] = [[0; UD_KEY]; UD_MAX];
 /// The listing ordinal of the definition of each rank (rank 0 is index 1), once `UD_N` is set.
 static mut UD_RANK: [u16; UD_MAX] = [0; UD_MAX];
@@ -1738,7 +1740,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     OPT_CHAT = 10;
     RNG = *load;
     // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
-    AT_MENUS = *((load as u32 + 28) as *const u8) == 0;
+    AT_MENUS = *((load as *const u8).add(LOAD_MAP_OFFSET)) == 0;
     QLEN = 0;
     COOLDOWN = [0; 24];
     LAST_SPEECH = 0;
