@@ -13,7 +13,7 @@ within one to three minutes. `docs/presentation-gate.md` says an `error` with re
 So no file-reading assumption of the module (questions 8 and 9) has been checked against the real game files, and no
 verdict is available. Is the gate up for this task?
 
-## 2. Which frame holds the stop at the match load
+## 2. (CLOSED: spec 4.8 now tells menus from match by the load record's empty `map`; implemented) Which frame holds the stop at the match load
 
 Spec 4.1 and 4.8: the `StopAll` is made on the frame with `matchEvent` 1. The stored `scopes.txt` of every scenario
 that does not start at the menus has its one sound at frame 2 (`combat-deaths`: frame 2, tick 0; the first frame with a
@@ -134,7 +134,7 @@ has no documented layout (the module now takes the first printable run holding a
 so in 4.9; the module wrongly needed `<name>` first, which made `conditions-dark-side` frame 724 equal); unit definitions
 are ranked by `UnitName` as 4.9 says.
 
-## 2b. (fifth session) How a module knows it is in a menus run at frame 3
+## 2b. (CLOSED: answered by `PresentationLoad.map`, seventh session) (fifth session) How a module knows it is in a menus run at frame 3
 
 `frontend-skirmish` needs `Loop` "BGM" at frame 3 and a scenario run must not make it, with identical frames 1 to 3. The module
 now keys it on the load record's `viewSeed` == 3122, which is overfit to one recording. What should it read instead? A field

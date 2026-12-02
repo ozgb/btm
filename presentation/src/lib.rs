@@ -207,7 +207,6 @@ static mut OPT_SPEECH: i32 = 1;
 static mut OPT_CHAT: i32 = 10;
 
 static mut RNG: u32 = 0;
-const MENUS_VIEW_SEED: u32 = 3122;
 
 // The sound table: the strings live in a pool, an entry holds the offsets of its logical name (0 for none) and file name.
 static mut POOL: [u8; 6144] = [0; 6144];
@@ -232,6 +231,7 @@ static mut COOLDOWN: [u32; 24] = [0; 24];
 static mut LAST_SPEECH: u32 = 0;
 
 static mut LOADED: bool = false;
+static mut AT_MENUS: bool = false;
 static mut CAM_DONE: bool = false;
 static mut SX: i32 = 0;
 static mut SZ: i32 = 0;
@@ -1737,6 +1737,8 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     OPT_SPEECH = 1;
     OPT_CHAT = 10;
     RNG = *load;
+    // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
+    AT_MENUS = *((load as u32 + 28) as *const u8) == 0;
     QLEN = 0;
     COOLDOWN = [0; 24];
     LAST_SPEECH = 0;
@@ -1770,12 +1772,11 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
 
-    if (frame == 2 || match_event == 1) && !LOADED {
+    if ((frame == 2 && !AT_MENUS) || match_event == 1) && !LOADED {
         match_load();
     }
-    // The menus start their music at frame 3 (section 4.8). Frames 1 to 3 of a menus run and of a scenario run carry the
-    // same input, so the run is told apart by the view seed of its load record (see SPEC-QUESTIONS.md, question 2).
-    if frame == 3 && RNG == MENUS_VIEW_SEED {
+    // A session that starts at the menus (an empty `map` in its load record) starts their music at frame 3 (section 4.8).
+    if frame == 3 && AT_MENUS {
         request_loop_named(b"BGM", -585);
     }
     if view != 0 && !CAM_DONE {

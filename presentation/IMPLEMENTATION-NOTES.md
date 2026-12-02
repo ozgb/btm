@@ -115,3 +115,18 @@ Verdicts of this session are listed below.
 Verdicts: req1 `all`, the fixed module: `differs`, sound scope first difference `commander-respawn` frame 197, tick 194, line 9
 (the known wait on another spec; the same as the fifth session's req1). The verdict names only the first difference, so the other
 scenarios are not listed. The local replay is line-for-line identical before and after the fixes (84 scenarios match in both).
+
+## Seventh session (menus rule, interfaces-v141, presentation 1.3)
+
+Merged `spec-presentation-sound-menus` into `main` for this branch. Change: `Load` reads `PresentationLoad.map` (byte 28 of the
+record) and sets `AT_MENUS` when it is empty (spec 3 and 4.8). Frame 2 makes the match-load `StopAll` only when `AT_MENUS` is
+false; frame 3 makes `Loop` "BGM" -585 only when it is true. The view-seed test (`MENUS_VIEW_SEED`) is gone. The menus' own
+match start (`FE_START`, `matchEvent` 1) is unchanged.
+
+Verdicts, in order: req1 `all`: sound `equal` (all 90 recordings); the other scopes differ, as expected (the module draws nothing).
+Checked: `wasm-tools validate`, `wasm_fuel.py` pass.
+
+Unclear: the header does not give the byte offset of `map` in `PresentationLoad` in prose; I took it from the struct's layout
+(seven ints, then `char map[256]`, offset 28). A return to the menus after a match is unrecorded (spec 7) and not modelled.
+
+Questions 2 and 2b of SPEC-QUESTIONS.md are answered by spec 4.8 and the `map` field: closed.
