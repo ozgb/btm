@@ -1019,10 +1019,6 @@ fn cmp_i(a: u32, b: u32, max: u32) -> i32 {
     0
 }
 
-fn streq_i(a: u32, b: u32, max: u32) -> bool {
-    cmp_i(a, b, max) == 0
-}
-
 /// A weapon's damage to one unit: computes the amount, applies it by the damage rule, returns the amount
 /// before the unit's own armour.
 fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
