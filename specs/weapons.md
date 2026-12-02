@@ -370,8 +370,9 @@ and a direction of `heading(projectile.x − unit.x, projectile.z − unit.z) �
 The base amount is the weapon's `damage` (zero-extended 16-bit); when the weapon has a damage table and
 the table (section 2, "A weapon's damage table") has an entry whose name matches `unit.def.unitname`
 case-insensitively, the base amount is that entry's value (a signed 32-bit int). The base amount is then scaled: `truncate(base × scale)` where the product of the int *base* and
-the single *scale* is taken exactly (not rounded to single first)
-and truncated toward zero. A product just below a whole number, such as 50 × 0.16 (the single nearest 0.16 is a
+the single *scale* is the mathematically exact value (not rounded to single or to double first, though it
+needs up to 55 bits for a 32-bit *base*) and truncated toward zero to its low 32 bits. A NaN or infinite *scale* is
+outside the contract. A product just below a whole number, such as 50 × 0.16 (the single nearest 0.16 is a
 little below it, so the exact product is 7.9999998), truncates to the number below (7); a single-precision
 product would round up to 8. When the projectile names an
 attacker, *a* = the attacker's `killCount` ÷ 5 capped at 5, and the amount becomes
@@ -452,11 +453,8 @@ stored when the list is full, and it still counts as new and still publishes. A 
 meets a full list is therefore published as damaged once for every visited cell that reaches it within the
 radius.
 
-**The two lists.** Both rules are the same: a list is searched for the item first and the item is skipped
-only when found; when it is not found, it is new, and it is stored only if there is room. The lists never
-shrink during a sweep. They exist for one sweep (a nested sweep has its own). A sweep that meets no more
-than 20 units and 64 feature cells never fills them. In a crowd the reference damages every unit of the crowd that is within the
-radius, however many there are, and a unit past the twentieth is damaged once for every cell that names it.
+**The two lists.** Both lists follow the same rule: an item found in the list is skipped; any other item is
+new, and is stored only when there is room. A list is not shared with a nested sweep.
 
 When the weapon has `interceptor` set, every projectile in the table that has its `dead` bit clear and
 is not the projectile being detonated, and whose squared distance from its position to the centre (each
@@ -1013,10 +1011,8 @@ Otherwise 1.
   NaN, an infinity or a magnitude of 2^63 or more; a correctly rounded square root.
 - **`length3`:** `x`, `y` and `z` are converted to double, `x × x`, then `y × y`, then their sum, then
   `z × z`, then the second sum are each a double operation rounded to nearest double, and the result
-  is `truncate(sqrt(sum))` with the correctly rounded square root. It is not `distance(distance(x, z), y)`: that
-  has more rounding steps (each scaled by the larger argument), so on a gap whose sum of squares is a perfect
-  square (24, 7 and 0 whole units give exactly 25) its result can be a little below the whole number, and the
-  truncated length one lower (and a damage scale one step higher).
+  is `truncate(sqrt(sum))` with the correctly rounded square root. It is not `distance(distance(x, z), y)`: the
+  two differ in a few of every thousand gaps, by one in the whole part.
   Every three-component length the sections above name uses `length3`: the unit's box in the area damage,
   the feature's distance (both of its forms) and the cruise projectile's length. Every two-component length
   (`distance` of the *x* and *z* differences) keeps the kit's `hypot` rule.
@@ -1178,8 +1174,15 @@ reason:
 - A burst copy's `lifeRand` draw: the recordings hold burst copies and their spread draws (tick 53 of
   `orders-guard-attacked` is the first), but the recorded burst weapon's `lifeRand` is 0, so the draw
   that `time` gains is unrecorded. A spread that wraps negative is not recorded either.
-- A `cruise` or `groundBounce` projectile's step: the recordings name definitions with both flags,
-  but no recorded projectile of one is stepped.
+- A `groundBounce` projectile's step, and a `cruise` projectile's step other than its aim point: the
+  recordings name definitions with both flags, but only the aim point of a `cruise` projectile is recorded
+  (`ai-antinuke-pair`, ticks 5920 to 5930, which fixes the `> 0x400` test and the length3 of a cruise gap, not the
+  rounding of its square root).
+- A sweep that fills the unit list (20) or the cell list (64): the largest recorded sweep has one unit in
+  effect and 21 to 30 feature cells, so no recording reaches the full-list rule of "The area damage rule".
+  The rule, and the length3 of the unit box and the feature distance, are shown by the reference's own
+  scenarios (`edges-economy-targeting`, `skirmish4-long`, `features-forest-fire` and `long-great-divide-2p`
+  at their first differing tick), not by a recording.
 - The smoke an `endSmoke` detonation records, a `targetable` projectile's interception and a
   `paralyzer` weapon's hit: the recordings name such definitions, but no recorded call reaches these
   paths (only `shellWeapon` and `noRadar` definitions are absent), nor a stockpile weapon's effects.
