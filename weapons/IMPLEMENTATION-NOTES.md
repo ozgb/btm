@@ -247,3 +247,5 @@ Verdict of the review-fix build: req1 (70625 bytes) `equal` on all 10 recordings
 3. `.min(300)` clamps (nit): **answered, kept.** They only guard out-of-contract counts from reading past the 300-entry tables. In the debris loops
    the count is re-read on purpose, because the loop body can change it; hoisting it would change behaviour, and the cost is one compare per
    iteration, well inside the fuel budget (no recording reaches a full table). The citation is corrected: spec §3 gives the cap of 300 at allocation; the loop clamps are defensive.
+
+Verdicts of the second review fix: req1 and req2 (70705 bytes) `equal` on all 10 recordings. Unclear: nothing new.
