@@ -110,11 +110,12 @@ pub static mut g_blockBase: u32 = 0;
 
 fn anchor() {}
 // Keeps the table import and an element segment at the table base (ABI 9.1).
+#[used]
 static ANCHOR: [fn(); 1] = [anchor];
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    loop {}
+    core::arch::wasm32::unreachable()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -602,16 +603,20 @@ fn scaled(base: i32, scale: f32) -> i32 {
     let frac = (bits & 0x7f_ffff) as i64;
     let (m, e) = if exp == 0 { (frac, -149) } else { (frac | 0x80_0000, exp - 150) };
     let m = if bits >> 31 != 0 { -m } else { m };
-    let p = base as i128 * m as i128;
-    let r: i128 = if e >= 0 {
-        if e > 64 { return 0; }
+    let neg = (base < 0) != (m < 0);
+    let p = (base as i64).unsigned_abs() * m.unsigned_abs();
+    let r: u64 = if p == 0 {
+        0
+    } else if e >= 0 {
+        if e >= p.leading_zeros() as i32 { return 0; }
         p << e
-    } else if -e >= 100 {
+    } else if -e >= 64 {
         0
     } else {
-        p / (1i128 << -e)
+        p >> -e
     };
-    if r >= 1i128 << 63 || r <= -(1i128 << 63) { 0 } else { r as i64 as i32 }
+    if r >= 1u64 << 63 { return 0; }
+    (if neg { (r as i64).wrapping_neg() } else { r as i64 }) as i32
 }
 
 /// A double truncated toward zero to 64 bits, low 32 bits; 0 for NaN, infinity and 2^63 or more.
@@ -1107,7 +1112,7 @@ fn alloc_projectile() -> u32 {
 }
 
 fn compact() {
-    let n = r32(game(G_PROJ_COUNT));
+    let n = r32(game(G_PROJ_COUNT)).min(300);
     let mut i = 0;
     while i < n {
         w16(proj_at(i) + P_COMPACT, i);
@@ -1679,7 +1684,7 @@ fn white_smoke(p: u32) {
 
 #[no_mangle]
 pub extern "C" fn UpdateProjectiles() {
-    let count = r32(game(G_PROJ_COUNT));
+    let count = r32(game(G_PROJ_COUNT)).min(300);
     let tick = ticks();
     let mut i = 0;
     while i < count {
@@ -1919,7 +1924,7 @@ pub extern "C" fn UpdateExplosions() {
         i += 1;
     }
     let mut i = 0;
-    while i < r32(game(G_DEBRIS_COUNT)) {
+    while i < r32(game(G_DEBRIS_COUNT)).min(300) {
         let d = debris_at(i);
         i += 1;
         if r32(d + DB_OBJ) != 0 {
@@ -1969,7 +1974,7 @@ pub extern "C" fn UpdateExplosions() {
     // Each empty entry is removed by shifting the tail down, which leaves the old last entry's bytes in
     // place past the new count: the stored state shows them, so this is not a single filter pass.
     loop {
-        let n = r32(game(G_DEBRIS_COUNT));
+        let n = r32(game(G_DEBRIS_COUNT)).min(300);
         let mut k = 0;
         while k < n {
             let d = debris_at(k);
@@ -2631,7 +2636,7 @@ pub extern "C" fn FindWeaponByName(name: u32) -> u32 {
     let mut i = 0;
     while i < 256 {
         let wd = base + i * W_SIZE;
-        if streq_i(wd, name, 32) {
+        if streq_i(wd, name, 4096) {
             return wd;
         }
         i += 1;
@@ -2689,7 +2694,7 @@ fn find_targetable(u: u32, w: u32) -> u32 {
     }
     let wd = lin(r32(slot + SL_WEAPON));
     let radius = r32(wd + W_COVERAGE) << 16;
-    let n = r32(game(G_PROJ_COUNT));
+    let n = r32(game(G_PROJ_COUNT)).min(300);
     let up = rd3(u + U_POS);
     let mut i = 0;
     while i < n {
@@ -2797,7 +2802,7 @@ fn init_slots(u: u32) {
 
 #[no_mangle]
 pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
-    if (size as i32) < 4 || unsafe { read_volatile(&ANCHOR[0]) } as usize == 0 {
+    if (size as i32) < 4 {
         return 0;
     }
     let kind = r32(ev);
@@ -2875,7 +2880,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         }
         262 => {
             let mut i = 0;
-            while i < r32(game(G_PROJ_COUNT)) {
+            while i < r32(game(G_PROJ_COUNT)).min(300) {
                 let p = proj_at(i);
                 if r16(p + P_ACTIVE) != 0 && lin(r32(p + P_ATTACKER)) == u {
                     untrack(p);

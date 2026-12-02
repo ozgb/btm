@@ -222,3 +222,17 @@ Scenarios named in the spec (`skirmish4-long` etc.) are not available locally, s
 - Re-read the other places that act on 0x8000: the turret handler (no aim: bit 0 cleared, OUT_OF_REACH) and the two `WeaponCanReachPos`-style reach checks already matched the spec.
 - Verdicts: req1 `equal` (all 10 recordings). `check-module` is not in the kit (only referenced by the ABI doc); checked with `wasm-tools validate` and the gate.
 - Unclear: nothing new.
+
+## Code review of the weapons-1481 build (findings 1-6)
+
+1. Stack depth (risk): **answered, not changed.** The stack is the manifest's 4096 bytes (ABI 3, `stack_size`) and cannot grow. Re-entry
+   of `Apply` through `Emit` deeper than about five levels is not reached by any recording or scenario, and the sweep frames are the
+   cost of the spec's per-sweep lists; shrinking them risks the digests for no observed case. Judged not worth the risk.
+2. Counts (risk): **fixed.** `UpdateProjectiles`, `UpdateExplosions` (debris loop and the debris shift), `compact`, `find_targetable` and
+   event 262 clamp the projectile and debris counts to 300 when looping (spec §3, "Allocating a projectile").
+3. `scaled` (nit): **fixed.** Sign-magnitude `u64` shift instead of i128 division (no `u128_div_rem`); same results (0 at 2^63 or more, as `truncate`).
+4. Anchor (nit): **fixed.** The dead test in `Apply` and the unreachable arm stay out of the logic: the test is removed and `ANCHOR` is `#[used]`
+   (the element segment at 208 and the table import are still emitted; checked with `wasm-tools print`). The final `_ => 0` arm is kept: it is
+   the match's required fallthrough and costs nothing.
+5. Panic handler (nit): **fixed.** It now executes `unreachable` (a trap) instead of looping.
+6. `FindWeaponByName` (nit): **fixed.** Compares the whole text (4096-byte bound, as the unit-name tests) per `_strcmpi`, not 32 bytes.
