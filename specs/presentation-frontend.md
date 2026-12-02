@@ -50,7 +50,7 @@ specified as screens (ozgb/btm#1).
 
 The kit's entry (`wasm/modules.json`, the entry named `presentation`) is the module's entry, and the frontend follows it exactly;
 `docs/module-abi.md`, section 17, states it in full, and section 2 of the interface spec lists it. This part makes the
-`display` calls of the frontend's items (4.A.2.3 says which kinds the screens use), the `sound` calls of its controls, the `interface` calls `StartMatch` and `View`, and `Frame`'s result. It makes no `commands` call. It reads the `files` service's 13 read calls: the `.GUI` files, the GAF and PCX files, the palettes, the map
+`display` calls of the frontend's items, the `sound` calls of its controls, the `interface` calls `StartMatch` and `View`, and `Frame`'s result. It makes no `commands` call. It reads the `files` service's 13 read calls: the `.GUI` files, the GAF and PCX files, the palettes, the map
 and mission files, the campaign lists, the side data and the help text.
 
 ### What the frontend reads
@@ -60,13 +60,17 @@ and mission files, the campaign lists, the side data and the help text.
 - **The files** (4.A.5, and each chapter's list). Nothing is read of the view in the menus; the match setup is the module's own.
 - **After a match**, the last view's players for the end-of-game screens (4.F.2).
 
+### Fuel
+
+The entry has no fuel budget and no size budget; the fuel counter is set before each `Frame` to the host's value (the interface spec, section 2).
+
 ### Events
 
 None. The frontend records no sim event.
 
 ### Kit gaps
 
-The frontend needs facts that the kit does not give a module. Each rule that needs one says what the module does meanwhile; the
+The frontend needs facts that the kit does not give a module. The cursor's restore item (`pixels screen` over the previous cursor's box, which starts every frame from frame 4 of `frontend-skirmish`) is the host's (ozgb/byte-tactics-moddable#1496): the module does not make it. Each rule that needs one says what the module does meanwhile; the
 chapters list them in full (4.B Unrecorded, 4.C.7, 4.D.2, 4.E Unrecorded "G1 to G9", 4.F.2 and 4.G "G-Gaps").
 
 | What | Where it matters |
@@ -78,9 +82,9 @@ chapters list them in full (4.B Unrecorded, 4.C.7, 4.D.2, 4.E Unrecorded "G1 to 
 | `ViewPlayer`: the team, `alliedBy`, the remote kind, the game index; the end-of-game result byte; the reject reason; the slot's own index field | the allies and control dialogs, the end-of-game screens (4.F.2, 4.G) |
 | the display modes the host offers and a call that changes the display size | the visual options page (4.D.5) |
 | a run that goes on after `PRESENTATION_MATCH_ENDED` | the end-of-game screens: no stored scenario shows them (4.F.1) |
-| the size of the module's own memory (the manifest entry gives no window or memory size) | the screen model, the picture cache and every layer's target need about 2.6 MB (4.A, State) |
-| the cursor's `pixels` item that starts every frame from frame 4 of a menus session, and every frame of a match: no spec states the picture, which is the screen under the previous cursor box | the `frontend`, `interface` and `battle` scopes (4.A.2.2) |
-| the gate's host answers `StartMatch` with 1 whatever the module sends, since a recording holds one match, and goes on with the recorded frames | 4.C.7: the module treats the match as started whatever the result |
+| the size of the module's own memory: 64 MiB above the view's end (ozgb/byte-tactics-moddable#1497) | the screen of 4.A and every layer's target |
+| the two draws of the view stream at tick 2 of `frontend-skirmish` (`2 view 945`, two more than the 943 of tick 1): no chapter explains them | the UI log's `view` record of that scenario (4.A, Unrecorded) |
+| the gate's host answers `StartMatch` with 0 whatever the module sends (ozgb/byte-tactics-moddable#1497) | 4.C.7: the module goes on to the loading frames and does not examine the result |
 | the map header checksum, and `fbiChecksum` with its override | the lobby (4.G) |
 | the write time of a file in a search record | the saved-game list (4.G.8) |
 
@@ -104,8 +108,7 @@ The module's own memory for this chapter:
 | --- | --- | --- |
 | session mode | menus (map empty) or match | set at `Load`; the match mode is left on `PRESENTATION_MATCH_ENDED` |
 | the frame counter of the frontend and the loading frame index | which frame of 4.A.1.3 and 4.A.6 comes next | counts frames; the loading index counts from the Start frame |
-| the screen model | the 8-bit pixels of `screen` and of every target (layers, save-unders, backdrops) | applied to by each item the module draws; targets are freed with their layers; all 0 at the start |
-| the previous frame's cursor | picture entry, x, y | set by each frame's `Cursor` |
+| the main menu layer's pixels | the backdrop B and the layer's target D, 640 by 480 indices (4.A.2.3) | D all 0 at each opening and set to B by the first redraw; written by the redraw's backdrop blit and by the sparks; dropped at the layer's close |
 | the cursor's mode and animation | normal or hourglass; the hourglass's frame index (0 to 7) and its remaining ticks (5 each) | set by handlers, stepped at each update by the menu clock |
 | the menu clock | F, the frames ended | +1 at each frame end |
 | the palette and the colour table C | 256 entries and the 256 indices | set at a palette set (4.A.1.5) |
@@ -115,7 +118,7 @@ The module's own memory for this chapter:
 | the view stream | the 32-bit state and the count of draws | seeded at `Load` with `viewSeed`; every draw counts |
 | the kit's changed flag and key commands | interface spec 4.3 | the main menu's redraw sets the flag; the loading's second frame consumes it |
 
-The screen model, the picture cache and the layers' targets need about N = 2,707,993 bytes at the stored run's peak, frame 123 (while `SELMAP.GUI` opens: `screen` 307,200; `SKIRMISH.GUI` and its save-under 2 x 307,200; `SELMAP.GUI` (494 by 420) and its save-under 2 x 207,480; the backdrops `Skirmsetup4x` and `DSELECTMAP2` 2 x 307,200; the cached `FrontendX` and `singlebg` 2 x 307,200; the map picture's targets `RADARPIC` and `TEMP RADAR PIC` 252 by 252, 2 x 63,504, and the second `RADARPIC`, 125 by 125, 15,625); without the map picture's targets the figure is 2,565,360. Up to 3,072,000 bytes are needed for a full cache of ten 640 by 480 pictures; the kit does not state the module's memory size (a gap of the kit).
+The module's memory region is 64 MiB above the view (ozgb/byte-tactics-moddable#1497: the region's size, above the view's end).
 
 ### B The single player menu, the campaign screens and the mission briefing
 
@@ -133,14 +136,14 @@ Nothing else in this chapter persists: the layers' own state is the kit's (4.3.1
 
 The module keeps, for this area:
 
-- **The stored settings** (4.C.4): created at `Load` with the defaults; written by the successful `Start` and by the cheat; read when the screen is entered and by the cheat; never reset (it outlives a match).
+- **The stored settings** (4.C.4): created in the module's `Load` slot with the defaults; written by the successful `Start` and by the cheat; read when the screen is entered and by the cheat; never reset (it outlives a match).
 - **The options** (the screen's working copy, 4.C.1): N, the slots, `commanderDeath`, `mapping`, `lineOfSight`, `losType`, `fixed start locations`, `difficulty`, the map name, the clicked slot; filled from the stored settings at the entry;
   edited by the controls; read by `Start`.
 - **The map list** (unsorted names, sorted names, the schemas' start positions are read on demand): made at the first need, kept.
 - **The selector's state**: the list's first row, selection and the slider's knob; the picture targets `TEMP RADAR PIC` (made and freed in the picture's making) and `RADARPIC` (made when the first information is shown, freed before each new one and when the selector
   closes); the mission data of the last browsed row stays loaded (the `Start` loads the options' map again); closing the selector frees only the list's data and the `RADARPIC` target.
 - **The screen's layer and the selector's layer**: the kit's (4.3.13's layer stack); created at 4.C.1's opening and 4.C.5's opening; closed by the controls above.
-- **The two backing-picture targets** (`bitmaps\Skirmsetup4x.PCX`, `bitmaps\DSELECTMAP2.PCX`, 640 by 480): made when the layers open, kept in the picture cache of the frontend (it keeps 10 pictures, chapter 4.A) or freed with the layer.
+- **The two backing-picture targets** (`bitmaps\Skirmsetup4x.PCX`, `bitmaps\DSELECTMAP2.PCX`, 640 by 480): made when the layers open, decoded without the picture cache (4.A.5.1) and freed with the layer.
 
 ### D The options screens, the settings and the help, briefing and game settings dialogs
 
@@ -162,7 +165,7 @@ All of it is the module's own, created at `Load` and kept for the session; no re
 | the stage and the host and done flags | `Load`: the main menu | each handler above | the flags: at the provider stage's start; cleared on a failed connection |
 | the provider list (up to 10 names and kinds), the chosen provider | the provider screen's opening | a selection | at the provider screen's opening |
 | the game list (up to 20 entries), its ten text columns, the join record | the refresh | each refresh; the selection rule | at the game list screen's opening |
-| the stored nickname (16), game name (16), password (10) and the local player's password (10) | `Load`, from the settings (G3) | the screens' handlers (above) | never |
+| the stored nickname (16), game name (16), password (10) and the local player's password (10) | `Load`: empty (the settings are not available: G3) | the screens' handlers (above) | never |
 | the address text of the TCP/IP screen | its opening | its connect | never |
 | the serial port number and speed | the serial screen's opening | the lists' change rules | never |
 | the modem names buffer and count, the 20 account records | the modem screen's opening | commits and saves | discarded when the screen closes |
@@ -211,12 +214,10 @@ Words used in this chapter, besides those of `docs/display-log.md`, `docs/presen
   `anims/cursors.gaf:cursorhourglass 320 240`, interface spec 4.1) and has no frontend frame until a match ends (4.A.7).
 - **A frontend frame** is a frame whose `view` is null.
 - **The pointer** and **a button event** are those of interface spec 4.1 (the pointer starts at 320 240).
-- **HB** is the hash of `docs/trace-format.md`, section 3, applied once to a run of bytes; a **picture name** `@<target>:<w>x<h>:<HB>`
-  is the display log's name of a picture the module made (`docs/display-log.md`, "Names"), with the 16 lowercase hexadecimal digits of HB of its pixels,
-  row by row, one byte each. **The host writes that hash**, from the pixels the module gives to `Picture` (the display interface, `docs/presentation-interface.md`
-  section 4: the calls pass plain data and the host writes the log text from the values). The module passes `Picture` a name in the log's spelling,
-  `@<name>:<w>x<h>:<hash field>` with `<name>` as the log spells it (a space as `%20`), and passes the same string to the call that draws the picture (`Pixels`, a sprite call).
-  The name keeps that form with a hash field present (the host cuts the last two colon-separated parts); the field's value is free, the host does not read it, so the module need not compute HB (every `HB` value this chapter gives is what the list shows, for the implementer to check against the digests).
+- **HB** is the hash of `docs/trace-format.md`, section 3, applied once to a run of bytes. A **picture name** `@<target>:<w>x<h>:<hash field>` is the display log's name of a picture the module made
+  (`docs/display-log.md`, "Names"). **The module computes the hash field**: it is the 16 lowercase hexadecimal digits of HB of the picture's pixels, row by row, one byte each; the host does not read the field.
+  The module passes `Picture` that name, with `<name>` as the log spells it (a space as `%20`), and passes the same string to the call that draws the picture (`Pixels`, a sprite call).
+  Every `HB` value this chapter gives is the one the display list shows.
 - **The backdrop** is the picture a layer is given as its backing picture (4.A.5.2).
 
 Every frame of the menus session of `frontend-skirmish` is a frame of this chapter up to its frame 275; frame 276 is the first
@@ -232,14 +233,14 @@ Each `Frame` call of the menus is one frame of the display list. A frame holds, 
 
 1. the last item of an **idle main-menu frame** (4.A.1.1, below): the end of the redraw;
 2. a **blank**: `clear screen 0 0 640 480 0` is the frame's last item: before the main menu opens (frames 1 and 2), when the match starts (the end of frame 273), when the loading has finished (the end of frame 274), when the main menu quits (4.A.3.4), and wherever a screen's opening asks for it;
-3. a **picture load with a blank**: when a screen loads its backdrop through the picture cache and asks for the screen to be blanked first (4.A.5.1), the blank ends the frame, and the `pixels` item of the decode is the first item of the next frame (after the cursor's pixels item);
+3. a **picture load with a blank**: when a screen loads its backdrop through the picture cache and asks for the screen to be blanked first (4.A.5.1), the blank ends the frame, and the `pixels` item of the decode is the module's first item of the next frame (after the host's cursor restore item, 4.A.2.2);
 4. the last light bar of the loading screen's third frame (4.A.6).
 
 An item is in the frame that is open when it is drawn, so the items of one update can fall in two frames: the main menu's closing and the opening of the next screen share frame 23 (4.A.1.4), and the layers' copy to `screen` of a frame is the second item of the next frame.
 
 **An idle main-menu frame** (frames 4 to 22 of `frontend-skirmish`) holds these items, in this order:
 
-1. **The cursor's pixels item** (4.A.2.2), the first item of every frontend frame from frame 4 on;
+1. **The host's cursor restore item** (4.A.2.2), the first item of every frontend frame from frame 4 on: the host supplies it and the module does not make it; the items below are the module's;
 2. **the layers' copy to `screen`**: for each layer of the stack from the bottom, if it is dirty, `blit screen 0 0 w h <layer> x y` (interface spec 4.3.5, "Blitting the layers", the frontend rule: only a dirty layer; here
    `blit screen 0 0 640 480 MAINMENU.GUI 0 0`); the layer is clean afterwards. The main menu's layer is dirty at the start of every frame from frame 4 on (4.A.4), so this blit is in every such frame and shows the layer as the previous frame left it, sparks and a pressed button included;
 3. **the update's items** (interface spec 4.3.13, steps 1 to 9), with the main menu's additions of 4.A.3.3 and 4.A.4: its redraw (4.A.3.2), the drawing of a button that the frame's event presses or releases, the sparks' step (it draws no item), the handler of a selected gadget.
@@ -254,27 +255,27 @@ Frames 1 and 2 have no update (no layer yet); frames 3 to 23 have one each. In f
 
 ##### 4.A.1.3 The frames 1 to 24 (menus session)
 
-The inputs and the counts are those of `frontend-skirmish` (`reference/scenarios/frontend-skirmish.txt`; the kit holds only the digests of `reference/display/frontend-skirmish.txt`, not the list, so this spec states every item; the counts
-are the digest's `count` column). Every frame has tick 0, steps 0, no view, no sim event.
+The inputs and the counts are those of `frontend-skirmish` (`reference/scenarios/frontend-skirmish.txt`; the display list of the reference run is not in the kit, the kit holds its digests, so this spec states every item; the counts
+are the `fc` column of the scopes of `frontend-skirmish`, `reference/presentation/frontend-skirmish/scopes.txt.xz`. **`fc` includes the host's cursor restore item (4.A.2.2) in every frame from 4 on, so the module's own items are `fc` - 1 in those frames**; every item count of this chapter is stated as `fc`, with the module's count after it where it differs: frames 1 to 25 have `fc` 1, 38, 78, 42 (frames 4 to 21), 50, 196, 129 and 65 (module 1, 38, 78, 41, 49, 195, 128 and 64), frames 273 to 275 have `fc` 207, 8 and 5 (module 206, 7 and 4)). Every frame has tick 0, steps 0, no view, no sim event.
 
-| Frame | Input | Items, in order | Count | Palette | Cursor line | Sound |
+| Frame | Input | Items, in order | `fc` (module) | Palette | Cursor line | Sound |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | none | `clear screen 0 0 640 480 0` | 1 | all zero bytes (HB `8421ae126c7ced25`) | `anims/cursors.gaf:cursornormal 320 240` | none |
-| 2 | none | the main menu's opening full draw (4.A.3.1), then `clear screen 0 0 640 480 0` | 38 | all zero | `cursornormal 320 240` | none |
-| 3 | none | `pixels` of the backdrop `FrontendX` (4.A.5.1), redraw 1, `blit screen 0 0 640 480 MAINMENU.GUI 0 0`, redraw 2 (with the label) | 78 | the palette of `FrontendX.PCX` (HB `dfd25ad73b99a38e`) | `cursornormal 320 240` | `Loop` `BGM` |
-| 4 to 20 | none | the idle frame (4.A.3.2): pixels item, blit, redraw | 42 each | as frame 3 | `cursornormal 320 240` | none |
-| 21 | move to 188 402 | the idle frame | 42 | as frame 3 | `cursornormal 188 402` | none |
-| 22 | left down at 188 402 | the idle frame, then the press of `SINGLE` (8 items) | 50 | as frame 3 | `cursornormal 188 402` | none |
-| 23 | left up at 188 402 | the idle frame with `SINGLE` still pressed, the release of `SINGLE` (8 items), the close (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`), then the opening of `SINGLE.GUI` (owned by the chapter of the `SINGLE.GUI` screen) up to its blank | 196 | as frame 3 | `cursorhourglass 188 402` | `Play` `BIGBUTTON` |
-| 24 | none | the first frame of `SINGLE.GUI` (owned by the chapter of the `SINGLE.GUI` screen) | 129 | as frame 3 | `cursornormal 188 402` | none |
+| 1 | none | `clear screen 0 0 640 480 0` | 1 (1) | all zero bytes (HB `8421ae126c7ced25`) | `anims/cursors.gaf:cursornormal 320 240` | none |
+| 2 | none | the main menu's opening full draw (4.A.3.1), then `clear screen 0 0 640 480 0` | 38 (38) | all zero | `cursornormal 320 240` | none |
+| 3 | none | `pixels` of the backdrop `FrontendX` (4.A.5.1), redraw 1, `blit screen 0 0 640 480 MAINMENU.GUI 0 0`, redraw 2 (with the label) | 78 (78) | the palette of `FrontendX.PCX` (HB `dfd25ad73b99a38e`) | `cursornormal 320 240` | `Loop` `BGM` |
+| 4 to 20 | none | the idle frame (4.A.3.2): the host's item, blit, redraw | 42 (41) each | as frame 3 | `cursornormal 320 240` | none |
+| 21 | move to 188 402 | the idle frame | 42 (41) | as frame 3 | `cursornormal 188 402` | none |
+| 22 | left down at 188 402 | the idle frame, then the press of `SINGLE` (8 items) | 50 (49) | as frame 3 | `cursornormal 188 402` | none |
+| 23 | left up at 188 402 | the idle frame with `SINGLE` still pressed, the release of `SINGLE` (8 items), the close (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`), then the opening of `SINGLE.GUI` (owned by the chapter of the `SINGLE.GUI` screen) up to its blank | 196 (195) | as frame 3 | `cursorhourglass 188 402` | `Play` `BIGBUTTON` |
+| 24 | none | the first frame of `SINGLE.GUI` (owned by the chapter of the `SINGLE.GUI` screen) | 129 (128) | as frame 3 | `cursornormal 188 402` | none |
 
 The counts of frames 2 to 22 are: frame 2: 1 `blit` (layer from screen) + 1 `blit` (save-under from layer) + 35 gadget and box items + the `clear`; frame 3: 1 + 36 + 1 + 40;
-frames 4 to 21: 1 + 1 + 40; frame 22: 42 + 8. Frame 23's 196 are 1 + 1 + 40 + 8 + 1 (close) + 145 for `SINGLE.GUI`'s opening (owned by the chapter of the `SINGLE.GUI` screen).
+frames 4 to 21: 1 (the host's) + 1 + 40; frame 22: 42 + 8. Frame 23's 196 are 1 (the host's) + 1 + 40 + 8 + 1 (close) + 145 for `SINGLE.GUI`'s opening (owned by the chapter of the `SINGLE.GUI` screen).
 
 ##### 4.A.1.4 How a screen opens
 
 The selection of a button that opens a screen closes the layer in the frame of the selection (frame 23: the update's items, then the close's `blit screen 0 0 640 480 SAVE%20UNDER 0 0`), and the opening of the next screen follows in the same frame:
-the layer's opening full draw (interface spec 4.3.5) and the screen's own calls, up to the end the opening says (a blank for the main menu and for `SINGLE.GUI`, none for `SKIRMISH.GUI`); the next frame starts with the cursor's pixels item and holds the screen's first idle items.
+the layer's opening full draw (interface spec 4.3.5) and the screen's own calls, up to the end the opening says (a blank for the main menu and for `SINGLE.GUI`, none for `SKIRMISH.GUI`); the next frame holds, after the host's cursor restore item, the screen's first idle items.
 The chapters of those screens say where each ends.
 
 ##### 4.A.1.5 The frame line
@@ -308,56 +309,31 @@ ends with a blank (`clear screen 0 0 640 480 0`) and `Frame` returns 1 in it. No
 without the frame), `x y` the pointer as it is after the frame's events.
 
 Which picture: the cursor line is **cursornormal** whenever the update (interface spec 4.3.13, step 6) finds the pointer inside the top layer's rectangle; for the full-screen layers
-(640 by 480) that is always, and for `SELMAP.GUI` (494 by 420 at 84 12) in every stored frame. The cursor is **cursorhourglass** from the moment a gadget's handler sets it until the next update that has
-a layer; frame 23's cursor line is the hourglass: the handler of `SINGLE` sets it, the layer closes, and no update that has a layer follows in that frame. Frame 24's update finds the pointer inside `SINGLE.GUI`
-and shows the normal cursor. The handlers that set the hourglass are in the screens' sections (the main menu's: 4.A.3.4); the stored list has it at frames 23, 73 and 273 to 276.
+(640 by 480) that is always, and for `SELMAP.GUI` (494 by 420 at 84 12) in every stored frame. The cursor is **cursorhourglass** from the moment a gadget's handler sets it until an update that finds the pointer inside the top layer's rectangle; frame 23's cursor line is the hourglass: the handler of `SINGLE` sets it, the layer closes, and no update that has a layer follows in that frame. Frame 24's update finds the pointer inside `SINGLE.GUI`
+and shows the normal cursor; frames 24 and 25 are normal. The same holds at frames 73 (hourglass), 74 and 75 (normal). In frames 273 to 276 the hourglass stays: the top layer of 274 and 275 is `ARMMAIN2.GUI` (128 by 352 at 0 128) and the pointer (550 445) is outside it; frame 276 is still the hourglass and frame 277 is normal (the match's frames, the battle spec's). The handlers that set the hourglass are in the screens' sections (the main menu's: 4.A.3.4); the display list of the reference run (not in the kit; the kit holds its digests) has the hourglass in frames 23, 73 and 273 to 276 only.
 
 The hourglass is the 8-frame entry `cursorhourglass` of `anims/cursors.gaf`, each frame lasting 5 ticks of the **menu clock**, looping. The menu clock reads M(F) = floor(33 F 30 / 1000) ticks after F frames have ended
 (33 milliseconds of frame time per frame, 30 ticks a second; integers, division truncating); an update that has a layer advances the animation by M(F) minus the value M had at the previous update, which is 1 tick in nearly every frame
-and 0 in the frames where floor(0.99 F) does not rise (F = 1, then F = 101, ...). No stored frame shows a cursor frame other than frame 0 of the hourglass (the hourglass shows only until the next update that has a layer); the cursor's box size follows the current frame (4.A.2.2). When the pointer is outside the top layer's rectangle the cursor is the one the screens last set: stored at frame 274, whose update has `ARMMAIN2.GUI` (128 by 352 at 0 128) as its top layer and the pointer at 550 445, so the cursor stays the hourglass (a dialog smaller than the screen over a menu is Unrecorded).
+and 0 in the frames where floor(0.99 F) does not rise (F = 1, then F = 101, ...). No stored frame shows a cursor frame other than frame 0 of the hourglass (the hourglass shows only until an update that finds the pointer inside the top layer). When the pointer is outside the top layer's rectangle the cursor is the one the screens last set: stored at frame 274, whose update has `ARMMAIN2.GUI` (128 by 352 at 0 128) as its top layer and the pointer at 550 445, so the cursor stays the hourglass (a dialog smaller than the screen over a menu is Unrecorded).
 
-##### 4.A.2.2 The cursor's pixels item
+##### 4.A.2.2 The host's cursor restore item
 
-From frame 4 on every frame of the session has, as its first item (frame 274: after the `pixels RADAR%20MAPPED` item, 4.A.6.2), one `pixels` item on `screen` for the cursor:
+In a menus session, from frame 4 on (frames 4 to 574 of `frontend-skirmish`), every frame has, as its first item (frame 274: after the `pixels RADAR%20MAPPED` item, 4.A.6.2), one `pixels` item on `screen` that restores the pixels under the previous frame's cursor:
 
 ```text
 pixels screen X0 Y0 X1 Y1 @screen:<w>x<h>:<HB>
 ```
 
-- The **box** `X0 Y0 X1 Y1` is the rectangle of the picture of the **previous frame's cursor line** at that line's position: with the picture's frame (frame 0 of the entry) of width w, height h and offsets
-  `xo yo` in `anims/cursors.gaf`, `X0 = x - xo`, `Y0 = y - yo`, `X1 = X0 + w`, `Y1 = Y0 + h`. `cursornormal` is 10 by 20 with offsets 0 0, `cursorhourglass` frame 0 is 13 by 19 with offsets 6 9. (Recomputed from this spec's rules for all 273 frames 4 to 276.)
-- The **picture** is the `w` by `h` pixels of `screen` in that box **as the previous frame left them** (all its items drawn), without the cursor. Its `Picture` call has offsets 0 0 and transparent index 0, the name is as above.
-- The item is made in every frame from 4 on, including when the box's pixels did not change.
-- Frames 1, 2 and 3 have none (the cursor is switched on at the end of frame 3).
-- Frames 276 to 574 (frames with a view) also hold it; what this spec says of those, and what it does not say, is in A-Q7.
+**The gate host supplies this item (ozgb/byte-tactics-moddable#1496). No module draws it.** The module makes no `Picture` call, no `Pixels` call and no hash for it, and keeps no model of `screen` for it. The digest and the `fc` of every frame from 4 on of a menus session include it, as the host's: a module that draws every item this spec states, and no cursor restore item, is equal.
 
-The pixels of `screen` therefore have to be known by the module: it must apply every item of every frame to a model of its targets (4.A.2.3). The stored frames' boxes are over: a plain backdrop (frames 4 to 21), a button and its outline (frames 22 and 23), the black of a blanked screen (frame 24, 274, 275: 247 zero bytes, `26de9286e55e50cf`), and the backdrop-and-panel screens
-of the `SINGLE.GUI`, `SKIRMISH.GUI` and `SELMAP.GUI` screens, and the loading's panels (frame 276).
+- Frames 1, 2 and 3 have none.
+- Frames 276 to 574 (frames with a view) of a menus session also hold it, supplied by the host the same way.
+- A session that starts in a match has no such item in any frame: the display lists of the scenarios that start in a match hold no `pixels screen` item.
 
-##### 4.A.2.3 What the module keeps of the screen
+##### 4.A.2.3 What the module keeps of the menu layer
 
-The module keeps the pixels of every target it makes (the layers, their save-unders, the decoded backdrops, `screen`), 8 bits a pixel, and applies each item it draws to them
-as the display log's table of kinds says (`docs/display-log.md`, "Kinds"), with these exact rules, which every stored cursor item reproduces:
-
-| Item | What it does to the target's pixels |
-| --- | --- |
-| `sprite` | each pixel of the picture whose index is not the picture's transparent index replaces the target's; the picture's top left corner is at (x - xoffset, y - yoffset) with the offsets of the picture's name (the suffix `:xo,yo`) or, without one, those of its frame in the GAF; only pixels inside the item's area are written. A picture with layers (a frame with sub-frames) is Unrecorded under the cursor |
-| `blit <source> x y` | for every pixel (X, Y) of the item's area: target(X, Y) := source(X - x, Y - y) |
-| `copy <source> sx0 sy0 sx1 sy1 x y` | target(x + i, y + j) := source(sx0 + i, sy0 + j) for 0 <= i <= sx1 - sx0, 0 <= j <= sy1 - sy0 |
-| `clear c`, `fill c` | the target (the item's area) := c |
-| `line` | the pixels from the first end to the second, both ends included, := the colour (the stored lines are horizontal) |
-| `outline_lit r0 ... row` | the pixels of the edges of the rectangle (both ends included) := `palettes/PALETTE.LHT`[row][pixel], the file read as 32 rows of 256 bytes, row `row` at offset 256 row |
-| `fade level` (area) | level 30: := `palettes/PALETTE.LHT`[29][pixel], the file read as 32 rows of 256 (row 29); level -24: := `palettes/PALETTE.SHD`[8][pixel] (the file read as 32 rows of 256; row 8 = 32 + level, not pinned, see below); other levels Unrecorded |
-| `pixels x0 y0 ... <picture>` | the picture's pixels replace the target's in the rectangle |
-| `quad`, other kinds | no stored cursor box overlaps them (Unrecorded) |
-
-**The `fade` rows.** The stored frames draw `fade` at two levels, both on layers: level 30 (72 items: `SELMAP.GUI`, the highlight of the selected row of the map list, one in each of frames 123 to 193 and two in frame 172) and level -24 (one item: `fade SKIRMISH.GUI 0 0 640 480 -24`, frame 123).
-The stored cursor hashes of frames 174 to 191 (the box `190 167 200 187`, the cursor of frames 172 to 191, over the selected row after the press in frame 172; the hashes of 174 to 191 are the ones that see the row, the layer's copy to `screen` coming one frame after the press) pin the level-30 row: with `PALETTE.LHT` row 29 for level 30 all 273 cursor `pixels` hashes of frames 4 to 276 are reproduced; with row 30 the 18 hashes of frames 174 to 191 differ (the dominant background index 175 of the row becomes 174 with row 29 and 239 with row 30). The rule of this spec is therefore row 29 for level 30; no stored frame pins the row of any other light level or of any shade level, so no rule is stated for them.
-For level -24 the stored data does not pin the row: any row of `PALETTE.SHD` gives all 273 stored hashes, because no stored cursor box meets a pixel of the dimmed layer that stays visible. This spec states row 8 (32 plus the level) as the module's rule (a choice of this spec).
-
-A decoded picture target (`bitmaps\NAME.PCX`) holds the file's pixels (the PCX's 8-bit indices, run-length decoded, no change); every other target starts with all pixels 0 (a layer's opening then copies the screen under it into it, interface spec 4.3.5).
-**The sparks' pixels are part of the menu layer** (4.A.4): they are written into the layer's target, so the copy to `screen` carries them. No stored cursor box meets a spark pixel: in the 21 stored steps the lowest spark mark is at y 230, and the stored cursor boxes of frames 4 to 23 start at y 240 or below (the stored hashes are reproduced by a model without spark pixels).
-That is a fact of the stored run and not of the rule (a spark can in principle go further down), so the module writes the sparks' pixels into the layer as 4.A.4.1 says.
+The sparks (4.A.4.1) read the pixels of the main menu layer's target, so the module keeps two pictures of 640 by 480 indices: the backdrop B (the pixels of the decoded `FrontendX`, 4.A.5.3) and the layer's target D, which is all 0 at the opening. Each redraw's `blit <layer> 0 0 640 480 <backdrop> 0 0` sets D(X, Y) := B(X, Y) for every pixel; each spark's mark and restore write D (4.A.4.1). The sparks read only the low nibble of D.
+The other items of a redraw (the buttons, their glyphs and underlines, the `Credits` sprite, the label, the selection box) are drawn over D too; no spark of the stored run meets a pixel they change, and a spark that does is Unrecorded (the Unrecorded list). The module keeps no other target's pixels, except the decoded pictures of 4.A.5.1, the `ARMMAIN2.GUI` target of 4.A.6.2 and the map pictures that 4.C.5 makes and names with a hash field.
 
 #### 4.A.3 The main menu `MAINMENU.GUI`
 
@@ -387,15 +363,16 @@ The frontend opens the main menu in this order. The frames are those of a menus 
    Every line of the underlines is colour 0 in this frame.
 3. **Frame 3** holds the backdrop's decode, the main menu's first idle items and its update. Its items, in order:
    `pixels bitmaps\FrontendX.PCX 0 0 640 480 @bitmaps\FrontendX.PCX:640x480:21d912604037bad6` (the backdrop's decode, 4.A.5.1);
-   **redraw 1** (36 items: the redraw of 4.A.3.2 with no label); `blit screen 0 0 640 480 MAINMENU.GUI 0 0` (the layer is dirty);
+   **redraw 1** (36 items: the redraw of 4.A.3.2 with no label), which the opening itself makes in this frame once the backdrop is set and the colour table made, before the label exists; `blit screen 0 0 640 480 MAINMENU.GUI 0 0` (the layer is dirty);
    **redraw 2** (40 items: the redraw of 4.A.3.2 with the label), which is the frame's update, with the first step of the sparks (4.A.4) after it.
+   Redraw 1 is thus made by the opening, in the frame that decodes the backdrop and before the layer's copy to `screen`, and redraw 2 by the update after it; a reopening of the main menu (4.A.3.6) has the same two redraws and the copy between them.
    That is 78 items. During frame 3 the following also happen, and each has its stored place: the palette is set to the backdrop's (frame 3's frame line carries it) and the colour table C is made from it, so redraws 1 and 2 draw the underlines in colour 2;
-   `Loop("BGM", -585, 0, 0, 0, 0)` is asked (counted in frame 3, under the gates of the sound spec 4.2); the label `DebugString` becomes active after redraw 1, with the text `v3.1` (never translated) and its x moved
+   `Loop("BGM", -585, 0, 0, 0, 0)` is asked (counted in frame 3, under the gates of the sound spec 4.2); the label `DebugString` becomes active after redraw 1, with the text `v3.1` (the module's own constant, not read from any data file, never translated) and its x moved
    to 320 - trunc(W / 2), W the width of `v3.1` in the large GAF font `anims/hattfont12.gaf` (8 + 7 + 5 + 6 = 26, so x = 307, drawn in the small font by 4.A.3.2); the layer's keyboard mode is on and key commands are on;
-   the mouse queue is emptied; the cursor is switched on (the cursor's pixels item starts with frame 4); the 100 sparks are made, all inactive.
+   the mouse queue is emptied; the cursor is switched on (the host's cursor restore item starts with frame 4); the 100 sparks are made, all inactive.
 
 None of the three opening dialogs opens: the one about the Windows CD player (`YESORNO.GUI`, title `Close Windows CD Player?`, buttons `Yes`/`No`), the one about the DirectX version (a `MSGBOX.GUI` of wrap width 200 holding a version warning) and the one about a missing sound driver
-(`No sound driver is available for use.` in a `MSGBOX.GUI` of wrap width 500). When 3.1c would open them is Unrecorded.
+(`No sound driver is available for use.` in a `MSGBOX.GUI` of wrap width 500). When they open is Unrecorded.
 
 ##### 4.A.3.2 The redraw and the idle frame
 
@@ -412,8 +389,7 @@ A redraw of the main menu (the opening's redraws 1 and 2, and the changed-flag r
 5. the selection box around the current gadget `SINGLE`: six `outline_lit MAINMENU.GUI` items, for k = 1 to 6 with rows 31, 28, 24, 19, 13, 6, the rectangle of `SINGLE` (139 393 to 234 412) grown by k on each side: `outline_lit MAINMENU.GUI (139-k) (393-k) (236+k-1) (414+k-1) (139-k) (393-k) (234+k) (412+k) row`
    (k = 1: `138 392 236 414 138 392 235 413 31`).
 
-The update redraws every time (the selection box sets the changed flag) and the layer is dirty each time (4.A.4), so **every idle frame** is: the pixels item, `blit screen 0 0 640 480 MAINMENU.GUI 0 0`, and the 40 items above (1 + 28 + 1 + 4 + 6 = 40: the four buttons draw 8, 7, 7 and 6 items, the backdrop blit is 1, `Credits` 1, the label 4, the box 6). Frames 4 to 21 are the same lines; frame 21 differs only in the pixels item's box position (it is still the box of frame 20's cursor line, at 320 240) and
-its own cursor line (188 402).
+The update redraws every time and the layer is dirty each time (4.A.4), so **every idle frame** is: the host's cursor restore item (not counted below), `blit screen 0 0 640 480 MAINMENU.GUI 0 0`, and the 40 items above (so 41 items of the module, `fc` 42; 1 + 28 + 1 + 4 + 6 = 40: the four buttons draw 8, 7, 7 and 6 items, the backdrop blit is 1, `Credits` 1, the label 4, the box 6). Frames 4 to 21 are the same lines; frame 21 differs only in its own cursor line (188 402).
 
 Nothing is drawn for a pointer hovering over a button, for a click that does not select, or for the keyboard's current gadget other than `SINGLE`'s box (no stored frame has them).
 
@@ -427,7 +403,7 @@ Nothing is drawn for a pointer hovering over a button, for a click that does not
   (kit 4.3.4: the save-under is copied back, `blit screen 0 0 640 480 SAVE%20UNDER 0 0`, the targets are freed, and the sparks are freed). The release's sound is asked in the same frame (`BIGBUTTON` in frame 23).
 - A **key**: the kit's keyboard commands (interface spec 4.3.10, 4.3.11) apply with the keyboard mode on and key commands on: Tab, Up, Down, Left, Right move the current gadget (`Credits` is skipped, `DebugString` is not a candidate), Enter and Space select the current button (there is no `crdefault`
   gadget and no `OK` or `NEXT` button, so Enter acts as Space on the current button), and the quick keys `S`, `M`, `I`, `E` select their buttons. In each frame in which the main menu is the top layer, one key more than the update takes is removed from the key queue after the update (so of two keys queued, both are gone at the end of the frame). All Unrecorded.
-- A selected gadget whose handler has set the hourglass leaves it until the next update that has a layer (4.A.2.1).
+- A selected gadget whose handler has set the hourglass leaves it until an update that finds the pointer inside the top layer (4.A.2.1).
 
 ##### 4.A.3.4 The handlers of the buttons
 
@@ -463,8 +439,7 @@ There are 21 steps in `frontend-skirmish`: frames 3 to 23 (in frame 23 the step 
 ##### 4.A.4.1 The rule
 
 State of spark i (i = 0 to 99, all fields 0 at the main menu's opening and again at each opening): x and y (signed 16 bits), active (0 or 1), dx and dy (signed 8 bits), life and fuel (unsigned 8 bits), pos (signed 32 bits, always x + 640 y while active).
-B is the backdrop's pixels (640 by 480 indices), D the main menu layer's target (640 by 480) at the moment of the step: it holds the backdrop with the buttons, text, label and box over it as the update's redraw drew them, then the drawing of a button that the frame's event pressed (frame 22: `SINGLE` pressed) or released (frame 23: `SINGLE` released again, after the redraw drew it pressed), then the marks of this step's earlier sparks.
-(The stored run cannot tell this from D without the button drawing: no spark of the 21 steps is near the button, 4.A.2.3.)
+B is the backdrop's pixels (640 by 480 indices); D is the main menu layer's target (640 by 480 indices) at the moment of the step, that is the backdrop with everything drawn over it since the layer's last redraw: the update's redraw, the drawing of a button that the frame's event pressed or released, and the marks of this step's earlier sparks.
 `draw` is one draw of the view stream (the battle spec 4.D.2, `state := state * 214013 + 2531011` mod 2^32, `(state >> 16) & 0x7fff`) and counts into the `View` record's count.
 
 For i = 0 to 99, in this order:
@@ -499,7 +474,7 @@ The frontend loads a backdrop by name through a **cache of 10 pictures**, most r
 1. If `blank` is set: `clear screen 0 0 640 480 0` and the frame ends (frame 2 ends this way for `FrontendX`).
 2. The cache is searched by name (case-sensitive). A hit moves the entry to the front and gives its picture and palette. A miss decodes `bitmaps/<name>.PCX` through the files service (the format of 4.A.5.3: 8-bit indices and a palette) into a **picture target** of the file's size (640 by 480 for the three stored files) named
    `bitmaps\<name>.PCX` (backslash), and, unless the game is in the battle, puts it at the front of the cache; when the cache is full the least recently used entry is dropped, and a later request for it is a miss.
-   The decode's `pixels` item is the first item that the next frame draws after the cursor's pixels item (4.A.2.2): `pixels bitmaps\<name>.PCX 0 0 640 480 @bitmaps\<name>.PCX:640x480:<HB>` (the box is that of the nonzero pixels of the new, all-zero target: the whole picture
+   The decode's `pixels` item is the first item of the module in the next frame, after the host's cursor restore item (4.A.2.2): `pixels bitmaps\<name>.PCX 0 0 640 480 @bitmaps\<name>.PCX:640x480:<HB>` (the box is that of the nonzero pixels of the new, all-zero target: the whole picture
    for the three stored files), and the `Picture` call has offsets 0 0 and transparent index 0.
 3. Unless no backdrop is asked: when there is a top layer, the picture becomes its backdrop (4.A.5.2) and, when the palette is to be set, the picture's palette is set as the palette of the screen (4.A.1.5); when there is no layer, the picture is kept for the next layer, together with its name, and the palette is not set.
 4. All cache entries are dropped when the match has loaded (before frame 274's items); a later request decodes them again.
@@ -523,7 +498,7 @@ The backdrops are the PCX files `bitmaps/<name>.PCX` of the game's data (read wh
   A row ends when it holds `width` indices (a run is cut at the end of its row).
 - **The palette** is the last 768 bytes of the file: 256 entries of red, green, blue (the byte just before those 768 bytes, 12, is the marker of the format and is not read). The module widens each entry to four bytes (red, green, blue, 0) where a palette is wanted (4.A.1.5).
   In the stored run only the request for `FrontendX` asks for the screen's palette to be set from the picture (4.A.5.1, "the palette to be set"); the palettes of the other pictures of the stored run are not used (the frame lines of frames 24 to 272 keep the palette of `FrontendX`, 4.A.1.5). The chapters of the other screens say which of their requests set a palette.
-- **The picture** the module draws from is the decoded `width` by `height` indices, one byte each, with the offsets 0 0 and the transparent index 0 (the `Picture` call of the `pixels` item, 4.A.5.1); the picture target is the same indices (4.A.2.3).
+- **The picture** the module draws from is the decoded `width` by `height` indices, one byte each, with the offsets 0 0 and the transparent index 0 (the `Picture` call of the `pixels` item, 4.A.5.1); the picture target is the same indices.
 
 #### 4.A.6 The loading screen and the match start
 
@@ -533,26 +508,26 @@ screens set up. The frame's palette is the game palette (4.A.1.5) and its cursor
 
 ##### 4.A.6.1 The result of `StartMatch`
 
-The module treats the match as started whatever `StartMatch` returns and never examines the result (4.C.7, "The result of `StartMatch`"): the loading frames below follow the Start frame, and the frames after them are the recording's. The gate's host answers 1.
+The module proceeds with the loading frames below after the Start click and never examines the result of `StartMatch` (4.C.7, "The result of `StartMatch`"). A refusal in a live host is Unrecorded: the module goes on as if the match had started.
 
 ##### 4.A.6.2 The frames after the Start frame
 
-- **Frame 273** (the Start frame): ends with the blank as above. 207 items in `frontend-skirmish`.
-- **Frame 274**, the loading's second frame (the second frame of every stored scenario's loading): `StopAll()` is made in it (the sound spec 4.8: the one stop of the match load; counted in frame 274). Items, in this order:
+- **Frame 273** (the Start frame): ends with the blank as above. `fc` 207 in `frontend-skirmish` (the module's 206 and the host's cursor restore item).
+- **Frame 274**, the loading's second frame (the second frame of every stored scenario's loading): `StopAll()` is made in it (the sound spec 4.8: the one stop of the match load; counted in frame 274). Items, in this order (`fc` 8: the module's 7 and the host's cursor restore item):
   1. the minimap's `pixels RADAR%20MAPPED` item (interface spec 4.6, "Pixels items", "At the load"), written as soon as the load wrote it;
-  2. the cursor's pixels item (4.A.2.2: box 544 436 557 455, `@screen:13x19:26de9286e55e50cf`, the black of the blanked screen);
+  2. the host's cursor restore item (4.A.2.2; not the module's);
   3. `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 @bitmaps\loadgame2bg.PCX:640x480:<HB>`: the backdrop `loadgame2bg` decoded through the cache without blank, palette or backdrop (4.A.5.1);
   4. `pixels RADAR%20PICTURE` and `pixels RADAR%20FINAL` (interface spec 4.6, same place);
   5. `pixels ARMMAIN2.GUI 0 0 128 352 @ARMMAIN2.GUI:128x352:<HB>`: the side's layout layer `<prefix>MAIN2.GUI` (prefix `ARM` or `COR` of the viewer's side, interface spec 4.4; 128 by 352) as its full draw leaves it: the layer's 128 by 352 target, whose pixels start all 0, with frame 0 of the entry named by the layer's `panel` key (`ARMPAN2` of `anims/commongui.gaf`) drawn over it. That frame is 128 by 352 and has no pixel of its transparent index (9),
      so the target's pixels are the frame's, and HB of the 128 by 352 bytes is `471347fa79a62c47`; the box is the whole 128 by 352;
-  6. **only in a menus session:** `sprite ARMMAIN2.GUI 0 0 128 352 anims/commongui.gaf:ARMPAN2:0 0 0`, the one redraw of the new top layer at the update of this frame (the kit's changed flag, interface spec 4.3.13 step 5, is still set by the last menu redraw, and is clear again after it).
+  6. **only in a menus session:** `sprite ARMMAIN2.GUI 0 0 128 352 anims/commongui.gaf:ARMPAN2:0 0 0`, the one redraw of the new top layer at the update of this frame (the kit's changed flag, interface spec 4.3.13 step 5, is set in this frame and clear again after it).
      A session that begins in the match has no such item (frame 2 of every other recording is its `pixels` items, 5 or 4, and the `clear`: 6 or 5 items);
   7. `clear screen 0 0 640 480 0` and the frame ends.
-- **Frame 275**, the third loading frame: the cursor's pixels item (box as above), then the light bars of interface spec 4.5, "The light bars": `clear screen 0 0 640 480 0`, `sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 448 640 480 anims/armint.gaf:PANELBOT:0 129 415`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0` (for the Arm side); the frame ends there.
-- **Frame 276**, the first frame with a view: `matchEvent` `PRESENTATION_MATCH_LOADED`, tick 1, steps 1 (the battle spec and the interface spec). Its cursor's pixels item is still the hourglass box (544 436 557 455) and its picture is the screen after frame 275: `@screen:13x19:895af61673615afe`, which the module computes by 4.A.2.3.
+- **Frame 275**, the third loading frame (`fc` 5: the host's cursor restore item and the module's 4 items): the host's item, then the light bars of interface spec 4.5, "The light bars": `clear screen 0 0 640 480 0`, `sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 448 640 480 anims/armint.gaf:PANELBOT:0 129 415`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0` (for the Arm side); the frame ends there.
+- **Frame 276**, the first frame with a view: `matchEvent` `PRESENTATION_MATCH_LOADED`, tick 1, steps 1 (the battle spec and the interface spec). Its first item is the host's cursor restore item (4.A.2.2).
 
 The palette is the game palette in frames 273 to 276; the cursor line is the hourglass in all four (the mode set at the Start).
-**The loading of every other recording** (the first three frames of `reference/presentation/<scenario>/scopes.txt.xz`; the kit holds a recording of every scenario, 109 directories of `reference/presentation`) is the same without the cursor items and, for frame 1, without the menu items:
+**The loading of every other recording** (the first three frames of `reference/presentation/<scenario>/scopes.txt.xz`; the kit holds a recording of every scenario, 109 directories of `reference/presentation`) is the same without the host's cursor restore items and, for frame 1, without the menu items:
 frame 1 is the `clear` alone (the digest `fa6341a9644554aa` in every recording but `frontend-skirmish`: its frame line carries the palette `palettes/PALETTE.PAL` (HB `28d82e7e3b99a38e`) and its cursor line is `anims/cursors.gaf:cursorhourglass 320 240`;
 `frontend-skirmish`'s frame 1 has the all-zero palette (HB `8421ae126c7ced25`) and `cursornormal 320 240`, which makes its digest `2f994ad03f3ef83f`, and both digests are HB of the frame line, the `clear` and the cursor line, 4.A.1.3),
 frame 2 the `pixels` items and the `clear` (identical in a map's class: the count 6 for most maps, 5 in `load-midgame` and `load-targets`, the `RADAR` pictures depend on the map), frame 3 the light bars (4 items, the digest of one side's class; the other side's is the second class, and a few recordings differ again).
@@ -560,7 +535,7 @@ frame 2 the `pixels` items and the `clear` (identical in a map's class: the coun
 ##### 4.A.6.3 Where the match loads
 
 The match loads in the host between the end of frame 273 and the first item of frame 274 (in test mode the load completes before the first frame after it starts, `docs/ui-log.md`): what frame 274's `pixels` items hold is what the load wrote. The module makes no call to load it after `StartMatch`; it draws frames 274 and 275 as above and
-treats the first frame with a view and `matchEvent` `PRESENTATION_MATCH_LOADED` (frame 276) as the match's (interface spec 4.1, "The first frames"). The loading screen of 3.1c that shows progress bars and the map's name (the bars `Textures`, `Terrain`, `Units`, `Animation`, `3D Data`, `Explosions`, and `Map: <name>`) is never drawn in a recording, because the load is finished before its first draw. Unrecorded.
+treats the first frame with a view and `matchEvent` `PRESENTATION_MATCH_LOADED` (frame 276) as the match's (interface spec 4.1, "The first frames"). The loading screen that shows progress bars and the map's name (the bars `Textures`, `Terrain`, `Units`, `Animation`, `3D Data`, `Explosions`, and `Map: <name>`) is never drawn in a recording, because the load is finished before its first draw. Unrecorded.
 
 #### 4.A.7 The end of a match
 
@@ -655,8 +630,8 @@ The next frame (24), which holds the rest of the opening, has these items in thi
    and the item `pixels bitmaps\singlebg.PCX 0 0 640 480 @bitmaps\singlebg.PCX:640x480:<HB>`, where `<HB>` is
    `HB` (`docs/trace-format.md`, section 3) of the 307,200 palette indices row by row (here `eb879bc57f8f1697`). The same picture is the
    layer's **backing picture**: every redraw of the layer begins with it (item 2). The screen's palette is not changed (the PCX's palette is not used).
-   The first item of the frame is the cursor's own `pixels` item (the display part's rule for the cursor; every frame of 4.B.2.2 and 4.B.2.3 holds
-   one before its first item below, and it is not counted here).
+   The first item of the frame is the host's cursor restore item (4.A.2.2: the module does not make it; every frame of 4.B.2.2 and 4.B.2.3 holds
+   one before its first item below, and the counts of this chapter are the kit's `fc` and include it: the module makes `fc` - 1).
 2. A redraw of the layer (4.3.5): `blit SINGLE.GUI 0 0 640 480 bitmaps\singlebg.PCX 0 0`, then the five buttons in file order, then the selection
    box around the current gadget, **`NewCamp`** (the `defaultfocus` gadget): the six `outline_lit` items grown by 1 to 6 around the gadget rectangle
    (447, 136) to (566, 155), `outline_lit SINGLE.GUI 446 135 568 157 446 135 567 156 31` to `441 130 573 162 441 130 572 161 6`.
@@ -669,8 +644,8 @@ None of these draws anything but `AnyMsn`.
 
 ##### 4.B.2.3 A steady frame (frames 25 to 71)
 
-Every frame from 25 on, while nothing is pressed, holds, after the cursor's `pixels` item, exactly these items in this order
-(`frontend-skirmish` frames 25 to 71, 65 items each):
+Every frame from 25 on, while nothing is pressed, holds the host's cursor restore item and then exactly these items in this order
+(`frontend-skirmish` frames 25 to 71: `fc` 65, the host's item and the module's 64 below):
 
 1. `blit screen 0 0 640 480 SINGLE.GUI 0 0` (the dirty layer is copied to the screen, 4.3.5).
 2. `blit SINGLE.GUI 0 0 640 480 bitmaps\singlebg.PCX 0 0` (the redraw begins with the backing picture).
@@ -758,20 +733,22 @@ The module keeps these in its own memory from `Load`, with these start values (t
 | campaign mission status | 25 entries, each 0x55, one entry of 0 after them | reset by the new game screen's START (4.B.5); read by the end-of-mission screens |
 | saved side, saved difficulty | 0, 1 | written by the new game screen's START (the "save settings" of 4.B.5), by 4.C and by every other saving of the settings; read when the skirmish menu is entered, which sets side and difficulty from them |
 
-The values are not persisted beyond the session (a choice of this spec: the interface has no service for saved settings); within a session they are the module's.
+The values are not persisted beyond the session; within a session they are the module's.
 
 **The two slots.** The campaign screens treat slot 0 as the human and slot 1 as the computer: the chosen side for slot 0, the other side for slot 1, the colours 0 and 1. These values are only read by the match setup (4.B.9), and no screen of this chapter shows the slots.
 
 #### 4.B.4 What the campaign screens read from the game data
 
-Every file is read through the files service (4.2), case-insensitively; a name is looked up first in the loose directory, then in the archives as 4.2 says.
-**Languages:** the stored data and the kit are English; where the original also looks in `camps-<language>`, `maps-<language>` directories and for keys prefixed with the
+Every file is read through the read calls of the files service (`OpenRead`, `Close`, `Seek`, `Tell`, `Read`, `Length`, `LengthByName`, `ReadAt`, `MatchWildcard`, `FindFirst`, `FindNext`, `FindClose`, `CountDirectoryEntries`: `docs/module-abi.md`, section 17), case-insensitively; a name is looked up first in the loose directory, then in the archives as 4.2 says.
+A file **read whole** is opened with `OpenRead`, sized with `Length`, read with `Read` and closed with `Close`; a TDF is read whole and parsed as `docs/files-gate.md`, "The TDF reading", says; a file that is missing or empty gives nothing.
+**Languages:** the stored data and the kit are English; where the files service is also searched in `camps-<language>`, `maps-<language>` directories and for keys prefixed with the
 language name, only the English forms are specified (**Unrecorded**).
 
 ##### 4.B.4.1 The campaign list
 
-The names of the campaigns are the files of `camps/*.TDF` (the pattern `camps\*.TDF`, the files directly in `camps`, not in its subdirectories), listed as the files service lists them
-(the loose directory, then each archive in mount order, hidden duplicates left out, 4.2), each name **without its last extension**, then **sorted by name without regard to case**
+The names of the campaigns come from the search `FindFirst("camps\*.TDF", fd, -1, 1)`, `FindNext(handle, fd)` until it returns -1, `FindClose(handle)` (`fd` is the record of 4.C.5, "The map list": the attribute word at offset 0, the name at offset 20;
+`state` -1 searches the disk and then, `recursive` being 1, the archives in search order). The entries come in the files service's listing order (the loose directory, then each archive in mount order, hidden duplicates left out, 4.2).
+An entry whose name starts with `.` or whose attribute word is exactly 0x10 is left out. Each kept name is the entry's name **without its last extension**, then the names are **sorted by name without regard to case**
 (a comparison of the names folded to lower case, byte by byte as unsigned values, ascending; a stable sort: names equal without regard to case keep their listing order).
 The stock data lists 14 names (`Arm Campaign`, `Arm Campaign - Core Contingency ` (a trailing space is part of the name), `Battle Tactics - Arm Long`, `... Arm Medium`,
 `... Arm Short`, `... Arm Very Short`, `... Core Long`, ..., `Core Campaign`, `Core Campaign - Core Contingency `, `EXAMPLE`, `Krogoth Encounter`).
@@ -1050,7 +1027,7 @@ Each frame, in this order:
 
 ##### 4.B.8.2 The planet (`PLANET`'s rule)
 
-Each frame at which **the planet timer** has elapsed: the timer (a wall-clock millisecond value in the original, 25 ms later each time it runs) is taken as always elapsed (a choice of this spec: the menu clock advances 33 ms per frame, so the rule runs every frame). When it runs:
+Each frame at which **the planet timer** has elapsed: the timer is taken as always elapsed (the rule runs in every frame). When it runs:
 
 1. If the narration stream is not active and the `SHUTUP` stage is not 0, the stage := 0 and the changed flag is set. (The module starts no stream, 4.B.10, so the stream is never active: the stage 1 set at the opening drops to 0 on the first run of this rule, the first frame after the opening, and stays 1 only when `PLANET` has no rule, that is when there is no briefing GAF or no rotate entry. `SHUTUP` therefore shows stage 0 from the second frame on, and its first click is "start narration".)
 2. When `PLANET` has a picture entry: the layer is marked dirty; the sequence is stepped once (a GAF sequence: with the frames left of the current frame starting as the first frame's duration; when the frames left < 2: the index goes up by one and returns to 0 at the count (all the stock rotate entries loop), the frames left := the new frame's duration; otherwise the frames left := the frames left - 1; the stock entries have a
@@ -1075,12 +1052,12 @@ The `PresentationMatch` it passes (`interfaces/presentation.h`; the keys of `doc
 | `startPositions` | `PRESENTATION_START_POSITIONS_FIXED` (0) |
 | `playerSlots` | 2 (not read under the campaign game type) |
 
-The metal and energy of the slots are the mission's (`docs/scenario-format.md` 3.3). The module treats the match as started whatever the call returns, and never examines the result: the frames that follow are the loading screen's (4.A.6) and the battle's. The briefing's own checks do not exclude every refusal of the host (`docs/presentation-interface.md`, section 4, "The match"): a mission whose data the host lacks is one (4.B.4.3, U-B7); the module's rule is the same for it. (Unrecorded.)
+The metal and energy of the slots are the mission's (`docs/scenario-format.md` 3.3). The module proceeds with the loading frames (4.A.6) after the Start click and does not examine the result of `StartMatch`. A refusal in a live host (a mission whose data the host lacks, 4.B.4.3, U-B7) is Unrecorded: the module goes on as if the match had started.
 
 #### 4.B.10 Sound, narration and video
 
 - **Menu sounds** of this chapter are all requests of the sound table at -585 with no position (4.B.2.4, 4.B.5.5, 4.B.5.6, 4.B.6.4): `BIGBUTTON`, `SKIRMISH`, `OPTIONS`, `PREVIOUS`, `SMLBUTTON`, `SMALLBUTTON`, `SIDESELECT`, `SIDESELECT2`, `MORE`; all exist in `gamedata/allsound.tdf`.
-- **The narration** is the file `camps/briefs/<narration>.WAV` (the mission's `narration` key, 4.B.4.3), a stream the original starts **60 ticks after** the call, in the briefing's opener and again when `SHUTUP` returns to stage 1, **unless the game mode is the end-screen mode**. The interface (version 1.2) gives no call that starts a stream (the sound part's section 4.9: `StopStream` is the
+- **The narration** is the file `camps/briefs/<narration>.WAV` (the mission's `narration` key, 4.B.4.3), a stream that starts **60 ticks after** the call, in the briefing's opener and again when `SHUTUP` returns to stage 1, **unless the game mode is the end-screen mode**. The interface (version 1.2) gives no call that starts a stream (the sound part's section 4.9: `StopStream` is the
   only music request); the module therefore makes none (gap B-G1). It makes `StopStream` where 4.B.6.4 says (at the start, at PREVIOUS and when `SHUTUP` goes to stage 0), which the stored scenarios never show. The same holds for the end-of-mission glamour sound (the key `glamoursound`, the end screen's chapter).
 - **Video.** No screen of this chapter plays a movie. Of the briefing's features, the narration (audio) and the animated planet and panorama (GAF frames, 4.B.8) are not video. The only movies of the campaign path are the end-of-campaign movies after the last mission (the key `nomovie` of the mission file
   decides) and the intro movie of the main menu's state, which belong to the end-of-mission screens and to 4.A; they are out of scope (video playback). Nothing is substituted in this chapter.
@@ -1096,8 +1073,8 @@ The metal and energy of the slots are the mission's (`docs/scenario-format.md` 3
 
 
 Scenario of the recorded frames: `frontend-skirmish` (`reference/scenarios/frontend-skirmish.txt`), frames 74 to 273 of its stored list.
-"The interface spec, section 4.3.x" is the widget kit of `specs/presentation-interface.md`. "The list" is the stored display list of
-that scenario; every item line quoted below is a line of it, and "frame N" is its frame N. The examples of section "Examples" are
+"The interface spec, section 4.3.x" is the widget kit of `specs/presentation-interface.md`. "The list" is the display list of the reference run of
+that scenario (not in the kit; the kit holds its digests); every item line quoted below is a line of it, and "frame N" is its frame N. The examples of section "Examples" are
 recomputed from this spec's rules.
 
 Words defined here, used below:
@@ -1110,6 +1087,8 @@ Words defined here, used below:
   (0 or 1), `mapping` (0 or 1), `lineOfSight` (0 or 1), `losType` (0 or 1), `fixed start locations` (0 or 1), `difficulty` (0, 1 or 2),
   the map name (up to 255 bytes) and the **clicked slot** (see 4.C.2).
 - **The stored settings**: the module's own copy of the settings the game keeps between sessions (4.C.4).
+- **Reading a file as a TDF**: the module opens the file with `OpenRead`, takes its size with `Length`, reads it whole into its memory with `Read`, closes it with `Close`, and parses it as `docs/files-gate.md`,
+  "The TDF reading", says; a file that is missing or empty does not load.
 - **The translation lookup**: the identity in every stored run. The game looks a text up in `gamedata/translate.tdf` under the column of
   the language it runs in; the language of the stored runs is English and the file has no English column: no text changes. A
   module for another language reads that file; that is not recorded.
@@ -1186,7 +1165,7 @@ the name above) and makes **no `Pixels` call for it**: the list has no `pixels` 
 
 The frame holds, in this order (item indices of the list; `P` is the number of items of a redraw pass, 193):
 
-1. 0: the cursor's own `pixels` item (chapter 4.A).
+1. 0: the host's cursor restore item (chapter 4.A, 4.A.2.2: the module does not make it; every item count and index of this chapter is the kit's `fc` and includes it, so the module makes `fc` - 1 items).
 2. 1, 2: the kit's full draw of a new layer (4.3.5): `blit SKIRMISH.GUI 0 0 640 480 screen 0 0` and
    `blit SAVE%20UNDER 0 0 640 480 SKIRMISH.GUI 0 0`.
 3. 3 to 209: **pass 1**, the redraw of the full draw: the 80 `BackTile` sprites (10 columns by 8 rows, 4.3.6, items 3 to 82), then
@@ -1200,7 +1179,7 @@ The frame holds, in this order (item indices of the list; `P` is the number of i
 5. 403: `blit screen 0 0 640 480 SKIRMISH.GUI 0 0`, the frame's blit of the dirty layer.
 6. 404 to 596: **pass 3**, equal to pass 2 item for item: the update's changed-flag redraw.
 
-597 items in all (3 + 207 + 193 + 1 + 193). The stored skirmish settings are loaded into the options (4.C.4) when the screen is entered, before frame 74. If the options' map cannot be loaded (4.C.5, "Loading a map"), the map name becomes the first map of the unsorted list (4.C.5); the `Difficulty` button's stage is the options' `difficulty` (0 `Easy`, 1 `Medium`, 2 `Hard`). What passes 1 and 2 show is fixed by this order:
+597 items in all, `fc` (the host's item and the module's 596: 3 + 207 + 193 + 1 + 193). The stored skirmish settings are loaded into the options (4.C.4) when the screen is entered, before frame 74. If the options' map cannot be loaded (4.C.5, "Loading a map"), the map name becomes the first map of the unsorted list (4.C.5); the `Difficulty` button's stage is the options' `difficulty` (0 `Easy`, 1 `Medium`, 2 `Hard`). What passes 1 and 2 show is fixed by this order:
 
 1. Pass 1 (items 3 to 209) shows the layer as the file has it: the fifteen gadgets only, the stage buttons at stage 0, `MapName` empty, no rows, no backing picture (the `BackTile` sprites).
 2. Pass 2 (items 210 to 402) begins with the backing picture's `blit` and shows the layer after the rows are added and every control is set (below), the selection box around `CommanderDeath`.
@@ -1262,17 +1241,57 @@ both team 5.) After every change of a slot's kind or team the `Allies<i>` pictur
 
 ##### The frames while the screen is open
 
-Every frame after the opening holds, in this order (frame 75: 195 items; here and in 4.C.5 the item counts and indices are those of `framemap.txt`, which leaves out `picture` lines and the cursor line, so frame 75's list holds 197 lines: a `picture` line, the cursor `pixels`, the blit, the 193 of the pass and the cursor line; in frame 123 the three leading `picture` lines (`RADARPIC`, `TEMP RADAR PIC`, `RADARPIC`) are not counted in the indices quoted below):
+Every frame after the opening holds, in this order (frame 75: `fc` 195, the module's 194; here and in 4.C.5 the item counts and indices are `fc` and leave out the `picture` lines and the cursor line, so frame 75's list holds 197 lines: the host's item with its `picture` line, the blit, the 193 of the pass and the cursor line; in frame 123 the three leading `picture` lines (`RADARPIC`, `TEMP RADAR PIC`, `RADARPIC`) are not counted in the indices quoted below):
 
-1. the cursor's `pixels` item (chapter 4.A);
+1. the host's cursor restore item (chapter 4.A, 4.A.2.2; not the module's);
 2. `blit screen 0 0 640 480 SKIRMISH.GUI 0 0`, the dirty layer's blit (the layer is redrawn in every frame: the kit's
    selection box marks it changed, 4.3.10, QW7); in the frames of a layer closing or opening the order differs, below;
-3. one redraw pass (193 items): the backing-picture `blit`, the 15 gadgets in file order, the rows, the selection box;
+3. one redraw pass: the backing-picture `blit`, the 15 gadgets in file order, the rows, the selection box (the length of the pass is below);
 4. then what the frame's input did: a button pressed or released outside the changed-flag pass is drawn at once, after the pass
    (4.3.7): frame 122 ends with `sprite SKIRMISH.GUI 263 379 383 399 anims/commongui.gaf:BUTTONS0:9:0,0 263 379` and the pressed
    text of `Select Map` (one pixel right and down), and frame 272 ends with the pressed `Start` (`BUTTONS0:25`, text at (533, 439)).
 
-The help text follows the kit's hover rule (4.3.13): in frame 222 (the frame after the move onto `LineOfSight`) the pass draws
+**The length of the pass.** The pass is 1 (the backing `blit`) + the items of the gadgets + 6 (the selection box). A button, a stage button and a label
+draw, in this order: its picture (1 `sprite`; none for a label), then one `sprite` for each character of its text other than a space (4.3.2, text drawing), then, when the
+gadget has a quick key whose letter the text holds, 1 `line` (the underline, 4.3.11). A stage button has no quick key, and a button of attribs 0x10002 (`Metal<i>`, `Energy<i>`)
+neither. The `Color<i>` hot spot is 1 `quad`, the `Side<i>` stage button and the `Allies<i>` hot spot 1 `sprite` each (they have no text). `HELPTEXT` with an empty text and a gadget not drawn (an open slot's five gadgets) give 0.
+The pass so depends on the text of `MapName` (13 characters other than a space in `Canal Crossing`, 12 in `Coast To Coast`), on the stage texts and on the help text. The groups, with the counts of frame 75 (map `Canal Crossing`) and of frame 194 (map `Coast To Coast`):
+
+| Group | Gadgets (in file order) | Items in frame 75 | Items in frame 194 |
+| --- | --- | --- | --- |
+| backing `blit` | | 1 | 1 |
+| `Start` | picture 1, `Start` 5, underline 1 | 7 | 7 |
+| `PrevMenu` | picture 1, `Previous Menu` 12, underline 1 | 14 | 14 |
+| the two labels `Location` and `Commander` | 8 + 1, 9 + 1 | 19 | 19 |
+| `SelectMap` | picture 1, `Select Map` 9, underline 1 | 11 | 11 |
+| three stage buttons `StartLocation`, `CommanderDeath`, `Mapping` (stage 0: `Fixed`, `Game ends`, `Unmapped`) | 1 + 5, 1 + 8, 1 + 8 | 6 + 9 + 9 = 24 | 24 |
+| label `Mapping` | 7 + 1 | 8 | 8 |
+| `MapName` | the map name's characters other than a space | 13 | 12 |
+| label `Line of Sight` | 11 + 1 | 12 | 12 |
+| `LineOfSight` (stage 1 `True`) | 1 + 4 | 5 | 5 |
+| `HELPTEXT` | empty | 0 | 0 |
+| `Difficulty` (stage 1 `Medium`) | 1 + 6 | 7 | 7 |
+| label `Difficulty` | 10 + 1 | 11 | 11 |
+| row 0, `Player` | `Player0` 1 + 6 + 1; `Side0` 1; `Color0` 1; `Allies0` 1; `Metal0` 1 + 4 (`1000`); `Energy0` 1 + 4 | 21 | 21 |
+| row 1, `Computer` | `Player1` 1 + 8 + 1; the same five gadgets 13 | 23 | 23 |
+| row 2, `Open` | `Player2` 1 + 4 + 1 (the other five not drawn) | 6 | 6 |
+| row 3, `Open` | `Player3` 1 + 4, no underline (no free letter) | 5 | 5 |
+| selection box | 6 `outline_lit` | 6 | 6 |
+| **Pass** | | **193** | **192** |
+
+The gadget groups from `Start` to `Difficulty` (label) are 131 items in frame 75, the rows 55. The frame is 2 (the host's item and the blit of the layer) + the pass: `fc` 195 and 194 as the digests count (the module's 194 and 193). Frames 75 to 121 hold the map `Canal Crossing`
+(the first of the unsorted list, 4.C.5), frames 194 to 221 hold `Coast To Coast`, which the selector's `LOAD` put in the label. A change of any text changes the pass by one item for each character other than a space.
+
+**Frames 221 to 223.** The move onto `LineOfSight` is in frame 221 (194 items: nothing changes); the left-down is in frame 222, the left-up in frame 223.
+
+| Frame | Input | Items | Composition |
+| --- | --- | --- | --- |
+| 221 | move | 194 | the steady frame |
+| 222 | left down | 234 | 2, then the pass of 192 with the help text `Terrain elevations affect a unit's view.` (35 characters other than a space, small font, at (42, 330), drawn by the `HELPTEXT` label after `LineOfSight`'s items), then the pressed `LineOfSight` at once: `stagebuttn3:4` and the 4 glyphs of `True` (5): 2 + 192 + 35 + 5 |
+| 223 | left up | 238 | 2, then the pass of 192 + 35, in which `LineOfSight` still shows the pressed picture (`stagebuttn3:4`, `True`), then the released button at once: `stagebuttn3:2` and the 8 glyphs of `Circular` (9): 2 + 192 + 35 + 9 |
+| 224 and after | | 238 | 2, then the pass: 192 + 4 (`Circular` has 8 characters, `True` 4) + 40 (`Terrain elevations do not affect a unit's view.`: 40 characters other than a space) = 236 |
+
+The help text follows the kit's hover rule (4.3.13): it first shows in frame 222 (the frame after the move onto `LineOfSight`): the pass draws
 `Terrain elevations affect a unit's view.` in the small font at (42, 330), the `HELPTEXT` label's rectangle; in frame 272 (the
 frame after the move onto `Start`, which has no help) the label is empty again. After a click that changes a stage button the
 handler sets the new help text itself (4.C.2), as frame 224 shows (`Terrain elevations do not affect a unit's view.`).
@@ -1396,11 +1415,23 @@ settings", `docs/scenario-format.md`, 3.5). Its entries and defaults:
 
 ##### The map list
 
-The list is made from the files service when first needed (the files do not change, so its content is the same at each use):
+The list is made from the files service when first needed:
 
-1. `ListDirectory("Maps\*.ota")` gives the names with their extension, in the **listing order** of `docs/files-gate.md` (the disk's
-   entries first, then each archive's in search order, each in the order the archive stores them; an entry hidden by the disk or an
-   earlier archive is not listed). This order is the **unsorted list**.
+1. The module searches `Maps\*.ota` with the `files` imports (`docs/module-abi.md`, section 17): `FindFirst(path, fd, -1, 1)` with the path as a zero-terminated string, `fd` the address of a
+   280-byte record of the module's memory, `state` -1 and `recursive` 1; then `FindNext(handle, fd)` until it returns -1; then `FindClose(handle)`. `FindFirst` returns the search handle, or -1 when
+   no entry matches (the list is then empty); `FindNext` returns 0 when it has filled `fd` with the next entry. The `state` argument -1 starts the search with the disk and, `recursive` being 1, goes on with the archives in search order;
+   the entries come in the **listing order** of `docs/files-gate.md` (the disk's entries first, by name as it says, then each archive's in search order, each in the order the archive stores them;
+   an entry hidden by the disk or an earlier archive is not listed). The record `fd` the module reads, written by `FindFirst` and `FindNext` for each entry, is (little-endian; the kit gives only the
+   entry's `[name, attributes, size]`, `docs/files-gate.md`, so the layout is a gap that the host's import must meet):
+
+   | Offset | Size | Field |
+   | --- | --- | --- |
+   | 0 | 4 | attributes: for an archive's file 0x01, for an archive's directory 0x11; for the disk the read-only (0x01) and directory (0x10) bits |
+   | 4, 8, 12 | 4 each | times (0 for an archive's entry; not read by the module) |
+   | 16 | 4 | size in bytes (0 for an archive's directory; not read by the module in this chapter) |
+   | 20 | 260 | the entry's name, zero-terminated, with its extension and no directory |
+
+   The module keeps every name that is not `.` and not `..`, with its extension and in the order of the entries: the **unsorted list**.
 2. For each name `n`: the file `maps\<n without extension>.OTA` is read as a TDF (`docs/files-gate.md`, "The TDF reading"). The map is in the list
    when the file loads and has a `GlobalHeader` section and at least one section `Schema <k>` (k = 0, 1, ... while the section
    exists) whose `type` equals, ignoring case, `Network 1`, `Network 2`, `Network 3` or `Network 4`. (A `GlobalHeader` section missing is fatal in the game:
@@ -1419,8 +1450,8 @@ sort, so equal names keep their unsorted order; the names never start with a bac
 
 "Loading the map `m`" reads, and may fail on:
 
-- `maps\<m>.OTA` as a TDF (fail when it does not load; the game then tries the map under another name, the key of the translation table
-  whose value is `m`, which in English is none; fail when that fails too);
+- `maps\<m>.OTA` as a TDF; when it does not load, the name tried next is the first key of the translation table whose value equals `m` without regard to case (none in English), with the file
+  `maps\<that key>.OTA` and, below, its `.TNT`; the load fails when that name has no key or its file does not load either;
 - its `GlobalHeader` section (fail: an error box of the host, not a game dialog) and the schema choice below (fail when none);
 - from the header: `missiondescription` (default `No description available`; passed through the translation lookup of its lower-case form,
   falling back to the text itself when that returns the lower-case form), `memory` and `numplayers` (strings, default empty);
@@ -1451,7 +1482,7 @@ items (the released `SelectMap` button, items 195 to 205), the frame holds, in o
 4. **The redraw** (items 348 to 607): `blit SELMAP.GUI 0 0 494 420 bitmaps\DSELECTMAP2.PCX 0 0`, the list, `Cancel`, `Select Map`, the slider,
    the map's picture (`quad`), the two labels, the slider's end buttons. No selection box (the current gadget is the list).
 
-**The frames after the opening** (124 to 192). A frame in which nothing is pressed holds 262 items (frames 125 to 171): the cursor's `pixels` item, `blit screen 84 12 578 432 SELMAP.GUI 84 12`,
+**The frames after the opening** (124 to 192). A frame in which nothing is pressed holds `fc` 262 items (frames 125 to 171; the module's 261): the host's cursor restore item, `blit screen 84 12 578 432 SELMAP.GUI 84 12`,
 and the 260 items of the redraw of item 4 above. Frame 124 holds 263: its second item is `blit screen 0 0 640 480 SKIRMISH.GUI 0 0`, before the blit of the selector. The skirmish layer under the selector is blitted
 to the screen in the frame after the dim (it was changed by the dim of frame 123, drawn after that frame's own blit of it) and in no later frame while the selector is open; its pixels in the blit are the dimmed ones.
 
@@ -1518,7 +1549,7 @@ selection box now around `SelectMap`, which became the current gadget when it wa
 
 ##### The map's picture
 
-The picture is made from the map's TNT file `maps\<name>.TNT` by reading it with the files service (`Load`, or `OpenRead`, `Read` and `Seek`):
+The picture is made from the map's TNT file `maps\<name>.TNT`, read with `OpenRead`, `Read`, `Seek` and `Close` (`Seek` to an offset, then `Read`):
 
 - the header: the 32-bit values at byte 4 and byte 8 are `cw` and `ch`, the map's size in 16-pixel cells; the 32-bit value at byte 0x28 is the offset of the minimap; bit 0 of the
   value at 0x2c is set when the minimap is present (otherwise: no picture);
@@ -1552,7 +1583,7 @@ The display items, in the order of frame 123 (items 345 to 347) and frame 172 (t
    `quad SELMAP.GUI 347 147 472 272 @RADARPIC:125x125:<hash> 347,147 471,147 471,271 347,271 1,1,124,1,124,124,1,124` (the kit's hot spot rule, 4.3.9).
 
 The module calls `Picture` for the three pictures it makes (252 by 252 `RADARPIC`, 252 by 252 `TEMP RADAR PIC`, 125 by 125 `RADARPIC`), `TargetCreate` and `TargetFree` for the two targets as above, and the item calls
-named. The module gives `Picture` the name, size and pixels and names the picture in the item calls by the string `@<name>:<w>x<h>:<hash field>` (the words of 4.A); the hash in the picture's name in the list is the host's, from the pixels given.
+named. The module gives `Picture` the name, size and pixels and names the picture in the item calls by the string `@<name>:<w>x<h>:<hash field>` (the words of 4.A); the hash field is `HB` (`docs/trace-format.md`, section 3) of the picture's pixels, row by row without padding (the display log's rule, "Names"): the module computes it and the host does not read it.
 
 #### 4.C.7 Start and the match
 
@@ -1605,11 +1636,7 @@ which the trace shows; `docs/scenario-format.md`, 3.2).
 
 ##### The result of `StartMatch`
 
-The module treats the match as started whatever `StartMatch` returns, and never examines the result: the layer closes as the table above says and the frames after the click on Start are the loading frames of 4.A.6.
-The interface (`docs/presentation-interface.md`, section 4, "The match") lets the host refuse a start in three cases. Two are excluded by the module's own checks: a start while a match is loaded does not arise in the menus, and a map or side the data does not hold
-(the first row of the table of the click on Start refuses a map that does not load; the side of a slot is `ARM` or `CORE`, from the `Side<i>` stage button). The third, fewer start positions than slots, is excluded for the slots the table counts (computers + 1 against the map's start positions, which
-is the number of non-open slots when one slot is human). It is not excluded when the stored settings hold two or more human slots (C-Q4): the table does not count them, and the host may then refuse a start the table let through. The module does the same in that case: it
-treats the match as started and draws the loading frames. (Unrecorded: no stored case, and the host's count of the slots it compares is not stated by the interface.) The stored settings are written before `StartMatch` is called.
+The module proceeds with the loading frames of 4.A.6 after the Start click and does not examine the result of `StartMatch`: the layer closes as the table above says. A refusal in a live host is Unrecorded: the module goes on as if the match had started. The stored settings are written before `StartMatch` is called.
 
 ### 4.D The options screens, the settings and the help, briefing and game settings dialogs
 
@@ -1673,17 +1700,17 @@ outlive every match and every screen, and are the same values the other chapters
 | display size | 640 by 480 and the list of 4.D.5 | 640 by 480 | nothing |
 | the track category of each track | 0 to 4 (Building, Battle, Victory, Defeat, Unused), 100 tracks | all 0 | nothing |
 
-The first values are the ones 3.1c takes on a machine with no saved settings, which is the state of every kit run
+The first values are those of a machine with no saved settings, which is the state of every kit run
 (`docs/scenario-format.md`, section on the menus). The sound spec section 3 gives the same four sound defaults. The effects
 volume, the sound mode, the speech switch and the unit chat levels are the sound spec's options; feature shadows and dithered fog are the
 battle spec's `B-Opt-1` and `B-Opt-2` (the console lines `+fshadow` and `+dither` toggle them as well). One value of each pair is the value of the
 other chapter: a change on a screen of this chapter is seen by it at its next frame, and a console toggle is seen by the
 screens.
 
-**What the module can persist.** Nothing. 3.1c reads these values at start from, and writes them on `OK` and in other places to,
-the player's saved settings (the host's per-user settings: `HOST_SCOPE_GAME` of `interfaces/host.h`). The module imports only the read half of
-the files service (`docs/module-abi.md`, section 17) and no setting call, so it has no way to read or write them: its first
-values are the table's, it keeps its changes in memory for the session, and "saved as the player's settings" below has no
+**What the module can persist.** Nothing: reading and writing the player's saved settings is **not available to the module** (the host's
+per-user settings: `HOST_SCOPE_GAME` of `interfaces/host.h`; the module's files imports are the 13 read calls of `docs/module-abi.md`,
+section 17, and it has no setting call; kit gap table, section 2). The interface gives no setting call; the module therefore starts with
+the table's first values, keeps its changes in memory for the session, and "saved as the player's settings" below has no
 observable effect. The single saved setting the interface carries is the interface type, in `PresentationLoad`. The saved
 settings hold more than this chapter's values (the skirmish menu's slots, the nickname, and so on); they belong to the
 chapters of the screens that show them.
@@ -1728,8 +1755,7 @@ When no match is loaded, in this order and all in the frame of the release:
 5. The layer's handler is the panel's (below), the keyboard mode is on.
 6. The backup is taken (4.D.2).
 7. `MUSIC` is grayed when the machine has no music device. The module has no call that plays or controls music
-   (`docs/presentation-interface.md`, section 5) and no way to ask: **`MUSIC` is grayed**
-   (a choice of this spec: the device is taken as absent, as the module cannot ask for one).
+   (`docs/presentation-interface.md`, section 5) and no way to ask: **`MUSIC` is grayed** (the device is taken as absent).
 
 No light bar runs in the frontend, and the panel plays no sound when it opens (the menu's own button played one). The frames
 that follow have the cursor line of the layer below the cursor's rule (interface spec 4.3.13, step 6: inside the panel's
@@ -1812,8 +1838,7 @@ The page's other buttons are the panel's (`PREV`, `CANCEL`, `SOUND`, `VISUALS`, 
 is freed with its targets), the panel's rule of 4.D.3 for that button applies, and `SPEEDS` reopens the page. `UNDO` and `RESTORE` act on the page (4.D.6).
 
 **Game speed in the frontend.** The module has no call that changes the game's speed, so the game speed option has no effect
-outside the module's own memory (3.1c broadcasts it to the other players of a network game and uses it at the start of the
-match; the match start of the module is `StartMatch`, whose record carries no speed). The slider applies its rule when
+outside the module's own memory (the `StartMatch` record carries no speed). The slider applies its rule when
 the local player is not active-and-watching; before any match this always holds (a stale player table of an earlier match with the local player
 watching would keep the slider from changing the value: Unrecorded).
 
@@ -1861,8 +1886,7 @@ the same, then plays `OPTIONS`. Neither plays through `MODE`'s rule: they make n
 
 ##### The music page
 
-Reachable only when `MUSIC` is selectable, which it is not under 4.D.3 step 7; so the page is **unreachable** in the module as specified. What follows is what
-3.1c does with a music device present and no disc (the test mode's own state: no track). The module has no music call
+Reachable only when `MUSIC` is selectable, which it is not under 4.D.3 step 7; so the page is **unreachable** in the module as specified. What follows is the page with a music device present and no disc (the test mode's own state: no track). The module has no music call
 (`docs/presentation-interface.md`, section 5); a stage button here changes only the options of 4.D.2.
 
 Page file `MUSIC.GUI` (frontend, picture `bitmaps\optmusic4x.PCX`; in a match `MUSICRT.GUI`, merged with the no-background mode as well). Gadgets: `NOTRAK` (stage button `Off|On`),
@@ -1935,7 +1959,7 @@ and the text after); the value `|` alone (it is `Line12` and `Line31` of the sto
 **Selections.** `Page`: plays `OPTIONS`; the stage has advanced (wrapping 0, 1, 2, 0), and the page `stage` is put in the layer (rows as above); the dialog stays. `OK`: plays `OPTIONS`; the dialog closes
 (auto-close): the options menu is redrawn without its dim (interface spec 4.3.4). Any other selection stays.
 
-The files read: `guis/help.gui`, `bitmaps/dhelp.pcx`, `gamedata/help.tdf`, and for the texts `gamedata/translate.tdf`.
+The files read, each whole (chapter 4.G, Words, "Reading files"): `guis/help.gui`, `bitmaps/dhelp.pcx`, `gamedata/help.tdf`, and for the texts `gamedata/translate.tdf`.
 
 #### 4.D.8 The mission briefing dialog
 
@@ -1950,7 +1974,7 @@ nothing on this layer; Escape in a battle closes the top layer by the interface 
 **Selections.** `OK`: plays `OPTIONS`; the dialog closes (the blink words of the text are freed). `TextRegion` or `MOREBAR`: plays `OPTIONS`; the next page of the text is put in (wrapping to the first after the last); the changed flag is set; the dialog stays.
 The spoken briefing of the mission (the `.WAV` of the mission's `brief` key) is started with the dialog. The interface gives no call for a stream; the module therefore does not start it (Unrecorded).
 
-**What the text is.** The briefing text of the mission is the file `camps\briefs\<brief>.txt` (or the language's folder first), named by the key `brief` of the mission's definition (`maps/<mission>.ota`; for a campaign mission `camps/<campaign>.tdf`
+**What the text is.** The briefing text of the mission is the file `camps\briefs\<brief>.txt` (read whole: chapter 4.G, Words, "Reading files") (or the language's folder first), named by the key `brief` of the mission's definition (`maps/<mission>.ota`; for a campaign mission `camps/<campaign>.tdf`
 names the mission's file). The module has the mission's name only from the `StartMatch` record it sent (`map`, under the campaign game type the mission's name in the campaign) and the campaign's name: a
 match that the module did not start has no mission name: the interface gives none for it, and the module therefore has none.
 
@@ -1973,7 +1997,7 @@ Then, for `gameType` 2: `Difficulty:` at y 162 (`Easy`, `Medium` or `Hard` for t
 `Starting Metal:` (the local slot's starting metal in decimal; `gameType` 3: the host's value times 100; the interface gives none, Unrecorded), `Starting Energy:` (the same for energy) and `Max Units:` (`PlayerView.maxUnits` in decimal). So the last row is at y 234 for `gameType` 2 and at 252 for `gameType` 3.
 
 The match's start positions, difficulty, local starting metal and energy are the fields of the `PresentationMatch` the module sent to `StartMatch` (`startPositions` 0 fixed 1 random, `difficulty`, `players[localPlayer].metal` and `.energy`), which it keeps for the session. A
-match it did not start (a test-mode scenario without menus) has none: the module then takes the scenario defaults, difficulty 1, fixed start positions, 1000 metal and 1000 energy (a choice of this spec: the scenario's keys are not in the view).
+match it did not start (a test-mode scenario without menus) has none: the module then takes the scenario defaults, difficulty 1, fixed start positions, 1000 metal and 1000 energy.
 
 **Selections.** `OK`: plays `OPTIONS`; the dialog closes (auto-close). Any other selection stays.
 
@@ -1985,7 +2009,7 @@ of `MISSIONNAME1` (label 25, 68; it is in the file's last position, drawn after 
 Selecting any gadget plays `OPTIONS` first. `Difficulty`: plays `OPTIONS` again (twice in all, D-Q8); the dialog stays. `RESTART`: the match restarts at the difficulty of the stage (the interface gives no call for a restart, as the match
 ends only by its own rules, `docs/presentation-interface.md`, section 5; the module therefore requests none; Unrecorded); the dialog closes. `CANCEL`: the dialog closes. The exit menu is not reopened.
 
-**The question's main-menu intent** (interface spec 4.8.4, `CHOICE1` with the intent "to the main menu"): plays `EXIT`; then the original ends the battle, clears the screen and starts the frontend's main menu; the interface gives no call that leaves a match early (`docs/presentation-interface.md`, section 5); the module therefore makes none, and the effects after the sound are Unrecorded. The desktop intent is the interface spec's.
+**The question's main-menu intent** (interface spec 4.8.4, `CHOICE1` with the intent "to the main menu"): plays `EXIT`; then the match is left (the interface has no call for it), the screen is cleared and starts the frontend's main menu; the interface gives no call that leaves a match early (`docs/presentation-interface.md`, section 5); the module therefore makes none, and the effects after the sound are Unrecorded. The desktop intent is the interface spec's.
 
 ### 4.E The multiplayer menus: connecting, choosing and creating a game
 
@@ -2011,7 +2035,7 @@ dialogs opened over a dimmed screen; the seventh can never open (4.E.9).
 | new game screen | `NEWMULTI.GUI` | `bitmaps\createnew.PCX` | `New` of the game list screen (4.E.8) |
 | score reporting screen | `REPORT.GUI` | `bitmaps\scorebg.PCX` | never (4.E.9) |
 
-`MODEM.GUI` and `REPORT.GUI` are found in the mount order of `docs/files-gate.md` (the first archive that has them wins): the
+The layer files and pictures are whole-file reads (chapter 4.G, Words, "Reading files"). `MODEM.GUI` and `REPORT.GUI` are found in the mount order of `docs/files-gate.md` (the first archive that has them wins): the
 versions in `rev31.gp3` are the ones the game draws (the `MODEM.GUI` of `totala1.hpi` is an older layout of the same gadgets).
 The backing pictures are 640 by 480 8-bit PCX files read from the game data as `bitmaps\<name>.PCX`; the game data has no
 `ReportError` picture.
@@ -2152,12 +2176,12 @@ is `ADDRESS`. The label `TEXT` reads `Enter TCP address (leave blank to search)`
 | --- | --- | --- |
 | `OK` (`OK`) | button | **connect** (below) |
 | `ADDRESS` | text input | Enter (the input's own rule, section 4.3.9) selects it: **connect** |
-| `PREV` (`Cancel`) | button | sound `PREVIOUS`; the provider stage's entry step (4.E.2) runs in the next step; the layer closes (nothing is written to the settings) |
+| `PREV` (`Cancel`) | button | sound `PREVIOUS`; the provider stage's entry step (4.E.2) runs in the next step; the layer closes |
 | any other | | the layer stays |
 
 **Connect**, in this order: the host flag and the done flag are set; the address is made from the text of `ADDRESS` (the
-connection attempt's input, out of scope); sound `SMLBUTTON`; the screen is blanked; the settings' `TCPADDR` is written with the
-text of `ADDRESS` (128 bytes); the layer closes. In the next frame of the address stage the connection attempt is made (out of
+connection attempt's input, out of scope); sound `SMLBUTTON`; the screen is blanked; the text of `ADDRESS` (128 bytes) is kept in the module's memory as the value of `TCPADDR`
+(writing the settings is **not available to the module**: G3); the layer closes. In the next frame of the address stage the connection attempt is made (out of
 scope): success goes to the game list stage, failure clears both flags, sets the error line and restarts the provider stage.
 
 
@@ -2184,8 +2208,8 @@ The Enter gadget is `HOST` (the file's `crdefault`), the Escape gadget is the fi
 | `PREV` (`Cancel`) | button | sound `PREVIOUS`; the provider stage's entry step runs in the next step; the layer closes; nothing is saved |
 | `PORTS`, `SPEEDS`, other | | the layer stays |
 
-**Save**: the settings' `SERBAUD` is written with the selected row of `SPEEDS` and `SERPORT` with the selected row of `PORTS`
-(the rows, not the speed or the number; 4 bytes each); the layer closes. In the next frame of the address stage the connection
+**Save**: the selected row of `SPEEDS` is kept in the module's memory as the value of `SERBAUD` and the selected row of `PORTS` as that of `SERPORT`
+(the rows, not the speed or the number; 4 bytes each; writing the settings is **not available to the module**: G3); the layer closes. In the next frame of the address stage the connection
 attempt is made, as in 4.E.4. For `HOST` on a serial provider, success goes straight to creating the game (the battle room stage,
 without the game list screen); for `JOIN`, to the game list stage.
 
@@ -2224,7 +2248,7 @@ To **commit the account** is: the text of `NAME` becomes the selected account's 
 | `MODEMS`, other | | the layer stays |
 
 **Save the numbers**: when the account records exist, the selected row's record (when the selected row is above 0) moves to the
-front and every record above it moves down by one place; then the 20 records are written to `MODEMNUMBERS` (5160 bytes). The
+front and every record above it moves down by one place; then the 20 records are kept in the module's memory as the value of `MODEMNUMBERS` (5160 bytes; writing the settings is **not available to the module**: G3). The
 list's rows are not re-set by it, so the next open shows the new order.
 
 Closing the screen discards the modem names and the account records (nothing observable). The connection attempt's address always
@@ -2278,7 +2302,7 @@ the list's row count n:
   input made inactive while it is current moves the current gadget by the kit's "next" step (section 4.3.10).
 - The changed flag is set.
 
-With no entry at all (n = 0 at the first opening) the entry read is not defined by 3.1c (Unrecorded); a module may take a record of
+With no entry at all (n = 0 at the first opening) the entry read is not defined (Unrecorded); the module takes a record of
 zeros, which leaves `PASSWORD` inactive.
 
 **Controls.**
@@ -2339,7 +2363,7 @@ redrawn. The first current gadget is the Enter gadget `OK` (the file's `defaultf
    is out of scope) and the layer closes.
 
 A name that is only spaces is not empty. The stored game name and nickname, and the stored password, are the settings' `Game Name`,
-`Nickname` and `Password`: the settings save them when the game next saves its settings (the settings chapter), not here.
+`Nickname` and `Password`: the module keeps the values in its memory (writing the settings is **not available to the module**: G3).
 
 #### 4.E.9 The score reporting screen (`REPORT.GUI`) and the rule that would open it
 
@@ -2347,7 +2371,7 @@ A name that is only spaces is not empty. The stored game name and nickname, and 
 type is 3 (multiplayer); then it sets the busy cursor (mode 0x14), asks the host for the score reporting service (G7), and sets the
 cursor back to the mode it had. The service's answer is, with the stock host, a count of reporting services of 0 (and, for an
 unnamed user on an IPX, serial or modem provider, no service); with count 0 nothing opens and the rule returns "none". A positive
-count (never in 3.1c as built) would open the screen below. (An answer of failure other than "no service" would show a message box
+count (never on the stock host) would open the screen below. (An answer of failure other than "no service" would show a message box
 `Unable to initialize scores reporting.`, width 400, with `OK`, and the picture `ReportError`; unreachable.)
 
 **The screen** (unreachable; stated for completeness). `REPORT.GUI` with the dim mode, the backing picture `scorebg` (with the
@@ -2408,6 +2432,22 @@ changes in the screen's own state and writes "network: out of scope".
 - **Team of a slot** (`alliance`): 0 to 4 a team, 5 none. **teamSize(a)** is 0 for a = 5, else the number of slots n
   with team a and playing(n), and, when the match is running, also counted(n).
 - **The match is running**: in the dialogs opened over a battle, true; in the battle room, false.
+- **Reading files.** The module reads files only with the 13 read calls of the files service (`docs/module-abi.md`, section 17).
+  - A **whole-file read** of a name: `LengthByName` gives the size n (0: the file is missing or empty, and nothing is read);
+    `OpenRead` gives a handle (0: nothing is read); `Read(handle, buffer, n)` fills a buffer of n bytes of the module's own
+    memory; `Close` ends it. A **part read** is `ReadAt(name, buffer, position, size)`.
+  - A **listing** of a path with a pattern (for example `maps\*.ota`): `FindFirst(path, record, -1, 1)` (state -1, recursive 1:
+    the disk's entries that match, then those of the archives, as `interfaces/files.h` says) fills `record` with the first entry
+    and gives a search handle, or -1 when there is none; `FindNext(handle, record)` fills the next entry and gives 0, or gives -1
+    at the end; `FindClose(handle)` ends the search. The entries come in the order of `docs/files-gate.md`, "The order of a disk
+    listing". The module drops entries named `.` and `..`. `CountDirectoryEntries(path, 0)` is the number of entries of
+    the listing.
+  - A **search record** holds, for each entry, the name, the attributes (bit 0x01 read-only, bit 0x10 directory), the size
+    (the three values of `docs/files-gate.md` for a `find`) and the write time (0 for an entry of an archive); the chapters below use the write time (4.G.7) and the name. The kit gives no byte layout of the record (G-Gap 10); the module needs this
+    one: 280 bytes, the attributes as a 32-bit little-endian integer at offset 0, the write time (a 32-bit integer, in seconds) at
+    offset 12, the size (a 32-bit integer) at offset 16, and the name from offset 20, ended by a 0 byte (at most 259 characters).
+  - The writing calls (`Create`, `Write`, `Remove`, the bank calls, `MakeDirectoryPath`) are **not available to the module**:
+    where a rule below writes or deletes a file, the module does nothing and says so there.
 - **Menu tick**: the kit's menu clock in game ticks (30 to the second): the menu time of the frame (33 ms a frame,
   the interface spec, section 4.3.13 step 1) times 30, divided by 1000, rounded down. It is the only clock these
   screens read.
@@ -2710,7 +2750,7 @@ Each frame of the room (the frontend's frame is: this update, then the kit's upd
   `mapCrc`. The local map checksum is the exclusive or of the header checksum (the value the map's `.ota` file's
   `GlobalHeader` record gives, G-Gap 5) and a checksum of the TNT file: the exclusive or of the checksum (below) of its first 0x40
   bytes, of its plot data (`width x height x 4` bytes from the plot offset the header gives) and, when the map has features, of its
-  feature data (`features x 0x84` bytes from the feature offset); a TNT file that is missing, or whose first field is not 0x2000, makes the whole map checksum 0. The
+  feature data (`features x 0x84` bytes from the feature offset); a TNT file that is missing, or whose first field is not 0x2000, makes the whole map checksum 0. The bytes are read with `ReadAt`. The
   checksum of n bytes d is four bytes: a = sum of the bytes mod 256; b = their exclusive or; c = the sum of (i exclusive
   or d[i]) mod 256, i the index; e = the exclusive or of (i + d[i]) mod 256; the result is e x 2^24 + c x 2^16 + b x 2^8 + a.
 
@@ -2823,8 +2863,8 @@ screen draws):
 Opening:
 
 1. The current map's name is remembered as the **old map**.
-2. The map list for the game is refreshed for the full list: every file `maps/*.ota` (listed through the files service)
-   whose `GlobalHeader` has a schema record (`Schema 0`, `Schema 1`, ...) whose `type` is `Network 1`, `Network 2`,
+2. The map list for the game is refreshed for the full list: every entry of the listing of `maps\*.ota` (Words, "Reading files";
+   each file is read whole) whose `GlobalHeader` has a schema record (`Schema 0`, `Schema 1`, ...) whose `type` is `Network 1`, `Network 2`,
    `Network 3` or `Network 4` (case-insensitive) is a map of the list. Its entry is the language table's translation of
    the lower-cased file name when that differs from it, else the file name without its extension. The entries are
    sorted without regard to case (a stable sort on a case-insensitive comparison). When no map is chosen, or when the
@@ -3042,8 +3082,8 @@ slider is 90 wide, becomes 72 wide with a 10 wide knob and the range 58.)
 
 ##### 4.G.6.1 The rows
 
-The unit definitions are the files `units/*.fbi` of the files service (the listing, sorted as the files service sorts
-a directory: ASCII letters folded to upper case; the definition's index is its position in that listing plus 1, G-Gap 4).
+The unit definitions are the files of the listing of `units\*.fbi` (Words, "Reading files"; each file is read whole): the
+definition's index is its position in that listing plus 1 (G-Gap 4).
 A definition makes a row unless its `norestrict` flag (the FBI key `norestrict`, bit 15 of the definition's second flag
 word) is set. The row's text is `<name>\r<side> <metal cost>M  <energy cost>E`: `name` the
 FBI key `name` translated through the language table (32 characters), `\r` the character 13, `side` the FBI key `side` translated, `metal cost` the key
@@ -3122,7 +3162,7 @@ What the dialog prepares: the per-unit limits (-1 none, 0 to 100) and the allowe
 
 Both are opened from `RESTRICT2.GUI` (4.G.6.6), the layer below, and operate on the saved lists in the directory
 `SAVEGAME` (relative to the game directory), files `SAVEGAME\<name>.LST`. The file names of the directory are listed
-with `SAVEGAME\*.LST` (the files service's `CountDirectoryEntries` and `FindFirst` / `FindNext`), sorted by the
+with `SAVEGAME\*.LST` (the listing of Words, "Reading files"), sorted by the
 files' write time, newest first, ties in the listing's order (G-Gap 8). The list rows are the file names with the text from the last `.` on cut off.
 
 ##### 4.G.7.1 The save dialog (`SAVELIST.GUI`)
@@ -3137,7 +3177,7 @@ files' write time, newest first, ties in the listing's order (G-Gap 8). The list
 | 5 | text | GAMENAME | 111, 275 | 230 x 20 | 0x0 | 1 | text `Name Of List To Save`; maxchars 20 |
 | 6 | button | DELETE | 368, 208 | 96 x 20 | 0x2 | 1 | text `Delete List` |
 
-Opening: the directory `SAVEGAME` is made (a write: G-Gap 4); `GAMES` is filled with the rows (when there are none:
+Opening: the directory `SAVEGAME` is not made (writing is not available to the module: G-Gap 4); `GAMES` is filled with the rows (when there are none:
 `DELETE` is inactive and the list is empty); `GAMES`' change rule is "copy the selected row's text to `GAMENAME`" (empty when
 none); `GAMENAME` gets the bit 2 (only letters, digits, `_`, space and `'`), its text is the selected row's, it takes the
 keyboard focus; the labels get the shadow bit; the gadget `LoadGame` is made inactive (no such gadget); key commands
@@ -3145,8 +3185,8 @@ turn on; the keyboard mode is on; one redraw.
 
 | Gadget | Sound | Effect |
 | --- | --- | --- |
-| `GAMES`, `LOAD` (`OK`) or `GAMENAME` (Enter) | `OPTIONS` | when `GAMENAME`'s text is not empty the limit list is written to `SAVEGAME\<text>.LST` (the file of 4.G.7.3; a name with an extension keeps its stem only, since the path is built with the extension replaced); the layer closes |
-| `DELETE` | `SMLBUTTON` | `SAVEGAME\<selected file name>` is deleted (a write: G-Gap 4); the list is refilled (selected row 0) from the directory; `GAMENAME` takes the first row's text; stays. With nothing selected the empty path is deleted |
+| `GAMES`, `LOAD` (`OK`) or `GAMENAME` (Enter) | `OPTIONS` | the limit list is **not written** (not available to the module: G-Gap 4; the file of 4.G.7.3 is not created); the layer closes |
+| `DELETE` | `SMLBUTTON` | no file is deleted (not available to the module: G-Gap 4); the list is refilled (selected row 0) from the listing, so it is unchanged; `GAMENAME` takes the first row's text; stays. |
 | `CANCEL` | `PREVIOUS` | the layer closes |
 | any other | none | stays |
 
@@ -3176,14 +3216,14 @@ gadget `SaveGame` is made inactive (none), key commands on, keyboard mode on, on
 
 ##### 4.G.7.3 The list file
 
-Little-endian 32-bit integers. Writing: a count c = (number of definitions - 1), then for each definition index
+Little-endian 32-bit integers. The file is read whole (Words, "Reading files"). A file holds: a count c = (number of definitions - 1), then for each definition index
 k = 1 to c, when a row holds it: its unit checksum (below) and its `max` (-1 none, or 0 to 100; 101 when never touched).
-A definition without a row (`norestrict`) writes no record, so a file has fewer records than its
-count says. Reading: the count, then that many pairs (checksum, value): for each pair, the definition with that
+A definition without a row (`norestrict`) has no record, so a file may have fewer records than its
+count says. The module never writes the file (not available to the module: G-Gap 4); it reads it so: the count, then that many pairs (checksum, value): for each pair, the definition with that
 checksum is found (indices 1 up) and its row's `max` set to the value; pairs that match no definition, and a missing
 file's reads (past the end), change nothing. The unit checksum of a definition is the checksum of 4.G.2.6 over the
-whole bytes of its `.fbi` file (the override file `units/<name>.OVR`, a saved-game bank with the account
-`Compatability`, may replace it: G-Gap 4).
+whole bytes of its `.fbi` file (an override file `units/<name>.OVR` is a saved-game bank, whose calls are not available to the
+module: the module never reads one, G-Gap 4).
 
 #### 4.G.8 The saved game screens and the scenarios that save and load
 
@@ -3207,10 +3247,9 @@ The F2 options menu's `SAVEGAME` and `LOADGAME` (the interface spec, section 4.8
 | 12 | button | DELETE | 367, 207 | 96 x 20 | 0x2 | 1 | text `Delete Game` |
 | 13 | picture | SaveGame | 48, 17 | 56 x 12 | 0x2 | 1 |  |
 
-**The list.** The directory is `SAVEGAME`, the files `SAVEGAME\*.SAV`, listed newest first (4.G.7). Each file is opened through the saved-game bank's account `summary` (the files interface's bank calls, G-Gap 4); a file that cannot be opened,
-or has no string item `Description`, is left out; the rows are the descriptions, in the file order. When no file is
-left, a load opens the message box `There are no saved games to choose from` (width 320) and closes the layer; a save
-shows an empty list with `DELETE` inactive.
+**The list.** The directory is `SAVEGAME`, the files `SAVEGAME\*.SAV`, listed newest first (4.G.7). A saved game holds a summary (its description and the items below) in a bank that only the bank calls read; those calls are not available to the module, and
+the kit gives no byte layout of the file (G-Gap 4). The module therefore reads no summary, so no file is left in the list. A load opens the message box `There are no saved games to choose from` (width 320) and closes the layer; a save
+shows an empty list with `DELETE` inactive. The rest of this section describes the screen for a list that has rows (**Unrecorded**: the module has none).
 
 **What the selected row shows** (the list's change rule and at opening): when a row is selected and the summary opens: `GAMENAME` the description; the
 `RADAR` hot spot the picture of the summary's box `Radar Image` (active when it loads); `GAMETYPE`: with `Players` the
@@ -3228,9 +3267,8 @@ left, the loading screen runs): **no output of the interface can ask for this** 
 not a call: G-Gap 6). `CANCEL`: `PREVIOUS`, closes.
 
 **Save**: modes dim, no background, picture `DSAVEGAME2`; `GAMENAME` only letters, digits, `_`, space and `'`, takes the focus; `SaveGame` (the title picture
-of `anims/loadgame.gaf`) stays visible; key commands on. `GAMES`, `LOAD` or `GAMENAME` (Enter): `SMLBUTTON`; with a non-empty name the game is written to `SAVEGAME\<name>.SAV` with the name as its description
-(no interface call does this: G-Gap 6); the layer closes. `DELETE`: `SMALLBUTTON`, deletes the selected file, relists,
-refreshes the texts; stays. `CANCEL`: `PREVIOUS`, closes.
+of `anims/loadgame.gaf`) stays visible; key commands on. `GAMES`, `LOAD` or `GAMENAME` (Enter): `SMLBUTTON`; with a non-empty name no game is written (not available to the module: G-Gaps 4 and 6); the layer closes. `DELETE`: `SMALLBUTTON`, no file is deleted (not available to the module: G-Gap 4), the list is shown again,
+the texts are refreshed; stays. `CANCEL`: `PREVIOUS`, closes.
 
 **The scenarios.** `save-midgame` and `save-targets` have a `save` line: the harness writes `savegame\harness.sav` after the
 step of a tick; `load-midgame` and `load-targets` have a `load` line: the run starts the match from that file "as the
@@ -3242,17 +3280,16 @@ the four have only the three frames of the loading screen with no view (frames 1
 
 #### 4.G.9 Screens the game never opens
 
-These functions have no call path in 3.1c (`data/coverage.csv`, `dead` 1) and are not part of the module: the logo
+The module has no screen for these (nothing in the game opens them): the logo
 selection dialog (`LOGOSEL.GUI`), the display-mode dialog, the end-of-multiplayer screen (`ENDMULTI.GUI`, picture
 `Mission02WinBW`, its `RESULT` label `Victory` or `Failure`, its `OK` button playing `BIGBUTTON`), the stand-alone map
-viewer opener, the copy of the save-name field, the slot-swap and the two alliance tests
-and team-cycle helpers. The room's own `LOGO<i>` click does what they were meant to do (4.G.2.8).
+viewer opener, the copy of the save-name field, the swap of two slots and the team tests and the team cycle that no screen asks for. The room's own `LOGO<i>` click (4.G.2.8) is the logo change the room offers.
 
 ### 4.F The end of a game, and the generic dialogs of the frontend
 
 #### 4.F.0 What this chapter covers, and who specifies the rest
 
-| Group of 3.1c behaviour looked at | Specified by | Here |
+| Group of behaviour looked at | Specified by | Here |
 | --- | --- | --- |
 | The layer stack, `.GUI` files, open modes (dim, no save-under, no background, centred, view-centred, merge, deferred), the full draw and the redraw, the close, the blit of the layers, buttons, sliders, lists, labels, hot spots, text inputs, progress bars, the selection box, the quick keys, the update | the interface spec, section 4.3 (4.3.1 to 4.3.13) | cited; this chapter gives only which file is opened with which mode, which texts and values it sets, and what its handler does |
 | The colour table `C[n]` | the interface spec, section 4.3.2 | cited; the end screens never rebuild it |
@@ -3297,8 +3334,8 @@ no stored run holds one.
 frontend's own screens (4.F.7). They play the sounds named in 4.F.5 to 4.F.7 with `Play`, and `StopStream` once (4.F.6).
 
 **Leaving a match early.** The exit menu's "Yes" (interface spec 4.8.4): with the desktop intent it sends
-`PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent 3.1c leaves the match at once and shows **no** end
-screen: it goes straight to the main menu (frontend state 2, the main menu of chapter 4.A) with its screen blanked (one frame:
+`PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent the match is left at once and **no** end
+screen is shown: the frontend goes straight to the main menu (frontend state 2, the main menu of chapter 4.A) with its screen blanked (one frame:
 `clear screen 0 0 640 480 0`). For a campaign match that leave counts as a lost mission: it sets the mission's status to
 `L` (4.F.7); the result byte it reads is 0. The interface has no call for leaving, so this path needs the call that
 the interface's section 5 says it lacks. Unrecorded; the module does what the call adds.
@@ -3310,14 +3347,14 @@ All of it from the ENDED frame's `PlayerView` (`docs/view.md`, "Players, economy
 | Fact | Where it is | Gap |
 | --- | --- | --- |
 | a player's name | `playerNames[i]`, 32 bytes, zero padded; the module uses the first 30 bytes | none (the interface spec's "kit gap 8" for names is outdated: `playerNames` exists) |
-| `active`, `type` (1 local human, 2 remote human, 3 computer), `color`, `watching`, `kills`, `losses`, `unitsCreated`, `totalMetalProduced`, `totalEnergyProduced`, `metalWasted`, `energyWasted` | `players[i]` | `kills` and `losses` are 16-bit **signed** in 3.1c and unsigned in the view: a value above 32767 reads differently (never in the stored data) |
+| `active`, `type` (1 local human, 2 remote human, 3 computer), `color`, `watching`, `kills`, `losses`, `unitsCreated`, `totalMetalProduced`, `totalEnergyProduced`, `metalWasted`, `energyWasted` | `players[i]` | `kills` and `losses` are read as 16-bit **signed** numbers (the view holds them unsigned): a value above 32767 is negative (never in the stored data) |
 | the match's length | `tick` of the view: the number of ticks run | none |
 | the local player | `controller` | none |
 | `gameType` | the view's `gameType` | none |
-| the result, "won" | `endFlags` mask 0x20 stands for it. 3.1c keeps a separate result byte (1 won, 0 not), which the view does not hold. The two differ only after a spectator chose "continue watching" (the in-game prompt clears the result byte and leaves the flag), a case that ends a match with the result 0 | **gap 1**: the result byte; mask 0x20 is used |
-| the killing and time multipliers of the score | the keys `killmul` and `timemul` of section `GlobalHeader` of the mission's `.ota` file (`maps/<map>.ota`; for game type 1 the campaign's mission file, which area B selected), read through the files service, parsed as a decimal number in double precision and then rounded to a single; absent or empty: 0.0 | **gap 2**: not in the view; read from the file |
+| the result, "won" | `endFlags` mask 0x20 stands for it. The game keeps a separate result byte (1 won, 0 not), which the view does not hold. The two differ only after a spectator chose "continue watching" (the in-game prompt clears the result byte and leaves the flag), a case that ends a match with the result 0 | **gap 1**: the result byte; mask 0x20 is used |
+| the killing and time multipliers of the score | the keys `killmul` and `timemul` of section `GlobalHeader` of the mission's `.ota` file (`maps/<map>.ota`; for game type 1 the campaign's mission file, which chapter 4.B selected), read whole (chapter 4.G, Words, "Reading files"), parsed as a decimal number in double precision and then rounded to a single; absent or empty: 0.0 | **gap 2**: not in the view; read from the file |
 | a player's reject reason (a networked player who was refused or lost) and the lobby fact "this match came from a network game" | not in the view | **gap 3**: the module treats every reject reason as 0 and the lobby fact as what its own match setup says (false for a match the module did not start); 4.F.8 says what is lost |
-| the slot's own index field (3.1c skips a slot whose field is 10) | not in the view | **gap 4**: no slot of the ten has the field 10 in any game; the module never skips |
+| the slot's own index field (a slot whose field is 10 is skipped) | not in the view | **gap 4**: no slot of the ten has the field 10 in any game; the module never skips |
 | the mission file's `nomovie` key (`GlobalHeader`, whole number, absent: 0) and `glamour` key (a file name), `glamoursound` | the mission's `.ota` file | read from the file, as for `killmul` |
 | the campaign's mission index, the campaign mission names, the difficulty, the "mission exists" test | chapter 4.B's state | the module's own state |
 
@@ -3336,30 +3373,30 @@ and its reject reason is 0 (gap 3: always). The row then holds:
 
 | Column | Value |
 | --- | --- |
-| name | the first 30 bytes of `playerNames[i]` (a name with no zero in 30 bytes is read past the row in 3.1c; the stored names are shorter) |
+| name | the first 30 bytes of `playerNames[i]` (a name with no zero in 30 bytes is read past the row; the stored names are shorter) |
 | kills, losses | `kills`, `losses`, as 32-bit whole numbers (sign-extended from 16 bits) |
 | energy produced, metal produced, energy wasted, metal wasted | the four doubles, each converted to a 32-bit whole number by dropping the fraction (toward zero) |
 | score | t + k, where t = the whole part of (the whole part of tick / 60, as an integer division) × `timemul` and k = the whole part of kills × `killmul`; each product is of two singles (a whole number that fits a single, and a single) and is exact before the fraction is dropped. A sum below 0 becomes 0 |
 
-A row is **shown** (3.1c's "active") when the first byte of its name is not 0: a player whose name is empty has the
+A row is **shown** when the first byte of its name is not 0: a player whose name is empty has the
 numbers but no row on screen.
 
 **The maxima**, the **bar totals**: start at kills 10, losses 10, energy produced 100, metal produced 100, energy wasted
 100, metal wasted 100, score 100; each is raised to the largest value of its column over the rows made above (including
 rows not shown). They are the totals the seven bars of 4.F.6 scale against.
 
-**The result** (3.1c's "won"): 1 when `endFlags` has mask 0x20 (gap 1), else 0. For game type 1 the campaign's mission
+**The result** ("won"): 1 when `endFlags` has mask 0x20 (gap 1), else 0. For game type 1 the campaign's mission
 status byte of the current mission is set (4.F.7).
 
 #### 4.F.4 The end-of-game state machine
 
 The module keeps one number, the **end state**, 0 to 8, (the values are the states listed below). It runs on every frame with `view`
 null after a match, from the frame after the ENDED frame. Each frame does the step of the current end state and draws
-what it says; "frame" below is one `Frame` call, and the steps that 3.1c ends with a screen flip are one frame each
-(a flip is a frame line of the list): where one step of 3.1c holds several flips, this chapter lists the frames it makes
+what it says; "frame" below is one `Frame` call, and the steps that end with a screen flip are one frame each
+(a flip is a frame line of the list): where one step holds several flips, this chapter lists the frames it makes
 and the items of each.
 
-**The end clock.** 3.1c reads the host's wall clock in these steps (not the test-mode frame clock): the module uses a clock of its own, T(f) = floor(33 × (f − 1) × 30 / 1000) (integer arithmetic, f the frame number) in game
+**The end clock.** In these steps the module uses a clock of its own (not the test-mode frame clock), T(f) = floor(33 × (f − 1) × 30 / 1000) (integer arithmetic, f the frame number) in game
 ticks of 1/30 s. This is the interface spec's "frame clock" (4.5, "The frame clock") in ticks.
 
 **The cursor line** of every frame of these screens is the interface spec's rule for a menu (4.3.13 step 6): inside the top
@@ -3379,7 +3416,7 @@ where the match's last frame left the pointer.
 | 7 | state 5 or 6, or the frontend (4.F.7) | the bars appear, 4.F.7 |
 | 8 | state 7 | the buttons work |
 
-The cursor overlay in 3.1c is a software cursor drawn by the host; its setting is not in the list.
+The cursor overlay is drawn by the host; its setting is not in the list.
 
 #### 4.F.5 The screen fade (state 3)
 
@@ -3409,20 +3446,20 @@ key `glamour`. (`next`, used from 4.F.7 on, is defined in 4.F.13.)
 
 **The glamour picture.** When game type is 1, `won` is 1 and the mission has a glamour file name: the file is
 `bitmaps/glamour/<glamour>.pcx` (the key `glamour` of the mission's `GlobalHeader`; the `.pcx` is added or replaced); when
-that file is missing, `bitmaps/glamour/Arm01.pcx`. It is read as a picture with its own palette. Otherwise there is no
+that file is missing, `bitmaps/glamour/Arm01.pcx`. It is read whole (chapter 4.G, Words, "Reading files") as a picture with its own palette. Otherwise there is no
 glamour picture. (The mission-file key may carry a language directory first: chapter 4.B's rule for mission files.)
 
 **The pictures `Outcome1` and `Outcome0`.** In every case except the glamour case (below), the module reads `bitmaps/Outcome1.pcx` for
 game type 1 and `bitmaps/Outcome0.pcx` otherwise (the capitalised names) and keeps it, drawing nothing; in the glamour case it does
-not read them. The screens below read the lower-case names `outcome1` and `outcome0`, which is another picture in 3.1c's cache: the
+not read them. The screens below read the lower-case names `outcome1` and `outcome0`, which is another picture of the cache: the
 target name of the screen's background is `bitmaps\outcome1.PCX` or `bitmaps\outcome0.PCX` (F-Q6). The brightness setting of the
 options is held at 1.0 while any end screen shows, and the setting comes back when the screen is left (4.F.7); it changes the palette
 values the module passes in `Palette` by the factor the setting gives (a palette entry is its picture's value times the setting, each
 limited to 255).
 
 Branch **A**, the end of the campaign: game type 1, `won` is 1, **no mission with index + 1 exists** (chapter 4.B's plain existence test,
-which is not the `next` of 4.F.13: `next` is also true after a defeat) and `nomovie` is 0. 3.1c plays the ending
-movie (frontend state 4 for the Arm side, 5 otherwise, when it runs full screen: the first player slot's side is 0 for
+which is not the `next` of 4.F.13: `next` is also true after a defeat) and `nomovie` is 0. The ending
+movie is played (frontend state 4 for the Arm side, 5 otherwise, when it runs full screen: the first player slot's side is 0 for
 Arm) and returns to the main menu; with no full screen it goes to the main menu (frontend state 2) at once. The interface has no
 video (`docs/presentation-interface.md`, section 5): the module takes the main-menu branch (frontend state 2: chapter 4.A)
 and draws no end screen. **Gap.**
@@ -3446,7 +3483,7 @@ to T + 1. While not done, each frame of state 6 does that step and also sets the
 
 When done, each frame of state 6 does, in order:
 
-1. if the glamour sound has not started: it starts (3.1c streams the file named by the mission's `glamoursound` key from the
+1. if the glamour sound has not started: it starts (a stream of the file named by the mission's `glamoursound` key in the
    `camps/briefs` directory, delayed by 60 ticks: the interface has no call that starts a stream, so the module does nothing;
    mark it started);
 2. when the deadline is **below** T: if a key code is taken from the key queue (one per frame; no layer is open, so no update
@@ -3455,7 +3492,7 @@ When done, each frame of state 6 does, in order:
    state becomes 7; and
 3. when T is above the deadline + 150 (5 seconds): the string `Click to continue.` (translated) is drawn centred, five
    times as five `text` items on `screen`, with the display's current FNT font (the frontend's font `comix` in the
-   frontend; after a match it is the font the last in-game draw set, 3.1c's own state): the string's x is (640 − its width) / 2
+   frontend; after a match it is the font the last in-game draw set): the string's x is (640 − its width) / 2
    with the arithmetic shift, y = 480 − 20 = 460; four items with colour C[0] at (x − 1, y), (x + 1, y), (x, y − 1), (x, y + 1)
    and then one with C[15] at (x, y); each `text screen x0 y0 x1 y1 <font> <fore> <back> -1 x y Click%20to%20continue.`
    (back colour is the colour the font had; the key colour −1 is spelled as the display log spells it). The module draws it
@@ -3498,7 +3535,7 @@ copies it, and it stays drawn in the picture's own pixels for every later draw o
   difficulty (0 `Easy`, 1 `Medium`, 2 `Hard`) and the changed flag is set;
 - `next` false: the gadget `MainMenu` is the current gadget;
 - when the match came from a network game (gap 3), the text of `MainMenu` becomes `OK`;
-- the layer's keyboard mode is on; key commands are as the screen before left them (3.1c leaves them off after a battle and on
+- the layer's keyboard mode is on; key commands are as the screen before left them (off after a battle and on
   after the frontend; see "Key commands" below).
 
 The module's mission list text: for each of the campaign's missions i (0 to count − 1, at most 25; chapter 4.B gives the name,
@@ -3569,7 +3606,7 @@ frame: `ActivateAllStatBars`, then the current column's). The sounds are asked f
 on the layer's target (so a bar draws on every frame it is active and not yet at its target, at least on the frames
 that step). A bar whose target is 0 is already complete, so it is never drawn by this path (F-Q7).
 
-**State 8**: each pass of 3.1c holds two frames, so the module draws two frames for each step:
+**State 8**: the module draws two frames for each step:
 
 - frame 1: the layer is updated (the changed flag set by key commands, 4.3.10, makes the whole layer redraw: every active gadget
   as 4.3.5 says, the selection box on the current gadget), **no** layer blit; the frame ends;
@@ -3588,7 +3625,7 @@ which something else makes the layer dirty (F-Q7). Unrecorded.
 | --- | --- | --- |
 | `LoadGame` | `BigButton` | opens the load screen of chapter 4.G; the selection is cleared (the layer stays) |
 | `SaveGame` | `BigButton` | opens the save screen; the selection is cleared |
-| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next sub-state is 10; the cursor mode is 20 (hourglass). Then the list's selected row is taken as a mission index: when area B's selection of that mission succeeds: the frontend goes to its main menu state as a base (state 2, sub-state 0, the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the game type becomes 1 (campaign), the result becomes 0 and the "match over" flag clears, and the frontend enters its state 13 (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 and next sub-state 10 stay) |
+| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next sub-state is 10; the cursor mode is 20 (hourglass). Then the list's selected row is taken as a mission index: when chapter 4.B's selection of that mission succeeds: the frontend goes to its main menu state as a base (state 2, sub-state 0, the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the game type becomes 1 (campaign), the result becomes 0 and the "match over" flag clears, and the frontend enters its state 13 (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 and next sub-state 10 stay) |
 | `MainMenu` | `BigButton` | the frontend goes to its state 2 (the main menu, chapter 4.A) with screen mode 1; cursor overlay on; the cursor mode 20; the layer closes |
 | `Difficulty` | `SKirmish` | the difficulty becomes (difficulty + 1) mod 3 (0 `Easy`, 1 `Medium`, 2 `Hard`) in the module's state and in the saved options; the selection is cleared |
 | any other (a bar, the hot spots) | none | the selection is cleared |
@@ -3664,7 +3701,7 @@ and nothing else: the handler does nothing. A box with `shown` 0 has no control:
 
 **The frame's input while a message box is open.** The kit updates only the top layer (4.3.13): the gadgets of the layers below
 get no mouse and no key, the keys are taken from the queue by the box (its keyboard mode is on), and quick keys of the layer
-below are off. A button press with its release **outside** the box's rectangle is not taken: in 3.1c the event stays at the head of the
+below are off. A button press with its release **outside** the box's rectangle is not taken: the event stays at the head of the
 mouse queue and every later event (moves too) waits behind it, so the box no longer sees the mouse until some other reader empties the queue
 (the frontend's main-menu start does; nothing else in a menu does). **Quirk F-Q5.** A frame with a view: the box is a layer
 like the interface spec's dialogs (4.3.5: a layer over the battle view is blitted every frame).
@@ -3704,7 +3741,7 @@ byte is a space, a line feed or a hyphen (`-`):
 - when **M is at most m** the line wraps: going back from the end of the output, the module deletes bytes until the last space or
   hyphen **of the output** is reached; that byte is replaced by a carriage return and a line feed (the space or hyphen is lost),
   the input position is put just after the deleted break byte (the words after it are read again), and the new line starts after
-  the line feed. A line with no space or hyphen in it is not defined in 3.1c (it reads before the text); the module wraps no such line.
+  the line feed. A line with no space or hyphen in it is not defined; the module wraps no such line.
 
 When the byte after the one just appended is a line feed, the next line starts after that line feed. The input ends at its
 first zero byte or at the byte 255. The output is the string made; it is longer than the input by at most one byte for each wrap. The line feeds stay in the output, and
@@ -3756,8 +3793,7 @@ or a multiplayer match never has `next` (it shows `outcome0` and the single `Mai
 - **Sparks.** Arithmetic of 4.A.4.1: x and y signed 16 bits; dx and dy signed 8 bits (only -3, 0, 3 occur); life and fuel unsigned 8 bits, `life := life - 1` and `life := (draw + 1) mod 256` wrap in 8 bits; `draw mod 640` and `draw mod 220` of a non-negative value; `D[pos] AND 15` and `0xaa` are palette indices of the backdrop's palette.
 - **Menu clock.** M(F) = floor(33 F 30 / 1000), F the number of frames ended; the animation steps by the difference of M between updates.
 - **Text.** Width of a string = sum of the glyph frames' widths of the font's first entry (`anims/hattfont12.gaf` or `hattfont11.gaf`), a glyph's y offset = its file offset - height of frame 73; label x = 320 - trunc(width in `hattfont12` / 2).
-- **Pixels items.** The cursor's: 4.A.2.2; hashes are HB of the box's bytes, row by row. The decodes': 4.A.5.1.
-- **Tables.** `palettes/PALETTE.LHT` and `palettes/PALETTE.SHD` are read as 32 rows of 256 bytes; `outline_lit` row r = `LHT[256 r + pixel]`; `fade 30` = `LHT[256 29 + pixel]`.
+- **Pixels items.** The decodes': 4.A.5.1; hashes are HB of the picture's bytes, row by row.
 - **Palette bytes.** 4.A.1.5.
 
 ### B The single player menu, the campaign screens and the mission briefing
@@ -3903,16 +3939,14 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
 ### A The frame, the main menu and the loading screen
 
 - **A-Q1. The sparks are invisible in every display list.** They change the layer's pixels, never an item; only the `View` count of tick 1 shows them (942 draws before the match's first tick) and the later draws depend on it. The module has to make exactly the draws of 4.A.4.1.
-- **A-Q2. The cursor's pixels item is the screen without the cursor.** The picture is the previous frame's screen under the previous cursor's box, not the screen with the cursor drawn on it, and it is made even when nothing changed. It is also made for every frame after the match starts in a menus session (A-Q7).
-- **A-Q3. A frame ends where 3.1c presents its picture, which is not where an update ends.** The copy of the layers is at the start of the next frame (4.A.1.1); the main menu's opening takes two blanks; the click on `SINGLE` and the opening of `SINGLE.GUI` share frame 23.
+- **A-Q2. The cursor restore item is the host's.** The host supplies it as the first item of every frame from 4 on of a menus session (frame 274: after the minimap item); no module draws it, and the `fc` of those frames includes it (4.A.2.2).
+- **A-Q3. A frame does not end where an update ends.** The copy of the layers is at the start of the next frame (4.A.1.1); the main menu's opening takes two blanks; the click on `SINGLE` and the opening of `SINGLE.GUI` share frame 23.
 - **A-Q4. Frame 2 draws with an all-zero palette and colour table** (line colour 0), and the label is added after redraw 1 (so frame 3 has two redraws, the second with the label).
-- **A-Q5. The main menu redraws every frame.** The selection box of the key commands sets the changed flag at every redraw, so the layer is redrawn at every update and the idle frame always has the 40 items.
-- **A-Q6. The ARMMAIN2.GUI background sprite of frame 274** exists only when the match was started from the menus (the changed flag is still set from the last menu redraw).
-- **A-Q7. The cursor's pixels item continues in every later frame** of a menus session: frame 277 repeats frame 276's (box 544 436 557 455, `@screen:13x19:895af61673615afe`) and frames 278 to 574 have `pixels screen 550 445 560 465 @screen:10x20:a343fcf1d9ba249c`. In a frame with a view the scope rule of `docs/presentation-recordings.md` puts it in `interface` (its box is not inside 128 32 640 448), so it is judged there. This spec states the item for the frames with no view, for frame 276 (box 544 436 557 455, the screen after frame 275, which the model of 4.A.2.3 gives) and for frame 277, and gives the stored values of the frames 278 to 574 above (they hold one picture, the same in every frame);
-it does not state the rule that makes the picture of a frame with a view (the pixels of `screen` under the cursor's box after the previous frame's items, with the cursor box of the previous cursor line, which needs the battle's composite on `screen`). **That is a gap of the kit's specs:** the interface spec and the battle spec do not state this item, so no spec owns it for the frames 276 to 574 of a menus session.
-- **A-Q8. The module treats the match as started whatever `StartMatch` returns** (4.A.6.1, 4.C.7).
-- **A-Q9. `fade 30` reads light row 29** (the 18 stored hashes of frames 174 to 191 pin 29; the log's `fade` and the kit's "faded by +30" say 30; the rows of the other levels are not pinned).
-- **A-Q10. The label `DebugString`'s width is that of the large font and its glyphs are of the small font**, and it is a plain `sprite` although its `colorf` is 15.
+- **A-Q5. The main menu redraws at every update**, so the idle frame always has the 40 items.
+- **A-Q6. The ARMMAIN2.GUI background sprite of frame 274** exists only when the match was started from the menus (the changed flag is set in that frame).
+- **A-Q7. The cursor restore item exists only in a menus session** (frames 4 to 574 of `frontend-skirmish`, frames with a view included; the display lists of the scenarios that start in a match have none). In a frame with a view it is judged in `interface` (`docs/presentation-recordings.md`); it is the host's, so no module state or rule produces it (4.A.2.2).
+- **A-Q8. The module proceeds with the loading frames after the Start click and does not examine the result of `StartMatch`** (4.A.6.1, 4.C.7).
+- **A-Q9. The label `DebugString`'s width is that of the large font and its glyphs are of the small font**, and it is a plain `sprite` although its `colorf` is 15.
 
 ### B The single player menu, the campaign screens and the mission briefing
 
@@ -3929,7 +3963,7 @@ it does not state the rule that makes the picture of a frame with a view (the pi
 
 ### C The skirmish screen, the map selector and the match setup
 
-- **C-Q1. No `pixels` item for the two backing pictures.** The stored list holds no `pixels` item for `bitmaps\Skirmsetup4x.PCX` and `bitmaps\DSELECTMAP2.PCX`, though the main menu's and the single menu's backdrops
+- **C-Q1. No `pixels` item for the two backing pictures.** The recorded list holds no `pixels` item for `bitmaps\Skirmsetup4x.PCX` and `bitmaps\DSELECTMAP2.PCX`, though the main menu's and the single menu's backdrops
   have one. A module makes the targets but never calls `Pixels` for them, in these screens.
 - **C-Q2. The last row and column of the 125 by 125 picture stay 0.** (4.C.6.)
 - **C-Q3. A human slot is `PRESENTATION_CONTROLLER_HUMAN` (2) and a computer slot `PRESENTATION_CONTROLLER_AI` (1) in the `PresentationMatch`**, so a slot's kind passes to the record with 2 for the human and 1 for the computer, not the other way.
@@ -4016,9 +4050,9 @@ it does not state the rule that makes the picture of a frame with a view (the pi
 
 ### F The end of a game, and the generic dialogs of the frontend
 
-- **F-Q1** 3.1c times the fades, the deadlines and the bars' steps with the host's wall clock: the module uses the end clock T (4.F.4).
+- **F-Q1** The fades, the deadlines and the bars' steps are timed by the end clock T (4.F.4), not by a wall clock.
   No stored run reaches it.
-- **F-Q2** 3.1c's "copy of the last game frame" in a multiplayer match is made by drawing the screen at (640, 480) in a surface of that
+- **F-Q2** The "copy of the last game frame" in a multiplayer match is made by drawing the screen at (640, 480) in a surface of that
   size, which is off the surface: the copy is empty, and the draw back onto the screen is at (640, 480) too, off the screen. Neither makes an item.
 - **F-Q3** The word wrap replaces the break byte by a carriage return and a line feed (a hyphen is lost), leaves the carriage return
   at the line's end, and the message box's cut by line feed drops empty lines: a text with two line feeds in a row shows no blank line.
@@ -4041,7 +4075,7 @@ Every example is a frame of `frontend-skirmish` (or of the loading frames), reco
 
 ### A The frame, the main menu and the loading screen
 
-All recomputed from this spec's rules: frames 2, 3, 4, 10, 20, 22 and the main-menu part of 23; the sparks of 4.A.4.1 on the real backdrop with `viewSeed` 3122; the screen rebuilt from the list's items for the 273 cursor pixels items.
+All recomputed from this spec's rules: frames 2, 3, 4, 10, 20, 22 and the main-menu part of 23; the sparks of 4.A.4.1 on the real backdrop with `viewSeed` 3122. Counts are `fc` unless said (4.A.1.3).
 
 **7.A.1 Palettes (frames 1, 3, 273).** HB of 1024 zero bytes is `8421ae126c7ced25` (frames 1, 2); HB of the `FrontendX.PCX` palette (768 bytes widened to 4) is `dfd25ad73b99a38e` (frames 3 to 272); HB of `palettes/PALETTE.PAL` is `28d82e7e3b99a38e` (frames 273 to 276).
 
@@ -4055,21 +4089,20 @@ the underline is from 166 to 166 + 8 - 1 = 173 at row 395 + 14 - 1 = 408: `line 
 **7.A.4 The label.** W("v3.1") in `hattfont12` = 8 + 7 + 5 + 6 = 26, x = 320 - 13 = 307; glyph origins 307, 313, 319, 322 (widths 6, 6, 3 of `hattfont11`) at y 300: `sprite MAINMENU.GUI 307 303 313 311 anims/hattfont11.gaf:Haettenschweiler%20(120):118:0,-3 307 300` and three more; `:46:-1,-8` gives the area `320 308 323 311` for origin 319.
 
 **7.A.5 Frame 22 (press).** The idle frame's 42 items, then `sprite MAINMENU.GUI 139 393 235 413 anims/commongui.gaf:BUTTONS0:13:0,0 139 393`, the glyph `S` at the text origin 166 + t, 395 + f = 167 396: `sprite MAINMENU.GUI 167 397 175 409 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 167 396`,
-`line MAINMENU.GUI 167 409 175 410 167 409 174 409 0` (row 396 + 13, colour C[0] = 0) and the five glyphs `I N G L E` at 175, 180, 188, 196, 202; 50 items in all. Pixels item: `pixels screen 188 402 198 422 @screen:10x20:e5d105c45cb7cf2f` (the box of frame 21's cursor line: 188 - 0, 402 - 0, 10 by 20; the picture is the screen after frame 21: the released `SINGLE` button's lower edge, its glyph pixels and the `outline_lit` rows 31 to 6 below it).
+`line MAINMENU.GUI 167 409 175 410 167 409 174 409 0` (row 396 + 13, colour C[0] = 0) and the five glyphs `I N G L E` at 175, 180, 188, 196, 202; 50 items in all (`fc`; the module's 49, the host's cursor restore item being the first).
 
-**7.A.6 The cursor item of frame 4.** Frame 3's cursor line is `cursornormal 320 240`; box 320 240 330 260; the picture is the backdrop `FrontendX`'s 10 by 20 pixels at (320, 240), row 0 = `40405140ff575c5b5b5b`, HB `0729f2e0879dc40d`: `pixels screen 320 240 330 260 @screen:10x20:0729f2e0879dc40d`.
-After frame 23 the hourglass: frame 24's item is `pixels screen 182 393 195 412 @screen:13x19:26de9286e55e50cf` (188 - 6, 402 - 9, 13 by 19; the screen is black after frame 23's blank: HB of 247 zero bytes).
+**7.A.6 The first items of frame 4.** Frame 4 holds the host's cursor restore item, then the module's `blit screen 0 0 640 480 MAINMENU.GUI 0 0` and the 40 items of the redraw: `fc` 42, the module's 41. Frame 24 (`fc` 129) holds the host's item, then the module's 128.
 
 **7.A.7 Sparks, the first call (frame 3), `viewSeed` 3122.** The first draws are 10233, 9812, 22045, 23846, 12, 15815, 26109, 2837. Spark 0 is inactive: x = 10233 mod 640 = 633, y = 9812 mod 220 = 132, pos = 633 + 640 x 132 = 85113; the backdrop pixel there has low nibble 15 (> 12), so it activates:
 life = (22045 + 1) mod 256 = 30 (even), fuel = (23846 AND 31) + 1 = 7, dx = -3 (x is odd), dy = 0. The same call's sparks 1 to 3 activate too (x 12, 211, 120 and y 195, 125, 143); frame 3's step makes 338 draws (100 sparks x 2, 69 activations x 2). The total after frame 23 is 942.
 
-**7.A.8 Loading frames.** Frame 274's lines: `pixels RADAR%20MAPPED 93 0 116 16 @RADAR%20MAPPED:23x16:54f54a2f4c6094f8`, `pixels screen 544 436 557 455 @screen:13x19:26de9286e55e50cf`, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 @bitmaps\loadgame2bg.PCX:640x480:9503c8e587528606`, `pixels RADAR%20PICTURE 0 0 126 71 ...b81ae3a62bbdff8a`, `pixels RADAR%20FINAL 93 0 116 16 ...997b073e96a51748`,
-`pixels ARMMAIN2.GUI 0 0 128 352 @ARMMAIN2.GUI:128x352:471347fa79a62c47`, `sprite ARMMAIN2.GUI 0 0 128 352 anims/commongui.gaf:ARMPAN2:0 0 0`, `clear screen 0 0 640 480 0` (8 items; the RADAR items are interface spec 4.6's for the map Coast To Coast, 23 by 16 and 126 by 71).
-Frame 275: `pixels screen 544 436 557 455 @screen:13x19:26de9286e55e50cf`, `clear screen 0 0 640 480 0`, `sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 448 640 480 anims/armint.gaf:PANELBOT:0 129 415`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0` (5 items).
+**7.A.8 Loading frames.** Frame 274's items of the module: `pixels RADAR%20MAPPED 93 0 116 16 @RADAR%20MAPPED:23x16:54f54a2f4c6094f8`, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 @bitmaps\loadgame2bg.PCX:640x480:9503c8e587528606`, `pixels RADAR%20PICTURE 0 0 126 71 ...b81ae3a62bbdff8a`, `pixels RADAR%20FINAL 93 0 116 16 ...997b073e96a51748`,
+`pixels ARMMAIN2.GUI 0 0 128 352 @ARMMAIN2.GUI:128x352:471347fa79a62c47`, `sprite ARMMAIN2.GUI 0 0 128 352 anims/commongui.gaf:ARMPAN2:0 0 0`, `clear screen 0 0 640 480 0` (7 items; `fc` 8 with the host's cursor restore item, which comes second; the RADAR items are interface spec 4.6's for the map Coast To Coast, 23 by 16 and 126 by 71).
+Frame 275: `clear screen 0 0 640 480 0`, `sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 448 640 480 anims/armint.gaf:PANELBOT:0 129 415`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0` (4 items; `fc` 5 with the host's item, which comes first).
 
 ### B The single player menu, the campaign screens and the mission briefing
 
-All lines are from the stored display log of `frontend-skirmish`. Each list is recomputed from this spec's rules (from `guis/single.gui`, `anims/hattfont12.gaf`, `anims/commongui.gaf`, `bitmaps/singlebg.pcx`) and equals the stored list: frames 23, 24, 25 (frames 26 to 70 equal frame 25), 72 and 73.
+All lines are lines of the display list of the reference run of `frontend-skirmish` (not in the kit; the kit holds its digests). Each list is recomputed from this spec's rules (from `guis/single.gui`, `anims/hattfont12.gaf`, `anims/commongui.gaf`, `bitmaps/singlebg.pcx`) and equals the stored list: frames 23, 24, 25 (frames 26 to 70 equal frame 25), 72 and 73.
 
 **B-E1: the New Campaign button, frames 25 to 71 (rule 4.B.2.3, `NewCamp`).** x = 447, y = 136, frame base 8 (the 120 by 20 frame); W("New Campaign") = 92; x_t = floor((119 - 92) / 2) + 447 + 1 = 13 + 448 = 461; y_t = floor((155 - 14 - 136) / 2) + 136 = 2 + 136 = 138. The items:
 
@@ -4089,9 +4122,9 @@ sprite SINGLE.GUI 469 141 476 151 anims/hattfont12.gaf:Haettenschweiler%20(120):
 and `sprite SINGLE.GUI 576 416 640 480 ...BackTile:8:0,0 576 416` (the row at y 416 is the one drawn at h - th = 480 - 64), the five buttons, six `outline_lit SINGLE.GUI 0 0 640 480 -k -k (639+k) (479+k) r`
 (`-1 -1 640 480 31` ... `-6 -6 645 485 6`), `clear screen 0 0 640 480 0` and `cursor anims/cursors.gaf:cursorhourglass 188 402`. 145 items from the first `blit` to the `clear`, then the cursor line.
 
-**B-E4: the picture, frame 24:** `pixels bitmaps\singlebg.PCX 0 0 640 480 @bitmaps\singlebg.PCX:640x480:eb879bc57f8f1697` (`HB` of the 307,200 decoded palette indices is `eb879bc57f8f1697`); the frame holds 129 items (`n` 129 in the framemap): the cursor's `pixels` item, the picture's `pixels` item, the redraw (63 items), `blit screen 0 0 640 480 SINGLE.GUI 0 0` and the redraw again (63 items); it ends with `cursor anims/cursors.gaf:cursornormal 188 402`.
+**B-E4: the picture, frame 24:** `pixels bitmaps\singlebg.PCX 0 0 640 480 @bitmaps\singlebg.PCX:640x480:eb879bc57f8f1697` (`HB` of the 307,200 decoded palette indices is `eb879bc57f8f1697`); the frame holds `fc` 129 items (counted without the `picture` and cursor lines; the module's 128): the host's cursor restore item, the picture's `pixels` item, the redraw (63 items), `blit screen 0 0 640 480 SINGLE.GUI 0 0` and the redraw again (63 items); it ends with `cursor anims/cursors.gaf:cursornormal 188 402`.
 
-**B-E5: the click on SKIRMISH, frames 72 and 73.** The pressed button at x_t = 478 + 1, y_t = 180 + 1 (4.3.7): `sprite SINGLE.GUI 447 178 567 198 anims/commongui.gaf:BUTTONS0:9:0,0 447 178`, `line SINGLE.GUI 479 194 487 195 479 194 486 194 0`. Frame 72 holds 75 items: the 65 of a steady frame and the 10 of the pressed button (the sprite, 8 glyphs, the underline). Frame 73 holds 77 items and ends with `sprite SINGLE.GUI 447 178 567 198 anims/commongui.gaf:BUTTONS0:8:0,0 447 178`, its glyphs, `line SINGLE.GUI 478 193 486 194 478 193 485 193 2`,
+**B-E5: the click on SKIRMISH, frames 72 and 73.** The pressed button at x_t = 478 + 1, y_t = 180 + 1 (4.3.7): `sprite SINGLE.GUI 447 178 567 198 anims/commongui.gaf:BUTTONS0:9:0,0 447 178`, `line SINGLE.GUI 479 194 487 195 479 194 486 194 0`. Frame 72 holds `fc` 75 items: the 65 of a steady frame and the 10 of the pressed button (the sprite, 8 glyphs, the underline). Frame 73 holds `fc` 77 items and ends with `sprite SINGLE.GUI 447 178 567 198 anims/commongui.gaf:BUTTONS0:8:0,0 447 178`, its glyphs, `line SINGLE.GUI 478 193 486 194 478 193 485 193 2`,
 `blit screen 0 0 640 480 SAVE%20UNDER 0 0`, `clear screen 0 0 640 480 0` and `cursor anims/cursors.gaf:cursorhourglass 506 187`; the sound log line `0 play SKIRMISH -585 - - -` belongs to frame 73.
 
 ### C The skirmish screen, the map selector and the match setup
@@ -4161,20 +4194,18 @@ None: no stored scenario shows these screens (section 7, Unrecorded).
 - **The three opening dialogs** (Windows CD player, DirectX, sound driver), and the check of the game's version: it reads `gamedata/version.tdf`, record `Version`, field `GPFVersion`, once per process at the first opening of the main menu. It draws nothing in the recording (version `v3.0`, case-insensitive, or no file). When the file loads and the field is missing or is not `v3.0`, a `MSGBOX.GUI` of wrap width 480 opens with a warning that begins `Warning!  Your copy of Revision.GPF is the wrong version for this executable.` (Unrecorded).
 - **The other branches of the main-menu opening**: a lobby launch opens a different state, and a flag sends the opening to another state. The module never takes them.
 - **Re-opening the main menu** (4.A.3.6) with a palette and colour table that are not the first's, and the `pixels` item's absence for a cached backdrop.
-- **The hourglass beyond its first frame** and the cursor when the pointer is outside a layer smaller than the screen (4.A.2.1), and the box sizes of the hourglass frames 5 to 7 (23 by 22, 19 by 13, 23 by 22; offsets 10 11, 9 5, 11 10).
-- **Items under the cursor that the stored boxes do not meet**: `quad`, `sprite_*` kinds other than `sprite`, layered sprites, other `fade` levels, `gray` (4.A.2.3).
+- **The hourglass beyond its first frame** and the cursor when the pointer is outside a layer smaller than the screen (4.A.2.1).
 - **The loading screen with progress** and a `StartMatch` the host refuses (4.C.7, "The result of `StartMatch`").
 - **`PRESENTATION_MATCH_ENDED`** (4.A.7): the frames after it, the end-of-game screens and the return to the menus.
-- **The cursor's pixels items in the frames with a view** (A-Q7): the picture needs the whole battle composite under the cursor (the stored one is constant from frame 278 on). This spec states the values of frames 276 to 574 of `frontend-skirmish` and no rule for them; neither the interface spec nor the battle spec states the item (a gap of the kit's specs).
 - **Music and narration.** The only music request of this chapter is the looping table sound `BGM` (`Loop`, frame 3, 4.A.3.1). The sound calls (`interfaces/presentation.h`, `SoundCalls`) are `Play`, `Loop`, `PlayFile`, `Wav`, `WavLoop`, `WavFile`, `StopAll` and `StopStream`, and the sound spec (`specs/presentation-sound.md`, 4.9) gives the module
-  no call that starts or changes a music track or a narration stream: `StopStream` stops one, `PlayFile` asks for a sound file from disk (the sound spec uses it for unit speech and for the options screen's test), and neither is a stream start of 3.1c. The module can therefore ask for the menus' `BGM` loop and for stops, and cannot ask for another track of music or for a narration; no frontend screen of this chapter plays one in the stored run.
-- **The two draws of tick 2**: `frontend-skirmish` has `2 view 945`: two draws more than `duel-coast-to-coast`'s tick 2; nothing in the frontend or its loading draws; it is the battle's or the sound's (a speech line's draw, 4.D.2.1) and is not explained by this chapter.
+  no call that starts or changes a music track or a narration stream: `StopStream` stops one, `PlayFile` asks for a sound file from disk (the sound spec uses it for unit speech and for the options screen's test), and neither starts a stream. The module can therefore ask for the menus' `BGM` loop and for stops, and cannot ask for another track of music or for a narration; no frontend screen of this chapter plays one in the stored run.
+- **The two draws of tick 2**: `frontend-skirmish` has `2 view 945` where `duel-coast-to-coast` has no `view` line at tick 2 (its count stays 1). No chapter explains the two draws: the frontend and its loading make none after tick 1's 943 (the main menu is closed), and `frontend-skirmish` has no sound line at tick 2 (the sound spec's speech draw is not it).
 - **Sparks and a message box above the main menu**, and a spark that reaches a button or the label (none does in the stored run).
 - **The text of a translated game**: all texts here are the English strings.
 
 ### B The single player menu, the campaign screens and the mission briefing
 
-Rules of 3.1c that no stored scenario reaches (the scenario that would show each is a `frontend 1` scenario that clicks the named controls):
+Rules that no stored scenario reaches (the scenario that would show each is a `frontend 1` scenario that clicks the named controls):
 
 - **U-B1** the new game screen (4.B.5): its draws and the order of its items, both variants (a scenario: `NEW CAMPAIGN`, then each control); the sounds of 4.B.5.5 and 4.B.5.6; the lists' contents with the stock `camps` data; the start branch's failure.
 - **U-B2** the any-mission toggle (4.B.2.6; a scenario typing `DRDEATH` on the single player menu) and the active `AnyMsn` button's pictures.
@@ -4195,11 +4226,12 @@ Rules of the screen that no stored scenario reaches, each with the scenario that
 - `PrevMenu`, Enter and Escape on both layers, the list's keys, mouse-wheel-like scrolling, a drag of the slider, a click on a slider end button (`frontend-skirmish-keys`).
 - The cheat text (`frontend-skirmish-cheat`: keys `*`, `I`, `V`, ...).
 - The refusals: no computer, no human, too many players for the map, all in one team, a map the files lack; the message boxes' drawing (the shared dialog, chapter 4.F).
-- A start the host would refuse (4.C.7, "The result of `StartMatch`"); a match started with more than 4 slots, random start positions, teams (the `player<N>.team` keys), a human other than slot 0.
+- A refusal of `StartMatch` in a live host (4.C.7, "The result of `StartMatch`"); a match started with more than 4 slots, random start positions, teams (the `player<N>.team` keys), a human other than slot 0.
 - A map whose TNT has no minimap; a minimap not 252 by 252; maps whose OTA lacks a `GlobalHeader`; maps with several schemas; the translation table.
 - The "no skirmish maps" box.
 - `TEAMICONSx` frame 0's names with offsets 0,0 (C-Q5).
 - What the module does for the unsorted list when files change between uses.
+- The record that `FindFirst` and `FindNext` fill (4.C.5, "The map list"): the kit's `interfaces/files.h` types it `void*` and `docs/files-gate.md` gives only `[name, attributes, size]`; the layout of 4.C.5 (name at offset 20) is the layout the module needs, a gap of the kit.
 - The order of the items of the frames in which a message box opens, the exact extra items of a refused `Start`, and the pixels of the `Skirmsetup4x.PCX` picture are not stated (not in the list).
 
 ### D The options screens, the settings and the help, briefing and game settings dialogs
@@ -4211,7 +4243,7 @@ the kit chooses on each file, every sound name and every value of 4.D.6.
 Things not specified:
 
 - **What the module obtains the layer's pixels from** for `FLIPSURFACE` at the panel's opening (frontend and match): the interface spec 4.8.3 says "given that layer's pixels"; the module derives them from its own drawing.
-- **Whether `MUSIC` is grayed** on the stored host: grayed (a choice of this spec, 4.D.3 step 7). The music page is documented, not required.
+- **Whether `MUSIC` is grayed** on the stored host: grayed (4.D.3 step 7). The music page is documented, not required.
 - **The display size list** on a host with a screen of 1280 by 1024 or larger (4.D.5), and fullscreen hosts, whose list comes from the display driver.
 - **Restart, the exit to the main menu and the spoken briefing**: no interface call (4.D.8, 4.D.10).
 - **The briefing text and its paging, colour markup and blink words**: the mission briefing screen's rules (chapter 4.B); this chapter gives only the dialog.
@@ -4232,10 +4264,9 @@ host would have to record them).
   game was started from a lobby, nor the command line's `-n` provider (1 to 4) and its direct TCP/IP address, nor `-h` (host a
   game with a name). Without them the module behaves as if no switch was given, no service exists and no lobby started it.
 - **G2. The list of games and the refresh.** No slot lists games (up to 20 entries with the fields of "The game list rows"), asks
-  for a refresh, aborts it with Esc, or gives its failure. The module cannot block a frame for a refresh as 3.1c does; the host would
-  have to run it between frames and give the result in a later frame.
+  for a refresh, aborts it with Esc, or gives its failure. The module does not block a frame for a refresh.
 - **G3. The settings.** No slot reads or writes the settings (`Nickname`, `Game Name`, `Password`, `TCPADDR`, `SERBAUD`, `SERPORT`,
-  `MODEMNUMBERS`). With none, every key reads as absent and a write is lost.
+  `MODEMNUMBERS`). The interface gives no settings call; the module therefore reads every key as absent and keeps a written value in its memory for the session.
 - **G4. The modem names.** No slot gives the names of the host's modems, or says the modem service cannot be opened.
 - **G5. The user's names.** The lobby player name of an online configuration, and the host's user name.
 - **G6. The local player's join state.** Its password, its watching flag and its reject reason (the join attempt's result).
@@ -4282,7 +4313,7 @@ Not settled by the stored data:
 - **The glamour sound and the ending movie**: the interface has no call to stream a sound or play a video.
 - **The mission status's other writers** (chapter 4.G), the mission names, the mission list's selection: chapter 4.B.
 - **The opening's frames**: the split of the end mission screen's opening into frames a to d, and the `clear` item at the end of frame c, are not shown by any recording.
-- **The 3.1c wall clock**: the module's end clock is T (4.F.4, F-Q1); only the order of the items, not their frame, is 3.1c's.
+- **The wall clock**: the module's end clock is T (4.F.4, F-Q1); only the order of the items, not their frame, is fixed.
 
 ### Where each chapter starts in the stored list, and what the chapters need of each other
 
@@ -4298,13 +4329,13 @@ Not settled by the stored data:
 
 **This chapter provides:**
 
-- the **cursor's pixels item** and the screen model (4.A.2) to every frontend screen: **every frontend frame from frame 4 on starts with it**, whatever screen it shows (every chapter must apply its items to the screen model);
+- the **host's cursor restore item** (4.A.2.2): **every frontend frame from frame 4 on starts with it**, whatever screen it shows; no chapter draws it, and every `fc` count of every chapter includes it;
 - the **frame line's palette** rule (4.A.1.5), the **cursor line** rule (4.A.2.1) and the frame cut rule (4.A.1.1);
 - the **picture cache** and the **backdrop** (4.A.5) for the screens that load `singlebg` and others;
 - the **loading frames** (4.A.6), the match start and the end of a match (4.A.7);
 - the 942 draws of the sparks before the match.
 
-**Where each screen starts in the stored `frontend-skirmish` list** (frame numbers of the list; the clicks are the left presses and releases of `reference/scenarios/frontend-skirmish.txt`, `input 0.N` being delivered to frame N + 1):
+**Where each screen starts in the display list of the reference run of `frontend-skirmish`** (not in the kit; frame numbers of that list; the clicks are the left presses and releases of `reference/scenarios/frontend-skirmish.txt`, `input 0.N` being delivered to frame N + 1):
 
 | Screen | Opening draws in frame | First idle frame | Last frame holding its items | The click that follows it |
 | --- | --- | --- | --- | --- |
@@ -4323,7 +4354,7 @@ The cursor is the hourglass in frames 23, 73 and 273 to 276 only.
 
 **Needs from other chapters:**
 
-- **4.A (the main menu and the frontend's frame):** the SINGLE button's rule (frame 23: its sound `BIGBUTTON`, the hourglass, the close of the main menu layer `blit screen 0 0 640 480 SAVE%20UNDER 0 0`) and the opening of the single player menu in that frame; the cursor's own `pixels` item at the start of every menu frame (4.B.2.2); the rule for the frontend's backing picture of a layer (4.B.2.2 item 1, 4.B.6.2); the palette and colour table at the frontend's start;
+- **4.A (the main menu and the frontend's frame):** the SINGLE button's rule (frame 23: its sound `BIGBUTTON`, the hourglass, the close of the main menu layer `blit screen 0 0 640 480 SAVE%20UNDER 0 0`) and the opening of the single player menu in that frame; the host's cursor restore item at the start of every menu frame (4.B.2.2, 4.A.2.2); the rule for the frontend's backing picture of a layer (4.B.2.2 item 1, 4.B.6.2); the palette and colour table at the frontend's start;
   the loading screen's frames after `StartMatch`; the main menu's opener, which the single player menu's PREVIOUS MENU returns to; the view stream's draws of the main menu's sparks (the stream is one: 4.D.2.1, "the main menu's stars, the briefing's wind").
 - **4.C (the skirmish menu):** the opener of the skirmish menu, which blanks the screen (`clear screen`, which ends frame 73) and draws frame 74; the skirmish menu's entry reading the saved side and difficulty (4.B.3).
 - **The widget kit (the interface spec, 4.3):** the button, list, slider and label rules; the selection box; the kit's close of a layer; the hot spot callbacks run at each update; the key record and the layer's text rule.
@@ -4342,7 +4373,7 @@ The cursor is the hourglass in frames 23, 73 and 273 to 276 only.
 - The frontend frame (chapter 4.A): the order within a frame (cursor, layers' blit, update), the cursor modes (`cursornormal`, `cursorhourglass` set by the opening and the controls), the screen blanking (a `clear screen` item that ends a frame), the picture cache, the loading screen (frames 274 and 275), the frontend states entered and left (the single menu's `Skirmish` click calls the entry, `PrevMenu` returns to it).
 - The shared message box (chapter 4.F, generic dialogs): the six boxes named in 4.C.5 and 4.C.7 (the text and the width in each).
 - The sound spec: the gates and the exact requests (sections 4.8, 7 example 8).
-- The files service: `ListDirectory`, `Load` or `OpenRead`/`Read`/`Seek`, the TDF reading; `gamedata/sidedata.tdf`; `anims/skirmish.gaf`, `anims/commongui.gaf`, `textures/logos.gaf`.
+- The files service, the read calls only (`docs/module-abi.md`, section 17): `FindFirst`, `FindNext`, `FindClose` for the map list; `OpenRead`, `Length`, `Read`, `Seek`, `Close` for the TDF reading and the TNT; the TDF reading; `gamedata/sidedata.tdf`; `anims/skirmish.gaf`, `anims/commongui.gaf`, `textures/logos.gaf`.
 
 **Provides:**
 
@@ -4379,7 +4410,7 @@ Provides:
   state the emptying of a too-long text input made current, and the list rules of 4.E.1 (set rows, select row, the slider's
   activity) if it does not have them.
 - **The options chapter**: the options panel the provider screen's `Options` opens over itself.
-- **The settings chapter**: loading the three stored strings at `Load` and saving them.
+- **The settings**: the three stored strings are read as absent at `Load` and are not saved (G3).
 - **The lobby (ozgb/btm#1) and the battle room's chapter**: everything after the game is created or joined, and the reject reasons.
 - **The message box**: one definition for all chapters (the "shared" box of Exactness).
 - **The sound spec**: the gates of its 4.2 for every sound named here.
@@ -4400,12 +4431,13 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 1. `PresentationFrameInput` carries no slots, chat lines, pings, ready flags or network events; the module therefore describes the room as a function of the lobby model.
 2. `PresentationMatch` has no field for `maxUnits`, cheat codes, watchers allowed, game closed, per-unit limits, the allowed unit set or which slot is remote; the module therefore prepares none of them for the match.
 3. The interface has no command or call for the allies dialog (set and clear an alliance, allied victory), the control dialog (watching option, reject a player), the room's team, side and colour changes, or chat to other players (`Console` takes only `+` lines); the module therefore changes only its own screen state for them.
-4. The files imports of the module have 13 read calls (`OpenRead`, `Close`, `Seek`, `Tell`, `Read`, `Length`, `LengthByName`, `ReadAt`, `MatchWildcard`, `FindFirst`, `FindNext`, `FindClose`, `CountDirectoryEntries`). The limit lists and saved games need `Create`, `Write`, `Remove`, `MakeDirectoryPath` and the bank calls (`BankOpen`, `BankOpenAccount`, `BankGetInteger`, `BankGetString`, `BankOpenNamedBox`, `BankReadBox`), and the unit definitions' checksum with its `.OVR` override and the order of the definitions are not in the menus' view of the world; the module therefore does not specify those writes and checksums beyond 4.G.7.
+4. The module's files imports are the 13 read calls (`OpenRead`, `Close`, `Seek`, `Tell`, `Read`, `Length`, `LengthByName`, `ReadAt`, `MatchWildcard`, `FindFirst`, `FindNext`, `FindClose`, `CountDirectoryEntries`). The interface gives no call that writes or deletes a file, makes a directory or reads a saved-game bank, and no byte layout of a saved game; the module therefore writes no limit list and no saved game, deletes no file, makes no directory, reads no saved-game summary (the saved-game lists are empty) and no `.OVR` override, and takes the order of the unit definitions from the listing of `units\*.fbi`.
 5. The map's header checksum (4.G.2.6) is a field of the parsed `.ota` record that the kit does not describe; the module therefore reads it as the value the record gives.
 6. The interface gives no display modes the host offers and no call that changes the display size, no loading of a saved game from the menus (the kit's `docs/presentation-interface.md`, section 5, names the first) and no saving of the game; the module therefore does not specify them.
 7. `ViewPlayer` lacks the team (`alliance`), `alliedBy`, the kind of a remote player, the game index and the player names (kit gap 8), and the header comments on `type` (2 and 3) disagree with the numbering used above; the module therefore uses the lobby model's numbering.
-8. The write time of files in a `FindFirst` record is not in `docs/files-gate.md`; the module therefore states the newest-first order without defining the time it compares.
+8. The write time of files in a `FindFirst` record is not in `docs/files-gate.md`; the module therefore compares the write time field of the record layout of Words, "Reading files" (gap 10).
 9. The kit states how the menu time of a frame becomes the menu tick only as "33 milliseconds a frame"; the module therefore uses that rule (Words).
+10. The interface gives no byte layout of the search record that `FindFirst` and `FindNext` fill (`interfaces/files.h` types it as an untyped pointer, and `docs/files-gate.md` gives the name, the attributes and the size of an entry, not their places) and the kit's meaning of `state` is only "-1: the disk first"; the module therefore uses the layout of Words, "Reading files" and calls `FindFirst` with state -1 and recursive 1.
 
 ### F The end of a game, and the generic dialogs of the frontend
 
