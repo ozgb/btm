@@ -200,3 +200,18 @@ Q-E, Q-F, Q-G above. Spec §2 "Fuel" still says the kit names no budgets, but `w
   `-nontrapping-fptoint` off in `build.sh` (ABI 3.2; no `trunc_sat` in the module). New open point: Q-H.
 - Verdict of this build (req1, module 70594 bytes, sha256 7a8795d1...e9e5d): `equal` on all 10 recordings (scenarios, digests, budgets, views `not_judged`);
   the verdict names kit interfaces-v132, reference-traces-v70 (`/data/MANIFEST.json` itself has `"version": null`). The in-game scenarios are not covered by the gate.
+
+## Spec revision weapons-1481 (kit interfaces-v135)
+
+Changes:
+- Area damage: the unit list (20) and cell list (64) store only while there is room; a unit or cell meeting a full
+  list is still new (unit goes on to its distance test; feature publishes DAMAGE at every cell reaching it).
+- `len3` is now `length3`: double x²+y², then +z², one correctly rounded sqrt, truncated. It covers the unit box,
+  both feature distances and the cruise aim-point length. The feature distance is read as a signed 16-bit whole part.
+- `scaled`: weapon damage truncates the exact int × single product (integer arithmetic in i128), not a single product.
+- Other two-component lengths keep the kit's hypot. The remaining int×single sites (`f16`, scale) are unchanged by the spec.
+
+Verdicts in order: req1 (recordings scope) equal, all 10 recordings.
+
+Unclear: `wasm_modules.py check-module` is not in the kit on this machine, so only `wasm-tools validate` was run.
+Scenarios named in the spec (`skirmish4-long` etc.) are not available locally, so the full-list rules are untested here.
