@@ -35,3 +35,9 @@ pub unsafe fn was_visible(_id: u32) -> bool {
 pub unsafe fn overlay_mode() -> i32 {
     0
 }
+
+/// A key the camera part's queue (4.E.6) has taken this frame: true when it is this chapter's (debug mode, `i`, `m`, `=`, `]`
+/// and the like, 4.A.4); `is_char` says a `char` event, `code` the key or character code, `ctrl` the Ctrl state at the key.
+pub unsafe fn key(_is_char: bool, _code: u32, _ctrl: bool) -> bool {
+    false
+}

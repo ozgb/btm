@@ -1263,6 +1263,8 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 return;
             }
             if a < 128 && b < 128 {
+                // a click on the minimap ends an order mode (`ui-left-click-orders`: the drag at tick 71 needs order mode 1)
+                CMD_MODE = false;
                 return;
             }
             if a < 128 {
@@ -1294,6 +1296,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 if u == 0 {
                     if !HELD_SHIFT {
                         SEL_N = 0;
+                        e::marks_clear();
                     }
                 } else {
                     let id = rd16(u);
@@ -1305,10 +1308,18 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                         }
                         sel_add(id);
                         select_speech(view, id);
+                        if !HELD_SHIFT {
+                            e::marks_clear();
+                            e::marks_set_visible();
+                        }
                     }
                 }
             } else {
                 select_box(view, L_X, L_Y, a, b, HELD_SHIFT);
+                e::marks_clear();
+                if SEL_N > 0 {
+                    e::marks_set_visible();
+                }
             }
         }
         IN_RIGHT_UP => {
