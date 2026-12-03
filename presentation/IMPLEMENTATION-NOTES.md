@@ -158,3 +158,26 @@ Verdict: req1 `all` (module with the window fix): sound `equal`; battle, display
 
 Verdict: req1 `all` (stack 4096, window-fit build): sound `equal`; battle, display, frontend, interface differ (nothing drawn).
 `wasm-tools validate` and `wasm_fuel.py --check` pass.
+
+## Tenth session (third review; kit 1.4: interfaces-v148, reference-traces-v76)
+
+Merged `spec-presentation-sound-menus` (1.4 wording only: `StopStream` is made by other parts; no change to the sound part).
+
+Review findings:
+1. Fixed: `interface.View` is now made. Every draw is counted by the tick whose record it belongs to (an event's draw: the event's
+   tick; the speech step's draw: the frame's first tick, or, when the frame runs no tick, carried to the next frame's first tick).
+   At the end of `Frame` the module calls `View(tick, cumulative count)` once for each tick that had draws. Unrecorded by the
+   sound scope; stated by spec 2 and `ui-log.md`.
+2. Fixed: category file names are read at up to 31 bytes (32-byte buffer), not 19.
+3. Fixed: the run of files is unbounded (read in turn until one is missing; the field suffix may have up to four digits).
+   The names are no longer cached (the cache holds only the first index and the count), so a name is read from `sound.tdf` when a
+   line plays; this also freed window space.
+4. Fixed: `Load` now resets the selection, groups, held keys, modes, panels, mouse state, build counts, saved cameras, frontend
+   screen and start flag, scroll and the category cache, besides what it reset before.
+5. Fixed: the interface's speech line is queued with `tick - steps` (`BASE`), as spec 4.6 step 1 says.
+6. Fixed: the `trace` feature (a `Wav` call) is removed. `tools/calib.py` needed it and no longer runs (README says so).
+7. Fixed: the stack-fill measure is removed from `tools/harness.js`; `build.sh` now fails when `__stack_pointer` is outside the
+   window 688128..720896 (build now: 716720).
+8. Fixed: the harness takes a `--menus` option for an empty map instead of testing the path.
+
+Not re-run locally: the replay tools need `bins/` which this session does not have; the gate verdict is the check.

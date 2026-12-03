@@ -14,6 +14,6 @@ checked against the stored recordings and sound logs with a host of my own.
   and compares the log with the stored one (a stamp may be the frame's tick or the tick before) and the count of each frame.
 - `gen_files.py`: the game files, made up (the kit has none): the named sounds, a weapons file that gives the stored
   indices, one sound category and unit definition for each of 400 unit definitions.
-- `calib.py`: drops the speech kinds a category lacks (found from the stored logs) from the made-up `sound.tdf`. It runs
-  a build with the `trace` feature (`CARGO_FLAGS="--features trace" sh build.sh && cp module.wasm target/trace.wasm`).
+- `calib.py`: drops the speech kinds a category lacks (found from the stored logs) from the made-up `sound.tdf`. It needed
+  a build that logged speech lines with `Wav`; that feature was removed (the spec says the module never makes `Wav`), so calib.py no longer runs.
   The made-up files are only as right as that.

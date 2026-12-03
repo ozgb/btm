@@ -54,8 +54,8 @@ const SCR=0xF0000, VIEW=0x14100000;
 let off=0; const seed=bin.readUInt32LE(0); off=4;
 dv().setUint32(SCR,seed,true); dv().setInt32(SCR+4,640,true); dv().setInt32(SCR+8,480,true);
 
-// map (byte 28) is empty only for the menus' recording (spec 4.8)
-if(!binPath.includes('frontend-skirmish')) mem8().set(Buffer.from('map\0'),SCR+28);
+// map (byte 28) is empty only for a menus session (--menus) (spec 4.8)
+if(!opts.includes('--menus')) mem8().set(Buffer.from('map\0'),SCR+28);
 if(ex.Load(SCR)!==0) throw new Error('load');
 let fuelMax=0n;
 while(off<bin.length){
@@ -78,7 +78,6 @@ while(off<bin.length){
   frameCount[frame]=log.length-before;
 }
 if(opts.includes('--dump')){for(const l of log)console.log(l.tick,l.frame,l.text);}
-{let lo=SPLO;while(lo<SPHI&&mem8()[lo]===0xAA)lo++;console.log('stack used',SPHI-lo,'bytes');}
 // compare
 const norm=s=>s.replace(/^(\d+ )?(play_file) \S+ /,(m,t,k)=>(t||'')+'play_file F ');
 if(nospeech){for(let i=log.length-1;i>=0;i--)if(log[i].text.startsWith('play_file'))log.splice(i,1);}
