@@ -536,7 +536,8 @@ pub unsafe fn draw_frame() {
     if s.overlay != 0 && s.debug != 0 {
         crate::a_dbg::draw_overlay();
     }
-    // 4. the panels (other parts), then the clip of the battle view again
+    // 4. the panels (other parts: the minimap's items), then the clip of the battle view again
+    crate::radar::panel_items();
     display::Clip(128, 32, 640, 448);
     make_visible();
     // 6. particle layers 0, 1, 2

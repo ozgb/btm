@@ -22,6 +22,7 @@ mod frame;
 mod fs;
 mod math;
 mod mem;
+mod radar;
 mod tdf;
 mod view;
 
@@ -1637,6 +1638,7 @@ pub(crate) unsafe fn battle_load_frame() {
     a::match_start();
     d::match_start();
     e::match_start();
+    radar::match_start();
     c::match_start();
     gg.in_match = 1;
 }

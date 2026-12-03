@@ -5,7 +5,7 @@
 
 use crate::mem::*;
 use crate::view::*;
-use crate::{a, b, c, d, e};
+use crate::{a, c, d, e, radar};
 
 pub const EV_UNIT_SPEECH: u32 = 1;
 pub const EV_NANO: u32 = 3;
@@ -113,6 +113,7 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     a::event(ev, tick);
     d::event(ev, tick);
     e::event(ev, tick);
+    radar::event(ev, tick);
 }
 
 /// Handles the frame: everything of `Frame` but the call of `FrameBegin` and `FrameEnd`.
@@ -185,6 +186,7 @@ pub unsafe fn run() {
         dispatch(ev, ev_tick(ev));
         i += 1;
     }
+    radar::after_events();
     e::frame_keys();
 
     // 3. the frame's own drawing
