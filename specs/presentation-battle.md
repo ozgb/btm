@@ -128,6 +128,7 @@ and `frontend-endgame`, 4.D.1) and not touched between matches except where said
 | the frame-rate counter `(read, accum, frames, rate)` | all 0 at the start of the *run* (not the match) | 4.A.9, once per frame that draws the debug text |
 | the message log (30 slots, `head`, `tail`) | empty, `head` = `tail` = 0 | adds as in 4.A.7; the expiry once per frame with `steps` above 0 (after the ticks of the frame); emptied as 4.A.1 item 5 says |
 | the view stream state | `viewSeed` (at the load) | one draw each time 4.A.7's table says; the number of draws goes to the interface call `View` |
+| the border cells (4.A.4) at which a row of `features` has been anchored | none, when the match loads | added from the `features` of every frame with a view |
 | the map's name | `PresentationLoad.map` at the match start, or the name the module passed to `StartMatch` when `PresentationLoad.map` is empty | not stepped (4.A.3) |
 | the last seen place of an order's target (one for each order) | none | updated by 4.A.6.2 whenever it draws that order's marker while the target is in `PlayerView.units` |
 | the options `selection boxes` on, `damage bars` off, `clock` off, `textLines` 10, `textScroll` 10, `screenchat` 1 | at the run's start | by #1289's option panel |
@@ -430,14 +431,14 @@ and `p3` for `(x, y + 1)`, and `sea` = `PlayerView.seaLevel`, mode 2 makes:
    not `0xffff` makes `Polygon((o - 56) & 255, p0 p1 p2 p3)`. `cells` holds no feature number: the module makes `o` from
    `features`, the footprints of the feature definitions and the map file, as the first of these that applies: the
    `featureIndex` of a row of `features` at its anchor cell (`cellX`, `cellZ`); `0xfffc` at a cell whose feature in the map
-   file's attribute table is `0xfffc` (4.B.9, version 0x2000); `0xfffd` at a **border cell**; `0xfffe` at another cell of the
+   file's attribute table is `0xfffc` (4.B.9, version 0x2000); `0xfffd` at a **border cell** at which no row of
+   `features` has been anchored in an earlier frame of the match **[S]**; `0xfffe` at another cell of the
    footprint of a row of `features`; else `0xffff`. The border cells are: every cell of the columns `MW - 2` and `MW - 1`; in
    each column `x` the cells `y = 0, 1, ...` for as long as `16 y - (h(x, y) >> 1) < 0`; in each column, for
    `y = MH - 1, MH - 2, ...` for as long as `16 y - (h(x, y) >> 1) > 16 MH - 128`, the cell `(x, y - 1)`; and, when the key
    `lavaworld` of the mission file's `GlobalHeader` is not 0, every cell for which the least of the heights of `(x, y)`,
-   `(x + 1, y)`, `(x, y + 1)` and `(x + 1, y + 1)` is at most `sea`. (3.1c makes the border mark once, when the map loads, so a
-   border cell whose anchored feature is removed later is `0xffff` from then on; the module follows the list above there too
-   **[S]**. No stored overlay frame holds a void cell or a border cell, Unrecorded A-U6.)
+   `(x + 1, y)`, `(x, y + 1)` and `(x + 1, y + 1)` is at most `sea`. (No stored overlay frame holds a void cell or a border
+   cell, Unrecorded A-U6.)
 3. A cell whose second unit field is not 0 makes two more `Line`s of colour `(that field) & 255` (p0 to p2, then p1 to p3); the view holds
    no such field (Unrecorded A-U6). Then, when `c` has `VIEW_CELL_FLAG`, four `Line`s of colour 255, with `mid(a, b) = ((a.x + b.x) / 2, (a.y + b.y) / 2)`
    (`/` truncating toward zero): `mid(p0, p1) + (0, 2)` to `mid(p1, p2) - (2, 0)`, then `mid(p1, p2) - (2, 0)` to `mid(p2, p3) - (0, 2)`,
