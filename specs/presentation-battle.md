@@ -193,8 +193,9 @@ Created at the match's start (the first frame with a view, or the loading frames
 | shake: `running`, `strength`, `counter`, `sumX`, `sumY` (the same state as 4.D.7's, kept once) | all 0 | 4.E.5; draws from the view stream |
 | `saved[0..3]` | all `(0, 0)` | `Save` |
 | drag flag, mouse-scroll flag with `saved`, `start`, `C` | off | 4.E.6 |
-| mouse position and last mouse event kind | `(0, 0)`, none | each mouse event, applied one frame late |
-| held keys (Ctrl, Shift) | up | each key event, applied one frame late |
+| the current mouse event: kind, position, held state | at the run's start (not with a match): no kind, `(0, 0)`, nothing held | replaced by each mouse move input, taken in by the frame that handles it (4.E.6; E-U19) |
+| the queue of button events (at most 19, each with kind, position, held state) | at the run's start (not with a match): empty | each button input appends, taken in by the frame that handles it; each frame takes from it as 4.E.6 says; emptied when the main menu opens (#1289) |
+| held buttons and keys (left, right, Ctrl, Shift) | at the run's start: none | each button input and each key input of 17 and 16, in listed order, taken in with the event |
 | the geometry `rw rh posX posY`, the three targets, the picture, the mapped surface (and the final surface of the load), the hot spots, `t0` of the blink | the match's first radar event | per radar event, 4.E.9 to 4.E.14 |
 | the interface type | `PresentationLoad.interfaceType` | `PRESENTATION_INPUT_INTERFACE_TYPE` events, 4.E.6 |
 | `GRAY` | once, from `palettes/palette.pal`, at the module's load or before its first use | never |
@@ -224,8 +225,9 @@ Everything here is the `battle` scope: items on the target `screen` whose clip r
   before the picture of frame `F + 1`, except that the *held state* of the Shift key (key code 0x10) changes in the picture of
   frame `F` itself (a `key up shift` listed in frame 50 of `ui-scroll-groups` removes the overlays of frame 50; a `key down f11`
   listed in frame 13 of `display-debug-overlay` shows its text first in frame 14, and a `mouse left down` listed in frame 14 of
-  `ui-click-select` shows its box first in frame 15). When the frame before `F` had `steps` 0 (the ticks were stopped), an
-  event listed in `F` is handled before the picture of `F` itself. Stored cases, all in `ui-dialogs`: the `key down` of the Pause key
+  `ui-click-select` shows its box first in frame 15). A frame reads at most one mouse event (4.E.6), so
+  button events that arrive together take successive frames. When `F` has `steps` 0, or the frame before `F` has a view and `steps` 0
+  (the ticks were stopped), an event listed in `F` is handled before the picture of `F` itself (4.E.6). Stored cases, all in `ui-dialogs`: the `key down` of the Pause key
   listed in frame 19 (the pause picture is gone in frame 19); the mouse button events listed in frames 36, 49, 100, 108, 112 and 120,
   whose redraws of a panel or dialog (4.A.2) are in the same frame; the `mouse left up` listed in frame 53, a frame that runs ticks again, which closes
   the options panel (the pause picture is gone in frame 53); and the one listed in frame 124 that confirms the exit (frame 124 is the exit
@@ -448,8 +450,9 @@ clamped to the view's corner, and the cross is at `128 32` (the two lines `126 3
 ### 4.A.5 Selection boxes, the drag box and the placement box
 
 **What this section is given.** Which units the selection holds (the unit a click picks, the units a drag takes, the keys and
-the groups), when a box drag is on, the box's start and end world points, the order mode, the cursor's world position and the
-build site are the interface's state, which ozgb/byte-tactics-moddable#1288 specifies; the same holds for the hovered unit and
+the groups), when a box drag is on, the box's start and end world points, the order mode, the definition being placed and whether
+the build site is valid, with its height, are the interface's state, which ozgb/byte-tactics-moddable#1288 specifies (the cursor's
+world point is 4.E.8's); the same holds for the hovered unit and
 the unit index that 4.A.6 reads. Neither the view nor the recording holds any of them (the view clears the selection's bit from
 `ViewUnit.flags`, `docs/view.md`), and this spec gives no rule for any of them: it says only what is drawn for them, and until
 the module has that part it cannot make the items of this section. What the data kit lets a check of this section use in its place:
@@ -630,7 +633,7 @@ Otherwise (1) when `(tail + 1) mod textLines == head`, `head` becomes `(head + 1
 (2) slot `tail` takes the first 63 bytes of `text` (then a 0 byte), `time = tick`, `kind = (old kind of the slot & 0xf0) | (key & 0xf)`, `unit`,
 `player = last`; (3) `tail` becomes `(tail + 1) mod 30`. A message with `last` other than 10 also asks for the sound `MessageArrived` (#1290).
 The test of (1) compares with `textLines`, not with 30, so it can be true only while `head < textLines`. Consequences of (1) to (3), derived
-for every number of messages (with `textLines` 10 and no expiry, messages 1 to 70; the table gives `head`, `tail` and `count` after the message). **Stored** are only
+for every number of messages (with `textLines` 10 and no expiry, messages 1 to 70; the table gives `head`, `tail` and `count` after the message). The stored lists agree, in the lines they show (at most nine, so none shows `head`, `tail` or `count`), with
 the rows for 1 to 10 messages (`combat-deaths` adds its 10 messages at frames 704, 734, 764, 794, 804, 824, 834, 854, 864 and 894, and
 frame 894 shows nine lines, the first message gone: the row for 10; `commander-death` adds 7, at frames 34, 64, 94, 124, 154, 184 and 185);
 the rows for 11 to 70 follow from the rules and are in no stored display list (Unrecorded A-U14):
@@ -665,7 +668,7 @@ of the game's translation table (the table the clock's `Game Time` is in):
 | `SIM_EVENT_MESSAGE` | 2 | 0 | 10 | `docs/sim-events.md` "Message texts" with the event's arguments | #1288 |
 | `SIM_EVENT_PLAYER_TOOK_LEAD` (player `p`, kills `k`) | 2 | 0 | 10 | `<PlayerView.playerNames[p]> has taken the lead with <k> kills` (`k` a signed decimal; not in a stored list) | here |
 | `SIM_EVENT_PLAYER_LEFT` (network id `n`) | 4 | 0 | the slot `q` | `<PlayerView.playerNames[q]> <t>`, with `t` the text of index `r & 7` of "has left the scene", "has been shown the door", "has gone to a better place", "has bowed out", "has terminated", "has been eradicated", "has been liquidated", "has been obliterated", `r` one draw of the view stream; nothing, and no draw, when `n` names no slot (Unrecorded A-U14) | here |
-| a line typed in the chat dialog (`PRESENTATION_INPUT_CHAR` events, ended by the Enter character 13; the dialog's editing is #1289's) | 4 | 0 | 10 | `<name> line`, the two angle brackets being characters of the text: `line` is the typed text without its leading spaces (nothing is added when that is empty), and `name` is `PlayerView.playerNames[controller]` (in a network match 3.1c writes the player's other network name here, which the view does not hold). A line whose first character is a digit, `a` or `e` (either case) and whose second is `,`, `:` or `;` is addressed: those two characters are dropped from `line`, and between the brackets `name` is followed by `->` and the recipient, `playerNames` of the slot the digit names, `Allies` or `Enemies` (a digit that names no player drops the whole line; no addressed line is in a stored list). A line that starts with `+` is also run as a console command and is added all the same, with the `+` (checked: `<Player> +dither` at `x = 138`, `y = 52` in `display-chat-dither` frame 30, after the characters `+dither` and the Enter listed in frame 29; no logo, as `last` is 10) | #1288, #1289 |
+| a line typed in the chat dialog (`PRESENTATION_INPUT_CHAR` events, ended by the Enter character 13; the dialog's editing is #1289's) | 4 | 0 | 10 | `<name> line`, the two angle brackets being characters of the text: `line` is the typed text without its leading spaces (nothing is added when that is empty), and `name` is `PlayerView.playerNames[controller]` (**Gap**, A-U18: in a network match, game type 3, the name here is another one of the player's names, which the view does not hold). A line whose first character is a digit, `a` or `e` (either case) and whose second is `,`, `:` or `;` is addressed: those two characters are dropped from `line`, and between the brackets `name` is followed by `->` and the recipient, `playerNames` of the slot the digit names, `Allies` or `Enemies` (a digit that names no player drops the whole line; no addressed line is in a stored list). A line that starts with `+` is also run as a console command and is added all the same, with the `+` (checked: `<Player> +dither` at `x = 138`, `y = 52` in `display-chat-dither` frame 30, after the characters `+dither` and the Enter listed in frame 29; no logo, as `last` is 10) | #1288, #1289 |
 | the game-speed change, the console replies and the share replies | 2, 2, 4 or 8 | 0 | 10 or the player | their own: no stored list or recording holds one (the 122 frames of `ui-share-chat` have no `SIM_EVENT_MESSAGE` event, and its list ends at frame 58, before its chat line is sent) | #1288, #1289 |
 
 The **view stream**: `state := viewSeed` at the match start (`PresentationLoad.viewSeed`), and each draw does
@@ -783,7 +786,7 @@ The display is 640 by 480 in every scenario. The view of the map is 512 by 416 p
 1. The names the map file lists (4.B.9), in the file's order. They take the indices 0 up.
 2. The features the mission file places, in its order, each appended when no feature of that name (ignoring case) is in the table yet. Nothing is appended for a saved game (`PresentationLoad.fromSave` 1) or for a map file of a version other than 0x2000 (4.B.9). The mission file is a TDF file: its record `GlobalHeader` holds the records `Schema 0`, `Schema 1`, ... (numbered from 0; the first missing number ends them), and the mission's features are those of one schema, its record `features`, whose records in order have the keys `Featurename`, `XPos` and `ZPos` (an absent integer key is -1). A record with an empty `Featurename`, or with `XPos` or `ZPos` below 0, places nothing and appends nothing. **The schema** is chosen by its key `type` (compared ignoring case):
    - game type 1 (`PlayerView.gameType`): with `d` the difficulty, 0, 1 or 2 (the `PresentationMatch` the module passed to `StartMatch` gives it; a run that begins in a match is given none by the load or the view; the scenario's `difficulty` key holds it, 0 for `Ice Base Baryn`, the only stored mission whose schemas differ by difficulty; a module takes `d` as 0 for such a run), the types are tried in the order Easy, Medium, Hard for 0, Medium, Easy, Hard for 1 and Hard, Medium, Easy for 2; the schema is the first one, in file order, whose `type` is the first type of that list that any schema has;
-   - game types 2 and 3: `p` is one more than the index of the last `ViewPlayer` row of the view with `active` 1 **and** `type` not 0: the highest slot that holds a player, plus 1 (a skirmish and a multiplayer lobby alike). An open slot below the match's player count also has a row with `active` 1, with `type` 0, and does not count (in `frontend-skirmish` the rows 0 to 3 are active, of the types 1, 2, 0, 0, and `p` is 2). The schemas are taken in the order of the types `Network 1`, `Network 2`, `Network 3`, `Network 4`, and in file order within a type; `n` is the number of records of a schema's `specials` whose key `specialwhat` begins with `StartPos` (ignoring case), and a schema with `n` 0 is passed over. The schema is the **last**, in that order, whose `n` is `p`; when no schema has `n` equal to `p`, it is the **first**, in that order, of those with the largest `n`. With every `n` 0 there is no schema, and the mission places nothing.
+   - game types 2 and 3: `p` is one more than the index of the last `ViewPlayer` row of the view with `active` 1 **and** `type` not 0: the highest slot that holds a player, plus 1 (a skirmish and a multiplayer lobby alike). An open slot below the match's player count also has a row with `active` 1, with `type` 0, and does not count (in `frontend-skirmish` the rows 0 to 3 are active, of the types 1, 2, 0, 0, and `p` is 2). The schemas are taken in the order of the types `Network 1`, `Network 2`, `Network 3`, `Network 4`, and in file order within a type; `n` is the number of records of a schema's `specials` whose key `specialwhat` begins with `StartPos` (ignoring case), and a schema with `n` 0 is passed over. The schema is the **last**, in that order, whose `n` is `p`; when no schema has `n` equal to `p`, it is the **first**, in that order, of those with the largest `n`. With every `n` 0 there is no schema: such a match does not load (7.U.B, item 16).
 
    One schema is chosen for a match: it gives the mission's features here and the map's start positions (4.E.3).
 3. The corpse of each unit type, in the order of the **unit type table** (the unit definitions of `ViewUnit.unitDefIndex`, which area C defines (4.C.3)), for each type whose FBI file has the key `corpse` and whose value names no feature of the table yet. A name is the same name as an earlier one when it is equal ignoring case. In game type 1 the unit type table holds only the unit types the mission allows: those whose `unitname` equals, ignoring case, the name of a record of the file `camps/useonly/<name>.tdf`, with `<name>` the key `UseOnlyUnits` of the mission's `GlobalHeader`; a mission without that key, or whose file is missing, allows every type.
@@ -1337,7 +1340,8 @@ A frame covers `steps` ticks (`docs/display-log.md`, "Frames"). The module does,
    (`combat-deaths` plays 16 lines). What the counts depend on in it:
    - A line that a sim event of a frame queues plays in a later frame, because the frame's speech step comes before its events. A line
      the interface queues from a frame's input (the sound spec's 4.7: a click that selects one unit, a toggle click that selects a
-     unit not selected; which inputs select is #1288's) also plays in a later frame. **[V]** (`ui-antinuke-range`: the left release of
+     unit not selected, or a rectangle that leaves exactly one unit selected, counting units already selected under a toggle; which
+     inputs select is #1288's) also plays in a later frame. **[V]** (`ui-antinuke-range`: the left release of
      frame 3611, tick 3608, is handled in frame 3612, which queues the line; the speech step of frame 3613 draws, and the count goes
      from 1 to 2 at tick 3610.)
    - A line queued onto a full queue of 8 lines plays the queue's last line there and then (4.6, "Queueing a line", step 3): one draw,
@@ -1349,16 +1353,17 @@ A frame covers `steps` ticks (`docs/display-log.md`, "Frames"). The module does,
      **[S]** for its being the earlier frame's list and not the frame's own.
    - A line that plays sets its kind's cooldown only when the unit's sound category has files of the kind, and the cooldown decides
      whether later lines are queued. The files of a kind are `<name>`, when the record has that key, and `<name>1`, `<name>2`, ... up
-     to the first number that is missing: a record without `<name>` still has its numbered files **[V]** (`long-great-divide-2p`:
+     to the first number that is missing: a record without `<name>` still has its numbered files (as the sound spec's 4.10 says; its 4.6 list is read so) **[V]** (`long-great-divide-2p`:
      counting no file in such a record queues a line that the cooldown drops, and the count of tick 7203 is one too high). The unit's
      definition is the one `ViewUnit.unitDefIndex` names in the unit type table, which in game type 1 holds only the mission's unit
      types (4.B.2, step 3) **[V]** (`mission-passes-z`: `unitDefIndex` 22 is the commander in the mission's table, whose `arrived`
      line of tick 135 sets that cooldown; read in the table of all types, the unit has no such file and the count of tick 188 is one
      too high).
    - Some speech lines are recorded between two frames. `events` gives them with the first tick of the next frame, and their lines
-     are queued before that frame's speech step, so that one of them can play in the frame that holds it. In a loaded saved game
+     are queued before that frame's speech step, so that one of them can play in the frame that holds it **[S]**: the frame input does not mark them. In a loaded saved game
      (`fromSave`), the speech events of the first frame with a view are all of this kind **[V]** (`load-midgame` and `load-targets`,
-     frame 4: the counts of ticks 901 and 151 are 1). **[GAP-D11]** The others in the stored recordings answer a command that the
+     frame 4: the counts of ticks 901 and 151 are 1; for another saved game, a line its first tick raised could not be told apart,
+     **[S]**). **[GAP-D11]** The others in the stored recordings answer a command that the
      viewer's input gave in the frame before, and nothing in the frame input tells them from the events of the ticks: `ui-keys` frame
      96 (the line of kind 23, of a self-destruct that a key calls off; with it the count of tick 93 is 7, and 6 without) and
      `ui-build-menu` frame 66 (the first speech event, of a factory's build count lowered; the count of tick 63 is 4, and 3 without).
@@ -1408,8 +1413,9 @@ frame's own drawing is made as in 3, so exploded pieces make their trails again 
 and the positions, frames and colours of the smoke, flame and nano items of every frame of the 14 stored display lists. For that check
 the clicks that select were taken from the UI logs, and the two lines of GAP-D11 were queued before their frames' speech steps.
 
-The module keeps the number of draws made since the start of the run. `InterfaceCalls.View(tick, draws)` is made for tick 1
-whatever the count is, and for each later tick of a frame at whose end the count differs from the count of the last `View` call.
+The module keeps the number of draws made since the start of the run. `InterfaceCalls.View(tick, draws)` is made, with the count at
+the end of a tick, for each tick where that count differs from the count of the last `View` call, taken as 0 before the first call
+(in all 109 recordings the count is above 0 at the match's first tick, so that tick has a call).
 The count of a tick contains the draws of its events, the shake step and the particle step; the draws a frame's drawing makes
 and the draw of the speech part at the start of a frame are not in the tick before that frame: they are in the count of the next
 tick that is stepped **[V]** (E4). The draws made before tick 1 (the match load's events, the loading frames) are in the count of
@@ -2033,54 +2039,70 @@ requests in one tick are applied one after another, each on the `strength` the o
 
 ### 4.E.6 Input: what moves the camera
 
-All of it is handled **one frame after the frame that lists the event** (the events of `PresentationFrameInput.inputs` of
-frame `F` act in frame `F + 1`): mouse events before frame `F + 1`'s first tick step, key events after its last tick step. This is
-the timing the stored data shows (a `mouse move` listed at tick 152 moves the scroll in the record of tick 153; a `char n` listed
-at tick 210 sets the target after tick 211's step, and the first approach is the record of tick 212), and area A's "input
-timing" says the same of the pictures. A frame that has no tick (`steps` 0) still handles the input.
+**Which frame handles an input.** An event of `PresentationFrameInput.inputs` listed in frame `F` is **handled by frame
+`F + 1`**, except when `F` has `steps` 0, or the frame before `F` has a view and `steps` 0: then every event listed in `F` is
+handled by `F` itself (E-U21). The frame that handles an event takes mouse input in at its start, before it reads its mouse
+event (below) and before its first tick step, and acts on a key event after its last tick step; a frame with no tick handles
+its input all the same. When one frame handles events of two lists, those of the earlier list come first. Stored: a
+`mouse move` listed at tick 152 moves the scroll in the record of tick 153; a `char n` listed at tick 210 sets the target after
+tick 211's step, and the first approach is the record of tick 212; in `ui-dialogs` the `key down` of the Pause key listed in
+frame 19 (no tick) and the `mouse left up` listed in frame 53 (a tick again, after a frame without) act in the listing frame
+(area A's "input timing" shows both in the pictures).
 
-**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; in every stored scenario that has one it is in frame 4, the first frame with a view, with `a` 0 or 1). The mouse events of a frame are handled before the event of the same frame takes effect, the key events after. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
+**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; in every stored scenario that has one it is in frame 4, the first frame with a view, with `a` 0 or 1). The mouse event that the listing frame reads comes before the change, the key events it handles after its tick come after it. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
 
-**When the mouse state changes.** The mouse state (below) changes only at the start of a frame: the mouse events of frame `F` take effect at the start of frame `F + 1`, before its first tick step, so the work of frame `F + 1` reads the state that the last mouse event of frames up to `F` left, and frame `F` itself never reads its own events. The state is kept from frame to frame: with no new mouse event, every later frame reads the same kind and position again, and the rules below run again on it. A held button is therefore read every frame, which matters in one way: rule 3 or rule 4 may fail its tests in the frame that follows the press (the order mode is not 1, a box is in progress, or the Ctrl and pointer tests fail) and pass in a later frame with no new event, and the drag or mouse-scroll then starts in that later frame; once a drag is on, rule 1 takes every frame, so a held press cannot start a second one, and the drag ends only with the up event of its rule 1.
+**The mouse events.** A mouse event has a kind (`move`, `left down`, `left up`, `right down`, `right up`), a position, and a **held state**: which of the left button, the right button, Ctrl and Shift are held at that input, going by the inputs in their listed order up to and including it (a `down` holds its button or key, an `up` releases it; Ctrl and Shift are the key codes 17 and 16; nothing is held at the run's start). The module keeps two things:
 
-**The mouse.** The mouse state is the last mouse event's kind and position (`mouse move`, `left down`, `left up`, `right down`,
-`right up`; before any event the position is 0 0). The **drag** is a flag of the camera; its rules, in this order, for the mouse
-state of the frame (frame `F + 1` as above):
+- the **current mouse event**: at the run's start no kind, at `0 0`, nothing held. Each mouse **move** input replaces it whole. A button input leaves it as it is, its position included, and so does putting the cursor somewhere (the mouse-scroll, below; but see "A run that started in the menus").
+- the **button queue**: each button input (`down` or `up`, left or right) appends its event. At most 19 events wait; one that arrives while 19 wait is lost.
 
-1. When the drag is on: with interface type 0 the drag ends when the last mouse event is
-   `right up`, with type 1 when it is `left up`; the frame does nothing else. Otherwise (the drag goes on) the camera **centres on
+**The frame's mouse event `E`.** Every frame of the run, with a view or without, reads one mouse event, after taking in its input: the oldest event of the queue, which leaves the queue, or, with the queue empty, the current event (which stays). So a press or a release is read by one frame; button events that arrive together are read by successive frames in their order; a move that arrives with them, listed before them or after, is read only by a frame that finds the queue empty; and a frame with an empty queue and no new input reads the last move again, with that move's position and held state, not those of a button event read since.
+
+**What the panels and dialogs take first** (#1288, #1289). Before `E` is settled, the screen on top may take the oldest queued event off the queue: it does when the event lies in that screen's rectangle (their test) or has nothing held (so every release with no other button, Ctrl or Shift held). It never takes the current event. With `a` the oldest queued event (the current event when the queue is empty) before that, and `b` the same after it:
+
+- when `a` and `b` have the same kind (as when nothing is taken, `b` being `a`): `E` is `b`, which leaves the queue if it is in it;
+- else, when `a` is a release: `E` is `a`, and `b` stays as it is;
+- else: `E` is `b`, and `b` stays as it is, so that a queued `b` is read again by the next frame.
+
+So with at most one event queued, a release is read by the camera whether or not a panel takes it, and a press that a panel takes is not: that frame's `E` is the current event.
+
+**The camera's rules.** The **drag** is a flag of the camera; its rules, in this order, for the frame's `E` (kind, position and held state):
+
+1. When the drag is on: with interface type 0 the drag ends when `E` is a
+   `right up`, with type 1 when it is a `left up`; the frame does nothing else. Otherwise (the drag goes on) the camera **centres on
    the mouse** (below).
 2. Else when the mouse-scroll is on (rule below): that scroll steps.
-3. Else when the last mouse event is `right down`: the order mode is #1288's; when it is 1 (no order mode) and the interface type
-   is 0 and the pointer is over the minimap rectangle and not in the view rectangle (#1288 owns both tests; the minimap rectangle
+3. Else when `E` is a `right down`: the order mode is #1288's; when it is 1 (no order mode) and the interface type
+   is 0 and the position of `E` is over the minimap rectangle and not in the view rectangle (#1288 owns both tests; the minimap test is false while a box is in progress, 4.E.8; the minimap rectangle
    is the picture's own, `x` from `posX` to `posX + rw - 1` and `y` from `posY` to `posY + rh - 1`, both ends included, with
    `posX posY rw rh` of 4.E.9: `0 36` to `125 88` on The Pass), the drag starts: it is on from the next frame, and no centring is done
-   in this one. With interface type 0, the pointer in the view rectangle and the Ctrl key held (`key down` 17 seen, not yet
-   `key up`) starts the mouse-scroll instead.
-4. Else when the last mouse event is `left down` with order mode 1 (selection, #1288's), no box in progress, interface
-   type 1 and the pointer over the minimap rectangle: the drag starts, from the next frame, with no centring in this one.
+   in this one. With interface type 0, the position of `E` in the view rectangle and Ctrl held in `E`'s held state starts the mouse-scroll instead.
+4. Else when `E` is a `left down` with order mode 1 (selection, #1288's), no box in progress, interface
+   type 1 and the position of `E` over the minimap rectangle: the drag starts, from the next frame, with no centring in this one.
 
 (All other presses are #1288's: orders, boxes, selections.) A drag starts only with the order mode at 1; the cursor shown while
-it is on is #1288's.
+it is on is #1288's. A press whose tests fail in the frame that reads it starts nothing later (apart from the second reading above).
 
-**Centre on the mouse** `(mx, my)` (the last mouse position, window pixels) when the drag is on: with `posX`, `posY`, `rw`, `rh` the
+**Centre on the mouse** `(mx, my)` (the position of the frame's `E`, window pixels) when the drag is on: with `posX`, `posY`, `rw`, `rh` the
 minimap's geometry (4.E.9),
 
     x = MapW * (mx - posX) / rw  -  HX            y = MapH * (my - posY) / rh  -  HY
 
 (`/` truncating toward zero, 32-bit), then `scroll = Clamp(x, y)`, `target = scroll` and the follow state cleared (the followed unit
-and the pinned count). The same mouse position every frame gives the same scroll: the drag follows the mouse and does nothing
-more. Checked on `ui-scroll-groups`: `left down 40 40` at tick 151 (no effect), then `mouse move 60 50` (tick 152), `80 70`, `100 90`
+and the pinned count). The same position every frame gives the same scroll: the drag follows the mouse and does nothing
+more. A frame of the drag that finds the queue empty centres on the last move's position, also when that move came before the press that started the drag. Checked on `ui-scroll-groups`: `left down 40 40` at tick 151 (no effect), then `mouse move 60 50` (tick 152), `80 70`, `100 90`
 move the scroll at the records of ticks 153, 154, 155 to `(1435, 189)`, `(1999, 756)`, `(2563, 1088)`: the last is clamped from
-`(2563, 1324)`; `left up`, listed at tick 155 (frame 158), ends the drag in frame 159.
+`(2563, 1324)`; `left up`, listed at tick 155 (frame 158), is the `E` of frame 159 and ends the drag there.
 
-**The mouse-scroll** (Ctrl and right button in the view with interface type 0; no stored scenario does it, Unrecorded E-U4): on
-start the follow state is cleared, `saved = (scrollX / 16, scrollY / 16)` (truncating) is kept with the mouse position `start`
-and the centre `C = (320, 240)`, and the cursor is put at `C`. In each frame it is on, with `(mx, my)` the last mouse position:
+**The mouse-scroll** (a right press with Ctrl held, in the view, with interface type 0; no stored scenario does it, Unrecorded E-U4). The frame
+that starts it (rule 3) clears the follow state, keeps `saved = (scrollX / 16, scrollY / 16)` (truncating), keeps the position of its `E` as `start`
+and `C = (320, 240)` as the centre, and puts the cursor at `C`; it does not scroll. In each later frame while it is on (rule 2), with `(mx, my)` the position of that frame's `E`:
 `scroll = Clamp((((mx - 320) / 4) + savedX) * 16, (((my - 240) / 4) + savedY) * 16)`, `target = scroll`, follow cleared,
-`saved = (scrollX / 16, scrollY / 16)` again, and the cursor is put at `C`. When the last mouse event shows the right button
-up (a `right up`; or any event after which the button is not held), the mouse-scroll ends and the cursor is put at `start`. The
-cursor position is what the `Cursor` call of #1288 shows.
+`saved = (scrollX / 16, scrollY / 16)` again, and the cursor is put at `C`; then, when `E`'s held state lacks the right button (a `right up`, or any other event made without it), the mouse-scroll ends and the cursor is put at `start`. Putting the cursor makes no input and changes neither the current mouse event nor the queue. So while no mouse input arrives each frame scrolls again by the same offset from `C`, and when the first frame after the start that finds the queue empty reads a move made before the press (no move has come since), it scrolls once by that move's position and ends the scroll.
+
+**The cursor's position**, which the `Cursor` call of #1288 shows: `320 240` at the run's start; each mouse input, move or button, puts it at its position in the frame that lists it; the mouse-scroll's puts move it in the frame that makes them, after the inputs that frame itself handles and before those it lists for the next frame. Checked (without a mouse-scroll) on the cursor lines of the 8198 frames of the 14 lists that have a view: each is at the position of the last mouse input listed up to that frame.
+
+**A run that started in the menus** (`PresentationLoad.map` empty; Unrecorded E-U19): there the current mouse event also takes the cursor's position, its kind and held state unchanged, at the end of every frame, after the cursor's moves of that frame. In such a run a frame of a mouse-scroll that finds the queue empty, when the frame before listed no mouse input, reads `C` and scrolls by nothing.
 
 **Keys.** A scenario's key names (`docs/ui-log.md`, "Scripted input") reach the module as the codes of `PresentationFrameInput.inputs` (`docs/presentation-recordings.md`, "The input events"): a `key down`/`key up` event (`PRESENTATION_INPUT_KEY_DOWN`, `_KEY_UP`) carries the virtual-key code in `a`, a `char` event (`PRESENTATION_INPUT_CHAR`) the character code in `a`. The codes this chapter reads:
 
@@ -2102,7 +2124,7 @@ cursor position is what the `Cursor` call of #1288 shows.
 | the arrow keys | scroll, see "Edge and arrow scrolling". |
 
 **Edge and arrow scrolling.** The game scrolls by `min(speed * dt, 128)` pixels a frame (`dt` the frame time in milliseconds, which a real host's clock gives as the milliseconds since the previous frame, and which `PresentationFrameInput` does not carry; `speed` the scroll-speed setting, 32 by default; nothing happens when the product is 0) while an arrow key is held (virtual keys 37 to 40, not while a talk dialog is
-open) or the mouse touches the window's edge (`x` 0, `x` 639, `y` 0, `y` 479, the left and top edges only above the panel's
+open) or the current mouse event's position is on the window's edge (`x` 0, `x` 639, `y` 0, `y` 479, the left and top edges only above the panel's
 bottom, `y < 480`, `x < 640`), left (arrow or edge) before right, up before down; when the scroll
 moved, `target = scroll` and the follow state is cleared. **A test-mode frame has no milliseconds (`dt` 0), so the product is 0 and the whole rule does
 nothing**: `ui-scroll-groups` holds `mouse move 639 300` (tick 60), `key down 0x28` (down, ticks 90 to 110) and `key down 0x25` (left,
@@ -2134,8 +2156,8 @@ the commander to `(182, 190)` at tick 249.
 
 ### 4.E.8 The ground under the pointer
 
-The cursor's world point `(cx, cz, ch)` (area A's cursor cross, #1288's orders, the ground cursor). With the pointer `(mx, my)`
-(the last mouse position, window pixels; before any mouse event 0 0):
+The cursor's world point `(cx, cz, ch)` (area A's cursor cross, #1288's orders, the ground cursor). It is made once a frame, before the rules of 4.E.6 and the frame's ticks, with the scroll and #1288's box as the frame before left them. With the pointer `(mx, my)`
+(the position of the frame's mouse event `E`, 4.E.6, window pixels; `0 0` before any mouse input):
 
 1. When the pointer is over the minimap rectangle (4.E.9: `x` from `posX` to `posX + rw - 1`, `y` from `posY` to
    `posY + rh - 1`, both ends included) and no selection box is being dragged (#1288's box in progress; while one is, the pointer
@@ -2307,7 +2329,7 @@ loaded from a saved game). Its radar events are, in the 109 recordings, `RADAR_M
 (`load-midgame`, `load-targets`). The geometry, the targets, the picture and the mapped surface are made at the first of them (4.E.9 to 4.E.11) and the events are handled in order as above, with two differences: their draws on `RADAR MAPPED` and `RADAR FINAL` are not display items (the tick-0 events make no `blit`, `sprite` or `pixels RADAR MAPPED` item), and a units event draws no hover and no rings (no stored load has a hovered or selected unit, and `blink` is 0, so a damaged unit's picture is left out; rings otherwise follow 4.E.12). The two surfaces still hold the results, as pixel indices: after a mapped event, `RADAR MAPPED` is the surface of 4.E.11; after a units event, `RADAR FINAL` is that moment's `RADAR MAPPED` with, over it, the pixels of each undamaged unit's picture `anims/fx.gaf:radlogo:<color>` (4 by 4, origin offset 1 1, transparent index 9; its top left at `(bx - 1, by - 1)`, a pixel outside the surface dropped) in record order, then the projectiles' pixels and sprites in record order. Each units event builds the final surface anew from the mapped surface as it is at that event, so only the last one shows.
 
 After the last radar event of the frame the module makes, in this order, for each of `RADAR MAPPED`, `RADAR PICTURE`, `RADAR FINAL` (the surface in memory: the mapped surface after the last event, the picture of 4.E.10, the final surface after the last units event),
-when it has a pixel that is not 0: `Target(name)`, `Picture(name, w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` of the pixels that are not 0 and `Pixels(x0, y0, name)`. The whole stored frame 2 of each of the 14 lists holds, in this order (`ui-scroll-groups`):
+when it has a pixel that is not 0: `Target(name)`, `Picture(name, w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` of the pixels that are not 0 and `Pixels(x0, y0, name)`. The items of the stored frame 2 of each of the 14 lists (after its `picture` definition lines) are, in this order (`ui-scroll-groups`):
 
 1. `pixels RADAR%20MAPPED 11 0 30 16 ...` (this chapter);
 2. `pixels bitmaps\loadgame2bg.PCX 0 0 ...`, the loading screen's backdrop (#1289);
@@ -2323,14 +2345,14 @@ The hot spots of the last units event are kept (4.E.13).
 `Scroll(tick, x, z)` and `View(tick, draws)` (`docs/presentation-interface.md`; the log lines are `<tick> scroll <x> <z>` and `<tick> view <n>`,
 `docs/ui-log.md`, "The scroll snapshot" and "The view stream"):
 
-- **`Scroll`**: at the **end of each tick's camera step** (4.E.4, with the mouse events of 4.E.6 already applied and the key events *not yet*), for
+- **`Scroll`**: at the **end of each tick's camera step** (4.E.4, with the frame's mouse event of 4.E.6 already acted on and the key events *not yet*), for
   the **match's first tick** always (tick 1 for a match from scratch; for one loaded from a saved game the tick after the saved
   one: 901 in `load-midgame`, 151 in `load-targets`) and for any later tick of the frame where `(scrollX, scrollY)` differs from the value of the last `Scroll` call. Checked
   on `ui-scroll-groups` (42 records) and `commander-death` (30).
 - **`View`**: at the end of each tick, after the camera step and the particles' step, with the **total** number of draws from the view stream made so far
-  in the run (counted from the stream's start, before the first tick as well), for the match's first tick always (as for `Scroll`;
-  its count is above 0 in all 109 recordings) and for any later tick where it differs from the last
-  `View` call's count. Draws are counted in the order of the tick's own calls: the events' draws, then the shake's two, then the particles'. A draw made between
+  in the run (counted from the stream's start, before the first tick as well), for any tick where it differs from the count of the last
+  `View` call, taken as 0 before the first call (in all 109 recordings it is above 0 at the match's first tick, so that tick has
+  a call). Draws are counted in the order of the tick's own calls: the events' draws, then the shake's two, then the particles'. A draw made between
   two steps counts into the next tick. (The count of draws is area D's; this chapter adds the shake's two draws a tick.)
 
 A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a drag) is recorded at the next tick that runs.
@@ -2339,7 +2361,7 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 
 - **To D:** the shake requests are the `SIM_EVENT_SCREEN_SHAKE` events (4.E.5, 4.D.7: one machine, kept once); the order of draws inside a tick: events' draws, then 2 for the shake (when `running` is 1 and `counter > 0`), then the particles'.
   E needs the view stream's draws and, for the `View` record, the total count of draws.
-- **To A:** `scrollX`, `scrollY` of each frame (the value after 4.E.6's mouse events and keys of that frame), the cursor world point `(cx, cz, ch)` (4.E.8), `SX`, `SY`.
+- **To A:** `scrollX`, `scrollY` of each frame (the value after 4.E.6's mouse event and keys of that frame), the cursor world point `(cx, cz, ch)` (4.E.8), `SX`, `SY`.
   A provides: the view stream, `UiColour`, `G(x, z)`.
 - **To #1288:** the interface type, the order mode, the pointer's regions (over the minimap, in the view), selection, hover, Shift and Ctrl state, the box-in-progress flag; E needs
   them. E provides: `Place`, `Focus`, `FocusPoint`, `Follow`, `StopFollow`, `Save`, `Restore`, the drag and mouse-scroll flags, the cursor position of the mouse-scroll, the hot spots
@@ -2470,8 +2492,9 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **C-Q10** (a finished build takes the kept picture): a unit whose `buildLeft` was not 0 when it was last drawn and is 0
   now has no kept picture (4.C.6 step 1), though nothing else in its view changed and no pose names it. `orders-factory`
   frame 732 is the one stored frame this decides: the `armlab` (unit 2) draws `n` where its kept picture would give `k`
-  (E6); the two other stored finishes, of `armpw` in `orders-factory` frame 1279 and `ui-scroll-groups` frame 573, are
-  carried units, which draw `n` by their draw count (C-Q2). The activation bit rising in `ui-scroll-groups` frame 26 and
+  (E6); the two other stored finishes, of `armpw` in `orders-factory` frame 1279 and `ui-scroll-groups` frame 573, are of
+  units that had only been drawn as `cargo` until then (`cargo` in the frame before, `model` in that frame), so their draw count is 0
+  and they draw `n` (C-Q2). The activation bit rising in `ui-scroll-groups` frame 26 and
   `ui-build-menu` frame 26 (no build in progress there) has `k`.
 
 ### 6.D Quirks of chapter 4.D
@@ -2521,11 +2544,12 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **E-Q7 The picture is the minimap block's top left corner.** The map's minimap block (252 wide) is not scaled to `rw x rh`: only its first `2 rw` by
   `2 rh` pixels are used, so the picture shows the map cropped on the right and bottom when the block's content is larger.
 - **E-Q8 No minimap items in a frame with no tick.** The panel's `blit` and `outline` appear only in a frame that holds a radar event.
-- **E-Q9 Keys act one tick later than the mouse.** A key listed in frame `F` changes the target after frame `F + 1`'s last step; the same event as a
+- **E-Q9 Keys act one tick later than the mouse.** While ticks run, a key listed in frame `F` changes the target after frame `F + 1`'s last step; the same event as a
   mouse event would have acted before that step. A restore (`Place`) made by a key is drawn in frame `F + 1` but recorded by `Scroll` at the tick
   of frame `F + 2` (this last part follows from the order of the frame's stages; the one stored restore, `ui-scroll-groups` tick 200, restores the position it saved and changes nothing).
 - **E-Q10 The arrows and the edge do nothing in a test-mode run.** The frame time is 0 there.
 - **E-Q11 Every radar event draws.** A tick with two units events (`console-sight`, the first tick of a loaded game) makes the unit items of both, each starting with the blit of the mapped surface; the hot spots are the last one's.
+- **E-Q12 A press is seen once, and then the last move comes back.** Button events queue and moves do not (4.E.6): after a press or a release is read, a frame with nothing queued reads the last move again, with that move's position and held state, even when the button event was elsewhere.
 
 ## 7. Examples
 
@@ -2826,10 +2850,10 @@ and at the frame's start, before `terrain`, the tick's unit items: `blit RADAR%2
 (`bx = 560 * 126 / 3552 = 19`, `by = 240 * 53 / 1504 = 8`).
 
 **E2: the minimap drag (`ui-scroll-groups`, ticks 151 to 156).** Interface type 1 (4.E.6). Frame 154 (tick 151) lists `mouse left down 40 40` (inside the minimap rectangle, `0 36` to `125 88`: the drag
-starts in frame 155, with no centring); frame 155 (tick 152) lists `mouse move 60 50`. In frame 156 (tick 153) the drag is on and the mouse state is that move: `x = 3552 * 60 / 126 - 256 = 1691 - 256 = 1435`, `y = 1504 * (50 - 36) / 53 - 208 = 397 - 208 = 189`:
+starts in frame 155, which reads that press, with no centring); frame 155 (tick 152) lists `mouse move 60 50`. In frame 156 (tick 153) the drag is on, the queue is empty and `E` is that move: `x = 3552 * 60 / 126 - 256 = 1691 - 256 = 1435`, `y = 1504 * (50 - 36) / 53 - 208 = 397 - 208 = 189`:
 `terrain ... The%20Pass 1435 189` and `153 scroll 1435 189`. Tick 154, mouse `80 70`: `x = 2255 - 256 = 1999`, `y = 964 - 208 = 756`.
-Tick 155, mouse `100 90`: `x = 2819 - 256 = 2563`, `y = 1532 - 208 = 1324`, clamped to `1088`: `2563 1088`. Frame 158 (tick 155) lists `mouse left up`, which ends
-the drag in frame 159; the scroll stays.
+Tick 155, mouse `100 90`: `x = 2819 - 256 = 2563`, `y = 1532 - 208 = 1324`, clamped to `1088`: `2563 1088`. Frame 158 (tick 155) lists `mouse left up`, which frame 159
+reads: the drag ends there; the scroll stays.
 
 **E3: focus and follow (`ui-scroll-groups`, ticks 210 to 222).** See 4.E.7: `212 scroll 2243 768`, `213 scroll 1923 448`, `214 scroll 1603 128`, `215 scroll 1283 110`,
 ..., `221 scroll 371 92`, `222 scroll 290 134`.
@@ -2880,6 +2904,8 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 **E11: a projectile's `pixel` (`orders-air-fights`, frame 117, tick 114).** The units event of the tick has a snapshot of 7 units and 1 projectile, `x` 625, `y` 261, `kind` 1: `px = 625 * 126 / 3552 = 22`, `py = 261 * 53 / 1504 = 9`: `Pixel(22, 9, 194)`, after the seven units' sprites, the stored
 `pixel RADAR%20FINAL 22 9 23 10 22 9 194`. (A hover's picture and its area are in E5: `radlogohigh` at `(21, 10)` covers `19 8 25 14`.)
 
+**E12: the last move comes back (`ui-build-menu`, frames 43 to 67).** A line of the panels (#1288) describes the build button under their pointer, which is the queued event a panel takes, or else the current mouse event. Frame 43 lists `mouse move 32 187`, over one button, and frame 44 shows `text screen 132 452 315 463 console 83 254 254 132 452 Construction%20KBot%20%20M:120%20E:2410`. Frames 53 and 54 list `mouse right down 96 187` and `mouse right up 96 187`, over another: frame 54 takes the queued press and shows `text screen 132 452 240 463 console 83 254 254 132 452 Peewee%20%20M:53%20E:697`; frame 55 takes the release; frame 56 finds the queue empty, its current event is still the move at `32 187`, and it shows the `Construction%20KBot` line again, while the cursor lines of frames 53 to 56 are at `96 187`. Frames 65 and 67 repeat it after the press and release listed in frames 64 and 65.
+
 ### 7.U Rules and slots no stored scenario reaches, and gaps
 
 #### 7.U.A Chapter 4.A
@@ -2912,6 +2938,11 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U16** the order overlays of every kind but 26 (`Move_Ground`): the 14 lists hold order overlay items only in
   `ui-scroll-groups` frames 46 to 49.
 - **A-U17** *Info* on (the text `MODE DEBUG INFO ON`): no stored run types `i` in debug mode.
+- **A-U18** (Gap) the sender's name of a chat line in a network match (game type 3, 4.A.7): the line carries another name of the
+  player than `PlayerView.playerNames`, and neither the view nor the recording holds it. `ui-share-chat` reaches it: the Enter
+  listed in frame 61 ends the line, and `scopes.txt` counts 67 `battle` items in frame 61 and 87 in frame 62, 20 more, the glyphs
+  of `<Player 0 Second> hello`, while `playerNames[0]` is `Player 0 First` (one glyph fewer). No list covers those frames, so the
+  name is inferred from the count.
 
 #### 7.U.B Chapter 4.B
 
@@ -2966,8 +2997,12 @@ several cargo in 2 and a unit with a `bank` that is not 0 in 19; their display l
   kept picture, and nothing recorded says so (C-Q9).
 - **U13** the root piece of 4.C.6 step 2: in each of the 1,364 turns of the 14 stored lists the root piece and the entry 0 of
   the pose list both have bit 2 set, so no stored frame tells the first piece of the 3DO file from the entry 0.
-- **U14** the finished build of a unit that is neither a structure nor `ZBuffer` 1 and is not carried: its kept picture is
-  lost and the draw count is above 0, so 4.C.6 gives `-` in its first frame after the build. No stored frame has one.
+- **U14** the finished build of a unit that is neither a structure nor `ZBuffer` 1 and has been drawn as a `model` while
+  unfinished (draw count above 0): its kept picture is
+  lost, so 4.C.6 gives `-` in its first frame after the build. No stored frame has one.
+- **U15** a carried unit that is not hidden (bit 0x20000 of its `u.flags` clear) while its carrier's kept picture is full: whether
+  the carrier's draw leaves it a kept picture of its own (its letter would then be `k`, not `-`, once its draw count is above 0)
+  is not stated here, and no stored frame has one.
 - **U10** the footprint of a movement class: 13 definitions have a class footprint that differs from their FBI's (for
   example `armvader` 2 against 1); no stored unit is one.
 - **U11** row overflow (C-Q4) and a unit row `R` outside 0 to 57.
@@ -3020,9 +3055,8 @@ the recordings, in no list) and of indices 1, 2 and 8 (in neither); the edges of
 - **E-U3 The camera follows a projectile.** When the followed unit is a **structure** (`ViewUnit.immobile` 1) and it fires, the camera follows the new shot: while the shot lives the target is its position each tick (4.E.4, step 2 with the shot's `(x, y, z)`; this comes before the followed unit
   in the order of step 1 and after the pinned count) and, when it detonates or is removed, the `pinned` count is set to the weapon's `holdtime` (a TDF key in seconds, read as a decimal, multiplied by 30 and truncated toward zero) with `pinnedPos` its last position, then the unit is followed again.
   The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only; `spawnTick` and `startX`, `startY`, `startZ` identify the tick and the muzzle, not the unit), so with two shots of one player in a tick the module cannot tell; no stored scenario follows a structure.
-- **E-U4 The mouse-scroll** (4.E.6): no stored scenario presses Ctrl and the right button. The interface has no call that moves the
-  host's pointer (`Cursor` says only which picture is drawn and where), so the module can draw the cursor at `C` and at `start`
-  but cannot make the later mouse positions count from `C`, as the scroll's rule needs.
+- **E-U4 The mouse-scroll** (4.E.6): no stored scenario presses Ctrl and the right button. The interface has no call that moves a
+  live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the inputs.
 - **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in milliseconds, which `PresentationFrameInput` does not carry (only `steps`); a test-mode frame has none (0) and the stored scenarios are matched by not scrolling. What a real host's `dt` is (the milliseconds between two frames of its clock) cannot reach the module.
 - **E-U7 A selection box dragged over the minimap** (4.E.8, case 1): the pointer there then counts as outside the minimap; no
   stored frame has it.
@@ -3039,6 +3073,9 @@ the recordings, in no list) and of indices 1, 2 and 8 (in neither); the edges of
 - **E-U18 The start camera of game type 3** (4.E.3): a player who only watches (the view does not say which: such a slot does
   not count, and a watching viewer starts at `(HX, HY)`), and a start number that differs from the slot (an empty or watching
   slot below it, or random start positions). No stored match has either.
+- **E-U19 The current mouse event of a run that started in the menus** (4.E.6): `frontend-skirmish`, the one such run, has no mouse input after its match starts.
+- **E-U20 The button queue** (4.E.6): no stored frame lists two mouse inputs, and every stored press has a mouse input listed in the next frame. So no stored scenario reaches two waiting events or the limit of 19, a move listed with a button event, a panel's taking with a second event waiting, a frame that reads the current event while a button is down since a press with no move after it, or a drag centred on a move older than its press.
+- **E-U21 The first frame after a stop** (4.E.6): of the events it lists, 3.1c handles in the next frame those that arrived during its own ticks. The input does not mark them, and the rule handles all of them in the listing frame. The one stored event this takes a frame early is the release of the Pause key listed in `ui-dialogs` frame 20, which changes nothing.
 
 ## 8. Kit version
 
