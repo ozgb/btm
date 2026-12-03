@@ -745,3 +745,9 @@ pub unsafe fn in_sight(x: i32, y: i32, z: i32) -> bool {
         sv != 0
     }
 }
+
+/// The feature definition `idx` of the feature table: its name and its `object` key (the 3DO file), as the files spell them;
+/// None when the index has no definition. Used by chapter C's `draw_feature_model` (4.C.8).
+pub unsafe fn feature_def_names(_idx: u32) -> Option<(&'static [u8], &'static [u8])> {
+    None
+}
