@@ -994,6 +994,13 @@ unsafe fn file_text(cat: u32, kind: usize, j: usize, out: &mut [u8; 64]) -> usiz
 
 /// Plays a speech line: one draw, then the sound when `with_sound` and the settings allow it, and the text.
 unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
+    let mut e = e;
+    if e.def == 0 {
+        let u = find_unit(mem::g().view as u32, e.unit);
+        if u != 0 {
+            e.def = rd16(u + 2);
+        }
+    }
     let r = draw();
     let k = e.kind as usize;
     let cat = category_of(e.def);
@@ -1603,7 +1610,12 @@ pub(crate) unsafe fn sound_event(ev: usize) {
         1 => {
             let k = rd32(args + 4);
             let text = rd32(args + 8);
-            if k == 0 || k > 23 || text > 43 || view == 0 {
+            if k == 0 || k > 23 || text > 43 {
+                return;
+            }
+            if view == 0 {
+                // the match load's events (tick 0, a frame with no view): queued, their unit is looked up when they play
+                queue_line(a0, 0, k, tick, text);
                 return;
             }
             let u = find_unit(view, a0);
