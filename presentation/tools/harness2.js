@@ -104,6 +104,7 @@ let targets = []; // live surfaces: {raw, disp, w, h, clip}
 let cur = null;
 const pictures = new Map(); // escaped name -> {w,h,xo,yo}
 const givenPictures = new Set();
+const pending = new Map();
 function mkTarget(raw, w, h) {
   const base = esc(raw);
   let n = 1, disp = base;
@@ -216,11 +217,16 @@ const display = {
   Clip: (x0, y0, x1, y1) => { cur.clip = [Math.max(x0, 0), Math.max(y0, 0), Math.min(x1, cur.w), Math.min(y1, cur.h)]; },
   Picture: (n, w, h, xo, yo, tr, px) => {
     const name = cstr(n), en = escPic(name);
-    pictures.set(en, { w, h, xo, yo, hash: HB(Buffer.from(M8.subarray(px, px + w * h))) });
-    const key = en + ' ' + xo + ' ' + yo;
+    const bytes = Buffer.from(M8.subarray(px, px + w * h));
+    const hash = HB(bytes);
+    pictures.set(en, { w, h, xo, yo, hash });
+    // a bare name (the radar pictures) is spelled `@<name>:<w>x<h>:<hash>` by the host when a `Pixels` item uses it
+    const pname = name.startsWith('@') ? en : `@${en}:${w}x${h}:${hash}`;
+    const key = pname + ' ' + xo + ' ' + yo;
     if (givenPictures.has(key) || flag('--no-pictures')) return;
     givenPictures.add(key);
-    emitLine(`picture ${en} ${xo} ${yo} ${tr} ${Buffer.from(M8.subarray(px, px + w * h)).toString('hex')}`);
+    pending.set(en, `picture ${pname} ${xo} ${yo} ${tr} ${bytes.toString('hex')}`);
+    if (name.startsWith('@')) { emitLine(pending.get(en)); pending.delete(en); }
   },
   Cursor: (p, x, y) => { needFrame('Cursor'); emitLine(p ? `cursor ${escPic(cstr(p))} ${x} ${y}` : 'cursor - - -'); },
   Sprite: (p, x, y) => sprite('sprite', p, x, y),
@@ -275,6 +281,7 @@ const display = {
     // the host spells a made picture's name itself: @<name>:<w>x<h>:<HB of its pixels> (4.E.9: the module gives the bare name)
     const pic = pictures.get(en);
     const shown = pic && pic.hash !== undefined && !name.startsWith('@') ? `@${en}:${pic.w}x${pic.h}:${pic.hash}` : en;
+    if (pending.has(en)) { emitLine(pending.get(en)); pending.delete(en); }
     item('pixels', sz ? cut(x0, y0, x0 + sz.w, y0 + sz.h) : null, shown);
   },
   Terrain: (m, sx, sy, x0, y0, x1, y1) => item('terrain', cut(x0, y0, x1, y1), `${esc(cstr(m))} ${sx} ${sy}`),

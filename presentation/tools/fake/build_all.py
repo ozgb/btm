@@ -37,6 +37,8 @@ def ensure_learned():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_sizes.py')])
     if not (HERE / 'learned.json').exists():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_game.py')])
+    if not (HERE / 'gray.json').exists():
+        subprocess.check_call([sys.executable, '-I', str(tools / 'learn_gray.py')], stdout=subprocess.DEVNULL)
     if not (HERE / 'boxes.json').exists():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_boxes.py')], stdout=subprocess.DEVNULL)
     if not (HERE / 'features.json').exists():
