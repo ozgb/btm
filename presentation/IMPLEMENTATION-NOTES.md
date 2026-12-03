@@ -12,7 +12,7 @@ sends nothing (a frame is a `FrameBegin` and a `FrameEnd`).
   read, calls each once so that the linker keeps them; `Shutdown` also reads a function-pointer table to keep the table
   import). Linked at data base 688128 and table base 528, stack 4096 (`ld-wrap.sh` drops rustc's `--stack-first`,
   `--allow-undefined` and the `__heap_base` and `__data_end` exports; the local LLD 20.1.8 has no `--no-stack-first`, and
-  puts the stack after the data). Data, bss and stack take 22 KB of the 32 KB window; the deepest stack of the replays is 800 bytes.
+  puts the stack after the data). Data, bss and stack end at 720384, inside the window (ends 720896), with the manifest's stack size 4096.
   The imports and exports were checked against the manifest with a script and `wasm-tools validate`; the kit's
   `check-module` is not in the kit.
 - **The files.** One chunked reader and a streaming TDF reader (`[name] { key=value; [inner] { } }`, `//` and `/* */`
@@ -115,3 +115,73 @@ Verdicts of this session are listed below.
 Verdicts: req1 `all`, the fixed module: `differs`, sound scope first difference `commander-respawn` frame 197, tick 194, line 9
 (the known wait on another spec; the same as the fifth session's req1). The verdict names only the first difference, so the other
 scenarios are not listed. The local replay is line-for-line identical before and after the fixes (84 scenarios match in both).
+
+## Seventh session (menus rule, interfaces-v141, presentation 1.3)
+
+Merged `spec-presentation-sound-menus` into `main` for this branch. Change: `Load` reads `PresentationLoad.map` (byte 28 of the
+record) and sets `AT_MENUS` when it is empty (spec 3 and 4.8). Frame 2 makes the match-load `StopAll` only when `AT_MENUS` is
+false; frame 3 makes `Loop` "BGM" -585 only when it is true. The view-seed test (`MENUS_VIEW_SEED`) is gone. The menus' own
+match start (`FE_START`, `matchEvent` 1) is unchanged.
+
+Verdicts, in order: req1 `all`: sound `equal` (all 90 recordings); the other scopes differ, as expected (the module draws nothing).
+Checked: `wasm-tools validate`, `wasm_fuel.py` pass.
+
+Unclear: the header does not give the byte offset of `map` in `PresentationLoad` in prose; I took it from the struct's layout
+(seven ints, then `char map[256]`, offset 28). A return to the menus after a match is unrecorded (spec 7) and not modelled.
+
+Questions 2 and 2b of SPEC-QUESTIONS.md are answered by spec 4.8 and the `map` field: closed.
+
+## Eighth session (review: window overflow)
+
+The seventh session's verdict line is not one I can stand behind: that build's `__stack_pointer` was 741088, 20 KB past the
+window (720896), as the review found. Fix: `UD_MAX` 1024 -> 480, `UD_KEY` 24 -> 16 (the stack cut to 2560 here was undone in the ninth session); the stack pointer was then
+718848 (checked with `wasm-tools print`). `UD_MAX` caps the unit definitions read (the stored game has about 27 listed in the kit's
+vectors; more than 480 are ignored). The map offset is a named constant (`LOAD_MAP_OFFSET`, 28, from the struct's layout; the header
+gives no offset in prose). SPEC-QUESTIONS 2 and 2b bodies rewritten as closed. The 109 vs 90: the gate leaves 19 out of an `all`
+request for this session; `frontend-skirmish` is among the 90.
+
+Verdict: req1 `all` (module with the window fix): sound `equal`; battle, display, frontend, interface differ (nothing drawn).
+`wasm-tools validate` and `wasm_fuel.py --check` pass.
+
+## Ninth session (review of the eighth)
+
+1. Fixed: the stack is the manifest's 4096 again (`build.sh`); `__stack_pointer` is 720384, inside the window (ends 720896).
+2. and 3. Not changed, answered: the 480-definition cap and the 16-byte `UnitName` key are the price of the 32 KB window
+   (about 23 bytes of statics per definition); with the stack back at 4096 only 512 bytes are free. The kit lists about 27
+   unit files, and the `UnitName`s of the stored game are short; larger sets or names sharing 16 bytes are unrecorded, and
+   would need a larger window (an ABI matter). Stated as a limit, not a rule of the spec.
+4. Fixed: `tools/harness.js` no longer fills the stack with 0xAA and now writes a map name at byte 28 of the load record
+   (empty only for `frontend-skirmish`), as the real load does. The "800 bytes of stack" figure is withdrawn: not re-measured.
+5. Fixed: the seventh and eighth sessions' statements about the stack, the seed test and the cap are superseded by this
+   section; the seventh session's `equal` verdict was for a build outside the window and is withdrawn.
+6. Noted: an empty `map` always means the menus (the header says so); there is no fallback.
+
+Verdict: req1 `all` (stack 4096, window-fit build): sound `equal`; battle, display, frontend, interface differ (nothing drawn).
+`wasm-tools validate` and `wasm_fuel.py --check` pass.
+
+## Tenth session (third review; kit 1.4: interfaces-v148, reference-traces-v76)
+
+Merged `spec-presentation-sound-menus` (1.4 wording only: `StopStream` is made by other parts; no change to the sound part).
+
+Review findings:
+1. Fixed: `interface.View` is now made. Every draw is counted by the tick whose record it belongs to (an event's draw: the event's
+   tick; the speech step's draw: the frame's first tick, or, when the frame runs no tick, carried to the next frame's first tick).
+   At the end of `Frame` the module calls `View(tick, cumulative count)` once for each tick that had draws. Unrecorded by the
+   sound scope; stated by spec 2 and `ui-log.md`.
+2. Fixed: category file names are read at up to 31 bytes (32-byte buffer), not 19.
+3. Fixed: the run of files is unbounded (read in turn until one is missing; the field suffix may have up to four digits).
+   The names are no longer cached (the cache holds only the first index and the count), so a name is read from `sound.tdf` when a
+   line plays; this also freed window space.
+4. Fixed: `Load` now resets the selection, groups, held keys, modes, panels, mouse state, build counts, saved cameras, frontend
+   screen and start flag, scroll and the category cache, besides what it reset before.
+5. Fixed: the interface's speech line is queued with `tick - steps` (`BASE`), as spec 4.6 step 1 says.
+6. Fixed: the `trace` feature (a `Wav` call) is removed. `tools/calib.py` needed it and no longer runs (README says so).
+7. Fixed: the stack-fill measure is removed from `tools/harness.js`; `build.sh` now fails when `__stack_pointer` is outside the
+   window 688128..720896 (build now: 716720).
+8. Fixed: the harness takes a `--menus` option for an empty map instead of testing the path.
+
+Not re-run locally: the replay tools need `bins/` which this session does not have; the gate verdict is the check.
+
+Verdicts, in order: req1 `all` (this session's build): `differs`; sound first difference `commander-respawn` frame 197, tick 194,
+line 9 (the known wait on another part's spec, as in earlier sessions); the other scopes differ because nothing is drawn.
+Questions 2 and 2b of SPEC-QUESTIONS.md stay closed (spec 4.8 and the load record's `map`). Unclear in the kit: none new.
