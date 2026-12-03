@@ -108,7 +108,7 @@ The entry has no `fuel_budget` yet: a budget for a frame is set when a gate reco
 ### Arguments that are not in the block
 
 - `PresentationLoad`, `PresentationFrameInput`, `PresentationEvent`, `PresentationInputEvent`, `PresentationRadar`, `PresentationPose`, `PresentationPageBits`: the layouts of `interfaces/presentation.h`. The `view` of a frame is a `PlayerView` (`interfaces/view.h`, `docs/view.md`) at the base of the manifest's `view` region, valid for the call alone. The load record, and a frame's input with its arrays (at most 327680 bytes), are in the scratch area, valid for the call alone.
-- `DisplayModelItem` and `DisplayModelPiece`: `interfaces/presentation.h`. The strings passed to the display calls are NUL-terminated strings of the module's memory, spelled as `docs/display-log.md`, "Names", spells them.
+- `DisplayModelItem` and `DisplayModelPiece`: `interfaces/presentation.h`. The strings passed to the display calls are NUL-terminated strings of the module's memory, spelled as `docs/display-log.md`, "Names", spells them. The module does the spelling: a space is passed as `%20`, wherever the string comes from, a game file included. Where this spec gives such a name or a `Text` string in plain form (the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`, the GAF entry `smoke 1`, the map `The Pass`), the string passed is the spelled one (`RADAR%20PICTURE`, `anims/fx.gaf:smoke%201:0`, `The%20Pass`). The host refuses a `Target` whose name, or a model item with a type, model or piece name that, holds a byte below 0x21 or above 0x7e.
 - The display calls make the items of `docs/display-log.md`; a draw whose area is empty may be made or left out, and the host drops it (`docs/presentation-interface.md`, section 3).
 - A frame starts on the target `screen` with its whole surface as the clip, and makes one `FrameBegin` and one `FrameEnd` (`docs/presentation-gate.md`, "Running a module"). The chapters say where the clip rectangle is set.
 
@@ -386,8 +386,8 @@ With `vx = scrollX / 16`, `vy = scrollY / 16` (truncating), and `MW`, `MH` = `Pl
 
 Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 640, 448)`.
 
-- `map` is the match's map name, as the scenario's `map` key spells it (`The Pass`, `Hundred Isles`, ...; the log writes `%20` for
-  a space): `PresentationLoad.map` (the bytes up to the first 0) when the run began in a match, and for a match the module started
+- `map` is the match's map name, as the scenario's `map` key spells it (`The Pass`, `Hundred Isles`, ...), passed spelled (section
+  2: `The%20Pass`): `PresentationLoad.map` (the bytes up to the first 0) when the run began in a match, and for a match the module started
   with `StartMatch`, the `map` of that call's `PresentationMatch`. It is the same for every frame of the match
   (`PresentationLoad.map` is empty for a run that starts at the menus; a loaded saved game's is the saved game's map).
   The name for a campaign match started with `StartMatch` (the game type with a campaign: `PresentationMatch.map` is then the mission's
@@ -723,8 +723,8 @@ of the interface.
 
 **Glyph text** `GlyphText(font, x, y, text)`: `font` is the GAF `anims/hattfont12.gaf`, entry `Haettenschweiler (120)` (256 frames,
 frame `c` the glyph of the byte `c`); `hI` = the height of frame 73; for each byte `c >= 32` of `text` in order: frame `g = c`;
-when `c != 32`: `Sprite("anims/hattfont12.gaf:Haettenschweiler (120):<c>:<xo>,<yo>", x, y)` with `xo` = the frame's x offset and
-`yo` = the frame's y offset minus `hI` (the picture is named with these offsets, the name's space written `%20`);
+when `c != 32`: `Sprite("anims/hattfont12.gaf:Haettenschweiler%20(120):<c>:<xo>,<yo>", x, y)` with `xo` = the frame's x offset and
+`yo` = the frame's y offset minus `hI` (the picture is named with these offsets);
 then `x := x + width of frame g` for every such byte, the space included. Bytes below 32 draw and advance nothing. Checked
 exactly on all 30724 glyph items of the three lists that hold a log: every frame of `combat-deaths` (903 frames, 16460 items, up to nine lines), of `commander-death` (253 frames, 14249 items, up to seven lines, the last with a logo) and frame 30 of `display-chat-dither` (15 items). A space draws nothing and advances by the width of frame 32.
 
@@ -778,9 +778,10 @@ battle frames go on, each with the banner, until the match ends (4.A.1, item 5).
 Stage 23, when debug mode is on, three texts, all in font `comix` with `fore = UiColour[15]`, `back = KeyColour`, `key = KeyColour`,
 `y = 14 * 3 - 10 = 32` (14 the height of `comix`):
 
-1. `Text("comix", 255, 254, 254, 131, 32, "FRATE: <rate>\n")`, the text ending in a line feed (the log writes `FRATE:%200%0A`).
+1. `Text("comix", 255, 254, 254, 131, 32, "FRATE: <rate>\n")`, the text ending in a line feed. A text is passed spelled too (section 2):
+   the string is `FRATE:%200%0A` for a rate of 0.
 2. `Text(..., 188, 32, "[Release]")`.
-3. `Text(..., 494, 32, "MODE DEBUG INFO OFF")` or `"MODE DEBUG INFO ON"` (INFO ON when *Info* is on; the word after MODE is always
+3. `Text(..., 494, 32, "MODE%20DEBUG%20INFO%20OFF")` or `"MODE%20DEBUG%20INFO%20ON"` (INFO ON when *Info* is on; the word after MODE is always
    `DEBUG` here).
 
 When the match is a network game a fourth text at `(188, 46)` carries the network statistics: Unrecorded A-U13.
@@ -1731,7 +1732,7 @@ A record's first timer reset is at its `H`-th update. A record made by an event 
 (4.D.1), so its first frame change is at `T + H - 1` (E3: made at 182, frame 1 at 188).
 
 *Draw*, for each record in order, when its position is in sight (4.D.4.9): `sprite_blend anims/fx.gaf:<entry>:<frame>` (`<entry>`
-is `smoke 1` or `smoke 2`, as the file spells it) at
+is `smoke 1` or `smoke 2`, as the file spells it, the space passed as `%20`) at
 
     x = s16(whole(pos.x) - s16(scrollX) + 128)
     y = s16(whole(pos.z) - (whole(pos.y) >> 1) - s16(scrollY) + 32)
@@ -2480,8 +2481,8 @@ rectangle of the pointer tests (4.E.6, 4.E.8) is `posX posY` to `posX + rw - 1, 
 event of the match comes, and kept to the match's end (the console's `+edge` command is Unrecorded E-U1).
 
 The module makes three targets of `rw x rh` pixels with that geometry, before the first item that draws on them (the load's frame, 4.E.14):
-`TargetCreate("RADAR PICTURE", rw, rh)`, `"RADAR MAPPED"`, `"RADAR FINAL"`. They are freed with the match (`TargetFree`, #1289's end of match). Their names appear in the list with `%20` for the
-space. The module also keeps, in its own memory, the three surfaces of `rw x rh` palette indices that these targets stand for (4.E.10, 4.E.11, 4.E.14).
+`TargetCreate("RADAR%20PICTURE", rw, rh)`, `"RADAR%20MAPPED"`, `"RADAR%20FINAL"`. They are freed with the match (`TargetFree`, #1289's end of match). This chapter calls them `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`; every call that names one passes the
+spelled string (section 2). The module also keeps, in its own memory, the three surfaces of `rw x rh` palette indices that these targets stand for (4.E.10, 4.E.11, 4.E.14).
 
 ### 4.E.10 The radar picture (`RADAR PICTURE`)
 
@@ -2514,9 +2515,9 @@ where `picture` is `RADAR PICTURE`, the pixel of a hidden cell is `UiColour[0]` 
 
 Entry `i` of the palette is `(R_i, G_i, B_i)`, `sum_i = R_i + G_i + B_i`, `m_i = sum_i / 3` (integer division) and `S_i = 3 m_i`. The **candidates** of `i` are the entries `k` with `S_i - 40 <= sum_k <= S_i + 40`. For a candidate, `d_k = (R_k - m_i)^2 + (G_k - m_i)^2 + (B_k - m_i)^2`. `GRAY[i]` is the candidate with the smallest `d_k`; when several have the smallest `d_k`, the one with the smallest `sum_k`; and when several of those have the same sum, the one that stands first when the 256 entries are ordered by ascending sum with equal sums in the order that this pass leaves them: for `k` from 0 to 255, and inside it `j` from `k + 1` to 255, swap entries `k` and `j` (of the sums and of the indices together) when the sum at `k` is larger than the sum at `j`. Every entry has at least one candidate (itself). With the game's palette that last tie only arises between entries of one colour: entries `7` and `248` (both `128 128 128`) give `248` (so `GRAY[7] = GRAY[103] = GRAY[149] = GRAY[179] = GRAY[198] = GRAY[210] = GRAY[233] = GRAY[248] = 0xf8`), and the 13 black entries (`0`, `10` to `15`, `240` to `245`) give `0`. The table has `GRAY[0xa8] = 0x5c` and `GRAY[0xa9] = 0x5d`, as the stored pictures show, and the hash `HB` of its 256 bytes is `b4065c488fa60db9`.
 
-**The item.** An event that is not the load's (4.E.14) makes, when the recomputed surface differs from the surface before the event: `Target("RADAR MAPPED")`, `Picture("RADAR MAPPED",
+**The item.** An event that is not the load's (4.E.14) makes, when the recomputed surface differs from the surface before the event: `Target("RADAR%20MAPPED")`, `Picture("RADAR%20MAPPED",
 w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` (`x1`, `y1` excluded) of the pixels that changed, `w = x1 - x0`, `h = y1 - y0`, the `pixels` of the *new* surface in that rectangle, row by row, and
-`Pixels(x0, y0, "RADAR MAPPED")` (`Picture` and `Pixels` take the bare name, here and for the other radar pictures: the host spells a
+`Pixels(x0, y0, "RADAR%20MAPPED")` (`Picture` and `Pixels` take the target's name and not an `@` name, here and for the other radar pictures: the host spells a
 `pixels` item's `@` name itself, from the target and the pixels, unlike the names of 4.D.6.4): the list shows `pixels RADAR%20MAPPED x0 y0 x1 y1 @RADAR%20MAPPED:<w>x<h>:<hash>`, where `<hash>` is `HB` of the `w * h` pixel bytes, row by row without padding, as 16 hexadecimal digits (`docs/display-log.md`, "Names"). `HB` is the hash of `docs/trace-format.md`, section 3, applied once to that run of bytes: it is **not** plain FNV-1a over bytes. It starts from the offset basis `0xcbf29ce484222325`, takes the bytes in groups of 8 as little-endian 64-bit words while at least 8 remain (`h = (h xor word) * 0x100000001b3` mod 2^64), then each remaining byte on its own (`h = (h xor byte) * 0x100000001b3`); the digits are the 64-bit `h`, high word first. (Checked: the `RADAR PICTURE` of `ui-scroll-groups`, 126 by 53 bytes, has `70beeb2f346f3b79`.) The same hash names the `RADAR PICTURE` and `RADAR FINAL` pictures of 4.E.14. No item when no pixel
 changed. The surface is rewritten at the event, so the unit items of the units events before it in the frame were drawn over the old surface (E-Q1, E-Q2). The load's events make no item of their own (4.E.14).
 All 30 update items of the 14 lists are reproduced exactly, in rectangle and pixels, from the snapshots, and no frame holds one that the rule does not make.
@@ -2524,9 +2525,9 @@ All 30 update items of the 14 lists are reproduced exactly, in rectangle and pix
 ### 4.E.12 The unit and projectile items (`RADAR FINAL`)
 
 Each **`RADAR_UNITS` event** that is neither one of the load frame's nor the saved tick's one of a loaded game (4.E.14), with its tick `t`, makes, in the order of `events`, on the target `RADAR FINAL`
-(`Target("RADAR FINAL")`; the target's clip is its whole surface):
+(`Target("RADAR%20FINAL")`; the target's clip is its whole surface):
 
-1. `Blit("RADAR MAPPED", 0, 0)` (the whole mapped surface copied to the final one);
+1. `Blit("RADAR%20MAPPED", 0, 0)` (the whole mapped surface copied to the final one);
 2. for each **unit record** of the snapshot, in order, with `bx = x * rw / MapW` and `by = y * rh / MapH` (`x` and `y` the record's, `/` truncating, 32-bit; the `Sprite` call's `x y`
    are `bx by` themselves; the picture's own offset puts its top left corner one pixel up and left of that point, which is what the item's area shows): (a) a `Sprite` of `anims/fx.gaf:radlogo:<color>`
    at `(bx, by)` unless the record is damaged (`flags` bit 1) and `blink(t)` is 0; (b) when the record's `id` equals the id of the hovered unit (#1288: compared as 16-bit numbers), a `Sprite` of
@@ -2563,7 +2564,7 @@ reproduced exactly (no list holds a nuclear shot; the `nuclogo` sprites of kind 
 In every frame that has a view and holds a radar event of either kind (the stored frames with `steps >= 1`; **not** a frame with `steps` 0, E-Q8) the interface's panel pass makes, on `screen`, in this order, right after the panel's bottom
 picture `PANELBOT` (the order of the whole frame is area A's and #1288's; the neighbouring lines of a frame are in Example E1):
 
-1. `Blit("RADAR FINAL", posX, posY)`: the list line is `blit screen 0 36 126 89 RADAR%20FINAL 0 36` on The Pass;
+1. `Blit("RADAR%20FINAL", posX, posY)`: the list line is `blit screen 0 36 126 89 RADAR%20FINAL 0 36` on The Pass;
 2. `Outline(r0, r1, r2, r3, UiColour[14])`: the view's rectangle on the minimap, with
 
        r0 = rw * scrollX / MapW + posX                    r1 = rh * scrollY / MapH + posY
@@ -2591,7 +2592,7 @@ The events raised while the tick counter is 0 (the match load's) come with tick 
 `matchEvent` `PRESENTATION_MATCH_NONE`; frame 2 of every stored scenario that begins in a match, frame 274 of `frontend-skirmish` and `frontend-endgame`, which start at the menus, and the same for a match
 loaded from a saved game). Its radar events are, in the 110 recordings, `RADAR_MAPPED, RADAR_UNITS, RADAR_UNITS` (93 scenarios, `load-midgame` and `load-targets` among them) and the same followed by a `RADAR_MAPPED` (17: the 13 missions, `hailstorm-los-off`, `los-off-mapped-ai`, `sensors-floating-teeth-los-off` and `ui-right-click`). The first units snapshot of a load holds no unit in 15 recordings (the 13 missions and the two loaded saved games); the second holds units in all 110. The geometry, the targets, the picture and the mapped surface are made at the first of them (4.E.9 to 4.E.11) and the events are handled in order as above, with two differences: their draws on `RADAR MAPPED` and `RADAR FINAL` are not display items (the load's events make no `blit`, `sprite` or `pixels RADAR MAPPED` item), and a units event draws no hover and no rings (no stored load has a hovered or selected unit, and `blink` is 0, so a damaged unit's picture is left out; rings otherwise follow 4.E.12). The two surfaces still hold the results, as pixel indices: after a mapped event, `RADAR MAPPED` is the surface of 4.E.11; after a units event, `RADAR FINAL` is that moment's `RADAR MAPPED` with, over it, the pixels of each undamaged unit's picture `anims/fx.gaf:radlogo:<color>` (4 by 4, origin offset 1 1, transparent index 9; its top left at `(bx - 1, by - 1)`, a pixel outside the surface dropped) in record order, then the projectiles' pixels and sprites in record order. Each units event builds the final surface anew from the mapped surface as it is at that event, so only the last one shows.
 
-After the last radar event of the frame the module makes, in this order, for each of `RADAR MAPPED`, `RADAR PICTURE`, `RADAR FINAL` (the surface in memory: the mapped surface after the last event, the picture of 4.E.10, the final surface after the last units event),
+After the last radar event of the frame the module makes, in this order, for each of `RADAR MAPPED`, `RADAR PICTURE`, `RADAR FINAL` (its `name` below is the spelled string, `RADAR%20MAPPED` and so on; the surface in memory: the mapped surface after the last event, the picture of 4.E.10, the final surface after the last units event),
 when it has a pixel that is not 0: `Target(name)`, `Picture(name, w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` of the pixels that are not 0 and `Pixels(x0, y0, name)`. The items of the stored frame 2 of each of the 14 lists (after its `picture` definition lines) are, in this order (`ui-scroll-groups`):
 
 1. `pixels RADAR%20MAPPED 11 0 30 16 ...` (this chapter);
@@ -2840,7 +2841,7 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 
 Each is recomputed from the rules above and equals the stored line.
 
-1. **Terrain** (`ui-scroll-groups` frame 46, tick 43): `terrain screen 128 32 640 448 The%20Pass 304 32`, from `Terrain("The Pass", 304, 32,
+1. **Terrain** (`ui-scroll-groups` frame 46, tick 43): `terrain screen 128 32 640 448 The%20Pass 304 32`, from `Terrain("The%20Pass", 304, 32,
    128, 32, 640, 448)` (`PresentationLoad.map` is `The Pass`). The frame's order, from the list: 5 radar items (interface), `terrain`, 16 interface items, 7 feature sprites, the 4
    selection lines of unit 1, `model armcom`, 5 feature sprites, `model armlab`, 2 feature sprites, `sprite_blend cursormove`, 4
    `sprite pathicon`, the fog (stages 1, 4, 7, 9, 14, 17).
