@@ -684,7 +684,7 @@ of the game's translation table (the table the clock's `Game Time` is in):
 | `SIM_EVENT_MESSAGE` | 2 | 0 | 10 | `docs/sim-events.md` "Message texts" with the event's arguments | #1288 |
 | `SIM_EVENT_PLAYER_TOOK_LEAD` (player `p`, kills `k`) | 2 | 0 | 10 | `<PlayerView.playerNames[p]> has taken the lead with <k> kills` (`k` a signed decimal; not in a stored list) | here |
 | `SIM_EVENT_PLAYER_LEFT` (network id `n`) | 4 | 0 | the slot `q` | `<PlayerView.playerNames[q]> <t>`, with `t` the text of index `r & 7` of "has left the scene", "has been shown the door", "has gone to a better place", "has bowed out", "has terminated", "has been eradicated", "has been liquidated", "has been obliterated", `r` one draw of the view stream; nothing, and no draw, when `n` names no slot (Unrecorded A-U14) | here |
-| a line typed in the chat dialog (`PRESENTATION_INPUT_CHAR` events, ended by the Enter character 13; the dialog's editing is #1289's) | 4 | 0 | 10 | `<name> line`, the two angle brackets being characters of the text: `line` is the typed text without its leading spaces (nothing is added when that is empty), and `name` is `PlayerView.chatNames[controller]` (not `playerNames`, which in a network match can hold another name; every game type reads `chatNames`). A line whose first character is a digit, `a` or `e` (either case) and whose second is `,`, `:` or `;` is addressed: those two characters are dropped from `line` (after the test for empty, so `a:` alone is added with nothing after the space), and between the brackets `name` is followed by `->` and the recipient: `PlayerView.playerNames` (not `chatNames`) of the slot the digit names, or `Allies`, or `Enemies`. In a match of game type 1 or 2 the digit `0` drops the whole line, although slot 0 holds a player, and every other digit addresses `playerNames` of that slot, whatever the slot holds; which digits drop the line in game type 3 is Unrecorded. No addressed line is in a stored list. A line that starts with `+` is also run as a console command, before it is added (so a line the command itself writes to the log comes first **[S]**), and is added all the same, with the `+` (checked: `<Player> +dither` at `x = 138`, `y = 52` in `display-chat-dither` frame 30, after the characters `+dither` and the Enter listed in frame 29; no logo, as `last` is 10. Checked against a stored digest: in `ui-share-chat`, a match of game type 3 with `playerNames[0]` `Player 0 First` and `chatNames[0]` `Player 0 Second`, the Enter listed in frame 61 adds the line of frame 62, and frame 58's `battle` lines followed by the glyphs of `<Player 0 Second> hello` at `(138, 52)` give the 87 items and the `battle` digest of frame 62 in `scopes.txt`) | #1288, #1289 |
+| a line typed in the chat dialog (`PRESENTATION_INPUT_CHAR` events, ended by the Enter character 13; the dialog's editing is #1289's) | 4 | 0 | 10 | `<name> line`, the two angle brackets being characters of the text: `line` is the typed text without its leading spaces (nothing is added when that is empty), and `name` is `PlayerView.chatNames[controller]` (not `playerNames`, which in a network match can hold another name; every game type reads `chatNames`). A line whose first character is a digit, `a` or `e` (either case) and whose second is `,`, `:` or `;` is addressed: those two characters are dropped from `line` (after the test for empty, so `a:` alone is added with nothing after the space), and between the brackets `name` is followed by `->` and the recipient: `PlayerView.playerNames` (not `chatNames`) of the slot the digit names, or `Allies`, or `Enemies`. In a match of game type 1 or 2 the digit `0` drops the whole line, whatever slot 0 holds, and every other digit addresses `playerNames` of that slot, whatever the slot holds; which digits drop the line in game type 3 is Unrecorded (A-U21). No addressed line is in a stored list. A line that starts with `+` is also run as a console command, before it is added (so a line the command itself writes to the log comes first **[S]**), and is added all the same, with the `+` (checked: `<Player> +dither` at `x = 138`, `y = 52` in `display-chat-dither` frame 30, after the characters `+dither` and the Enter listed in frame 29; no logo, as `last` is 10. Checked against a stored digest: in `ui-share-chat`, a match of game type 3 with `playerNames[0]` `Player 0 First` and `chatNames[0]` `Player 0 Second`, the Enter listed in frame 61 adds the line of frame 62, and frame 58's `battle` lines followed by the glyphs of `<Player 0 Second> hello` at `(138, 52)` give the 87 items and the `battle` digest of frame 62 in `scopes.txt`) | #1288, #1289 |
 | the game-speed change, the console replies and the share replies | 2, 2, 4 or 8 | 0 | 10 or the player | their own: no stored list or recording holds one (the 122 frames of `ui-share-chat` have no `SIM_EVENT_MESSAGE` event, and its list ends at frame 58, before its chat line is sent) | #1288, #1289 |
 
 The **view stream**: `state := viewSeed` at the match start (`PresentationLoad.viewSeed`), and each draw does
@@ -1467,22 +1467,33 @@ area steps or draws until a match is loaded again (but for the removal below); t
 draws are the session's and are not reset (the menus go on drawing from them, #1289). **[V]** (`frontend-endgame` frame 305, tick
 30: the `view` count is 869, with a system alive and the shake running; its frames from 306 on have no view, no ticks and no
 events.) 3.1c's end of a match then removes every unit there and then, after the ended frame is drawn, and acts on the events of that
-removal. No frame holds those events. The module makes their effects itself, in the frame after the ended one (a frame with no
-view), before anything else of that frame, from the ended frame's view and tick:
+removal. No frame holds those events. The module makes the following of their effects itself, in the frame after the ended one
+(a frame with no view), before anything else of that frame, from the ended frame's view and tick:
 
 - the speech queue is emptied (every queued line belongs to a unit, and a unit's lines go with it), so no line of the match
   plays after its end **[S]**;
 - in a match of game type 2, for each player of the ended frame's view whose `unitCount` is above 0, in ascending order of
   `firstUnit`, it does what it does at a `SIM_EVENT_FORCES_DESTROYED` of that player's slot at the ended frame's tick: the draw
-  and the announcement (4.A.7), and the request (`specs/presentation-sound.md`, 4.4) **[V]** (`frontend-endgame`: frame 305 holds
-  the event of slot 1, and in its view only slot 0 has a unit; frame 306, which has no event, holds one request of
-  "MessageArrived" in the `sound` scope);
+  and the announcement (4.A.7), and the request (`specs/presentation-sound.md`, 4.4). **[V]** for the request, for one player
+  (`frontend-endgame`: frame 305 holds the event of slot 1, and in its view only slot 0 has a unit; frame 306, which has no
+  event, holds one request of "MessageArrived" in the `sound` scope); the draw, the order and a removal of several players'
+  units are **[S]**;
 - in a match of game type 3, in the same order, what it does at a `SIM_EVENT_PLAYER_LEFT` that names each such player, under
   that kind's conditions **[S]**;
-- in a match of game type 1, no draw and no request **[S]**.
+- in a match of game type 1, no announcement, and so no draw and no request for one **[S]**.
 
 A run that ends with the ended frame has no frame after it, and the module does none of this. No stored datum counts the view
 stream after a match's end.
+
+These are not all the effects of that removal **[S]**. In a match whose `commanderDeath` is not 0, removing the commander of a
+player of type 1 or 2 damages that player's other units to death there and then. A finished unit that has no health left when it
+is removed (those, and in every game type a unit already without health when the match ends) explodes as it goes, with its
+explosion's sound requests, screen shake and effects, some of which draw from the view stream ahead of its player's
+announcement. No input holds these, and the module makes none of them: after such an end the draw count, the texts of the
+announcements and the sound requests are not 3.1c's. 3.1c removes the units in the same way when a match is left from the exit
+menu, restarted, or replaced by a loaded game; the interface has no call for leaving a match early
+(`docs/presentation-interface.md`, "What the interface does not say"), and the module does none of this there.
+ozgb/byte-tactics-moddable#1549.
 
 ### 4.D.2 The view random stream
 
@@ -3066,6 +3077,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   none holds the defeat banner (`endFlags` bit 0x40).
 - **A-U20** (Gap) a chat line received from another machine (game type 3): 3.1c adds it to the message log, and no event of the
   input carries it. No stored recording receives one.
+- **A-U21** which digits drop an addressed chat line in a match of game type 3 (4.A.7).
 
 #### 7.U.B Chapter 4.B
 
@@ -3153,7 +3165,10 @@ Rules not fully specified:
 
 - an event raised while the ticks are stopped (a paused game, an open menu): 3.1c acts on it in the frame it is raised, the input
   holds it for the first frame drawn after the next tick, so the frames of the stop are drawn without its effect, and a line it
-  queues plays, with its draw, later than in 3.1c.
+  queues plays, with its draw, later than in 3.1c;
+- the events of 3.1c's removal of every unit at the end of a match: the module makes the announcements from the view, and none
+  of the other effects, the explosions of units removed without health among them (4.D.1, "The match's end";
+  ozgb/byte-tactics-moddable#1549).
 
 **What the 14 stored lists hold of this chapter.** Particle items: `combat-deaths` (nano beams, the systems of `SIM_EVENT_SMOKE`,
 trail smoke and flames), `commander-death` (the systems of `SIM_EVENT_SMOKE`), `orders-factory` and `ui-scroll-groups` (nano beams).
