@@ -271,14 +271,6 @@ All of it is the module's own, created at `Load` and kept for the session; no re
 | the busy or normal cursor mode | shared | 4.E.3, 4.E.9 | shared |
 | the command line's provider and direct address (G1) | `Load` | the provider stage's start | the provider is forgotten once looked for |
 
-### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
-
-Created when the screen opens, kept while its layer lives, freed by its cleanup: the lobby model (4.G.2.1; it outlives
-the room: the network side keeps it), the room's slot-built state, the start animation's clock, the `battlestart` index; the map selector's old map name and map list; the restrictions'
-rows, portrait counter and clock, picture rows, limit table; the save and load dialogs' file lists and descriptions;
-the allies and control dialogs' rejected slot and flags. Stepped each frame by 4.G.2.5 (room) and 4.G.6.5
-(restrictions). Reset to the defaults when the room opens (slot-built 0, dirty 1).
-
 ### F The end of a game, and the generic dialogs of the frontend
 
 The module's state of this chapter, kept in its own memory; **created** at `Load` (all zero except where said), **set** by the ENDED
@@ -295,6 +287,14 @@ frame (the copy), **stepped** by the frames of the end screens, **reset** by the
 | the campaign mission status, 26 bytes | `Load`: 25 `U` and a 0; reset by chapter 4.B's new campaign and the saved-game load; set by the copy |
 | the difficulty (0 to 2) | the frontend's option; changed by `Difficulty` |
 | the brightness hold | set when branch B or C opens; released at the layer's close |
+
+### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
+
+Created when the screen opens, kept while its layer lives, freed by its cleanup: the lobby model (4.G.2.1; it outlives
+the room: the network side keeps it), the room's slot-built state, the start animation's clock, the `battlestart` index; the map selector's old map name and map list; the restrictions'
+rows, portrait counter and clock, picture rows, limit table; the save and load dialogs' file lists and descriptions;
+the allies and control dialogs' rejected slot and flags. Stepped each frame by 4.G.2.5 (room) and 4.G.6.5
+(restrictions). Reset to the defaults when the room opens (slot-built 0, dirty 1).
 
 ## 4. Behaviour
 
@@ -2596,6 +2596,538 @@ Every text goes through the translation.
 
 Other error lines: `An error occurred trying to use this service` (a failed connection), `Unable to find any modems` (4.E.6).
 
+### 4.F The end of a game, and the generic dialogs of the frontend
+
+#### 4.F.0 What this chapter covers, and who specifies the rest
+
+| Group of behaviour looked at | Specified by | Here |
+| --- | --- | --- |
+| The layer stack, `.GUI` files, open modes (dim, no save-under, no background, centred, view-centred, merge, deferred), the full draw and the redraw, the close, the blit of the layers, buttons, sliders, lists, labels, hot spots, text inputs, progress bars, the selection box, the quick keys, the update | the interface spec, section 4.3 (4.3.1 to 4.3.13) | cited; this chapter gives only which file is opened with which mode, which texts and values it sets, and what its handler does |
+| The colour table `C[n]` | the interface spec, section 4.3.2 | cited; the end screens never rebuild it |
+| Cursor modes 19 (`cursornormal`) and 20 (`cursorhourglass`) | the interface spec, section 4.7, "The cursor modes and pictures"; the cursor of a layer, 4.3.13 step 6 | cited |
+| The in-game exit menu, its yes-or-no question (`YESORNO.GUI` with `CHOICE1`, `CHOICE2`, `TITLE`), pause, options, tab menu, share dialog | the interface spec, 4.8.1 to 4.8.6 | cited, not restated. Its "Yes" with the main-menu intent leaves the match without these screens: 4.F.1 |
+| The messages over the battle view (the chat ring) | the interface spec, 4.7, "The messages" | cited by 4.F.8 |
+| The end-of-game state machine, the statistics, the score, the fades, the glamour screen, the end mission screen with its bars and mission list, the "Click to continue." text | **this chapter**, 4.F.1 to 4.F.7 | |
+| The campaign's next-mission flow after the end mission screen (briefing, the mission list's data) | chapter 4.B (campaign menus); this chapter states what the end screen hands on | 4.F.6, 4.F.7 |
+| The saved-game screens that `LoadGame` and `SaveGame` open | chapter 4.G (saved-game screens) | 4.F.6 names the hand-over only |
+| The generic message box (`MSGBOX.GUI`), word wrap, the cut of a text to a width | **this chapter**, 4.F.9 to 4.F.11 (the interface spec has no part for them) | |
+| Network packets, the score reports, leaving a network session at the end | the core / the host: the interface has no slot for them (4.F.8) | |
+
+The view has what the end screens read of the match, with five exceptions that 4.F.2 lists as gaps.
+
+#### 4.F.1 How a match ends, from the module's side
+
+**What ends a match.** The simulation decides it (`docs/sim-events.md`; not this spec's): the view's `endFlags` has mask 0x4
+(the match is over) from the tick that ended it, with mask 0x20 (won) or 0x40 (lost) set at the same tick by the rule
+that ended it (all enemies defeated or commander dead per the game type's rules, the console's `+iwin` and `+ilose`
+(`console-iwin`, `console-ilose`), a mission's victory or defeat condition, or `PLAYERS_LEAVE_GAME`, which sets mask 0x4
+alone). `PRESENTATION_MATCH_ENDED` is on the frame whose ticks set mask 0x4 (`docs/presentation-interface.md`,
+section 4, "The match").
+
+**The ENDED frame.** It has a view (the one of its last tick), and the module draws it as every frame with a view
+(the battle spec and the interface spec). Besides drawing, on that frame:
+
+1. The module keeps a copy of everything the end screens read (4.F.2 lists it) from this frame's view: the statistics
+   rows, the maxima, the result, the controller's `watching` flag, the match's game type and the tick. The copy is made
+   once, from the view of the ENDED frame, whatever later frames carry.
+2. After that frame's draw, the module closes the layers the battle left open, as the interface spec says a battle's
+   "back to the main layout" does (4.3.4, 4.4.2), and closes the side panel's layers too: every layer is gone, so the
+   next frames have no layer under the end screens. The items this close makes (the `blit` of a layer's save-under back to
+   `screen`) belong to the ENDED frame. (The side panels have no save-under: the stored battle layers close with no item.)
+3. The end-of-game state becomes **0** (below). Nothing is drawn for it before the next frame.
+
+The frames after the ENDED frame have `view` null and `matchEvent` NONE. In a run that goes on, the module draws the end
+screens on them (4.F.3 on). A test-mode run stops after the ENDED frame (`docs/presentation-interface.md`, section 4), so
+no stored run holds one.
+
+**What the module sends and calls.** The end screens make no command (`Send`), no `Console`, no `Pause` and no `View`,
+`Scroll`, `Select`, `Group` or `Groupsel` call. They call `StartMatch` never: the next campaign mission is started by the
+frontend's own screens (4.F.7). They play the sounds named in 4.F.5 to 4.F.7 with `Play`, and `StopStream` once (4.F.6).
+
+**Leaving a match early.** The exit menu's "Yes" (interface spec 4.8.4): with the desktop intent it sends
+`PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent the match is left at once and **no** end
+screen is shown: the frontend goes straight to the main menu (chapter 4.A) with its screen blanked (one frame:
+`clear screen 0 0 640 480 0`). For a campaign match that leave counts as a lost mission: it sets the mission's status to
+`L` (4.F.7); the result byte it reads is 0. The interface has no call for leaving, so this path needs the call that
+the interface's section 5 says it lacks. Unrecorded; the module does what the call adds.
+
+#### 4.F.2 What the end screens read, and the gaps
+
+All of it from the ENDED frame's `PlayerView` (`docs/view.md`, "Players, economy and score") except what is marked.
+
+| Fact | Where it is | Gap |
+| --- | --- | --- |
+| a player's name | `playerNames[i]`, 32 bytes, zero padded; the module uses the first 30 bytes | none |
+| `active`, `type` (1 local human, 2 remote human, 3 computer), `color`, `watching`, `kills`, `losses`, `unitsCreated`, `totalMetalProduced`, `totalEnergyProduced`, `metalWasted`, `energyWasted` | `players[i]` | `kills` and `losses` are read as 16-bit **signed** numbers (the view holds them unsigned): a value above 32767 is negative (never in the stored data) |
+| the match's length | `tick` of the view: the number of ticks run | none |
+| the local player | `controller` | none |
+| `gameType` | the view's `gameType` | none |
+| the result, "won" | `endFlags` mask 0x20 stands for it. The game keeps a separate result byte (1 won, 0 not), which the view does not hold. The two differ only after a spectator chose "continue watching" (the in-game prompt clears the result byte and leaves the flag), a case that ends a match with the result 0 | **gap 1**: the result byte; mask 0x20 is used |
+| the killing and time multipliers of the score | the keys `killmul` and `timemul` of section `GlobalHeader` of the mission's `.ota` file (`maps/<map>.ota`; for game type 1 the campaign's mission file, which chapter 4.B selected), read whole (chapter 4.G, Words, "Reading files"), parsed as a decimal number in double precision and then rounded to a single; absent or empty: 0.0 | **gap 2**: not in the view; read from the file |
+| a player's reject reason (a networked player who was refused or lost) and the lobby fact "this match came from a network game" | not in the view | **gap 3**: the module treats every reject reason as 0 and the lobby fact as what its own match setup says (false for a match the module did not start); 4.F.8 says what is lost |
+| the slot's own index field (a slot whose field is 10 is skipped) | not in the view | **gap 4**: no slot of the ten has the field 10 in any game; the module never skips |
+| the mission file's `nomovie` key (`GlobalHeader`, whole number, absent: 0) and `glamour` key (a file name), `glamoursound` | the mission's `.ota` file | read from the file, as for `killmul` |
+| the campaign's mission index, the campaign mission names, the difficulty, the "mission exists" test | chapter 4.B's state | the module's own state |
+
+#### 4.F.3 The statistics
+
+Taken once, on the ENDED frame (4.F.1). Seven columns, in this order: **kills, losses, energy produced, metal produced,
+energy wasted, metal wasted, score**. The table has ten rows, one per player slot, all zero at the start of the copy
+(the 30 name bytes zero too).
+
+A slot i (0 to 9) has a row when **either**
+
+- `active` is 1, `type` is 1, 2 or 3, and `watching` is 0 (and the slot's index field is not 10: gap 4); **or**
+- `unitsCreated` is not 0 (a defeated player who became a watcher keeps his row);
+
+and its reject reason is 0 (gap 3: always). The row then holds:
+
+| Column | Value |
+| --- | --- |
+| name | the first 30 bytes of `playerNames[i]` (a name with no zero in 30 bytes is read past the row; the stored names are shorter) |
+| kills, losses | `kills`, `losses`, as 32-bit whole numbers (sign-extended from 16 bits) |
+| energy produced, metal produced, energy wasted, metal wasted | the four doubles, each converted to a 32-bit whole number by dropping the fraction (toward zero) |
+| score | t + k, where t = the whole part of (the whole part of tick / 60, as an integer division) × `timemul` and k = the whole part of kills × `killmul`; each product is of two singles (a whole number that fits a single, and a single) and is exact before the fraction is dropped. A sum below 0 becomes 0 |
+
+A row is **shown** when the first byte of its name is not 0: a player whose name is empty has the
+numbers but no row on screen.
+
+**The maxima**, the **bar totals**: start at kills 10, losses 10, energy produced 100, metal produced 100, energy wasted
+100, metal wasted 100, score 100; each is raised to the largest value of its column over the rows made above (including
+rows not shown). They are the totals the seven bars of 4.F.6 scale against.
+
+**The result** ("won"): 1 when `endFlags` has mask 0x20 (gap 1), else 0. For game type 1 the campaign's mission
+status byte of the current mission is set (4.F.7).
+
+#### 4.F.4 The end-of-game state machine
+
+The module keeps one number, the **end state**, 0 to 8, (the values are the states listed below). It runs on every frame with `view`
+null after a match, from the frame after the ENDED frame. Each frame does the step of the current end state and draws
+what it says; "frame" below is one `Frame` call, and the steps that end with a screen flip are one frame each
+(a flip is a frame line of the list): where one step holds several flips, this chapter lists the frames it makes
+and the items of each.
+
+**The end clock.** In these steps the module uses a clock of its own (not the test-mode frame clock), T(f) = floor(33 × (f − 1) × 30 / 1000) (integer arithmetic, f the frame number) in game
+ticks of 1/30 s. This is the interface spec's "frame clock" (4.5, "The frame clock") in ticks.
+
+**How each run of a step begins.** As on every frontend frame, the top layer, when there is one, is first updated (4.3.13), and the
+game's second take of a button event follows (4.A.1.2). The step of the end state comes after both; the items of that update are
+the first of the frame. With no layer the update takes and draws nothing.
+
+**The cursor line** of every frame of these screens is the interface spec's rule for a menu (4.3.13 step 6): inside the top
+layer's rectangle `cursornormal`, else the cursor the screen last set; a frame with no layer shows the cursor the last
+frame set. The screens set the cursor to mode 19 (normal) and mode 20 (hourglass) as the steps below say. The mouse starts
+where the match's last frame left the pointer.
+
+| End state | Entered from | The step (one frame) |
+| --- | --- | --- |
+| 0 | the ENDED frame | game type 3: see 4.F.8. Otherwise the saved-frame copy is none and the end state becomes 2. Items: none |
+| 1 | end state 0 (game type 3 only) | 4.F.8 |
+| 2 | end state 0 | the fade starts: 10 steps left, the next fade time is T + 1, not done; the cursor overlay is off (it changes no item: the cursor line is unchanged); end state 3. Items: none |
+| 3 | end state 2 | the fade, 4.F.5, until done; then the screen is forced to 640 by 480 (no item at 640 by 480) and the end state becomes 4 |
+| 4 | end state 3 | end state 5. Items: none |
+| 5 | end state 4 | 4.F.6 (the choice between the movie, the glamour screen and the end mission screen) |
+| 6 | end state 5 (the glamour screen) | 4.F.6 |
+| 7 | end state 5 or 6, or the frontend (4.F.7) | the bars appear, 4.F.7 |
+| 8 | end state 7 | the buttons work |
+
+The cursor overlay is drawn by the host; its setting is not in the list.
+
+#### 4.F.5 The screen fade (end state 3)
+
+End state 3 runs once per frame until the fade is done. The fade has 10 steps; **n** is the number of steps left (10 at the
+start, then 9, ... , 1), and the next fade time is set by end state 2 to T + 1.
+
+On a frame of end state 3 that is not done:
+
+- when the next fade time is **below** T (strictly): the module draws `fade screen 0 0 640 480 L` with **L = n − 29** (so
+  −19 at the first step, then −20, −21, ... , −28 at the tenth: the item's level, `docs/display-log.md`, "Kinds":
+  below 0 darker), then sets the next fade time to T + 1 and n to n − 1; when n becomes 0 the fade is done;
+- otherwise the frame draws nothing.
+
+On the frame after the one that made it done, end state 3 forces 640 by 480 (nothing) and the state becomes 4. So the fade
+is ten `fade` items on ten frames, each on a frame whose T is at least 2 ticks after the T of the frame of the step before
+(end state 2's frame for the first), and one more frame for the end of the fade. The end clock moves by 1 tick for almost every
+frame (33 x 30 / 1000 is 0.99), so the first `fade` is on the second frame of end state 3 and the items follow every second
+frame, with a longer gap about once in a hundred frames. The `fade` is the whole screen: the area is the whole target.
+
+**The palette fade** (end state 6, 4.F.6) is the other fade. It changes only the frame's palette, so its observable effect is the
+frame line's palette hash: see 4.F.6.
+
+#### 4.F.6 End state 5: which screen, and the glamour screen
+
+End state 5 takes **one** of three branches, in this order: **A** (the end of the campaign), **B** (the glamour screen) and **C** (the end mission screen). Let `won` be the result (4.F.3), `nomovie` the mission file's key (4.F.2) and `glamour` the mission file's
+key `glamour`. (`next`, used from 4.F.7 on, is defined in 4.F.13.)
+
+**The glamour picture.** When game type is 1, `won` is 1 and the mission has a glamour file name: the file is
+`bitmaps/glamour/<glamour>.pcx` (the key `glamour` of the mission's `GlobalHeader`; the `.pcx` is added or replaced); when
+that file is missing, `bitmaps/glamour/Arm01.pcx`. It is read whole (chapter 4.G, Words, "Reading files") as a picture with its own palette. Otherwise there is no
+glamour picture. (The mission-file key may carry a language directory first: chapter 4.B's rule for mission files.)
+
+**The pictures `Outcome1` and `Outcome0`.** In every case except the glamour case (below), the module reads `bitmaps/Outcome1.pcx` for
+game type 1 and `bitmaps/Outcome0.pcx` otherwise (the capitalised names) and keeps it, drawing nothing; in the glamour case it does
+not read them. The screens below read the lower-case names `outcome1` and `outcome0`, which is another picture of the cache: the
+target name of the screen's background is `bitmaps\outcome1.PCX` or `bitmaps\outcome0.PCX` (F-Q6). The brightness setting of the
+options is held at 1.0 while any end screen shows, and the setting comes back when the screen is left (4.F.7); it changes the palette
+values the module passes in `Palette` by the factor the setting gives (a palette entry is its picture's value times the setting, each
+limited to 255).
+
+Branch **A**, the end of the campaign: game type 1, `won` is 1, **no mission with index + 1 exists** (chapter 4.B's plain existence test,
+which is not the `next` of 4.F.13: `next` is also true after a defeat) and `nomovie` is 0. The ending
+movie is played (the Arm side's movie when the first player slot's side is 0, another movie otherwise, when it runs full screen) and returns to the main menu; with no full screen it goes to the main menu at once. The interface has no
+video (`docs/presentation-interface.md`, section 5): the module takes the main-menu branch (chapter 4.A)
+and draws no end screen. **Gap.**
+
+Branch **B**, the glamour screen: game type 1, `won` is 1, a glamour picture exists (and branch A did not apply). On this
+frame the module:
+
+1. calls `Palette` with all 256 entries zero (the fade starts from black) and stores the picture's palette as the fade's goal;
+2. draws the picture onto `screen`: `pixels` for the picture's first use, then `blit screen 0 0 640 480 <the picture's
+   target> 0 0` (the picture's target is named by its path as the frontend's other backgrounds are:
+   `bitmaps\glamour\<glamour>.PCX`, the same rule as `bitmaps\singlebg.PCX` of frame 24 of `frontend-skirmish`);
+3. sets the next fade time to T + 1; end state 6.
+
+The **palette fade**: the fade's goal G is the picture's palette (1024 bytes), the current palette C starts all 0, and the
+**delta** of byte k (k from 0 to 1023, all four bytes of an entry) is, as a signed byte: G − C when G − C is not 0, taken by
+an integer division by **5**, toward zero, and then at least 1 for a positive difference (at most −1 for a negative one);
+0 when equal. Each step, when the next fade time is **at or below** T: every byte moves by its delta and stops at G (never
+past it); when C equals G the fade is done; the module calls `Palette` with C (times the brightness) and sets the next fade time
+to T + 1. While not done, each frame of end state 6 does that step and also sets the **deadline** to T + 30 (the tick rate) and clears
+"the glamour sound has started". Items of these frames: none (the picture stays); only the palette hash moves.
+
+When done, each frame of end state 6 does, in order:
+
+1. if the glamour sound has not started: it starts (a stream of the file named by the mission's `glamoursound` key in the
+   `camps/briefs` directory, delayed by 60 ticks: the interface has no call that starts a stream, so the module does nothing;
+   mark it started);
+2. when the deadline is **below** T: if a key code is taken from the key queue (one per frame; no layer is open, so no update
+   takes it first) **or** a mouse button is held:
+   `StopStream`, then the end mission screen opens (4.F.7: the same three steps, in the order "open, enable, fill") and the end
+   state becomes 7; and
+3. when T is above the deadline + 150 (5 seconds): the string `Click to continue.` (translated) is drawn centred, five
+   times as five `text` items on `screen`, with the display's current FNT font (the frontend's font `comix` in the
+   frontend; after a match it is the font the last in-game draw set): the string's x is (640 − its width) / 2
+   with the arithmetic shift, y = 480 − 20 = 460; four items with colour C[0] at (x − 1, y), (x + 1, y), (x, y − 1), (x, y + 1)
+   and then one with C[15] at (x, y); each `text screen x0 y0 x1 y1 <font> <fore> <back> -1 x y Click%20to%20continue.`
+   (back colour is the colour the font had; the key colour −1 is spelled as the display log spells it). The module draws it
+   on every frame of end state 6 after the 5 seconds, including the frame that opens the end mission screen. (Unrecorded;
+   `<back>` follows what the display holds.)
+
+Branch **C**, the end mission screen: every other case (game type 2 or 3, a defeat, a victory with a next mission, a
+victory of the last mission with `nomovie` 1, a victory with no glamour file). 4.F.7.
+
+#### 4.F.7 The end mission screen (`ENDMSN.GUI`)
+
+**Opening** (the frames, in order; each line is one frame, a frame line and its items; "clear" is `clear screen 0 0 640 480 0`):
+
+| Frame | Items, in order |
+| --- | --- |
+| a | `clear` |
+| b | `clear` |
+| c | the open of `ENDMSN.GUI` with the **no-background** mode (no dim; with a save-under; position 0, 0 as the file gives; the interface spec 4.3.3 and 4.3.5: `TargetCreate ENDMSN.GUI`, `blit ENDMSN.GUI 0 0 640 480 screen 0 0`, `TargetCreate SAVE%20UNDER`, `blit SAVE%20UNDER 0 0 640 480 ENDMSN.GUI 0 0`; every gadget of the file is inactive at the start and the background is left out by the mode, so nothing else; **when key commands are on** (after the frontend, not after a battle) the first pass also draws 4.3.3 step 4's six items around the panel: `outline_lit ENDMSN.GUI 0 0 640 480 -1 -1 640 480 31`, then `-2 -2 641 481` row 28, `-3 -3 642 482` row 24, `-4 -4 643 483` row 19, `-5 -5 644 484` row 13, `-6 -6 645 485` row 6, each with the area `0 0 640 480`), then `clear` |
+| d | the background picture and the banner (below), the redraw of the layer (`blit ENDMSN.GUI 0 0 640 480 <the picture's target> 0 0`; every gadget is still inactive) |
+
+The picture is named **`outcome1`** when `next` (4.F.6) is true and **`outcome0`** otherwise; it is read from
+`bitmaps/<name>.pcx` with its palette. Between frames c and d it becomes the layer's background picture and the module calls
+`Palette` with the picture's palette (times the brightness): frame d is the first with that palette hash. (The picture does
+not exist as a pixel set in the list until frame d's first item: `pixels <target> 0 0 640 480 @<target>:640x480:<hash>` comes
+first in frame d.)
+
+*The banner*: frame 0 of the entry `igvictory` of `anims/igtitles.gaf` when `won` is 1 and the controller's row is not
+`watching` (the copy of the ENDED frame; a controller who is not active also gets it), otherwise of `igdefeat`, is drawn with its
+origin at (320, 28) **on the picture's target** (not on the layer): `sprite <target> 261 13 390 42 anims/igtitles.gaf:igvictory:0
+320 28`, or `sprite <target> 272 15 373 44 anims/igtitles.gaf:igdefeat:0 320 28`. It is drawn before the redraw, so the redraw
+copies it, and it stays drawn in the picture's own pixels for every later draw of the same cached picture (F-Q6).
+
+*The layer's state after frame d* (what the later frames show):
+
+- `next` true: the mission is selected again in chapter 4.B's data (its glamour and brief come from there); the layer's Enter
+  gadget is `Start` (the file's `crdefault`); the list `Missions` is given the mission names (below) with the first shown row and
+  the selected row both 0, then the knob `KNOB`'s range becomes its height − its knob size − 3 (= 76 − 10 − 3 = 63), then the
+  list's selected row becomes the mission index and is scrolled into view, then the selected row becomes the mission index
+  + 1 when `won` is 1 (the next mission; 0 added otherwise) and is scrolled into view; the difficulty button's stage becomes the
+  difficulty (0 `Easy`, 1 `Medium`, 2 `Hard`) and the changed flag is set;
+- `next` false: the gadget `MainMenu` is the current gadget;
+- when the match came from a network game (gap 3), the text of `MainMenu` becomes `OK`;
+- the layer's keyboard mode is on; key commands are as the screen before left them (off after a battle and on
+  after the frontend; see "Key commands" below).
+
+The module's mission list text: for each of the campaign's missions i (0 to count − 1, at most 25; chapter 4.B gives the name,
+translated, of mission i), the row is: when the status byte of mission i is `L` the two bytes 255 and 32, when `W` 254 and 32, when
+`U` 253 and 32 (the glyphs 255, 254 and 253 of the large font are 11 pixels wide and 14 to 15 high: a loss, a win and an unplayed
+mark), then the name.
+
+**Filling and enabling** (still in frame d, after the redraw): for each slot i in ascending order whose row is shown
+(4.F.3), the module adds five kinds of gadgets to the layer after the file's gadgets, in this order (the kit's gadget list:
+at most 200 per layer, which 10 rows of 9 and the file's 11 do not reach), with `Y` the row's y (93 for the first shown row,
+then 20 more for each next shown row):
+
+| Gadget | Kind | Name | x | y | width | height | Other |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| the colour hot spot | hot spot, active, clickable, skipped by the keyboard (`attribs` 0x400) | `PlayerColor<i>` | 16 | Y | 91 | 21 | picture: entry `32xlogos` of `textures/logos.gaf`, frame = the player's `color` |
+| the name | label, active, centred (`attribs` 2) | `TEXT` | 16 | Y' | 90 | 15 | text: the row's name; light row (`colorf`) 15; `Y'` = floor((20 − H) / 2) + Y with H the small font's line height (12: height of its glyph 73 is 10, plus 2), so Y + 4. The label is drawn in the small font (4.3.9, "Label") |
+| the seven bars | progress bar, **inactive** | `Kills<i>`, `Losses<i>`, `EProduced<i>`, `MProduced<i>`, `EWasted<i>`, `MWasted<i>`, `Score<i>` | 112, 186, 260, 334, 408, 482, 556 | Y | 67 | 18 | see below |
+
+A bar gadget: `total` = the column's maximum (4.F.3); `value` 0; target = the player's column value; `text shown` 1;
+step interval 1; **step** = the larger of (the target, as a single, times 0.06666667 as a single, in single precision) and
+1.0; fill colour (the bar's `colorf`) C[4]; background colour (`colorb`) C[8]. The bar is drawn as the interface spec says
+(4.3.9, "Progress bar"): a filled bevel box over (x, y) to (x + 67, y + 18) with fill C[20], light C[0], dark C[17] (the
+pressed-button colours of 4.3.7), then the inner rectangle shrunk by 2 filled with C[8], then the part (x + 2, y + 2) to
+(x + 2 + whole(value / total × 63), y + 16) filled with C[4], with the division in double precision (F-Q7), then the value as decimal text in the small font centred at (x + floor(67 / 2) −
+floor(W / 2), y + floor(18 / 2) − floor(H / 2)) with W the text's width in that font and H = 12. (The interface spec's
+"progress bar" rule: `colorb` for the inside, `colorf` for the bar.)
+
+Then, in the same frame d, the buttons are enabled (their `active` flag set to 1; setting a slider's activity also sets its
+group's buttons): **next true**: `Start`, `LoadGame`, `SaveGame`, `KNOB` (and its two end buttons), `Missions`,
+`Difficulty`, `AdjustDiff`, `MainMenu`, and `Missions` becomes the current gadget; **next false**: only `MainMenu`, which is
+moved to y = 416 (it is 395 in the file) and becomes the current gadget. The layer is marked dirty and the changed flag is
+set, and the end state becomes **7**. Frame d ends here.
+
+The gadgets of the file, which the interface spec's kit draws as it states (4.3.7 to 4.3.9; positions are the layer's): `Start`
+(460, 315, 120 by 20, text `Start`, centred), `LoadGame` (460, 341, `Load Game`), `SaveGame` (460, 368, `Save Game`), `MainMenu`
+(460, 395, `Main Menu`), all `BUTTONS0` frame base 8 (120 by 20); `KNOB` a vertical slider at (347, 384), 16 by 76 (group 17); `Missions`
+a text list at (16, 385), 315 by 73 (group 17, `attribs` 513: rows text left, a double click selects); `Difficulty` a stage
+button at (460, 442), `Easy|Medium|Hard` (3 stages), text left, `stagebuttn3`; `AdjustDiff` a centred label at (460, 423),
+120 by 15, `Adjust Difficulty`. The quick keys the kit's rule (4.3.11) gives: `Start` S, `LoadGame` L, `SaveGame` a, `MainMenu` M;
+`Difficulty` has none (a stage button).
+
+**End state 7**, one frame each. In order:
+
+1. The **first update** of the frame (4.F.4) of the top layer (4.3.13): it takes at most one button event (step 2 there) and one
+   key code off the queue (the layer's keyboard mode is on), and acts on the key when key commands are on (4.3.10); it redraws the
+   layer when the changed flag is set (a redraw with key commands on and a current gadget sets it again); each bar that is due grows, and each active
+   bar below its target is drawn (below); a selected gadget is handled (below). Then the second take of a button event (4.A.1.2).
+2. When all bars are complete (every bar gadget of the top layer is active and its `value` is at or above its target; a layer
+   with no bar is complete): key commands turn on, the cursor mode is 19, the cursor overlay is on, the end state becomes 8, and
+   the frame ends: no second update, no copy of the layers, no further key.
+3. Otherwise a **second update** of the top layer, made as the first: one more button event when one waits, one more key code,
+   the redraw when the changed flag is set, the bars (a bar that grew in the first update does not grow again, its next time being
+   T + 1, but it is drawn again while its value is below its target), a selected gadget. Then the layers are copied to `screen`
+   (`blit screen 0 0 640 480 ENDMSN.GUI 0 0` when the layer is dirty; interface spec 4.3.5).
+4. `clicked` is true when **a further** key code is taken off the queue now: it is the third of the frame (a key press makes one
+   code, 4.7 "Key codes": so one or two waiting codes go to the updates, and `clicked` needs three; a mouse button never sets it).
+   The **skip** is `clicked` with a game type other than 3.
+5. When the deadline is **below** T, or on a skip (the deadline is 0 at the module's start; the glamour screen leaves a value
+   below T):
+   - when `clicked`: every bar of every shown row is set active (the seven names with the slot number, in the order Kills, Losses,
+     EProduced, MProduced, EWasted, MWasted, Score), and `Play ActivateAllStatBars`;
+   - then, whatever `clicked` was, by the **step** counter s (0 at the start of the screen): s from 0 to 5 sets the bars
+     of the columns Kills, Losses, EProduced, MProduced, EWasted, MWasted of every shown row active and plays `EndGameStatBar`;
+     s = 6 sets the Score bars active and plays `EndGameScore`; s above 6 does nothing;
+   - game type 3: two economy packets go to the network (the host's: no module call);
+   - the deadline becomes T + 10 and s becomes s + 1.
+
+   The bars set active here are first drawn by the next frame's first update. The frame ends.
+
+So one column's bars start every 10 ticks of the end clock, and a third waiting key code starts them all at once (and plays two
+sounds in that frame: `ActivateAllStatBars`, then the current column's). The sounds are asked for with `Play` at volume −585 and no position
+(the sound spec's menu rule 4.7; the log's names are the sound table's logical names).
+
+*A bar's growth* (during each update, for each active bar whose `value` is below its target and whose gadget is active): when T is
+**above** the bar's next time (0 at the start, so the first update steps at once): `value` grows by the whole part of the step
+(toward zero), a value above the target becomes the target and the bar stops, the next time becomes T + 1; and in any case the bar is drawn as above
+on the layer's target (so a bar that is active and short of its target draws at each update, besides what a redraw of the layer
+draws). A bar whose target is 0 is already complete, so it is never drawn by this path (F-Q7).
+
+**End state 8**: each run of its step makes two frames.
+
+- Frame 1: the first update of the top layer and the second take of a button event (4.F.4), then a **second update**, each
+  taking its own button event and key code and each handling a selected gadget. An update redraws the layer whole only when the
+  changed flag is set; a redraw with key commands on and a current gadget sets it again (4.3.10), so from the first such redraw
+  on, every update redraws (every active gadget as 4.3.5 says, then the selection box). Turning key commands on in end state 7
+  sets no flag: after a battle those redraws begin when something first sets it. **No** copy of the layers; the frame ends.
+- Frame 2: the layers are copied to `screen` (`blit screen 0 0 640 480 ENDMSN.GUI 0 0` when dirty); the frame ends. No update
+  and no input is in it.
+
+The step makes no sound of its own. The screen stays so until a gadget is selected.
+
+**A selection in end states 7 and 8.** Each state works on whatever layer is on top (a load or save screen opened over the end
+screen holds no bar, so end state 7 counts it complete). When the **first** update selects a gadget that closes the layer and
+leaves the end screens (`Start` or a double click on `Missions` with a mission that loads, `MainMenu`), the frontend's step runs
+in place of the end state's. When the **second** update does, the layer closes inside that update (the close's blank ends a
+frame), the rest of the end state's step still runs on what is then on top (with no layer: no bar is set and nothing is copied,
+but in end state 7 the key is still taken and the sounds and counters of step 5 go on), the step's frame ends follow, and the
+frontend's step comes next. (All of 4.F.7's input rules: Unrecorded.)
+
+**Key commands.** The module enters the end screens with key commands as the match left them (off, the battle's state:
+the interface spec 4.3) and the frontend leaves them on (it turned them on at its start); end state 7 step 2 turns them on. While they are off
+the layer is redrawn only when something sets the changed flag, so a bar's growth shows on the screen only on the frames at
+which something else makes the layer dirty (F-Q7). Unrecorded.
+
+**What the gadgets do** (the owning handler of 4.3.13 step 9: a selected gadget closes the layer unless it clears itself, below):
+
+| Gadget (selected) | Plays | Effect |
+| --- | --- | --- |
+| `LoadGame` | `BigButton` | opens the load screen of chapter 4.G; the selection is cleared (the layer stays) |
+| `SaveGame` | `BigButton` | opens the save screen; the selection is cleared |
+| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next step is the one that follows a mission choice; the cursor mode is 20 (hourglass). Then the list's selected row is taken as a mission index: when chapter 4.B's selection of that mission succeeds: the frontend goes to the main menu as a base (the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the game type becomes 1 (campaign), the result becomes 0 and the "match over" flag clears, and the frontend enters the briefing screen (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 stays) |
+| `MainMenu` | `BigButton` | the frontend goes to the main menu (chapter 4.A) with screen mode 1; cursor overlay on; the cursor mode 20; the layer closes |
+| `Difficulty` | `SKirmish` | the difficulty becomes (difficulty + 1) mod 3 (0 `Easy`, 1 `Medium`, 2 `Hard`) in the module's state and in the saved options; the selection is cleared |
+| any other (a bar, the hot spots) | none | the selection is cleared |
+
+**The close** (handler called with no gadget, by the kit's close, 4.3.4): one frame `clear` (the screen is blanked and flipped);
+the music track category becomes 4 (the interface has no call for it: a gap); a network session is left (the host's: no
+module call); `StopStream` is not called; the brightness setting comes back. Then the kit's close restores the save-under
+(`blit screen 0 0 640 480 SAVE%20UNDER 0 0`) and frees the layer's targets.
+
+**Coming back to the screen from the frontend.** The briefing (chapter 4.B) of the mission chosen with `Start` has a back
+button that returns the frontend to the end mission screen: the module opens this same screen again with the *last copy of the
+statistics* (rows, maxima, result, mission index, the controller's `watching`): `clear`, the open as above, the filling, the
+enabling, the end state 7, and **no** fade, glamour or new copy. The frames: one more `clear` frame first (the screen is
+blanked once before the open's own blanking), then the open's frames a to d. On this path frame d does not end after the
+enabling: it goes on with the frontend's copy of the layers (`blit screen 0 0 640 480 ENDMSN.GUI 0 0`) and then the first
+run of end state 7, its first update included, and ends where that run's frame ends. (Unrecorded.) The module keeps the copy until the next match ends.
+
+#### 4.F.8 Game type 3 (multiplayer): the end state 0 and end state 1 differences
+
+**(Unrecorded; all of it is network, which no stored scenario has.)**
+
+- End state 0 with game type 3: the module makes a surface "copy of the last game frame" (a 640 by 480 target named
+  `Copy of last game frame`, no item), reports the end of the game to the network (host: no call), sets the end state to 1, and
+  when the controller's reject reason is not 0 and not 2 (gap 3: never, the module has no reject reason) it opens the message box
+  of 4.F.9 with the reason's text, wrap width 320, `OK` shown, width fitted to the text; the changed flag and the layer's dirty
+  mark are set. The texts by reason: 4 `You did not have the correct password`; 3 `The game is closed`; 5 `The game is full`;
+  6 `You have lost connection with the game`; 7 `You need a unit you don't have for this game`; 8 `You need a newer version of the game to enter`;
+  9 `No watching is allowed for this game`; 10 `The creator has left the game`; any other `You were rejected from the game`.
+  The reject reason becomes 0.
+- End state 1: while the top layer is named `MSGBOX.GUI` after the frame's first update (4.F.4), each run of the step makes two
+  frames. Frame 1: the first update's items, then the copy of the last frame drawn onto `screen` at (640, 480), which is outside
+  the screen (**no item**, F-Q2; the copy itself is empty), the message log (the interface spec, 4.7, "The messages": the same
+  draw, with the ring as the match left it), a second update of the box (one more button event and key code), the copy of the
+  layers; the frame ends. Frame 2 holds no item. When the top layer is not `MSGBOX.GUI` the end state becomes 2.
+- States 7 and 8 in game type 3: a third key code does not bring end state 7's step forward (when the step is due anyway, it
+  still starts every bar), and each column step sends two economy packets (host).
+- On leaving: the network session is left (host).
+
+#### 4.F.9 The message box (`MSGBOX.GUI`)
+
+A message box is opened by many screens (the table below). It is a layer made as follows, all in the frame of the call, in this
+order. **Inputs**: `text` (translated again when drawn: stored runs are English, so the text is as given), `wrap` (a width in
+pixels), `shown` (1 or 0: whether `OK` is shown) and `fit` (1 or 0: whether the width is fitted to the text).
+
+1. The layer `MSGBOX.GUI` opens with the **dim** mode only (4.3.3): so the layer below (or the whole `screen` when no layer
+   exists) gets `fade <its target> 0 0 w h -24` (`fade screen 0 0 640 480 -24` with no layer), the layer is created from the file
+   (panel 372 by 272 at (116, 82), the gadget `OK` at (264, 208), 80 by 42, text `OK`) with a **full draw** at that size: the targets
+   `MSGBOX.GUI` and `SAVE%20UNDER`, the first blit and the nine-part tiling of `BackTile` (4.3.6; the file's `panel` is empty),
+   and the `OK` button (`BUTTONS0`, base frame 20, 80 by 20: the frame nearest to 80 by 42; so the button is 80 by 20) with its
+   text.
+2. The first draw is **closed** again (4.3.4: `blit screen 116 82 488 354 SAVE%20UNDER 116 82` and the frees: `TargetFree` of the
+   two targets). (Here and below, when another layer's save-under is live, the box's save-under takes the log spelling 4.A.1.1 gives.)
+3. The text is **wrapped** to `wrap` (4.F.10) and cut at each line feed into lines; **empty pieces are dropped**: two line feeds in a row
+   make no blank line (F-Q3). The cut is made on the first 254 bytes of the wrapped text. Let n be the number of lines (0 when
+   the text is empty).
+4. For each line, in order, a label is added: name `TEXT`, x 0, y = 20 for the first line and 14 + 5 = 19 more than the line before
+   (the step is the height of the display's current FNT font plus 5: **19** with the font `comix` of the frontend; 16 with `console`),
+   width = the panel's width (set in step 5), height 15, light row 15, `attribs` 2 (centred; the kit adds 0x10 at the next layout, so 0x12), text
+   the line (at most 127 bytes; a line ends with the carriage return that the wrap inserted and that the label does not draw: a byte
+   below 32 is skipped by the kit's string draw, 4.3.2).
+5. The panel's **width** W = `wrap` when `fit` is 0; when `fit` is 1, W = 20 + the greatest width of a line in the **large GAF font**
+   (the sum of its glyphs' widths, 4.3.2; 0 when there is no line). The panel's **height** = 25 × n + the `OK` button's height (20) + 40. The
+   panel's x = (640 − W) / 2 and y = (480 − height) / 2 (integer division toward zero, stored as 16-bit). Every label's width is W.
+6. `shown` = 1: the `OK` button moves to x = W − 80 − 15, y = height − 20 − 15, and the layer's Enter gadget and Escape gadget are both
+   `OK`. `shown` = 0: `OK` is made inactive (no button; the box is closed by the code that opened it).
+7. The layer's keyboard mode turns on; the layer is **fully drawn** again at the new size and position (4.3.5: new targets, with
+   the screen's pixels under the panel as the first contents, tiling, `OK`, the labels as the kit draws them: small font, centred, `sprite_lit`
+   row 15; a panel wider than 640 or higher than 480 is not drawn, 4.3.3); the layer's handler is set; the changed flag is set; **one update** of
+   the kit is made (4.3.13: the redraw the changed flag asks for, with the selection box when key commands are on, and the cursor
+   and hover). Its items are in the opener's frame.
+
+**Its controls.** `OK` (selected by a click, its quick key O, Enter and Escape while key commands are on, or Space on it): the layer
+closes by the kit's close (4.3.4: with the dim mode, the layer below is redrawn with its background, which removes the fade),
+and nothing else: the handler does nothing. A box with `shown` 0 has no control: only the code that opened it closes it (the
+`Connecting` boxes of the lobby, table below). The `OK` button's sound is the kit's (none: the stored kit plays none).
+
+**The frame's input while a message box is open.** The kit updates only the top layer (4.3.13): the gadgets of the layers below
+get no mouse and no key, the keys are taken from the queue by the box (its keyboard mode is on), and quick keys of the layer
+below are off. A button press **outside** the box's rectangle is not taken by the box, and no layer sees it: the second take of
+the same frame removes it (4.A.1.2). **Quirk F-Q5.** A frame with a view: the box is a layer
+like the interface spec's dialogs (4.3.5: a layer over the battle view is blitted every frame).
+
+**Where it is opened** (the opener decides the condition; this table gives the box's inputs). `wrap`, `shown`,
+`fit` are the numbers above; the text is English as stored.
+
+| Opener (chapter) | Text | wrap | shown | fit |
+| --- | --- | --- | --- | --- |
+| skirmish setup, no maps (A) | `There are no skirmish maps to choose from` | 320 | 1 | 1 |
+| skirmish start, the map has no terrain (A) | `The terrain for the selected map does not exist.` | 480 | 1 | 1 |
+| skirmish start, too many players (A) | `There are too many players enabled for this map` | 480 | 1 | 1 |
+| skirmish start, one ally group (A) | `All players may not be in the same allied group.` | 480 | 1 | 1 |
+| skirmish start, no opponent (A) | `There must be at least one player and one computer opponent` | 480 | 1 | 1 |
+| saved games (chapter 4.G) | `Invalid savegame file` (twice); `There are no saved games to choose from`; `There are no saved lists to choose from` | 320 | 1 | 1 |
+| main menu: the CD is missing | `Please insert the Multiplayer CD (Disc 1) and try again` | 200 | 1 | 1 |
+| main menu: a movie while not full screen | `Debug:  You must be in full-screen mode to play a movie.` (two spaces after the colon) | 200 | 1 | 1 |
+| main menu: no sound driver | `No sound driver is available for use.` and a line feed | 500 | 1 | 1 |
+| the frontend's error text (any screen that sets one, e.g. `An error occurred trying to use this service`) | the text as set (at most 249 bytes) | its width in the large GAF font + 20 | 1 | 1 |
+| the lobby, the connection screens, the multiplayer menus | `You must enter a game name`, `You must enter your name` (320 and 200 by screen), `Invalid TCP/IP Address` (200), a reject reason's text (320: the list in 4.F.8), `There are no multiplayer maps to choose from` (320), `Can't add another player when game is closed.` (500), `There are not enough game CDs present to play` (200), `Can not start game with all players on the same team.` (200), `Connecting... press ESC to abort` (250), `Connecting  (ESC to abort)` and `Updating...` (150, **shown 0**), `Unable to initialize scores reporting.` (400, shown 1, **fit 0**), the service failure text: `The <service name> service failed or took`, two line feeds, `too long. Please see the readme`, two line feeds, `file for more information.` (320) | as listed | 1 (0 where listed) | 1 (0 where listed) |
+| the network: a player could not be added | `Direct Play failed to add new player.` two line feeds `Recommended you go to previous screen and re-create the game session.` (or `...re-join the game session.`) line feed | 500 | 1 | 1 |
+| the battle, `SIM_EVENT_WATCH_MODE_NOTICE` with `args[0]` the controller | `You are placed in watch mode because you are hosting AI players which are still alive.  If you exit, they will be terminated.` | 500 | 1 | 1 |
+| startup, the data's version (the host: not the module) | the `Revision.GPF` warning | 480 | 1 | 1 |
+
+(The texts with `<service>` follow chapter 4.E. The texts belong to the opening chapter; this chapter fixes the box.)
+
+#### 4.F.10 Word wrap
+
+The wrapper takes a text, a width limit M and a **measure**: with no font gadget named, the measure is the width of a string in
+the **large GAF font** in the layer's current language state (4.3.2: the sum of its glyphs' widths); with a gadget named, the measure
+is the width in the FNT font that gadget selects (`fonts/<name>.fnt`, the sum of the font's character widths; the kit's gadget
+font rule, 4.3.1 `fontnumber`). 
+The output starts empty, with a line start at 0. For each input byte in order, the byte is appended, and when the **next** input
+byte is a space, a line feed or a hyphen (`-`):
+
+- let m be the measure of the current line so far (from the line start to the end of the output, the byte just appended included);
+- when **M is at most m** the line wraps: going back from the end of the output, the module deletes bytes until the last space or
+  hyphen **of the output** is reached; that byte is replaced by a carriage return and a line feed (the space or hyphen is lost),
+  the input position is put just after the deleted break byte (the words after it are read again), and the new line starts after
+  the line feed. When the line that is to wrap holds
+  no space and no hyphen, 3.1c goes back past the start of the line and never finishes the wrap: with an earlier space or hyphen in
+  the text, it breaks there again and comes to the same line again, without end, its output growing past the memory it holds; with
+  none, it goes on into the memory before the text, and what follows is not defined. (Unrecorded) (a choice of this spec: the
+  module traps).
+
+When the byte after the one just appended is a line feed, the next line starts after that line feed. The input ends at its
+first zero byte or at the byte 255. The output is the string made; it is longer than the input by at most one byte for each wrap. The line feeds stay in the output, and
+the carriage returns of wraps stay at the line ends. The last word of a text, with no space, line feed or hyphen after it, is
+never measured. (F-Q3: the hyphen of a wrap is lost.)
+
+The callers: the message box (4.F.9: the measure is the large GAF font, M = `wrap`); the mission briefing (4.B.7.1: the measure is
+the FNT font of the `TextRegion` gadget, M = its width); and the mission name of the restart dialog (4.D.10: no gadget is named and
+the layer's current font is the small GAF font, so the measure is the small GAF font, M = the width of `MISSIONNAME`).
+
+#### 4.F.11 Cutting a text to a width
+
+Given a text, a width limit L, a measure (as 4.F.10) and a flag e (0 or 1): a text whose measure is **below** L is unchanged. Otherwise,
+with E the measure of `...` when e is 1 and 0 when e is 0, bytes are deleted from the end of the text until its measure
+plus E is at most L or nothing is left; then when e is 1 the three characters `...` are appended. A text whose
+measure is **equal** to L with e = 0 is unchanged (the loop deletes nothing); with e = 1 it loses bytes until the dots fit. The
+only caller is the cut of every row of a list's text (the multiplayer lobby's lists, chapter 4.E), with measure
+= the large GAF font and e = 0, and each row copied into a buffer of at most 100 bytes first.
+
+#### 4.F.12 Other dialogs
+
+No other dialog is reachable from any screen; nothing else is specified.
+
+#### 4.F.13 The mission result and the campaign's next-mission flow
+
+**The mission status bytes.** The module keeps a campaign mission status table of **26** bytes: 25 mission marks and a 0 after them.
+A new campaign (chapter 4.B's "new game"), a skirmish start (chapter 4.A's start of a match) and a loaded saved game (the
+saved-game screens, chapter 4.G) reset it: 25 bytes of `U` (unplayed) and the 26th 0 (a loaded saved game then writes the file's bytes).
+Taking the statistics (4.F.3) in a **campaign** (game type 1) sets the byte of the current mission index to `W` when the result is
+1, else `L`. The table is the mission list's marks (4.F.7) and what the saved game keeps (chapter 4.G).
+
+**The flow after a campaign match.**
+
+- Result 1 (won) and a next mission exists: glamour screen when the mission has one (4.F.6 branch B), then the end mission screen
+  with `Start` current; the list's selected row is the next mission; `Start` or a double click starts that mission's briefing (4.F.7).
+- Result 1 and no next mission: the movie and the main menu (branch A) unless `nomovie`, then the end mission screen with only `MainMenu`.
+- Result 0 (lost or left): the end mission screen with the lost banner; `next` is true (the campaign goes on from the same mission:
+  the "mission exists" test is not asked), so the list is shown with the lost mission selected (row = the mission index), and `Start` plays the
+  same mission again.
+- In every case the module sends no command: `StartMatch` is made by the briefing's start (chapter 4.B), with the setup the briefing
+  chose.
+
+**The tests.** `next` is: game type is 1 and (the result is 0, or a mission with index + 1 exists in the campaign). A skirmish
+or a multiplayer match never has `next` (it shows `outcome0` and the single `MainMenu` button).
+
 ### 4.G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
 
 Every screen of this chapter is **(Unrecorded)**: no stored scenario draws one. The scenarios `save-midgame`, `save-targets`,
@@ -3476,538 +4008,6 @@ selection dialog (`LOGOSEL.GUI`), the display-mode dialog, the end-of-multiplaye
 `Mission02WinBW`, its `RESULT` label `Victory` or `Failure`, its `OK` button playing `BIGBUTTON`), the stand-alone map
 viewer opener, the copy of the save-name field, the swap of two slots and the team tests and the team cycle that no screen asks for. The room's own `LOGO<i>` click (4.G.2.8) is the logo change the room offers.
 
-### 4.F The end of a game, and the generic dialogs of the frontend
-
-#### 4.F.0 What this chapter covers, and who specifies the rest
-
-| Group of behaviour looked at | Specified by | Here |
-| --- | --- | --- |
-| The layer stack, `.GUI` files, open modes (dim, no save-under, no background, centred, view-centred, merge, deferred), the full draw and the redraw, the close, the blit of the layers, buttons, sliders, lists, labels, hot spots, text inputs, progress bars, the selection box, the quick keys, the update | the interface spec, section 4.3 (4.3.1 to 4.3.13) | cited; this chapter gives only which file is opened with which mode, which texts and values it sets, and what its handler does |
-| The colour table `C[n]` | the interface spec, section 4.3.2 | cited; the end screens never rebuild it |
-| Cursor modes 19 (`cursornormal`) and 20 (`cursorhourglass`) | the interface spec, section 4.7, "The cursor modes and pictures"; the cursor of a layer, 4.3.13 step 6 | cited |
-| The in-game exit menu, its yes-or-no question (`YESORNO.GUI` with `CHOICE1`, `CHOICE2`, `TITLE`), pause, options, tab menu, share dialog | the interface spec, 4.8.1 to 4.8.6 | cited, not restated. Its "Yes" with the main-menu intent leaves the match without these screens: 4.F.1 |
-| The messages over the battle view (the chat ring) | the interface spec, 4.7, "The messages" | cited by 4.F.8 |
-| The end-of-game state machine, the statistics, the score, the fades, the glamour screen, the end mission screen with its bars and mission list, the "Click to continue." text | **this chapter**, 4.F.1 to 4.F.7 | |
-| The campaign's next-mission flow after the end mission screen (briefing, the mission list's data) | chapter 4.B (campaign menus); this chapter states what the end screen hands on | 4.F.6, 4.F.7 |
-| The saved-game screens that `LoadGame` and `SaveGame` open | chapter 4.G (saved-game screens) | 4.F.6 names the hand-over only |
-| The generic message box (`MSGBOX.GUI`), word wrap, the cut of a text to a width | **this chapter**, 4.F.9 to 4.F.11 (the interface spec has no part for them) | |
-| Network packets, the score reports, leaving a network session at the end | the core / the host: the interface has no slot for them (4.F.8) | |
-
-The view has what the end screens read of the match, with five exceptions that 4.F.2 lists as gaps.
-
-#### 4.F.1 How a match ends, from the module's side
-
-**What ends a match.** The simulation decides it (`docs/sim-events.md`; not this spec's): the view's `endFlags` has mask 0x4
-(the match is over) from the tick that ended it, with mask 0x20 (won) or 0x40 (lost) set at the same tick by the rule
-that ended it (all enemies defeated or commander dead per the game type's rules, the console's `+iwin` and `+ilose`
-(`console-iwin`, `console-ilose`), a mission's victory or defeat condition, or `PLAYERS_LEAVE_GAME`, which sets mask 0x4
-alone). `PRESENTATION_MATCH_ENDED` is on the frame whose ticks set mask 0x4 (`docs/presentation-interface.md`,
-section 4, "The match").
-
-**The ENDED frame.** It has a view (the one of its last tick), and the module draws it as every frame with a view
-(the battle spec and the interface spec). Besides drawing, on that frame:
-
-1. The module keeps a copy of everything the end screens read (4.F.2 lists it) from this frame's view: the statistics
-   rows, the maxima, the result, the controller's `watching` flag, the match's game type and the tick. The copy is made
-   once, from the view of the ENDED frame, whatever later frames carry.
-2. After that frame's draw, the module closes the layers the battle left open, as the interface spec says a battle's
-   "back to the main layout" does (4.3.4, 4.4.2), and closes the side panel's layers too: every layer is gone, so the
-   next frames have no layer under the end screens. The items this close makes (the `blit` of a layer's save-under back to
-   `screen`) belong to the ENDED frame. (The side panels have no save-under: the stored battle layers close with no item.)
-3. The end-of-game state becomes **0** (below). Nothing is drawn for it before the next frame.
-
-The frames after the ENDED frame have `view` null and `matchEvent` NONE. In a run that goes on, the module draws the end
-screens on them (4.F.3 on). A test-mode run stops after the ENDED frame (`docs/presentation-interface.md`, section 4), so
-no stored run holds one.
-
-**What the module sends and calls.** The end screens make no command (`Send`), no `Console`, no `Pause` and no `View`,
-`Scroll`, `Select`, `Group` or `Groupsel` call. They call `StartMatch` never: the next campaign mission is started by the
-frontend's own screens (4.F.7). They play the sounds named in 4.F.5 to 4.F.7 with `Play`, and `StopStream` once (4.F.6).
-
-**Leaving a match early.** The exit menu's "Yes" (interface spec 4.8.4): with the desktop intent it sends
-`PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent the match is left at once and **no** end
-screen is shown: the frontend goes straight to the main menu (chapter 4.A) with its screen blanked (one frame:
-`clear screen 0 0 640 480 0`). For a campaign match that leave counts as a lost mission: it sets the mission's status to
-`L` (4.F.7); the result byte it reads is 0. The interface has no call for leaving, so this path needs the call that
-the interface's section 5 says it lacks. Unrecorded; the module does what the call adds.
-
-#### 4.F.2 What the end screens read, and the gaps
-
-All of it from the ENDED frame's `PlayerView` (`docs/view.md`, "Players, economy and score") except what is marked.
-
-| Fact | Where it is | Gap |
-| --- | --- | --- |
-| a player's name | `playerNames[i]`, 32 bytes, zero padded; the module uses the first 30 bytes | none |
-| `active`, `type` (1 local human, 2 remote human, 3 computer), `color`, `watching`, `kills`, `losses`, `unitsCreated`, `totalMetalProduced`, `totalEnergyProduced`, `metalWasted`, `energyWasted` | `players[i]` | `kills` and `losses` are read as 16-bit **signed** numbers (the view holds them unsigned): a value above 32767 is negative (never in the stored data) |
-| the match's length | `tick` of the view: the number of ticks run | none |
-| the local player | `controller` | none |
-| `gameType` | the view's `gameType` | none |
-| the result, "won" | `endFlags` mask 0x20 stands for it. The game keeps a separate result byte (1 won, 0 not), which the view does not hold. The two differ only after a spectator chose "continue watching" (the in-game prompt clears the result byte and leaves the flag), a case that ends a match with the result 0 | **gap 1**: the result byte; mask 0x20 is used |
-| the killing and time multipliers of the score | the keys `killmul` and `timemul` of section `GlobalHeader` of the mission's `.ota` file (`maps/<map>.ota`; for game type 1 the campaign's mission file, which chapter 4.B selected), read whole (chapter 4.G, Words, "Reading files"), parsed as a decimal number in double precision and then rounded to a single; absent or empty: 0.0 | **gap 2**: not in the view; read from the file |
-| a player's reject reason (a networked player who was refused or lost) and the lobby fact "this match came from a network game" | not in the view | **gap 3**: the module treats every reject reason as 0 and the lobby fact as what its own match setup says (false for a match the module did not start); 4.F.8 says what is lost |
-| the slot's own index field (a slot whose field is 10 is skipped) | not in the view | **gap 4**: no slot of the ten has the field 10 in any game; the module never skips |
-| the mission file's `nomovie` key (`GlobalHeader`, whole number, absent: 0) and `glamour` key (a file name), `glamoursound` | the mission's `.ota` file | read from the file, as for `killmul` |
-| the campaign's mission index, the campaign mission names, the difficulty, the "mission exists" test | chapter 4.B's state | the module's own state |
-
-#### 4.F.3 The statistics
-
-Taken once, on the ENDED frame (4.F.1). Seven columns, in this order: **kills, losses, energy produced, metal produced,
-energy wasted, metal wasted, score**. The table has ten rows, one per player slot, all zero at the start of the copy
-(the 30 name bytes zero too).
-
-A slot i (0 to 9) has a row when **either**
-
-- `active` is 1, `type` is 1, 2 or 3, and `watching` is 0 (and the slot's index field is not 10: gap 4); **or**
-- `unitsCreated` is not 0 (a defeated player who became a watcher keeps his row);
-
-and its reject reason is 0 (gap 3: always). The row then holds:
-
-| Column | Value |
-| --- | --- |
-| name | the first 30 bytes of `playerNames[i]` (a name with no zero in 30 bytes is read past the row; the stored names are shorter) |
-| kills, losses | `kills`, `losses`, as 32-bit whole numbers (sign-extended from 16 bits) |
-| energy produced, metal produced, energy wasted, metal wasted | the four doubles, each converted to a 32-bit whole number by dropping the fraction (toward zero) |
-| score | t + k, where t = the whole part of (the whole part of tick / 60, as an integer division) × `timemul` and k = the whole part of kills × `killmul`; each product is of two singles (a whole number that fits a single, and a single) and is exact before the fraction is dropped. A sum below 0 becomes 0 |
-
-A row is **shown** when the first byte of its name is not 0: a player whose name is empty has the
-numbers but no row on screen.
-
-**The maxima**, the **bar totals**: start at kills 10, losses 10, energy produced 100, metal produced 100, energy wasted
-100, metal wasted 100, score 100; each is raised to the largest value of its column over the rows made above (including
-rows not shown). They are the totals the seven bars of 4.F.6 scale against.
-
-**The result** ("won"): 1 when `endFlags` has mask 0x20 (gap 1), else 0. For game type 1 the campaign's mission
-status byte of the current mission is set (4.F.7).
-
-#### 4.F.4 The end-of-game state machine
-
-The module keeps one number, the **end state**, 0 to 8, (the values are the states listed below). It runs on every frame with `view`
-null after a match, from the frame after the ENDED frame. Each frame does the step of the current end state and draws
-what it says; "frame" below is one `Frame` call, and the steps that end with a screen flip are one frame each
-(a flip is a frame line of the list): where one step holds several flips, this chapter lists the frames it makes
-and the items of each.
-
-**The end clock.** In these steps the module uses a clock of its own (not the test-mode frame clock), T(f) = floor(33 × (f − 1) × 30 / 1000) (integer arithmetic, f the frame number) in game
-ticks of 1/30 s. This is the interface spec's "frame clock" (4.5, "The frame clock") in ticks.
-
-**How each run of a step begins.** As on every frontend frame, the top layer, when there is one, is first updated (4.3.13), and the
-game's second take of a button event follows (4.A.1.2). The step of the end state comes after both; the items of that update are
-the first of the frame. With no layer the update takes and draws nothing.
-
-**The cursor line** of every frame of these screens is the interface spec's rule for a menu (4.3.13 step 6): inside the top
-layer's rectangle `cursornormal`, else the cursor the screen last set; a frame with no layer shows the cursor the last
-frame set. The screens set the cursor to mode 19 (normal) and mode 20 (hourglass) as the steps below say. The mouse starts
-where the match's last frame left the pointer.
-
-| End state | Entered from | The step (one frame) |
-| --- | --- | --- |
-| 0 | the ENDED frame | game type 3: see 4.F.8. Otherwise the saved-frame copy is none and the end state becomes 2. Items: none |
-| 1 | end state 0 (game type 3 only) | 4.F.8 |
-| 2 | end state 0 | the fade starts: 10 steps left, the next fade time is T + 1, not done; the cursor overlay is off (it changes no item: the cursor line is unchanged); end state 3. Items: none |
-| 3 | end state 2 | the fade, 4.F.5, until done; then the screen is forced to 640 by 480 (no item at 640 by 480) and the end state becomes 4 |
-| 4 | end state 3 | end state 5. Items: none |
-| 5 | end state 4 | 4.F.6 (the choice between the movie, the glamour screen and the end mission screen) |
-| 6 | end state 5 (the glamour screen) | 4.F.6 |
-| 7 | end state 5 or 6, or the frontend (4.F.7) | the bars appear, 4.F.7 |
-| 8 | end state 7 | the buttons work |
-
-The cursor overlay is drawn by the host; its setting is not in the list.
-
-#### 4.F.5 The screen fade (end state 3)
-
-End state 3 runs once per frame until the fade is done. The fade has 10 steps; **n** is the number of steps left (10 at the
-start, then 9, ... , 1), and the next fade time is set by end state 2 to T + 1.
-
-On a frame of end state 3 that is not done:
-
-- when the next fade time is **below** T (strictly): the module draws `fade screen 0 0 640 480 L` with **L = n − 29** (so
-  −19 at the first step, then −20, −21, ... , −28 at the tenth: the item's level, `docs/display-log.md`, "Kinds":
-  below 0 darker), then sets the next fade time to T + 1 and n to n − 1; when n becomes 0 the fade is done;
-- otherwise the frame draws nothing.
-
-On the frame after the one that made it done, end state 3 forces 640 by 480 (nothing) and the state becomes 4. So the fade
-is ten `fade` items on ten frames, each on a frame whose T is at least 2 ticks after the T of the frame of the step before
-(end state 2's frame for the first), and one more frame for the end of the fade. The end clock moves by 1 tick for almost every
-frame (33 x 30 / 1000 is 0.99), so the first `fade` is on the second frame of end state 3 and the items follow every second
-frame, with a longer gap about once in a hundred frames. The `fade` is the whole screen: the area is the whole target.
-
-**The palette fade** (end state 6, 4.F.6) is the other fade. It changes only the frame's palette, so its observable effect is the
-frame line's palette hash: see 4.F.6.
-
-#### 4.F.6 End state 5: which screen, and the glamour screen
-
-End state 5 takes **one** of three branches, in this order: **A** (the end of the campaign), **B** (the glamour screen) and **C** (the end mission screen). Let `won` be the result (4.F.3), `nomovie` the mission file's key (4.F.2) and `glamour` the mission file's
-key `glamour`. (`next`, used from 4.F.7 on, is defined in 4.F.13.)
-
-**The glamour picture.** When game type is 1, `won` is 1 and the mission has a glamour file name: the file is
-`bitmaps/glamour/<glamour>.pcx` (the key `glamour` of the mission's `GlobalHeader`; the `.pcx` is added or replaced); when
-that file is missing, `bitmaps/glamour/Arm01.pcx`. It is read whole (chapter 4.G, Words, "Reading files") as a picture with its own palette. Otherwise there is no
-glamour picture. (The mission-file key may carry a language directory first: chapter 4.B's rule for mission files.)
-
-**The pictures `Outcome1` and `Outcome0`.** In every case except the glamour case (below), the module reads `bitmaps/Outcome1.pcx` for
-game type 1 and `bitmaps/Outcome0.pcx` otherwise (the capitalised names) and keeps it, drawing nothing; in the glamour case it does
-not read them. The screens below read the lower-case names `outcome1` and `outcome0`, which is another picture of the cache: the
-target name of the screen's background is `bitmaps\outcome1.PCX` or `bitmaps\outcome0.PCX` (F-Q6). The brightness setting of the
-options is held at 1.0 while any end screen shows, and the setting comes back when the screen is left (4.F.7); it changes the palette
-values the module passes in `Palette` by the factor the setting gives (a palette entry is its picture's value times the setting, each
-limited to 255).
-
-Branch **A**, the end of the campaign: game type 1, `won` is 1, **no mission with index + 1 exists** (chapter 4.B's plain existence test,
-which is not the `next` of 4.F.13: `next` is also true after a defeat) and `nomovie` is 0. The ending
-movie is played (the Arm side's movie when the first player slot's side is 0, another movie otherwise, when it runs full screen) and returns to the main menu; with no full screen it goes to the main menu at once. The interface has no
-video (`docs/presentation-interface.md`, section 5): the module takes the main-menu branch (chapter 4.A)
-and draws no end screen. **Gap.**
-
-Branch **B**, the glamour screen: game type 1, `won` is 1, a glamour picture exists (and branch A did not apply). On this
-frame the module:
-
-1. calls `Palette` with all 256 entries zero (the fade starts from black) and stores the picture's palette as the fade's goal;
-2. draws the picture onto `screen`: `pixels` for the picture's first use, then `blit screen 0 0 640 480 <the picture's
-   target> 0 0` (the picture's target is named by its path as the frontend's other backgrounds are:
-   `bitmaps\glamour\<glamour>.PCX`, the same rule as `bitmaps\singlebg.PCX` of frame 24 of `frontend-skirmish`);
-3. sets the next fade time to T + 1; end state 6.
-
-The **palette fade**: the fade's goal G is the picture's palette (1024 bytes), the current palette C starts all 0, and the
-**delta** of byte k (k from 0 to 1023, all four bytes of an entry) is, as a signed byte: G − C when G − C is not 0, taken by
-an integer division by **5**, toward zero, and then at least 1 for a positive difference (at most −1 for a negative one);
-0 when equal. Each step, when the next fade time is **at or below** T: every byte moves by its delta and stops at G (never
-past it); when C equals G the fade is done; the module calls `Palette` with C (times the brightness) and sets the next fade time
-to T + 1. While not done, each frame of end state 6 does that step and also sets the **deadline** to T + 30 (the tick rate) and clears
-"the glamour sound has started". Items of these frames: none (the picture stays); only the palette hash moves.
-
-When done, each frame of end state 6 does, in order:
-
-1. if the glamour sound has not started: it starts (a stream of the file named by the mission's `glamoursound` key in the
-   `camps/briefs` directory, delayed by 60 ticks: the interface has no call that starts a stream, so the module does nothing;
-   mark it started);
-2. when the deadline is **below** T: if a key code is taken from the key queue (one per frame; no layer is open, so no update
-   takes it first) **or** a mouse button is held:
-   `StopStream`, then the end mission screen opens (4.F.7: the same three steps, in the order "open, enable, fill") and the end
-   state becomes 7; and
-3. when T is above the deadline + 150 (5 seconds): the string `Click to continue.` (translated) is drawn centred, five
-   times as five `text` items on `screen`, with the display's current FNT font (the frontend's font `comix` in the
-   frontend; after a match it is the font the last in-game draw set): the string's x is (640 − its width) / 2
-   with the arithmetic shift, y = 480 − 20 = 460; four items with colour C[0] at (x − 1, y), (x + 1, y), (x, y − 1), (x, y + 1)
-   and then one with C[15] at (x, y); each `text screen x0 y0 x1 y1 <font> <fore> <back> -1 x y Click%20to%20continue.`
-   (back colour is the colour the font had; the key colour −1 is spelled as the display log spells it). The module draws it
-   on every frame of end state 6 after the 5 seconds, including the frame that opens the end mission screen. (Unrecorded;
-   `<back>` follows what the display holds.)
-
-Branch **C**, the end mission screen: every other case (game type 2 or 3, a defeat, a victory with a next mission, a
-victory of the last mission with `nomovie` 1, a victory with no glamour file). 4.F.7.
-
-#### 4.F.7 The end mission screen (`ENDMSN.GUI`)
-
-**Opening** (the frames, in order; each line is one frame, a frame line and its items; "clear" is `clear screen 0 0 640 480 0`):
-
-| Frame | Items, in order |
-| --- | --- |
-| a | `clear` |
-| b | `clear` |
-| c | the open of `ENDMSN.GUI` with the **no-background** mode (no dim; with a save-under; position 0, 0 as the file gives; the interface spec 4.3.3 and 4.3.5: `TargetCreate ENDMSN.GUI`, `blit ENDMSN.GUI 0 0 640 480 screen 0 0`, `TargetCreate SAVE%20UNDER`, `blit SAVE%20UNDER 0 0 640 480 ENDMSN.GUI 0 0`; every gadget of the file is inactive at the start and the background is left out by the mode, so nothing else; **when key commands are on** (after the frontend, not after a battle) the first pass also draws 4.3.3 step 4's six items around the panel: `outline_lit ENDMSN.GUI 0 0 640 480 -1 -1 640 480 31`, then `-2 -2 641 481` row 28, `-3 -3 642 482` row 24, `-4 -4 643 483` row 19, `-5 -5 644 484` row 13, `-6 -6 645 485` row 6, each with the area `0 0 640 480`), then `clear` |
-| d | the background picture and the banner (below), the redraw of the layer (`blit ENDMSN.GUI 0 0 640 480 <the picture's target> 0 0`; every gadget is still inactive) |
-
-The picture is named **`outcome1`** when `next` (4.F.6) is true and **`outcome0`** otherwise; it is read from
-`bitmaps/<name>.pcx` with its palette. Between frames c and d it becomes the layer's background picture and the module calls
-`Palette` with the picture's palette (times the brightness): frame d is the first with that palette hash. (The picture does
-not exist as a pixel set in the list until frame d's first item: `pixels <target> 0 0 640 480 @<target>:640x480:<hash>` comes
-first in frame d.)
-
-*The banner*: frame 0 of the entry `igvictory` of `anims/igtitles.gaf` when `won` is 1 and the controller's row is not
-`watching` (the copy of the ENDED frame; a controller who is not active also gets it), otherwise of `igdefeat`, is drawn with its
-origin at (320, 28) **on the picture's target** (not on the layer): `sprite <target> 261 13 390 42 anims/igtitles.gaf:igvictory:0
-320 28`, or `sprite <target> 272 15 373 44 anims/igtitles.gaf:igdefeat:0 320 28`. It is drawn before the redraw, so the redraw
-copies it, and it stays drawn in the picture's own pixels for every later draw of the same cached picture (F-Q6).
-
-*The layer's state after frame d* (what the later frames show):
-
-- `next` true: the mission is selected again in chapter 4.B's data (its glamour and brief come from there); the layer's Enter
-  gadget is `Start` (the file's `crdefault`); the list `Missions` is given the mission names (below) with the first shown row and
-  the selected row both 0, then the knob `KNOB`'s range becomes its height − its knob size − 3 (= 76 − 10 − 3 = 63), then the
-  list's selected row becomes the mission index and is scrolled into view, then the selected row becomes the mission index
-  + 1 when `won` is 1 (the next mission; 0 added otherwise) and is scrolled into view; the difficulty button's stage becomes the
-  difficulty (0 `Easy`, 1 `Medium`, 2 `Hard`) and the changed flag is set;
-- `next` false: the gadget `MainMenu` is the current gadget;
-- when the match came from a network game (gap 3), the text of `MainMenu` becomes `OK`;
-- the layer's keyboard mode is on; key commands are as the screen before left them (off after a battle and on
-  after the frontend; see "Key commands" below).
-
-The module's mission list text: for each of the campaign's missions i (0 to count − 1, at most 25; chapter 4.B gives the name,
-translated, of mission i), the row is: when the status byte of mission i is `L` the two bytes 255 and 32, when `W` 254 and 32, when
-`U` 253 and 32 (the glyphs 255, 254 and 253 of the large font are 11 pixels wide and 14 to 15 high: a loss, a win and an unplayed
-mark), then the name.
-
-**Filling and enabling** (still in frame d, after the redraw): for each slot i in ascending order whose row is shown
-(4.F.3), the module adds five kinds of gadgets to the layer after the file's gadgets, in this order (the kit's gadget list:
-at most 200 per layer, which 10 rows of 9 and the file's 11 do not reach), with `Y` the row's y (93 for the first shown row,
-then 20 more for each next shown row):
-
-| Gadget | Kind | Name | x | y | width | height | Other |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| the colour hot spot | hot spot, active, clickable, skipped by the keyboard (`attribs` 0x400) | `PlayerColor<i>` | 16 | Y | 91 | 21 | picture: entry `32xlogos` of `textures/logos.gaf`, frame = the player's `color` |
-| the name | label, active, centred (`attribs` 2) | `TEXT` | 16 | Y' | 90 | 15 | text: the row's name; light row (`colorf`) 15; `Y'` = floor((20 − H) / 2) + Y with H the small font's line height (12: height of its glyph 73 is 10, plus 2), so Y + 4. The label is drawn in the small font (4.3.9, "Label") |
-| the seven bars | progress bar, **inactive** | `Kills<i>`, `Losses<i>`, `EProduced<i>`, `MProduced<i>`, `EWasted<i>`, `MWasted<i>`, `Score<i>` | 112, 186, 260, 334, 408, 482, 556 | Y | 67 | 18 | see below |
-
-A bar gadget: `total` = the column's maximum (4.F.3); `value` 0; target = the player's column value; `text shown` 1;
-step interval 1; **step** = the larger of (the target, as a single, times 0.06666667 as a single, in single precision) and
-1.0; fill colour (the bar's `colorf`) C[4]; background colour (`colorb`) C[8]. The bar is drawn as the interface spec says
-(4.3.9, "Progress bar"): a filled bevel box over (x, y) to (x + 67, y + 18) with fill C[20], light C[0], dark C[17] (the
-pressed-button colours of 4.3.7), then the inner rectangle shrunk by 2 filled with C[8], then the part (x + 2, y + 2) to
-(x + 2 + whole(value / total × 63), y + 16) filled with C[4], with the division in double precision (F-Q7), then the value as decimal text in the small font centred at (x + floor(67 / 2) −
-floor(W / 2), y + floor(18 / 2) − floor(H / 2)) with W the text's width in that font and H = 12. (The interface spec's
-"progress bar" rule: `colorb` for the inside, `colorf` for the bar.)
-
-Then, in the same frame d, the buttons are enabled (their `active` flag set to 1; setting a slider's activity also sets its
-group's buttons): **next true**: `Start`, `LoadGame`, `SaveGame`, `KNOB` (and its two end buttons), `Missions`,
-`Difficulty`, `AdjustDiff`, `MainMenu`, and `Missions` becomes the current gadget; **next false**: only `MainMenu`, which is
-moved to y = 416 (it is 395 in the file) and becomes the current gadget. The layer is marked dirty and the changed flag is
-set, and the end state becomes **7**. Frame d ends here.
-
-The gadgets of the file, which the interface spec's kit draws as it states (4.3.7 to 4.3.9; positions are the layer's): `Start`
-(460, 315, 120 by 20, text `Start`, centred), `LoadGame` (460, 341, `Load Game`), `SaveGame` (460, 368, `Save Game`), `MainMenu`
-(460, 395, `Main Menu`), all `BUTTONS0` frame base 8 (120 by 20); `KNOB` a vertical slider at (347, 384), 16 by 76 (group 17); `Missions`
-a text list at (16, 385), 315 by 73 (group 17, `attribs` 513: rows text left, a double click selects); `Difficulty` a stage
-button at (460, 442), `Easy|Medium|Hard` (3 stages), text left, `stagebuttn3`; `AdjustDiff` a centred label at (460, 423),
-120 by 15, `Adjust Difficulty`. The quick keys the kit's rule (4.3.11) gives: `Start` S, `LoadGame` L, `SaveGame` a, `MainMenu` M;
-`Difficulty` has none (a stage button).
-
-**End state 7**, one frame each. In order:
-
-1. The **first update** of the frame (4.F.4) of the top layer (4.3.13): it takes at most one button event (step 2 there) and one
-   key code off the queue (the layer's keyboard mode is on), and acts on the key when key commands are on (4.3.10); it redraws the
-   layer when the changed flag is set (a redraw with key commands on and a current gadget sets it again); each bar that is due grows, and each active
-   bar below its target is drawn (below); a selected gadget is handled (below). Then the second take of a button event (4.A.1.2).
-2. When all bars are complete (every bar gadget of the top layer is active and its `value` is at or above its target; a layer
-   with no bar is complete): key commands turn on, the cursor mode is 19, the cursor overlay is on, the end state becomes 8, and
-   the frame ends: no second update, no copy of the layers, no further key.
-3. Otherwise a **second update** of the top layer, made as the first: one more button event when one waits, one more key code,
-   the redraw when the changed flag is set, the bars (a bar that grew in the first update does not grow again, its next time being
-   T + 1, but it is drawn again while its value is below its target), a selected gadget. Then the layers are copied to `screen`
-   (`blit screen 0 0 640 480 ENDMSN.GUI 0 0` when the layer is dirty; interface spec 4.3.5).
-4. `clicked` is true when **a further** key code is taken off the queue now: it is the third of the frame (a key press makes one
-   code, 4.7 "Key codes": so one or two waiting codes go to the updates, and `clicked` needs three; a mouse button never sets it).
-   The **skip** is `clicked` with a game type other than 3.
-5. When the deadline is **below** T, or on a skip (the deadline is 0 at the module's start; the glamour screen leaves a value
-   below T):
-   - when `clicked`: every bar of every shown row is set active (the seven names with the slot number, in the order Kills, Losses,
-     EProduced, MProduced, EWasted, MWasted, Score), and `Play ActivateAllStatBars`;
-   - then, whatever `clicked` was, by the **step** counter s (0 at the start of the screen): s from 0 to 5 sets the bars
-     of the columns Kills, Losses, EProduced, MProduced, EWasted, MWasted of every shown row active and plays `EndGameStatBar`;
-     s = 6 sets the Score bars active and plays `EndGameScore`; s above 6 does nothing;
-   - game type 3: two economy packets go to the network (the host's: no module call);
-   - the deadline becomes T + 10 and s becomes s + 1.
-
-   The bars set active here are first drawn by the next frame's first update. The frame ends.
-
-So one column's bars start every 10 ticks of the end clock, and a third waiting key code starts them all at once (and plays two
-sounds in that frame: `ActivateAllStatBars`, then the current column's). The sounds are asked for with `Play` at volume −585 and no position
-(the sound spec's menu rule 4.7; the log's names are the sound table's logical names).
-
-*A bar's growth* (during each update, for each active bar whose `value` is below its target and whose gadget is active): when T is
-**above** the bar's next time (0 at the start, so the first update steps at once): `value` grows by the whole part of the step
-(toward zero), a value above the target becomes the target and the bar stops, the next time becomes T + 1; and in any case the bar is drawn as above
-on the layer's target (so a bar that is active and short of its target draws at each update, besides what a redraw of the layer
-draws). A bar whose target is 0 is already complete, so it is never drawn by this path (F-Q7).
-
-**End state 8**: each run of its step makes two frames.
-
-- Frame 1: the first update of the top layer and the second take of a button event (4.F.4), then a **second update**, each
-  taking its own button event and key code and each handling a selected gadget. An update redraws the layer whole only when the
-  changed flag is set; a redraw with key commands on and a current gadget sets it again (4.3.10), so from the first such redraw
-  on, every update redraws (every active gadget as 4.3.5 says, then the selection box). Turning key commands on in end state 7
-  sets no flag: after a battle those redraws begin when something first sets it. **No** copy of the layers; the frame ends.
-- Frame 2: the layers are copied to `screen` (`blit screen 0 0 640 480 ENDMSN.GUI 0 0` when dirty); the frame ends. No update
-  and no input is in it.
-
-The step makes no sound of its own. The screen stays so until a gadget is selected.
-
-**A selection in end states 7 and 8.** Each state works on whatever layer is on top (a load or save screen opened over the end
-screen holds no bar, so end state 7 counts it complete). When the **first** update selects a gadget that closes the layer and
-leaves the end screens (`Start` or a double click on `Missions` with a mission that loads, `MainMenu`), the frontend's step runs
-in place of the end state's. When the **second** update does, the layer closes inside that update (the close's blank ends a
-frame), the rest of the end state's step still runs on what is then on top (with no layer: no bar is set and nothing is copied,
-but in end state 7 the key is still taken and the sounds and counters of step 5 go on), the step's frame ends follow, and the
-frontend's step comes next. (All of 4.F.7's input rules: Unrecorded.)
-
-**Key commands.** The module enters the end screens with key commands as the match left them (off, the battle's state:
-the interface spec 4.3) and the frontend leaves them on (it turned them on at its start); end state 7 step 2 turns them on. While they are off
-the layer is redrawn only when something sets the changed flag, so a bar's growth shows on the screen only on the frames at
-which something else makes the layer dirty (F-Q7). Unrecorded.
-
-**What the gadgets do** (the owning handler of 4.3.13 step 9: a selected gadget closes the layer unless it clears itself, below):
-
-| Gadget (selected) | Plays | Effect |
-| --- | --- | --- |
-| `LoadGame` | `BigButton` | opens the load screen of chapter 4.G; the selection is cleared (the layer stays) |
-| `SaveGame` | `BigButton` | opens the save screen; the selection is cleared |
-| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next step is the one that follows a mission choice; the cursor mode is 20 (hourglass). Then the list's selected row is taken as a mission index: when chapter 4.B's selection of that mission succeeds: the frontend goes to the main menu as a base (the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the game type becomes 1 (campaign), the result becomes 0 and the "match over" flag clears, and the frontend enters the briefing screen (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 stays) |
-| `MainMenu` | `BigButton` | the frontend goes to the main menu (chapter 4.A) with screen mode 1; cursor overlay on; the cursor mode 20; the layer closes |
-| `Difficulty` | `SKirmish` | the difficulty becomes (difficulty + 1) mod 3 (0 `Easy`, 1 `Medium`, 2 `Hard`) in the module's state and in the saved options; the selection is cleared |
-| any other (a bar, the hot spots) | none | the selection is cleared |
-
-**The close** (handler called with no gadget, by the kit's close, 4.3.4): one frame `clear` (the screen is blanked and flipped);
-the music track category becomes 4 (the interface has no call for it: a gap); a network session is left (the host's: no
-module call); `StopStream` is not called; the brightness setting comes back. Then the kit's close restores the save-under
-(`blit screen 0 0 640 480 SAVE%20UNDER 0 0`) and frees the layer's targets.
-
-**Coming back to the screen from the frontend.** The briefing (chapter 4.B) of the mission chosen with `Start` has a back
-button that returns the frontend to the end mission screen: the module opens this same screen again with the *last copy of the
-statistics* (rows, maxima, result, mission index, the controller's `watching`): `clear`, the open as above, the filling, the
-enabling, the end state 7, and **no** fade, glamour or new copy. The frames: one more `clear` frame first (the screen is
-blanked once before the open's own blanking), then the open's frames a to d. On this path frame d does not end after the
-enabling: it goes on with the frontend's copy of the layers (`blit screen 0 0 640 480 ENDMSN.GUI 0 0`) and then the first
-run of end state 7, its first update included, and ends where that run's frame ends. (Unrecorded.) The module keeps the copy until the next match ends.
-
-#### 4.F.8 Game type 3 (multiplayer): the end state 0 and end state 1 differences
-
-**(Unrecorded; all of it is network, which no stored scenario has.)**
-
-- End state 0 with game type 3: the module makes a surface "copy of the last game frame" (a 640 by 480 target named
-  `Copy of last game frame`, no item), reports the end of the game to the network (host: no call), sets the end state to 1, and
-  when the controller's reject reason is not 0 and not 2 (gap 3: never, the module has no reject reason) it opens the message box
-  of 4.F.9 with the reason's text, wrap width 320, `OK` shown, width fitted to the text; the changed flag and the layer's dirty
-  mark are set. The texts by reason: 4 `You did not have the correct password`; 3 `The game is closed`; 5 `The game is full`;
-  6 `You have lost connection with the game`; 7 `You need a unit you don't have for this game`; 8 `You need a newer version of the game to enter`;
-  9 `No watching is allowed for this game`; 10 `The creator has left the game`; any other `You were rejected from the game`.
-  The reject reason becomes 0.
-- End state 1: while the top layer is named `MSGBOX.GUI` after the frame's first update (4.F.4), each run of the step makes two
-  frames. Frame 1: the first update's items, then the copy of the last frame drawn onto `screen` at (640, 480), which is outside
-  the screen (**no item**, F-Q2; the copy itself is empty), the message log (the interface spec, 4.7, "The messages": the same
-  draw, with the ring as the match left it), a second update of the box (one more button event and key code), the copy of the
-  layers; the frame ends. Frame 2 holds no item. When the top layer is not `MSGBOX.GUI` the end state becomes 2.
-- States 7 and 8 in game type 3: a third key code does not bring end state 7's step forward (when the step is due anyway, it
-  still starts every bar), and each column step sends two economy packets (host).
-- On leaving: the network session is left (host).
-
-#### 4.F.9 The message box (`MSGBOX.GUI`)
-
-A message box is opened by many screens (the table below). It is a layer made as follows, all in the frame of the call, in this
-order. **Inputs**: `text` (translated again when drawn: stored runs are English, so the text is as given), `wrap` (a width in
-pixels), `shown` (1 or 0: whether `OK` is shown) and `fit` (1 or 0: whether the width is fitted to the text).
-
-1. The layer `MSGBOX.GUI` opens with the **dim** mode only (4.3.3): so the layer below (or the whole `screen` when no layer
-   exists) gets `fade <its target> 0 0 w h -24` (`fade screen 0 0 640 480 -24` with no layer), the layer is created from the file
-   (panel 372 by 272 at (116, 82), the gadget `OK` at (264, 208), 80 by 42, text `OK`) with a **full draw** at that size: the targets
-   `MSGBOX.GUI` and `SAVE%20UNDER`, the first blit and the nine-part tiling of `BackTile` (4.3.6; the file's `panel` is empty),
-   and the `OK` button (`BUTTONS0`, base frame 20, 80 by 20: the frame nearest to 80 by 42; so the button is 80 by 20) with its
-   text.
-2. The first draw is **closed** again (4.3.4: `blit screen 116 82 488 354 SAVE%20UNDER 116 82` and the frees: `TargetFree` of the
-   two targets). (Here and below, when another layer's save-under is live, the box's save-under takes the log spelling 4.A.1.1 gives.)
-3. The text is **wrapped** to `wrap` (4.F.10) and cut at each line feed into lines; **empty pieces are dropped**: two line feeds in a row
-   make no blank line (F-Q3). The cut is made on the first 254 bytes of the wrapped text. Let n be the number of lines (0 when
-   the text is empty).
-4. For each line, in order, a label is added: name `TEXT`, x 0, y = 20 for the first line and 14 + 5 = 19 more than the line before
-   (the step is the height of the display's current FNT font plus 5: **19** with the font `comix` of the frontend; 16 with `console`),
-   width = the panel's width (set in step 5), height 15, light row 15, `attribs` 2 (centred; the kit adds 0x10 at the next layout, so 0x12), text
-   the line (at most 127 bytes; a line ends with the carriage return that the wrap inserted and that the label does not draw: a byte
-   below 32 is skipped by the kit's string draw, 4.3.2).
-5. The panel's **width** W = `wrap` when `fit` is 0; when `fit` is 1, W = 20 + the greatest width of a line in the **large GAF font**
-   (the sum of its glyphs' widths, 4.3.2; 0 when there is no line). The panel's **height** = 25 × n + the `OK` button's height (20) + 40. The
-   panel's x = (640 − W) / 2 and y = (480 − height) / 2 (integer division toward zero, stored as 16-bit). Every label's width is W.
-6. `shown` = 1: the `OK` button moves to x = W − 80 − 15, y = height − 20 − 15, and the layer's Enter gadget and Escape gadget are both
-   `OK`. `shown` = 0: `OK` is made inactive (no button; the box is closed by the code that opened it).
-7. The layer's keyboard mode turns on; the layer is **fully drawn** again at the new size and position (4.3.5: new targets, with
-   the screen's pixels under the panel as the first contents, tiling, `OK`, the labels as the kit draws them: small font, centred, `sprite_lit`
-   row 15; a panel wider than 640 or higher than 480 is not drawn, 4.3.3); the layer's handler is set; the changed flag is set; **one update** of
-   the kit is made (4.3.13: the redraw the changed flag asks for, with the selection box when key commands are on, and the cursor
-   and hover). Its items are in the opener's frame.
-
-**Its controls.** `OK` (selected by a click, its quick key O, Enter and Escape while key commands are on, or Space on it): the layer
-closes by the kit's close (4.3.4: with the dim mode, the layer below is redrawn with its background, which removes the fade),
-and nothing else: the handler does nothing. A box with `shown` 0 has no control: only the code that opened it closes it (the
-`Connecting` boxes of the lobby, table below). The `OK` button's sound is the kit's (none: the stored kit plays none).
-
-**The frame's input while a message box is open.** The kit updates only the top layer (4.3.13): the gadgets of the layers below
-get no mouse and no key, the keys are taken from the queue by the box (its keyboard mode is on), and quick keys of the layer
-below are off. A button press **outside** the box's rectangle is not taken by the box, and no layer sees it: the second take of
-the same frame removes it (4.A.1.2). **Quirk F-Q5.** A frame with a view: the box is a layer
-like the interface spec's dialogs (4.3.5: a layer over the battle view is blitted every frame).
-
-**Where it is opened** (the opener decides the condition; this table gives the box's inputs). `wrap`, `shown`,
-`fit` are the numbers above; the text is English as stored.
-
-| Opener (chapter) | Text | wrap | shown | fit |
-| --- | --- | --- | --- | --- |
-| skirmish setup, no maps (A) | `There are no skirmish maps to choose from` | 320 | 1 | 1 |
-| skirmish start, the map has no terrain (A) | `The terrain for the selected map does not exist.` | 480 | 1 | 1 |
-| skirmish start, too many players (A) | `There are too many players enabled for this map` | 480 | 1 | 1 |
-| skirmish start, one ally group (A) | `All players may not be in the same allied group.` | 480 | 1 | 1 |
-| skirmish start, no opponent (A) | `There must be at least one player and one computer opponent` | 480 | 1 | 1 |
-| saved games (chapter 4.G) | `Invalid savegame file` (twice); `There are no saved games to choose from`; `There are no saved lists to choose from` | 320 | 1 | 1 |
-| main menu: the CD is missing | `Please insert the Multiplayer CD (Disc 1) and try again` | 200 | 1 | 1 |
-| main menu: a movie while not full screen | `Debug:  You must be in full-screen mode to play a movie.` (two spaces after the colon) | 200 | 1 | 1 |
-| main menu: no sound driver | `No sound driver is available for use.` and a line feed | 500 | 1 | 1 |
-| the frontend's error text (any screen that sets one, e.g. `An error occurred trying to use this service`) | the text as set (at most 249 bytes) | its width in the large GAF font + 20 | 1 | 1 |
-| the lobby, the connection screens, the multiplayer menus | `You must enter a game name`, `You must enter your name` (320 and 200 by screen), `Invalid TCP/IP Address` (200), a reject reason's text (320: the list in 4.F.8), `There are no multiplayer maps to choose from` (320), `Can't add another player when game is closed.` (500), `There are not enough game CDs present to play` (200), `Can not start game with all players on the same team.` (200), `Connecting... press ESC to abort` (250), `Connecting  (ESC to abort)` and `Updating...` (150, **shown 0**), `Unable to initialize scores reporting.` (400, shown 1, **fit 0**), the service failure text: `The <service name> service failed or took`, two line feeds, `too long. Please see the readme`, two line feeds, `file for more information.` (320) | as listed | 1 (0 where listed) | 1 (0 where listed) |
-| the network: a player could not be added | `Direct Play failed to add new player.` two line feeds `Recommended you go to previous screen and re-create the game session.` (or `...re-join the game session.`) line feed | 500 | 1 | 1 |
-| the battle, `SIM_EVENT_WATCH_MODE_NOTICE` with `args[0]` the controller | `You are placed in watch mode because you are hosting AI players which are still alive.  If you exit, they will be terminated.` | 500 | 1 | 1 |
-| startup, the data's version (the host: not the module) | the `Revision.GPF` warning | 480 | 1 | 1 |
-
-(The texts with `<service>` follow chapter 4.E. The texts belong to the opening chapter; this chapter fixes the box.)
-
-#### 4.F.10 Word wrap
-
-The wrapper takes a text, a width limit M and a **measure**: with no font gadget named, the measure is the width of a string in
-the **large GAF font** in the layer's current language state (4.3.2: the sum of its glyphs' widths); with a gadget named, the measure
-is the width in the FNT font that gadget selects (`fonts/<name>.fnt`, the sum of the font's character widths; the kit's gadget
-font rule, 4.3.1 `fontnumber`). 
-The output starts empty, with a line start at 0. For each input byte in order, the byte is appended, and when the **next** input
-byte is a space, a line feed or a hyphen (`-`):
-
-- let m be the measure of the current line so far (from the line start to the end of the output, the byte just appended included);
-- when **M is at most m** the line wraps: going back from the end of the output, the module deletes bytes until the last space or
-  hyphen **of the output** is reached; that byte is replaced by a carriage return and a line feed (the space or hyphen is lost),
-  the input position is put just after the deleted break byte (the words after it are read again), and the new line starts after
-  the line feed. When the line that is to wrap holds
-  no space and no hyphen, 3.1c goes back past the start of the line and never finishes the wrap: with an earlier space or hyphen in
-  the text, it breaks there again and comes to the same line again, without end, its output growing past the memory it holds; with
-  none, it goes on into the memory before the text, and what follows is not defined. (Unrecorded) (a choice of this spec: the
-  module traps).
-
-When the byte after the one just appended is a line feed, the next line starts after that line feed. The input ends at its
-first zero byte or at the byte 255. The output is the string made; it is longer than the input by at most one byte for each wrap. The line feeds stay in the output, and
-the carriage returns of wraps stay at the line ends. The last word of a text, with no space, line feed or hyphen after it, is
-never measured. (F-Q3: the hyphen of a wrap is lost.)
-
-The callers: the message box (4.F.9: the measure is the large GAF font, M = `wrap`); the mission briefing (4.B.7.1: the measure is
-the FNT font of the `TextRegion` gadget, M = its width); and the mission name of the restart dialog (4.D.10: no gadget is named and
-the layer's current font is the small GAF font, so the measure is the small GAF font, M = the width of `MISSIONNAME`).
-
-#### 4.F.11 Cutting a text to a width
-
-Given a text, a width limit L, a measure (as 4.F.10) and a flag e (0 or 1): a text whose measure is **below** L is unchanged. Otherwise,
-with E the measure of `...` when e is 1 and 0 when e is 0, bytes are deleted from the end of the text until its measure
-plus E is at most L or nothing is left; then when e is 1 the three characters `...` are appended. A text whose
-measure is **equal** to L with e = 0 is unchanged (the loop deletes nothing); with e = 1 it loses bytes until the dots fit. The
-only caller is the cut of every row of a list's text (the multiplayer lobby's lists, chapter 4.E), with measure
-= the large GAF font and e = 0, and each row copied into a buffer of at most 100 bytes first.
-
-#### 4.F.12 Other dialogs
-
-No other dialog is reachable from any screen; nothing else is specified.
-
-#### 4.F.13 The mission result and the campaign's next-mission flow
-
-**The mission status bytes.** The module keeps a campaign mission status table of **26** bytes: 25 mission marks and a 0 after them.
-A new campaign (chapter 4.B's "new game"), a skirmish start (chapter 4.A's start of a match) and a loaded saved game (the
-saved-game screens, chapter 4.G) reset it: 25 bytes of `U` (unplayed) and the 26th 0 (a loaded saved game then writes the file's bytes).
-Taking the statistics (4.F.3) in a **campaign** (game type 1) sets the byte of the current mission index to `W` when the result is
-1, else `L`. The table is the mission list's marks (4.F.7) and what the saved game keeps (chapter 4.G).
-
-**The flow after a campaign match.**
-
-- Result 1 (won) and a next mission exists: glamour screen when the mission has one (4.F.6 branch B), then the end mission screen
-  with `Start` current; the list's selected row is the next mission; `Start` or a double click starts that mission's briefing (4.F.7).
-- Result 1 and no next mission: the movie and the main menu (branch A) unless `nomovie`, then the end mission screen with only `MainMenu`.
-- Result 0 (lost or left): the end mission screen with the lost banner; `next` is true (the campaign goes on from the same mission:
-  the "mission exists" test is not asked), so the list is shown with the lost mission selected (row = the mission index), and `Start` plays the
-  same mission again.
-- In every case the module sends no command: `StartMatch` is made by the briefing's start (chapter 4.B), with the setup the briefing
-  chose.
-
-**The tests.** `next` is: game type is 1 and (the result is 0, or a mission with index + 1 exists in the campaign). A skirmish
-or a multiplayer match never has `next` (it shows `outcome0` and the single `MainMenu` button).
-
 ## 5. Exactness
 
 ### A The frame, the main menu and the loading screen
@@ -4134,6 +4134,20 @@ bytes (10 characters). A password copied from a screen is at most 10 characters.
 The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` read from `SERVICEX` in `SELPROV.GUI` (`ypos`,
 `height`), and its other fields those of `SERVICEX`. In the stock file that is 221 + 21 j, x 81, 321 by 20.
 
+### F The end of a game, and the generic dialogs of the frontend
+
+- The end clock T(f) = floor(33 × (f − 1) × 30 / 1000), 32-bit unsigned.
+- The score: t = trunc(floor(tick / 60) × timemul), k = trunc(kills × killmul), the products exact (single × single, truncated toward zero),
+  the sum a 32-bit signed integer, below 0 → 0. `kills` is the 16-bit signed value.
+- The energy and metal totals: double to 32-bit signed, truncated toward zero.
+- A bar grows at most once for each value of T: the second update of a frame grows no bar that the first grew.
+- The bar's step: the single 0.06666667 times the target (as a single), the product rounded to single, at least 1.0f; the growth adds
+  trunc(step); a 32-bit integer.
+- The bar's width: trunc(value / total × 63) in double precision (the interface spec 4.3.9 rule), at most 63 for value at most total.
+- Divisions in the layout are integer divisions toward zero; the panel position and size are stored as 16-bit signed values.
+- The fade level: n − 29 (a 32-bit signed integer), for n from 10 down to 1.
+- The palette fade's delta is a signed 8-bit value: (G − C) / 5 with G, C unsigned bytes, the division toward zero, then at least 1 (at most −1).
+
 ### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
 
 - Panel positions: 4.G.1.
@@ -4148,20 +4162,6 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
   newest first.
 - Strings: names are cut to 30 characters (players) and 31 (units); GAMENAME to 20 (`maxchars`).
 - Menu tick: floor(menu time in ms x 30 / 1000) (the test runs' menu time is the kit's).
-
-### F The end of a game, and the generic dialogs of the frontend
-
-- The end clock T(f) = floor(33 × (f − 1) × 30 / 1000), 32-bit unsigned.
-- The score: t = trunc(floor(tick / 60) × timemul), k = trunc(kills × killmul), the products exact (single × single, truncated toward zero),
-  the sum a 32-bit signed integer, below 0 → 0. `kills` is the 16-bit signed value.
-- The energy and metal totals: double to 32-bit signed, truncated toward zero.
-- A bar grows at most once for each value of T: the second update of a frame grows no bar that the first grew.
-- The bar's step: the single 0.06666667 times the target (as a single), the product rounded to single, at least 1.0f; the growth adds
-  trunc(step); a 32-bit integer.
-- The bar's width: trunc(value / total × 63) in double precision (the interface spec 4.3.9 rule), at most 63 for value at most total.
-- Divisions in the layout are integer divisions toward zero; the panel position and size are stored as 16-bit signed values.
-- The fade level: n − 29 (a 32-bit signed integer), for n from 10 down to 1.
-- The palette fade's delta is a signed 8-bit value: (G − C) / 5 with G, C unsigned bytes, the division toward zero, then at least 1 (at most −1).
 
 ## 6. Quirks
 
@@ -4258,23 +4258,6 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
   rule is chapter 4.A's and the interface spec's section 4.3.13, step 6).
 - **E-Q13. `SELECT` with no provider.** With no row, `SELECT` still takes the host's entry 0.
 
-### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
-
-- **G-Q1** `ALLY<i>` in the room plays `ALLY` exactly when the toggled `allied[i]` is 1, otherwise `MULTI`, whether or not
-  slot i has allied with L.
-- **G-Q2** The dead logo selection dialog lists only colours above every colour in use (not modelled).
-- **G-Q3** Portraits fill the picture rows in the order they load, one per row.
-- **G-Q4** A row flag byte of 3 (not enabled for peers and limit 0): the text row is not faded (only exactly 1 is), the
-  picture row is faded (bit 0 wins over the cross of bit 1).
-- **G-Q5** `Reset` sets 100 (a limit), not "no limit" (101), for every unit but the `wacky` ones, which get 0.
-- **G-Q6** `Cancel` restores the limits, but the close's allow and disallow pass uses the edited values.
-- **G-Q8** Setting a slider's knob from a value does not limit it to `range - 1`: `MAXUNITS` with top 480 sets knob 88 of
-  87, which reads 485 (count 505).
-- **G-Q9** The start check for CDs counts only human players with the CD flag; a game of computer players and one human
-  with `hasCd` 0 cannot start.
-- **G-Q10** The list of limits file writes `count` = definitions - 1 but only the rows' records.
-- **G-Q11** `LOGO<i>`'s click acts on L's colour whichever local slot was clicked.
-
 ### F The end of a game, and the generic dialogs of the frontend
 
 - **F-Q1** The fades, the deadlines and the bars' steps are timed by the end clock T (4.F.4), not by a wall clock.
@@ -4296,6 +4279,23 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
 - **F-Q9** One or two waiting key codes do not skip end state 7's bars: the frame's two updates take them. Only a third in the same
   frame starts every bar, and then `ActivateAllStatBars` and the current column's sound are both asked for.
 - **F-Q10** A name of 30 bytes or more has no end byte in the row, so the name label reads into the row's numbers; the stored names are shorter.
+
+### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
+
+- **G-Q1** `ALLY<i>` in the room plays `ALLY` exactly when the toggled `allied[i]` is 1, otherwise `MULTI`, whether or not
+  slot i has allied with L.
+- **G-Q2** The dead logo selection dialog lists only colours above every colour in use (not modelled).
+- **G-Q3** Portraits fill the picture rows in the order they load, one per row.
+- **G-Q4** A row flag byte of 3 (not enabled for peers and limit 0): the text row is not faded (only exactly 1 is), the
+  picture row is faded (bit 0 wins over the cross of bit 1).
+- **G-Q5** `Reset` sets 100 (a limit), not "no limit" (101), for every unit but the `wacky` ones, which get 0.
+- **G-Q6** `Cancel` restores the limits, but the close's allow and disallow pass uses the edited values.
+- **G-Q8** Setting a slider's knob from a value does not limit it to `range - 1`: `MAXUNITS` with top 480 sets knob 88 of
+  87, which reads 485 (count 505).
+- **G-Q9** The start check for CDs counts only human players with the CD flag; a game of computer players and one human
+  with `hasCd` 0 cannot start.
+- **G-Q10** The list of limits file writes `count` = definitions - 1 but only the rows' records.
+- **G-Q11** `LOGO<i>`'s click acts on L's colour whichever local slot was clicked.
 
 ## 7. Examples
 
@@ -4400,13 +4400,13 @@ in frame 96 and frame 108 of `ui-dialogs`) and gives `HELP.GUI` (138, 30), `GAME
 
 None (Unrecorded): no stored scenario enters the multiplayer menus. 
 
-### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
-
-None: no stored scenario draws these screens.
-
 ### F The end of a game, and the generic dialogs of the frontend
 
 None: no stored scenario shows these screens (section 7, Unrecorded).
+
+### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
+
+None: no stored scenario draws these screens.
 
 ### Not covered by any recording
 
@@ -4509,15 +4509,6 @@ the blits, in the order of 4.E.3 to 4.E.8); what a list with zero rows reads; ho
 rule of 4.A.1.1 (a stage that a handler asks for runs in the next step of the frontend); the host's view of `Esc` during a refresh; the
 results of `ReportError` and the report screen's `OK` beyond what 4.E.9 says.
 
-### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
-
-Everything in this chapter. Scenarios that would show it: a scenario of `game_type 3` that starts at the lobby (the kit
-runs skip it; `docs/scenario-format.md`, section 3.3), a `frontend` scenario that enters the multiplayer screens, one with
-the tab menu's `ALLIES` and `CONTROL` buttons clicked (`display-tab-menu` stops at the menu), one that opens `RESTRICT2.GUI` from the room, and
-`input` scenarios that open the F2 menu's `LOADGAME` and `SAVEGAME`. Not specified: what the colour request and the colour
-allocation do; how the display modes are sorted; the `.OVR` files; the text that `RES<i>` shows for a non-human slot of the
-local machine (`n/a`).
-
 ### F The end of a game, and the generic dialogs of the frontend
 
 Everything in this chapter. **Which scenario would show it**: none of the 14 stored ones: a test-mode run stops after
@@ -4539,6 +4530,15 @@ Not settled by the stored data:
 - **The mission status's other writers** (chapter 4.G), the mission names, the mission list's selection: chapter 4.B.
 - **The opening's frames**: the split of the end mission screen's opening into frames a to d, with the `clear` item at the end of frame c (4.F.7). (Unrecorded.)
 - **The wall clock**: the module's end clock is T (4.F.4, F-Q1). (Unrecorded.)
+
+### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
+
+Everything in this chapter. Scenarios that would show it: a scenario of `game_type 3` that starts at the lobby (the kit
+runs skip it; `docs/scenario-format.md`, section 3.3), a `frontend` scenario that enters the multiplayer screens, one with
+the tab menu's `ALLIES` and `CONTROL` buttons clicked (`display-tab-menu` stops at the menu), one that opens `RESTRICT2.GUI` from the room, and
+`input` scenarios that open the F2 menu's `LOADGAME` and `SAVEGAME`. Not specified: what the colour request and the colour
+allocation do; how the display modes are sorted; the `.OVR` files; the text that `RES<i>` shows for a non-human slot of the
+local machine (`n/a`).
 
 ### Where each chapter starts in the stored list, and what the chapters need of each other
 
@@ -4642,27 +4642,6 @@ Provides:
 **Provides.** The names and texts of the multiplayer screens, the stored strings and the message boxes of 4.E.10 for the other
 chapters; nothing the gate judges.
 
-### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
-
-Needs: the widget kit (the interface spec, 4.3: layers, lists, sliders, text inputs, hot spots, key commands, the
-update); the frontend spec's common rules (backing pictures, the message box, the loading screen, the opening sequence,
-the main state machine that enters and leaves the room, the skirmish selector's map picture); the tab menu (4.8.5); the sound
-spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides: the multiplayer room's match record
-(4.G.2.10), the map list rule (4.G.3.1), the player-list rule (4.G.5.2), the limit-list file (4.G.7.3), the saved game list rows (4.G.8).
-
-### G-Gaps: what the interface lacks
-
-1. `PresentationFrameInput` carries no slots, chat lines, pings, ready flags or network events; the module therefore describes the room as a function of the lobby model.
-2. `PresentationMatch` has no field for `maxUnits`, cheat codes, watchers allowed, game closed, per-unit limits, the allowed unit set or which slot is remote; the module therefore prepares none of them for the match.
-3. The interface has no command or call for the allies dialog (set and clear an alliance, allied victory), the control dialog (watching option, reject a player), the room's team, side and colour changes, or chat to other players (`Console` takes only `+` lines); the module therefore changes only its own screen state for them.
-4. The module's files imports are the 13 read calls (`OpenRead`, `Close`, `Seek`, `Tell`, `Read`, `Length`, `LengthByName`, `ReadAt`, `MatchWildcard`, `FindFirst`, `FindNext`, `FindClose`, `CountDirectoryEntries`). The interface gives no call that writes or deletes a file, makes a directory or reads a saved-game bank, and no byte layout of a saved game; the module therefore writes no limit list and no saved game, deletes no file, makes no directory, reads no saved-game summary (the saved-game lists are empty) and no `.OVR` override, and takes the order of the unit definitions from the listing of `units\*.fbi`.
-5. The map's header checksum (4.G.2.6) is a field of the parsed `.ota` record that the kit does not describe; the module therefore reads it as the value the record gives.
-6. The interface gives no display modes the host offers and no call that changes the display size, no loading of a saved game from the menus (the kit's `docs/presentation-interface.md`, section 5, names the first) and no saving of the game; the module therefore does not specify them.
-7. `ViewPlayer` lacks the team (`alliance`), `alliedBy`, the kind of a remote player and the game index, and the header comments on `type` (2 and 3) disagree with the numbering used above; the module therefore uses the lobby model's numbering.
-8. The write time of files in a `FindFirst` record is not in `docs/files-gate.md`; the module therefore compares the write time field of the record layout of Words, "Reading files" (gap 10).
-9. The kit states how the menu time of a frame becomes the menu tick only as "33 milliseconds a frame"; the module therefore uses that rule (Words).
-10. The interface gives no byte layout of the search record that `FindFirst` and `FindNext` fill (`interfaces/files.h` types it as an untyped pointer, and `docs/files-gate.md` gives the name, the attributes and the size of an entry, not their places) and the kit's meaning of `state` is only "-1: the disk first"; the module therefore uses the layout of Words, "Reading files" and calls `FindFirst` with state -1 and recursive 1.
-
 ### F The end of a game, and the generic dialogs of the frontend
 
 **Needs from other areas:**
@@ -4683,6 +4662,27 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 - To the interface spec: the ENDED frame's duties (4.F.1: the copy and the closing of the layers).
 - To the kit: gaps 1 to 4 (4.F.2), the missing continuation of a test-mode run after the ENDED frame, and the missing calls to leave a match, to stream a
   sound and to play a video.
+
+### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
+
+Needs: the widget kit (the interface spec, 4.3: layers, lists, sliders, text inputs, hot spots, key commands, the
+update); the frontend spec's common rules (backing pictures, the message box, the loading screen, the opening sequence,
+the main state machine that enters and leaves the room, the skirmish selector's map picture); the tab menu (4.8.5); the sound
+spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides: the multiplayer room's match record
+(4.G.2.10), the map list rule (4.G.3.1), the player-list rule (4.G.5.2), the limit-list file (4.G.7.3), the saved game list rows (4.G.8).
+
+### G-Gaps: what the interface lacks
+
+1. `PresentationFrameInput` carries no slots, chat lines, pings, ready flags or network events; the module therefore describes the room as a function of the lobby model.
+2. `PresentationMatch` has no field for `maxUnits`, cheat codes, watchers allowed, game closed, per-unit limits, the allowed unit set or which slot is remote; the module therefore prepares none of them for the match.
+3. The interface has no command or call for the allies dialog (set and clear an alliance, allied victory), the control dialog (watching option, reject a player), the room's team, side and colour changes, or chat to other players (`Console` takes only `+` lines); the module therefore changes only its own screen state for them.
+4. The module's files imports are the 13 read calls (`OpenRead`, `Close`, `Seek`, `Tell`, `Read`, `Length`, `LengthByName`, `ReadAt`, `MatchWildcard`, `FindFirst`, `FindNext`, `FindClose`, `CountDirectoryEntries`). The interface gives no call that writes or deletes a file, makes a directory or reads a saved-game bank, and no byte layout of a saved game; the module therefore writes no limit list and no saved game, deletes no file, makes no directory, reads no saved-game summary (the saved-game lists are empty) and no `.OVR` override, and takes the order of the unit definitions from the listing of `units\*.fbi`.
+5. The map's header checksum (4.G.2.6) is a field of the parsed `.ota` record that the kit does not describe; the module therefore reads it as the value the record gives.
+6. The interface gives no display modes the host offers and no call that changes the display size, no loading of a saved game from the menus (the kit's `docs/presentation-interface.md`, section 5, names the first) and no saving of the game; the module therefore does not specify them.
+7. `ViewPlayer` lacks the team (`alliance`), `alliedBy`, the kind of a remote player and the game index, and the header comments on `type` (2 and 3) disagree with the numbering used above; the module therefore uses the lobby model's numbering.
+8. The write time of files in a `FindFirst` record is not in `docs/files-gate.md`; the module therefore compares the write time field of the record layout of Words, "Reading files" (gap 10).
+9. The kit states how the menu time of a frame becomes the menu tick only as "33 milliseconds a frame"; the module therefore uses that rule (Words).
+10. The interface gives no byte layout of the search record that `FindFirst` and `FindNext` fill (`interfaces/files.h` types it as an untyped pointer, and `docs/files-gate.md` gives the name, the attributes and the size of an entry, not their places) and the kit's meaning of `state` is only "-1: the disk first"; the module therefore uses the layout of Words, "Reading files" and calls `FindFirst` with state -1 and recursive 1.
 
 ## 8. Kit version
 
