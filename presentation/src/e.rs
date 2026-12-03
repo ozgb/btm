@@ -34,3 +34,10 @@ pub fn scroll_x() -> i32 {
 pub fn scroll_y() -> i32 {
     unsafe { SCROLL[1] }
 }
+
+pub unsafe fn followed_unit() -> Option<u32> {
+    None
+}
+pub unsafe fn cursor_world() -> (i32, i32, i32) {
+    (0, 0, 0)
+}

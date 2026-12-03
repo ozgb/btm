@@ -9,6 +9,9 @@
 use core::ptr::{read_unaligned, read_volatile};
 
 mod a;
+mod a_dbg;
+mod a_msg;
+mod a_orders;
 mod b;
 mod c;
 mod d;
@@ -1154,8 +1157,48 @@ unsafe fn in_battle_view(x: i32, y: i32) -> bool {
 /// A click on the minimap centres the camera: the camera is the battle view's (4.E.6).
 unsafe fn minimap_scroll(_view: u32, _x: i32, _y: i32) {}
 
+pub(crate) unsafe fn shift_held() -> bool {
+    HELD_SHIFT
+}
+
+/// True while the left button is held after a press in the battle view that starts a selection box.
+pub(crate) unsafe fn drag_active() -> bool {
+    L_DOWN && in_battle_view(L_X, L_Y) && !PLACING && !CMD_MODE && !TAB_OPEN && !CHAT_OPEN && !SHARE_OPEN
+}
+
+/// The corners of the selection box being dragged: the press and the pointer (inside the view).
+pub(crate) unsafe fn drag_corners() -> (i32, i32, i32, i32) {
+    (L_X, L_Y, M_X.clamp(128, 639), M_Y.clamp(32, 447))
+}
+
+pub(crate) unsafe fn primary_selected() -> Option<u32> {
+    if SEL_N > 0 {
+        Some((*(&raw const SEL))[0] as u32)
+    } else {
+        None
+    }
+}
+
+/// The unit under the pointer (the interface's hovered unit, approximated like a click's pick).
+pub(crate) unsafe fn hovered_unit() -> Option<u32> {
+    let v = mem::g().view as u32;
+    if v == 0 {
+        return None;
+    }
+    let u = unit_at(v, M_X, M_Y);
+    if u == 0 {
+        None
+    } else {
+        Some(rd16(u))
+    }
+}
+
 /// One input event, with the state of the keys and the mouse the earlier ones left.
 unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
+    if (IN_MOVE..=IN_RIGHT_UP).contains(&kind) {
+        M_X = a;
+        M_Y = b;
+    }
     match kind {
         IN_KEY_DOWN | IN_KEY_UP => {
             let vk = a as u32;
