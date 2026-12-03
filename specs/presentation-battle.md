@@ -20,7 +20,7 @@ The battle view is judged by the `battle` scope of `docs/presentation-gate.md`: 
 
 | Slot | When the core calls it |
 | --- | --- |
-| `Load` | once, before the first frame of a session; the module reads `viewSeed`, `width`, `height`, `crtSeed`, `fromSave`, `cameraX`, `cameraZ`, `map`, `interfaceType`, the page bits, `difficulty` and `side` of its `PresentationLoad` (`side`, the viewed player's side, is for the in-game interface, #1288 and #1289: no rule of the battle view reads it) |
+| `Load` | once, before the first frame of a session; the module reads `viewSeed`, `width`, `height`, `crtSeed`, `fromSave`, `cameraX`, `cameraZ`, `map`, `interfaceType`, the page bits, `difficulty` and `side` of its `PresentationLoad` (`side`, the viewed player's side, is for the in-game interface, #1288 and #1289: of what this spec says only the panel's name in the load frame's list of 4.E.14 depends on it) |
 | `Frame` | once for each frame the run draws; the module draws the battle view in a frame whose `view` is not null |
 | `Shutdown` | once, after the last frame |
 
@@ -203,7 +203,7 @@ Created at the match's start (the first frame with a view, or the loading frames
 | the current mouse event: kind, position, held state | at the run's start (not with a match): no kind, `(0, 0)`, nothing held | replaced by each mouse move input, taken in by the frame that handles it (4.E.6; E-U19) |
 | the queue of button events (at most 19, each with kind, position, held state) | at the run's start (not with a match): empty | each button input appends, taken in by the frame that handles it; each frame takes from it as 4.E.6 says; emptied when the main menu opens (#1289) |
 | held buttons and keys (left, right, Ctrl, Shift, Alt) | at the run's start: none | each button input and each key input of 17, 16 and 18, in listed order, taken in with the event |
-| the key queue (at most 29 keys) | at the run's start: empty; emptied when a match is set up | inputs append, each frame takes from it (4.E.6) |
+| the key queue (at most 29 keys) | at the run's start: empty; emptied when a match is set up and by panels and screens (4.E.6) | inputs append, each frame takes from it (4.E.6) |
 | the visit marks, one for each unit number | all clear at the match's start | `n`, selection actions of #1288 and the commander focus (4.E.6) |
 | the geometry `rw rh posX posY`, the three targets, the picture, the mapped surface (and the final surface of the load), the hot spots | the match's first radar event | per radar event, 4.E.9 to 4.E.14 |
 | `t0` of the blink | the first frame with a view | never (4.E.12) |
@@ -1329,7 +1329,7 @@ memory for each feature spot; no pose names a feature, so the pose angles step o
   nothing. While it is not 0 every `model` and `cargo` item has `cloak` 1. The keys are area A's and are taken one a frame
   from the key queue (4.E.6); the mode counts a key from the items of the frame that takes it, as a rule the frame after the
   one that lists it (`display-debug-overlay`: F11 down in frame 13, the character `m` in the inputs of frames 23 and 25,
-  `cloak` 0 in frame 23 and 1 in frames 24 to 33). So when frame `F`, one that runs ticks, lists the F11 `key down` that turns
+  `cloak` 0 in frame 23 and 1 in frames 24 to 33). So when the next frame handles the inputs of frame `F` (4.E.6), and `F` lists the F11 `key down` that turns
   debug mode on and then an `m`, debug mode is on from frame `F + 1` and the mode is 1 from the items of frame `F + 2`; an `m`
   listed before that F11 is taken first, finds debug mode off and does nothing. With the F11 that turns debug mode off, an `m`
   listed before it adds 1 for the one frame that takes it, and the F11, a frame later, sets 0; an `m` listed after it does
@@ -1585,13 +1585,17 @@ areas make are listed so that the order is complete.
 | `SIM_EVENT_PLAYER_LEFT` | at the event, in the order of the events, once, unless the controller's player was rejected (reject reason 1) or the player is not found | 1, the raw draw, unscaled (the text is its value and 7) | D names it; the text is #1288's |
 | the main menu's stars, the briefing's wind | menus only | | #1289 |
 
-**The draws of one tick's count, in order.** From the count of the tick stepped before it to the count of a stepped tick `t`, the
-stream makes these draws, in this order:
+**The draws of one tick's count, in order.** From the count of the tick stepped before it to the count of a stepped tick `t` (for
+the first tick stepped, from the stream's start), the stream makes these draws, in this order:
 
-1. those of the drawing of each frame drawn since that tick: the lightning's, row by row of `projectiles` (4.D.5), then, row by row
-   of `explodedPieces`, the smoke puff's 1 and then the flame's 4 (4.D.6.3);
-2. when `t` is the first tick a frame steps: those of the frame's events from before its ticks, in their order (4.D.1, step 0), then
-   the speech step's, when a line plays (4.D.1, step 1);
+1. when `t` is the first tick that its frame `F` steps, those of the frames before `F` that no earlier count holds, in frame
+   order: first the drawing of the frame that stepped the tick before `t`, when there is one (the lightning's, row by row of
+   `projectiles` (4.D.5), then, row by row of `explodedPieces`, the smoke puff's 1 and then the flame's 4 (4.D.6.3)); then, for
+   each later frame before `F`, which steps no tick: those of its events (only the load's frame has any, 4.D.1, step 0), then its
+   speech step's, when a line plays (4.D.1, step 1), then its drawing, as above. (For the first tick stepped these are the frames
+   from the session's start, the load's frame among them; the menus' own draws of a session that starts there are #1289's.)
+2. when `t` is the first tick that `F` steps: those of `F`'s events from before its ticks, in their order (4.D.1, step 0), then
+   those of `F`'s speech step, when a line plays;
 3. those of the events of tick `t`, in the order of `events`: the emissions of the systems they make (4.D.3), the one draw of a
    `SIM_EVENT_FORCES_DESTROYED` or `SIM_EVENT_PLAYER_LEFT` where it stands among them, a full speech queue's draw;
 4. the shake step's `r1`, then `r2`, when it draws (4.D.7): after every draw of 1 to 3, wherever the tick's shake events stand
@@ -1839,11 +1843,11 @@ do not: timed plume records; projectiles (the view's `projectiles` already holds
 exploded pieces (only the fog over their cell hides them, areas A and B).
 
 The sight test is no test of the view: a record in sight and outside it asks for its draw like any other, and a draw whose picture
-lies outside the clip rectangle is no item (`docs/display-log.md`, "Draws that change no pixel"). So the smoke of a kill off the
-screen adds no item and its draws count as any: in `frontend-endgame` frame 305 the one smoke record (list 9, at the world position
-400 86 1264, the scroll being 2520 5) is out of sight and far outside the view, and its creation's draw is in the count of tick 30
-**[V]** (the count; and a list of that run whose digests equal `reference/display/frontend-endgame.txt` has no `smoke 1` item in
-frame 305).
+lies outside the clip rectangle is no item (`docs/display-log.md`, "Draws that change no pixel") **[S]**. A system's draws of the
+view stream do not depend on either: in `frontend-endgame` frame 305 the one smoke record (list 9, at the world position 400 86
+1264, the scroll being 2520 5) is out of sight and far outside the view, so it adds no item, and its creation's draw is in the
+count of tick 30 **[V]** (the count; and a list of that run whose digests equal `reference/display/frontend-endgame.txt` has no
+`smoke 1` item in frame 305).
 
 ### 4.D.5 Projectiles
 
@@ -1945,8 +1949,8 @@ skipped. **[V]** all 616 shards of `combat-deaths`.
 In the `Shard` call the offset and angle arguments are the item's six fields, and `corners` is the 24 integers `x y z` of the eight
 vertices in order. A textured face: `picture` the name above and `colour` 0, which the item does not hold. A filled face: `picture` null
 (address 0) and `colour` the face's `colour` **[S]** (in each of those 290374 rows a textured face with a texture decides). A row
-with neither a filled face nor a textured face with a texture has no face field to give (`Shard` has no form for the list's
-`-`): the module makes no `Shard` for it **[S]**.
+with neither a filled face nor a textured face with a texture has no face field to give: 3.1c lists such a shard with the face
+`-`, which `Shard` cannot express, and the module makes no `Shard` for it (a gap, [GAP-D12]; no stored row is one).
 
 #### 4.D.6.3 Exploded pieces
 
@@ -2321,9 +2325,11 @@ is a digit, a letter or a punctuation key (with Alt and no Ctrl a letter appends
 that arrives then is lost. In each frame the screen on top may first take the oldest waiting key as its own (a button's hot key;
 every key while a text line is open: `display-chat-dither` types `t` into the chat line; #1288, #1289). Then, unless the in-game
 options menu is open (#1289), the frame takes the oldest key still waiting, **one a frame**, after its last tick step, and the
-rules of this section and of 4.A.4 act on it. So two keys listed in one frame act in two successive frames, in their order, and
-a frame with no new input still takes a waiting key. The queue is emptied when a match is set up, and where #1289's screens
-empty it. (Unrecorded E-U23: no stored recording has a frame that would handle two keys.)
+rules of this section and of 4.A.4 act on it. So two keys listed in one frame act in two successive frames, in their order,
+unless the queue is emptied between, and a frame with no new input still takes a waiting key. The queue is emptied when a match
+is set up, and where the panels and screens of #1288 and #1289 empty it; one such is the build menu: when it opens a page that
+has entries (as after a key, a click or another action that selects a builder), after the frame's key has been taken, the keys
+still waiting are lost **[S]**. (Unrecorded E-U23: no stored recording has a frame that would handle two keys.)
 
 **The focus and follow keys.** Let `C` be `PlayerView.controller`, and the **units of `C`** the rows of `units` whose `owner` is
 `C`, in any state (under construction, carried, not selectable). The module keeps a **visit mark** for each unit number
@@ -2579,7 +2585,7 @@ when it has a pixel that is not 0: `Target(name)`, `Picture(name, w, h, 0, 0, 0,
 2. `pixels bitmaps\loadgame2bg.PCX 0 0 ...`, the loading screen's backdrop (#1289);
 3. `pixels RADAR%20PICTURE 0 0 126 53 ...` (this chapter);
 4. `pixels RADAR%20FINAL 11 0 30 16 ...` (this chapter);
-5. `pixels ARMMAIN2.GUI 0 0 ...` (`CORMAIN2.GUI` for a Core viewer; before the first view the viewer's side is `PresentationLoad.side`), the panel's picture, then `clear screen ...` (#1289), and the cursor line.
+5. `pixels ARMMAIN2.GUI 0 0 ...` (`CORMAIN2.GUI` for a Core viewer; before the first view, the viewer's side is `PresentationLoad.side` in a session that starts in a match, and the side of the module's own `StartMatch` record in one that starts at the menus), the panel's picture, then `clear screen ...` (#1289), and the cursor line.
 
 So #1289's backdrop comes between the mapped surface's three calls and the picture's, and everything else of #1289 after the final surface's. All 14 lists reproduce the three radar pictures from the load's snapshots (the picture by 4.E.10, the other two by the rules above).
 The hot spots of the last units event are kept (4.E.13).
@@ -2608,7 +2614,7 @@ scenario has 9 `interface` items in `scopes.txt`, too few to hold items of this 
   the **match's first tick** always (tick 1 for a match from scratch; for one loaded from a saved game the tick after the saved
   one: 901 in `load-midgame`, 151 in `load-targets`) and for any later tick of the frame where `(scrollX, scrollY)` differs from the value of the last `Scroll` call. Checked
   on the `scroll` records of the 110 recordings, with the units of `n`, `t` and Ctrl+C as 4.E.6 chooses them and each shake's two
-  draws taken at a place between the `view` counts of the tick and the one before that fits: 107 recordings are reproduced record for
+  draws made where 4.D.2.1 puts them: 107 recordings are reproduced record for
   record. `console-ilose`, `console-iwin` and `meteors-earthquake` each end in one record of a tick after that of their last
   frame (30 after 29 in the first two, 170 after 169): no frame covers that tick, so a module cannot make the record, the gate
   leaves it out (`docs/presentation-gate.md`, "Known gaps of the recording", "UI records after the last frame"), and every other
@@ -3293,6 +3299,8 @@ Rules not fully specified:
 - **[GAP-D10]** the lens (shot kind 2) draws a picture the game makes (a 22 by 22 displacement picture); no stored list holds a `lens` item, and neither the
   picture's name nor its pixels are in the kit's pages (`docs/display-log.md`: no stored list holds the kind, and a list does not
   hold a lens's displacement map).
+- **[GAP-D12]** a shard with no filled face and no textured face with a texture (4.D.6.2): `Shard` has no form for the list's
+  face `-`. No stored row is one.
 
 **What the input does not give (Unrecorded):**
 
@@ -3358,7 +3366,8 @@ removal of every unit at the end of a match of game type 1 or 3.
 - **E-U22 Double clicks** (4.E.6): 3.1c queues the second press of a quick pair as a double click, a button event of its own
   kind: none of the camera's rules takes it for a press or a release (a drag goes on through it, and it starts none).
   `PresentationInputKind` has no such kind.
-- **E-U23 The keys** (4.E.6). No stored recording has a frame that would handle two keys, or a full queue. Of the focus and
+- **E-U23 The keys** (4.E.6). No stored recording has a frame that would handle two keys, a full queue, or a queue that a
+  panel or screen empties while keys wait. Of the focus and
   follow keys the stored scenarios reach one `n` that finds a clear mark after clicks, `t` with one selected unit and one
   Ctrl+C: not `T`, an `n` with every mark set, a `t` that moves between two selected units, or an `n` after a box.
 - **E-U24 What the focus keys lack (Gap).** A loaded saved game restores the visit marks it was saved with, and no input
