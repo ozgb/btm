@@ -216,7 +216,7 @@ const display = {
   Clip: (x0, y0, x1, y1) => { cur.clip = [Math.max(x0, 0), Math.max(y0, 0), Math.min(x1, cur.w), Math.min(y1, cur.h)]; },
   Picture: (n, w, h, xo, yo, tr, px) => {
     const name = cstr(n), en = escPic(name);
-    pictures.set(en, { w, h, xo, yo });
+    pictures.set(en, { w, h, xo, yo, hash: HB(Buffer.from(M8.subarray(px, px + w * h))) });
     const key = en + ' ' + xo + ' ' + yo;
     if (givenPictures.has(key) || flag('--no-pictures')) return;
     givenPictures.add(key);
@@ -272,7 +272,10 @@ const display = {
     const name = cstr(p), en = escPic(name);
     let sz = picSize(name, en);
     if (!sz) { const m = /^@.*:(\d+)x(\d+):/.exec(name); if (m) sz = { w: +m[1], h: +m[2] }; }
-    item('pixels', sz ? cut(x0, y0, x0 + sz.w, y0 + sz.h) : null, en);
+    // the host spells a made picture's name itself: @<name>:<w>x<h>:<HB of its pixels> (4.E.9: the module gives the bare name)
+    const pic = pictures.get(en);
+    const shown = pic && pic.hash !== undefined && !name.startsWith('@') ? `@${en}:${pic.w}x${pic.h}:${pic.hash}` : en;
+    item('pixels', sz ? cut(x0, y0, x0 + sz.w, y0 + sz.h) : null, shown);
   },
   Terrain: (m, sx, sy, x0, y0, x1, y1) => item('terrain', cut(x0, y0, x1, y1), `${esc(cstr(m))} ${sx} ${sy}`),
   Model: (p) => modelItem('model', p),
