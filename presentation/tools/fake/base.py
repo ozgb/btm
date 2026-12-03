@@ -165,7 +165,7 @@ def gafs(ctx):
                         w, h, xo, yo = g[c]
                         sizes.append((w, h, xo, yo + hi))
                     else:
-                        sizes.append((7 if c != 32 else 5, hi, 0, hi))
+                        sizes.append((7, hi, 0, hi))
                 ctx.gaf_entry(file, entry, 256, loop=0, sizes=sizes)
             else:
                 ctx.gaf_entry(file, entry, max(top, 0) + 1)

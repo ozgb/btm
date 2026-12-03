@@ -46,6 +46,10 @@ for name, t in L['types'].items():
     check(defs[t['def'] - 1][0] == name, f'unit {t["def"]} is {defs[t["def"] - 1][0]}, want {name}')
 
 
+import json as _json
+BOXES = _json.load(open(Path(__file__).parent / 'boxes.json')) if (Path(__file__).parent / 'boxes.json').exists() else {}
+
+
 # 3DO walk
 def read_3do(b):
     out = []
@@ -76,7 +80,12 @@ for name, t in L['types'].items():
     check(names == t['pieces'], f'{name}: pose list {names} want {t["pieces"]}')
     check(len(cobn) == t['cob'], f'{name}: cob pieces {len(cobn)} want {t["cob"]}')
     root_v = pcs[0][2]
-    check(len(root_v) > 2 and min(v[0] for v in root_v) == -1048576 and max(v[2] for v in root_v) == 1048576, f'{name}: root box')
+    bx = BOXES.get(t['model'])
+    if bx:   # the extent learned from the stored selection boxes (the file's z is the negative of the model's)
+        want = (bx['lo'][0], bx['hi'][0], -bx['hi'][1], -bx['lo'][1])
+        check((min(v[0] for v in root_v), max(v[0] for v in root_v), min(v[2] for v in root_v), max(v[2] for v in root_v)) == want, f'{name}: root box')
+    else:
+        check(len(root_v) > 2 and min(v[0] for v in root_v) == -1048576 and max(v[2] for v in root_v) == 1048576, f'{name}: root box')
 
 # TNT
 b = find('maps/The Pass.tnt').read_bytes()

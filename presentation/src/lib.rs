@@ -246,8 +246,36 @@ struct QEnt {
     kind: u32,
     tick: u32,
     prio: u32,
+    text: u32,
 }
-static mut QUEUE: [QEnt; 8] = [QEnt { unit: 0, def: 0, kind: 0, tick: 0, prio: 0 }; 8];
+static mut QUEUE: [QEnt; 8] = [QEnt { unit: 0, def: 0, kind: 0, tick: 0, prio: 0, text: 0 }; 8];
+
+/// The texts of the speech lines (`docs/sim-events.md`, "Speech line kinds" and "Speech texts"), `|` between them.
+const KIND_TEXTS: &[u8] = b"||Under Attack||||Arrived|Cannot Comply|Nanolathe Complete||||||Cloaked|Visible||five|four|three|two|one|zero|Self destruct terminated";
+const LINE_TEXTS: &[u8] = b"Attacking|Building|Building complete|Capture failed|Capturing|Construction stopped|Construction terminated|\
+Construction terminated by hostile action|Guarding|I can't get there|I can't reach the construction site|Landing|Landing aborted|\
+Landing aborted: all pads are occupied|Landing aborted: no pads available|Landing failed|Loading|Loading unit|Patrolling|\
+Preparing for transport|Reclaiming|Reclamation failed|Repair aborted.|Repairing|Repair mission failed|Repairs unsuccessful.|\
+Ressurection failed|Resurrection complete|Resurrection failed|Starting construction|Target area was blocked|That unit cannot be captured|\
+That unit cannot be reclaimed|That unit is a cloud of vapor and cannot be captured|Transport mission failed|\
+Unable to create any more units|Unable to unload unit|Unit is too heavy to transport|Unit is too large to transport|Unit repaired|\
+Unloading|Unloading process is proceeding non-optimally|Waiting for target area to clear.";
+
+/// The `n`th (from 0) of the `|`-separated texts; empty when there is none.
+fn nth_text(table: &'static [u8], n: usize) -> &'static [u8] {
+    let mut k = 0;
+    let mut from = 0;
+    for i in 0..=table.len() {
+        if i == table.len() || table[i] == b'|' {
+            if k == n {
+                return &table[from..i];
+            }
+            k += 1;
+            from = i + 1;
+        }
+    }
+    b""
+}
 static mut QLEN: usize = 0;
 static mut COOLDOWN: [u32; 24] = [0; 24];
 static mut LAST_SPEECH: u32 = 0;
@@ -966,6 +994,13 @@ unsafe fn file_text(cat: u32, kind: usize, j: usize, out: &mut [u8; 64]) -> usiz
 
 /// Plays a speech line: one draw, then the sound when `with_sound` and the settings allow it, and the text.
 unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
+    let mut e = e;
+    if e.def == 0 {
+        let u = find_unit(mem::g().view as u32, e.unit);
+        if u != 0 {
+            e.def = rd16(u + 2);
+        }
+    }
     let r = draw();
     let k = e.kind as usize;
     let cat = category_of(e.def);
@@ -976,11 +1011,17 @@ unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
         }
         COOLDOWN[k] = tick.wrapping_add(30 * COOL[k]);
     }
-    if (e.prio as i32) > 10 - OPT_TEXT && n != 0 {
-        let ent = category_files(cat, k);
-        let i = ((r as u64 * n as u64) / 32768) as usize;
+    if (e.prio as i32) > 10 - OPT_TEXT {
+        // the line's own text (its event's, else its kind's), else text `i` of the category's files
         let mut text = [0u8; 64];
-        let len = file_text(cat, k, i + ent.s as usize, &mut text);
+        let own = if e.text > 0 { nth_text(LINE_TEXTS, e.text as usize - 1) } else { nth_text(KIND_TEXTS, k) };
+        let mut len = own.len().min(63);
+        text[..len].copy_from_slice(&own[..len]);
+        if len == 0 && n != 0 {
+            let ent = category_files(cat, k);
+            let i = ((r as u64 * n as u64) / 32768) as usize;
+            len = file_text(cat, k, i + ent.s as usize, &mut text);
+        }
         let v = mem::g().view as u32;
         let u = find_unit(v, e.unit);
         if len > 0 && u != 0 && rd32(u + 8) & UNIT_ALIVE != 0 {
@@ -989,7 +1030,7 @@ unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
     }
 }
 
-unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32) {
+unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32, text: u32) {
     let k = kind as usize;
     if tick < COOLDOWN[k] {
         return;
@@ -1017,7 +1058,7 @@ unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32) {
         QUEUE[i] = QUEUE[i - 1];
         i -= 1;
     }
-    QUEUE[at] = QEnt { unit, def, kind, tick, prio };
+    QUEUE[at] = QEnt { unit, def, kind, tick, prio, text };
     QLEN += 1;
 }
 
@@ -1136,7 +1177,7 @@ unsafe fn select_speech(view: u32, id: u32) {
     if u == 0 || rd8(u + 4) != rd8(view + VIEW_VIEWER) || rd32(u + 8) & (UNIT_ALIVE | UNIT_DYING) != UNIT_ALIVE {
         return;
     }
-    queue_line(id, rd16(u + 2), 1, BASE);
+    queue_line(id, rd16(u + 2), 1, BASE, 0);
 }
 
 /// The unit of the viewer's under a window position, the nearest within 16 pixels.
@@ -1569,7 +1610,12 @@ pub(crate) unsafe fn sound_event(ev: usize) {
         1 => {
             let k = rd32(args + 4);
             let text = rd32(args + 8);
-            if k == 0 || k > 23 || text > 43 || view == 0 {
+            if k == 0 || k > 23 || text > 43 {
+                return;
+            }
+            if view == 0 {
+                // the match load's events (tick 0, a frame with no view): queued, their unit is looked up when they play
+                queue_line(a0, 0, k, tick, text);
                 return;
             }
             let u = find_unit(view, a0);
@@ -1579,7 +1625,7 @@ pub(crate) unsafe fn sound_event(ev: usize) {
             if flags & 1 != 0 && on_screen(u) {
                 return;
             }
-            queue_line(a0, rd16(u + 2), k, tick);
+            queue_line(a0, rd16(u + 2), k, tick, text);
         }
         2 => match a0 {
             0 => request_named(b"Victory Condition", -585),
