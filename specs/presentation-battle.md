@@ -1592,7 +1592,8 @@ the first tick stepped, from the stream's start), the stream makes these draws, 
    order: first the drawing of the frame that stepped the tick before `t`, when there is one (the lightning's, row by row of
    `projectiles` (4.D.5), then, row by row of `explodedPieces`, the smoke puff's 1 and then the flame's 4 (4.D.6.3)); then, for
    each later frame before `F`, which steps no tick: those of its events (only the load's frame has any, 4.D.1, step 0), then its
-   speech step's, when a line plays (4.D.1, step 1), then its drawing, as above. (For the first tick stepped these are the frames
+   speech step's, when a line plays (4.D.1, step 1), then its drawing, as above. The frame after an ended one makes the draws of
+   4.D.1, "The match's end", before its others, and a later match's first count holds them (Unrecorded). (For the first tick stepped these are the frames
    from the session's start, the load's frame among them; the menus' own draws of a session that starts there are #1289's.)
 2. when `t` is the first tick that `F` steps: those of `F`'s events from before its ticks, in their order (4.D.1, step 0), then
    those of `F`'s speech step, when a line plays;
@@ -2327,9 +2328,10 @@ every key while a text line is open: `display-chat-dither` types `t` into the ch
 options menu is open (#1289), the frame takes the oldest key still waiting, **one a frame**, after its last tick step, and the
 rules of this section and of 4.A.4 act on it. So two keys listed in one frame act in two successive frames, in their order,
 unless the queue is emptied between, and a frame with no new input still takes a waiting key. The queue is emptied when a match
-is set up, and where the panels and screens of #1288 and #1289 empty it; one such is the build menu: when it opens a page that
-has entries (as after a key, a click or another action that selects a builder), after the frame's key has been taken, the keys
-still waiting are lost **[S]**. (Unrecorded E-U23: no stored recording has a frame that would handle two keys.)
+is set up, and where the panels and screens of #1288 and #1289 empty it. One such is #1288's unit panel: whenever it loads a
+page (a builder's build page, or the general orders page of any other selection), the keys still waiting are lost, and a load
+that follows a change of the selection comes after that frame's key has been taken **[S]**; which changes load a page is
+#1288's. (Unrecorded E-U23: no stored recording has a frame that would handle two keys.)
 
 **The focus and follow keys.** Let `C` be `PlayerView.controller`, and the **units of `C`** the rows of `units` whose `owner` is
 `C`, in any state (under construction, carried, not selectable). The module keeps a **visit mark** for each unit number
