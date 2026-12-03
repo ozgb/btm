@@ -31,6 +31,10 @@ pub unsafe fn was_visible(_id: u32) -> bool {
     false
 }
 
+/// The message of a `SIM_EVENT_FORCES_DESTROYED` (13) or `SIM_EVENT_PLAYER_LEFT` (22) event with its first argument and the raw
+/// value `d::announce_draw` drew for it (4.A.7).
+pub unsafe fn announce(_kind: u32, _arg: i32, _draw: u32) {}
+
 /// The debug overlay's mode (4.A.4, 4.C.9): 0 to 4; while it is not 0 every model item says `cloak` 1.
 pub unsafe fn overlay_mode() -> i32 {
     0

@@ -17,3 +17,15 @@ checked against the stored recordings and sound logs with a host of my own.
 - `calib.py`: drops the speech kinds a category lacks (found from the stored logs) from the made-up `sound.tdf`. It needed
   a build that logged speech lines with `Wav`; that feature was removed (the spec says the module never makes `Wav`), so calib.py no longer runs.
   The made-up files are only as right as that.
+
+## Chapter 4.D (particles, projectiles, explosions)
+
+`d_*` check the draw counts (`View` records) and the items of `src/d.rs` against the stored ui logs and display lists. They need a
+test build: a copy of the crate whose `e.rs` shakes, adds the speech draw at `0x1008` and reads the scroll from `0x1000`, and whose
+`a::draw_frame` calls the `d::` stages (`tools/bins/` is not committed).
+
+    python3 -I d_export.py combat-deaths bins/combat-deaths.bin     # frames, view tables, stored view counts and items
+    python3 -I d_files.py combat-deaths bins/files-cb.json          # made-up textures, unit models, weapons the list names
+    python3 -I d_run.py bins/dtest/module.wasm bins/combat-deaths.bin bins/files-cb.json
+    python3 -I d_shadow.py 1402                                     # the shadow pictures' hashes (7.D E6)
+    python3 -I d_synth.py bins/synth.bin                            # made-up events of the kinds no recording has
