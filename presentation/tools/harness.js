@@ -8,7 +8,7 @@ for(const [k,v] of Object.entries(files)){ fmap.set(k.toLowerCase(),Buffer.from(
 const exp=JSON.parse(fs.readFileSync(binPath+'.json'));
 const bin=fs.readFileSync(binPath);
 const mod=new WebAssembly.Module(fs.readFileSync(wasmPath));
-const memory=new WebAssembly.Memory({initial:5267,maximum:5267});
+const memory=new WebAssembly.Memory({initial:6426,maximum:6426});
 const table=new WebAssembly.Table({initial:560,element:'anyfunc'});
 const SPHI=+require('child_process').execSync(`wasm-tools print ${process.argv[2]} | grep -o '__stack_pointer (;0;) (mut i32) i32.const [0-9]*' | grep -o '[0-9]*$'`).toString().trim(), SPLO=SPHI-4096;
 const mem8=()=>new Uint8Array(memory.buffer);
