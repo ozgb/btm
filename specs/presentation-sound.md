@@ -16,7 +16,7 @@ the start of a match and for the menus' sounds. A fourth piece, the speech queue
 speech lines of the first two into at most one spoken line a frame and is the only part of the sound
 that draws from the view random stream.
 
-Music is not part of the interface at version 1.3: the module has no call that starts a track (section
+Music is not part of the interface at version 1.4: the module has no call that starts a track (section
 4.9). The play settings that gate every request are the module's own options (section 3).
 
 This spec states what the sound part asks for. The rest of the module is stated by the specs of the
@@ -26,7 +26,7 @@ fact is not restated.
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.3)
+### Slots (`interfaces/presentation.h`, version 1.4)
 
 | Slot | When the engine calls it | What the sound part does |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ module, and the module must match it exactly (ABI 9.1; `docs/module-abi.md`, sec
 | `sound.WavLoop` | `[linear] -> void` | not made (section 4.8) |
 | `sound.WavFile` | `[linear] -> void` | not made (section 4.8) |
 | `sound.StopAll` | `[] -> void` | the stop at the start of a match, and the stops of section 4.8 |
-| `sound.StopStream` | `[] -> void` | not made at version 1.3 (section 4.9) |
+| `sound.StopStream` | `[] -> void` | not made by the sound part (section 4.9); the module's other parts make it, as their specs say (the frontend spec, `presentation-frontend`: the campaign briefing's narration and the end-of-mission screen's glamour sound) |
 | `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick, and the speech step's draw, made at the start of the frame before its ticks run, counts into the record of the frame's first tick, or of the next tick when the frame runs none (`docs/ui-log.md`: "a draw made between two steps counts into the next tick") |
 | `files.OpenRead`, `files.Close`, `files.Seek`, `files.Tell`, `files.Read`, `files.Length`, `files.LengthByName`, `files.ReadAt`, `files.MatchWildcard`, `files.FindFirst`, `files.FindNext`, `files.FindClose`, `files.CountDirectoryEntries` | as the manifest | reading the sound tables of section 4.3 and the unit definitions of section 4.6 |
 
@@ -375,8 +375,8 @@ This spec states only the frame of each request; which control the input hits is
 
 ### 4.9 Music
 
-At version 1.3 the module has no call that starts or changes a track, and the only music request is
-`StopStream`, which the stored scenarios never show. The music's mood (the "building" or "battle" set of
+At version 1.4 the module has no call that starts or changes a track, and the only music request is
+`StopStream`, which the sound part does not make and the stored scenarios never show. The music's mood (the "building" or "battle" set of
 tracks) follows an activity meter that `SIM_EVENT_CD_ACTIVITY` raises, in a network game only, and
 the network flags it reads are not in the view; so the mood is unobservable and not judged
 (`docs/presentation-gate.md`, "sound"). A request to change the music needs a call added at a minor
@@ -541,4 +541,4 @@ the music.
 
 ## 8. Kit version
 
-The kit is `interfaces-v141` with `reference-traces-v74`. The presentation interface is `interfaces/presentation.h`, version 1.3.
+The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4.
