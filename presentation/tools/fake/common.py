@@ -142,7 +142,7 @@ def model(pieces):
     return bytes(b.data)
 
 
-def chain_model(names, box=1048576, height=0, rich=()):
+def chain_model(names, box=1048576, height=0, rich=(), extent=None):
     """A 3DO whose walk order is `names`: each piece the only child of the one before.
 
     The first piece (the root) has four vertices at y 0 spanning +-box in x and z (the selection box of a unit);
@@ -151,6 +151,9 @@ def chain_model(names, box=1048576, height=0, rich=()):
     ps = [Piece(n) for n in names]
     if ps:
         ps[0].vertices = [(-box, 0, -box), (box, 0, -box), (box, 0, box), (-box, 0, box)]
+        if extent:  # (lo x, hi x, lo z, hi z) in 16.16 as the game's model has them: the file's z is the negative of the model's
+            lx, hx, lz, hz = extent
+            ps[0].vertices = [(lx, 0, -lz), (hx, 0, -lz), (hx, 0, -hz), (lx, 0, -hz)]
         ps[0].primitives = [(1, [0, 1, 2, 3], None)]
     if len(ps) > 1:
         ps[1].vertices = [(0, height, 0)]
@@ -244,6 +247,7 @@ class UnitSpec:
         self.box = kw.get('box', 1048576)     # root piece half-extent in x and z, 16.16
         self.height = kw.get('height', 24 * 65536)  # model height H, 16.16
         self.footprint = kw.get('footprint', (2, 2))
+        self.extent = kw.get('extent')        # (lo x, hi x, lo z, hi z) of the root piece's box, 16.16 (None: +-box)
 
 
 class MapSpec:

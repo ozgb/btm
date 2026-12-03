@@ -62,16 +62,32 @@ def solve_heights(ctx):
     m = ctx.maps['The Pass']
     W, H = m.width, m.height
     sh = defs_json()['shades']
-    fixed = set()
-    for k in ctx.learned['heights']:
-        cx, cz = map(int, k.split(','))
-        fixed.add((cx, cz))
+    fixed = set()  # the units' own heights are not the cells' (the ground is interpolated): they only give the start
     g = m.heights
     cons = []
-    for cx, cz, shade, n in sh:
+    for cx, cz, shade, n, _all in sh:
         cells = [(cx, cz), (cx + 1, cz), (cx, cz + 1), (cx + 1, cz + 1)]
         cons.append((cells, shade * 8, shade * 8 + 7))
-    for _ in range(300):
+    seen = {(c[0], c[1]) for c in sh}
+    for cx, cz, lo, hi in defs_json().get('bounds', []):
+        if (cx, cz) not in seen:   # a feature the list does not show: its shade keeps it off the view (a bound, not a value)
+            cons.append(([(cx, cz), (cx + 1, cz), (cx, cz + 1), (cx + 1, cz + 1)], lo * 8, hi * 8 + 7))
+    # real-valued relaxation to the middle of each sum's interval, then rounding and a repair by whole steps
+    f = {}
+    for cells, lo, hi in cons:
+        for c in cells:
+            f.setdefault(c, float(g[c[1]][c[0]]))
+    for _ in range(3000):
+        for cells, lo, hi in cons:
+            s = sum(f[c] for c in cells)
+            mid = (lo + hi) / 2.0
+            if abs(s - mid) > 3.0:
+                d = (mid - s) / 4.0
+                for c in cells:
+                    f[c] = max(0.0, min(255.0, f[c] + d))
+    for (x, z), v in f.items():
+        g[z][x] = int(round(v))
+    for _ in range(2000):
         bad = 0
         for cells, lo, hi in cons:
             s = sum(g[z][x] for x, z in cells)
@@ -79,13 +95,15 @@ def solve_heights(ctx):
                 continue
             bad += 1
             tgt = lo if s < lo else hi
-            free = [(x, z) for x, z in cells if (x, z) not in fixed]
-            if not free:
-                continue
             delta = tgt - s
-            for i, (x, z) in enumerate(free):
-                part = delta // len(free) + (1 if i < delta % len(free) else 0)
-                g[z][x] = max(0, min(255, g[z][x] + part))
+            step = 1 if delta > 0 else -1
+            for x, z in cells:
+                if delta == 0:
+                    break
+                if 0 <= g[z][x] + step <= 255:
+                    g[z][x] += step
+                    delta -= step
         if not bad:
             break
     ctx.heights_unsolved = bad
+    print("heights: constraints", len(cons), "unsolved", bad)

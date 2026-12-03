@@ -37,6 +37,8 @@ def ensure_learned():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_sizes.py')])
     if not (HERE / 'learned.json').exists():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_game.py')])
+    if not (HERE / 'boxes.json').exists():
+        subprocess.check_call([sys.executable, '-I', str(tools / 'learn_boxes.py')], stdout=subprocess.DEVNULL)
     if not (HERE / 'features.json').exists():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_features.py')], stdout=subprocess.DEVNULL, env={**os.environ, 'STEP': '1'})
 
@@ -66,7 +68,7 @@ def flush(ctx):
         if u.pieces:
             key = f'objects3d/{u.objectname}.3do'.lower()
             if key not in ctx.written:
-                ctx.write(f'objects3d/{u.objectname}.3do', common.chain_model(walk_order(u), u.box, u.height, u.pieces[u.cobn:]))
+                ctx.write(f'objects3d/{u.objectname}.3do', common.chain_model(walk_order(u), u.box, u.height, u.pieces[u.cobn:], u.extent))
             if u.cobn:
                 ctx.write(f'scripts/{u.name.lower()}.cob', common.cob([('Create', 0), ('Activate', 1), ('Deactivate', 2)], u.pieces[:u.cobn], 0, [], [0, 0, 0]),
                           overwrite=True)
