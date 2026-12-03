@@ -1571,6 +1571,7 @@ pub(crate) unsafe fn battle_first_view() {
         battle_load_frame();
     }
     gg.tables = 1;
+    gg.t0 = gg.base;
     defs::build_all();
     b::match_start();
     e::first_view();

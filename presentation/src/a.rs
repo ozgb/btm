@@ -30,3 +30,8 @@ pub unsafe fn frame_end() {}
 pub unsafe fn was_visible(_id: u32) -> bool {
     false
 }
+
+/// The debug overlay's mode (4.A.4, 4.C.9): 0 to 4; while it is not 0 every model item says `cloak` 1.
+pub unsafe fn overlay_mode() -> i32 {
+    0
+}
