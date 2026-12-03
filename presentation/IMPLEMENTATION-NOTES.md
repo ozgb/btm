@@ -181,3 +181,7 @@ Review findings:
 8. Fixed: the harness takes a `--menus` option for an empty map instead of testing the path.
 
 Not re-run locally: the replay tools need `bins/` which this session does not have; the gate verdict is the check.
+
+Verdicts, in order: req1 `all` (this session's build): `differs`; sound first difference `commander-respawn` frame 197, tick 194,
+line 9 (the known wait on another part's spec, as in earlier sessions); the other scopes differ because nothing is drawn.
+Questions 2 and 2b of SPEC-QUESTIONS.md stay closed (spec 4.8 and the load record's `map`). Unclear in the kit: none new.
