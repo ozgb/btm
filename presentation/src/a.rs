@@ -100,17 +100,10 @@ pub unsafe fn debug_mode() -> bool {
     st().debug != 0
 }
 
-/// True when the unit with this id was in the visible list of the latest frame that drew (4.A.2.1).
+/// True when the unit with this id was in the visible list of the latest frame that drew (4.A.2.1): the events of a frame are
+/// acted on before its own drawing makes the new list, so the list held is the one of the frame before.
 pub unsafe fn was_visible(id: u32) -> bool {
-    let s = st();
-    // the list of the latest frame with a view: the one being made while the frame part runs, else the one before
-    let n = s.vis_prev_n as usize;
-    for i in 0..n {
-        if s.vis_prev[i] as u32 == id {
-            return true;
-        }
-    }
-    false
+    is_visible_now(id)
 }
 
 /// True when the unit is in the visible list of the frame being drawn.
@@ -357,8 +350,6 @@ pub unsafe fn frame_end() {
 unsafe fn make_visible() {
     let s = st();
     let v = view();
-    s.vis_prev_n = s.vis_n;
-    s.vis_prev = s.vis;
     s.vis_n = 0;
     s.row_n = [0; 64];
     let sx = e::scroll_x();
