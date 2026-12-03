@@ -2058,11 +2058,14 @@ frame 19 (no tick) and the `mouse left up` listed in frame 53 (a tick again, aft
 
 **The frame's mouse event `E`.** Every frame of the run, with a view or without, reads one mouse event, after taking in its input: the oldest event of the queue, which leaves the queue, or, with the queue empty, the current event (which stays). So a press or a release is read by one frame; button events that arrive together are read by successive frames in their order; a move that arrives with them, listed before them or after, is read only by a frame that finds the queue empty; and a frame with an empty queue and no new input reads the last move again, with that move's position and held state, not those of a button event read since.
 
-**What the panels and dialogs take first** (#1288, #1289). Before `E` is settled, the screen on top may take the oldest queued event off the queue: it does when the event lies in that screen's rectangle (their test) or has nothing held (so every release with no other button, Ctrl or Shift held). It never takes the current event. With `a` the oldest queued event (the current event when the queue is empty) before that, and `b` the same after it:
+**What the panels and dialogs take first** (#1288, #1289). Before a frame reads its event, the screen on top may take the oldest
+waiting event, which then waits no longer: it does when that event lies in the screen's rectangle (their test) or has nothing held
+(so every release with no other button, Ctrl or Shift held). It never takes the current event. When it takes nothing, `E` is as
+above. When it takes an event `t`, let `n` be the oldest event still waiting, or the current event with none waiting:
 
-- when `a` and `b` have the same kind (as when nothing is taken, `b` being `a`): `E` is `b`, which leaves the queue if it is in it;
-- else, when `a` is a release: `E` is `a`, and `b` stays as it is;
-- else: `E` is `b`, and `b` stays as it is, so that a queued `b` is read again by the next frame.
+- `n` of `t`'s kind: `E` is `n`, which waits no longer;
+- else, `t` a release: `E` is `t`, and a waiting `n` still waits;
+- else (`t` a press): `E` is `n`, and a waiting `n` still waits.
 
 So with at most one event queued, a release is read by the camera whether or not a panel takes it, and a press that a panel takes is not: that frame's `E` is the current event.
 
@@ -2076,7 +2079,7 @@ So with at most one event queued, a release is read by the camera whether or not
    is 0 and the position of `E` is over the minimap rectangle and not in the view rectangle (#1288 owns both tests; the minimap test is false while a box is in progress, 4.E.8; the minimap rectangle
    is the picture's own, `x` from `posX` to `posX + rw - 1` and `y` from `posY` to `posY + rh - 1`, both ends included, with
    `posX posY rw rh` of 4.E.9: `0 36` to `125 88` on The Pass), the drag starts: it is on from the next frame, and no centring is done
-   in this one. With interface type 0, the position of `E` in the view rectangle and Ctrl held in `E`'s held state starts the mouse-scroll instead.
+   in this one. With order mode 1 and interface type 0, the position of `E` in the view rectangle and Ctrl held in `E`'s held state starts the mouse-scroll instead.
 4. Else when `E` is a `left down` with order mode 1 (selection, #1288's), no box in progress, interface
    type 1 and the position of `E` over the minimap rectangle: the drag starts, from the next frame, with no centring in this one.
 
@@ -2097,12 +2100,13 @@ move the scroll at the records of ticks 153, 154, 155 to `(1435, 189)`, `(1999, 
 **The mouse-scroll** (a right press with Ctrl held, in the view, with interface type 0; no stored scenario does it, Unrecorded E-U4). The frame
 that starts it (rule 3) clears the follow state, keeps `saved = (scrollX / 16, scrollY / 16)` (truncating), keeps the position of its `E` as `start`
 and `C = (320, 240)` as the centre, and puts the cursor at `C`; it does not scroll. In each later frame while it is on (rule 2), with `(mx, my)` the position of that frame's `E`:
-`scroll = Clamp((((mx - 320) / 4) + savedX) * 16, (((my - 240) / 4) + savedY) * 16)`, `target = scroll`, follow cleared,
+`scroll = Clamp((((mx - 320) / 4) + savedX) * 16, (((my - 240) / 4) + savedY) * 16)`, `target = scroll` (the follow state is left
+alone here: only the starting frame clears it, and a follow set since then still steers the ticks' camera step),
 `saved = (scrollX / 16, scrollY / 16)` again, and the cursor is put at `C`; then, when `E`'s held state lacks the right button (a `right up`, or any other event made without it), the mouse-scroll ends and the cursor is put at `start`. Putting the cursor makes no input and changes neither the current mouse event nor the queue. So while no mouse input arrives each frame scrolls again by the same offset from `C`, and when the first frame after the start that finds the queue empty reads a move made before the press (no move has come since), it scrolls once by that move's position and ends the scroll.
 
 **The cursor's position**, which the `Cursor` call of #1288 shows: `320 240` at the run's start; each mouse input, move or button, puts it at its position in the frame that lists it; the mouse-scroll's puts move it in the frame that makes them, after the inputs that frame itself handles and before those it lists for the next frame. Checked (without a mouse-scroll) on the cursor lines of the 8198 frames of the 14 lists that have a view: each is at the position of the last mouse input listed up to that frame.
 
-**A run that started in the menus** (`PresentationLoad.map` empty; Unrecorded E-U19): there the current mouse event also takes the cursor's position, its kind and held state unchanged, at the end of every frame, after the cursor's moves of that frame. In such a run a frame of a mouse-scroll that finds the queue empty, when the frame before listed no mouse input, reads `C` and scrolls by nothing.
+**A run that started in the menus** (`PresentationLoad.map` empty; Unrecorded E-U19): there the current mouse event also takes the cursor's position, its kind and held state unchanged, at the end of every frame, after the cursor's moves of that frame. In such a run a frame of a mouse-scroll that finds the queue empty, when the frame before listed no mouse input, reads `C`: its offset is 0, so the scroll goes to `Clamp(16 savedX, 16 savedY)`, and the mouse-scroll ends if that event's held state lacks the right button.
 
 **Keys.** A scenario's key names (`docs/ui-log.md`, "Scripted input") reach the module as the codes of `PresentationFrameInput.inputs` (`docs/presentation-recordings.md`, "The input events"): a `key down`/`key up` event (`PRESENTATION_INPUT_KEY_DOWN`, `_KEY_UP`) carries the virtual-key code in `a`, a `char` event (`PRESENTATION_INPUT_CHAR`) the character code in `a`. The codes this chapter reads:
 
@@ -2143,7 +2147,7 @@ Other chapters call these (the triggers are theirs); each leaves `scroll` and `t
   the message key (F3, #1288: the next unit with a message in the log, #1290) with the unit's whole `x` and `z`.
 - **`Follow(unit id)`** and **`StopFollow()`**: set / clear the follow state (the followed unit and the pinned count). `Follow`
   is called by `t` (the next selected unit after the followed one, in id order, wrapping; `T` the previous) and by Ctrl+C (the
-  last commander of the viewer's units), both #1288's. `StopFollow` is called by the centre-on-mouse, `Restore`, the mouse-scroll
+  last commander of the viewer's units), both #1288's. `StopFollow` is called by the centre-on-mouse, `Restore`, the start of a mouse-scroll
   and the commander focus.
 
 `Place` and `Restore` are the only operations that set `scroll` outside the step; `Focus`, `FocusPoint`, the follow and the shake
@@ -2157,7 +2161,7 @@ the commander to `(182, 190)` at tick 249.
 ### 4.E.8 The ground under the pointer
 
 The cursor's world point `(cx, cz, ch)` (area A's cursor cross, #1288's orders, the ground cursor). It is made once a frame, before the rules of 4.E.6 and the frame's ticks, with the scroll and #1288's box as the frame before left them. With the pointer `(mx, my)`
-(the position of the frame's mouse event `E`, 4.E.6, window pixels; `0 0` before any mouse input):
+(the position of the frame's mouse event `E`, 4.E.6, window pixels; `0 0` before any mouse input, but in a run that started in the menus the cursor's position, 4.E.6):
 
 1. When the pointer is over the minimap rectangle (4.E.9: `x` from `posX` to `posX + rw - 1`, `y` from `posY` to
    `posY + rh - 1`, both ends included) and no selection box is being dragged (#1288's box in progress; while one is, the pointer
@@ -2904,7 +2908,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 **E11: a projectile's `pixel` (`orders-air-fights`, frame 117, tick 114).** The units event of the tick has a snapshot of 7 units and 1 projectile, `x` 625, `y` 261, `kind` 1: `px = 625 * 126 / 3552 = 22`, `py = 261 * 53 / 1504 = 9`: `Pixel(22, 9, 194)`, after the seven units' sprites, the stored
 `pixel RADAR%20FINAL 22 9 23 10 22 9 194`. (A hover's picture and its area are in E5: `radlogohigh` at `(21, 10)` covers `19 8 25 14`.)
 
-**E12: the last move comes back (`ui-build-menu`, frames 43 to 67).** A line of the panels (#1288) describes the build button under their pointer, which is the queued event a panel takes, or else the current mouse event. Frame 43 lists `mouse move 32 187`, over one button, and frame 44 shows `text screen 132 452 315 463 console 83 254 254 132 452 Construction%20KBot%20%20M:120%20E:2410`. Frames 53 and 54 list `mouse right down 96 187` and `mouse right up 96 187`, over another: frame 54 takes the queued press and shows `text screen 132 452 240 463 console 83 254 254 132 452 Peewee%20%20M:53%20E:697`; frame 55 takes the release; frame 56 finds the queue empty, its current event is still the move at `32 187`, and it shows the `Construction%20KBot` line again, while the cursor lines of frames 53 to 56 are at `96 187`. Frames 65 and 67 repeat it after the press and release listed in frames 64 and 65.
+**E12: the last move comes back (`ui-build-menu`, frames 43 to 67).** A line of the panels (#1288) describes the build button under their pointer, which is the queued event a panel takes, or, with the queue empty, the current mouse event. Frame 43 lists `mouse move 32 187`, over one button, and frame 44 shows `text screen 132 452 315 463 console 83 254 254 132 452 Construction%20KBot%20%20M:120%20E:2410`. Frames 53 and 54 list `mouse right down 96 187` and `mouse right up 96 187`, over another: frame 54 takes the queued press and shows `text screen 132 452 240 463 console 83 254 254 132 452 Peewee%20%20M:53%20E:697`; frame 55 takes the release; frame 56 finds the queue empty, its current event is still the move at `32 187`, and it shows the `Construction%20KBot` line again, while the cursor lines of frames 53 to 56 are at `96 187`. Frames 65 and 67 repeat it after the press and release listed in frames 64 and 65.
 
 ### 7.U Rules and slots no stored scenario reaches, and gaps
 
@@ -2999,10 +3003,11 @@ several cargo in 2 and a unit with a `bank` that is not 0 in 19; their display l
   the pose list both have bit 2 set, so no stored frame tells the first piece of the 3DO file from the entry 0.
 - **U14** the finished build of a unit that is neither a structure nor `ZBuffer` 1 and has been drawn as a `model` while
   unfinished (draw count above 0): its kept picture is
-  lost, so 4.C.6 gives `-` in its first frame after the build. No stored frame has one.
+  lost, so 4.C.6 gives `-` in its first frame after the build (`n` if 4.C.6 step 2 clears the count in that frame). No stored frame has one.
 - **U15** a carried unit that is not hidden (bit 0x20000 of its `u.flags` clear) while its carrier's kept picture is full: whether
   the carrier's draw leaves it a kept picture of its own (its letter would then be `k`, not `-`, once its draw count is above 0)
-  is not stated here, and no stored frame has one.
+  is not stated here. The 1,032 stored `cargo` items of this kind (an `armpw` in an `armlab`) all have the letter `n`, so no
+  stored frame depends on it.
 - **U10** the footprint of a movement class: 13 definitions have a class footprint that differs from their FBI's (for
   example `armvader` 2 against 1); no stored unit is one.
 - **U11** row overflow (C-Q4) and a unit row `R` outside 0 to 57.
@@ -3056,7 +3061,7 @@ the recordings, in no list) and of indices 1, 2 and 8 (in neither); the edges of
   in the order of step 1 and after the pinned count) and, when it detonates or is removed, the `pinned` count is set to the weapon's `holdtime` (a TDF key in seconds, read as a decimal, multiplied by 30 and truncated toward zero) with `pinnedPos` its last position, then the unit is followed again.
   The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only; `spawnTick` and `startX`, `startY`, `startZ` identify the tick and the muzzle, not the unit), so with two shots of one player in a tick the module cannot tell; no stored scenario follows a structure.
 - **E-U4 The mouse-scroll** (4.E.6): no stored scenario presses Ctrl and the right button. The interface has no call that moves a
-  live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the inputs.
+  live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the inputs, except the `C` a run that started in the menus reads back (E-U19).
 - **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in milliseconds, which `PresentationFrameInput` does not carry (only `steps`); a test-mode frame has none (0) and the stored scenarios are matched by not scrolling. What a real host's `dt` is (the milliseconds between two frames of its clock) cannot reach the module.
 - **E-U7 A selection box dragged over the minimap** (4.E.8, case 1): the pointer there then counts as outside the minimap; no
   stored frame has it.
