@@ -181,7 +181,7 @@ All of it is the module's own, in its memory, never in the view.
 - the shake: `running`, `strength`, `counter`, `sumX`, `sumY` (4.D.7), zero at a match start;
 - the three explosion shadow animations (4.D.6.4): 42 pictures made once, from the load stream seeded with `PresentationLoad.crtSeed`, when the match is set up;
 - the map's cell heights (area B's grid, 4.B.9), read for the wakes (4.D.4.8);
-- the visible list of the latest frame with a view (4.A.2.1), which the speech events of the next frame test (4.D.1, step 1),
+- the visible list of the latest frame with a view (4.A.2.1), which the speech events of a later frame test (4.D.1, step 1),
   and that view's unit rows (`id`, `owner`, `unitDefIndex`), where a speech event from before a frame's ticks looks its unit up
   (4.D.1, step 0);
 - nothing for explosions, debris, exploded pieces and projectiles: they are drawn from the view alone.
@@ -435,9 +435,9 @@ and `p3` for `(x, y + 1)`, and `sea` = `PlayerView.seaLevel`, mode 2 makes:
    each column `x` the cells `y = 0, 1, ...` for as long as `16 y - (h(x, y) >> 1) < 0`; in each column, for
    `y = MH - 1, MH - 2, ...` for as long as `16 y - (h(x, y) >> 1) > 16 MH - 128`, the cell `(x, y - 1)`; and, when the key
    `lavaworld` of the mission file's `GlobalHeader` is not 0, every cell for which the least of the heights of `(x, y)`,
-   `(x + 1, y)`, `(x, y + 1)` and `(x + 1, y + 1)` is at most `sea`. The border mark is made once, when the map loads: a
-   border cell at which an anchored feature has since been removed is `0xffff`, not `0xfffd` **[S]**. (No stored overlay frame holds a void cell or a border
-   cell, Unrecorded A-U6.)
+   `(x + 1, y)`, `(x, y + 1)` and `(x + 1, y + 1)` is at most `sea`. (3.1c makes the border mark once, when the map loads, so a
+   border cell whose anchored feature is removed later is `0xffff` from then on; the module follows the list above there too
+   **[S]**. No stored overlay frame holds a void cell or a border cell, Unrecorded A-U6.)
 3. A cell whose second unit field is not 0 makes two more `Line`s of colour `(that field) & 255` (p0 to p2, then p1 to p3); the view holds
    no such field (Unrecorded A-U6). Then, when `c` has `VIEW_CELL_FLAG`, four `Line`s of colour 255, with `mid(a, b) = ((a.x + b.x) / 2, (a.y + b.y) / 2)`
    (`/` truncating toward zero): `mid(p0, p1) + (0, 2)` to `mid(p1, p2) - (2, 0)`, then `mid(p1, p2) - (2, 0)` to `mid(p2, p3) - (0, 2)`,
@@ -1498,9 +1498,8 @@ exploded pieces make their trails again **[S]**.
 done like any other: step 0, the speech step, its ticks with their events and `View` records, and its own drawing with the
 creations of 4.D.6.3. After that frame 3.1c removes every unit of the match, and the removal raises sim events. They are among
 the `events` of the first frame drawn after they are raised, each with the tick that ended the match
-(`docs/presentation-interface.md`, section 2, "The match's end"). In a match of game type 1 or 2 that is the frame after the
-ended one, which has no view and `steps` 0; in game type 3 the game first waits until its pending view state is sent and runs
-one more pass of its main loop, so it can be a later frame **[S]**. The module takes the whole of the removal from these events:
+(`docs/presentation-interface.md`, section 2, "The match's end"). That frame has no view and `steps` 0. In a match of game type
+1 or 2 it is the frame after the ended one; in game type 3 it can be a later one **[S]**. The module takes the whole of the removal from these events:
 it makes no announcement, no emptying of the speech queue and no other effect of its own from the ended frame's view. Which
 events come depends on the game type and the commander-death setting (the same section), and the module has no rule of its own
 for that.
@@ -1533,7 +1532,8 @@ removals of the units' speech, the shake, sound and smoke events of the four `ar
 `SIM_EVENT_FORCES_DESTROYED`; the `sound` scope of frame 34 holds the four explosions' requests, of volume -585 (on screen), and
 then one "MessageArrived". The removal in a match of game type 1 or 3 is **[S]**.
 
-A run without `after_end` ends with the ended frame, and the module never gets these events. 3.1c removes the units in the same
+A run without `after_end` ends at the tick that ends the match and draws neither the ended frame nor the removal's: the module
+gets neither that tick's events nor the removal's. 3.1c removes the units in the same
 way when a match is left from the exit menu, restarted or replaced by a loaded game; the interface has no call for leaving a
 match early (`docs/presentation-interface.md`, "What the interface does not say"), and the module does nothing of its own
 there either: it acts on the events its frames hold.
