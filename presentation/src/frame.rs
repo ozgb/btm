@@ -7,6 +7,7 @@ use crate::mem::*;
 use crate::view::*;
 use crate::{a, c, d, e, radar};
 
+pub const STAGE: u32 = 3;
 pub const EV_UNIT_SPEECH: u32 = 1;
 pub const EV_NANO: u32 = 3;
 pub const EV_REVERSE_NANO: u32 = 4;
@@ -110,10 +111,15 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     }
     a::EVENT_TICK = tick;
     crate::sound_event(ev);
+    if STAGE < 2 {
+        return;
+    }
     a::event(ev, tick);
     d::event(ev, tick);
     e::event(ev, tick);
-    radar::event(ev, tick);
+    if STAGE >= 2 {
+        radar::event(ev, tick);
+    }
 }
 
 /// Handles the frame: everything of `Frame` but the call of `FrameBegin` and `FrameEnd`.
@@ -134,12 +140,12 @@ pub unsafe fn run() {
                 break;
             }
         }
-        if load_events && gg.tables == 0 {
+        if STAGE >= 1 && load_events && gg.tables == 0 {
             crate::battle_load_frame();
         }
     }
     // The first frame with a view.
-    if view != 0 && gg.tables == 0 {
+    if STAGE >= 1 && view != 0 && gg.tables == 0 {
         crate::battle_first_view();
     }
 
@@ -157,9 +163,11 @@ pub unsafe fn run() {
     crate::speech_and_inputs();
 
     // frame input of the camera (the mouse), before the first tick step
-    e::frame_start();
-    a::inputs();
-    if view != 0 {
+    if STAGE >= 2 {
+        e::frame_start();
+        a::inputs();
+    }
+    if STAGE >= 2 && view != 0 {
         c::apply_poses();
     }
 
@@ -171,8 +179,10 @@ pub unsafe fn run() {
             dispatch(ev, t);
             i += 1;
         }
-        e::camera_step(t);
-        d::step(t);
+        if STAGE >= 2 {
+            e::camera_step(t);
+            d::step(t);
+        }
         let gg = g();
         if gg.draws != gg.draws_reported {
             crate::interface::View(t, gg.draws as i32);
@@ -186,11 +196,15 @@ pub unsafe fn run() {
         dispatch(ev, ev_tick(ev));
         i += 1;
     }
-    radar::after_events();
-    e::frame_keys();
+    if STAGE >= 2 {
+        if STAGE >= 6 {
+            radar::after_events();
+        }
+        e::frame_keys();
+    }
 
     // 3. the frame's own drawing
-    if view != 0 {
+    if STAGE >= 3 && view != 0 {
         d::frame_creations();
         a::draw_frame();
     }

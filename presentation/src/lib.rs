@@ -1787,6 +1787,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         gg.match_event = match_event as i32;
         gg.input = p as usize;
         gg.base = (tick as i32).wrapping_sub(steps as i32);
+        // nothing of the temporary arena lives from one frame to the next
+        gg.tmp_top = mem::R_TMP;
     }
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
