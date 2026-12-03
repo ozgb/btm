@@ -145,6 +145,15 @@ pub unsafe fn cache_clear() {
 /// each name once without regard to case, in the order the search gives them. The list is in the temporary arena: an array of
 /// (address, length) pairs of u32; the result is its address and the count.
 pub unsafe fn list(pattern: &[u8]) -> (usize, usize) {
+    list_sel(pattern, false)
+}
+
+/// Like `list`, but the directories (attribute bit 0x10) of the search, without `.` and `..`.
+pub unsafe fn list_dirs(pattern: &[u8]) -> (usize, usize) {
+    list_sel(pattern, true)
+}
+
+unsafe fn list_sel(pattern: &[u8], dirs: bool) -> (usize, usize) {
     let mut b = Sb::new();
     b.s(pattern);
     let fd = tmp_alloc(288);
@@ -159,7 +168,7 @@ pub unsafe fn list(pattern: &[u8]) -> (usize, usize) {
     loop {
         let attr = r32(fd);
         let name = cstr_at(fd + 20);
-        if attr & 0x10 == 0 && n < cap {
+        if ((attr & 0x10 != 0) == dirs) && !(dirs && name.first() == Some(&b'.')) && n < cap {
             let mut dup = false;
             for j in 0..n {
                 let o = bytes(r32(arr + j * 8) as usize, r32(arr + j * 8 + 4) as usize);
