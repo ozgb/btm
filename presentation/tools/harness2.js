@@ -159,7 +159,8 @@ function sprite(kind, p, x, y, extra) {
   if (sz) area = cut(x - sz.xo, y - sz.yo, x - sz.xo + sz.w, y - sz.yo + sz.h);
   else {
     const c = cur.clip;
-    if (x < c[0] - 400 || x > c[2] + 400 || y < c[1] - 400 || y > c[3] + 400) { stat.dropped++; return; }
+    const m = name.startsWith('anims/fog.gaf') ? 8 : 400;  // a fog tile's picture lies right of and below its origin (the stored offsets)
+    if (x < c[0] - m || x > c[2] + m || y < c[1] - m || y > c[3] + m) { stat.dropped++; return; }
   }
   item(kind, area, `${en} ${x} ${y}${extra === undefined ? '' : ' ' + extra}`);
 }

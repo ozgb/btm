@@ -171,7 +171,7 @@ impl Piece {
 /// the piece's later siblings) with each piece's accumulated offset (its own and its ancestors') as `(x, y, z)`; `f` returns
 /// false to stop. The depth is limited to 24.
 pub unsafe fn walk(t: &Tdo, f: &mut dyn FnMut(Piece, (i32, i32, i32)) -> bool) {
-    if !t.ok(0) {
+    if t.len < 52 {
         return;
     }
     // stack of (the next sibling to visit, the accumulated offset of that level's parent)

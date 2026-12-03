@@ -142,7 +142,7 @@ def model(pieces):
     return bytes(b.data)
 
 
-def chain_model(names, box=1048576, height=0):
+def chain_model(names, box=1048576, height=0, rich=()):
     """A 3DO whose walk order is `names`: each piece the only child of the one before.
 
     The first piece (the root) has four vertices at y 0 spanning +-box in x and z (the selection box of a unit);
@@ -154,6 +154,9 @@ def chain_model(names, box=1048576, height=0):
         ps[0].primitives = [(1, [0, 1, 2, 3], None)]
     if len(ps) > 1:
         ps[1].vertices = [(0, height, 0)]
+    for p in ps[2:]:
+        if p.name in rich:  # a piece with no row in the view is `shown` when it has 3 vertices or more (4.C.3a)
+            p.vertices = [(0, 0, 0), (0, 0, 0), (0, 0, 0)]
     for a, c in zip(ps, ps[1:]):
         a.children = [c]
     return model(ps[:1])

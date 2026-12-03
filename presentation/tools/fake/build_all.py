@@ -37,6 +37,17 @@ def ensure_learned():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_sizes.py')])
     if not (HERE / 'learned.json').exists():
         subprocess.check_call([sys.executable, '-I', str(tools / 'learn_game.py')])
+    if not (HERE / 'features.json').exists():
+        subprocess.check_call([sys.executable, '-I', str(tools / 'learn_features.py')], stdout=subprocess.DEVNULL, env={**os.environ, 'STEP': '1'})
+
+
+def walk_order(u):
+    """The 3DO walk order that the COB's swaps (4.C.3a) turn into `u.pieces`. The pieces after the COB's own are not named by
+    the script: the first of them is the 3DO's root piece (the spec: `ground`, entry 14 of armcom), so it leads the walk."""
+    p, n = list(u.pieces), u.cobn
+    if n and len(p) > n:
+        return [p[n]] + p[:n] + p[n + 1:]
+    return p
 
 
 def flush(ctx):
@@ -55,7 +66,7 @@ def flush(ctx):
         if u.pieces:
             key = f'objects3d/{u.objectname}.3do'.lower()
             if key not in ctx.written:
-                ctx.write(f'objects3d/{u.objectname}.3do', common.chain_model(u.pieces, u.box, u.height))
+                ctx.write(f'objects3d/{u.objectname}.3do', common.chain_model(walk_order(u), u.box, u.height, u.pieces[u.cobn:]))
             if u.cobn:
                 ctx.write(f'scripts/{u.name.lower()}.cob', common.cob([('Create', 0), ('Activate', 1), ('Deactivate', 2)], u.pieces[:u.cobn], 0, [], [0, 0, 0]),
                           overwrite=True)
