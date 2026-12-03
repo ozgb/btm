@@ -194,8 +194,9 @@ The gate's `frontend` scope judges the items of every frame with no view: with t
 recording, whose items are the interface spec's minimap pictures and light bars (4.A.6 names them). The layer of an item in the
 digests (`docs/display-log.md`, "Which orders count") is 0 when it depends on no item before it in the frame, and otherwise one more
 than the highest layer of the earlier items it depends on (two items depend on each other when they are on the same target and their
-areas overlap, or when one reads a whole target, as a `blit`, a `copy` or a `target:` picture does, and the other draws on that target). So a module is `equal` in `frontend` only when each screen's items
-that depend on each other are in the order, and every item has the areas, that this spec states.
+areas overlap, or when one reads a whole target, as a `blit`, a `copy` or a `target:` picture does, and the other draws on that target). So a module is `equal` in `frontend` only when every frame holds the items
+this spec states, with their areas, in the order it states, items that depend on nothing included: the scope compares the `ordered`
+digest as well as the layered one.
 
 ## 3. State
 
@@ -213,7 +214,7 @@ The module's own memory for this chapter:
 | the main menu layer's pixels | the backdrop B and the layer's target D, 640 by 480 indices (4.A.2.3) | D all 0 at each opening and set to B by the first redraw; written by the redraw's backdrop blit and by the sparks; dropped at the layer's close |
 | the cursor's mode | normal or hourglass | set by handlers (4.A.2.1) |
 | the palette and the colour table C | 256 entries and the 256 indices | the palette is set at a palette set, C is made at the points of 4.A.1.5 |
-| the pictures decoded | name, picture target, palette | requests of 4.A.5.1; all freed in the third loading frame, and none kept while a match runs |
+| the pictures decoded | name, picture target, palette | requests of 4.A.5.1; all freed in the third loading frame, and none kept from then to the ENDED frame |
 | the main menu layer | open flag, current gadget, the label's x and text, the pressed gadget | opened and closed by the screens |
 | the sparks | 100 records of 4.A.4.1 | all 0 at each opening of the main menu; stepped once per update with the main menu on top; dropped at its close |
 | the view stream | the 32-bit state and the count of draws | seeded at `Load` with `viewSeed`; every draw counts |
@@ -382,7 +383,13 @@ the skirmish menu's, whose first act is a blank, ends frame 73 with it and makes
 
 The frame's `inputs` are those of the recording, in order. A mouse move changes the pointer at once (the cursor line of the same frame
 shows it: frame 21 has the pointer at 188 402). A mouse button event waits in the queue of interface spec 4.3.13, step 2: **a frame shows the effect of at most one button event, taken by its first update**
-(frames 22 and 23 of `frontend-skirmish` hold one press and one release; the end states' second update can take one more, 4.F.7 and 4.F.8); the events after it wait for the next frames' updates.
+(frames 22 and 23 of `frontend-skirmish` hold one press and one release; the end states' second update, 4.F.7 and 4.F.8, and a message
+box's opening update, 4.F.9, can each take one more); the events after it wait for the next frames' updates.
+**The file's quick keys.** In a menus session before its first match, each full draw of a layer first drops the quick key of every
+button, the file's `quickkey` included: a button then has a quick key only where the layout, or a later change of its text, chooses
+one (4.3.11). Once a match has loaded in the session this drop no longer happens, and a button for which none is chosen, or none
+yet, holds the file's `quickkey` (Unrecorded).
+
 **The second take.** If, after that first update, the oldest waiting button event is of the same kind (the same button; a press, a
 release or a double click) as the one that was oldest before the update, it is discarded and no layer sees it: so an event that
 the update left waiting (outside the top layer's rectangle with a button held, or with no layer to take it) is gone in that frame, and
@@ -474,7 +481,7 @@ At this pin the stored `fc` of every frame from 4 on of a menus session counts i
 ##### 4.A.2.3 The pixels the sparks read
 
 The sparks (4.A.4.1) read the pixels of the main menu layer as they stand at the step. Two pictures of 640 by 480 indices are involved: B, the pixels of the decoded `FrontendX` (4.A.5.3), and D, the layer's pixels, which are all 0 at the opening. After each redraw's `blit <layer> 0 0 640 480 <backdrop> 0 0`, D(X, Y) = B(X, Y) for every pixel; each spark's mark and restore write D (4.A.4.1). The sparks read only the low nibble of D.
-The other items of a redraw (the buttons, their glyphs and underlines, the `Credits` sprite, the label, the selection box) are drawn over D too; no spark of the stored run meets a pixel they change, and a spark that does is Unrecorded (the Unrecorded list). The other pixels this chapter's module gives are the decoded pictures of 4.A.5.1, the `ARMMAIN2.GUI` picture of 4.A.6.2 and the map pictures that 4.C.5 makes and names with a hash field.
+The other items of a redraw (the buttons, their glyphs and underlines, the `Credits` sprite, the label, the selection box) are drawn over D too; no spark of the stored run meets a pixel they change, and a spark that does is Unrecorded (the Unrecorded list). The other pixels this chapter's module gives are the decoded pictures of 4.A.5.1, the `<prefix>MAIN2.GUI` picture of 4.A.6.2 and the map pictures that 4.C.5 makes and names with a hash field.
 
 #### 4.A.3 The main menu `MAINMENU.GUI`
 
@@ -517,6 +524,11 @@ The frontend opens the main menu in this order. The frames are those of a menus 
 warning) and the one about a missing sound driver (`No sound driver is available for use.` in a `MSGBOX.GUI` of wrap width 500). Test
 mode, the mode of every recording, skips them (`docs/scenario-format.md`, 3.5). No input of the module tells of the machine's state,
 and the module opens none of them.
+
+A check of the game data is not skipped. When `gamedata/version.tdf` loads and has no key `GPFVersion` in a section `Version` equal
+to `v3.0` (compared case-insensitively), a message box (4.F.9; `wrap` 480, `shown` 1, `fit` 1) opens after those three with the text
+`Warning!  Your copy of Revision.GPF is the wrong version for this executable.  You may experience some problems if you continue playing.  Please download the latest version of the TA patch from www.cavedog.com and reinstall the patch.`
+The stock data holds `v3.0`, so no recording shows the box. (Unrecorded.)
 
 ##### 4.A.3.2 The redraw and the idle frame
 
@@ -623,9 +635,10 @@ The frontend loads a backdrop by name. A request names a picture and may ask for
    The decode's `pixels` item is the first item of the module in the next frame: `pixels bitmaps\<name>.PCX 0 0 640 480 @bitmaps\<name>.PCX:640x480:<HB>` (the item's area is the host's rectangle: 0 0 640 480 for the three stored files; the module gives the picture only), and the `Picture` call has offsets 0 0 and transparent index 0.
 3. Unless no backdrop is asked: when there is a top layer, the picture becomes its backdrop (4.A.5.2) and, when the palette is to be set, the picture's palette is set as the palette of the screen (4.A.1.5); when there is no layer, the picture is kept for the next layer, together with its name, and the palette is not set.
 4. In a match's third loading frame (4.A.6.2, frame 275), ahead of the light bars, every kept picture is freed (`TargetFree` of each of
-   its picture targets), so every name is new again. While a match runs, its end states included, no requested picture is kept: each
-   request decodes the picture again and makes its `pixels` item, and such a target is not freed during the match, so a further one of
-   the same name takes a suffixed log name. (Unrecorded.)
+   its picture targets), so every name is new again. While a match runs, up to and including its ENDED frame, no requested picture is
+   kept: each request decodes the picture again and makes its `pixels` item, and such a target is not freed during the match, so a
+   further one of the same name takes a suffixed log name. From the end states on, requests are kept again by step 2 (nothing is kept
+   when they begin). (Unrecorded.)
 
 The names stored scenarios use: `FrontendX` (main menu, blank and palette, frame 2/3), `singlebg` (the `SINGLE.GUI` screen's, frame 24), `loadgame2bg` (the loading, 4.A.6, no blank, no palette). `Skirmsetup4x.PCX` and `DSELECTMAP2.PCX` are decoded without the cache (the `SKIRMISH.GUI` and `SELMAP.GUI` screens): they have **no** `pixels` item.
 The `pixels` items' pictures are the files' pixels: `FrontendX` HB `21d912604037bad6`, `singlebg` `eb879bc57f8f1697`, `loadgame2bg` `9503c8e587528606` (HB of the files' pixels).
@@ -986,7 +999,8 @@ Loading a campaign by name also loads its mission 0 (4.B.4.3), whose data the br
 ##### 4.B.4.3 The mission file
 
 The mission n of a campaign **loads** as follows. The data of the mission loaded before (the briefing text, the planet,
-the wind range, the gravity) is discarded first. The load **fails** when the section
+the wind range, the gravity) is discarded first; its narration and glamour sound names stay until a load reads the new `GlobalHeader`
+(Unrecorded). The load **fails** when the section
 `MISSION<n>` is missing, when its key `missionfile` is empty or missing, when `maps/<missionfile>` (extension `.OTA`) is
 empty or missing, when that file has no section `GlobalHeader`, or when it has no usable schema section for the kind of game
 (in this last case the values of the keys below have been read already). A failed load shows an error box of the host,
@@ -1051,7 +1065,7 @@ The opener starts in the frame that holds the release on the single player menu'
 All the rest is in the next frame, in this order:
 
 2. The layer is loaded without drawing it (the deferred open mode, 4.3.3), its handler and its run with no selected gadget are the rules of 4.B.5.5 to 4.B.5.8,
-   and `bitmaps/playanygame4.PCX` becomes its backing picture (the item `pixels bitmaps\playanygame4.PCX 0 0 640 480 @bitmaps\playanygame4.PCX:640x480:<HB>` when the picture is not yet decoded, 4.A.5.1; the palette is not changed).
+   and `bitmaps/playanygame4.PCX` becomes its backing picture (the item `pixels bitmaps\playanygame4.PCX 0 0 640 480 @bitmaps\playanygame4.PCX:640x480:<HB>` when the picture is not kept, 4.A.5.1; the palette is not changed).
 3. The file's geometry is changed before the layout: `Campaign` y := 308, h := 48; `CampaignKnob` y := 308, h := 48; `Missions` h := 62.
 4. The kit's full draw of the layer (4.3.5): `blit NEWGAME.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER 0 0 640 480 NEWGAME.GUI 0 0`,
    `blit NEWGAME.GUI 0 0 640 480 bitmaps\playanygame4.PCX 0 0`, the gadgets active in the file in file order (`PrevMenu`, `Start`, `Side0`, `Side1`,
@@ -1384,8 +1398,8 @@ set after the file's: the underlines of frame 75 are under `S` of `Start`, `P` o
 **The line under a label's hot key** (the interface spec's 4.3.9 marks it Unrecorded and gives no row or width; the frames of this screen
 record it). Only a label with a `link` has a hot key. The keys are given as the layer is laid out, gadget by gadget in index order
 (4.3.11): a label takes the first character of its text, spaces skipped, that equals, case-insensitively, no button's quick key and no
-label's hot key held at that moment (a button not yet laid out holds the `quickkey` of the file; a stage button, once laid out, holds
-none). An empty text gives none. When the label is drawn and is not grayed, and its text holds the key's character (compared exactly),
+label's hot key held at that moment (for a button not yet laid out, see **The file's quick keys**, 4.A.1.2; a stage button, once
+laid out, holds none). An empty text gives none. When the label is drawn and is not grayed, and its text holds the key's character (compared exactly),
 one `line` item follows the glyphs of the text, in C[2]. With (x, y) the label's left and top on the layer's target, a the sum of the
 small font's glyph widths of the text before the first such character and k the width of that character's glyph, it runs from
 (x + a, y + 11) to (x + a + k - 1, y + 11); the row is y + LH - 1, with LH = 12 the line height of the small font. a is counted from
@@ -3219,7 +3233,7 @@ changes in the screen's own state and writes "network: out of scope".
     at the end; `FindClose(handle)` ends the search. The entries come in the order of `docs/files-gate.md`, "The order of a disk
     listing". The module drops entries named `.` and `..`. `CountDirectoryEntries(path, 0)` is the number of entries of
     the listing.
-  - A **search record** holds, for each entry, the name, the attributes (bit 0x01 read-only, bit 0x10 directory), the size
+  - A **search record** holds, for each entry, the name, the attributes (bit 0x01 read-only, bit 0x10 directory; a disk entry can carry further bits, 4.C.5), the size
     (the three values of `docs/files-gate.md` for a `find`) and the write time (0 for an entry of an archive); the chapters below use the write time (4.G.7) and the name. The kit gives no byte layout of the record (G-Gap 10); the module needs this
     one: 280 bytes, the attributes as a 32-bit little-endian integer at offset 0, the write time (a 32-bit integer, in seconds) at
     offset 12, the size (a 32-bit integer) at offset 16, and the name from offset 20, ended by a 0 byte (at most 259 characters).
@@ -3457,10 +3471,10 @@ A refresh is made when the screen is dirty (4.G.2.5) and at opening. It does, in
 - **R3 map name.** When no map is chosen: `MAPNAME` gets `colorb` 12 (a `fill` in C[12]) and the text `NOT SELECTED`. Otherwise, with
   N the current map's translated name: let "differs" be that N is not the text `MAPNAME` holds. If it differs: when the map
   viewer is the top layer, its texts are refreshed (4.G.3.3), else the current map is loaded again by its mission name.
-  If the map's checksum does not match the host's (4.G.2.6): `MAPNAME`'s fill colour is 12 when floor(menu tick / 30)
+  If the map's checksum does not match the host's (4.G.2.6): `MAPNAME`'s `colorb` is 12 when floor(menu tick / 30)
   is odd, else 0; when it differs, the chat line `does not have this map` is sent (network: out of scope), L's
   `ready` is cleared and `READY<L>`'s status is 0; when L is not the host, `MAP` is grayed. When the checksums match:
-  the fill colour is 0 and `MAP` is not grayed. Then `MAPNAME`'s text is N.
+  `colorb` is 0 and `MAP` is not grayed. Then `MAPNAME`'s text is N.
 - **R4** every slot n with local(n) takes L's `ready`.
 - **R5** For every slot n: when L's `commander` is 2 and slot n is a computer player (localAi or remoteAi), that
   player is removed (network: out of scope). When a host's slot exists, its `watching` is 0 and slot n is active and
@@ -4496,7 +4510,7 @@ outcomes no recording covers follow, by chapter.
   When it has no video the module plays the sound, sets the hourglass, closes the main menu and opens it again (4.A.3.6). A held Shift key before the INTRO's selection repeats the movie (a host key state the module has no input for).
 - **EXIT**: the stored scenario never selects it (4.A.1.6, 4.A.3.4).
 - **Keys and the right button** on the main menu: Tab, Enter, Space, quick keys, the one extra key a frame discards, and a right-button press (the kit's "Pressing" lets either button press a button).
-- **The three opening dialogs** (Windows CD player, DirectX, sound driver), and the check of the game's version: it reads `gamedata/version.tdf`, record `Version`, field `GPFVersion`, once per process at the first opening of the main menu. It draws nothing in the recording (version `v3.0`, case-insensitive, or no file). When the file loads and the field is missing or is not `v3.0`, a `MSGBOX.GUI` of wrap width 480 opens with a warning that begins `Warning!  Your copy of Revision.GPF is the wrong version for this executable.` (Unrecorded).
+- **The three opening dialogs** (Windows CD player, DirectX, sound driver), and the check of the game's version (4.A.3.1): it is made once, at the first opening of the main menu, and draws nothing in the recording (version `v3.0`, case-insensitive, or no file).
 - **The other branches of the main-menu opening**: a lobby launch opens a different screen, and a flag sends the opening to another screen. The module never takes them.
 - **Re-opening the main menu** (4.A.3.6) with a palette and colour table that are not the first's, and the `pixels` item's absence for a cached backdrop.
 - **The hourglass's animation** (its frame and timing between frames) and the cursor when the pointer is outside a layer smaller than the screen (4.A.2.1).
