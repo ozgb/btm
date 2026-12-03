@@ -8,7 +8,7 @@ A name of the form `4.X.n` is a part of the chapter `4.X` of section 4; the chap
 
 The module is one `presentation` module (`interfaces/presentation.h`). For each frame the run draws, the core calls `Frame` with the view at the end of the frame's last tick, the sim events (every kind that reaches the viewer, with their radar snapshots and the poses of the units' models) and the raw input since the frame before, and the frame's time in steps. In a frame that has a view, the module makes the items of the battle view: the terrain, the features, the units and their models, the particles, the projectiles, the explosions, the fog of war, and the overlays of the world (selection boxes, order overlays, health bars, messages and the debug text). It also keeps, outside the view and between frames, what 3.1c keeps: the camera, the particles, the kept pictures of the models and the posed turns of the units, all stepped once for each tick the frame covers. It draws the minimap's picture on the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`.
 
-Frame numbers count from 1. In the 108 stored runs that begin in a match, frames 1 to 3 have no view (loading screens) and frame 4 is the first with one. Its tick is 1, so that while each frame runs one tick the frame of tick `t` is numbered `t + 3`, except in the two loaded saved games, whose frame 4 has tick 901 (`load-midgame`) or 151 (`load-targets`). Frame 2 carries the match load's sim events (tick 0) and radar snapshots, which draw the minimap's first pictures (4.D.1, 4.E.14). `frontend-skirmish` and `frontend-endgame` start in the menus and start their match from there: in both, frames 1 to 275 have no view, the load's events come with frame 274, and frame 276, of tick 1, is the first frame with a view. `frontend-endgame`'s match ends at tick 30: its frame 305 has `matchEvent` `PRESENTATION_MATCH_ENDED` and still holds a view (4.A.1), and its frames 306 to 431, the end-of-game screens and the menus, have none. A frame with `steps` 0 (a pause or a dialog, and every frame after a match end) repeats the tick of the frame before it.
+Frame numbers count from 1. In the 108 stored runs that begin in a match, frames 1 to 3 have no view (loading screens) and frame 4 is the first with one. Its tick is 1, so that while each frame runs one tick the frame of tick `t` is numbered `t + 3`, except in the two loaded saved games, whose frame 4 has tick 901 (`load-midgame`) or 151 (`load-targets`). Frame 2 carries the match load's sim events (tick 0) and radar snapshots, which draw the minimap's first pictures (4.D.1, 4.E.14). `frontend-skirmish` and `frontend-endgame` start in the menus and start their match from there: in both, frames 1 to 275 have no view, the load's events come with frame 274, and frame 276, of tick 1, is the first frame with a view. `frontend-endgame`'s match ends at tick 30: its frame 305 has `matchEvent` `PRESENTATION_MATCH_ENDED` and still holds a view (4.A.1), and its frames 306 to 431, the end-of-game screens and the menus, have none. A frame with `steps` 0 (a pause or a dialog, and the frames after a match end until a match loads) repeats the tick of the frame before it, but for frame 2 of the two loaded saved games, the first that holds the saved tick.
 
 Besides the view and the frame input, the battle view needs three things. It reads the game's files (the map, the definitions, the pictures, the models, the palettes) at run time through the `files` group of the manifest (`docs/presentation-interface.md`, "The view and the files"); the data kit holds none of them. The hovered unit, the selection, the order mode, a drag box in progress and the other state of the panels, the cursor and the commands are the same module's, kept by the part that ozgb/byte-tactics-moddable#1288 specifies, and the battle view reads them (4.A.5, 4.A.6, 4.E.6). The unit speech queue, whose lines draw from the view stream, is the sound part's (`specs/presentation-sound.md`; 4.D.1, step 1).
 
@@ -667,9 +667,12 @@ of the frame input (every tick of the frames since the frame before, in the orde
 in the first frame after the load, which has no view: frame 2, or frame 274 of `frontend-skirmish` and of `frontend-endgame`; those
 raised between two frames come first, with the tick `tick - steps` of the frame input, 4.D.1), never from the view's `messages`,
 which hold the last tick's only (in a frame of one tick, also those raised between the two frames). The **tick of a message** is the event's tick for one made from an event, and
-`tick - steps` of the frame input for a spoken line and for a typed chat line. In one frame the messages are added in this order: the
-typed chat line of the Enter the frame handles, those of the events raised between the frames, the spoken line, then those of the
-events of the frame's ticks, in the order of `events`; the expiry comes after them all. Of these kinds only `SIM_EVENT_UNIT_SPEECH` occurs with tick 0 in the stored runs, in that load frame; it
+`tick - steps` of the frame input for a line the speech step plays and for a typed chat line. A line that a full speech queue
+plays while another is queued (4.D.1, step 1) is added there, at the place of the event or input that queues, with the tick counter
+of that queueing (`specs/presentation-sound.md`, 4.6, "Queueing a line", step 1: the event's tick, or `tick - steps` for the
+interface). In one frame the messages are added in this order: the typed chat line of the Enter the frame handles, which is acted on
+before the frame's ticks, unlike the camera's key events of 4.E.6; those of the events raised between the frames; the line of the
+speech step; then those of the events of the frame's ticks, in the order of `events`; the expiry comes after them all. Of these kinds only `SIM_EVENT_UNIT_SPEECH` occurs with tick 0 in the stored runs, in that load frame; it
 adds no entry there: a spoken line becomes an entry when the speech queue plays it (#1290), which is in a frame with a view (the first
 glyph of `combat-deaths` is in frame 704). The log exists, empty, from that frame on. The other kinds of `events` add nothing to the log. The texts are the English ones
 of the game's translation table (the table the clock's `Game Time` is in):
@@ -681,7 +684,7 @@ of the game's translation table (the table the clock's `Game Time` is in):
 | `SIM_EVENT_MESSAGE` | 2 | 0 | 10 | `docs/sim-events.md` "Message texts" with the event's arguments | #1288 |
 | `SIM_EVENT_PLAYER_TOOK_LEAD` (player `p`, kills `k`) | 2 | 0 | 10 | `<PlayerView.playerNames[p]> has taken the lead with <k> kills` (`k` a signed decimal; not in a stored list) | here |
 | `SIM_EVENT_PLAYER_LEFT` (network id `n`) | 4 | 0 | the slot `q` | `<PlayerView.playerNames[q]> <t>`, with `t` the text of index `r & 7` of "has left the scene", "has been shown the door", "has gone to a better place", "has bowed out", "has terminated", "has been eradicated", "has been liquidated", "has been obliterated", `r` one draw of the view stream; nothing, and no draw, when `n` names no slot (Unrecorded A-U14) | here |
-| a line typed in the chat dialog (`PRESENTATION_INPUT_CHAR` events, ended by the Enter character 13; the dialog's editing is #1289's) | 4 | 0 | 10 | `<name> line`, the two angle brackets being characters of the text: `line` is the typed text without its leading spaces (nothing is added when that is empty), and `name` is `PlayerView.chatNames[controller]` (not `playerNames`, which in a network match can hold another name; every game type reads `chatNames`). A line whose first character is a digit, `a` or `e` (either case) and whose second is `,`, `:` or `;` is addressed: those two characters are dropped from `line` (after the test for empty, so `a:` alone is added with nothing after the space), and between the brackets `name` is followed by `->` and the recipient: `PlayerView.playerNames` (not `chatNames`) of the slot the digit names, or `Allies`, or `Enemies` (a digit that names no player drops the whole line; no addressed line is in a stored list). A line that starts with `+` is also run as a console command and is added all the same, with the `+` (checked: `<Player> +dither` at `x = 138`, `y = 52` in `display-chat-dither` frame 30, after the characters `+dither` and the Enter listed in frame 29; no logo, as `last` is 10. Checked against a stored digest: in `ui-share-chat`, a match of game type 3 with `playerNames[0]` `Player 0 First` and `chatNames[0]` `Player 0 Second`, the Enter listed in frame 61 adds the line of frame 62, and frame 58's `battle` lines followed by the glyphs of `<Player 0 Second> hello` at `(138, 52)` give the 87 items and the `battle` digest of frame 62 in `scopes.txt`) | #1288, #1289 |
+| a line typed in the chat dialog (`PRESENTATION_INPUT_CHAR` events, ended by the Enter character 13; the dialog's editing is #1289's) | 4 | 0 | 10 | `<name> line`, the two angle brackets being characters of the text: `line` is the typed text without its leading spaces (nothing is added when that is empty), and `name` is `PlayerView.chatNames[controller]` (not `playerNames`, which in a network match can hold another name; every game type reads `chatNames`). A line whose first character is a digit, `a` or `e` (either case) and whose second is `,`, `:` or `;` is addressed: those two characters are dropped from `line` (after the test for empty, so `a:` alone is added with nothing after the space), and between the brackets `name` is followed by `->` and the recipient: `PlayerView.playerNames` (not `chatNames`) of the slot the digit names, or `Allies`, or `Enemies`. In a match of game type 1 or 2 the digit `0` drops the whole line, although slot 0 holds a player, and every other digit addresses `playerNames` of that slot, whatever the slot holds; which digits drop the line in game type 3 is Unrecorded. No addressed line is in a stored list. A line that starts with `+` is also run as a console command, before it is added (so a line the command itself writes to the log comes first **[S]**), and is added all the same, with the `+` (checked: `<Player> +dither` at `x = 138`, `y = 52` in `display-chat-dither` frame 30, after the characters `+dither` and the Enter listed in frame 29; no logo, as `last` is 10. Checked against a stored digest: in `ui-share-chat`, a match of game type 3 with `playerNames[0]` `Player 0 First` and `chatNames[0]` `Player 0 Second`, the Enter listed in frame 61 adds the line of frame 62, and frame 58's `battle` lines followed by the glyphs of `<Player 0 Second> hello` at `(138, 52)` give the 87 items and the `battle` digest of frame 62 in `scopes.txt`) | #1288, #1289 |
 | the game-speed change, the console replies and the share replies | 2, 2, 4 or 8 | 0 | 10 or the player | their own: no stored list or recording holds one (the 122 frames of `ui-share-chat` have no `SIM_EVENT_MESSAGE` event, and its list ends at frame 58, before its chat line is sent) | #1288, #1289 |
 
 The **view stream**: `state := viewSeed` at the match start (`PresentationLoad.viewSeed`), and each draw does
@@ -908,7 +911,7 @@ A feature has a **spot** while it burns, dies or is reclaimed (a sprite feature)
 - `spot & VIEW_SPOT_PRESENT` (0x800) is set when the feature has a spot, and then `spot & VIEW_SPOT_NUMBER_MASK` (0x7ff) is the spot's number (0 to 2047; a spot numbered 0 is `0x800` plus its kind) and `(spot >> VIEW_SPOT_KIND_SHIFT) & 3` is its `ViewSpotKind`: `VIEW_SPOT_BURN`, `VIEW_SPOT_DIE` or `VIEW_SPOT_RECLAMATE` for a sprite feature, `VIEW_SPOT_NONE` for a model feature;
 - `spot` is 0 for a feature without a spot, and for every row with `drawn` 0.
 
-A sprite feature with a spot has `model` 0 and the kind `K` of its spot, `burn`, `die` or `reclamate`; its definition has the key `seqname<K>`, which names an entry of its file. Its `frame` and `shadowFrame` are the current frame of the spot's sequence and of its shadow sequence (the entries `seqname<K>` and `seqname<K>shad`), already stepped by the simulation: the module steps nothing for them. A new spot has `frame` 0 and `shadowFrame` 0, and its sequence steps once for each later tick, whether or not its row is `drawn` (E-4, 4.B.10); a spot whose definition has no `seqname<K>shad` entry has `shadowFrame` 0 throughout.
+A sprite feature with a spot has `model` 0 and the kind `K` of its spot, `burn`, `die` or `reclamate`; its definition has the key `seqname<K>`, which names an entry of its file. Its `frame` and `shadowFrame` are the current frame of the spot's sequence and of its shadow sequence (the entries `seqname<K>` and `seqname<K>shad`), already stepped by the simulation: the module steps nothing for them. A new spot has `frame` 0, and its sequence steps once for each later tick, whether or not its row is `drawn` (E-4, 4.B.10); when its definition has the entry `seqname<K>shad`, `shadowFrame` starts at 0 and steps with it. Without that entry `shadowFrame` means nothing (it is not always 0) and the module does not read it.
 
 When a spot's sequence ends (every one of the three plays once) the feature is replaced by the table entry its definition names: `burn` by `featureburnt`, `die` by `featuredead`, `reclamate` by `featurereclamate`, as an ordinary feature without a spot (the view then has another `featureIndex` and `spot` 0 for the cell); when the definition has no such key the cell has no feature afterwards and the view has no row for it. A feature destroyed or reclaimed whose definition has no `seqnamedie` or `seqnamereclamate` entry is replaced at once, with no spot, and has no row with a spot. In the 110 recordings 23 have such endings, and every one of the 2875 (535 `die`, 2007 `burn`, 333 `reclamate`) is followed, at the same cell, by a row with the index of that link, or by no row when the definition has no such key.
 
@@ -1370,7 +1373,7 @@ A frame covers `steps` ticks (`docs/display-log.md`, "Frames"). The module does,
    its own tick. In a frame with ticks these are the events raised outside a tick (`docs/presentation-interface.md`, "Events raised
    between two frames": while the game handled input, and in a loaded saved game also after the saved tick was restored and before
    the first tick), and their tick is `frame.tick - steps`. In the load's frame they are the load's events (tick 0). The rule is
-   the same for every kind, and no frame is special to it, a loaded game's first frame with a view included:
+   the same for every kind, and no frame is special to it, a loaded game's first frame with a view included (its radar event: 4.E.14):
    - every kind does here what it does at an event of a tick (4.D.3; the other areas' kinds as those areas say), before every
      event of the same frame's ticks;
    - a `SIM_EVENT_UNIT_SPEECH` line is queued before the speech step of step 1, so it can play in the very frame that holds it.
@@ -1400,8 +1403,9 @@ A frame covers `steps` ticks (`docs/display-log.md`, "Frames"). The module does,
    every particle value therefore depend on that queue: a module without it cannot reproduce them from the first line that plays
    (`combat-deaths` plays 16 lines). What the counts depend on in it:
    - A line that an event of one of the frame's ticks queues plays in a later frame, because the frame's speech step comes before
-     those events. A line of step 0 may play in this one: for the events of step 0 this holds where
-     `specs/presentation-sound.md` 4.1 says that a line queued by an event of a frame never plays in that frame. A line
+     those events. A line of step 0 may play in this one. For the events of step 0 this order holds instead of
+     `specs/presentation-sound.md` 4.1: their requests come before the speech step's **[S]**, and a line they queue may play in
+     their own frame. A line
      the interface queues from a frame's input (the sound spec's 4.7: a click that selects one unit, a toggle click that selects a
      unit not selected, or a rectangle that leaves exactly one unit selected, counting units already selected under a toggle; which
      inputs select is #1288's) also plays in a later frame. **[V]** (`ui-antinuke-range`: the left release of
@@ -1459,12 +1463,26 @@ exploded pieces make their trails again **[S]**.
 **The match's end.** The frame with `matchEvent` `PRESENTATION_MATCH_ENDED` holds the view of the tick that ended the match and is
 done like any other: step 0, the speech step, its ticks with their events and `View` records, and its own drawing with the
 creations of 4.D.6.3. After it every system of the match is dropped (all ten lists, and the number alive) and nothing of this
-area steps or draws until a match is loaded again; the shake is zero again at that match's start; the view stream and its count of
+area steps or draws until a match is loaded again (but for the removal below); the shake is zero again at that match's start; the view stream and its count of
 draws are the session's and are not reset (the menus go on drawing from them, #1289). **[V]** (`frontend-endgame` frame 305, tick
 30: the `view` count is 869, with a system alive and the shake running; its frames from 306 on have no view, no ticks and no
-events.) 3.1c's end of a match then removes every unit and acts on the events of that removal there and then, and some of those
-draw from the view stream (in a skirmish, one `SIM_EVENT_FORCES_DESTROYED` for each player whose last unit goes so). No frame
-holds them (Unrecorded).
+events.) 3.1c's end of a match then removes every unit there and then, after the ended frame is drawn, and acts on the events of that
+removal. No frame holds those events. The module makes their effects itself, in the frame after the ended one (a frame with no
+view), before anything else of that frame, from the ended frame's view and tick:
+
+- the speech queue is emptied (every queued line belongs to a unit, and a unit's lines go with it), so no line of the match
+  plays after its end **[S]**;
+- in a match of game type 2, for each player of the ended frame's view whose `unitCount` is above 0, in ascending order of
+  `firstUnit`, it does what it does at a `SIM_EVENT_FORCES_DESTROYED` of that player's slot at the ended frame's tick: the draw
+  and the announcement (4.A.7), and the request (`specs/presentation-sound.md`, 4.4) **[V]** (`frontend-endgame`: frame 305 holds
+  the event of slot 1, and in its view only slot 0 has a unit; frame 306, which has no event, holds one request of
+  "MessageArrived" in the `sound` scope);
+- in a match of game type 3, in the same order, what it does at a `SIM_EVENT_PLAYER_LEFT` that names each such player, under
+  that kind's conditions **[S]**;
+- in a match of game type 1, no draw and no request **[S]**.
+
+A run that ends with the ended frame has no frame after it, and the module does none of this. No stored datum counts the view
+stream after a match's end.
 
 ### 4.D.2 The view random stream
 
@@ -2353,7 +2371,7 @@ All 30 update items of the 14 lists are reproduced exactly, in rectangle and pix
 
 ### 4.E.12 The unit and projectile items (`RADAR FINAL`)
 
-Each **`RADAR_UNITS` event** that is not the load's (4.E.14), with its tick `t`, makes, in the order of `events`, on the target `RADAR FINAL`
+Each **`RADAR_UNITS` event** that is neither the load's nor the one more of a loaded game (4.E.14), with its tick `t`, makes, in the order of `events`, on the target `RADAR FINAL`
 (`Target("RADAR FINAL")`; the target's clip is its whole surface):
 
 1. `Blit("RADAR MAPPED", 0, 0)` (the whole mapped surface copied to the final one);
@@ -3135,9 +3153,7 @@ Rules not fully specified:
 
 - an event raised while the ticks are stopped (a paused game, an open menu): 3.1c acts on it in the frame it is raised, the input
   holds it for the first frame drawn after the next tick, so the frames of the stop are drawn without its effect, and a line it
-  queues plays, with its draw, later than in 3.1c;
-- the events of 3.1c's removal of every unit at the end of a match (4.D.1, "The match's end"): no frame holds them, so the view
-  stream the menus and a later match go on from lacks their draws. No stored datum counts the stream after a match's end.
+  queues plays, with its draw, later than in 3.1c.
 
 **What the 14 stored lists hold of this chapter.** Particle items: `combat-deaths` (nano beams, the systems of `SIM_EVENT_SMOKE`,
 trail smoke and flames), `commander-death` (the systems of `SIM_EVENT_SMOKE`), `orders-factory` and `ui-scroll-groups` (nano beams).
@@ -3153,8 +3169,9 @@ rows, no list an item) and 2, 5 and 7 (no rows); the colour of a beam or lightni
 and 1000); the shake switch off; a speech line queued onto a full queue; a frame of several steps, or of 0 steps while exploded pieces
 exist; the trail bits alone; explosion records of catalogue indices 0, 15, 25 and 462 (water splashes and `hailstorm`'s explosion; in
 the recordings, in no list) and of indices 1, 2 and 8 (in neither); the edges of the view for an explosion's test; an event from
-before a frame's ticks of a kind that makes particles, shakes or draws (4.D.1, step 0); the items of a frame that ends a match, and
-the dropping of the match's systems after it (`frontend-endgame` frame 305 checks the draw counts up to its tick 30).
+before a frame's ticks of a kind that makes particles, shakes or draws (4.D.1, step 0); the items of a frame that ends a match,
+the dropping of the match's systems after it (`frontend-endgame` frame 305 checks the draw counts up to its tick 30), and the
+removal of every unit at the end of a match of game type 1 or 3.
 
 #### 7.U.E Chapter 4.E
 
