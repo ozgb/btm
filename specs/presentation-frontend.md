@@ -385,15 +385,18 @@ The frame's `inputs` are those of the recording, in order. A mouse move changes 
 shows it: frame 21 has the pointer at 188 402). A mouse button event waits in the queue of interface spec 4.3.13, step 2: **a frame shows the effect of at most one button event, taken by its first update**
 (frames 22 and 23 of `frontend-skirmish` hold one press and one release; the end states' second update, 4.F.7 and 4.F.8, and a message
 box's opening update, 4.F.9, can each take one more); the events after it wait for the next frames' updates.
-**The file's quick keys.** In a menus session before its first match, each full draw of a layer first drops the quick key of every
-button, the file's `quickkey` included: a button then has a quick key only where the layout, or a later change of its text, chooses
-one (4.3.11). Once a match has loaded in the session this drop no longer happens, and a button for which none is chosen, or none
-yet, holds the file's `quickkey` (Unrecorded).
-
 **The second take.** If, after that first update, the oldest waiting button event is of the same kind (the same button; a press, a
 release or a double click) as the one that was oldest before the update, it is discarded and no layer sees it: so an event that
 the update left waiting (outside the top layer's rectangle with a button held, or with no layer to take it) is gone in that frame, and
 so is the second of two like events in a row. (Unrecorded.) No stored frame holds an event before a layer is open (frames 1 and 2 have none). Key and character events become key codes (interface spec 4.7, "Key codes") and wait in the key queue.
+
+**The file's quick keys.** In a menus session before its first match, each full draw of a layer first drops the quick key of every
+button, the file's `quickkey` included: a button then has a quick key only where the layout, or a later change of its text, chooses
+one (4.3.11), or where a screen's chapter gives it one. Once a match has loaded in the session this drop no longer happens. Until a
+full draw lays it out, a button then holds the key it already has (the file's `quickkey` when it has not been laid out before). At
+the layout, a button with `attribs` bit 0x10000, a slider end button and a button with `gaffile` keep that key; any other stage
+button ends with none; any other button with an empty text keeps it; every other button takes the key 4.3.11 chooses, or none when
+no character of its text is free. (Unrecorded.)
 
 Frames 1 and 2 hold no update's items (no layer is open yet); frames 3 to 23 hold one update's items each. In frame 23 the main menu's update is the last one: the release closes the layer, and the opening of `SINGLE.GUI` that follows in the same frame holds no update's items of its own (4.A.1.4).
 
@@ -525,8 +528,10 @@ warning) and the one about a missing sound driver (`No sound driver is available
 mode, the mode of every recording, skips them (`docs/scenario-format.md`, 3.5). No input of the module tells of the machine's state,
 and the module opens none of them.
 
-A check of the game data is not skipped. When `gamedata/version.tdf` loads and has no key `GPFVersion` in a section `Version` equal
-to `v3.0` (compared case-insensitively), a message box (4.F.9; `wrap` 480, `shown` 1, `fit` 1) opens after those three with the text
+A check of the game data is not skipped. It is made once, at the first opening of the main menu, after the sparks are made. When
+`gamedata/version.tdf` loads and does not give `v3.0` (compared case-insensitively) as the key `GPFVersion` of its section `Version`
+(a missing section or key included), a message box (4.F.9; `wrap` 480, `shown` 1, `fit` 1) opens after those three, its items and
+its own update (4.F.9) in that frame, with the text
 `Warning!  Your copy of Revision.GPF is the wrong version for this executable.  You may experience some problems if you continue playing.  Please download the latest version of the TA patch from www.cavedog.com and reinstall the patch.`
 The stock data holds `v3.0`, so no recording shows the box. (Unrecorded.)
 
@@ -1000,7 +1005,7 @@ Loading a campaign by name also loads its mission 0 (4.B.4.3), whose data the br
 
 The mission n of a campaign **loads** as follows. The data of the mission loaded before (the briefing text, the planet,
 the wind range, the gravity) is discarded first; its narration and glamour sound names stay until a load reads the new `GlobalHeader`
-(Unrecorded). The load **fails** when the section
+(loading a campaign by name empties them before it loads mission 0). (Unrecorded.) The load **fails** when the section
 `MISSION<n>` is missing, when its key `missionfile` is empty or missing, when `maps/<missionfile>` (extension `.OTA`) is
 empty or missing, when that file has no section `GlobalHeader`, or when it has no usable schema section for the kind of game
 (in this last case the values of the keys below have been read already). A failed load shows an error box of the host,
@@ -2042,6 +2047,10 @@ The items these steps make, and their order, follow the kit's rules. (Unrecorded
 
 (The gadget order of the file is `SOUND`, `SPEEDS`, `VISUALS`, `PREV`, `CANCEL`, `MUSIC`, `RESTORE`, `UNDO`; the keyboard moves by
 position, interface spec 4.3.10.)
+
+The quick keys of the table are those of a menus session before its first match. After a match has loaded, a page's button holds its
+file's key until it is laid out (4.A.1.2), so a merged page can give the panel's buttons other keys: with the speed page or the
+visual page `PREV` takes `K`, and with the sound page `CANCEL` takes `a`. (Unrecorded.)
 
 ##### The panel's buttons
 
@@ -3131,7 +3140,7 @@ like the interface spec's dialogs (4.3.5: a layer over the battle view is blitte
 | the lobby, the connection screens, the multiplayer menus | `You must enter a game name`, `You must enter your name` (320 and 200 by screen), `Invalid TCP/IP Address` (200), a reject reason's text (320: the list in 4.F.8), `There are no multiplayer maps to choose from` (320), `Can't add another player when game is closed.` (500), `There are not enough game CDs present to play` (200), `Can not start game with all players on the same team.` (200), `Connecting... press ESC to abort` (250), `Connecting  (ESC to abort)` and `Updating...` (150, **shown 0**), `Unable to initialize scores reporting.` (400, shown 1, **fit 0**), the service failure text: `The <service name> service failed or took`, two line feeds, `too long. Please see the readme`, two line feeds, `file for more information.` (320) | as listed | 1 (0 where listed) | 1 (0 where listed) |
 | the network: a player could not be added | `Direct Play failed to add new player.` two line feeds `Recommended you go to previous screen and re-create the game session.` (or `...re-join the game session.`) line feed | 500 | 1 | 1 |
 | the battle, `SIM_EVENT_WATCH_MODE_NOTICE` with `args[0]` the controller | `You are placed in watch mode because you are hosting AI players which are still alive.  If you exit, they will be terminated.` | 500 | 1 | 1 |
-| startup, the data's version (the host: not the module) | the `Revision.GPF` warning | 480 | 1 | 1 |
+| main menu: the game data's version (4.A.3.1) | the `Revision.GPF` warning | 480 | 1 | 1 |
 
 (The texts with `<service>` follow chapter 4.E. The texts belong to the opening chapter; this chapter fixes the box.)
 
