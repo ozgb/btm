@@ -149,8 +149,24 @@ with `_` are not plug-ins): all `build(ctx)`, then all `finish(ctx)`, then the f
   3, sizes and offsets from `picsizes.json` or 16x16), the two `hattfont` files with 256 glyph frames (widths, offsets from the names
   of the stored glyph sprites, frame y = name offset + height of frame 73), `radlogo`, `radlogohigh`, `nuclogo` in `fx.gaf`.
 
-**What is not there** (plug-ins add it): `features/*.tdf` (the feature definitions: with none the module finds no feature type;
-an empty `fake/features.py` of another agent's), weapon records of the battle chapters (`ctx.weapon`), explosion and effect
+**The plug-ins of the integration pass** (each learns from the stored lists through a script that writes a git-ignored `fake/*.json`,
+which `build_all.py` runs when the file is missing):
+
+| Plug-in | Learner | What it makes |
+|---|---|---|
+| `features` | `learn_features.py` | `features/trees.tdf`, `rocks.tdf`, `smudges.tdf`: the picture group of each feature index of the views (found by the rule of 4.B.4 from the rows and the items), the unit types' `Corpse` keys that put `Smudge01` at index 231 (4.B.2 step 3), and a map height grid whose 2x2 sums give every shade the lists imply (and keep the other features out of the view) |
+| `boxes` | `learn_boxes.py` | the root piece's box of `armcom`, `armpw`, `armlab` and `corfmd` from the stored selection boxes (exact: every observed point is reproduced, with the view's angles, not the pose angles of the model item) |
+| `palette` | `learn_gray.py` | a `palette.pal` whose gray table (4.E.11) is the stored one for the 11 picture indices the lists show |
+| `radlogo` | | the 4 by 4 minimap picture of a unit (ring 89, inside 227 for colour 0, 212 for colour 1) read from the `picture @RADAR FINAL` lines |
+| `cursors` | | the marker entries of `cursors.gaf` (`cursormove` 8 frames of duration 8, the spec) |
+| `names` | | `Name` keys for the log lines (`Commander`, `Solar Collector`, `L.L.T.`) |
+| `fillers` | | a one-piece model and script for the unit types no list names, so that their units are drawn |
+
+`harness2.js` spells a `Pixels` item's picture `@<name>:<w>x<h>:<HB>` itself (4.E.9), so the three radar pictures are compared by
+their pixels (`RADAR PICTURE`, `RADAR MAPPED`, `RADAR FINAL` are equal in all 14 lists but where the hover and rings of the interface's
+selection are missing), and a fog tile's unknown-size picture to the right of or below the clip is left out as the host does.
+
+**What is not there** (plug-ins add it): weapon records of the battle chapters (`ctx.weapon`), explosion and effect
 GAF entries a scenario outside the 14 lists needs, other maps.
 
 **What is made up, and so is only as right as the list that was learned from.** The footprints and heights of the unit types (4.C.3: a
