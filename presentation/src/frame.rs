@@ -108,6 +108,7 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     if ev_is_continuation(ev) {
         return;
     }
+    a::EVENT_TICK = tick;
     crate::sound_event(ev);
     a::event(ev, tick);
     d::event(ev, tick);

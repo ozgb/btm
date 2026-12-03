@@ -222,6 +222,7 @@ static mut OPT_EFFECTS: i32 = 27;
 static mut OPT_MODE: i32 = 1;
 static mut OPT_SPEECH: i32 = 1;
 static mut OPT_CHAT: i32 = 10;
+static mut OPT_TEXT: i32 = 5;
 
 static mut RNG: u32 = 0;
 
@@ -931,25 +932,60 @@ unsafe fn category_file(cat: u32, kind: usize, r: u32) -> (u32, bool) {
     (n, true)
 }
 
-/// Plays a speech line: one draw, then the sound when `with_sound` and the settings allow it.
+/// The text of file `j` of a line kind in a category record (`<slot>[j]text`); empty when missing.
+unsafe fn file_text(cat: u32, kind: usize, j: usize, out: &mut [u8; 64]) -> usize {
+    let mut cur = 0u32;
+    let mut inrec = false;
+    let mut len = 0usize;
+    tdf_file(b"gamedata\\", b"sound.tdf", &mut |ev, depth, a, b| {
+        if depth == 1 {
+            match ev {
+                EV_OPEN => {
+                    inrec = cur == cat;
+                    cur += 1;
+                }
+                EV_FIELD => {
+                    if inrec && a.len() > 4 && eq_ci(&a[a.len() - 4..], b"text") && slot_index(&a[..a.len() - 4], SLOT[kind]) == Some(j) {
+                        let b = cut(b, 63);
+                        out[..b.len()].copy_from_slice(b);
+                        len = b.len();
+                    }
+                }
+                _ => {
+                    if inrec {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    });
+    len
+}
+
+/// Plays a speech line: one draw, then the sound when `with_sound` and the settings allow it, and the text.
 unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
     let r = draw();
-    if !with_sound || OPT_SPEECH == 0 {
-        return;
-    }
     let k = e.kind as usize;
-    if (e.prio as i32) <= 10 - OPT_CHAT {
-        return;
-    }
     let cat = category_of(e.def);
     let (n, ok) = category_file(cat, k, r);
-    if n == 0 || !ok {
-        return;
+    if with_sound && OPT_SPEECH != 0 && (e.prio as i32) > 10 - OPT_CHAT && n != 0 && ok {
+        if gates() {
+            sound::PlayFile(WAVNAME.as_ptr() as i32, -585);
+        }
+        COOLDOWN[k] = tick.wrapping_add(30 * COOL[k]);
     }
-    if gates() {
-        sound::PlayFile(WAVNAME.as_ptr() as i32, -585);
+    if (e.prio as i32) > 10 - OPT_TEXT && n != 0 {
+        let ent = category_files(cat, k);
+        let i = ((r as u64 * n as u64) / 32768) as usize;
+        let mut text = [0u8; 64];
+        let len = file_text(cat, k, i + ent.s as usize, &mut text);
+        let v = mem::g().view as u32;
+        let u = find_unit(v, e.unit);
+        if len > 0 && u != 0 && rd32(u + 8) & UNIT_ALIVE != 0 {
+            a::speech_message(e.def, e.unit as i32, &text[..len], tick as i32);
+        }
     }
-    COOLDOWN[k] = tick.wrapping_add(30 * COOL[k]);
 }
 
 unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32) {
@@ -1656,6 +1692,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     OPT_MODE = 1;
     OPT_SPEECH = 1;
     OPT_CHAT = 10;
+    OPT_TEXT = 5;
     RNG = *load;
     mem::zero(mem::R_G, 0x1_0000);
     {
