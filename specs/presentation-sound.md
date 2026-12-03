@@ -16,7 +16,7 @@ the start of a match and for the menus' sounds. A fourth piece, the speech queue
 speech lines of the first two into at most one spoken line a frame and is the only part of the sound
 that draws from the view random stream.
 
-Music is not part of the interface at version 1.1: the module has no call that starts a track (section
+Music is not part of the interface at version 1.4: the module has no call that starts a track (section
 4.9). The play settings that gate every request are the module's own options (section 3).
 
 This spec states what the sound part asks for. The rest of the module is stated by the specs of the
@@ -26,11 +26,11 @@ fact is not restated.
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.1)
+### Slots (`interfaces/presentation.h`, version 1.4)
 
 | Slot | When the engine calls it | What the sound part does |
 | --- | --- | --- |
-| `Load` | once, before the first frame of a session | takes `PresentationLoad.viewSeed`; sets the options of section 3 to their defaults |
+| `Load` | once, before the first frame of a session | takes `PresentationLoad.viewSeed` and whether `PresentationLoad.map` is empty; sets the options of section 3 to their defaults |
 | `Frame` | once for each frame the run draws | makes the frame's sound requests (section 4) |
 | `Shutdown` | once, after the last frame | nothing |
 
@@ -58,7 +58,7 @@ module, and the module must match it exactly (ABI 9.1; `docs/module-abi.md`, sec
 | `sound.WavLoop` | `[linear] -> void` | not made (section 4.8) |
 | `sound.WavFile` | `[linear] -> void` | not made (section 4.8) |
 | `sound.StopAll` | `[] -> void` | the stop at the start of a match, and the stops of section 4.8 |
-| `sound.StopStream` | `[] -> void` | not made at version 1.1 (section 4.9) |
+| `sound.StopStream` | `[] -> void` | not made by the sound part (section 4.9); the module's other parts make it, as their specs say (the frontend spec, `presentation-frontend`: the campaign briefing's narration and the end-of-mission screen's glamour sound) |
 | `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick, and the speech step's draw, made at the start of the frame before its ticks run, counts into the record of the frame's first tick, or of the next tick when the frame runs none (`docs/ui-log.md`: "a draw made between two steps counts into the next tick") |
 | `files.OpenRead`, `files.Close`, `files.Seek`, `files.Tell`, `files.Read`, `files.Length`, `files.LengthByName`, `files.ReadAt`, `files.MatchWildcard`, `files.FindFirst`, `files.FindNext`, `files.FindClose`, `files.CountDirectoryEntries` | as the manifest | reading the sound tables of section 4.3 and the unit definitions of section 4.6 |
 
@@ -71,7 +71,10 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
 - **`PresentationFrameInput`** (`interfaces/presentation.h`): `frame`, `tick`, `steps`, `events` (each
   a `PresentationEvent`: the `tick` that raised it and a `ViewMessage`), `inputs`, `view` and
   `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
-- **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480).
+- **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480), and `map`, the map's name, which is
+  empty exactly when the session starts at the menus (`docs/presentation-interface.md`, section 2;
+  `docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` alone has it
+  empty, and the other 108 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
 - The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
   host stamps it (the gate accepts the frame's tick or the tick before, `docs/presentation-gate.md`, "Known gaps of the
   recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1; a request of an input is stamped with the frame's tick or the tick before it, both occurring). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
@@ -87,6 +90,7 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
 | the last speech tick | the tick the last spoken line was asked for | 0 |
 | the sound table | the numbered list of sounds of section 4.3, built from the game's files | the named sounds (4.3, step 1) are read at `Load`; the weapons' sounds (step 2) are appended when a match loads, and a later match leaves the entries already there |
 | the view stream | the random stream of section 5 | seeded from `viewSeed` |
+| the session's start | at the menus, or in a match | at the menus when `map` is empty, otherwise in a match |
 | the sound options | the effects volume, the sound mode, the speech sound switch, the unit chat level and the unit chat text level | the defaults below |
 
 The sound options and their defaults at `Load`: the effects volume 27 (0 turns every request off), the
@@ -341,18 +345,21 @@ This spec states only the frame of each request; which control the input hits is
 
 ### 4.8 The start of a match, and the other stops
 
-- **When a match loads**: one `StopAll`, made in the frame that is the second frame of a run that does not start at
-  the menus (frame 2 in 103 stored recordings,
-  with tick 0, or with the loaded save's tick in `load-midgame` and `load-targets`), and, for a match the menus
-  start with `StartMatch`, in the frame after the match is started (`frontend-skirmish`: the last click, a release, is in
-  frame 273, `StopAll` is counted in frame 274, `matchEvent` 1 is in frame 276). The frames 1 to 3 of a
-  menus run and of a scenario run carry the same input (no view, steps 0, no input, no event; tick 0, except that frames 2 and 3 of `load-midgame` and `load-targets` carry the loaded tick), so the
-  frame input alone does not tell a module which of the two it is in, and no stored data says how it should decide; the frame-2 rule above is that of the
-  scenario runs, and `frontend-skirmish`'s `Loop` of "BGM" at frame 3 is the menus' own. At that stop the speech queue, the
-  cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such stop: every stored
-  scenario holds exactly one `stop_all`, at the match load. It is the first line of each log except in
+- **When a match loads**: one `StopAll`, made in frame 2 of a session that starts in a match (section 3: its
+  `map` is not empty; frame 2 in each of the 108 stored recordings that have a map, with tick 0, or with the loaded save's
+  tick in `load-midgame` and `load-targets`), and, for a match the menus start with `StartMatch`, in the frame after the
+  match is started (`frontend-skirmish`: the last click, a release, is in frame 273, `StopAll` is counted in frame 274,
+  `matchEvent` 1 is in frame 276). A session that starts at the menus makes no `StopAll` in frame 2. At that stop the
+  speech queue, the cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such
+  stop: every stored scenario holds exactly one `stop_all`, at the match load. It is the first line of each log except in
   `frontend-skirmish` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
   tick).
+- **When the menus start**: in a session that starts at the menus, one `Loop` of "BGM" at -585 with no position, made
+  in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log, counted in frame 3). A session that
+  starts in a match makes none. The load record's `map` is what tells the two kinds of session apart: frames 1 to 3
+  of both carry no view, no input, steps 0 and `matchEvent` 0, and differ only in that frame 2 of a session that starts
+  in a match carries the match load's events, with tick 0, and their radar snapshots (all 108 stored recordings that have a map; tick 0 in every
+  frame 1 to 3, except that frames 2 and 3 of `load-midgame` and `load-targets` carry the loaded tick).
 - **Playing a video** asks for `StopAll` (unrecorded).
 - **The options screen** (the frontend spec owns its controls) asks for `StopAll` when the sound mode is set to 0, for
   `Loop` of "BGM" when it is set to 1 outside a network game, and, from its test button, for `PlayFile` of the file
@@ -360,7 +367,7 @@ This spec states only the frame of each request; which control the input hits is
 - **The menus' sounds** (the frontend, the campaign and multiplayer screens, the end-of-game screen, the saved-game
   screens, the options screen): each control asks for a sound of the table by name when it is used, at volume
   -585 with no position, under the gates of 4.2; which control asks for which name is the frontend spec's.
-  `frontend-skirmish` records `Loop` "BGM" when the menus start and `BIGBUTTON`, `SKIRMISH` and `SMALLBUTTON` on the
+  `frontend-skirmish` records `Loop` "BGM" when the menus start (above) and `BIGBUTTON`, `SKIRMISH` and `SMALLBUTTON` on the
   releases of its clicks (section 7, example 8).
 - The three requests of the plain system sound path (`Wav`, `WavLoop`, `WavFile`) are made only
   when the session runs with that path, which the module has no input to choose; the module never makes
@@ -368,8 +375,8 @@ This spec states only the frame of each request; which control the input hits is
 
 ### 4.9 Music
 
-At version 1.1 the module has no call that starts or changes a track, and the only music request is
-`StopStream`, which the stored scenarios never show. The music's mood (the "building" or "battle" set of
+At version 1.4 the module has no call that starts or changes a track, and the only music request is
+`StopStream`, which the sound part does not make and the stored scenarios never show. The music's mood (the "building" or "battle" set of
 tracks) follows an activity meter that `SIM_EVENT_CD_ACTIVITY` raises, in a network game only, and
 the network flags it reads are not in the view; so the mood is unobservable and not judged
 (`docs/presentation-gate.md`, "sound"). A request to change the music needs a call added at a minor
@@ -413,6 +420,8 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
   `mission-radius` 1632 384, in mission scenarios; no stored datum says how the camera's place at the start of a mission is chosen). A unit's screen position
   is `(x - sx + 128, z - sz - y / 2 + 32)` (`docs/ui-log.md`); whether a unit on the edge of the view counts as drawn
   is unrecorded.
+- **A return to the menus.** No stored scenario goes back to the menus after a match, so whether the menus make
+  another `Loop` of "BGM" when they open again is unrecorded; 4.8 states only the one at the start of a session.
 - **The interface's controls.** Where each control is, and which input hits it, belong to the specs of the in-game
   interface and the frontend; this spec states only the sound a control asks for and the frame of the request
   (4.7). A module of the sound part alone has to take the controls from the recordings: `ui-dialogs` (its dialogs and
@@ -532,4 +541,4 @@ the music.
 
 ## 8. Kit version
 
-The kit is `interfaces-v122` with `reference-traces-v68`. The presentation interface is `interfaces/presentation.h`, version 1.1.
+The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4.
