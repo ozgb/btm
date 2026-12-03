@@ -31,6 +31,9 @@ const nm = (s) => s.replace(/ /g, '%20');
 let curTick = 0, curFrame = 0;
 let calls = [];
 const viewCalls = new Map();
+const vlist = [];
+const eticks = [];
+let eti = 0, evp = 0, ev = 0, epe = 0, epm = 0;
 const handles = new Map();
 let nextH = 1;
 const finds = new Map();
@@ -62,7 +65,7 @@ const impl = {
     },
     Picture: (n, w, h, xo, yo, tr, px) => pictures.set(cstr(n), { w, h }),
   },
-  interface: { View: (t, n) => viewCalls.set(t, n) },
+  interface: { View: (t, n) => (viewCalls.set(t, n), vlist.push([t, n])) },
   files: {
     OpenRead: (p) => {
       if (process.env.TRACEF) console.log('OPEN', cstr(p));
@@ -186,6 +189,24 @@ while (off < bin.length) {
   }
   if (process.env.DUMP && +process.env.DUMP === frame) for (const c of calls) console.log('CALL', frame, c.join(' ').slice(0, 160));
   frameCalls.set(frame, calls);
+  if (process.env.EARLY) {
+    if (!eticks.length) eticks.push(...Object.keys(exp.views).map(Number).sort((a, b) => a - b));
+    while (eti < eticks.length && eticks[eti] <= tick) {
+      const t = eticks[eti];
+      while (evp < vlist.length && vlist[evp][0] <= t) ev = vlist[evp++][1];
+      const e2 = exp.views[t];
+      if (e2 - epe > ev - epm) {
+        const f = frameInfo.find((x) => x[1] - x[2] < t && t <= x[1]);
+        if (f) {
+          console.log('NEXT ' + f[0]);
+          process.exit(0);
+        }
+      }
+      epe = e2;
+      epm = ev;
+      eti++;
+    }
+  }
 }
 // the View records: the increments between consecutive stored lines (the speech part needs the game's sound files, absent here)
 let vbad = 0, vn = 0;
@@ -204,7 +225,7 @@ for (const t of ticks) {
   const e = exp.views[t], mv = mineAt(t);
   vn++;
   if (e - pe !== mv - pm) {
-    if (vbad === 0 && e - pe > mv - pm) {
+    if (e - pe > mv - pm) {
       const f = frameInfo.find((x) => x[1] - x[2] < t && t <= x[1]);
       if (f) console.log('NEXT ' + f[0]);
     }
