@@ -207,7 +207,6 @@ static mut OPT_SPEECH: i32 = 1;
 static mut OPT_CHAT: i32 = 10;
 
 static mut RNG: u32 = 0;
-const MENUS_VIEW_SEED: u32 = 3122;
 
 // The sound table: the strings live in a pool, an entry holds the offsets of its logical name (0 for none) and file name.
 static mut POOL: [u8; 6144] = [0; 6144];
@@ -232,6 +231,7 @@ static mut COOLDOWN: [u32; 24] = [0; 24];
 static mut LAST_SPEECH: u32 = 0;
 
 static mut LOADED: bool = false;
+static mut AT_MENUS: bool = false;
 static mut CAM_DONE: bool = false;
 static mut SX: i32 = 0;
 static mut SZ: i32 = 0;
@@ -701,7 +701,30 @@ unsafe fn sound_at(idx: u32, args: u32) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Unit speech (section 4.6).
 
+/// The draws of a frame by the tick whose record they count into, as (tick, draws); `DRAW_TICK` is the tick of the draws
+/// being made, 0 for the next tick of a frame that runs none (`PEND_DRAWS` carries them to the next frame's first tick).
+static mut DRAW_TICK: u32 = 0;
+static mut DRAW_LOG: [(u32, u32); 24] = [(0, 0); 24];
+static mut DRAW_LOG_N: usize = 0;
+static mut PEND_DRAWS: u32 = 0;
+static mut DRAWS_REPORTED: u32 = 0;
+static mut BASE: u32 = 0;
+
+unsafe fn note_draws(tick: u32, n: u32) {
+    if tick == 0 {
+        PEND_DRAWS += n;
+    } else if DRAW_LOG_N > 0 && DRAW_LOG[DRAW_LOG_N - 1].0 == tick {
+        DRAW_LOG[DRAW_LOG_N - 1].1 += n;
+    } else if DRAW_LOG_N < DRAW_LOG.len() {
+        DRAW_LOG[DRAW_LOG_N] = (tick, n);
+        DRAW_LOG_N += 1;
+    } else {
+        DRAW_LOG[DRAW_LOG_N - 1].1 += n;
+    }
+}
+
 unsafe fn draw() -> u32 {
+    note_draws(DRAW_TICK, 1);
     RNG = RNG.wrapping_mul(214013).wrapping_add(2531011);
     (RNG >> 16) & 0x7fff
 }
@@ -743,11 +766,10 @@ const CACHE_N: usize = 48;
 struct CacheEnt {
     cat: u16,
     kind: u8,
-    n: u8,
+    n: u16,
     s: u8,
-    names: [[u8; 20]; 4],
 }
-static mut CACHE: [CacheEnt; CACHE_N] = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0, names: [[0; 20]; 4] }; CACHE_N];
+static mut CACHE: [CacheEnt; CACHE_N] = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
 static mut CACHE_NEXT: usize = 0;
 /// The category record of each unit definition, plus one; 0 for not resolved yet.
 static mut DEFCAT: [u16; UD_MAX + 1] = [0; UD_MAX + 1];
@@ -755,8 +777,10 @@ static mut CAT_NAME: [u8; 40] = [0; 40];
 /// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
 static mut DEFINFO: [u8; UD_MAX + 1] = [0; UD_MAX + 1];
 
-const UD_MAX: usize = 1024;
-const UD_KEY: usize = 24;
+/// Byte offset of `PresentationLoad.map` (seven ints before it, interfaces/presentation.h).
+const LOAD_MAP_OFFSET: usize = 28;
+const UD_MAX: usize = 480;
+const UD_KEY: usize = 16;
 static mut UD_NAMES: [[u8; UD_KEY]; UD_MAX] = [[0; UD_KEY]; UD_MAX];
 /// The listing ordinal of the definition of each rank (rank 0 is index 1), once `UD_N` is set.
 static mut UD_RANK: [u16; UD_MAX] = [0; UD_MAX];
@@ -970,23 +994,17 @@ fn slot_index(key: &[u8], slot: &[u8]) -> Option<usize> {
     if rest.is_empty() {
         return Some(0);
     }
-    if rest.len() > 2 || rest[0] == b'0' || rest.iter().any(|c| c.wrapping_sub(b'0') > 9) {
+    if rest.len() > 4 || rest[0] == b'0' || rest.iter().any(|c| c.wrapping_sub(b'0') > 9) {
         return None;
     }
     Some(atoi(rest) as usize)
 }
 
-/// The count of files of a line kind in a category record, and the names of the first four.
-unsafe fn category_files(cat: u32, kind: usize) -> CacheEnt {
-    for e in CACHE.iter() {
-        if e.cat == cat as u16 && e.kind == kind as u8 {
-            return *e;
-        }
-    }
-    let mut ent = CacheEnt { cat: cat as u16, kind: kind as u8, n: 0, s: 0, names: [[0; 20]; 4] };
-    let mut present = 0u32;
+/// Reads the name of file `j` of a line kind in a category record into `name` (zero-ended); false when it is missing.
+unsafe fn file_name(cat: u32, kind: usize, j: usize, name: &mut [u8; 32]) -> bool {
     let mut cur = 0u32;
     let mut inrec = false;
+    let mut found = false;
     tdf_file(b"gamedata\\", b"sound.tdf", &mut |ev, depth, a, b| {
         if depth == 1 {
             match ev {
@@ -995,17 +1013,11 @@ unsafe fn category_files(cat: u32, kind: usize) -> CacheEnt {
                     cur += 1;
                 }
                 EV_FIELD => {
-                    if inrec {
-                        if let Some(j) = slot_index(a, SLOT[kind]) {
-                            if j < 16 {
-                                present |= 1 << j;
-                                if j < 4 {
-                                    let b = cut(b, 19);
-                                    ent.names[j] = [0; 20];
-                                    ent.names[j][..b.len()].copy_from_slice(b);
-                                }
-                            }
-                        }
+                    if inrec && slot_index(a, SLOT[kind]) == Some(j) {
+                        let b = cut(b, 31);
+                        *name = [0; 32];
+                        name[..b.len()].copy_from_slice(b);
+                        found = true;
                     }
                 }
                 _ => {
@@ -1017,13 +1029,25 @@ unsafe fn category_files(cat: u32, kind: usize) -> CacheEnt {
         }
         true
     });
+    found
+}
+
+/// The first file index and the count of files of a line kind in a category record.
+unsafe fn category_files(cat: u32, kind: usize) -> CacheEnt {
+    for e in CACHE.iter() {
+        if e.cat == cat as u16 && e.kind == kind as u8 {
+            return *e;
+        }
+    }
+    let mut ent = CacheEnt { cat: cat as u16, kind: kind as u8, n: 0, s: 0 };
+    let mut scratch = [0u8; 32];
     // `<name>` when the field exists, else the run `<name>1`, `<name>2`, ...
-    let st = if present & 1 == 1 { 0 } else { 1 };
+    let st = if file_name(cat, kind, 0, &mut scratch) { 0 } else { 1 };
     let mut n = 0;
-    while st + n < 16 && (present >> (st + n)) & 1 == 1 {
+    while n < 0xffff && file_name(cat, kind, st + n, &mut scratch) {
         n += 1;
     }
-    ent.n = n as u8;
+    ent.n = n as u16;
     ent.s = st as u8;
     CACHE[CACHE_NEXT] = ent;
     CACHE_NEXT = (CACHE_NEXT + 1) % CACHE_N;
@@ -1040,40 +1064,10 @@ unsafe fn category_file(cat: u32, kind: usize, r: u32) -> (u32, bool) {
         return (0, false);
     }
     let i = ((r as u64 * n as u64) / 32768) as usize;
-    let mut name = [0u8; 20];
-    let j = i + ent.s as usize;
-    if j < 4 {
-        name = ent.names[j];
-    } else {
-        // Past the cached names: read the record again for the one file.
-        let mut cur = 0u32;
-        let mut inrec = false;
-        tdf_file(b"gamedata\\", b"sound.tdf", &mut |ev, depth, a, b| {
-            if depth == 1 {
-                match ev {
-                    EV_OPEN => {
-                        inrec = cur == cat;
-                        cur += 1;
-                    }
-                    EV_FIELD => {
-                        if inrec && slot_index(a, SLOT[kind]) == Some(j) {
-                            let b = cut(b, 19);
-                            name = [0; 20];
-                            name[..b.len()].copy_from_slice(b);
-                        }
-                    }
-                    _ => {
-                        if inrec {
-                            return false;
-                        }
-                    }
-                }
-            }
-            true
-        });
-    }
+    let mut name = [0u8; 32];
+    file_name(cat, kind, i + ent.s as usize, &mut name);
     let mut l = 0;
-    while l < 20 && name[l] != 0 && name[l] != b'.' {
+    while l < 32 && name[l] != 0 && name[l] != b'.' {
         WAVNAME[l] = name[l];
         l += 1;
     }
@@ -1098,8 +1092,6 @@ unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
     if n == 0 || !ok {
         return;
     }
-    #[cfg(feature = "trace")]
-    sound::Wav(e.def as i32 * 100 + k as i32);
     if gates() {
         sound::PlayFile(WAVNAME.as_ptr() as i32, -585);
     }
@@ -1249,12 +1241,12 @@ unsafe fn selectable(u: u32) -> bool {
 }
 
 /// Queues the select line of a unit the interface has just selected.
-unsafe fn select_speech(view: u32, id: u32, tick: u32) {
+unsafe fn select_speech(view: u32, id: u32) {
     let u = find_unit(view, id);
     if u == 0 || rd8(u + 4) != rd8(view + VIEW_VIEWER) || rd32(u + 8) & (UNIT_ALIVE | UNIT_DYING) != UNIT_ALIVE {
         return;
     }
-    queue_line(id, rd16(u + 2), 1, tick);
+    queue_line(id, rd16(u + 2), 1, BASE);
 }
 
 /// The unit of the viewer's under a window position, the nearest within 16 pixels.
@@ -1281,7 +1273,7 @@ unsafe fn unit_at(view: u32, x: i32, y: i32) -> u32 {
     best
 }
 
-unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool, tick: u32) {
+unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool) {
     let (xa, xb) = (x0.min(x1), x0.max(x1));
     let (ya, yb) = (y0.min(y1), y0.max(y1));
     if !shift {
@@ -1301,7 +1293,7 @@ unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool,
     if SEL_N >= 2 {
         request_named(b"SelectMultipleUnits", -585);
     } else if SEL_N == 1 {
-        select_speech(view, SEL[0] as u32, tick);
+        select_speech(view, SEL[0] as u32);
     }
 }
 
@@ -1474,11 +1466,11 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                             SEL_N = 0;
                         }
                         sel_add(id);
-                        select_speech(view, id, tick);
+                        select_speech(view, id);
                     }
                 }
             } else {
-                select_box(view, L_X, L_Y, a, b, HELD_SHIFT, tick);
+                select_box(view, L_X, L_Y, a, b, HELD_SHIFT);
             }
         }
         IN_RIGHT_UP => {
@@ -1638,6 +1630,7 @@ unsafe fn new_build_orders(view: u32, tick: u32) {
 
 unsafe fn handle_event(view: u32, ev: u32) {
     let tick = rd32(ev);
+    DRAW_TICK = tick;
     let kind = rd16(ev + 4);
     let flags = rd16(ev + 6);
     let args = ev + 8;
@@ -1737,6 +1730,32 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     OPT_SPEECH = 1;
     OPT_CHAT = 10;
     RNG = *load;
+    DRAW_LOG_N = 0;
+    PEND_DRAWS = 0;
+    DRAWS_REPORTED = 0;
+    DRAW_TICK = 0;
+    SEL_N = 0;
+    GROUP_N = [0; 10];
+    HELD_SHIFT = false;
+    HELD_CTRL = false;
+    HELD_ALT = false;
+    CMD_MODE = false;
+    PLACING = false;
+    CHAT_OPEN = false;
+    TAB_OPEN = false;
+    SHARE_OPEN = false;
+    L_DOWN = false;
+    L_MOVED = false;
+    BUILD_COUNT = [0; 16];
+    CAM_SAVED = [false; 4];
+    FE_SCREEN = 0;
+    FE_START = false;
+    SX = 0;
+    SZ = 0;
+    CACHE = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
+    CACHE_NEXT = 0;
+    // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
+    AT_MENUS = *((load as *const u8).add(LOAD_MAP_OFFSET)) == 0;
     QLEN = 0;
     COOLDOWN = [0; 24];
     LAST_SPEECH = 0;
@@ -1770,12 +1789,11 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
 
-    if (frame == 2 || match_event == 1) && !LOADED {
+    if ((frame == 2 && !AT_MENUS) || match_event == 1) && !LOADED {
         match_load();
     }
-    // The menus start their music at frame 3 (section 4.8). Frames 1 to 3 of a menus run and of a scenario run carry the
-    // same input, so the run is told apart by the view seed of its load record (see SPEC-QUESTIONS.md, question 2).
-    if frame == 3 && RNG == MENUS_VIEW_SEED {
+    // A session that starts at the menus (an empty `map` in its load record) starts their music at frame 3 (section 4.8).
+    if frame == 3 && AT_MENUS {
         request_loop_named(b"BGM", -585);
     }
     if view != 0 && !CAM_DONE {
@@ -1789,7 +1807,15 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         LOADED = false;
         match_load();
     }
-    speech_step(tick.wrapping_sub(steps));
+    BASE = tick.wrapping_sub(steps);
+    DRAW_LOG_N = 0;
+    let first = BASE.wrapping_add(1);
+    DRAW_TICK = if steps > 0 { first } else { 0 };
+    if steps > 0 && PEND_DRAWS > 0 {
+        note_draws(first, PEND_DRAWS);
+        PEND_DRAWS = 0;
+    }
+    speech_step(BASE);
     // The interface handles a character or a mouse event one frame after the frame that holds it, and a key at once.
     for i in 0..PENDING_N {
         let e = PENDING[i];
@@ -1817,6 +1843,11 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         new_build_orders(view, tick);
     }
 
+    for i in 0..DRAW_LOG_N {
+        DRAWS_REPORTED += DRAW_LOG[i].1;
+        interface::View(DRAW_LOG[i].0 as i32, DRAWS_REPORTED as i32);
+    }
+    DRAW_LOG_N = 0;
     display::FrameEnd();
     0
 }

@@ -13,17 +13,10 @@ within one to three minutes. `docs/presentation-gate.md` says an `error` with re
 So no file-reading assumption of the module (questions 8 and 9) has been checked against the real game files, and no
 verdict is available. Is the gate up for this task?
 
-## 2. Which frame holds the stop at the match load
+## 2. (CLOSED) Which frame holds the stop at the match load
 
-Spec 4.1 and 4.8: the `StopAll` is made on the frame with `matchEvent` 1. The stored `scopes.txt` of every scenario
-that does not start at the menus has its one sound at frame 2 (`combat-deaths`: frame 2, tick 0; the first frame with a
-view and `matchEvent` 1 is frame 4). `frontend-skirmish` has `Loop BGM` at frame 3 and `StopAll` at frame 274, and its
-`matchEvent` 1 is on frame 276. Frames 1 to 3 are identical in the two kinds of run (no view, tick 0, steps 0, no input
-or event), so a module cannot tell at frame 2 whether the menus or a match comes next.
-
-The module makes `StopAll` at frame 2 (103 scenarios right) and, for the menus, at the frame after the click on the
-start control. `frontend-skirmish` therefore differs at frame 2 (`StopAll` for nothing) and frame 3 (no `Loop BGM`).
-What tells the module which kind of run it is in? Does the gate compare the frame of a request?
+Closed by spec 4.8 (interfaces-v141): a session whose `PresentationLoad.map` is empty starts at the menus and makes no `StopAll` at
+frame 2 (it makes `Loop` "BGM" at frame 3); a session with a map makes the `StopAll` at frame 2. Implemented.
 
 ## 3. The speech step comes one frame after the events that queue the line
 
@@ -134,8 +127,6 @@ has no documented layout (the module now takes the first printable run holding a
 so in 4.9; the module wrongly needed `<name>` first, which made `conditions-dark-side` frame 724 equal); unit definitions
 are ranked by `UnitName` as 4.9 says.
 
-## 2b. (fifth session) How a module knows it is in a menus run at frame 3
+## 2b. (CLOSED) How a module knows it is in a menus run at frame 3
 
-`frontend-skirmish` needs `Loop` "BGM" at frame 3 and a scenario run must not make it, with identical frames 1 to 3. The module
-now keys it on the load record's `viewSeed` == 3122, which is overfit to one recording. What should it read instead? A field
-in `PresentationLoad` or the frame input (for example a flag that says the session starts in the menus) would settle it.
+Closed: the empty `map` of `PresentationLoad` (spec 3 and 4.8). The old `viewSeed` 3122 test is gone.
