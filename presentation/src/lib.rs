@@ -1496,12 +1496,11 @@ pub(crate) unsafe fn sound_event(ev: usize) {
             _ => {}
         },
         13 => {
-            draw();
+            // the draw of the announcement is made by the particle part (4.D.3)
             request_named(b"MessageArrived", -585);
         }
         22 => {
             if view != 0 && a0 < 10 && rd8(view + 104 + a0 * 104) != 0 {
-                draw();
                 request_named(b"MessageArrived", -585);
             }
         }
