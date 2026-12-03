@@ -188,6 +188,7 @@ pub unsafe fn run() {
     }
     radar::after_events();
     e::frame_keys();
+    a::expire_messages();
 
     // 3. the frame's own drawing
     if view != 0 {

@@ -336,13 +336,17 @@ unsafe fn chat_send() {
     a_msg::add(sb.bytes(), 4, 0, 10, gg.base);
 }
 
-/// After the frame's ticks and drawing (the expiry of the message log).
-pub unsafe fn frame_end() {
+/// After the frame's ticks and before its drawing (4.A.7: the expiry of the message log, one message at most, in a frame that
+/// has ticks; the frame's own stage 22 already shows the log without it: `orders-tier2-core` frame 587).
+pub unsafe fn expire_messages() {
     let gg = g();
     if gg.steps > 0 {
         a_msg::expire(gg.tick);
     }
 }
+
+/// After the frame's drawing.
+pub unsafe fn frame_end() {}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The visible list and the unit rows (4.A.2.1).

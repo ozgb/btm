@@ -25,6 +25,12 @@ struct B {
     rec_hash: u32,
     shadows_off: u32,
     dither: u32,
+    /// The viewer of the first view and the last sight grid (and options) that viewer had: the fog is drawn from them when the
+    /// view's viewer is another player (B-Q7, `console-economy`).
+    fog_viewer: u32,
+    fog_grid: u32,
+    fog_len: u32,
+    fog_opts: u32,
     lo: [u8; 272],
     hi: [u8; 272],
 }
@@ -248,6 +254,15 @@ pub unsafe fn match_start() {
     zero(R_B, core::mem::size_of::<B>());
     s.table = alloc(CAP * core::mem::size_of::<Feat>()) as u32;
     s.hash = alloc(HS * 4) as u32;
+    {
+        let v = g().view;
+        let n = (ri32(v + V_GRID_WIDTH).max(0) as usize) * (ri32(v + V_GRID_HEIGHT).max(0) as usize);
+        if v != 0 && n > 0 && n <= 1_048_576 {
+            s.fog_grid = alloc(n) as u32;
+            s.fog_len = n as u32;
+            s.fog_viewer = r8(v + V_VIEWER) + 1;
+        }
+    }
     load_records();
     // 1. the names of the map file
     let dd = defs::d();
@@ -650,12 +665,25 @@ pub unsafe fn stage_fog() {
     let fy = if ry < 16 { -16 - ry } else { 16 - ry };
     let gx0 = if rx < 16 { sx / 32 - 1 } else { sx / 32 };
     let gy0 = if ry < 16 { sy / 32 - 1 } else { sy / 32 };
-    let opts = r16(v + V_SIGHT_OPTIONS);
-    let los = opts & 2 != 0;
     let gw = ri32(v + V_GRID_WIDTH);
     let gh = ri32(v + V_GRID_HEIGHT);
     let mw = ri32(v + V_MAP_WIDTH);
     let mh = ri32(v + V_MAP_HEIGHT);
+    // The fog is the first viewer's: while the view is another player's (`+control 1`, `+view 1`) its tiles stay those of the
+    // sight the first viewer had (`console-economy` frames 93 to 112: 99 battle items, as before the switch, not 239).
+    let mut src = v + V_SIGHT;
+    let mut opts = r16(v + V_SIGHT_OPTIONS);
+    let n = (gw.max(0) as usize) * (gh.max(0) as usize);
+    if s.fog_grid != 0 && n == s.fog_len as usize {
+        if r8(v + V_VIEWER) + 1 == s.fog_viewer {
+            copy(s.fog_grid as usize, v + V_SIGHT, n);
+            s.fog_opts = opts;
+        } else {
+            src = s.fog_grid as usize;
+            opts = s.fog_opts;
+        }
+    }
+    let los = opts & 2 != 0;
     s.lo = [0; 272];
     s.hi = [0; 272];
     for cj in 0..TH as i32 {
@@ -669,7 +697,7 @@ pub unsafe fn stage_fog() {
                 continue;
             }
             let idx = (gy as usize) * gw as usize + gx as usize;
-            let sv = if idx < 1_048_576 { r8(v + V_SIGHT + idx) } else { 0 };
+            let sv = if idx < 1_048_576 { r8(src + idx) } else { 0 };
             if los && sv != 2 {
                 or_bit(&mut s.hi, ci, cj, 1);
                 or_bit(&mut s.hi, ci - 1, cj, 2);
