@@ -3923,7 +3923,12 @@ go on past a match's end (`frontend-endgame`, `endgame-army`, `view-victory`, `v
 removal of the match's units come in a frame with no view (4.D.1, "The match's end").
 What the sound spec says of the stored recordings is said of its own kit's. Of this kit's, these at least differ:
 `frontend-endgame` records another `Loop` of "BGM" when the menus open again after its match, the last request of its
-sound log, which the sound spec calls unrecorded ("A return to the menus"); it also starts at the menus, as
-`frontend-skirmish` does, with an empty map and `loop BGM` as the first line of its log; `view-steps` has frames of
-3 steps, where the sound spec says every stored frame has `steps` 0 or 1; and twelve scenarios, not nine, have a `tail`
-row with sounds, `ai-react`, `view-mars-burn` and `view-steps` too (the tail is not judged).
+sound log, which the sound spec calls unrecorded ("A return to the menus"); it also starts at the menus, with an empty
+map and `loop BGM` as the first line of its log, where the sound spec (sections 3, "Read", and 4.8) names
+`frontend-skirmish` alone; `load-camera` is a third loaded saved game, whose frames 2 and 3 carry its loaded tick, 100,
+where 4.8 names `load-midgame` and `load-targets`; `view-steps` has frames of 3 steps, where the sound spec says every
+stored frame has `steps` 0 or 1; twelve scenarios, not nine, have a `tail` row with sounds, `ai-react`, `view-mars-burn`
+and `view-steps` too; this kit's gate leaves the tail out of the comparison for every scenario
+(`docs/presentation-gate.md`, "Known gaps of the recording"), where 4.10 says the gate compares it; and
+`features-forest-fire` has eight scripted `qbuild` orders, each with an `ADDBUILD` line, which the list of such
+scenarios in 4.7 does not name.
