@@ -376,7 +376,8 @@ holds `n` below 44, and a slot holds what was written to it last. When every uni
 the slots `R * 44` to `R * 44 + count(R) - 1` then hold, in slot order; stages 9 and 12 walk these entries. For rows of at
 most 44 units they are the row's units in list order. When `count(R) > 44`:
 
-- the entry `44 + k` of row `R` (`k` from 0) is read from slot `k` of row `R + 1`;
+- for `R` below 57, the entry `44 + k` of row `R` (`k` from 0) is read from slot `k` of row `R + 1` (row 57 has no row
+  after it: below);
 - when `count(R + 1) > k`, that slot was written both by the unit counted `44 + k` in row `R` and by the unit counted `k` in
   row `R + 1`, and holds the one that comes **later in the visible list**; the other is in no entry and is not drawn;
 - the unit the slot then holds is an entry of both rows: it is drawn twice, each time in full (its selection box, its
@@ -392,8 +393,8 @@ to 342 (row 36, 45 to 57 units; in 63 of those frames row 37 has units of its ow
 each to a unit of row 36 later in the list, which then has two `model` items, the letters `n` then `k` in 136 cases and `k`
 twice in 40) and `view-fog-edges` frames 480 to 517 (row 34, 46 units, row 35 empty). No stored list holds a shared slot that
 the unit of row `R + 1` wins, a unit drawn twice with a cargo or a selection box, two rows over 44 in one frame, a row of
-more than 57 units, or a row 57 over 44, whose slots past the array no other row shares: all its units are its entries, in
-list order **[S]** (Unrecorded A-U3).
+more than 57 units, or a row 57 over 44. In that last case 3.1c writes past the end of the memory of its array, and what it
+then draws is not specified (Unrecorded A-U3).
 
 #### 4.A.2.2 The feature window and the rows of stage 9
 
@@ -412,12 +413,14 @@ With `vx = scrollX / 16`, `vy = scrollY / 16` (truncating), and `MW`, `MH` = `Pl
 
 Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 640, 448)`.
 
-- `map` is the match's map name, as the scenario's `map` key spells it (`The Pass`, `Hundred Isles`, ...), passed spelled (section
-  2: `The%20Pass`): `PresentationLoad.map` (the bytes up to the first 0) when the run began in a match, and for a match the module started
-  with `StartMatch`, the `map` of that call's `PresentationMatch`. It is the same for every frame of the match
-  (`PresentationLoad.map` is empty for a run that starts at the menus; a loaded saved game's is the saved game's map).
-  The name for a campaign match started with `StartMatch` (the game type with a campaign: `PresentationMatch.map` is then the mission's
-  name in the campaign) is Unrecorded A-U4.
+- `map` is the match's map name, as the scenario's `map` key spells it (`The Pass`, `Hundred Isles`, ...; in a run that
+  starts from a saved game, the saved game's map as the save holds it), passed spelled (section 2: `The%20Pass`):
+  `PresentationLoad.map` (the bytes up to the first 0) when the run began in a match, a run that starts from a saved game
+  (`PresentationLoad.fromSave` 1) included, and for a match the module started with `StartMatch`, the `map` of that call's
+  `PresentationMatch`. It is the same for every frame of the match (`PresentationLoad.map` is empty for a run that starts at
+  the menus).
+  The name for a campaign match started with `StartMatch` (the game type with a campaign: `PresentationMatch.map` is then the
+  mission's name in the campaign) is Unrecorded A-U4.
 - `scrollX`, `scrollY` are E's camera of this frame (`terrain screen 128 32 640 448 The%20Pass 304 32` in every frame of
   `ui-scroll-groups` that has not scrolled).
 - The rectangle is always the view rectangle: `x0 = 128`, `y0 = 32`, `x1 = 128 + 512`, `y1 = 32 + 416` (the display is always
@@ -598,14 +601,18 @@ no trail. This is why a selected unit that is not the followed one shows `cursor
 
 For each order of the unit in order (`kind` indexes the order table below; `base` starts as the unit's position), with `m` = the table's mask of that kind and `anim` its marker animation:
 
-The items of an order, in order, each item list starting from `base` (the previous order's place; the unit's position for the first order):
+The items of an order, in order, each item list starting from `base` (the place the orders before it left, step 6; the unit's
+position for the first order):
 
 1. `m & mask & 1`: the footprint (4.A.6.1).
 2. `m & mask & 2`: the marker at the order's place (4.A.6.2), then the trail from `base` to that place when `trail` is 1.
 3. `m & mask & 4`: the order range ring (4.A.6.3). (No kind has bit 4 in the table.)
 4. `m & mask & 8`: the marker at the order's place only (4.A.6.2, without the trail).
 5. `m & mask & 0x10`: unit range rings (4.A.6.4), at most once for the unit.
-6. `base` becomes the order's place (the target's position or the order's own).
+6. When step 2, 3 or 4 ran, `base` becomes the order's place (the target's position or the order's own); when of steps 1 to 4
+   only step 1 ran, with a `buildDefIndex` not 0, the order's own position. When none of them ran, or only step 1 with a
+   `buildDefIndex` of 0, `base` stays as it was, so a later trail starts from the last place before the order **[S]** (no
+   stored trail follows such an order in its unit's orders, Unrecorded A-U22).
 
 The order table (kinds with a mask other than 0; the kind number is the order's index in the table of the 68 order types sorted by
 their name without regard to case; `ViewOrder.kind` and `ViewUnit.orderKind` are that number):
@@ -757,12 +764,14 @@ absent. So a unit with a first weapon and no third, such as a Peewee, draws a `"
 
 Checked: every `line` item, every `text` item of these circles and every marker and trail sprite of stage 14 in `view-overlays`
 frames 81 to 106 (the commander drawn with all overlays) and 143 to 156 (three selected Peewees; the commander has none) is
-what 4.A.6 gives, in order, and no other: 16856 circle lines, colour 194 and, by the tick's parity, 211 or 213, and 94 labels:
-`mincloak` and `build distance` (frames 81 to 106), `"weapon1 range"` (frames 96 to 101), `weapon 0 - area of effect` (143 to
-156) and `"weapon3 range"` (twice a frame, 143 to 156). The labels `sight`, `radar`, `sonar` and `maneuver` fall outside the
-view in all those frames, so no stored list checks their places. Unrecorded A-U10: the set of the option off; the circles
-`radarjam`, `sonarjam`, `kamikazedistance` and `"weapon2 range"`; a label placed at the last segment; a circle of radius 1
-(`n` 0, for which 3.1c divides by zero; no stock value).
+what 4.A.6 gives, in order, and no other: 16856 circle lines, colour 194 and, by the tick's parity, 211 or 213, and 100
+labels: 26 `mincloak` and 26 `build distance` (frames 81 to 106), 6 `"weapon1 range"` (frames 96 to 101), 14 `weapon 0 - area
+of effect` (143 to 156) and 28 `"weapon3 range"` (twice a frame, 143 to 156). The labels `sight`, `radar`, `sonar` and
+`maneuver` fall outside the view in all those frames, so no stored list checks their places; the `radar`, `sonar` and
+`maneuver` circles lie wholly outside the view in them, so no line of theirs is stored either (part of the `sight` circles'
+lines is). Unrecorded A-U10: the set of the option off; the circles `radarjam`, `sonarjam`, `kamikazedistance` and
+`"weapon2 range"`; the `mincloak` radius of 80; a weapon key that names no record; a label placed at the last segment; a
+circle of radius 1 (`n` 0, for which 3.1c divides by zero; no stock value).
 
 ### 4.A.7 The message log
 
@@ -1453,8 +1462,8 @@ cargo come before the carrier's item (in the order carrier, then its cargo).
 
 **The order of the cargo** is the carrier's chain. `PlayerView.unitsMore[i]` belongs to `PlayerView.units[i]`, and its
 `nextCargo` of a carried unit is the `id` plus one of the next unit of the chain, 0 for the last. (Of a unit that is not
-carried it links the units of a square of the map, `docs/view.md`, "More of a unit": it is not 0 for want of cargo, it may
-name a unit with no row, and it is no part of a cargo chain.) The chain starts at the unit `c` of the
+carried the field links the units of a square of the map instead, `docs/view.md`, "More of a unit": it may be other than 0
+whether or not the unit carries anything, it may name a unit with no row, and it is no part of a cargo chain.) The chain starts at the unit `c` of the
 carrier's cargo that no other unit of its cargo names in its `nextCargo`, and each unit is followed by the unit whose `id`
 it names (the unit last carried is first). A name with no row in `units` ends the chain (U4).
 
@@ -3370,7 +3379,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U1** the battle frame with "draw the objects" 0 (screenshot, movie), and a second battle frame in one frame (game type 3 end).
 - **A-U2** a unit whose definition has no script (4.C.2's file test fails): every one of the 278 definitions of the stock data has a non-empty script file.
 - **A-U3** unit rows of more than 44 (4.A.2.1): a shared slot that the next row's own unit wins, a unit drawn twice with a
-  cargo or a selection box, two rows over 44 in one frame, a row of more than 57 units, and a row 57 over 44.
+  cargo or a selection box, two rows over 44 in one frame, a row of more than 57 units, and a row 57 over 44 (not specified, 4.A.2.1).
 - **A-U4** the terrain's map name of a campaign match the module starts with `StartMatch` (`PresentationMatch.map` is the mission's
   name there, 4.A.3). The two stored runs that call `StartMatch` (`frontend-skirmish`, `frontend-endgame`) start skirmishes on
   `Coast To Coast`; they have no display list, only the counts and digests of `scopes.txt`.
@@ -3395,8 +3404,10 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   position) is not in the view.
 - **A-U10** the range circles (4.A.6.2, 4.A.6.4): the set of the "show ranges" option off; with it on, the circles `radarjam`,
   `sonarjam`, `kamikazedistance`, `"weapon2 range"`, `weapon <i> - coverage` and `attack length`, a weapon circle of slot 1 or 2
-  for an order, one for `anim` 2 or around a target unit, the places of the labels `sight`, `radar`, `sonar` and `maneuver`
-  (their circles' lines are stored), and a label placed at the last segment.
+  for an order, one for `anim` 2 or around a target unit, the `mincloak` radius of 80, a weapon key that names no record, the
+  places of the labels `sight`, `radar`, `sonar` and `maneuver`, the lines of the `radar`, `sonar` and `maneuver` circles,
+  which lie wholly outside the view in the stored frames (part of the `sight` circles' lines is stored), and a label placed at
+  the last segment.
 - **A-U11** a hit point bar in `UiColour[14]` or `UiColour[12]`, a unit with `health` 0 or below, and a bar of width 0: the
   bars of `view-overlays` (from frame 18, with group digits) are all of `UiColour[10]`.
 - **A-U12** the goal drawing of the debug masks.
@@ -3418,6 +3429,8 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U20** (Gap) a chat line received from another machine (game type 3): 3.1c adds it to the message log, and no event of the
   input carries it. No stored recording receives one.
 - **A-U21** which digits drop an addressed chat line in a match of game type 3 (4.A.7).
+- **A-U22** the trail after an order that sets no place (4.A.6, step 6). Two units of `orders-factory` have such an order
+  before one of `mask` bit 0x2 (frames 603 to 1502), and no trail is made in those frames.
 
 #### 7.U.B Chapter 4.B
 
@@ -3480,10 +3493,10 @@ Rules that no stored list reaches (each is a scenario gap):
   kept pictures in the skipped end are lost too. The picture's size, from the
   posed model's box, is not specified here. `view-fleet` fills the ring: 57 unit items and 2 feature items of its frames 103
   to 287 have `cache` `n` where a memory that loses no picture gives `k`, among them items of `armgate`, `armflea`, `armsonar` and
-  `armsy` in frame 103. A reference run with a memory 40 times as large changes exactly those 59 `model` items of
+  `armsy` in frame 103. A reference run with a memory eight times as large (a scale of 40 in place of the 5) changes exactly those 59 `model` items of
   `view-fleet` from `n` to `k` and nothing else of its list, and 4.C.6 replayed with a memory that loses nothing differs
   from the stored list in those 59 letters alone. The 14 stored lists never fill it. A module does not model the ring: it
-  keeps every picture, and writes `k` on those items. The gate is to leave out the letters of those listed items
+  keeps every picture, and writes `k` on those items. The gate is to leave out the letters of those 59 items
   (ozgb/byte-tactics-moddable#1564, not built when this was written); every other `cache` letter is judged.
 - **U9** a script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece whose bit it leaves as it was: 3.1c loses the
   kept picture, and nothing recorded says so (C-Q9).
@@ -3523,7 +3536,7 @@ Rules not fully specified:
 - **[GAP-D12]** a shard with no filled face and no textured face with a texture (4.D.6.2): `Shard` has no form for the list's
   face `-`. No stored row is one.
 
-**What the input does not give (Unrecorded):**
+**What the input does not give (Gap):**
 
 - the wind of each tick of a frame of several steps (4.D.1): the view holds the last tick's, and the module uses it for every
   step; no stored list tells the two apart (`view-steps`, the one stored run with such frames, has one wind);
@@ -3580,12 +3593,14 @@ systems they make, the shake offset of the scroll that places its sounds, and th
   `holdtime`, and no stored scenario follows a shot of one that has, so a `pinned` count above 0 is reached by none.
   (Gap) The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only, and
   `startX`, `startY`, `startZ` do not stay at the muzzle: those of the tower's shots move while they fly). The module takes
-  as the followed unit's new shot the first row, in the table's order, whose `attackerOwner` is the unit's owner, whose
+  as the followed unit's new shot the last row, in the table's order, whose `attackerOwner` is the unit's owner, whose
   `spawnTick` is the tick and whose `weaponIndex` is the `ID` of a weapon the unit's definition names (`"weapon1"`,
-  `"weapon2"`, `"weapon3"`), and finds it in later frames by those three values. This agrees on every `scroll` record of
-  `view-follow-structure` (its shots are of `ID` 80, the tower's; its owner's commander has another weapon). When two such
-  shots begin in a tick, or another unit of that player with such a weapon fires, the module cannot tell which is the
-  followed unit's.
+  `"weapon2"`, `"weapon3"`), and finds it in later frames as the last row with those three values. (Of several shots the
+  followed unit begins in a tick, 3.1c follows the latest, each replacing the one before, and a later shot's row comes after
+  an earlier one's **[S]**.) This agrees on every `scroll` record of `view-follow-structure` (its shots are of `ID` 80, the
+  tower's; its owner's commander has another weapon), where no tick has two such rows. The module cannot tell the followed
+  unit's shot from one that another unit of that player begins with such a weapon, in the same tick or any other, nor, once
+  the followed shot is gone, that a remaining row with the same three values is another shot.
 - **E-U4 (Gap) The mouse-scroll's pointer** (4.E.6; `view-fog-edges` holds a mouse-scroll): the interface has no call that moves a
   live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the
   inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus
@@ -3631,13 +3646,14 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `reference-traces-v83` with the first `interfaces` tag after `interfaces-v157` that is on its commit
-(`docs/reference-traces.md`), and the interface is `interfaces/presentation.h` version 1.7 with `interfaces/view.h` version
-2.5 (`docs/view.md`). (`interfaces-v157`, which pairs with `reference-traces-v81`, has the same presentation interface and
-manifest entry, but view 2.4, without `playWidth` and `playHeight`, and not the recordings that v83 adds.) The counts of
-stored runs and recordings that this spec gives (such as the 108 runs that begin in a match, the 110 recordings and the 14
-lists) are those of `reference-traces-v80`. v81 adds `endgame-army`, which begins in a match as the 108 do (sections 1 and
-4.D.1), and changes one recording of v80, in frame 306 of `frontend-endgame`; this spec cites nothing that
-`reference-traces-v82` brings. v83 adds `save-camera`, `load-camera` and nine `view-*` scenarios, ten of the eleven with
-display lists, which this spec names where it uses them; it records every view in view 2.5, and the display and scope
-digests of seven earlier runs differ from v81's by a D-gun item's turn.
+The kit is `reference-traces-v83` with the `interfaces` tag on the commit tagged `reference-traces-v83`
+(`docs/reference-traces.md`), a tag later than `interfaces-v158`, and the interface is `interfaces/presentation.h` version
+1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). (`interfaces-v157` and `interfaces-v158`, which pair with
+`reference-traces-v81` and `reference-traces-v82`, have the same presentation interface and manifest entry, but view 2.4,
+without `playWidth` and `playHeight`, and not the recordings that v83 adds.) The counts of stored runs and recordings that
+this spec gives (such as the 108 runs that begin in a match, the 110 recordings and the 14 lists) are those of
+`reference-traces-v80`. v81 adds `endgame-army`, which begins in a match as the 108 do (sections 1 and 4.D.1), and changes
+one recording of v80, in frame 306 of `frontend-endgame`; this spec cites nothing that `reference-traces-v82` brings. v83
+adds `save-camera`, `load-camera` and nine `view-*` scenarios, ten of the eleven with display lists, which this spec names
+where it uses them; it records every view in view 2.5, and the display and scope digests of seven earlier runs differ from
+v81's by a D-gun item's turn, those of `load-midgame` and `load-targets` by the map name in their `terrain` items.
