@@ -201,8 +201,14 @@ pub unsafe fn run() {
         a::draw_frame();
     }
     a::frame_end();
-    if gg.match_event == 2 {
+    // The match's end (4.D.1): the frame that ends it is drawn like any other; the frame after it (no view) holds the events of the
+    // removal of the match's units, and after those events every system of the match is dropped.
+    if gg.ending != 0 && view == 0 {
         d::match_end();
         a::match_end();
+        gg.ending = 0;
+    }
+    if gg.match_event == 2 {
+        gg.ending = 1;
     }
 }

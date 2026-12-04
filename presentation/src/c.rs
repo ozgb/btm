@@ -34,6 +34,7 @@ const R_FLAGS: usize = 6;
 const R_BUILD: usize = 8;
 const R_MEM: usize = 12;
 const R_CAP: usize = 16;
+const R_CELL: usize = 8; // features: cellX, cellZ (u16 each; the build field is not used)
 const R_FIDX: usize = 20; // features: featureIndex + 1
 const R_AUX: usize = 22; // units: the piece count of the last draw; features: the stamp of the last frame that had the row
 
@@ -138,8 +139,9 @@ pub unsafe fn remove_unit(id: u32) {
     }
 }
 
-/// The model feature spots of the frame's view: a spot's memory is dropped when the view has no model row with its number or
-/// one with another `featureIndex` (3.C).
+/// The model feature spots of the frame's view (3.C): a spot's memory is made by the first frame whose view has a model row with its
+/// number, and dropped when a model row with that number has another `featureIndex`, `cellX` or `cellZ` (the same frame makes it
+/// anew), or when no model row has the number and no row with `drawn` 0 stands on the memory's cell with its `featureIndex`.
 unsafe fn sync_feature_spots() {
     let stamp = r32(HDR + H_STAMP).wrapping_add(1);
     w32(HDR + H_STAMP, stamp);
@@ -160,18 +162,42 @@ unsafe fn sync_feature_spots() {
         }
         let rec = FREC + (spot as usize & 0x7ff) * REC;
         let fi = r16(f + F_FEATURE_INDEX) + 1;
-        if r16(rec + R_FIDX) != 0 && r16(rec + R_FIDX) != fi {
-            zero(rec, REC);
+        let (cx, cz) = (r16(f + F_CELL_X), r16(f + F_CELL_Z));
+        if r16(rec + R_FIDX) != 0 && (r16(rec + R_FIDX) != fi || r16(rec + R_CELL) != cx || r16(rec + R_CELL + 2) != cz) {
+            drop_feature_memory(rec);
         }
         w16(rec + R_FIDX, fi);
+        w16(rec + R_CELL, cx);
+        w16(rec + R_CELL + 2, cz);
         w16(rec + R_AUX, st);
     }
     for k in 0..FCAP {
         let rec = FREC + k * REC;
-        if r16(rec + R_FIDX) != 0 && r16(rec + R_AUX) != st {
-            zero(rec, REC);
+        if r16(rec + R_FIDX) == 0 || r16(rec + R_AUX) == st {
+            continue;
+        }
+        // out of the viewer's sight: a row with `drawn` 0 on the memory's cell with its `featureIndex` keeps it
+        let mut keep = false;
+        for j in 0..n {
+            let f = v + V_FEATURES + j * F_SIZE;
+            if r8(f + F_DRAWN) == 0
+                && r16(f + F_CELL_X) == r16(rec + R_CELL)
+                && r16(f + F_CELL_Z) == r16(rec + R_CELL + 2)
+                && r16(f + F_FEATURE_INDEX) + 1 == r16(rec + R_FIDX)
+            {
+                keep = true;
+                break;
+            }
+        }
+        if !keep {
+            drop_feature_memory(rec);
         }
     }
+}
+
+/// A feature's memory goes (its kept picture stays in its stretch of the picture memory, holding none, 4.C.6a).
+unsafe fn drop_feature_memory(rec: usize) {
+    zero(rec, REC);
 }
 
 /// Every kept picture is dropped (the console lines `Shading`, `AntiAlias`, `Shadow`, `RCache`, `light` and the options

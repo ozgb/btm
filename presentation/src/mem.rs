@@ -63,6 +63,8 @@ pub struct G {
     pub tables: i32,
     /// The match's game type, difficulty (the view's, or the load's) once the tables are built.
     pub game_type: i32,
+    /// 1 from the frame that ends a match until the frame after it (the match's removal events, 4.D.1) has been handled.
+    pub ending: i32,
 }
 
 #[inline(always)]
