@@ -20,3 +20,8 @@ def build(ctx):
     for i, u in ctx.units.items():
         if u.name.lower() == 'armpw':
             u.fbi['weapon1'] = 'ARMPW_WEAPON'
+    # the laser tower's weapon (ID 80, `view-follow-structure`): a beam
+    ctx.weapon(80, 'LLT_LASER', rendertype=0, color=232, color2=234, range=300)
+    for i, u in ctx.units.items():
+        if u.name.lower() == 'armllt':
+            u.fbi['weapon1'] = 'LLT_LASER'
