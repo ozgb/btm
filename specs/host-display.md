@@ -969,8 +969,8 @@ After each column `z`, `s`, `u` and `v` have moved by their steps.
 #### The picture of a model (the kept picture)
 
 The **picture of a model** is a two-plane picture made from the model at a pose, with the key 1. It is made for a `model` item
-whose `cache` is `n` and, for the first time, for a `model` item whose key has no kept picture; a `cargo` item makes one
-too, from all its visible pieces ("Drawing a `model` item", step 5).
+whose `cache` is `n` (and for a `-` item with `s` or `z`, below), and by a `cargo` item behind a model drawn with a
+composite, from all its visible pieces ("Drawing a `model` item", step 5).
 
 *Size.* Over the posed vertices of every visible piece, with `px`, `py`, `pz` as above, `qx = px` and `qy = pz - (py >> 1)`
 (the picture point), let `x0` and `x1` be the least and greatest `qx`, and `y0` and `y1` the least and greatest `qy`, starting from 0 (so the
@@ -1091,10 +1091,10 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    depth byte there is that sum's low 8 bits. If `ex < 0` or `ey < 0` the cargo draws nothing (Q5.2). The cargo's
    player textures take the cargo item's own `colour` field.
    The cargo's picture, both planes and its origin as the build effect leaves them, becomes the kept picture of the cargo
-   item's key field, in place of any the key had, whether or not it was
-   drawn into the composite (Q5.2). A later `k` item of that key draws it (Unreached). A model drawn without a composite
-   ("A model without `z`") keeps nothing of its cargo. (3.1c never carries a structure, so no `cargo` item has `s` in its
-   `draw`; how one would be drawn is not specified.)
+   item's key field, in place of any the key had, whether or not it was drawn into the composite (Q5.2). A later `k` item
+   of that key draws it (Unreached). A model drawn without a composite ("A model without `z`") keeps nothing of its
+   cargo. (3.1c never carries a structure, so no `cargo` item has `s` in its `draw`; how one would be drawn is not
+   specified.)
 6. **The water**: when `d = seaLevel - Wy` is above 0: with `level = byte(d + bias)`, every composite pixel whose depth byte
    is not above `level` is made the key if `draw` has no `t`, and, if it has `t`, every such pixel that is not the key
    becomes `tint[pixel]` (unreached: `seaLevel` is 0 and no unit is below 0). Whether or not `d` is above 0, when `draw` has `h`, every composite pixel whose depth

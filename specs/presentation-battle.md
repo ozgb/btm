@@ -3766,7 +3766,6 @@ Rules that no stored list reaches (each is a scenario gap):
 - **U18** a model feature that goes out of the viewer's sight and comes back (3.C): no stored run turns a model row to
   `drawn` 0, so no stored letter shows its memory, kept picture or shadow picture being kept meanwhile.
 
-
 Rules not fully specified:
 
 - **G4: bits 0x2000 and 0x20000 of another player's unit.** `ViewUnit.flags` holds only 0x200 and 0x10000000 for a unit that
@@ -3894,7 +3893,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `interfaces-v163` with `reference-traces-v83` (the kits from the `interfaces` tag on the commit of that traces
+The kit is `interfaces-v164` with `reference-traces-v83` (the kits from the `interfaces` tag on the commit of that traces
 tag pair with it until the next one, `docs/reference-traces.md`), and the interface is `interfaces/presentation.h` version
 1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). Since `interfaces-v160`, the tag on that commit, the
 presentation interface's calls, records, manifest entry and recordings are unchanged; the module's function table is now
@@ -3922,7 +3921,9 @@ outside 0x20 to 0x7e (section 4 of that page), and that the `sound` scope is jud
 `load-camera`, a third loaded saved game, `frontend-endgame`, a second session that starts at the menus, and four that
 go on past a match's end (`frontend-endgame`, `endgame-army`, `view-victory`, `view-defeat`), where the events of the
 removal of the match's units come in a frame with no view (4.D.1, "The match's end").
-Two things the sound spec says do not hold for this kit's recordings. `frontend-endgame` records another `Loop` of
-"BGM" when the menus open again after its match, the last request of its sound log, which the sound spec calls
-unrecorded ("A return to the menus"). And `view-steps` has frames of 3 steps, where the sound spec says every stored
-frame has `steps` 0 or 1.
+What the sound spec says of the stored recordings is said of its own kit's. Of this kit's, these at least differ:
+`frontend-endgame` records another `Loop` of "BGM" when the menus open again after its match, the last request of its
+sound log, which the sound spec calls unrecorded ("A return to the menus"); it also starts at the menus, as
+`frontend-skirmish` does, with an empty map and `loop BGM` as the first line of its log; `view-steps` has frames of
+3 steps, where the sound spec says every stored frame has `steps` 0 or 1; and twelve scenarios, not nine, have a `tail`
+row with sounds, `ai-react`, `view-mars-burn` and `view-steps` too (the tail is not judged).
