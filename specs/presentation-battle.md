@@ -39,7 +39,7 @@ The kit's manifest (`wasm/modules.json`) has the module's entry, and the module 
 - `data_base` 688128, `table_base` 528, `blocked` (no budgets yet), no `fuel_budget` and no `size_budget`.
 - Slot kinds: `Load` `[linear] -> int`, `Frame` `[linear] -> int`, `Shutdown` `[] -> void`.
 - Memory, from the manifest's top level (`docs/module-abi.md`, section 2.1): the window is 32768 bytes from `data_base`; `scratch` `[720896, 327680]`, where the host puts the load record and each frame's input with its arrays; the `view` region, where it puts the frame's view; and `presentation_memory` `[354025472, 67108864]`, which only this module reads and writes, holds zeros at the start, and in which the module allocates itself; `memory_pages` is 6426.
-- Imports, every one listed and nothing else. The `display` group has all 40 calls of `DisplayCalls`, with the kinds the manifest gives (a name is `linear`, a position or a colour `int`):
+- Imports: `env.memory`, `env.__indirect_function_table` and, each as a function, the calls of this list, every one listed and nothing else (the host refuses a module that imports anything else, before any of its code runs: `docs/presentation-interface.md`, section 4). The `display` group has all 40 calls of `DisplayCalls`, with the kinds the manifest gives (a name is `linear`, a position or a colour `int`):
 
 | Import | Kinds |
 | --- | --- |
@@ -3647,13 +3647,14 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 ## 8. Kit version
 
 The kit is `reference-traces-v83` with the `interfaces` tag on the commit tagged `reference-traces-v83`
-(`docs/reference-traces.md`), a tag later than `interfaces-v158`, and the interface is `interfaces/presentation.h` version
-1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). (`interfaces-v157` and `interfaces-v158`, which pair with
-`reference-traces-v81` and `reference-traces-v82`, have the same presentation interface and manifest entry, but view 2.4,
-without `playWidth` and `playHeight`, and not the recordings that v83 adds.) The counts of stored runs and recordings that
-this spec gives (such as the 108 runs that begin in a match, the 110 recordings and the 14 lists) are those of
-`reference-traces-v80`. v81 adds `endgame-army`, which begins in a match as the 108 do (sections 1 and 4.D.1), and changes
-one recording of v80, in frame 306 of `frontend-endgame`; this spec cites nothing that `reference-traces-v82` brings. v83
-adds `save-camera`, `load-camera` and nine `view-*` scenarios, ten of the eleven with display lists, which this spec names
-where it uses them; it records every view in view 2.5, and the display and scope digests of seven earlier runs differ from
-v81's by a D-gun item's turn, those of `load-midgame` and `load-targets` by the map name in their `terrain` items.
+(`docs/reference-traces.md`), a tag later than `interfaces-v159`, and the interface is `interfaces/presentation.h` version
+1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). (`interfaces-v157`, which pairs with `reference-traces-v81`, and
+`interfaces-v158` and `interfaces-v159`, which pair with `reference-traces-v82`, have the same presentation interface and
+manifest entry, but view 2.4, without `playWidth` and `playHeight`, and not the recordings that v83 adds.) The counts of
+stored runs and recordings that this spec gives (such as the 108 runs that begin in a match, the 110 recordings and the 14
+lists) are those of `reference-traces-v80`. v81 adds `endgame-army`, which begins in a match as the 108 do (sections 1 and
+4.D.1), and changes one recording of v80, in frame 306 of `frontend-endgame`; this spec cites nothing that
+`reference-traces-v82` brings. v83 adds `save-camera`, `load-camera` and nine `view-*` scenarios, ten of the eleven with
+display lists, which this spec names where it uses them; it records every view in view 2.5, and the display and scope digests
+of seven earlier runs differ from v81's by a D-gun item's turn, those of `load-midgame` and `load-targets` by the map name in
+their `terrain` items.
