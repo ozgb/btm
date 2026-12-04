@@ -149,6 +149,22 @@ impl Piece {
         let a = self.tdo.buf + vo;
         (ri32(a), ri32(a + 4), ri32(a + 8))
     }
+    pub unsafe fn prim_count(&self) -> i32 {
+        self.w(2) as i32
+    }
+    /// The selection primitive (-1 for none), before the file's reordering moves it to the front.
+    pub unsafe fn selection(&self) -> i32 {
+        self.w(3) as i32
+    }
+    /// Primitive `i` as the file holds it: (vertex count, address of its 16-bit vertex indices, offset of its texture name or 0).
+    pub unsafe fn prim(&self, i: usize) -> (i32, usize, usize) {
+        let base = self.w(10) as usize + i * 32;
+        if base + 32 > self.tdo.len {
+            return (0, 0, 0);
+        }
+        let a = self.tdo.buf + base;
+        (ri32(a + 4), r32(a + 12) as usize, r32(a + 16) as usize)
+    }
     pub unsafe fn sibling(&self) -> Option<Piece> {
         let o = self.w(11) as usize;
         if self.tdo.ok(o) {

@@ -17,6 +17,8 @@ const P_CNT: usize = P + 4;
 const P_C: usize = P + 8;
 const P_M: usize = P + 12;
 const P_SHADOWS_OFF: usize = P + 16;
+const P_TEX: usize = P + 20; // the texture names looked up: (hash, 1 found / 2 missing) in 4096 slots
+const TEX_SLOTS: usize = 4096;
 
 #[inline]
 unsafe fn ent(i: usize) -> usize {
@@ -65,6 +67,7 @@ pub unsafe fn match_start() {
     w32(P_M, memory_size(w, h));
     w32(P_ARR, alloc(CAP * 12) as u32);
     w32(P_SHADOWS_OFF, 0);
+    w32(P_TEX, alloc(TEX_SLOTS * 8) as u32);
     reset();
 }
 
@@ -252,73 +255,337 @@ unsafe fn parents(p: &Posed, out: usize) {
     });
 }
 
-/// The bounds `(w, h)` of the picture of a posed model, `shadow` taking the picture point `(px + (py >> 2), pz - (py >> 2))` of the
-/// shadow measure, and `0` the shown pieces only for the kept picture (the shadow measure takes every visible piece too, and so does
-/// the kept picture: 4.C.6a "The size of a kept picture"). Returns `(width, height)` of the pixels, 4 more than the extent.
+/// The posed vertex `v` of the item's piece `q`: `(whole(p.x), whole(p.y), whole(-p.z))` after the turns and moves of the piece and of
+/// every piece above it (4.C.6a, "The size of a kept picture"); `par` holds each piece's parent.
+unsafe fn pose_point(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32) {
+    let (ax, ay, az) = (ri32(p.it + 28), ri32(p.it + 32), ri32(p.it + 36));
+    let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
+    let (x, y, z) = piece.vertex(v);
+    let mut pt = (x.wrapping_neg(), y, z.wrapping_neg());
+    let mut cur = q as u32;
+    let mut guard = 0;
+    loop {
+        let ec = p.it + I_SIZE + cur as usize * PC;
+        let (tx, ty, tz) = (ri32(ec + 36), ri32(ec + 40), ri32(ec + 44));
+        let parent = r32(par + cur as usize * 4);
+        let (bank, heading, pitch) = if parent == NONE {
+            (s16(tz.wrapping_add(ax)), s16(ty.wrapping_add(ay)), s16(tx.wrapping_add(az)))
+        } else {
+            (tz, ty, tx)
+        };
+        pt = turn3(pt, bank, heading, pitch);
+        let o = crate::formats::Piece { off: r32(p.pose + cur as usize * 4) as usize, tdo: p.tdo }.offset();
+        let (mx, my, mz) = (ri32(ec + 48), ri32(ec + 52), ri32(ec + 56));
+        pt = (
+            pt.0.wrapping_add(mx.wrapping_sub(o.0)),
+            pt.1.wrapping_add(my.wrapping_add(o.1)),
+            pt.2.wrapping_add(mz.wrapping_sub(o.2)),
+        );
+        if parent == NONE {
+            break;
+        }
+        cur = parent;
+        guard += 1;
+        if guard > 64 {
+            break;
+        }
+    }
+    (whole(pt.0), whole(pt.1), whole(pt.2.wrapping_neg()))
+}
+
+/// The extent of the picture points of every shown piece's vertices, starting from 0: `(min x, min y, max x, max y)`. The picture
+/// point is `(px, pz - (py >> 1))` of the kept picture, `(px + (py >> 2), pz - (py >> 2))` of the shadow measure.
+unsafe fn extent(p: &Posed, par: usize, shadow: bool) -> (i32, i32, i32, i32) {
+    let mut min = (0i32, 0i32);
+    let mut max = (0i32, 0i32);
+    for q in 0..p.n {
+        if r32(p.it + I_SIZE + q * PC + 32) & 1 == 0 {
+            continue;
+        }
+        let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
+        for v in 0..piece.vertex_count().max(0) as usize {
+            let (px, py, pz) = pose_point(p, par, q, v);
+            let (qx, qy) = if shadow { (px + (py >> 2), pz - (py >> 2)) } else { (px, pz - (py >> 1)) };
+            min.0 = min.0.min(qx);
+            min.1 = min.1.min(qy);
+            max.0 = max.0.max(qx);
+            max.1 = max.1.max(qy);
+        }
+    }
+    (min.0, min.1, max.0, max.1)
+}
+
+/// The bounds `(w, h)` of the picture of a posed model, 4 more than the extent: for the kept picture, or for the shadow measure.
 pub unsafe fn measure(p: &Posed, shadow: bool) -> (i32, i32) {
     let tm = tmp_mark();
     let par = tmp_alloc(p.n * 4 + 4);
     parents(p, par);
-    let (ax, ay, az) = (ri32(p.it + 28), ri32(p.it + 32), ri32(p.it + 36));
-    let mut min = (0i32, 0i32);
-    let mut max = (0i32, 0i32);
+    let (x0, y0, x1, y1) = extent(p, par, shadow);
+    tmp_release(tm);
+    (x1 - x0 + 4, y1 - y0 + 4)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The shadow picture's length (4.C.6a, "Its size"): the pixels of `specs/host-display.md`, "Drawing a `model` item", step 1, made
+// from the pose of the item and cut by the kept picture, then compressed row by row.
+
+/// Fills the convex polygon `(xs, ys)` into the mask `w` by `h` (`specs/host-display.md`, "The picture rasterisers": the edges and
+/// the spans of the flat fill; the depth test passes the first face and the mask only says where a face wrote).
+unsafe fn fill_mask(mask: usize, w: i32, h: i32, xs: &[i32], ys: &[i32]) {
+    let n = xs.len();
+    if n < 3 {
+        return;
+    }
+    let (mut ymin, mut ymax, mut imin, mut imax) = (i32::MAX, i32::MIN, 0usize, 0usize);
+    let (mut xmin, mut xmax) = (i32::MAX, i32::MIN);
+    for i in 0..n {
+        if ys[i] < ymin {
+            ymin = ys[i];
+            imin = i;
+        }
+        if ys[i] > ymax {
+            ymax = ys[i];
+            imax = i;
+        }
+        xmin = xmin.min(xs[i]);
+        xmax = xmax.max(xs[i]);
+    }
+    if xmin > w - 1 || xmax < 0 || ymax < 0 || ymin > h - 1 {
+        return;
+    }
+    let y0 = ymin.max(0);
+    let y1 = ymax.min(h - 1);
+    if y0 >= y1 {
+        return;
+    }
+    let edge_x = |i: usize, j: usize, r: i32| -> i32 {
+        let dy = ys[j].wrapping_sub(ys[i]);
+        let dx = (xs[j].wrapping_sub(xs[i]).wrapping_shl(16)) / dy;
+        (xs[i].wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add((r - ys[i]).wrapping_mul(dx))) >> 16
+    };
+    let side = |left: bool, r: i32| -> Option<i32> {
+        let mut i = imin;
+        let mut guard = 0;
+        loop {
+            let j = if left { (i + n - 1) % n } else { (i + 1) % n };
+            if ys[i] < ys[j] && ys[i] <= r && r < ys[j] {
+                return Some(edge_x(i, j, r));
+            }
+            if j == imax {
+                return None;
+            }
+            i = j;
+            guard += 1;
+            if guard > n {
+                return None;
+            }
+        }
+    };
+    for r in y0..y1 {
+        let (lx, rx) = match (side(true, r), side(false, r)) {
+            (Some(l), Some(rr)) => (l, rr),
+            _ => continue,
+        };
+        if rx - lx > 0 {
+            let a = lx.max(0);
+            let b = rx.min(w - 1);
+            let mut c = a;
+            while c < b {
+                w8(mask + (r * w + c) as usize, 1);
+                c += 1;
+            }
+        }
+    }
+}
+
+/// True when a texture of this name is in one of the GAF files of `textures` (a face with a missing texture is flat).
+unsafe fn texture_found(name: &[u8]) -> bool {
+    let mut h: u32 = 2166136261;
+    for &c in name {
+        h = (h ^ lc(c) as u32).wrapping_mul(16777619);
+    }
+    if h == 0 {
+        h = 1;
+    }
+    let tab = r32(P_TEX) as usize;
+    let mut k = (h as usize ^ (h >> 12) as usize) & (TEX_SLOTS - 1);
+    loop {
+        let e = tab + k * 8;
+        if r32(e) == h {
+            return r32(e + 4) == 1;
+        }
+        if r32(e) == 0 {
+            break;
+        }
+        k = (k + 1) & (TEX_SLOTS - 1);
+    }
+    let found = texture_scan(name);
+    w32(tab + k * 8, h);
+    w32(tab + k * 8 + 4, if found { 1 } else { 2 });
+    found
+}
+
+unsafe fn texture_scan(name: &[u8]) -> bool {
+    let (arr, n) = crate::fs::list(b"textures\\*.gaf");
+    for i in 0..n {
+        let mut pb = Sb::new();
+        pb.s(b"textures\\").s(crate::fs::list_name(arr, i));
+        if let Some(g) = crate::formats::Gaf::open(pb.bytes()) {
+            if g.entry(name).is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Draws the faces of the item's pieces into `mask`: those pieces whose flags have all the bits of `need`, polygon corners made by
+/// `corner(px, py, pz)`.
+unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: usize, w: i32, h: i32, corner: &dyn Fn(i32, i32, i32) -> (i32, i32)) {
     for q in 0..p.n {
-        let pc = p.it + I_SIZE + q * PC;
-        if r32(pc + 32) & 1 == 0 {
+        let fl = r32(p.it + I_SIZE + q * PC + 32);
+        let ok = if any_visible { fl & 1 != 0 } else { fl & need == need };
+        if !ok {
             continue;
         }
         let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
-        let vc = piece.vertex_count();
-        for v in 0..vc.max(0) as usize {
-            let (x, y, z) = piece.vertex(v);
-            let mut pt = (x.wrapping_neg(), y, z.wrapping_neg());
-            let mut cur = q as u32;
-            let mut guard = 0;
-            loop {
-                let ec = p.it + I_SIZE + cur as usize * PC;
-                let (tx, ty, tz) = (ri32(ec + 36), ri32(ec + 40), ri32(ec + 44));
-                let parent = r32(par + cur as usize * 4);
-                let (bank, heading, pitch) = if parent == NONE {
-                    (s16(tz.wrapping_add(ax)), s16(ty.wrapping_add(ay)), s16(tx.wrapping_add(az)))
-                } else {
-                    (tz, ty, tx)
-                };
-                pt = turn3(pt, bank, heading, pitch);
-                let o = crate::formats::Piece { off: r32(p.pose + cur as usize * 4) as usize, tdo: p.tdo }.offset();
-                let (mx, my, mz) = (ri32(ec + 48), ri32(ec + 52), ri32(ec + 56));
-                pt = (
-                    pt.0.wrapping_add(mx.wrapping_sub(o.0)),
-                    pt.1.wrapping_add(my.wrapping_add(o.1)),
-                    pt.2.wrapping_add(mz.wrapping_sub(o.2)),
-                );
-                if parent == NONE {
+        let vc = piece.vertex_count().max(0) as usize;
+        if vc == 0 {
+            continue;
+        }
+        let pv = tmp_alloc(vc * 8);
+        for v in 0..vc {
+            let (px, py, pz) = pose_point(p, par, q, v);
+            let (x, y) = corner(px, py, pz);
+            wi32(pv + v * 8, x);
+            wi32(pv + v * 8 + 4, y);
+        }
+        let np = piece.prim_count().max(0) as usize;
+        let sel = piece.selection();
+        for k in 0..np {
+            if sel != -1 && k as i32 == sel {
+                continue;
+            }
+            let (n, idx, tex) = piece.prim(k);
+            if n < 3 || idx == 0 || n > 16 {
+                continue;
+            }
+            let textured = tex != 0 && {
+                let name = cstr_at(p.tdo.buf + tex);
+                texture_found(name)
+            };
+            if textured && n != 4 {
+                continue;
+            }
+            let mut xs = [0i32; 16];
+            let mut ys = [0i32; 16];
+            let mut good = true;
+            for c in 0..n as usize {
+                if idx + c * 2 + 2 > p.tdo.buf + p.tdo.len {
+                    good = false;
                     break;
                 }
-                cur = parent;
-                guard += 1;
-                if guard > 64 {
+                let vi = r16(idx + c * 2) as usize;
+                if vi >= vc {
+                    good = false;
                     break;
                 }
+                xs[c] = ri32(pv + vi * 8);
+                ys[c] = ri32(pv + vi * 8 + 4);
             }
-            let (px, py, pz) = (whole(pt.0), whole(pt.1), whole(pt.2.wrapping_neg()));
-            let (qx, qy) = if shadow { (px + (py >> 2), pz - (py >> 2)) } else { (px, pz - (py >> 1)) };
-            // the shadow measure projects with `pz` itself, the kept picture with `-p.z` taken in 32 bits before `whole`
-            if qx > max.0 {
-                max.0 = qx;
+            if good {
+                fill_mask(mask, w, h, &xs[..n as usize], &ys[..n as usize]);
             }
-            if qx < min.0 {
-                min.0 = qx;
+        }
+    }
+}
+
+/// `L` of a shadow picture: the bytes its pixels take compressed row by row.
+pub unsafe fn shadow_len(p: &Posed) -> u32 {
+    let tm = tmp_mark();
+    let par = tmp_alloc(p.n * 4 + 4);
+    parents(p, par);
+    let build = r32(p.it + 44) != 0;
+    // the kept picture's size and origin, and the shadow measure
+    let (kx0, ky0, kx1, ky1) = extent(p, par, false);
+    let (wk, hk) = (kx1 - kx0 + 4, ky1 - ky0 + 4);
+    let (xo_k, yo_k) = (2 - kx0, 2 - ky0);
+    let (sx0, sy0, sx1, sy1) = extent(p, par, true);
+    let (ws, hs) = (sx1 - sx0 + 4, sy1 - sy0 + 4);
+    let (xo_s, yo_s) = (2 - sx0, 2 - sy0);
+    if ws <= 0 || hs <= 0 || wk <= 0 || hk <= 0 || (ws as i64 * hs as i64) > 4_000_000 || (wk as i64 * hk as i64) > 1_000_000 {
+        tmp_release(tm);
+        return 0;
+    }
+    // the shadow: every face of the pieces that are visible and kept, flat, into the picture of the shadow measure
+    let sm = tmp_alloc((ws * hs) as usize);
+    zero(sm, (ws * hs) as usize);
+    draw_faces(p, par, 3, false, sm, ws, hs, &|px, py, pz| (px + (py >> 2) + xo_s, pz - (py >> 2) + yo_s));
+    // the kept picture, at twice the size and shrunk: a pixel is not the key where any of its four big pixels was written
+    let (bw, bh) = (2 * wk, 2 * hk);
+    let bm = tmp_alloc((bw * bh) as usize);
+    zero(bm, (bw * bh) as usize);
+    draw_faces(p, par, 3, build, bm, bw, bh, &|px, py, pz| (2 * px + 2 * xo_k, 2 * pz - ((2 * py) >> 1) + 2 * yo_k));
+    // the cut
+    let dx = 5 + xo_k - xo_s;
+    let dy = yo_s - yo_k;
+    let (sr, dr) = if dy < 0 { (-dy, 0) } else { (0, dy) };
+    let (sc, dc) = if dx > 0 { (dx, 0) } else { (0, -dx) };
+    let n = (wk - sc).min(ws);
+    let total = ws * hs;
+    let mut r = sr;
+    while r < hk {
+        let drow = dr + (r - sr);
+        if drow >= hs {
+            break;
+        }
+        for i in 0..n.max(0) {
+            let (x, y) = (sc + i, r);
+            let covered = r8(bm + ((2 * y) * bw + 2 * x) as usize) != 0
+                || r8(bm + ((2 * y) * bw + 2 * x + 1) as usize) != 0
+                || r8(bm + ((2 * y + 1) * bw + 2 * x) as usize) != 0
+                || r8(bm + ((2 * y + 1) * bw + 2 * x + 1) as usize) != 0;
+            if covered {
+                let idx = drow * ws + dc + i;
+                if idx >= 0 && idx < total {
+                    w8(sm + idx as usize, 0);
+                }
             }
-            if qy > max.1 {
-                max.1 = qy;
+        }
+        r += 1;
+    }
+    // L: 2 bytes a row; a row with a pixel that is not the key adds its runs
+    let mut l = 0u32;
+    for row in 0..hs {
+        l += 2;
+        let base = sm + (row * ws) as usize;
+        let mut any = false;
+        for c in 0..ws {
+            if r8(base + c as usize) != 0 {
+                any = true;
+                break;
             }
-            if qy < min.1 {
-                min.1 = qy;
+        }
+        if !any {
+            continue;
+        }
+        let mut c = 0;
+        while c < ws {
+            let v = r8(base + c as usize) != 0;
+            let mut m = 0;
+            while c < ws && (r8(base + c as usize) != 0) == v {
+                m += 1;
+                c += 1;
+            }
+            if v {
+                l += 2 * ((m as u32 + 63) / 64);
+            } else {
+                l += 2 * (m as u32 / 128) + (m % 128 != 0) as u32;
             }
         }
     }
     tmp_release(tm);
-    (max.0 - min.0 + 4, max.1 - min.1 + 4)
+    l
 }
 
 /// The bytes of a kept picture: `w * h + 32`, twice the pixels for a full one.
