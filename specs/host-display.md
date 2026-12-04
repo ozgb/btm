@@ -1012,7 +1012,7 @@ pieces). A face whose texture or frame is missing draws nothing.
   half the key, takes a mixed colour), and each pixel of the depth plane is the big picture's depth at `(2x, 2y)`.
 
 *What is kept.* The item's key field names the kept picture (two keys are the same when their field texts are equal; the item's `id` is the decimal number of the text, or 0 when it starts with `f`, a feature): the two planes, `xo`, `yo`, and the shadow (below) if one has
-been made. An item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key field's picture is replaced only by a `cache` `n` item with that key field; nothing else ends it (no item other than an `n` item with that key replaces the picture; the shadow of a structure, made by the first item that needs it, is kept with the picture, below):** no frame, tick, target or end of a list does, and an item of another model or a reused unit number under the key does not, unless its `cache` is `n`. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item is not judged. An item whose `cache`
+been made. An item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key field's picture is replaced only by a `cache` `n` item with that key field, or by a `cargo` item with that key field behind a model drawn as section "Drawing a `model` item" says (its step 5); nothing else ends it** (the shadow of a structure, made by the first item that needs it, is kept with the picture, below, and a `cargo` item does not drop it): no frame, tick, target or end of a list does, and a `model` item of another model or a reused unit number under the key does not, unless its `cache` is `n`. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item is not judged. An item whose `cache`
 is `k` uses the picture kept for its key field, whatever its own pose is (the pieces that are kept in its fields are not
 drawn again). The kept picture is not changed by being drawn. An item whose `cache` is `-` has no kept picture: when its `draw` has `s` or `z` it is drawn as an item whose `cache` is `n`; otherwise it has no picture and no shadow, and every visible piece, kept or not, is drawn live on the target as "A model without `z`" describes, in its order. (Every stored model has `z` in its `draw`, which is the path described here; a `-` item is reached only by the `raster-made` lists.)
 
@@ -1078,8 +1078,9 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    no antialiasing) of the pieces that are visible and not kept (all visible pieces when `build` is not 0), into the
    composite, with the depth test against what the composite holds.
 5. **The cargo**: for each `cargo` item that follows this model item in the list (before the next `model` item), in order:
-   build its own picture (size and faces as the kept picture's *plain* mode, the pieces of the cargo item, all visible
-   pieces), apply the build effect to it with the cargo's own `build`, key field and pose, and copy it into the composite:
+   build its own picture (size and faces as a kept picture's, from all visible pieces of the cargo item, kept or not, in
+   the lit mode when its `draw` has `s` (Unreached) and the plain mode otherwise), apply the build effect to it with the
+   cargo's own `build`, key field and pose, keep it (below) and copy it into the composite:
    with `(ddx, ddy, ddz) = (whole(dx), whole(dy), whole(dz))` and, writing `(xo_c, yo_c)` for the origin of the composite and
    `(xo_cargo, yo_cargo)` for the origin of the cargo picture (each the picture's `x` and `y` offset: the number of columns and rows
    from the picture's top left pixel to its point of reference), the
@@ -1088,6 +1089,10 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    above `(cargo depth byte) + ddy` (that sum, not wrapped, so a negative sum never passes), and then the composite's
    depth byte there is that sum's low 8 bits. If `ex < 0` or `ey < 0` the cargo draws nothing (Q5.2). The cargo's
    player textures take the cargo item's own `colour` field.
+   The cargo's picture, both planes and its origin as the build effect leaves them, becomes the kept picture of the cargo
+   item's key field, in place of any the key had, whether or not it was drawn into the composite (Q5.2); a shadow picture
+   of the key stays. A later `k` item of that key draws it (Unreached). A model drawn without a composite ("A model
+   without `z`") keeps nothing of its cargo.
 6. **The water**: when `d = seaLevel - Wy` is above 0: with `level = byte(d + bias)`, every composite pixel whose depth byte
    is not above `level` is made the key if `draw` has no `t`, and, if it has `t`, every such pixel that is not the key
    becomes `tint[pixel]` (unreached: `seaLevel` is 0 and no unit is below 0). Whether or not `d` is above 0, when `draw` has `h`, every composite pixel whose depth
@@ -2081,6 +2086,8 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
 - **The water**: the cut and the tint of the composite when `seaLevel - Wy` is above 0. The 128-wide textures are reached by the `raster-made` lists `model-noz-wide` and `model-noz-lit-rows`.
 - **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
   face's normal reads past its indices).
+- **A kept picture a `cargo` item made** ("Drawing a `model` item", step 5): in no stored or `raster-made` list does a
+  `k` item draw one before an `n` item with its key replaces it. No list has a `cargo` item with `s`.
 
 #### The cursor
 
