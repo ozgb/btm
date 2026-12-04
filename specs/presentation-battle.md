@@ -8,7 +8,7 @@ A name of the form `4.X.n` is a part of the chapter `4.X` of section 4; the chap
 
 The module is one `presentation` module (`interfaces/presentation.h`). For each frame the run draws, the core calls `Frame` with the view at the end of the frame's last tick, the sim events (every kind that reaches the viewer, with their radar snapshots and the poses of the units' models) and the raw input since the frame before, and the frame's time in steps. In a frame that has a view, the module makes the items of the battle view: the terrain, the features, the units and their models, the particles, the projectiles, the explosions, the fog of war, and the overlays of the world (selection boxes, order overlays, health bars, messages and the debug text). It also keeps, outside the view and between frames, what 3.1c keeps: the camera, the particles, the kept pictures of the models and the posed turns of the units, all stepped once for each tick the frame covers. It draws the minimap's picture on the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`.
 
-Frame numbers count from 1. In the 108 stored runs that begin in a match, frames 1 to 3 have no view (loading screens) and frame 4 is the first with one. Its tick is 1, so that while each frame runs one tick the frame of tick `t` is numbered `t + 3`, except in the two loaded saved games, whose frame 4 has tick 901 (`load-midgame`) or 151 (`load-targets`). Frame 2 carries the match load's sim events (tick 0) and radar snapshots, which draw the minimap's first pictures (4.D.1, 4.E.14). `frontend-skirmish` and `frontend-endgame` start in the menus and start their match from there: in both, frames 1 to 275 have no view, the load's events come with frame 274, and frame 276, of tick 1, is the first frame with a view. `frontend-endgame`'s match ends at tick 30: its frame 305 has `matchEvent` `PRESENTATION_MATCH_ENDED` and still holds a view (4.A.1), and its frames 306 to 431, the end-of-game screens and the menus, have none. A frame with `steps` 0 (a pause or a dialog, and the frames after a match end until a match loads) repeats the tick of the frame before it, but for frame 2 of the two loaded saved games, the first that holds the saved tick.
+Frame numbers count from 1. In the 120 stored runs that begin in a match, frames 1 to 3 have no view (loading screens) and frame 4 is the first with one. Its tick is 1 (3 in `view-steps`, three ticks a frame), so that while each frame runs one tick the frame of tick `t` is numbered `t + 3`, except in the three loaded saved games, whose frame 4 has tick 901 (`load-midgame`), 151 (`load-targets`) or 101 (`load-camera`). Frame 2 carries the match load's sim events (tick 0) and radar snapshots, which draw the minimap's first pictures (4.D.1, 4.E.14). `frontend-skirmish` and `frontend-endgame` start in the menus and start their match from there: in both, frames 1 to 275 have no view, the load's events come with frame 274, and frame 276, of tick 1, is the first frame with a view. `frontend-endgame`'s match ends at tick 30: its frame 305 has `matchEvent` `PRESENTATION_MATCH_ENDED` and still holds a view (4.A.1), and its frames 306 to 431, the end-of-game screens and the menus, have none (frame 306 holds the events of the removal of the match's units, 4.D.1, "The match's end"). `endgame-army` begins in its match, which also ends at tick 30: its frame 33 has `matchEvent` `PRESENTATION_MATCH_ENDED` and a view, its frame 34 has no view and holds the removal's events, and its frames 35 and 36 have neither. A frame with `steps` 0 (a pause or a dialog, and the frames after a match end until a match loads) repeats the tick of the frame before it, but for frame 2 of the three loaded saved games, the first that holds the saved tick.
 
 Besides the view and the frame input, the battle view needs three things. It reads the game's files (the map, the definitions, the pictures, the models, the palettes) at run time through the `files` group of the manifest (`docs/presentation-interface.md`, "The view and the files"); the data kit holds none of them. The hovered unit, the selection, the order mode, a drag box in progress and the other state of the panels, the cursor and the commands are the same module's, kept by the part that ozgb/byte-tactics-moddable#1288 specifies, and the battle view reads them (4.A.5, 4.A.6, 4.E.6). The unit speech queue, whose lines draw from the view stream, is the sound part's (`specs/presentation-sound.md`; 4.D.1, step 1).
 
@@ -16,7 +16,7 @@ The battle view is judged by the `battle` scope of `docs/presentation-gate.md`: 
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.6)
+### Slots (`interfaces/presentation.h`, version 1.7)
 
 | Slot | When the core calls it |
 | --- | --- |
@@ -39,7 +39,7 @@ The kit's manifest (`wasm/modules.json`) has the module's entry, and the module 
 - `data_base` 688128, `table_base` 528, `blocked` (no budgets yet), no `fuel_budget` and no `size_budget`.
 - Slot kinds: `Load` `[linear] -> int`, `Frame` `[linear] -> int`, `Shutdown` `[] -> void`.
 - Memory, from the manifest's top level (`docs/module-abi.md`, section 2.1): the window is 32768 bytes from `data_base`; `scratch` `[720896, 327680]`, where the host puts the load record and each frame's input with its arrays; the `view` region, where it puts the frame's view; and `presentation_memory` `[354025472, 67108864]`, which only this module reads and writes, holds zeros at the start, and in which the module allocates itself; `memory_pages` is 6426.
-- Imports, every one listed and nothing else. The `display` group has all 40 calls of `DisplayCalls`, with the kinds the manifest gives (a name is `linear`, a position or a colour `int`):
+- Imports: `env.memory`, `env.__indirect_function_table` and, each as a function, the calls of this list, every one listed and nothing else (the host refuses a module that imports anything else, before any of its code runs: `docs/presentation-interface.md`, section 4). The `display` group has all 40 calls of `DisplayCalls`, with the kinds the manifest gives (a name is `linear`, a position or a colour `int`):
 
 | Import | Kinds |
 | --- | --- |
@@ -108,7 +108,7 @@ The entry has no `fuel_budget` yet: a budget for a frame is set when a gate reco
 ### Arguments that are not in the block
 
 - `PresentationLoad`, `PresentationFrameInput`, `PresentationEvent`, `PresentationInputEvent`, `PresentationRadar`, `PresentationPose`, `PresentationPageBits`: the layouts of `interfaces/presentation.h`. The `view` of a frame is a `PlayerView` (`interfaces/view.h`, `docs/view.md`) at the base of the manifest's `view` region, valid for the call alone. The load record, and a frame's input with its arrays (at most 327680 bytes), are in the scratch area, valid for the call alone.
-- `DisplayModelItem` and `DisplayModelPiece`: `interfaces/presentation.h`. The strings passed to the display calls are NUL-terminated strings of the module's memory, spelled as `docs/display-log.md`, "Names", spells them.
+- `DisplayModelItem` and `DisplayModelPiece`: `interfaces/presentation.h`. The strings passed to the display calls are NUL-terminated strings of the module's memory, spelled as `docs/display-log.md`, "Names", spells them. The module does the spelling: a space is passed as `%20`, wherever the string comes from, a game file included. Where this spec gives such a name or a `Text` string in plain form (the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`, the GAF entry `smoke 1`, the map `The Pass`), the string passed is the spelled one (`RADAR%20PICTURE`, `anims/fx.gaf:smoke%201:0`, `The%20Pass`). The host refuses a `Target` whose name, or a model item with a type, model or piece name that, holds a byte below 0x21 or above 0x7e.
 - The display calls make the items of `docs/display-log.md`; a draw whose area is empty may be made or left out, and the host drops it (`docs/presentation-interface.md`, section 3).
 - A frame starts on the target `screen` with its whole surface as the clip, and makes one `FrameBegin` and one `FrameEnd` (`docs/presentation-gate.md`, "Running a module"). The chapters say where the clip rectangle is set.
 
@@ -119,7 +119,7 @@ The module keeps all of its state in its own memory: its window and the presenta
 ### 3.A State of chapter 4.A
 
 All of it is the module's own, created when the match loads (it exists from the first frame after the load, the one that carries the
-load's events with tick 0 and has no view: frame 2 of the 108 stored runs that start in a match, frame 274 of `frontend-skirmish`
+load's events with tick 0 and has no view: frame 2 of the 120 stored runs that start in a match, frame 274 of `frontend-skirmish`
 and `frontend-endgame`, 4.D.1) and not touched between matches except where said:
 
 | State | Created | Steps |
@@ -128,9 +128,12 @@ and `frontend-endgame`, 4.D.1) and not touched between matches except where said
 | the frame-rate counter `(read, accum, frames, rate)` | all 0 at the start of the *run* (not the match) | 4.A.9, once per frame that draws the debug text |
 | the message log (30 slots, `head`, `tail`) | empty, `head` = `tail` = 0 | adds as in 4.A.7; the expiry once per frame with `steps` above 0 (after the ticks of the frame); emptied as 4.A.1 item 5 says |
 | the view stream state | `viewSeed` (at the load) | one draw each time 4.A.7's table says; the number of draws goes to the interface call `View` |
+| the border cells (4.A.4) at which a row of `features` has been anchored | none, when the match loads | added from the `features` of every frame with a view |
 | the map's name | `PresentationLoad.map` at the match start, or the name the module passed to `StartMatch` when `PresentationLoad.map` is empty | not stepped (4.A.3) |
 | the last seen place of an order's target (one for each order) | none | updated by 4.A.6.2 whenever it draws that order's marker while the target is in `PlayerView.units` |
 | the options `selection boxes` on, `damage bars` off, `clock` off, `textLines` 10, `textScroll` 10, `screenchat` 1 | at the run's start | by #1289's option panel |
+| the option "show ranges" (4.A.6.4) | off, at the run's start | toggled by each console command `ShowRanges` (#1288, #1289; `view-overlays` types `+showranges`) |
+| the status panel's slide `v` (4.A.8) | 0, when the match loads | at stage 20 of every battle frame |
 | the input-driven state read here: selection, the primary selected unit, the unit index, the hovered unit, the order mode, the box corners, the cursor world position, Shift held, paused | #1288 | #1288 |
 
 ### 3.B State of chapter 4.B
@@ -141,7 +144,7 @@ This chapter's module state is:
 - the clock of the animating feature types (4.B.10), or no state at all: the frame is a function of the number of ticks run since the match loaded, which a module may count (the sum of `steps` of its frames from the one that loads the match) and compute at each frame;
 - the options `B-Opt-1` (feature shadows, default on) and `B-Opt-2` (dithered fog, default off), which the console area owns and this chapter reads at each frame.
 
-The fog tiles of 4.B.6 and the features' items are not state: they are drawn from the frame's view.
+The fog's masks of 4.B.6 are state too: the module keeps the 18 by 15 pairs of masks from frame to frame of a match, with what 4.B.6 ("When the masks are taken") needs to decide when to take them anew: the `sight` and `sightOptions` of the last frame that drew the fog, the viewer's unit numbers in it, the death's watching points that live, and whether a camera operation or a tick's camera step since then calls for it. The fog's items and the features' items are not state: they are made in every frame.
 
 ### 3.C State of chapter 4.C
 
@@ -153,19 +156,29 @@ first pose or first draw steps it from there. A number goes to a new unit only a
 (a unit the viewer cannot see included), so the module never has to tell a new unit from the one before it by what the view
 shows. A frame applies its `SIM_EVENT_REMOVE_UNIT_SPEECH` events and its poses together in tick order (a tick's events, in the
 order the frame gives them, before that tick's poses).
-For each model feature spot of `ViewFeature` there is one memory of the same four things, made in the first frame whose view has a model row with that spot
-number (4.C.8) and dropped in the first frame whose view has no such row, or one with another `featureIndex`:
+For each model feature spot of `ViewFeature` there is one memory of the same four things (the table below), made in the
+first frame whose view has a model row with that spot number (4.C.8). A row with `drawn` 0 gives only its cell and its
+`featureIndex` (`docs/view.md`, "Features"). The memory is dropped in the first frame whose view has a model row with that
+number and another `featureIndex`, `cellX` or `cellZ` (another feature has the number then, and the same frame makes its
+memory anew), or has no model row with that number and no row with `drawn` 0 on the memory's cell with its `featureIndex`.
+While there is such a row the feature is only out of the viewer's sight: its memory is kept, and so are its kept picture and
+shadow picture in the picture memory (**[S]**: in no stored run does a model row turn to `drawn` 0). (`mission-radius`,
+frame 1698: one `corpt_dead` takes the number of another that goes, with the same `featureIndex` and `cellX` 100 in place
+of 101, and 3.1c places its picture anew in the picture memory, 4.C.6a.) A feature that takes the place of one with the
+same `featureIndex` on the same cell, with its number or while it is out of sight, cannot be told from it (**[S]**).
 
 | Field | Made | Steps |
 |---|---|---|
 | pose angles (3 x signed 16-bit) | 0 0 0 | 4.C.5: set by each pose of the unit; set in each frame that draws the unit |
 | draw count (the `model` items asked for the unit since it was last 0; only whether it is 0 is read) | 0 | 4.C.5: 0 by a pose with `dropped`; 4.C.6: 0 by a turn, plus 1 for each `model` item |
-| kept picture (exists; full or plain, 4.C.6) | none | 4.C.6; dropped by 4.C.9 |
+| kept picture (exists; full or plain, 4.C.6; where it lies in the picture memory, 4.C.6a) | none | 4.C.6, 4.C.6a; dropped by 4.C.9 |
 | last drawn pose (turn, move, shown, cached, shaded of each piece, and the unit's `buildLeft`) | none | 4.C.6, in each frame that draws the unit |
 
 All of it steps by frame, not by tick: the poses of a frame step the first two rows before the frame's first item, in
 the order the frame gives them (tick, then unit), and the draw steps the rows as above in each frame that draws the unit.
-A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the debug overlay's mode and
+A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the picture memory's stretches
+and position (4.C.6a: one stretch of the whole memory and position 0 at a match start), which stretch holds the shadow
+picture of which unit or feature (4.C.6a: none at a match start), and the debug overlay's mode and
 the light (4.C.9). Nothing here is random.
 
 The unit definition table, the footprints and each model's height, piece tree and COB piece names are built once per match
@@ -181,7 +194,7 @@ All of it is the module's own, in its memory, never in the view.
 - the shake: `running`, `strength`, `counter`, `sumX`, `sumY` (4.D.7), zero at a match start;
 - the three explosion shadow animations (4.D.6.4): 42 pictures made once, from the load stream seeded with `PresentationLoad.crtSeed`, when the match is set up;
 - the map's cell heights (area B's grid, 4.B.9), read for the wakes (4.D.4.8);
-- the visible list of the latest frame with a view (4.A.2.1), which the speech events of the next frame test (4.D.1, step 1),
+- the visible list of the latest frame with a view (4.A.2.1), which the speech events of a later frame test (4.D.1, step 1),
   and that view's unit rows (`id`, `owner`, `unitDefIndex`), where a speech event from before a frame's ticks looks its unit up
   (4.D.1, step 0);
 - nothing for explosions, debris, exploded pieces and projectiles: they are drawn from the view alone.
@@ -237,7 +250,9 @@ Everything here is the `battle` scope: items on the target `screen` whose clip r
   listed in frame 13 of `display-debug-overlay` shows its text first in frame 14, and a `mouse left down` listed in frame 14 of
   `ui-click-select` shows its box first in frame 15). A frame reads at most one mouse event (4.E.6), so
   button events that arrive together take successive frames. When `F` has `steps` 0, or the frame before `F` has a view and `steps` 0
-  (the ticks were stopped), an event listed in `F` is handled before the picture of `F` itself (4.E.6). Stored cases, all in `ui-dialogs`: the `key down` of the Pause key
+  (the ticks were stopped), an event listed in `F` is handled before the picture of `F` itself (4.E.6). Stored cases: in
+  `view-overlays` the `key down` of the Pause key listed in frame 218 (the pause picture, drawn in frames 213 to 217, is gone
+  in frame 218); and in `ui-dialogs` the `key down` of the Pause key
   listed in frame 19 (the pause picture is gone in frame 19); the mouse button events listed in frames 36, 49, 100, 108, 112 and 120,
   whose redraws of a panel or dialog (4.A.2) are in the same frame; the `mouse left up` listed in frame 53, a frame that runs ticks again, which closes
   the options panel (the pause picture is gone in frame 53); and the one listed in frame 124 that confirms the exit (frame 124 is the exit
@@ -246,21 +261,21 @@ Everything here is the `battle` scope: items on the target `screen` whose clip r
 ### 4.A.1 The frames that hold a battle frame
 
 A frame with a view (view mode 1, 2 or 3 of `docs/presentation-recordings.md`) holds a battle frame, with these exceptions and
-facts, observed in the 14 stored lists and in `scopes.txt`:
+facts, observed in the 24 stored lists and in `scopes.txt`:
 
-1. A frame with no view has no battle item. In the 108 stored runs that start in a match, the frames with no view are the loading
-   screens numbered 1 to 3, and the first view is in frame 4 (tick 1 in 106 of them, tick 901 in `load-midgame`, tick 151 in
-   `load-targets`). `frontend-skirmish` and `frontend-endgame` start in the menus and start a match from there (`StartMatch`): of
+1. A frame with no view has no battle item. In the 120 stored runs that start in a match, the frames with no view are the loading
+   screens numbered 1 to 3, and, before any match ends, the first view is in frame 4 (tick 1 in 116 of them, tick 3 in
+   `view-steps`, 901 in `load-midgame`, 151 in `load-targets`, 101 in `load-camera`). `frontend-skirmish` and `frontend-endgame` start in the menus and start a match from there (`StartMatch`): of
    the 574 frames of `frontend-skirmish`, 1 to 275 have no view and 276 to 574 have one (299 frames, ticks 1 to 299); of the 431
    frames of `frontend-endgame`, whose match the console line `+iwin` ends at tick 30, 1 to 275 have no view, 276 to 305 have one
    (30 frames, ticks 1 to 30) and 306 to 431 have none. The frame whose ticks end a match (`matchEvent`
    `PRESENTATION_MATCH_ENDED`) holds a view and a whole battle frame like any other (`frontend-endgame` frame 305: `scopes.txt`
-   counts 106 `battle` items), and the frames after it, in the menus, have no view and no battle item. In the 110 recordings
+   counts 106 `battle` items), and the frames after it, in the menus, have no view and no battle item. In the 122 recordings
    `scopes.txt` counts battle items in every frame with a view but `ui-dialogs` frame 124 (item 3), and in no frame without one.
 2. Every frame with a view draws the whole battle frame again, whether or not ticks ran: a frame with `steps` 0 holds the same
    stages as one with `steps` 1. What differs is only what steps by tick (D's particles, E's camera, GAF animations of the
    pictures) and what depends on the input alone. Nothing steps in a frame of 0 steps. The pause, the options panel and the exit
-   menu stop the ticks: the 60 frames of `ui-dialogs` with a view and `steps` 0 are 15 to 19 (the pause), 30 to 52 (the options
+   menu stop the ticks (`view-overlays` has a pause too, frames 214 to 218): the 60 frames of `ui-dialogs` with a view and `steps` 0 are 15 to 19 (the pause), 30 to 52 (the options
    panel) and 93 to 124 (the exit menu), and 59 of them have a battle frame (124 is the exit frame of item 3).
 3. The one frame with a view that holds no battle frame is the frame in which the exit menu's Yes is clicked and the
    interface leaves the match (#1289): it holds `Clear` of the whole `screen` and the dialog's own items, and no `Terrain`
@@ -305,7 +320,7 @@ the section named.
 | 17 | the fog of war | VR | B | B |
 | 18 | the drag box, or the placement box | VR | 4.A.5 | A |
 | 19 | the score panel (game type 2 or 3), `Clip(0, 0, 640, 480)` first and `Clip(128, 32, 640, 448)` after | | interface | #1288 |
-| 20 | the status panel (Space held) | VR | 4.A.8 | A |
+| 20 | the status panel (Space held, and while it slides away) | VR | 4.A.8 | A |
 | 21 | the network statistics | VR | 4.A.8 | A |
 | 22 | the message log | VR | 4.A.7 | A |
 | 23 | the debug text, when debug mode is on | VR | 4.A.9 | A |
@@ -317,21 +332,22 @@ Stages 4 and 19 (and the sound and interface calls of #1288 and #1290) are not b
 frame's list and the layers of the scope's digest are the whole frame's (`docs/presentation-recordings.md`, "The rule"): the
 module keeps stage 4 between stage 3 and stage 5 and stage 19 between stage 18 and stage 20, as the table has it.
 
-A frame that handles an input event of #1288 or #1289 before its battle frame may make items of that event first: in 18 frames of 5 of the
+A frame that handles an input event of #1288 or #1289 before its battle frame may make items of that event first: in 24 frames of 6 of the
 lists (`ui-click-select` 26 and 37, `ui-dialogs` 36, 49, 53, 100, 108, 112 and 120, `ui-scroll-groups` 36, 285, 295, 305, 315 and 325,
-`display-chat-dither` 30, `ui-share-chat` 51 and 52) one or two `blit` items on the target `screen` come before the `terrain` item (and
+`display-chat-dither` 30, `ui-share-chat` 51 and 52, `view-overlays` 33, 47, 55, 134, 201 and 227) one or two `blit` items on the target `screen` come before the `terrain` item (and
 before the `Clip` of stage 0): each copies a saved picture (`SAVE UNDER`, `SAVE UNDER#2`, ...) back onto `screen` where a panel or dialog
-has just closed or changed, or (`ui-dialogs` 36) the picture `BKUPSURFACE`. Their areas are `0 128 128 480` (`ui-click-select`, `ui-scroll-groups`, `ui-dialogs` 53, `ui-share-chat` 52),
-`0 126 128 480` (`ui-dialogs` 36, 49), `0 0 300 480` (`ui-dialogs` 36, last of its items), `128 447 640 480` (`display-chat-dither` 30),
+has just closed or changed, or (`ui-dialogs` 36) the picture `BKUPSURFACE`. Their areas are `0 128 128 480` (`ui-click-select`, `ui-scroll-groups`, `ui-dialogs` 53, `ui-share-chat` 52, `view-overlays` 134, 201 and 227),
+`0 126 128 480` (`ui-dialogs` 36, 49), `0 0 300 480` (`ui-dialogs` 36, last of its items), `128 447 640 480` (`display-chat-dither` 30, `view-overlays` 33, 47 and 55),
 `309 162 459 317` (`ui-dialogs` 100, 108, 120), `184 190 584 290` (`ui-dialogs` 112) and `324 51 557 447` (`ui-share-chat` 51). Their owner is the
 panels and dialogs of #1288 and #1289, and they are **not** items of the `battle` scope even when their area lies inside the view
 (`309 162 459 317`, `184 190 584 290` and `324 51 557 447` do): they are made before the frame's `Clip` of stage 0, so the clip of `screen`
 is not `VR` and the scope rule of `docs/presentation-recordings.md` puts them in the `interface` scope. Checked on every frame with a view of
-the 14 lists (8198 frames): the count of `battle` items of a frame (`bc` of `scopes.txt`) is exactly the number of its items on `screen` with an area
-inside `128 32 640 448` that are not `blit`. The module makes these items in the order above (they are the first of the frame's list) when its
-interface part (#1288, #1289) asks for them; none is judged in `battle`. In the 8240 frames of the 14 lists the items of stages 1, 2, 4, the group 6 to 13, 14, 17, 18, 22, 23, 24 and 25 (told apart by their kind
+the 24 lists (10541 frames): the count of `battle` items of a frame (`bc` of `scopes.txt`) is exactly the number of its items on `screen` with an area
+inside `128 32 640 448` that are not `blit`, but in `view-overlays` frames 474 to 485, where the score panel (stage 19, `interface` scope) has 19
+to 30 items inside the view that `bc` does not count either. The module makes these items in the order above (they are the first of the frame's list) when its
+interface part (#1288, #1289) asks for them; none is judged in `battle`. In the 8240 frames of the 14 lists of `reference-traces-v80` the items of stages 1, 2, 4, the group 6 to 13, 14, 17, 18, 22, 23, 24 and 25 (told apart by their kind
 or picture) come in the table's order; in
-the 8197 frames with a battle frame the units' `model` items come in the order of stages 9 and 12 (the ground units by unit
+their 8197 frames with a battle frame the units' `model` items come in the order of stages 9 and 12 (the ground units by unit
 row inside the feature window, then the others by unit row).
 
 What each other area's stage must know:
@@ -363,10 +379,33 @@ id), that pass this test (a unit with `unitDefIndex` 0 is not in the table; ever
 - `left = x1 + 128` and `right = x2 + 128`; `top` is `z1 + 32` less half of `y2` (`y2 >> 1`), and `bottom` is `z2 + 32` less half of `y1`.
 - The unit is in the list when `left <= 639`, `right >= 128`, `top <= 447` and `bottom >= 32`.
 
-The **unit rows**: 58 rows of at most 44 units each. For each unit of the
-visible list in order, `row = (uz - scrollY) / 16 + 16` (C division, toward zero; `uz` the unit's `whole(z)`). When
-`0 <= row < 58` the unit is added to row `row`. Units of one row keep the list order. (A row holding more than 44 units is
-not specified, Unrecorded A-U3.)
+The **unit rows**: 58 rows of 44 **slots** each, one array of `58 * 44` slots, slot `row * 44 + k` being the `k`-th of
+row `row`, and a count for each row, all counts 0 at the start of the frame. For each unit of the visible list in order,
+`row = (uz - scrollY) / 16 + 16` (C division, toward zero; `uz` the unit's `whole(z)`). When `0 <= row < 58`, with `n` the
+units already counted in that row, the unit is written to slot `row * 44 + n` and the row's count becomes `n + 1`. Nothing
+holds `n` below 44, and a slot holds what was written to it last. When every unit is in, **the entries of row `R`** are what
+the slots `R * 44` to `R * 44 + count(R) - 1` then hold, in slot order; stages 9 and 12 walk these entries. For rows of at
+most 44 units they are the row's units in list order. When `count(R) > 44`:
+
+- for `R` below 57, the entry `44 + k` of row `R` (`k` from 0) is read from slot `k` of row `R + 1` (row 57 has no row
+  after it: below);
+- when `count(R + 1) > k`, that slot was written both by the unit counted `44 + k` in row `R` and by the unit counted `k` in
+  row `R + 1`, and holds the one that comes **later in the visible list**; the other is in no entry and is not drawn;
+- the unit the slot then holds is an entry of both rows: it is drawn twice, each time in full (its selection box, its
+  `model`, its `cargo` items, with 4.C.6 followed in turn, so that the second drawing sees what the first kept);
+- when `count(R + 1) <= k`, the slot holds the unit of row `R`, which is drawn once, as an entry of row `R`.
+
+An entry is tested for its own `ground` in each stage, and is drawn at its own position; only the order of the items, and
+which units have one, follow the entries. The visible list itself, which stage 15 walks, is not changed.
+
+Checked: the unit keys of the `model` and `cargo` items of every frame with a view of `view-fleet` (339) and `view-fog-edges`
+(514) are those of these entries, in order, with cargo as 4.C.7 gives it. Rows of more than 44 are in `view-fleet` frames 268
+to 342 (row 36, 45 to 57 units; in 63 of those frames row 37 has units of its own, which lose their slots: 176 slots in all,
+each to a unit of row 36 later in the list, which then has two `model` items, the letters `n` then `k` in 136 cases and `k`
+twice in 40) and `view-fog-edges` frames 480 to 517 (row 34, 46 units, row 35 empty). No stored list holds a shared slot that
+the unit of row `R + 1` wins, a unit drawn twice with a cargo or a selection box, two rows over 44 in one frame, a row of
+more than 57 units, or a row 57 over 44. In that last case 3.1c writes past the end of the memory of its array, and what it
+then draws is not specified (Unrecorded A-U3).
 
 #### 4.A.2.2 The feature window and the rows of stage 9
 
@@ -385,17 +424,19 @@ With `vx = scrollX / 16`, `vy = scrollY / 16` (truncating), and `MW`, `MH` = `Pl
 
 Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 640, 448)`.
 
-- `map` is the match's map name, as the scenario's `map` key spells it (`The Pass`, `Hundred Isles`, ...; the log writes `%20` for
-  a space): `PresentationLoad.map` (the bytes up to the first 0) when the run began in a match, and for a match the module started
-  with `StartMatch`, the `map` of that call's `PresentationMatch`. It is the same for every frame of the match
-  (`PresentationLoad.map` is empty for a run that starts at the menus; a loaded saved game's is the saved game's map).
-  The name for a campaign match started with `StartMatch` (the game type with a campaign: `PresentationMatch.map` is then the mission's
-  name in the campaign) is Unrecorded A-U4.
+- `map` is the match's map name, as the scenario's `map` key spells it (`The Pass`, `Hundred Isles`, ...; in a run that
+  starts from a saved game, the saved game's map as the save holds it), passed spelled (section 2: `The%20Pass`):
+  `PresentationLoad.map` (the bytes up to the first 0) when the run began in a match, a run that starts from a saved game
+  (`PresentationLoad.fromSave` 1) included, and for a match the module started with `StartMatch`, the `map` of that call's
+  `PresentationMatch`. It is the same for every frame of the match (`PresentationLoad.map` is empty for a run that starts at
+  the menus).
+  The name for a campaign match started with `StartMatch` (the game type with a campaign: `PresentationMatch.map` is then the
+  mission's name in the campaign) is Unrecorded A-U4.
 - `scrollX`, `scrollY` are E's camera of this frame (`terrain screen 128 32 640 448 The%20Pass 304 32` in every frame of
   `ui-scroll-groups` that has not scrolled).
 - The rectangle is always the view rectangle: `x0 = 128`, `y0 = 32`, `x1 = 128 + 512`, `y1 = 32 + 416` (the display is always
   640 by 480 in the recordings).
-- There is exactly one `Terrain` item in each battle frame (checked in all 14 lists: 900, 250, 27, 30, 20, 900, 1450, 3610,
+- There is exactly one `Terrain` item in each battle frame (checked in all 24 lists, 10540 items; in the 14 of `reference-traces-v80`: 900, 250, 27, 30, 20, 900, 1450, 3610,
   70, 40, 70, 120, 655 and 55 items for as many frames with a view, and none in the exit frame of 4.A.1).
 
 ### 4.A.4 The map debug overlay and the cursor cross
@@ -409,8 +450,8 @@ Both need debug mode and are the module's own state, set from input (the keys ar
   last word of the third debug text (4.A.9), `ON` or `OFF`; no stored run types `i` (Unrecorded A-U17).
 - **Map overlay mode** (the map overlay mode, 0 to 4): the character `m` adds 1 to it, 4 wrapping to 0, while debug mode is on.
 - The 3.1c game enables F11 only after the cheat code (a console line, `docs/commands.md`, section 3) or the setup
-  key `debug_keys 1`; no field of the recording says so (Unrecorded A-U5). Both stored scenarios that press F11 enable
-  it (`display-debug-overlay` by the cheat code, `ui-debug-keys` by `debug_keys 1`), so the module treats the debug keys as
+  key `debug_keys 1`; no field of the recording says so (Unrecorded A-U5). The stored scenarios that press F11 enable
+  it (`display-debug-overlay` and `view-overlays` by the cheat code, `ui-debug-keys` by `debug_keys 1`), so the module treats the debug keys as
   always enabled.
 - Other characters typed in debug mode belong to #1288: it has debug keys that send commands to the game, among them `=` (61)
   and `]` (93), which `ui-debug-keys` types (listed in frames 48 and 54); and while debug mode is on the characters `+`, `-`, `=`
@@ -430,18 +471,28 @@ and `p3` for `(x, y + 1)`, and `sea` = `PlayerView.seaLevel`, mode 2 makes:
    not `0xffff` makes `Polygon((o - 56) & 255, p0 p1 p2 p3)`. `cells` holds no feature number: the module makes `o` from
    `features`, the footprints of the feature definitions and the map file, as the first of these that applies: the
    `featureIndex` of a row of `features` at its anchor cell (`cellX`, `cellZ`); `0xfffc` at a cell whose feature in the map
-   file's attribute table is `0xfffc` (4.B.9, version 0x2000); `0xfffd` at a **border cell**; `0xfffe` at another cell of the
+   file's attribute table is `0xfffc` (4.B.9, version 0x2000); `0xfffd` at a **border cell** at which no row of
+   `features` has been anchored in an earlier frame of the match **[S]**; `0xfffe` at another cell of the
    footprint of a row of `features`; else `0xffff`. The border cells are: every cell of the columns `MW - 2` and `MW - 1`; in
    each column `x` the cells `y = 0, 1, ...` for as long as `16 y - (h(x, y) >> 1) < 0`; in each column, for
    `y = MH - 1, MH - 2, ...` for as long as `16 y - (h(x, y) >> 1) > 16 MH - 128`, the cell `(x, y - 1)`; and, when the key
    `lavaworld` of the mission file's `GlobalHeader` is not 0, every cell for which the least of the heights of `(x, y)`,
    `(x + 1, y)`, `(x, y + 1)` and `(x + 1, y + 1)` is at most `sea`. (No stored overlay frame holds a void cell or a border
    cell, Unrecorded A-U6.)
-3. A cell whose second unit field is not 0 makes two more `Line`s of colour `(that field) & 255` (p0 to p2, then p1 to p3); the view holds
-   no such field (Unrecorded A-U6). Then, when `c` has `VIEW_CELL_FLAG`, four `Line`s of colour 255, with `mid(a, b) = ((a.x + b.x) / 2, (a.y + b.y) / 2)`
+3. A cell with a **second unit** `q` (the unit in the air over it) makes two more `Line`s of colour `q & 255`:
+   `Line(p0, p2)`, then `Line(p1, p3)`. The view has no such field; the module makes `q` from `units`. The units in the air
+   are those with `ViewUnit.ground` 0 and `carrier` 0. Such a unit, of footprint `(fx, fz)` cells (4.C.3), has the origin
+   cell `ax = (x - fx * 0x80000 + 0x80000) >> 20` and `az` the same with `z` and `fz` (`x`, `z` the 16.16 position, `>>`
+   arithmetic); it holds no cell when `ax < 0`, `az < 0`, `ax + fx >= MW` or `az + fz >= MH`, and else the cells
+   `(ax + i, az + j)`, `0 <= i < fx`, `0 <= j < fz`. `q` is the `id` of the unit in the air that holds the cell. When
+   several hold one cell, 3.1c's field has the one of them that took it and has kept it since, which depends on how they came
+   there and is in no view (Gap, A-U6): the module takes the lowest `id`. A unit in the air that is not in `units`
+   (`docs/view.md`, "Units": another player's unit that the viewer does not see) cannot be known (Gap, A-U6). Checked: the
+   eight lines of colour 5 in each of `view-overlays` frames 424 to 433, those of the four cells of the viewer's `armpeep`
+   (`id` 5, footprint 2 by 2) in the air; no cell of those frames is held by two. Then, when `c` has `VIEW_CELL_FLAG`, four `Line`s of colour 255, with `mid(a, b) = ((a.x + b.x) / 2, (a.y + b.y) / 2)`
    (`/` truncating toward zero): `mid(p0, p1) + (0, 2)` to `mid(p1, p2) - (2, 0)`, then `mid(p1, p2) - (2, 0)` to `mid(p2, p3) - (0, 2)`,
-   then `mid(p2, p3) - (0, 2)` to `mid(p3, p0) + (2, 0)`, then `mid(p3, p0) + (2, 0)` to `mid(p0, p1) + (0, 2)`. The 8 frames of the stored
-   overlay hold no flagged cell, so no stored list holds these lines (Unrecorded A-U6).
+   then `mid(p2, p3) - (0, 2)` to `mid(p3, p0) + (2, 0)`, then `mid(p3, p0) + (2, 0)` to `mid(p0, p1) + (0, 2)`. No stored overlay
+   frame holds a flagged cell, so no stored list holds these lines (Unrecorded A-U6).
 
 After each row, if no cell of the row had `p0.y < 480`, the overlay stops (the row is finished first). `Line` items whose box lies
 outside `VR` are dropped by the host. Occupancy, checked on `display-debug-overlay` frames 26 to 33: the commander at `(560, 240)`
@@ -451,16 +502,29 @@ commander holds four cells with unit 251. A feature of footprint `(a, b)` (the f
 on the other cells `(cellX + i, cellZ + j)` for `0 <= i < a`, `0 <= j < b`: the anchor is the footprint's corner of lowest x and z, and the footprint extends towards higher x and z. The anchor `(33, 19)` of feature 0 (colour 200) has the 8 other cells of its 3 by 3 footprint, `(34..35, 19)`, `(33..35, 20)` and `(33..35, 21)` (colour `198`). The 8 frames hold
 every line and polygon of this stage in the order above (the lines of one cell, then its polygon, cell by cell); no other kind of cell is in them.
 
-Modes 1, 3 and 4. The only stored frames of any of them are `display-debug-overlay` 24 and 25 (the first `m`, listed in frame
-23): mode 1 with no selected unit, which makes no item of stages 2 and 3. The rest of these three modes is in no stored list
-(Unrecorded A-U6):
+Modes 1, 3 and 4. The stored frames of any of them are `display-debug-overlay` 24 and 25 (the first `m`, listed in frame
+23: mode 1 with no selected unit, which makes no item of stages 2 and 3) and frames of `view-overlays` (A-U6 says what
+they show):
 
-- Mode 1: when the first selected unit has a movement class, for each cell the two diagonals `p0 p2`,
-  `p1 p3` coloured by what the pathfinder holds for the class there; and, whatever is selected, a pathfinding debug cell can add a
-  `Text` `G` (font `smlfont`, fore a view-stream draw `& 255`) and arrows. The view holds neither: the module makes no item in
-  mode 1.
-- Mode 3: the mode 2 lines of step 1, then `Text("smlfont", UiColour[15], KeyColour, KeyColour, p0.x + 2, p0.y + 2, metal)`,
-  `metal` the cell's metal value in decimal.
+- Mode 1: 3.1c draws two things here that the view does not carry, and **neither is judged**
+  (`docs/presentation-gate.md`): for each cell, when the first selected unit has a movement class, the two diagonals
+  `p0 p2`, `p1 p3`, coloured by what the pathfinder holds for the class there; and, whatever is selected, for a cell the
+  pathfinder holds in its search, a `Text` `G` (font `smlfont`, its colour one draw of the view stream `& 255`) and the
+  lines of an arrow. The view has no pass map and no pathfinder cell: the module makes no item, and no draw, in mode 1.
+- Mode 3: for each cell the two lines of step 1 of mode 2, then
+  `Text("smlfont", UiColour[15], KeyColour, KeyColour, p0.x + 2, p0.y + 2, metal)`, `metal` the cell's metal value in
+  decimal. The view has no metal per cell; the module makes the values when the match loads, and they do not change during
+  it:
+  1. every cell takes the low 8 bits of the integer key `SurfaceMetal` of the match's schema (4.B.2, step 2; the key lies
+     in the schema's record), or 0 when the key is absent or negative;
+  2. then, for each row of `features` of the match's first view, in the table's order (anchor cells, row by row) whose
+     definition (4.B.2) has the integer key `indestructible` with its lowest bit 1, and the integer key `metal` with low 16
+     bits `v` not 0 (each 0 when absent): the cells `(cellX + i, cellZ + j)`, `0 <= i < footprintx`,
+     `0 <= j < footprintz`, that are inside the map take `v & 255`.
+  A loaded saved game brings its own values, which are in no view or load record, and a map file of a version other than
+  0x2000 is Unrecorded (A-U6). Checked: every line and number, in order, of `view-overlays` frames 434 to 443, 832 numbers
+  a frame: 823 `3` (The Pass's schema has `SurfaceMetal` 3) and 9 `223`, the cells `(33..35, 19..21)` of the `RockMetal3`
+  anchored at `(33, 19)` (`indestructible` 1, `metal` 223, footprint 3 by 3).
 - Mode 4: `Line(p0, p1, UiColour[0])`, `Line(p0, p3, UiColour[0])`, and when the viewer's explored count of the sight grid cell `(y / 2) * gridWidth + x / 2`
   is not 0 (`sight` says `VIEW_SIGHT_IN_SIGHT`; a hidden cell may have a count the view does not give): `Fill(p0.x - 5, p0.y - 5, p0.x + 6, p0.y + 6, UiColour[15])`.
 - The console command `contour` (typed in the chat dialog, #1288, #1289) with a spacing other than 0 adds contour lines to
@@ -484,12 +548,13 @@ the module has that part it cannot make the items of this section. What the data
 
 - **Selection boxes.** The UI logs (`reference/ui/<scenario>.txt`, `docs/ui-log.md`) hold the selection in their `select`
   records. With the units of the last `select` record whose tick is at or before the frame's tick, the rules below give the 573
-  boxes of the 14 lists (in 546 frames of 7 of them) and no other, except in frames 305, 325 and 655 of `ui-scroll-groups`: there a
+  boxes of the 14 lists of `reference-traces-v80` (in 546 frames of 7 of them) and no other, except in frames 305, 325 and 655 of `ui-scroll-groups`: there a
   selection made by a key already shows, and the record of it is stamped with the tick after the frame's.
-- **The drag box.** The 14 lists hold 10 drag boxes, each a single pixel in the frame after a left mouse down in the view
+- **The drag box.** The 24 lists hold 14 drag boxes that are a single pixel, each in the frame after a left mouse down in the view
   (`ui-antinuke-range` 3611, `ui-build-menu` 15, `ui-click-select` 15, 25 and 36, `ui-debug-keys` 10, `ui-dialogs` 10,
-  `ui-scroll-groups` 15 and 35, `ui-share-chat` 15), with the mouse position of the down as both corners. They check the outline's
-  colour and area, not the end point's motion, the swap of the corners or the inner outline (Unrecorded A-U8).
+  `ui-scroll-groups` 15 and 35, `ui-share-chat` 15, `view-follow-structure` 15, `view-overlays` 15, 117 and 226), with the mouse position of the down as both corners. They check the outline's
+   colour and area; `view-overlays` frames 118 to 133 also check the moving end point and the inner outline (the swap of the
+   corners: Unrecorded A-U8).
 
 **The selection box of a unit** (stages 9 and 12), made for each unit that the selection (#1288) holds, and only when the
 view option "selection boxes" is on (it is on by default; no scenario turns it off; the option panel of #1289 changes it).
@@ -499,7 +564,8 @@ The four corners are made from the unit's model:
    `objectname`, the unit's name when the key is absent), at file offset 0; a piece is the 13 little-endian 32-bit words
    `version, vertexCount, primitiveCount, selectionPrimitive, xFromParent, yFromParent, zFromParent, name offset, 0,
    vertexOffset, primitiveOffset, siblingOffset, childOffset`, and its vertices are `vertexCount` triples of 32-bit 16.16 numbers
-   at `vertexOffset`. **The game negates every z: use `-z` for the root's `zFromParent` and for each vertex z** (A-Q1).
+   at `vertexOffset`. **The game negates every x and every z: use `-x` and `-z` for the root's `xFromParent` and `zFromParent`
+   and for each vertex** (A-Q1).
 2. `lo` and `hi` start at (0, 0, 0). When `vertexCount > 2`, each vertex `v` (with `v + root offset` per axis) raises `hi` and
    lowers `lo` per axis. Only the root piece counts, not its children or siblings.
 3. The corners, in order: `(lo.x, lo.y, lo.z)`, `(hi.x, lo.y, lo.z)`, `(hi.x, lo.y, hi.z)`, `(lo.x, lo.y, hi.z)`.
@@ -509,7 +575,7 @@ The four corners are made from the unit's model:
    integer arithmetic).
 5. Four `Line` items, in order, colour `UiColour[10]` (233): point 0 to 1, 1 to 2, 2 to 3, 3 to 0.
 
-Checked on 573 boxes in 7 lists, every one of a unit whose `bank` is 0 (Unrecorded A-U7: no stored list shows the box of a unit with another `bank`).
+Checked on 573 boxes in 7 lists of `reference-traces-v80`, every one of a unit whose `bank` is 0; the 25 boxes of a banked aircraft in `view-overlays` frames 202 to 226 agree too.
 
 **The drag box** (stage 18) is made when the interface (#1288) is dragging a selection box in a frame with "draw the
 objects". Its corners are the screen positions of the box's start and end world points,
@@ -517,8 +583,8 @@ with the box's start point `(bx, bz, bh)` and end point (whole pixels, not 16.16
 `sx <= ex` and `sy <= ey`. It makes `Outline(sx, sy, ex, ey, UiColour[15])` and then the inner outline
 `Outline(sx + 1, sy + 1, ex - 1, ey - 1, UiColour[0])`, left out when its area is empty (a box of 1 or 2 pixels in a
 direction; the host drops it). The box is a single pixel `Outline(x, y, x, y, 255)` in the frame after the mouse goes down
-(the stored scenarios click without moving): `outline screen 424 300 425 301 424 300 424 300 255` where the mouse went down at
-424 300. For a mouse inside the view the corner is the mouse position itself in the stored samples (the world point under the mouse is
+(the other drag boxes of the lists are clicks without moving; `view-overlays` drags, frames 118 to 133):
+`outline screen 424 300 425 301 424 300 424 300 255` where the mouse went down at 424 300. For a mouse inside the view the corner is the mouse position itself in the stored samples (the world point under the mouse is
 found by #1288's projection back to the ground, a function of `G`); outside the view it is the clamped point.
 
 **The placement box** (stage 18) is the same stage when the interface's order mode is "build placement" (#1288: the interface is placing a build site)
@@ -528,7 +594,7 @@ world position in 16.16 (4.E.8, #1288) and `(fx, fz)` the footprint of the unit 
 `boxEnd = boxStart + 16 (fx, fz)`, both at height `r` (the build site's height when the site is buildable, else the footprint's terrain height, a byte), the colour index is `UiColour[10]`
 (233) when the site is buildable (#1288) and `UiColour[4]` (213) when it is not, and the module makes
 `Outline` of the box in that colour and `Outline` of the box shrunk by one on each side in the *same* colour (not 0). The
-corners are whole-pixel points converted as for the drag box (`boxStart` and `boxEnd` above, at height `r`). The colours are those of a placement even when the interface is also dragging. Not in any stored list (Unrecorded A-U8); `ui-build-place` has a recording but no list.
+corners are whole-pixel points converted as for the drag box (`boxStart` and `boxEnd` above, at height `r`). The colours are those of a placement even when the interface is also dragging. Checked on `view-overlays` frames 66 to 107, in both colours.
 
 ### 4.A.6 The order overlays (markers)
 
@@ -547,14 +613,18 @@ no trail. This is why a selected unit that is not the followed one shows `cursor
 
 For each order of the unit in order (`kind` indexes the order table below; `base` starts as the unit's position), with `m` = the table's mask of that kind and `anim` its marker animation:
 
-The items of an order, in order, each item list starting from `base` (the previous order's place; the unit's position for the first order):
+The items of an order, in order, each item list starting from `base` (the place the orders before it left, step 6; the unit's
+position for the first order):
 
 1. `m & mask & 1`: the footprint (4.A.6.1).
 2. `m & mask & 2`: the marker at the order's place (4.A.6.2), then the trail from `base` to that place when `trail` is 1.
 3. `m & mask & 4`: the order range ring (4.A.6.3). (No kind has bit 4 in the table.)
 4. `m & mask & 8`: the marker at the order's place only (4.A.6.2, without the trail).
 5. `m & mask & 0x10`: unit range rings (4.A.6.4), at most once for the unit.
-6. `base` becomes the order's place (the target's position or the order's own).
+6. When step 2, 3 or 4 ran, `base` becomes the order's place (the target's position or the order's own); when of steps 1 to 4
+   only step 1 ran, with a `buildDefIndex` not 0, the order's own position. When none of them ran, or only step 1 with a
+   `buildDefIndex` of 0, `base` stays as it was, so a later trail starts from the last place before the order **[S]** (no
+   stored trail follows such an order in its unit's orders, Unrecorded A-U22).
 
 The order table (kinds with a mask other than 0; the kind number is the order's index in the table of the 68 order types sorted by
 their name without regard to case; `ViewOrder.kind` and `ViewUnit.orderKind` are that number):
@@ -592,7 +662,7 @@ Every other kind (including kind 0, 12, 19, 38 and the others) has mask 0 and dr
 GAF entry: 40-byte header, then one 8-byte `(frame offset, value)` record per frame). `cursormove` has 8 frames of duration 8,
 `pathicon` 1 frame of duration 3.
 
-#### 4.A.6.1 Build footprint (kinds 25 and 54, unchecked)
+#### 4.A.6.1 Build footprint (kinds 25 and 54; `view-overlays` checks kind 25 in the selected colours)
 
 For order `o` with `buildDefIndex` `b` (the unit definition that is built) and `lo`, `hi` = the order's position plus the
 definition's model low and high corners (the definition's `modelMinX` and the other corners as 16.16 sums, component by component):
@@ -610,9 +680,23 @@ target's id plus one), the target's position when the target is in `PlayerView.u
 whole parts of that position's `x` and `z`. When the target is not in `PlayerView.units` and the order has a last seen place, the
 place is `x` and `z` of it (each shifted left by 16) and the target's `y`, which the view does not hold for a unit outside `PlayerView.units`;
 when it has none, the place is the target's position, which the view does not hold either (Unrecorded A-U9). The last seen place
-belongs to the order, is set only here (so only in a frame whose overlay draws that order) and is never cleared. When `anim` is 0 nothing is drawn and `pos` is that place. Else, with `nn = (tick / (2 * duration)) % nframes`
+belongs to the order, is set only here (so only in a frame whose overlay draws that order) and is never cleared. When `anim` is 0 nothing is drawn and `pos` is that place. Else, with the "show ranges" option on and `anim` 1 or 2, the *weapon
+circles* below come first. Then, with `nn = (tick / (2 * duration)) % nframes`
 of the animation `anim` names, `SpriteBlend("anims/cursors.gaf:<entry>:<nn>", SX(place.x), SY(place.y, place.z))` and
-`pos` is the place. (`tick` is `PlayerView.tick`.) (The weapon range circles of the "show ranges" option are Unrecorded A-U10.)
+`pos` is the place. (`tick` is `PlayerView.tick`.)
+
+*Weapon circles.* Circles (4.A.6.4) centred on the place, all in the **weapon colour**, `UiColour[4]` (213) when `tick` is odd
+and `UiColour[12]` (211) when it is even. For each weapon slot `i` = 0, 1, 2 of the unit whose order this is, when bit 0x2 of
+`unitsMore.weapons[i].flags` is set, with `w` the slot's weapon (4.A.6.4):
+
+1. when `w`'s `areaofeffect` is not 0: a circle of that radius, label `weapon <i> - area of effect` (`<i>` is 0, 1 or 2), label
+   number 0;
+2. when `w`'s `coverage` is not 0: a circle of that radius, label `weapon <i> - coverage`, label number 1.
+
+Then, when the unit definition's `attackrunlength` (as an unsigned 16-bit number) is not 0: a circle of that radius, label
+`attack length`, label number 2. Checked: `view-overlays` frames 143 to 156 hold the area of effect circle of slot 0 of a
+Peewee under a `Suppress` order (kind 46, `anim` 1), radius 8, 7 lines, and its label; no stored list holds a `coverage` or
+`attack length` circle, a circle of slot 1 or 2, a circle for `anim` 2, or one around a target unit (Unrecorded A-U10).
 
 *Trail* (mask bit 2 only, after the marker, and only when `trail` is 1). `start` = `base`, `end` = `pos` (the place), `d = end - start` per axis,
 `t = max(tick - ViewOrder.created, 0)`, `dist = trunc(sqrt(dx^2 + dy^2 + dz^2))` (doubles), nothing when `dist < 65536`.
@@ -621,9 +705,10 @@ the `max(duration, 1)` rule never applies). While `p < dist`: `f = (p << 16) / d
 `o = (d * f) >> 16` per axis (64-bit product, arithmetic shift), `q = start + o`, `Sprite("anims/cursors.gaf:pathicon:<idx>", SX(q.x), SY(q.y, q.z))`,
 `idx = (idx + 1) % nframes`, `p = p + 0x300000`.
 
-Checked: the only order overlay items of the 14 lists are the 5 `cursormove` markers and 15 `pathicon` sprites of
-`ui-scroll-groups` frames 46 to 49 (the orders of unit 1, kind 26), and the marker and trail rules give all of them. The markers
-and trails of the other kinds are in no stored list (Unrecorded A-U16).
+Checked: the only order overlay items of the 14 lists of `reference-traces-v80` are the 5 `cursormove` markers and 15 `pathicon` sprites of
+`ui-scroll-groups` frames 46 to 49 (the orders of unit 1, kind 26), and the marker and trail rules give all of them. `view-overlays`
+adds the trail of kind 25 and the marker of kind 46; the markers and trails of the other kinds are in no stored list
+(Unrecorded A-U16).
 
 #### 4.A.6.3 Order range ring (mask bit 4, unchecked; no kind has it)
 
@@ -631,19 +716,74 @@ With `p` the target's position or the order's and `height` the target's `modelSi
 `UiColour[12]` around `(SX(p.x), SY(p.y, p.z))`, radius `height` in x and `trunc(height * 0.89)` in y, angles 0x1000 to 0x10000 in
 steps of 0x1000, points `(ScaleCos(a, height) + xc, ScaleSin(a, ry) + yc)`, the first line from `(xc + height, yc)`.
 
-#### 4.A.6.4 Unit range rings (mask bit 0x10, unchecked in effect)
+#### 4.A.6.4 Unit range rings (mask bit 0x10) and the "show ranges" circles
 
-Once for the unit, with the "show ranges" option off (default): when the unit's `mincloakdistance` is not 0 and its cloak bit
-(`activateFlags & 4`) is set, a circle of that radius, colour `UiColour[15]`; when the definition has flag `0x10000000` of `flags1`
-(the self-destructing units) and an `explodeas` weapon: a circle of colour `UiColour[12]` and radius
-`max(8, ((tick % 60) * (r >> 1) * 2) / 60)` capped at `r >> 1` (`r` the weapon's `areaOfEffect`), then a circle of the
-definition's `range` (or `kamikazedistance` when the unit can move) in `UiColour[12]`. A circle is `n + 1` `Line`s, `n =
-trunc(radius * 2 pi * 0.125)`, the angle step `0x10000 / n` (integer division), segment `k` from the point at angle `k * step` to the
-point at angle `(k + 1) * step`; a point at angle `a` is `x = pos.x + ScaleSin(a, radius << 16)`, `z = pos.z + ScaleCos(a, radius << 16)`,
-height `max(whole(pos.y), G(x, z))`, and the line's ends are `(whole(x) - scrollX + 128, whole(z) - (height >> 1) - scrollY + 32)`.
-No stored selection
-reaches it (the commander and the Peewee have neither flag). With the option on: 9 named circles, labelled `Text` in font
-`console`... all Unrecorded A-U10.
+At most once for a unit in a frame, at its first order whose `m & mask & 0x10` is not 0. The circles are centred on the **unit's**
+position (`ViewUnit.x y z`), not on the order's place. The "show ranges" option (State, 3.A; off at the start of a run, toggled
+by each console command `ShowRanges`) picks the set.
+
+**A circle** of radius `radius`, a whole number of world pixels: nothing at all when `radius` is 0. Else `n =
+trunc(radius * 2 pi * 0.125)` (a double, truncated), `step = 0x10000 / n` (integer division), and `n + 1` `Line`s in the
+circle's colour, segment `k` = 0 to `n` from the point at angle `k * step` to the point at angle `(k + 1) * step`. The point
+at angle `a` has `x = pos.x + ScaleSin(a, radius << 16)`, `z = pos.z + ScaleCos(a, radius << 16)` (5.A, 16.16, `pos` the
+centre), the height `h = max(whole(pos.y), G(whole(x), whole(z)))` (5.A), and is at `(whole(x) - scrollX + 128,
+whole(z) - (h >> 1) - scrollY + 32)`. A circle with a **label** is followed, after its lines, by one `Text`:
+`Text(side font, UiColour[15], KeyColour, KeyColour, lx, ly + 4, label)`, the side font that of 4.A.8's group digit, where
+`(lx, ly)` is the second end of segment `3 j`, `j` the circle's **label number**; when `3 j > n` (or that point is `0 0`),
+the second end of the last segment **[S]**. The module makes every line and every label; the host leaves out a `line` whose
+box is outside the view and a `text` whose box is not wholly inside it (`specs/host-display.md`).
+
+**With the option off** (the default): when the unit's `mincloakdistance` (below) is not 0 and its cloak bit
+(`activateFlags & 4`) is set, a circle of that radius in `UiColour[15]`. Then, when the definition's `kamikaze` key has its
+lowest bit set: with `r` = the `areaofeffect` of the record the definition's `explodeas` names (below), as unsigned 16-bit,
+halved (`>> 1`), a circle in `UiColour[12]` of radius `min(r, max(8, ((tick % 60) * r * 2) / 60))`; then a circle in
+`UiColour[12]` of radius `kamikazedistance` when `ViewUnit.immobile` is 0, else `sightdistance`. None of these has a label.
+No stored selection reaches this set (Unrecorded A-U10).
+
+**With the option on**, first up to nine circles in `UiColour[14]` (194), in this order, each made only when its value is
+not 0:
+
+| Radius: the unit definition's key | Read as | Label |
+|--|--|--|
+| `mincloakdistance`; when that is 0 and `cloakcost` is above 0, 80 | signed 16-bit | `mincloak` |
+| `sightdistance` | signed 16-bit | `sight` |
+| `radardistance` | signed 16-bit | `radar` |
+| `sonardistance` | signed 16-bit | `sonar` |
+| `radardistancejam` | signed 16-bit | `radarjam` |
+| `sonardistancejam` | signed 16-bit | `sonarjam` |
+| `builddistance` | unsigned 16-bit | `build distance` |
+| `maneuverleashlength` | unsigned 16-bit | `maneuver` |
+| `kamikazedistance` | unsigned 16-bit | `kamikazedistance` |
+
+(each key an integer of the FBI's `UNITINFO`, `cloakcost` too; absent is 0). The label number of a circle of this table is
+the count of the circles of the table made before it for this unit, so `mincloak` is 0 and, for a unit with no
+`mincloakdistance`, `sight` is 0.
+
+Then up to three circles in the **weapon colour** (4.A.6.2: by the parity of `tick`). In this table and below, a label or
+key written in double quotes is that text without the quotes:
+
+| Circle | Made when | Radius | Label number |
+|--|--|--|--|
+| `"weapon1 range"` | bit 0x2 of `unitsMore.weapons[0].flags` is set | slot 0's `range` | 0 |
+| `"weapon2 range"` | bit 0x2 of `unitsMore.weapons[1].flags` is set | slot 1's `range` | 1 |
+| `"weapon3 range"` | bit 0x2 of `unitsMore.weapons[0].flags` is set (slot 0's, not slot 2's) | slot 2's `range` | 2 |
+
+each only when that radius is not 0. **A slot's weapon** is the record of `weapons/*.tdf` whose section name the unit
+definition's key `"weapon1"`, `"weapon2"` or `"weapon3"` gives (names compared without regard to case); when the key is absent or
+names no record, the record whose `ID` is 0 (stock: `[NOWEAPON]` of `weapons/weapons.tdf`, `range` 16). `explodeas` names
+its record the same way. `range` is an integer key, 32767 when absent; `areaofeffect` and `coverage` are integers, 0 when
+absent. So a unit with a first weapon and no third, such as a Peewee, draws a `"weapon3 range"` circle of radius 16.
+
+Checked: every `line` item, every `text` item of these circles and every marker and trail sprite of stage 14 in `view-overlays`
+frames 81 to 106 (the commander drawn with all overlays) and 143 to 156 (three selected Peewees; the commander has none) is
+what 4.A.6 gives, in order, and no other: 16856 circle lines, colour 194 and, by the tick's parity, 211 or 213, and 100
+labels: 26 `mincloak` and 26 `build distance` (frames 81 to 106), 6 `"weapon1 range"` (frames 96 to 101), 14 `weapon 0 - area
+of effect` (143 to 156) and 28 `"weapon3 range"` (twice a frame, 143 to 156). The labels `sight`, `radar`, `sonar` and
+`maneuver` fall outside the view in all those frames, so no stored list checks their places; the `radar`, `sonar` and
+`maneuver` circles lie wholly outside the view in them, so no line of theirs is stored either (part of the `sight` circles'
+lines is). Unrecorded A-U10: the set of the option off; the circles `radarjam`, `sonarjam`, `kamikazedistance` and
+`"weapon2 range"`; the `mincloak` radius of 80; a weapon key that names no record; a label placed at the last segment; a
+circle of radius 1 (`n` 0, for which 3.1c divides by zero; no stock value).
 
 ### 4.A.7 The message log
 
@@ -661,7 +801,7 @@ The test of (1) compares with `textLines`, not with 30, so it can be true only w
 for every number of messages (with `textLines` 10 and no expiry, messages 1 to 70; the table gives `head`, `tail` and `count` after the message). The stored lists agree, in the lines they show (at most nine, so none shows `head`, `tail` or `count`), with
 the rows for 1 to 10 messages (`combat-deaths` adds its 10 messages at frames 704, 734, 764, 794, 804, 824, 834, 854, 864 and 894, and
 frame 894 shows nine lines, the first message gone: the row for 10; `commander-death` adds 7, at frames 34, 64, 94, 124, 154, 184 and 185);
-the rows for 11 to 70 follow from the rules and are in no stored display list (Unrecorded A-U14):
+the rows for 11 to 70 follow from the rules and are in no stored display list (the logs of the `view-*` lists show at most six different lines) (Unrecorded A-U14):
 
 | messages added | `head` | `tail` | `count` |
 |--|--|--|--|
@@ -721,15 +861,15 @@ of the interface.
 
 **Glyph text** `GlyphText(font, x, y, text)`: `font` is the GAF `anims/hattfont12.gaf`, entry `Haettenschweiler (120)` (256 frames,
 frame `c` the glyph of the byte `c`); `hI` = the height of frame 73; for each byte `c >= 32` of `text` in order: frame `g = c`;
-when `c != 32`: `Sprite("anims/hattfont12.gaf:Haettenschweiler (120):<c>:<xo>,<yo>", x, y)` with `xo` = the frame's x offset and
-`yo` = the frame's y offset minus `hI` (the picture is named with these offsets, the name's space written `%20`);
+when `c != 32`: `Sprite("anims/hattfont12.gaf:Haettenschweiler%20(120):<c>:<xo>,<yo>", x, y)` with `xo` = the frame's x offset and
+`yo` = the frame's y offset minus `hI` (the picture is named with these offsets);
 then `x := x + width of frame g` for every such byte, the space included. Bytes below 32 draw and advance nothing. Checked
-exactly on all 30724 glyph items of the three lists that hold a log: every frame of `combat-deaths` (903 frames, 16460 items, up to nine lines), of `commander-death` (253 frames, 14249 items, up to seven lines, the last with a logo) and frame 30 of `display-chat-dither` (15 items). A space draws nothing and advances by the width of frame 32.
+exactly on all 30724 glyph items of the three lists of `reference-traces-v80` that hold a log (lists of the `view-*` scenarios hold logs too, not counted here): every frame of `combat-deaths` (903 frames, 16460 items, up to nine lines), of `commander-death` (253 frames, 14249 items, up to seven lines, the last with a logo) and frame 30 of `display-chat-dither` (15 items). A space draws nothing and advances by the width of frame 32.
 
 ### 4.A.8 Hit point bars, group digits and the other stage items
 
 **Hit point bar and group digit** (stage 15), for each unit of the visible list in order, when the view option "damage
-bars" is on (off by default; no stored scenario turns it on, Unrecorded A-U11): only units whose owner is the viewer.
+bars" is on (off by default; `view-overlays` turns it on, A-U11): only units whose owner is the viewer.
 `X = whole(x) - scrollX + 128`, `Y = whole(z) - scrollY - (whole(y) >> 1) + 32`.
 
 - Nothing when `health <= 0`. Else `Fill(X - 17, Y + 8, X + 18, Y + 13, UiColour[0])` (the bar's frame: 35 by 5 pixels).
@@ -742,13 +882,44 @@ bars" is on (off by default; no stored scenario turns it on, Unrecorded A-U11): 
 **Goal drawing** (stage 16, when debug masks 1 and 2 are both on): the first selected unit's AI search goal; the view has no such
 state (Unrecorded A-U12).
 
-**The status panel** (stage 20, while Space is held): not specified (Unrecorded A-U13).
+**The status panel** (stage 20). A panel that slides up from the bottom of the view while Space (key code 32) is held, and
+down again after. The module keeps its **slide** `v`, 0 (hidden) to -31 (fully up), 0 at the start of a match. At stage 20 of
+every battle frame, first the slide steps, once:
+
+- when Space is held (the held state of a frame includes the key events the frame lists, as Shift's does) and the focused
+  control of the interface is not a text field (#1289): if `v > -31`, `v := v - max(1, (v + 31) / 3)`;
+- else, if `v < 0`: `v := v + max(1, (-v) / 3)`.
+
+(`/` truncates. So it rises -10, -17, -21, -24, -26, -27, -28, -29, -30, -31 and falls -21, -14, -10, -7, -5, -4, -3, -2, -1,
+0.) 3.1c steps it when more than 15 ms have passed since its last step; in a test-mode run that is once in every battle frame
+(`docs/scenario-format.md`, "The status panel"), a frame of stopped ticks included **[S]**. The sounds of the slide are
+`specs/presentation-sound.md`'s. Then, when `v` is not 0, with `bottom = 447 + v`:
+
+1. `Sprite("anims/commongui.gaf:LIGHTBAR:1:0,0", 128, bottom)`: frame 1 of the GAF entry `LIGHTBAR`, drawn with no offsets
+   (the frame's own are not used);
+2. three texts as **glyph text** (4.A.7) in the font `anims/hattfont11.gaf`, entry `Haettenschweiler (120)`, in place of
+   `hattfont12` (`hI` this font's frame 73's height), all at `y = bottom + 10`:
+   - at `x = 153`: `Game Time : HH:MM:SS`, the digits as the game clock's below (of `PlayerView.tick`);
+   - at `x = 318`: `Total Units : <n>  (Max <m>)`, with two spaces before `(`: `n` the `unitCount` of the controller's
+     `ViewPlayer` row, `m` `PlayerView.maxUnits`;
+   - at `x = 508`: `Game Speed <s>`, where `<s>` is `Normal` while the game runs at the normal speed.
+
+   `Game Time`, `Total Units`, `Game Speed` and `Normal` are the translation table's texts, in English here.
+
+**The speed.** At another speed 3.1c writes in place of `Normal` the running speed's difference from normal, signed (`%+d` of
+the speed less 10, 10 being normal), and when the speed the game runs at differs from the speed asked for, it appends
+` (<d>)`, `d` the speed asked for less 10, signed. **Neither speed is in a view, a load record or a frame input** (Gap,
+A-U13): the module writes `Game Speed Normal`. Checked: every `sprite` item of this stage in `view-overlays` frames 474 to 485
+(Space down listed in frame 474; `v` from -10 to -31; `Total Units : 5  (Max 250)`, 53 items in frame 485; the sound log of
+the run has `OPTIONS` at tick 475, where `v` reaches -31, and `PANEL` at tick 478, where Space goes up, after the list's
+last frame). No stored list shows another speed, the ` (<d>)` form, the panel sliding down, or Space held while a text field
+has the focus (Unrecorded A-U13).
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13).
 **The pause picture** (stage 24): when the interface's pause is on (the key Pause, key code 19, toggles it; the options and
 exit menus set it while open; #1288, #1289): `Sprite("anims/igtitles.gaf:igpaused:0", 384, 240)`, centre `((640 + 128) / 2, 480 / 2)`.
 The pause shows in the frame after a Pause key press while ticks run (`ui-dialogs` frame 14) and in the same frame when ticks are
-already stopped (frame 19 hides it). The 14 lists hold it only in `ui-dialogs`, frames 14 to 18 (the key), 29 to 52 (the options
-panel) and 92 to 123 (the exit menu); when those panels open and close is #1289's.
+already stopped (frame 19 hides it). The 24 lists hold it only in `ui-dialogs`, frames 14 to 18 (the key), 29 to 52 (the options
+panel) and 92 to 123 (the exit menu), and in `view-overlays`, frames 213 to 217 (the key); when those panels open and close is #1289's.
 **The banners** (stage 24, after the pause picture and before the clock), only when the controller's player
 (`PlayerView.controller`) is not in watch mode (below):
 
@@ -776,9 +947,10 @@ battle frames go on, each with the banner, until the match ends (4.A.1, item 5).
 Stage 23, when debug mode is on, three texts, all in font `comix` with `fore = UiColour[15]`, `back = KeyColour`, `key = KeyColour`,
 `y = 14 * 3 - 10 = 32` (14 the height of `comix`):
 
-1. `Text("comix", 255, 254, 254, 131, 32, "FRATE: <rate>\n")`, the text ending in a line feed (the log writes `FRATE:%200%0A`).
+1. `Text("comix", 255, 254, 254, 131, 32, "FRATE: <rate>\n")`, the text ending in a line feed. A text is passed spelled too (section 2):
+   the string is `FRATE:%200%0A` for a rate of 0.
 2. `Text(..., 188, 32, "[Release]")`.
-3. `Text(..., 494, 32, "MODE DEBUG INFO OFF")` or `"MODE DEBUG INFO ON"` (INFO ON when *Info* is on; the word after MODE is always
+3. `Text(..., 494, 32, "MODE%20DEBUG%20INFO%20OFF")` or `"MODE%20DEBUG%20INFO%20ON"` (INFO ON when *Info* is on; the word after MODE is always
    `DEBUG` here).
 
 When the match is a network game a fourth text at `(188, 46)` carries the network statistics: Unrecorded A-U13.
@@ -831,7 +1003,7 @@ The display is 640 by 480 in every scenario. The view of the map is 512 by 416 p
 1. The names the map file lists (4.B.9), in the file's order. They take the indices 0 up.
 2. The features the mission file places, in its order, each appended when no feature of that name (ignoring case) is in the table yet. Nothing is appended for a saved game (`PresentationLoad.fromSave` 1) or for a map file of a version other than 0x2000 (4.B.9). The mission file is a TDF file: its record `GlobalHeader` holds the records `Schema 0`, `Schema 1`, ... (numbered from 0; the first missing number ends them), and the mission's features are those of one schema, its record `features`, whose records in order have the keys `Featurename`, `XPos` and `ZPos` (an absent integer key is -1). A record with an empty `Featurename`, or with `XPos` or `ZPos` below 0, places nothing and appends nothing. **The schema** is chosen by its key `type` (compared ignoring case):
    - game type 1 (`PlayerView.gameType`): with `d` the match's difficulty, 0, 1 or 2 (`PresentationLoad.difficulty` for a run that begins in a match, a loaded saved game included, where it is the saved game's; for a match the module started with `StartMatch`, the `difficulty` of that call's `PresentationMatch`), the types are tried in the order Easy, Medium, Hard for 0, Medium, Easy, Hard for 1 and Hard, Medium, Easy for 2; the schema is the first one, in file order, whose `type` is the first type of that list that any schema has;
-   - game types 2 and 3: `p` is one more than the index of the last `ViewPlayer` row of the view with `active` 1 **and** `type` not 0: the highest slot that holds a player, plus 1 (a skirmish and a multiplayer lobby alike). An open slot below the match's player count also has a row with `active` 1, with `type` 0, and does not count (in `frontend-skirmish` the rows 0 to 3 are active, of the types 1, 2, 0, 0, and `p` is 2). The schemas are taken in the order of the types `Network 1`, `Network 2`, `Network 3`, `Network 4`, and in file order within a type; `n` is the number of records of a schema's `specials` whose key `specialwhat` begins with `StartPos` (ignoring case), and a schema with `n` 0 is passed over. The schema is the **last**, in that order, whose `n` is `p`; when no schema has `n` equal to `p`, it is the **first**, in that order, of those with the largest `n`. With every `n` 0 there is no schema: such a match does not load (7.U.B, item 16).
+   - game types 2 and 3: `p` is one more than the index of the last `ViewPlayer` row of the view with `active` 1 **and** `type` not 0: the highest slot that holds a player, plus 1 (a skirmish and a multiplayer lobby alike). An open slot below the match's player count also has a row with `active` 1, with `type` 0, and does not count (in `frontend-skirmish` the rows 0 to 3 are active, of the types 1, 2, 0, 0, and `p` is 2). The schemas are taken in the order of the types `Network 1`, `Network 2`, `Network 3`, `Network 4`, and in file order within a type; `n` is the number of records of a schema's `specials` whose key `specialwhat` begins with `StartPos` (ignoring case), and a schema with `n` 0 is passed over. The schema is the **last**, in that order, whose `n` is `p`; when no schema has `n` equal to `p`, it is the **first**, in that order, of those with the largest `n`. With every `n` 0 there is no schema: such a match does not load (7.U.B, item 13).
 
    One schema is chosen for a match: it gives the mission's features here and the map's start positions (4.E.3).
 3. The corpse of each unit type, in the order of the **unit type table** (the unit definitions of `ViewUnit.unitDefIndex`, which area C defines (4.C.3)), for each type whose FBI file has the key `corpse` and whose value names no feature of the table yet. A name is the same name as an earlier one when it is equal ignoring case. In game type 1 the unit type table holds only the unit types the mission allows: those whose `unitname` equals, ignoring case, the name of a record of the file `camps/useonly/<name>.tdf`, with `<name>` the key `UseOnlyUnits` of the mission's `GlobalHeader`; a mission without that key, or whose file is missing, allows every type.
@@ -839,7 +1011,7 @@ The display is 640 by 480 in every scenario. The view of the map is 512 by 416 p
 
 This is the order of `docs/schedule.md`, "The load", steps 6, 7 and 10. For a saved game the names of the saved game's own table that the table above lacks come after step 4, in the saved game's order, each with the links of 4; they are not in the kit (Unrecorded).
 
-Evidence: on The Pass (map names `RockMetal3`, `Tree1`, `Tree2`, `Tree3`, `Tree4`, `Tree6`, `Tree5`, indices 0 to 6) the scorch mark `Smudge01` is index 231 and `Tree5Dead` index 240 with the unit type table of all the FBI files in `units/` sorted by `unitname` ignoring case, and the pictures of all 14 stored lists agree with that table in every frame (Examples, E-1 to E-3). On the other maps no picture is stored, and the table is checked by the view alone: in the 108 recordings that name a map, and in `frontend-skirmish` and `frontend-endgame` (`Coast To Coast`), every row of `features` of the first two views and of every 40th view after them has an index below the table's length; a `drawn` row has `model` 1 exactly when its definition has the key `object`, and that row, and only it, has a spot of kind `VIEW_SPOT_NONE`; and the kind of a sprite feature's spot has its `seqname<K>` key (4.B.5). Step 2 names features in 10 of them (Hundred Isles in 4, King of the Hill, Painted Desert, Yerrot Mountains, Lava Run, and the missions Ice Base Baryn and Kaki Island Assault), and with the schema above every row of the first view at a cell the schema's features name has that feature's name (Ice Base Baryn only with the `Easy` schema, its `difficulty` being 0, and Yerrot Mountains only with `Network 2`, for its 6 players). In the 13 recordings of game type 1 the first view's `drawn` rows agree with the table built with the schema `PresentationLoad.difficulty` chooses, which places features in `mission-build-unit` and `mission-capture` only. The use-only list of step 3 changes the table in all 13 game type 1 recordings: with every type allowed, the Core wrecks of `mission-defeat-all-units`, `mission-kill-of-type` and `mission-timer` are rows with `model` 0 where the table says `object`.
+Evidence: on The Pass (map names `RockMetal3`, `Tree1`, `Tree2`, `Tree3`, `Tree4`, `Tree6`, `Tree5`, indices 0 to 6) the scorch mark `Smudge01` is index 231 and `Tree5Dead` index 240 with the unit type table of all the FBI files in `units/` sorted by `unitname` ignoring case, and the pictures of all 14 lists of `reference-traces-v80` agree with that table in every frame (Examples, E-1 to E-3). On other maps `reference-traces-v80` stores no picture (lists of the `view-*` scenarios are on four, 7.U.B), and the table is checked by the view: in the 108 recordings of `reference-traces-v80` that name a map, and in `frontend-skirmish` and `frontend-endgame` (`Coast To Coast`), every row of `features` of the first two views and of every 40th view after them has an index below the table's length; a `drawn` row has `model` 1 exactly when its definition has the key `object`, and that row, and only it, has a spot of kind `VIEW_SPOT_NONE`; and the kind of a sprite feature's spot has its `seqname<K>` key (4.B.5). Step 2 names features in 10 of them (Hundred Isles in 4, King of the Hill, Painted Desert, Yerrot Mountains, Lava Run, and the missions Ice Base Baryn and Kaki Island Assault), and with the schema above every row of the first view at a cell the schema's features name has that feature's name (Ice Base Baryn only with the `Easy` schema, its `difficulty` being 0, and Yerrot Mountains only with `Network 2`, for its 6 players). In the 13 recordings of game type 1 the first view's `drawn` rows agree with the table built with the schema `PresentationLoad.difficulty` chooses, which places features in `mission-build-unit` and `mission-capture` only. The use-only list of step 3 changes the table in all 13 game type 1 recordings: with every type allowed, the Core wrecks of `mission-defeat-all-units`, `mission-kill-of-type` and `mission-timer` are rows with `model` 0 where the table says `object`.
 
 A feature **record** is the section `[<name>]` of the first file of `features/**/*.tdf` that holds it (names are unique across the files of the stock data except `carscar05`, which no scenario uses). The keys this chapter reads, all case-insensitive:
 
@@ -929,9 +1101,9 @@ A feature has a **spot** while it burns, dies or is reclaimed (a sprite feature)
 
 A sprite feature with a spot has `model` 0 and the kind `K` of its spot, `burn`, `die` or `reclamate`; its definition has the key `seqname<K>`, which names an entry of its file. Its `frame` and `shadowFrame` are the current frame of the spot's sequence and of its shadow sequence (the entries `seqname<K>` and `seqname<K>shad`), already stepped by the simulation: the module steps nothing for them. A new spot has `frame` 0, and its sequence steps once for each later tick, whether or not its row is `drawn` (E-4, 4.B.10); when its definition has the entry `seqname<K>shad`, `shadowFrame` starts at 0 and steps with it. Without that entry `shadowFrame` means nothing (it is not always 0) and the module does not read it.
 
-When a spot's sequence ends (every one of the three plays once) the feature is replaced by the table entry its definition names: `burn` by `featureburnt`, `die` by `featuredead`, `reclamate` by `featurereclamate`, as an ordinary feature without a spot (the view then has another `featureIndex` and `spot` 0 for the cell); when the definition has no such key the cell has no feature afterwards and the view has no row for it. A feature destroyed or reclaimed whose definition has no `seqnamedie` or `seqnamereclamate` entry is replaced at once, with no spot, and has no row with a spot. In the 110 recordings 23 have such endings, and every one of the 2875 (535 `die`, 2007 `burn`, 333 `reclamate`) is followed, at the same cell, by a row with the index of that link, or by no row when the definition has no such key.
+When a spot's sequence ends (every one of the three plays once) the feature is replaced by the table entry its definition names: `burn` by `featureburnt`, `die` by `featuredead`, `reclamate` by `featurereclamate`, as an ordinary feature without a spot (the view then has another `featureIndex` and `spot` 0 for the cell); when the definition has no such key the cell has no feature afterwards and the view has no row for it. A feature destroyed or reclaimed whose definition has no `seqnamedie` or `seqnamereclamate` entry is replaced at once, with no spot, and has no row with a spot. In the 110 recordings of `reference-traces-v80` 23 have such endings, and every one of the 2875 (535 `die`, 2007 `burn`, 333 `reclamate`) is followed, at the same cell, by a row with the index of that link, or by no row when the definition has no such key.
 
-Kinds in the stored recordings: `die` in 19, `burn` in 9 and `reclamate` in 5 (every kind in `long-great-divide-2p` and `long-greenhaven-8p`), and `VIEW_SPOT_NONE` (model features) in 18. The 14 stored lists hold the items of the kind `die` only (E-4); no list has a burn, a reclaim or a model feature on screen (Unrecorded).
+Kinds in the recordings of `reference-traces-v80`: `die` in 19, `burn` in 9 and `reclamate` in 5 (every kind in `long-great-divide-2p` and `long-greenhaven-8p`), and `VIEW_SPOT_NONE` (model features) in 18. Its 14 lists hold the items of the kind `die` only (E-4); lists of the `view-*` scenarios have burns, a reclaim and model features on screen (7.U.B).
 
 ### 4.B.6 The fog of war
 
@@ -966,7 +1138,7 @@ A cell is **outside** when its column is negative or at least `gridWidth`, or it
    - when `gx0 + 18 > mapWidth / 2`: for each tile of column 16 (the second last column), bit 4 set sets bit 8, then bit 1 set sets bit 2;
    the four copies in the order top, bottom, left, right.
 
-(The copies make the tiles at the map's edge continue the fog of the cells just inside it. In the stored data only the top copy is reached, in `commander-death` at frames 189 to 192 where `scrollY` is 14 to 15, and without it that frame differs; the three others are written from the source and are not recorded, Unrecorded.)
+(The copies make the tiles at the map's edge continue the fog of the cells just inside it. The 14 lists of `reference-traces-v80` reach only the top copy, in `commander-death` at frames 189 to 192 where `scrollY` is 14 to 15, and without it that frame differs; `view-fog-edges` reaches all four, and each decides items there.)
 
 **The items of a tile**, in order, with `q = (scrollX + 16) / 32 + (scrollY + 16) / 32` (C division), `parity = (scrollX + scrollY) & 1`, and `v = (q + i + j) & 3`:
 
@@ -981,7 +1153,20 @@ Items 2 and 3 never both occur. The entries `Black1` to `Black4` and `Gray1` to 
 
 The option **dithered fog** (`B-Opt-2`) is off at the start of a match. The console line `+dither` toggles it. (The chat and console area owns the line.) It is read at the frame's draw.
 
-**The tiles are drawn afresh.** The tiles are a function of the view's `sight`, `sightOptions` and the scroll alone, and the module draws them from the view of the frame, every frame, with the one exception of B-Q7.
+**When the masks are taken.** The items of the tiles are asked for again in every frame that draws the fog, and **the places of the tiles, `fx`, `fy`, `q`, `v` and `parity` are always those of the frame's own `scrollX scrollY`** (the `terrain` item's). The masks `lo` and `hi` are not made in every such frame: the module keeps them. A frame **takes the masks anew**, by steps 1 to 3 above from its own view and its own scroll (`gx0`, `gy0` and the edge copies included), when any of the following holds. Otherwise it draws the masks as the last frame that took them left them, which are those of **that frame's** `gx0`, `gy0` and edge copies. "Since then" is since the last frame that drew the fog.
+
+1. It is the first frame of the match that draws the fog (a loaded saved game's too).
+2. Its view's `sight` or `sightOptions` is not that of the last frame that drew the fog (the one exception is B-Q7).
+3. Since then one of these operations of the camera has run: `Place`, `Restore`, a centring on the mouse, a frame of a mouse-scroll after the one that started it, `Focus` or `FocusPoint` (4.E.6, 4.E.7). It counts also when it leaves `scroll` as it was, as `Focus` and `FocusPoint` do.
+4. In a tick run since then the camera's step (4.E.4) had a follow position `P` (step 1), or found `scroll` different from the target on an axis (step 3, before the approach). The shake of step 4 and the clamp of step 5 do not count.
+5. With `sightOptions` bit 0x2: a unit of the viewer's died, or a **death's watching point** ended. A death of a unit of the viewer's is a `SIM_EVENT_REMOVE_UNIT_SPEECH` among the frame's events whose unit number is one of the viewer's (from `firstUnit` to `firstUnit + unitSlots - 1` of the viewer's `ViewPlayer`). 3.1c leaves a watching point at the dead unit's place, which can leave `sight` as it was; it ends in the 61st tick after the death's, and the frame that runs that tick takes the masks anew too. At most 20 such points live at once: a death while 20 live leaves none **[S]**. (No stored frame shows the end of one deciding an item, **[S]**.)
+6. With `sightOptions` bit 0x2: `units` holds a unit of the viewer's (`owner` the viewer) whose number no unit of the viewer's had in the view of the last frame that drew the fog: 3.1c starts its watching **[S]**.
+
+So the masks kept and the masks of the frame's own scroll can show only in a frame whose camera moved with none of 2 to 6: in effect **the first tick of a shake that moves a camera resting on its target** (or such a tick of a later request that finds the camera on its target again, or step 5 of 4.E.4 alone moving it **[S]**). Such a frame draws the masks of the scroll before the shake, placed by the shaken scroll, so that the fog can lie a whole cell off the sight grid. A displaced camera is off its target at the next tick's step (4.E.4, step 3: the approach never brings it back by itself, since it leaves 1 pixel at `d` = 1 or -1), so the next tick takes the masks anew unless the shake or the clamp has itself put the camera back on its target. The end of a match plays no part.
+
+Evidence. In `view-victory` frame 33 (tick 30; the shake comes from the death of the other side's commander, unit 251) the camera rests at `304 32` in frame 32 and is shaken to `301 23`, `sight` is unchanged, and the stored list's 100 fog items are exactly the masks of `304 32` placed by `301 23` (E-7); masks of `301 23` make 76 items the list does not hold and miss 80 of its. In `view-defeat` frame 33 and `commander-death` frame 185 the same kind of frame is the death of the viewer's own commander, `sight` is also unchanged, and the lists hold the masks of the new scroll (rule 5). Every other frame of the 24 stored lists of `reference-traces-v83` equals the masks of its own scroll. The frames of the 122 recordings in which a shake moves a camera at rest and the two sets of masks make different items are those three and eight without a list: `endgame-army` frame 33, `console-units` 153, `mission-timer` 183, `edges-targeting-lead` 1236, `features-forest-fire` 6803, `ai-antinuke-intercept` 5929, `ai-antinuke-pair` 5929 (no unit of the viewer's dies in these seven: the masks of the scroll before) and `orders-tier2-vader` frame 135 (one does: the masks of the new scroll). Those eight runs were made again with that frame listed, each with scope digests equal to the stored ones in every frame, and each list holds the fog items these rules give.
+
+What 3.1c takes the masks for and the view does not show is in 7.U.B, 14.
 
 The fog is drawn only on a frame that draws the world's objects, which is every frame of a run of the gate.
 
@@ -1019,7 +1204,7 @@ A model feature is a sprite-less feature whose definition has the key `object`. 
 - the key is `f<spot>` (`DISPLAY_MODEL_KEY_FEATURE`) with `<spot>` the row's `spot & VIEW_SPOT_NUMBER_MASK` in decimal (a model feature keeps its number while it lives, and no two have the same number in a view);
 - the feature is drawn as a finished, not cloaked structure with no owner; 4.C.8 gives its `colour`, `build`, `cloak` and `draw` letters, the pose angles, the `cache` letter and the pieces.
 
-The shadow switch of 4.B.4 does not apply to a model feature. 18 stored recordings have rows of model features in their views, and no stored list has one on screen (the 14 lists hold no key `f<n>`), so the item of this section is unchecked (Unrecorded); the spot number and the pass are given by the view and the definition.
+The shadow switch of 4.B.4 does not apply to a model feature. 18 of the 110 recordings of `reference-traces-v80` have rows of model features in their views, and none of its 14 lists has one on screen (they hold no key `f<n>`); lists of the `view-*` scenarios check the item (7.U.B). The spot number and the pass are given by the view and the definition.
 
 ### 4.B.9 The map's height grid
 
@@ -1048,14 +1233,14 @@ A spot's sequence runs on the same durations and it is what the view's `frame` s
 
 The module keeps no sequence position of its own: its clock is the count `N` above.
 
-Every animating feature type that a stored view shows (the views of the 110 recordings, every 100th frame) is a vent of one frame (`GreenVent06`, `MetalVent01`, `Geothermal`, ...: entry kind 1, one frame, duration 5 or 10), so it shows frame 0 always and no stored frame depends on the clock; the stock acid plants are 20-frame entries of duration 3 or 4 and no map of the suite has one. Unrecorded lists this.
+Every animating feature type that a stored view shows (the views of the 110 recordings of `reference-traces-v80`, every 100th frame) is a vent of one frame (`GreenVent06`, `MetalVent01`, `Geothermal`, ...: entry kind 1, one frame, duration 5 or 10), so it shows frame 0 always and no stored frame depends on the clock; the stock acid plants are 20-frame entries of duration 3 or 4 and no map of those recordings has one. `view-acid-plants` shows them, and its list agrees with the clock.
 
 #### 4.B.P Pointers of chapter 4.B
 
 What this chapter needs from other areas:
 
 - **A (frame order, units)**: the stages of 4.B.1 placed as given; the order of the ground units inside a sort row; the `Terrain` item, whose `sx sy` is the camera's `scrollX scrollY` of 4.B.1.
-- **E (camera)**: `scrollX` and `scrollY` of the frame as they are drawn (with the shake). The fog is drawn at the frame's scroll, whatever moved it.
+- **E (camera)**: `scrollX` and `scrollY` of the frame as they are drawn (with the shake): the fog's tiles are placed by them, whatever moved the camera. Which scroll the fog's masks are of depends on what moved it (4.B.6, "When the masks are taken"), so this chapter also needs to know of every camera operation of 4.E.6 and 4.E.7 and, for each tick's step of 4.E.4, whether there was a follow position or `scroll` differed from the target.
 - **C (units)**: the unit type table's order (the `corpse` step of 4.B.2, step 3), and its restriction to the mission's unit list in game type 1 (B-Q10: `ViewUnit.unitDefIndex` indexes that table).
 - **The console and chat area (#1288)**: the toggles `+fshadow` (`B-Opt-1`) and `+dither` (`B-Opt-2`), and their value when a frame is drawn. The console line is also a request to the core (`InterfaceCalls.Console`), specified there.
 - **Particles, projectiles, explosions**: the sight test `B-Sight` (4.B.7), the table of which draws test it, and the fog drawn over them.
@@ -1088,7 +1273,11 @@ Words defined here:
 - **Pose angles:** three signed 16-bit values the module keeps for each unit, the turn its model was last posed at: bank,
   heading, pitch (4.C.5). The item's `ax ay az` are these, not the unit's heading.
 - **Kept picture:** the picture the game keeps of a unit's model from frame to frame (`docs/display-log.md`, `cache`).
-  The host never sees it; only the item's `cache` letter says whether it was there. Its state is the module's (4.C.6).
+  The host never sees it; only the item's `cache` letter says whether it was there. Its state is the module's (4.C.6),
+  and so is the memory the kept pictures share, in which one picture takes another's place (4.C.6a).
+- **Shadow picture:** the picture of a structure's shadow, which the host draws under it (`specs/host-display.md`,
+  "Drawing a `model` item", step 1) and which the game keeps in the same memory. No item shows it; the module needs only
+  its size (4.C.6a).
 - **Cached** and **shaded:** two states of each piece of a model, bits 2 and 4 of the piece's `flags`: the
   `VIEW_PIECE_CACHED` and `VIEW_PIECE_SHADED` bits of `ViewPiece.cacheFlags`.
 
@@ -1113,20 +1302,22 @@ pose, its pieces and its script play no part in the bounds. A unit with `unitDef
 
 **The rows.** A candidate's row is `R = trunc((uz - scrollY) / 16) + 16`; a candidate with `R < 0` or `R >= 58` is drawn in
 no pass. There are 58 rows (the view's 416 pixels over 16, plus 32) of 44 slots (the view's 512 pixels over 16, plus 12).
-The candidates go into their rows in the order of `PlayerView.units`, and a row's units keep that order. A row of more than 44 candidates is not specified (U11).
+The candidates go into their rows in the order of `PlayerView.units`, and what the passes below walk as a row are that row's
+**entries** (4.A.2.1): the row's candidates in order, but for a row of more than 44, whose entries run on into the next
+row's slots, so that a unit can be drawn twice or lose its place (checked there).
 
-**The first pass** draws the candidates with `ViewUnit.ground` 1, row by row from the top, in the stage area A places
+**The first pass** draws the entries with `ViewUnit.ground` 1, row by row from the top, in the stage area A places
 after the tile pass's features (area B's `B.F2(r)` follow the ground units of each row, `4.B.1`). It takes only some rows:
 let `vy = trunc(scrollY / 16)` and `y0 = vy - 16`; when `y0 < 0`, `skip = -y0`, `h = 58 - skip`, `y0 = 0`, otherwise
 `skip = 0`, `h = 58`; and when `h + y0 > mapHeight - 1`, `h = mapHeight - y0 - 1`. Rows `skip` to `skip + h - 1` are drawn,
 so a ground unit in the bottom rows of the map is not drawn (C-Q3). **The second pass** (area A places it after the
-projectiles and the explosions) draws the candidates with `ground` 0, row 0 to 57, whatever the map's size.
+projectiles and the explosions) draws the entries with `ground` 0, row 0 to 57, whatever the map's size.
 
 **Which candidates are drawn:** a candidate is skipped when `ViewUnit.carrier` is not 0 (a carried unit is drawn with its
 carrier, 4.C.7) and when its type has no script, that is `scripts/<unitname>.cob` (the definition's `UnitName`, lower case) does not exist in the
 files service (C-Q6). The test is the file's existence, not `ViewUnit.pieceCount`: a script that names no piece still draws
-its unit, whose pieces then all have no row (4.C.3a). Every unit of the 110 recordings has a script (a sample of 645,757 unit
-rows, those of every 10th frame of each), so the two readings agree on stored data. Every other candidate asks for its `model` item, then its `cargo` items. When it is selected, area A first draws
+its unit, whose pieces then all have no row (4.C.3a). Every definition of the stock data has a script (7.U.A, A-U2), so every unit of the
+stored recordings has one and the two readings agree on stored data. Every other candidate asks for its `model` item, then its `cargo` items. When it is selected, area A first draws
 its selection box (an item before the unit's `model` item). The frame always draws objects.
 
 ### 4.C.3 The fields of a model item
@@ -1231,7 +1422,7 @@ memory (State). Two things set them.
 the order the frame gives them (tick, then unit): `P` of the unit whose number is `pose.unit` becomes
 `(pose.bank, pose.heading, pose.pitch)`, and when `pose.dropped` is not 0 that unit's draw count becomes 0 (4.C.6). The
 unit's number is its `ViewUnit.id`: `pose.unit` is that number (the unit's place in the pool, which `ViewUnit.id` also
-holds), never the position of a row in `PlayerView.units`. Of the 146,606 poses of the 110 recordings, 93,391 name the `id`
+holds), never the position of a row in `PlayerView.units`. Of the 146,606 poses of the 110 recordings of `reference-traces-v80`, 93,391 name the `id`
 of a row of the frame's view; the other 53,215 name units that have no row (the viewer cannot see them). An entry names its
 unit whether or not the frame's view has a row for it, and what it sets stays until the unit is drawn. The frame's
 `SIM_EVENT_REMOVE_UNIT_SPEECH` events are applied among the entries in tick order, a tick's events before its entries (State). A frame with `steps` 0 has no entries. A unit that no entry names keeps its `P` until it
@@ -1273,22 +1464,173 @@ The module keeps for each unit (State) a **draw count** (the number of `model` i
    - the unit is a structure, `u.buildLeft` is not 0, bit 0x2000 of `u.flags` is set, and the kept picture is plain
      (`u.flags` holds bit 0x2000 for the viewer's own units only: G4).
 
-After a `model` item (not after a `cargo` item): when the letter was `n`, a kept picture exists, full when `ZBuffer` is 1 or
-`u.buildLeft` is not 0, else plain; and the draw count rises by 1 after every `model` item, whatever its letter (a rise on `n`
+After a `model` item (not after a `cargo` item): when the letter was `n`, the unit's picture is made, full when `ZBuffer` is 1 or
+`u.buildLeft` is not 0, else plain, and the unit has it as its kept picture (it takes its place in the picture memory,
+4.C.6a); and the draw count rises by 1 after every `model` item, whatever its letter (a rise on `n`
 only would give the same letters, since only whether the count is 0 is read). A `cargo` item itself steps neither the draw
 count nor the kept picture of its unit.
 
 **A carrier's full picture.** When the carrier of a `model` item has a full kept picture after the paragraph above (the one an
-`n` of this frame made, or the one it had, with the letter `k`), every unit that got a `cargo` item behind that `model` item in
-this frame (4.C.7) now has a full kept picture, whatever that unit's own `ZBuffer` and `buildLeft`. The unit's draw count does
-not change, and its `cargo` item of this frame keeps the letter it was given: the picture counts from the unit's next draw, where
-step 1 and step 3 read it like any other. A carrier with a plain picture or with none gives its cargo no picture, and a cargo with
-no item (bit 0x20000) gets none. **[S]** (every stored cargo item of such a carrier has draw count 0, so its letter is `n`
-either way). So a unit that has only ever been carried has draw count 0, and its letter is `n` in every frame (C-Q2).
+`n` of this frame made, or the one it had, with the letter `k`), a full picture is made of every unit that got a `cargo` item
+behind that `model` item in this frame (4.C.7), in the order of those items, whatever that unit's own `ZBuffer` and
+`buildLeft` and whether or not it has a kept picture; the unit has it as its kept picture. This happens in every frame that
+draws the carrier so. The unit's draw count does not change, and its `cargo` item of this frame keeps the letter it was
+given: the picture counts from the unit's next draw, where step 1 and step 3 read it like any other. A carrier with a plain
+picture or with none gives its cargo no picture, and a cargo with no item (bit 0x20000) gets none. **[S]** for a letter that
+comes from a picture so given (7.U.C, U15); the room these pictures take in the memory shows in stored letters (4.C.6a). So a
+unit that has only ever been carried has draw count 0, and its letter is `n` in every frame (C-Q2).
 
-What else takes kept pictures away: the console lines and options switches of 4.C.9 (all units' at once); the picture
-memory's size (U7); the unit's death (its memory is clear again, State); a script's `cache`, `dont-cache`, `shade` or
-`dont-shade` of a piece whose bit it leaves as it was (C-Q9: unrecorded).
+What else takes kept pictures away: another picture or a shadow picture taking its place in the picture memory (4.C.6a); the
+console lines and options switches of 4.C.9 (all units' at once); the unit's death (its memory is clear again, State); a
+script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece whose bit it leaves as it was (C-Q9: unrecorded).
+
+### 4.C.6a The picture memory
+
+The kept pictures of all units, and of all features drawn as models (4.C.8), and the **shadow pictures** of the structures
+among them (below) lie in one memory of M bytes. 3.1c makes it anew while each match loads, from the size `W` by `H` pixels
+the match is then shown at (the display size set for matches, already in force when the memory is made, not the 640 by 480
+of the loading screen): `trunc(W * H * 2 * 1.3)` bytes, times a factor that grows with the machine's physical memory and is
+5 with 80 MB or more, as in every reference run, rounded up to a multiple of 4096. At 640 by 480, the size of every
+recording and of this spec, `trunc(640 * 480 * 2 * 1.3)` = 798,720 and **M = 3,993,600**; logged runs of 3.1c set to 800 by
+600 and to 1024 by 768 made 6,242,304 and 10,223,616 bytes. No recording is shown larger (**[S]** for the items of a match
+shown larger). Only where each picture lies matters to the items.
+
+**What is kept.** The memory is a row of **stretches** that cover its M bytes, each with a length and holding either one
+picture (a kept picture or a shadow picture) or none, and a **position** `c` at which a stretch starts. At a match start it
+is one stretch of M bytes holding none, and `c` is 0. A unit or feature has a kept picture, and a shadow picture, exactly
+while a stretch holds it.
+
+**The size of a kept picture** is `w * h + 32` bytes for a plain picture and `2 * w * h + 32` for a full one. `w` and `h`
+come from the item the picture is made for (the unit's or feature's `model` item, or the unit's `cargo` item for a picture a
+carrier gives):
+
+- Take every piece whose item `flags` have bit 1 (shown), whether cached or not, and every vertex of that piece of the 3DO
+  file (all of the piece's vertices, whether a face uses them or not). Each starts as `p = (-x, y, -z)` of the file's three
+  numbers (A-Q1).
+- Then, for the piece itself, then its parent in the 3DO tree, and so on up to the first piece of the file:
+  `p = Turn3(p, (bank, heading, pitch)) + d` (5.A; the three sums of `+ d` wrap in 32 bits). From that piece's entry in the
+  item, `bank = tz`, `heading = ty`, `pitch = tx`; for the first piece of the file `bank = tz + ax`, `heading = ty + ay`,
+  `pitch = tx + az`, with the item's `ax ay az`, each sum in 16 bits. `d = (mx - ox, my + oy, mz - oz)`, where `(ox, oy, oz)`
+  is the piece's `offset` as the file holds it. A piece above a shown piece turns and moves its vertices whether or not it is
+  shown itself.
+- The vertex's point is `(whole(p.x), whole(-p.z) - (whole(p.y) >> 1))`, with `-p.z` taken in 32 bits before `whole`, and
+  both shifts arithmetic.
+- `w` is the greatest of 0 and every point's first number, less the least of 0 and every point's first number, plus 4; `h`
+  the same of the second numbers.
+
+**Making a picture** of `N` bytes (its size):
+
+1. When the unit already has a kept picture and the stretch that holds it is at least `N` bytes long, the new picture lies in
+   that stretch, which keeps its length. Nothing else changes.
+2. Otherwise the stretch that held the unit's kept picture, if it had one, holds none from now on. When `c + N > M`, every
+   picture, kept or shadow, in the stretches from `c` to the end of the memory is lost, and `s` = 0; otherwise `s` = `c`.
+3. The stretches from `s` on are taken in order until their lengths add up to `T >= N`, and every picture in them, kept or
+   shadow, is lost.
+   When `T - N > 8` they become a stretch of `N` bytes that holds the new picture and a stretch of `T - N` bytes that holds
+   none, and `c` = `s + N`. Otherwise they become one stretch of `T` bytes that holds the new picture, and `c` = `s + T`, or 0
+   when `s + T` = M.
+
+A unit whose picture is lost has no kept picture (4.C.6). A kept picture that goes in any other way (4.C.6 step 1, a script
+(C-Q9), the unit's death, a feature's memory being dropped) leaves its stretch where it is, as long as it was, holding none:
+the unit's next picture is placed by steps 2 and 3. A draw count of 0 alone leaves the kept picture where it is, so the picture
+the next `n` makes can lie in the same stretch (step 1). The console lines and switches of 4.C.9 leave one stretch of M bytes
+holding none, and `c` = 0.
+
+**When pictures are made.** In the order of the frame's `model` items, units' and features' alike (the two passes and the
+stages of 4.C.2). For each `model` item, after the letters of it and of its `cargo` items are decided (4.C.6 steps 1 to 3 for
+each of those units):
+
+1. when the item's letter is `n`, the picture of its unit or feature is made (a feature's is full, 4.C.8);
+2. then, when that unit or feature is one that has a shadow picture (below), has a kept picture at this item and has no
+   shadow picture, its shadow picture is made;
+3. then, when that unit has a full kept picture, a full picture of each of its cargo is made, in the order of the `cargo`
+   items, each with the size its `cargo` item gives.
+
+A unit drawn twice in a frame (C-Q4) goes through this at each of its items. A picture can so be lost between two items of one
+frame, also the carrier's own to one of its cargo's.
+
+**Which units and features have a shadow picture.** With shadows switched on, as in every recording (the console line
+`Shadow` turns them off and on, and empties the memory, 4.C.9; while they are off no shadow picture is made, **[S]**): those
+whose `model` item has `s` in its `draw`, neither `n` nor `h`, and `u` or `whole(wy) >= PlayerView.seaLevel` (4.C.4,
+4.C.8). That is a unit that is a structure (`ViewUnit.immobile` 1) whose definition has `NoShadow` and `Digger` 0, wherever
+it stands, and a feature drawn as a model whose `whole(y)` is at least `PlayerView.seaLevel`. No other unit or feature has
+one: the other shadows the host draws take no room in the memory.
+
+**Its size** is `32 + L` bytes. Its pixels are the **shadow picture** of `specs/host-display.md` ("Drawing a `model` item",
+step 1), `w_s` by `h_s` of its shadow measure, each of them the key or not: made from the pieces and the pose of the item it
+is made at, and cut by the unit's kept picture as it is at that item, which has the pixels of the item that made it
+(`specs/host-display.md`, "The picture of a model"). `L` is the number of bytes those pixels take compressed row by row, the
+sum over the `h_s` rows of:
+
+- 2 bytes for every row;
+- and, for a row with at least one pixel that is not the key, for each longest run of pixels of one kind (key, or not key) in
+  it, from the row's first pixel to its last (the key pixels before the first and after the last other pixel are runs too,
+  and no run goes on into the next row): for a run of `m` pixels that are not the key, `2 * ((m + 63) / 64)` bytes; for a run
+  of `m` key pixels, `2 * (m / 128)` bytes, and 1 more when `m % 128` is not 0 (integer divisions).
+
+So a row of key pixels only takes 2 bytes, and a row of 200 key pixels, 3 others and 70 key pixels takes
+2 + (2 * 1 + 1) + 2 + 1 = 8. Only `L` matters to the items: no item shows a shadow picture.
+
+**Placing it, and losing it.** A shadow picture is placed by steps 2 and 3 of "Making a picture" with `N` its size, in
+stretches of its own: step 1 does not apply, and the unit's kept picture stays where it is unless step 2 or 3 takes it. It
+loses the pictures it is laid over, kept and shadow alike, as a kept picture does. **When it takes the kept picture of its
+own unit or feature,** that picture is made again at once, from the same item (by the steps above; the unit has none, so
+steps 2 and 3), before the cargo's pictures. The shadow picture stays (unless that new picture takes its stretch in turn),
+and the item's letter and the draw count are as without this.
+
+A unit or feature has its shadow picture until one of these:
+
+- a `model` item of its own reads `n`: the picture that item makes has no shadow picture yet, wherever it lies, and step 2
+  of "When pictures are made" makes one anew. (A structure or feature whose kept picture has been lost or dropped reads `n`
+  at its next `model` item, 4.C.6. 3.1c never carries a structure, a unit whose `ViewUnit.immobile` is 1, so no
+  carrier gives one a picture.) A `cargo`
+  item does not end a shadow picture, and the making again of the paragraph above is not such a case;
+- a later picture or shadow picture takes its stretch;
+- the unit dies, the feature's memory is dropped, or the memory is emptied (4.C.9).
+
+At an `n` item, a death or a dropped feature memory its stretch stays where it is, as long as it was, holding none. A shadow
+picture made again because it was lost is made from the pose of the item that makes it and cut by the kept picture the unit
+or feature has then.
+
+**Evidence.** 4.C.6 with this memory, replayed with the kept pictures' sizes taken from the items and the shadow pictures'
+pixels made from the items and the game's files, gives every `cache` letter of every `model` and `cargo` item of the 24
+stored lists of `reference-traces-v83`. Only `view-fleet` reaches the end of the memory: the replay makes 16,149 kept
+pictures there, 13,894 of them in the unit's own stretch (step 1), and 8 shadow pictures (five of the `armgate` that is unit
+20, 511 bytes each, in frames 5, 103, 124, 145 and 174, and three of the model feature of spot 0, 437 bytes each, in frames
+128, 150 and 181; 3,866 bytes in all). The position goes back to the start at step 2 in frames 99, 123, 142 and 168, and 91
+kept pictures and 6 shadow pictures are lost to later ones. 57 unit items and 2 feature items of its frames 103 to 287 read
+`n` only because of that: a memory eight times as large gives those 59 as `k` and every other letter the same.
+
+**Against 3.1c's own memory.** All 122 recordings of `reference-traces-v83` were run again with every allocation in this
+memory logged and every frame listed, each run's recording and display digests equal to the stored ones. 120 of them draw
+models (`allied-victory` and `load-camera` draw none). Replayed over their views and lists, the rule makes the same 234,268
+kept pictures and 2,328 shadow pictures (2,293 of units and 35 of model features, in 59 runs; 1,131,770 bytes, the 32 of
+each included) as 3.1c, in the same order, each of the same length at the same place, and every shadow picture has the
+measure and the pixels of 3.1c's own; and it gives the `cache` letter of every one of the 2,229,989 `model` items (8,056 of
+them features') and 107,564 `cargo` items. The memory's end is reached in two runs: `view-fleet`, four times, and
+`long-great-divide-2p`, once (489 shadow pictures, two kept pictures lost). Without shadow pictures two letters of all
+these differ, both in `long-great-divide-2p`: the `model` items of unit 2 (`armmex`) in frame 48007 and of unit 3
+(`armwin`) in frame 53650 read `n`, and a memory without shadow pictures would give `k`.
+
+**The two letters are judged**, so a module cannot leave the shadow pictures, or their lengths, out of its memory. Both
+items are `model` items on `screen` under the battle view's clip (their area is `128 32 640 448`; the `armmex`'s origin,
+`317 31`, is a pixel above the view, and the item is in the scope all the same), and the gate compares the `battle`
+count and digests of every frame of every recording, those of `long-great-divide-2p` among them although it has no display
+list (`docs/presentation-gate.md`, "The four scopes"; `docs/presentation-recordings.md`, "The rule"). That run was made
+again with each of the two frames listed, its scope digests equal to the stored ones in every frame up to the listed one.
+The listed items inside the view are the stored `battle` count and ordered digest: 183 and `27fe8b65b463ea82` in frame
+48007, 177 and `ccb6fcda6485856b` in frame 53650. With the item's `n` written as `k` the digest is another
+(`fb3a6463a94d3982` and `f5ae03da6485856b`).
+
+**What `view-fleet` shows of it** (the number of letters that differ from its stored list when the replay is changed so):
+M less 4096, 13; 36 or 40 bytes in place of the 32 of every picture, 6; a rest of up to 64 bytes left with the picture, 2;
+no picture placed in the unit's own stretch (step 1 left out), 554; the shadow pictures kept uncompressed (`w_s * h_s` in
+place of `L`), 12; the cargo pictures taking no room, 12 (from frame 256); a cargo picture taking room without being its
+unit's kept picture afterwards, 118 (from frame 100); the features' pictures, kept and shadow, taking no room, 12 (from
+frame 150); and in the sizes of the kept pictures: the vertices' and the pieces' offsets' `x` as the file holds them, 63
+(from frame 108); the vertices' `x` alone, 66 (from frame 103); hidden pieces counted too, 69; the item's `ax ay az` left
+out, 59; `-p.z` replaced by `-whole(p.z)`, 2; 2 or 5 in place of the 4 added to `w` and `h`, 95 and 96. What it does not
+show is in 7.U.C, U17.
 
 ### 4.C.7 Cargo
 
@@ -1299,14 +1641,16 @@ for the viewer's own units only, so another player's cargo reads as not set: G4)
 cargo come before the carrier's item (in the order carrier, then its cargo).
 
 **The order of the cargo** is the carrier's chain. `PlayerView.unitsMore[i]` belongs to `PlayerView.units[i]`, and its
-`nextCargo` is the `id` plus one of the next unit of the chain, 0 for the last. The chain starts at the unit `c` of the
+`nextCargo` of a carried unit is the `id` plus one of the next unit of the chain, 0 for the last. (Of a unit that is not
+carried the field links the units of a square of the map instead, `docs/view.md`, "More of a unit": it may be other than 0
+whether or not the unit carries anything, it may name a unit with no row, and it is no part of a cargo chain.) The chain starts at the unit `c` of the
 carrier's cargo that no other unit of its cargo names in its `nextCargo`, and each unit is followed by the unit whose `id`
 it names (the unit last carried is first). A name with no row in `units` ends the chain (U4).
 
 ### 4.C.8 Features drawn as models
 
 A `ViewFeature` with `model` 1 and `drawn` 1 makes one `model` item in the stage of its pass (`4.B.3`, `4.B.8`). Values that
-differ from a unit's (`4.B.8` has the rest; no stored list holds one, U1):
+differ from a unit's (`4.B.8` has the rest):
 
 | Field | Value |
 |---|---|
@@ -1316,11 +1660,12 @@ differ from a unit's (`4.B.8` has the rest; no stored list holds one, U1):
 | `colour` | `PlayerView.players[0].color` |
 | `build`, `cloak` | `00000000`, and 0 unless the debug overlay's mode is not 0 |
 | `keyKind`, `keyNumber` | `DISPLAY_MODEL_KEY_FEATURE`, the feature's spot number: `ViewFeature.spot & VIEW_SPOT_NUMBER_MASK` (the host writes the key `f<number>`) |
-| `draw` | `stz` always (never `m`, `u`, `n`, `h`, `v`; unrecorded, U1) |
+| `draw` | `stz` always (never `m`, `u`, `n`, `h`, `v`) |
 | pieces | the 3DO's pieces in the walk order of 4.C.3a step 1 only (no script), each with bit 1 as for a piece with no row, bits 2 and 4 set, no turn or move |
 
-`cache`, the pose angles and the picture follow 4.C.5 and 4.C.6 for a structure with `ZBuffer` 1 and no cargo, with a
-memory for each feature spot; no pose names a feature, so the pose angles step only in the draw.
+`cache`, the pose angles, the kept picture and the shadow picture follow 4.C.5, 4.C.6 and 4.C.6a for a structure with
+`ZBuffer` 1 and no cargo, with a memory for each feature spot; no pose names a feature, so the pose angles step only in the
+draw.
 
 ### 4.C.9 The debug overlay's mode, the light and the options
 
@@ -1336,8 +1681,9 @@ memory for each feature spot; no pose names a feature, so the pose angles step o
   nothing (Unrecorded E-U23).
 - **The light.** The console line `light a b c` (integers) sets the item's three `light` singles to `(float)a * 0.01f`,
   `(float)b * 0.01f`, `(float)c * 0.01f` (single precision), and drops every kept picture.
-- **The kept pictures** of all units are dropped by the console lines `Shading`, `AntiAlias`, `Shadow` and `RCache`, and by
-  the options panel's switches of those names while the panel is open.
+- **The kept pictures** of all units and features are dropped by the console lines `Shading`, `AntiAlias`, `Shadow` and
+  `RCache`, by a console line `Logo` that gives a player a colour, and by the options panel's switches for shading,
+  anti-aliasing and shadows while the panel is open. The picture memory is then as at a match start (4.C.6a).
 
 #### 4.C.P Pointers of chapter 4.C
 
@@ -1352,8 +1698,10 @@ Needed from other areas:
   gives `u`, `n`, `h`, `v` as never set.
 - **Files** (`docs/files-gate.md`): `units/*.fbi` (`UNITINFO`: `UnitName`, `ObjectName`, `Version`, `Copyright`,
   `FootprintX`, `FootprintZ`, `MovementClass`, `ZBuffer`, `NoShadow`, `Digger`, `CanHover`, `Floater`),
-  `gamedata/moveinfo.tdf`, `objects3d/<ObjectName>.3do` (the piece tree, `name`, `vertices`, `offset`), and
-  `scripts/<unitname>.cob` (`pieces`; whether it exists).
+  `gamedata/moveinfo.tdf`, `objects3d/<ObjectName>.3do` (the piece tree, `name`, `vertices`, `offset`) and the 3DO file of a
+  model feature's `object` (4.C.8), and `scripts/<unitname>.cob` (`pieces`; whether it exists). For the sizes of the shadow
+  pictures (4.C.6a) also the faces of those 3DO files, `textures/*.gaf` and the palette tables `palettes/PALETTE.SHD` and
+  `palettes/PALETTE.ALP`, all read as `specs/host-display.md` reads them.
 
 Provided to other areas: the unit definition table (4.C.3) and the pose list (names and order, 4.C.3a) of a model, which
 area D's debris and shards name their pieces from.
@@ -1366,7 +1714,8 @@ the debris and the exploded pieces, and 4.D.7 the screen shake. 4.D.8 says what 
 lists is area A's; the sight test is area B's `B-Sight`; the camera is area E's.
 
 Marks: **[V]** the rule was reproduced against the stored data by a script ("Examples" names the script and the data);
-**[S]** the rule is 3.1c's behaviour and no stored scenario reaches it (or reaches it only through a draw count).
+**[S]** the rule is 3.1c's behaviour and none of the 110 recordings and 14 lists of `reference-traces-v80` reaches it (or reaches it only through a
+draw count); 7.U.D says which of these the lists of the `view-*` scenarios reach.
 
 ### 4.D.1 Inputs, time and the order inside a tick
 
@@ -1393,7 +1742,8 @@ A frame covers `steps` ticks (`docs/display-log.md`, "Frames"). The module does,
    on first, before anything else of the frame, in the order the frame gives them (they stand ahead of the ticks' events), each at
    its own tick. In a frame with ticks these are the events raised outside a tick (`docs/presentation-interface.md`, "Events raised
    between two frames": while the game handled input, and in a loaded saved game also after the saved tick was restored and before
-   the first tick), and their tick is `frame.tick - steps`. In the load's frame they are the load's events (tick 0). The rule is
+   the first tick), and their tick is `frame.tick - steps`. In the load's frame they are the load's events (tick 0), and in the
+   frame that holds the removal of a match's units they are the removal's ("The match's end", below). The rule is
    the same for every kind, and no frame is special to it, a loaded game's first frame with a view included (its radar event: 4.E.14):
    - every kind does here what it does at an event of a tick (4.D.3; the other areas' kinds as those areas say), before every
      event of the same frame's ticks;
@@ -1412,8 +1762,9 @@ A frame covers `steps` ticks (`docs/display-log.md`, "Frames"). The module does,
 
    **[V]** for the speech lines, through the draw counts: `ui-keys` frame 96 (a line of tick 92, kind 23, unit 1: the count of tick
    93 is 7, and 6 if the line were queued with the tick's events), `ui-build-menu` frame 66 (a line of tick 62, kind 4, unit 2:
-   the count of tick 63 is 4, not 3), `load-midgame` and `load-targets` frame 4 (lines of ticks 900 and 150: the counts of ticks
-   901 and 151 are 1, not 0). The stored recordings hold events from outside a tick in these four frames only, of the kinds
+   the count of tick 63 is 4, not 3), `load-midgame`, `load-targets` and `load-camera` frame 4 (lines of ticks 900, 150 and 100:
+   the counts of ticks 901, 151 and 101 are 1, not 0). Besides the loads' and the removals' events, the stored recordings hold
+   events of step 0 in these five frames only, of the kinds
    `SIM_EVENT_UNIT_SPEECH`, `SIM_EVENT_SELECTION_ORDERS_DIRTY`, `SIM_EVENT_BUILD_MENU_UPDATE` and `SIM_EVENT_RADAR_UNITS`; the
    other kinds are **[S]**.
 1. The speech part of the module (`specs/presentation-sound.md`, 4.1 "The order within a frame", step 1, and 4.6 "Unit speech", which
@@ -1482,52 +1833,60 @@ step, with the creation tick `T` equal to the frame's `tick` (the last tick the 
 and an end tick `T + n` are counted from it: it is first stepped by the next tick **[V]** (E4, E5: `tick` 858 for the frame of tick 858).
 
 What a frame draws can make particles and draw numbers: the exploded pieces' trails (4.D.6.3) and the lightning of a projectile
-(4.D.5) do, in every frame drawn, whether or not a tick ran in it. In the stored recordings a frame with a view has `steps` 1
-except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), which have 0. Frames 1 to 3 of every scenario have `steps` 0 and no view, and `tick` 0 but for the two loaded saved games (`load-midgame` and `load-targets`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
-holds the load's events (tick 0; `frontend-skirmish` and `frontend-endgame` start at the menus: their load's events come with frame 274, and their frames 1 to 3 have none; the frames of `frontend-endgame` after 305, the match's last, have no view, no steps and no events), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
+(4.D.5) do, in every frame drawn, whether or not a tick ran in it. In the 122 recordings a frame with a view has `steps` 1
+except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61) and 5 of `view-overlays` (frames 214 to 218), which have 0, and the frames of `view-steps`, which have 3. Frames 1 to 3 of every one of them have `steps` 0 and no view, and `tick` 0 but for the three loaded saved games (`load-midgame`, `load-targets` and `load-camera`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
+holds the load's events (tick 0; `frontend-skirmish` and `frontend-endgame` start at the menus: their load's events come with frame 274, and their frames 1 to 3 have none; the frames of `frontend-endgame` after 305, the match's last, have no view and no steps, and of them only 306 has events, the removal's), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
 
-**A frame of several steps** **[S]** (no stored frame has one). The module steps by `steps`; the wind of every one of those steps is the
-`windX`, `windZ` and `gravity` of the frame's view, the last tick's. The shake and the
-view stream step once for each tick as in 2. A frame of 0 steps after the first tick holds no events
-(`docs/presentation-recordings.md`, "The sim events"): no tick step runs, and the frame's own drawing is made as in 3, so
+**A frame of several steps** (`view-steps`, three ticks a drawn frame). The module steps by `steps` **[V]** (the particle items
+and the `view` counts); the wind of every one of those steps is the `windX`, `windZ` and `gravity` of the frame's view, the
+last tick's **[S]** (Gap, 7.U.D: 3.1c's step reads each tick's own wind; that of `view-steps` is the same in all its frames). The shake and the
+view stream step once for each tick as in 2. A frame of 0 steps after the first tick holds no events, but for the one with the
+removal of a match's units (below) (`docs/presentation-recordings.md`, "The sim events"): no tick step runs, and the frame's own drawing is made as in 3, so
 exploded pieces make their trails again **[S]**.
 
 **The match's end.** The frame with `matchEvent` `PRESENTATION_MATCH_ENDED` holds the view of the tick that ended the match and is
 done like any other: step 0, the speech step, its ticks with their events and `View` records, and its own drawing with the
-creations of 4.D.6.3. After it every system of the match is dropped (all ten lists, and the number alive) and nothing of this
-area steps or draws until a match is loaded again (but for the removal below); the shake is zero again at that match's start; the view stream and its count of
-draws are the session's and are not reset (the menus go on drawing from them, #1289). **[V]** (`frontend-endgame` frame 305, tick
-30: the `view` count is 869, with a system alive and the shake running; its frames from 306 on have no view, no ticks and no
-events.) 3.1c's end of a match then removes every unit there and then, after the ended frame is drawn, and acts on the events of that
-removal. No frame holds those events. The module makes the following of their effects itself, in the frame after the ended one
-(a frame with no view), before anything else of that frame, from the ended frame's view and tick:
+creations of 4.D.6.3. After that frame 3.1c removes every unit of the match, and the removal raises sim events. They are among
+the `events` of the first frame drawn after they are raised, each with the tick that ended the match
+(`docs/presentation-interface.md`, section 2, "The match's end"). That frame has no view and `steps` 0. In a match of game type
+1 or 2 it is the frame after the ended one; in game type 3 it can be a later one **[S]**. The module takes the whole of the removal from these events:
+it makes no announcement, no emptying of the speech queue and no other effect of its own from the ended frame's view. Which
+events come depends on the game type and the commander-death setting (the same section), and the module has no rule of its own
+for that.
 
-- the speech queue is emptied (every queued line belongs to a unit, and a unit's lines go with it), so no line of the match
-  plays after its end **[S]**;
-- in a match of game type 2, for each player of the ended frame's view whose `unitCount` is above 0, in ascending order of
-  `firstUnit`, it does what it does at a `SIM_EVENT_FORCES_DESTROYED` of that player's slot at the ended frame's tick: the draw
-  and the announcement (4.A.7), and the request (`specs/presentation-sound.md`, 4.4). **[V]** for the request, for one player
-  (`frontend-endgame`: frame 305 holds the event of slot 1, and in its view only slot 0 has a unit; frame 306, which has no
-  event, holds one request of "MessageArrived" in the `sound` scope. Frame 305 holds one request too, the `MessageArrived` of its
-  own event, and no other; so the two lines `30 play MessageArrived -585 - - -` of `reference/sounds/frontend-endgame.txt` are
-  frame 305's and frame 306's, one each, in that order); the draw, the order and a removal of several players' units are **[S]**;
-- in a match of game type 3, in the same order, what it does at a `SIM_EVENT_PLAYER_LEFT` that names each such player, under
-  that kind's conditions **[S]**;
-- in a match of game type 1, no announcement, and so no draw and no request for one **[S]**.
+The removal's events are events of step 0 (their tick is `frame.tick - steps`), and what step 0 says holds for them, in the
+order of `events`:
 
-A run that ends with the ended frame has no frame after it, and the module does none of this. No stored datum counts the view
-stream after a match's end.
+- every kind does what it does at an event of a tick, by this chapter and the specs of the other parts: a
+  `SIM_EVENT_REMOVE_UNIT_SPEECH` removes its unit's queued lines; a `SIM_EVENT_FORCES_DESTROYED` or `SIM_EVENT_PLAYER_LEFT`
+  makes its draw, its announcement (4.A.7) and its request (`specs/presentation-sound.md`, 4.4) under that kind's conditions; a
+  `SIM_EVENT_SOUND_AT` makes its request (the sound spec's 4.5);
+- what such an event reads of a view it reads of the ended frame's, the latest there is **[S]**, and the camera scroll that
+  places a sound is the one the ended frame left, the offset of its last shake step included **[S]**;
+- the systems the events make are made, with the draws of their creation, in the lists as the ended frame left them, whose
+  systems count against the caps **[S]**. After the events of this frame every system of the match is dropped (all ten lists,
+  and the number alive), and no tick ever steps one of them nor a frame draws it.
 
-These are not all the effects of that removal **[S]**. In a match whose `commanderDeath` is not 0, removing the commander of a
-player of type 1 or 2 damages that player's other units to death there and then. A finished unit that has no health left when it
-is removed (those, and in every game type a unit already without health when the match ends, the cargo of a transport removed
-before it, or a unit an earlier such explosion leaves without health) explodes as it goes, with its
-explosion's sound requests, screen shake and effects, some of which draw from the view stream ahead of its player's
-announcement. No input holds these, and the module makes none of them: after such an end the draw count, the texts of the
-announcements and the sound requests are not 3.1c's. 3.1c removes the units in the same way when a match is left from the exit
-menu, restarted, or replaced by a loaded game; the interface has no call for leaving a match early
-(`docs/presentation-interface.md`, "What the interface does not say"), and the module does none of this there.
-ozgb/byte-tactics-moddable#1549.
+Nothing else of this area steps or draws after the ended frame until a match is loaded again. The shake is zero again at that
+match's start. The view stream and its count of draws are the session's and are not reset (the menus go on drawing from them,
+#1289), and the draws of the removal's events are first counted by a later match (4.D.2.1) (Unrecorded).
+
+**[V]** for a match of game type 2, in two recordings. `frontend-endgame`: in frame 305, of tick 30, the `view` count is 869,
+with a system alive and the shake running; frame 306, with no view, holds three events, `SIM_EVENT_REMOVE_UNIT_SPEECH` of unit
+1, `SIM_EVENT_FORCES_DESTROYED` of slot 0 (the viewer) and `SIM_EVENT_POP_TO_GAME_LAYOUT`, and one request in the `sound` scope,
+the "MessageArrived" of the second; frames 307 to 431 hold no event. (The two lines
+`30 play MessageArrived -585 - - -` of `reference/sounds/frontend-endgame.txt` are frame 305's, for the event of slot 1 among
+its tick's, and frame 306's, in that order.) `endgame-army` (the console's `+iwin` at tick 30, the viewer holding four `armpw`
+besides its commander): frame 33 ends the match and frame 34 holds 87 events, among them a speech line for each `armpw`, the
+removals of the units' speech, the shake, sound and smoke events of the four `armpw`'s explosions and, last, the viewer's
+`SIM_EVENT_FORCES_DESTROYED`; the `sound` scope of frame 34 holds the four explosions' requests, of volume -585 (on screen), and
+then one "MessageArrived". The removal in a match of game type 1 or 3 is **[S]**.
+
+A run without `after_end` ends at the tick that ends the match and draws neither the ended frame nor the removal's: the module
+gets neither that tick's events nor the removal's. 3.1c removes the units in the same
+way when a match is left from the exit menu, restarted or replaced by a loaded game; the interface has no call for leaving a
+match early (`docs/presentation-interface.md`, "What the interface does not say"), and the module does nothing of its own
+there either: it acts on the events its frames hold.
 
 ### 4.D.2 The view random stream
 
@@ -1539,8 +1898,8 @@ ozgb/byte-tactics-moddable#1549.
   toward zero (`n` may be negative). `scale(n) + k` adds `k` to that.
 
 **[V]** The generator, the scalings and the order of the draws of this chapter, with the speech queue of 4.D.1, reproduce the stored
-`view` count of every tick of all 110 recordings, and the positions, frames and colours of the smoke, flame and nano items of every
-frame of the 14 stored display lists. For that check the clicks that select were taken from the UI logs. In the two recordings
+`view` count of every tick of all 110 recordings of `reference-traces-v80`, and the positions, frames and colours of the smoke, flame and nano items of every
+frame of its 14 display lists (the ten later lists: 7.U.D). For that check the clicks that select were taken from the UI logs. In the two recordings
 that start at the menus, `frontend-skirmish` and `frontend-endgame`, the frontend's own draws are not this chapter's
 (`docs/presentation-gate.md`, "The view stream of `frontend-skirmish`") and were taken as given: the menus' draws before the first
 frame with a view, 942 and 862, to which the one speech line played by then adds the draw that makes the counts of tick 1, 943 and
@@ -1550,7 +1909,7 @@ the draw of its `SIM_EVENT_FORCES_DESTROYED` and the shake step's two).
 
 The module keeps the number of draws made since the start of the run. `InterfaceCalls.View(tick, draws)` is made, with the count at
 the end of a tick, for each tick where that count differs from the count of the last `View` call, taken as 0 before the first call
-(in all 110 recordings the count is above 0 at the match's first tick, so that tick has a call).
+(in all 122 recordings the count is above 0 at the match's first tick, so that tick has a call).
 The count of a tick contains the draws of its events, the shake step and the particle step; the draws a frame's drawing makes,
 those of the events from before a frame's ticks (4.D.1, step 0) and the draw of the speech part at the start of a frame are not in
 the tick before that frame: they are in the count of the next tick that is stepped **[V]** (E4). The draws made before tick 1 (the match load's events, the loading frames) are in the count of
@@ -1558,8 +1917,8 @@ tick 1.
 
 The last `view` record of a stored UI log can be stamped after the tick of the recording's last frame: no frame steps that tick,
 so the module makes no `View` call for it, and the gate cuts the stored log there (`docs/presentation-gate.md`, "Known gaps of
-the recording", "UI records after the last frame"). **[V]** In 66 of the 110 recordings the log's last `view` record is such a
-one, stamped one tick after the last frame's tick; every other stored `view` record belongs to a tick a frame steps.
+the recording", "UI records after the last frame"). **[V]** In 71 of the 122 recordings the log's last `view` record is such a
+one, stamped one tick after the last frame's tick, and `view-steps` ends in three, of ticks 118 to 120, after its last frame's tick 117; every other stored `view` record belongs to a tick a frame steps.
 
 #### 4.D.2.1 Every place that draws
 
@@ -1580,6 +1939,7 @@ areas make are listed so that the order is complete.
 | flame of an exploded piece | each frame drawn, per piece with the `VIEW_TRAIL_FIRE` bit (4.D.6.3) | 4 | D |
 | smoke puff of an exploded piece | each frame drawn, per piece with the `VIEW_TRAIL_SMOKE` bit (4.D.6.3) | 1 | D |
 | lightning shot | each frame drawn, per such shot (4.D.5) | 6 per segment | D |
+| the `G` of the debug overlay's pathfinding cell | for each `G` drawn, before the frame's other draws of its drawing | 1 | not judged: the module makes no `G` and no draw (4.A.4); no stored frame draws one |
 | screen shake step | each tick the shake runs, after the tick's events (4.D.7) | 2 | D |
 | `SIM_EVENT_FORCES_DESTROYED` | at the event, in the order of the events, once | 1, the raw draw, unscaled (the text is its value mod 3) | D names it; the text is #1288's |
 | `SIM_EVENT_PLAYER_LEFT` | at the event, in the order of the events, once, unless the controller's player was rejected (reject reason 1) or the player is not found | 1, the raw draw, unscaled (the text is its value and 7) | D names it; the text is #1288's |
@@ -1591,10 +1951,11 @@ the first tick stepped, from the stream's start), the stream makes these draws, 
 1. when `t` is the first tick that its frame `F` steps, those of the frames before `F` that no earlier count holds, in frame
    order: first the drawing of the frame that stepped the tick before `t`, when there is one (the lightning's, row by row of
    `projectiles` (4.D.5), then, row by row of `explodedPieces`, the smoke puff's 1 and then the flame's 4 (4.D.6.3)); then, for
-   each later frame before `F`, which steps no tick: those of its events (only the load's frame has any, 4.D.1, step 0), then its
-   speech step's, when a line plays (4.D.1, step 1), then its drawing, as above. The frame after an ended one makes the draws of
-   4.D.1, "The match's end", before its others, and a later match's first count holds them (Unrecorded). (For the first tick stepped these are the frames
-   from the session's start, the load's frame among them; the menus' own draws of a session that starts there are #1289's.)
+   each later frame before `F`, which steps no tick: those of its events (only a load's frame and the frame with the removal of a
+   match's units have any, 4.D.1), then its
+   speech step's, when a line plays (4.D.1, step 1), then its drawing, as above. (For the first tick stepped these are the frames
+   from the session's start, the load's frame among them; the menus' own draws of a session that starts there are #1289's. For
+   the first tick of a later match they include the removal's frame of the match before (Unrecorded).)
 2. when `t` is the first tick that `F` steps: those of `F`'s events from before its ticks, in their order (4.D.1, step 0), then
    those of `F`'s speech step, when a line plays;
 3. those of the events of tick `t`, in the order of `events`: the emissions of the systems they make (4.D.3), the one draw of a
@@ -1640,10 +2001,9 @@ two single draws) reproduce, with the arguments above, the stored `view` counts 
 lists come from three sources only, and are reproduced in every frame: the nano beams of `SIM_EVENT_NANO_PARTICLES`
 (`combat-deaths` 78077 `fill` items, `orders-factory` 152448, `ui-scroll-groups` 26242), the systems of `SIM_EVENT_SMOKE`
 (`combat-deaths` 505 `smoke 1` sprites, `commander-death` 96) and the trails of the exploded pieces (`combat-deaths`: 2793 `smoke 1`
-and 894 `flamestream` sprites). No stored list holds an item of a weapon smoke, a white smoke, a black smoke, a timed plume, a
-thrust, a wake, bubbles or a reverse nano beam (the scenario of `orders-air-fights` has weapon and white smoke, and its list holds no
-sprite of them): what those rows draw on the screen is **[S]**. A thrust system draws no number either, so no stored datum checks its
-row **[S]**. No recording holds a teleport event.
+and 894 `flamestream` sprites). The 14 lists of `reference-traces-v80` hold no item of a weapon smoke, a white smoke, a black smoke, a timed plume, a
+thrust, a wake, bubbles or a reverse nano beam, and none of its 110 recordings holds a teleport event; the lists of the
+`view-*` scenarios hold items of all of these and of the teleport system, as these rules give them **[V]** (7.U.D).
 
 Of the other kinds: `SIM_EVENT_UNIT_SPEECH`, `SIM_EVENT_REMOVE_UNIT_SPEECH`, `SIM_EVENT_SOUND`, `SIM_EVENT_SOUND_AT`,
 `SIM_EVENT_SOUND_AT_NAME` and `SIM_EVENT_BUILD_QUEUE_SOUND` ask for sounds (#1290; a speech line also draws, 4.D.2.1);
@@ -1653,8 +2013,10 @@ interface's (#1288; the radar picture is area C's). An event of a kind not liste
 
 **The load's events.** The events the match load records come with tick 0 in the first frame after the load (4.D.1). The ones that
 reach this area are the timed plumes of the geothermal vents: one `SIM_EVENT_TIMED_SUB_PARTICLES` for each vent, in the order the
-frame gives them, each a plume of 4.D.4.4 made at tick 0 (one draw each). Every `SIM_EVENT_TIMED_SUB_PARTICLES` of the stored recordings is such an
-event (493 in 25 scenarios, all with tick 0). The count of tick 1 contains those draws **[V]** (`commander-respawn`: the stored count
+frame gives them, each a plume of 4.D.4.4 made at tick 0 (one draw each). Every `SIM_EVENT_TIMED_SUB_PARTICLES` of the 110
+recordings is such an event (493 in 25 scenarios, all with tick 0); `view-fog-edges` also holds one raised in play, of tick 22
+(frame 25), for a vent made at the console, which the table of 4.D.3 handles like any other. The count of tick 1 contains the
+load's draws **[V]** (`commander-respawn`: the stored count
 at tick 1 is 2, the plume's draw and the speech line of frame 4).
 
 ### 4.D.4 The particle systems
@@ -1664,7 +2026,7 @@ at tick 1 is 2, the plume's draw and the speech line of frame 4).
 #### 4.D.4.1 Lists and systems
 
 The module keeps ten lists, 0 to 9, each an ordered collection of **systems**. A match start makes them empty and a match end
-drops them. A system has a kind (smoke, timed plume, nano, teleport, thrust, wake), a **deadline** (a tick) and its records. A system is
+drops them (4.D.1, "The match's end", says when). A system has a kind (smoke, timed plume, nano, teleport, thrust, wake), a **deadline** (a tick) and its records. A system is
 added at the end of its list; when the list already holds more than 400 systems its first system is dropped first, so a list
 holds at most 401. At most 1000 systems are alive at once over all the lists together: an event or a drawing that would make a 1001st
 makes no system and none of the draws that making would make **[S]**.
@@ -1720,7 +2082,7 @@ A record's first timer reset is at its `H`-th update. A record made by an event 
 (4.D.1), so its first frame change is at `T + H - 1` (E3: made at 182, frame 1 at 188).
 
 *Draw*, for each record in order, when its position is in sight (4.D.4.9): `sprite_blend anims/fx.gaf:<entry>:<frame>` (`<entry>`
-is `smoke 1` or `smoke 2`, as the file spells it) at
+is `smoke 1` or `smoke 2`, as the file spells it, the space passed as `%20`) at
 
     x = s16(whole(pos.x) - s16(scrollX) + 128)
     y = s16(whole(pos.z) - (whole(pos.y) >> 1) - s16(scrollY) + 32)
@@ -1735,7 +2097,7 @@ emit period 1, lifetime 0) emits once and ends when its record has gone.
 
 A timed plume is a smoke system with these differences: `E = 5`, `H = 7`, `M = 11`, animation `smoke 1`; a record's `y` moves
 by `gravity * 16`; an emission is due whenever `time <= T` (no deadline is tested, so a plume emits every 5 ticks for the whole
-match); it is never finished; its records are drawn with no sight test. **[V]** through the draw counts: a vent's plume of `commander-respawn` (made at tick 0 by the load) keeps emitting every 5 ticks through tick 360, though a lifetime of 150 ticks is in its definition, and the stored counts of 25 scenarios with plumes follow only that rule. No stored display list holds a plume record (the positions are **[S]**).
+match); it is never finished; its records are drawn with no sight test. **[V]** through the draw counts: a vent's plume of `commander-respawn` (made at tick 0 by the load) keeps emitting every 5 ticks through tick 360, though a lifetime of 150 ticks is in its definition, and the stored counts of 25 scenarios with plumes follow only that rule. The plume records' positions are checked by `view-fog-edges` from frame 25 **[V]**.
 
 #### 4.D.4.5 Nano beams
 
@@ -1774,10 +2136,10 @@ particle is removed when `T` is above its end tick. Then the emission when due. 
     y0 = s16(whole(pos.z) - s16(scrollY)) - (whole(pos.y) >> 1) + 32
     fill x0 y0 x0+2 y0+2 <colour value>
 
-The colour value is 161 to 167. **[V]** every 2 by 2 `fill` with a colour of 161 to 167 of the 14 stored lists (only `combat-deaths`,
+The colour value is 161 to 167. **[V]** every 2 by 2 `fill` with a colour of 161 to 167 of the 14 lists of `reference-traces-v80` (only `combat-deaths`,
 `orders-factory` and `ui-scroll-groups` hold any) is reproduced in position and colour, each frame's items in order, from the events
-(a `fill` whose 2 by 2 area is outside the view is no item); the reverse beam (kind 4) occurs in 9 scenarios, none with a stored list,
-so only its draw counts are checked.
+(a `fill` whose 2 by 2 area is outside the view is no item); the reverse beam (kind 4) occurs in 9 of the 110 recordings of `reference-traces-v80`, none with a list in it,
+so there only its draw counts are checked; `view-fleet` and `view-acid-plants` check its items.
 In `orders-factory` a builder starts a beam at tick 53: the stored `view` count rises by 30 at tick 53 (one emission) and by 60 at each
 tick from 54 to 75 (the second emission of the beam before and the first of the new one); the list's frame of tick 53 holds
 exactly 5 such fills with the colours 162, 163, 164, 165, 166 (the colours 161 to 165 of the first emission, stepped once by the
@@ -1788,7 +2150,7 @@ tick that made them) and each later frame holds 10 more (ticks 54 to 66), as the
 Made at tick `T` from `A` to `B` with lifetime 30 (the event's argument 6): deadline `T + 30`; `dir = B - A` (32-bit); `dist` the
 length of `dir` as in 4.D.4.5; `step` as `s` of 4.D.4.5 with 327680 in place of 0x40000 (`floor(dist / 327680)`, the ticks at 5 world units a
 tick); `dir` is divided by `step` component by component, truncating toward zero. A `step` of 0 (a destination less than 5 world units from `A`) is not
-defined by the stored data: no stored scenario has a teleport. The module must not fault: it makes no system for such an event, draws no number and no item for it. The system
+defined by the stored data: no stored teleport has one. The module must not fault: it makes no system for such an event, draws no number and no item for it. The system
 emits at creation and then every 10 ticks while `time <= deadline` (`time = T + 10`).
 
 An emission adds a spark at `A`, end tick `T + step`, frame `scale(19)` (one draw). The 19 here and in 4.D.4.7 is one less than the
@@ -1833,7 +2195,7 @@ or `cz + 1` is outside the map (`mapWidth`, `mapHeight`); the cell heights are t
 whose particles were all removed by the step of its creation tick has none at the next tick and so makes no second emission. Draw, in sight:
 `fill x0 y0 x0+2 y0+2 <value>` as 4.D.4.5. List 2 (wakes) or 7 (bubbles). **[V]** through the draw counts: in `units-transport` 16 wakes are made at tick 3449 (32 records of the events), the ground under each is not below `seaLevel`, and the stored count at
 tick 3450 holds none of their second emissions (48 numbers fewer than without the map), and `mission-radius` and `mission-capture` hold wakes and bubbles; the items
-(positions and colours) are **[S]**, no stored list holds one.
+(positions and colours) are checked by `view-fleet` **[V]**.
 
 #### 4.D.4.9 Sight
 
@@ -1872,18 +2234,18 @@ fired at tick 114 with a 31-tick flight has `time` 145) **[V]**. With `scrollX`,
 recordings reach are 0, 1, 3, 4 and 6 (rows: 6939 of kind 0 in 22 scenarios, 22584 of kind 1 in 14, 288 of kind 3 in 7, 50458 of kind 4 in 9, 1468 of kind 6 in 1); a shot kind above 7 draws nothing. The row's `owner` and `attackerOwner` are not read by this
 area (the minimap's, area E).
 
-Every `Projectile` call below passes `hasTurn` 1, except kind 3's.
+Every `Projectile` call below passes `hasTurn` 1.
 
 | Shot kind | Items, in order |
 | --- | --- |
-| 0 (a beam) | `c1 = UiColour[color]` and `c2 = UiColour[color2]`, `UiColour` the table of area A (4.A, "UiColour") taken over all 256 entries: entry `n` is the palette index nearest to entry `n` of `palettes/guipal.pal` by the same rule (`color` and `color2` are read as unsigned bytes; the stock beams' pairs 232 and 234, 208 and 0, 96 and 98, 209 and 211 give 212 and 180, 179, 250 and 250, 179 and 21). The ends are `(x1, y1) = (whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)` and `(x2, y2)` the same from `startX startY startZ`. With `color2` 0: one `line x1 y1 x2 y2 c1`. Otherwise, if the horizontal span `|x1 - x2|` exceeds the vertical span `|y1 - y2|`: when `x1 > x2` the two ends swap, then `line x1 y1-1 x2 y2-1 c2`, then `line x1 y1 x2 y2 c1`; else: when `y1 > y2` the ends swap, then `line x1-1 y1 x2+1 y2 c2`, then `line x1 y1 x2 y2 c1`. **[S]** |
+| 0 (a beam) | `c1 = UiColour[color]` and `c2 = UiColour[color2]`, `UiColour` the table of area A (4.A, "UiColour") taken over all 256 entries: entry `n` is the palette index nearest to entry `n` of `palettes/guipal.pal` by the same rule (`color` and `color2` are read as unsigned bytes; the stock beams' pairs 232 and 234, 208 and 0, 96 and 98, 209 and 211 give 212 and 180, 179, 250 and 250, 179 and 21). The ends are `(x1, y1) = (whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)` and `(x2, y2)` the same from `startX startY startZ`. With `color2` 0: one `line x1 y1 x2 y2 c1`. Otherwise, if the horizontal span `|x1 - x2|` exceeds the vertical span `|y1 - y2|`: when `x1 > x2` the two ends swap, then `line x1 y1-1 x2 y2-1 c2`, then `line x1 y1 x2 y2 c1`; else: when `y1 > y2` the ends swap, then `line x1-1 y1 x2+1 y2 c2`, then `line x1 y1 x2 y2 c1`. **[V]** (every branch, `view-acid-plants` from frame 40) |
 | 1 (a missile) | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`; a `projectile` item for the root object of the 3DO model `model` (piece name `<model>:<name of the file's root object>`), offset `off.x off.y off.z`, angles `(rotZ, rotY + 0x8000, rotX + 0x8000)` each as a signed 16-bit number; then, when the root object has a child object and `time > frame.tick`, a second `projectile` item for its first child, the one object the root's child offset in the file names (named `<model>:<child's name>`; no item is made for that child's later siblings, for its own children or for the root's siblings: of `prop1` and `prop2` of the stock model `advtorpedo` only `prop1` is drawn **[S]**), the same offset, the same angles but with `propellerSpin` as the first angle when `propeller` is 1. **[V]** (E2) |
 | 2 (a lens) | the point `(whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)`; when it is not in the view (4.D.6) **no further row of the frame is drawn**; else a `lens` item of the game's lens picture at that point. **[S]** No match of the stock data uses one. |
-| 3 | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`, then a `projectile` item for the root object with offset `off` and no turn: `Projectile` with `hasTurn` 0 and `ax`, `ay`, `az` 0; the list writes `- - -` and holds none of the three. **[S]** |
-| 4 (a shell) | nothing when `color` is 255 or more. Else `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`; then, when `color` is 0 to 4, the entry `cannonshell`, `plasmasm`, `plasmamd`, `ultrashell` or `plasmasm` of `anims/fx.gaf` (a larger `color` picks none): a `sprite` of its frame `(frame.tick - spawnTick) mod n` (`n` the entry's frame count) at `(sx, whole(off.z) - (whole(y) >> 1) + 32)`. **[S]** |
-| 5 (a flame) | `n` = the frame count of the entry `flamestream` of `anims/fx.gaf`, 20 in the stock file (all 20 can show here, unlike the sparks of 4.D.4.6); `fr = n - ((time - frame.tick) * n) / lifetime` (integer division toward zero; a lifetime of 0 is not defined by the stored data: the module draws no item for that row). When `0 <= fr < n`: `sprite_blend anims/fx.gaf:flamestream:<fr>` at `(whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)`. **[S]** |
-| 6 (a bomb) | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`, then a `projectile` item for the root object, offset `off`, angles `(rotZ, rotY, rotX)`. **[S]** |
-| 7 (lightning) | below. **[S]** |
+| 3 | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`, then a `projectile` item for the root object with offset `off` and `ax`, `ay`, `az` 0 (3.1c never sets this shot's turn; the stored lists hold `0 0 0`, `docs/display-log.md`). **[V]** (`view-mars-burn`) |
+| 4 (a shell) | nothing when `color` is 255 or more. Else `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`; then, when `color` is 0 to 4, the entry `cannonshell`, `plasmasm`, `plasmamd`, `ultrashell` or `plasmasm` of `anims/fx.gaf` (a larger `color` picks none): a `sprite` of its frame `(frame.tick - spawnTick) mod n` (`n` the entry's frame count) at `(sx, whole(off.z) - (whole(y) >> 1) + 32)`. **[V]** colours 0 and 2 (`view-fleet` frames 32 and 70), the other colours **[S]** |
+| 5 (a flame) | `n` = the frame count of the entry `flamestream` of `anims/fx.gaf`, 20 in the stock file (all 20 can show here, unlike the sparks of 4.D.4.6); `fr = n - ((time - frame.tick) * n) / lifetime` (integer division toward zero; a lifetime of 0 is not defined by the stored data: the module draws no item for that row). When `0 <= fr < n`: `sprite_blend anims/fx.gaf:flamestream:<fr>` at `(whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)`. **[V]** (`view-mars-burn` from frame 17; no stored row has `fr >= n` or a lifetime of 0, **[S]**) |
+| 6 (a bomb) | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`, then a `projectile` item for the root object, offset `off`, angles `(rotZ, rotY, rotX)`. **[V]** (`view-fleet` from frame 305) |
+| 7 (lightning) | below. **[V]** (`view-fleet` from frame 39; a bolt whose `seg` is 0, **[S]**) |
 
 *Lightning (shot kind 7).* `c = UiColour[color]` as for kind 0. `d = (x, y, z) - (startX, startY, startZ)` (32-bit);
 `len` is the length of `d` (double-precision squares, truncated); `seg = len * 65536 / 0x50000` as a 32-bit number, and
@@ -1901,7 +2263,10 @@ The draws of a frame are made in the order of the rows and of the items above.
     x = whole(off.x) + 128           y = whole(off.z) - (whole(py) >> 1) + 32
 
 "The point is in the view" means `128 <= x <= width - 1` and `32 <= y <= height - 33` (both ends included; `width`, `height` of `PresentationLoad`: 639 and 447 for the
-640 by 480 display) **[S]** (no stored explosion is within a pixel of an edge). The pass is, in this order:
+640 by 480 display) **[V]** for the top and right edges (exploded pieces of `view-acid-plants`, frames 149 and 160) and for
+the bottom edge to within two pixels (pieces of `view-overlays` are listed down to `y` 446, frame 198, and left out from 449,
+frame 199; of `view-acid-plants` down to 445 and from 451), **[S]** for the left edge, the bottom edge's exact pixel and
+explosion records (7.U.D). The pass is, in this order:
 
 1. the exploded pieces, in the order of `explodedPieces` (4.D.6.3);
 2. for each `debris` row in order, when its point is in the view and `shadowSprite` is not 0xffff: one `sprite_shadow` of the
@@ -1932,8 +2297,8 @@ shadows (the shadow pictures drawn from the `crtSeed` of the load: 1402 and 1434
 An entry is found by name without regard to case, and written as the file spells it (`CommBoom` for the key `commboom`). `w` is
 `(index - 9) / 2` rounded down, and is a weapon `ID`, the numbering of `ViewProjectile.weaponIndex` (4.D.5); of several weapons
 with one animation the view names one, and each gives the same picture. The item is a `sprite` (not blended). **[V]** indices 3 to 7 (`combat-deaths`) and 254 (`commander-death`: weapon 122,
-file `anims/commboom.gaf`, entry `CommBoom`); the indices 0, 15, 25 and 462 occur in other recordings and in no list. Indices 1, 2
-and 8 occur in none.
+file `anims/commboom.gaf`, entry `CommBoom`); the indices 0, 15 and 462 occur in other recordings and in none of the 24 lists, nor in the 12 recordings that `reference-traces-v81` to `v83` add; index 25 is checked by `view-fleet`
+(`anims/fx.gaf`, `h2oboom1`). Indices 1, 2 and 8 occur in none.
 
 #### 4.D.6.2 Debris with a model: `shard`
 
@@ -1949,7 +2314,7 @@ skipped. **[V]** all 616 shards of `combat-deaths`.
 
 In the `Shard` call the offset and angle arguments are the item's six fields, and `corners` is the 24 integers `x y z` of the eight
 vertices in order. A textured face: `picture` the name above and `colour` 0, which the item does not hold. A filled face: `picture` null
-(address 0) and `colour` the face's `colour` **[S]** (in each of those 290374 rows a textured face with a texture decides). A row
+(address 0) and `colour` the face's `colour` **[S]** (in each of those 290374 rows of `reference-traces-v80` a textured face with a texture decides). A row
 with neither a filled face nor a textured face with a texture has no face field to give: 3.1c lists such a shard with the face
 `-`, which `Shard` cannot express, and the module makes no `Shard` for it (a gap, [GAP-D12]; no stored row is one).
 
@@ -1964,15 +2329,16 @@ Each frame drawn does, for each `explodedPieces` row in order:
    bits of each stay as the piece's (the flame does not move and its draw reads only the high 16 bits, so no item depends on them).
    The flame is a thrust system from that point to itself, period 1, lifetime `scale(3) + 1` (a fourth draw) (4.D.4.7). A piece with
    both bits draws both (every stored piece with a trail has `trail` 3); a piece with `trail` 0 makes neither **[V]**
-   (the 165594 stored piece rows have `trail` 0 in 37883 and 3 in 127711, the single bits are **[S]**);
+   (the 165594 stored piece rows of `reference-traces-v80` have `trail` 0 in 37883 and 3 in 127711, the single bits are **[S]**);
 3. when the piece's point is in the view: a `debris` item: the piece name `<model>:<piece>`, `colour` = `players[owner].color`, `ox oy oz` = `off.x`, `py`, `off.z`,
    angles `(rotZ, rotY, rotX)`. `<model>` is the model name (the `model` field of 4.C.3) of the definition that the row's `unitDefIndex` names in the unit
 definition table, built from the game's files as 4.C.3 says ("From `unitDefIndex` to the definition", the same numbering as
 `ViewUnit.unitDefIndex`), and `<piece>` the 3DO name of the
    piece number `piece`, from 0, of that definition's pose list (4.C.3a), written as a piece name is in a `projectile` item (a space is `%20`). `unitDefIndex`
    is the definition of the unit the piece broke off, for as long as the row lasts, whatever has become of that unit or of its number since (`docs/view.md`,
-   "Explosions and debris"); no piece of a match has 0 (none of the 165594 stored rows does), and the module reads no row of `PlayerView.units` to name the piece. **[V]** (all 143 `debris` items of
-   the 14 stored lists, every field: `combat-deaths`, `armsolar:dish1` to `armsolar:dish4`; no other list holds one).
+   "Explosions and debris"); no piece of a match has 0 (none of the 165594 stored rows of `reference-traces-v80` does), and the module reads no row of `PlayerView.units` to name the piece. **[V]** (all 143 `debris` items of
+   the 14 lists of `reference-traces-v80`, every field: `combat-deaths`, `armsolar:dish1` to `armsolar:dish4`; no other of those lists holds one.
+   `view-acid-plants`, `view-follow-structure` and `view-overlays` hold 1886 more: 7.U.D).
 
 The creations (1, 2) are made whether or not the piece is in the view. The piece's own faces are drawn by the rasteriser (no
 other item). The systems made are drawn by list 9 in the same frame, so the first frame shows the smoke at the piece's position,
@@ -2070,7 +2436,7 @@ What the area draws or records:
   UI log's `scroll` record (`Scroll`, `interface` calls). A camera that is wrong by one pixel moves every world item.
 - **The minimap's picture** is the items on the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL` and the two items on
   `screen` at `0 36 126 89` (`interface` scope): none is in the `battle` scope, and all are specified here because the issue wants
-  the picture exact. They are checked below against the 14 stored lists, frame by frame.
+  the picture exact. They are checked below against the 14 lists of `reference-traces-v80`, frame by frame.
 
 Words used below, defined once (the first four are area A's, repeated so that this chapter reads alone):
 
@@ -2078,17 +2444,19 @@ Words used below, defined once (the first four are area A's, repeated so that th
   signed number, **`whole(v)`** is `s16(v >> 16)`, the whole part of a 16.16 value (area A's definitions).
 - **View rectangle**: the battle view `128 32 640 448`, `VW = 512` wide and `VH = 416` high. **Half view**: `HX = VW / 2 = 256`,
   `HY = VH / 2 = 208`.
-- **`MW`, `MH`**: `PlayerView.mapWidth` and `mapHeight`, the map in cells of 16 pixels. **`MapW = 16 MW - 32`** and
-  **`MapH = 16 MH - 128`** are the camera's world in pixels (the map less its unplayable edge: 32 pixels on the right, 128 at the
-  bottom). `MapW` and `MapH` are what the camera clamps to and what the minimap scales: every scroll limit of the stored data
-  is `MapW - 512` (3040 on The Pass, `MW` 224) and `MapH - 416` (1088, `MH` 102). In every stored first view `baseWidth` is `16 MW` and `baseHeight` `16 MH` (3584 and 1632 on The Pass, in pixels); the console's `+edge` command cuts the two
-  edges from them, and neither the view nor `events` carries the cut (Unrecorded E-U1).
+- **`MW`, `MH`**: `PlayerView.mapWidth` and `mapHeight`, the map in cells of 16 pixels. **`MapW = PlayerView.playWidth`** and
+  **`MapH = PlayerView.playHeight`** are the camera's world in pixels, taken from each frame's view: `16 MW - 32` and
+  `16 MH - 128` as a match starts (the map less its unplayable edge), until the console's `+edge` command sets them.
+  `MapW` and `MapH` are what the camera clamps to and what the minimap scales: every scroll limit of the stored data
+  is `MapW - 512` (3040 on The Pass, `MW` 224) and `MapH - 416` (1088, `MH` 102). In every stored first view `baseWidth` is `16 MW` and `baseHeight` `16 MH` (3584 and 1632 on The Pass, in pixels); `+edge` with two numbers sets
+  `playWidth` and `playHeight` to `baseWidth` and `baseHeight` less them (`view-fog-edges`, `+edge 0 0`).
 - **`UiColour[n]`**: area A's table of 16 palette indices (`0, 4, 2, 6, 213, 5, 203, 85, 90, 9, 233, 32, 211, 253, 194, 255`).
 - **`blink(t)`**: the minimap's blink phase of tick `t`, defined in 4.E.12.
 - **Radar event**, **snapshot**: 4.E.9.
 - **Tick**, **step**: the game ticks run since the frame before are the frame's `steps` (`docs/display-log.md`, "Frames"). Every
-  stored frame that has a view has `steps` 1 except the 60 paused frames of `ui-dialogs` (`steps` 0); the rules are stated for any
-  `steps`, and checked only on those.
+  stored frame that has a view has `steps` 1 except the 60 paused frames of `ui-dialogs` and frames 214 to 218 of `view-overlays`
+  (`steps` 0), and the 39 of `view-steps` (`steps` 3); the rules are stated for any `steps`. For the camera nothing stored checks several
+  steps: `view-steps` has no `scroll` record after its first (E-U25).
 
 ### 4.E.1 The camera: state and the world to screen mapping
 
@@ -2105,25 +2473,27 @@ uses and which the `terrain` item states:
 
 and the ground under a screen point `(a, b)` is, in the same axes, `x = a - 128 + scrollX`, `s = b - 32 + scrollY`, where
 `s = whole(z) - (whole(y) >> 1)` is the "projected row" of a point of height `y` (4.E.8 turns it into `z` and the height).
-Checked on all 15606 `model` items of the 14 lists: `x y` of each equals `SX(wx) SY(wy, wz)` with the `sx sy` of the same frame's
+Checked on all 46571 `model` items of the 24 lists: `x y` of each equals `SX(wx) SY(wy, wz)` with the `sx sy` of the same frame's
 `terrain` item. The `terrain` item of a frame carries `(scrollX, scrollY)` as they are when the frame is drawn (4.E.7 says when
 that is).
 
 ### 4.E.2 Clamping
 
 `Clamp(x, y)` is: `x` is 0 when `x < 0`, else `MapW - VW` when `x > MapW - VW`; and `y` likewise with `MapH - VH`. The test is in
-that order, so a map smaller than the view would give a negative limit (no stored map is: the smallest stored `MapW` is 2048 and `MapH` 1152).
+that order, so a map smaller than the view would give a negative limit (no stored view is: the smallest stored `MapW` is 1584 and `MapH` 532,
+in `console-edge` after `+edge`).
 Every place that sets the scroll clamps it, and the target is clamped wherever it is set from a position (4.E.4).
 
 ### 4.E.3 The start camera
 
-The camera starts at the match's first tick (tick 1; for a match loaded from a saved game, the tick after the saved one). The value that tick's step sees is the **start position** `(px, pz)`, in pixels, turned into
-`Clamp(px - HX, pz - HY)`, with the target equal to the scroll. Which position is the start position depends on
-`PlayerView.gameType` (the first frame that has a view is the match's first tick):
+The camera starts at the match's first tick (tick 1; for a match loaded from a saved game, the tick after the saved one). For a match from scratch the value that tick's step sees is the **start position** `(px, pz)`, in pixels, turned into
+`Clamp(px - HX, pz - HY)`, with the target equal to the scroll; for a match loaded from a saved game it is `Clamp(cameraX, cameraZ)` (the table's first row). Which position is the start position depends on
+`PlayerView.gameType`, read in the first frame that has a view (the match's first tick; in `view-steps`, three ticks a frame,
+that view is of tick 3, in frame 4, its commander has not moved, and the first `scroll` record agrees):
 
 | `gameType` | `(px, pz)` |
 |---|---|
-| any, when `PresentationLoad.fromSave` is 1 | `(cameraX, cameraZ)` themselves (the saved game's scroll), the target equal to the scroll and no follow state; the rows below are for a match from scratch. |
+| any, when `PresentationLoad.fromSave` is 1 | none: `scroll = Clamp(cameraX, cameraZ)`, the saved game's scroll clamped as it stands (no half view is taken off it), the target equal to the scroll and no follow state (`Place`, 4.E.7, with the saved scroll); the rows below are for a match from scratch. |
 | 2 (skirmish) | `(whole(x), whole(z))` of the viewer's unit with the lowest `id` in the first view (its commander, at its start position; `y` is not used). |
 | 1 (campaign mission) | the map's start position 0 (below), which is the viewer's whatever the slot. |
 | 3 (multiplayer rules) | when the viewer's `ViewPlayer.unitsCreated` is 0 in the first view (the viewer only watches: such a player is given no commander): `scroll = (HX, HY)`, the target equal to it. Otherwise the position of the player `s`, the **last** slot (highest slot number) with `ViewPlayer.active` 1, `ViewPlayer.type` 1 and `unitsCreated` not 0: `(whole(x), whole(z))` of the unit of owner `s` with the lowest `id` in the first view when the view holds a unit of `s`, else the map's start position with number `s` (below). `ViewPlayer.watching`, the lobby's watch setting, is not read. With one human on this machine `s` is the viewer's own slot; **with several** (every human of a test-mode run is type 1) it is the last of them, not the viewer's (E-Q3). The view does not hold the start number the lobby gave a slot; it is `s` in every stored match (E-U18). |
@@ -2150,11 +2520,11 @@ from the schema's first), minus 1. The section to use is the **one schema of the
 (A skirmish takes its commander from the view, so it needs no schema for the camera; its schema, which 4.B.2 needs, is the one
 the `gameType` 3 rule picks with `players` counted the same way.)
 
-Checked on the first `scroll` record of the 108 scenarios that start a match from scratch, the two that start it from the
+Checked on the first `scroll` record of the 119 scenarios that start a match from scratch, the two that start it from the
 menus (`1 scroll 2512 0` on `Coast To Coast`) and the 13 campaign missions included: all equal. Of the 7 scenarios of game
 type 3, `s` is the viewer's slot in 5; in `allied-victory` (`s` 3) and `commander-respawn` (`s` 1) the first view holds no
-unit of `s`, and the start position gives the record. `load-midgame`
-and `load-targets` start from a saved game: `fromSave` 1, `cameraX` 304, `cameraZ` 32, equal to their first `scroll` record (`901 scroll 304 32`, `151 scroll 304 32`).
+unit of `s`, and the start position gives the record. `load-midgame`,
+`load-targets` and `load-camera` start from a saved game (`fromSave` 1): `cameraX cameraZ` 304 32, 304 32 and 2563 1088, equal to their first `scroll` records (`901 scroll 304 32`, `151 scroll 304 32`, `101 scroll 2563 1088`); all lie within the limits, so the clamp changes none of them (7.U.E).
 
 The start camera is the *value after the first tick's step*, i.e. it still passes through 4.E.4 (a shake request of that tick would move it).
 
@@ -2183,10 +2553,10 @@ draws of the explosion's events, then the shake's two), the camera steps:
 4. **Shake** (4.E.5), which adds its offset to `scroll`.
 5. `Clamp(scrollX, scrollY)` (the target is not touched).
 
-`P` for a *pinned* position is only ever set by the follow of a projectile (Unrecorded E-U3); with no follow state the step is steps 3 to 5 only,
+`P` for a *pinned* position is only ever set by the follow of a projectile (E-U3); with no follow state the step is steps 3 to 5 only,
 and while `scroll` equals the target and no shake runs it changes nothing.
 
-The step runs for every tick, whether or not input moved the camera that frame.
+The step runs for every tick, whether or not input moved the camera that frame (a frame of several steps: E-U25).
 
 A match's end changes nothing in the camera: the frame with `matchEvent` `PRESENTATION_MATCH_ENDED` is stepped and drawn like
 any other, and the frames after it have `steps` 0 and no view, so no tick steps the camera and they have no `terrain` item and
@@ -2239,7 +2609,7 @@ tick 211's step, and the first approach is the record of tick 212; in `ui-dialog
 frame 19 (no tick) and the `mouse left up` listed in frame 53 (a tick again, after a frame without) act in the listing frame
 (area A's "input timing" shows both in the pictures).
 
-**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; in every stored scenario that has one it is in frame 4, the first frame with a view, with `a` 0 or 1). The mouse event that the listing frame reads comes before the change, the key events it handles after its tick come after it. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
+**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; the stored ones have `a` 0 or 1 and are in frame 4, the first frame with a view, but for one of `view-fog-edges`, in frame 38). The mouse event that the listing frame reads comes before the change, the key events it handles after its tick come after it. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
 
 **The mouse events.** A mouse event has a kind (`move`, `left down`, `left up`, `right down`, `right up`), a position, and a **held state**: which of the left button, the right button, Ctrl and Shift are held at that input, going by the inputs in their listed order up to and including it (a `down` holds its button or key, an `up` releases it; Ctrl and Shift are the key codes 17 and 16; nothing is held at the run's start). The module keeps two things:
 
@@ -2287,14 +2657,14 @@ more. A frame of the drag that finds the queue empty centres on the last move's 
 move the scroll at the records of ticks 153, 154, 155 to `(1435, 189)`, `(1999, 756)`, `(2563, 1088)`: the last is clamped from
 `(2563, 1324)`; `left up`, listed at tick 155 (frame 158), is the `E` of frame 159 and ends the drag there.
 
-**The mouse-scroll** (a right press with Ctrl held, in the view, with interface type 0; no stored scenario does it, Unrecorded E-U4). The frame
+**The mouse-scroll** (a right press with Ctrl held, in the view, with interface type 0; `view-fog-edges` does it, with scroll records at ticks 10 to 17). The frame
 that starts it (rule 3) clears the follow state, keeps `saved = (scrollX / 16, scrollY / 16)` (truncating), keeps the position of its `E` as `start`
 and `C = (320, 240)` as the centre, and puts the cursor at `C`; it does not scroll. In each later frame while it is on (rule 2), with `(mx, my)` the position of that frame's `E`:
 `scroll = Clamp((((mx - 320) / 4) + savedX) * 16, (((my - 240) / 4) + savedY) * 16)`, `target = scroll` (the follow state is left
 alone here: only the starting frame clears it, and a follow set since then still steers the ticks' camera step),
 `saved = (scrollX / 16, scrollY / 16)` again, and the cursor is put at `C`; then, when `E`'s held state lacks the right button (a `right up`, or any other event made without it), the mouse-scroll ends and the cursor is put at `start`. Putting the cursor makes no input and changes neither the current mouse event nor the queue. So while no mouse input arrives each frame scrolls again by the same offset from `C`, and when the first frame after the start that finds the queue empty reads a move made before the press (no move has come since), it scrolls once by that move's position and ends the scroll.
 
-**The cursor's position**, which the `Cursor` call of #1288 shows: `320 240` at the run's start; each mouse input, move or button, puts it at its position in the frame that lists it; the mouse-scroll's puts move it in the frame that makes them, after the inputs that frame itself handles and before those it lists for the next frame. Checked (without a mouse-scroll) on the cursor lines of the 8198 frames of the 14 lists that have a view: each is at the position of the last mouse input listed up to that frame.
+**The cursor's position**, which the `Cursor` call of #1288 shows: `320 240` at the run's start; each mouse input, move or button, puts it at its position in the frame that lists it; the mouse-scroll's puts move it in the frame that makes them, after the inputs that frame itself handles and before those it lists for the next frame. Checked on the cursor lines of the 10541 frames of the 24 lists that have a view: each is at the position of the last mouse input listed up to that frame, but 27 of `view-fog-edges` (frames 13 to 42, in and after its mouse-scroll, whose puts moved the cursor).
 
 **A run that started in the menus** (`PresentationLoad.map` empty; Unrecorded E-U19): there the current mouse event also takes the cursor's position, its kind and held state unchanged, at the end of every frame, after the cursor's moves of that frame. So in such a run a frame of a mouse-scroll after the one that started it, when it takes in no mouse input and finds the queue empty, reads the current event at `C`, with the kind and the held state of the last move: its offset is 0, so the scroll goes to `Clamp(16 savedX, 16 savedY)`, and the mouse-scroll ends if that held state lacks the right button.
 
@@ -2329,8 +2699,8 @@ options menu is open (#1289), the frame takes the oldest key still waiting, **on
 rules of this section and of 4.A.4 act on it. So two keys listed in one frame act in two successive frames, in their order,
 unless the queue is emptied between, and a frame with no new input still takes a waiting key. The queue is emptied when a match
 is set up, and where the panels and screens of #1288 and #1289 empty it. One such is #1288's unit panel: whenever it loads a
-page (a builder's build page, or the general orders page of any other selection), the keys still waiting are lost, and a load
-that follows a change of the selection comes after that frame's key has been taken **[S]**; which changes load a page is
+page (a builder's build page, or the general orders page of any other selection), the keys still waiting are lost, and each
+such load, a turn of a page included, comes after that frame's key has been taken **[S]**; what loads a page is
 #1288's. (Unrecorded E-U23: no stored recording has a frame that would handle two keys.)
 
 **The focus and follow keys.** Let `C` be `PlayerView.controller`, and the **units of `C`** the rows of `units` whose `owner` is
@@ -2456,9 +2826,9 @@ as many projectile records of 12 bytes as the projectile count (all little-endia
 A **mapped snapshot** is a head of three 32-bit unsigned numbers, `W`, `H` (the map's width and height in cells of 16 pixels) and
 `cells` (`(W / 2) * (H / 2)`), then `cells` bytes: 0 hidden, 1 in sight, 2 mapped (explored, out of sight; 4.E.11).
 
-`MapW` and `MapH` are those defined at the top, `16 MW - 32` and `16 MH - 128`. With a view `MW` and `MH` are its `mapWidth` and
-`mapHeight`; before the first view (the load's frame, 4.E.14) `MW` and `MH` are the head's `W` and `H` of the match's first mapped
-snapshot, which equal them (the first radar event of every stored match is a mapped one): on The Pass the head holds `224 102`,
+`MapW` and `MapH` are those defined at the top. With a view `MW` and `MH` are its `mapWidth` and
+`mapHeight`; before the first view (the load's frame, 4.E.14) `MapW = 16 MW - 32` and `MapH = 16 MH - 128`, `MW` and `MH`
+being the head's `W` and `H` of the match's first mapped snapshot, which equal them (the first radar event of every stored match is a mapped one): on The Pass the head holds `224 102`,
 so `MapW = 16 * 224 - 32 = 3552` and `MapH = 16 * 102 - 128 = 1504`. The minimap's picture is `rw` by `rh`:
 
 - when `MapW >= MapH`: `rw = 126`, `rh = MapH * 126 / MapW`, `posX = 0`, `posY = (126 - rh) / 2`;
@@ -2466,11 +2836,11 @@ so `MapW = 16 * 224 - 32 = 3552` and `MapH = 16 * 102 - 128 = 1504`. The minimap
 
 All `/` truncate; the products are 32-bit. The Pass (`MapW x MapH` = `3552 x 1504`) gives `126 x 53` at `(0, 36)`; Metal Heck (`4160 x 4064`) gives `126 x 123` at `(0, 1)`. The minimap
 rectangle of the pointer tests (4.E.6, 4.E.8) is `posX posY` to `posX + rw - 1, posY + rh - 1`, inclusive. The geometry is made once, when the first radar
-event of the match comes, and kept to the match's end (the console's `+edge` command is Unrecorded E-U1).
+event of the match comes, and kept to the match's end, whatever `+edge` then sets (`view-fog-edges`).
 
 The module makes three targets of `rw x rh` pixels with that geometry, before the first item that draws on them (the load's frame, 4.E.14):
-`TargetCreate("RADAR PICTURE", rw, rh)`, `"RADAR MAPPED"`, `"RADAR FINAL"`. They are freed with the match (`TargetFree`, #1289's end of match). Their names appear in the list with `%20` for the
-space. The module also keeps, in its own memory, the three surfaces of `rw x rh` palette indices that these targets stand for (4.E.10, 4.E.11, 4.E.14).
+`TargetCreate("RADAR%20PICTURE", rw, rh)`, `"RADAR%20MAPPED"`, `"RADAR%20FINAL"`. They are freed with the match (`TargetFree`, #1289's end of match). This chapter calls them `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`; every call that names one passes the
+spelled string (section 2). The module also keeps, in its own memory, the three surfaces of `rw x rh` palette indices that these targets stand for (4.E.10, 4.E.11, 4.E.14).
 
 ### 4.E.10 The radar picture (`RADAR PICTURE`)
 
@@ -2487,7 +2857,7 @@ row `r` from 0 to `rh - 1` and column `c` from 0 to `rw - 1`, with the block's p
     pixel(r, c) = ALP[ p1 << 8 | p2 ]
 
 (a 2 by 2 block of the minimap block's top left `2 rw` by `2 rh` pixels, halved by two blends of pairs; `W` is the block's width, the
-row stride; the block is **not** scaled to the map, E-Q7). Verified byte for byte against the stored `RADAR PICTURE` picture of the 14 lists (all on `The Pass`). A map whose `.tnt` has the minimap flag clear (none stored, Unrecorded E-U9) is drawn from its tiles instead.
+row stride; the block is **not** scaled to the map, E-Q7). Verified byte for byte against the stored `RADAR PICTURE` picture of the 14 lists of `reference-traces-v80` (all on `The Pass`). A map whose `.tnt` has the minimap flag clear (none stored, Unrecorded E-U9) is drawn from its tiles instead.
 
 ### 4.E.11 The mapped picture (`RADAR MAPPED`)
 
@@ -2503,19 +2873,19 @@ where `picture` is `RADAR PICTURE`, the pixel of a hidden cell is `UiColour[0]` 
 
 Entry `i` of the palette is `(R_i, G_i, B_i)`, `sum_i = R_i + G_i + B_i`, `m_i = sum_i / 3` (integer division) and `S_i = 3 m_i`. The **candidates** of `i` are the entries `k` with `S_i - 40 <= sum_k <= S_i + 40`. For a candidate, `d_k = (R_k - m_i)^2 + (G_k - m_i)^2 + (B_k - m_i)^2`. `GRAY[i]` is the candidate with the smallest `d_k`; when several have the smallest `d_k`, the one with the smallest `sum_k`; and when several of those have the same sum, the one that stands first when the 256 entries are ordered by ascending sum with equal sums in the order that this pass leaves them: for `k` from 0 to 255, and inside it `j` from `k + 1` to 255, swap entries `k` and `j` (of the sums and of the indices together) when the sum at `k` is larger than the sum at `j`. Every entry has at least one candidate (itself). With the game's palette that last tie only arises between entries of one colour: entries `7` and `248` (both `128 128 128`) give `248` (so `GRAY[7] = GRAY[103] = GRAY[149] = GRAY[179] = GRAY[198] = GRAY[210] = GRAY[233] = GRAY[248] = 0xf8`), and the 13 black entries (`0`, `10` to `15`, `240` to `245`) give `0`. The table has `GRAY[0xa8] = 0x5c` and `GRAY[0xa9] = 0x5d`, as the stored pictures show, and the hash `HB` of its 256 bytes is `b4065c488fa60db9`.
 
-**The item.** An event that is not the load's (4.E.14) makes, when the recomputed surface differs from the surface before the event: `Target("RADAR MAPPED")`, `Picture("RADAR MAPPED",
+**The item.** An event that is not the load's (4.E.14) makes, when the recomputed surface differs from the surface before the event: `Target("RADAR%20MAPPED")`, `Picture("RADAR%20MAPPED",
 w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` (`x1`, `y1` excluded) of the pixels that changed, `w = x1 - x0`, `h = y1 - y0`, the `pixels` of the *new* surface in that rectangle, row by row, and
-`Pixels(x0, y0, "RADAR MAPPED")` (`Picture` and `Pixels` take the bare name, here and for the other radar pictures: the host spells a
+`Pixels(x0, y0, "RADAR%20MAPPED")` (`Picture` and `Pixels` take the target's name and not an `@` name, here and for the other radar pictures: the host spells a
 `pixels` item's `@` name itself, from the target and the pixels, unlike the names of 4.D.6.4): the list shows `pixels RADAR%20MAPPED x0 y0 x1 y1 @RADAR%20MAPPED:<w>x<h>:<hash>`, where `<hash>` is `HB` of the `w * h` pixel bytes, row by row without padding, as 16 hexadecimal digits (`docs/display-log.md`, "Names"). `HB` is the hash of `docs/trace-format.md`, section 3, applied once to that run of bytes: it is **not** plain FNV-1a over bytes. It starts from the offset basis `0xcbf29ce484222325`, takes the bytes in groups of 8 as little-endian 64-bit words while at least 8 remain (`h = (h xor word) * 0x100000001b3` mod 2^64), then each remaining byte on its own (`h = (h xor byte) * 0x100000001b3`); the digits are the 64-bit `h`, high word first. (Checked: the `RADAR PICTURE` of `ui-scroll-groups`, 126 by 53 bytes, has `70beeb2f346f3b79`.) The same hash names the `RADAR PICTURE` and `RADAR FINAL` pictures of 4.E.14. No item when no pixel
 changed. The surface is rewritten at the event, so the unit items of the units events before it in the frame were drawn over the old surface (E-Q1, E-Q2). The load's events make no item of their own (4.E.14).
-All 30 update items of the 14 lists are reproduced exactly, in rectangle and pixels, from the snapshots, and no frame holds one that the rule does not make.
+All 30 update items of the 14 lists of `reference-traces-v80` are reproduced exactly, in rectangle and pixels, from the snapshots, and no frame holds one that the rule does not make.
 
 ### 4.E.12 The unit and projectile items (`RADAR FINAL`)
 
 Each **`RADAR_UNITS` event** that is neither one of the load frame's nor the saved tick's one of a loaded game (4.E.14), with its tick `t`, makes, in the order of `events`, on the target `RADAR FINAL`
-(`Target("RADAR FINAL")`; the target's clip is its whole surface):
+(`Target("RADAR%20FINAL")`; the target's clip is its whole surface):
 
-1. `Blit("RADAR MAPPED", 0, 0)` (the whole mapped surface copied to the final one);
+1. `Blit("RADAR%20MAPPED", 0, 0)` (the whole mapped surface copied to the final one);
 2. for each **unit record** of the snapshot, in order, with `bx = x * rw / MapW` and `by = y * rh / MapH` (`x` and `y` the record's, `/` truncating, 32-bit; the `Sprite` call's `x y`
    are `bx by` themselves; the picture's own offset puts its top left corner one pixel up and left of that point, which is what the item's area shows): (a) a `Sprite` of `anims/fx.gaf:radlogo:<color>`
    at `(bx, by)` unless the record is damaged (`flags` bit 1) and `blink(t)` is 0; (b) when the record's `id` equals the id of the hovered unit (#1288: compared as 16-bit numbers), a `Sprite` of
@@ -2544,7 +2914,7 @@ The `ui-click-select` commander (`radar` 400, `sonar` 400, bit 2 set) draws two 
 `ui-antinuke-range`'s anti-nuke (`coverage` 2000, `stocked` 1 from tick 3605) draws `circle_dashed ... 21 10 52 255 32 1` at ticks 3609 and 3610 (`blink` 1).
 
 The stored sprite draws, items of `RADAR FINAL`, have the order `blit`, per unit (`sprite`, `sprite radlogohigh`, `circle`s, `circle_dashed`), `pixel`s,
-and a `pixels RADAR MAPPED` item at the place of its event, as in "Examples". 72 pixel items, 20270 sprite items (the hover ones included), 834 circles and 2 dashed circles of the lists are
+and a `pixels RADAR MAPPED` item at the place of its event, as in "Examples". 72 pixel items, 20270 sprite items (the hover ones included), 834 circles and 2 dashed circles of the 14 lists of `reference-traces-v80` are
 reproduced exactly (no list holds a nuclear shot; the `nuclogo` sprites of kind 2 are in 154 of the digest frames of 4.E.13, in `ai-antinuke-intercept` and `ai-antinuke-pair`).
 
 ### 4.E.13 The items on the screen: the picture and the view rectangle
@@ -2552,7 +2922,7 @@ reproduced exactly (no list holds a nuclear shot; the `nuclogo` sprites of kind 
 In every frame that has a view and holds a radar event of either kind (the stored frames with `steps >= 1`; **not** a frame with `steps` 0, E-Q8) the interface's panel pass makes, on `screen`, in this order, right after the panel's bottom
 picture `PANELBOT` (the order of the whole frame is area A's and #1288's; the neighbouring lines of a frame are in Example E1):
 
-1. `Blit("RADAR FINAL", posX, posY)`: the list line is `blit screen 0 36 126 89 RADAR%20FINAL 0 36` on The Pass;
+1. `Blit("RADAR%20FINAL", posX, posY)`: the list line is `blit screen 0 36 126 89 RADAR%20FINAL 0 36` on The Pass;
 2. `Outline(r0, r1, r2, r3, UiColour[14])`: the view's rectangle on the minimap, with
 
        r0 = rw * scrollX / MapW + posX                    r1 = rh * scrollY / MapH + posY
@@ -2560,14 +2930,15 @@ picture `PANELBOT` (the order of the whole frame is area A's and #1288's; the ne
 
    (`/` truncating, 32-bit; `32 * 16` and `26 * 16` are the view's size, 512 and 416, in pixels), using the **scroll as the frame draws it**
    (after the keys of 4.E.6 are handled); the list line `outline screen r0 r1 r2+1 r3+1 r0 r1 r2 r3 194`.
-   Checked on the 8240 frames of the 14 lists: `blit` and `outline` are on every frame that has a view and a radar event, with the stored values, and on no other frame but three of `ui-dialogs`, below.
+   Checked on the 8240 frames of the 14 lists of `reference-traces-v80`: `blit` and `outline` are on every frame that has a view and a radar event, with the stored values, and on no other frame but three of `ui-dialogs`, below.
 
 Beyond the lists, the stored `interface` digests (`scopes.txt`) check this chapter's items on other maps: 190571 frames with
-a view, in 93 recordings on 32 maps (23 different minimap rectangles), whose stored `interface` count is the number of items
+a view, in 93 recordings of `reference-traces-v80` on 32 maps (23 different minimap rectangles), whose stored `interface` count is the number of items
 4.E.11 to 4.E.13 make there and which hold no ring and no radar `pixel`, have as their ordered `interface` digest that of
 the frame line, those items and the cursor line. 624 of them hold a `pixels RADAR MAPPED` item (27 maps), and the menus
-run `frontend-skirmish` on `Coast To Coast` is among the recordings. The only frames of this kind that differ are in
-`console-edge` and `console-units`, whose edges are cut (E-U1).
+run `frontend-skirmish` on `Coast To Coast` is among the recordings. The only frames of this kind that differ when the edges are taken as
+`16 MW - 32` and `16 MH - 128` are in `console-edge` and `console-units`; with `MapW` and `MapH` from the view, the 487 frames of the
+first and 163 of the second in which `+edge` has set other edges, and which hold no ring and no radar `pixel`, agree.
 
 An open dialog that redraws the screen may make the `Blit` and the `Outline` again in a frame with no tick (`ui-dialogs` frames 34 to 36, #1289's).
 
@@ -2578,10 +2949,10 @@ An open dialog that redraws the screen may make the `Blit` and the `Outline` aga
 
 The events raised while the tick counter is 0 (the match load's) come with tick 0 in the first frame drawn after the load, which has no view (`view` null,
 `matchEvent` `PRESENTATION_MATCH_NONE`; frame 2 of every stored scenario that begins in a match, frame 274 of `frontend-skirmish` and `frontend-endgame`, which start at the menus, and the same for a match
-loaded from a saved game). Its radar events are, in the 110 recordings, `RADAR_MAPPED, RADAR_UNITS, RADAR_UNITS` (93 scenarios, `load-midgame` and `load-targets` among them) and the same followed by a `RADAR_MAPPED` (17: the 13 missions, `hailstorm-los-off`, `los-off-mapped-ai`, `sensors-floating-teeth-los-off` and `ui-right-click`). The first units snapshot of a load holds no unit in 15 recordings (the 13 missions and the two loaded saved games); the second holds units in all 110. The geometry, the targets, the picture and the mapped surface are made at the first of them (4.E.9 to 4.E.11) and the events are handled in order as above, with two differences: their draws on `RADAR MAPPED` and `RADAR FINAL` are not display items (the load's events make no `blit`, `sprite` or `pixels RADAR MAPPED` item), and a units event draws no hover and no rings (no stored load has a hovered or selected unit, and `blink` is 0, so a damaged unit's picture is left out; rings otherwise follow 4.E.12). The two surfaces still hold the results, as pixel indices: after a mapped event, `RADAR MAPPED` is the surface of 4.E.11; after a units event, `RADAR FINAL` is that moment's `RADAR MAPPED` with, over it, the pixels of each undamaged unit's picture `anims/fx.gaf:radlogo:<color>` (4 by 4, origin offset 1 1, transparent index 9; its top left at `(bx - 1, by - 1)`, a pixel outside the surface dropped) in record order, then the projectiles' pixels and sprites in record order. Each units event builds the final surface anew from the mapped surface as it is at that event, so only the last one shows.
+loaded from a saved game). Its radar events are, in the 122 recordings, `RADAR_MAPPED, RADAR_UNITS, RADAR_UNITS` (105 scenarios, the three loaded saved games among them) and the same followed by a `RADAR_MAPPED` (17: the 13 missions, `hailstorm-los-off`, `los-off-mapped-ai`, `sensors-floating-teeth-los-off` and `ui-right-click`). The first units snapshot of a load holds no unit in 16 recordings (the 13 missions and the three loaded saved games); the second holds units in all 122. The geometry, the targets, the picture and the mapped surface are made at the first of them (4.E.9 to 4.E.11) and the events are handled in order as above, with two differences: their draws on `RADAR MAPPED` and `RADAR FINAL` are not display items (the load's events make no `blit`, `sprite` or `pixels RADAR MAPPED` item), and a units event draws no hover and no rings (no stored load has a hovered or selected unit, and `blink` is 0, so a damaged unit's picture is left out; rings otherwise follow 4.E.12). The two surfaces still hold the results, as pixel indices: after a mapped event, `RADAR MAPPED` is the surface of 4.E.11; after a units event, `RADAR FINAL` is that moment's `RADAR MAPPED` with, over it, the pixels of each undamaged unit's picture `anims/fx.gaf:radlogo:<color>` (4 by 4, origin offset 1 1, transparent index 9; its top left at `(bx - 1, by - 1)`, a pixel outside the surface dropped) in record order, then the projectiles' pixels and sprites in record order. Each units event builds the final surface anew from the mapped surface as it is at that event, so only the last one shows.
 
-After the last radar event of the frame the module makes, in this order, for each of `RADAR MAPPED`, `RADAR PICTURE`, `RADAR FINAL` (the surface in memory: the mapped surface after the last event, the picture of 4.E.10, the final surface after the last units event),
-when it has a pixel that is not 0: `Target(name)`, `Picture(name, w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` of the pixels that are not 0 and `Pixels(x0, y0, name)`. The items of the stored frame 2 of each of the 14 lists (after its `picture` definition lines) are, in this order (`ui-scroll-groups`):
+After the last radar event of the frame the module makes, in this order, for each of `RADAR MAPPED`, `RADAR PICTURE`, `RADAR FINAL` (its `name` below is the spelled string, `RADAR%20MAPPED` and so on; the surface in memory: the mapped surface after the last event, the picture of 4.E.10, the final surface after the last units event),
+when it has a pixel that is not 0: `Target(name)`, `Picture(name, w, h, 0, 0, 0, pixels)` for the bounding rectangle `x0 y0 x1 y1` of the pixels that are not 0 and `Pixels(x0, y0, name)`. The items of the stored frame 2 of each of the 14 lists of `reference-traces-v80` (after its `picture` definition lines) are, in this order (`ui-scroll-groups`):
 
 1. `pixels RADAR%20MAPPED 11 0 30 16 ...` (this chapter);
 2. `pixels bitmaps\loadgame2bg.PCX 0 0 ...`, the loading screen's backdrop (#1289);
@@ -2589,23 +2960,23 @@ when it has a pixel that is not 0: `Target(name)`, `Picture(name, w, h, 0, 0, 0,
 4. `pixels RADAR%20FINAL 11 0 30 16 ...` (this chapter);
 5. `pixels ARMMAIN2.GUI 0 0 ...` (`CORMAIN2.GUI` for a Core viewer; before the first view, the viewer's side is `PresentationLoad.side` in a session that starts in a match, and the side of the module's own `StartMatch` record in one that starts at the menus), the panel's picture, then `clear screen ...` (#1289), and the cursor line.
 
-So #1289's backdrop comes between the mapped surface's three calls and the picture's, and everything else of #1289 after the final surface's. All 14 lists reproduce the three radar pictures from the load's snapshots (the picture by 4.E.10, the other two by the rules above).
+So #1289's backdrop comes between the mapped surface's three calls and the picture's, and everything else of #1289 after the final surface's. All 14 lists of `reference-traces-v80` reproduce the three radar pictures from the load's snapshots (the picture by 4.E.10, the other two by the rules above).
 The hot spots of the last units event are kept (4.E.13).
 
 **A loaded saved game.** The second units event of its load frame is the one more of `docs/presentation-interface.md`,
 section 2: taken after the saved game is loaded, with tick 0, it holds the saved game's units (3 in `load-midgame`, 4 in
 `load-targets`), where the first holds none. The rules above take it as they stand: it builds `RADAR FINAL` anew, its blink is 0,
-and the hot spots kept are its units'. In both stored games every cell of the mapped snapshot is 0, so `RADAR MAPPED` has no pixel
+and the hot spots kept are its units'. In all three stored saved games every cell of the mapped snapshot is 0, so `RADAR MAPPED` has no pixel
 to picture and `RADAR FINAL` holds the units' pictures alone: `pixels RADAR%20FINAL 6 5 22 14 @RADAR%20FINAL:16x9:adf5f61246131105`
 (`load-midgame`) and `pixels RADAR%20FINAL 18 7 117 52 @RADAR%20FINAL:99x45:d7fd18fcaa9a45c3` (`load-targets`, its one damaged
 unit left out). With the other items of `ui-scroll-groups`' frame 2 but the `RADAR MAPPED` one, these give the stored
 whole-frame digest of frame 2 of both.
 
 **The saved tick's units event.** A loaded saved game also raises a `RADAR_UNITS` event with the saved tick `t0` (4.E.12; 900 in
-`load-midgame`, 150 in `load-targets`), which comes in the first frame with a view, ahead of that frame's tick; in both stored
-games its snapshot is byte for byte that of the load frame's second one. It makes no item either, no hover and no
-rings, and the final surface and the hot spots it leaves are replaced by the first tick's units event. (That frame of either
-scenario has 9 `interface` items in `scopes.txt`, too few to hold items of this event beside the tick's.)
+`load-midgame`, 150 in `load-targets`, 100 in `load-camera`), which comes in the first frame with a view, ahead of that frame's tick; in all three
+its snapshot is byte for byte that of the load frame's second one. It makes no item either, no hover and no
+rings, and the final surface and the hot spots it leaves are replaced by the first tick's units event. (That frame of `load-midgame` and of
+`load-targets` has 9 `interface` items in `scopes.txt`, too few to hold items of this event beside the tick's.)
 
 ### 4.E.15 The interface records
 
@@ -2615,7 +2986,7 @@ scenario has 9 `interface` items in `scopes.txt`, too few to hold items of this 
 - **`Scroll`**: at the **end of each tick's camera step** (4.E.4, with the frame's mouse event of 4.E.6 already acted on and the key events *not yet*), for
   the **match's first tick** always (tick 1 for a match from scratch; for one loaded from a saved game the tick after the saved
   one: 901 in `load-midgame`, 151 in `load-targets`) and for any later tick of the frame where `(scrollX, scrollY)` differs from the value of the last `Scroll` call. Checked
-  on the `scroll` records of the 110 recordings, with the units of `n`, `t` and Ctrl+C as 4.E.6 chooses them and each shake's two
+  on the `scroll` records of the 110 recordings of `reference-traces-v80`, with the units of `n`, `t` and Ctrl+C as 4.E.6 chooses them and each shake's two
   draws made where 4.D.2.1 puts them: 107 recordings are reproduced record for
   record. `console-ilose`, `console-iwin` and `meteors-earthquake` each end in one record of a tick after that of their last
   frame (30 after 29 in the first two, 170 after 169): no frame covers that tick, so a module cannot make the record, the gate
@@ -2623,7 +2994,7 @@ scenario has 9 `interface` items in `scopes.txt`, too few to hold items of this 
   record of the three is reproduced.
 - **`View`**: at the end of each tick, after the camera step and the particles' step, with the **total** number of draws from the view stream made so far
   in the run (counted from the stream's start, before the first tick as well), for any tick where it differs from the count of the last
-  `View` call, taken as 0 before the first call (in all 110 recordings it is above 0 at the match's first tick, so that tick has
+  `View` call, taken as 0 before the first call (in all 122 recordings it is above 0 at the match's first tick, so that tick has
   a call). Draws are counted in the order of the tick's own calls: the events' draws, then the shake's two, then the particles'. A draw made between
   two steps counts into the next tick. (The count of draws is area D's; this chapter adds the shake's two draws a tick.)
 
@@ -2684,6 +3055,12 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - The footprint box is exact in integers (`8*fx` pixels each side). The model height `H` is a sum of 32-bit values, and
   the box test uses `whole(H)`.
 - The unit table's name compare is by ASCII byte with `A`-`Z` folded to lower case.
+- The shadow pictures' sizes (4.C.6a) need the kept picture's key pixels and the shadow's exactly as `specs/host-display.md`
+  gives them ("The picture of a model" and step 1 of "Drawing a `model` item"), its single precision rules and its fill
+  rules included; `L` is integer arithmetic.
+- The kept pictures' sizes (4.C.6a): one `Turn3` (5.A) for each piece on the way up, each rounding to integers before the
+  next offset is added; the file's negations, the sums of offsets and moves and `-p.z` wrap in 32 bits. Double precision
+  gives all 16,149 sizes of `view-fleet`.
 - Every integer printed by the host is signed decimal; the item passes `int`s.
 
 ### 5.D Exactness of chapter 4.D
@@ -2717,8 +3094,10 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 
 ### 6.A Quirks of chapter 4.A
 
-- **A-Q1** The game's model data has every z negated against the `.3do` file (the selection box of a model that is not symmetric in z,
-  the Arm lab, is 1 pixel lower with the file's z). Use `-z`.
+- **A-Q1** The game's model data has every x and every z negated against the `.3do` file: a vertex, and a piece's offset,
+  `(x, y, z)` in the file is `(-x, y, -z)`. The selection box of the Arm lab shows the z (it is 1 pixel lower with the file's
+  z); no stored selection box is of a unit whose first piece reaches differently far to its two sides in x, and the x shows
+  in the sizes of the pictures of 4.C.6a (`view-fleet`).
 - **A-Q2** A hit point bar whose `width` is 0 still fills one column; `health > 0` only.
 - **A-Q3** The frame of a hit point bar is 35 by 5 pixels and its coloured bar 3 rows high, from `X - 16`, `Y + 9`.
 - **A-Q4** The group digit is made only with the damage-bars option; there is no digit without the bars.
@@ -2733,6 +3112,9 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **A-Q11** `igpaused` appears one frame after the key while ticks run.
 - **A-Q12** A ground unit (`ViewUnit.ground` 1) whose unit row is below `skip` or at `skip + h` or above (a unit above the first map row,
   or beyond the last row of the feature window) is not drawn at all, though a unit with `ground` 0 in the same row is.
+- **A-Q13** With "show ranges" on, the `"weapon3 range"` circle is made when slot **0**'s flag bit is set, with slot 2's range;
+  and a slot without a weapon key has the weapon of `ID` 0, so a unit with one weapon draws a third circle of radius 16. The
+  `mincloak` circle is drawn whether or not the unit is cloaked.
 
 ### 6.B Quirks of chapter 4.B
 
@@ -2742,7 +3124,7 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **B-Q4** (named `ui.map-features-ignore-los` in #1). A feature is drawn whatever the viewer has seen, under the fog: black fog covers it, gray fog does not. Only a feature with `nodrawundergray` follows the sight test.
 - **B-Q5.** The pass is decided by `height` in the feature's definition and not by a sprite: a rock of height 4 is drawn before every unit of the frame, a tree of height 40 in the row loop with the ground units.
 - **B-Q6.** The window of 4.B.3 stops one cell short of the map's last row and last column: a feature there is never drawn, whatever the camera shows, and the four heights of 4.B.4, at linear numbers `c`, `c+1`, `c+W`, `c+W+1`, are always cells of the grid.
-- **B-Q7.** In the recorded game the fog's tiles stay from frame to frame and change only when the scroll moves or the viewer's own mask of seen cells changes. A cell that another player's shared map (`LOS_RADAR_SHARE_MAP`) makes seen therefore keeps its black on the following frames until the scroll moves or the viewer's own mask changes. No stored scenario shares a map and has a stored display list, so this is not recorded (Unrecorded); a module that draws the tiles from each frame's `sight` alone (4.B.6) shows those cells otherwise on those frames, and that is the one case in which the two differ.
+- **B-Q7.** Another player's shared map (`LOS_RADAR_SHARE_MAP`) makes cells seen in the viewer's `sight` without making 3.1c take its fog masks anew: those cells keep their black until a change of the viewer's own seen cells, or rule 3, 4, 5 or 6 of 4.B.6 ("When the masks are taken"), makes it take them. A module that follows rule 2 takes them anew at once and so shows those cells otherwise on those frames: that is the one case in which a change of `sight` does not take the masks anew in 3.1c. No stored scenario shares a map with its viewer and has a stored display list, so this is not recorded (Unrecorded).
 - **B-Q8.** A tile whose gray mask is 15 but whose black mask is not draws the whole gray rectangle and then, if the black mask is not 0, the black frame over it (item 3 then item 4), which is not the same as the `Fill` of a black mask 15.
 - **B-Q9.** The picture variant of a tile, `v = (q + i + j) & 3`, depends on the scroll through `q`, so the fog's picture of a tile changes as the camera moves by 32 pixels, even when the fog's shape does not.
 - **B-Q10.** In game type 1 the unit type table that step 3 of 4.B.2 walks holds only the units of the mission's use-only list, so the corpse features, and every index after the map's and the mission's, differ from a skirmish's on the same map.
@@ -2754,13 +3136,20 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **C-Q2** (cargo): a unit that has only ever been carried draws `n` in every frame.
 - **C-Q3** (the bottom rows): the first pass stops at `mapHeight - 1 - y0`, so a ground unit in the last map row is not
   drawn at all; a non-ground unit is drawn in any row 0 to 57.
-- **C-Q4** (row overflow): a row holds 44 units; what is drawn when a row has more is not specified (U11).
+- **C-Q4** (row overflow): a row has 44 slots; the units past the 44th of a row are written over the next row's slots, where
+  that row's own units overwrite them or are overwritten, and each row draws its own count of slots (4.A.2.1): some units
+  are drawn twice in a frame and some not at all.
 - **C-Q5** (cloak in debug mode): every item says `cloak` 1 while the debug overlay's mode is not 0, cloaked or not.
 - **C-Q6** (no script, no unit): a unit whose type has no COB file is never drawn.
 - **C-Q7** (what `m` means for a structure): it is the activation bit, whatever the structure does.
 - **C-Q8** (the piece order): the pose list's second step swaps by position: the piece that stood at `i` moves to `j`.
 - **C-Q9** (what a tick hides): a script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece takes the unit's kept
   picture away even when the piece's bit has the value it is set to.
+- **C-Q11** (the picture memory): a unit's kept picture or shadow picture goes when a later one is laid over it, however
+  lately it was drawn, and a picture that has grown by a few bytes moves on and leaves its old stretch unused until the
+  position comes by (4.C.6a; `view-fleet` frames 99 to 103, E7). A shadow picture, which no item shows, takes room as any
+  other picture does, so it changes where later new pictures lie, and it can take the kept picture of its own unit as it is
+  placed.
 - **C-Q10** (a finished build takes the kept picture): a unit whose `buildLeft` was not 0 when it was last drawn and is 0
   now has no kept picture (4.C.6 step 1), though nothing else in its view changed and no pose names it. `orders-factory`
   frame 732 is the one stored frame this decides: the `armlab` (unit 2) draws `n` where its kept picture would give `k`
@@ -2786,7 +3175,7 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **D-Q7** A projectile item is made for a shot far outside the camera's rectangle; the shadow sprite of the same shot is then
   empty and is not an item. **[V]** `ViewProjectile.time` is an absolute end tick, not an age.
 - **D-Q8** A shot of kind 2 whose point is outside the battle view stops the drawing of every later shot of the frame. **[S]**
-- **D-Q9** A shot of kind 3 is drawn with angles `- - -` (unset); a shot of kind 1 gets `0x8000` added to its heading and pitch.
+- **D-Q9** A shot of kind 3 has a turn that 3.1c never sets (the stored lists hold zeros); a shot of kind 1 gets `0x8000` added to its heading and pitch.
 - **D-Q10** A piece with both trail bits draws both, the smoke puff first, and a piece with neither draws nothing.
 - **D-Q11** A smoke record is removed in the update in which its frame reaches its limit: the last frame of its animation
   is never drawn (the frames drawn are 0 to `lim - 1`). **[V]**
@@ -2818,7 +3207,8 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **E-Q8 No minimap items in a frame with no tick.** The panel's `blit` and `outline` appear only in a frame that holds a radar event.
 - **E-Q9 Keys act one tick later than the mouse.** While ticks run, a key listed in frame `F` changes the target after frame `F + 1`'s last step; the same event as a
   mouse event would have acted before that step. A restore (`Place`) made by a key is drawn in frame `F + 1` but recorded by `Scroll` at the tick
-  of frame `F + 2` (this last part follows from the order of the frame's stages; the one stored restore, `ui-scroll-groups` tick 200, restores the position it saved and changes nothing).
+  of frame `F + 2` (this last part follows from the order of the frame's stages; the restore of `ui-scroll-groups` tick 200 restores the position it saved and changes nothing; `view-fog-edges` restores a
+  slot never saved).
 - **E-Q10 The arrows and the edge do nothing in a test-mode run.** The frame time is 0 there.
 - **E-Q11 Every radar event draws.** A tick with two units events (`console-sight`, `ai-squads`) makes the unit items of both, each starting with the blit of the mapped surface; the hot spots are the last one's. (The load's events make no item, 4.E.14.)
 - **E-Q12 A press is seen once, and then the last move comes back.** Button events queue and moves do not (4.E.6): after a press or a release is read, a frame with nothing queued reads the last move again, with that move's position and held state, even when the button event was elsewhere.
@@ -2829,7 +3219,7 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 
 Each is recomputed from the rules above and equals the stored line.
 
-1. **Terrain** (`ui-scroll-groups` frame 46, tick 43): `terrain screen 128 32 640 448 The%20Pass 304 32`, from `Terrain("The Pass", 304, 32,
+1. **Terrain** (`ui-scroll-groups` frame 46, tick 43): `terrain screen 128 32 640 448 The%20Pass 304 32`, from `Terrain("The%20Pass", 304, 32,
    128, 32, 640, 448)` (`PresentationLoad.map` is `The Pass`). The frame's order, from the list: 5 radar items (interface), `terrain`, 16 interface items, 7 feature sprites, the 4
    selection lines of unit 1, `model armcom`, 5 feature sprites, `model armlab`, 2 feature sprites, `sprite_blend cursormove`, 4
    `sprite pathicon`, the fog (stages 1, 4, 7, 9, 14, 17).
@@ -2908,7 +3298,17 @@ The tile (2, 0)'s `Black2:0` is at origin `192 16` and its picture lies above ro
 
 **E-6. The fog's top edge** (`commander-death`, frame 189, tick 186, `scrollX` 294, `scrollY` 14): `gy0 = 14/32 - 1`: C division gives 0, minus 1 is -1 (`rY` is 14, below 16). The first row of tiles stands on sight row -1 (outside), and the top copy gives row 0 its bits 1 and 2 from bits 4 and 8: the stored tiles are `(lo, hi)` (15,15) (15,15) (15,15) (5,5) (0,0) ... for row 0 and (15,15) (15,15) (7,7) (1,1) (0,0) ... for row 1. The same tiles without the top copy do not equal the list.
 
-**What the recomputation establishes.** Over every frame with a view and a `terrain` item of the 14 stored lists (8197 frames) the module's items for the features, from the rules of this chapter and the view alone (the spot's kind from `spot`, the clock from `N`), equal the list's, as a sequence including order and areas, and with the ground units of the frame between them as 4.B.3 places them (`commander-death` has the `die` spots of E-4; no list has a burn, a reclaim or a model feature on screen); the fog tiles equal the list's fog items exactly in every frame, built afresh at each frame from the view (a fresh draw each frame).
+**E-7. A shake of a resting camera: the fog of one scroll placed by another** (`view-victory`, frames 32 and 33; `gridWidth` 112, `sightOptions` 7). Frame 32 draws the terrain at `304 32`, where the camera rests: its masks have `gx0 = 9`, `gy0 = 0`. Tick 30 kills the other side's commander (unit 251, the viewer's units being 1 to 250) and its blast's shake request `(32, 32, 60)` moves the scroll of frame 33 to `301 23`. `sight` is that of frame 32 and no rule of 4.B.6 takes the masks anew, so frame 33 keeps those of frame 32 and places them by `301 23`: `rX = 13`, `rY = 23`, `fx = -29`, `fy = -7`, `q = 1 + 9 = 10`. The tile (0, 0) at `99 25` keeps `lo` 15; the tile (1, 0) keeps `lo` 7 and `hi` 7, with `v = 3`; the tile (2, 0) keeps 1 and 1, with `v = 0`. The stored list's first fog items:
+
+    fill screen 128 32 131 57 0
+    sprite_gray screen 131 32 163 57 anims/fog.gaf:Gray4:6 131 25
+    sprite screen 131 32 163 57 anims/fog.gaf:Black4:6 131 25
+    sprite_gray screen 163 32 182 44 anims/fog.gaf:Gray1:0 163 25
+    sprite screen 163 32 179 41 anims/fog.gaf:Black1:0 163 25
+
+The 270 tiles make 100 items, the list's, in order. Masks taken from `301 23` (`gx0 = 8`, `gy0 = 0`: the tile (1, 0) then has 15 and the tile (2, 0) 7) make 96 items, of which 76 are not in the list, which holds 80 that they do not make; the masks and the placing of `304 32` both make 84 items, none of them in the list.
+
+**What the recomputation establishes.** Over every frame with a view and a `terrain` item of the 14 lists of `reference-traces-v80` (8197 frames) the module's items for the features, from the rules of this chapter and the view alone (the spot's kind from `spot`, the clock from `N`), equal the list's, as a sequence including order and areas, and with the ground units of the frame between them as 4.B.3 places them (`commander-death` has the `die` spots of E-4; none of the 14 lists has a burn, a reclaim or a model feature on screen); in those frames, and in the 2343 frames with a `terrain` item of the 10 lists that `reference-traces-v83` adds (10540 frames of 24 lists), the list's fog items equal masks taken afresh from each frame's own view and scroll, in every frame but `view-victory` frame 33 (E-7), as 4.B.6 ("When the masks are taken") gives it. (The statement on the features was made of the 14 lists and is not recomputed over the 10; what those add is in 7.U.B.)
 
 ### 7.C Examples of chapter 4.C
 
@@ -3021,6 +3421,27 @@ structure with none: `n`. The draw makes a full picture again (the count is alre
 `n` is the other rule of step 1: the `cacheFlags` of the unit's 16 pieces went from `6222222222222222` (the first has 6, the
 others 2) to `6000000000000000` (bit 2 of pieces 1 to 15 is now clear). In `ui-scroll-groups` and `ui-build-menu` the same lab, built before the frames, has
 `buildLeft` 0 throughout; its activation bit rises in frame 26 (`k`) and its pieces change in frame 28 (`n`).
+
+**E7: the picture memory** (`view-fleet`; the places and lengths are 4.C.6a's, and 3.1c's own, logged in a run whose list
+is the stored one). Frame 4 draws one model, the `armcom` (unit 1, `ax ay az` 0 0 0, `n`, `ZBuffer` 1). The points of its 12
+shown pieces reach from -16 to 16 in the first number and from -23 to 16 in the second: `w h` = 36 43 and `N` =
+`2 * 36 * 43 + 32` = 3128; it lies at 0, and `c` = 3128. In frame 5 the `armpeep` (unit 19, 6500 0 6370) is 35 by 40
+(`N` = 2832, at 3128) and the `armfig` (unit 18, 8729 0 3869) 35 by 59 (`N` = 4162, at 5960). The `armgate` (unit 20,
+0 32185 0, `draw` `stzu`) gets its picture, 63 by 80 (`N` = 10112, at 28012), and then, a structure with a shadow, the first
+shadow picture of the match. The shadow measure of its pose is 63 by 74 with origin (32, 39), the kept picture's origin is
+(32, 45), and after the cut 351 pixels of the shadow picture are not the key. Of its 74 rows 7 are all key (2 bytes each);
+56 have one run of other pixels with key pixels on both sides (for example 40 key, 7 other, 16 key: 2 + 1 + 2 + 1 = 6);
+10 have three such runs (24 key, 4, 6 key, 2, 2 key, 2, 23 key: 2 + 1 + 2 + 1 + 2 + 1 + 2 + 1 = 12); and one has two
+(34 key, 2, 2 key, 2, 23 key: 9). `L` = `7 * 2 + 56 * 6 + 10 * 12 + 9` = 479 (482 without the cut) and `N` = 511: it lies at
+38124, and the next picture of the frame at 38635. Later in the frame the `armsy`
+(unit 5, 0 -32768 0, `draw` `stzun`: no shadow) gets 121 by 147 (points -62 to 55 and -72 to 71), `N` = 35606, at 135697.
+Frame 99: the `armca` that is unit 85 (`n`, 0 -540 0) is 53 by 55, `N` = 5862; its stretch is 5650 bytes long and `c` is
+3993255, and `3993255 + 5862` > 3993600: the pictures from `c` on are lost, the new one goes to 0 and `c` = 5862 (steps 2
+and 3). Frame 102: the `armca` that is unit 53 (0 -810 0) has become 54 by 55, `N` = 5972, more than its stretch of 5862: it
+is placed at `c` = 129384 and ends at 135356, short of the `armsy`'s picture. The `armca` that is unit 55, later in the
+list and grown in the same way, is placed at 135356, and the stretches taken from there reach the `armsy`'s at 135697, whose
+picture is lost, after its own item of that frame (`k`). Frame 103: the `armsy`'s item reads `n`, where a memory without end
+would give `k`, and its 121 by 147 are placed anew, at 319083.
 
 ### 7.D Examples of chapter 4.D
 
@@ -3186,112 +3607,169 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 
 - **A-U1** the battle frame with "draw the objects" 0 (screenshot, movie), and a second battle frame in one frame (game type 3 end).
 - **A-U2** a unit whose definition has no script (4.C.2's file test fails): every one of the 278 definitions of the stock data has a non-empty script file.
-- **A-U3** more than 44 units in one unit row.
+- **A-U3** unit rows of more than 44 (4.A.2.1): a shared slot that the next row's own unit wins, a unit drawn twice with a
+  cargo or a selection box, two rows over 44 in one frame, a row of more than 57 units, and a row 57 over 44 (not specified, 4.A.2.1).
 - **A-U4** the terrain's map name of a campaign match the module starts with `StartMatch` (`PresentationMatch.map` is the mission's
   name there, 4.A.3). The two stored runs that call `StartMatch` (`frontend-skirmish`, `frontend-endgame`) start skirmishes on
   `Coast To Coast`; they have no display list, only the counts and digests of `scopes.txt`.
 - **A-U5** whether the debug keys are enabled (cheat code, `debug_keys`); the module assumes yes.
-- **A-U6** overlay mode 1 with a selected unit, modes 3 and 4, the contour lines of the console command `contour`, the two lines of a cell's second unit field in mode 2 (the view has no such field), the flag lines of
-  mode 2 (the frames that show the overlay have no cell with `VIEW_CELL_FLAG`), the void and border cells of mode 2 (4.A.4), and the pathfinding debug cell.
-- **A-U7** the selection box of a unit with a `bank` other than 0: `ViewUnit.bank` is not 0 for some units in 19 recordings (aircraft,
-  among others), and no stored list shows a box of such a unit.
-- **A-U8** the drag box with a real extent (its moving end point, the swap of its corners, its inner outline), the placement box and
-  the build footprint overlays; `ui-drag-select`, `ui-build-place` have recordings but no list. The placement box takes whether the site is buildable and its height from #1288's build site test.
+- **A-U6** the map overlay modes (4.A.4):
+  - reached by no stored list: the contour lines of the console command `contour`; the flag lines of mode 2 (no stored
+    overlay frame has a cell with `VIEW_CELL_FLAG`); the void and border cells of mode 2; in mode 3, the values of a loaded
+    saved game and of a map file of a version other than 0x2000, and two stamped footprints that overlap;
+  - (Gap) in mode 2, which of several units in the air over one cell 3.1c's lines take (the module takes the lowest `id`),
+    and the lines of a unit in the air that is not in `units`; no stored list has either;
+  - not judged (`docs/presentation-gate.md`): what mode 1 draws that the view does not carry, the diagonals for a selected
+    unit with a movement class and the pathfinder's cell (its `G`, the lines of its arrow, the view-stream draw of its
+    colour). `view-overlays` shows mode 1 in frames 414 to 423 and 464 to 485 while neither is there to draw, and no other
+    stored display list holds them.
+
+  The cursor cross and the items of mode 4 (`view-overlays` frames 444 to 453) agree with 4.A.4, as the other lines and
+  polygons of modes 2 and 3 do.
+- **A-U8** the drag box dragged left of or above its start (the swap of its corners; `view-overlays` drags right and down
+  only, frames 118 to 133), the build footprint of kind 25 in the colours of an order whose unit is not selected, and that of
+  kind 54.
 - **A-U9** the place of a marker whose order has a target outside `PlayerView.units`: the target's `y` (and, with no last seen place, its
   position) is not in the view.
-- **A-U10** the "show ranges" option, the range circles and their labels.
-- **A-U11** hit point bars and group digits (no stored scenario turns the damage-bars option on).
+- **A-U10** the range circles (4.A.6.2, 4.A.6.4): the set of the "show ranges" option off; with it on, the circles `radarjam`,
+  `sonarjam`, `kamikazedistance`, `"weapon2 range"`, `weapon <i> - coverage` and `attack length`, a weapon circle of slot 1 or 2
+  for an order, one for `anim` 2 or around a target unit, the `mincloak` radius of 80, a weapon key that names no record, the
+  places of the labels `sight`, `radar`, `sonar` and `maneuver`, the lines of the `radar`, `sonar` and `maneuver` circles,
+  which lie wholly outside the view in the stored frames (part of the `sight` circles' lines is stored), and a label placed at
+  the last segment.
+- **A-U11** a hit point bar in `UiColour[14]` or `UiColour[12]`, a unit with `health` 0 or below, and a bar of width 0: the
+  bars of `view-overlays` (from frame 18, with group digits) are all of `UiColour[10]`.
 - **A-U12** the goal drawing of the debug masks.
-- **A-U13** the status panel, the network statistics, the game clock, the lag hourglass, the profile bars, the
-  translation of `Game Time`.
+- **A-U13** the status panel (4.A.8): (Gap) the game speed, the one the game runs at and the one asked for, is in no view or
+  load record, so a module writes `Normal`; no stored list shows another speed or the `(<d>)` form, the panel sliding down, or
+  Space with a text field focused. The network statistics, the lag hourglass, the profile bars and a translation of `Game Time` other than the English words: in no stored list.
 - **A-U15** the unit state probe and the builder probe (debug keys held with a hovered unit): text panels in the view, not specified.
 - **A-U14** the message log's `head`, `tail` and `count` beyond 10 added messages (4.A.7, the rows 11 to 70 of the table: no stored
-  display list shows more than 10 added), `textScroll` expiry of a message (no stored list lets one expire), the `screenchat` 0 filter, mode 1 and 2 filters; the
+  display list shows more than 10 added), the `screenchat` 0 filter, mode 1 and 2 filters; the
   messages of `SIM_EVENT_PLAYER_TOOK_LEAD` and `SIM_EVENT_PLAYER_LEFT` (in 8 and 2 recordings, none with a list), and the slot a
   `SIM_EVENT_PLAYER_LEFT` network id names, and the local player's reject reason, which keeps the message from being made when it is 1 (the view
   holds neither; in the two recordings the id is the slot's index).
-- **A-U16** the order overlays of every kind but 26 (`Move_Ground`): the 14 lists hold order overlay items only in
-  `ui-scroll-groups` frames 46 to 49.
+- **A-U16** the order overlays other than those of kind 26 (`ui-scroll-groups` frames 46 to 49), the trail of kind 25
+  (`view-overlays` frames 84 to 106) and the marker of kind 46 (`view-overlays` frames 143 to 156).
 - **A-U17** *Info* on (the text `MODE DEBUG INFO ON`): no stored run types `i` in debug mode.
 - **A-U19** (Gap) the banners in a match of game type 3 (4.A.8): whether the controller's player is in watch mode (info flag
-  0x40), which hides them, is not in the view; the module takes it as clear. No stored recording ends a match of game type 3, and
-  none holds the defeat banner (`endFlags` bit 0x40).
+  0x40), which hides them, is not in the view; the module takes it as clear. No stored recording ends a match of
+  game type 3.
 - **A-U20** (Gap) a chat line received from another machine (game type 3): 3.1c adds it to the message log, and no event of the
   input carries it. No stored recording receives one.
 - **A-U21** which digits drop an addressed chat line in a match of game type 3 (4.A.7).
+- **A-U22** the trail after an order that sets no place (4.A.6, step 6). Two units of `orders-factory` have such an order
+  before one of `mask` bit 0x2 (frames 603 to 1502), and no trail is made in those frames.
 
 #### 7.U.B Chapter 4.B
 
+The lists of the `view-*` scenarios hold, as this chapter gives them: burns (`view-mars-burn` frames 32 to 122, with a shadow
+entry of its own in frames 32 to 40; `view-acid-plants`), a die (`view-mars-burn` frames 124 to 152), a reclaim
+(`view-acid-plants` frames 349 to 369), model features (`view-acid-plants` from frame 134, `view-fleet` from 128,
+`view-overlays`, `view-follow-structure`, `view-fog-edges` from 368; in `view-fleet` frames 150 and 181 one of them reads `n`
+because the picture memory has taken its picture, 4.C.6a), animating types of several frames (`view-acid-plants`), the four
+edge copies of the fog (`view-fog-edges`: top from frame 20, right 47, bottom 82, left 117), and the fog with line of sight
+off (`view-fog-edges` frames 148 to 257), with mapping off (259 to 367) and with both off (from 368).
+
 Rules that no stored scenario reaches, each a scenario gap:
 
-1. **The three spot kinds in a list.** The views of 9 recordings have `burn` spots, 5 have `reclamate` spots and 19 have `die` spots (4.B.5), but only `die` is on screen in a stored list (E-4). The items of a burn or a reclaim, and of a spot with a shadow entry of its own (the burn spots of `mission-kill-of-type` have one; `seqnamedieshad` and `seqnamereclamateshad` are in no stock feature a recording shows), follow 4.B.4 and are not checked against a picture. What the view gives of them (the kind, the frames, the replacement by the definition's link) is checked in 4.B.5.
-2. **Model features** (4.B.8): every field of the item, and the colour of the pseudo-owner (4.C.8). The views of 18 recordings have model features and no list shows one.
-3. **The animating feature types' clock** (4.B.10): no scenario shows a type with more than one frame; the closed form is derived from the sequence's rule and agrees with the step rule for every entry length and kind tried. The restart at a saved-game load (`load-midgame`, `load-targets`) is stated, not seen: those two show one-frame vents only.
-4. **The fog's left, right and bottom edge copies** (4.B.6, step 3) and the case `gx0` or `gy0` below 0 of the left copy.
-5. **Line of sight off** (`sightOptions` bit 0x2 clear): no stored list has it (`sensors-los-off`, `hailstorm-los-off` and others exist among the 110 recordings, with no display list). The gray mask is never set then and the sight test of 4.B.7 is "not hidden".
-6. **Mapping off** (`sightOptions` bit 0x1 clear): the view's `sight` has no `VIEW_SIGHT_HIDDEN`, so `lo` is always 0. Not in a list.
-7. **A cell both explored and hidden**, a state that 3.1c's tests treat differently from `sight` (4.B.7). No view has one.
-8. **A map other than The Pass**: every stored list is on The Pass, whose map file has no animating type, no mission feature and no feature with a spot of a model. The feature table's steps 2 and 3 are checked there only by the indices of The Pass, and on the other maps only by the rows of the views (4.B.2, Evidence), not by a picture. The two runs on `Coast To Coast` (`frontend-skirmish`, `frontend-endgame`; no mission feature) have no list: in every frame with a view the item counts of `scopes.txt` are those of chapters A and B's rules plus the one `model` item of the commander, which checks no name or area. A map file of a version other than 0x2000 is not recorded.
-9. **A feature in the last row or the last column** of the map: the views of 6 recordings have them (4.B.4); the window of 4.B.3 leaves them out, which no list shows (The Pass has none).
-10. **Loading a saved game** (the feature table's names that come from the saved game; the clock): the saved game's own table of feature names is not in the kit, and the table of 4.B.2 omits its step 2 and any name the saved table has that this load does not. The stored saves (`load-midgame`, `load-targets`, The Pass) hold indices up to 6, which every table gives alike. A saved game of a map with mission features would show the difference.
-11. **A feature whose `filename` is the same as an earlier feature's in its first 16 characters:** 3.1c shares the earlier feature's file and would take the wrong entries if the files differed; no stock name has 16 characters.
-12. **An entry named by a once key (`seqnameburn`, `seqnamedie`, `seqnamereclamate` or their shadows) of a feature with a lower index and used as the looping `seqname` of an animating type**: 3.1c plays it once. Not in the stock data of the suite.
-13. **Frames that draw no objects** (movie capture, the map screenshot): the gate has none.
-14. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. No stored run starts a campaign match with `StartMatch`.
-15. **The player count `p` against a map with several `Network` schemas** (4.B.2, step 2): no stored map has two schemas whose count of start positions is `p`, and no stored match on a map with mission features has an open or empty slot above its last player, so the choice of the last among equals and the leaving out of `type` 0 rows decide nothing stored. No stored game type 3 map names mission features.
-16. **A mission file with no schema chosen** (the game stops with an error) or whose schema has features that no feature file defines: not recorded.
+1. **Shadow entries of a die or a reclaim, and an acid plant's reclaim.** No feature definition of the stock data has
+   `seqnamedieshad` or `seqnamereclamateshad`. The stock acid plants' definitions spell the key `featurereclamamate`, not
+   `featurereclamate`, so a reclaimed acid plant is replaced by nothing, and the replacement that key names is in no stored
+   datum.
+2. **The restart of the animating features' clock at a saved-game load** (4.B.10) is stated, not seen: `load-midgame`,
+   `load-targets` and `load-camera` show no animating type of more than one frame.
+3. **The sight test of particles with line of sight off** (4.B.7): no stored list has a particle record inside the view in
+   a frame with `sightOptions` bit 0x2 clear (`sensors-los-off`, `hailstorm-los-off` and others among the recordings have no
+   list; `view-fog-edges` runs with line of sight off from frame 148, and its list holds no particle item that is tested in
+   those frames).
+4. **A cell both explored and hidden**, a state that 3.1c's tests treat differently from `sight` (4.B.7). No view has one.
+5. **Maps.** The stored lists are on The Pass, Mounds of Mars, Gasplant Plain, Hundred Isles and Slated Fate. None of them
+   shows a feature name that a match's schema gives and the map file does not (4.B.2, step 2): such names are checked only by
+   the rows of the views (4.B.2, Evidence), not by a picture, and so is the whole feature table on any other map. The two runs on `Coast To Coast`
+   (`frontend-skirmish`, `frontend-endgame`; no mission feature) have no list: in every frame with a view the item counts of
+   `scopes.txt` are those of chapters A and B's rules plus the one `model` item of the commander, which checks no name or
+   area. A map file of a version other than 0x2000 is not recorded.
+6. **A feature in the last row or the last column** of the map: the views of 6 of the 122 recordings have them (4.B.4); the window of
+   4.B.3 leaves them out, which no list shows (none of the maps of the stored lists has one in its file).
+7. **Loading a saved game** (the feature table's names that come from the saved game; the clock): the saved game's own table of feature names is not in the kit, and the table of 4.B.2 omits its step 2 and any name the saved table has that this load does not. The stored saves (`load-midgame`, `load-targets`, `load-camera`, The Pass) hold indices up to 6, which every table gives alike. A saved game of a map with mission features would show the difference.
+8. **A feature whose `filename` is the same as an earlier feature's in its first 16 characters:** 3.1c shares the earlier feature's file and would take the wrong entries if the files differed; no stock name has 16 characters.
+9. **An entry named by a once key (`seqnameburn`, `seqnamedie`, `seqnamereclamate` or their shadows) of a feature with a lower index and used as the looping `seqname` of an animating type**: 3.1c plays it once. Not in the stock data of the suite.
+10. **Frames that draw no objects** (movie capture, the map screenshot): the gate has none.
+11. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. No stored run starts a campaign match with `StartMatch`.
+12. **The player count `p` against a map with several `Network` schemas** (4.B.2, step 2): no stored map has two schemas whose count of start positions is `p`, and no stored match on a map with mission features has an open or empty slot above its last player, so the choice of the last among equals and the leaving out of `type` 0 rows decide nothing stored. No stored game type 3 map names mission features.
+13. **A mission file with no schema chosen** (the game stops with an error) or whose schema has features that no feature file defines: not recorded.
+14. **What takes the fog's masks anew** (4.B.6, "When the masks are taken"). Two things make 3.1c take them that the view does not show, and for them the module keeps the masks where 3.1c does not: a unit of the viewer whose watching moves (with true line of sight, to another cell of the sight grid or with its eye's
+    height changed by more than 5; without it, to another cell or another step of its sight range) in a frame whose `sight`
+    comes out as before; and a working out of the whole sight anew that leaves `sight` and `sightOptions` as they were (a console line of line of sight or mapping, a change of the players). The two differ only when such a frame is also one in which a shake moves a resting camera; no frame of the 122 recordings is known to be one (in the seven of 4.B.6's Evidence that keep their masks, no unit of the viewer is new, gone or in another cell than in the frame before). The end of a death's watching point (rule 5), the watching of a new unit (rule 6) and the limit of 20 points decide no stored frame **[S]**.
 
 #### 7.U.C Chapter 4.C
 
-Rules that no stored list reaches (each is a scenario gap). The views of every 10th frame of the 110 recordings have:
-air units in 13 scenarios, hover or floating units in 10, a no-shadow unit in 8, a digger in 1, a cloaked unit in 4, carriers
-in 21, cargo with bit 0x20000 in 3, a carrier with several cargo in 2 and a unit with a `bank` that is not 0 in 19; their
-display lists are not stored.
+The lists of the `view-*` scenarios hold, with `model` and `cargo` items that agree with this chapter: model features, units
+with `ground` 0 (`view-fleet` from frame 7, `view-overlays` from 8; in `view-fleet` the cell-height lowering of the box
+decides which are drawn), the letters `n`, `h` and `v` (`view-fleet` from frame 5) and `t` through sonar (an enemy submarine,
+`view-fleet` from frame 33), a carrier with two cargo (`view-fleet` from frame 206), a cargo of the viewer's with bit
+0x20000, which makes no item (from frame 159), `cloak` from `activateFlags` (`view-fleet` from frame 33), and units that
+leave the view and come back with their memory (`view-fog-edges` frames 18, 156 and 191, `view-fleet` frame 271).
 
-- **U1** features drawn as models (4.C.8): no stored `model` item has a key `f<n>`; the key rule (`ViewFeature.spot`) and
-  the rest of 4.C.8 are checked by no list.
-- **U2** a unit with `ground` 0 on the screen: the cell-height lowering of the box, the second pass, bank and pitch of an
-  aircraft. The stored lists hold none (`orders-air-fights` has 1,276 such rows in its views and no item).
-- **U3** the letters `n`, `h`, `v`, and `t` through sonar: the stored lines only have `s m t z u`.
-- **U4** a carrier with several cargo, and cargo with bit 0x20000. In the views of every 10th frame of the 110 recordings, the cargo of each of
-  20,560 carriers (117 with several cargo) has exactly one first unit and the `nextCargo` chain reaches every cargo; no
-  list draws a carrier with several. A cargo of another player's carrier whose bit 0x20000 is set is drawn by 3.1c as no item; the view cannot say
-  (G4).
-- **U5** a cloaked unit's `cloak` from bit 0x4 of `activateFlags`: the stored lists have `cloak` 1 only in debug mode.
+Rules that no stored list reaches (each is a scenario gap):
+
+- **U4** a cargo of another player's carrier whose bit 0x20000 is set (3.1c draws no item for it; the view cannot say, G4),
+  and a carrier's chain that names a unit with no row (4.C.7): no stored cargo names one.
 - **U6** the fourth `n` condition of 4.C.6 (a structure with `buildLeft` not 0, bit 0x2000 and a plain picture): the
   view keeps bit 0x2000 for the viewer's own units only, so for another player's structure it reads as not set (G4).
-- **U7** the picture memory: a ring of 3,993,600 bytes on a machine with 80 MB or more (`trunc(480 * 640 * 2 * 1.3)` =
-  798,720, times the scale 5, to a multiple of 4096); a picture takes `width * height + 24` bytes (double for a full picture)
-  plus 8 from the next free stretch of the ring, and every kept picture it overlaps is lost. The picture's size, from the
-  posed model's box, is not specified here. The stored lists never fill it; a module that never evicts is equal on every
-  stored frame.
-- **U8** a unit that leaves the view and returns keeps its memory (State; the poses of a unit with no row, which are 53,215 of
-  the 146,606 of the 110 recordings, keep its pose angles up to date). No stored list has such a unit, so the stored lists do
-  not tell this from a memory cleared on leaving (both readings equal all 8197 frames of the 14 lists). A dead
-  unit's number reused by a new unit, of the same type or not, is decided by the death event (State).
 - **U9** a script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece whose bit it leaves as it was: 3.1c loses the
   kept picture, and nothing recorded says so (C-Q9).
-- **U13** the root piece of 4.C.6 step 2: in each of the 1,364 turns of the 14 stored lists the root piece and the entry 0 of
-  the pose list both have bit 2 set, so no stored frame tells the first piece of the 3DO file from the entry 0.
+- **U13** the root piece of 4.C.6 step 2: in each of the 48,329 `model` and `cargo` items of the 24 stored lists the root piece
+  and the entry 0 of the pose list have the same bit 2 (they are different pieces in 21,385 of them). Both have it set but in
+  the 153 items of the `armsonar` of `view-fleet`, whose root is its entry 0. So no stored frame tells the first piece of the
+  3DO file from the entry 0.
 - **U14** the finished build of a unit that is neither a structure nor `ZBuffer` 1 and has been drawn as a `model` while
   unfinished (draw count above 0): its kept picture is lost, so 4.C.6 gives `-` in its first frame after the build, and `n`
   when the draw count is 0 in that frame (a pose of the unit with `dropped` since its last draw, or 4.C.6 step 2). No stored
   frame has one.
-- **U15** the kept picture a carrier's full picture gives its cargo (4.C.6): the 1,032 stored `cargo` items of a carrier with a
-  full picture (an `armpw` in an `armlab`) all have the letter `n`, their draw count being 0, and no letter of the 14 lists
-  comes from a picture so given (a module that gives none is equal on every stored frame). A list would need a unit drawn as a
-  `model`, then carried by a transport that is `ZBuffer` 1 or unfinished.
+- **U15** the letter of a unit whose kept picture is one a carrier's full picture gave it (4.C.6): no stored letter comes
+  from reading such a picture (the room these pictures take does show, 4.C.6a). A cargo whose draw count is 0 reads `n`
+  either way, as the 1,032 `cargo` items of a carrier with a full picture on the 14 lists of `reference-traces-v80` do (an `armpw` in an
+  `armlab`); of the 726 such items of `view-fleet` 725 read `n`, and the other (frame 137, an `armpw` drawn as a `model`
+  before it was taken aboard) reads `k` from a picture of its own. A list would need a cargo with a draw count above 0 and no
+  kept picture of its own.
 - **U10** the footprint of a movement class: 13 definitions have a class footprint that differs from their FBI's (for
-  example `armvader` 2 against 1); no stored unit is one.
-- **U11** row overflow (C-Q4) and a unit row `R` outside 0 to 57.
-- **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `RCache` and the options switches with a model on the
-  screen (`ui-dialogs` opens the options panel and changes none of them).
+  example `armvader` 2 against 1). The one such unit on a stored list, `corsub` in `view-fleet`, gets the same items from
+  either.
+- **U11** a unit row `R` outside 0 to 57: in no stored list. Rows of more than 44 units are 4.A.2.1's (A-U3 lists what of
+  them no list holds).
+- **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `RCache`, `Logo` and the options switches with a model
+  on the screen (`ui-dialogs` opens the options panel and changes none of them), and with it their emptying of the picture
+  memory (4.C.6a).
+- **U16** the shadow pictures on stored letters: every `cache` letter of the 24 stored lists is the same without them.
+  Two stored letters need them, in `long-great-divide-2p`, a recording without a list, and the gate judges both through
+  that recording's `battle` digests (4.C.6a, "Against 3.1c's own memory" and "The two letters are judged"). **[S]**,
+  since no logged run has any of these: a shadow picture that takes the kept picture of its
+  own unit (and so that picture's making again); a shadow picture made at an item with the letter `k` (each of the 2,328 was
+  made at the `n` item that made the kept picture), and so one cut by a kept picture of an earlier item's pose; a row of a
+  shadow picture with a run of 128 or more key pixels, or of more than 64 others (the longest are 119 and 30); and the shadow
+  pictures of a match shown larger than 640 by 480.
+- **U17** what of 4.C.6a no stored letter tells apart. `view-fleet`, the one list that reaches the end of the memory,
+  keeps every letter when: 24 or 28 is added to a picture in place of 32; M is 4096 more; a rest of at most 0, or at most 9,
+  bytes is left with the picture in place of at most 8; the pictures from `c` to the end are kept when the position goes back
+  to the start (step 2); the stretch of a picture lost by 4.C.6 step 1 is given back to its unit by step 1 of "Making a
+  picture"; the box of a kept picture does not take in the point `(0, 0)`; there are no shadow pictures, or they are not
+  cut; or a picture made by an `n` keeps the shadow picture its unit had. The places 3.1c logs decide some of these: in
+  `view-fleet` the 32 against 24 and 28, that a rest of 1 to 8 bytes stays with the picture, that there are shadow pictures
+  and that they are cut; in `sensors-los-off` that a picture made by an `n` comes without a shadow picture, and that the
+  stretch of a picture lost by 4.C.6 step 1 is not given back to it; and M is logged itself. No logged run decides a rest of
+  at most 9 against at most 8, the pictures from `c` to the end at step 2, or the point `(0, 0)`. All of the 16,149 kept
+  pictures of `view-fleet` are full, so no stored list shows a plain picture in a memory that has filled, nor a unit that is
+  neither a structure nor `ZBuffer` 1 reading `-` because a later picture took its kept one; and no cargo picture takes the
+  stretch of its own carrier's.
+- **U18** a model feature that goes out of the viewer's sight and comes back (3.C): no stored run turns a model row to
+  `drawn` 0, so no stored letter shows its memory, kept picture or shadow picture being kept meanwhile.
 
 Rules not fully specified:
 
 - **G4: bits 0x2000 and 0x20000 of another player's unit.** `ViewUnit.flags` holds only 0x200 and 0x10000000 for a unit that
   is not the viewer's (`docs/view.md`, "Units"); 4.C.6's fourth condition and 4.C.7's cargo exception read the two bits.
-- **G5: the picture memory** (U7).
 - **G8: the pictures a script drops without a visible change** (U9): no stored frame shows one.
 
 #### 7.U.D Chapter 4.D
@@ -3304,44 +3782,75 @@ Rules not fully specified:
 - **[GAP-D12]** a shard with no filled face and no textured face with a texture (4.D.6.2): `Shard` has no form for the list's
   face `-`. No stored row is one.
 
-**What the input does not give (Unrecorded):**
+**What the input does not give (Gap):**
+
+- the wind of each tick of a frame of several steps (4.D.1): the view holds the last tick's, and the module uses it for every
+  step; no stored list tells the two apart (`view-steps`, the one stored run with such frames, has one wind);
 
 - an event raised while the ticks are stopped (a paused game, an open menu): 3.1c acts on it in the frame it is raised, the input
   holds it for the first frame drawn after the next tick, so the frames of the stop are drawn without its effect, and a line it
-  queues plays, with its draw, later than in 3.1c;
-- the events of 3.1c's removal of every unit at the end of a match: the module empties the speech queue and makes the
-  announcements from the view, and makes no other effect, the explosions of units removed without health among them (4.D.1, "The match's end";
-  ozgb/byte-tactics-moddable#1549).
+  queues plays, with its draw, later than in 3.1c.
 
-**What the 14 stored lists hold of this chapter.** Particle items: `combat-deaths` (nano beams, the systems of `SIM_EVENT_SMOKE`,
+**What the 14 lists of `reference-traces-v80` hold of this chapter.** Particle items: `combat-deaths` (nano beams, the systems of `SIM_EVENT_SMOKE`,
 trail smoke and flames), `commander-death` (the systems of `SIM_EVENT_SMOKE`), `orders-factory` and `ui-scroll-groups` (nano beams).
 Projectile items: `orders-air-fights` alone, of shot kind 1 (weapon 108); its rows of shot kind 0 (weapon 88, 29 rows in the listed
 frames) lie outside the view and make no item. Explosion items: `combat-deaths` (exploded pieces, shards, the explosion sprites of
 catalogue indices 3 to 7, shadows) and `commander-death` (index 254, shadows); the views of `orders-air-fights` hold debris rows and
 exploded pieces, none in the view. The other nine lists hold no item of this chapter, only views whose draw counts it makes.
 
-**Rules no stored list reaches** (marked [S]): the items of the weapon, white and black smokes, the timed plume, the wake, the
-bubbles and the reverse nano beam (their draw counts are checked); the thrust system of `SIM_EVENT_THRUST_PARTICLES` (it draws no number
-either); the teleport system (no recording raises `SIM_EVENT_TELEPORT_PARTICLES`); shot kinds 0, 3, 4 and 6 (the recordings have
-rows, no list an item) and 2, 5 and 7 (no rows); the colour of a beam or lightning (`UiColour` over 256 entries, 4.D.5); the caps (400
-and 1000); the shake switch off; a speech line queued onto a full queue; a frame of several steps, or of 0 steps while exploded pieces
-exist; the trail bits alone; explosion records of catalogue indices 0, 15, 25 and 462 (water splashes and `hailstorm`'s explosion; in
-the recordings, in no list) and of indices 1, 2 and 8 (in neither); the edges of the view for an explosion's test; an event from
-before a frame's ticks of a kind that makes particles, shakes or draws (4.D.1, step 0); the items of a frame that ends a match,
-the dropping of the match's systems after it (`frontend-endgame` frame 305 checks the draw counts up to its tick 30), and the
-removal of every unit at the end of a match of game type 1 or 3.
+**What the lists of the `view-*` scenarios add.** On `view-mars-burn`, `view-acid-plants`, `view-fleet`, `view-fog-edges`,
+`view-overlays`, `view-follow-structure`, `view-steps`, `view-victory`, `view-defeat` and `load-camera` the particle items,
+the projectile items, the explosion items and the `view` draw counts follow this chapter. They hold, of what those 14
+lists lack (the frame is one that shows it):
+
+- the items of the weapon smoke (`view-overlays` 61), the white smoke (`view-steps` 13), the black smoke (`view-fleet` 186),
+  the timed plume (`view-fog-edges` 25), the wake (`view-fleet` 13), the bubbles (`view-fleet` 8), the system of
+  `SIM_EVENT_THRUST_PARTICLES` (`view-fleet` 10), the teleport (`view-fleet` 33) and the reverse nano beam
+  (`view-acid-plants` 67);
+- shot kinds 0 (`view-acid-plants` 40), 1 (`view-fleet` 56), 3 (`view-mars-burn` 112), 4 (`view-fleet` 32), 5
+  (`view-steps` 8), 6 (`view-fleet` 305) and 7 (`view-fleet` 39), with the colours of beams and lightning;
+- the cap of a list's systems (nano beams, `view-fleet`: a list first drops its oldest system in frame 285, and from frame
+  289 the items would differ without the cap);
+- explosion catalogue index 25 (`view-fleet` 57);
+- frames of several steps (`view-steps`), and frames of 0 steps with exploded pieces that have no trail bit
+  (`view-overlays` 214 to 218);
+- exploded pieces at the view's top edge (`view-acid-plants` 149) and right edge (`view-acid-plants` 160);
+- events of the load, before the first frame's ticks, that make timed plumes (`view-acid-plants`, through the draw count of
+  tick 1);
+- the items of a frame that ends a match (`view-defeat` 33).
+
+**Rules no stored list reaches** (marked [S]): shot kind 2 ([GAP-D10]: only the weapon `MINDGUN` has it, and no unit carries
+that weapon); a shell of a colour other than 0 and 2 and a lightning bolt of `seg` 0; the cap of 1000 systems over all lists (not reached: the most alive at once in the `view-*` scenarios is 444;
+that play cannot reach it is not shown); the shake switch off; a speech line queued onto a full queue; a frame of several
+steps while exploded pieces exist, and a frame of 0 steps while pieces with trail bits exist; a trail bit alone (stored pieces
+have both or none); explosion records of catalogue indices 0, 15 and 462 (water splashes and `hailstorm`'s explosion; in the
+recordings, in no list) and of indices 1, 2 and 8 (in neither); the view's left edge and the exact pixel of its bottom edge for an
+exploded piece, and every edge for an explosion record; an event from before a frame's ticks of another kind that makes particles, shakes or
+draws (4.D.1, step 0); the dropping of the match's systems (`frontend-endgame` frame 305 checks the draw counts up to its
+tick 30), and, of the removal of every unit after a match's end, the draws of its events (no stored count follows them), the
+systems they make, the shake offset of the scroll that places its sounds, and the removal in a match of game type 1 or 3.
 
 #### 7.U.E Chapter 4.E
 
-- **E-U1 The playable edges.** The console's `+edge` command (`console-edge`: `+edge 2000 1100` at tick 2, `+edge` at tick 1200) cuts `MapW` and `MapH` (`MapW = baseWidth - ex`, `MapH = baseHeight - ez`; 32 and 128 by default)
-  through a map event that is not among `events`, and the view does not hold the cut (`mapWidth` and `mapHeight`, in cells, and `baseWidth` and `baseHeight`, in pixels, are the same in every frame of `console-edge`). Every use of `MapW` and `MapH` in this chapter would follow it (the clamp, the
-  units' and projectiles' scale, the view rectangle, the centre on the mouse, the ground under the pointer), except the picture and the surfaces' size (made once at the start). A module
-  that keeps the default edges would draw the minimap's items of `console-edge` wrongly from tick 2 to 1199 (no list of it is stored; its camera never leaves `304 32`), and those of `console-units` from tick 110 (`+edge 10 10`): of the digest frames of 4.E.13, these are the ones the default edges do not reproduce. Tracked as ozgb/byte-tactics-moddable#1400.
 - **E-U3 The camera follows a projectile.** When the followed unit is a **structure** (`ViewUnit.immobile` 1) and it fires, the camera follows the new shot: while the shot lives the target is its position each tick (4.E.4, step 2 with the shot's `(x, y, z)`; this comes before the followed unit
   in the order of step 1 and after the pinned count) and, when it detonates or is removed, the `pinned` count is set to the weapon's `holdtime` (a TDF key in seconds, read as a decimal, multiplied by 30 and truncated toward zero) with `pinnedPos` its last position, then the unit is followed again.
-  The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only; `spawnTick` and `startX`, `startY`, `startZ` identify the tick and the muzzle, not the unit), so with two shots of one player in a tick the module cannot tell; no stored scenario follows a structure.
-- **E-U4 The mouse-scroll** (4.E.6): no stored scenario presses Ctrl and the right button. The interface has no call that moves a
-  live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus reads back (E-U19).
+
+  `view-follow-structure` follows a laser tower that shoots, and every `scroll` record of its ticks agrees; its weapon has no
+  `holdtime`, and no stored scenario follows a shot of one that has, so a `pinned` count above 0 is reached by none.
+  (Gap) The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only, and
+  `startX`, `startY`, `startZ` do not stay at the muzzle: those of the tower's shots move while they fly). The module takes
+  as the followed unit's new shot the last row, in the table's order, whose `attackerOwner` is the unit's owner, whose
+  `spawnTick` is the tick and whose `weaponIndex` is the `ID` of a weapon the unit's definition names (`"weapon1"`,
+  `"weapon2"`, `"weapon3"`), and finds it in later frames as the last row with those three values. (Of several shots the
+  followed unit begins in a tick, 3.1c follows the latest, each replacing the one before, and a later shot's row comes after
+  an earlier one's **[S]**.) This agrees on every `scroll` record of `view-follow-structure` (its shots are of `ID` 80, the
+  tower's; its owner's commander has another weapon), where no tick has two such rows. The module cannot tell the followed
+  unit's shot from one that another unit of that player begins with such a weapon, in the same tick or any other, nor, once
+  the followed shot is gone, that a remaining row with the same three values is another shot.
+- **E-U4 (Gap) The mouse-scroll's pointer** (4.E.6; `view-fog-edges` holds a mouse-scroll): the interface has no call that moves a
+  live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the
+  inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus
+  reads back (E-U19).
 - **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in milliseconds, which `PresentationFrameInput` does not carry (only `steps`); a test-mode frame has none (0) and the stored scenarios are matched by not scrolling. What a real host's `dt` is (the milliseconds between two frames of its clock) cannot reach the module.
 - **E-U7 A selection box dragged over the minimap** (4.E.8, case 1): the pointer there then counts as outside the minimap; no
   stored frame has it.
@@ -3351,11 +3860,12 @@ removal of every unit at the end of a match of game type 1 or 3.
   not below the tile count), the pixel in row `y % 32`, column `x % 32` of tile `value`, then the same two-blend 2 by 2 reduction as 4.E.10 over this image. No stored map takes this path.
 - **E-U14 The auto-follow of the console** (`bigbrother`, which cycles the selection every 90 ticks and follows it): no stored scenario. A player that comes to watch during a match is not marked in the view; the camera has no rule of its own for one.
 - **E-U15 The saved cameras and the settings of a campaign** (the loads of the campaign's settings file) are outside the interface.
-- **E-U16 The rows no list holds.** No list holds a tick with three radar events (`console-sight`, `ai-squads`,
-  `commander-respawn`), the load frame of a saved game (its whole-frame digest is checked, 4.E.14), or a load's frame with a second mapped event after the units (the 17
-  scenarios of 4.E.14). The digest frames of 4.E.13 hold ticks 50, 60 and 90 of `console-sight` and the blink of a loaded
-  game (4.E.12); the ticks of `ai-squads` and `commander-respawn` and a load's second mapped event follow the rules of 4.E.11
-  to 4.E.14 unchecked.
+- **E-U16 The rows no list holds.** The lists hold ticks with three radar events, a mapped one and then two of units
+  (`view-fog-edges` frames 148, 258, 259 and 368), and the load frame of a saved game (`load-camera` frame 2). No list holds a
+  tick whose mapped event comes between the two of units (`commander-respawn`), or a load's frame with a second mapped event
+  after the units (the 17 scenarios of 4.E.14). The digest frames of 4.E.13 hold ticks 50, 60 and 90 of `console-sight` and
+  the blink of a loaded game (4.E.12); the tick of `commander-respawn` and a load's second mapped event follow the rules of
+  4.E.11 to 4.E.14 unchecked.
 - **E-U17 The selection of a saved game.** A unit record's `slot` is the index the selection is by; the module keeps its selection by `ViewUnit.id`, and every stored snapshot has `slot` equal to `id`. A saved game that restores selected units is not stored.
 - **E-U18 The start camera of game type 3** (4.E.3) when the first view holds no unit of `s` and the start number the lobby
   gave `s` is not `s` (an empty or watching slot below it with fixed start positions, or random start positions; the view
@@ -3364,18 +3874,56 @@ removal of every unit at the end of a match of game type 1 or 3.
 - **E-U19 The current mouse event of a run that started in the menus** (4.E.6): neither of the two such runs,
   `frontend-skirmish` and `frontend-endgame`, has a mouse input in a frame with a view of its match.
 - **E-U20 The button queue** (4.E.6): no stored frame lists two mouse inputs, and every stored press has a mouse input listed in the next frame. So no stored scenario reaches two waiting events or the limit of 19, a move listed with a button event, a panel's taking with a second event waiting, a frame that reads the current event while a button is down since a press with no move after it, or a drag centred on a move older than its press.
-- **E-U21 The first frame after a stop** (4.E.6): of the events it lists, 3.1c handles in the next frame those that arrived during its own ticks. The input does not mark them, and the rule handles all of them in the listing frame. The one stored event this takes a frame early is the release of the Pause key listed in `ui-dialogs` frame 20, which changes nothing.
+- **E-U21 The first frame after a stop** (4.E.6): of the events it lists, 3.1c handles in the next frame those that arrived during its own ticks. The input does not mark them, and the rule handles all of them in the listing frame. The stored events this takes a frame early are
+  releases of the Pause key, listed in `ui-dialogs` frame 20 and `view-overlays` frame 219, which change nothing.
 - **E-U22 Double clicks** (4.E.6): 3.1c queues the second press of a quick pair as a double click, a button event of its own
   kind: none of the camera's rules takes it for a press or a release (a drag goes on through it, and it starts none).
   `PresentationInputKind` has no such kind.
 - **E-U23 The keys** (4.E.6). No stored recording has a frame that would handle two keys, a full queue, or a queue that a
   panel or screen empties while keys wait. Of the focus and
-  follow keys the stored scenarios reach one `n` that finds a clear mark after clicks, `t` with one selected unit and one
+  follow keys the stored scenarios reach an `n` that finds a clear mark after clicks, `t` with one selected unit and one
   Ctrl+C: not `T`, an `n` with every mark set, a `t` that moves between two selected units, or an `n` after a box.
 - **E-U24 What the focus keys lack (Gap).** A loaded saved game restores the visit marks it was saved with, and no input
   carries them: the module starts with all clear. While the controller is not the viewer (the console's `view` command), a unit
   of the controller that the viewer cannot see is not in `units`, and no focus key can take or mark it.
+- **E-U25 The follow in a frame of several steps (Gap)** (4.E.4): the step of each tick reads the followed unit or shot as that
+  tick leaves it, and the view holds the last tick's alone; the module reads the frame's view at every step. No stored record
+  decides it: `view-steps`, the one stored run with such frames, has no `scroll` record after its first.
+- **E-U26 The clamp of a saved game's scroll** (4.E.3): the three stored saved games hold a scroll within the limits, so no stored record shows the clamp changing it **[S]**.
 
 ## 8. Kit version
 
-The kit is the pair `interfaces-v155` and `reference-traces-v80` (`docs/reference-traces.md`), and the interface is `interfaces/presentation.h` version 1.6 with `interfaces/view.h` version 2.4 (`docs/view.md`).
+The kit is `interfaces-v164` with `reference-traces-v83` (the kits from the `interfaces` tag on the commit of that traces
+tag pair with it until the next one, `docs/reference-traces.md`), and the interface is `interfaces/presentation.h` version
+1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). Since `interfaces-v160`, the tag on that commit, the
+presentation interface's calls, records, manifest entry and recordings are unchanged; the module's function table is now
+its own (`docs/presentation-interface.md`, section 4), and `PresentationLoad.map`'s comment says what 4.A takes it to hold
+for a run that starts from a saved game.
+
+(`interfaces-v157`, which pairs with `reference-traces-v81`, and `interfaces-v158` and `interfaces-v159`, which pair
+with `reference-traces-v82`, have the same presentation calls, records and manifest entry, but view 2.4, without
+`playWidth` and `playHeight`, and not the recordings that v83 adds.) The counts of stored runs, recordings and display
+lists that this spec gives are those of `reference-traces-v83` (122 recordings, 120 of them beginning in a match, and 24
+lists), except where the text names `reference-traces-v80` (110 recordings, 108 runs beginning in a match, 14 lists):
+those are measurements made on that tag and not made again. v81 adds `endgame-army`, which begins in a match as the 108
+do (sections 1 and 4.D.1), and changes one recording of v80, in frame 306 of `frontend-endgame`; this spec cites nothing
+that `reference-traces-v82` brings. v83 adds `save-camera`, `load-camera` and nine `view-*` scenarios, ten of the eleven
+with display lists, which this spec names where it uses them; it records every view in view 2.5, and the display and
+scope digests of seven earlier runs differ from v81's by a D-gun item's turn, those of `load-midgame` and `load-targets`
+by the map name in their `terrain` items.
+
+`specs/presentation-sound.md`, section 8, names the kit it was written against (`interfaces-v148` with
+`reference-traces-v76`, presentation 1.4), and the module of both parts is built against this one's. For the sound part
+the manifest entry, the `sound` calls and the 109 sound logs of that kit are the same in this one; what its implementer
+must know besides is that an event raised between two frames now comes with the tick `tick - steps` of its frame
+(`docs/presentation-interface.md`, section 2), that the host refuses a sound name of more than 255 bytes or with a byte
+outside 0x20 to 0x7e (section 4 of that page), and that the `sound` scope is judged on 13 more recordings, among them
+`load-camera`, a third loaded saved game, `frontend-endgame`, a second session that starts at the menus, and four that
+go on past a match's end (`frontend-endgame`, `endgame-army`, `view-victory`, `view-defeat`), where the events of the
+removal of the match's units come in a frame with no view (4.D.1, "The match's end").
+What the sound spec says of the stored recordings is said of its own kit's. Of this kit's, these at least differ:
+`frontend-endgame` records another `Loop` of "BGM" when the menus open again after its match, the last request of its
+sound log, which the sound spec calls unrecorded ("A return to the menus"); it also starts at the menus, as
+`frontend-skirmish` does, with an empty map and `loop BGM` as the first line of its log; `view-steps` has frames of
+3 steps, where the sound spec says every stored frame has `steps` 0 or 1; and twelve scenarios, not nine, have a `tail`
+row with sounds, `ai-react`, `view-mars-burn` and `view-steps` too (the tail is not judged).
