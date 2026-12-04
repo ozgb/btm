@@ -157,11 +157,15 @@ first pose or first draw steps it from there. A number goes to a new unit only a
 shows. A frame applies its `SIM_EVENT_REMOVE_UNIT_SPEECH` events and its poses together in tick order (a tick's events, in the
 order the frame gives them, before that tick's poses).
 For each model feature spot of `ViewFeature` there is one memory of the same four things (the table below), made in the
-first frame whose view has a model row with that spot number (4.C.8) and dropped in the first frame whose view has no such
-row, or one with another `featureIndex`, `cellX` or `cellZ`: another feature has the number then, and the same frame makes
-its memory anew. (`mission-radius`, frame 1698: one `corpt_dead` takes the number of another that goes, with the same
-`featureIndex` and `cellX` 100 in place of 101, and 3.1c places its picture anew in the picture memory, 4.C.6a.) A feature
-that takes the number of one with the same `featureIndex` on the same cell cannot be told from it (**[S]**).
+first frame whose view has a model row with that spot number (4.C.8). A row with `drawn` 0 gives only its cell and its
+`featureIndex` (`docs/view.md`, "Features"). The memory is dropped in the first frame whose view has a model row with that
+number and another `featureIndex`, `cellX` or `cellZ` (another feature has the number then, and the same frame makes its
+memory anew), or has no model row with that number and no row with `drawn` 0 on the memory's cell with its `featureIndex`.
+While there is such a row the feature is only out of the viewer's sight: its memory is kept, and so are its kept picture and
+shadow picture in the picture memory (**[S]**: in no stored run does a model row turn to `drawn` 0). (`mission-radius`,
+frame 1698: one `corpt_dead` takes the number of another that goes, with the same `featureIndex` and `cellX` 100 in place
+of 101, and 3.1c places its picture anew in the picture memory, 4.C.6a.) A feature that takes the place of one with the
+same `featureIndex` on the same cell, with its number or while it is out of sight, cannot be told from it (**[S]**).
 
 | Field | Made | Steps |
 |---|---|---|
@@ -1551,7 +1555,7 @@ sum over the `h_s` rows of:
   of `m` key pixels, `2 * (m / 128)` bytes, and 1 more when `m % 128` is not 0 (integer divisions).
 
 So a row of key pixels only takes 2 bytes, and a row of 200 key pixels, 3 others and 70 key pixels takes
-2 + (2 * 1 + 1) + 2 + 1 = 8. Only `L` is needed: the module makes no shadow picture and keeps no pixels in the memory.
+2 + (2 * 1 + 1) + 2 + 1 = 8. Only `L` matters to the items: no item shows a shadow picture.
 
 **Placing it, and losing it.** A shadow picture is placed by steps 2 and 3 of "Making a picture" with `N` its size, in
 stretches of its own: step 1 does not apply, and the unit's kept picture stays where it is unless step 2 or 3 takes it. It
@@ -1562,10 +1566,11 @@ and the item's letter and the draw count are as without this.
 
 A unit or feature has its shadow picture until one of these:
 
-- an item of its own reads `n`: the picture that item makes has no shadow picture yet, wherever it lies, and step 2 of "When
-  pictures are made" makes one anew. (A structure or feature whose kept picture has been lost or dropped reads `n` at its
-  next item, 4.C.6, so its shadow picture is never used without it.) The making again of the paragraph above is not such a
-  case;
+- a `model` item of its own reads `n`: the picture that item makes has no shadow picture yet, wherever it lies, and step 2
+  of "When pictures are made" makes one anew. (A structure or feature whose kept picture has been lost or dropped reads `n`
+  at its next `model` item, 4.C.6, unless it is carried and its carrier gives it a picture first: the length of a shadow
+  picture cut by a picture a carrier gave is not specified here, and no stored run carries a structure, **[S]**.) A `cargo`
+  item does not end a shadow picture, and the making again of the paragraph above is not such a case;
 - a later picture or shadow picture takes its stretch;
 - the unit dies, the feature's memory is dropped, or the memory is emptied (4.C.9).
 
@@ -3117,8 +3122,9 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
   picture away even when the piece's bit has the value it is set to.
 - **C-Q11** (the picture memory): a unit's kept picture or shadow picture goes when a later one is laid over it, however
   lately it was drawn, and a picture that has grown by a few bytes moves on and leaves its old stretch unused until the
-  position comes by (4.C.6a; `view-fleet` frames 99 to 103, E7). A shadow picture, which no item shows, so moves every
-  later picture, and can take the kept picture of its own unit as it is placed.
+  position comes by (4.C.6a; `view-fleet` frames 99 to 103, E7). A shadow picture, which no item shows, takes room as any
+  other picture does, so it changes where later new pictures lie, and it can take the kept picture of its own unit as it is
+  placed.
 - **C-Q10** (a finished build takes the kept picture): a unit whose `buildLeft` was not 0 when it was last drawn and is 0
   now has no kept picture (4.C.6 step 1), though nothing else in its view changed and no pose names it. `orders-factory`
   frame 732 is the one stored frame this decides: the `armlab` (unit 2) draws `n` where its kept picture would give `k`
@@ -3695,14 +3701,14 @@ Rules that no stored list reaches (each is a scenario gap):
 - **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `RCache`, `Logo` and the options switches with a model
   on the screen (`ui-dialogs` opens the options panel and changes none of them), and with it their emptying of the picture
   memory (4.C.6a).
-- **U16** (Gap) the shadow pictures on stored letters: every stored `cache` letter is the same without them. The one run
+- **U16** the shadow pictures on stored letters: every stored `cache` letter is the same without them. The one run
   known to show them in a letter, `long-great-divide-2p`, has no stored list (4.C.6a, "Against 3.1c's own memory", which
   rests on logged runs). **[S]**, since no logged run has any of these: a shadow picture that takes the kept picture of its
   own unit (and so that picture's making again); a shadow picture made at an item with the letter `k` (each of the 2,328 was
   made at the `n` item that made the kept picture), and so one cut by a kept picture of an earlier item's pose; a row of a
   shadow picture with a run of 128 or more key pixels, or of more than 64 others (the longest are 119 and 30); and the shadow
   pictures of a match shown larger than 640 by 480.
-- **U17** (Gap) what of 4.C.6a no stored letter tells apart. `view-fleet`, the one list that reaches the end of the memory,
+- **U17** what of 4.C.6a no stored letter tells apart. `view-fleet`, the one list that reaches the end of the memory,
   keeps every letter when: 24 or 28 is added to a picture in place of 32; M is 4096 more; a rest of at most 0, or at most 9,
   bytes is left with the picture in place of at most 8; the pictures from `c` to the end are kept when the position goes back
   to the start (step 2); the stretch of a picture lost by 4.C.6 step 1 is given back to its unit by step 1 of "Making a
@@ -3715,6 +3721,10 @@ Rules that no stored list reaches (each is a scenario gap):
   pictures of `view-fleet` are full, so no stored list shows a plain picture in a memory that has filled, nor a unit that is
   neither a structure nor `ZBuffer` 1 reading `-` because a later picture took its kept one; and no cargo picture takes the
   stretch of its own carrier's.
+- **U18** a model feature that goes out of the viewer's sight and comes back (3.C): no stored run turns a model row to
+  `drawn` 0, so no stored letter shows its memory, kept picture or shadow picture being kept meanwhile.
+- **U19** a carried structure that has a shadow picture and is given a picture by its carrier (4.C.6a): no stored run
+  carries a structure.
 
 Rules not fully specified:
 
@@ -3842,7 +3852,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `interfaces-v162` with `reference-traces-v83` (the kits from the `interfaces` tag on the commit of that traces
+The kit is `interfaces-v163` with `reference-traces-v83` (the kits from the `interfaces` tag on the commit of that traces
 tag pair with it until the next one, `docs/reference-traces.md`), and the interface is `interfaces/presentation.h` version
 1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). Since `interfaces-v160`, the tag on that commit, the
 presentation interface's calls, records, manifest entry and recordings are unchanged; the module's function table is now
