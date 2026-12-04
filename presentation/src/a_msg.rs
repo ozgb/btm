@@ -163,7 +163,7 @@ pub unsafe fn draw_debug(frame: i32) {
 /// Stage 24: the pause picture and the banners.
 pub unsafe fn draw_banners() {
     let s = st();
-    if s.paused != 0 {
+    if s.paused != 0 || s.dlg != 0 {
         display::Sprite(cs(b"anims/igtitles.gaf:igpaused:0"), 384, 240);
     }
     let end = r16(view() + V_END_FLAGS);

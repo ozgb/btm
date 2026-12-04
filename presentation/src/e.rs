@@ -784,6 +784,9 @@ unsafe fn centre(mx: i32, my: i32) {
 /// The camera's rules for the frame's mouse event.
 unsafe fn mouse_rules(kind: i32, mx: i32, my: i32, held: i32) {
     let s = st();
+    if crate::a::dialog_open() {
+        return;
+    }
     s.drag_next = 0;
     let order_mode_1 = !crate::CMD_MODE && !crate::PLACING;
     if s.drag != 0 {

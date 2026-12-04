@@ -1348,6 +1348,10 @@ unsafe fn drop_structures(view: u32) {
     }
 }
 
+pub(crate) unsafe fn sel_count() -> usize {
+    SEL_N
+}
+
 /// Queues the select line of a unit the interface has just selected.
 unsafe fn select_speech(view: u32, id: u32) {
     let u = find_unit(view, id);
@@ -1453,6 +1457,13 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
     if (IN_MOVE..=IN_RIGHT_UP).contains(&kind) {
         M_X = a;
         M_Y = b;
+        // the options panel and its dialogs take the mouse (a click on them does not reach the game)
+        if view != 0 && a::dialog_open() {
+            if kind == IN_LEFT_UP || kind == IN_LEFT_DOWN {
+                L_DOWN = false;
+            }
+            return;
+        }
     }
     match kind {
         IN_KEY_DOWN | IN_KEY_UP => {

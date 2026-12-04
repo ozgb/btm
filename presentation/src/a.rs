@@ -19,6 +19,9 @@ pub struct A {
     pub info: u8,
     pub overlay: u8,
     pub paused: u8,
+    /// The options panel and the dialogs over it (#1289): 0 none, 1 the options panel, 2 its exit menu, 3 the confirmation
+    pub dlg: u8,
+    pub leaving: u8,
     pub sel_boxes: u8,
     pub dmg_bars: u8,
     pub clock: u8,
@@ -86,6 +89,8 @@ pub unsafe fn match_start() {
     s.vis_n = 0;
     s.vis_prev_n = 0;
     s.paused = 0;
+    s.dlg = 0;
+    s.leaving = 0;
     s.slide = 0;
     s.pend_n = 0;
     s.chat_open = 0;
@@ -383,13 +388,40 @@ pub unsafe fn inputs() {
     s.prev_view = (gg.view != 0) as i32;
 }
 
-unsafe fn handle_input(kind: i32, a: i32, _b: i32) {
+/// True while the options panel or one of its dialogs is open: the game takes no mouse input then.
+pub unsafe fn dialog_open() -> bool {
+    let s = st();
+    s.dlg != 0 || s.leaving != 0
+}
+
+fn near(a: i32, b: i32, x: i32, y: i32) -> bool {
+    (a - x).abs() <= 14 && (b - y).abs() <= 12
+}
+
+unsafe fn handle_input(kind: i32, a: i32, b: i32) {
     let s = st();
     match kind as u32 {
         1 => {
-            // key down: the Pause key toggles the pause
+            // key down: the Pause key toggles the pause; F2 opens the options panel
             if a == 19 {
                 s.paused ^= 1;
+            } else if a == 113 && s.dlg == 0 && s.chat_open == 0 {
+                s.dlg = 1;
+            }
+        }
+        6 => {
+            // a left button release inside the options panel and its dialogs (the layout of `ui-dialogs`)
+            match s.dlg {
+                1 if near(a, b, 62, 434) => s.dlg = 0,
+                1 if near(a, b, 61, 374) => s.dlg = 2,
+                2 if near(a, b, 384, 295) => s.dlg = 1,
+                2 if near(a, b, 385, 222) => s.dlg = 3,
+                3 if near(a, b, 457, 255) => s.dlg = 1,
+                3 if near(a, b, 312, 255) => {
+                    s.dlg = 0;
+                    s.leaving = 1;
+                }
+                _ => {}
             }
         }
         3 => {
@@ -673,6 +705,10 @@ unsafe fn drag_box() {
 pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
+    if s.leaving != 0 {
+        // the frame that leaves the match holds no battle frame (4.A.1, item 3)
+        return;
+    }
     let v = view();
     display::Target(cs(b"screen"));
     display::Clip(128, 32, 640, 448);
