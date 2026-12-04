@@ -21,6 +21,8 @@ pub struct A {
     pub paused: u8,
     /// The options panel and the dialogs over it (#1289): 0 none, 1 the options panel, 2 its exit menu, 3 the confirmation
     pub dlg: u8,
+    /// the unit panel is loaded
+    pub panel_up: u8,
     pub leaving: u8,
     pub sel_boxes: u8,
     pub dmg_bars: u8,
@@ -90,6 +92,7 @@ pub unsafe fn match_start() {
     s.vis_prev_n = 0;
     s.paused = 0;
     s.dlg = 0;
+    s.panel_up = 0;
     s.leaving = 0;
     s.slide = 0;
     s.pend_n = 0;
@@ -388,6 +391,35 @@ pub unsafe fn inputs() {
     s.prev_view = (gg.view != 0) as i32;
 }
 
+/// An item of the interface that opens a panel or dialog (#1288, #1289), made ahead of the frame's battle items: its surface
+/// copies the screen first (`blit <gui> 0 0 w h screen dx dy`). Everything drawn on `screen` after it depends on that read
+/// (`docs/display-log.md`, "Which orders count"), which is what the battle scope's layers see.
+pub unsafe fn pre_reader(gui: &[u8], w: i32, h: i32, dx: i32, dy: i32) {
+    display::TargetCreate(cs(gui), w, h);
+    display::Target(cs(gui));
+    display::Blit(cs(b"screen"), dx, dy);
+    display::TargetFree(cs(gui));
+    display::Target(cs(b"screen"));
+}
+
+/// The saved picture of a closed panel or dialog copied back onto the screen, a `w` by `h` rectangle at `x y`.
+pub unsafe fn pre_restore(w: i32, h: i32, x: i32, y: i32) {
+    display::TargetCreate(cs(b"SAVE UNDER"), w, h);
+    display::Target(cs(b"screen"));
+    display::Blit(cs(b"SAVE UNDER"), x, y);
+    display::TargetFree(cs(b"SAVE UNDER"));
+}
+
+/// The unit panel: loaded when a selection leaves units selected; the page before it is copied back first.
+unsafe fn panel_load() {
+    let s = st();
+    if s.panel_up != 0 {
+        pre_restore(128, 352, 0, 128);
+    }
+    pre_reader(b"ARMCOM1.GUI", 128, 352, 0, -128);
+    s.panel_up = 1;
+}
+
 /// True while the options panel or one of its dialogs is open: the game takes no mouse input then.
 pub unsafe fn dialog_open() -> bool {
     let s = st();
@@ -430,8 +462,10 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                 if c == 13 {
                     chat_send();
                     s.chat_open = 0;
+                    pre_restore(512, 33, 128, 447);
                 } else if c == 27 {
                     s.chat_open = 0;
+                    pre_restore(512, 33, 128, 447);
                 } else if c == 8 {
                     if s.chat_n > 0 {
                         s.chat_n -= 1;
@@ -443,6 +477,7 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
             } else if a == 13 {
                 s.chat_open = 1;
                 s.chat_n = 0;
+                pre_reader(b"TALK.GUI", 512, 33, -128, -447);
             } else if a == 96 {
                 // the key that turns the damage bars (and the group digits) on and off (`view-overlays`, listed in frame 17)
                 s.dmg_bars ^= 1;
@@ -710,6 +745,23 @@ pub unsafe fn draw_frame() {
         return;
     }
     let v = view();
+    match crate::take_panel_load() {
+        1 => panel_load(),
+        2 => {
+            // nothing selected: the panel goes and the picture under it is copied back
+            if st().panel_up != 0 {
+                pre_restore(128, 352, 0, 128);
+                st().panel_up = 0;
+            }
+        }
+        _ => {
+            // every selected unit is gone (given away, killed): the panel closes
+            if st().panel_up != 0 && crate::sel_live() == 0 {
+                pre_restore(128, 352, 0, 128);
+                st().panel_up = 0;
+            }
+        }
+    }
     display::Target(cs(b"screen"));
     display::Clip(128, 32, 640, 448);
     let sx = e::scroll_x();

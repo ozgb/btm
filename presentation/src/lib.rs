@@ -1250,7 +1250,25 @@ unsafe fn sel_has(id: u32) -> bool {
     (0..SEL_N).any(|i| SEL[i] as u32 == id)
 }
 
+/// Set when the interface's selection was changed by an action that adds or removes units; the frame that handles it draws the
+/// unit panel anew (`display` items before the terrain that read `screen`, which change the layers of the battle items).
+static mut SEL_TOUCHED: bool = false;
+
+/// True once in the frame that follows a selection that leaves units selected (#1288's unit panel loads its page then).
+pub(crate) unsafe fn take_panel_load() -> u8 {
+    let t = if !SEL_TOUCHED {
+        0
+    } else if SEL_N > 0 {
+        1
+    } else {
+        2
+    };
+    SEL_TOUCHED = false;
+    t
+}
+
 unsafe fn sel_add(id: u32) {
+    SEL_TOUCHED = true;
     if SEL_N < MAX_SEL && !sel_has(id) {
         SEL[SEL_N] = id as u16;
         SEL_N += 1;
@@ -1258,6 +1276,7 @@ unsafe fn sel_add(id: u32) {
 }
 
 unsafe fn sel_remove(id: u32) {
+    SEL_TOUCHED = true;
     let mut w = 0;
     for i in 0..SEL_N {
         if SEL[i] as u32 != id {
@@ -1347,6 +1366,7 @@ pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
     }
     if !add {
         SEL_N = 0;
+        SEL_TOUCHED = true;
     }
     for j in 0..k {
         sel_add(ids[j] as u32);
@@ -1375,6 +1395,18 @@ unsafe fn drop_structures(view: u32) {
 
 pub(crate) unsafe fn sel_count() -> usize {
     SEL_N
+}
+
+/// The selected units that are alive and the viewer's in this frame's view.
+pub(crate) unsafe fn sel_live() -> usize {
+    let view = mem::g().view as u32;
+    if view == 0 {
+        return 0;
+    }
+    (0..SEL_N).filter(|&j| {
+        let u = find_unit(view, SEL[j] as u32);
+        u != 0 && selectable(u)
+    }).count()
 }
 
 /// Queues the select line of a unit the interface has just selected.
@@ -1415,6 +1447,7 @@ unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool)
     let (ya, yb) = (y0.min(y1), y0.max(y1));
     if !shift {
         SEL_N = 0;
+        SEL_TOUCHED = true;
     }
     let n = rd32(view + VIEW_UNIT_COUNT);
     for i in 0..n {
@@ -1517,6 +1550,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                     }
                 } else if HELD_ALT && GROUP_N[g] > 0 {
                     SEL_N = 0;
+                    SEL_TOUCHED = true;
                     for i in 0..GROUP_N[g] {
                         let id = GROUPS[g][i] as u32;
                         if find_unit(view, id) != 0 {
@@ -1555,9 +1589,17 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 request_named(b"SmallButton", -585);
             } else if c == 9 {
                 TAB_OPEN = !TAB_OPEN;
+                if TAB_OPEN {
+                    a::pre_reader(b"TABMENU.GUI", 510, 33, -130, -447);
+                }
                 request_named(b"SmallButton", -585);
             } else if lc(c) == b'h' && !TAB_OPEN {
                 SHARE_OPEN = !SHARE_OPEN;
+                if SHARE_OPEN {
+                    a::pre_reader(b"SHARE.GUI", 233, 396, -324, -51);
+                } else {
+                    a::pre_restore(233, 396, 324, 51);
+                }
             } else if SEL_N > 0 && !TAB_OPEN && !SHARE_OPEN {
                 match lc(c) {
                     b'a' | b'p' | b'm' | b'd' => {
@@ -1641,6 +1683,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 if u == 0 {
                     if !HELD_SHIFT {
                         SEL_N = 0;
+                        SEL_TOUCHED = true;
                         e::marks_clear();
                     }
                 } else {
@@ -1650,6 +1693,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                     } else {
                         if !HELD_SHIFT {
                             SEL_N = 0;
+                            SEL_TOUCHED = true;
                         }
                         sel_add(id);
                         select_speech(view, id);
@@ -1738,9 +1782,11 @@ unsafe fn share_click(x: i32, y: i32) {
     } else if y >= 366 && y < 392 {
         request_named(b"Options", -585);
         SHARE_OPEN = false;
+        a::pre_restore(233, 396, 324, 51);
     } else if y >= 392 && y < 416 {
         request_named(b"Previous", -585);
         SHARE_OPEN = false;
+        a::pre_restore(233, 396, 324, 51);
     }
 }
 
