@@ -1582,8 +1582,8 @@ A unit or feature has its shadow picture until one of these:
 
 - a `model` item of its own reads `n`: the picture that item makes has no shadow picture yet, wherever it lies, and step 2
   of "When pictures are made" makes one anew. (A structure or feature whose kept picture has been lost or dropped reads `n`
-  at its next `model` item, 4.C.6, unless it is carried and its carrier gives it a picture first: the length of a shadow
-  picture cut by a picture a carrier gave is not specified here, and no stored run carries a structure, **[S]**.) A `cargo`
+  at its next `model` item, 4.C.6. 3.1c never carries a structure, a unit whose `ViewUnit.immobile` is 1, so no
+  carrier gives one a picture.) A `cargo`
   item does not end a shadow picture, and the making again of the paragraph above is not such a case;
 - a later picture or shadow picture takes its stretch;
 - the unit dies, the feature's memory is dropped, or the memory is emptied (4.C.9).
@@ -3699,7 +3699,9 @@ Rules that no stored scenario reaches, each a scenario gap:
 11. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. No stored run starts a campaign match with `StartMatch`.
 12. **The player count `p` against a map with several `Network` schemas** (4.B.2, step 2): no stored map has two schemas whose count of start positions is `p`, and no stored match on a map with mission features has an open or empty slot above its last player, so the choice of the last among equals and the leaving out of `type` 0 rows decide nothing stored. No stored game type 3 map names mission features.
 13. **A mission file with no schema chosen** (the game stops with an error) or whose schema has features that no feature file defines: not recorded.
-14. **What takes the fog's masks anew** (4.B.6, "When the masks are taken"). Two things make 3.1c take them that the view does not show, and for them the module keeps the masks where 3.1c does not: a unit of the viewer whose watching moves (to another cell of the sight grid, or with its eye's height changed by more than 5) in a frame whose `sight` comes out as before; and a working out of the whole sight anew that leaves `sight` and `sightOptions` as they were (a console line of line of sight or mapping, a change of the players). The two differ only when such a frame is also one in which a shake moves a resting camera; no frame of the 122 recordings is known to be one (in the seven of 4.B.6's Evidence that keep their masks, no unit of the viewer is new, gone or in another cell than in the frame before). The end of a death's watching point (rule 5), the watching of a new unit (rule 6) and the limit of 20 points decide no stored frame **[S]**.
+14. **What takes the fog's masks anew** (4.B.6, "When the masks are taken"). Two things make 3.1c take them that the view does not show, and for them the module keeps the masks where 3.1c does not: a unit of the viewer whose watching moves (with true line of sight, to another cell of the sight grid or with its eye's
+    height changed by more than 5; without it, to another cell or another step of its sight range) in a frame whose `sight`
+    comes out as before; and a working out of the whole sight anew that leaves `sight` and `sightOptions` as they were (a console line of line of sight or mapping, a change of the players). The two differ only when such a frame is also one in which a shake moves a resting camera; no frame of the 122 recordings is known to be one (in the seven of 4.B.6's Evidence that keep their masks, no unit of the viewer is new, gone or in another cell than in the frame before). The end of a death's watching point (rule 5), the watching of a new unit (rule 6) and the limit of 20 points decide no stored frame **[S]**.
 
 #### 7.U.C Chapter 4.C
 
@@ -3763,10 +3765,7 @@ Rules that no stored list reaches (each is a scenario gap):
   stretch of its own carrier's.
 - **U18** a model feature that goes out of the viewer's sight and comes back (3.C): no stored run turns a model row to
   `drawn` 0, so no stored letter shows its memory, kept picture or shadow picture being kept meanwhile.
-- **U19** a carried structure and shadow pictures (4.C.6a): no stored run carries a structure, so neither of these is
-  shown. A shadow picture that a carried structure holds stays when its carrier gives it a picture (a `cargo` item ends
-  no shadow picture) **[S]**. And the length of a shadow picture made later for a structure whose kept picture is one its
-  carrier gave, and so cut by that picture, is not specified.
+
 
 Rules not fully specified:
 
@@ -3923,3 +3922,7 @@ outside 0x20 to 0x7e (section 4 of that page), and that the `sound` scope is jud
 `load-camera`, a third loaded saved game, `frontend-endgame`, a second session that starts at the menus, and four that
 go on past a match's end (`frontend-endgame`, `endgame-army`, `view-victory`, `view-defeat`), where the events of the
 removal of the match's units come in a frame with no view (4.D.1, "The match's end").
+Two things the sound spec says do not hold for this kit's recordings. `frontend-endgame` records another `Loop` of
+"BGM" when the menus open again after its match, the last request of its sound log, which the sound spec calls
+unrecorded ("A return to the menus"). And `view-steps` has frames of 3 steps, where the sound spec says every stored
+frame has `steps` 0 or 1.
