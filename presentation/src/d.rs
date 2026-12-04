@@ -946,7 +946,7 @@ unsafe fn draw_projectile(p: usize) -> bool {
             let (ax, ay, az, has) = match kind {
                 1 => (s16(rot_z), s16(rot_y + 0x8000), s16(rot_x + 0x8000), 1),
                 6 => (rot_z, rot_y, rot_x, 1),
-                _ => (0, 0, 0, 0),
+                _ => (0, 0, 0, 1),
             };
             display::Projectile(piece_name(mname, root.name()), ox, y, oz, has, ax, ay, az);
             if kind == 1 && tick < ri32(p + PJ_TIME) {
