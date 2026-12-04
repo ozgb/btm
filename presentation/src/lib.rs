@@ -1257,6 +1257,35 @@ unsafe fn selectable(u: u32) -> bool {
     rd8(u + 5) & (REL_CONTROLLED | REL_SELECTABLE) == (REL_CONTROLLED | REL_SELECTABLE) && rd32(u + 8) & UNIT_ALIVE != 0
 }
 
+/// True when the unit definition's `Category` has the word `CTRL_<letter>` (the units a Ctrl key selects; the words are separated
+/// by white space and compared ignoring case).
+unsafe fn has_category(def: u32, letter: u8) -> bool {
+    let ud = match defs::unit(def) {
+        Some(u) => u,
+        None => return false,
+    };
+    let cat = match ud.key(b"category") {
+        Some(c) => c,
+        None => return false,
+    };
+    let mut want = [b'c', b't', b'r', b'l', b'_', 0];
+    want[5] = lc(letter);
+    let mut i = 0;
+    while i < cat.len() {
+        while i < cat.len() && cat[i] <= b' ' {
+            i += 1;
+        }
+        let s = i;
+        while i < cat.len() && cat[i] > b' ' {
+            i += 1;
+        }
+        if i > s && eq_ci(&cat[s..i], &want) {
+            return true;
+        }
+    }
+    false
+}
+
 /// A Ctrl key of the interface that selects (`specs/host-display.md`, "Keys": Ctrl+A every idle unit, Ctrl+S every visible unit of
 /// the player, Ctrl+Z every unit of the types already selected, Ctrl+C the commander, another letter the units of its category,
 /// none in the stored data), at the time the key queue of 4.E.6 takes the key; Shift adds to the selection.
@@ -1282,8 +1311,8 @@ pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
                 let su = find_unit(view, SEL[j] as u32);
                 su != 0 && rd16(su + 2) == def
             }),
-            b'C' => crate::e::is_commander_def(def),
-            _ => false,
+            b'C' => crate::e::is_commander_def(def) || has_category(def, code as u8),
+            _ => has_category(def, code as u8),
         };
         if take && k < MAX_SEL {
             ids[k] = id as u16;

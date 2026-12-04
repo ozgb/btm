@@ -137,7 +137,14 @@ pub unsafe fn draw_overlay() {
             if p0.1 < 480 {
                 any = true;
             }
-            if mode == 2 || mode == 3 {
+            if mode == 3 {
+                let c = if h(x, y) > sea { UI[15] } else { UI[13] } as i32;
+                display::Line(p0.0, p0.1, p1.0, p1.1, c);
+                display::Line(p0.0, p0.1, p3.0, p3.1, c);
+                let mut t = Sb::new();
+                t.i(crate::a::cell_metal(x, y, mw, mh) as i32);
+                display::Text(cs(b"smlfont"), UI[15] as i32, 254, 254, p0.0 + 2, p0.1 + 2, t.ptr());
+            } else if mode == 2 {
                 let c = if h(x, y) > sea { UI[15] } else { UI[13] } as i32;
                 display::Line(p0.0, p0.1, p1.0, p1.1, c);
                 display::Line(p0.0, p0.1, p3.0, p3.1, c);
@@ -157,11 +164,6 @@ pub unsafe fn draw_overlay() {
                 if q != 0 {
                     display::Line(p0.0, p0.1, p2.0, p2.1, (q & 255) as i32);
                     display::Line(p1.0, p1.1, p3.0, p3.1, (q & 255) as i32);
-                }
-                if mode == 3 {
-                    let mut t = Sb::new();
-                    t.i(crate::a::cell_metal(x, y, mw, mh) as i32);
-                    display::Text(cs(b"smlfont"), UI[15] as i32, 254, 254, p0.0 + 2, p0.1 + 2, t.ptr());
                 }
                 if cell & 0x8000 != 0 {
                     let mid = |a: (i32, i32), b: (i32, i32)| ((a.0 + b.0) / 2, (a.1 + b.1) / 2);

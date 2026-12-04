@@ -534,6 +534,20 @@ pub unsafe fn build_weapons() {
     dd.n_weapons = total as u32;
 }
 
+/// The weapon record whose section name is `name` (without regard to case).
+pub unsafe fn weapon_by_name(name: &[u8]) -> Option<(Tdf, u32)> {
+    build_weapons();
+    let dd = d();
+    for i in 0..dd.n_weapons as usize {
+        let e = dd.weapons as usize + i * 16;
+        let t = Tdf { nodes: r32(e + 4) as usize, n: r32(e + 8) as usize };
+        if eq_ci(t.name(r32(e + 12)), name) {
+            return Some((t, r32(e + 12)));
+        }
+    }
+    None
+}
+
 /// The weapon record with this `ID`: (its file's tree, the record's node).
 pub unsafe fn weapon(id: i32) -> Option<(Tdf, u32)> {
     build_weapons();

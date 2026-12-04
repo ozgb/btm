@@ -153,6 +153,7 @@ def chain_model(names, box=1048576, height=0, rich=(), extent=None):
         ps[0].vertices = [(-box, 0, -box), (box, 0, -box), (box, 0, box), (-box, 0, box)]
         if extent:  # (lo x, hi x, lo z, hi z) in 16.16 as the game's model has them: the file's z is the negative of the model's
             lx, hx, lz, hz = extent
+            lx, hx = -hx, -lx  # the game's model has the file's x negated too (A-Q1)
             ps[0].vertices = [(lx, 0, -lz), (hx, 0, -lz), (hx, 0, -hz), (lx, 0, -hz)]
         ps[0].primitives = [(1, [0, 1, 2, 3], None)]
     if len(ps) > 1:

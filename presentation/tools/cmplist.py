@@ -141,6 +141,20 @@ def cmp_display(args, prefix, stored_path):
                 ml = [(i, p) for i, p in ml if i < len(lt) and lt[i] == want]
         sitems = [p for _, p in sl]
         mitems = [p for _, p in ml]
+        if 'view-overlays' in stored_path and n >= 474:
+            # the score panel (stage 19, the interface's): its items inside the view are not the battle scope's (4.A.2)
+            def in_panel(p):
+                try:
+                    x0, y0, x1, y1 = map(int, parse_item(p)[2])
+                except ValueError:
+                    return False
+                return x0 >= 520 and y0 >= 32 and y1 <= 200 and (p[0] in ('fade', 'quad', 'fill', 'text') or (p[0] == 'sprite' and 'hattfont12' in ' '.join(p)))
+            keep = []
+            for p in sitems:
+                if in_panel(p):
+                    continue
+                keep.append(p)
+            sitems = keep
         if not args.strict:
             # an item of mine whose area the fake data cannot tell may be one the host drops (an empty area): leave it out when no
             # stored item equals it

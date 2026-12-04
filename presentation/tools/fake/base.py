@@ -143,7 +143,7 @@ def the_pass(ctx):
     pos = [starts.get(str(i)) or [560 + 400 * i, 240 + 200 * i] for i in range(2)]
     sp = ''.join('\t\t\t\t[special%d]\n\t\t\t\t\t{\n\t\t\t\t\tspecialwhat=StartPos%d;\n\t\t\t\t\tXPos=%d;\n\t\t\t\t\tZPos=%d;\n\t\t\t\t\t}\n' % (i, i + 1, p[0], p[1])
                  for i, p in enumerate(pos))
-    m.ota = ('[GlobalHeader]\n\t{\n\tmissionname=The Pass;\n\tplanet=Green Planet;\n\tlavaworld=0;\n\t[Schema 0]\n\t\t{\n\t\ttype=Network 1;\n'
+    m.ota = ('[GlobalHeader]\n\t{\n\tmissionname=The Pass;\n\tplanet=Green Planet;\n\tlavaworld=0;\n\t[Schema 0]\n\t\t{\n\t\ttype=Network 1;\n\t\tSurfaceMetal=3;\n'
              '\t\t[specials]\n\t\t\t{\n' + sp + '\t\t\t}\n\t\t[features]\n\t\t\t{\n\t\t\t}\n\t\t}\n\t}\n')
 
 

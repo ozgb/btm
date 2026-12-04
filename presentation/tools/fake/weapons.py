@@ -15,3 +15,8 @@ def build(ctx):
     # beams (shot kind 0): the pairs of colours the spec lists (4.D.5)
     ctx.weapon(88, 'BEAM88', rendertype=0, color=208, color2=0)
     ctx.weapon(20, 'BEAM20', rendertype=0, color=232, color2=234)
+    ctx.weapon(0, 'NOWEAPON', range=16)
+    # the Peewee's weapon key (the ring of its area of effect, `view-overlays` frames 143 to 156)
+    for i, u in ctx.units.items():
+        if u.name.lower() == 'armpw':
+            u.fbi['weapon1'] = 'ARMPW_WEAPON'

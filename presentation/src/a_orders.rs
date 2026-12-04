@@ -96,9 +96,12 @@ unsafe fn cursor_entry(n: usize) -> Option<(crate::formats::Gaf, crate::formats:
     Some((g, e))
 }
 
-unsafe fn marker(anim: usize, p: (i32, i32, i32), tick: i32) {
+unsafe fn marker(anim: usize, p: (i32, i32, i32), tick: i32, unit: usize) {
     if anim == 0 {
         return;
+    }
+    if st().show_ranges != 0 && (anim == 1 || anim == 2) {
+        weapon_circles(p, unit, tick);
     }
     if let Some((_, en)) = cursor_entry(anim) {
         if en.frames == 0 {
@@ -240,18 +243,23 @@ pub unsafe fn draw() {
                 footprint(o, (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z)), sel, tick);
             }
             if m & 2 != 0 {
-                marker(ANIM[kind] as usize, pl, tick);
+                marker(ANIM[kind] as usize, pl, tick, u);
                 if tr {
                     trail(base, pl, r32(o + O_CREATED), tick);
                 }
             }
             if m & 8 != 0 {
-                marker(ANIM[kind] as usize, pl, tick);
+                marker(ANIM[kind] as usize, pl, tick, u);
             }
             if m & 0x10 != 0 && !rings_done {
                 rings_done = true;
+                unit_rings(u, i, tick);
             }
-            base = pl;
+            if m & 0xe != 0 {
+                base = pl;
+            } else if m & 1 != 0 && r16(o + O_BUILD_DEF_INDEX) != 0 {
+                base = (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z));
+            }
         }
     }
 }
@@ -295,6 +303,213 @@ pub unsafe fn draw_bars() {
             let mut t = Sb::new();
             t.c(b'0' + grp as u8);
             display::Text(cs(b"console"), UI[15] as i32, 254, 254, x, y + 14, t.ptr());
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The range circles (4.A.6.2, 4.A.6.4).
+
+/// The side font of the viewer: the key `font` of its side's section in `gamedata/sidedata.tdf` (`console` for Arm).
+unsafe fn side_font() -> i32 {
+    let v = view();
+    let viewer = (r8(v + V_VIEWER) as usize).min(9);
+    let side = r8(v + V_PLAYERS + viewer * P_SIZE + P_SIDE);
+    if let Some(t) = crate::tdf::load_tmp(b"gamedata\\sidedata.tdf") {
+        let mut nb = Sb::new();
+        nb.s(b"side").i(side as i32);
+        let sec = t.sec(0, nb.bytes());
+        if sec != 0 {
+            if let Some(f) = t.get(sec, b"font") {
+                let mut fb = Sb::new();
+                fb.s(trim(f));
+                return fb.ptr();
+            }
+        }
+    }
+    cs(b"console")
+}
+
+/// A circle of `radius` world pixels about `pos` (4.A.6.4), with an optional label (its text and its label number).
+unsafe fn circle(pos: (i32, i32, i32), radius: i32, colour: i32, label: Option<(&[u8], i32)>) {
+    if radius == 0 {
+        return;
+    }
+    let n = (radius as f64 * 2.0 * core::f64::consts::PI * 0.125) as i32;
+    if n <= 0 {
+        return;
+    }
+    let step = 0x10000 / n;
+    let r16_ = radius.wrapping_shl(16);
+    let point = |a: i32| -> (i32, i32) {
+        let x = pos.0.wrapping_add(crate::math::scale_sin(a, r16_));
+        let z = pos.2.wrapping_add(crate::math::scale_cos(a, r16_));
+        let g = defs::ground(whole(x), whole(z));
+        let h = whole(pos.1).max(g);
+        (whole(x) - e::scroll_x() + 128, whole(z) - (h >> 1) - e::scroll_y() + 32)
+    };
+    let want = label.map(|l| (3 * l.1).min(n)).unwrap_or(0);
+    let mut at = (0, 0);
+    let mut last = (0, 0);
+    let mut p = point(0);
+    for k in 0..=n {
+        let q = point((k + 1).wrapping_mul(step));
+        display::Line(p.0, p.1, q.0, q.1, colour);
+        if k == want {
+            at = q;
+        }
+        last = q;
+        p = q;
+    }
+    if let Some((text, _)) = label {
+        let at = if at == (0, 0) { last } else { at };
+        let mut tb = Sb::new();
+        tb.s(text);
+        display::Text(side_font(), UI[15] as i32, 254, 254, at.0, at.1 + 4, tb.ptr());
+    }
+}
+
+/// An integer key of the unit definition read as `bits` wide, signed or not.
+unsafe fn ukey(ud: &defs::UnitDef, k: &[u8], bits: u32, signed: bool) -> i32 {
+    let v = ud.int(k);
+    match (bits, signed) {
+        (16, true) => v as i16 as i32,
+        (16, false) => v as u16 as i32,
+        _ => v,
+    }
+}
+
+/// The record of a unit's weapon slot `k`: the weapon its key names, else the one whose `ID` is 0.
+unsafe fn slot_weapon(ud: &defs::UnitDef, k: usize) -> Option<(crate::tdf::Tdf, u32)> {
+    let key: &[u8] = [&b"weapon1"[..], b"weapon2", b"weapon3"][k];
+    if let Some(name) = ud.key(key) {
+        if let Some(w) = defs::weapon_by_name(crate::mem::trim(name)) {
+            return Some(w);
+        }
+    }
+    defs::weapon(0)
+}
+
+unsafe fn wkey(w: &(crate::tdf::Tdf, u32), k: &[u8], absent: i32) -> i32 {
+    match w.0.get(w.1, k) {
+        Some(v) => atoi(v),
+        None => absent,
+    }
+}
+
+/// The colour of the weapon circles: `UiColour[4]` on an odd tick, `UiColour[12]` on an even one.
+fn weapon_colour(tick: i32) -> i32 {
+    if tick & 1 != 0 {
+        UI[4] as i32
+    } else {
+        UI[12] as i32
+    }
+}
+
+/// The weapon circles of an order marker with "show ranges" on (4.A.6.2).
+unsafe fn weapon_circles(p: (i32, i32, i32), unit: usize, tick: i32) {
+    let v = view();
+    let row = (unit - (v + V_UNITS)) / U_SIZE;
+    let ud = match defs::unit(r16(unit + U_UNIT_DEF_INDEX)) {
+        Some(d) => d,
+        None => return,
+    };
+    let col = weapon_colour(tick);
+    let um = v + V_UNITS_MORE + row * UM_SIZE;
+    for i in 0..3usize {
+        if r8(um + UM_WEAPONS + i * 8 + 4) & 2 == 0 {
+            continue;
+        }
+        let w = match slot_weapon(ud, i) {
+            Some(w) => w,
+            None => {
+                        continue;
+            }
+        };
+        let aoe = wkey(&w, b"areaofeffect", 0);
+        if aoe != 0 {
+            let mut lb = Sb::new();
+            lb.s(b"weapon ").i(i as i32).s(b" - area of effect");
+            circle(p, aoe, col, Some((lb.bytes(), 0)));
+        }
+        let cov = wkey(&w, b"coverage", 0);
+        if cov != 0 {
+            let mut lb = Sb::new();
+            lb.s(b"weapon ").i(i as i32).s(b" - coverage");
+            circle(p, cov, col, Some((lb.bytes(), 1)));
+        }
+    }
+    let run = ukey(ud, b"attackrunlength", 16, false);
+    if run != 0 {
+        circle(p, run, col, Some((b"attack length", 2)));
+    }
+}
+
+/// The unit range rings (mask bit 0x10), at most once for the unit (4.A.6.4).
+unsafe fn unit_rings(u: usize, row: usize, tick: i32) {
+    let v = view();
+    let ud = match defs::unit(r16(u + U_UNIT_DEF_INDEX)) {
+        Some(d) => d,
+        None => return,
+    };
+    let pos = (ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z));
+    if st().show_ranges == 0 {
+        let mc = ukey(ud, b"mincloakdistance", 16, true);
+        if mc != 0 && r8(u + U_ACTIVATE_FLAGS) & 4 != 0 {
+            circle(pos, mc, UI[15] as i32, None);
+        }
+        if ud.int(b"kamikaze") & 1 != 0 {
+            if let Some(ex) = ud.key(b"explodeas") {
+                if let Some(w) = defs::weapon_by_name(crate::mem::trim(ex)) {
+                    let r = ((wkey(&w, b"areaofeffect", 0) as u16) >> 1) as i32;
+                    let rr = r.min(8.max(((tick % 60) * r * 2) / 60));
+                    circle(pos, rr, UI[12] as i32, None);
+                }
+            }
+            let rad = if r8(u + U_IMMOBILE) == 0 { ukey(ud, b"kamikazedistance", 16, false) } else { ukey(ud, b"sightdistance", 16, true) };
+            circle(pos, rad, UI[12] as i32, None);
+        }
+        return;
+    }
+    let col = UI[14] as i32;
+    let mut count = 0;
+    let mut mc = ukey(ud, b"mincloakdistance", 16, true);
+    if mc == 0 && ud.int(b"cloakcost") > 0 {
+        mc = 80;
+    }
+    let table: [(&[u8], i32, &[u8]); 9] = [
+        (b"mincloakdistance", mc, b"mincloak"),
+        (b"sightdistance", ukey(ud, b"sightdistance", 16, true), b"sight"),
+        (b"radardistance", ukey(ud, b"radardistance", 16, true), b"radar"),
+        (b"sonardistance", ukey(ud, b"sonardistance", 16, true), b"sonar"),
+        (b"radardistancejam", ukey(ud, b"radardistancejam", 16, true), b"radarjam"),
+        (b"sonardistancejam", ukey(ud, b"sonardistancejam", 16, true), b"sonarjam"),
+        (b"builddistance", ukey(ud, b"builddistance", 16, false), b"build distance"),
+        (b"maneuverleashlength", ukey(ud, b"maneuverleashlength", 16, false), b"maneuver"),
+        (b"kamikazedistance", ukey(ud, b"kamikazedistance", 16, false), b"kamikazedistance"),
+    ];
+    for (_, radius, label) in table.iter() {
+        if *radius != 0 {
+            circle(pos, *radius, col, Some((label, count)));
+            count += 1;
+        }
+    }
+    let wc = weapon_colour(tick);
+    let um = v + V_UNITS_MORE + row * UM_SIZE;
+    // "weapon3 range" is tested on slot 0's flag, with slot 2's range (A-Q13)
+    for (i, flag_slot) in [(0usize, 0usize), (1, 1), (2, 0)] {
+        if r8(um + UM_WEAPONS + flag_slot * 8 + 4) & 2 == 0 {
+            continue;
+        }
+        let w = match slot_weapon(ud, i) {
+            Some(w) => w,
+            None => continue,
+        };
+        let range = wkey(&w, b"range", 32767);
+        if range != 0 {
+            let mut lb = Sb::new();
+            lb.s(b"weapon").i(i as i32 + 1).s(b" range");
+            circle(pos, range, wc, Some((lb.bytes(), i as i32)));
         }
     }
 }

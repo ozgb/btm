@@ -52,7 +52,14 @@ pub unsafe fn expire(tick: i32) {
 
 /// `GlyphText`: the text in the font `anims/hattfont12.gaf`, entry `Haettenschweiler (120)`, from (x, y).
 pub unsafe fn glyph_text(x0: i32, y: i32, text: &[u8]) {
-    let gaf = match Gaf::open(b"anims\\hattfont12.gaf") {
+    glyph_text_in(b"hattfont12", x0, y, text)
+}
+
+/// The glyph text in another font file of `anims/` (`hattfont11` for the status panel).
+pub unsafe fn glyph_text_in(font: &[u8], x0: i32, y: i32, text: &[u8]) {
+    let mut fp = Sb::new();
+    fp.s(b"anims\\").s(font).s(b".gaf");
+    let gaf = match Gaf::open(fp.bytes()) {
         Some(g) => g,
         None => return,
     };
@@ -72,7 +79,7 @@ pub unsafe fn glyph_text(x0: i32, y: i32, text: &[u8]) {
         };
         if c != 32 {
             let mut nb = Sb::new();
-            nb.s(b"anims/hattfont12.gaf:").s(e.name()).c(b':').i(c as i32).c(b':').i(f.2).c(b',').i(f.3 - hi);
+            nb.s(b"anims/").s(font).s(b".gaf:").s(e.name()).c(b':').i(c as i32).c(b':').i(f.2).c(b',').i(f.3 - hi);
             display::Sprite(nb.ptr(), x, y);
         }
         x += f.0;
@@ -191,4 +198,34 @@ pub unsafe fn clock_digits(t: &mut Sb, tick: i32) {
         }
         t.c(b'0' + (v / 10 % 10) as u8).c(b'0' + (v % 10) as u8);
     }
+}
+
+/// Stage 20: the status panel (4.A.8): the slide steps once in every battle frame; while it is not 0 the panel is drawn.
+pub unsafe fn draw_status_panel() {
+    let s = st();
+    if s.space != 0 && s.chat_open == 0 {
+        if s.slide > -31 {
+            s.slide -= 1.max((s.slide + 31) / 3);
+        }
+    } else if s.slide < 0 {
+        s.slide += 1.max((-s.slide) / 3);
+    }
+    if s.slide == 0 {
+        return;
+    }
+    let bottom = 447 + s.slide;
+    display::Sprite(cs(b"anims/commongui.gaf:LIGHTBAR:1:0,0"), 128, bottom);
+    let v = view();
+    let y = bottom + 10;
+    let mut t = Sb::new();
+    t.s(b"Game Time : ");
+    clock_digits(&mut t, r32(v + V_TICK) as i32);
+    glyph_text_in(b"hattfont11", 153, y, t.bytes());
+    let ctrl = (r8(v + V_CONTROLLER) as usize).min(9);
+    let n = r16(v + V_PLAYERS + ctrl * P_SIZE + P_UNIT_COUNT) as i32;
+    let m = r16(v + V_MAX_UNITS) as i32;
+    let mut t = Sb::new();
+    t.s(b"Total Units : ").i(n).s(b"  (Max ").i(m).c(b')');
+    glyph_text_in(b"hattfont11", 318, y, t.bytes());
+    glyph_text_in(b"hattfont11", 508, y, b"Game Speed Normal");
 }

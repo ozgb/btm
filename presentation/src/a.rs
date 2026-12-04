@@ -23,6 +23,8 @@ pub struct A {
     pub dmg_bars: u8,
     pub clock: u8,
     pub show_ranges: u8,
+    pub space: u8,
+    pub slide: i32,
     pub text_lines: i32,
     pub text_scroll: i32,
     pub screenchat: i32,
@@ -41,8 +43,8 @@ pub struct A {
     pub vis_prev: [u16; 5008],
     pub vis: [u16; 5008],
     // the unit rows: 58 rows of at most 44 units (row address of each unit)
-    pub row_n: [u8; 64],
-    pub rows: [[u32; 44]; 58],
+    pub row_n: [u16; 64],
+    pub rows: [u32; 58 * 44 + 64],
     // the places the order markers saw their targets last (per order row of the view), allocated at the match start
     pub seen: u32,
     // the map overlay's state (4.A.4): the metal of each cell (mode 3), made when the first view comes, and a bit for each cell at
@@ -84,6 +86,7 @@ pub unsafe fn match_start() {
     s.vis_n = 0;
     s.vis_prev_n = 0;
     s.paused = 0;
+    s.slide = 0;
     s.pend_n = 0;
     s.chat_open = 0;
     s.chat_n = 0;
@@ -365,6 +368,10 @@ pub unsafe fn inputs() {
         let ev = frame::input_at(i);
         let k = ri32(ev);
         let (a, b) = (ri32(ev + 4), ri32(ev + 8));
+        // the held state of Space includes the key events the frame lists (4.A.8)
+        if a == 32 && (k == 1 || k == 2) {
+            s.space = (k == 1) as u8;
+        }
         if now_too {
             handle_input(k, a, b);
         } else if (s.pend_n as usize) < s.pend.len() {
@@ -549,10 +556,12 @@ unsafe fn make_visible() {
         let row = (uz - sy) / 16 + 16;
         if row >= 0 && row < 58 {
             let r = row as usize;
-            if (s.row_n[r] as usize) < 44 {
-                s.rows[r][s.row_n[r] as usize] = u as u32;
-                s.row_n[r] += 1;
+            // 4.A.2.1: slot `row * 44 + n` of one array of 58 * 44 slots, whatever `n` (past 44 it is the next row's slot)
+            let n = s.row_n[r] as usize;
+            if r * 44 + n < s.rows.len() {
+                s.rows[r * 44 + n] = u as u32;
             }
+            s.row_n[r] += 1;
         }
     }
 }
@@ -579,14 +588,14 @@ unsafe fn selection_box(u: usize) {
     };
     let root = tdo.root();
     let off = root.offset();
-    let off = (off.0, off.1, off.2.wrapping_neg());
+    let off = (off.0.wrapping_neg(), off.1, off.2.wrapping_neg());
     let mut lo = (0i32, 0i32, 0i32);
     let mut hi = (0i32, 0i32, 0i32);
     let vc = root.vertex_count();
     if vc > 2 {
         for k in 0..vc as usize {
             let v = root.vertex(k);
-            let p = (v.0.wrapping_add(off.0), v.1.wrapping_add(off.1), v.2.wrapping_neg().wrapping_add(off.2));
+            let p = (v.0.wrapping_neg().wrapping_add(off.0), v.1.wrapping_add(off.1), v.2.wrapping_neg().wrapping_add(off.2));
             if p.0 > hi.0 {
                 hi.0 = p.0;
             }
@@ -695,7 +704,10 @@ pub unsafe fn draw_frame() {
         let r = (i + skip) as usize;
         if r < 58 {
             for k in 0..s.row_n[r] as usize {
-                let u = s.rows[r][k] as usize;
+                if r * 44 + k >= s.rows.len() {
+                    break;
+                }
+                let u = s.rows[r * 44 + k] as usize;
                 if r8(u + U_GROUND) != 0 {
                     unit_items(u);
                 }
@@ -714,7 +726,10 @@ pub unsafe fn draw_frame() {
     // 12. the other units
     for r in 0..58usize {
         for k in 0..s.row_n[r] as usize {
-            let u = s.rows[r][k] as usize;
+            if r * 44 + k >= s.rows.len() {
+                break;
+            }
+            let u = s.rows[r * 44 + k] as usize;
             if r8(u + U_GROUND) == 0 {
                 unit_items(u);
             }
@@ -735,6 +750,8 @@ pub unsafe fn draw_frame() {
     b::stage_fog();
     // 18. the drag box
     drag_box();
+    // 20. the status panel
+    a_msg::draw_status_panel();
     // 22. the message log
     a_msg::draw_log();
     // 23. the debug text

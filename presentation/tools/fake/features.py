@@ -39,7 +39,7 @@ def build(ctx):
     ctx.write('features/trees.tdf', ctx.tdf(trees))
     e = d['0']
     ctx.write('features/rocks.tdf', ctx.tdf([('RockMetal3', [('filename', 'rocks'), ('seqname', e['seq']), ('footprintx', 3),
-                                                               ('footprintz', 3), ('height', 4)])]))
+                                                               ('footprintz', 3), ('height', 4), ('indestructible', 1), ('metal', 223)])]))
     sm = []
     for idx, name in EXTRA.items():
         e = d[str(idx)]
