@@ -20,6 +20,8 @@ TREES = {1: 'Tree1', 2: 'Tree2', 3: 'Tree3', 4: 'Tree4', 5: 'Tree6', 6: 'Tree5'}
 DIE = {'Tree1': 'treeboom', 'Tree2': 'treeboom', 'Tree3': 'treeboom', 'Tree4': 'treeboom', 'Tree6': 'Conifboom', 'Tree5': 'Conifboom'}
 # table index of the features that are not the map's own, and the definition each has
 EXTRA = {231: 'Smudge01', 233: 'Smudge02', 235: 'Smudge03'}
+# a feature drawn as a model (4.B.8): the Corak's corpse of `view-overlays` (index 321 in its views)
+MODELS = {321: ('corak_heap', '2x2c')}
 
 
 def defs_json():
@@ -44,8 +46,10 @@ def build(ctx):
         sm.append((name, [('filename', 'trees'), ('seqname', e['seq']), ('footprintx', 1), ('footprintz', 1), ('height', 0),
                           ('animtrans', e['animtrans'])]))
     ctx.write('features/smudges.tdf', ctx.tdf(sm))
-    for e in ('Conifboom', 'treeboom'):
-        pass
+    ctx.write('features/corpses.tdf', ctx.tdf([(name, [('object', obj), ('footprintx', 2), ('footprintz', 2), ('height', 4)])
+                                                for name, obj in MODELS.values()]))
+    for name, obj in MODELS.values():
+        ctx.model3do(obj, ['base'], 16 * 65536, 4 * 65536)
 
 
 def finish(ctx):
@@ -53,7 +57,7 @@ def finish(ctx):
     n = max(ctx.units)
     for j in range(1, n + 1):
         idx = j + 6
-        name = EXTRA.get(idx, 'Feat%03d' % idx)
+        name = EXTRA.get(idx) or (MODELS[idx][0] if idx in MODELS else 'Feat%03d' % idx)
         ctx.units[j].fbi['Corpse'] = name
     solve_heights(ctx)
 

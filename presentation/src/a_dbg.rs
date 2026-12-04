@@ -27,24 +27,32 @@ unsafe fn feature_number(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
             return 0xfffc;
         }
     }
-    // a border cell
-    if x >= mw - 2 {
-        return 0xfffd;
-    }
-    {
-        let mut yy = 0;
-        while yy < mh && 16 * yy - (defs::cell_h(x, yy) >> 1) < 0 {
-            if yy == y {
-                return 0xfffd;
-            }
-            yy += 1;
+    // a border cell at which no row of `features` has been anchored in an earlier frame
+    if !crate::a::was_anchored(x, y, mw, mh) {
+        if x >= mw - 2 {
+            return 0xfffd;
         }
-        let mut yy = mh - 1;
-        while yy >= 0 && 16 * yy - (defs::cell_h(x, yy) >> 1) > 16 * mh - 128 {
-            if yy - 1 == y {
+        {
+            let mut yy = 0;
+            while yy < mh && 16 * yy - (defs::cell_h(x, yy) >> 1) < 0 {
+                if yy == y {
+                    return 0xfffd;
+                }
+                yy += 1;
+            }
+            let mut yy = mh - 1;
+            while yy >= 0 && 16 * yy - (defs::cell_h(x, yy) >> 1) > 16 * mh - 128 {
+                if yy - 1 == y {
+                    return 0xfffd;
+                }
+                yy -= 1;
+            }
+        }
+        if defs::lavaworld() != 0 {
+            let (a, b, c, d) = (defs::cell_h(x, y), defs::cell_h(x + 1, y), defs::cell_h(x, y + 1), defs::cell_h(x + 1, y + 1));
+            if a.min(b).min(c).min(d) <= ri32(view() + V_SEA_LEVEL) {
                 return 0xfffd;
             }
-            yy -= 1;
         }
     }
     // another cell of the footprint of a row
@@ -58,6 +66,33 @@ unsafe fn feature_number(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
         }
     }
     0xffff
+}
+
+/// The `id` of the lowest unit in the air that holds cell `(x, y)` (mode 2, step 3), 0 for none: `ground` 0 and `carrier` 0, holding
+/// the cells of its footprint from its origin cell.
+unsafe fn air_unit_at(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
+    let v = view();
+    let n = r32(v + V_UNIT_COUNT) as usize;
+    let mut best = 0u32;
+    for i in 0..n {
+        let u = v + V_UNITS + i * U_SIZE;
+        if r8(u + U_GROUND) != 0 || r16(u + U_CARRIER) != 0 {
+            continue;
+        }
+        let (fx, fz, _) = crate::c::bounds(r16(u + U_UNIT_DEF_INDEX));
+        let ax = ri32(u + U_X).wrapping_sub(fx.wrapping_mul(0x80000)).wrapping_add(0x80000) >> 20;
+        let az = ri32(u + U_Z).wrapping_sub(fz.wrapping_mul(0x80000)).wrapping_add(0x80000) >> 20;
+        if ax < 0 || az < 0 || ax + fx >= mw || az + fz >= mh {
+            continue;
+        }
+        if x >= ax && x < ax + fx && y >= az && y < az + fz {
+            let id = r16(u + U_ID);
+            if best == 0 || id < best {
+                best = id;
+            }
+        }
+    }
+    best
 }
 
 unsafe fn polygon(col: u32, p: &[(i32, i32); 4]) {
@@ -117,6 +152,16 @@ pub unsafe fn draw_overlay() {
                     if o != 0xffff {
                         polygon((o.wrapping_sub(56)) & 255, &pts);
                     }
+                }
+                let q = air_unit_at(x, y, mw, mh);
+                if q != 0 {
+                    display::Line(p0.0, p0.1, p2.0, p2.1, (q & 255) as i32);
+                    display::Line(p1.0, p1.1, p3.0, p3.1, (q & 255) as i32);
+                }
+                if mode == 3 {
+                    let mut t = Sb::new();
+                    t.i(crate::a::cell_metal(x, y, mw, mh) as i32);
+                    display::Text(cs(b"smlfont"), UI[15] as i32, 254, 254, p0.0 + 2, p0.1 + 2, t.ptr());
                 }
                 if cell & 0x8000 != 0 {
                     let mid = |a: (i32, i32), b: (i32, i32)| ((a.0 + b.0) / 2, (a.1 + b.1) / 2);

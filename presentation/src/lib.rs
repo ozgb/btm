@@ -1180,6 +1180,22 @@ static mut SEL: [u16; MAX_SEL] = [0; MAX_SEL];
 static mut SEL_N: usize = 0;
 static mut GROUPS: [[u16; 16]; 10] = [[0; 16]; 10];
 static mut GROUP_N: [usize; 10] = [0; 10];
+static mut GROUP_STAMP: [u32; 10] = [0; 10];
+static mut GROUP_CLOCK: u32 = 0;
+
+/// The control group the interface has put a unit in (the latest made group that holds it), 0 for none: the digit of a unit is
+/// drawn in the frame whose key made the group, a tick before the view carries `ViewUnit.group` (`view-overlays` frame 21).
+pub(crate) unsafe fn group_of(id: u32) -> u32 {
+    let mut best = 0u32;
+    let mut stamp = 0;
+    for g in 1..10 {
+        if GROUP_STAMP[g] > stamp && (0..GROUP_N[g]).any(|i| GROUPS[g][i] as u32 == id) {
+            best = g as u32;
+            stamp = GROUP_STAMP[g];
+        }
+    }
+    best
+}
 static mut HELD_SHIFT: bool = false;
 static mut HELD_CTRL: bool = false;
 static mut HELD_ALT: bool = false;
@@ -1425,6 +1441,8 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 let g = (vk - b'0' as u32) as usize;
                 if HELD_CTRL {
                     if SEL_N > 0 {
+                        GROUP_CLOCK += 1;
+                        GROUP_STAMP[g] = GROUP_CLOCK;
                         GROUP_N[g] = SEL_N.min(16);
                         for i in 0..GROUP_N[g] {
                             GROUPS[g][i] = SEL[i];
@@ -1852,6 +1870,7 @@ pub(crate) unsafe fn battle_first_view() {
     defs::build_all();
     b::match_start();
     e::first_view();
+    a::first_view();
 }
 
 /// The speech step and the frame's input events (the sound part's order, after the events from before the ticks).
@@ -1916,6 +1935,8 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     math::init_tables();
     SEL_N = 0;
     GROUP_N = [0; 10];
+    GROUP_STAMP = [0; 10];
+    GROUP_CLOCK = 0;
     HELD_SHIFT = false;
     HELD_CTRL = false;
     HELD_ALT = false;

@@ -384,6 +384,18 @@ pub unsafe fn ota() -> Option<Tdf> {
     }
 }
 
+/// The mission file's `GlobalHeader` key `lavaworld`.
+pub unsafe fn lavaworld() -> i32 {
+    match ota() {
+        Some(o) => {
+            let gh = o.sec(0, b"globalheader");
+            let v = if gh != 0 { o.get(gh, b"lavaworld") } else { None };
+            v.or_else(|| o.get(0, b"lavaworld")).map(atoi).unwrap_or(0)
+        }
+        None => 0,
+    }
+}
+
 /// The number of `StartPos` records of a schema's `specials`.
 pub unsafe fn start_pos_count(t: &Tdf, schema: u32) -> usize {
     let sp = t.sec(schema, b"specials");

@@ -192,11 +192,15 @@ def palette():
     return bytes(out)
 
 
+# the colours of the stock beams (4.D.5): guipal entry -> palette index
+UI_EXTRA = {208: 179, 232: 212, 234: 180, 96: 250, 98: 250, 209: 179, 211: 21}
+
+
 def guipal(pal):
     """palettes/guipal.pal: entry n is the colour of palette entry UiColour[n] (n below 16) or n, so the nearest match is exact."""
     out = bytearray()
     for n in range(256):
-        i = UI_COLOUR[n] if n < 16 else n
+        i = UI_COLOUR[n] if n < 16 else UI_EXTRA.get(n, n)
         out += pal[4 * i:4 * i + 4]
     return bytes(out)
 

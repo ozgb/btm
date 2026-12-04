@@ -287,7 +287,10 @@ pub unsafe fn draw_bars() {
             UI[12]
         };
         display::Fill(x - 16, y + 9, x - 16 + width + 1, y + 12, col as i32);
-        let grp = r8(u + U_GROUP);
+        let mut grp = crate::group_of(r16(u + U_ID));
+        if grp == 0 {
+            grp = r8(u + U_GROUP);
+        }
         if grp != 0 {
             let mut t = Sb::new();
             t.c(b'0' + grp as u8);

@@ -167,3 +167,28 @@ pub unsafe fn draw_banners() {
         display::Sprite(cs(b"anims/igtitles.gaf:igdefeat:0"), 384, 240);
     }
 }
+
+/// The game clock (stage 24, the option "clock" on): `Game Time : HH:MM:SS` of the view's tick.
+pub unsafe fn draw_clock() {
+    if st().clock == 0 {
+        return;
+    }
+    let tick = r32(view() + V_TICK) as i32;
+    let mut t = Sb::new();
+    t.s(b"Game Time : ");
+    clock_digits(&mut t, tick);
+    display::Text(cs(b"comix"), UI[15] as i32, 254, 254, 130, 432, t.ptr());
+}
+
+/// `HH:MM:SS` of a tick (30 ticks to the second).
+pub unsafe fn clock_digits(t: &mut Sb, tick: i32) {
+    let hh = tick / 108000;
+    let mm = (tick % 108000) / 1800;
+    let ss = ((tick % 108000) % 1800) / 30;
+    for (k, v) in [hh, mm, ss].iter().enumerate() {
+        if k > 0 {
+            t.c(b':');
+        }
+        t.c(b'0' + (v / 10 % 10) as u8).c(b'0' + (v % 10) as u8);
+    }
+}

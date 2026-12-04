@@ -369,6 +369,18 @@ pub unsafe fn footprint(feature_index: u32) -> (i32, i32) {
     }
 }
 
+/// An integer key of the feature definition `i` (0 when absent or the definition has no record).
+pub unsafe fn feature_int(i: u32, key: &[u8]) -> i32 {
+    if i as usize >= st().count as usize {
+        return 0;
+    }
+    let f = feat(i as usize);
+    if f.node == 0 {
+        return 0;
+    }
+    Tdf { nodes: f.nodes as usize, n: 0 }.int(f.node, key)
+}
+
 /// True when the definition's height byte is 10 or more (a feature of pass 2, drawn with the ground units' rows).
 pub unsafe fn is_tall(index: u32) -> bool {
     (index as usize) < st().count as usize && feat(index as usize).height >= 10

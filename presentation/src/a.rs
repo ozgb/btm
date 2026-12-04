@@ -45,6 +45,10 @@ pub struct A {
     pub rows: [[u32; 44]; 58],
     // the places the order markers saw their targets last (per order row of the view), allocated at the match start
     pub seen: u32,
+    // the map overlay's state (4.A.4): the metal of each cell (mode 3), made when the first view comes, and a bit for each cell at
+    // which a row of `features` has been anchored in a frame of the match
+    pub metal: u32,
+    pub anch: u32,
     // the frame that handled the inputs last, for the timing of the pause and the chat keys
     pub prev_steps: i32,
     pub prev_view: i32,
@@ -86,6 +90,99 @@ pub unsafe fn match_start() {
     s.seen = alloc(65536 * 8 + 65536 + 8) as u32;
     s.prev_steps = 0;
     s.prev_view = 0;
+}
+
+/// The first frame with a view: the metal of every cell (4.A.4, mode 3) and the anchor memory.
+pub unsafe fn first_view() {
+    let s = st();
+    let v = view();
+    let mw = r32(v + V_MAP_WIDTH) as usize;
+    let mh = r32(v + V_MAP_HEIGHT) as usize;
+    if mw == 0 || mh == 0 || mw * mh > (1 << 24) {
+        return;
+    }
+    let n = mw * mh;
+    s.metal = alloc(n) as u32;
+    s.anch = alloc(n / 8 + 1) as u32;
+    // 1. every cell takes the low 8 bits of the schema's `SurfaceMetal`
+    let mut base = 0u32;
+    let dd = defs::d();
+    if dd.schema != 0 {
+        if let Some(t) = defs::ota() {
+            if let Some(m) = t.get(dd.schema, b"surfacemetal") {
+                let k = atoi(m);
+                if k >= 0 {
+                    base = (k & 255) as u32;
+                }
+            }
+        }
+    }
+    if base != 0 {
+        for i in 0..n {
+            w8(s.metal as usize + i, base);
+        }
+    }
+    // 2. the features of the first view that are indestructible and carry metal
+    let nf = r32(v + V_FEATURE_COUNT) as usize;
+    for i in 0..nf {
+        let f = v + V_FEATURES + i * F_SIZE;
+        let idx = r16(f + F_FEATURE_INDEX);
+        if b::feature_int(idx, b"indestructible") & 1 == 0 {
+            continue;
+        }
+        let m = b::feature_int(idx, b"metal") & 0xffff;
+        if m == 0 {
+            continue;
+        }
+        let (fx, fz) = b::footprint(idx);
+        let (cx, cz) = (r16(f + F_CELL_X) as i32, r16(f + F_CELL_Z) as i32);
+        for j in 0..fz {
+            for k in 0..fx {
+                let (x, z) = (cx + k, cz + j);
+                if x >= 0 && z >= 0 && (x as usize) < mw && (z as usize) < mh {
+                    w8(s.metal as usize + z as usize * mw + x as usize, (m & 255) as u32);
+                }
+            }
+        }
+    }
+}
+
+/// The metal of cell `(x, y)` (mode 3).
+pub unsafe fn cell_metal(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
+    let s = st();
+    if s.metal == 0 || x < 0 || y < 0 || x >= mw || y >= mh {
+        return 0;
+    }
+    r8(s.metal as usize + (y * mw + x) as usize)
+}
+
+/// The cells at which a row of `features` has been anchored, up to this frame.
+pub unsafe fn note_anchors() {
+    let s = st();
+    if s.anch == 0 {
+        return;
+    }
+    let v = view();
+    let mw = r32(v + V_MAP_WIDTH) as usize;
+    let mh = r32(v + V_MAP_HEIGHT) as usize;
+    let nf = r32(v + V_FEATURE_COUNT) as usize;
+    for i in 0..nf {
+        let f = v + V_FEATURES + i * F_SIZE;
+        let (x, z) = (r16(f + F_CELL_X) as usize, r16(f + F_CELL_Z) as usize);
+        if x < mw && z < mh {
+            let c = z * mw + x;
+            w8(s.anch as usize + c / 8, r8(s.anch as usize + c / 8) | (1 << (c % 8)));
+        }
+    }
+}
+
+pub unsafe fn was_anchored(x: i32, y: i32, mw: i32, mh: i32) -> bool {
+    let s = st();
+    if s.anch == 0 || x < 0 || y < 0 || x >= mw || y >= mh {
+        return false;
+    }
+    let c = (y * mw + x) as usize;
+    r8(s.anch as usize + c / 8) & (1 << (c % 8)) != 0
 }
 
 /// The match has ended.
@@ -574,6 +671,7 @@ pub unsafe fn draw_frame() {
     // 1. the terrain
     display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, 640, 448);
     // 2, 3. the map debug overlay
+    note_anchors();
     if s.overlay != 0 && s.debug != 0 {
         crate::a_dbg::draw_overlay();
     }
@@ -645,5 +743,6 @@ pub unsafe fn draw_frame() {
     }
     // 24. the pause picture and the banners
     a_msg::draw_banners();
+    a_msg::draw_clock();
     let _ = v;
 }
