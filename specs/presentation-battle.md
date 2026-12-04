@@ -522,8 +522,8 @@ with the box's start point `(bx, bz, bh)` and end point (whole pixels, not 16.16
 `sx <= ex` and `sy <= ey`. It makes `Outline(sx, sy, ex, ey, UiColour[15])` and then the inner outline
 `Outline(sx + 1, sy + 1, ex - 1, ey - 1, UiColour[0])`, left out when its area is empty (a box of 1 or 2 pixels in a
 direction; the host drops it). The box is a single pixel `Outline(x, y, x, y, 255)` in the frame after the mouse goes down
-(the stored scenarios click without moving): `outline screen 424 300 425 301 424 300 424 300 255` where the mouse went down at
-424 300. For a mouse inside the view the corner is the mouse position itself in the stored samples (the world point under the mouse is
+(the scenarios of the 14 lists click without moving; `view-overlays` drags, frames 118 to 133):
+`outline screen 424 300 425 301 424 300 424 300 255` where the mouse went down at 424 300. For a mouse inside the view the corner is the mouse position itself in the stored samples (the world point under the mouse is
 found by #1288's projection back to the ground, a function of `G`); outside the view it is the clamped point.
 
 **The placement box** (stage 18) is the same stage when the interface's order mode is "build placement" (#1288: the interface is placing a build site)
@@ -1496,8 +1496,9 @@ What a frame draws can make particles and draw numbers: the exploded pieces' tra
 except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), which have 0. Frames 1 to 3 of every one of them have `steps` 0 and no view, and `tick` 0 but for the two loaded saved games (`load-midgame` and `load-targets`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
 holds the load's events (tick 0; `frontend-skirmish` and `frontend-endgame` start at the menus: their load's events come with frame 274, and their frames 1 to 3 have none; the frames of `frontend-endgame` after 305, the match's last, have no view and no steps, and of them only 306 has events, the removal's), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
 
-**A frame of several steps** **[V]** (`view-steps`, three ticks a drawn frame). The module steps by `steps`; the wind of every one of those steps is the
-`windX`, `windZ` and `gravity` of the frame's view, the last tick's. The shake and the
+**A frame of several steps** (`view-steps`, three ticks a drawn frame). The module steps by `steps` **[V]** (the particle items
+and the `view` counts); the wind of every one of those steps is the `windX`, `windZ` and `gravity` of the frame's view, the
+last tick's **[S]** (the wind of `view-steps` is the same in all its frames). The shake and the
 view stream step once for each tick as in 2. A frame of 0 steps after the first tick holds no events, but for the one with the
 removal of a match's units (below) (`docs/presentation-recordings.md`, "The sim events"): no tick step runs, and the frame's own drawing is made as in 3, so
 exploded pieces make their trails again **[S]**.
@@ -1896,14 +1897,14 @@ Every `Projectile` call below passes `hasTurn` 1.
 
 | Shot kind | Items, in order |
 | --- | --- |
-| 0 (a beam) | `c1 = UiColour[color]` and `c2 = UiColour[color2]`, `UiColour` the table of area A (4.A, "UiColour") taken over all 256 entries: entry `n` is the palette index nearest to entry `n` of `palettes/guipal.pal` by the same rule (`color` and `color2` are read as unsigned bytes; the stock beams' pairs 232 and 234, 208 and 0, 96 and 98, 209 and 211 give 212 and 180, 179, 250 and 250, 179 and 21). The ends are `(x1, y1) = (whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)` and `(x2, y2)` the same from `startX startY startZ`. With `color2` 0: one `line x1 y1 x2 y2 c1`. Otherwise, if the horizontal span `|x1 - x2|` exceeds the vertical span `|y1 - y2|`: when `x1 > x2` the two ends swap, then `line x1 y1-1 x2 y2-1 c2`, then `line x1 y1 x2 y2 c1`; else: when `y1 > y2` the ends swap, then `line x1-1 y1 x2+1 y2 c2`, then `line x1 y1 x2 y2 c1`. **[S]** |
+| 0 (a beam) | `c1 = UiColour[color]` and `c2 = UiColour[color2]`, `UiColour` the table of area A (4.A, "UiColour") taken over all 256 entries: entry `n` is the palette index nearest to entry `n` of `palettes/guipal.pal` by the same rule (`color` and `color2` are read as unsigned bytes; the stock beams' pairs 232 and 234, 208 and 0, 96 and 98, 209 and 211 give 212 and 180, 179, 250 and 250, 179 and 21). The ends are `(x1, y1) = (whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)` and `(x2, y2)` the same from `startX startY startZ`. With `color2` 0: one `line x1 y1 x2 y2 c1`. Otherwise, if the horizontal span `|x1 - x2|` exceeds the vertical span `|y1 - y2|`: when `x1 > x2` the two ends swap, then `line x1 y1-1 x2 y2-1 c2`, then `line x1 y1 x2 y2 c1`; else: when `y1 > y2` the ends swap, then `line x1-1 y1 x2+1 y2 c2`, then `line x1 y1 x2 y2 c1`. **[V]** (every branch, `view-acid-plants` from frame 40) |
 | 1 (a missile) | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`; a `projectile` item for the root object of the 3DO model `model` (piece name `<model>:<name of the file's root object>`), offset `off.x off.y off.z`, angles `(rotZ, rotY + 0x8000, rotX + 0x8000)` each as a signed 16-bit number; then, when the root object has a child object and `time > frame.tick`, a second `projectile` item for its first child, the one object the root's child offset in the file names (named `<model>:<child's name>`; no item is made for that child's later siblings, for its own children or for the root's siblings: of `prop1` and `prop2` of the stock model `advtorpedo` only `prop1` is drawn **[S]**), the same offset, the same angles but with `propellerSpin` as the first angle when `propeller` is 1. **[V]** (E2) |
 | 2 (a lens) | the point `(whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)`; when it is not in the view (4.D.6) **no further row of the frame is drawn**; else a `lens` item of the game's lens picture at that point. **[S]** No match of the stock data uses one. |
 | 3 | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`, then a `projectile` item for the root object with offset `off` and `ax`, `ay`, `az` 0 (3.1c never sets this shot's turn; the stored lists hold `0 0 0`, `docs/display-log.md`). **[V]** (`view-mars-burn`) |
-| 4 (a shell) | nothing when `color` is 255 or more. Else `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`; then, when `color` is 0 to 4, the entry `cannonshell`, `plasmasm`, `plasmamd`, `ultrashell` or `plasmasm` of `anims/fx.gaf` (a larger `color` picks none): a `sprite` of its frame `(frame.tick - spawnTick) mod n` (`n` the entry's frame count) at `(sx, whole(off.z) - (whole(y) >> 1) + 32)`. **[S]** |
-| 5 (a flame) | `n` = the frame count of the entry `flamestream` of `anims/fx.gaf`, 20 in the stock file (all 20 can show here, unlike the sparks of 4.D.4.6); `fr = n - ((time - frame.tick) * n) / lifetime` (integer division toward zero; a lifetime of 0 is not defined by the stored data: the module draws no item for that row). When `0 <= fr < n`: `sprite_blend anims/fx.gaf:flamestream:<fr>` at `(whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)`. **[S]** |
-| 6 (a bomb) | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`, then a `projectile` item for the root object, offset `off`, angles `(rotZ, rotY, rotX)`. **[S]** |
-| 7 (lightning) | below. **[S]** |
+| 4 (a shell) | nothing when `color` is 255 or more. Else `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`; then, when `color` is 0 to 4, the entry `cannonshell`, `plasmasm`, `plasmamd`, `ultrashell` or `plasmasm` of `anims/fx.gaf` (a larger `color` picks none): a `sprite` of its frame `(frame.tick - spawnTick) mod n` (`n` the entry's frame count) at `(sx, whole(off.z) - (whole(y) >> 1) + 32)`. **[V]** colours 0 and 2 (`view-fleet` frames 32 and 70), the other colours **[S]** |
+| 5 (a flame) | `n` = the frame count of the entry `flamestream` of `anims/fx.gaf`, 20 in the stock file (all 20 can show here, unlike the sparks of 4.D.4.6); `fr = n - ((time - frame.tick) * n) / lifetime` (integer division toward zero; a lifetime of 0 is not defined by the stored data: the module draws no item for that row). When `0 <= fr < n`: `sprite_blend anims/fx.gaf:flamestream:<fr>` at `(whole(x) - s16(scrollX) + 128, whole(z) - (whole(y) >> 1) - s16(scrollY) + 32)`. **[V]** (`view-mars-burn` from frame 17) |
+| 6 (a bomb) | `sprite_blend anims/fx.gaf:shadow:0` at `(sx, shadow_sy)`, then a `projectile` item for the root object, offset `off`, angles `(rotZ, rotY, rotX)`. **[V]** (`view-fleet` from frame 305) |
+| 7 (lightning) | below. **[V]** (`view-fleet` from frame 39; a bolt whose `seg` is 0, **[S]**) |
 
 *Lightning (shot kind 7).* `c = UiColour[color]` as for kind 0. `d = (x, y, z) - (startX, startY, startZ)` (32-bit);
 `len` is the length of `d` (double-precision squares, truncated); `seg = len * 65536 / 0x50000` as a 32-bit number, and
@@ -1921,7 +1922,8 @@ The draws of a frame are made in the order of the rows and of the items above.
     x = whole(off.x) + 128           y = whole(off.z) - (whole(py) >> 1) + 32
 
 "The point is in the view" means `128 <= x <= width - 1` and `32 <= y <= height - 33` (both ends included; `width`, `height` of `PresentationLoad`: 639 and 447 for the
-640 by 480 display) **[S]** (exploded pieces of `view-acid-plants` check the top and right edges; the rest, 7.U.D). The pass is, in this order:
+640 by 480 display) **[V]** for the top and right edges (exploded pieces of `view-acid-plants`, frames 149 and 160), **[S]**
+for the left and bottom edges and for explosion records (7.U.D). The pass is, in this order:
 
 1. the exploded pieces, in the order of `explodedPieces` (4.D.6.3);
 2. for each `debris` row in order, when its point is in the view and `shadowSprite` is not 0xffff: one `sprite_shadow` of the
@@ -2109,7 +2111,8 @@ Words used below, defined once (the first four are area A's, repeated so that th
 - **Radar event**, **snapshot**: 4.E.9.
 - **Tick**, **step**: the game ticks run since the frame before are the frame's `steps` (`docs/display-log.md`, "Frames"). Every
   stored frame that has a view has `steps` 1 except the 60 paused frames of `ui-dialogs` and frames 214 to 218 of `view-overlays`
-  (`steps` 0), and the 39 of `view-steps` (`steps` 3); the rules are stated for any `steps`, and checked only on those.
+  (`steps` 0), and the 39 of `view-steps` (`steps` 3); the rules are stated for any `steps`. For the camera nothing stored checks several
+  steps: `view-steps` has no `scroll` record after its first (E-U25).
 
 ### 4.E.1 The camera: state and the world to screen mapping
 
@@ -2141,7 +2144,8 @@ Every place that sets the scroll clamps it, and the target is clamped wherever i
 
 The camera starts at the match's first tick (tick 1; for a match loaded from a saved game, the tick after the saved one). The value that tick's step sees is the **start position** `(px, pz)`, in pixels, turned into
 `Clamp(px - HX, pz - HY)`, with the target equal to the scroll. Which position is the start position depends on
-`PlayerView.gameType` (the first frame that has a view is the match's first tick):
+`PlayerView.gameType`, read in the first frame that has a view (the match's first tick; in `view-steps`, three ticks a frame,
+that view is of tick 3, in frame 4, its commander has not moved, and the first `scroll` record agrees):
 
 | `gameType` | `(px, pz)` |
 |---|---|
@@ -2208,7 +2212,7 @@ draws of the explosion's events, then the shake's two), the camera steps:
 `P` for a *pinned* position is only ever set by the follow of a projectile (E-U3); with no follow state the step is steps 3 to 5 only,
 and while `scroll` equals the target and no shake runs it changes nothing.
 
-The step runs for every tick, whether or not input moved the camera that frame.
+The step runs for every tick, whether or not input moved the camera that frame (a frame of several steps: E-U25).
 
 A match's end changes nothing in the camera: the frame with `matchEvent` `PRESENTATION_MATCH_ENDED` is stepped and drawn like
 any other, and the frames after it have `steps` 0 and no view, so no tick steps the camera and they have no `terrain` item and
@@ -3237,7 +3241,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U9** the place of a marker whose order has a target outside `PlayerView.units`: the target's `y` (and, with no last seen place, its
   position) is not in the view.
 - **A-U10** (Gap) the "show ranges" option's range circles and their labels (4.A.6.4): `view-overlays` frames 81 to 106 and
-  143 to 156 draw labelled circles (labels for the minimum cloak distance, the build distance, two weapon ranges and a
+  143 to 156 draw circles made of `line` items, with labels in `text` items (labels for the minimum cloak distance, the build distance, two weapon ranges and a
   weapon's area of effect), and they are not specified.
 - **A-U11** a hit point bar in `UiColour[14]` or `UiColour[12]`, a unit with `health` 0 or below, and a bar of width 0: the
   bars of `view-overlays` (from frame 18, with group digits) are all of `UiColour[10]`.
@@ -3315,8 +3319,8 @@ Rules that no stored list reaches (each is a scenario gap):
 - **U6** the fourth `n` condition of 4.C.6 (a structure with `buildLeft` not 0, bit 0x2000 and a plain picture): the
   view keeps bit 0x2000 for the viewer's own units only, so for another player's structure it reads as not set (G4).
 - **U7** (Gap) the picture memory: a ring of 3,993,600 bytes on a machine with 80 MB or more (`trunc(480 * 640 * 2 * 1.3)` =
-  798,720, times the scale 5, to a multiple of 4096); a picture takes `width * height + 24` bytes (double for a full picture)
-  plus 8 from the next free stretch of the ring (a unit drawn again whose new picture fits in the stretch it has stays there),
+  798,720, times the scale 5, to a multiple of 4096); a picture takes `width * height` bytes (twice that for a full picture)
+  plus 32 from the next free stretch of the ring (a unit drawn again whose new picture fits in the stretch it has stays there),
   and every kept picture it overlaps is lost; when it does not fit before the ring's end it is taken from the start, and the
   kept pictures in the skipped end are lost too. The picture's size, from the
   posed model's box, is not specified here. `view-fleet` fills the ring: 57 unit items and 2 feature items of its frames 103
@@ -3395,7 +3399,7 @@ lists lack (the frame is one that shows it):
 - the items of a frame that ends a match (`view-defeat` 33).
 
 **Rules no stored list reaches** (marked [S]): shot kind 2 ([GAP-D10]: only the weapon `MINDGUN` has it, and no unit carries
-that weapon); the cap of 1000 systems over all lists (not reached: the most alive at once in the `view-*` scenarios is 444;
+that weapon); a shell of a colour other than 0 and 2 and a lightning bolt of `seg` 0; the cap of 1000 systems over all lists (not reached: the most alive at once in the `view-*` scenarios is 444;
 that play cannot reach it is not shown); the shake switch off; a speech line queued onto a full queue; a frame of several
 steps while exploded pieces exist, and a frame of 0 steps while pieces with trail bits exist; a trail bit alone (stored pieces
 have both or none); explosion records of catalogue indices 0, 15 and 462 (water splashes and `hailstorm`'s explosion; in the
@@ -3412,9 +3416,11 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
   `view-follow-structure` follows a laser tower that shoots, and every `scroll` record of its ticks agrees; its weapon has no
   `holdtime`, and no stored scenario follows a shot of one that has, so a `pinned` count above 0 is reached by none.
-  (Gap) The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only; `spawnTick`
-  and `startX`, `startY`, `startZ` identify the tick and the muzzle, not the unit), so with two shots of one player in a tick
-  the module cannot tell.
+  (Gap) The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only, and
+  `startX`, `startY`, `startZ` do not stay at the muzzle: those of the tower's shots move while they fly). Taking as the
+  followed unit's new shot a row of its owner whose `spawnTick` is the tick, and finding it in later frames by its
+  `spawnTick` and `attackerOwner`, agrees on every `scroll` record of `view-follow-structure`; when more than one shot of
+  that player begins in a tick, or another unit of that player fires, the module cannot tell which is the followed unit's.
 - **E-U4 (Gap) The mouse-scroll's pointer** (4.E.6; `view-fog-edges` holds a mouse-scroll): the interface has no call that moves a
   live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the
   inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus
@@ -3454,6 +3460,9 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 - **E-U24 What the focus keys lack (Gap).** A loaded saved game restores the visit marks it was saved with, and no input
   carries them: the module starts with all clear. While the controller is not the viewer (the console's `view` command), a unit
   of the controller that the viewer cannot see is not in `units`, and no focus key can take or mark it.
+- **E-U25 The follow in a frame of several steps (Gap)** (4.E.4): the step of each tick reads the followed unit or shot as that
+  tick leaves it, and the view holds the last tick's alone; the module reads the frame's view at every step. No stored record
+  decides it: `view-steps`, the one stored run with such frames, has no `scroll` record after its first.
 
 ## 8. Kit version
 
