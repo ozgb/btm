@@ -583,7 +583,9 @@ pub unsafe fn step(tick: i32) {
                 st().alive -= 1;
                 continue;
             }
+            let before = g().draws;
             update(slot, tick, wx, wz, gr, sea);
+            dbg([tick, l as i32, slot as i32, sys_of(slot).kind as i32, (g().draws - before) as i32, sys_of(slot).n as i32, sys_of(slot).deadline, sys_of(slot).time]);
             st().lists[l][w] = slot as u16;
             w += 1;
         }
@@ -803,6 +805,7 @@ pub unsafe fn frame_creations() {
         let p = view + V_EXPLODED_PIECES + i * X_SIZE;
         let trail = r8(p + X_TRAIL);
         let pos = (ri32(p + X_X), ri32(p + X_Y), ri32(p + X_Z));
+        dbg([t, 1000 + i as i32, trail as i32, pos.0 >> 16, pos.1 >> 16, pos.2 >> 16, g().draws as i32, 0]);
         if trail & 1 != 0 {
             smoke_new(9, pos, 0, 1, 0, 0, 1, t);
         }
