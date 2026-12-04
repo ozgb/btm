@@ -21,6 +21,8 @@ pub struct A {
     pub paused: u8,
     /// The options panel and the dialogs over it (#1289): 0 none, 1 the options panel, 2 its exit menu, 3 the confirmation
     pub dlg: u8,
+    /// the page of the options panel: 0 the options, 1 preferences, 2 game speed
+    pub opt_page: u8,
     /// the unit panel is loaded
     pub panel_up: u8,
     pub leaving: u8,
@@ -439,16 +441,53 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                 s.paused ^= 1;
             } else if a == 113 && s.dlg == 0 && s.chat_open == 0 {
                 s.dlg = 1;
+                s.opt_page = 0;
+                pre_reader(b"ARMOPT.GUI", 128, 352, 0, -128);
+            }
+        }
+        5 => {
+            // the left button goes down on the preferences page's second control: the game speed page replaces it
+            if s.dlg == 1 && s.opt_page == 1 && near(a, b, 61, 249) {
+                pre_reader(b"PREFS.GUI", 128, 354, 0, -126);
+                pre_restore(128, 354, 0, 126);
+                pre_reader(b"SPEEDSRT.GUI", 278, 354, 0, -126);
+                pre_restore(300, 480, 0, 0);
+                s.opt_page = 2;
             }
         }
         6 => {
             // a left button release inside the options panel and its dialogs (the layout of `ui-dialogs`)
             match s.dlg {
-                1 if near(a, b, 62, 434) => s.dlg = 0,
-                1 if near(a, b, 61, 374) => s.dlg = 2,
-                2 if near(a, b, 384, 295) => s.dlg = 1,
-                2 if near(a, b, 385, 222) => s.dlg = 3,
-                3 if near(a, b, 457, 255) => s.dlg = 1,
+                1 if s.opt_page == 0 && near(a, b, 61, 248) => {
+                    pre_reader(b"BKUPSURFACE", 300, 480, 0, 0);
+                    pre_reader(b"PREFS.GUI", 128, 354, 0, -126);
+                    s.opt_page = 1;
+                }
+                1 if s.opt_page == 2 && near(a, b, 61, 392) => {
+                    pre_restore(128, 354, 0, 126);
+                    s.opt_page = 0;
+                }
+                1 if s.opt_page == 0 && near(a, b, 62, 434) => {
+                    s.dlg = 0;
+                    pre_restore(128, 352, 0, 128);
+                }
+                1 if s.opt_page == 0 && near(a, b, 61, 374) => {
+                    s.dlg = 2;
+                    pre_reader(b"EXITMENU.GUI", 150, 155, -309, -162);
+                }
+                2 if near(a, b, 384, 295) => {
+                    s.dlg = 1;
+                    pre_restore(150, 155, 309, 162);
+                }
+                2 if near(a, b, 385, 222) => {
+                    s.dlg = 3;
+                    pre_restore(150, 155, 309, 162);
+                    pre_reader(b"YESORNO.GUI", 400, 100, -184, -190);
+                }
+                3 if near(a, b, 457, 255) => {
+                    s.dlg = 1;
+                    pre_restore(400, 100, 184, 190);
+                }
                 3 if near(a, b, 312, 255) => {
                     s.dlg = 0;
                     s.leaving = 1;
