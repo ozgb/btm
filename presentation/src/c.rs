@@ -15,9 +15,9 @@ use crate::{defs, e, frame};
 
 const UCAP: usize = 8192;
 const FCAP: usize = 2048;
-const REC: usize = 24;
+pub const REC: usize = 32;
 const HDR: usize = R_C;
-const UREC: usize = R_C + 0x100;
+pub const UREC: usize = R_C + 0x100;
 const FREC: usize = UREC + UCAP * REC;
 const SCRATCH: usize = FREC + FCAP * REC;
 
@@ -36,6 +36,8 @@ const R_MEM: usize = 12;
 const R_CAP: usize = 16;
 const R_CELL: usize = 8; // features: cellX, cellZ (u16 each; the build field is not used)
 const R_FIDX: usize = 20; // features: featureIndex + 1
+pub const R_PIC: usize = 24; // the start + 1 of the stretch that holds the kept picture, 0 for none (4.C.6a)
+pub const R_SHAD: usize = 28; // the same for the shadow picture
 const R_AUX: usize = 22; // units: the piece count of the last draw; features: the stamp of the last frame that had the row
 
 const F_PIC: u32 = 1; // a kept picture exists
@@ -73,10 +75,13 @@ unsafe fn set_flag(rec: usize, f: u32, on: bool) {
 pub unsafe fn match_start() {
     zero(UREC, SCRATCH + REC - UREC);
     w32(HDR + H_STAMP, 0);
+    crate::pic::match_start();
 }
 
 /// Clears the memory record but keeps the piece bytes for reuse.
 unsafe fn clear_rec(rec: usize) {
+    crate::pic::free(rec, false);
+    crate::pic::free(rec, true);
     let mem = r32(rec + R_MEM);
     let cap = r32(rec + R_CAP);
     zero(rec, REC);
@@ -197,18 +202,32 @@ unsafe fn sync_feature_spots() {
 
 /// A feature's memory goes (its kept picture stays in its stretch of the picture memory, holding none, 4.C.6a).
 unsafe fn drop_feature_memory(rec: usize) {
+    crate::pic::free(rec, false);
+    crate::pic::free(rec, true);
     zero(rec, REC);
+}
+
+/// The picture of memory record `idx` (units first, then the feature spots) is lost to a later one (4.C.6a).
+pub unsafe fn pic_lost(idx: u32, shadow: bool) {
+    let rec = UREC + idx as usize * REC;
+    if shadow {
+        w32(rec + R_SHAD, 0);
+    } else {
+        set_flag(rec, F_PIC | F_FULL, false);
+        w32(rec + R_PIC, 0);
+    }
 }
 
 /// Every kept picture is dropped (the console lines `Shading`, `AntiAlias`, `Shadow`, `RCache`, `light` and the options
 /// switches of those names: 4.C.9).
 pub unsafe fn drop_pictures() {
-    for k in 0..UCAP {
-        set_flag(UREC + k * REC, F_PIC | F_FULL, false);
+    for k in 0..UCAP + FCAP {
+        let rec = UREC + k * REC;
+        set_flag(rec, F_PIC | F_FULL, false);
+        w32(rec + R_PIC, 0);
+        w32(rec + R_SHAD, 0);
     }
-    for k in 0..FCAP {
-        set_flag(FREC + k * REC, F_PIC | F_FULL, false);
-    }
+    crate::pic::reset();
 }
 
 /// The console line `light a b c` (4.C.9): the singles `a * 0.01f`, `b * 0.01f`, `c * 0.01f`; drops every kept picture.
@@ -302,6 +321,7 @@ unsafe fn prep(u: usize, rec: usize, model: Option<&'static defs::Model>) {
     set_flag(rec, F_LAST, true);
     if lost {
         set_flag(rec, F_PIC | F_FULL, false);
+        crate::pic::free(rec, false);
     }
     // step 2: the root piece's bit 2
     if turned {
@@ -336,12 +356,35 @@ unsafe fn cache_letter(rec: usize, structure: bool, zbuf: bool, build_nz: bool, 
 }
 
 /// After a `model` item: the picture a fresh item made and the draw count.
-unsafe fn after_model(rec: usize, letter: u32, zbuf: bool, build_nz: bool) {
-    if letter == 1 {
-        set_flag(rec, F_PIC, true);
-        set_flag(rec, F_FULL, zbuf || build_nz);
-    }
+unsafe fn after_model(rec: usize) {
     set_flag(rec, F_COUNT, true);
+}
+
+/// A kept picture (4.C.6a): the item's picture is made, in the memory, full or plain.
+unsafe fn make_kept(rec: usize, bytes: u32, full: bool) {
+    crate::pic::make(rec, bytes, false);
+    if r32(rec + R_PIC) != 0 {
+        set_flag(rec, F_PIC, true);
+        set_flag(rec, F_FULL, full);
+    }
+}
+
+/// The posed model of an item written by `emit` or `draw_feature_model`: `pose` holds the file offset of each piece.
+unsafe fn posed(it: usize, tdo: Tdo, pose: usize, n: usize) -> crate::pic::Posed {
+    crate::pic::Posed { it, tdo, pose, n }
+}
+
+/// The bytes of the picture a `model` or `cargo` item makes (kept: `w * h + 32`, twice for a full one).
+unsafe fn item_bytes(p: &crate::pic::Posed, full: bool) -> u32 {
+    let (w, h) = crate::pic::measure(p, false);
+    crate::pic::kept_bytes(w, h, full)
+}
+
+/// The bytes of the shadow picture `32 + L` of a posed model (4.C.6a): `L` the bytes of its pixels compressed row by row.
+unsafe fn shadow_bytes(p: &crate::pic::Posed) -> u32 {
+    let (_w, h) = crate::pic::measure(p, true);
+    let h = (h - 4 + 2).max(1) as u32;
+    32 + 6 * h + h / 2
 }
 
 #[inline]
@@ -390,13 +433,12 @@ unsafe fn fill_piece(dst: usize, p: crate::formats::Piece, row: usize) {
 }
 
 /// Makes the `model` (or `cargo`) item of a unit and calls the display; returns the cache letter.
-unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> u32 {
+unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     let ud = match defs::unit(def) {
         Some(d) => d,
-        None => return 0,
+        None => return (0, 0),
     };
     let model = defs::model(def);
-    let tm = tmp_mark();
     let cnt = match model {
         Some(m) => m.n as usize,
         None => 0,
@@ -456,10 +498,9 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> u32 {
         crate::display::Cargo(it as i32);
     } else {
         crate::display::Model(it as i32);
-        after_model(rec, letter, zb, build_nz);
+        after_model(rec);
     }
-    tmp_release(tm);
-    letter
+    (letter, it)
 }
 
 /// The cargo of the carrier `u` in the chain's order: the row indices are written to `out`; returns their count. `scratch`
@@ -557,25 +598,61 @@ pub unsafe fn draw_unit(u: usize) {
         }
         prep(c, urec(r16(c + U_ID)), defs::model(cdef));
     }
-    emit(u, rec, def, false);
+    let (letter, it) = emit(u, rec, def, false);
+    let items = tmp_alloc(k * 4 + 4);
     for a in 0..k {
         let ci = r32(out + a * 4);
         if ci == u32::MAX {
+            w32(items + a * 4, 0);
             continue;
         }
         let c = v + V_UNITS + ci as usize * U_SIZE;
-        emit(c, urec(r16(c + U_ID)), r16(c + U_UNIT_DEF_INDEX), true);
+        let (_, cit) = emit(c, urec(r16(c + U_ID)), r16(c + U_UNIT_DEF_INDEX), true);
+        w32(items + a * 4, cit as u32);
     }
-    // a carrier's full picture goes to its cargo
-    let f = flags_of(rec);
-    if f & F_PIC != 0 && f & F_FULL != 0 {
-        for a in 0..k {
-            let ci = r32(out + a * 4);
-            if ci == u32::MAX {
-                continue;
+    // the pictures (4.C.6a, "When pictures are made"), after the letters of the item and of its cargo items are decided
+    if let (Some(ud), Some(mo)) = (defs::unit(def), defs::model(def)) {
+        let structure = r8(u + U_IMMOBILE) == 1;
+        let full = ud.zbuffer == 1 || nonzero(r32(u + U_BUILD_LEFT));
+        let pm = posed(it, mo.tdo, mo.pose as usize, mo.n as usize);
+        // 1. an `n` item makes its unit's picture; the picture has no shadow picture yet
+        if letter == 1 {
+            crate::pic::free(rec, true);
+            let bytes = item_bytes(&pm, full);
+            make_kept(rec, bytes, full);
+        }
+        // 2. a structure that has a shadow picture, has a kept picture at this item and has none makes it
+        if structure
+            && ud.nodraw_shadow == 0
+            && ud.digger == 0
+            && crate::pic::shadows_on()
+            && flags_of(rec) & F_PIC != 0
+            && r32(rec + R_SHAD) == 0
+        {
+            crate::pic::make(rec, shadow_bytes(&pm), true);
+            // it can take the kept picture of its own unit: that picture is made again at once, from the same item
+            if r32(rec + R_PIC) == 0 && r32(rec + R_SHAD) != 0 {
+                let was_full = full;
+                let bytes = item_bytes(&pm, was_full);
+                make_kept(rec, bytes, was_full);
             }
-            let c = v + V_UNITS + ci as usize * U_SIZE;
-            set_flag(urec(r16(c + U_ID)), F_PIC | F_FULL, true);
+        }
+        // 3. a unit with a full kept picture makes a full picture of each of its cargo
+        if flags_of(rec) & F_PIC != 0 && flags_of(rec) & F_FULL != 0 {
+            for a in 0..k {
+                let cit = r32(items + a * 4) as usize;
+                let ci = r32(out + a * 4);
+                if cit == 0 || ci == u32::MAX {
+                    continue;
+                }
+                let c = v + V_UNITS + ci as usize * U_SIZE;
+                let cdef = r16(c + U_UNIT_DEF_INDEX);
+                if let Some(cm) = defs::model(cdef) {
+                    let cp = posed(cit, cm.tdo, cm.pose as usize, cm.n as usize);
+                    let crec = urec(r16(c + U_ID));
+                    make_kept(crec, item_bytes(&cp, true), true);
+                }
+            }
         }
     }
     tmp_release(tm);
@@ -630,16 +707,38 @@ pub unsafe fn draw_feature_model(f: usize) {
     w32(it + 76, 13);
     w32(it + 80, cnt as u32);
     w32(it + 84, (it + I_SIZE) as u32);
+    let pose = tmp_alloc(cnt * 4 + 4);
     if let Some(t) = tdo {
         let mut q = 0usize;
         walk(&t, &mut |p, _| {
             fill_piece(it + I_SIZE + q * PC, p, 0);
+            w32(pose + q * 4, p.off as u32);
             q += 1;
             true
         });
     }
     crate::display::Model(it as i32);
-    after_model(rec, letter, true, false);
+    after_model(rec);
+    // the pictures (4.C.6a, 4.C.8): the feature's is full; its shadow picture is made when its height is at the sea level or above
+    if let Some(t) = tdo {
+        let pm = posed(it, t, pose, cnt);
+        if letter == 1 {
+            crate::pic::free(rec, true);
+            let bytes = item_bytes(&pm, true);
+            make_kept(rec, bytes, true);
+        }
+        if crate::pic::shadows_on()
+            && whole(ri32(f + F_Y)) >= ri32(view() + V_SEA_LEVEL)
+            && flags_of(rec) & F_PIC != 0
+            && r32(rec + R_SHAD) == 0
+        {
+            crate::pic::make(rec, shadow_bytes(&pm), true);
+            if r32(rec + R_PIC) == 0 && r32(rec + R_SHAD) != 0 {
+                let bytes = item_bytes(&pm, true);
+                make_kept(rec, bytes, true);
+            }
+        }
+    }
     tmp_release(tm);
 }
 

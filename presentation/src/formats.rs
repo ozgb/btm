@@ -219,6 +219,49 @@ pub unsafe fn walk(t: &Tdo, f: &mut dyn FnMut(Piece, (i32, i32, i32)) -> bool) {
     }
 }
 
+/// The parent of each piece of the file: `f(offset, parent offset)` in walk order, `usize::MAX` for the first piece.
+pub unsafe fn walk_parents(t: &Tdo, f: &mut dyn FnMut(usize, usize)) {
+    if t.len < 52 {
+        return;
+    }
+    let mut sib = [0usize; 24];
+    let mut par = [usize::MAX; 25];
+    let mut depth = 0usize;
+    let mut cur = Some(t.root());
+    let mut count = 0usize;
+    while let Some(p) = cur {
+        count += 1;
+        if count > 4096 {
+            return;
+        }
+        f(p.off, par[depth]);
+        let nxt = p.sibling().map(|s| s.off).unwrap_or(0);
+        match p.child() {
+            Some(c) if depth + 1 < 24 => {
+                sib[depth] = nxt;
+                depth += 1;
+                par[depth] = p.off;
+                cur = Some(c);
+            }
+            _ => {
+                let mut n = nxt;
+                loop {
+                    if n != 0 {
+                        cur = Some(Piece { off: n, tdo: *t });
+                        break;
+                    }
+                    if depth == 0 {
+                        cur = None;
+                        break;
+                    }
+                    depth -= 1;
+                    n = sib[depth];
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // COB
 

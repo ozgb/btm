@@ -482,6 +482,7 @@ unsafe fn console_line(line: &[u8]) {
     } else if eq_ci(word, b"shading") || eq_ci(word, b"antialias") || eq_ci(word, b"rcache") || eq_ci(word, b"logo") {
         c::drop_pictures();
     } else if eq_ci(word, b"shadow") {
+        crate::pic::set_shadows(!crate::pic::shadows_on());
         c::drop_pictures();
     }
 }

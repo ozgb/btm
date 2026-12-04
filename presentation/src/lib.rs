@@ -21,6 +21,7 @@ mod formats;
 mod frame;
 mod fs;
 mod math;
+mod pic;
 mod mem;
 mod radar;
 mod tdf;
