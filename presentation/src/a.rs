@@ -400,8 +400,8 @@ pub unsafe fn pre_reader(gui: &[u8], w: i32, h: i32, dx: i32, dy: i32) {
     display::TargetCreate(cs(gui), w, h);
     display::Target(cs(gui));
     display::Blit(cs(b"screen"), dx, dy);
-    display::TargetFree(cs(gui));
     display::Target(cs(b"screen"));
+    display::TargetFree(cs(gui));
 }
 
 /// The saved picture of a closed panel or dialog copied back onto the screen, a `w` by `h` rectangle at `x y`.
