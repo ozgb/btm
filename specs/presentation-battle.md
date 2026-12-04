@@ -156,8 +156,12 @@ first pose or first draw steps it from there. A number goes to a new unit only a
 (a unit the viewer cannot see included), so the module never has to tell a new unit from the one before it by what the view
 shows. A frame applies its `SIM_EVENT_REMOVE_UNIT_SPEECH` events and its poses together in tick order (a tick's events, in the
 order the frame gives them, before that tick's poses).
-For each model feature spot of `ViewFeature` there is one memory of the same four things, made in the first frame whose view has a model row with that spot
-number (4.C.8) and dropped in the first frame whose view has no such row, or one with another `featureIndex`:
+For each model feature spot of `ViewFeature` there is one memory of the same four things (the table below), made in the
+first frame whose view has a model row with that spot number (4.C.8) and dropped in the first frame whose view has no such
+row, or one with another `featureIndex`, `cellX` or `cellZ`: another feature has the number then, and the same frame makes
+its memory anew. (`mission-radius`, frame 1698: one `corpt_dead` takes the number of another that goes, with the same
+`featureIndex` and `cellX` 100 in place of 101, and 3.1c places its picture anew in the picture memory, 4.C.6a.) A feature
+that takes the number of one with the same `featureIndex` on the same cell cannot be told from it (**[S]**).
 
 | Field | Made | Steps |
 |---|---|---|
@@ -169,7 +173,8 @@ number (4.C.8) and dropped in the first frame whose view has no such row, or one
 All of it steps by frame, not by tick: the poses of a frame step the first two rows before the frame's first item, in
 the order the frame gives them (tick, then unit), and the draw steps the rows as above in each frame that draws the unit.
 A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the picture memory's stretches
-and position (4.C.6a: one stretch of the whole memory and position 0 at a match start), and the debug overlay's mode and
+and position (4.C.6a: one stretch of the whole memory and position 0 at a match start), which stretch holds the shadow
+picture of which unit or feature (4.C.6a: none at a match start), and the debug overlay's mode and
 the light (4.C.9). Nothing here is random.
 
 The unit definition table, the footprints and each model's height, piece tree and COB piece names are built once per match
@@ -1252,6 +1257,9 @@ Words defined here:
 - **Kept picture:** the picture the game keeps of a unit's model from frame to frame (`docs/display-log.md`, `cache`).
   The host never sees it; only the item's `cache` letter says whether it was there. Its state is the module's (4.C.6),
   and so is the memory the kept pictures share, in which one picture takes another's place (4.C.6a).
+- **Shadow picture:** the picture of a structure's shadow, which the host draws under it (`specs/host-display.md`,
+  "Drawing a `model` item", step 1) and which the game keeps in the same memory. No item shows it; the module needs only
+  its size (4.C.6a).
 - **Cached** and **shaded:** two states of each piece of a model, bits 2 and 4 of the piece's `flags`: the
   `VIEW_PIECE_CACHED` and `VIEW_PIECE_SHADED` bits of `ViewPiece.cacheFlags`.
 
@@ -1454,25 +1462,29 @@ picture or with none gives its cargo no picture, and a cargo with no item (bit 0
 comes from a picture so given (7.U.C, U15); the room these pictures take in the memory shows in stored letters (4.C.6a). So a
 unit that has only ever been carried has draw count 0, and its letter is `n` in every frame (C-Q2).
 
-What else takes kept pictures away: another picture taking its place in the picture memory (4.C.6a); the console lines and
-options switches of 4.C.9 (all units' at once); the unit's death (its memory is clear again, State); a script's `cache`,
-`dont-cache`, `shade` or `dont-shade` of a piece whose bit it leaves as it was (C-Q9: unrecorded).
+What else takes kept pictures away: another picture or a shadow picture taking its place in the picture memory (4.C.6a); the
+console lines and options switches of 4.C.9 (all units' at once); the unit's death (its memory is clear again, State); a
+script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece whose bit it leaves as it was (C-Q9: unrecorded).
 
 ### 4.C.6a The picture memory
 
-The kept pictures of all units, and of all features drawn as models (4.C.8), lie in one memory of **M = 3,993,600 bytes**.
-3.1c makes it anew while each match loads, when its display is 640 by 480 whatever the size the match is then shown in:
-`trunc(640 * 480 * 2 * 1.3)` = 798,720 bytes, times a factor that grows with the machine's physical memory and is 5 from 80
-MB on, as in every reference run, rounded up to a multiple of 4096. Every recording is shown at 640 by 480 (**[S]** for the
-memory of a match shown larger). Only where each picture lies matters to the items.
+The kept pictures of all units, and of all features drawn as models (4.C.8), and the **shadow pictures** of the structures
+among them (below) lie in one memory of M bytes. 3.1c makes it anew while each match loads, from the size `W` by `H` pixels
+the match is then shown at (the display size set for matches, already in force when the memory is made, not the 640 by 480
+of the loading screen): `trunc(W * H * 2 * 1.3)` bytes, times a factor that grows with the machine's physical memory and is
+5 with 80 MB or more, as in every reference run, rounded up to a multiple of 4096. At 640 by 480, the size of every
+recording and of this spec, `trunc(640 * 480 * 2 * 1.3)` = 798,720 and **M = 3,993,600**; logged runs of 3.1c set to 800 by
+600 and to 1024 by 768 made 6,242,304 and 10,223,616 bytes. No recording is shown larger (**[S]** for the items of a match
+shown larger). Only where each picture lies matters to the items.
 
 **What is kept.** The memory is a row of **stretches** that cover its M bytes, each with a length and holding either one
-picture or none, and a **position** `c` at which a stretch starts. At a match start it is one stretch of M bytes holding none,
-and `c` is 0. A unit or feature has a kept picture exactly while a stretch holds it.
+picture (a kept picture or a shadow picture) or none, and a **position** `c` at which a stretch starts. At a match start it
+is one stretch of M bytes holding none, and `c` is 0. A unit or feature has a kept picture, and a shadow picture, exactly
+while a stretch holds it.
 
-**The size of a picture** is `w * h + 32` bytes for a plain picture and `2 * w * h + 32` for a full one. `w` and `h` come from
-the item the picture is made for (the unit's or feature's `model` item, or the unit's `cargo` item for a picture a carrier
-gives):
+**The size of a kept picture** is `w * h + 32` bytes for a plain picture and `2 * w * h + 32` for a full one. `w` and `h`
+come from the item the picture is made for (the unit's or feature's `model` item, or the unit's `cargo` item for a picture a
+carrier gives):
 
 - Take every piece whose item `flags` have bit 1 (shown), whether cached or not, and every vertex of that piece of the 3DO
   file (all of the piece's vertices, whether a face uses them or not). Each starts as `p = (-x, y, -z)` of the file's three
@@ -1493,8 +1505,9 @@ gives):
 1. When the unit already has a kept picture and the stretch that holds it is at least `N` bytes long, the new picture lies in
    that stretch, which keeps its length. Nothing else changes.
 2. Otherwise the stretch that held the unit's kept picture, if it had one, holds none from now on. When `c + N > M`, every
-   picture in the stretches from `c` to the end of the memory is lost, and `s` = 0; otherwise `s` = `c`.
-3. The stretches from `s` on are taken in order until their lengths add up to `T >= N`, and every picture in them is lost.
+   picture, kept or shadow, in the stretches from `c` to the end of the memory is lost, and `s` = 0; otherwise `s` = `c`.
+3. The stretches from `s` on are taken in order until their lengths add up to `T >= N`, and every picture in them, kept or
+   shadow, is lost.
    When `T - N > 8` they become a stretch of `N` bytes that holds the new picture and a stretch of `T - N` bytes that holds
    none, and `c` = `s + N`. Otherwise they become one stretch of `T` bytes that holds the new picture, and `c` = `s + T`, or 0
    when `s + T` = M.
@@ -1510,33 +1523,85 @@ stages of 4.C.2). For each `model` item, after the letters of it and of its `car
 each of those units):
 
 1. when the item's letter is `n`, the picture of its unit or feature is made (a feature's is full, 4.C.8);
-2. then, when that unit has a full kept picture, a full picture of each of its cargo is made, in the order of the `cargo`
+2. then, when that unit or feature is one that has a shadow picture (below), has a kept picture at this item and has no
+   shadow picture, its shadow picture is made;
+3. then, when that unit has a full kept picture, a full picture of each of its cargo is made, in the order of the `cargo`
    items, each with the size its `cargo` item gives.
 
 A unit drawn twice in a frame (C-Q4) goes through this at each of its items. A picture can so be lost between two items of one
 frame, also the carrier's own to one of its cargo's.
 
-3.1c also keeps shadow pictures in this memory, which this spec does not give: in one recording, `long-great-divide-2p`, two
-letters differ for that reason (7.U.C, U16).
+**Which units and features have a shadow picture.** With shadows switched on, as in every recording (the console line
+`Shadow` turns them off and on, and empties the memory, 4.C.9; while they are off no shadow picture is made, **[S]**): those
+whose `model` item has `s` in its `draw`, neither `n` nor `h`, and `u` or `whole(wy) >= PlayerView.seaLevel` (4.C.4,
+4.C.8). That is a unit that is a structure (`ViewUnit.immobile` 1) whose definition has `NoShadow` and `Digger` 0, wherever
+it stands, and a feature drawn as a model whose `whole(y)` is at least `PlayerView.seaLevel`. No other unit or feature has
+one: the other shadows the host draws take no room in the memory.
 
-**Evidence.** 4.C.6 with this memory, replayed with the sizes taken from the items, gives every `cache` letter of every
-`model` and `cargo` item of the 24 stored lists of `reference-traces-v83`. Only `view-fleet` reaches the end of the memory:
-the replay makes 16,149 pictures there, 13,894 of them in the unit's own stretch (step 1), the position goes back to the
-start at step 2 in frames 99, 123, 142 and 168, and 91 pictures are lost to later ones. 57 unit items and 2 feature items of
-its frames 103 to 287 read `n` only because of that: a memory eight times as large gives those 59 as `k` and every other
-letter the same. The 16,149 widths, heights and kinds equal those 3.1c itself used (logged in a run whose list is the stored
-one).
+**Its size** is `32 + L` bytes. Its pixels are the **shadow picture** of `specs/host-display.md` ("Drawing a `model` item",
+step 1), `w_s` by `h_s` of its shadow measure, each of them the key or not: made from the pieces and the pose of the item it
+is made at, and cut by the unit's kept picture as it is at that item, which has the pixels of the item that made it
+(`specs/host-display.md`, "The picture of a model"). `L` is the number of bytes those pixels take compressed row by row, the
+sum over the `h_s` rows of:
 
-Over all 122 recordings of `reference-traces-v83`, of which 120 draw models, 3.1c's memory reaches its end in two,
-`view-fleet` and `long-great-divide-2p`; in the others no picture is ever taken away by it.
+- 2 bytes for every row;
+- and, for a row with at least one pixel that is not the key, for each longest run of pixels of one kind (key, or not key) in
+  it, from the row's first pixel to its last (the key pixels before the first and after the last other pixel are runs too,
+  and no run goes on into the next row): for a run of `m` pixels that are not the key, `2 * ((m + 63) / 64)` bytes; for a run
+  of `m` key pixels, `2 * (m / 128)` bytes, and 1 more when `m % 128` is not 0 (integer divisions).
 
-**What `view-fleet` shows of it** (the number of letters that differ from the stored list when the replay is changed so):
-M less 4096, 6; M plus 4096, 8; 24 bytes in place of the 32, 8; 36 or 40, 2; a rest of up to 64 bytes left with the picture,
-2; no picture placed in the unit's own stretch (step 1 left out), 554; the cargo pictures taking no room, 12 (from frame
-256); a cargo picture taking room without being its unit's kept picture afterwards, 118 (from frame 100); the feature
-pictures taking no room, 12 (from frame 150); the vertices' `x` as the file holds it, 63; hidden pieces counted too, 69; the
-item's `ax ay az` left out, 59; `-p.z` replaced by `-whole(p.z)`, 2; 2 or 5 in place of the 4 added to `w` and `h`, 99 and
-96. What it does not show is in 7.U.C, U17.
+So a row of key pixels only takes 2 bytes, and a row of 200 key pixels, 3 others and 70 key pixels takes
+2 + (2 * 1 + 1) + 2 + 1 = 8. Only `L` is needed: the module makes no shadow picture and keeps no pixels in the memory.
+
+**Placing it, and losing it.** A shadow picture is placed by steps 2 and 3 of "Making a picture" with `N` its size, in
+stretches of its own: step 1 does not apply, and the unit's kept picture stays where it is unless step 2 or 3 takes it. It
+loses the pictures it is laid over, kept and shadow alike, as a kept picture does. **When it takes the kept picture of its
+own unit or feature,** that picture is made again at once, from the same item (by the steps above; the unit has none, so
+steps 2 and 3), before the cargo's pictures. The shadow picture stays (unless that new picture takes its stretch in turn),
+and the item's letter and the draw count are as without this.
+
+A unit or feature has its shadow picture until one of these:
+
+- an item of its own reads `n`: the picture that item makes has no shadow picture yet, wherever it lies, and step 2 of "When
+  pictures are made" makes one anew. (A structure or feature whose kept picture has been lost or dropped reads `n` at its
+  next item, 4.C.6, so its shadow picture is never used without it.) The making again of the paragraph above is not such a
+  case;
+- a later picture or shadow picture takes its stretch;
+- the unit dies, the feature's memory is dropped, or the memory is emptied (4.C.9).
+
+At an `n` item, a death or a dropped feature memory its stretch stays where it is, as long as it was, holding none. A shadow
+picture made again because it was lost is made from the pose of the item that makes it and cut by the kept picture the unit
+or feature has then.
+
+**Evidence.** 4.C.6 with this memory, replayed with the kept pictures' sizes taken from the items and the shadow pictures'
+pixels made from the items and the game's files, gives every `cache` letter of every `model` and `cargo` item of the 24
+stored lists of `reference-traces-v83`. Only `view-fleet` reaches the end of the memory: the replay makes 16,149 kept
+pictures there, 13,894 of them in the unit's own stretch (step 1), and 8 shadow pictures (five of the `armgate` that is unit
+20, 511 bytes each, in frames 5, 103, 124, 145 and 174, and three of the model feature of spot 0, 437 bytes each, in frames
+128, 150 and 181; 3,866 bytes in all). The position goes back to the start at step 2 in frames 99, 123, 142 and 168, and 91
+kept pictures and 6 shadow pictures are lost to later ones. 57 unit items and 2 feature items of its frames 103 to 287 read
+`n` only because of that: a memory eight times as large gives those 59 as `k` and every other letter the same.
+
+**Against 3.1c's own memory.** All 122 recordings of `reference-traces-v83` were run again with every allocation in this
+memory logged and every frame listed, each run's recording and display digests equal to the stored ones. 120 of them draw
+models (`allied-victory` and `load-camera` draw none). Replayed over their views and lists, the rule makes the same 234,268
+kept pictures and 2,328 shadow pictures (2,293 of units and 35 of model features, in 59 runs; 1,131,770 bytes, the 32 of
+each included) as 3.1c, in the same order, each of the same length at the same place, and every shadow picture has the
+measure and the pixels of 3.1c's own; and it gives the `cache` letter of every one of the 2,229,989 `model` items (8,056 of
+them features') and 107,564 `cargo` items. The memory's end is reached in two runs: `view-fleet`, four times, and
+`long-great-divide-2p`, once (489 shadow pictures, two kept pictures lost). Without shadow pictures two letters of all
+these differ, both in `long-great-divide-2p`: the `model` items of unit 2 (`armmex`) in frame 48007 and of unit 3
+(`armwin`) in frame 53650 read `n`, and a memory without shadow pictures would give `k`.
+
+**What `view-fleet` shows of it** (the number of letters that differ from its stored list when the replay is changed so):
+M less 4096, 13; 36 or 40 bytes in place of the 32 of every picture, 6; a rest of up to 64 bytes left with the picture, 2;
+no picture placed in the unit's own stretch (step 1 left out), 554; the shadow pictures kept uncompressed (`w_s * h_s` in
+place of `L`), 12; the cargo pictures taking no room, 12 (from frame 256); a cargo picture taking room without being its
+unit's kept picture afterwards, 118 (from frame 100); the features' pictures, kept and shadow, taking no room, 12 (from
+frame 150); and in the sizes of the kept pictures: the vertices' and the pieces' offsets' `x` as the file holds them, 63
+(from frame 108); the vertices' `x` alone, 66 (from frame 103); hidden pieces counted too, 69; the item's `ax ay az` left
+out, 59; `-p.z` replaced by `-whole(p.z)`, 2; 2 or 5 in place of the 4 added to `w` and `h`, 95 and 96. What it does not
+show is in 7.U.C, U17.
 
 ### 4.C.7 Cargo
 
@@ -1569,8 +1634,9 @@ differ from a unit's (`4.B.8` has the rest):
 | `draw` | `stz` always (never `m`, `u`, `n`, `h`, `v`) |
 | pieces | the 3DO's pieces in the walk order of 4.C.3a step 1 only (no script), each with bit 1 as for a piece with no row, bits 2 and 4 set, no turn or move |
 
-`cache`, the pose angles and the picture follow 4.C.5, 4.C.6 and 4.C.6a for a structure with `ZBuffer` 1 and no cargo, with a
-memory for each feature spot; no pose names a feature, so the pose angles step only in the draw.
+`cache`, the pose angles, the kept picture and the shadow picture follow 4.C.5, 4.C.6 and 4.C.6a for a structure with
+`ZBuffer` 1 and no cargo, with a memory for each feature spot; no pose names a feature, so the pose angles step only in the
+draw.
 
 ### 4.C.9 The debug overlay's mode, the light and the options
 
@@ -1604,7 +1670,9 @@ Needed from other areas:
 - **Files** (`docs/files-gate.md`): `units/*.fbi` (`UNITINFO`: `UnitName`, `ObjectName`, `Version`, `Copyright`,
   `FootprintX`, `FootprintZ`, `MovementClass`, `ZBuffer`, `NoShadow`, `Digger`, `CanHover`, `Floater`),
   `gamedata/moveinfo.tdf`, `objects3d/<ObjectName>.3do` (the piece tree, `name`, `vertices`, `offset`) and the 3DO file of a
-  model feature's `object` (4.C.8), and `scripts/<unitname>.cob` (`pieces`; whether it exists).
+  model feature's `object` (4.C.8), and `scripts/<unitname>.cob` (`pieces`; whether it exists). For the sizes of the shadow
+  pictures (4.C.6a) also the faces of those 3DO files, `textures/*.gaf` and the palette tables `palettes/PALETTE.SHD` and
+  `palettes/PALETTE.ALP`, all read as `specs/host-display.md` reads them.
 
 Provided to other areas: the unit definition table (4.C.3) and the pose list (names and order, 4.C.3a) of a model, which
 area D's debris and shards name their pieces from.
@@ -2957,9 +3025,12 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - The footprint box is exact in integers (`8*fx` pixels each side). The model height `H` is a sum of 32-bit values, and
   the box test uses `whole(H)`.
 - The unit table's name compare is by ASCII byte with `A`-`Z` folded to lower case.
-- The picture sizes (4.C.6a): one `Turn3` (5.A) for each piece on the way up, each rounding to integers before the next
-  offset is added; the file's negations, the sums of offsets and moves and `-p.z` wrap in 32 bits. Double precision gives
-  all 16,149 sizes of `view-fleet`.
+- The shadow pictures' sizes (4.C.6a) need the kept picture's key pixels and the shadow's exactly as `specs/host-display.md`
+  gives them ("The picture of a model" and step 1 of "Drawing a `model` item"), its single precision rules and its fill
+  rules included; `L` is integer arithmetic.
+- The kept pictures' sizes (4.C.6a): one `Turn3` (5.A) for each piece on the way up, each rounding to integers before the
+  next offset is added; the file's negations, the sums of offsets and moves and `-p.z` wrap in 32 bits. Double precision
+  gives all 16,149 sizes of `view-fleet`.
 - Every integer printed by the host is signed decimal; the item passes `int`s.
 
 ### 5.D Exactness of chapter 4.D
@@ -3044,9 +3115,10 @@ A frame with `steps` 0 makes no call (no tick has run): a scroll made in it (a d
 - **C-Q8** (the piece order): the pose list's second step swaps by position: the piece that stood at `i` moves to `j`.
 - **C-Q9** (what a tick hides): a script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece takes the unit's kept
   picture away even when the piece's bit has the value it is set to.
-- **C-Q11** (the picture memory): a unit's kept picture goes when a later picture is laid over it, however lately it was
-  drawn, and a picture that has grown by a few bytes moves on and leaves its old stretch unused until the position comes by
-  (4.C.6a; `view-fleet` frames 99 to 103, E7).
+- **C-Q11** (the picture memory): a unit's kept picture or shadow picture goes when a later one is laid over it, however
+  lately it was drawn, and a picture that has grown by a few bytes moves on and leaves its old stretch unused until the
+  position comes by (4.C.6a; `view-fleet` frames 99 to 103, E7). A shadow picture, which no item shows, so moves every
+  later picture, and can take the kept picture of its own unit as it is placed.
 - **C-Q10** (a finished build takes the kept picture): a unit whose `buildLeft` was not 0 when it was last drawn and is 0
   now has no kept picture (4.C.6 step 1), though nothing else in its view changed and no pose names it. `orders-factory`
   frame 732 is the one stored frame this decides: the `armlab` (unit 2) draws `n` where its kept picture would give `k`
@@ -3309,18 +3381,26 @@ structure with none: `n`. The draw makes a full picture again (the count is alre
 others 2) to `6000000000000000` (bit 2 of pieces 1 to 15 is now clear). In `ui-scroll-groups` and `ui-build-menu` the same lab, built before the frames, has
 `buildLeft` 0 throughout; its activation bit rises in frame 26 (`k`) and its pieces change in frame 28 (`n`).
 
-**E7: the picture memory** (`view-fleet`; the places are 4.C.6a's, without the shadow pictures of U16). Frame 4 draws one
-model, the `armcom` (unit 1, `ax ay az` 0 0 0, `n`, `ZBuffer` 1). The points of its 12 shown pieces reach from -16 to 16 in
-the first number and from -23 to 16 in the second: `w h` = 36 43 and `N` = `2 * 36 * 43 + 32` = 3128; it lies at 0, and
-`c` = 3128. In frame 5 the `armpeep` (unit 19, 6500 0 6370) is 35 by 40 (`N` = 2832, at 3128), the `armfig` (unit 18,
-8729 0 3869) 35 by 59 (`N` = 4162, at 5960), and later in the frame the `armsy` (unit 5, 0 -32768 0) gets 121 by 147
-(points -62 to 55 and -72 to 71), `N` = 35606, at 135186. Frame 99: the `armca` that is unit 85 (`n`, 0 -540 0) is 53 by 55,
-`N` = 5862; its stretch is 5650 bytes long and `c` is 3992744, and `3992744 + 5862` > 3993600: the pictures from `c` on are
-lost, the new one goes to 0 and `c` = 5862 (steps 2 and 3). Frame 102: the `armca` that is unit 53 (0 -810 0) has become 54
-by 55, `N` = 5972, more than its stretch of 5862: it is placed at `c` = 129384, and the stretches taken from there reach the
-`armsy`'s at 135186, whose picture is lost, after its own item of that frame (`k`). Frame 103: the `armsy`'s item reads `n`,
-where a memory without end would give `k`, and its 121 by 147 are placed anew, at 318572. (In 3.1c the first shadow picture,
-in frame 5, puts the later places a few hundred bytes further on; the `armsy` there loses its picture in frame 102 too.)
+**E7: the picture memory** (`view-fleet`; the places and lengths are 4.C.6a's, and 3.1c's own, logged in a run whose list
+is the stored one). Frame 4 draws one model, the `armcom` (unit 1, `ax ay az` 0 0 0, `n`, `ZBuffer` 1). The points of its 12
+shown pieces reach from -16 to 16 in the first number and from -23 to 16 in the second: `w h` = 36 43 and `N` =
+`2 * 36 * 43 + 32` = 3128; it lies at 0, and `c` = 3128. In frame 5 the `armpeep` (unit 19, 6500 0 6370) is 35 by 40
+(`N` = 2832, at 3128) and the `armfig` (unit 18, 8729 0 3869) 35 by 59 (`N` = 4162, at 5960). The `armgate` (unit 20,
+0 32185 0, `draw` `stzu`) gets its picture, 63 by 80 (`N` = 10112, at 28012), and then, a structure with a shadow, the first
+shadow picture of the match. The shadow measure of its pose is 63 by 74 with origin (32, 39), the kept picture's origin is
+(32, 45), and after the cut 351 pixels of the shadow picture are not the key. Of its 74 rows 7 are all key (2 bytes each);
+56 have one run of other pixels with key pixels on both sides (for example 40 key, 7 other, 16 key: 2 + 1 + 2 + 1 = 6);
+10 have three such runs (24 key, 4, 6 key, 2, 2 key, 2, 23 key: 2 + 1 + 2 + 1 + 2 + 1 + 2 + 1 = 12); and one has two
+(34 key, 2, 2 key, 2, 23 key: 9). `L` = `7 * 2 + 56 * 6 + 10 * 12 + 9` = 479 (482 without the cut) and `N` = 511: it lies at
+38124, and the next picture of the frame at 38635. Later in the frame the `armsy`
+(unit 5, 0 -32768 0, `draw` `stzun`: no shadow) gets 121 by 147 (points -62 to 55 and -72 to 71), `N` = 35606, at 135697.
+Frame 99: the `armca` that is unit 85 (`n`, 0 -540 0) is 53 by 55, `N` = 5862; its stretch is 5650 bytes long and `c` is
+3993255, and `3993255 + 5862` > 3993600: the pictures from `c` on are lost, the new one goes to 0 and `c` = 5862 (steps 2
+and 3). Frame 102: the `armca` that is unit 53 (0 -810 0) has become 54 by 55, `N` = 5972, more than its stretch of 5862: it
+is placed at `c` = 129384 and ends at 135356, short of the `armsy`'s picture. The `armca` that is unit 55, later in the
+list and grown in the same way, is placed at 135356, and the stretches taken from there reach the `armsy`'s at 135697, whose
+picture is lost, after its own item of that frame (`k`). Frame 103: the `armsy`'s item reads `n`, where a memory without end
+would give `k`, and its 121 by 147 are placed anew, at 319083.
 
 ### 7.D Examples of chapter 4.D
 
@@ -3615,34 +3695,31 @@ Rules that no stored list reaches (each is a scenario gap):
 - **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `RCache`, `Logo` and the options switches with a model
   on the screen (`ui-dialogs` opens the options panel and changes none of them), and with it their emptying of the picture
   memory (4.C.6a).
-- **U16** (Gap) the shadow pictures in the picture memory. With shadows switched on, 3.1c also keeps in that memory a shadow
-  picture for a unit that is a structure (`ViewUnit.immobile` 1) whose definition has `NoShadow` and `Digger` 0, wherever it
-  stands, and for a model feature whose `whole(y)` is at least `PlayerView.seaLevel`. It is made in the draw of the `model`
-  item, after the unit's own picture and before its cargo's, when the unit has no shadow picture: none was made since its
-  picture was last made, or the one made has been lost. It is placed by steps 2 and 3 of 4.C.6a in a stretch of its own, and
-  pictures and shadow pictures take stretches from each other alike; when it takes the picture of its own unit, that picture
-  is made again at once, in the same draw. Its length follows from the pixels of the shadow, which this spec does not give:
-  the module places no shadow pictures, so from the first one of a match on its places differ from 3.1c's. In `view-fleet`
-  3.1c places 8 (five of 511 bytes for a unit and three of 437 for a feature, 3,866 bytes in all), and every stored `cache`
-  letter equals the one 4.C.6a gives without them. **One recording shows the difference:** in `long-great-divide-2p` (no
-  stored list) 3.1c's memory reaches its end once, with 489 shadow pictures placed in the run, and the module's never does:
-  the `model` items of unit 2 (`armmex`) in frame 48007 and of unit 3 (`armwin`) in frame 53650 read `n` in 3.1c and `k` by
-  4.C.6a. Those two letters are what this spec cannot give: in a list of the whole run whose frame digests are the stored
-  ones, each of its 519,912 `model` items but these two, and each of its 67,562 `cargo` items, reads as 4.C.6 and 4.C.6a
-  give.
+- **U16** (Gap) the shadow pictures on stored letters: every stored `cache` letter is the same without them. The one run
+  known to show them in a letter, `long-great-divide-2p`, has no stored list (4.C.6a, "Against 3.1c's own memory", which
+  rests on logged runs). **[S]**, since no logged run has any of these: a shadow picture that takes the kept picture of its
+  own unit (and so that picture's making again); a shadow picture made at an item with the letter `k` (each of the 2,328 was
+  made at the `n` item that made the kept picture), and so one cut by a kept picture of an earlier item's pose; a row of a
+  shadow picture with a run of 128 or more key pixels, or of more than 64 others (the longest are 119 and 30); and the shadow
+  pictures of a match shown larger than 640 by 480.
 - **U17** (Gap) what of 4.C.6a no stored letter tells apart. `view-fleet`, the one list that reaches the end of the memory,
-  keeps every letter when: 28 is added to the pixels of a picture in place of 32; a rest of at most 0, or at most 9, bytes
-  is left with the picture in place of at most 8; the pictures from `c` to the end are kept when the position goes back to
-  the start (step 2); the stretch of a picture lost by 4.C.6 step 1 is given back to its unit by 4.C.6a step 1; or the box
-  of a picture does not take in the point `(0, 0)`. All of its 16,149 pictures are full, so no list shows a plain picture
-  in a memory that has filled, nor a unit that is neither a structure nor `ZBuffer` 1 reading `-` because a later picture
-  took its kept one; and no cargo picture takes the stretch of its own carrier's.
+  keeps every letter when: 24 or 28 is added to a picture in place of 32; M is 4096 more; a rest of at most 0, or at most 9,
+  bytes is left with the picture in place of at most 8; the pictures from `c` to the end are kept when the position goes back
+  to the start (step 2); the stretch of a picture lost by 4.C.6 step 1 is given back to its unit by step 1 of "Making a
+  picture"; the box of a kept picture does not take in the point `(0, 0)`; there are no shadow pictures, or they are not
+  cut; or a picture made by an `n` keeps the shadow picture its unit had. The places 3.1c logs decide some of these: in
+  `view-fleet` the 32 against 24 and 28, that a rest of 1 to 8 bytes stays with the picture, that there are shadow pictures
+  and that they are cut; in `sensors-los-off` that a picture made by an `n` comes without a shadow picture, and that the
+  stretch of a picture lost by 4.C.6 step 1 is not given back to it; and M is logged itself. No logged run decides a rest of
+  at most 9 against at most 8, the pictures from `c` to the end at step 2, or the point `(0, 0)`. All of the 16,149 kept
+  pictures of `view-fleet` are full, so no stored list shows a plain picture in a memory that has filled, nor a unit that is
+  neither a structure nor `ZBuffer` 1 reading `-` because a later picture took its kept one; and no cargo picture takes the
+  stretch of its own carrier's.
 
 Rules not fully specified:
 
 - **G4: bits 0x2000 and 0x20000 of another player's unit.** `ViewUnit.flags` holds only 0x200 and 0x10000000 for a unit that
   is not the viewer's (`docs/view.md`, "Units"); 4.C.6's fourth condition and 4.C.7's cargo exception read the two bits.
-- **G9: the shadow pictures in the picture memory** (U16).
 - **G8: the pictures a script drops without a visible change** (U9): no stored frame shows one.
 
 #### 7.U.D Chapter 4.D
@@ -3765,14 +3842,19 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `interfaces-v160` with `reference-traces-v83`, the two on one commit (`docs/reference-traces.md`), and the
-interface is `interfaces/presentation.h` version 1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`).
+The kit is `interfaces-v162` with `reference-traces-v83` (the kits from the `interfaces` tag on the commit of that traces
+tag pair with it until the next one, `docs/reference-traces.md`), and the interface is `interfaces/presentation.h` version
+1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). Since `interfaces-v160`, the tag on that commit, the
+presentation interface's calls, records, manifest entry and recordings are unchanged; the module's function table is now
+its own (`docs/presentation-interface.md`, section 4), and `PresentationLoad.map`'s comment says what 4.A takes it to hold
+for a run that starts from a saved game.
+
 (`interfaces-v157`, which pairs with `reference-traces-v81`, and `interfaces-v158` and `interfaces-v159`, which pair with
-`reference-traces-v82`, have the same presentation interface and manifest entry, but view 2.4, without `playWidth` and
-`playHeight`, and not the recordings that v83 adds.) The counts of stored runs and recordings that this spec gives (such as
-the 108 runs that begin in a match, the 110 recordings and the 14 lists) are those of `reference-traces-v80`. v81 adds
-`endgame-army`, which begins in a match as the 108 do (sections 1 and 4.D.1), and changes one recording of v80, in frame 306
-of `frontend-endgame`; this spec cites nothing that `reference-traces-v82` brings. v83 adds `save-camera`, `load-camera` and
-nine `view-*` scenarios, ten of the eleven with display lists, which this spec names where it uses them; it records every
-view in view 2.5, and the display and scope digests of seven earlier runs differ from v81's by a D-gun item's turn, those of
-`load-midgame` and `load-targets` by the map name in their `terrain` items.
+`reference-traces-v82`, have the same presentation calls, records and manifest entry, but view 2.4, without `playWidth`
+and `playHeight`, and not the recordings that v83 adds.) The counts of stored runs and recordings that this spec gives
+(such as the 108 runs that begin in a match, the 110 recordings and the 14 lists) are those of `reference-traces-v80`. v81
+adds `endgame-army`, which begins in a match as the 108 do (sections 1 and 4.D.1), and changes one recording of v80, in
+frame 306 of `frontend-endgame`; this spec cites nothing that `reference-traces-v82` brings. v83 adds `save-camera`,
+`load-camera` and nine `view-*` scenarios, ten of the eleven with display lists, which this spec names where it uses them;
+it records every view in view 2.5, and the display and scope digests of seven earlier runs differ from v81's by a D-gun
+item's turn, those of `load-midgame` and `load-targets` by the map name in their `terrain` items.
