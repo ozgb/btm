@@ -65,6 +65,9 @@ pub struct G {
     pub game_type: i32,
     /// 1 from the frame that ends a match until the frame after it (the match's removal events, 4.D.1) has been handled.
     pub ending: i32,
+    /// The unit rows (id, unitDefIndex, flags: 8 bytes each) of the latest frame that had a view, for what a frame's step 0 looks up
+    pub prev_rows: usize,
+    pub prev_n: u32,
 }
 
 #[inline(always)]

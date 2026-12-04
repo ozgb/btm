@@ -1070,6 +1070,8 @@ unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
         let u = find_unit(mem::g().view as u32, e.unit);
         if u != 0 {
             e.def = rd16(u + 2);
+        } else if let Some((d, _)) = find_prev(e.unit) {
+            e.def = d;
         }
     }
     let r = draw();
@@ -1093,9 +1095,17 @@ unsafe fn play_line(e: QEnt, with_sound: bool, tick: u32) {
             let i = ((r as u64 * n as u64) / 32768) as usize;
             len = file_text(cat, k, i + ent.s as usize, &mut text);
         }
+        // the unit is alive for the line of the speech step as the frame before left it (the ticks of the frame come after the step:
+        // `eight-full-moon` frame 8024, where the speaker dies at tick 8021 and its line still shows); a line played at an event is
+        // tested in this frame's view
         let v = mem::g().view as u32;
         let u = find_unit(v, e.unit);
-        if len > 0 && u != 0 && rd32(u + 8) & UNIT_ALIVE != 0 {
+        let alive = if IN_STEP {
+            matches!(find_prev(e.unit), Some((_, true))) || (u != 0 && rd32(u + 8) & UNIT_ALIVE != 0 && find_prev(e.unit).is_none())
+        } else {
+            u != 0 && rd32(u + 8) & UNIT_ALIVE != 0
+        };
+        if len > 0 && alive {
             a::speech_message(e.def, e.unit as i32, &text[..len], tick as i32);
         }
     }
@@ -1144,6 +1154,8 @@ unsafe fn remove_unit(unit: u32) {
     QLEN = w;
 }
 
+static mut IN_STEP: bool = false;
+
 unsafe fn speech_step(tick: u32) {
     if QLEN == 0 {
         return;
@@ -1157,7 +1169,9 @@ unsafe fn speech_step(tick: u32) {
     if with_sound {
         LAST_SPEECH = tick;
     }
+    IN_STEP = true;
     play_line(first, with_sound, tick);
+    IN_STEP = false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1817,6 +1831,20 @@ pub(crate) unsafe fn sound_event(ev: usize) {
                 queue_line(a0, 0, k, tick, text);
                 return;
             }
+            // an event of step 0 (raised before the frame's ticks) takes its unit in the earlier frame's view first, then in this one's
+            // (4.D.1); an event of one of the ticks, in this frame's view
+            if (tick as i32) <= mem::g().base {
+                if let Some((def, alive, owner)) = find_prev_row(a0) {
+                    if !alive || owner != rd8(view + VIEW_VIEWER) {
+                        return;
+                    }
+                    if flags & 1 != 0 && a::was_visible(a0) {
+                        return;
+                    }
+                    queue_line(a0, def, k, tick, text);
+                    return;
+                }
+            }
             let u = find_unit(view, a0);
             if u == 0 || rd8(u + 4) != rd8(view + VIEW_VIEWER) || rd32(u + 8) & UNIT_ALIVE == 0 {
                 return;
@@ -1884,6 +1912,48 @@ unsafe fn match_load() {
 }
 
 /// The load's frame (the events of tick 0 of a match, no view yet): the battle's state of the match is made.
+/// The unit rows of the frame's view (id, definition, flags), kept for the next frame's step 0 (4.D.1).
+unsafe fn save_prev_units(view: u32) {
+    let gg = mem::g();
+    if gg.prev_rows == 0 {
+        return;
+    }
+    let n = rd32(view + VIEW_UNIT_COUNT).min(5001);
+    for i in 0..n {
+        let u = view + VIEW_UNITS + i * UNIT_SIZE;
+        let d = gg.prev_rows + i as usize * 12;
+        mem::w16(d, rd16(u));
+        mem::w16(d + 2, rd16(u + 2));
+        mem::w32(d + 4, rd32(u + 8));
+        mem::w32(d + 8, rd8(u + 4));
+    }
+    gg.prev_n = n;
+}
+
+/// The row of unit `id` in the earlier frame's view: (definition, alive); `find_prev_row` gives the owner too.
+unsafe fn find_prev(id: u32) -> Option<(u32, bool)> {
+    find_prev_row(id).map(|r| (r.0, r.1))
+}
+
+unsafe fn find_prev_row(id: u32) -> Option<(u32, bool, u32)> {
+    let gg = mem::g();
+    let (mut lo, mut hi) = (0u32, gg.prev_n);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let d = gg.prev_rows + mid as usize * 12;
+        let uid = mem::r16(d);
+        if uid == id {
+            return Some((mem::r16(d + 2), mem::r32(d + 4) & UNIT_ALIVE != 0, mem::r32(d + 8)));
+        }
+        if uid < id {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    None
+}
+
 pub(crate) unsafe fn battle_load_frame() {
     let gg = mem::g();
     gg.tables = 0;
@@ -1891,6 +1961,8 @@ pub(crate) unsafe fn battle_load_frame() {
     mem::perm_reset(mem::R_ARENA);
     fs::cache_clear();
     mem::zero(mem::R_DEFS, core::mem::size_of::<defs::Defs>());
+    gg.prev_rows = mem::alloc(5016 * 12);
+    gg.prev_n = 0;
     a::match_start();
     d::match_start();
     e::match_start();
@@ -2057,6 +2129,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     frame::run();
     if view != 0 {
         new_build_orders(view, tick);
+        save_prev_units(view);
     }
     display::FrameEnd();
     0
