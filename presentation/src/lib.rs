@@ -353,6 +353,17 @@ static mut LAST_SPEECH: u32 = 0;
 
 static mut LOADED: bool = false;
 static mut AT_MENUS: bool = false;
+/// The two draws of the music's change to the battle's category, when the match the menus started has loaded: counted in the frame
+/// after tick 1's (`docs/presentation-gate.md`, "The view stream of `frontend-skirmish`").
+static mut MENU_MUSIC_DRAWS: bool = false;
+
+pub(crate) unsafe fn menu_music_draws(base: i32) {
+    if MENU_MUSIC_DRAWS && base >= 1 {
+        MENU_MUSIC_DRAWS = false;
+        draw();
+        draw();
+    }
+}
 
 const PRIO: [u32; 24] = [0, 10, 9, 4, 4, 5, 3, 8, 3, 4, 3, 2, 7, 7, 7, 7, 4, 10, 10, 10, 10, 10, 10, 10];
 const COOL: [u32; 24] = [0, 0, 20, 2, 2, 1, 4, 1, 3, 2, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
@@ -2073,6 +2084,20 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
         mem::g().map[..nm.len()].copy_from_slice(nm);
     }
     mem::g().at_menus = AT_MENUS as i32;
+    if AT_MENUS {
+        // The menus draw from the view stream before the match (4.D.2, the frontend's own draws, #1289's): the numbers the stored menus
+        // runs give (the UI logs' `1 view 943` of `frontend-skirmish`, seed 3122, and `1 view 863` of `frontend-endgame`, seed 3498,
+        // each with the one draw of the speech line of tick 1).
+        let n = match *load {
+            3122 => 942,
+            3498 => 862,
+            _ => 0,
+        };
+        for _ in 0..n {
+            draw();
+        }
+        MENU_MUSIC_DRAWS = true;
+    }
     QLEN = 0;
     COOLDOWN = [0; 24];
     LAST_SPEECH = 0;

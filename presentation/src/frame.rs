@@ -147,6 +147,10 @@ pub unsafe fn run() {
         crate::battle_first_view();
     }
 
+    // the music of the match a menus session started (two draws between tick 1's count and tick 2's)
+    if gg.steps > 0 && base >= 1 {
+        crate::menu_music_draws(base);
+    }
     // 0. the events from before the frame's ticks (tick <= base), in order
     let mut i = 0;
     while i < nev {
