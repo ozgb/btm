@@ -238,7 +238,9 @@ Everything here is the `battle` scope: items on the target `screen` whose clip r
   listed in frame 13 of `display-debug-overlay` shows its text first in frame 14, and a `mouse left down` listed in frame 14 of
   `ui-click-select` shows its box first in frame 15). A frame reads at most one mouse event (4.E.6), so
   button events that arrive together take successive frames. When `F` has `steps` 0, or the frame before `F` has a view and `steps` 0
-  (the ticks were stopped), an event listed in `F` is handled before the picture of `F` itself (4.E.6). Stored cases, all in `ui-dialogs`: the `key down` of the Pause key
+  (the ticks were stopped), an event listed in `F` is handled before the picture of `F` itself (4.E.6). Stored cases: in
+  `view-overlays` the `key down` of the Pause key listed in frame 218 (the pause picture, drawn in frames 213 to 217, is gone
+  in frame 218); and in `ui-dialogs` the `key down` of the Pause key
   listed in frame 19 (the pause picture is gone in frame 19); the mouse button events listed in frames 36, 49, 100, 108, 112 and 120,
   whose redraws of a panel or dialog (4.A.2) are in the same frame; the `mouse left up` listed in frame 53, a frame that runs ticks again, which closes
   the options panel (the pause picture is gone in frame 53); and the one listed in frame 124 that confirms the exit (frame 124 is the exit
@@ -1288,8 +1290,8 @@ count nor the kept picture of its unit.
 this frame (4.C.7) now has a full kept picture, whatever that unit's own `ZBuffer` and `buildLeft`. The unit's draw count does
 not change, and its `cargo` item of this frame keeps the letter it was given: the picture counts from the unit's next draw, where
 step 1 and step 3 read it like any other. A carrier with a plain picture or with none gives its cargo no picture, and a cargo with
-no item (bit 0x20000) gets none. **[S]** (every stored cargo item of such a carrier has draw count 0, so its letter is `n`
-either way). So a unit that has only ever been carried has draw count 0, and its letter is `n` in every frame (C-Q2).
+no item (bit 0x20000) gets none. **[S]** (no stored letter comes from a picture so given: 7.U.C, U15). So a unit that has only
+ever been carried has draw count 0, and its letter is `n` in every frame (C-Q2).
 
 What else takes kept pictures away: the console lines and options switches of 4.C.9 (all units' at once); the picture
 memory's size (U7); the unit's death (its memory is clear again, State); a script's `cache`, `dont-cache`, `shade` or
@@ -1595,7 +1597,7 @@ areas make are listed so that the order is complete.
 | flame of an exploded piece | each frame drawn, per piece with the `VIEW_TRAIL_FIRE` bit (4.D.6.3) | 4 | D |
 | smoke puff of an exploded piece | each frame drawn, per piece with the `VIEW_TRAIL_SMOKE` bit (4.D.6.3) | 1 | D |
 | lightning shot | each frame drawn, per such shot (4.D.5) | 6 per segment | D |
-| the `G` of the debug overlay's pathfinding cell | in a frame that draws it, before the frame's other draws of its drawing | 1 | not specified (7.U.A, A-U6) |
+| the `G` of the debug overlay's pathfinding cell | for each `G` drawn, before the frame's other draws of its drawing | 1 (a stored frame that draws one has one) | not specified (7.U.A, A-U6) |
 | screen shake step | each tick the shake runs, after the tick's events (4.D.7) | 2 | D |
 | `SIM_EVENT_FORCES_DESTROYED` | at the event, in the order of the events, once | 1, the raw draw, unscaled (the text is its value mod 3) | D names it; the text is #1288's |
 | `SIM_EVENT_PLAYER_LEFT` | at the event, in the order of the events, once, unless the controller's player was rejected (reject reason 1) or the player is not found | 1, the raw draw, unscaled (the text is its value and 7) | D names it; the text is #1288's |
@@ -1669,8 +1671,10 @@ interface's (#1288; the radar picture is area C's). An event of a kind not liste
 
 **The load's events.** The events the match load records come with tick 0 in the first frame after the load (4.D.1). The ones that
 reach this area are the timed plumes of the geothermal vents: one `SIM_EVENT_TIMED_SUB_PARTICLES` for each vent, in the order the
-frame gives them, each a plume of 4.D.4.4 made at tick 0 (one draw each). Every `SIM_EVENT_TIMED_SUB_PARTICLES` of the stored recordings is such an
-event (493 in 25 scenarios, all with tick 0). The count of tick 1 contains those draws **[V]** (`commander-respawn`: the stored count
+frame gives them, each a plume of 4.D.4.4 made at tick 0 (one draw each). Every `SIM_EVENT_TIMED_SUB_PARTICLES` of the 110
+recordings is such an event (493 in 25 scenarios, all with tick 0); `view-fog-edges` also holds one raised in play, of tick 22
+(frame 25), for a vent made at the console, which the table of 4.D.3 handles like any other. The count of tick 1 contains the
+load's draws **[V]** (`commander-respawn`: the stored count
 at tick 1 is 2, the plume's draw and the speech line of frame 4).
 
 ### 4.D.4 The particle systems
@@ -2104,8 +2108,8 @@ Words used below, defined once (the first four are area A's, repeated so that th
 - **`blink(t)`**: the minimap's blink phase of tick `t`, defined in 4.E.12.
 - **Radar event**, **snapshot**: 4.E.9.
 - **Tick**, **step**: the game ticks run since the frame before are the frame's `steps` (`docs/display-log.md`, "Frames"). Every
-  stored frame that has a view has `steps` 1 except the 60 paused frames of `ui-dialogs` (`steps` 0); the rules are stated for any
-  `steps`, and checked only on those.
+  stored frame that has a view has `steps` 1 except the 60 paused frames of `ui-dialogs` and frames 214 to 218 of `view-overlays`
+  (`steps` 0), and the 39 of `view-steps` (`steps` 3); the rules are stated for any `steps`, and checked only on those.
 
 ### 4.E.1 The camera: state and the world to screen mapping
 
@@ -2129,7 +2133,8 @@ that is).
 ### 4.E.2 Clamping
 
 `Clamp(x, y)` is: `x` is 0 when `x < 0`, else `MapW - VW` when `x > MapW - VW`; and `y` likewise with `MapH - VH`. The test is in
-that order, so a map smaller than the view would give a negative limit (no stored map is: the smallest stored `MapW` is 2048 and `MapH` 1152).
+that order, so a map smaller than the view would give a negative limit (no stored view is: the smallest stored `MapW` is 1584 and `MapH` 532,
+in `console-edge` after `+edge`).
 Every place that sets the scroll clamps it, and the target is clamped wherever it is set from a position (4.E.4).
 
 ### 4.E.3 The start camera
@@ -2256,7 +2261,7 @@ tick 211's step, and the first approach is the record of tick 212; in `ui-dialog
 frame 19 (no tick) and the `mouse left up` listed in frame 53 (a tick again, after a frame without) act in the listing frame
 (area A's "input timing" shows both in the pictures).
 
-**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; in every stored scenario that has one it is in frame 4, the first frame with a view, with `a` 0 or 1). The mouse event that the listing frame reads comes before the change, the key events it handles after its tick come after it. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
+**The interface type** is `PresentationLoad.interfaceType` (0 left click, 1 right click) from the start and is set to `a` by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a host event, not mouse or key input; the stored ones have `a` 0 or 1 and are in frame 4, the first frame with a view, but for one of `view-fog-edges`, in frame 38). The mouse event that the listing frame reads comes before the change, the key events it handles after its tick come after it. Checked: `ui-scroll-groups` (frame 4 lists `a` = 1) drags with the type 1 at tick 151.
 
 **The mouse events.** A mouse event has a kind (`move`, `left down`, `left up`, `right down`, `right up`), a position, and a **held state**: which of the left button, the right button, Ctrl and Shift are held at that input, going by the inputs in their listed order up to and including it (a `down` holds its button or key, an `up` releases it; Ctrl and Shift are the key codes 17 and 16; nothing is held at the run's start). The module keeps two things:
 
@@ -3311,7 +3316,9 @@ Rules that no stored list reaches (each is a scenario gap):
   view keeps bit 0x2000 for the viewer's own units only, so for another player's structure it reads as not set (G4).
 - **U7** (Gap) the picture memory: a ring of 3,993,600 bytes on a machine with 80 MB or more (`trunc(480 * 640 * 2 * 1.3)` =
   798,720, times the scale 5, to a multiple of 4096); a picture takes `width * height + 24` bytes (double for a full picture)
-  plus 8 from the next free stretch of the ring, and every kept picture it overlaps is lost. The picture's size, from the
+  plus 8 from the next free stretch of the ring (a unit drawn again whose new picture fits in the stretch it has stays there),
+  and every kept picture it overlaps is lost; when it does not fit before the ring's end it is taken from the start, and the
+  kept pictures in the skipped end are lost too. The picture's size, from the
   posed model's box, is not specified here. `view-fleet` fills the ring: 57 unit items and 2 feature items of its frames 103
   to 287 have `cache` `n` where a memory that loses no picture gives `k`, among them items of `armgate`, `armflea`, `armsonar` and
   `armsy` in frame 103. The 14 stored lists never fill it.
@@ -3377,7 +3384,8 @@ lists lack (the frame is one that shows it):
   (`view-acid-plants` 67);
 - shot kinds 0 (`view-acid-plants` 40), 1 (`view-fleet` 56), 3 (`view-mars-burn` 112), 4 (`view-fleet` 32), 5
   (`view-steps` 8), 6 (`view-fleet` 305) and 7 (`view-fleet` 39), with the colours of beams and lightning;
-- the cap of a list's systems (nano beams, `view-fleet` from frame 281);
+- the cap of a list's systems (nano beams, `view-fleet`: a list first drops its oldest system in frame 285, and from frame
+  289 the items would differ without the cap);
 - explosion catalogue index 25 (`view-fleet` 57);
 - frames of several steps (`view-steps`), and frames of 0 steps with exploded pieces that have no trail bit
   (`view-overlays` 214 to 218);
@@ -3387,7 +3395,7 @@ lists lack (the frame is one that shows it):
 - the items of a frame that ends a match (`view-defeat` 33).
 
 **Rules no stored list reaches** (marked [S]): shot kind 2 ([GAP-D10]: only the weapon `MINDGUN` has it, and no unit carries
-that weapon); the cap of 1000 systems over all lists (not reached: the most alive at once in the `view-*` scenarios is 445;
+that weapon); the cap of 1000 systems over all lists (not reached: the most alive at once in the `view-*` scenarios is 444;
 that play cannot reach it is not shown); the shake switch off; a speech line queued onto a full queue; a frame of several
 steps while exploded pieces exist, and a frame of 0 steps while pieces with trail bits exist; a trail bit alone (stored pieces
 have both or none); explosion records of catalogue indices 0, 15 and 462 (water splashes and `hailstorm`'s explosion; in the
