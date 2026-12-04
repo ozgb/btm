@@ -63,7 +63,7 @@ def flush(ctx):
             raise RuntimeError(f'unit names must sort by unitDefIndex: {i} {a!r} is not before {j} {b!r}')
     for i, u in sorted(ctx.units.items()):
         fb = [('Version', '3.0'), ('Copyright', 'Copyright 1997 Humongous Entertainment. All rights reserved.'),
-              ('UnitName', u.name), ('Name', u.name.title()), ('ObjectName', u.objectname), ('Category', 'ARM KBOT'),
+              ('UnitName', u.name), ('Name', u.name.title()), ('ObjectName', u.objectname), ('Category', 'ARM KBOT COMMANDER' if u.name.lower().endswith('com') else 'ARM KBOT'),
               ('SoundCategory', f'CAT{i}'), ('FootprintX', u.footprint[0]), ('FootprintZ', u.footprint[1]), ('ZBuffer', 1)]
         fb = [(k, v) for k, v in fb if k not in u.fbi] + list(u.fbi.items())
         ctx.write(f'units/{u.name.lower()}.fbi', ctx.tdf([('UNITINFO', fb)]), overwrite=True)

@@ -1010,6 +1010,10 @@ unsafe fn is_commander_type(idx: u32) -> bool {
     false
 }
 
+pub unsafe fn is_commander_def(def: u32) -> bool {
+    is_commander_type(def)
+}
+
 unsafe fn key_ctrl_c(c: u32) {
     let v = g().view;
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -1057,6 +1061,9 @@ pub unsafe fn frame_keys() {
                 }
             } else if code == 67 && ctrl {
                 key_ctrl_c(c);
+            }
+            if !is_char && ctrl && (65..=90).contains(&code) {
+                crate::ctrl_select(code as u32, s.held & H_SHIFT != 0);
             }
         }
     }

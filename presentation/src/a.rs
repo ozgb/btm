@@ -307,6 +307,9 @@ unsafe fn handle_input(kind: i32, a: i32, _b: i32) {
             } else if a == 13 {
                 s.chat_open = 1;
                 s.chat_n = 0;
+            } else if a == 96 {
+                // the key that turns the damage bars (and the group digits) on and off (`view-overlays`, listed in frame 17)
+                s.dmg_bars ^= 1;
             }
         }
         _ => {}
@@ -326,6 +329,7 @@ unsafe fn chat_send() {
     let mut sb = Sb::new();
     if line[0] == b'+' {
         crate::interface::Console(cs(line));
+        console_line(line);
     }
     let viewp = view();
     let ctrl = r8(viewp + V_CONTROLLER) as usize;
@@ -334,6 +338,48 @@ unsafe fn chat_send() {
     sb.c(b'<').s(name).s(b"> ").s(line);
     let gg = g();
     a_msg::add(sb.bytes(), 4, 0, 10, gg.base);
+}
+
+/// The console lines that set the battle view's own options (4.A State, 4.B.6, 4.C.9): the core takes the line too.
+unsafe fn console_line(line: &[u8]) {
+    let rest = &line[1..];
+    let mut n = 0;
+    while n < rest.len() && rest[n] > b' ' && rest[n] != b'#' {
+        n += 1;
+    }
+    let word = &rest[..n];
+    let s = st();
+    if eq_ci(word, b"dither") {
+        b::set_dither(!b::dither());
+    } else if eq_ci(word, b"showranges") {
+        s.show_ranges ^= 1;
+    } else if eq_ci(word, b"clock") {
+        s.clock ^= 1;
+    } else if eq_ci(word, b"fshadow") {
+        b::set_feature_shadows(!b::feature_shadows());
+    } else if eq_ci(word, b"light") {
+        let mut v = [0i32; 3];
+        let mut k = 0;
+        let mut i = n;
+        while k < 3 {
+            while i < rest.len() && rest[i] <= b' ' && rest[i] != 0 {
+                i += 1;
+            }
+            if i >= rest.len() || rest[i] == b'#' {
+                break;
+            }
+            v[k] = atoi(&rest[i..]);
+            while i < rest.len() && rest[i] > b' ' {
+                i += 1;
+            }
+            k += 1;
+        }
+        c::set_light(v[0], v[1], v[2]);
+    } else if eq_ci(word, b"shading") || eq_ci(word, b"antialias") || eq_ci(word, b"rcache") || eq_ci(word, b"logo") {
+        c::drop_pictures();
+    } else if eq_ci(word, b"shadow") {
+        c::drop_pictures();
+    }
 }
 
 /// After the frame's ticks and before its drawing (4.A.7: the expiry of the message log, one message at most, in a frame that

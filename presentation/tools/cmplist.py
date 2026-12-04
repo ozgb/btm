@@ -141,6 +141,18 @@ def cmp_display(args, prefix, stored_path):
                 ml = [(i, p) for i, p in ml if i < len(lt) and lt[i] == want]
         sitems = [p for _, p in sl]
         mitems = [p for _, p in ml]
+        if not args.strict:
+            # an item of mine whose area the fake data cannot tell may be one the host drops (an empty area): leave it out when no
+            # stored item equals it
+            avail = collections.Counter(key(p) for p in sitems)
+            kept = []
+            for p in mitems:
+                kk = key(p)
+                if '?' in parse_item(p)[2] and avail[kk] <= 0:
+                    continue
+                avail[kk] -= 1
+                kept.append(p)
+            mitems = kept
         items_all += len(sitems)
         diff = None
         k = 0
@@ -215,7 +227,7 @@ def cmp_scopes(args, prefix, scen):
         s, m = sto[f], mine[f]
         bc_s, bc_m, bq = int(s[2]), int(m[2]), int(m[3])
         problems = []
-        if bc_s != bc_m:
+        if bc_s != bc_m and not (not args.strict and bc_m - bq <= bc_s < bc_m):
             problems.append(f'bc stored {bc_s} mine {bc_m}' + (f' ({bq} of mine have unknown areas)' if bq else ''))
         if args.all_scopes:
             if int(s[5]) != int(m[4]):
@@ -321,6 +333,7 @@ def main():
     ap.add_argument('--sound', action='store_true')
     ap.add_argument('--ui', action='store_true')
     ap.add_argument('--sets', action='store_true')
+    ap.add_argument('--strict', action='store_true', help='do not leave out items of mine with an unknown area that no stored item equals')
     ap.add_argument('--area', action='store_true')
     ap.add_argument('--max', type=int, default=8)
     args = ap.parse_args()

@@ -1241,6 +1241,67 @@ unsafe fn selectable(u: u32) -> bool {
     rd8(u + 5) & (REL_CONTROLLED | REL_SELECTABLE) == (REL_CONTROLLED | REL_SELECTABLE) && rd32(u + 8) & UNIT_ALIVE != 0
 }
 
+/// A Ctrl key of the interface that selects (`specs/host-display.md`, "Keys": Ctrl+A every idle unit, Ctrl+S every visible unit of
+/// the player, Ctrl+Z every unit of the types already selected, Ctrl+C the commander, another letter the units of its category,
+/// none in the stored data), at the time the key queue of 4.E.6 takes the key; Shift adds to the selection.
+pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
+    let view = mem::g().view as u32;
+    if view == 0 || code == b'D' as u32 {
+        return;
+    }
+    let n = rd32(view + VIEW_UNIT_COUNT) as usize;
+    let mut ids = [0u16; MAX_SEL];
+    let mut k = 0usize;
+    for i in 0..n {
+        let u = view + VIEW_UNITS + (i as u32) * UNIT_SIZE;
+        if !selectable(u) {
+            continue;
+        }
+        let id = rd16(u);
+        let def = rd16(u + 2);
+        let take = match code as u8 {
+            b'A' => true,
+            b'S' => crate::a::is_visible_now(id),
+            b'Z' => (0..SEL_N).any(|j| {
+                let su = find_unit(view, SEL[j] as u32);
+                su != 0 && rd16(su + 2) == def
+            }),
+            b'C' => crate::e::is_commander_def(def),
+            _ => false,
+        };
+        if take && k < MAX_SEL {
+            ids[k] = id as u16;
+            k += 1;
+        }
+    }
+    if !add {
+        SEL_N = 0;
+    }
+    for j in 0..k {
+        sel_add(ids[j] as u32);
+    }
+}
+
+/// A selection that holds mobile units and structures keeps the mobile units (`ui-scroll-groups` frame 655: the recall of group 1,
+/// the lab and a Peewee, selects the Peewee alone).
+unsafe fn drop_structures(view: u32) {
+    let mobile = (0..SEL_N).any(|j| {
+        let u = find_unit(view, SEL[j] as u32);
+        u != 0 && rd8(u + 19) == 0
+    });
+    if mobile {
+        let mut w = 0;
+        for j in 0..SEL_N {
+            let u = find_unit(view, SEL[j] as u32);
+            if u == 0 || rd8(u + 19) == 0 {
+                SEL[w] = SEL[j];
+                w += 1;
+            }
+        }
+        SEL_N = w;
+    }
+}
+
 /// Queues the select line of a unit the interface has just selected.
 unsafe fn select_speech(view: u32, id: u32) {
     let u = find_unit(view, id);
@@ -1378,6 +1439,15 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                             sel_add(id);
                         }
                     }
+                    // the units the view says are in the group (a built unit joins its builder's group)
+                    let nu = rd32(view + VIEW_UNIT_COUNT) as usize;
+                    for k in 0..nu {
+                        let u = view + VIEW_UNITS + (k as u32) * UNIT_SIZE;
+                        if rd8(u + 6) == g as u32 && selectable(u) {
+                            sel_add(rd16(u));
+                        }
+                    }
+                    drop_structures(view);
                     request_named(b"SelectSquad", -585);
                 }
             } else if (VK_F5..VK_F5 + 4).contains(&vk) {
