@@ -1419,8 +1419,9 @@ A frame covers `steps` ticks (`docs/display-log.md`, "Frames"). The module does,
 
    **[V]** for the speech lines, through the draw counts: `ui-keys` frame 96 (a line of tick 92, kind 23, unit 1: the count of tick
    93 is 7, and 6 if the line were queued with the tick's events), `ui-build-menu` frame 66 (a line of tick 62, kind 4, unit 2:
-   the count of tick 63 is 4, not 3), `load-midgame` and `load-targets` frame 4 (lines of ticks 900 and 150: the counts of ticks
-   901 and 151 are 1, not 0). Besides the loads' and the removals' events, the stored recordings hold events of step 0 in these four frames only, of the kinds
+   the count of tick 63 is 4, not 3), `load-midgame`, `load-targets` and `load-camera` frame 4 (lines of ticks 900, 150 and 100:
+   the counts of ticks 901, 151 and 101 are 1, not 0). Besides the loads' and the removals' events, the stored recordings hold
+   events of step 0 in these five frames only, of the kinds
    `SIM_EVENT_UNIT_SPEECH`, `SIM_EVENT_SELECTION_ORDERS_DIRTY`, `SIM_EVENT_BUILD_MENU_UPDATE` and `SIM_EVENT_RADAR_UNITS`; the
    other kinds are **[S]**.
 1. The speech part of the module (`specs/presentation-sound.md`, 4.1 "The order within a frame", step 1, and 4.6 "Unit speech", which
@@ -1594,6 +1595,7 @@ areas make are listed so that the order is complete.
 | flame of an exploded piece | each frame drawn, per piece with the `VIEW_TRAIL_FIRE` bit (4.D.6.3) | 4 | D |
 | smoke puff of an exploded piece | each frame drawn, per piece with the `VIEW_TRAIL_SMOKE` bit (4.D.6.3) | 1 | D |
 | lightning shot | each frame drawn, per such shot (4.D.5) | 6 per segment | D |
+| the `G` of the debug overlay's pathfinding cell | in a frame that draws it, before the frame's other draws of its drawing | 1 | not specified (7.U.A, A-U6) |
 | screen shake step | each tick the shake runs, after the tick's events (4.D.7) | 2 | D |
 | `SIM_EVENT_FORCES_DESTROYED` | at the event, in the order of the events, once | 1, the raw draw, unscaled (the text is its value mod 3) | D names it; the text is #1288's |
 | `SIM_EVENT_PLAYER_LEFT` | at the event, in the order of the events, once, unless the controller's player was rejected (reject reason 1) or the player is not found | 1, the raw draw, unscaled (the text is its value and 7) | D names it; the text is #1288's |
@@ -1986,7 +1988,7 @@ definition table, built from the game's files as 4.C.3 says ("From `unitDefIndex
    piece number `piece`, from 0, of that definition's pose list (4.C.3a), written as a piece name is in a `projectile` item (a space is `%20`). `unitDefIndex`
    is the definition of the unit the piece broke off, for as long as the row lasts, whatever has become of that unit or of its number since (`docs/view.md`,
    "Explosions and debris"); no piece of a match has 0 (none of the 165594 stored rows does), and the module reads no row of `PlayerView.units` to name the piece. **[V]** (all 143 `debris` items of
-   the 14 stored lists, every field: `combat-deaths`, `armsolar:dish1` to `armsolar:dish4`; no other list holds one).
+   the 14 stored lists, every field: `combat-deaths`, `armsolar:dish1` to `armsolar:dish4`; no other of the 14 lists holds one).
 
 The creations (1, 2) are made whether or not the piece is in the view. The piece's own faces are drawn by the rasteriser (no
 other item). The systems made are drawn by list 9 in the same frame, so the first frame shows the smoke at the piece's position,
@@ -3321,10 +3323,11 @@ Rules that no stored list reaches (each is a scenario gap):
   unfinished (draw count above 0): its kept picture is lost, so 4.C.6 gives `-` in its first frame after the build, and `n`
   when the draw count is 0 in that frame (a pose of the unit with `dropped` since its last draw, or 4.C.6 step 2). No stored
   frame has one.
-- **U15** the kept picture a carrier's full picture gives its cargo (4.C.6): the 1,032 stored `cargo` items of a carrier with a
-  full picture (an `armpw` in an `armlab`) all have the letter `n`, their draw count being 0, and no letter of the 14 lists
-  comes from a picture so given (a module that gives none is equal on every stored frame). A list would need a unit drawn as a
-  `model`, then carried by a transport that is `ZBuffer` 1 or unfinished.
+- **U15** the kept picture a carrier's full picture gives its cargo (4.C.6): no stored letter comes from a picture so given (a
+  module that gives none is equal on every stored frame). A cargo whose draw count is 0 reads `n` either way, as the 1,032
+  stored `cargo` items of a carrier with a full picture on the 14 lists do (an `armpw` in an `armlab`); of the 726 such items
+  of `view-fleet` 725 read `n`, and the other (frame 137, an `armpw` drawn as a `model` before it was taken aboard) reads
+  `k` from a picture of its own. A list would need a cargo with a draw count above 0 and no kept picture of its own.
 - **U10** the footprint of a movement class: 13 definitions have a class footprint that differs from their FBI's (for
   example `armvader` 2 against 1). The one such unit on a stored list, `corsub` in `view-fleet`, gets the same items from
   either.
