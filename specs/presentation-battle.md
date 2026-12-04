@@ -3495,9 +3495,13 @@ Rules that no stored list reaches (each is a scenario gap):
   to 287 have `cache` `n` where a memory that loses no picture gives `k`, among them items of `armgate`, `armflea`, `armsonar` and
   `armsy` in frame 103. A reference run with a memory eight times as large (a scale of 40 in place of the 5) changes exactly those 59 `model` items of
   `view-fleet` from `n` to `k` and nothing else of its list, and 4.C.6 replayed with a memory that loses nothing differs
-  from the stored list in those 59 letters alone. The 14 stored lists never fill it. A module does not model the ring: it
-  keeps every picture, and writes `k` on those items. The gate is to leave out the letters of those 59 items
-  (ozgb/byte-tactics-moddable#1564, not built when this was written); every other `cache` letter is judged.
+  from the stored list in those 59 letters alone. **A kept picture and one built again are not the same pixels:** the 59
+  items lie in 22 frames, and the larger memory draws 16 of them otherwise than 3.1c does, inside the battle view (frames 103,
+  111, 113, 114, 117, 124, 131, 134, 135, 136, 139, 145, 150, 154, 156 and 287); the other 6 (165, 174, 181, 256, 281 and
+  285) are equal (ozgb/byte-tactics-moddable#1564). The 14 stored lists never fill it. This spec does not give what a module
+  would need to model the ring: it keeps every picture and writes `k` on those items, which differs from the stored list in
+  those letters and, in the 16 frames, from 3.1c's pixels. How the gate judges those items is not decided
+  (ozgb/byte-tactics-moddable#1564); every other `cache` letter is judged.
 - **U9** a script's `cache`, `dont-cache`, `shade` or `dont-shade` of a piece whose bit it leaves as it was: 3.1c loses the
   kept picture, and nothing recorded says so (C-Q9).
 - **U13** the root piece of 4.C.6 step 2: in each of the 1,364 turns of the 14 stored lists the root piece and the entry 0 of
@@ -3646,15 +3650,15 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `reference-traces-v83` with the `interfaces` tag on the commit tagged `reference-traces-v83`
-(`docs/reference-traces.md`), a tag later than `interfaces-v159`, and the interface is `interfaces/presentation.h` version
-1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`). (`interfaces-v157`, which pairs with `reference-traces-v81`, and
-`interfaces-v158` and `interfaces-v159`, which pair with `reference-traces-v82`, have the same presentation interface and
-manifest entry, but view 2.4, without `playWidth` and `playHeight`, and not the recordings that v83 adds.) The counts of
-stored runs and recordings that this spec gives (such as the 108 runs that begin in a match, the 110 recordings and the 14
-lists) are those of `reference-traces-v80`. v81 adds `endgame-army`, which begins in a match as the 108 do (sections 1 and
-4.D.1), and changes one recording of v80, in frame 306 of `frontend-endgame`; this spec cites nothing that
-`reference-traces-v82` brings. v83 adds `save-camera`, `load-camera` and nine `view-*` scenarios, ten of the eleven with
-display lists, which this spec names where it uses them; it records every view in view 2.5, and the display and scope digests
+The kit is `interfaces-v160` with `reference-traces-v83`, the two on one commit (`docs/reference-traces.md`), and the
+interface is `interfaces/presentation.h` version 1.7 with `interfaces/view.h` version 2.5 (`docs/view.md`).
+(`interfaces-v157`, which pairs with `reference-traces-v81`, and `interfaces-v158` and `interfaces-v159`, which pair with
+`reference-traces-v82`, have the same presentation interface and manifest entry, but view 2.4, without `playWidth` and
+`playHeight`, and not the recordings that v83 adds.) The counts of stored runs and recordings that this spec gives (such as
+the 108 runs that begin in a match, the 110 recordings and the 14 lists) are those of `reference-traces-v80`. v81 adds
+`endgame-army`, which begins in a match as the 108 do (sections 1 and 4.D.1), and changes one recording of v80, in frame
+306 of `frontend-endgame`; this spec cites nothing that `reference-traces-v82` brings. v83 adds `save-camera`,
+`load-camera` and nine `view-*` scenarios, ten of the eleven with display lists, which this spec names where it uses them;
+it records every view in view 2.5, and the display and scope digests
 of seven earlier runs differ from v81's by a D-gun item's turn, those of `load-midgame` and `load-targets` by the map name in
 their `terrain` items.
