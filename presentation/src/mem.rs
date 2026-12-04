@@ -396,3 +396,55 @@ pub fn hb(data: &[u8]) -> u64 {
     }
     h
 }
+
+/// The spelled copy of the NUL-ended string at `p` (spec section 2): a byte below 0x21 or above 0x7e, and `%`, become `%` and
+/// two upper-case hexadecimal digits. The string itself when no byte needs it; else a copy in a slot of the ring.
+pub unsafe fn spell(p: i32) -> i32 {
+    let mut q = p as usize;
+    let mut need = false;
+    while *(q as *const u8) != 0 {
+        let c = *(q as *const u8);
+        if c < 0x21 || c > 0x7e || c == b'%' {
+            need = true;
+        }
+        q += 1;
+    }
+    if !need {
+        return p;
+    }
+    let mut b = Sb::new();
+    let mut q = p as usize;
+    loop {
+        let c = *(q as *const u8);
+        if c == 0 {
+            break;
+        }
+        if c < 0x21 || c > 0x7e || c == b'%' {
+            b.c(b'%');
+            let h = b"0123456789ABCDEF";
+            b.c(h[(c >> 4) as usize]);
+            b.c(h[(c & 15) as usize]);
+        } else {
+            b.c(c);
+        }
+        q += 1;
+    }
+    b.ptr()
+}
+
+/// Debug ring (build with `--features dbg`; tools/harness2.js `--dbg` prints it after each frame).
+#[cfg(feature = "dbg")]
+pub unsafe fn dbg(v: [i32; 8]) {
+    let c = (PM + 0x8000) as *mut u32;
+    let n = *c as usize;
+    if n < 4000 {
+        let p = (PM + 0x8004 + n * 32) as *mut i32;
+        for i in 0..8 {
+            *p.add(i) = v[i];
+        }
+        *c = n as u32 + 1;
+    }
+}
+#[cfg(not(feature = "dbg"))]
+#[inline(always)]
+pub unsafe fn dbg(_v: [i32; 8]) {}

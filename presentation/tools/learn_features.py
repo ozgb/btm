@@ -1,3 +1,4 @@
+import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
 """learn_features.py -- what the 14 stored display lists say of the feature definitions of The Pass.
 
 For frames of the 14 recordings (every STEP-th frame with a view and a terrain item) each drawn row of the view's `features`
@@ -49,7 +50,7 @@ def main():
     rowsn = collections.Counter()
     shades = collections.defaultdict(collections.Counter)
     obs = []
-    for path in sorted(glob.glob('/data/reference/displaylists/*.txt.xz')):
+    for path in __import__('lists').pass_lists():
         scen = os.path.basename(path)[:-7]
         lists = frames_of(path)
         data = pr.load(Path(f'/data/reference/presentation/{scen}/presentation.bin.xz'))
@@ -105,7 +106,7 @@ def main():
     shades = collections.defaultdict(collections.Counter)
     bounds = {}
     picsizes = json.load(open(os.path.join(HERE, 'fake', 'picsizes.json')))
-    for path in sorted(glob.glob('/data/reference/displaylists/*.txt.xz')):
+    for path in __import__('lists').pass_lists():
         scen = os.path.basename(path)[:-7]
         lists = frames_of(path)
         data = pr.load(Path(f'/data/reference/presentation/{scen}/presentation.bin.xz'))

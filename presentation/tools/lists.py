@@ -1,0 +1,8 @@
+"""The stored lists the learners read: the 14 on The Pass (the fake game directory is one map, The Pass)."""
+import glob, os
+PASS = ['combat-deaths', 'commander-death', 'display-chat-dither', 'display-debug-overlay', 'display-tab-menu', 'orders-air-fights',
+        'orders-factory', 'ui-antinuke-range', 'ui-build-menu', 'ui-click-select', 'ui-debug-keys', 'ui-dialogs', 'ui-scroll-groups',
+        'ui-share-chat']
+
+def pass_lists():
+    return [p for p in sorted(glob.glob('/data/reference/displaylists/*.txt.xz')) if os.path.basename(p)[:-7] in PASS]

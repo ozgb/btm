@@ -113,6 +113,7 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     a::event(ev, tick);
     d::event(ev, tick);
     e::event(ev, tick);
+    crate::b::event(ev, tick);
     // the minimap's items on its own targets trap in the gate's host (see IMPLEMENTATION-NOTES): only the load's events
     if g().view == 0 {
         radar::event(ev, tick);
@@ -175,6 +176,7 @@ pub unsafe fn run() {
             i += 1;
         }
         e::camera_step(t);
+        crate::b::fog_tick(t);
         d::step(t);
         let gg = g();
         if gg.draws != gg.draws_reported {

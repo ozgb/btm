@@ -167,6 +167,13 @@ unsafe fn map_cells() -> (i32, i32) {
 /// `MapW`, `MapH`: the camera's world in pixels.
 pub unsafe fn map_size() -> (i32, i32) {
     let (mw, mh) = map_cells();
+    let v = g().view;
+    if v != 0 {
+        let (pw, ph) = (r32(v + V_PLAY_WIDTH) as i32, r32(v + V_PLAY_HEIGHT) as i32);
+        if pw > 0 && ph > 0 {
+            return (pw, ph);
+        }
+    }
     (16 * mw - 32, 16 * mh - 128)
 }
 
@@ -202,6 +209,10 @@ pub unsafe fn clamp(x: i32, y: i32) -> (i32, i32) {
 
 /// The minimap's picture: `(posX, posY, rw, rh)` of 4.E.9, from the map's size.
 pub unsafe fn minimap_rect() -> (i32, i32, i32, i32) {
+    let (px, py, rw, rh, _, _) = crate::radar::geometry();
+    if rw > 0 {
+        return (px, py, rw, rh);
+    }
     let (w, h) = map_size();
     if w <= 0 || h <= 0 {
         return (0, 0, 0, 0);
@@ -226,6 +237,7 @@ fn in_view(x: i32, y: i32) -> bool {
 
 /// `Place(x, y)` (4.E.7): `scroll = Clamp(x, y)`, `target = scroll`.
 pub unsafe fn place(x: i32, y: i32) {
+    crate::b::fog_touch();
     let (x, y) = clamp(x, y);
     SCROLL = [x, y];
     let s = st();
@@ -235,6 +247,7 @@ pub unsafe fn place(x: i32, y: i32) {
 
 /// `Focus(P)` (4.E.7), `P` in 16.16.
 pub unsafe fn focus(px: i32, py: i32, pz: i32) {
+    crate::b::fog_touch();
     let (x, y) = clamp(s16(px >> 16) - HX, s16(pz.wrapping_sub(py >> 1) >> 16) - HY);
     let s = st();
     s.tx = x;
@@ -243,6 +256,7 @@ pub unsafe fn focus(px: i32, py: i32, pz: i32) {
 
 /// `FocusPoint(xw, zw)` (4.E.7).
 pub unsafe fn focus_point(xw: i32, zw: i32) {
+    crate::b::fog_touch();
     let (x, y) = clamp(xw - HX, zw - HY);
     let s = st();
     s.tx = x;
@@ -538,6 +552,9 @@ pub unsafe fn camera_step(tick: i32) {
     }
     // 3. approach
     let (mut x, mut y) = (SCROLL[0], SCROLL[1]);
+    if x != s.tx || y != s.ty {
+        crate::b::fog_touch();
+    }
     if x != s.tx {
         x = approach(x, s.tx);
     }

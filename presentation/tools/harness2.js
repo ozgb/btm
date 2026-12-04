@@ -32,15 +32,10 @@ function i32(a) { return DV.getInt32(a, true); }
 function u32(a) { return DV.getUint32(a, true); }
 function cbytes(p) { let e = p; while (M8[e]) e++; return Buffer.from(M8.subarray(p, e)); }
 function cstr(p) { return cbytes(p).toString('latin1'); }
-function esc(s) { // a name of the display log
+function esc(s) { // a name as the module passes it: already spelled (spec section 2); the host refuses a byte it would have to escape
   if (s === '') return '-';
-  let o = '';
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x21 || c > 0x7e || c === 0x25 || c === 0x2c || c === 0x23) o += '%' + c.toString(16).toUpperCase().padStart(2, '0');
-    else o += s[i];
-  }
-  return o === '-' ? '%2D' : o;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 0x21 || c > 0x7e) throw new Error('name with an unspelled byte: ' + JSON.stringify(s)); }
+  return s === '-' ? '%2D' : s;
 }
 function escPic(s) { // a picture name keeps the comma of its :xo,yo suffix
   const m = /^(.*:)(-?\d+,-?\d+)$/.exec(s);
@@ -409,7 +404,7 @@ function runReplay(file) {
   let text;
   if (file.endsWith('.xz')) text = require('child_process').execFileSync('python3', ['-I', '-c', 'import lzma,sys;sys.stdout.buffer.write(lzma.open(sys.argv[1]).read())', file], { maxBuffer: 1 << 30 }).toString('latin1');
   else text = fs.readFileSync(file, 'latin1');
-  const unesc = (t) => t === '-' ? '' : t.replace(/%([0-9A-Fa-f]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  const unesc = (t) => t === '-' ? '' : t;
   let heap;
   const reset = () => { heap = SCR + 4096; };
   const alloc = (n) => { const a = heap; heap += (n + 7) & ~7; if (heap > SCR + SCRATCH + 8000000) throw new Error('replay heap'); return a; };
@@ -615,6 +610,11 @@ while (bo < bin.length && !ended) {
   } catch (e) {
     for (const k in saved) O[k] = saved[k];
     fail(`frame ${frame} (tick ${tick}) trapped: ${e.message}`, e);
+  }
+  if (flag('--dbg')) { // the debug ring of a build with the `dbg` feature: count at PM+0x8000, 8 words an entry from PM+0x8004
+    const pm = 0x151a0000 + 0x8000, nd = u32(pm);
+    if (inRange) for (let i = 0; i < Math.min(nd, 4000); i++) console.log(`dbg f${frame} t${tick}: ${ints(pm + 4 + 32 * i, 8).join(' ')}`);
+    DV.setUint32(pm, 0, true);
   }
   if (inRange) {
     if (!sawBegin || !sawEnd || inFrame) console.error(`warning: frame ${frame}: FrameBegin/FrameEnd ${sawBegin ? '' : 'missing '}${sawEnd ? '' : 'FrameEnd missing'}`);

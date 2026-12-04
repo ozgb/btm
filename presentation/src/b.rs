@@ -33,6 +33,18 @@ struct B {
     fog_opts: u32,
     lo: [u8; 272],
     hi: [u8; 272],
+    /// The masks are taken anew when this is set (a camera operation, 4.B.6 rules 3 and 4, or a death, rule 5).
+    fog_dirty: u32,
+    /// The `sight`, its length and the `sightOptions` of the last frame that drew the fog; 0 before the first.
+    prev_grid: u32,
+    prev_len: u32,
+    prev_opts: u32,
+    have_prev: u32,
+    /// The viewer's unit numbers in the view of the last frame that drew the fog (a bit set over the ids).
+    ids: [u8; 640],
+    /// The ends (ticks) of the live death's watching points, at most 20.
+    watch: [i32; 20],
+    watch_n: u32,
 }
 
 #[inline(always)]
@@ -259,6 +271,7 @@ pub unsafe fn match_start() {
         let n = (ri32(v + V_GRID_WIDTH).max(0) as usize) * (ri32(v + V_GRID_HEIGHT).max(0) as usize);
         if v != 0 && n > 0 && n <= 1_048_576 {
             s.fog_grid = alloc(n) as u32;
+            s.prev_grid = alloc(n) as u32;
             s.fog_len = n as u32;
             s.fog_viewer = r8(v + V_VIEWER) + 1;
         }
@@ -651,6 +664,102 @@ unsafe fn fog_pic(sprite: bool, name: &[u8], v: i32, mask: u8, x: i32, y: i32, p
     }
 }
 
+/// Whether this frame takes the fog's masks anew (4.B.6, "When the masks are taken"); keeps what the next frame compares with.
+unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> bool {
+    let s = st();
+    let mut anew = s.have_prev == 0 || s.fog_dirty != 0 || s.prev_len as usize != n || s.prev_opts != opts;
+    // the viewer's unit numbers now, against those of the last frame that drew the fog
+    let viewer = r8(v + V_VIEWER);
+    let nu = r32(v + V_UNIT_COUNT) as usize;
+    let mut now = [0u8; 640];
+    let mut fresh = false;
+    for i in 0..nu {
+        let u = v + V_UNITS + i * U_SIZE;
+        if r8(u + U_OWNER) == viewer {
+            let id = r16(u + U_ID) as usize;
+            if id < 5120 {
+                now[id >> 3] |= 1 << (id & 7);
+                if s.ids[id >> 3] & (1 << (id & 7)) == 0 {
+                    fresh = true;
+                }
+            }
+        }
+    }
+    if los && fresh {
+        anew = true;
+    }
+    s.ids = now;
+    if !anew && n > 0 && s.prev_grid != 0 {
+        // the sight grid itself
+        let (a, b) = (src, s.prev_grid as usize);
+        let words = n / 4;
+        let mut i = 0;
+        while i < words {
+            if r32(a + i * 4) != r32(b + i * 4) {
+                anew = true;
+                break;
+            }
+            i += 1;
+        }
+        if !anew {
+            let mut j = words * 4;
+            while j < n {
+                if r8(a + j) != r8(b + j) {
+                    anew = true;
+                    break;
+                }
+                j += 1;
+            }
+        }
+    }
+    if anew {
+        if n > 0 && s.prev_grid != 0 {
+            copy(s.prev_grid as usize, src, n);
+        }
+        s.prev_len = n as u32;
+        s.prev_opts = opts;
+        s.have_prev = 1;
+        s.fog_dirty = 0;
+    }
+    anew
+}
+
+unsafe fn take_masks(src: usize, gx0: i32, gy0: i32, gw: i32, gh: i32, mw: i32, mh: i32, los: bool) {
+    let s = st();
+    s.lo = [0; 272];
+    s.hi = [0; 272];
+    for cj in 0..TH as i32 {
+        let gy = gy0.wrapping_add(cj);
+        if gy < 0 || gy >= gh {
+            continue;
+        }
+        for ci in 0..TW as i32 {
+            let gx = gx0.wrapping_add(ci);
+            if gx < 0 || gx >= gw {
+                continue;
+            }
+            let idx = (gy as usize) * gw as usize + gx as usize;
+            let sv = if idx < 1_048_576 { r8(src + idx) } else { 0 };
+            if los && sv != 2 {
+                or_bit(&mut s.hi, ci, cj, 1);
+                or_bit(&mut s.hi, ci - 1, cj, 2);
+                or_bit(&mut s.hi, ci, cj - 1, 4);
+                or_bit(&mut s.hi, ci - 1, cj - 1, 8);
+            }
+            if sv == 0 {
+                or_bit(&mut s.lo, ci, cj, 1);
+                or_bit(&mut s.lo, ci - 1, cj, 2);
+                or_bit(&mut s.lo, ci, cj - 1, 4);
+                or_bit(&mut s.lo, ci - 1, cj - 1, 8);
+            }
+        }
+    }
+    edges(&mut s.lo, gx0, gy0, mw, mh);
+    if los {
+        edges(&mut s.hi, gx0, gy0, mw, mh);
+    }
+}
+
 /// Stage `B.Fog`.
 pub unsafe fn stage_fog() {
     let v = g().view;
@@ -684,37 +793,8 @@ pub unsafe fn stage_fog() {
         }
     }
     let los = opts & 2 != 0;
-    s.lo = [0; 272];
-    s.hi = [0; 272];
-    for cj in 0..TH as i32 {
-        let gy = gy0.wrapping_add(cj);
-        if gy < 0 || gy >= gh {
-            continue;
-        }
-        for ci in 0..TW as i32 {
-            let gx = gx0.wrapping_add(ci);
-            if gx < 0 || gx >= gw {
-                continue;
-            }
-            let idx = (gy as usize) * gw as usize + gx as usize;
-            let sv = if idx < 1_048_576 { r8(src + idx) } else { 0 };
-            if los && sv != 2 {
-                or_bit(&mut s.hi, ci, cj, 1);
-                or_bit(&mut s.hi, ci - 1, cj, 2);
-                or_bit(&mut s.hi, ci, cj - 1, 4);
-                or_bit(&mut s.hi, ci - 1, cj - 1, 8);
-            }
-            if sv == 0 {
-                or_bit(&mut s.lo, ci, cj, 1);
-                or_bit(&mut s.lo, ci - 1, cj, 2);
-                or_bit(&mut s.lo, ci, cj - 1, 4);
-                or_bit(&mut s.lo, ci - 1, cj - 1, 8);
-            }
-        }
-    }
-    edges(&mut s.lo, gx0, gy0, mw, mh);
-    if los {
-        edges(&mut s.hi, gx0, gy0, mw, mh);
+    if take_anew(v, src, n, opts, los) {
+        take_masks(src, gx0, gy0, gw, gh, mw, mh, los);
     }
     let q = (sx + 16) / 32 + (sy + 16) / 32;
     let parity = (sx.wrapping_add(sy)) & 1;
@@ -782,4 +862,50 @@ pub unsafe fn feature_def_names(idx: u32) -> Option<(&'static [u8], &'static [u8
     }
     let obj = feature_object(idx)?;
     Some((feature_name(idx), obj))
+}
+
+/// A camera operation (`Place`, `Restore`, a centring, a mouse-scroll's frame, `Focus`, `FocusPoint`) or a tick step of the camera
+/// that had a follow position or found `scroll` off its target: the next frame that draws the fog takes the masks anew.
+pub unsafe fn fog_touch() {
+    st().fog_dirty = 1;
+}
+
+/// A tick the frame runs: the end of a death's watching point takes the masks anew (4.B.6, rule 5).
+pub unsafe fn fog_tick(t: i32) {
+    let s = st();
+    let mut i = 0;
+    while i < s.watch_n as usize {
+        if s.watch[i] == t {
+            s.fog_dirty = 1;
+            s.watch_n -= 1;
+            s.watch[i] = s.watch[s.watch_n as usize];
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// A sim event, at tick `t`: the death of a unit of the viewer's takes the masks anew and leaves a watching point (rule 5).
+pub unsafe fn event(ev: usize, t: i32) {
+    use crate::frame::*;
+    if ev_kind(ev) != EV_REMOVE_UNIT_SPEECH {
+        return;
+    }
+    let v = g().view;
+    if v == 0 || r16(v + V_SIGHT_OPTIONS) & 2 == 0 {
+        return;
+    }
+    let unit = ev_arg(ev, 0);
+    let viewer = r8(v + V_VIEWER) as usize;
+    let p = v + V_PLAYERS + viewer.min(9) * P_SIZE;
+    let first = r16(p + P_FIRST_UNIT) as i32;
+    let slots = r32(p + P_UNIT_SLOTS) as i32;
+    if unit >= first && unit < first + slots {
+        let s = st();
+        s.fog_dirty = 1;
+        if (s.watch_n as usize) < 20 {
+            s.watch[s.watch_n as usize] = t + 61;
+            s.watch_n += 1;
+        }
+    }
 }

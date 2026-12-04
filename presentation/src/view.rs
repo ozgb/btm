@@ -1,4 +1,4 @@
-//! The layout of `PlayerView` (interfaces/view.h, version 2.4) as byte offsets from the base of the view region.
+//! The layout of `PlayerView` (interfaces/view.h, version 2.5) as byte offsets from the base of the view region.
 //! Generated from the header's layout; every struct's size and field offsets are constants here.
 #![allow(dead_code)]
 
@@ -59,6 +59,8 @@ pub const V_UNITS_MORE: usize = 8542676;
 pub const V_ORDER_FLAGS: usize = 8742716;
 pub const V_CELLS: usize = 9004860;
 pub const V_CHAT_NAMES: usize = 17393468;
+pub const V_PLAY_WIDTH: usize = 17393788;
+pub const V_PLAY_HEIGHT: usize = 17393792;
 
 pub const P_SIZE: usize = 104;
 pub const P_ACTIVE: usize = 0;

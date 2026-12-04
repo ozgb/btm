@@ -1,3 +1,4 @@
+import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
 """learn_sizes.py -- learn picture sizes and font metrics from the stored display lists.
 
 Writes tools/fake/picsizes.json  {escaped picture name: [w, h, xoff, yoff]}
@@ -23,7 +24,7 @@ def unesc(s):
 
 
 def lists():
-    return sorted(glob.glob('/data/reference/displaylists/*.txt.xz'))
+    return __import__('lists').pass_lists()
 
 
 def learn_pictures():

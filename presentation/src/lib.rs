@@ -55,7 +55,7 @@ macro_rules! import_group {
     };
 }
 
-import_group!(display, "display", {
+import_group!(dispraw, "display", {
     FrameBegin(a, b, c);
     FrameEnd();
     Palette(a);
@@ -97,6 +97,76 @@ import_group!(display, "display", {
     Debris(a, b, c, d, e, f, g, h);
     Shard(a, b, c, d, e, f, g, h, i);
 });
+
+
+/// The display calls as the rest of the module makes them: a name or a text goes to the host spelled (spec section 2:
+/// a byte below 0x21 or above 0x7e, and `%`, as `%` and two upper-case hexadecimal digits), whatever its source.
+pub mod display {
+    use crate::dispraw as r;
+    pub use crate::dispraw::{
+        Circle, CircleDashed, Clear, Clip, Cursor as CursorRaw, Dither, Fade, Fill, FrameBegin, FrameEnd, Gray, Line, Outline,
+        OutlineLit, Palette, Pixel, Polygon,
+    };
+    /// The spelled copy of the NUL-ended string at `p` (the string itself when it needs none).
+    pub unsafe fn sp(p: i32) -> i32 {
+        crate::mem::spell(p)
+    }
+    /// Spells the names of a model item in place: its type, its model and the names of its pieces.
+    unsafe fn spell_item(it: i32) {
+        let w = it as usize as *mut i32;
+        *w = sp(*w);
+        *w.add(1) = sp(*w.add(1));
+        let n = *w.add(20) as usize;
+        let pcs = *w.add(21) as usize;
+        for k in 0..n {
+            let p = pcs + k * 60;
+            let mut plain = true;
+            let mut i = 0;
+            while i < 32 && *((p + i) as *const u8) != 0 {
+                let c = *((p + i) as *const u8);
+                if c < 0x21 || c > 0x7e || c == b'%' {
+                    plain = false;
+                }
+                i += 1;
+            }
+            if !plain {
+                let t = crate::mem::spell(p as i32) as usize;
+                let mut i = 0;
+                while i < 31 && *((t + i) as *const u8) != 0 {
+                    *((p + i) as *mut u8) = *((t + i) as *const u8);
+                    i += 1;
+                }
+                *((p + i) as *mut u8) = 0;
+            }
+        }
+    }
+    pub unsafe fn Model(a: i32) { spell_item(a); r::Model(a) }
+    pub unsafe fn Cargo(a: i32) { spell_item(a); r::Cargo(a) }
+    pub unsafe fn TargetCreate(a: i32, b: i32, c: i32) { r::TargetCreate(sp(a), b, c) }
+    pub unsafe fn TargetFree(a: i32) { r::TargetFree(sp(a)) }
+    pub unsafe fn Target(a: i32) { r::Target(sp(a)) }
+    pub unsafe fn Picture(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Picture(sp(a), b, c, d, e, f, g) }
+    pub unsafe fn Cursor(a: i32, b: i32, c: i32) { r::Cursor(if a == 0 { 0 } else { sp(a) }, b, c) }
+    pub unsafe fn Sprite(a: i32, b: i32, c: i32) { r::Sprite(sp(a), b, c) }
+    pub unsafe fn SpriteOpaque(a: i32, b: i32, c: i32) { r::SpriteOpaque(sp(a), b, c) }
+    pub unsafe fn SpriteBlend(a: i32, b: i32, c: i32) { r::SpriteBlend(sp(a), b, c) }
+    pub unsafe fn SpriteGray(a: i32, b: i32, c: i32) { r::SpriteGray(sp(a), b, c) }
+    pub unsafe fn SpriteShadow(a: i32, b: i32, c: i32) { r::SpriteShadow(sp(a), b, c) }
+    pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { r::SpriteLit(sp(a), b, c, d) }
+    pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
+    pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
+    pub unsafe fn Quad(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
+    pub unsafe fn Blit(a: i32, b: i32, c: i32) { r::Blit(sp(a), b, c) }
+    pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Copy(sp(a), b, c, d, e, f, g) }
+    pub unsafe fn Text(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Text(sp(a), b, c, d, e, f, sp(g)) }
+    pub unsafe fn Pixels(a: i32, b: i32, c: i32) { r::Pixels(a, b, sp(c)) }
+    pub unsafe fn Terrain(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Terrain(sp(a), b, c, d, e, f, g) }
+    pub unsafe fn Projectile(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) { r::Projectile(sp(a), b, c, d, e, f, g, h) }
+    pub unsafe fn Debris(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) { r::Debris(sp(a), b, c, d, e, f, g, h) }
+    pub unsafe fn Shard(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32) {
+        r::Shard(if a == 0 { 0 } else { sp(a) }, b, c, d, e, f, g, h, i)
+    }
+}
 
 import_group!(sound, "sound", {
     Play(a, b, c, d, e, f);
@@ -144,7 +214,7 @@ static mut KEEP: u32 = 0;
 static TABLE: [unsafe extern "C" fn(); 1] = [keep_all];
 
 unsafe extern "C" fn keep_all() {
-    display::keep();
+    dispraw::keep();
     sound::keep();
     interface::keep();
     commands::keep();

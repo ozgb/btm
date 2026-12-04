@@ -1,3 +1,4 @@
+import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
 """learn_game.py -- what the 14 stored display lists and their recordings say of the game's data (The Pass).
 
 Writes tools/fake/learned.json:
@@ -37,7 +38,7 @@ def main():
     gafs = collections.defaultdict(lambda: collections.defaultdict(int))
     models = collections.defaultdict(set)
     sea = 0
-    for path in sorted(glob.glob('/data/reference/displaylists/*.txt.xz')):
+    for path in __import__('lists').pass_lists():
         scen = os.path.basename(path)[:-7]
         data = pr.load(Path(f'/data/reference/presentation/{scen}/presentation.bin.xz'))
         head = pr.header(data)

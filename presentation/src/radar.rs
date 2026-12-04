@@ -60,7 +60,7 @@ pub unsafe fn geometry() -> (i32, i32, i32, i32, i32, i32) {
     if s.ready == 0 {
         return (0, 0, 0, 0, 0, 0);
     }
-    (s.pos_x, s.pos_y, s.rw, s.rh, s.map_w, s.map_h)
+    (s.pos_x, s.pos_y, s.rw, s.rh, crate::e::map_size().0, crate::e::map_size().1)
 }
 
 /// The number of hot spots of the last units event.
@@ -121,8 +121,7 @@ unsafe fn setup(kind: u32, data: usize, size: usize) -> bool {
     if rw < 1 || rh < 1 {
         return false;
     }
-    s.map_w = map_w;
-    s.map_h = map_h;
+    crate::e::set_map_cells(mw, mh);
     s.rw = rw;
     s.rh = rh;
     s.pos_x = px;
@@ -343,7 +342,7 @@ unsafe fn units_event(data: usize, size: usize, load: bool, tick: i32) {
     pn = pn.min((size - 8 - n * 48) / 12);
     let units = data + 8;
     let projs = units + n * 48;
-    let (rw, rh, mw, mh) = (s.rw, s.rh, s.map_w, s.map_h);
+    let (rw, rh, mw, mh) = (s.rw, s.rh, crate::e::map_size().0, crate::e::map_size().1);
     // the hot spots
     s.hot_n = n.min(HOT_MAX) as i32;
     for i in 0..s.hot_n as usize {
@@ -390,7 +389,7 @@ unsafe fn units_event(data: usize, size: usize, load: bool, tick: i32) {
 /// 4.E.12: the range rings of a selected unit record `u`.
 unsafe fn rings(u: usize, bx: i32, by: i32, bl: i32) {
     let s = st();
-    let (rw, mw) = (s.rw, s.map_w);
+    let (rw, mw) = (s.rw, crate::e::map_size().0);
     let flags = r8(u + 13);
     if flags & 2 != 0 {
         for k in 0..4 {
@@ -420,7 +419,7 @@ unsafe fn rings(u: usize, bx: i32, by: i32, bl: i32) {
 /// projectiles over it.
 unsafe fn units_surface(units: usize, n: usize, projs: usize, pn: usize) {
     let s = st();
-    let (rw, rh, mw, mh) = (s.rw, s.rh, s.map_w, s.map_h);
+    let (rw, rh, mw, mh) = (s.rw, s.rh, crate::e::map_size().0, crate::e::map_size().1);
     let fin = s.base + O_FIN;
     copy(fin, s.base + O_MAP, (rw * rh) as usize);
     for i in 0..n {
@@ -547,10 +546,10 @@ pub unsafe fn panel_items() {
         return;
     }
     display::Blit(cs(N_FIN), s.pos_x, s.pos_y);
-    let r0 = s.rw * crate::e::scroll_x() / s.map_w + s.pos_x;
-    let r1 = s.rh * crate::e::scroll_y() / s.map_h + s.pos_y;
-    let r2 = s.rw * (32 * 16) / s.map_w + r0 - 1;
-    let r3 = s.rh * (26 * 16) / s.map_h + r1 - 1;
+    let r0 = s.rw * crate::e::scroll_x() / crate::e::map_size().0 + s.pos_x;
+    let r1 = s.rh * crate::e::scroll_y() / crate::e::map_size().1 + s.pos_y;
+    let r2 = s.rw * (32 * 16) / crate::e::map_size().0 + r0 - 1;
+    let r3 = s.rh * (26 * 16) / crate::e::map_size().1 + r1 - 1;
     display::Outline(r0, r1, r2, r3, UI[14] as i32);
 }
 

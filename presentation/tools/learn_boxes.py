@@ -1,3 +1,4 @@
+import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
 """learn_boxes.py -- the selection boxes of the 14 stored lists, turned back into the root piece's extent of each unit type.
 
 4.A.5: the four lines of a selection box (colour 233) come right before the `model` item of the unit; the corners are
@@ -56,7 +57,7 @@ def score(box, obs):
 
 def main():
     obs = collections.defaultdict(list)
-    for path in sorted(glob.glob('/data/reference/displaylists/*.txt.xz')):
+    for path in __import__('lists').pass_lists():
         sx = sy = 0
         pend = []
         fr = 0
