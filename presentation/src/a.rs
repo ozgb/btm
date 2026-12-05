@@ -68,6 +68,12 @@ pub struct A {
     pub chat_open: u8,
     pub chat_n: u8,
     pub chat: [u8; 128],
+    // the game speed (4.A.8): the speed held, whether the first view has given it, whether the panel shows the held speed in this
+    // and the stopped frames after it, and the speed whose line a speed key adds after the frame's expiry (0 for none)
+    pub speed_held: i32,
+    pub speed_first: u8,
+    pub speed_use_held: u8,
+    pub speed_line: i32,
 }
 
 #[inline(always)]
@@ -100,6 +106,9 @@ pub unsafe fn match_start() {
     s.pend_n = 0;
     s.chat_open = 0;
     s.chat_n = 0;
+    s.speed_first = 0;
+    s.speed_use_held = 0;
+    s.speed_line = 0;
     s.seen = alloc(65536 * 8 + 65536 + 8) as u32;
     s.prev_steps = 0;
     s.prev_view = 0;
@@ -343,7 +352,20 @@ pub unsafe fn key(is_char: bool, code: u32, ctrl: bool) -> bool {
             }
             return true;
         }
+        if code == 0x7b && !ctrl {
+            a_msg::clear_log();
+            return true;
+        }
+        if code == 0x72 && !ctrl {
+            a_msg::message_key();
+            return true;
+        }
         return false;
+    }
+    if matches!(code as u8, b'!' | b'#' | b'*' | b'`') {
+        // the view option "damage bars" (and the group digits) is turned over, in debug mode too
+        s.dmg_bars ^= 1;
+        return true;
     }
     if s.debug != 0 {
         let c = code as u8;
@@ -359,7 +381,49 @@ pub unsafe fn key(is_char: bool, code: u32, ctrl: bool) -> bool {
             return true;
         }
     }
+    let c = code as u8;
+    if matches!(c, b'-' | b'_' | b'+' | b'=') {
+        speed_key(c == b'+' || c == b'=');
+        return true;
+    }
     false
+}
+
+/// The speed keys (4.A.8): one up or one down from the speed held, a `Speed` call and a speed line after the frame's expiry.
+unsafe fn speed_key(up: bool) {
+    let s = st();
+    let held = s.speed_held;
+    if (up && held >= 20) || (!up && held <= 1) {
+        return;
+    }
+    let new = if up { held + 1 } else { held - 1 };
+    crate::interface::Speed(new);
+    s.speed_held = new;
+    s.speed_use_held = 1;
+    s.speed_line = new;
+}
+
+/// The start of a frame that has a view (4.A.8, "The speed held"): the first view gives the speed held, a later frame of ticks
+/// whose view holds another speed than the one held takes it and adds its line.
+pub unsafe fn speed_frame_start() {
+    let s = st();
+    let gg = g();
+    if gg.view == 0 {
+        return;
+    }
+    let sp = r16(gg.view + V_GAME_SPEED) as i32;
+    if s.speed_first == 0 {
+        s.speed_first = 1;
+        s.speed_held = sp;
+        return;
+    }
+    if gg.steps > 0 {
+        s.speed_use_held = 0;
+        if sp != s.speed_held {
+            s.speed_held = sp;
+            a_msg::speed_line(sp, gg.tick - gg.steps + 1);
+        }
+    }
 }
 
 /// The keys and mouse of the frame's input that are this chapter's: the pause key and the chat line.
@@ -420,6 +484,11 @@ unsafe fn panel_load() {
     }
     pre_reader(b"ARMCOM1.GUI", 128, 352, 0, -128);
     s.panel_up = 1;
+}
+
+/// True while the chat dialog's text line is open.
+pub unsafe fn chat_is_open() -> bool {
+    st().chat_open != 0
 }
 
 /// True while the options panel or one of its dialogs is open: the game takes no mouse input then.
@@ -517,9 +586,6 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                 s.chat_open = 1;
                 s.chat_n = 0;
                 pre_reader(b"TALK.GUI", 512, 33, -128, -447);
-            } else if a == 96 {
-                // the key that turns the damage bars (and the group digits) on and off (`view-overlays`, listed in frame 17)
-                s.dmg_bars ^= 1;
             }
         }
         _ => {}
@@ -565,6 +631,12 @@ unsafe fn console_line(line: &[u8]) {
         s.show_ranges ^= 1;
     } else if eq_ci(word, b"clock") {
         s.clock ^= 1;
+    } else if eq_ci(word, b"noshake") {
+        e::set_shake(e::shake_off());
+    } else if eq_ci(word, b"selboxes") {
+        s.sel_boxes ^= 1;
+    } else if eq_ci(word, b"screenchat") {
+        s.screenchat ^= 1;
     } else if eq_ci(word, b"fshadow") {
         b::set_feature_shadows(!b::feature_shadows());
     } else if eq_ci(word, b"light") {
@@ -599,6 +671,11 @@ pub unsafe fn expire_messages() {
     let gg = g();
     if gg.steps > 0 {
         a_msg::expire(gg.tick);
+    }
+    let s = st();
+    if s.speed_line != 0 {
+        a_msg::speed_line(s.speed_line, gg.tick);
+        s.speed_line = 0;
     }
 }
 

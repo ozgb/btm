@@ -17,6 +17,8 @@ pub struct Msg {
     pub kind: u32,
     pub unit: i32,
     pub player: i32,
+    /// the message mark of the key F3 (4.E.6): stays with the slot
+    pub mark: u32,
 }
 
 /// An added message (4.A.7): `key` is the kind bits, `last` the player slot of the logo (10 for none).
@@ -33,10 +35,62 @@ pub unsafe fn add(text: &[u8], key: u32, unit: i32, last: i32, time: i32) {
     m.text = [0; 64];
     m.text[..n].copy_from_slice(&text[..n]);
     m.time = time;
-    m.kind = (m.kind & 0xf0) | (key & 0xf);
+    m.kind = key;
     m.unit = unit;
     m.player = last;
     s.tail = (s.tail + 1) % MSG_SLOTS as i32;
+}
+
+/// The key F12 (4.E.6): the log is emptied, the marks stay.
+pub unsafe fn clear_log() {
+    let s = st();
+    s.head = 0;
+    s.tail = 0;
+}
+
+/// The message key F3 (4.E.6, "The message key"): the first entry from the oldest that names a unit whose slot has no mark and
+/// whose unit the frame's view has a row of is marked and centred on; when none is taken the marks are cleared and the log is
+/// gone through once more.
+pub unsafe fn message_key() {
+    for pass in 0..2 {
+        let s = st();
+        let mut i = s.head;
+        while i != s.tail {
+            let m = &mut s.msgs[i as usize];
+            if m.unit != 0 && m.mark == 0 {
+                let u = crate::a_orders::find_unit(m.unit as u32);
+                if u != 0 {
+                    m.mark = 1;
+                    crate::e::focus_point(crate::math::whole(ri32(u + U_X)), crate::math::whole(ri32(u + U_Z)));
+                    return;
+                }
+            }
+            i = (i + 1) % MSG_SLOTS as i32;
+        }
+        if pass == 0 {
+            for m in s.msgs.iter_mut() {
+                m.mark = 0;
+            }
+        }
+    }
+}
+
+/// The speed line of a speed `sp` (4.A.8): `Game Speed Normal`, or `Game Speed`, two spaces, the sign and the difference.
+pub unsafe fn speed_line(sp: i32, time: i32) {
+    let mut t = Sb::new();
+    if sp == 10 {
+        t.s(b"Game Speed Normal");
+    } else {
+        t.s(b"Game Speed  ");
+        if sp > 10 {
+            t.c(b'+');
+        } else {
+            t.c(b' ');
+        }
+        t.i(sp - 10);
+    }
+    t.c(10);
+    add(t.bytes(), 2, 0, 10, time);
 }
 
 /// The expiry of one frame that has ticks (after its ticks).
@@ -52,11 +106,15 @@ pub unsafe fn expire(tick: i32) {
 
 /// `GlyphText`: the text in the font `anims/hattfont12.gaf`, entry `Haettenschweiler (120)`, from (x, y).
 pub unsafe fn glyph_text(x0: i32, y: i32, text: &[u8]) {
-    glyph_text_in(b"hattfont12", x0, y, text)
+    glyph_text_lim(b"hattfont12", x0, y, text, true)
 }
 
 /// The glyph text in another font file of `anims/` (`hattfont11` for the status panel).
 pub unsafe fn glyph_text_in(font: &[u8], x0: i32, y: i32, text: &[u8]) {
+    glyph_text_lim(font, x0, y, text, false)
+}
+
+pub unsafe fn glyph_text_lim(font: &[u8], x0: i32, y: i32, text: &[u8], limit: bool) {
     let mut fp = Sb::new();
     fp.s(b"anims\\").s(font).s(b".gaf");
     let gaf = match Gaf::open(fp.bytes()) {
@@ -77,6 +135,10 @@ pub unsafe fn glyph_text_in(font: &[u8], x0: i32, y: i32, text: &[u8]) {
             Some(f) => f,
             None => continue,
         };
+        // a glyph that would end past x = 500 is not drawn (`view-bars-builds` frame 253: the period of a 52 character line)
+        if limit && x + f.0 > 500 {
+            break;
+        }
         if c != 32 {
             let mut nb = Sb::new();
             nb.s(b"anims/").s(font).s(b".gaf:").s(e.name()).c(b':').i(c as i32).c(b':').i(f.2).c(b',').i(f.3 - hi);
@@ -200,6 +262,14 @@ pub unsafe fn clock_digits(t: &mut Sb, tick: i32) {
     }
 }
 
+/// `%+d`.
+unsafe fn signed(t: &mut Sb, v: i32) {
+    if v >= 0 {
+        t.c(b'+');
+    }
+    t.i(v);
+}
+
 /// Stage 20: the status panel (4.A.8): the slide steps once in every battle frame; while it is not 0 the panel is drawn.
 pub unsafe fn draw_status_panel() {
     let s = st();
@@ -227,5 +297,22 @@ pub unsafe fn draw_status_panel() {
     let mut t = Sb::new();
     t.s(b"Total Units : ").i(n).s(b"  (Max ").i(m).c(b')');
     glyph_text_in(b"hattfont11", 318, y, t.bytes());
-    glyph_text_in(b"hattfont11", 508, y, b"Game Speed Normal");
+    let (gs, es) = if s.speed_use_held != 0 {
+        (s.speed_held, s.speed_held)
+    } else {
+        (r16(v + V_GAME_SPEED) as i32, r16(v + V_EFF_SPEED) as i32)
+    };
+    let mut t = Sb::new();
+    t.s(b"Game Speed ");
+    if es == 10 {
+        t.s(b"Normal");
+    } else {
+        signed(&mut t, es - 10);
+    }
+    if gs != es {
+        t.s(b" (");
+        signed(&mut t, gs - 10);
+        t.c(b')');
+    }
+    glyph_text_in(b"hattfont11", 508, y, t.bytes());
 }

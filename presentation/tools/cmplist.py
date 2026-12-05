@@ -26,6 +26,9 @@ def opener(p):
     return lzma.open(p, 'rt', encoding='latin-1') if p.endswith('.xz') else open(p, encoding='latin-1')
 
 
+NOPIECES = bool(os.environ.get('NOPIECES'))
+
+
 def read_list(path):
     """{frame: {'head': [n,tick,steps], 'items': [token lists], 'cursor': line}}"""
     frames = {}
@@ -41,6 +44,12 @@ def read_list(path):
         elif p[0] == 'cursor':
             cur['cursor'] = l
         else:
+            if NOPIECES and p[0] in ('model', 'cargo'):
+                # leave out the pieces (scripts are not in the fake game): cut from the first `name,flags,...` token
+                for i in range(6, len(p)):
+                    if p[i].count(',') >= 5 and p[i].split(',')[1].isdigit():
+                        p = p[:i]
+                        break
             cur['items'].append(p)
     return frames
 

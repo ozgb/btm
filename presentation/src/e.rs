@@ -319,6 +319,10 @@ pub unsafe fn dragging() -> bool {
     s.drag != 0 || s.ms != 0
 }
 
+pub unsafe fn shake_off() -> bool {
+    st().shake_off != 0
+}
+
 pub unsafe fn set_shake(on: bool) {
     st().shake_off = !on as i32;
 }
@@ -734,6 +738,10 @@ unsafe fn take_in(kind: u32, a: i32, b: i32) {
     match kind {
         1 | 2 => take_key_input(kind == 1, a),
         3 => {
+            // an open text line takes the keys (4.E.6, "The chat dialog")
+            if crate::a::chat_is_open() {
+                return;
+            }
             let ctrl = s.held & H_CTRL != 0;
             push_key(a, true, ctrl);
         }

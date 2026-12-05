@@ -189,6 +189,7 @@ import_group!(interface, "interface", {
     Pause(a);
     Console(a);
     StartMatch(a) -> i32;
+    Speed(a);
 });
 
 import_group!(commands, "commands", {

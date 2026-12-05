@@ -48,7 +48,7 @@ unsafe fn sy_of(wy: i32, wz: i32) -> i32 {
 }
 
 /// The units' row of a unit id in the view (binary search), or 0.
-unsafe fn find_unit(id: u32) -> usize {
+pub unsafe fn find_unit(id: u32) -> usize {
     let v = view();
     let n = r32(v + V_UNIT_COUNT) as usize;
     let (mut lo, mut hi) = (0usize, n);
@@ -278,23 +278,22 @@ pub unsafe fn draw_bars() {
         let x = whole(ri32(u + U_X)) - e::scroll_x() + 128;
         let y = whole(ri32(u + U_Z)) - e::scroll_y() - (whole(ri32(u + U_Y)) >> 1) + 32;
         let health = ri16(u + U_HEALTH);
-        if health <= 0 {
-            continue;
+        if health > 0 {
+            let max = match defs::unit(r16(u + U_UNIT_DEF_INDEX)) {
+                Some(d) => d.int(b"maxdamage"),
+                None => 0,
+            };
+            display::Fill(x - 17, y + 8, x + 18, y + 13, UI[0] as i32);
+            let width = if max != 0 { health * 32 / max } else { 0 };
+            let col = if health > (max / 3) * 2 {
+                UI[10]
+            } else if health > max / 3 {
+                UI[14]
+            } else {
+                UI[12]
+            };
+            display::Fill(x - 16, y + 9, x - 16 + width + 1, y + 12, col as i32);
         }
-        let max = match defs::unit(r16(u + U_UNIT_DEF_INDEX)) {
-            Some(d) => d.int(b"maxdamage"),
-            None => 0,
-        };
-        display::Fill(x - 17, y + 8, x + 18, y + 13, UI[0] as i32);
-        let width = if max != 0 { health * 32 / max } else { 0 };
-        let col = if health > (max / 3) * 2 {
-            UI[10]
-        } else if health > max / 3 {
-            UI[14]
-        } else {
-            UI[12]
-        };
-        display::Fill(x - 16, y + 9, x - 16 + width + 1, y + 12, col as i32);
         let mut grp = crate::group_of(r16(u + U_ID));
         if grp == 0 {
             grp = r8(u + U_GROUP);
@@ -302,7 +301,7 @@ pub unsafe fn draw_bars() {
         if grp != 0 {
             let mut t = Sb::new();
             t.c(b'0' + grp as u8);
-            display::Text(cs(b"console"), UI[15] as i32, 254, 254, x, y + 14, t.ptr());
+            display::Text(side_font(), UI[15] as i32, 254, 254, x, y + 14, t.ptr());
         }
     }
 }

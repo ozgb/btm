@@ -5,7 +5,7 @@ in any stored log) are the game's own English names, as far as remembered, and a
 """
 
 NAMES = {'armcom': 'Commander', 'corcom': 'Commander', 'armsolar': 'Solar Collector', 'armllt': 'L.L.T.',
-         'armpw': 'Peewee', 'corak': 'A.K.', 'armlab': 'Kbot Lab', 'corfmd': 'Fortification Missile Defense'}
+         'armck': 'Construction KBot', 'armca': 'Construction Aircraft', 'armbull': 'Bulldog', 'armflash': 'Flash', 'armpw': 'Peewee', 'corak': 'A.K.', 'armlab': 'Kbot Lab', 'corfmd': 'Fortification Missile Defense'}
 
 
 def finish(ctx):

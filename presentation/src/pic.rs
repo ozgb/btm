@@ -66,7 +66,6 @@ pub unsafe fn match_start() {
     let (w, h) = if gg.width > 0 && gg.height > 0 { (gg.width, gg.height) } else { (640, 480) };
     w32(P_M, memory_size(w, h));
     w32(P_ARR, alloc(CAP * 12) as u32);
-    w32(P_SHADOWS_OFF, 0);
     w32(P_TEX, alloc(TEX_SLOTS * 8) as u32);
     reset();
 }

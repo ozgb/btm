@@ -167,6 +167,7 @@ pub unsafe fn run() {
     // frame input of the camera (the mouse), before the first tick step
     e::frame_start();
     a::inputs();
+    a::speed_frame_start();
     if view != 0 {
         c::apply_poses();
     }

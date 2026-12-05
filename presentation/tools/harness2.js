@@ -316,6 +316,7 @@ const iface = {
   Select: (c, p) => put(O.ui, `${curTick} select ${unitList(c, p)}`),
   Group: (n, c, p) => put(O.ui, `${curTick} group ${n} ${unitList(c, p)}`),
   Groupsel: (n, c, p) => put(O.ui, `${curTick} groupsel ${n} ${unitList(c, p)}`),
+  Speed: (n) => put(O.ui, `${curTick} speed ${n}`),
   Pause: (p) => put(O.cmd, `${curTick} pause ${p}`),
   Console: (p) => put(O.cmd, `${curTick} console ${cstr(p)}`),
   StartMatch: (p) => { put(O.cmd, `${curTick} startmatch ${p}`); return 1; },

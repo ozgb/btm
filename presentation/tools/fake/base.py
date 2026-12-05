@@ -22,8 +22,9 @@ SPEECH = ["select", "underattack", "activate", "deactivate", "ok", "arrived", "c
 N_DEFS = 400
 # footprint (cells) and model height (pixels) of the types the stored lists name; made up (4.C.3 needs both)
 GUESS = {'armcom': ((2, 2), 24), 'corcom': ((2, 2), 24), 'armpw': ((1, 1), 16), 'corak': ((1, 1), 16), 'armlab': ((6, 6), 40),
-         'armllt': ((2, 2), 28), 'armsolar': ((4, 4), 24), 'corfmd': ((4, 4), 40)}
-BUILDERS = {'armcom', 'corcom', 'armlab'}
+         'armllt': ((2, 2), 28), 'armsolar': ((5, 5), 24), 'corfmd': ((4, 4), 40)}
+MAXDAMAGE = {'armsolar': 326, 'armcom': 3000, 'armck': 700, 'armca': 280, 'armbull': 2100, 'armpw': 250, 'armflash': 625}
+BUILDERS = {'armcom', 'corcom', 'armlab', 'armck', 'armca'}
 FEATURE_NAMES = ['RockMetal3', 'Tree1', 'Tree2', 'Tree3', 'Tree4', 'Tree6', 'Tree5']  # the map's own, in the file's order (4.B.2)
 
 
@@ -64,6 +65,8 @@ def units(ctx):
     for name, t in L['types'].items():
         fp, h = GUESS.get(name, ((2, 2), 24))
         fbi = {'Builder': 1} if name in BUILDERS else {}
+        if name in MAXDAMAGE:
+            fbi['MaxDamage'] = MAXDAMAGE[name]
         ctx.unit(t['def'], name.upper(), objectname=t['model'], pieces=t['pieces'], cobn=t['cob'], footprint=fp, height=h * 65536, fbi=fbi)
     ctx.model3do('missile', ['missile', 'missile flare'])
     for m, pcs in L['models'].items():

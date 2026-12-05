@@ -263,7 +263,11 @@ unsafe fn map_version() -> u32 {
 /// The first view of a match: builds the feature table (4.B.2).
 pub unsafe fn match_start() {
     let s = st();
+    // the options are the player's settings: a match start does not turn them back (4.B.4, 4.B.6)
+    let (keep_dither, keep_shadows) = (s.dither, s.shadows_off);
     zero(R_B, core::mem::size_of::<B>());
+    s.dither = keep_dither;
+    s.shadows_off = keep_shadows;
     s.table = alloc(CAP * core::mem::size_of::<Feat>()) as u32;
     s.hash = alloc(HS * 4) as u32;
     {
