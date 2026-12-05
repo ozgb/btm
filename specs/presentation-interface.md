@@ -147,12 +147,12 @@ None. The module records no sim event; the kinds it reads are listed above, with
 
 ### Kit gaps
 
-Four facts this part depends on are not in the kit (the first three and the sixth below), two statements of the kit are
-not exact (the fourth and fifth), and the stored data of one rule is to be recorded again (the seventh). The first:
-whether a unit that is not the viewer's is in the air (its mode, 2 in the air), which the order cursor's rules test on
-the unit under the cursor (section 4.7, Qi7). `ViewUnit.flags` gives such a unit's bits 0x200 and 0x10000000 only. Until
-the kit gives it, the module takes every unit that is not the viewer's as not in the air. "(Gap)" marks the rules it
-decides.
+Five facts this part depends on are not in the kit (the first three, the sixth and the eighth below), two statements of
+the kit are not exact (the fourth and fifth), and the stored data of one rule is to be recorded again (the seventh). The
+first: whether a unit that is not the viewer's is in the air (its mode, 2 in the air), which the order cursor's rules
+test on the unit under the cursor (section 4.7, Qi7). `ViewUnit.flags` gives such a unit's bits 0x200 and 0x10000000
+only. Until the kit gives it, the module takes every unit that is not the viewer's as not in the air. "(Gap)" marks the
+rules it decides.
 
 A second: the options panel's `FLIPSURFACE` (section 4.8.3) is a picture copied from a rectangle of a layer's
 target, and the display interface of this kit has no call that makes a picture from a target (`Picture` takes its
@@ -215,6 +215,13 @@ shows it in frames 23, 43, 63, 73 and 93 (the lines of ticks 20, 40, 60, 70 and 
 `console` line leaves the hover feature as it was, with the stored data recorded again (Gap:
 ozgb/byte-tactics-moddable#1614).
 
+An eighth: whether the debug keys are allowed (section 4.7, code 236). The reference allows them after the setup key
+`debug_keys 1` (`docs/scenario-format.md`) or the console cheat code (`docs/commands.md`, section 3, "The cheat
+code"), and the kit tells the module of neither (ozgb/byte-tactics-moddable#1624). Until it does, the module takes the
+debug keys as allowed, as the battle spec does (its A-U5). Every stored scenario that presses F11 allows them
+(`display-debug-overlay` and `view-overlays` by the cheat code, `ui-debug-keys` by `debug_keys 1`), and none presses
+`~`, `\` or Ctrl+F10.
+
 **The stored scenarios these gaps hold back.** A module that follows this spec cannot be `equal` in the `interface`
 scope (and the display digest) of these until the issue named lands; the first differing frame is in brackets:
 
@@ -232,7 +239,7 @@ scope (and the display digest) of these until the issue named lands; the first d
 - #1604 (the second): `ui-dialogs` [33], `view-shadow-again` [28].
 - #1603: `view-shadow-again` [42], in a comparison of the lists only.
 
-The fourth and fifth gaps change no stored result, and the first, third and sixth decide no item of this part's
+The fourth, fifth and eighth gaps change no stored result, and the first, third and sixth decide no item of this part's
 scopes in a stored scenario (the sixth moves the battle spec's items, which that spec lists).
 
 ### What else the interface scope needs
@@ -356,7 +363,9 @@ call in such a frame, and the host writes those bytes in its frame line: every f
 4. **The pending keys** (those step 6 of the frame before made, those this frame's `input t.f` events made before step 1,
    and any left over: "Pending keys" above), one code per frame, oldest first (section 4.7, "The game keys"), against
    this frame's view and the hover unit as the frame before left it. Their `Group` and `Groupsel` calls are stamped t,
-   their `Send` events t + 1 and their sounds t. Codes left over stay pending. The items of this step come after the
+   their `Send` events t + 1 and their sounds t. Codes left over stay pending. While the options flag (section 4.8) is
+   on, this step handles no code and drops none: the top layer's update takes them instead, at most one each update,
+   besides the codes the rules before it remove (section 4.8.2, "Keys while the options flag is on"). The items of this step come after the
    minimap composition of step 1 and before the draw of step 5: `ui-dialogs` frame 29 (F2 down at tick 20) holds the
    composition (`blit RADAR%20FINAL`, `radlogo`, `radlogohigh`, two `circle`s), then the opening of `ARMOPT.GUI`
    (section 4.8.2: `fade ARMCOM1.GUI 0 0 128 352 -24`, `blit ARMOPT.GUI 0 0 128 352 screen 0 -128`,
@@ -1106,7 +1115,8 @@ A bevel border of a rectangle with colours L and D draws eight `line` items: (le
 #### 4.3.13 The update
 
 Once in each frame that has a layer, in this order. In battle it is the first thing of step 6 of section 4.1 ("The order
-of one frame"), in every frame with a view, events or none, before the battle view handles its mouse event; for the
+of one frame"), after only the F2, Ctrl+F9 and `~` rules of section 4.8.2, in every frame with a view, events or none,
+before the battle view handles its mouse event; for the
 events of an `input t.f` line it is the first thing of their handling before step 1. In a menu loop, once per pass.
 
 1. The **menu clock** advances to the frame's menu time (33 milliseconds a frame, scaled to the tick rate); the
@@ -2352,7 +2362,8 @@ On a right press:
 #### Key codes
 
 A key event carries the key's Windows virtual-key number (`interfaces/presentation.h`; the UI log's `input key` lines
-show it): Shift 16, Ctrl 17, Alt 18, Space 32, Enter 13, Esc 27, Pause 19, Page Up 33, Page Down 34, End 35, Home 36,
+print it in decimal, whatever hex or key name the scenario wrote: `ui-dialogs`' `key down 0x13` and `key down f2` are
+`10 input key down 19` and `20 input key down 113`): Shift 16, Ctrl 17, Alt 18, Space 32, Enter 13, Esc 27, Pause 19, Page Up 33, Page Down 34, End 35, Home 36,
 the arrows 37 left, 38 up, 39 right and 40 down, Insert 45, Delete 46, the digits `0` to `9` 48 to 57, the letters `A`
 to `Z` 65 to 90, F1 to F12 112 to 123, and the punctuation keys 186 to 192 and 219 to 222. The module turns key presses
 (`PRESENTATION_INPUT_KEY_DOWN`) and character events (`PRESENTATION_INPUT_CHAR`) into key codes; a key release makes
@@ -2381,28 +2392,49 @@ none.
   neither (for example `ui-keys`, `ui-share-chat`, `ui-debug-keys`, `view-speed`, `display-chat-dither`), never both for one key.
 - The pending keys hold at most 29 codes; a code made while 29 wait is dropped.
 
+**The codes in one table.** These are the codes that section 4.1 and "The game keys" use, from the rules above. A number in
+the second column is a key press's virtual-key number, `char c` a character event of code c in decimal (as the UI log's
+`input char` lines print it), and "Ctrl+" or "Alt+" a key that must be held.
+
+| Code | Made by |
+| --- | --- |
+| 9, 13, 27 | `char 9` (Tab), `char 13` (Enter), `char 27` (Esc) only |
+| `1` to `9` (49 to 57) | `char 49` to `char 57`, or Alt+49 to Alt+57 with Ctrl not held |
+| `h`, `n`, `t` (104, 110, 116) | the character, or Alt+72, Alt+78, Alt+84 with Ctrl not held |
+| `T`, `!`, `#`, `*`, `~`, `_`, `+` | the character only |
+| `,` `-` `.` `=` `` ` `` `\` | the character, or 188, 189, 190, 187, 192, 220 with Ctrl or Alt held |
+| 170 to 195 | Ctrl+65 to Ctrl+90 (`A` to `Z`), key + 105: 172 Ctrl+C, 173 Ctrl+D, 188 Ctrl+S |
+| 196 to 205 | Ctrl+48 to Ctrl+57 (`0` to `9`), key + 148 |
+| 206 to 217 | Ctrl+112 to Ctrl+123 (F1 to F12): 210 to 213 Ctrl+F5 to Ctrl+F8, 215 Ctrl+F10 |
+| 226 to 237 | 112 to 123 (F1 to F12) with Ctrl not held: 226 F1, 227 F2, 228 F3, 229 F4, 230 to 233 F5 to F8, 236 F11, 237 F12 |
+| 238 to 243 | 45 Insert, 46 Delete, 36 Home, 35 End, 33 Page Up, 34 Page Down |
+| 244 to 247 | 37 left, 38 up, 39 right, 40 down |
+| 248 | 19 (Pause) |
+
 #### The game keys
 
-Each pending code does the following; "Shift" is Shift held when the code is handled. A code that a gadget took in
+Each pending code does the following, in step 4 of section 4.1, which handles no code while the options flag is on
+(section 4.8.2, "Keys while the options flag is on"); "Shift" is Shift held when the code is handled. Which key or character makes each
+code is the table at the end of "Key codes" above. A code that a gadget took in
 step 6 of section 4.1 (a quick key or a hot key, section 4.3.11, such as the order keys of section 4.4.3) is not
 pending and does nothing here.
 
 | Code | Effect |
 | --- | --- |
-| 27 | When the options menu is open, it closes (section 4.3). Else when the order mode is not 1, back to default. Else clear the selection. |
+| 27 | When the order mode is not 1, back to default. Else clear the selection, then close layers from the top until the top layer is the main layout (section 4.3.4, "Popping to the main layout"), whether or not a dialog is open, and the focus unit becomes none (Unrecorded). With the options menu open this row is not reached: its layer takes Escape (section 4.8.2, "Keys while the options flag is on"). |
 | 197 to 205 | **Make group** n = code − 196, then `Play` `CREATESQUAD`. |
 | `1` to `9` | With Alt held when the code is handled (as Shift: Alt's held state as the events of the frame that handles the code leave it, not at the key press), **recall group** n, then `Play` `SELECTSQUAD`; without, the build menu page n − 1 (section 4.4). The option that swaps the two is off in every stored scenario. |
 | 210 to 213 | `Play` `SELECTSQUAD`; camera slot code − 210 takes the scroll (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | 230 to 233 | `Play` `SELECTSQUAD`; restore camera slot code − 230 (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | `!` `#` `*` `` ` `` `~` | Toggle the health bars and group digits (the battle spec). |
 | `,` `.` | The build menu's page back, forward (section 4.4). |
-| 248 | `Pause` with the other state (the frontend spec). |
+| 248 | The pause request flips and `Pause` is called with its new value (section 4.8.1, "Pause"); nothing else. |
 | 226 | With Shift: no output. Without Shift, the **unit info dialog** opens: the layer `UNITINFOx.GUI` (section 4.3.3). With a hovered button (section 4.5, "The bottom panel") it is for the unit type the button's name names, and nothing opens when the name is not a unit type; with no hovered button it is for the hover unit's type when the hover unit is in `units`, and nothing opens with no hover unit. Its contents are not stated here (Unrecorded: no stored scenario presses F1). |
 | 9 | Game type 3: the tab menu opens or closes (section 4.8.5); while it cannot open, Tab does nothing. Other game types: as 227. |
-| 227 | With Shift: no output (as 226). Without, the options menu, once. |
+| 227 | With Shift: no output (as 226). Without, the options menu opens (section 4.8.2, "Opening"). While the options flag is on, F2 does not reach this step: section 4.8.2 takes it before any layer. |
 | 228 | Centre on the next message's unit (section 4.7, "The messages"). |
 | 229, 237 | 229 (F4) toggles the **score option**: while it is on the score panel is wanted (section 4.5) and a score flash is taken; 237 empties the message list. |
-| 236 | When debug keys are allowed (`debug_keys 1`), toggle **debug mode**; turning it off also turns debug info off and sets the debug overlay number to 0. While debug mode is on, the quick keys and hot keys of section 4.3.11 are off. |
+| 236 | When debug keys are allowed (`debug_keys 1`, or the console cheat code of `docs/commands.md`, section 3, as in `display-debug-overlay`; the module is told of neither and takes them as allowed: Gap, section 2, "Kit gaps"), toggle **debug mode**; turning it off also turns debug info off and sets the debug overlay number to 0. While debug mode is on, the quick keys and hot keys of section 4.3.11 are off. |
 | 215, `\` | With debug keys allowed: film capture, the debug console (Unrecorded, no effect on the logs). |
 | 170 | Add every own selectable unit to the selection; back to default. |
 | 171, 174 to 187, 189 to 194 | **Select a category** `CTRL_` plus the letter (code − 105), adding with Shift. |
@@ -2547,7 +2579,8 @@ Words used here:
   "Pause").
 - The **options flag** is a flag of the module: the F2 opening of the options menu, the tab menu's `OPTIONS` and each
   opening of `PREFS.GUI` (the options panel and every page opening, `UNDO` and `RESTORE` included) turn it on; the
-  options menu's close, F2 again, Escape in the battle and a page's close turn it off.
+  options menu's close (Escape included, section 4.8.2), F2 again and a page's close turn it off. While it is on, a
+  dialog is open (section 4.4.2, "Back to the main layout" and "The refresh").
 - `gameType` is `PlayerView.gameType` (`docs/sim-events.md`, Terms: 1 campaign, 2 skirmish, 3 multiplayer).
 - The **main layout** is the side panel's layer `<prefix>MAIN2.GUI` (section 4.4); "back to the main layout" closes
   layers from the top until the top layer is the main layout.
@@ -2560,7 +2593,17 @@ Words used here:
 
 #### 4.8.1 Pause
 
-In the frame that handles the key code of the Pause key, the pause request flips (`ui-dialogs`: the key at tick 10
+Only this part handles code 248 (the Pause key, section 4.7, "Key codes"). The frontend spec cites this section for
+pause and does not restate it (its 4.F.0 "What this chapter covers, and who specifies the rest"). In the frame that
+handles code 248, whatever the game type or the order mode, the pause request flips and the module
+calls `Pause` with its new value: 1 when it turns on, 0 when it turns off. While the options flag is on no frame
+handles the code: the open layer takes it and it does nothing (section 4.8.2, "Keys while the options flag is on";
+Unrecorded). Whether ticks stop is the driver's
+(`docs/commands.md`, section 8). The code plays no sound, sends no command and writes no UI
+record: for the presses in `ui-dialogs` (ticks 10 to 12) and `view-pause-pieces` (ticks 165 to 167) the UI logs hold
+only the `input` lines and, in `view-pause-pieces`, the ticks' `view` records (section 4.1, step 1), and the sound and
+command logs hold nothing. The request flips with each press (`ui-dialogs`:
+the key at tick 10
 turns it on, the frames of tick 11 from frame 14 show the game paused; the second press, at `11.5` (a frame between ticks 11 and 12, `docs/ui-log.md`), turns it off in step 4 of frame 19, whose record holds it (section 4.1, "Pending keys"), so frame 19 has no title and tick
 12 follows frame 19). While the request is on, each frame draws `sprite screen 328 228 445 257
 anims/igtitles.gaf:igpaused:0 384 240`: frame 0 of `igpaused` of `anims/igtitles.gaf` with its origin at
@@ -2579,9 +2622,19 @@ not open it (it marks the unit under the cursor for the side panel: section 4.4)
 `Briefing`, then the redraw with `Settings` and the selection box on the bottom button (`Resume`); `steps` 1 for that
 frame, then 0 until the menu closes (frames 30 to 52).
 
-F2 again while the options flag is on, whether or not Shift is held (Ctrl+F2 is another key code), in the frame that
-handles it and before any layer sees the key: back to the main layout, the options flag turns off, and in `gameType`
-1 and 2 the pause request turns off (Unrecorded).
+F2 again while the options flag is on, whether or not Shift is held (Ctrl+F2 is another key code), is taken right
+before the top layer's update (section 4.3.13), and so before any layer sees the key, in a frame where its code is the
+oldest pending code at that point: the frame whose events make it when no older code waits, else the first later frame
+where the codes ahead of it are gone ("Keys while the options flag is on" below says which frames take them, and when
+an F2 is lost instead). The code is removed and
+nothing closes: back to the main layout fails, since a dialog is open, and sets panel refresh pending (section 4.4.2).
+Then the options flag turns off and in `gameType` 1 and 2 the pause request turns off. The options menu stays the top
+layer for that frame's update, which takes a code as "Keys while the options flag is on" below says. It closes at the first refresh
+after that (section 4.4.2, "The refresh": for an F2 taken in step 6, the next frame's, after its step 4; for one taken
+in the handling of an `input t.f` line, before step 1, that frame's own). That refresh
+closes the layers back to the main layout and so runs the menu's closing below. While another dialog is open the
+refresh, and so the close, waits. A refresh that ends at its step 1 (a focus unit that is no longer live) closes
+nothing, and leaves the menu open with the options flag off, as QD1 does (Unrecorded).
 
 **Its buttons** (each a selection of the layer; "stays" means the selection does not close the layer):
 
@@ -2594,13 +2647,43 @@ handles it and before any layer sees the key: back to the main layout, the optio
 | `MISSION` | `OPTIONS` | `gameType` 1: `BRIEFING.GUI`; otherwise the game settings dialog (Unrecorded) |
 | any other | none | stays |
 
-**Closing** (by auto-close, by F2 or by Escape): key commands turn off; the options panel's light bar stops and its
+**Closing** (by auto-close, Escape included, or after F2 by the refresh): key commands turn off; the options panel's light bar stops and its
 two targets are freed (section 4.8.3); in `gameType` 1 and 2 the pause request turns off; the options flag turns off.
 `ui-dialogs`: the `Resume` release closes the menu and the next frame (53) is tick 22 with `steps` 1, with
 `blit screen 0 128 128 480 SAVE%20UNDER#2 0 128` and the uncovered `ARMCOM1.GUI` blitted after its redraw.
 
-**Escape** in the battle (when the top layer's keyboard mode is off) with the options flag on: the flag turns off and,
-unless the top layer is the main layout, the top layer closes (Unrecorded).
+**Keys while the options flag is on.** Keys make codes and the codes become pending as at any time (section 4.7, "Key
+codes", at most 29), but step 4 of section 4.1 handles none, so no game key acts. Pending codes reach the top layer's
+update (section 4.3.13) instead, which takes the oldest one each frame. The options menu, the options panel, its pages
+and the exit menu all have keyboard mode on, so their update removes that code. The code acts only as that layer's
+key, as a keyboard command (section 4.3.10) or a quick key (section 4.3.11). A code the layer doesn't take is lost; it
+is not kept for the game keys. So:
+
+- Escape selects the layer's Escape gadget. On `ARMOPT.GUI` that is `OK` (its file's `escdefault`): Escape plays
+  `OPTIONS` and closes the menu as `Resume` does. On `PREFS.GUI` it is `PREV`.
+- Tab moves the layer's selection.
+- Pause (248) and every key that isn't a layer command or quick key do nothing.
+
+F2 is the exception: the rule above takes it first. A code waits only while an older one is ahead of it.
+
+**Ctrl+F9.** At the same point as the F2 rule, right before the top layer's update and whatever the flag, a code 214
+(Ctrl+F9) that is then the oldest pending code is removed. The module makes no call for it: no item, no sound, no
+command, no record. 3.1c writes the screen to a picture file here; no call of this interface writes a file, and the
+module writes none (Unrecorded: no stored scenario presses Ctrl+F9). While debug keys are allowed (section 4.7, code
+236), a code `~` (126) that is then the oldest pending code is removed at the same point, whatever the flag, with no
+call and no health-bar toggle (3.1c switches between full screen and a window; Unrecorded: no stored scenario presses
+`~`). These rules look at one code, the oldest at that point, so in a frame where 214 or `~` is removed the F2 rule
+does not run: that frame's update sees the code behind it as any other key. An F2 there is lost when the layer's keyboard mode is on, as any code the layer doesn't take, and the
+options menu stays open. A code the update leaves waits for step 4 of the next frame, or, with the flag on, for the
+next frame's rules and update.
+
+With the flag on and the top layer's keyboard mode off, the update leaves the code pending (section 4.3.13, step 3).
+Then only the F2, Ctrl+F9 and `~` rules, or a quick key or hot key of that layer that matches it (section 4.3.11),
+takes the oldest code; any other code stays at the head, and the codes behind it wait.
+
+When the flag turns off, step 4 of the next frame handles the oldest code still pending, one per frame as at any
+time. (Unrecorded: `ui-dialogs` and `view-shadow-again` make no code while the flag is on; their only key event then is
+F2's release, which makes none.)
 
 #### 4.8.3 The options panel and its pages
 
@@ -3030,8 +3113,11 @@ command would differ for some input. The module may compute each one in any way 
   battle spec's 4.A.7 "The message log"): code 228 skips its unit until a search finds no unvisited entry and clears
   every visited mark (section 4.7, "The messages").
 
-- **QD1** Closing the speed page with `PREV` or `CANCEL` leaves the options menu open with the options flag off, so
-  F2 then opens a second options menu over it (Unrecorded).
+- **QD1** Closing the speed page with `PREV` or `CANCEL` leaves the options menu open with the options flag off
+  (Unrecorded). F2 then does not close it. Step 4 of section 4.1 and the menu's update (section 4.3.13, step 3) both
+  take pending codes again, one each a frame, step 4 first. An F2 the update takes is removed, since no gadget of the
+  menu takes it, and nothing happens. An F2 that step 4 takes (for example one made in the same frame right behind
+  another code, which the update removes) is code 227: without Shift it opens a second options menu over the first.
 - **QD2** The share dialog lists only players of type 2 and 3, but its `OK` accepts a player of type 1 too.
 
 ## 7. Examples
