@@ -693,9 +693,26 @@ pub unsafe fn build_all() {
                 d().uo_bits |= 2;
                 if let Some(name) = t.get(gh, b"useonlyunits") {
                     d().uo_bits |= 4;
+                    // the file is `camps/useonly/<name>.tdf`; a value that already names a directory or the extension is cut to its base name
+                    let mut base = trim(name);
+                    while let Some(i) = base.iter().position(|&c| c == b'\\' || c == b'/') {
+                        base = &base[i + 1..];
+                    }
+                    if base.len() > 4 && eq_ci(&base[base.len() - 4..], b".tdf") {
+                        base = &base[..base.len() - 4];
+                    }
                     let mut b = Sb::new();
-                    b.s(b"camps\\useonly\\").s(trim(name)).s(b".tdf");
+                    b.s(b"camps\\useonly\\").s(base).s(b".tdf");
                     use_only = load_perm(b.bytes());
+                    if use_only.is_none() {
+                        // the value as the file spells it, then with the extension added
+                        use_only = load_perm(trim(name));
+                    }
+                    if use_only.is_none() {
+                        let mut b2 = Sb::new();
+                        b2.s(trim(name)).s(b".tdf");
+                        use_only = load_perm(b2.bytes());
+                    }
                     if use_only.is_some() {
                         d().uo_bits |= 8;
                     }
