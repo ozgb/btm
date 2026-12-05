@@ -180,18 +180,16 @@ pub mod display {
         #[cfg(feature = "probe7")]
         {
             match crate::mem::g().view_seed {
-                // the palette set before the text
-                3054 | 7005 => {
-                    if let Some(p) = crate::fs::cached(b"palettes\\palette.pal") {
-                        if p.len() >= 1024 {
-                            r::Palette(p.as_ptr() as i32);
-                        }
-                    }
+                // the text lower in the view
+                3054 => {
+                    return r::Text(sp(a), b, c, d, e, f + 40, sp(g));
                 }
-                // the target made current again before the text
+                // the other font
                 2319 => {
-                    r::Target(sp(crate::mem::cs(b"screen")));
-                    r::Clip(128, 32, 640, 448);
+                    return r::Text(sp(crate::mem::cs(b"console")), b, c, d, e, f, sp(g));
+                }
+                7005 => {
+                    return r::Text(sp(crate::mem::cs(b"comix")), b, c, d, e, f, sp(g));
                 }
                 _ => {}
             }
