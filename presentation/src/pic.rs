@@ -655,7 +655,7 @@ pub unsafe fn shadow_len(p: &Posed) -> u32 {
     draw_faces(p, par, 3, false, sm, ws, hs, &|px, py, pz| (px + (py >> 2) + xo_s, pz - (py >> 2) + yo_s));
     // the kept picture, at twice the size and shrunk: from the colours when the palette's tables are there, else a pixel is not the key
     // where any of its four big pixels was written
-    let exact = kept_nonkey(p, par, wk, hk, xo_k, yo_k, build);
+    let exact = if (wk as i64) * (hk as i64) <= 300_000 { kept_nonkey(p, par, wk, hk, xo_k, yo_k, build) } else { None };
     let (bw, bh) = (2 * wk, 2 * hk);
     let bm = if exact.is_none() { tmp_alloc((bw * bh) as usize) } else { 0 };
     if exact.is_none() {
