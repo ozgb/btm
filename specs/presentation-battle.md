@@ -4089,8 +4089,10 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `interfaces-v168` with `reference-traces-v85`, two tags on one commit, and the interface is
-`interfaces/presentation.h` version 1.9 with `interfaces/view.h` version 2.6 (`docs/view.md`). `interfaces-v166`, the tag on the
+The kit is `interfaces-v169` with `reference-traces-v85`, and the interface is `interfaces/presentation.h` version 1.9 with
+`interfaces/view.h` version 2.6 (`docs/view.md`). `interfaces-v168`, the tag on the commit of that traces tag, has the same
+presentation calls, records, manifest entry and recordings; the gate's verdict of the later kit also lists every differing
+scenario's first difference (`docs/presentation-gate.md`, "Submitting a module"). `interfaces-v166`, the tag on the
 commit of `reference-traces-v84`, and `interfaces-v167` pair with that traces tag: presentation 1.8, without the draw bit
 `DISPLAY_MODEL_DRAW_NEW_SHADOW` (the letter `r`, 4.C.4), and without `view-shadow-again`.
 
