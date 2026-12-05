@@ -770,9 +770,9 @@ impl Renderer {
         let ps = pose(&m, &it);
         let structure = it.has('s');
         let build = it.build.to_bits() != 0;
-        let noz = !it.has('z') && !build;
-        // `cache` `-` on this path: no kept picture, so no shadow and every visible piece is drawn live
-        let nokept = noz && it.cache == b'-' && !structure;
+        // `cache` `-` with neither `s` nor `z`: no picture, so no shadow, and every visible piece of the item is drawn live
+        let nokept = it.cache == b'-' && !structure && !it.has('z');
+        let noz = (!it.has('z') && !build) || nokept;
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
         if !nokept && (it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key)) {
             let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
@@ -782,7 +782,10 @@ impl Renderer {
             );
         }
         let wy = whole(it.w[1]);
-        let sea = self.sea_level;
+        let sea = match self.cur_map.clone() {
+            Some(mn) => self.map(&mn).map(|mp| mp.sea).unwrap_or(0),
+            None => 0,
+        };
         let tab = self.tab.clone();
         let (blend, tint) = (&tab.blend, &tab.tint);
         self.with_target(tname, |this, mut t| {
@@ -809,7 +812,7 @@ impl Renderer {
                 blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             } else if structure && !(noz && it.has('h')) {
                 if it.has('u') || wy >= sea {
-                    if this.kept[&key].shadow.is_none() {
+                    if it.has('r') || this.kept[&key].shadow.is_none() {
                         let sh = {
                             let k = &this.kept[&key];
                             Self::make_shadow(&m, &ps, k)
@@ -844,6 +847,9 @@ impl Renderer {
         let mut cgs: Vec<Cg> = Vec::new();
         for c in cargos {
             if c.len() < 6 {
+                continue;
+            }
+            if nokept {
                 continue;
             }
             if let Some(ci) = parse_mitem(&c[6..]) {
@@ -1078,13 +1084,23 @@ impl Renderer {
                 })
                 .collect();
             let faces: [[usize; 4]; 6] = [[1, 2, 3, 4], [3, 2, 7, 6], [1, 4, 5, 8], [2, 1, 8, 7], [4, 3, 6, 5], [5, 6, 7, 8]];
-            let flat = pspec.strip_prefix('#').map(|s| pnum(s) as u8);
+            let flat = pspec.strip_prefix('#').or_else(|| pspec.strip_prefix("%23")).map(|s| pnum(s) as u8);
             let tex = if flat.is_none() { this.picture(pspec) } else { None };
+            #[cfg(feature = "testhooks")]
+            let flat = if flat.is_none() && tex.is_none() && this.fake.is_some() {
+                Some(std::env::var("RASTER_MARK").ok().and_then(|s| s.parse().ok()).unwrap_or(254u8))
+            } else {
+                flat
+            };
             if flat.is_none() && tex.is_none() {
                 return;
             }
             for fc in faces.iter() {
                 let pts: Vec<(i32, i32)> = fc.iter().map(|&i| point(verts[i - 1])).collect();
+                #[cfg(feature = "testhooks")]
+                if std::env::var_os("RASTER_SHARDDBG").is_some() {
+                    eprintln!("shard {} face {:?} pts {:?}", pspec, fc, pts);
+                }
                 draw_screen_face(&mut t, clip, &pts, flat, tex.as_deref());
             }
             return;
@@ -1143,11 +1159,13 @@ impl Renderer {
 
 fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
     // Pixels off the plane are not in the frame: cut the area to it only to bound the work.
+    let rows = clip.b.wrapping_sub(clip.t);
+    let full = clip;
     let clip = &Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(t.w), b: clip.b.min(t.h) };
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();
-            fill_spans(&ev, clip, |x, y, _| t.set(x, y, c));
+            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, c));
         }
         (None, Some(p)) => {
             let ev: Vec<EV> = pts
@@ -1163,7 +1181,7 @@ fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Optio
                     EV { x, y, a: [0, 0, u, v] }
                 })
                 .collect();
-            fill_spans(&ev, clip, |x, y, a| {
+            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, a| {
                 let i = tex_index(p.w, a[2], a[3]);
                 if i >= 0 {
                     if let Some(&b) = p.pix.get(i as usize) {
@@ -1193,16 +1211,18 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
             imax = i;
         }
     }
-    if ymax <= ymin || ymax - ymin > 100000 {
+    if ymax <= ymin {
         return;
     }
-    let n = (ymax - ymin) as usize;
+    // the rows are bounded: a polygon taller than this is not a thing the frame can show
+    let n = (ymax.checked_sub(ymin).unwrap_or(1 << 20) as usize).min(1 << 20);
     let mut left: Vec<Option<(i32, i32)>> = vec![None; n];
     let mut right: Vec<Option<(i32, i32)>> = vec![None; n];
     for side in 0..2 {
         let rows = if side == 0 { &mut left } else { &mut right };
         let step: isize = if side == 0 { -1 } else { 1 };
         let mut i = imin;
+        let mut cnt = 0usize;
         while i != imax {
             let j = ((i as isize + step).rem_euclid(v.len() as isize)) as usize;
             let (p, q) = (&v[i], &v[j]);
@@ -1210,14 +1230,18 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
                 let dy = q.y.wrapping_sub(p.y);
                 let dx = (q.x.wrapping_sub(p.x).wrapping_shl(16)).wrapping_div(dy);
                 let dz = (q.a[0].wrapping_shl(16).wrapping_sub(p.a[0].wrapping_shl(16))).wrapping_div(dy);
-                for r in p.y..q.y {
-                    let k = r - p.y;
+                for k in 0..q.y.wrapping_sub(p.y) {
+                    if cnt >= n {
+                        break;
+                    }
                     let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
                     let z = p.a[0].wrapping_shl(16).wrapping_add(k.wrapping_mul(dz));
-                    if r >= ymin && r < ymax {
-                        rows[(r - ymin) as usize] = Some((x, z));
-                    }
+                    rows[cnt] = Some((x, z));
+                    cnt += 1;
                 }
+            }
+            if cnt >= n {
+                break;
             }
             i = j;
         }
