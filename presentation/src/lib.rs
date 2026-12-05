@@ -180,20 +180,18 @@ pub mod display {
         #[cfg(feature = "probe7")]
         {
             match crate::mem::g().view_seed {
-                // the clip set again just before the text
-                3054 => {
-                    r::Clip(128, 32, 640, 448);
+                // the palette set before the text
+                3054 | 7005 => {
+                    if let Some(p) = crate::fs::cached(b"palettes\\palette.pal") {
+                        if p.len() >= 1024 {
+                            r::Palette(p.as_ptr() as i32);
+                        }
+                    }
                 }
-                // the font and the text in the data section instead of the ring
+                // the target made current again before the text
                 2319 => {
-                    static F: [u8; 8] = *b"comix\0\0\0";
-                    let t = sp(g);
-                    return r::Text(F.as_ptr() as i32, b, c, d, e, f, t);
-                }
-                7005 => {
-                    static F: [u8; 8] = *b"console\0";
-                    static T: [u8; 2] = *b"1\0";
-                    return r::Text(F.as_ptr() as i32, b, c, d, e, f, T.as_ptr() as i32);
+                    r::Target(sp(crate::mem::cs(b"screen")));
+                    r::Clip(128, 32, 640, 448);
                 }
                 _ => {}
             }
