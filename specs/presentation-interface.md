@@ -611,8 +611,16 @@ layer is the side's main layout (`<prefix>MAIN2.GUI`) or the stack is empty; sec
 #### 4.3.5 The targets and the draws
 
 Each layer has a target with its name and the panel's size, blitted to `screen` at the panel's position, and,
-unless it has the no-save-under mode, a target `SAVE UNDER` of the same size. Names that collide follow
-`docs/display-log.md` ("Names": `SAVE%20UNDER#2` while an older one lives).
+unless it has the no-save-under mode, a target `SAVE UNDER` of the same size. A target's name in the display list is the name above, unless a target made earlier and not yet
+freed has that name: then it is `<name>#<n>`, with the least n from 2 that no target not yet freed has
+(`docs/display-log.md`, "Names"). Targets are made by a full draw (steps 3 and 4 below: the layer's target, then its
+save-under) and freed by closing a layer (section 4.3.4: the save-under, then the layer's target) or by a layer losing
+its targets (section 4.8.3, "The speed page"), so the suffixes follow from that order alone. `ui-dialogs`: the
+commander's page's save-under (frame 11) is `SAVE%20UNDER`; `ARMOPT.GUI`'s, opened over it (frame 29),
+`SAVE%20UNDER#2`; `PREFS.GUI`'s (frame 33) `SAVE%20UNDER#3`; `PREFS.GUI` opened again while the first lives (frame 36)
+is `PREFS.GUI#2`, with `SAVE%20UNDER#4`; in frame 108 the exit menu closes, freeing its `SAVE%20UNDER#3`, and the
+question's save-under, made next, is `SAVE%20UNDER#3` again. `ui-click-select`, frames 26 and 37: the closed page's
+`SAVE%20UNDER` is freed before the next page's is made, which is `SAVE%20UNDER` again.
 
 **A full draw** (on opening):
 
@@ -889,8 +897,9 @@ redrawn in full at every update (QW7). `ui-dialogs`, frames 29 to 52 (`outline_l
 
 A button starts with the `quickkey` of its file (section 4.3.1; 0, no key, when the key is absent). A button's **quick
 key** and a label's **hot key** are then chosen at layout and whenever the owning section sets the gadget's text (the
-count texts of section 4.4.5 are written without a choice): a stage button gets none; a button with `attribs`
-0x10000, or whose text is empty, keeps the key it has (so a picture button keeps its file's key); a label without a `link`, or
+count texts of section 4.4.5 are written without a choice): a button with `attribs`
+0x10000 keeps the key it has; otherwise a stage button gets none, and a button whose text is empty keeps the key it
+has (so a picture button keeps its file's key); a label without a `link`, or
 with an empty text, has none; otherwise the gadget's own key is cleared and it takes the first character of the text, spaces
 skipped, that no button's quick key and no label's hot key of the layer equals, compared case-insensitively, or none
 when every character is taken. Every gadget of the layer counts in that comparison, the file keys of the gadgets not
@@ -1393,35 +1402,44 @@ mode is not 1 makes it 1 and releases the order buttons, with
 no sound. **Releasing the order buttons** sets status 0, and draws, every pressed button of the group of the gadget found
 by `STOP` (section 4.3.7).
 
-`ui-build-place`: `ARMSOLAR` (definition 112, footprint 5 by 5) selected by frame 25's release (tick 22; `ADDBUILD`,
-stamped 22, is in frame 26's sound column); button-
-down with Shift at tick 32 (`OKTOBUILD`, `33 ORDERS_GROUP_BUILD ... queue 1 ... pos 648 1 296 ... params 112`) and at
-tick 35 (`pos 584 1 344`); Shift up at tick 37 ends mode 14, so `ARMWIN` (definition 135, footprint 4 by 4) is selected
-again at tick 52, and the button-down at tick 61 gives `OKTOBUILD` and `62 ... queue 0 ... pos 640 1 384 ... params 135`.
-`notoktobuild` and the right-button cancel (Unrecorded). `ui-build-place` has no stored display list: only its
-`scopes.txt` digests and counts, its sounds and its commands. Its interface counts follow the rules above: 20 in frame 4,
-the first frame with a view (also the empty bottom panel's tile and the side layer's `blit`); 18 in frames 5 to 13 (the
-top bar's 14 items and the minimap's four); 28 in frame 14, where the move to 384 240 makes the commander
-the hover unit, so the minimap adds its `radlogohigh` and the bottom panel draws it (nine items, as below); 19 in frame
-15 (the `radlogohigh`); 58 in frame 16, where the release of tick 12 selects the commander, the minimap adds its two
-range rings, and the refresh opens `ARMCOM1.GUI` (section 4.4.2, step 3): its full draw (the two `blit`s of section
-4.3.5, steps 3 and 4, and 17 `sprite`s, `ARMPAN` and 16 buttons), the opener's redraw (17 more) and the layer's `blit`
-to `screen`; 39 in frame 17, the changed flag's redraw (section 4.3.13, step 5: opening the page wrote the count texts,
-section 4.4.5), 17 `sprite`s and the `blit`; 21 in frames 18 to 42. In frame 24 (24) the move to 32 187 hovers `ARMSOLAR`
-and the bottom panel shows the button (its tile and two texts); in frames 25 and 26 (23 each) the button-down and the
-release draw the button and blit the layer, and selecting a structure sets no changed flag (section 4.4.4), so frame 27
-has no redraw. Its interface count is 30 in frames 35 and 36 against 21
+`ui-build-place`. As in section 4.1, an event is named by the frame whose input record holds it ("frame N's record");
+the mouse events below are handled in step 6 of that frame, after its draw, so the items their handling draws are in
+the list of frame N + 1. `ARMSOLAR` (definition 112, footprint 5 by 5) is
+selected by the release of frame 25's record (tick 22; `ADDBUILD`, stamped 22, is in frame 26's sound column). The
+button-down with Shift of frame 35's record (tick 32) gives `OKTOBUILD` and `33 ORDERS_GROUP_BUILD ... queue 1 ... pos
+648 1 296 ... params 112`, and that of frame 38's record (tick 35) `OKTOBUILD` and `pos 584 1 344`. The Shift up of
+frame 40's record (tick 37) ends mode 14, so `ARMWIN` (definition 135, footprint 4 by 4) is selected again by the
+release of frame 55's record (tick 52), and the button-down of frame 64's record (tick 61) gives `OKTOBUILD` and `62 ...
+queue 0 ... pos 640 1 384 ... params 135`. `notoktobuild` and the right-button cancel (Unrecorded).
+
+`ui-build-place` has no stored display list, so no item of it is compared: the scenario is judged only by its
+`scopes.txt` counts and digests, its display digest (`reference/display`), its UI log, its sounds and its commands
+(`docs/presentation-gate.md`, "The four scopes"). Its interface counts follow the rules above: 20 in frame 4, the first
+frame with a view (also the empty bottom panel's tile and the side layer's `blit`); 18 in frames 5 to 13 (the top bar's
+14 items and the minimap's four); 28 in frame 14, where the move to 384 240 of frame 13's record (tick 10) makes the
+commander the hover unit, so the minimap adds its `radlogohigh` and the bottom panel draws it (nine items, as below); 19
+in frame 15 (the `radlogohigh`); 58 in frame 16, where the release of frame 15's record (tick 12) selects the commander,
+the minimap adds its two range rings, and the refresh opens `ARMCOM1.GUI` (section 4.4.2, step 3): its full draw (the
+two `blit`s of section 4.3.5, steps 3 and 4, and 17 `sprite`s, `ARMPAN` and 16 buttons), the opener's redraw (17 more)
+and the layer's `blit` to `screen`; 39 in frame 17, the changed flag's redraw (section 4.3.13, step 5: opening the page
+wrote the count texts, section 4.4.5), 17 `sprite`s and the `blit`; 21 in frames 18 to 42 but frames 24 to 26, 35 and
+36. In frame 24 (24) the move to 32 187 of frame 23's record (tick 20) hovers `ARMSOLAR`, and the bottom panel shows the
+button (its tile and two texts). In frames 25 and 26 (23 each) the button is drawn and the layer blitted, for the
+button-down of frame 24's record (tick 21) and the release of frame 25's record (tick 22); selecting a structure sets
+no changed flag (section 4.4.4), so frame 27 has no redraw. Its interface count is 30 in frames 35 and 36 against 21
 around them: the bottom panel (section 4.5) drawn twice for the hover unit, the commander, which order mode 14 leaves
-stale. In frame 35 because the hovered button became none (the move to 464 300 of frame 34), in frame 36 because its
-first order's name went from `Standby` (kind 41) to `Nanolathing` (kind 25) with the order stamped 33; nine items each
-(the tile, the title, one bar `fill`, the logo, four resource texts, the order name). The queued second site (tick 35)
-leaves the first order, so nothing more is drawn. In frame 42 the hover ends: the `radlogohigh` goes and the bottom
-panel is drawn as its bare tile, so frames 43 to 51 have 20 (the top bar's 14 and the minimap's six). From frame 52 the shown stores have reached the full 1000 and 1000
+stale. In frame 35 because the hovered button became none (the move to 464 300 of frame 34's record, tick 31), in frame
+36 because its first order's name went from `Standby` (kind 41) to `Nanolathing` (kind 25) with the order of frame 35's
+button-down, stamped 33; nine items each (the tile, the title, one bar `fill`, the logo, four resource texts, the order
+name). The queued second site (frame 38's record, tick 35) leaves the first order, so nothing more is drawn. In frame 42
+the hover ends: the `radlogohigh` goes and the bottom panel is drawn as its bare tile, so frames 43 to 51 have 20 (the
+top bar's 14 and the minimap's six). From frame 52 the shown stores have reached the full 1000 and 1000
 and the top bar is not drawn (section 4.5, step 6): from frame 52 to frame 140 the count is the minimap's six (the
 `blit` from `RADAR MAPPED`, the commander's `radlogo` and its two rings, the screen copy and the view outline) but in
 these frames. In frame 54 (9) the move to 96 187 of tick 50 (frame 53's record) hovers `ARMWIN` and the bottom panel
-shows the button (its tile, `Wind Generator  M:52 E:509` and `Produces Energy`); in frames 55 and 56 (8 each) the
-button-down and the release draw `ARMWIN` and blit the layer, and frame 57 has no redraw, as frame 27. In frames 63, 93
+shows the button (its tile, `Wind Generator  M:52 E:509` and `Produces Energy`). In frames 55 and 56 (8 each) `ARMWIN` is
+drawn and the layer blitted, for the button-down of frame 54's record (tick 51) and the release of frame 55's record
+(tick 52), and frame 57 has no redraw, as frame 27. In frames 63, 93
 and 123 (ticks 60, 90 and 120; 7 each) and 153 the minimap adds the `pixels RADAR%20MAPPED` item of the explored cells
 (the battle spec's 4.E.11 "The mapped picture (`RADAR MAPPED`)"). In frame 64 (7) the bottom panel is drawn as its bare
 tile: the move to 464 380 of tick 60 (frame 63's record) leaves the button, and in order mode 14 on the battle view the
@@ -1573,9 +1591,10 @@ module makes a new record N:
    record and the top bar is drawn. Otherwise nothing of the top bar is drawn in this frame.
 
 `ui-build-menu`, frames 4, 5 and 6: the shown energy is 125, 234 and 329 (energy 1000). `ui-dialogs`, frames 14 to 16:
-767, 796 and 821, the last two with 0 steps while the game is paused. The bar is drawn in 65 of the 70 frames with
-a view of `ui-build-menu` (not in frames 58 to 62, once the values have settled; the `PANELTOP` of frame 3, which has no
-view, is the loading frame's, "The light bars").
+767, 796 and 821, the last two with 0 steps while the game is paused. The stored display list of `ui-build-menu` holds frames 1 to 73 of the recording's 202 (up to the last frame of its last
+`frames` tick, tick 70: `docs/display-log.md`, "Files"). In it, frames 4 to 73 have a view, and the bar is drawn in each
+of them but frames 58 to 62, where N equals the shown record (step 6). Frames 74 to 202 are compared only by their
+`scopes.txt` counts and digests and their display digests (`reference/display`). The `PANELTOP` of frame 3, which has no view, is the loading frame's ("The light bars").
 
 **Items**, in this order, with S the viewer's side and N the shown record:
 
@@ -2729,7 +2748,7 @@ whose FBI `BMcode` is 1 (`ARMLAB` and `ARMSOLAR` have 0), so none of the rows be
 
 ### 7.6 A build site (section 4.4.7)
 
-`ui-build-place`, tick 32. The scroll is 304, 32 (UI log); the cursor at screen 464, 300
+`ui-build-place`, the button-down of frame 35's record (tick 32). The scroll is 304, 32 (UI log); the cursor at screen 464, 300
 over ground of height 1 has the world position X = 640, Z = 300 (whole units). `ARMSOLAR`: `fx` = `fz` = 5.
 
 ```text
