@@ -135,7 +135,7 @@ and `frontend-endgame`, 4.D.1) and not touched between matches except where said
 | the options `selection boxes` on, `damage bars` off, `clock` off, `textLines` 10, `textScroll` 10, `screenchat` 1 | at the run's start | by #1289's option panel |
 | the option "show ranges" (4.A.6.4) | off, at the run's start | toggled by each console command `ShowRanges` (#1288, #1289; `view-overlays` types `+showranges`) |
 | the status panel's slide `v` (4.A.8) | 0, when the match loads | at stage 20 of every battle frame |
-| the game speed held (4.A.8, "The game speed's keys and line"): the `gameSpeed` of the last view, or the speed the module has asked for since | from the match's first view | by every view, and by every `Speed` call the module makes |
+| the game speed held (4.A.8, "The speed held"): the speed the module last asked for, or a later view's `gameSpeed` | from the match's first view | by the views of frames of steps above 0 (4.A.8), and by every `Speed` call the module makes |
 | the input-driven state read here: selection, the primary selected unit, the unit index, the hovered unit, the order mode, the definition being placed, the drag box's corners, the cursor world position, Shift held, paused | #1288 | #1288 |
 | the box's start and end points and their height, shared by the drag box and the placement box, and the build site's validity (4.A.5) | the validity 0 when a match loads; the points not specified before their first write | by #1288 while a box is dragged, and by 4.A.5 at the start of the frames it names |
 
@@ -879,12 +879,14 @@ of the frame input (every tick of the frames since the frame before, in the orde
 in the first frame after the load, which has no view: frame 2, or frame 274 of `frontend-skirmish` and of `frontend-endgame`; those
 raised between two frames come first, with the tick `tick - steps` of the frame input, 4.D.1), never from the view's `messages`,
 which hold the last tick's only (in a frame of one tick, also those raised between the two frames). The **tick of a message** is the event's tick for one made from an event, and
-`tick - steps` of the frame input for a line the speech step plays and for a typed chat line. A line that a full speech queue
+`tick - steps` of the frame input for a line the speech step plays, for a typed chat line and for the speed line of a slider request
+(4.A.8). A line that a full speech queue
 plays while another is queued (4.D.1, step 1) is added there, at the place of the event or input that queues, with the tick counter
 of that queueing (`specs/presentation-sound.md`, 4.6, "Queueing a line", step 1: the event's tick, or `tick - steps` for the
 interface). In one frame the messages are added in this order: the typed chat line of the Enter the frame handles, which is acted on
-before the frame's ticks, unlike the camera's key events of 4.E.6; those of the events raised between the frames; the line of the
-speech step; then those of the events of the frame's ticks, in the order of `events`; the expiry comes after them all. The speed line of a speed the module did not ask for (4.A.8, "The game speed's keys and line") comes after the line of the speech step and before those of the events of the frame's ticks (Gap, A-U13); the speed line of a speed key comes after all of these, the expiry included, with the tick `tick` of the frame **[S]**. Of these kinds only `SIM_EVENT_UNIT_SPEECH` occurs with tick 0 in the stored runs, in that load frame; it
+before the frame's ticks, unlike the camera's key events of 4.E.6, and in the same place the speed line of a slider request (4.A.8);
+those of the events raised between the frames; the line of the
+speech step; then those of the events of the frame's ticks, in the order of `events`; the expiry comes after them all. The speed line of a speed the module did not ask for (4.A.8, "The speed held") comes after the line of the speech step and before those of the events of the frame's ticks (Gap, A-U13); the speed line of a speed key comes after all of these, the expiry included, with the tick `tick` of the frame **[S]**. Of these kinds only `SIM_EVENT_UNIT_SPEECH` occurs with tick 0 in the stored runs, in that load frame; it
 adds no entry there: a spoken line becomes an entry when the speech queue plays it (#1290), which is in a frame with a view (the first
 glyph of `combat-deaths` is in frame 704). The log exists, empty, from that frame on. The other kinds of `events` add nothing to the log. The texts are the English ones
 of the game's translation table (the table the clock's `Game Time` is in):
@@ -967,25 +969,28 @@ every battle frame, first the slide steps, once:
 
    `Game Time`, `Total Units`, `Game Speed` and `Normal` are the translation table's texts, in English here.
 
-**The panel's speed.** The view holds two speeds, 1 to 20 with 10 the normal speed (`docs/view.md`): `gameSpeed`, the speed set, and
-`effectiveGameSpeed`, the speed the game runs at. `<s>` is `Normal` when `effectiveGameSpeed` is 10, else `effectiveGameSpeed - 10` as a
-signed decimal (`+1`, `-3`); when `gameSpeed` differs from `effectiveGameSpeed`, one space and `(<d>)` follow, `<d>` being
-`gameSpeed - 10` as a signed decimal (`+0` for 10). In a frame in which a speed key asks for a speed (below), both are the speed asked
-for. Checked: every `sprite` item of this stage in `view-overlays` frames 474 to 485 (Space down listed in frame 474; `v` from -10 to
--31; `Total Units : 5  (Max 250)`, 53 items in frame 485; the sound log of the run has `OPTIONS` at tick 475, where `v` reaches -31, and
-`PANEL` at tick 478, where Space goes up, after the list's last frame), and in `view-speed` frames 18 to 72 (Space down listed in frame
-18): the bar in all 55 of them and the texts in the 54 from frame 19, with `Game Speed Normal` to frame 33, `Game Speed +1` in frames 34
-to 43, `Game Speed +2` in 44 to 53 and `Game Speed +1` from 54. The views of frames 34, 44 and 54, whose keys ask, still hold the speed
-from before; the new one is first in the views of frames 35, 45 and 55. No stored list shows two speeds that differ, a speed below 10,
-the panel sliding down, or Space held while a text field has the focus (Unrecorded A-U13).
+**The panel's speed.** The view holds two speeds, 1 to 20 with 10 the normal speed (`docs/view.md`): `gameSpeed`, the speed set,
+and `effectiveGameSpeed`, the speed the game runs at. `<s>` is `Normal` when `effectiveGameSpeed` is 10, else
+`effectiveGameSpeed - 10` as a signed decimal (`+1`, `-3`); when `gameSpeed` differs from `effectiveGameSpeed`, one space and
+`(<d>)` follow, `<d>` being `gameSpeed - 10` as a signed decimal (`+0` for 10). From a `Speed` call of the module to the end of
+its frame, and in the frames of 0 steps that follow before the next frame of steps above 0, whose views are an earlier tick's,
+both are the speed asked for. Checked: every `sprite` item of this stage in `view-overlays` frames 474 to 485 (Space down listed
+in frame 474; `v` from -10 to -31; `Total Units : 5  (Max 250)`, 53 items in frame 485; the sound log of the run has `OPTIONS`
+at tick 475, where `v` reaches -31, and `PANEL` at tick 478, where Space goes up, after the list's last frame), and in
+`view-speed` frames 18 to 72 (Space down listed in frame 18): the bar in all 55 of them and the texts in the 54 from frame 19,
+with `Game Speed Normal` to frame 33, `Game Speed +1` in frames 34 to 43, `Game Speed +2` in 44 to 53 and `Game Speed +1` from
+54. The views of frames 34, 44 and 54, whose keys ask, still hold the speed from before; the new one is first in the views of
+frames 35, 45 and 55. No stored list shows two speeds that differ, a speed below 10, the panel sliding down, or Space held while
+a text field has the focus (Unrecorded A-U13).
 
-**The game speed's keys and line.** The characters `-` and `_` (45, 95) ask for a speed one below the frame's `gameSpeed`, `+` and `=`
-(43, 61) for one above it. They are keys of the key queue (4.E.6): one a frame, after the frame's last tick step, in a frame of 0 steps
-too. A speed key does nothing (no call and no line) when debug mode is on (4.A.4), when the controller's player (`PlayerView.controller`)
-is in watch mode (as for the banners below; A-U19), or when `gameSpeed` is already 1 or less (`-`, `_`) or 20 or more (`+`, `=`). Otherwise:
+**The game speed's keys and line.** The characters `-` and `_` (45, 95) ask for a speed one below the speed held (below), `+`
+and `=` (43, 61) for one above it. They are keys of the key queue (4.E.6): one a frame, after the frame's last tick step, in a
+frame of 0 steps too. A speed key does nothing (no call and no line) when debug mode is on (4.A.4), when the controller's player
+(`PlayerView.controller`) is in watch mode (as for the banners below; A-U19), or when the speed held is already 1 or less (`-`,
+`_`) or 20 or more (`+`, `=`). Otherwise:
 
 1. the module calls `InterfaceCalls.Speed(s)`, `s` the new speed (`docs/presentation-interface.md`, section 2);
-2. for the rest of the frame both speeds are `s` (the status panel of this frame shows it); the view holds it from the next frame;
+2. `s` is the speed held, and the status panel shows it as said above; the views hold it from the next frame of steps above 0;
 3. the speed line of `s` is added to the message log (4.A.7), after the frame's other messages and its expiry, with the tick `tick` of
    the frame **[S]**; this frame's stage 22 draws it.
 
@@ -994,14 +999,20 @@ third space when it is below, `s - 10` as a decimal, and a newline (byte 10, whi
 `Game Speed   -3`. `Game Speed Normal` and `Game Speed` are the translation table's texts, in English here. Checked: the glyphs of
 `view-speed`'s log in every listed frame, one line from frame 34, two from 44 and three from 54.
 
-**A speed the module did not ask for.** When a view's `gameSpeed` differs from the speed held (section 3: the last view's, or the one
-asked for since), as after another machine's change in a network match, the module takes it and adds its speed line
-(`docs/presentation-interface.md`, section 2). The match's first view gives the speed held and adds no line. The options menu's requests
-are #1289's. Its slider asks with `Speed`. A request it makes while it is at its right end asks for 20 and adds the line of 20,
-also when the speed held is 20 already; any other request of the slider adds no line (Unrecorded A-U13;
-`docs/presentation-interface.md`, "Speed", leaves the exception out, ozgb/byte-tactics-moddable#1604). (Gap, A-U13) 3.1c adds the line when the change arrives, ahead
-of a tick's events or while the ticks are stopped, and the view does not say in which of a frame's ticks that was: the module adds it at
-the place 4.A.7 gives, with the tick `tick - steps + 1`, or `tick` in a frame of 0 steps.
+**The speed held** is the game speed as it stands, which a view can lag. The match's first view gives it, with no line, and each
+`Speed` call of the module makes it the speed asked for. In a later frame of steps above 0, a view whose `gameSpeed` is neither the
+speed held when the frame begins nor one the options slider has asked for in that frame is a change the module did not ask for, as
+after another machine's in a network match: the module takes it as the speed held and adds its speed line
+(`docs/presentation-interface.md`, section 2). The view of a frame of 0 steps is an earlier tick's and is not compared. The
+comparison comes after the slider's requests of the frame and before its speed key. (Gap, A-U13) 3.1c adds that line when the
+change arrives, ahead of a tick's events or while the ticks are stopped, and the view does not say when that was: the module adds
+it at the place 4.A.7 gives, with the tick `tick - steps + 1`.
+
+**The options slider's requests** are #1289's. It asks with `Speed` where the interface acts, before the frame's ticks. A request
+it makes while it is at its right end asks for 20 and adds the speed line of 20, also when the speed held is 20 already; that line
+has the typed chat line's place and tick (4.A.7). Any other request of the slider adds no line. (Unrecorded A-U13;
+`docs/presentation-interface.md`, "Speed", and `docs/commands.md`, section 8, leave the exception out,
+ozgb/byte-tactics-moddable#1604.)
 
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13).
 **The pause picture** (stage 24): when the interface's pause is on (the key Pause, key code 19, toggles it; the options and
@@ -3747,7 +3758,8 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   the last segment.
 - **A-U12** the goal drawing of the debug masks.
 - **A-U13** the status panel and the game speed (4.A.8): two speeds that differ, a speed below 10, the speed line `Game Speed Normal`, a
-  speed key at a bound, in debug mode, in watch mode or in a frame of 0 steps, the line of a slider request at its right end, a speed key's line beside other messages of its frame, the
+  speed key at a bound, in debug mode, in watch mode or in a frame of 0 steps, the panel and a view after a request in a frame of 0
+  steps, the line of a slider request at its right end, a speed key's line beside other messages of its frame, the
   panel sliding down, and Space with a text field focused; (Gap) the tick and the place of the line of a speed the module did not ask for
   (no stored recording holds one). The network statistics, the lag hourglass, the profile bars and a translation of `Game Time` other
   than the English words: in no stored list.
