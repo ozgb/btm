@@ -74,6 +74,9 @@ pub struct Defs {
     pub tnt_names: u32,
     pub tnt_name_count: u32,
     pub map_ok: u32,
+    /// control-flow marks of the game type 1 table (a probe reads them): 1 ota, 2 header, 4 key, 8 file, 16 sections, 32 restricted, 64 a record matched no definition
+    pub uo_bits: u32,
+    pub uo_total: u32,
 }
 
 #[inline(always)]
@@ -158,6 +161,7 @@ unsafe fn is_definition(t: &Tdf, ui: u32, path: &[u8]) -> bool {
 pub unsafe fn build_units(use_only: Option<Tdf>) {
     let dd = d();
     dd.n = 0;
+    dd.uo_total = 0;
     let tm = tmp_mark();
     let (arr, n) = fs::list(b"units\\*.fbi");
     let mut count = 0usize;
@@ -185,6 +189,7 @@ pub unsafe fn build_units(use_only: Option<Tdf>) {
             Some(s) => s,
             None => b"",
         };
+        dd.uo_total += 1;
         if let Some(u) = use_only {
             // the name of a record of the file
             let mut found = false;
@@ -679,19 +684,47 @@ pub unsafe fn build_all() {
     let game_type = r8(view + crate::view::V_GAME_TYPE);
     g().game_type = game_type as i32;
     let mut use_only = None;
+    d().uo_bits = 0;
     if game_type == 1 {
         if let Some(t) = ota() {
+            d().uo_bits |= 1;
             let gh = t.sec(0, b"globalheader");
             if gh != 0 {
+                d().uo_bits |= 2;
                 if let Some(name) = t.get(gh, b"useonlyunits") {
+                    d().uo_bits |= 4;
                     let mut b = Sb::new();
                     b.s(b"camps\\useonly\\").s(trim(name)).s(b".tdf");
                     use_only = load_perm(b.bytes());
+                    if use_only.is_some() {
+                        d().uo_bits |= 8;
+                    }
                 }
             }
         }
     }
+    if let Some(u) = use_only {
+        if u.first(0) != 0 {
+            d().uo_bits |= 16;
+        }
+    }
     build_units(use_only);
+    if d().n < d().uo_total {
+        d().uo_bits |= 32;
+    }
+    if let Some(u) = use_only {
+        let mut secs = 0u32;
+        let mut c = u.first(0);
+        while c != 0 {
+            if u.is_sec(c) {
+                secs += 1;
+            }
+            c = u.next(c);
+        }
+        if secs > d().n {
+            d().uo_bits |= 64;
+        }
+    }
     load_map(r32(view + crate::view::V_MAP_WIDTH) as usize, r32(view + crate::view::V_MAP_HEIGHT) as usize);
     let mut players = 0usize;
     for i in 0..10usize {

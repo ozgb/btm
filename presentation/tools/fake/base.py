@@ -5,6 +5,7 @@ up, one sound category and one unit definition for each of 400 unit definition i
 names where a stored list names the type (fake/learned.json), and fillers that sort in between otherwise.
 """
 import re
+import os
 from collections import deque
 from common import unesc
 
@@ -105,7 +106,10 @@ def finish(ctx):
             ctx.unit(i, nme.upper(), objectname='filler', footprint=(2, 2))
     ctx.model3do('filler', ['base'], height=16 * 65536)
     if getattr(ctx, 'mission_useonly', False):
-        ctx.write('camps/useonly/ALLUNITS.tdf', ''.join('[%s]\n{\n}\n' % u.name for u in ctx.units.values()))
+        names = [u.name for i, u in sorted(ctx.units.items())]
+        if os.environ.get('FAKE_DROP'):
+            names = names[int(os.environ['FAKE_DROP']):]
+        ctx.write('camps/useonly/ALLUNITS.tdf', ''.join('[%s]\n{\n}\n' % n for n in names))
 
 
 def the_pass(ctx):

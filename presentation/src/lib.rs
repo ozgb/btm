@@ -29,6 +29,8 @@ mod probe;
 mod probe4;
 #[cfg(feature = "probe6")]
 mod probe6;
+#[cfg(feature = "probe8")]
+mod probe8;
 #[cfg(feature = "probe4")]
 mod probe4_data;
 mod mem;
@@ -2253,6 +2255,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     probe4::emit(frame as i32);
     #[cfg(feature = "probe6")]
     probe6::emit(frame as i32);
+    #[cfg(feature = "probe8")]
+    probe8::emit(frame as i32);
     if view != 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
