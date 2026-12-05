@@ -7,8 +7,8 @@ options panel, the exit menu and the share dialog), and the commands the interfa
 specs that fill in the one `presentation` module by section (`docs/presentation-interface.md`, section 1): the battle
 view's items, its particles, its camera follow and shake and its draws from the view stream are in
 `specs/presentation-battle.md`; the frontend's screens, and the dialogs of frames with no view, are in `specs/presentation-frontend.md`;
-what is heard is in `specs/presentation-sound.md`. Where this spec says "the battle spec", "the frontend spec" or "the
-sound spec" it means those files.
+what is heard is in `specs/presentation-sound.md` (on ozgb/btm main, at 8cb9eae). Where this spec says "the battle spec",
+"the frontend spec" or "the sound spec" it means those files.
 
 A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6 'Input: what moves the
 camera'" means that section of `specs/presentation-battle.md` (ozgb/btm#96, at c60ca4d until it merges), named by its
@@ -60,15 +60,18 @@ interface call:
   `docs/presentation-interface.md`, section 4):
   - `display`: all 40 calls of `DisplayCalls`, by the names and kinds of the entry. This part makes `FrameBegin`,
     `FrameEnd`, `Palette`, `TargetCreate`, `TargetFree`, `Target`, `Clip`, `Picture`, `Cursor`, `Sprite`,
-    `SpriteGray`, `Quad`, `Blit`, `Copy`, `Clear`, `Fill`, `Fade`, `Gray`, `Dither`, `Outline`, `OutlineLit`, `Line`,
-    `Pixel`, `Text` and `Pixels`; the others are the battle spec's.
-  - `sound`: all 8 calls of `SoundCalls`. This part asks for sounds with `Play` and `Wav` (section 4).
+    `SpriteLit`, `Quad`, `Blit`, `Clear`, `Fill`, `Fade`, `Gray`, `OutlineLit`, `Line`, `Text` and `Pixels`; the
+    others are the battle spec's or the frontend spec's.
+  - `sound`: all 8 calls of `SoundCalls`. This part asks for its sounds with `Play` (section 4.4, "interface sound"),
+    and queues a unit's select speech, which the sound spec plays with `PlayFile` (its 4.6); it makes no other sound
+    call.
   - `interface`: all 9 calls of `InterfaceCalls`. This part makes `Select`, `Group`, `Groupsel`, `Console`, `Pause`
     (section 4.8) and `Speed` (`[int] -> void`, sections 4.7 and 4.8.3); `Scroll` and `View` are made by the battle
     spec (its 4.E.15 "The interface records"), which owns the camera and the count of draws from the view stream, and `StartMatch` by the
     frontend spec.
   - `commands`: `Send`.
   - `files`: the 13 read calls of section 17. This part opens the `.GUI` files, the GAF files whose frames it measures,
+    the units' 3DO models,
     the side data, the unit, weapon and feature definitions, the palettes and the map's file (section 4.2, "Files").
 - Memory, from the manifest's top level (`docs/module-abi.md`, section 2.1): the window of 32768 bytes from `data_base`;
   `scratch` `[720896, 327680]`, where the host puts the load record and each frame's input with its arrays; the `view`
@@ -138,6 +141,11 @@ One fact this part depends on is not in the kit: whether a unit that is not the 
 the air), which the order cursor's rules test on the unit under the cursor (section 4.7, Qi7). `ViewUnit.flags` gives
 such a unit's bits 0x200 and 0x10000000 only. Until the kit gives it, the module takes every unit that is not the
 viewer's as not in the air. "(Gap)" marks the rules it decides.
+
+A second: the display interface gives the module no pixels of a target, and makes no picture from one: `Picture`
+takes the bytes from the module. The options panel's `FLIPSURFACE` (section 4.8.3) is a `pixels` item of a copy of a
+layer's target, whose name carries the hash of those bytes. Until the kit gives a way, the module makes the bytes
+itself, as section 4.8.3 says (Gap).
 
 ### What else the interface scope needs
 
@@ -301,10 +309,11 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 | `anims/<intgaf>.gaf` | the panel tiles | 4.5 |
 | `textures/logos.gaf` | the players' logos | 4.5 |
 | `anims/cursors.gaf` | the cursor pictures | 4.7 |
-| `maps/<map>.tnt` | the cell heights of the build site test | 4.4.7 |
+| `maps/<map>.tnt` | the cell heights (byte 0 of each cell's 4-byte attribute record, the records row by row, as the battle spec's 4.A.2.1 reads them) of the build site test and of the visible list's bottom | 4.4.7, 4.7 |
 | `gamedata/moveinfo.tdf` | the movement class values of the build site test | 4.4.7 |
 | `palettes/PALETTE.PAL`, `palettes/guipal.pal` | the palette and the colour table | 4.3.2 |
-| `units/<unit>.fbi`, `download/*.tdf`, `weapons/*.tdf`, `features/**/*.tdf` | the loaded definitions the view names by index (`docs/view.md`, "Loaded data") | 4.4, 4.5, 4.7 |
+| `units/<unit>.fbi`, `download/*.tdf`, `weapons/*.tdf`, `features/**/*.tdf` | the loaded definitions the view names by index (`docs/view.md`, "Loaded data"), the FBI's `Category` included (section 4.7, "Select a category") | 4.4, 4.5, 4.7 |
+| `objects3d/<objectname>.3do` | a unit type's model (the FBI's `objectname`, its `UnitName` when the key is absent): the root piece's box for the screen hull, and the model height `H` for the pick size and the visible list, read as the battle spec reads them (its 4.A.5 selection box and 4.C.3 "The model height `H`") | 4.7 |
 
 The byte layouts of these formats are not this spec's: a module reads them as the game data holds them. A picture is named in an item by its GAF file, entry and frame
 (`docs/display-log.md`, "Names"), and its rectangle is the frame's size placed by the frame's own offsets, so the
@@ -378,7 +387,7 @@ Common keys:
 | `colorf`, `colorb` | two colour numbers, used per kind (16 bits each) |
 | `fontnumber` | n selects the n-th (from 0, in file order) gadget of kind 7 as the gadget's FNT font; none: the default font |
 | `active` | 0: the gadget is not drawn and not hit-tested |
-| `commonattribs`, `texturenumber`, `gaffile` | `gaffile` bit 0: the gadget's pictures come from `anims/<name>_gadget.gaf`, entry `<name>`; the other two do not change what the kit draws |
+| `commonattribs`, `texturenumber`, `gaffile` | `gaffile` bit 0: the gadget's pictures come from `anims/<name>_gadget.gaf`, entry `<name>`; `commonattribs` 4 (0x4) marks a build button and 8 (0x8) a stockpile button of a side panel page (section 4.4.5), and its other bits and `texturenumber` change nothing |
 | `help` | help text (section 4.3.13, "Help text") |
 
 Kinds and their own keys:
@@ -541,8 +550,11 @@ unless it has the no-save-under mode, a target `SAVE UNDER` of the same size. Na
 2. Every gadget is laid out (section 4.3.3).
 3. `TargetCreate` of the layer's target, then `blit <layer> 0 0 w h screen -x -y`: the screen's pixels under the
    panel become the target's first contents (`ui-build-menu`, frame 16: `blit ARMLAB1.GUI 0 0 128 352 screen 0 -128`).
-4. Unless no save-under: `TargetCreate` of `SAVE UNDER`, then `blit SAVE%20UNDER 0 0 w h <layer> 0 0`. (The battle's
-   side panels have no save-under.)
+4. Unless no save-under: `TargetCreate` of `SAVE UNDER`, then `blit SAVE%20UNDER 0 0 w h <layer> 0 0`. Of the
+   battle's side panel layers only the main layout (`<prefix>MAIN2.GUI`, section 4.4.2) has no save-under; the orders
+   and build pages have one (`ui-click-select`, frame 16: `blit SAVE%20UNDER 0 0 128 352 ARMCOM1.GUI 0 0`), and closing
+   a page puts it back before the next page's own (frames 26 and 37: `blit screen 0 128 128 480 SAVE%20UNDER 0 128`,
+   then `blit SAVE%20UNDER 0 0 128 352 ARMGEN.GUI 0 0`).
 5. Steps 1 to 3 of a redraw.
 
 **A redraw**, on the existing target:
@@ -787,7 +799,8 @@ this way takes the focus with its caret at the end.
 | Up, Down | a current list moves its selection (and the owning section's rule for a list change applies); else navigation up / down; changed | yes |
 | Left, Right | not on a text input. A horizontal slider moves its knob by one (redraws, changed); else previous / next | yes |
 
-A key not taken is added to the layer's record of its last 15 keys (upper case) and the hot gadget is cleared. (Unrecorded, except Enter on a focused text input: `ui-share-chat`, tick 58.)
+A key not taken clears the hot gadget; no in-game layer does more with it (the frontend's menus read the keys typed on
+them, the frontend spec). (Unrecorded, except Enter on a focused text input: `ui-share-chat`, tick 58.)
 
 **The selection box.** At the end of every redraw with a current gadget and key commands on: every text input's flash
 level becomes 0; a current text input gets flash level 30 and nothing is drawn; a current label or list draws
@@ -822,15 +835,18 @@ A bevel border of a rectangle with colours L and D draws eight `line` items: (le
 
 #### 4.3.13 The update
 
-Once in each frame that has a layer (in battle, before the battle's own mouse handling; in a menu loop, once per
-pass), in this order:
+Once in each frame that has a layer, in this order. In battle it is the first thing of step 6 of section 4.1 ("The order
+of one frame"), in every frame with a view, events or none, before the battle view handles its mouse event; for the
+events of an `input t.f` line it is the first thing of their handling before step 1. In a menu loop, once per pass.
 
 1. The **menu clock** advances to the frame's menu time (33 milliseconds a frame, scaled to the tick rate); the
    cursor animation steps by the time since the last update.
 2. **The mouse.** Three cases. A button event is queued and lies inside the top layer's screen rectangle, or holds no
    button: the kit takes it, and its position, message and held buttons are the kit's **point**. A button event is
    queued and lies outside with a button held: it stays queued for the battle and the point is unchanged (the value
-   of the last update). No event is queued: the point is the mouse's current state (position and held buttons).
+   of the last update). No event is queued: the point is the mouse's current state (position and held buttons), that is the pointer and the
+   buttons as this frame's events leave them (`ui-build-menu`: the move to 96 187 of frame 23 is the point of frame 23's
+   update, so frame 24's bottom panel shows the hovered `ARMPW`).
    Moves are not queued events: they change only the current state.
 3. **The key.** With the top layer's keyboard mode off, the key is the head of the key queue, left in the queue, and
    F1 to F10 read as no key; with it on, the key is removed from the queue.
@@ -857,7 +873,7 @@ pass), in this order:
 of the hovered gadget (empty without one), and the changed flag is set (Unrecorded).
 
 **State kept between frames**: the layer stack; per layer its name, modes, dirty mark, keyboard mode, current gadget,
-last 15 keys, its targets, and every gadget's position and size after layout, texts (shortened as section 4.3.7
+its targets, and every gadget's position and size after layout, texts (shortened as section 4.3.7
 says), status, stage, grayed and active marks, quick and hot keys, list first row and selection, slider knob, range
 and size, flash levels; for the kit the focus, hot and hover gadgets, the caret, the point, the held buttons, the
 drag (its start point and knob), the changed flag, key commands, the menu clock and the repeat count of a held end
@@ -887,11 +903,18 @@ Words used in this section:
   `docs/commands.md`, section 6.1 (2 move, 3 attack, 4 d-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 12
   reclaim, 13 capture, 14 build). With mode 14 the module also keeps the **build type**, a unit definition number.
 - The **focus unit** is the module's own unit number for the unit the side panel was last opened for, or none.
-- **Panel refresh pending** is one flag of the module.
+- A **panel refresh** is asked for by the events of section 4.4.2 ("What sets panel refresh pending") and runs at the
+  refresh point of a later frame; while one is asked for and has not run, **panel refresh pending** holds, and asking
+  again changes nothing.
 - The **page state** of a unit is two values the module keeps for each live unit: **open** (0 or 1) and **page** (0 to
   7).
-- An **interface sound** is a `Play` call with `hasPos` 0 and the in-game volume, -585 in every stored log; its name is
-  the key given here, which the sound log writes in capitals (`addbuild` is logged `ADDBUILD`).
+- An **interface sound** is a request of the sound table by name (the sound spec's 4.3 and 4.7): `Play` with `hasPos`
+  0 and the in-game volume, -585 in every stored log, under the gates of the sound spec's 4.2. The name given here is
+  the one the table is searched for, without regard to case; the call carries the name as the table spells it (the
+  record name of `gamedata/allsound.tdf`), not as given here: `addbuild` is passed as `ADDBUILD`. A name the table
+  lacks asks for nothing. The stock spellings the stored logs show: `ADDBUILD`, `SUBBUILD`, `OKTOBUILD`,
+  `IMMEDIATEORDERS`, `CREATESQUAD`, `SELECTSQUAD`, `SMALLBUTTON`, `BIGBUTTON`, `PANEL`, `OPTIONS`, `EXIT`,
+  `SelectMultipleUnits` and `MessageArrived`.
 - A gadget **found by** a text is the first gadget of the top layer, in index order, whose name contains that text
   (case-sensitive). When none does, the rule that uses it does nothing.
 - A **send** is one `Send` call with the payload stated field by field; every field not stated is 0. A unit in a
@@ -927,7 +950,7 @@ the list does not hold takes the rule above (`load-midgame`, `load-targets`, `lo
 
 #### 4.4.2 Which layer the side panel shows
 
-The **main layout** is `<P>MAIN2.GUI` with `P` the viewer's prefix, opened when the match loads (section 4.3) and never
+The **main layout** is `<P>MAIN2.GUI` with `P` the viewer's prefix, opened when the match loads (section 4.3) with the no-save-under mode and never
 closed in battle; a selected gadget of it does nothing but clear the hot gadget. Every stored display list shows it
 (as the `picture` item of section 4.3).
 
@@ -1105,8 +1128,8 @@ the main layout):
    its grayed mark becomes 1 when its name is not a unit type, else 0.
 8. The layer is redrawn; the focus unit becomes U.
 
-A gadget has the **build button mark** when its `commonattribs` has bit 4 (or step 2 gave it); the **stockpile mark**
-when `commonattribs` has bit 8. A unit button draws its picture from the layer's own archive (`anims/armlab1.gaf:ARMCK`,
+A gadget has the **build button mark** when its `commonattribs` has 4 (0x4) (or step 2 gave it); the **stockpile mark**
+when `commonattribs` has 8 (0x8). A unit button draws its picture from the layer's own archive (`anims/armlab1.gaf:ARMCK`,
 `anims/corfmd1.gaf:CORMAKEANTI`); an empty slot is the file's grayed `igpatch` button (section 4.3). `ARMLAB1.GUI` holds
 `ARMCK` (0, 27), `ARMPW` (64, 27), `ARMROCK` (0, 91), `ARMHAM` (64, 91), `ARMJETH` (0, 155) and an empty slot (64, 155);
 `ARMCOM1.GUI` holds `ARMSOLAR`, `ARMWIN`, `ARMESTOR`, `ARMMSTOR`, `ARMMEX`, `ARMMAKR` at the same six places
@@ -1246,7 +1269,13 @@ stamped 22, is in frame 26's sound column); button-
 down with Shift at tick 32 (`OKTOBUILD`, `33 ORDERS_GROUP_BUILD ... queue 1 ... pos 648 1 296 ... params 112`) and at
 tick 35 (`pos 584 1 344`); Shift up at tick 37 ends mode 14, so `ARMWIN` (definition 135, footprint 4 by 4) is selected
 again at tick 52, and the button-down at tick 61 gives `OKTOBUILD` and `62 ... queue 0 ... pos 640 1 384 ... params 135`.
-`notoktobuild` and the right-button cancel (Unrecorded).
+`notoktobuild` and the right-button cancel (Unrecorded). `ui-build-place` has no stored display list: only its
+`scopes.txt` digests and counts, its sounds and its commands. Its interface count is 30 in frames 35 and 36 against 21
+around them: the bottom panel (section 4.5) drawn twice for the hover unit, the commander, which order mode 14 leaves
+stale. In frame 35 because the hovered button became none (the move to 464 300 of frame 34), in frame 36 because its
+first order's name went from `Standby` (kind 41) to `Nanolathing` (kind 25) with the order stamped 33; nine items each
+(the tile, the title, one bar `fill`, the logo, four resource texts, the order name). The queued second site (tick 35)
+leaves the first order, so nothing more is drawn.
 
 #### 4.4.8 Sim events
 
@@ -1379,8 +1408,9 @@ module makes a new record N:
    record and the top bar is drawn. Otherwise nothing of the top bar is drawn in this frame.
 
 `ui-build-menu`, frames 4, 5 and 6: the shown energy is 125, 234 and 329 (energy 1000). `ui-dialogs`, frames 14 to 16:
-767, 796 and 821, the last two with 0 steps while the game is paused. The bar is drawn in 66 of the 73 frames of
-`ui-build-menu`, and not once the values have settled.
+767, 796 and 821, the last two with 0 steps while the game is paused. The bar is drawn in 65 of the 70 frames with
+a view of `ui-build-menu` (not in frames 58 to 62, once the values have settled; the `PANELTOP` of frame 3, which has no
+view, is the loading frame's, "The light bars").
 
 **Items**, in this order, with S the viewer's side and N the shown record:
 
@@ -1419,12 +1449,15 @@ none (section 4.7). The **hover feature**: the feature type of the map cell unde
 **The change test.** Each frame with a view the module makes a **snapshot**: the hovered button, the hover unit's
 id, the hover feature, and, when there is a hover unit:
 
-- its `health`, its `killCount` and the name of its first order (from `orderKind` by the table of order names below;
-  `Stopping` when it has none). The names are compared as texts, so a change between two kinds with the same name
-  (such as 8 and 36, both `Nanolathing`) is no change (QP8);
-- for each of its three weapon slots, the slot's reload timer when the slot's weapon has `reloadtime` above 30
-  ticks and the slot's reload flag is set, else −1: the timer is `ViewUnitMore.weapons[k].reload` and the flag bit
-  0x2 of `ViewUnitMore.weapons[k].flags`, given for a unit of any owner;
+- its `health`, its `killCount` and the name of its first order (`orderKind` by the table of order names below;
+  `orderKind` 0, `Ready`, also when it has no order). The names are compared as texts, so a change between two kinds
+  with the same name (such as 12 and 25, both `Nanolathing`) is no change (QP8);
+- for each of its three weapon slots k (0 to 2), the slot's reload timer `ViewUnitMore.weapons[k].reload` when the
+  slot's weapon has a reload time above 30 ticks and bit 0x2 of `ViewUnitMore.weapons[k].flags` (as the view gives it)
+  is set, else −1 (both given for a unit of any owner). Slot k's weapon is the one the unit's FBI names in
+  `Weapon1`, `Weapon2` and `Weapon3` for k = 0, 1, 2 (a weapon TDF section of that name, compared without regard to
+  case); its reload time in ticks is its `reloadtime` (seconds) times 30, truncated (the value read as the nearest
+  double, multiplied by 30 in double precision). A slot whose FBI key is absent or names no weapon has bit 0x2 clear;
 - its `metalMake`, `metalUse`, `energyMake` and `energyUse`, compared by their bits;
 - when its `owner` is the viewer, its order target (`orderTarget`) and that target's `health`, else none.
 
@@ -1471,16 +1504,19 @@ and `Tech Level 1`.
    - when bit 0x80000000 of the unit's `flags` is set and `killCount` is not 0, in colour 15 at
      (`DAMAGEBAR`.x1, `DAMAGEBAR`.y2 + yOffset + 2): `<n> kill` when n is 1, `<n> kills` when n is 2 to 4, and
      `<n> kills - Veteran` when n is above 4 (Unrecorded);
-   - the order's name, centred at `MISSIONTEXT`, from the order kind by this table of order names (kind: text):
-     0 `Stopping`; 1, 18, 28, 29 `Attacking`; 2 `Activate`; 3 `Deactivate`; 4 `Cloaking`; 5 `Decloaking`; 6, 7
-     `Acknowledged`; 8, 9, 36, 37, 56, 57 `Nanolathing`; 10, 11 `SELF DESTRUCT ENGAGED`; 12 `Paralyzed`; 13 `Under
-     construction`; 14 `Being transported`; 15 `Unit is available`; 16 `Waiting`; 17 `Waiting for attack`; 19
-     `Ready`; 20, 39, 44, 59 `Repairing`; 21, 22 `Ready with orders`; 23, 24, 45 `Standby`; 25, 46 `Moving`; 26, 50
-     `Guarding`; 27 `Suppressing fire`; 30 `Annihilating`; 31 `Parking`; 32, 51 `Patrolling`; 33, 48 `Loading`; 34,
-     49 `Unloading`; 35 `Teleporting`; 38, 58 `Repair patrol`; 40 `Capturing`; 41 `Resurrecting`; 42, 43, 60, 61
-     `Reclaiming`; 47 `Landing`; 52 `Airstrike`; 53, 54, 55 `Engaging target`; 62 `Evading`; 63 `Seeking to attack`;
-     64 `Seeking to guard`; 65 `Under repair`; 66 `Seeking to land`. `ui-build-menu`, frame 14: `Ready` at 368 449;
-     `ui-scroll-groups`, frames 34 and 84: `Standby`, `Nanolathing`.
+   - the order's name, translated, centred at `MISSIONTEXT`: the status text of the kind `orderKind` in the order
+     type table (`specs/orders.md`, "The order type table", its `value` column; the kinds are numbered in the order
+     of their names compared without regard to case, kind 0 being the unnamed `Ready`). By kind: 0, 22 `Ready`; 1
+     `Activate`; 2 `Airstrike`; 3, 4, 5 `Engaging target`; 6, 7, 8, 10 `Attacking`; 9 `Annihilating`; 11 `Being
+     transported`; 12, 13, 23, 25, 51, 54 `Nanolathing`; 14 `Capturing`; 15 `Decloaking`; 16 `Cloaking`; 17
+     `Deactivate`; 18, 49 `Guarding`; 19 `Under construction`; 20, 57 `Loading`; 21, 65 `Unloading`; 24 `Unit is
+     available`; 26, 55 `Moving`; 27 `Paralyzed`; 28 `Parking`; 29, 56 `Patrolling`; 30, 31 `Ready with orders`; 32,
+     33, 58, 59 `Reclaiming`; 34, 60 `Repair patrol`; 35, 36, 40, 61 `Repairing`; 37 `Resurrecting`; 38, 39 `SELF
+     DESTRUCT ENGAGED`; 41, 42, 64 `Standby`; 43, 44 `Acknowledged`; 45 `Stopping`; 46 `Suppressing fire`; 47
+     `Teleporting`; 48 `Evading`; 50 `Under repair`; 52 `Seeking to land`; 53 `Landing`; 62 `Seeking to attack`; 63
+     `Seeking to guard`; 66 `Waiting`; 67 `Waiting for attack`. `ui-build-menu`, frame 14: kind 0, `Ready` at 368 449;
+     `ui-scroll-groups`, frames 34 and 84: kinds 41 and 12, `Standby`, `Nanolathing`; `view-overlays`, frame 124: kind
+     56, `Patrolling`; `ui-debug-keys`, frame 54: kind 6, `Attacking`.
 5. When `weaponBuild` is not 0: if the owner is not the viewer, nothing more; else `Weapon` centred at
    `UNITNAME2` and the bar of `DAMAGEBAR2` for `weaponBuild` out of 100, and nothing more. (Unrecorded)
 6. When the unit has an order target: if the target is not in `units` or is dead, nothing more; else the target
@@ -1520,7 +1556,7 @@ In game types 2 and 3, in every frame with a view, with the whole screen as the 
    above 0 drops by 2. This runs whatever the frame's steps, so the flashes also fade while the game is paused (QP9).
    No stored scenario shows the panel, so no stored item depends on a flash. (Unrecorded)
 2. The panel is **wanted** while the score option is on, or while the Space key is held and the focused gadget is
-   not a text field. While it is not wanted: at s 0 nothing is drawn; else, at s 125 the sound `Panel` is asked,
+   not a text field. While it is not wanted: at s 0 nothing is drawn; else, at s 125 the interface sound `Panel` (logged `PANEL`) is asked,
    s drops by s ÷ 4 (rounding down, at least 1), and when it reaches 0 or less it becomes 0 and `Options` is asked.
    While it is wanted and s is below 125: at s 0 `Panel` is asked, s grows by (125 − s) ÷ 4 (rounding down, at least
    1), and at 125 or more it becomes 125 and `Options` is asked.
@@ -1602,7 +1638,8 @@ Words used in this part (with those of section 4.1). The game types are those of
 - **The controller's range** is the slots of the unit table that belong to the controller: first slot F
   (`PlayerView.players[controller].firstUnit`) and M slots (its `unitSlots`). The stored scenarios have F = 1 for
   player 0.
-- **The selection** is a set of units the module keeps. **The visit mark** is a mark per unit the module keeps.
+- **The selection** is a set of units the module keeps. **The visit mark** is the battle spec's mark per unit number
+  that the key `n` reads (its 4.E.6, "The focus and follow keys"); this part sets and clears it as below.
 - **The order mode** is a number the module keeps: 1 (default) or the mode of an order button or order character of
   section 4.4 (2 move, 3 attack, 4 special attack, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 11 teleport, 12
   reclaim, 13 capture, 14 build site). **Stay in mode** is a mark the module keeps. **Back to default** means: the
@@ -1806,13 +1843,14 @@ the selection is cleared first. Every own selectable unit of the controller's ra
 (ux − sx + 128, uz − sz − floor shift(uy, 1) + 32) is inside the box, edges included, is selected, or toggled with Shift.
 Then every unit's visit mark is cleared and the own units of the visible list are marked. When at least one unit lay in
 the box, the side panel's refresh is set (an empty box sets none). When the selection then holds
-one unit, `Play` its select speech (the sound spec); more than one: `Play` `SelectMultipleUnits`; none: the box
-selection reports no unit. `ui-drag-select`: the box from 300 270 to 430 350 at tick 15 gives `16 select 2,3,4` and
+one unit, its select speech is queued (speech kind 1, the sound spec's 4.6 and 4.7, which plays it with `PlayFile` in a
+later frame); more than one: the interface sound `SelectMultipleUnits` (section 4.4); none: the box selection reports
+no unit. `ui-drag-select`: the box from 300 270 to 430 350 at tick 15 gives `16 select 2,3,4` and
 `15 play SelectMultipleUnits`; with Shift, `46 select 2,3,4,5`; an empty box, `75 select -`.
 
-**Select the hover unit**, only when it is an own selectable unit: with Shift, toggle it, and `Play` its select speech
-when it became selected; otherwise clear the selection, mark the own units of the visible list visited, select it and
-`Play` its select speech. `ui-click-select`: `13 select 1`, `23 select 2`, with Shift `34 select 2,3`, the speech
+**Select the hover unit**, only when it is an own selectable unit: with Shift, toggle it, and queue its select speech
+(as for the box) when it became selected; otherwise clear the selection, mark the own units of the visible list
+visited, select it and queue its select speech. `ui-click-select`: `13 select 1`, `23 select 2`, with Shift `34 select 2,3`, the speech
 `34 play_file servtny2.WAV`.
 
 **Clear the selection**: every unit leaves the selection and loses its visit mark, and the side panel returns to its
@@ -1925,7 +1963,9 @@ own selectable units:
 `ui-groups`: `62 groupsel 1 2,3` then `63 select 2,3`; `82 groupsel 2 4`, `83 select 4`; `ui-scroll-groups`:
 `652 groupsel 1 2,3` then `653 select 3`, unit 2 not being selectable then.
 
-**Select a category.** The category is a set of unit types (the side data's category masks). Each own selectable unit
+**Select a category.** The category is a set of unit types: a type is in category `X` when its FBI key `Category` (in the value's first 99
+characters) holds `X` as one of its words, words separated by white space and compared without regard to case. Every
+type is also in the category `ALL`. `Commander` (code 172) is the same rule, as the battle spec's Ctrl+C states it. Each own selectable unit
 whose type is in it is selected; without Shift, each other leaves the selection. Back to default.
 
 **Self-destruct.** For each selected unit in `id` order with an order of type 38 among its `orders`: `Send`
@@ -2011,8 +2051,8 @@ The dialogs a player opens over the battle: the pause, the options menu of F2 wi
 exit menu and its yes-or-no question, the tab menu of a multiplayer game, and the share dialog. Each is a layer of the
 widget kit (section 4.3), whose words this section uses (layer, open modes, handler, selected, key commands, keyboard
 mode, changed flag, auto-close). Each gadget's position and size are those its layer's `.GUI` file gives (section 4.3.1),
-its pictures as section 4.3.2 says; a position this section or section 7 writes is that file's in the stock data. "Plays S" means the sound call `Play` with the sound named S, as the sound log shows
-it (`docs/sound-log.md`). The chat line is section 4.7. Which frame handles an input event is section 4.1; this
+its pictures as section 4.3.2 says; a position this section or section 7 writes is that file's in the stock data. "Plays S" means an interface sound (section 4.4) of the name S: `BigButton` is passed as
+`BIGBUTTON`, `Options` as `OPTIONS` (`docs/sound-log.md`). The chat line is section 4.7. Which frame handles an input event is section 4.1; this
 section says "in the frame that handles the event".
 
 Words used here:
@@ -2082,8 +2122,14 @@ unless the top layer is the main layout, the top layer closes (Unrecorded).
 
 **Opening** (the `PREFS` button), in this order:
 
-1. A target `FLIPSURFACE` the size of the options menu's panel (128 by 352) is made and given that layer's pixels:
-   `pixels FLIPSURFACE 0 0 128 352 @FLIPSURFACE:128x352:<hash>` (`ui-dialogs`, frame 33).
+1. A target `FLIPSURFACE` the size of the options menu's panel (128 by 352) is made and given that layer's pixels as
+   they stand at this moment: a `Picture` named `FLIPSURFACE`, 128 by 352, offsets 0 0, transparent index 0, whose bytes
+   are the options menu layer's target (its first contents, section 4.3.5, and every item drawn on it since), then
+   `Pixels` of it at 0 0 on `FLIPSURFACE`: `pixels FLIPSURFACE 0 0 128 352 @FLIPSURFACE:128x352:<hash>` (`ui-dialogs`,
+   frame 33, hash `c634ef960d7b13d5`). (Gap: section 2, "Kit gaps". The module keeps its own copy of the pixels of each
+   layer target and of the screen's column x 0 to 127, y 128 to 479, from which a side layer's first contents come,
+   by drawing each item it makes on them with the host's rules, `specs/host-display.md`: `sprite`, `sprite_lit`,
+   `clear`, `fade`, `gray`, `outline_lit`, `line`, `fill`, `blit`, `pixels`, and the light bar's `quad`.)
 2. A target `BKUPSURFACE` of 300 by 480 takes the screen: `blit BKUPSURFACE 0 0 300 480 screen 0 0`.
 3. The **light bar** starts: position X = 0, limit L = the options menu's panel width - 1 (127), base Y = that panel's
    y (128), lift A = 0.
@@ -2332,7 +2378,9 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 - **QW3** A slider's knob hit rectangle follows `attribs` bit 1, while its bar follows w > h: a horizontal slider
   without bit 1 is hit-tested as vertical.
 - **QW4** A label's hot-key underline is placed from G's left edge, not from the aligned text.
-- **QW5** A hot spot's click is tested with screen coordinates against a rectangle in layer coordinates.
+- **QW5** A hot spot is clicked when the click's screen position, not its position in the layer, lies inside the hot
+  spot's rectangle as the `.GUI` file places it in the layer: a layer away from the screen's top left corner has its
+  hot spots answer at the wrong place.
 - **QW6** The keyboard's column grouping stops searching earlier gadgets at a gadget whose column is 0.
 - **QW7** With key commands on and a current gadget, the top layer is drawn in full (every gadget's items) in every
   frame, not only when a gadget changed.
@@ -2369,10 +2417,9 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 - **QP8** the bottom panel's change test sees the order's name, not its kind: a unit that goes from one order kind
   to another kind with the same name (`Nanolathing`, `Attacking`, `Standby` and the others of the table) does not
   redraw the panel.
-- **QP9** 3.1c steps the score panel's flash decay on the host's clock in thirtieths of a second, not on the game
-  tick, so the flashes fade while the game is paused and at a rate that does not follow the game speed. The module
-  uses the frame clock instead (section 4.5, "The score panel"). No stored scenario shows the score panel, so none
-  can tell the two apart.
+- **QP9** the score panel's flashes decay on the frame clock in thirtieths of a second (section 4.5, "The score
+  panel"), not on the game tick: they fade while the game is paused, at a rate that does not follow the game speed.
+  No stored scenario shows the score panel.
 - **Qi2** the sight cell of the reclaimable-feature test is the row of the screen point (z − y / 2), not of z.
 - **Qi3** the hover unit is not updated while the mouse is on neither view; keys and orders then use the last one.
 - **Qi4** an order is sent with an empty selection, its `units` all 0.
@@ -2479,7 +2526,7 @@ step 95, shown 329; r = 512, `fill screen 471 12 513 15 208`. The metal bar, wid
 ### 7.9 A hovered building (section 4.5)
 
 `ui-antinuke-range`, frame 3610. The hover unit is the viewer's Fortitude Missile Defense
-at full health, its first order kind 19, `metalUse` 1.0 and `energyUse` 84. Items after the tiles: the title, 143
+at full health, its `orderKind` 0 (`Ready`), `metalUse` 1.0 and `energyUse` 84. Items after the tiles: the title, 143
 wide, centred at 245, starts at 245 − 71 = 174: `text screen 174 452 317 463 console 83 254 254 174 452
 Fortitude%20Missile%20Defense`; the bar with v = m, r = 200 + 90 = 290: `fill screen 200 463 291 466 233` and no
 second fill; the logo `quad screen 132 455 153 476`; `+0.0` at 350 458 and `+0` at 400 458 in 233; `-1.0` at 350 468
@@ -2546,5 +2593,6 @@ The gate judges this part against `interfaces-v167` and `reference-traces-v84`, 
 was written against: `interfaces/presentation.h`, version 1.8; `interfaces/view.h`, version 2.6; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.4,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
-cites `specs/presentation-battle.md` for the camera, the minimap and the battle view's items, and
+cites `specs/presentation-sound.md` for the sound table, its gates and the speech queue,
+`specs/presentation-battle.md` for the camera, the minimap and the battle view's items, and
 `specs/presentation-frontend.md` for the screens with no view.
