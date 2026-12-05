@@ -232,3 +232,14 @@ mark and print the shard faces when files are missing.
    model-noz-structure-hv, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon-outside,
    wrap-polygon). Other groups failed (no output), as expected.
 2. req2 (sides stop at the first vertex of the greatest `y`): `raster` equal on all 30; `raster-made` equal on all 20 (same names).
+
+## Fourteenth session (spec: "A side that turns back")
+
+The early stop at the first vertex of the greatest `y` is gone. Each side now walks every edge from `imin` to `imax` (edges with
+`y0 >= y1` give none); each edge's rows, cut to the drawn rows, are numbered in walk order and record `k` goes to the `k`-th drawn
+row; records from `ymax - ymin` up are dropped (`walk_side`, `edge_walk` in the outline, uncut). The rows are cut by the item's
+own area (`fill_spans_x`: rows from the area, columns clamped to the plane), so the numbering does not depend on the plane clamp.
+The question in SPEC-QUESTIONS.md is answered by the spec. Local: all 20 `raster-made` vectors equal; a hand-made polygon whose
+left side turns back runs without trouble (no stored frame distinguishes the rules; the Juncam04 shard case follows the spec text).
+
+### Verdicts (fourteenth session)

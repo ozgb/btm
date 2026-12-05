@@ -1156,11 +1156,13 @@ impl Renderer {
 
 fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
     // Pixels off the plane are not in the frame: cut the area to it only to bound the work.
+    let rows = clip.b.wrapping_sub(clip.t);
+    let full = clip;
     let clip = &Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(t.w), b: clip.b.min(t.h) };
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();
-            fill_spans(&ev, clip, |x, y, _| t.set(x, y, c));
+            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, c));
         }
         (None, Some(p)) => {
             let ev: Vec<EV> = pts
@@ -1176,7 +1178,7 @@ fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Optio
                     EV { x, y, a: [0, 0, u, v] }
                 })
                 .collect();
-            fill_spans(&ev, clip, |x, y, a| {
+            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, a| {
                 let i = tex_index(p.w, a[2], a[3]);
                 if i >= 0 {
                     if let Some(&b) = p.pix.get(i as usize) {
@@ -1210,13 +1212,13 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
         return;
     }
     let n = (ymax - ymin) as usize;
-    let ymax_v = ymax;
     let mut left: Vec<Option<(i32, i32)>> = vec![None; n];
     let mut right: Vec<Option<(i32, i32)>> = vec![None; n];
     for side in 0..2 {
         let rows = if side == 0 { &mut left } else { &mut right };
         let step: isize = if side == 0 { -1 } else { 1 };
         let mut i = imin;
+        let mut cnt = 0usize;
         while i != imax {
             let j = ((i as isize + step).rem_euclid(v.len() as isize)) as usize;
             let (p, q) = (&v[i], &v[j]);
@@ -1228,15 +1230,13 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
                     let k = r - p.y;
                     let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
                     let z = p.a[0].wrapping_shl(16).wrapping_add(k.wrapping_mul(dz));
-                    if r >= ymin && r < ymax {
-                        rows[(r - ymin) as usize] = Some((x, z));
+                    if cnt < n {
+                        rows[cnt] = Some((x, z));
+                        cnt += 1;
                     }
                 }
             }
             i = j;
-            if v[j].y == ymax_v {
-                break;
-            }
         }
     }
     for r in 0..n {

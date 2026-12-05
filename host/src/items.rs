@@ -232,7 +232,10 @@ impl Renderer {
                 let t = self.target_mut(tname);
                 // the walk is clamped to the plane (columns past it are not in the frame); only bounds the work
                 let aclip = Clip { l: clip.l.max(0), t: clip.t.max(0), r: clip.r.min(tw), b: clip.b.min(th) };
-                fill_spans(&v, &aclip, |x, y, _| t.set(x, y, c));
+                // the rows are cut by the item's area (the records of a turning side are counted from there)
+                let rows = clip.b.wrapping_sub(clip.t);
+                let rc = if (0..=1 << 16).contains(&rows) { &clip } else { &aclip };
+                fill_spans_x(&v, rc, aclip.l, aclip.r, |x, y, _| t.set(x, y, c));
             }
             "blit" => {
                 let src = f.get(0).copied().unwrap_or("");

@@ -8,3 +8,6 @@ indices ... until `imax`", `imax` being the first index whose `y` is the greates
 rewrites row 263; the face then draws x 321 to 324. The first submission, which did so, differed from the stored frame there
 (and in `view-los-off-shots` tick 199); stopping each side at the first vertex of the walk with the greatest `y` made all 30 equal.
 Please state the walk that way (it is the same for every convex face).
+
+
+**Answered (fourteenth session).** The spec's "A side that turns back" (section `quad`) states the walk: all edges up to `imax`, records matched to rows in walk order, record `k` to the `k`-th row from the cut `ymin`. Implemented; nothing unclear remains.
