@@ -736,8 +736,11 @@ position for the first order):
 3. `m & mask & 4`: the order range ring (4.A.6.3). (No kind has bit 4 in the table.)
 4. `m & mask & 8`: the marker at the order's place only (4.A.6.2, without the trail).
 5. `m & mask & 0x10`: unit range rings (4.A.6.4), at most once for the unit.
-6. When step 2, 3 or 4 ran, `base` becomes the order's place (the target's position or the order's own); when of steps 1 to 4
-   only step 1 ran, with a `buildDefIndex` not 0, the order's own position. When none of them ran, or only step 1 with a
+6. When step 2 or 4 ran, `base` becomes the marker's place as 4.A.6.2 makes it: the order's position, or the place made from
+   the target, which, when the controller does not see the target and the order has a last seen place, is that place's `x` and
+   `z` with the target's `y`. When step 3 ran, `base` becomes the order's place (the target's position or the order's own).
+   When of steps 1 to 4 only step 1 ran, with a `buildDefIndex` not 0, `base` becomes the order's own position. When none of
+   them ran, or only step 1 with a
    `buildDefIndex` of 0, `base` stays as it was, so a later trail starts from the last place before the order **[S]** (no
    stored trail follows such an order in its unit's orders, Unrecorded A-U22).
 
@@ -1636,8 +1639,8 @@ writes the line: the list shows the first piece first, as here).
 | `v` | the definition's `CanHover` is 1 or its `Floater` is 1 |
 | `r` | all of: the item is a `model` item (a `cargo` item never has `r`); its `cache` is `k` (so no item with `cache` `n` or `-` has it); its unit or feature is one that has a shadow picture (4.C.6a, "Which units and features have a shadow picture": the option shadows is on, `s`, neither `n` nor `h` in `draw`, and `u` or `whole(wy) >= PlayerView.seaLevel`); and it holds no shadow picture at this item, so that one is made from this item's pose (4.C.6a, "When pictures are made", step 2), which it keeps for its later items |
 
-For a unit that is not the viewer's, `ViewUnit.flags` holds only bits 0 and 1 (the unit's mode: 1 on the ground, 2 in the
-air), 0x200 and 0x10000000 (`docs/view.md`, "Units"); `t` reads 0x200.
+For a unit neither the viewer's nor the controller's, `ViewUnit.flags` holds only bits 0 and 1 (the unit's mode: 1 on the
+ground, 2 in the air), 0x200 and 0x10000000 (`docs/view.md`, "Units"); `t` reads 0x200.
 
 `r` is the one letter that depends on what the module keeps: it is decided item by item, in the order of the frame's `model`
 items, from the picture memory as the earlier items have left it (4.C.6a). A unit or feature holds no shadow picture at a `k`
@@ -2814,7 +2817,7 @@ draws of the explosion's events, then the shake's two), the camera steps:
 1. **Follow position.** A *follow position* `P = (px, py, pz)` (16.16) is chosen:
    - while the **pinned count** is not 0: `P` is the **pinned position**, and the count goes down by 1;
    - else while a **followed unit** is set: when the unit is in `PlayerView.units` with flag `0x10000000` (alive) set, `P` is its
-     `(x, y, z)`, a row with `VIEW_RELATION_UNSEEN` included (3.1c follows a unit while it lives, seen or not **[S]**); otherwise the follow state is cleared (the followed unit, the pinned count) and there is no `P`;
+     `(x, y, z)`, a row with `VIEW_RELATION_UNSEEN` included (3.1c follows a unit while it lives, seen or not **[S]**); otherwise the follow state is cleared (the followed unit, the pinned count) and there is no `P` (Gap: the console's `control` can leave a living followed unit with no row, E-U27);
    - else there is no `P`.
 2. When there is a `P`, the target becomes
    `Clamp(s16(px >> 16) - HX, s16((pz - (py >> 1)) >> 16) - HY)`: the 32-bit value `pz - (py >> 1)` (a 16.16 value; the height is
@@ -4293,6 +4296,9 @@ systems they make, the shake offset of the scroll that places its sounds, and th
   tick leaves it, and the view holds the last tick's alone; the module reads the frame's view at every step. No stored record
   decides it: neither `view-steps` nor `view-steps-pieces`, the stored runs with such frames, has a `scroll` record after its first.
 - **E-U26 The clamp of a saved game's scroll** (4.E.3): the three stored saved games hold a scroll within the limits, so no stored record shows the clamp changing it **[S]**.
+- **E-U27 The follow after `control` (Gap)** (4.E.4): the console's `control N` makes `N` both viewer and controller and leaves
+  the follow state as it is. A followed unit of the former controller's that `N` does not see then has no row, and the module
+  clears the follow where 3.1c keeps following it **[S]**.
 
 ## 8. Kit version
 
@@ -4339,8 +4345,9 @@ views and the stored frames of its ticks 20 and 25, not held out; of the 127 ear
 digest and scope digests; v87 adds `ui-held-timers`, with a display list (`docs/reference-traces.md`). v88 records every view in
 view 3.0, so every recording and trace is new. It runs `ui-view-place` for 150 ticks instead of 130, with a Core solar
 collector spawned at tick 116 and a build click on its site at tick 130, and changes that run's command log, events, sound log,
-UI log, display and scope digests and views. In the other recordings the views differ in their version alone, but in the frames
-after the `+view` of `console-economy` and `console-sight`, which also carry what view 3.0 adds. Every display list, and the
+UI log, display and scope digests and views. In the other recordings the views differ in their version alone, but in frames 113 to 122
+of `console-economy` (after its `+view`, up to the `+control 0` of tick 120) and frames 133 to 202 of `console-sight` (after its
+`+view`), which also carry what view 3.0 adds. Every display list, and the
 display and scope digests, sound logs and UI logs of the other runs, are those of v87. That makes 132 recordings, 130 of them
 beginning in a match, and 35 lists.
 
