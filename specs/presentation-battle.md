@@ -716,15 +716,16 @@ Stage 14, only while Shift is held. For each unit of the controller (`VIEW_RELAT
 (the controller's own table order; every such row, those with `VIEW_RELATION_UNSEEN` included: 3.1c asks no sight of a
 unit whose overlay it draws **[S]**), with `ViewUnit.orderCount` orders from `firstOrder` (`ViewOrder`), choose the draw mask:
 
-- `0x1f` (all kinds of overlay) with `trail` 1 when the unit is the *followed unit* (E's camera follow target; at the match start
-  the controller's commander), the *unit index* unit (#1288's build-menu unit) or the hovered unit (#1288);
+- `0x1f` (all kinds of overlay) with `trail` 1 when the unit is the *followed unit* (E's camera follow target, 4.E.7; at a
+  match's start none is followed), the *unit index* unit (#1288's build-menu unit) or the hovered unit (#1288);
 - `0x1f` with `trail` 0 when the unit is selected and none of those;
 - `0x01` (footprints only), `trail` 1, otherwise when any of the followed, the unit-index or the hovered unit has a build menu
   (its `UnitDef` lists builds);
 - nothing otherwise.
 
 `trail` is the flag that lets the path overlay draw its trail: with `trail` 0 the path overlay makes its marker (4.A.6.2) and
-no trail. This is why a selected unit that is not the followed one shows `cursormove` and no `pathicon`.
+no trail. This is why a selected unit that is none of the followed, the unit-index and the hovered unit shows `cursormove`
+and no `pathicon`.
 
 For each order of the unit in order (`kind` indexes the order table below; `base` starts as the unit's position), with `m` = the table's mask of that kind and `anim` its marker animation:
 
@@ -737,11 +738,10 @@ position for the first order):
 4. `m & mask & 8`: the marker at the order's place only (4.A.6.2, without the trail).
 5. `m & mask & 0x10`: unit range rings (4.A.6.4), at most once for the unit.
 6. When step 2 or 4 ran, `base` becomes the marker's place as 4.A.6.2 makes it: the order's position, or the place made from
-   the target, which, when the controller does not see the target and the order has a last seen place, is that place's `x` and
-   `z` with the target's `y`. When step 3 ran, `base` becomes the order's place (the target's position or the order's own).
+   the target, which, when the controller does not see the target and the order has a last seen place, is the last seen place's
+   `x` and `z` with the target's `y`. When step 3 ran, `base` becomes the order's place (the target's position or the order's own).
    When of steps 1 to 4 only step 1 ran, with a `buildDefIndex` not 0, `base` becomes the order's own position. When none of
-   them ran, or only step 1 with a
-   `buildDefIndex` of 0, `base` stays as it was, so a later trail starts from the last place before the order **[S]** (no
+   them ran, or only step 1 with a `buildDefIndex` of 0, `base` stays as it was, so a later trail starts from the last place before the order **[S]** (no
    stored trail follows such an order in its unit's orders, Unrecorded A-U22).
 
 The order table (kinds with a mask other than 0; the kind number is the order's index in the table of the 68 order types sorted by
@@ -842,8 +842,11 @@ the `max(duration, 1)` rule never applies). While `p < dist`: `f = (p << 16) / d
 `o = (d * f) >> 16` per axis (64-bit product, arithmetic shift), `q = start + o`, `Sprite("anims/cursors.gaf:pathicon:<idx>", SX(q.x), SY(q.y, q.z))`,
 `idx = (idx + 1) % nframes`, `p = p + 0x300000`.
 
-*A build order's trail* (kinds 25 and 54). The end is the order's position, its `y` as the view gives it (`docs/view.md`,
-"Orders"); the module takes no height from the map. Checked: `view-bars-builds` frames 27 to 66, the `ARMCA`'s kind 54 order at
+*A build order's trail* (kinds 25 and 54). The end is the marker's place as above (these kinds' marker animation is 0, so no
+marker is drawn): for an order with no target the order's position, its `y` as the view gives it (`docs/view.md`, "Orders"),
+and for an order with a target the place made from the target. In every view of the recordings of `reference-traces-v88` a row
+of these kinds with a target has its target in `units`, at the row's own `x y z` **[V]**. The module takes no height from the
+map. Checked: `view-bars-builds` frames 27 to 66, the `ARMCA`'s kind 54 order at
 (600, 408), `y` 65536, all 158 `pathicon` items.
 
 Checked: the only order overlay items of the 14 lists of `reference-traces-v80` are the 5 `cursormove` markers and 15 `pathicon` sprites of
@@ -3090,7 +3093,9 @@ Other chapters call these (the triggers are theirs); each leaves `scroll` and `t
 - **`FocusPoint(xw, zw)`**: `target = Clamp(xw - HX, zw - HY)` (whole coordinates, the height is not used), scroll
   unchanged. Used by the message key (F3, 4.E.6, "The message key") with the unit's whole `x` and `z`.
 - **`Follow(unit id)`** sets the followed unit and leaves the pinned count; **`StopFollow()`** clears both. `Follow` is called
-  by `t`, `T` and Ctrl+C (4.E.6 chooses the unit; `t` and `T` may leave no unit followed). `StopFollow` is called by the
+  by `t`, `T` and Ctrl+C (4.E.6 chooses the unit; `t` and `T` may leave no unit followed). A match begins with no unit
+  followed (3.E): in `ui-scroll-groups` the commander walks from `(560, 240)` at tick 32 to `(547, 232)` at tick 59, and no `scroll`
+  record lies between that of tick 1 (`304 32`) and that of tick 153 **[V]**. `StopFollow` is called by the
   centre-on-mouse, `Restore`, the start of a mouse-scroll and the commander focus.
 
 Outside the step, `scroll` is set by `Place` (the start and the centre-on-mouse), by `Restore` and by each frame of a
@@ -3451,7 +3456,8 @@ A frame with `steps` 0 makes no `Scroll` or `View` call (no tick has run): a scr
 - **A-Q7** The unit rows are bucketed by `(z - scrollY) / 16 + 16` with the division toward zero, so units up to 15 pixels above the
   view fall in row 16, as units below it do (both `z - scrollY` in `-15 .. 15`).
 - **A-Q8** `FRATE` counts frames drawn (33 ms each, whatever the ticks), not ticks.
-- **A-Q9** A selected unit that is not the followed one gets the marker of a move order but not its path trail.
+- **A-Q9** A selected unit that is none of the followed, the unit-index and the hovered unit gets the marker of a move order but
+  not its path trail.
 - **A-Q10** A key's held state (Shift) is seen by the frame the event is listed in, a key press and a mouse press one frame later
   while ticks run.
 - **A-Q11** `igpaused` appears one frame after the key while ticks run.
@@ -4298,7 +4304,9 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 - **E-U26 The clamp of a saved game's scroll** (4.E.3): the three stored saved games hold a scroll within the limits, so no stored record shows the clamp changing it **[S]**.
 - **E-U27 The follow after `control` (Gap)** (4.E.4): the console's `control N` makes `N` both viewer and controller and leaves
   the follow state as it is. A followed unit of the former controller's that `N` does not see then has no row, and the module
-  clears the follow where 3.1c keeps following it **[S]**.
+  clears the follow where 3.1c keeps following it. While Shift is held and that unit's definition lists builds, 3.1c also draws
+  the footprints of `N`'s units that would get no overlay otherwise (4.A.6, mask `0x01`, which asks nothing of the followed
+  unit's owner), and the module, following nothing, does not **[S]**.
 
 ## 8. Kit version
 
