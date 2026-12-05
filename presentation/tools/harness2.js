@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view', '--dump-tables'].includes(args[i - 1])));
+const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view', '--dump-tables', '--gametype'].includes(args[i - 1])));
 const [wasmPath, binPath, gameDir] = pos;
 function opt(name) { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; }
 const flag = (n) => args.includes(n);
@@ -588,6 +588,7 @@ while (bo < bin.length && !ended) {
     const d = bin.readUInt32LE(bo), n = bin.readUInt32LE(bo + 4); bo += 8;
     M8.set(bin.subarray(bo, bo + n), VIEW + d); bo += n;
   }
+  if (opt('--gametype') && hasView) M8[VIEW + 10] = +opt('--gametype'); // a made-up game type for the whole run
   const w = [frame, tick, steps, nin, inA, nev, evA, hasView ? VIEW : 0, me, nrad, radA, nposes, poA];
   w.forEach((v, i) => DV.setInt32(SCR + 4 * i, v, true));
   curFrame = frame; curTick = tick; curSteps = steps; frameHasView = !!hasView; frameSounds = 0; sawBegin = sawEnd = false;

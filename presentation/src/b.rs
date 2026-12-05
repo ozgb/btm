@@ -176,13 +176,28 @@ unsafe fn load_records() {
     let s = st();
     s.recs = alloc(RCAP * 16) as u32;
     s.rec_hash = alloc(RHS * 4) as u32;
-    scan_dir(b"");
+    scan_tree(b"", 0);
+}
+
+/// The records of `features\<dir>*.tdf`, then of every directory under it (`features/**/*.tdf`, 4.B.2).
+unsafe fn scan_tree(dir: &[u8], depth: usize) {
+    scan_dir(dir);
+    if depth >= 8 {
+        return;
+    }
     let m = tmp_mark();
-    let (arr, n) = fs::list_dirs(b"features\\*");
+    let mut pat = Sb::new();
+    pat.s(b"features\\").s(dir).s(b"*");
+    let (arr, n) = fs::list_dirs(pat.bytes());
     for i in 0..n {
         let mut d = Sb::new();
-        d.s(fs::list_name(arr, i)).s(b"\\");
-        scan_dir(d.bytes());
+        d.s(dir).s(fs::list_name(arr, i)).s(b"\\");
+        // the path lives in the temporary arena while the directory below it is walked
+        let len = d.bytes().len();
+        let keep = tmp_alloc(len + 1);
+        copy(keep, d.ptr() as usize, len);
+        w8(keep + len, 0);
+        scan_tree(bytes(keep, len), depth + 1);
     }
     tmp_release(m);
 }

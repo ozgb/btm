@@ -104,6 +104,8 @@ def finish(ctx):
         if i not in ctx.units:
             ctx.unit(i, nme.upper(), objectname='filler', footprint=(2, 2))
     ctx.model3do('filler', ['base'], height=16 * 65536)
+    if getattr(ctx, 'mission_useonly', False):
+        ctx.write('camps/useonly/ALLUNITS.tdf', ''.join('[%s]\n{\n}\n' % u.name for u in ctx.units.values()))
 
 
 def the_pass(ctx):
@@ -146,8 +148,16 @@ def the_pass(ctx):
     pos = [starts.get(str(i)) or [560 + 400 * i, 240 + 200 * i] for i in range(2)]
     sp = ''.join('\t\t\t\t[special%d]\n\t\t\t\t\t{\n\t\t\t\t\tspecialwhat=StartPos%d;\n\t\t\t\t\tXPos=%d;\n\t\t\t\t\tZPos=%d;\n\t\t\t\t\t}\n' % (i, i + 1, p[0], p[1])
                  for i, p in enumerate(pos))
-    m.ota = ('[GlobalHeader]\n\t{\n\tmissionname=The Pass;\n\tplanet=Green Planet;\n\tlavaworld=0;\n\t[Schema 0]\n\t\t{\n\t\ttype=Network 1;\n\t\tSurfaceMetal=3;\n'
-             '\t\t[specials]\n\t\t\t{\n' + sp + '\t\t\t}\n\t\t[features]\n\t\t\t{\n\t\t\t}\n\t\t}\n\t}\n')
+    schema = lambda n, ty: ('\t[Schema %d]\n\t\t{\n\t\ttype=%s;\n\t\tSurfaceMetal=3;\n' % (n, ty)
+                            + '\t\t[specials]\n\t\t\t{\n' + sp + '\t\t\t}\n\t\t[features]\n\t\t\t{\n\t\t\t}\n\t\t}\n')
+    import os
+    mission = os.environ.get('FAKE_MISSION') == '1'
+    m.ota = ('[GlobalHeader]\n\t{\n\tmissionname=The Pass;\n\tplanet=Green Planet;\n\tlavaworld=0;\n'
+             + ('\tuseonlyunits=ALLUNITS;\n' if mission else '')
+             + schema(0, 'Network 1') + (schema(1, 'Easy') if mission else '') + '\t}\n')
+    if mission:
+        # a use-only list that holds every definition of the table: the indices stay those of the views
+        ctx.mission_useonly = True
 
 
 def gafs(ctx):
