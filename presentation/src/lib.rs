@@ -175,6 +175,27 @@ pub mod display {
                 return r::Text(sp(a), b, c, d, e, f, g);
             }
         }
+        #[cfg(feature = "probe7")]
+        {
+            match crate::mem::g().view_seed {
+                // the clip set again just before the text
+                3054 => {
+                    r::Clip(128, 32, 640, 448);
+                }
+                // the font and the text in the data section instead of the ring
+                2319 => {
+                    static F: [u8; 8] = *b"comix\0\0\0";
+                    let t = sp(g);
+                    return r::Text(F.as_ptr() as i32, b, c, d, e, f, t);
+                }
+                7005 => {
+                    static F: [u8; 8] = *b"console\0";
+                    static T: [u8; 2] = *b"1\0";
+                    return r::Text(F.as_ptr() as i32, b, c, d, e, f, T.as_ptr() as i32);
+                }
+                _ => {}
+            }
+        }
         r::Text(sp(a), b, c, d, e, f, sp(g))
     }
     pub unsafe fn Pixels(a: i32, b: i32, c: i32) { r::Pixels(a, b, sp(c)) }
