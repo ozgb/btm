@@ -382,7 +382,7 @@ so the clip of `screen` is not `VR` and the scope rule of `docs/presentation-rec
 scope. Checked on every frame with a view of the 30 lists (11429 frames): the count of `battle` items of a frame (`bc` of
 `scopes.txt`) is exactly the number of its items on `screen` with an area inside `128 32 640 448` that are not `blit`, but
 in `view-overlays` frames 474 to 485 and `view-speed` frames 18 to 72, where the score panel (stage 19, `interface` scope)
-has 19 to 30 items inside the view that `bc` does not count either. The module makes these items in the order above (they
+has 19 to 30 items inside the view that `bc` does not count either. Of the lists `reference-traces-v86` and `reference-traces-v87` add, `ui-message-keys`, `ui-view-place` and `ui-build-place` agree in every frame; `ui-score-panel` frames 129 to 200 and `ui-held-timers` frames 9 to 265, where the score panel is up, hold more such items than `bc` counts, the panel's. The module makes these items in the order above (they
 are the first of the frame's list) when its interface part (#1288) asks for them. None is a `battle` item, but a frame's
 `battle` `set` depends on those of them that draw on `screen` or copy from it, and on the copies that made their sources: they
 set the layer of the `terrain` item and of what overlaps it (`docs/display-log.md`, "Which orders count"). A panel, menu or
@@ -1912,8 +1912,10 @@ draw.
   change acts on the battle frame of the frame that handles its input (4.E.6). Checked in `view-shadow-again` for the
   switch (the `mouse left up` listed in frame 36: that frame's `model` items all read `n`, and the shadow items of the
   features are gone from it to frame 41) and for Undo Changes (the one listed in frame 42: the shadow items of the
-  features are back, no item reads `n`, and two have `r`). Cancel, that page's Restore Defaults and the console lines are
-  **[S]**.
+  features are back, no item reads `n`, and two have `r`). That Cancel drops no kept picture is checked in `ui-score-panel`
+  (the `mouse left up` listed in frame 294, on the panel's CANCEL button, no switch having been changed: the four `model`
+  items of frames 294 to 298 stay `k`). That Cancel puts the options back, that page's Restore Defaults and the console lines
+  are **[S]**.
 
 #### 4.C.P Pointers of chapter 4.C
 
@@ -2966,8 +2968,10 @@ goes through the log's entries from the oldest to the newest and takes the first
 `FocusPoint(whole(x), whole(z))` on that unit's row. When no entry is taken, it clears the marks of all 30 slots and goes
 through the log once more; when none is taken then either, nothing happens. A slot keeps its mark when a later message is
 put in it, and the module clears the marks at no other time, a match start included, which empties the log **[S]**. Checked:
-`ui-message-keys`, F3 at ticks 80, 88 and 95 with two lines of the commander in the log: from the `scroll` record of tick 82
-the scroll eases back to the commander; at tick 110, after F12 has emptied the log, F3 moves nothing. 3.1c asks whether the unit number holds a live unit, seen or not; the view's rows give the same
+`ui-message-keys`, F3 at tick 80 with two lines of the commander in the log: from the `scroll` record of tick 82 the scroll
+eases back to the commander. Its later F3s show nothing of the marks or of the emptied log: both lines are the commander's, so
+that of tick 88 has the same target while the scroll still eases, and at those of ticks 95 and 110 the camera is already on
+the commander (the last `scroll` record is of tick 93). F12's emptying shows by itself, as the empty log from frame 104. 3.1c asks whether the unit number holds a live unit, seen or not; the view's rows give the same
 answer for a line of a unit of the viewer's. After the console's `view` has changed the viewer, 3.1c still centres on a
 former viewer's unit that is out of sight, which the module skips (Gap, A-U14) **[S]**.
 
@@ -4006,7 +4010,7 @@ Rules that no stored scenario reaches, each a scenario gap:
    particle record tested in such a cell (the views of `view-los-off-shots` hold no such value; `view-fog-edges` runs with line of sight
    off from frame 148, and its list holds no particle item that is tested in those frames).
 4. **A cell both explored and hidden**, a state that 3.1c's tests treat differently from `sight` (4.B.7). No view has one.
-5. **Maps.** The stored lists are on The Pass, Mounds of Mars, Gasplant Plain, Hundred Isles and Slated Fate. None of them
+5. **Maps.** The stored lists are on The Pass, Mounds of Mars, Gasplant Plain, Hundred Isles, Slated Fate and Lava Run (`ui-held-timers`). None of them
    shows a feature name that a match's schema gives and the map file does not (4.B.2, step 2): such names are checked only by
    the rows of the views (4.B.2, Evidence), not by a picture, and so is the whole feature table on any other map. The two runs on `Coast To Coast`
    (`frontend-skirmish`, `frontend-endgame`; no mission feature) have no list: in every frame with a view the item counts of
@@ -4019,7 +4023,7 @@ Rules that no stored scenario reaches, each a scenario gap:
 9. **An entry named by a once key (`seqnameburn`, `seqnamedie`, `seqnamereclamate` or their shadows) of a feature with a lower index and used as the looping `seqname` of an animating type**: 3.1c plays it once. Not in the stock data of the suite.
 10. **Frames that draw no objects** (movie capture, the map screenshot): the gate has none.
 11. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. No stored run starts a campaign match with `StartMatch`.
-12. **The player count `p` against a map with several `Network` schemas** (4.B.2, step 2): no stored map has two schemas whose count of start positions is `p`, and no stored match on a map with mission features has an open or empty slot above its last player, so the choice of the last among equals and the leaving out of `type` 0 rows decide nothing stored. No stored game type 3 map names mission features.
+12. **The player count `p` against a map with several `Network` schemas** (4.B.2, step 2): no stored map has two schemas whose count of start positions is `p`, and no stored match on a map with mission features has an open or empty slot above its last player, so the choice of the last among equals and the leaving out of `type` 0 rows decide nothing stored. The first stored match of game type 3 on a map with mission features is `ui-held-timers`, of `reference-traces-v87` (Lava Run, ten players): `p` is 10, the schema `Network 1` alone has 10 start positions, and the 31 rows of its first view at cells where the map file places no feature are that schema's 31 features, by cell and name.
 13. **A mission file with no schema chosen** (the game stops with an error) or whose schema has features that no feature file defines: not recorded.
 14. **What takes the fog's masks anew** (4.B.6, "When the masks are taken"). Two things make 3.1c take them that the view does not show, and for them the module keeps the masks where 3.1c does not: a unit of the viewer whose watching moves (with true line of sight, to another cell of the sight grid or with its eye's
     height changed by more than 5; without it, to another cell or another step of its sight range) in a frame whose `sight`
@@ -4070,10 +4074,10 @@ Rules that no stored list reaches (each is a scenario gap):
 - **U11** a unit row `R` outside 0 to 57: in no stored list. Rows of more than 44 units are 4.A.2.1's (A-U3 lists what of
   them no list holds).
 - **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `FShadow`, `RCache` and `Logo`, the options menu's
-  switches for shading and anti-aliasing, its Cancel and the Restore Defaults of the page with those switches, with a
-  model on the screen, and with them their emptying of the picture memory or their leaving it as it is (4.C.6a, 4.C.9).
+  switches for shading and anti-aliasing, its Cancel after a change of a switch and the Restore Defaults of the page with
+  those switches, with a model on the screen, and with them their emptying of the picture memory or their leaving it as it is (4.C.6a, 4.C.9).
   `ui-dialogs` opens the options panel and changes none of them; `view-shadow-again` reaches the shadows switch and Undo
-  Changes.
+  Changes; `ui-score-panel` presses Cancel with no switch changed (4.C.9).
 - **U16** the shadow pictures on stored letters: every `cache` letter of the 24 stored lists of `reference-traces-v83` is the same without them.
   Two stored letters need them, in `long-great-divide-2p`, a recording without a list, and the gate judges both through
   that recording's `battle` digests (4.C.6a, "Against 3.1c's own memory" and "The two letters are judged"). A shadow picture
@@ -4215,9 +4219,11 @@ systems they make, the shake offset of the scroll that places its sounds, and th
   no slot of `type` 1 has (a viewer that is not a human). No stored match has any of these, and no stored viewer only watches.
 - **E-U19 The current mouse event of a run that started in the menus** (4.E.6): neither of the two such runs,
   `frontend-skirmish` and `frontend-endgame`, has a mouse input in a frame with a view of its match.
-- **E-U20 The button queue** (4.E.6): no stored frame lists two mouse inputs. Every stored press but one has a mouse input listed in the
-  next frame; after the `left down` that `view-bars-builds` lists in frame 73 the next is listed in frame 75, and frame 75 reads the
-  current event, a move with nothing held, with no drag of the camera and no mouse-scroll on. So no stored scenario reaches two waiting
+- **E-U20 The button queue** (4.E.6): no stored frame lists two mouse inputs. Every stored press but three has a mouse input
+  listed in the next frame. One of the three is the `left down` that `view-bars-builds` lists in frame 73: the next is listed
+  in frame 75, and frame 75 reads the current event, a move with nothing held, with no drag of the camera and no mouse-scroll
+  on. The other two, of `reference-traces-v86`, are presses on the options panel's game speed slider in stopped ticks
+  (`ui-message-keys` frame 135, `ui-score-panel` frame 285), whose next mouse input is two frames on. So no stored scenario reaches two waiting
   events or the limit of 19, a move listed with a button event, a panel's taking with a second event waiting, or a drag centred on a
   move older than its press.
 - **E-U21 The first frame after a stop** (4.E.6): of the events it lists, 3.1c handles in the next frame those that arrived during its own ticks. The input does not mark them, and the rule handles all of them in the listing frame. The stored events this takes a frame early are
