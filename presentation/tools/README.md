@@ -216,3 +216,20 @@ test build: a copy of the crate whose `e.rs` shakes, adds the speech draw at `0x
     python3 -I d_run.py bins/dtest/module.wasm bins/combat-deaths.bin bins/files-cb.json
     python3 -I d_shadow.py 1402                                     # the shadow pictures' hashes (7.D E6)
     python3 -I d_synth.py bins/synth.bin                            # made-up events of the kinds no recording has
+
+
+## Added in the third battle session
+
+- `NOPIECES=1 python3 -I cmplist.py ...` leaves the `pieces` of `model` and `cargo` items out of the comparison (the made-up scripts of
+  `fake/` do not know the visibility a script gives a piece), so a list compares equal when its items and their other fields do.
+- `fake/mkreal.py` writes `fake/real_palette.bin` (the retail palette, from a stored frame of the kit) and `fake/real_alp.bin` (the blend
+  table, made as `specs/host-display.md` 4.1 says and checked against its SHA-256); `fake/palette.py` uses them when they exist, so the
+  made-up game has the retail palette and its blend table. The module's shade table is checked with `harness2.js --dump-tables FILE`
+  (`FILE.blend`, `FILE.shade`, the two tables of `src/rast.rs`; their SHA-256 are in the spec).
+- `harness2.js --gametype N` sets the view's game type for the whole run; `FAKE_MISSION=1 python3 -I fake/build_all.py DIR` writes the
+  made-up The Pass with a use-only list (`camps/useonly/ALLUNITS.tdf`) and an `Easy` schema, so that the game type 1 path (the schema, the
+  use-only table, the start position) runs on made-up files.
+- `TEXTLOG=1 node harness2.js ...` prints each `Text` call with the clip and the target it was made on.
+- `fake/weapons.py` has the shots of `view-bars-builds` and `view-los-off-shots` (guessed from their items), `fake/base.py` the footprint of
+  `armsolar` (5 by 5), the builders `armck` and `armca` and the `MaxDamage` of the units of `view-bars-builds`; `lists.py` names the six
+  new lists on The Pass.
