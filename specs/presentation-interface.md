@@ -153,12 +153,12 @@ None. The module records no sim event; the kinds it reads are listed above, with
 
 Five facts this part depends on are not in the kit (the first three, the sixth and the eighth below), two statements of
 the kit are not exact (the fourth and fifth), and the stored data of one rule is to be recorded again (the seventh). One
-kit issue, ozgb/byte-tactics-moddable#1604, carries the second, fourth, fifth and sixth as a single change to the kit,
-so it is cited for each of them. The
+kit issue, ozgb/byte-tactics-moddable#1604, carries the first, second, fourth, fifth and sixth as a single change to the
+kit, so it is cited for each of them. The
 first: whether a unit that is not the viewer's is in the air (its mode, 2 in the air), which the order cursor's rules
 test on the unit under the cursor (section 4.7, Qi7). `ViewUnit.flags` gives such a unit's bits 0x200 and 0x10000000
-only. Until the kit gives it, the module takes every unit that is not the viewer's as not in the air. "(Gap)" marks the
-rules it decides.
+only. Until the kit gives it (ozgb/byte-tactics-moddable#1604), the module takes every unit that is not the viewer's as
+not in the air. "(Gap)" marks the rules it decides.
 
 A second: the options panel's `FLIPSURFACE` (section 4.8.3) is a picture copied from a rectangle of a layer's
 target, and the display interface of this kit has no call that makes a picture from a target (`Picture` takes its
@@ -944,9 +944,9 @@ the same with right clicks at frames 54 to 56 and 65 to 67.
 A slider end button (both ends carry `attribs` 0x2000), while pressed and held, moves its slider's knob by one (more
 or less, kept within 0 to range - 1), redraws the slider bar and its linked gadgets, and runs the slider's change
 rule (so the texts the owning section ties to the slider follow); the first step comes on the press, then 15 menu
-clock steps pass, then one step on each update on which the clock has moved (Unrecorded). The reference counts these
-steps on its wall clock, in the same units, so their frames differ from run to run; the module reads no clock and
-takes the menu clock (ozgb/byte-tactics-moddable#1606).
+clock steps pass, then one step on each update on which the clock has moved (Unrecorded:
+ozgb/byte-tactics-moddable#1606). The reference counts these steps on its wall clock, in the same units, so their
+frames differ from run to run; the module reads no clock and takes the menu clock.
 
 #### 4.3.8 Sliders
 
@@ -1974,7 +1974,8 @@ stored run draws this panel. (Unrecorded)
 #### The score panel
 
 In game types 2 and 3, in every frame with a view: in the battle spec's stage 19, after the placement box or drag box
-and before the status panel, with the whole screen as the clip; the clip goes back to the battle view after it,
+and before the status panel, with the whole screen as the clip, so every item of the panel is judged in `interface`
+whatever its area (section 2, "The clip decides the scope"); the clip goes back to the battle view after it,
 whether or not the panel draws (the battle spec's 4.A.2 "The order of the items of a battle frame"). The status panel that also slides on Space (`LIGHTBAR`,
 `Game Time`, `Total Units`, `Game Speed`) is the battle spec's (its 4.A.8 "Hit point bars, group digits and the other stage items", stage 20).
 
