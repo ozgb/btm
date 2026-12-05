@@ -365,6 +365,7 @@ pub struct Tnt {
     tilemap: usize,
     attrs: usize,
     tileset: usize,
+    pub sea: i32,
 }
 
 impl Tnt {
@@ -375,7 +376,8 @@ impl Tnt {
         let tilemap = i32at(&data, 12)? as usize;
         let attrs = i32at(&data, 16)? as usize;
         let tileset = i32at(&data, 20)? as usize;
-        Some(Tnt { data, width, height, version, tilemap, attrs, tileset })
+        let sea = data.get(36).copied().unwrap_or(0) as i32;
+        Some(Tnt { data, width, height, version, tilemap, attrs, tileset, sea })
     }
 
     pub fn grid_w(&self) -> i32 {

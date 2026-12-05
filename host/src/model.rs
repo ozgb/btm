@@ -782,7 +782,10 @@ impl Renderer {
             );
         }
         let wy = whole(it.w[1]);
-        let sea = self.sea_level;
+        let sea = match self.cur_map.clone() {
+            Some(mn) => self.map(&mn).map(|mp| mp.sea).unwrap_or(0),
+            None => 0,
+        };
         let tab = self.tab.clone();
         let (blend, tint) = (&tab.blend, &tab.tint);
         self.with_target(tname, |this, mut t| {
@@ -809,7 +812,7 @@ impl Renderer {
                 blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             } else if structure && !(noz && it.has('h')) {
                 if it.has('u') || wy >= sea {
-                    if this.kept[&key].shadow.is_none() {
+                    if it.has('r') || this.kept[&key].shadow.is_none() {
                         let sh = {
                             let k = &this.kept[&key];
                             Self::make_shadow(&m, &ps, k)
