@@ -243,3 +243,4 @@ The question in SPEC-QUESTIONS.md is answered by the spec. Local: all 20 `raster
 left side turns back runs without trouble (no stored frame distinguishes the rules; the Juncam04 shard case follows the spec text).
 
 ### Verdicts (fourteenth session)
+1. req1: `raster` equal on all 30; `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.
