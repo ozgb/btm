@@ -179,7 +179,8 @@ same `featureIndex` on the same cell, with its number or while it is out of sigh
 
 All of it steps by frame, not by tick: the poses of a frame step the first two rows before the frame's first item, in
 the order the frame gives them (tick, then unit), and the draw steps the rows as above in each frame that draws the unit.
-A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the picture memory's stretches
+A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the option **shadows**
+(4.C.9) and the picture memory's stretches
 and position (4.C.6a: one stretch of the whole memory and position 0 at a match start), which stretch holds the shadow
 picture of which unit or feature (4.C.6a: none at a match start), and the debug overlay's mode and
 the light (4.C.9). Nothing here is random.
@@ -1003,27 +1004,29 @@ third space when it is below, `s - 10` as a decimal, and a newline (byte 10, whi
 `Game Speed   -3`. `Game Speed Normal` and `Game Speed` are the translation table's texts, in English here. Checked: the glyphs of
 `view-speed`'s log in every listed frame, one line from frame 34, two from 44 and three from 54.
 
-**The speed held** is the game speed as far as the module knows it, which a view can lag. The match's first view gives it, with
-no line; each `Speed` call of the module makes it the speed asked for, and the options menu putting the speed back (below) makes
-it that speed. In a later frame of steps above 0, a view whose `gameSpeed` is neither the speed held when the frame begins nor
-one the options slider has asked for in that frame is a change the module did not ask for, as after another machine's in a
-network match: the module takes it as the speed held and adds its speed line (`docs/presentation-interface.md`, section 2). The
-view of a frame of 0 steps is an earlier tick's and is not compared. The comparison comes after what the options menu does in
-the frame and before its speed key. (Gap, A-U13) 3.1c adds that line when the change arrives, ahead of a tick's events or while
-the ticks are stopped, and the view does not say when that was: the module adds it at the place 4.A.7 gives, with the tick
-`tick - steps + 1`. A change that arrives while a network game is paused is seen only at the next frame of steps above 0: until then
-the panel and the speed keys use the older speed.
+**The speed held** is the game speed as far as the module knows it, which a view can lag. The match's first view gives it,
+with no line; each `Speed` call of the module makes it the speed asked for, and the options menu putting the speed back
+(below) makes it that speed. In a later frame of steps above 0, a view whose `gameSpeed` is neither the speed held when
+the frame begins nor one the options menu has asked for or put back in that frame is a change the module did not ask for,
+as after another machine's in a network match: the module takes it as the speed held and adds its speed line
+(`docs/presentation-interface.md`, section 2). The view of a frame of 0 steps is an earlier tick's and is not compared.
+The comparison comes after what the options menu does in the frame and before its speed key. (Gap, A-U13) 3.1c adds that
+line when the change arrives, ahead of a tick's events or while the ticks are stopped, and the view does not say when that
+was: the module adds it at the place 4.A.7 gives, with the tick `tick - steps + 1`. A change that arrives while a network
+game is paused is seen only at the next frame of steps above 0: until then the panel and the speed keys use the older
+speed.
 
-**The options menu's requests and restores** are #1289's, and act where the interface acts, before the frame's ticks. Its slider
-asks with `Speed`. A request it makes while it is at its right end asks for 20 and adds the speed line of 20, also when the
-speed held is 20 already; that line has the typed chat line's place and tick (4.A.7). Any other request of the slider adds no
-line, those that follow Undo Changes and Restore Defaults included. The menu also puts the speed back with no request: on
-Cancel, to the speed held when the menu was opened; and for a player in watch mode, whose slider asks nothing, on Undo Changes
-(to that same speed) and on Restore Defaults (to 10). No line is added for it. (Gap, A-U13: the pinned kit has no call that puts
-the speed back, ozgb/byte-tactics-moddable#1604. Until it has one the module makes no call for it, and a later view that still
-holds the speed the slider last asked for is not a change the module did not ask for.) (Unrecorded A-U13;
-`docs/presentation-interface.md`, "Speed", and `docs/commands.md`, section 8, leave the right end's line out,
-ozgb/byte-tactics-moddable#1604.)
+**The options menu's requests and restores** are #1289's, and act where the interface acts, before the frame's ticks. Its
+slider asks with `Speed`. A request it makes while it is at its right end asks for 20 and adds the speed line of 20, also
+when the speed held is 20 already; that line has the typed chat line's place and tick (4.A.7). Any other request of the
+slider adds no line, those that follow the Undo Changes and Restore Defaults of its page included. The menu also puts the
+speed back with no request: on Cancel, to the speed held when the menu was opened; and, for a player in watch mode, whose
+slider asks nothing, on the Undo Changes of the page with that slider (to that same speed) and on its Restore Defaults (to
+10). The Undo Changes and Restore Defaults of the menu's other pages leave the speed as it is. No line is added for it.
+(Gap, A-U13: the pinned kit has no call that puts the speed back, ozgb/byte-tactics-moddable#1604. Until it has one the
+module makes no call for it, and a later view that still holds the speed held just before the menu put it back is not a
+change the module did not ask for.) (Unrecorded A-U13; `docs/presentation-interface.md`, "Speed", and `docs/commands.md`,
+section 8, leave the right end's line out, ozgb/byte-tactics-moddable#1604.)
 
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13).
 **The pause picture** (stage 24): when the interface's pause is on (the key Pause, key code 19, toggles it; the options and
@@ -1360,7 +1363,7 @@ What this chapter needs from other areas:
 - **E (camera)**: `scrollX` and `scrollY` of the frame as they are drawn (with the shake): the fog's tiles are placed by them, whatever moved the camera. Which scroll the fog's masks are of depends on what moved it (4.B.6, "When the masks are taken"), so this chapter also needs to know of every camera operation of 4.E.6 and 4.E.7 and, for each tick's step of 4.E.4, whether there was a follow position or `scroll` differed from the target.
 - **C (units)**: the unit type table's order (the `corpse` step of 4.B.2, step 3), and its restriction to the mission's unit list in game type 1 (B-Q10: `ViewUnit.unitDefIndex` indexes that table).
 - **The console and chat area (#1288)**: the toggles `+fshadow` (`B-Opt-1`) and `+dither` (`B-Opt-2`), and their value when a frame is drawn. The console line is also a request to the core (`InterfaceCalls.Console`), specified there.
-- **The options menu (#1289)**: its shadows switch, Undo Changes, Cancel and Restore Defaults, which set `B-Opt-1` (4.C.9).
+- **The options menu (#1289)**: its shadows switch, the Undo Changes and Restore Defaults of the page with that switch, and its Cancel, which set `B-Opt-1` (4.C.9).
 - **Particles, projectiles, explosions**: the sight test `B-Sight` (4.B.7), the table of which draws test it, and the fog drawn over them.
 - **D (the vents' plumes)** needs nothing of this chapter's table or items. The match load's events (tick 0, with the first frame after the load) hold one `SIM_EVENT_TIMED_SUB_PARTICLES` for each feature of the map whose definition has `geothermal` 1 (the vents and `Geothermal`); its position has the whole parts `16 * cellX + 8 * footprintx` for `x` and `16 * cellZ + 8 * footprintz` for `z` (the row's cell and the definition's footprint), so D reads the plume's place from the event and not from `features` (the count and the cells equal the `geothermal` rows of the first view in `duel-great-divide`: 1, `six-yerrot-mountains`: 7 and `eight-greenhaven`: 18). The vent itself is an animating sprite feature of this chapter (4.B.4, 4.B.10).
 
@@ -1535,7 +1538,7 @@ For a unit that is not the viewer's, `ViewUnit.flags` holds only 0x200 and 0x100
 `r` is the one letter that depends on what the module keeps: it is decided item by item, in the order of the frame's `model`
 items, from the picture memory as the earlier items have left it (4.C.6a). A unit or feature holds no shadow picture at a `k`
 item when a later picture or shadow picture has taken its stretch, or when its kept picture was made while the option shadows
-was off.
+was off and no item since has made one.
 
 ### 4.C.5 The pose angles
 
@@ -1673,12 +1676,13 @@ each of those units):
 A unit drawn twice in a frame (C-Q4) goes through this at each of its items. A picture can so be lost between two items of one
 frame, also the carrier's own to one of its cargo's.
 
-**Which units and features have a shadow picture.** With the option **shadows** on (4.C.9), as it is in every stored recording
-outside frames 36 to 41 of `view-shadow-again`; while it is off no shadow picture is made (checked by those frames and the `r`
-of frame 42, below): those whose `model` item has `s` in its `draw`, neither `n` nor `h`, and `u` or `whole(wy) >= PlayerView.seaLevel` (4.C.4,
-4.C.8). That is a unit that is a structure (`ViewUnit.immobile` 1) whose definition has `NoShadow` and `Digger` 0, wherever
-it stands, and a feature drawn as a model whose `whole(y)` is at least `PlayerView.seaLevel`. No other unit or feature has
-one: the other shadows the host draws take no room in the memory.
+**Which units and features have a shadow picture.** While the option **shadows** (4.C.9) is off no shadow picture is made;
+it is on in every stored recording outside frames 36 to 41 of `view-shadow-again` (checked by those frames and the `r` of
+frame 42, below). With it on, the units and features that have one are those whose `model` item has `s` in its `draw`,
+neither `n` nor `h`, and `u` or `whole(wy) >= PlayerView.seaLevel` (4.C.4, 4.C.8). That is a unit that is a structure
+(`ViewUnit.immobile` 1) whose definition has `NoShadow` and `Digger` 0, wherever it stands, and a feature drawn as a model
+whose `whole(y)` is at least `PlayerView.seaLevel`. No other unit or feature has one: the other shadows the host draws
+take no room in the memory.
 
 **Its size** is `32 + L` bytes. Its pixels are the **shadow picture** of `specs/host-display.md` ("Drawing a `model` item",
 step 1), `w_s` by `h_s` of its shadow measure, each of them the key or not: made from the pieces and the pose of the item it
@@ -1729,7 +1733,7 @@ kept pictures and 6 shadow pictures are lost to later ones. 57 unit items and 2 
 **The letter `r`** (`view-shadow-again`, `reference-traces-v85`: an `armrad`, unit 2, and an `armsolar`, unit 3, beside the
 viewer's commander). The game's menus hold frames 25 to 51 at tick 21. The options menu's shadows switch, turned off in frame 36, empties
 the memory: every `model` item of that frame reads `n`, and no shadow picture is made for the two structures. In frames 37
-to 41 the items read `k` without `r`. Undo Changes, in frame 42, turns the option on again and leaves the memory as it is:
+to 41 the items read `k` without `r`. The Undo Changes of the menu's page with that switch, in frame 42, turns the option on again and leaves the memory as it is:
 the items of the two structures read `k` with `smtzur` in `draw`, and make their shadow pictures there. Frames 43 to 51 read
 `k` without `r`. Replayed with the memory, the rules above give the `cache` letter and the `draw` letters' `r` of all 154
 `model` items of the list. No item of the other 29 stored lists holds `r`, and the stored scope digests of the other 127
@@ -1819,21 +1823,24 @@ draw.
   `RCache`, by a console line `Logo` that gives a player a colour, and by the options panel's switches for shading,
   anti-aliasing and shadows while the panel is open. The picture memory is then as at a match start (4.C.6a).
 - **The two shadow options.** The option **shadows** (the shadow pictures of structures and model features, 4.C.6a, and so
-  `r`) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are on at the start of a match.
-  The console line `Shadow` toggles the first and `FShadow` the second. The options menu's shadows switch (#1289) sets both
-  to the switch's state. The options menu's Undo Changes and Cancel put both back to what they were when the options menu was
-  opened, and its Restore Defaults sets both on. None of those three drops a kept picture or empties the memory,
-  whatever options it changes back. A change acts on the battle frame of the frame that handles its input (4.E.6). Checked in
-  `view-shadow-again` for the switch (the `mouse left up` listed in frame 36: that frame's `model` items all read `n`, and
-  the shadow items of the features are gone from it to frame 41) and for Undo Changes (the one listed in frame 42: the
-  shadow items of the features are back, no item reads `n`, and two have `r`). Cancel, Restore Defaults and the console lines
-  are **[S]**.
+  `r`) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are on at the start of a
+  match. The console line `Shadow` toggles the first and `FShadow` the second. The options menu's shadows switch (#1289)
+  sets both to the switch's state. The Undo Changes of the menu's visuals page, the one with that switch, and the menu's
+  Cancel put both back to what they were when the options menu was opened, and that page's Restore Defaults sets both on;
+  the Undo Changes and Restore Defaults of the other pages leave both as they are. None of those three drops a kept
+  picture or empties the memory, whatever options it changes back. A change acts on the battle frame of the frame that
+  handles its input (4.E.6). Checked in `view-shadow-again` for the switch (the `mouse left up` listed in frame 36: that
+  frame's `model` items all read `n`, and the shadow items of the features are gone from it to frame 41) and for Undo
+  Changes (the one listed in frame 42: the shadow items of the features are back, no item reads `n`, and two have `r`).
+  Cancel, Restore Defaults and the console lines are **[S]**.
 
 #### 4.C.P Pointers of chapter 4.C
 
 Needed from other areas:
 
 - **The frame's poses** (`PresentationFrameInput.poses`, `docs/presentation-recordings.md`, "The poses"): read in 4.C.5.
+- **The console and chat area** (#1288) and **the options menu** (#1289): the console line `Shadow`, the shadows switch, the
+  Undo Changes and Restore Defaults of its page and the menu's Cancel, which set the option shadows (4.C.9).
 - **The camera** (area E): `scrollX scrollY` at the frame's draw; and from
   area A the clip `128 32 640 448` set before the items, the stage order (first pass, second pass, `B.F1`, `B.F2(r)`),
   the selection box before each selected unit, the keys of the debug overlay's mode (4.C.9) and that objects are drawn.
