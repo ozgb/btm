@@ -126,12 +126,16 @@ pub fn draw_line<F: FnMut(&mut Target, i32, i32)>(t: &mut Target, c: &Clip, ax: 
     let dx = bx.wrapping_sub(ax);
     let dy = by.wrapping_sub(ay);
     if dx == 0 {
-        for y in ay.min(by)..=ay.max(by) {
-            f(t, ax, y);
+        if ax >= 0 && ax < t.w {
+            for y in ay.min(by).max(0)..=ay.max(by).min(t.h - 1) {
+                f(t, ax, y);
+            }
         }
     } else if dy == 0 {
-        for x in ax..=bx {
-            f(t, x, ay);
+        if ay >= 0 && ay < t.h {
+            for x in ax.max(0)..=bx.min(t.w - 1) {
+                f(t, x, ay);
+            }
         }
     } else {
         let sy = if dy > 0 { 1 } else { -1 };

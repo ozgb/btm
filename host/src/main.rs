@@ -17,6 +17,7 @@ struct Run {
     pos: usize,
     /// ticks whose first frame has been drawn: tick -> (palette sha, pixels sha)
     done: HashMap<i32, (String, String)>,
+    #[cfg_attr(not(feature = "testhooks"), allow(dead_code))]
     trace: i32,
 }
 
@@ -162,7 +163,7 @@ fn frame_file(r: &Renderer, tick: i32) -> Vec<u8> {
 }
 
 fn main() {
-    if std::env::var_os("RASTER_PANIC").is_none() {
+    if cfg!(not(feature = "testhooks")) || std::env::var_os("RASTER_PANIC").is_none() {
         std::panic::set_hook(Box::new(|_| {}));
     }
     let args: Vec<String> = std::env::args().collect();

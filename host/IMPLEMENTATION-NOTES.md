@@ -259,3 +259,10 @@ left side turns back runs without trouble (no stored frame distinguishes the rul
 - 4 fixed: a map shorter than 37 bytes keeps its header and has sea 0. 5 fixed (dead `sea_level` removed). 6 fixed (uses the target size).
 - Local: 20 of 20 `raster-made` equal; the `raster` fake-content check output is identical to before.
 - Verdict req1: `raster` equal (30), `raster-made` equal (20, every vector); other groups not judged.
+
+## Seventeenth session (review of session 16)
+- 1 fixed: axis-parallel `draw_line` runs are clamped to the plane (no pixel changes); sloped lines unchanged (clipping would move the Bresenham start).
+- 2 not changed: the 2^20 row cap stays a bound on work; above it the spec defines nothing reachable (see session 16, finding 2).
+- 3, 4 fixed: `trace` field dead-code allowed without `testhooks`; `RASTER_PANIC` is read only in a `testhooks` build.
+- 5 not changed: the three sites test the same range for the spec's "Unreached" case; no behaviour at stake.
+- Local: 20 of 20 `raster-made` equal.
