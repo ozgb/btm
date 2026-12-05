@@ -185,3 +185,64 @@ Not re-run locally: the replay tools need `bins/` which this session does not ha
 Verdicts, in order: req1 `all` (this session's build): `differs`; sound first difference `commander-respawn` frame 197, tick 194,
 line 9 (the known wait on another part's spec, as in earlier sessions); the other scopes differ because nothing is drawn.
 Questions 2 and 2b of SPEC-QUESTIONS.md stay closed (spec 4.8 and the load record's `map`). Unclear in the kit: none new.
+
+
+# The battle view (second battle session: spec 1.7, kit interfaces-v164 / reference-traces-v83)
+
+## What was built
+
+The battle view of the `presentation` module (specs/presentation-battle.md, with specs/host-display.md for the shadow pictures) is in
+`src/` next to the sound part (`DESIGN.md` has the file map). This session merged `spec-presentation-battle` into the branch and
+brought the earlier session's code up to the spec as it stands (1.7). The earlier code had never been judged by the gate (every
+earlier submission ended with an `error`), so it was first checked here against the 24 stored display lists with the local host
+(`tools/README.md`, `tools/run_scenario.sh`).
+
+Changes of this session, by chapter:
+
+- **Section 2, names.** Every name and text passed to a display call is spelled (`%20` for a space, and every byte below 0x21 or above
+  0x7e, and `%`): `lib.rs` wraps the display imports (`display::Sprite` and the others spell their strings; `Model`/`Cargo` spell the
+  type, the model and the pieces' names in place). The gate refused the unspelled build (`req2`: "a name has a byte the display log
+  spells with %").
+- **4.A.** The unit rows are one array of 58 * 44 slots (the entries of a row past 44 read the next row's slots: units drawn twice or
+  not at all); the map overlay's second unit (mode 2), the metal of the cells (mode 3, made when the first view comes), the border
+  cells anchored in an earlier frame; the order overlays' step 6 (`base`), the weapon circles of the markers and the unit range rings
+  with labels ("show ranges" on and off); the status panel with its slide; the game clock; the group digit also from the module's own
+  group table (the view carries `group` a tick later); the selection box mirrors the file's x as well as z (A-Q1).
+- **The console and the keys of #1288/#1289 that the battle view reads.** `+dither`, `+showranges`, `+clock`, `+fshadow`, `+light`,
+  the lines that drop the kept pictures; the backtick turns the damage bars on and off; Ctrl+A/S/Z/C and the other Ctrl letters (by the
+  `CTRL_<letter>` word of a definition's `Category`) select; a group recall takes the units the view says are in the group and keeps
+  the mobile ones; F2 opens the options panel (the pause picture) and its dialogs close or leave as `ui-dialogs` clicks them (the
+  frame that leaves the match draws no battle frame).
+- **4.B.** The fog's masks are kept from frame to frame and taken anew by the rules of "When the masks are taken": a change of
+  `sight` or `sightOptions`, a camera operation (`place`, `focus`, `focus_point`, a camera step with a follow position or off its
+  target), the death of a unit of the viewer's (a watching point for 61 ticks, 20 at most), a new unit of the viewer's.
+- **4.C.** The picture memory (4.C.6a): `src/pic.rs` keeps the stretches and the position `c` of the 3,993,600-byte memory;
+  `c.rs` makes the kept pictures (sizes from the posed vertices), the shadow pictures of structures and of feature models, and the
+  cargo pictures a full carrier gives, in the order the spec gives. The shadow picture's length `L` is computed from the pose: the
+  faces are rasterised flat into the shadow measure's picture (the edge and span rules of host-display.md), cut by the kept
+  picture's coverage (the kept picture at twice the size, shrunk: a pixel is not the key where one of its four pixels was written),
+  and compressed row by row.
+- **4.D.** The match's end: nothing is dropped at the ended frame; the systems are dropped after the removal's events, in the frame
+  after it.
+- **4.E.** `MapW` and `MapH` are `playWidth` and `playHeight` of each frame's view (the minimap's geometry stays as the first radar
+  event made it); the camera follows the shot of a followed structure (E-U3) and holds for the weapon's `holdtime`.
+- **Features' memory (3.C).** A model feature's memory is made by the first model row with its spot, dropped when a row with the spot
+  has another index or cell, or when no row names the spot and no `drawn` 0 row stands on its cell.
+
+## What is left or not exact (the spec or the kit does not say)
+
+- The build placement box (4.A.5) needs the footprint of the unit the build menu has chosen; the files that give a builder's menus
+  are not described anywhere in the kit, so the module makes no placement box (`view-overlays` frames 66 to 107 and `ui-build-place`).
+- The shadow pictures' lengths use the coverage of the faces, not their colours: a texel of the key index in a kept picture, and
+  the blend of the shrink, are not modelled (an approximation; `long-great-divide-2p` frames 48007 and 53650 and `view-fleet` are the
+  judges).
+- `tools/` was extended: `fake/` knows The Pass only (the other maps' lists have no fake data; `tools/lists.py` names the lists the
+  learners read), `cmplist.py` leaves out items of mine whose area the fake data cannot tell (`--strict` keeps them), and
+  `harness2.js` takes spelled names as the module now passes them. `--dbg` prints the debug ring of a build with `--features dbg`.
+
+## Verdicts, in order (battle session)
+
+- req1 (`all`, the crate of branch `main`): `differs`; sound: first difference `commander-respawn` frame 197, tick 194, line 9.
+  So every scenario that sorts before `commander-respawn` (`ai-antinuke-intercept` ... `combat-deaths`, `commander-death`) is
+  `equal` for `main` in the sound scope; the verdict names no later scenario, so the list after it is unknown from one submission.
+- req2 (`all`, the merged branch with unspelled names): `refused`, "import Target: a name has a byte the display log spells with %".

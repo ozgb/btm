@@ -15,3 +15,11 @@ debug = false
 
 [profile.dev]
 panic = "abort"
+
+[features]
+dbg = []
+probe = []
+probe2 = []
+probe4 = []
+probe5 = []
+probe6 = []
