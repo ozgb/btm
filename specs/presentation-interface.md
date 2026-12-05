@@ -10,8 +10,9 @@ view's items, its particles, its camera follow and shake and its draws from the 
 what is heard is in `specs/presentation-sound.md`. Where this spec says "the battle spec", "the frontend spec" or "the
 sound spec" it means those files.
 
-A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6" means
-that section of `specs/presentation-battle.md`. "(Unrecorded)" marks a rule that no stored scenario reaches: no gate
+A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6 'Input: what moves the
+camera'" means that section of `specs/presentation-battle.md` (ozgb/btm#96, at c60ca4d until it merges), named by its
+number and title there so that the title still finds it when the battle spec is renumbered. "(Unrecorded)" marks a rule that no stored scenario reaches: no gate
 judges it, and it is stated so that the module behaves as 3.1c does all the same. "(Gap)" marks a rule that needs a
 fact the kit does not give (section 2, "Kit gaps").
 
@@ -64,7 +65,7 @@ interface call:
   - `sound`: all 8 calls of `SoundCalls`. This part asks for sounds with `Play` and `Wav` (section 4).
   - `interface`: all 9 calls of `InterfaceCalls`. This part makes `Select`, `Group`, `Groupsel`, `Console`, `Pause`
     (section 4.8) and `Speed` (`[int] -> void`, sections 4.7 and 4.8.3); `Scroll` and `View` are made by the battle
-    spec (its 4.E.15), which owns the camera and the count of draws from the view stream, and `StartMatch` by the
+    spec (its 4.E.15 "The interface records"), which owns the camera and the count of draws from the view stream, and `StartMatch` by the
     frontend spec.
   - `commands`: `Send`.
   - `files`: the 13 read calls of section 17. This part opens the `.GUI` files, the GAF files whose frames it measures,
@@ -112,7 +113,7 @@ interface call:
 - **The frame input** (`PresentationFrameInput`): `frame`, `tick`, `steps`, the input events (`docs/ui-log.md`,
   "Scripted input"; each a `PresentationInputEvent`, `PRESENTATION_INPUT_INTERFACE_TYPE` included), the sim events
   (`PresentationEvent`), `view`, `matchEvent`, and the radar snapshots (`radarCount`, `radar`), which the battle
-  spec's minimap draws (its 4.E.9) and whose hot spots this part reads (section 4.6).
+  spec's minimap draws (its 4.E.9 "The minimap: events, snapshots, geometry and targets") and whose hot spots this part reads (section 4.6).
 - **The view** (`docs/view.md`): `viewer`, `controller`, `gameType`, `sightOptions`, `endFlags`, `maxUnits`,
   `mapWidth`, `mapHeight`, `gridWidth`, `gridHeight`, `seaLevel`, `playWidth`, `playHeight`, `gameSpeed`,
   `players` (`active`, `type`, `side`, `color`, `allied`, `watching`, `rank`, `kills`, `losses`, `commanderKills`,
@@ -141,7 +142,7 @@ viewer's as not in the air. "(Gap)" marks the rules it decides.
 ### What else the interface scope needs
 
 The gate's `interface` scope judges, besides this part's items, the `view` and `scroll` records (whose values the
-battle spec's view stream, camera follow and shake decide), the minimap's items (the battle spec's 4.E) and the
+battle spec's view stream, camera follow and shake decide), the minimap's items (the battle spec's 4.E, "Chapter E: the camera and the minimap") and the
 layers of every item, which count the battle items an interface item overlaps or copies
 (`docs/presentation-recordings.md`, "scopes.txt"). A module is `equal` in `interface` only with the battle spec's part
 in place too. In turn the battle spec reads this part's state for some of its items (the selection, the drag box, the
@@ -205,7 +206,7 @@ A frame with a view (tick t, `steps` s) does these steps in this order. A frame 
 does them all with s = 0.
 
 1. **The ticks.** For each of the s ticks the frame ran, in order (tick t − s + 1 to t): the battle spec's step of
-   that tick (its camera step and `Scroll` call, 4.E.4 and 4.E.15, its view-stream draws and its `View` call).
+   that tick (its camera step and `Scroll` call, 4.E.4 "The per-tick step of the camera" and 4.E.15 "The interface records", its view-stream draws and its `View` call).
 2. **The selection record.** When the selection (the controller's selected units that are live) differs from the
    last `Select` call, call `Select` with it; the host stamps it with t. The first frame with a view calls `Select`
    (empty) whatever it holds.
@@ -221,6 +222,15 @@ does them all with s = 0.
    take theirs now (the order characters of section 4.4, `ui-keys`: `s` at tick 50 gives the `Send` stamped 51) and the
    rest become pending.
 7. **The cursor line**: `Cursor` with the picture of step 5 and the pointer as it is after this frame's events.
+
+The events of an `input t` line are handled in step 6: the items that step draws come first in the next frame's display
+list, before that frame's own draw, and the sounds it asks for are in the next frame's sound column (`sc sh`,
+`docs/presentation-recordings.md`). The events of an `input t.f` line come in the record of the frame after frame f
+(`docs/presentation-recordings.md`, "The input events") and are handled as step 6 handles them, but before step 1 of
+that frame: their items come first in that frame's own list, and their sounds are in its own sound column, stamped
+with the tick before its ticks (`ui-dialogs`: frame 40's left down gives the update's full redraw of `SPEEDSRT.GUI`, then `stagebuttn2:3`, both
+before the battle's items of frame 40's list;
+frame 53, tick 22, holds the release of `21.24`, and its sound is stamped 21).
 
 Checked against the stored logs:
 
@@ -244,7 +254,7 @@ Checked against the stored logs:
   `cursor anims/cursors.gaf:cursorhourglass 320 240`.
 - Frame 4 is the first with a view (`matchEvent` `PRESENTATION_MATCH_LOADED`): tick 1, or 3 in `view-steps` (three
   ticks a frame), or the saved tick plus 1 (101 in `load-camera`). Its step 1 sets the camera to the start position or
-  the saved game's (the battle spec's 4.E.3) and makes the battle spec's first `Scroll` (`1 scroll 304 32` in
+  the saved game's (the battle spec's 4.E.3 "The start camera") and makes the battle spec's first `Scroll` (`1 scroll 304 32` in
   `ui-click-select`); step 2 calls `Select` with no units (`1 select -`; `901 select -` in `load-midgame`). Its cursor
   line is still the hourglass, and its step 6 sets the cursor mode to normal.
 - From frame 5 on the cursor line shows the mode (`ui-click-select`, frame 5: `cursor anims/cursors.gaf:cursornormal
@@ -259,20 +269,20 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 | Part | Target and clip | Spec |
 | --- | --- | --- |
 | the layers' gadgets, when they redraw (the side panel, a dialog, the chat line) | their `.GUI` targets, the whole target | sections 4.3, 4.4 |
-| the minimap's composition | `RADAR FINAL`, `RADAR MAPPED` | the battle spec (4.E.9 to 4.E.12) |
+| the minimap's composition | `RADAR FINAL`, `RADAR MAPPED` | the battle spec (4.E.9 "The minimap: events, snapshots, geometry and targets" to 4.E.12 "The unit and projectile items (`RADAR FINAL`)") |
 | the terrain | `screen`, the battle view | the battle spec |
 | the top bar | `screen`, the whole screen | section 4.5 |
 | the bottom panel | `screen`, the whole screen | section 4.5 |
-| the minimap's screen copy and outline | `screen`, the whole screen | the battle spec (4.E.13); section 4.6 |
+| the minimap's screen copy and outline | `screen`, the whole screen | the battle spec (4.E.13 "The items on the screen: the picture and the view rectangle"); section 4.6 |
 | the battle's items: features, selection boxes, units, shots, explosions | `screen`, the battle view | the battle spec; section 4.7, "What the selection draws" |
-| the hit-point bars and group digits | `screen`, the battle view | the battle spec (4.A.8) |
+| the hit-point bars and group digits | `screen`, the battle view | the battle spec (4.A.8 "Hit point bars, group digits and the other stage items") |
 | the fog | `screen`, the battle view | the battle spec |
-| the placement box or the drag box | `screen`, the battle view | the battle spec (4.A.5), from section 4.9's values |
+| the placement box or the drag box | `screen`, the battle view | the battle spec (4.A.5 "Selection boxes, the drag box and the placement box"), from section 4.9's values |
 | the score panel (game types 2 and 3) | `screen`, the whole screen | section 4.5 |
-| the status panel, the network stats | `screen`, the battle view | the battle spec (4.A.8) |
-| the messages | `screen`, the battle view | the battle spec (4.A.7) |
-| the debug text | `screen`, the battle view | the battle spec (4.A.9) |
-| the paused title, victory or defeat, the clock, the lag mark | `screen`, the battle view | the battle spec (4.A.8); sections 4.8.1, 4.9 |
+| the status panel, the network stats | `screen`, the battle view | the battle spec (4.A.8 "Hit point bars, group digits and the other stage items") |
+| the messages | `screen`, the battle view | the battle spec (4.A.7 "The message log") |
+| the debug text | `screen`, the battle view | the battle spec (4.A.9 "The debug text") |
+| the paused title, victory or defeat, the clock, the lag mark | `screen`, the battle view | the battle spec (4.A.8 "Hit point bars, group digits and the other stage items"); sections 4.8.1, 4.9 |
 | the layers' copies to the screen: the side panel, the dialogs, the chat line | `screen`, the whole screen | sections 4.3, 4.4, 4.8 |
 | the options light bar | `screen`, the whole screen | section 4.8.3 |
 | the cursor line | | step 7 |
@@ -299,6 +309,12 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 The byte layouts of these formats are not this spec's: a module reads them as the game data holds them. A picture is named in an item by its GAF file, entry and frame
 (`docs/display-log.md`, "Names"), and its rectangle is the frame's size placed by the frame's own offsets, so the
 module reads each frame's width, height and offsets from the GAF file.
+
+**The game data.** The kit holds none of these files. The glyph widths, the pictures' sizes and offsets, the palettes
+and so the colour table, and every `.GUI` layout are read by the module at run time from the game directory the host
+gives it (`docs/presentation-gate.md`: a presentation is given the recording and the game's data files). The figures
+this spec writes from them (a picture's width, a gadget's position, a `C[n]`) are the stock data's, as examples; a
+replay of the stored lists needs that game directory.
 
 **The colour table.** The colours the interface names by number, "colour n" below, are the entries `C[n]` of the
 colour table of section 4.3.2. In the stored battle palette: `C[0]` 0, `C[4]` 213, `C[10]` 233, `C[12]` 211, `C[14]` 194,
@@ -1065,7 +1081,7 @@ button other than the left, send `ORDERS_QUEUE_BUILD` (`OrdersQueueBuild`): `h.k
 that number, `name` `T` followed by zero bytes to 32. When U's owner is the viewer, interface sound `addbuild` when the
 count is above 0, else `subbuild`. Then, when U is `immobile`, or the first weapon its FBI names has `stockpile` 1,
 the count texts are written (section 4.4.5) at once. In both cases the changed flag of section 4.3 is then set. `ui-build-menu`: the
-release on `ARMPW` in frame 26 gives `ADDBUILD` (sound log tick 22) and `23 ORDERS_QUEUE_BUILD unit 2 count 1 name ARMPW`;
+release on `ARMPW`, frame 25's event (tick 22), gives `ADDBUILD` (stamped 22, in frame 26's sound column) and `23 ORDERS_QUEUE_BUILD unit 2 count 1 name ARMPW`;
 Shift gives count 5 (tick 33), `ARMCK` count 1 (tick 43), the right button count -1 and `SUBBUILD` (tick 52), Shift and
 the right button count -5 (tick 63). `ui-scroll-groups`, tick 23, the same.
 
@@ -1138,7 +1154,7 @@ The keys (stated with the input) act at once:
 #### 4.4.7 Placing a build site
 
 **The site values** are the cell (cx, cz), the box's start and end corners, the height `h` of both, and the site's
-validity. They are made once in each frame, right after the cursor's world point of the battle spec's 4.E.8 (so from
+validity. They are made once in each frame, right after the cursor's world point of the battle spec's 4.E.8 "The ground under the pointer" (so from
 the frame's mouse event, with the scroll as the frame before left it and the frame's view), before the frame's clicks,
 its ticks and its draw, in every frame, paused or without ticks too, when the order mode is 14 and the position of the
 frame's mouse event is inside the battle view (128 to 639, 32 to 447, both ends included). Otherwise nothing of them
@@ -1154,7 +1170,7 @@ start = (16 cx, 16 cz)                           end = (16 (cx + fx), 16 (cz + f
 ```
 
 (32-bit arithmetic, `>>` an arithmetic shift, `s16` the low 16 bits read as a signed number). The battle spec draws the
-box from these (its 4.A.5).
+box from these (its 4.A.5 "Selection boxes, the drag box and the placement box").
 
 **The build site test** for the build type at (cx, cz): not valid at the first step that fails, else valid. Its inputs:
 
@@ -1167,13 +1183,15 @@ box from these (its 4.A.5).
   nothing. The text's last character, when it fills, fills every byte still to fill; characters after the `fx × fz`th
   byte is filled are not read (`ARMSOLAR`'s 27 `o` for 25 cells). A text with no character that fills, or one that
   ends in characters that do not, before every byte is filled, gives no defined yard map (Unrecorded: no stored build
-  type has one). Every stored build type is a structure with a `YardMap`; a build type without one (Unrecorded).
+  type has one). Every stored build type is a structure (`mobile` 0) with a `YardMap`.
+  A structure without the key reads an empty text (no defined yard map, as above); a build type with `mobile` not 0
+  has no yard map (Unrecorded).
 - **The type's values**, from its FBI, or from the class of `gamedata/moveinfo.tdf` that its `movementclass` names
   (compared case-insensitively) when it has one, by the same keys: `maxwaterdepth` (16-bit signed, 10000 when absent),
   `minwaterdepth` (16-bit signed, −10000), `maxslope` (low byte, 255) and `maxwaterslope` (low byte, 255), `maxslope`
   becoming `maxwaterslope` when that is less; `draft` is the low byte of the FBI's `waterline` (0 when absent).
 - **Occupancy**: the cell's unit (`PlayerView.cells` entry `& VIEW_CELL_UNIT_MASK`) and its flag (`VIEW_CELL_FLAG`).
-- **Features**: the feature number of each cell that the battle spec builds for the map overlay (its 4.A.4): a
+- **Features**: the feature number of each cell that the battle spec builds for the map overlay (its 4.A.4 "The map debug overlay and the cursor cross"): a
   number from 0xfffb to 0xfffd is blocking with no definition; 0xfffe has the definition of the feature whose
   footprint covers the cell; a number below 0xfffb is a feature index; 0xffff is none. Of a feature definition, the low
   bit of each of its integer keys `blocking`, `indestructible` and `geothermal` (0 when absent).
@@ -1203,7 +1221,7 @@ after the console command `view`, which no stored scenario with a placement uses
 36 18), then 38 16, 38 18 and 34 21 valid (the metal rock at 33 19 is not blocking), `h` 1 in all; the 42 frames'
 placement boxes reproduce.
 
-**The placement box** is the battle spec's (its 4.A.5, stage 18), drawn from the cell, the validity and the height
+**The placement box** is the battle spec's (its 4.A.5 "Selection boxes, the drag box and the placement box", stage 18), drawn from the cell, the validity and the height
 above and the definition being placed (section 4.9); `view-overlays` shows it in frames 66 to 107, in both colours.
 
 **A left button-down** in mode 14, wherever the battle's mouse handling receives it (the battle view, or the minimap,
@@ -1223,7 +1241,8 @@ buttons are released. A right button-down while the order mode is not 1 makes it
 no sound. **Releasing the order buttons** sets status 0, and draws, every pressed button of the group of the gadget found
 by `STOP` (section 4.3.7).
 
-`ui-build-place`: `ARMSOLAR` (definition 112, footprint 5 by 5) selected in frame 26 (sound `ADDBUILD`, tick 22); button-
+`ui-build-place`: `ARMSOLAR` (definition 112, footprint 5 by 5) selected by frame 25's release (tick 22; `ADDBUILD`,
+stamped 22, is in frame 26's sound column); button-
 down with Shift at tick 32 (`OKTOBUILD`, `33 ORDERS_GROUP_BUILD ... queue 1 ... pos 648 1 296 ... params 112`) and at
 tick 35 (`pos 584 1 344`); Shift up at tick 37 ends mode 14, so `ARMWIN` (definition 135, footprint 4 by 4) is selected
 again at tick 52, and the button-down at tick 61 gives `OKTOBUILD` and `62 ... queue 0 ... pos 640 1 384 ... params 135`.
@@ -1525,9 +1544,9 @@ No stored scenario shows the panel: only the flash decay and the slide at 0 are 
 #### Items over the battle view
 
 The items drawn with the battle view as the clip are `battle` scope, and the battle spec states them and their order
-(its 4.A.2, stages 15 to 24): the hit-point bars and group digits, the status panel, the network statistics, the
+(its 4.A.2 "The order of the items of a battle frame", stages 15 to 24): the hit-point bars and group digits, the status panel, the network statistics, the
 message log, the debug text, the paused picture, the victory and defeat banners, the clock and the lag hourglass
-(its 4.A.7 to 4.A.9). This part gives them the state they test: the health-bars option (the keys `!` `#` `*` `` ` ``
+(its 4.A.7 "The message log" to 4.A.9 "The debug text"). This part gives them the state they test: the health-bars option (the keys `!` `#` `*` `` ` ``
 `~`, section 4.7), Space held and whether a text field has the focus (section 4.3.10), debug mode and debug info
 (section 4.7), the pause (section 4.8.1), the open dialogs, and the game speed (section 4.7).
 
@@ -1537,25 +1556,25 @@ The minimap is the picture of the whole map in the top left corner of the screen
 `interface` scope, and the battle spec states them, as the part of the same module that keeps the camera: the three
 targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`, the geometry (`posX`, `posY`, `rw`, `rh`), the pictures each
 radar snapshot draws, the blink, the load's pictures, the screen copy and the view's rectangle (`blit screen 0 36 126
-89 RADAR%20FINAL 0 36` and the `outline` in colour 14 on The Pass), and the hot spots (the battle spec's 4.E.9 to
-4.E.14). A unit record's `radlogohigh` and range rings test this part's hover unit and selection (section 4.7, as they
+89 RADAR%20FINAL 0 36` and the `outline` in colour 14 on The Pass), and the hot spots (the battle spec's 4.E.9 "The minimap: events, snapshots, geometry and targets" to
+4.E.14 "The load's events: the frame before the first view"). A unit record's `radlogohigh` and range rings test this part's hover unit and selection (section 4.7, as they
 stand when the snapshot is drawn). This part adds only what the battle spec leaves to the interface.
 
 **The minimap rectangle** is the picture's own, from (`posX`, `posY`) to (`posX + rw − 1`, `posY + rh − 1`), both
-corners included (the battle spec's 4.E.9): (0, 36) to (125, 88) on The Pass. **The mouse is on the minimap** when the
+corners included (the battle spec's 4.E.9 "The minimap: events, snapshots, geometry and targets"): (0, 36) to (125, 88) on The Pass. **The mouse is on the minimap** when the
 position of the frame's mouse event is in that rectangle and no box selection is being dragged (section 4.7).
 
-**The ground point under the mouse** on the minimap is the battle spec's 4.E.8, first case. An order given by a click
+**The ground point under the mouse** on the minimap is the battle spec's 4.E.8 "The ground under the pointer", first case. An order given by a click
 on the minimap goes to that point: `ui-left-click-orders`, `m` at tick 60, then a left press at 64 64 at tick 62,
 gives the command at tick 63, `ORDERS_GROUP_COMMAND ... mode 2 ...` with x whole part 1804 and z whole part 794.
 
 **The minimap drag** (which press starts it, the centring on the mouse and the release that ends it) is the battle
-spec's 4.E.6. This part gives it the tests that spec leaves to the interface: the order mode (section 4.7: a drag
+spec's 4.E.6 "Input: what moves the camera". This part gives it the tests that spec leaves to the interface: the order mode (section 4.7: a drag
 starts only in the default mode 1), whether a box is in progress, and the two rectangles. The frame that starts a
 drag sets the cursor mode to 19 (section 4.7, "The cursor modes and pictures").
 
 **The hover from the minimap.** When the mouse is outside the battle view and on the minimap, the hover unit (section
-4.7) is decided by the hot spots of the last units snapshot (the battle spec's 4.E.13, "The hot spots"):
+4.7) is decided by the hot spots of the last units snapshot (the battle spec's 4.E.13 "The items on the screen: the picture and the view rectangle", its paragraph "The hot spots"):
 
 - the record whose hot spot is nearest to the mouse, with the squared distance below 4;
 - among equal distances, the first in the snapshot's order;
@@ -1564,7 +1583,7 @@ drag sets the cursor mode to 19 (section 4.7, "The cursor modes and pictures").
 (Unrecorded: every stored `radlogohigh` comes from a hover over the battle view.)
 
 **The options menu's opening.** In the frames of the options menu's opening animation (section 4.8.3), which have no
-tick, the screen copy and the view's rectangle of the battle spec's 4.E.13 are made again, right after `PANELBOT`,
+tick, the screen copy and the view's rectangle of the battle spec's 4.E.13 "The items on the screen: the picture and the view rectangle" are made again, right after `PANELBOT`,
 with the scroll as the frame draws it: `ui-dialogs`, frames 34 to 36, hold the `blit` and the `outline` but no
 composition.
 
@@ -1574,7 +1593,7 @@ Words used in this part (with those of section 4.1). The game types are those of
 
 - **The battle view** is the screen rectangle from (128, 32) to (639, 447), both corners included; it is 512 pixels
   wide (**VW**) and 416 high (**VH**).
-- **The scroll** (sx, sz) is the camera's (the battle spec's `scrollX`, `scrollY`, 4.E.1), as the `Scroll` record
+- **The scroll** (sx, sz) is the camera's (the battle spec's `scrollX`, `scrollY`, 4.E.1 "The camera: state and the world to screen mapping"), as the `Scroll` record
   gives it.
 - **A unit** is an entry of the view's `units`; "unit i" is the unit whose `id` is i. Its position (x, y, z) is 16.16;
   its whole position (ux, uy, uz) is each shifted right by 16 with the sign kept. **Its type** is the unit definition
@@ -1589,7 +1608,7 @@ Words used in this part (with those of section 4.1). The game types are those of
   reclaim, 13 capture, 14 build site). **Stay in mode** is a mark the module keeps. **Back to default** means: the
   order mode becomes 1, stay in mode is cleared, and the `STOP` button's group status is cleared (section 4.4).
 - **The interface type** is 0 or 1: `PresentationLoad.interfaceType` at the start; each `PRESENTATION_INPUT_INTERFACE_TYPE`
-  input event (a scenario's `+iface` console line) sets it to its `a` (as the battle spec's 4.E.6 says when it takes
+  input event (a scenario's `+iface` console line) sets it to its `a` (as the battle spec's 4.E.6 "Input: what moves the camera" says when it takes
   effect), and the options panel's `LEFTCLICK` sets it (section 4.8.3). `ui-scroll-groups` and `ui-right-click` set 1.
 - **Truncate**: drop the fraction, toward zero. **Floor shift**: shift right with the sign kept (rounds down).
 - **The ref of unit i** is as section 2 says.
@@ -1603,7 +1622,7 @@ a minimap drag follows the pointer frame by frame. Its **time** is its frame's t
 
 #### The cursor's ground point
 
-**The cursor's ground point** P is the cursor's world point of the battle spec's 4.E.8, made once a frame from the
+**The cursor's ground point** P is the cursor's world point of the battle spec's 4.E.8 "The ground under the pointer", made once a frame from the
 frame's mouse event: in 16.16, x = `cx` × 65536, z the 16.16 `z` of its search (whose whole part is `cz`) and y = `ch` ×
 65536, with whole parts (PX, PY, PZ). On the minimap (section 4.6) it is the point under the minimap position. The
 mouse is **on the battle view** when (mx, my) is inside the battle view, and **on either** when it is on the minimap or
@@ -1759,8 +1778,8 @@ passes when A < aH ≤ π/4, or else when A < aL ≤ π/4; fails otherwise
 The battle view handles its event by the first rule that applies:
 
 1. **A minimap drag** is held (section 4.6): the release of the button that started it (right in interface 0, left in
-   interface 1) ends it; any other event centres the camera on the mouse (the battle spec's 4.E.6).
-2. **A mouse scroll** is held: it steps (the battle spec's 4.E.6).
+   interface 1) ends it; any other event centres the camera on the mouse (the battle spec's 4.E.6 "Input: what moves the camera").
+2. **A mouse scroll** is held: it steps (the battle spec's 4.E.6 "Input: what moves the camera").
 3. **A right press**: section 4.7, "The right button".
 4. **The order mode is not 1**: a left press is **the click** at once; other events do nothing.
 5. **A box is held**: a left release ends it (below); any other event sets the box's end to (PX, PY, PZ).
@@ -1828,9 +1847,9 @@ The command is sent whether or not the selection holds a unit (Unrecorded with a
 On a right press:
 
 - order mode not 1: back to default, and nothing else (Unrecorded);
-- interface 0, on the battle view: with Ctrl, start a mouse scroll (the battle spec's 4.E.6; `view-fog-edges`);
+- interface 0, on the battle view: with Ctrl, start a mouse scroll (the battle spec's 4.E.6 "Input: what moves the camera"; `view-fog-edges`);
   without, clear the selection;
-- interface 0, on the minimap: start a minimap drag (section 4.6; the battle spec's 4.E.6) and set the cursor mode to
+- interface 0, on the minimap: start a minimap drag (section 4.6; the battle spec's 4.E.6 "Input: what moves the camera") and set the cursor mode to
   19 (`ui-left-click-orders`, ticks 71 to 73: `73 scroll 2563 1088`);
 - interface 1, on either: give the order with mode 1 and P (`ui-right-click`, ticks 21 and 61; `ui-scroll-groups`,
   ticks 42 and 45 with Shift, `queue 1`). On the minimap this orders a move to the minimap point (Unrecorded).
@@ -1858,8 +1877,8 @@ Each pending code does the following; "Shift" is Shift held when the code is han
 | 27 | When the options menu is open, it closes (section 4.3). Else when the order mode is not 1, back to default. Else clear the selection. |
 | 197 to 205 | **Make group** n = code − 196, then `Play` `CREATESQUAD`. |
 | `1` to `9` | With Alt held, **recall group** n, then `Play` `SELECTSQUAD`; without, the build menu page n − 1 (section 4.4). The option that swaps the two is off in every stored scenario. |
-| 210 to 213 | `Play` `SELECTSQUAD`; camera slot code − 210 takes the scroll (the battle spec's 4.E.6). |
-| 230 to 233 | `Play` `SELECTSQUAD`; restore camera slot code − 230 (the battle spec's 4.E.6). |
+| 210 to 213 | `Play` `SELECTSQUAD`; camera slot code − 210 takes the scroll (the battle spec's 4.E.6 "Input: what moves the camera"). |
+| 230 to 233 | `Play` `SELECTSQUAD`; restore camera slot code − 230 (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | `!` `#` `*` `` ` `` `~` | Toggle the health bars and group digits (the battle spec). |
 | `,` `.` | The build menu's page back, forward (section 4.4). |
 | 248 | `Pause` with the other state (the frontend spec). |
@@ -1876,9 +1895,9 @@ Each pending code does the following; "Shift" is Shift held when the code is han
 | 195 | Add every own selectable unit whose type is the type of a selected unit; back to default. |
 | 173 | **Self-destruct**. |
 | `h` | Game type 3: the share dialog (frontend spec). |
-| `n` | **The next unit** (the battle spec's 4.E.6 chooses it). |
+| `n` | **The next unit** (the battle spec's 4.E.6 "Input: what moves the camera" chooses it). |
 | 188 | Clear the selection; then select the own selectable units of the visible list; when there is any, back to default. |
-| `t`, `T` | The camera follows the next, previous selected unit (the battle spec's 4.E.6 chooses it). |
+| `t`, `T` | The camera follows the next, previous selected unit (the battle spec's 4.E.6 "Input: what moves the camera" chooses it). |
 | 13 | `Play` `SMALLBUTTON`; open the chat line (`display-chat-dither`: `11 play SMALLBUTTON` for Enter at tick 10). |
 | `-` `_`, `+` `=` | Unless debug mode is on (Qi5) or the local player is watching, and unless the game speed S is already 1 (`-`, `_`) or 20 (`+`, `=`): S becomes S − 1 or S + 1, `Speed(S)`, and the game speed's line for S goes into the message log (section 4.7, "The game speed"). `view-speed`: `=` listed at tick 30 gives `31 speed 11` and the line `Game Speed  +1` from frame 34 (tick 31); `+` at 40 gives `41 speed 12`; `-` at 50 gives `51 speed 11`. |
 
@@ -1927,7 +1946,7 @@ mode 0 type 38 ... hasPos 0`, then `93 ORDERS_CANCEL unit 1 type 38`.
 `ui-debug-keys`: `47 PLAYERS_SET_STORE unit - player 0 resource 0 add 0 amount 1148846080` and three more for players
 0 and 1; `53 UNITS_FORGET_ATTACKER unit 252`.
 
-**The debug status line** in debug mode is the battle spec's debug text (its 4.A.9).
+**The debug status line** in debug mode is the battle spec's debug text (its 4.A.9 "The debug text").
 
 #### The game speed
 
@@ -1938,7 +1957,7 @@ sets the view's `gameSpeed` and `effectiveGameSpeed` to it from the next frame (
 keys are handled, when the view's `gameSpeed` differs from S (another machine changed it) S becomes the view's value and
 its line goes into the message log (Unrecorded: test mode has one machine).
 
-**The game speed's line** for a speed v, added to the message log (the battle spec's 4.A.7) with key 2, unit 0 and last
+**The game speed's line** for a speed v, added to the message log (the battle spec's 4.A.7 "The message log") with key 2, unit 0 and last
 10, so with no `MessageArrived`: `Game Speed Normal` (the translation table's text, no line feed) when v is 10;
 otherwise the translated `Game Speed`, two spaces, `+` when v − 10 is positive or a space when it is negative, v − 10 as
 a signed decimal, and a line feed (`Game Speed  +1` for 11, `Game Speed   -1` for 9). The battle spec draws it
@@ -1957,20 +1976,20 @@ and player 10, so with no sound (Unrecorded). It publishes no command.
 
 #### The messages
 
-The message log (its 30 entries, `head` and `tail`, adding, expiry and the draw) is the battle spec's 4.A.7, with the
+The message log (its 30 entries, `head` and `tail`, adding, expiry and the draw) is the battle spec's 4.A.7 "The message log", with the
 texts its table gives to the interface. This part adds to it the game speed's line (section 4.7, "The game keys") and
 the chat line (above, whose text the battle spec's table gives), and handles two codes of the log:
 
 - **Code 228**: the bits 0x20 (**current**) of every entry's `kind` are cleared. Then, from `head` in log order, the
   first entry with a unit (not 0) whose bit 0x10 (**visited**) is clear and whose unit is alive (bit 0x10000000 of its
   `flags`) gets both bits, and the camera aims at that unit (the battle spec's `FocusPoint` with its whole x and z,
-  4.E.7). When there is none, the bit 0x10 of every entry is cleared and the search runs once more (Unrecorded).
-- The bits 0x10 and 0x20 change no pixel of the log's draw (the battle spec's 4.A.7).
+  4.E.7 "The camera's operations, and what calls them"). When there is none, the bit 0x10 of every entry is cleared and the search runs once more (Unrecorded).
+- The bits 0x10 and 0x20 change no pixel of the log's draw (the battle spec's 4.A.7 "The message log").
 - **Code 237** empties the log: `head` becomes `tail` (Unrecorded).
 
 #### The camera
 
-The camera is the battle spec's (4.E.1 to 4.E.7): its scroll, target and follow, the clamp, the start position, the
+The camera is the battle spec's (4.E.1 "The camera: state and the world to screen mapping" to 4.E.7 "The camera's operations, and what calls them"): its scroll, target and follow, the clamp, the start position, the
 step at each tick and the shake, the edge and arrow scrolling, the mouse scroll, the minimap drag, the camera slots and
 the keys `n`, `t`, `T` and Ctrl+C, which it chooses the unit of. This part gives it the codes of "The game keys" in the
 frame that handles them, the selection and the order mode its tests read, and code 228 above.
@@ -1982,16 +2001,17 @@ selection; `SIM_EVENT_DESELECT_IF_INELIGIBLE` does the same for its unit and set
 
 #### What the selection draws
 
-The battle spec draws them from the values of section 4.9: a selected unit's selection box (its 4.A.5); with Shift
-held, the order overlays of the selected units, the followed unit, the unit index and the hover unit (its 4.A.6); and,
-while a box is held, the drag box (its 4.A.5).
+The battle spec draws them from the values of section 4.9: a selected unit's selection box (its 4.A.5 "Selection boxes, the drag box and the placement box"); with Shift
+held, the order overlays of the selected units, the followed unit, the unit index and the hover unit (its 4.A.6 "The order overlays (markers)"); and,
+while a box is held, the drag box (its 4.A.5 "Selection boxes, the drag box and the placement box").
 
 ### 4.8 The in-game dialogs
 
 The dialogs a player opens over the battle: the pause, the options menu of F2 with its options panel and pages, the
 exit menu and its yes-or-no question, the tab menu of a multiplayer game, and the share dialog. Each is a layer of the
 widget kit (section 4.3), whose words this section uses (layer, open modes, handler, selected, key commands, keyboard
-mode, changed flag, auto-close). "Plays S" means the sound call `Play` with the sound named S, as the sound log shows
+mode, changed flag, auto-close). Each gadget's position and size are those its layer's `.GUI` file gives (section 4.3.1),
+its pictures as section 4.3.2 says; a position this section or section 7 writes is that file's in the stock data. "Plays S" means the sound call `Play` with the sound named S, as the sound log shows
 it (`docs/sound-log.md`). The chat line is section 4.7. Which frame handles an input event is section 4.1; this
 section says "in the frame that handles the event".
 
@@ -2017,7 +2037,7 @@ Words used here:
 #### 4.8.1 Pause
 
 In the frame that handles the key code of the Pause key, the pause request flips (`ui-dialogs`: the key at tick 10
-turns it on, the frames of tick 11 from frame 14 show the game paused; the second press, `11.5`, turns it off and tick
+turns it on, the frames of tick 11 from frame 14 show the game paused; the second press, at `11.5` (a frame between ticks 11 and 12, `docs/ui-log.md`), turns it off and tick
 12 follows frame 19). While the request is on, each frame draws `sprite screen 328 228 445 257
 anims/igtitles.gaf:igpaused:0 384 240`: frame 0 of `igpaused` of `anims/igtitles.gaf` with its origin at
 ((screen width + 128) / 2, screen height / 2), integer halves, after the battle view's fog and before the layers are
@@ -2225,7 +2245,7 @@ close at frame 51 redraws the uncovered `ARMGEN.GUI`.
 
 ### 4.9 What the battle view reads of this part
 
-The battle spec draws some of its items from this part's state (its 4.A.5, 4.A.6 and 4.A.8, and its "Pointers"), and
+The battle spec draws some of its items from this part's state (its 4.A.5 "Selection boxes, the drag box and the placement box", 4.A.6 "The order overlays (markers)" and 4.A.8 "Hit point bars, group digits and the other stage items", and its "Pointers"), and
 gives no rule for that state. Each value is as it stands when the battle view draws, in step 5 of section 4.1: after
 the pending key of step 4 and the deselection of step 3, before this frame's own events (step 6).
 
@@ -2243,7 +2263,7 @@ the pending key of step 4 and the deselection of step 3, before this frame's own
 | the health bars | the option the keys `!` `#` `*` `` ` `` `~` toggle | 4.7, "The game keys" |
 | the console lines | each `+` line of the chat line, which the battle spec's console commands (`+showranges`, `+dither`, `+fshadow`, `contour`, `light`) read in the frame the line is sent | 4.7, "The chat line and `Console`" |
 | the game speed | S, the status panel's speed | 4.7, "The game speed" |
-| debug mode, debug info and the debug overlay number | the keys F11, `i` and `m` (the battle spec's 4.A.4 states what they set) | 4.7, "The debug keys" |
+| debug mode, debug info and the debug overlay number | the keys F11, `i` and `m` (the battle spec's 4.A.4 "The map debug overlay and the cursor cross" states what they set) | 4.7, "The debug keys" |
 | Space held, and whether a text input has the focus | the status panel's test | 4.1, 4.3.10 |
 | the open dialogs | the layers of section 4.3 that are open over the battle view | 4.3, 4.8 |
 
@@ -2306,19 +2326,20 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 
 - **QW1** A sub-panel (kind 11) whose background entry has one frame draws it at the layer's (0, 0), not at the
   sub-panel's position.
-- **QW2** Measuring a button's text for its width shortens the stored text for good, and a stage button measures
-  stage 0's string whatever stage it shows.
+- **QW2** A button's text, once shortened to fit its width, stays shortened: every later drawing of the button shows
+  the shortened text. A stage button is fitted by stage 0's string whatever stage it shows, and once that string is shortened by k characters,
+  stages 1 to k show no text and each later stage shows the string k stages before it (Unrecorded).
 - **QW3** A slider's knob hit rectangle follows `attribs` bit 1, while its bar follows w > h: a horizontal slider
   without bit 1 is hit-tested as vertical.
 - **QW4** A label's hot-key underline is placed from G's left edge, not from the aligned text.
 - **QW5** A hot spot's click is tested with screen coordinates against a rectangle in layer coordinates.
 - **QW6** The keyboard's column grouping stops searching earlier gadgets at a gadget whose column is 0.
-- **QW7** The selection box sets the changed flag on every redraw, so with key commands on the top layer is redrawn
-  in full every frame.
-- **QW8** A button's quick key and a label's hot key remove a key from the queue even when the update already removed
-  it (keyboard mode on), so the next queued key is lost too.
-- **QW9** Drawing a bottom-text button (`attribs` 0x20) whose string holds its quick key cuts the button's stored text
-  at the key character, for good; a centred button does not.
+- **QW7** With key commands on and a current gadget, the top layer is drawn in full (every gadget's items) in every
+  frame, not only when a gadget changed.
+- **QW8** In keyboard mode, a key that presses a button by its quick key or a label by its hot key also discards the
+  key queued after it, which then has no effect.
+- **QW9** A bottom-text button (`attribs` 0x20) whose string holds its quick key shows, from its second drawing on,
+  only the text before the key character; a centred button shows its whole text.
 
 - **QS1** With a focus unit set, the refresh does not recompute the order bits: they keep the values of the last
   recompute or of the last toggle, even when the unit's standing orders or activation changed since.
@@ -2330,8 +2351,8 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 - **QS6** The next and previous page requests and the `.` and `,` keys play `nextbuildmenu` even with no focus unit.
 - **QS7** The site's values are not updated while the mouse is outside the battle view (over the minimap, a panel or
   the bars), and a click there uses the last values; a layer over the battle view does not stop them.
-- **QS8** `SIM_EVENT_GUI_CHANGED_IF_SCREEN` names `BUILDER.GUI`, which no side panel layer is named, so it never sets the
-  changed flag in a stored scenario.
+- **QS8** `SIM_EVENT_GUI_CHANGED_IF_SCREEN` redraws the side panel only when its top layer is named `BUILDER.GUI`,
+  which no side panel layer of the stock data is, so the event draws nothing in any stored scenario.
 
 - **QP1** the top bar's shown values move once per frame, also on frames with 0 steps, so a paused game still shows
   the stores rising (`ui-dialogs`, frames 15 and 16).
@@ -2363,7 +2384,7 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
   repair, reclaim and load rules may differ from 3.1c for an airborne unit of another player.
 - **Qi8** an order a key gives (self-destruct) takes its `queue` from the Shift of the frame's mouse event, not from
   the keyboard's Shift when the key code is handled.
-- **Qi10** a message written on a reused slot keeps that slot's visited and current bits (the battle spec's 4.A.7 keeps
+- **Qi10** a message written on a reused slot keeps that slot's visited and current bits (the battle spec's 4.A.7 "The message log" keeps
   `kind & 0xf0`), so code 228 can skip it.
 
 - **QD1** Closing the speed page with `PREV` or `CANCEL` leaves the options menu open with the options flag off, so
@@ -2396,9 +2417,9 @@ anims/commongui.gaf:BackTile:2:0,0 446 -31` (areas cut to the target). The layer
 ### 7.3 A press and release on a build button (section 4.3.7)
 
 `ui-build-menu`, frames 24 to 27. `ARMLAB1.GUI` at (0, 128); the
-pointer at screen (96, 187) is layer (96, 59), inside `ARMPW` (64..127 by 27..90). The button-down is handled in
-frame 25: status 1, frame B + 1, `sprite ARMLAB1.GUI 64 27 128 91 anims/armlab1.gaf:ARMPW:1 65 27`, and the layer is
-blitted (`blit screen 0 128 128 480 ARMLAB1.GUI 0 128`). The release is handled in frame 26: `ARMPW:0`, the button is
+pointer at screen (96, 187) is layer (96, 59), inside `ARMPW` (64..127 by 27..90). The button-down is frame 24's event
+(tick 21), handled after frame 24's draw, so its items are in frame 25's list: status 1, frame B + 1, `sprite ARMLAB1.GUI 64 27 128 91 anims/armlab1.gaf:ARMPW:1 65 27`, and the layer is
+blitted (`blit screen 0 128 128 480 ARMLAB1.GUI 0 128`). The release is frame 25's event (tick 22), and frame 26's list holds its items: `ARMPW:0`, the button is
 selected and the side panel (section 4.4.5) keeps the layer. In frame 27 the full redraw shows its text `+1` (attribs
 0x20, W = 7 + 6 = 13): x = floor((127 - 13 - 64) / 2) + 0 + 64 + 1 = 90, y = 90 - 4 - 14 + 0 = 72. Pressed (frame 35), the same
 text is at (91, 73) by the +1 shift of t and f.
