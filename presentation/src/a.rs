@@ -470,10 +470,30 @@ pub unsafe fn pre_reader(gui: &[u8], w: i32, h: i32, dx: i32, dy: i32) {
 
 /// The saved picture of a closed panel or dialog copied back onto the screen, a `w` by `h` rectangle at `x y`.
 pub unsafe fn pre_restore(w: i32, h: i32, x: i32, y: i32) {
-    display::TargetCreate(cs(b"SAVE UNDER"), w, h);
+    pre_restore_from(b"SAVE UNDER", w, h, x, y);
+}
+
+/// The same from the named surface.
+pub unsafe fn pre_restore_from(name: &[u8], w: i32, h: i32, x: i32, y: i32) {
+    display::TargetCreate(cs(name), w, h);
     display::Target(cs(b"screen"));
-    display::Blit(cs(b"SAVE UNDER"), x, y);
+    display::Blit(cs(name), x, y);
+    display::TargetFree(cs(name));
+}
+
+/// A page's surface read from the screen, saved into the save-under surface and copied back (`ui-dialogs` frame 36, the
+/// preferences page that the speed page replaces): three items, each depending on the one before.
+unsafe fn pre_reader_save_restore(gui: &[u8], w: i32, h: i32, dx: i32, dy: i32) {
+    display::TargetCreate(cs(gui), w, h);
+    display::Target(cs(gui));
+    display::Blit(cs(b"screen"), dx, dy);
+    display::TargetCreate(cs(b"SAVE UNDER"), w, h);
+    display::Target(cs(b"SAVE UNDER"));
+    display::Blit(cs(gui), 0, 0);
+    display::Target(cs(b"screen"));
+    display::Blit(cs(b"SAVE UNDER"), 0, -dy);
     display::TargetFree(cs(b"SAVE UNDER"));
+    display::TargetFree(cs(gui));
 }
 
 /// The unit panel: loaded when a selection leaves units selected; the page before it is copied back first.
@@ -517,10 +537,9 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
         5 => {
             // the left button goes down on the preferences page's second control: the game speed page replaces it
             if s.dlg == 1 && s.opt_page == 1 && near(a, b, 61, 249) {
-                pre_reader(b"PREFS.GUI", 128, 354, 0, -126);
-                pre_restore(128, 354, 0, 126);
+                pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
                 pre_reader(b"SPEEDSRT.GUI", 278, 354, 0, -126);
-                pre_restore(300, 480, 0, 0);
+                pre_restore_from(b"BKUPSURFACE", 300, 480, 0, 0);
                 s.opt_page = 2;
             }
         }
@@ -890,6 +909,7 @@ pub unsafe fn draw_frame() {
         crate::a_dbg::draw_overlay();
     }
     // 4. the panels (other parts: the minimap's items), then the clip of the battle view again
+    display::Clip(0, 0, 640, 480);
     crate::radar::panel_items();
     display::Clip(128, 32, 640, 448);
     make_visible();

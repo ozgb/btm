@@ -87,7 +87,16 @@ unsafe fn place(oi: usize, o: usize) -> (i32, i32, i32) {
             return (ri32(seen).wrapping_shl(16), ri32(o + O_Y), ri32(seen + 4).wrapping_shl(16));
         }
     }
-    (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z))
+    let (x, y, z) = (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z));
+    // a build order's `y` is 0 in the view (A-U25); the stored trail runs to the ground height of the place
+    let kind = r8(o + O_KIND);
+    if (kind == 25 || kind == 54) && y == 0 {
+        let gh = defs::ground(whole(x), whole(z));
+        if gh > 0 {
+            return (x, gh << 16, z);
+        }
+    }
+    (x, y, z)
 }
 
 unsafe fn cursor_entry(n: usize) -> Option<(crate::formats::Gaf, crate::formats::GafEntry)> {

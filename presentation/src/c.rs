@@ -481,6 +481,17 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     if ud.hover == 1 {
         draw |= 128;
     }
+    // `r` (4.C.4): a `k` model item of a unit that has a shadow picture class but holds none, which this item makes
+    if !cargo
+        && letter == 2
+        && structure
+        && ud.nodraw_shadow == 0
+        && ud.digger == 0
+        && crate::pic::shadows_on()
+        && r32(rec + R_SHAD) == 0
+    {
+        draw |= 256;
+    }
     w32(it + 76, draw);
     w32(it + 80, cnt as u32);
     w32(it + 84, (it + I_SIZE) as u32);
@@ -702,7 +713,11 @@ pub unsafe fn draw_feature_model(f: usize) {
     set_i(it, 36, ri16(rec + R_PITCH));
     let letter = cache_letter(rec, true, true, false, 0);
     w32(it + 72, letter);
-    w32(it + 76, 13);
+    let r_bit = letter == 2
+        && crate::pic::shadows_on()
+        && whole(ri32(f + F_Y)) >= ri32(view() + V_SEA_LEVEL)
+        && r32(rec + R_SHAD) == 0;
+    w32(it + 76, if r_bit { 13 | 256 } else { 13 });
     w32(it + 80, cnt as u32);
     w32(it + 84, (it + I_SIZE) as u32);
     let pose = tmp_alloc(cnt * 4 + 4);

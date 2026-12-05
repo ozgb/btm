@@ -166,7 +166,7 @@ function box(pts) {
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   return cut(x0, y0, x1 + 1, y1 + 1);
 }
-const DRAW = 'smtzunhv';
+const DRAW = 'smtzunhvr';
 function drawLetters(d) { let s = ''; for (let i = 0; i < 8; i++) if (d >> i & 1) s += DRAW[i]; return s === '' ? '-' : s; }
 function modelItem(kind, p) {
   const f = {
