@@ -13,8 +13,9 @@ what is heard is in `specs/presentation-sound.md` (on ozgb/btm main, at 8cb9eae)
 A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6 'Input: what moves the
 camera'" means that section of `specs/presentation-battle.md` (ozgb/btm#96, at c60ca4d until it merges), named by its
 number and title there so that the title still finds it when the battle spec is renumbered. "(Unrecorded)" marks a rule that no stored scenario reaches: no gate
-judges it, and it is stated so that the module behaves as the reference does all the same. None of these is a guess: each is
-the reference's behaviour, in cases that the stored scenarios do not reach, but for the frame clock of the score panel's
+judges it, and it is stated so that the module behaves as the reference does all the same. Each is the reference's
+behaviour, taken from the reference and not guessed, in cases that the stored scenarios do not reach. The exceptions are
+the module's own choices, named as such where they are stated: the frame clock of the score panel's
 flashes and of a held list arrow, the menu clock of a held slider end button, a text input's Insert and Ctrl+V keys, the Ctrl+F9
 and `~` keys, and the gamma and volume options in a match (section 7, "Not covered by any recording"). "(Gap)" marks a rule that needs a
 fact the kit does not give (section 2, "Kit gaps").
@@ -63,7 +64,8 @@ which is the battle spec's):
 - `exports`, in this order: `Load` (`[linear] -> int`), `Frame` (`[linear] -> int`), `Shutdown` (`[] -> void`).
 - `imports`: `env.memory`, `env.__indirect_function_table`, and the five groups of section 17, each call as a
   function, and nothing else (the host refuses any other import before the module's code runs,
-  `docs/presentation-interface.md`, section 4):
+  `docs/presentation-interface.md`, section 4). That is 71 calls (40, 8, 9, 1 and 13), as the manifest's entry lists
+  them; `docs/presentation-gate.md` says 70, and the manifest is the one the host checks:
   - `display`: all 40 calls of `DisplayCalls`, by the names and kinds of the entry. This part makes `FrameBegin`,
     `FrameEnd`, `Palette`, `TargetCreate`, `TargetFree`, `Target`, `Clip`, `Picture`, `Cursor`, `Sprite`,
     `SpriteLit`, `Quad`, `Blit`, `Clear`, `Fill`, `Fade`, `Gray`, `OutlineLit`, `Line`, `Text` and `Pixels`; the
@@ -150,7 +152,9 @@ None. The module records no sim event; the kinds it reads are listed above, with
 ### Kit gaps
 
 Five facts this part depends on are not in the kit (the first three, the sixth and the eighth below), two statements of
-the kit are not exact (the fourth and fifth), and the stored data of one rule is to be recorded again (the seventh). The
+the kit are not exact (the fourth and fifth), and the stored data of one rule is to be recorded again (the seventh). One
+kit issue, ozgb/byte-tactics-moddable#1604, carries the second, fourth, fifth and sixth as a single change to the kit,
+so it is cited for each of them. The
 first: whether a unit that is not the viewer's is in the air (its mode, 2 in the air), which the order cursor's rules
 test on the unit under the cursor (section 4.7, Qi7). `ViewUnit.flags` gives such a unit's bits 0x200 and 0x10000000
 only. Until the kit gives it, the module takes every unit that is not the viewer's as not in the air. "(Gap)" marks the
@@ -1016,8 +1020,8 @@ button-down inside, the input becomes current and focused, the caret at the end 
 emptied. While it has the focus, each key of that frame: Home caret to 0; End caret to the end; Backspace deletes
 before the caret; Left and Right move the caret; Delete deletes at the caret; Insert (238) and Ctrl+V (191) leave the
 text as it is (3.1c replaces the text with the host's clipboard text, at most maxchars - 1 characters, then cuts it
-from the end while wider than w, and leaves the caret where it was; with no clipboard text it changes nothing; no call
-of this interface reads a clipboard, so the module takes it as empty; Unrecorded); a character from 32 to 127 is inserted
+from the end while wider than w, and leaves the caret where it was; with nothing on the clipboard it changes nothing; no call
+of this interface reads a clipboard, so the module takes it as holding nothing; Unrecorded); a character from 32 to 127 is inserted
 at the caret when the text is shorter than maxchars, the character is allowed (`attribs` 2), and the text with it is
 at most w - 4 wide. When the last key the input takes in that update is Enter, it clears the focus and selects the
 input; when it is Escape, it clears the focus, empties the text and selects it; in that update the layer is not made
@@ -1654,10 +1658,10 @@ shows the button (its tile, `Wind Generator  M:52 E:509` and `Produces Energy`).
 drawn and the layer blitted, for the button-down of frame 54's record (tick 51) and the release of frame 55's record
 (tick 52), and frame 57 has no redraw, as frame 27. In frames 63, 93
 and 123 (ticks 60, 90 and 120; 7 each) and 153 the minimap adds the `pixels RADAR%20MAPPED` item of the explored cells
-(the battle spec's 4.E.11 "The mapped picture (`RADAR MAPPED`)"). In frame 64 (7) the bottom panel is drawn as its bare
-tile: the move to 464 380 of tick 60 (frame 63's record) leaves the button, and in order mode 14 on the battle view the
-hover unit stays none (section 4.7, "The hover unit"); frame 63's seventh item is the minimap's, not that move's, which
-section 4.1 puts in frame 64. In frame 141 (7) the Wind Generator's nanoframe, from the order of tick 61, first comes in
+(the battle spec's 4.E.11 "The mapped picture (`RADAR MAPPED`)"): frame 63's 7 are the six and that item. Frame 64 also
+has 7, for another reason: the six and the bottom panel drawn as its bare tile. The move to 464 380 of tick 60 is in
+frame 63's record, so section 4.1 handles it in frame 64; it leaves the button, and in order mode 14 on the battle view
+the hover unit stays none (section 4.7, "The hover unit"). In frame 141 (7) the Wind Generator's nanoframe, from the order of tick 61, first comes in
 the view and the minimap draws its `radlogo`. In frame 142 (20) it is the hover unit (step 6 of frame 141, the pointer
 being on it and the order mode 1 since tick 61): the minimap adds its `radlogohigh` and the bottom panel draws it (twelve
 items: the tile, the title, the bar's two `fill`s, the logo, four resource texts, `Under construction`, `Commander` and
@@ -2421,7 +2425,7 @@ the second column is a key press's virtual-key number, `char c` a character even
 | `h`, `n`, `t` (104, 110, 116) | the character, or Alt+72, Alt+78, Alt+84 with Ctrl not held |
 | `T`, `!`, `#`, `*`, `~`, `_`, `+` | the character only |
 | `,` `-` `.` `=` `` ` `` `\` | the character, or 188, 189, 190, 187, 192, 220 with Ctrl or Alt held |
-| 170 to 195 | Ctrl+65 to Ctrl+90 (`A` to `Z`), key + 105: 172 Ctrl+C, 173 Ctrl+D, 188 Ctrl+S |
+| 170 to 195 | Ctrl+65 to Ctrl+90 (`A` to `Z`), key + 105: 172 Ctrl+C, 173 Ctrl+D, 188 Ctrl+S, 191 Ctrl+V |
 | 196 to 205 | Ctrl+48 to Ctrl+57 (`0` to `9`), key + 148 |
 | 206 to 217 | Ctrl+112 to Ctrl+123 (F1 to F12): 210 to 213 Ctrl+F5 to Ctrl+F8, 215 Ctrl+F10 |
 | 226 to 237 | 112 to 123 (F1 to F12) with Ctrl not held: 226 F1, 227 F2, 228 F3, 229 F4, 230 to 233 F5 to F8, 236 F11, 237 F12 |
@@ -3307,7 +3311,7 @@ Section 4.6: the hover from the minimap; minimap orders with interface type 1 or
 
 Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; the right button cancelling an order mode, F1 to F4 and F12, the category keys other than `CTRL_C` and `CTRL_V`, squad 0, the air split of a recall, recall with Shift, the debug keys `i`, `P`, `p` and `\`, the game speed changed by another machine, codes 228 and 237, chat targets, an empty-selection order, a right-button order on the minimap.
 
-Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the sound and music pages (their volume sliders and their `UNDO` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `SHADING`, `ANTI`, `GAMMA` and `RESTORE` (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel (no call, the same), the speed page's `UNDO` and `RESTORE`, the game speed slider set to 21, the scroll speed slider, the light bar beyond L, the restart dialog, the main-menu intent, the allies and control dialogs, and the share dialog's Cancel.
+Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the sound and music pages (their volume sliders, their `UNDO` and `RESTORE` and the sound page's opening make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `SHADING`, `ANTI`, `GAMMA` and `RESTORE` (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel (no call, the same), the speed page's `UNDO` and `RESTORE`, the game speed slider set to 21, the scroll speed slider, the light bar beyond L, the restart dialog, the main-menu intent, the allies and control dialogs, and the share dialog's Cancel.
 
 ## 8. Kit version
 
