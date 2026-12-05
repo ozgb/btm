@@ -146,7 +146,10 @@ A second: the options panel's `FLIPSURFACE` (section 4.8.3) is a picture copied 
 target, and the display interface of this kit has no call that makes a picture from a target (`Picture` takes its
 bytes from the module). A display call that does, made by the host and logged as the `picture` and `pixels` lines
 are now, is being added to the presentation interface (ozgb/byte-tactics-moddable#1604); the module never makes those
-bytes itself. "(Gap: #1604)" marks the rule until this spec is pinned to the kit that has the call.
+bytes itself. "(Gap: #1604)" marks the rule until this spec is pinned to the kit that has the call. Until then
+`ui-dialogs` fails its gate: its first difference is frame 33, whose `interface` digests (`io`, `is`) and `display`
+digest hold that item's name, which a module cannot make (section 4.8.3, step 1). Every other stored scenario is
+unaffected: none other opens the options panel.
 
 A third: the sight of the controller when it is not the viewer. `PlayerView.sight` is the viewer's grid, and the kit
 gives no other player's. In the reference, the build site test (section 4.4.7, step 2) takes S, whether the site's
@@ -239,6 +242,16 @@ Words used in this part and in section 4.7:
 
 A frame with a view (tick t, `steps` s) does these steps in this order. A frame drawn while no tick runs (`steps` 0)
 does them all with s = 0.
+
+The frame opens with `FrameBegin(frame, tick, steps)` from `PresentationFrameInput`, before anything else, the events
+of an `input t.f` line included; `screen` is then the current target, with its whole surface as the clip. It closes
+with `FrameEnd`, right after the cursor line of step 7. These are the calls of the frontend spec's 4.A.1.1 "What a
+`Frame` call draws" (items 1, 2 and 7), and the battle spec's section 2, "Arguments that are not in the block". The
+palette of the frame line is the frontend spec's (its 4.A.1.5 "The frame line"): the 1024 bytes of
+`palettes/PALETTE.PAL`, given with `Palette` in frame 1 of a session that starts in a match, or at the start of the
+loading of a match started from the menus. Nothing in a frame with a view changes it, so the module makes no `Palette`
+call in such a frame, and the host writes those bytes in its frame line: every frame line of the stored lists ends
+`28d82e7e3b99a38e`.
 
 1. **The ticks.** For each of the s ticks the frame ran, in order (tick t − s + 1 to t): the battle spec's step of
    that tick (its camera step and `Scroll` call, 4.E.4 "The per-tick step of the camera" and 4.E.15 "The interface records", its view-stream draws and its `View` call).
@@ -594,7 +607,8 @@ unless it has the no-save-under mode, a target `SAVE UNDER` of the same size. Na
    says "without its background".
 2. Every active gadget, in index order, as its kind's rule states: sub-panel, picture, button, list box, text input,
    slider, label, hot spot, progress bar, line (a line only in a full draw); panels, fonts and surfaces draw
-   nothing. In a full draw, list boxes also start at row 0 with row 0 selected and have their height cut to a
+   nothing. In a full draw, list boxes also start at row 0 with row 0 selected, have their scroll mark set to the clock
+   (section 4.3.9), and have their height cut to a
    multiple of LH + 2 (h - (h mod (LH + 2))); sliders start with the knob at 0.
 3. The selection box (section 4.3.10) when there is a current gadget and key commands are on.
 
@@ -683,7 +697,7 @@ grayed, the button takes the focus. While it has the focus, by type:
 | Type | While a button is held | On release |
 | --- | --- | --- |
 | plain | pressed when the pointer is inside G, released when outside, drawn on each change | released, the other pressed buttons of its group released and drawn; inside G (and not a slider end): a stage button's stage advances (wrapping to 0), the button is drawn and **selected**; outside: drawn |
-| radio (0x10) | unchanged | inside: pressed, the other pressed buttons of its group released and drawn, drawn, selected; outside: back to its state at the press, drawn |
+| radio (0x10) | on the button-down itself: pressed, the other pressed buttons of its group released and drawn, drawn, selected, and the focus cleared (`ui-dialogs`, frame 36: the press on `SPEEDS` opens the speed page and plays `OPTIONS`) | nothing: the button no longer has the focus |
 | toggle (0x40) | pressed when inside, released when outside, drawn on each change | inside: the opposite of its state at the press, group released, drawn, selected; outside: back to its state at the press, drawn |
 | flip (8) | | inside: status 0 and 1 swap, group released, drawn, selected |
 | cycle (0x100) | on a left button-down inside (a right one does not step it): status steps to the next frame (n - 1 wraps to 0), group released, drawn, selected | |
@@ -750,7 +764,11 @@ A button-down inside the list's hit rectangle (G with its top 2 lower and its bo
 while it has the focus, a pointer inside makes it current and selects row floor((py - top - 2) / S) + F (kept within
 the shown rows and the row count; a `&G` row is refused when `attribs` 0x200), copies the selection to the other
 lists of its group, and redraws the list if the selection changed; with `attribs` 0x40 the list is selected, else
-the changed flag is set. Held above or below the list, it scrolls one row each 2 milliseconds of the host clock. A
+the changed flag is set. Held above or below the list, it scrolls one row when a clock in thirtieths of a second is above the
+list's scroll mark, and the mark then becomes that clock plus 2, so the rows are at least three thirtieths apart. The
+reference's clock is its wall clock, so the rows' frames differ from run to run; the module reads no clock and takes
+the frame clock in thirtieths (section 4.5, "The score panel", step 1: 33 × (f − 1) × 30 ÷ 1000 for frame f,
+rounding down) (Unrecorded). A
 double click on a row with `attribs` 0x200 selects the list. The keys Up and Down move the selection by one row,
 scrolling to keep it shown. (Unrecorded, except the click of `ui-share-chat` at tick 21 on row 0.)
 
@@ -1331,7 +1349,21 @@ first order's name went from `Standby` (kind 41) to `Nanolathing` (kind 25) with
 (the tile, the title, one bar `fill`, the logo, four resource texts, the order name). The queued second site (tick 35)
 leaves the first order, so nothing more is drawn. In frame 42 the hover ends: the `radlogohigh` goes and the bottom
 panel is drawn as its bare tile, so frames 43 to 51 have 20 (the top bar's 14 and the minimap's six). From frame 52 the shown stores have reached the full 1000 and 1000
-and the top bar is not drawn (section 4.5, step 6). In frames 175 to 202 the count is 20: the minimap's eight items and
+and the top bar is not drawn (section 4.5, step 6): from frame 52 to frame 140 the count is the minimap's six (the
+`blit` from `RADAR MAPPED`, the commander's `radlogo` and its two rings, the screen copy and the view outline) but in
+these frames. In frame 54 (9) the move to 96 187 of tick 50 (frame 53's record) hovers `ARMWIN` and the bottom panel
+shows the button (its tile, `Wind Generator  M:52 E:509` and `Produces Energy`); in frames 55 and 56 (8 each) the
+button-down and the release draw `ARMWIN` and blit the layer, and frame 57 has no redraw, as frame 27. In frames 63, 93
+and 123 (ticks 60, 90 and 120; 7 each) and 153 the minimap adds the `pixels RADAR%20MAPPED` item of the explored cells
+(the battle spec's 4.E.11 "The mapped picture (`RADAR MAPPED`)"). In frame 64 (7) the bottom panel is drawn as its bare
+tile: the move to 464 380 of tick 60 (frame 63's record) leaves the button, and in order mode 14 on the battle view the
+hover unit stays none (section 4.7, "The hover unit"); frame 63's seventh item is the minimap's, not that move's, which
+section 4.1 puts in frame 64. In frame 141 (7) the Wind Generator's nanoframe, from the order of tick 61, first comes in
+the view and the minimap draws its `radlogo`. In frame 142 (20) it is the hover unit (step 6 of frame 141, the pointer
+being on it and the order mode 1 since tick 61): the minimap adds its `radlogohigh` and the bottom panel draws it (twelve
+items: the tile, the title, the bar's two `fill`s, the logo, four resource texts, `Under construction`, `Commander` and
+its bar). Frames 143 to 174 have 8 (9 in frame 153): the nanoframe's `health` stays 0 until tick 172, so the bottom
+panel's snapshot does not change and the panel is not drawn. In frames 175 to 202 the count is 20: the minimap's eight items and
 the bottom panel's twelve, drawn every frame for the hovered Wind Generator under construction, whose bar grows. In
 frames 183 to 186 (ticks 180 to 183) it is 34, the top bar's 14 items more: the build drains the stores from tick 180
 (the view's `energy` 996.42 and `metal` 998.08, from 1000), so the shown energy steps 999, 998, 997, 996 and the shown
@@ -1634,8 +1666,10 @@ and the loser's loss flash to 30; while the option is off it changes nothing.
    s drops by s ÷ 4 (rounding down, at least 1), and when it reaches 0 or less it becomes 0 and `Options` is asked.
    While it is wanted and s is below 125: at s 0 `Panel` is asked, s grows by (125 − s) ÷ 4 (rounding down, at least
    1), and at 125 or more it becomes 125 and `Options` is asked.
-3. With L = W − s: `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of players of the match
-   setup. `Kills` at (L + 2, 32) and `Losses` with its right edge at L + 123, y 32. Then from
+3. With L = W − s: `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
+   with `active` not 0 and `type` 1, 2 or 3 (the players the match started with: a defeated or watching player counts,
+   an open slot does not; a player who leaves a multiplayer game stops being active and n drops, Unrecorded).
+   `view-speed` and `view-overlays`: rows 0 and 1, n = 2. `Kills` at (L + 2, 32) and `Losses` with its right edge at L + 123, y 32. Then from
    y = 47, for each place i from 0 below n, the counted player whose rank is i: a **counted player** is active, of
    type 1, 2 or 3, not defeated (`unitCount` 0 with `unitsCreated` not 0) and not `watching`. For that player:
    when it is the controller, two `fade` items of (L + 4, y − 1, L + 121, y + 38) at levels 31 then 20; its logo
@@ -1643,7 +1677,9 @@ and the loser's loss flash to 30; while the option is off it changes nothing.
    1,1 to w−1,h−1; its name (`PlayerView.playerNames`) at (L + 9, y + 6); its kills (`commanderKills` when
    `commanderDeath` is 2, else `kills`) as `%d` at (L + 9, y + 21) with its kill flash; its losses
    (`commanderLosses` or `losses`) with its right edge at L + 117, y + 21, with its loss flash; then y grows by 40.
-   When no counted player holds place i, every counted player above i moves down one place, and after the panel
+   When no counted player holds place i (a defeated player's place, for one), every counted player above i moves
+   down one place at once, and the places go on from i + 1: the player moved down into place i is not drawn in this
+   frame, and the panel's height stays 40 × n + 46. After the panel
    the module sends `PLAYERS_COMPACT_RANKS` (`docs/view.md`, "Players, economy and score"). Every text of the panel
    (the headings, the names and the numbers) is drawn as section 4.3.2, "Drawing a string", in the current GAF font
    with the width limit 119 (the panel's 125 minus 6), so a longer name is cut; the light row is the kill flash for
@@ -2312,6 +2348,18 @@ Every slider change sets the changed flag. At opening each slider's knob is set 
 the page closes, the options flag turns off (QD1). `ui-dialogs`: frame 48 shows `PREV` pressed, frame 49 closes the
 page (no save-under) and then the panel (`blit screen 0 126 128 480 SAVE%20UNDER#3 0 126`), leaving the options menu
 (blitted in frames 49 to 52).
+
+The six clicks of tick 21 (each a move, a button-down and a release, in the records of three successive frames) and
+their sounds, which the sound log has as `OPTIONS`, `PANEL` and four `OPTIONS`:
+
+| Click | Frames | Gadget | Sound |
+| --- | --- | --- | --- |
+| 61 248 | 31 to 33 | `PREFS` of `ARMOPT.GUI`: the release opens the options panel | `OPTIONS` and the panel's `PANEL`, frame 33 |
+| 61 249 | 35 to 37 | `SPEEDS` of `PREFS.GUI` (text `INTERFACE`), a radio button: the press selects it and opens the speed page | `OPTIONS`, frame 36 |
+| 201 356 | 39 to 41 | `LEFTCLICK`: pressed (`stagebuttn2:3`) in frame 40; the release steps it to `Right Click` (`stagebuttn2:1`) | `OPTIONS`, frame 41 |
+| 230 277 | 43 to 45 | the `MAXLINES` bar, right of the knob: the press takes the focus, the release steps the knob by one (182 to 183, frame 45) | none |
+| 61 392 | 47 to 49 | `PREV` (text `OK`): the release closes the page and the panel | `OPTIONS`, frame 49 |
+| 62 434 | 51 to 53 | `OK` of `ARMOPT.GUI` (text `Resume`): the release closes the menu | `OPTIONS`, frame 53, stamped 21 |
 
 #### 4.8.4 The exit menu and the yes-or-no question
 
