@@ -382,7 +382,10 @@ unsafe fn item_bytes(p: &crate::pic::Posed, full: bool) -> u32 {
 
 /// The bytes of the shadow picture `32 + L` of a posed model (4.C.6a): `L` the bytes of its pixels compressed row by row.
 unsafe fn shadow_bytes(p: &crate::pic::Posed) -> u32 {
-    32 + crate::pic::shadow_len(p)
+    let n = 32 + crate::pic::shadow_len(p);
+    #[cfg(feature = "probe9")]
+    crate::probe9::record(n);
+    n
 }
 
 #[inline]
