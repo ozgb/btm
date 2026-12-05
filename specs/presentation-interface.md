@@ -924,6 +924,15 @@ Words used in this section:
   player is that of `ViewPlayer.side`.
 - A **live unit** is a `ViewUnit` whose `unitDefIndex` is not 0. Its **type** is the unit definition that
   `unitDefIndex` names, read through the files service (its FBI file).
+- A **unit definition number** is a position in the **unit type table**, the numbering of `ViewUnit.unitDefIndex`
+  (the battle spec's 4.C.3 "The fields of a model item", its paragraph "From `unitDefIndex` to the definition"; `docs/view.md`, "Loaded data"): the definitions
+  sorted by `UnitName`, counted from 1, 0 being none. A name **names a unit type** when a definition of the table has
+  that `UnitName`, compared without regard to case, and its number is that definition's position. In game type 1 the
+  table holds only the types the mission allows (the battle spec's 4.B.2 "The feature table: from `featureIndex` to a definition", step 3, and its quirk B-Q10), so every number here is
+  one of that shorter table: the build type, `params[0]` of `ORDERS_GROUP_BUILD` (section 4.4.7) and the
+  `buildDefIndex` of the queued counts (section 4.4.5); a button whose name is a type the mission leaves out names no
+  unit type (a build page other than the first grays it, section 4.4.5, step 7). `ui-build-place` (game type 2): `ARMSOLAR` is 112 and
+  `ARMWIN` 135, the `params` of its commands.
 - The **selection** is the set of units the select record names (the selection is stated with the input). A unit is
   **selected** when it is in it.
 - The **hover unit** is the unit the cursor last picked over the battle view or the minimap (stated with the input);
@@ -1213,15 +1222,19 @@ frame's mouse event is inside the battle view (128 to 639, 32 to 447, both ends 
 changes, and they keep their last values; the box's corners and height are also those of the drag box (section 4.7),
 so a box drag and a placement write the same values. At the match's start the order mode is 1, the definition being
 placed is index 0 and the validity is 0 (the corners and height before their first write: Unrecorded, no stored run
-draws them). With `fx`, `fz` the build type's `footprintx`, `footprintz` (16-bit signed) and `X`, `Z` the cursor's
-world point in 16.16:
+draws them). With `fx`, `fz` the build type's `footprintx`, `footprintz` (16-bit signed) and `X`, `Z` the x and z of
+the cursor's ground point P in 16.16 (section 4.7, "The cursor's ground point": X is the battle spec's `cx` × 65536 and
+Z the 16.16 `z` of its search, whose whole part is its `cz`; those are the world point, not the cell below):
 
 ```text
 cx = s16((X - fx * 524288 + 524288) >> 20)       cz = s16((Z - fz * 524288 + 524288) >> 20)
 start = (16 cx, 16 cz)                           end = (16 (cx + fx), 16 (cz + fz))
 ```
 
-(32-bit arithmetic, `>>` an arithmetic shift, `s16` the low 16 bits read as a signed number). The battle spec draws the
+(32-bit arithmetic, `>>` an arithmetic shift, `s16` the low 16 bits read as a signed number). The fraction of Z never
+changes the cell: `fz * 524288 - 524288` is a whole number of world units, so with PX, PZ the whole parts of P the cell
+is also `s16((PX - 8 fx + 8) >> 4)`, `s16((PZ - 8 fz + 8) >> 4)` (section 7.6: PZ 300 and `fz` 5 give (300 - 32) >> 4 =
+16). The battle spec draws the
 box from these (its 4.A.5 "Selection boxes, the drag box and the placement box").
 
 **The build site test** for the build type at (cx, cz): not valid at the first step that fails, else valid. Its inputs:
@@ -1282,7 +1295,7 @@ validity and `h` are the last ones made (QS7):
 - **valid**: send `ORDERS_GROUP_BUILD` (`OrdersGroupCommand`): `h.kind` ORDERS_GROUP_BUILD; `h.unit` and `units` as for
   the standing orders (section 4.4.4); `mode` 0; `type` 0; `queue` 1 when Shift is held, else 0; `target` 0; `hasPos` 1;
   `pos` = `(fx + 2*cx) * 524288`, `h * 65536`, `(fz + 2*cz) * 524288`, with `cx`, `cz` taken again from the cursor of this
-  frame; `params[0]` the build type's unit definition number; `params[1]` 0. Interface sound `oktobuild`. With Shift held
+  frame; `params[0]` the build type's unit definition number (section 4.4, "Words used"); `params[1]` 0. Interface sound `oktobuild`. With Shift held
   the order mode stays 14 and **return on Shift up** is set; otherwise the order mode becomes 1 and the order buttons are
   released (below).
 - **not valid**: interface sound `notoktobuild`; nothing else.
@@ -1300,12 +1313,30 @@ down with Shift at tick 32 (`OKTOBUILD`, `33 ORDERS_GROUP_BUILD ... queue 1 ... 
 tick 35 (`pos 584 1 344`); Shift up at tick 37 ends mode 14, so `ARMWIN` (definition 135, footprint 4 by 4) is selected
 again at tick 52, and the button-down at tick 61 gives `OKTOBUILD` and `62 ... queue 0 ... pos 640 1 384 ... params 135`.
 `notoktobuild` and the right-button cancel (Unrecorded). `ui-build-place` has no stored display list: only its
-`scopes.txt` digests and counts, its sounds and its commands. Its interface count is 30 in frames 35 and 36 against 21
+`scopes.txt` digests and counts, its sounds and its commands. Its interface counts follow the rules above: 20 in frame 4,
+the first frame with a view (also the empty bottom panel's tile and the side layer's `blit`); 18 in frames 5 to 13 (the
+top bar's 14 items and the minimap's four); 28 in frame 14, where the move to 384 240 makes the commander
+the hover unit, so the minimap adds its `radlogohigh` and the bottom panel draws it (nine items, as below); 19 in frame
+15 (the `radlogohigh`); 58 in frame 16, where the release of tick 12 selects the commander, the minimap adds its two
+range rings, and the refresh opens `ARMCOM1.GUI` (section 4.4.2, step 3): its full draw (the two `blit`s of section
+4.3.5, steps 3 and 4, and 17 `sprite`s, `ARMPAN` and 16 buttons), the opener's redraw (17 more) and the layer's `blit`
+to `screen`; 39 in frame 17, the changed flag's redraw (section 4.3.13, step 5: opening the page wrote the count texts,
+section 4.4.5), 17 `sprite`s and the `blit`; 21 in frames 18 to 42. In frame 24 (24) the move to 32 187 hovers `ARMSOLAR`
+and the bottom panel shows the button (its tile and two texts); in frames 25 and 26 (23 each) the button-down and the
+release draw the button and blit the layer, and selecting a structure sets no changed flag (section 4.4.4), so frame 27
+has no redraw. Its interface count is 30 in frames 35 and 36 against 21
 around them: the bottom panel (section 4.5) drawn twice for the hover unit, the commander, which order mode 14 leaves
 stale. In frame 35 because the hovered button became none (the move to 464 300 of frame 34), in frame 36 because its
 first order's name went from `Standby` (kind 41) to `Nanolathing` (kind 25) with the order stamped 33; nine items each
 (the tile, the title, one bar `fill`, the logo, four resource texts, the order name). The queued second site (tick 35)
-leaves the first order, so nothing more is drawn.
+leaves the first order, so nothing more is drawn. In frame 42 the hover ends: the `radlogohigh` goes and the bottom
+panel is drawn as its bare tile, so frames 43 to 51 have 20 (the top bar's 14 and the minimap's six). From frame 52 the shown stores have reached the full 1000 and 1000
+and the top bar is not drawn (section 4.5, step 6). In frames 175 to 202 the count is 20: the minimap's eight items and
+the bottom panel's twelve, drawn every frame for the hovered Wind Generator under construction, whose bar grows. In
+frames 183 to 186 (ticks 180 to 183) it is 34, the top bar's 14 items more: the build drains the stores from tick 180
+(the view's `energy` 996.42 and `metal` 998.08, from 1000), so the shown energy steps 999, 998, 997, 996 and the shown
+metal 999, 998 by the approach, and in frame 184 `displayTimer` changes (210) and the use readouts become `28` and
+`2.9`; from frame 187 the new record equals the shown one.
 
 #### 4.4.8 Sim events
 
@@ -1338,8 +1369,12 @@ Words used in this part:
   for both sides.
 - A text item is written `text screen x0 y0 x1 y1 <font> <colour> 254 254 x y <text>`: the back and key colours are
   254 in every text of this part.
-- A rectangle "filled from (l, t) to (r, b)" is the item `fill screen l t r+1 b+1 <colour>`: both corners are
-  included.
+- A rectangle written (l, t, r, b), or "from (l, t) to (r, b)", includes both corners. A rectangle "filled from (l, t)
+  to (r, b)" is the item `fill screen l t r+1 b+1 <colour>`, and a `fade` of (l, t, r, b) at level v is the item
+  `fade screen l t r+1 b+1 v`, each area then cut to the clip (`docs/display-log.md`, "The area": the log's right and
+  bottom edges are excluded). `view-speed`, frame 18: the score panel's (609, 32, 734, 126) is `fade screen 609 32 640
+  127 -24`, and the controller's row (613, 46, 730, 85) is `fade screen 613 46 640 86 31`. A rectangle written as an
+  item's own fields (section 4.3: `fade <target> 0 0 w h -24`) is already in the log's form.
 - A text "centred at x" has its left edge at x minus half its width in the panel font, the half rounded down.
 - A number written with `%d`, `%.1f` or `%.0f` is printed as C's printf prints it: a whole number in decimal with a
   leading `-` when negative, or a number with one decimal or no decimal, rounded to nearest.
@@ -1590,7 +1625,8 @@ and the loser's loss flash to 30; while the option is off it changes nothing.
    flashes also fade while the game is paused (QP9). The reference times the flash clock by its millisecond clock,
    which in a match runs on wall time, so a flash's value in a given frame differs from run to run and no stored list
    holds one; the module reads no clock (`docs/presentation-interface.md`) and takes the frame clock instead, 33 × (f −
-   1) × 30 ÷ 1000 for frame f, rounding down (Unrecorded). No stored scenario has the score option on, so no stored
+   1) × 30 ÷ 1000 for frame f, rounding down (Unrecorded: ozgb/byte-tactics-moddable#1606 is to give the reference's
+   flash the frame clock in test mode). No stored scenario has the score option on, so no stored
    flash is taken.
 2. The panel is **wanted** while the score option is on, or while the Space key is held (section 4.1, "Held keys": the
    frame's own events count) and the focus (section 4.3) is not a text input. The slide steps once in every frame, with
@@ -2500,7 +2536,7 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
   redraw the panel.
 - **QP9** the score panel's flashes decay on a clock in thirtieths of a second (section 4.5, "The score panel"),
   not on the game tick: they fade while the game is paused, at a rate that does not follow the game speed. The
-  reference's clock is wall time, so the decay is Unrecorded; the module uses the frame clock.
+  reference's clock is wall time, so the decay is Unrecorded (ozgb/byte-tactics-moddable#1606); the module uses the frame clock.
   The stored panel (`view-speed`, `view-overlays`) shows no flash; its slide steps once a frame and does not use this
   clock (section 4.5).
 - **Qi2** the sight cell of the reclaimable-feature test is the row of the screen point (z − y / 2), not of z.
