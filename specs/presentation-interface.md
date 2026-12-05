@@ -228,7 +228,16 @@ Words used in this part and in section 4.7:
   battle spec's 4.A.8 "Hit point bars, group digits and the other stage items"); `view-overlays` frame 474 likewise.
   An event's **Shift**, **Ctrl** and **right button** (those a mouse event carries) are those held states as the
   frame's events up to and including that one leave them.
-- **The pointer** is the window position of the last mouse event (320 240 before any).
+- **The pointer** is the window position of the last `move` event: the battle spec's current mouse event (its 4.E.6
+  "Input: what moves the camera", "The mouse events", which also gives its value before any move). A button event
+  does not change it, and neither does the mouse-scroll's putting of the cursor. Step 6's mouse event and its move
+  ("Which mouse event", section 4.7), the gadgets' point (section 4.3.13), the cursor's ground point, the hover unit
+  and the build site all read the pointer and the frame's mouse event, never the cursor position.
+- **The cursor position** is what the cursor line shows: 320 240 at the start, then the position of each mouse event,
+  move or button, as the frame's events reach it, and the places the mouse-scroll puts the cursor (the battle spec's
+  4.E.6 "Input: what moves the camera", "The mouse-scroll" and "The cursor's position"). `view-fog-edges`: the cursor
+  line is `320 240` in frames 13, 14, 16, 18 and 19 (the scroll's centre), `300 200` from frame 21 (the scroll's end
+  puts it at the press), while the pointer stays at the move `280 200` of tick 14 until the move of tick 40.
 - **Pending keys**: the key codes that the key and character events make (section 4.7, "Key codes") and that the
   gadgets of section 4.3 did not take, kept oldest first. A code made in step 6 waits for step 4 of the next frame. A
   code made by an event of an `input t.f` line, which is handled before step 1, is pending already in step 4 of the
@@ -268,9 +277,12 @@ call in such a frame, and the host writes those bytes in its frame line: every f
    event (section 4.7, "Which mouse event"), against this frame's view: the cursor's ground point, the hover unit, the
    cursor mode, then clicks, boxes and orders. Its `Send` events are stamped t + 1, its sounds t, and the selection it
    changes is the one step 2 of the next frame reports. The key and character events become key codes; the gadgets
-   take theirs now (the order characters of section 4.4, `ui-keys`: `s` at tick 50 gives the `Send` stamped 51) and the
+   take theirs now (the quick keys of section 4.3.11, among them the order buttons' keys of section 4.4.3: `ui-keys`,
+   `s` at tick 50 selects `ARMSTOP`, whose sound is stamped 50 and whose `Send` is stamped 51) and the
    rest become pending.
-7. **The cursor line**: `Cursor` with the picture of step 5 and the pointer as it is after this frame's events.
+7. **The cursor line**: `Cursor` with the picture of step 5 and the cursor position as it is after this frame's events
+   and the battle spec's puts of this frame, in the order of the battle spec's 4.E.6 "Input: what
+   moves the camera", its paragraph "The cursor's position".
 
 The events of an `input t` line are handled in step 6: the items that step draws come first in the next frame's display
 list, before that frame's own draw, and the sounds it asks for are in the next frame's sound column (`sc sh`,
@@ -280,6 +292,17 @@ that frame: their items come first in that frame's own list, and their sounds ar
 with the tick before its ticks (`ui-dialogs`: frame 40's left down gives the update's full redraw of `SPEEDSRT.GUI`, then `stagebuttn2:3`, both
 before the battle's items of frame 40's list;
 frame 53, tick 22, holds the release of `21.24`, and its sound is stamped 21).
+
+A select speech (section 4.7, "The left button") is queued in step 6 too, at the same point as that step's sounds and
+with the same tick counter t; like them it belongs to the next frame's sound order, where it is queued after that
+frame's speech step (the sound spec's 4.1 "The order within a frame", step 3 after step 1, and its 4.6 "Unit speech",
+"Queueing a line", whose tick counter is then t). So the line is played, if it is played, by the speech step of the
+frame after that: two frames after the frame of the release, stamped with that frame's `tick` minus `steps` (the sound
+spec's 4.7 "Requests of the interface", paragraph "The frame of an input's request"). `ui-click-select`: the Shift
+release of tick 33 (frame 36) queues the line with counter 33, frame 37 reports `34 select 2,3`, and frame 38 (tick 35)
+plays it: `34 play_file servtny2.WAV`, the `sc` of frame 38. `ui-groups`: the release of tick 32 (frame 35) gives
+`33 play_file servtny2.WAV` in frame 37. A line queued by an event of an `input t.f` line belongs, like its sounds, to
+that frame's own sound order and plays in the next frame (Unrecorded).
 
 Checked against the stored logs:
 
@@ -357,7 +380,12 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 | `objects3d/<objectname>.3do` | a unit type's model (the FBI's `objectname`, its `UnitName` when the key is absent): the root piece's box for the screen hull, and the model height `H` for the pick size and the visible list, read as the battle spec reads them (its 4.A.5 "Selection boxes, the drag box and the placement box" and 4.C.3 "The fields of a model item", its paragraph
 "The model height `H`") | 4.7 |
 
-The byte layouts of these formats are not this spec's: a module reads them as the game data holds them. A picture is named in an item by its GAF file, entry and frame
+The byte layouts of these formats are not this spec's; each is given where it is first read: the archives and the
+files service in `docs/files-gate.md` ("Running a loader"); the TDF files (the `.gui` files, the FBI files and every
+`.tdf` above) in `docs/files-gate.md`, "Running a loader", its paragraph "The TDF reading"; GAF and 3DO in
+`docs/files-gate.md`, "COB, GAF and 3DO"; FNT in the frontend spec's 4.A.5.4 "The FNT files"; the `.tnt` cell heights
+in the battle spec's 4.B.9 "The map's height grid"; `palettes/PALETTE.PAL` and `palettes/guipal.pal` in the frontend
+spec's 4.A.1.5 "The frame line" (its paragraph "The colour table C"). A picture is named in an item by its GAF file, entry and frame
 (`docs/display-log.md`, "Names"), and its rectangle is the frame's size placed by the frame's own offsets, so the
 module reads each frame's width, height and offsets from the GAF file.
 
@@ -437,7 +465,7 @@ Kinds and their own keys:
 | `id` | Kind | Own keys |
 | --- | --- | --- |
 | 0 | panel | `panel` (the background entry's name), `crdefault` (the gadget Enter selects), `escdefault` (the gadget Escape selects), `defaultfocus` (the first current gadget); a `[VERSION]` section is ignored |
-| 1 | button | `status` (pressed state), `text` (stage strings separated by `|` when `stages`), `quickkey` (a letter: that character; otherwise a number, taken as a character code), `grayedout` (bit 0), `stages` (number of stages; 0 for a plain button) |
+| 1 | button | `status` (pressed state), `text` (stage strings separated by `|` when `stages`), `quickkey` (a letter: that character; otherwise a number, taken as a character code; the button's quick key until section 4.3.11 chooses one from its text), `grayedout` (bit 0), `stages` (number of stages; 0 for a plain button) |
 | 2 | list box | `itemheight` (the row step; 0: LH + 1) |
 | 3 | text input | `maxchars` (above 128 reads as 128, and is then limited to 127), `text` |
 | 4 | slider | `range`, `knobpos`, `knobsize`, `thick`, `text` (`range` and `knobsize` are kept where layout does not set them, section 4.3.8; `knobpos` and `thick` are not used) |
@@ -768,7 +796,8 @@ the changed flag is set. Held above or below the list, it scrolls one row when a
 list's scroll mark, and the mark then becomes that clock plus 2, so the rows are at least three thirtieths apart. The
 reference's clock is its wall clock, so the rows' frames differ from run to run; the module reads no clock and takes
 the frame clock in thirtieths (section 4.5, "The score panel", step 1: 33 × (f − 1) × 30 ÷ 1000 for frame f,
-rounding down) (Unrecorded). A
+rounding down) (Unrecorded: ozgb/byte-tactics-moddable#1606 is to run the reference's list scroll on the frame
+clock in test mode). A
 double click on a row with `attribs` 0x200 selects the list. The keys Up and Down move the selection by one row,
 scrolling to keep it shown. (Unrecorded, except the click of `ui-share-chat` at tick 21 on row 0.)
 
@@ -858,10 +887,15 @@ redrawn in full at every update (QW7). `ui-dialogs`, frames 29 to 52 (`outline_l
 
 #### 4.3.11 Quick keys and hot keys
 
-A button's **quick key** and a label's **hot key** are chosen at layout and whenever the gadget's text is set: none
-for a stage button, for `attribs` 0x10000 or for an empty text; otherwise the first character of the text, spaces
-skipped, that no button's quick key and no label's hot key of the layer equals, compared case-insensitively (the
-gadget's own key cleared first). Gadgets are laid out in index order, so earlier gadgets take letters first.
+A button starts with the `quickkey` of its file (section 4.3.1; 0, no key, when the key is absent). A button's **quick
+key** and a label's **hot key** are then chosen at layout and whenever the owning section sets the gadget's text (the
+count texts of section 4.4.5 are written without a choice): a stage button gets none; a button with `attribs`
+0x10000, or whose text is empty, keeps the key it has (so a picture button keeps its file's key); a label without a `link`, or
+with an empty text, has none; otherwise the gadget's own key is cleared and it takes the first character of the text, spaces
+skipped, that no button's quick key and no label's hot key of the layer equals, compared case-insensitively, or none
+when every character is taken. Every gadget of the layer counts in that comparison, the file keys of the gadgets not
+yet laid out included. Gadgets are laid out in index order, so earlier gadgets take letters first. The order buttons
+of the side panel's pages have no text and so answer to their file keys (section 4.4.3).
 `ui-dialogs`, frame 29: the button whose text becomes `Settings` takes `t`, `S` and `e` being taken (its underline at
 48..54).
 
@@ -1101,6 +1135,19 @@ In `ARMGEN.GUI` the gadgets are, in index order, `ARMORDERS`, `ARMBUILD`, `ARMMO
 `ARMBLAST`, `ARMUNLOAD` (so `MOVE` finds `ARMMOVE` and `LOAD` finds `ARMLOAD`); `ARMLOAD` and `ARMBLAST` share the
 rectangle 64, 317 to 118, 347.
 
+**The order keys.** The order buttons have no text, so each answers to the `quickkey` of its file (section 4.3.11): a
+character event (or Alt and the letter's key, section 4.7, "Key codes") equal to it in either case, handled in step 6
+of section 4.1, selects the button as section 4.3.11 says, and section 4.4.4 then acts on it as on a click: a toggle
+flips (so `ATTACK` gives mode 3 the first time and mode 1 the second), a plain button such as `STOP` is selected
+without a change of status. A grayed button does not answer, and its code stays pending (section 4.7, "The game keys",
+where these letters do nothing). The stock keys are the same on every page that holds the button: `ORDERS` `o`, `BUILD`
+`b`, `MOVE` `m`, `STOP` `s`, `PATROL` `p`, `ATTACK` `a`, `DEFEND` `g`, `BLAST` `d` (in `ARMGEN.GUI` and `ARMCOM1.GUI`),
+and in `ARMGEN.GUI` also `FIREORD` `f`, `MOVEORD` `v`, `ONOFF` `x`, `CAPTURE` `c`, `RECLAIM` `e`, `REPAIR` `r`, `LOAD`
+`l`, `CLOAK` `k`, `UNLOAD` `u`. `ui-keys` (the commander, `ARMCOM1.GUI`): `a` at tick 20 gives `20 play
+IMMEDIATEORDERS` and the attack of the click at tick 22 (`23 ORDERS_GROUP_COMMAND ... mode 3`); `p` at 30 mode 9; `m`
+with Shift at 41 mode 2 with `queue` 1; `s` at 50 the `STOP` (`51 ... type 45`); `d` at 60 mode 4.
+`ui-left-click-orders` (a Peewee, `ARMGEN.GUI`): `a`, `p`, `m`, `s`, `m` likewise.
+
 `ui-click-select`, frame 26 (one Peewee: `ARMORDERS:2` and `ARMBUILD:2` grayed, `ARMFIREORD:2`, `ARMMOVEORD:1`,
 `ARMONOFF:4` and `ARMCLOAK:4` (grayed stage buttons), `ARMCAPTURE`, `ARMRECLAIM`, `ARMREPAIR`, `ARMBLAST` and `ARMUNLOAD`
 grayed, no `ARMLOAD` item); `ui-scroll-groups`, frame 306 (the commander and the lab: `ARMMOVEORD:3`, mixed;
@@ -1152,8 +1199,8 @@ ORDERS_GROUP_COMMAND; `h.unit` the ref of unit F, the first slot of the controll
 `MissionTypeFromName` of the order name (`docs/commands.md`, section 6.2); `queue` 1 when Shift is held at the release,
 else 0; `target` the ref of the hover unit, or 0 when there is none (QS4); `hasPos` 0; `pos` 0, 0, 0; `params[0]` the new
 move or fire for a standing order, else 0; `params[1]` 0; `units` bit i set for each selected unit i slots after the
-first unit slot (as `docs/commands.md`, section 6.2). (Unrecorded: no stored scenario selects an order button; the
-command keys of `ui-keys` give the same modes and the `STOP` type 45.)
+first unit slot (as `docs/commands.md`, section 6.2). `ui-keys` selects the order buttons by their quick keys (section 4.4.3, "The order
+keys"): `51 ORDERS_GROUP_COMMAND ... type 45` is its `STOP`; `ui-left-click-orders` likewise.
 
 **A queue build**: with `n` 5 when Shift is held at the release, else 1, and `-n` when the gadget was selected with a
 button other than the left, send `ORDERS_QUEUE_BUILD` (`OrdersQueueBuild`): `h.kind` ORDERS_QUEUE_BUILD, `h.unit` the ref of U, `count`
@@ -1260,15 +1307,32 @@ box from these (its 4.A.5 "Selection boxes, the drag box and the placement box")
 - **Heights.** `hc(x, y)` is byte 0 of the 4-byte attribute record of cell (x, y) in `maps/<map>.tnt` (the battle
   spec's map file); `low(x, y)` and `high(x, y)` are the least and the greatest of `hc` at (x, y), (x + 1, y),
   (x, y + 1) and (x + 1, y + 1).
-- **The yard map**, `fx × fz` bytes row by row, from the type's FBI key `YardMap`: the text is read character by
-  character, and each of these characters fills the next byte (case matters): `.` 0x00, `f` 0x6f, `o` 0x2f, `c`
-  0x2d, `O` 0x2b, `w` 0x37, `C` 0x35, `y` 0x29, `Y` 0x31, `G` 0x8f. Any other character, a space included, fills
-  nothing. The text's last character, when it fills, fills every byte still to fill; characters after the `fx × fz`th
+- **The yard map**, `fx × fz` bytes row by row, one for each cell of the footprint, from the type's FBI key `YardMap`.
+  Each byte is a set of these bits, each a rule of the test below:
+
+  | Bit | Name | The cell, in the test |
+  | --- | --- | --- |
+  | 0x01 | solid | may not lie on a cell another structure holds (the cell's `VIEW_CELL_FLAG`, set by the sim on the solid cells of a placed structure) |
+  | 0x02 | open yard | may hold no unit (the cells a structure's unit fills while its yard is open) |
+  | 0x04 | closed yard | may hold no unit (the cells it fills while its yard is closed) |
+  | 0x08 | level | its ground sets the site's level and slope (L and H of step 4) |
+  | 0x10 | low | its ground may not rise above the site's level (K of step 4) |
+  | 0x20 | clear | may hold nothing blocking (step 3) |
+  | 0x40 | indestructible | may hold no indestructible feature |
+  | 0x80 | vent | at least one such cell must hold a geothermal feature |
+
+  The text is read character by character, and each of these characters fills the next byte (case matters), with the
+  bits named: `.` 0x00 (none); `f` 0x6f (solid, open yard, closed yard, level, clear, indestructible); `o` 0x2f (solid, open
+  yard, closed yard, level, clear); `c` 0x2d (solid, closed yard, level, clear); `O` 0x2b (solid, open yard, level,
+  clear); `w` 0x37 (solid, open yard, closed yard, low, clear); `C` 0x35 (solid, closed yard, low, clear); `y` 0x29
+  (solid, level, clear); `Y` 0x31 (solid, low, clear); `G` 0x8f (solid, open yard, closed yard, level, vent). Any other
+  character, a space included, fills nothing. The text's last character, when it fills, fills every byte still to fill; characters after the `fx × fz`th
   byte is filled are not read (`ARMSOLAR`'s 27 `o` for 25 cells). A text with no character that fills, or one that
   ends in characters that do not, before every byte is filled, gives no defined yard map (Unrecorded: no stored build
-  type has one). Every stored build type is a structure (`mobile` 0) with a `YardMap`.
-  A structure without the key reads an empty text (no defined yard map, as above); a build type with `mobile` not 0
-  has no yard map (Unrecorded).
+  type has one). A **structure** is a unit type whose FBI `BMcode` is 0 (the low byte of the key's integer value; an
+  absent key reads 0): the same test as section 4.4.4's. Every stored build type is a structure with a `YardMap`.
+  A structure without the `YardMap` key reads an empty text (no defined yard map, as above); a unit type that is not a
+  structure has no yard map (Unrecorded).
 - **The type's values**, from its FBI, or from the class of `gamedata/moveinfo.tdf` that its `movementclass` names
   (compared case-insensitively) when it has one, by the same keys: `maxwaterdepth` (16-bit signed, 10000 when absent),
   `minwaterdepth` (16-bit signed, −10000), `maxslope` (low byte, 255) and `maxwaterslope` (low byte, 255), `maxslope`
@@ -1288,16 +1352,20 @@ The steps:
    `PlayerView.sight[gridWidth × ty + tx]` is hidden. Then **S** is 1 when mask 0x2 of `sightOptions` (line of sight) is
    clear, else 1 when that cell is in sight and 0 when it is only mapped.
 3. **Cells**: for each cell of the footprint, (cx + c, cz + r) with yard byte m (byte r × fx + c): not valid when m
-   has bit 0x01, the cell's flag is set and S is 1; when m has a bit of 0x06, the cell's unit is not 0 and S is 1; when
-   m has bit 0x20 and the cell is blocking (a number 0xfffb to 0xfffd, or a feature whose definition has `blocking`);
-   when m has bit 0x40 and the cell's feature definition has `indestructible`.
-4. **Site**: L and H are the least `low` and the greatest `high` over the cells whose m has bit 0x08 (255 and 0 when
-   there are none), K the greatest `high` over those whose m has bit 0x10 (0 when none), and the ground level G is
-   (sea − `draft`) & 255 when H < L, else L. Not valid when some m has bit 0x80 and no cell with such an m has a feature
-   whose definition has `geothermal`; when H ≥ L and H − L > `maxslope`; when K > G; when L < sea − `maxwaterdepth`;
+   is solid (0x01), the cell's flag is set and S is 1; when m is open or closed yard (a bit of 0x06), the cell's unit is
+   not 0 and S is 1 (a cell in sight only: S 0 lets both pass); when m is clear (0x20) and the cell is blocking (a number
+   0xfffb to 0xfffd, or a feature whose definition has `blocking`); when m is indestructible (0x40) and the cell's feature
+   definition has `indestructible`.
+4. **Site**: L and H are the least `low` and the greatest `high` over the level cells (m has 0x08; 255 and 0 when
+   there are none), K the greatest `high` over the low cells (m has 0x10; 0 when none), and the ground level G is
+   (sea − `draft`) & 255 when H < L (no level cell), else L. Not valid when some cell is a vent cell (m has 0x80) and
+   no vent cell has a feature whose definition has `geothermal`; when H ≥ L and H − L > `maxslope`; when K > G; when L < sea − `maxwaterdepth`;
    when the greater of H and K is above sea − `minwaterdepth` (32-bit signed).
 
-**The height** `h` is 0 when step 1 fails, else G of step 4, valid or not. The module takes both S and the hidden test
+**The height** `h` is 0 when step 1 fails, else G of step 4, valid or not: G depends only on the cells with the
+level bit and on `draft`, so a site refused at step 2, 3 or 4 has it too. It is the height of the battle spec's
+placement box in both of its cases (its 4.A.5 "Selection boxes, the drag box and the placement box": "the build
+site's height" of a buildable site and "the footprint's terrain height" of one that is not are both this G). The module takes both S and the hidden test
 of step 2 from the view's `sight`, which is the viewer's (Gap: section 2, "Kit gaps"). Checked:
 `view-overlays`, frames 66 to 107, `ARMSOLAR`: cell 36 16 not valid (a Solar Collector's yard byte 0x2f over unit 4 at
 36 18), then 38 16, 38 18 and 34 21 valid (the metal rock at 33 19 is not blocking), `h` 1 in all; the 42 frames'
@@ -1768,8 +1836,8 @@ Words used in this part (with those of section 4.1). The game types are those of
   player 0.
 - **The selection** is a set of units the module keeps. **The visit mark** is the battle spec's mark per unit number
   that the key `n` reads (its 4.E.6 "Input: what moves the camera", its paragraph "The focus and follow keys"); this part sets and clears it as below.
-- **The order mode** is a number the module keeps: 1 (default) or the mode of an order button or order character of
-  section 4.4 (2 move, 3 attack, 4 special attack, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 11 teleport, 12
+- **The order mode** is a number the module keeps: 1 (default) or the mode of an order button of section 4.4,
+  selected with the mouse or with its quick key (section 4.4.3, "The order keys") (2 move, 3 attack, 4 special attack, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 11 teleport, 12
   reclaim, 13 capture, 14 build site). **Stay in mode** is a mark the module keeps. **Back to default** means: the
   order mode becomes 1, stay in mode is cleared, and the `STOP` button's group status is cleared (section 4.4).
 - **The interface type** is 0 or 1: `PresentationLoad.interfaceType` at the start; each `PRESENTATION_INPUT_INTERFACE_TYPE`
@@ -2054,7 +2122,9 @@ none.
 
 #### The game keys
 
-Each pending code does the following; "Shift" is Shift held when the code is handled.
+Each pending code does the following; "Shift" is Shift held when the code is handled. A code that a gadget took in
+step 6 of section 4.1 (a quick key or a hot key, section 4.3.11, such as the order keys of section 4.4.3) is not
+pending and does nothing here.
 
 | Code | Effect |
 | --- | --- |
@@ -2378,8 +2448,9 @@ box on `MAINMENU`, the first button).
 | any other | `OPTIONS` | stays |
 
 `ui-dialogs`, tick 61: `EXIT` (frame 96), `CANCEL` (closes, frame 100), `EXIT` again (frame 104), `EXITGAME` (frame
-108), `No`, `EXIT`, `EXITGAME`, `Yes`; the sound log holds the nine sounds in that order: `OPTIONS` four times,
-`EXIT`, `OPTIONS` twice, `EXIT`.
+108), `No`, `EXIT`, `EXITGAME`, `Yes`; the sound log holds their eight sounds in that order: `OPTIONS` four times,
+`EXIT`, `OPTIONS` twice, `EXIT`. The three sounds that follow them at tick 61 (`MessageArrived`, `xplomed2`,
+`MessageArrived`) are not this section's.
 
 **The question**: `YESORNO.GUI` opens with the view-centred mode only (no dim; at (184, 190) for 400 by 100: frame
 108). Its keyboard mode turns on; both the Enter gadget and the Escape gadget are `CHOICE2`; `CHOICE1` := `Yes`,
