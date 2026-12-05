@@ -13,7 +13,7 @@ what is heard is in `specs/presentation-sound.md` (on ozgb/btm main, at 8cb9eae)
 A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6 'Input: what moves the
 camera'" means that section of `specs/presentation-battle.md` (ozgb/btm#96, at c60ca4d until it merges), named by its
 number and title there so that the title still finds it when the battle spec is renumbered. "(Unrecorded)" marks a rule that no stored scenario reaches: no gate
-judges it, and it is stated so that the module behaves as 3.1c does all the same. "(Gap)" marks a rule that needs a
+judges it, and it is stated so that the module behaves as the reference does all the same. "(Gap)" marks a rule that needs a
 fact the kit does not give (section 2, "Kit gaps").
 
 ## 1. Role
@@ -137,7 +137,7 @@ None. The module records no sim event; the kinds it reads are listed above, with
 
 ### Kit gaps
 
-One fact this part depends on is not in the kit: whether a unit that is not the viewer's is in the air (its mode, 2 in
+Three facts this part depends on are not in the kit. The first: whether a unit that is not the viewer's is in the air (its mode, 2 in
 the air), which the order cursor's rules test on the unit under the cursor (section 4.7, Qi7). `ViewUnit.flags` gives
 such a unit's bits 0x200 and 0x10000000 only. Until the kit gives it, the module takes every unit that is not the
 viewer's as not in the air. "(Gap)" marks the rules it decides.
@@ -147,6 +147,13 @@ target, and the display interface of this kit has no call that makes a picture f
 bytes from the module). A display call that does, made by the host and logged as the `picture` and `pixels` lines
 are now, is being added to the presentation interface (ozgb/byte-tactics-moddable#1604); the module never makes those
 bytes itself. "(Gap: #1604)" marks the rule until this spec is pinned to the kit that has the call.
+
+A third: the sight of the controller when it is not the viewer. `PlayerView.sight` is the viewer's grid, and the kit
+gives no other player's. In the reference, the build site test (section 4.4.7, step 2) takes S, whether the site's
+sight cell is in sight or only mapped, from the controller's sight, and the hidden test from the viewer's. With line of
+sight on the two differ only when the viewer is not the controller, after the console command `view`, which no stored
+scenario with a placement uses. Until the kit gives the controller's sight, the module takes both from
+`PlayerView.sight`.
 
 ### What else the interface scope needs
 
@@ -219,8 +226,14 @@ Words used in this part and in section 4.7:
   An event's **Shift**, **Ctrl** and **right button** (those a mouse event carries) are those held states as the
   frame's events up to and including that one leave them.
 - **The pointer** is the window position of the last mouse event (320 240 before any).
-- **Pending keys**: the key codes that this frame's key and character events make (section 4.7, "Key codes") and that
-  the gadgets of section 4.3 did not take. They wait for the next frame.
+- **Pending keys**: the key codes that the key and character events make (section 4.7, "Key codes") and that the
+  gadgets of section 4.3 did not take, kept oldest first. A code made in step 6 waits for step 4 of the next frame. A
+  code made by an event of an `input t.f` line, which is handled before step 1, is pending already in step 4 of the
+  same frame, after the codes older than it. `ui-dialogs`: Pause goes down at tick 10 (frame 13's record) and step 4 of
+  frame 14 handles its code 248, so the title of section 4.8.1 shows from frame 14; Pause goes down again at `11.5`
+  (frame 19's record) and step 4 of frame 19 handles it, so frame 19 has no title (it is in frames 14 to 18) and tick 12
+  runs in frame 20. `view-overlays` (`210.5`: frame 218, title in 213 to 217, tick 211 in frame 219) and
+  `view-pause-pieces` (`166.5`: frame 174, title in 169 to 173, tick 167 in frame 175) likewise.
 
 #### The order of one frame
 
@@ -233,7 +246,8 @@ does them all with s = 0.
    last `Select` call, call `Select` with it; the host stamps it with t. The first frame with a view calls `Select`
    (empty) whatever it holds.
 3. **Deselect** the units that are no longer selectable (section 4.7, "What deselects").
-4. **The pending keys** of the frame before, one code per frame, oldest first (section 4.7, "The game keys"), against
+4. **The pending keys** (those step 6 of the frame before made, those this frame's `input t.f` events made before step 1,
+   and any left over: "Pending keys" above), one code per frame, oldest first (section 4.7, "The game keys"), against
    this frame's view and the hover unit as the frame before left it. Their `Group` and `Groupsel` calls are stamped t,
    their `Send` events t + 1 and their sounds t. Codes left over stay pending.
 5. **The draw** (below), with the cursor picture that the mode had at the end of the frame before.
@@ -1253,9 +1267,7 @@ The steps:
    when the greater of H and K is above sea − `minwaterdepth` (32-bit signed).
 
 **The height** `h` is 0 when step 1 fails, else G of step 4, valid or not. The module takes both S and the hidden test
-of step 2 from the view's `sight`, which is the viewer's. In 3.1c, S follows the controller's sight (in sight or only
-mapped) and the hidden test the viewer's, so with line of sight on the two can differ when the viewer is not the
-controller, after the console command `view`, which no stored scenario with a placement uses (Gap). Checked:
+of step 2 from the view's `sight`, which is the viewer's (Gap: section 2, "Kit gaps"). Checked:
 `view-overlays`, frames 66 to 107, `ARMSOLAR`: cell 36 16 not valid (a Solar Collector's yard byte 0x2f over unit 4 at
 36 18), then 38 16, 38 18 and 34 21 valid (the metal rock at 33 19 is not blocking), `h` 1 in all; the 42 frames'
 placement boxes reproduce.
@@ -1570,13 +1582,16 @@ whether or not the panel draws (the battle spec's 4.A.2 "The order of the items 
 
 **State**: the **slide** s, from 0 to 125, 0 at a match load; a **kill flash** and a **loss flash** for each player,
 0 at a match load; and the **flash mark**, 0 when the module starts. A `SIM_EVENT_SCORE_FLASH`
-(`docs/sim-events.md`) sets the killer's kill flash and the loser's loss flash to 30.
+(`docs/sim-events.md`) that comes while the score option (section 4.7, code 229) is on sets the killer's kill flash
+and the loser's loss flash to 30; while the option is off it changes nothing.
 
-1. The **flash clock** is the frame clock in thirtieths of a second: 33 × (f − 1) × 30 ÷ 1000 for frame f, rounding
-   down. When the flash mark is below the flash clock, the flash mark becomes the flash clock plus 1, and every flash
-   above 0 drops by 2. This runs whatever the frame's steps, so the flashes also fade while the game is paused (QP9).
-   The one stored flash (`view-overlays`, tick 128: player 0's kill and player 1's loss) has dropped to 0 long before
-   that run shows the panel (frame 474), so no stored item depends on a flash. (Unrecorded)
+1. The **flash clock** counts thirtieths of a second. When the flash mark is below the flash clock, the flash mark
+   becomes the flash clock plus 1, and every flash above 0 drops by 2. This runs whatever the frame's steps, so the
+   flashes also fade while the game is paused (QP9). The reference times the flash clock by its millisecond clock,
+   which in a match runs on wall time, so a flash's value in a given frame differs from run to run and no stored list
+   holds one; the module reads no clock (`docs/presentation-interface.md`) and takes the frame clock instead, 33 × (f −
+   1) × 30 ÷ 1000 for frame f, rounding down (Unrecorded). No stored scenario has the score option on, so no stored
+   flash is taken.
 2. The panel is **wanted** while the score option is on, or while the Space key is held (section 4.1, "Held keys": the
    frame's own events count) and the focus (section 4.3) is not a text input. The slide steps once in every frame, with
    no clock. While it is not wanted: at s 0 nothing is drawn; else, at s 125 the interface sound `Panel` (logged `PANEL`) is asked,
@@ -1935,16 +1950,34 @@ On a right press:
 
 #### Key codes
 
-The module turns key and character events into key codes:
+A key event carries the key's Windows virtual-key number (`interfaces/presentation.h`; the UI log's `input key` lines
+show it): Shift 16, Ctrl 17, Alt 18, Space 32, Enter 13, Esc 27, Pause 19, Page Up 33, Page Down 34, End 35, Home 36,
+the arrows 37 left, 38 up, 39 right and 40 down, Insert 45, Delete 46, the digits `0` to `9` 48 to 57, the letters `A`
+to `Z` 65 to 90, F1 to F12 112 to 123, and the punctuation keys 186 to 192 and 219 to 222. The module turns key presses
+(`PRESENTATION_INPUT_KEY_DOWN`) and character events (`PRESENTATION_INPUT_CHAR`) into key codes; a key release makes
+none.
 
-- A character event gives its character's code (Enter 13, Esc 27, Tab 9, letters as typed).
-- A key press of an arrow gives 245 up, 247 down, 244 left, 246 right; Insert 238, Delete 239, Home 240, End 241,
-  Page Up 242, Page Down 243; Pause 248; F1 to F12 give 226 to 237, or 206 to 217 with Ctrl held.
-- With Ctrl held: a digit key gives its key code plus 148 (Ctrl+1 is 197, Ctrl+0 is 196), a letter key its key code plus
-  105 (Ctrl+A is 170, Ctrl+Z is 195); the keys 186 to 192 give `;`, `=`, `,`, `-`, `.`, `/`, `` ` ``; 219 to 222 give
-  `[`, `\`, `]`, `'`.
-- While Alt is held, a digit key gives the digit's character and a letter key the lower case letter, without Ctrl too.
-- Every other key press gives no code (`ui-keys`, tick 70: `key down esc` does nothing).
+- A character event gives its character's code (Enter 13, Esc 27, Tab 9, letters as typed), whatever keys are held.
+- A key press of an arrow gives 245 up (38), 247 down (40), 244 left (37), 246 right (39); Insert (45) 238, Delete (46)
+  239, Home (36) 240, End (35) 241, Page Up (33) 242, Page Down (34) 243; Pause (19) 248; F1 to F12 (112 to 123) give
+  226 to 237, or 206 to 217 with Ctrl held (`ui-dialogs`: F2, 113, is 227; `ui-scroll-groups`: Ctrl+F5, 116, is 210 and
+  F5 is 230). These keys give their codes whether or not Alt is held.
+- Every other key press gives a code only while Ctrl or Alt is held:
+  - with Ctrl held (Alt held or not): a digit key gives its number plus 148 (Ctrl+1, 49, is 197; Ctrl+0, 48, is 196), a
+    letter key its number plus 105 (Ctrl+A, 65, is 170; Ctrl+D, 68, is 173; Ctrl+Z, 90, is 195);
+  - with Alt held and Ctrl not: a digit key gives the digit's character (its own number: Alt+1 is `1`, 49) and a letter
+    key the lower case letter (its number plus 32: Alt+D, 68, is `d`, 100);
+  - with either held: the keys 186 to 192 give `;`, `=`, `,`, `-`, `.`, `/`, `` ` `` and the keys 219 to 222 give `[`,
+    `\`, `]`, `'`;
+  - any other key gives no code (`ui-keys`, tick 70: `key down esc`, 27, does nothing; Enter, 13, makes a code only as
+    a character event).
+- **Ctrl held** is Ctrl's held state (section 4.1, "Held keys") when the event is handled, so as the frame's events
+  leave it; **Alt held** is Alt's held state as the frame's events up to and including that key press leave it.
+- Key presses and character events never combine: each event makes its own code, or none, by the rules above. With
+  neither Ctrl nor Alt held a digit, letter or punctuation key press makes nothing and only the character event makes a
+  code; with Ctrl or Alt held both would make one each. The stored scenarios send digits and letters as key presses only
+  with Ctrl or Alt held (for example `ui-keys`, `ui-groups`, `ui-scroll-groups`) and as character events only with
+  neither (for example `ui-keys`, `ui-share-chat`, `ui-debug-keys`, `view-speed`, `display-chat-dither`), never both for one key.
 - The pending keys hold at most 29 codes; a code made while 29 wait is dropped.
 
 #### The game keys
@@ -1965,7 +1998,7 @@ Each pending code does the following; "Shift" is Shift held when the code is han
 | 9 | Game type 3: the tab menu opens or closes (section 4.8.5); while it cannot open, Tab does nothing. Other game types: as 227. |
 | 227 | With Shift, as 226 for the builder line (its follow stops with no hover unit); without, the options menu, once. |
 | 228 | Centre on the next message's unit (section 4.7, "The messages"). |
-| 229, 237 | 229 toggles an option with no stored effect; 237 empties the message list. |
+| 229, 237 | 229 (F4) toggles the **score option**: while it is on the score panel is wanted (section 4.5) and a score flash is taken; 237 empties the message list. |
 | 236 | When debug keys are allowed (`debug_keys 1`), toggle **debug mode**; turning it off also turns debug info off and sets the debug overlay number to 0. While debug mode is on, the quick keys and hot keys of section 4.3.11 are off. |
 | 215, `\` | With debug keys allowed: film capture, the debug console (Unrecorded, no effect on the logs). |
 | 170 | Add every own selectable unit to the selection; back to default. |
@@ -2118,7 +2151,7 @@ Words used here:
 #### 4.8.1 Pause
 
 In the frame that handles the key code of the Pause key, the pause request flips (`ui-dialogs`: the key at tick 10
-turns it on, the frames of tick 11 from frame 14 show the game paused; the second press, at `11.5` (a frame between ticks 11 and 12, `docs/ui-log.md`), turns it off and tick
+turns it on, the frames of tick 11 from frame 14 show the game paused; the second press, at `11.5` (a frame between ticks 11 and 12, `docs/ui-log.md`), turns it off in step 4 of frame 19, whose record holds it (section 4.1, "Pending keys"), so frame 19 has no title and tick
 12 follows frame 19). While the request is on, each frame draws `sprite screen 328 228 445 257
 anims/igtitles.gaf:igpaused:0 384 240`: frame 0 of `igpaused` of `anims/igtitles.gaf` with its origin at
 ((screen width + 128) / 2, screen height / 2), integer halves, after the battle view's fog and before the layers are
@@ -2168,7 +2201,14 @@ unless the top layer is the main layout, the top layer closes (Unrecorded).
    index 0, made by the host from the whole of the options menu layer's target (its first contents, section 4.3.5,
    and every item drawn on it since; Gap: #1604, section 2, "Kit gaps"), then `Pixels` of it at 0 0 on `FLIPSURFACE`:
    `pixels FLIPSURFACE 0 0 128 352 @FLIPSURFACE:128x352:<hash>` (`ui-dialogs`, frame 33, hash `c634ef960d7b13d5`). The stored list of `ui-dialogs` gives all 45,056 bytes in the `picture` line before frame
-   33's `pixels` item (`docs/display-log.md`, "The display list").
+   33's `pixels` item (`docs/display-log.md`, "The display list"). Until the kit has that call (#1604), a module cannot
+   name this item with its hash, so `ui-dialogs` cannot be `equal` in the `interface` scope nor in the `display`
+   cross-check: frame 33's `io` and `is` digests and its `display` digest hold the item's line. That is the only frame
+   whose digests depend on the bytes: the `quad` items of frames 33 to 35 name `target:FLIPSURFACE` and not its
+   pixels, and a `picture` line is not an item. The gate names frame 33 as that scenario's first difference, so a later
+   difference in `ui-dialogs` shows only in a comparison of the lists and logs (`tools/displaylog.py compare`, and
+   the scenario's UI and command logs). No other stored
+   scenario opens the options panel.
 2. A target `BKUPSURFACE` of 300 by 480 takes the screen: `blit BKUPSURFACE 0 0 300 480 screen 0 0`.
 3. The **light bar** starts: position X = 0, limit L = the options menu's panel width - 1 (127), base Y = that panel's
    y (128), lift A = 0.
@@ -2458,8 +2498,9 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 - **QP8** the bottom panel's change test sees the order's name, not its kind: a unit that goes from one order kind
   to another kind with the same name (`Nanolathing`, `Attacking`, `Standby` and the others of the table) does not
   redraw the panel.
-- **QP9** the score panel's flashes decay on the frame clock in thirtieths of a second (section 4.5, "The score
-  panel"), not on the game tick: they fade while the game is paused, at a rate that does not follow the game speed.
+- **QP9** the score panel's flashes decay on a clock in thirtieths of a second (section 4.5, "The score panel"),
+  not on the game tick: they fade while the game is paused, at a rate that does not follow the game speed. The
+  reference's clock is wall time, so the decay is Unrecorded; the module uses the frame clock.
   The stored panel (`view-speed`, `view-overlays`) shows no flash; its slide steps once a frame and does not use this
   clock (section 4.5).
 - **Qi2** the sight cell of the reclaimable-feature test is the row of the screen point (z − y / 2), not of z.
@@ -2470,7 +2511,7 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
   Unrecorded).
 - **Qi6** the groupsel record lists every live unit of the group, selectable or not.
 - **Qi7** not exact: a unit that is not the viewer's is taken as not airborne (Gap: section 2, "Kit gaps"), so the anti-air reach,
-  repair, reclaim and load rules may differ from 3.1c for an airborne unit of another player.
+  repair, reclaim and load rules may differ from the reference for an airborne unit of another player.
 - **Qi8** an order a key gives (self-destruct) takes its `queue` from the Shift of the frame's mouse event, not from
   the keyboard's Shift when the key code is handled.
 - **Qi10** a message written on a reused slot keeps that slot's visited and current bits (the battle spec's 4.A.7 "The message log" keeps
