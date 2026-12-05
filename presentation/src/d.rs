@@ -1110,6 +1110,8 @@ pub unsafe fn draw_explosions() {
     }
     let scx = e::scroll_x();
     let scy = e::scroll_y();
+    // the pieces' creations (4.D.6.3, 1 and 2) draw after the lightning of the projectiles (4.D.2.1) and before the lists of 9 are drawn
+    frame_creations();
     // 1. the exploded pieces
     let n = r32(view + V_EXPLODED_PIECE_COUNT) as usize;
     for i in 0..n {

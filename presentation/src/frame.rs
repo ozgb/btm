@@ -200,7 +200,6 @@ pub unsafe fn run() {
 
     // 3. the frame's own drawing
     if view != 0 {
-        d::frame_creations();
         a::draw_frame();
     }
     a::frame_end();

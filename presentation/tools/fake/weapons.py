@@ -27,7 +27,7 @@ def build(ctx):
             u.fbi['weapon1'] = 'LLT_LASER'
 
     # the new lists (view-bars-builds, view-los-off-shots): shots of kind 4 (colours 0 and 1) and missiles, guessed from the items
-    for w, c in ((176, 0), (56, 0), (116, 0), (18, 1), (171, 1)):
+    for w, c in ((176, 0), (56, 0), (116, 1), (18, 1), (171, 1)):
         ctx.weapon(w, 'SHELL%d' % w, rendertype=4, color=c, range=300)
     for w in (121, 100):
         ctx.weapon(w, 'MISSILE%d' % w, rendertype=1, model='missile', weapontimer=5)

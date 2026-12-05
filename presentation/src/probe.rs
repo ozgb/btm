@@ -33,6 +33,19 @@ pub unsafe fn checks() {
         if def != 0 && (defs::unit(def).is_none() || defs::model(def).is_none()) {
             m |= 4;
         }
+        // the piece count of the definition's script against the view's `pieceCount` of the unit
+        if def != 0 {
+            if let Some(ud) = defs::unit(def) {
+                let mut pb = Sb::new();
+                pb.s(b"scripts\\").s(ud.name()).s(b".cob");
+                if let Some(c) = crate::formats::Cob::open(pb.bytes()) {
+                    let vp = r32(u + U_PIECE_COUNT) as usize;
+                    if vp != 0 && vp != c.piece_count() {
+                        m |= 32;
+                    }
+                }
+            }
+        }
     }
     if defs::d().schema == 0 {
         m |= 8;
