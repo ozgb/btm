@@ -196,6 +196,7 @@ const NOSIDE: Side = Side { x: 0, a: [0; 4], ok: false };
 
 fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, rows: &mut [Side]) {
     let n = v.len();
+    let ymax = v[imax].y;
     let mut i = imin;
     while i != imax {
         let j = ((i as isize + step).rem_euclid(n as isize)) as usize;
@@ -220,6 +221,9 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
             }
         }
         i = j;
+        if v[j].y == ymax {
+            break;
+        }
     }
 }
 

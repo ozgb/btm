@@ -1094,6 +1094,10 @@ impl Renderer {
             }
             for fc in faces.iter() {
                 let pts: Vec<(i32, i32)> = fc.iter().map(|&i| point(verts[i - 1])).collect();
+                #[cfg(feature = "testhooks")]
+                if std::env::var_os("RASTER_SHARDDBG").is_some() {
+                    eprintln!("shard {} face {:?} pts {:?}", pspec, fc, pts);
+                }
                 draw_screen_face(&mut t, clip, &pts, flat, tex.as_deref());
             }
             return;
@@ -1206,6 +1210,7 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
         return;
     }
     let n = (ymax - ymin) as usize;
+    let ymax_v = ymax;
     let mut left: Vec<Option<(i32, i32)>> = vec![None; n];
     let mut right: Vec<Option<(i32, i32)>> = vec![None; n];
     for side in 0..2 {
@@ -1229,6 +1234,9 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
                 }
             }
             i = j;
+            if v[j].y == ymax_v {
+                break;
+            }
         }
     }
     for r in 0..n {
