@@ -335,11 +335,7 @@ pub unsafe fn speech_message(def: u32, unit: i32, text: &[u8], tick: i32) {
     let name = u.key(b"name").unwrap_or(b"");
     let mut b = Sb::new();
     b.s(name).s(b": ").s(text);
-    // a speech line is kept in 51 characters: the 52nd of `Construction KBot: Waiting for target area to clear.` is not drawn
-    // (`view-bars-builds` frame 253); a pixel limit does not fit `long-greenhaven-8p` frame 9104 (SPEC-QUESTIONS B-Q1)
-    let full = b.bytes();
-    let cut = if full.len() > 51 { &full[..51] } else { full };
-    a_msg::add(cut, 1, unit, 10, tick);
+    a_msg::add(b.bytes(), 1, unit, 10, tick);
 }
 
 /// A key the key queue gives (4.A.4); true when it is this part's.

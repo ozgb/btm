@@ -346,7 +346,7 @@ Preparing for transport|Reclaiming|Reclamation failed|Repair aborted.|Repairing|
 Ressurection failed|Resurrection complete|Resurrection failed|Starting construction|Target area was blocked|That unit cannot be captured|\
 That unit cannot be reclaimed|That unit is a cloud of vapor and cannot be captured|Transport mission failed|\
 Unable to create any more units|Unable to unload unit|Unit is too heavy to transport|Unit is too large to transport|Unit repaired|\
-Unloading|Unloading process is proceeding non-optimally|Waiting for target area to clear.";
+Unloading|Unloading process is proceeding non-optimally|Waiting for target area to clear";
 
 /// The `n`th (from 0) of the `|`-separated texts; empty when there is none.
 fn nth_text(table: &'static [u8], n: usize) -> &'static [u8] {
