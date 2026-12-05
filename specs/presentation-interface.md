@@ -96,7 +96,10 @@ which is the battle spec's):
   battle view" is `128 32 640 448`. In a frame with a view the frame line and the cursor line are not items: `ic`
   does not count them, but `io` and `is` hash them (the frame line first, the cursor line last; same doc, "scopes.txt"),
   so a frame with a view and no interface item has `ic` 0 and `io` = `is` = HB of those two lines, not
-  `cbf29ce484222325` (`view-overlays`, frames 214 to 218).
+  `cbf29ce484222325` (`view-overlays`, frames 214 to 218). The module makes both lines: the frame line with
+  `FrameBegin` and the palette it last gave with `Palette` (section 4.1, "The order of one frame"), the cursor line with
+  `Cursor` (step 7); the host writes them from those calls (`docs/presentation-interface.md`, section 3, the table of
+  `display` calls).
 - **Commands.** `Send(event, size)` takes the payload struct of the kind, with `size` its `sizeof`: `AiSetSquad` 12
   bytes, `LosRadarShareMap` 12, `OrdersCancel` 12, `OrdersQueueBuild` 44, `OrdersGroupCommand` 112 (for
   `ORDERS_GROUP_COMMAND` and `ORDERS_GROUP_BUILD`), `PlayersGiveUnit` 48, `PlayersSetStore` 24, `PlayersTransfer`
@@ -174,7 +177,8 @@ sight on the two differ only when the viewer is not the controller, after the co
 scenario with a placement uses. Until the kit gives the controller's sight, the module takes both from
 `PlayerView.sight`.
 
-A fourth: `docs/presentation-interface.md` ("`Speed`") says the options menu's slider prints no game speed line. That
+A fourth: `docs/presentation-interface.md` ("`Speed`") and `docs/commands.md` (section 8) say the options menu's slider
+prints no game speed line (and the latter that `ui-dialogs` moves it, which it does not: section 4.8.3). That
 holds for its values 1 to 20; at 21 the slider sets the speed to 21 before it asks for 20, so the line for 20 is printed
 (section 4.8.3, `GAME`). This spec follows the reference (Unrecorded: no stored scenario sets the slider to 21;
 ozgb/byte-tactics-moddable#1604).
@@ -191,17 +195,45 @@ order overlays (markers)", step 6; 4.A.6.1 "Build footprint"; 4.A.6.2 "Weapon co
 site whose `h` is not 0 those items cannot be made from the kit until the view carries that height
 (ozgb/byte-tactics-moddable#1604, which took over #1609).
 
-A seventh: no `console` line of a scenario changes the hover feature (section 4.7, "The cursor's ground point"), and
-the module follows that rule. The stored data does not yet: in it each `console` line sets the hover feature to that of
-cell (40, 16), the cell of world point 640 260 (`docs/commands.md`, "The cursor"), in the tick the line runs, and
-step 6 sets it again from P. So the bottom panel of the stored data differs from what the module draws in frames 4
-and 5 of every list with a `console` line at tick 1 (`ui-click-select`: frame 4 shows only the tiles and frame 5 has no
-bottom panel; the 9 lists with no `console` line, `combat-deaths` among them, show `Metal` in frame 4), and in the frame
-of each later `console` line that finds a feature on cell (40, 16) and the frame after it: `view-fog-edges`, whose
-`+feature SlateVent02` at tick 22 puts a vent there, shows `Thermal%20Vent` in frames 27, 38, 148, 258 and 368 (the lines
-of ticks 24, 35, 145, 255 and 365; 256's draws no change) and the tiles alone in frames 28, 39, 149, 260 and 369, where
-the module draws no bottom panel. The kit is to be changed so that a `console` line leaves the hover feature as it
-was, with the stored data recorded again (Gap: ozgb/byte-tactics-moddable#1614).
+A seventh: no `console` line of a scenario changes the hover feature (section 4.7, "The cursor's ground point"), and the
+module follows that rule. The stored data does not yet: in it each `console` line sets the hover feature to that of cell
+(40, 16), the cell of world point 640 260 (`docs/commands.md`, "The cursor"), as the map holds it before the line's
+command runs, in the tick the line runs, and step 6 sets it again from P. Every stored scenario with a `console` line
+has one at tick 1, and in none of them is the feature of cell (40, 16) at that tick the feature definition of index 0:
+the cell holds none that displays its name, but in `features-forest-fire`, where it holds definition 4. So each differs
+from the module in the first frame with a view, where the module draws definition 0 (`Metal` on The Pass) and the stored
+data the cell's feature, and in the frame after it when step 6 of that frame finds the cell's feature under P, as in
+every stored list (`ui-click-select`: frame 4 shows only the tiles and frame 5 has no bottom panel; `ui-build-place`:
+`ic` 20 in frame 4 and 18 in frame 5, where the module makes 21 and 19; the 9 lists with no `console` line,
+`combat-deaths` among them, show `Metal` in frame 4 and the tiles in frame 5). A later `console` line differs in its
+frame and the frame after it when cell (40, 16) holds a feature before the line runs: `view-fog-edges`, whose `+feature
+SlateVent02` at tick 22 puts a vent there, shows `Thermal%20Vent` in frames 27, 38, 148, 258 and 368 (the lines of ticks
+24, 35, 145, 255 and 365; 256's draws no change) and the tiles alone in frames 28, 39, 149, 260 and 369;
+`console-features`, whose `+feature Tree1` (ticks 10 and 50) and `+feature smudge01` (tick 20) put a feature there,
+shows it in frames 23, 43, 63, 73 and 93 (the lines of ticks 20, 40, 60, 70 and 90) and the tiles alone in frames 24,
+44, 64, 74 and 94. In each of those frames the module draws no bottom panel. The kit is to be changed so that a
+`console` line leaves the hover feature as it was, with the stored data recorded again (Gap:
+ozgb/byte-tactics-moddable#1614).
+
+**The stored scenarios these gaps hold back.** A module that follows this spec cannot be `equal` in the `interface`
+scope (and the display digest) of these until the issue named lands; the first differing frame is in brackets:
+
+- #1614 (the seventh), the 50 scenarios with a `console` line, from the first frame with a view (frame 4, or the next
+  on a map whose feature definition 0 has `nodisplayinfo=1`; frame 276 of `frontend-endgame`). With a stored list:
+  `display-debug-overlay`, `ui-build-menu`, `ui-click-select`, `ui-debug-keys`, `ui-dialogs`, `ui-scroll-groups`,
+  `ui-share-chat`, `view-acid-plants`, `view-bars-builds`, `view-defeat`, `view-fleet`, `view-fog-edges`,
+  `view-follow-structure`, `view-los-off-shots`, `view-mars-burn`, `view-overlays`, `view-pause-pieces`, `view-speed`,
+  `view-steps`, `view-steps-pieces`, `view-victory`. With digests only: `ai-antinuke-intercept`, `ai-antinuke-pair`,
+  `ai-react`, `ai-squads`, `console-burnall-big-map`, `console-economy`, `console-edge`, `console-features`,
+  `console-ilose`, `console-iwin`, `console-sight`, `console-units`, `edges-economy-targeting`, `edges-targeting-lead`,
+  `endgame-army`, `features-forest-fire`, `frontend-endgame`, `los-radar-cloak`, `orders-reclaim-feature`,
+  `save-camera`, `share-all`, `share-energy`, `share-metal`, `ui-build-place`, `ui-drag-select`, `ui-groups`,
+  `ui-keys`, `ui-left-click-orders`, `ui-right-click`.
+- #1604 (the second): `ui-dialogs` [33], `view-shadow-again` [28].
+- #1603: `view-shadow-again` [42], in a comparison of the lists only.
+
+The fourth and fifth gaps change no stored result, and the first, third and sixth decide no item of this part's
+scopes in a stored scenario (the sixth moves the battle spec's items, which that spec lists).
 
 ### What else the interface scope needs
 
@@ -1512,9 +1544,12 @@ queue 0 ... pos 640 1 384 ... params 135`. `notoktobuild` and the right-button c
 
 `ui-build-place` has no stored display list, so no item of it is compared: the scenario is judged only by its
 `scopes.txt` counts and digests, its display digest (`reference/display`), its UI log, its sounds and its commands
-(`docs/presentation-gate.md`, "The four scopes"). Its interface counts follow the rules above: 20 in frame 4, the first
-frame with a view (also the empty bottom panel's tile and the side layer's `blit`); 18 in frames 5 to 13 (the top bar's
-14 items and the minimap's four); 28 in frame 14, where the move to 384 240 of frame 13's record (tick 10) makes the
+(`docs/presentation-gate.md`, "The four scopes"). Its interface counts follow the rules above: 21 in frame 4, the first
+frame with a view (the top bar's 14 items, the minimap's four, the side layer's `blit`, and the bottom panel's tile and
+`Metal`, the hover feature at the module's start); 19 in frame 5 (the bottom panel's bare tile, the hover feature being
+none); 18 in frames 6 to 13 (the top bar's 14 items and the minimap's four). The stored `scopes.txt` has 20 in frame 4
+and 18 in frame 5 instead, and those two frames do not reach `equal` until the stored data is recorded again (section
+2, "Kit gaps", the seventh); 28 in frame 14, where the move to 384 240 of frame 13's record (tick 10) makes the
 commander the hover unit, so the minimap adds its `radlogohigh` and the bottom panel draws it (nine items, as below); 19
 in frame 15 (the `radlogohigh`); 58 in frame 16, where the release of frame 15's record (tick 12) selects the commander,
 the minimap adds its two range rings, and the refresh opens `ARMCOM1.GUI` (section 4.4.2, step 3): its full draw (the
@@ -1826,8 +1861,24 @@ frame 14: `fill screen 200 463 291 466 233`; `ui-scroll-groups`, frame 90: `fill
 allowed; then `i`, a debug key, turns debug info on: section 4.7, "The debug keys"), the debug panel is drawn in place of
 the bottom panel. It is drawn in every frame with a view and has no change test. It leaves the last snapshot as it was,
 so after debug info turns off the bottom panel is drawn again only when its snapshot differs from that one. The debug
-panel holds the tiles, then texts in the font `comix` in palette index 83 (among them `GAMETIME: <tick>`). Its texts are
-not stated here, and some of them are values the view does not give. No stored scenario turns debug info on
+panel holds the bottom panel's tiles, then these texts in the font `comix`, fore 83 and back and key the key colour
+(254, as the bottom panel's texts), with y1 = H − 15 (H − 1 less the height of `comix`, 14) and y2 = y1 − 16, each
+number as `%d` and each text ending in a line feed that is part of its string (`%0A` in the list, its glyph counted in
+the width):
+
+1. `PFSTATE <a>, PFABLE <b>` at (130, y1);
+2. when there is a hover unit, `MOVEORD: <m> FIREORD: <f>` at (264, y1): its `moveOrder` and `fireOrder`;
+3. `DELTATIME: <d>` at (400, y1): the ticks one frame runs, the `steps` of a frame with ticks, in a paused frame too;
+4. `GAMETIME: <t>` at (520, y1), t the frame's tick;
+5. `X: <sx>  Y: <sy>` (two spaces) at (130, y2): the scroll;
+6. `UNITS <u>\<v>` at (264, y2): u the number of live units that the frame's last tick stepped, of every player that
+   takes part in the match, and v the number of units in the visible list (section 4.7, "The visible list");
+7. `PACKETS: <p1> <p2> <p3>` at (400, y2): the network messages counted for players 1, 2 and 3;
+8. `XYH: <cx> <cz> <ch>` at (520, y2): PX ÷ 16 and PZ ÷ 16 rounded down (the cell of the cursor's ground point,
+   section 4.7) and that cell's height in `maps/<map>.tnt` (section 4.2, "Files").
+
+The kit gives neither a, b (the reference's display device), u, nor p1 to p3, nor m and f for a hover unit that is
+not the viewer's (the view gives 0): the module prints 0 for each (Gap). No stored scenario turns debug info on
 (`display-debug-overlay`, `ui-debug-keys` and `view-overlays` press F11, but none types `i` in debug mode), so no
 stored run draws this panel. (Unrecorded)
 
