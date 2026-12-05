@@ -43,7 +43,9 @@ It never writes the state block and calls no slot of another subsystem.
 | `Frame` | once for each frame the run draws | section 4: the frame's timeline (4.1), and each part's items, records, sounds and commands |
 | `Shutdown` | once, after the last frame | nothing observable |
 
-`Frame` returns 0 in every frame this spec describes; the frontend spec says when it returns 1.
+`Frame` returns 0 in every frame this spec describes but one: the frame that handles the `Yes` of the exit question
+with the intent "to the desktop" ends the game and returns 1, the module being done (`interfaces/presentation.h`;
+section 4.8.4). The frontend spec says when else it returns 1.
 
 ### The manifest entry
 
@@ -90,7 +92,10 @@ interface call:
 - **The clip decides the scope.** An item on `screen` whose clip rectangle lies inside `128 32 640 448` is judged
   in `battle`, every other item of a frame with a view in `interface` (`docs/presentation-recordings.md`, "The
   rule"). Every item below therefore names the clip it is drawn with: "the whole screen" is `0 0 640 480`, "the
-  battle view" is `128 32 640 448`.
+  battle view" is `128 32 640 448`. In a frame with a view the frame line and the cursor line are not items: `ic`
+  does not count them, but `io` and `is` hash them (the frame line first, the cursor line last; same doc, "scopes.txt"),
+  so a frame with a view and no interface item has `ic` 0 and `io` = `is` = HB of those two lines, not
+  `cbf29ce484222325` (`view-overlays`, frames 214 to 218).
 - **Commands.** `Send(event, size)` takes the payload struct of the kind, with `size` its `sizeof`: `AiSetSquad` 12
   bytes, `LosRadarShareMap` 12, `OrdersCancel` 12, `OrdersQueueBuild` 44, `OrdersGroupCommand` 112 (for
   `ORDERS_GROUP_COMMAND` and `ORDERS_GROUP_BUILD`), `PlayersGiveUnit` 48, `PlayersSetStore` 24, `PlayersTransfer`
@@ -138,7 +143,8 @@ None. The module records no sim event; the kinds it reads are listed above, with
 
 ### Kit gaps
 
-Three facts this part depends on are not in the kit. The first: whether a unit that is not the viewer's is in the air (its mode, 2 in
+Four facts this part depends on are not in the kit (the first three and the sixth below), and two statements of the kit
+are not exact (the fourth and fifth). The first: whether a unit that is not the viewer's is in the air (its mode, 2 in
 the air), which the order cursor's rules test on the unit under the cursor (section 4.7, Qi7). `ViewUnit.flags` gives
 such a unit's bits 0x200 and 0x10000000 only. Until the kit gives it, the module takes every unit that is not the
 viewer's as not in the air. "(Gap)" marks the rules it decides.
@@ -158,6 +164,23 @@ sight cell is in sight or only mapped, from the controller's sight, and the hidd
 sight on the two differ only when the viewer is not the controller, after the console command `view`, which no stored
 scenario with a placement uses. Until the kit gives the controller's sight, the module takes both from
 `PlayerView.sight`.
+
+A fourth: `docs/presentation-interface.md` ("`Speed`") says the options menu's slider prints no game speed line. That
+holds for its values 1 to 20; at 21 the slider sets the speed to 21 before it asks for 20, so the line for 20 is printed
+(section 4.8.3, `GAME`). This spec follows the reference (Unrecorded: no stored scenario sets the slider to 21;
+ozgb/byte-tactics-moddable#1604).
+
+A fifth: `docs/presentation-recordings.md` ("`scopes.txt`") says a scope with no item in a frame has the count 0 and the
+digest of no bytes. In a frame with a view, the frame line and the cursor line are hashed into `io` and `is` though not
+counted in `ic` (section 2, "The clip decides the scope"; `view-overlays`, frames 214 to 218;
+ozgb/byte-tactics-moddable#1604).
+
+A sixth: the height of a placed build order. The view gives the `y` of a `MobileBuild` or `VTOL_MobileBuild` order as
+0, while the order this part sends carries the site's height, `h * 65536` (section 4.4.7, "valid"). The battle spec
+draws the order's footprint and its trail from that place, and starts the next order's trail there (its 4.A.6 "The
+order overlays (markers)", step 6; 4.A.6.1 "Build footprint"; 4.A.6.2 "Weapon coverage and the path trail"), so for a
+site whose `h` is not 0 those items cannot be made from the kit until the view carries that height
+(ozgb/byte-tactics-moddable#1604, which took over #1609).
 
 ### What else the interface scope needs
 
@@ -1420,9 +1443,12 @@ validity and `h` are the last ones made (QS7):
 - **valid**: send `ORDERS_GROUP_BUILD` (`OrdersGroupCommand`): `h.kind` ORDERS_GROUP_BUILD; `h.unit` and `units` as for
   the standing orders (section 4.4.4); `mode` 0; `type` 0; `queue` 1 when Shift is held, else 0; `target` 0; `hasPos` 1;
   `pos` = `(fx + 2*cx) * 524288`, `h * 65536`, `(fz + 2*cz) * 524288`, with `cx`, `cz` taken again from the cursor of this
-  frame; `params[0]` the build type's unit definition number (section 4.4, "Words used"); `params[1]` 0. Interface sound `oktobuild`. With Shift held
-  the order mode stays 14 and **return on Shift up** is set; otherwise the order mode becomes 1 and the order buttons are
-  released (below).
+  frame; `params[0]` the build type's unit definition number (section 4.4, "Words used"); `params[1]` 0. Interface
+  sound `oktobuild`. With Shift held the order mode stays 14 and **return on Shift up** is set; otherwise the order mode
+  becomes 1 and the order buttons are released (below). The view gives the order's `y` back as 0, not `h * 65536`, so
+  when `h` is not 0 the battle spec's footprint and trail of the placed order, and the trail of the order after it
+  (its 4.A.6.1 "Build footprint" and 4.A.6.2 "Weapon coverage and the path trail"), cannot be drawn from the view
+  (Gap: ozgb/byte-tactics-moddable#1604).
 - **not valid**: interface sound `notoktobuild`; nothing else.
 
 In step 6 of each frame (section 4.1), after the site values and the page request and before the click, when return on Shift up is set and
@@ -1901,10 +1927,26 @@ Words used in this part (with those of section 4.1). The game types are those of
 
 #### Which mouse event
 
-In step 6 of a frame the battle view handles one mouse event: the first button event of this frame's events that no
-gadget of section 4.3 took; when a gadget took one, the first event if it was a release and else the next. With no
-button event left, it handles a **move** to the pointer. So every frame handles exactly one event, and a held box or
-a minimap drag follows the pointer frame by frame. Its **time** is its frame's tick.
+The module keeps a **mouse queue**: the button events (presses and releases of either button), oldest first, kept from
+frame to frame. Each button event joins its end when the frame's events are taken; moves are not queued (they change
+only the pointer). The queue holds at most 19 events, and a button event that comes while 19 wait is dropped. In step 6
+the update (section 4.3.13, step 2) takes the event at the head of the queue or leaves it. Then the battle view handles
+one mouse event:
+
+- the update took none: the event at the head, which leaves the queue; with the queue empty, a **move** to the pointer;
+- the update took an event E, and the event now at the head is of the same kind as E (both left presses, say): that
+  event, which leaves the queue;
+- otherwise, when E is a release: E itself;
+- otherwise: the event now at the head, which stays in the queue (the update and the battle view see it again in the
+  next frame), or a move to the pointer when the queue is empty.
+
+So every frame handles exactly one event, and a held box or a minimap drag follows the pointer frame by frame. A button
+event that neither the update nor the battle view takes is not dropped: it waits in the queue and is handled in a later
+frame, one event a frame. An event's **time** is the tick of its input line (t for `input t` and `input t.f`); a move to
+the pointer has the time of the last move. In every stored frame the queue holds at most one event, so only the first
+case and the last two with an empty queue occur (`ui-dialogs`, frame 123: the update takes the press on `Yes` and the
+battle view handles a move to 312 255); the second case, and the last two with an event left at the head, are
+Unrecorded.
 
 #### The cursor's ground point
 
@@ -2127,7 +2169,9 @@ selection (here, by Esc, and by code 188 when no own unit is in the visible list
 The command is sent whether or not the selection holds a unit (Unrecorded with an empty selection).
 `ui-keys`: `23 ORDERS_GROUP_COMMAND unit 1 mode 3 type 0 queue 0 target - hasPos 1 pos 000086020000010000003601`,
 `33 ... mode 9`, `44 ... mode 2 queue 1` (Shift), `63 ... mode 4`; `ui-right-click`: `62 ... mode 1 ... target 252`;
-`ui-groups`: `72 ... units 06...` (units 2 and 3 with F = 1).
+`ui-groups`: `72 ... units 06...` (units 2 and 3 with F = 1). The unit's spoken answer to an order (`kcarmmov.WAV` at 51
+in `ui-keys` and at 32 in `ui-dialogs`) is not this part's: the simulation raises a `SIM_EVENT_UNIT_SPEECH` when it
+takes the order, and the sound spec queues and plays it (its 4.4 "Requests of the sim events" and 4.6 "Unit speech").
 
 #### The right button
 
@@ -2183,7 +2227,7 @@ pending and does nothing here.
 | --- | --- |
 | 27 | When the options menu is open, it closes (section 4.3). Else when the order mode is not 1, back to default. Else clear the selection. |
 | 197 to 205 | **Make group** n = code − 196, then `Play` `CREATESQUAD`. |
-| `1` to `9` | With Alt held, **recall group** n, then `Play` `SELECTSQUAD`; without, the build menu page n − 1 (section 4.4). The option that swaps the two is off in every stored scenario. |
+| `1` to `9` | With Alt held when the code is handled (as Shift: Alt's held state as the events of the frame that handles the code leave it, not at the key press), **recall group** n, then `Play` `SELECTSQUAD`; without, the build menu page n − 1 (section 4.4). The option that swaps the two is off in every stored scenario. |
 | 210 to 213 | `Play` `SELECTSQUAD`; camera slot code − 210 takes the scroll (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | 230 to 233 | `Play` `SELECTSQUAD`; restore camera slot code − 230 (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | `!` `#` `*` `` ` `` `~` | Toggle the health bars and group digits (the battle spec). |
@@ -2461,7 +2505,7 @@ Its controls (sliders have the value rule of section 4.8.6):
 
 | Gadget | Kind | Range | Effect |
 | --- | --- | --- | --- |
-| `GAME` | slider | 1 to 21 | when the viewer is not watching: the game speed S (section 4.7, "The game speed") := max(1, value), then limited to 20, and `Speed(S)`; a value of 21 also adds the game speed's line for 20 (`Game Speed  +10`) to the message log; values 1 to 20 add none. `ui-dialogs`: the change rule run at the page's opening (below) gives `21 speed 10` and no line; a value of 21 (Unrecorded) |
+| `GAME` | slider | 1 to 21 | when the viewer is not watching: the game speed S (section 4.7, "The game speed") := max(1, value), then limited to 20, and `Speed(S)`; a value of 21 also adds the game speed's line for 20 (`Game Speed  +10`) to the message log; values 1 to 20 add none (section 2, "Kit gaps", the fourth). `ui-dialogs`: the change rule run at the page's opening (below) gives `21 speed 10` and no line; a value of 21 (Unrecorded) |
 | `SCREEN` | slider | 1 to 65 | scroll speed := max(1, value) (Unrecorded) |
 | `MAXLINES` | slider | 0 to 30 | message lines := value; `MAXLINESTEXT` := the number, or `None` for 0 |
 | `TXTSCROL` | slider | 0 to 20 | text scroll := value; `TEXTSCROLLTEXT` := `<value> secs` |
@@ -2520,7 +2564,7 @@ the second the question and the box on `No`).
 
 | Gadget | Plays | Effect |
 | --- | --- | --- |
-| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends (`ui-dialogs`: stamped 62, the run ends); main-menu intent: the battle ends and the frontend opens (frontend spec #1289; Unrecorded) |
+| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent: the battle ends and the frontend opens (frontend spec #1289; Unrecorded) |
 | `CHOICE2` (`No`) | `EXIT` | the question closes (auto-close); the options menu is the top layer again |
 | any other | `EXIT` | stays |
 
@@ -2655,15 +2699,16 @@ command would differ for some input. The module may compute each one in any way 
   (converted to double), divided by the single capacity (converted to double), plus the integer x1, then truncated.
 - The change tests compare bytes: singles by their bits, so 0.0 and −0.0 differ, and a NaN differs from every
   value, itself included.
-- `%.1f` and `%.0f` print the single converted to double, rounded to the nearest number with that many decimals. An
-  exact tie rounds away from zero: the magnitude rounds half up on its decimal digits, and the sign is printed apart. So
-  0.25 prints `0.3`, 2.5 prints `3`, 0.5 prints `1`, and −0.25 prints `-0.3` (Unrecorded: no stored value is a tie).
-  Below 10^17, a single that is not an exact tie is never close enough to one for the printed digits to differ from
-  rounding its exact value. A magnitude of 10^17 or more prints 17 significant digits and zeros after them. The 17
-  digits are the nearest (no single there is a tie), except for 22 singles, which print a last digit one less than the
-  nearest: the singles whose bits, sign bit aside, are 0x6b7b8099, 0x6bc841c9, 0x6c2ea261, 0x6d402b8c, 0x703fde96,
-  0x712812dd, 0x7137f003, 0x72040114, 0x729a0142, 0x72f201fa, 0x74802b2f, 0x75dbc100, 0x76004b95, 0x7612b6aa,
-  0x76378cd4, 0x764a99e7, 0x778958a0, 0x781bc3b5, 0x792baec8, 0x7ad69a7a, 0x7afcb0a5 and 0x7f60c510. So 0x6c2ea261
+- The top bar and the bottom panel (section 4.5) draw their numbers as printed here, each digit a glyph item. `%.1f` and
+  `%.0f` print the single converted to double, rounded to the nearest number with that many decimals. An exact tie
+  rounds away from zero: the magnitude rounds half up on its decimal digits, and the sign is printed apart. So 0.25
+  prints `0.3`, 2.5 prints `3`, 0.5 prints `1`, and −0.25 prints `-0.3` (Unrecorded: no stored value is a tie). Below
+  10^17, a single that is not an exact tie is never close enough to one for the printed digits to differ from rounding
+  its exact value. A magnitude of 10^17 or more prints 17 significant digits and zeros after them. The 17 digits are the
+  nearest (no single there is a tie), except for 22 singles, which print a last digit one less than the nearest: the
+  singles whose bits, sign bit aside, are 0x6b7b8099, 0x6bc841c9, 0x6c2ea261, 0x6d402b8c, 0x703fde96, 0x712812dd,
+  0x7137f003, 0x72040114, 0x729a0142, 0x72f201fa, 0x74802b2f, 0x75dbc100, 0x76004b95, 0x7612b6aa, 0x76378cd4,
+  0x764a99e7, 0x778958a0, 0x781bc3b5, 0x792baec8, 0x7ad69a7a, 0x7afcb0a5 and 0x7f60c510. So 0x6c2ea261
   (844479621269382035000000512) prints `844479621269382030000000000` (Unrecorded).
 - The unit panel's bar: r = x1 + ((x2 − x1) × v) ÷ m in 32-bit integers, the division rounding toward zero.
 - Every division in this part is of 32-bit whole numbers and truncates toward zero, also for negative values. Every
@@ -2673,7 +2718,8 @@ command would differ for some input. The module may compute each one in any way 
   and adds them in 32 bits.
 - The launch test runs in double precision; A is a 32-bit float compared with doubles; V is truncated from the double
   product.
-- The event's time is its frame's tick: the click's 25 and the box's 32 compare ticks and whole pixels.
+- The event's time is the tick of its input line (section 4.7, "Which mouse event"): the click's 25 and the box's 32
+  compare ticks and whole pixels.
 
 - The slider value: trunc((single) knob ÷ (single)(range - 1) × top), each operation rounded to single precision,
   truncated toward zero; `PLAYERS_TRANSFER`'s `amount` is that integer as a single.
@@ -2906,6 +2952,9 @@ width) / 2 + 128); the target `SPEEDSRT.GUI` is blitted as `blit screen 0 126 27
 
 ### Not covered by any recording
 
+Section 4.1: a frame with more than one input event (no stored frame has one), so the held states taking every event of
+a frame before step 1, and the pending keys holding more than one code or reaching 29, are unjudged.
+
 Section 4.3: keyboard commands other than Enter in a text input, quick and hot keys, list clicks other than row 0, slider dragging and end-button repeat, labels, hot spots, progress bars, lines, FNT text, help text, button flash, the no-background fallbacks, vertical sliders and picture rows.
 
 Section 4.4: the order buttons and toggles, the page requests and keys, the `DL` file, download entries, page 0, a click on an invalid site (`notoktobuild`), the right-button cancel, and the refresh refused while a dialog is open.
@@ -2914,7 +2963,7 @@ Section 4.5: the score panel's kill and loss flashes, its rank compaction (`PLAY
 
 Section 4.6: the hover from the minimap; minimap orders with interface type 1 or in the default order mode.
 
-Section 4.7: the right button cancelling an order mode, F1 to F4 and F12, the category keys other than `CTRL_C` and `CTRL_V`, squad 0, the air split of a recall, recall with Shift, the debug keys `i`, `P`, `p` and `\`, the game speed changed by another machine, codes 228 and 237, chat targets, an empty-selection order, a right-button order on the minimap.
+Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; the right button cancelling an order mode, F1 to F4 and F12, the category keys other than `CTRL_C` and `CTRL_V`, squad 0, the air split of a recall, recall with Shift, the debug keys `i`, `P`, `p` and `\`, the game speed changed by another machine, codes 228 and 237, chat targets, an empty-selection order, a right-button order on the minimap.
 
 Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, the load, save, help, briefing and settings dialogs, the visual, sound and music pages, Cancel, Undo, Restore, the game speed slider set to 21, the scroll speed slider, the light bar beyond L, the restart dialog, the main-menu intent, the allies and control dialogs, and the share dialog's Cancel.
 
