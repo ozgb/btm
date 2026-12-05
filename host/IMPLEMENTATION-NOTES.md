@@ -205,3 +205,30 @@ the eighth and ninth sessions naming `fill_spans_x`/`xtest` are history; the cur
 
 ### Verdicts (twelfth session)
 1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.
+
+## Thirteenth session (spec v168: 30 stored lists, sea level, `r`)
+
+Changes: the sea level is the low byte of header word 9 (byte 36) of the map that the frame's `terrain` item names (0 with no
+`terrain` item); `r` in `draw` makes the structure's shadow picture again from the item; a cargo is built from its own item
+whatever its `cache` (already so); `smlfont` is read like any font; the animated texture clock is the sum of the `steps`
+(already so, `load-camera` included).
+
+Polygon sides: the spec says the left side is the edges from `imin` through decreasing indices *until `imax`* (the first index
+of the greatest `y`). For a convex polygon that is the same as stopping at the first vertex of the walk that has the greatest
+`y`; for a self-intersecting face (a shard seen edge on, rounded to a bow-tie, for example the `Juncam04` shard of
+`view-bars-builds` tick 260 with the points (325,263) (327,264) (321,263) (320,264)) it is not: walking on past a vertex of
+the greatest `y` lets a later, upward edge overwrite the row, and the face then draws pixels. The verdicts showed that the
+game stops: each side now ends at the first vertex of the walk whose `y` is the greatest (`walk_side`, `edge_walk`). The spec
+does not say it (SPEC-QUESTIONS.md).
+
+Test hooks (feature `testhooks` only): `RASTER_TRACE=x,y` prints the items that change a pixel, `RASTER_MARK`/`RASTER_SHARDDBG`
+mark and print the shard faces when files are missing.
+
+### Verdicts (thirteenth session)
+1. req1 (commit before the polygon change): `raster` differs on 2 of 30 (`view-bars-builds` tick 260, `view-los-off-shots`
+   tick 199; the other 28 equal, `view-shadow-again` among them); `raster-made` equal on all 20 vectors (dither-wide,
+   model-archive-order, model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo,
+   model-noz-cloak, model-noz-lit-rows, model-noz-lit-textured, model-noz-moving, model-noz-structure-h,
+   model-noz-structure-hv, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon-outside,
+   wrap-polygon). Other groups failed (no output), as expected.
+2. req2 (sides stop at the first vertex of the greatest `y`): `raster` equal on all 30; `raster-made` equal on all 20 (same names).
