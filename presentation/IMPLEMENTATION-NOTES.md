@@ -278,7 +278,8 @@ The branch was merged with `spec-presentation-battle` and brought up to the spec
   `mission-passes-x`, `mission-passes-z`, `mission-radius` `equal` in `sound` (and `commander-respawn`, `mission-build-unit`,
   `mission-defeat-passes-x` earlier). No scenario that is `sound`-equal for `main` differs now (checked in the verdict).
 - req14 (text probes, `all`): the same 7 and 8; the font and the offset of the `Text` items do not matter.
-- req15 (probe of the shadow sizes of `view-fleet`) and req16 (the final clean build): see the last lines.
+- req15 (probe9: my first eight shadow sizes of `view-fleet` against the spec's 511/437 list): the probe's `StopAll` came at frame 205, so my first recorded size differs from 511; but `view-fleet` is `equal` in `battle`, so the probe's record (every call of the size function, not only the first creations) is not the spec's order; it told nothing more. The two picture-memory scenarios stay open.
+- req16 (the final clean build, `all`): **7 battle, 8 sound differences** (as req13); no scenario `sound`-equal for `main` differs; `wasm-tools validate` ok, `__stack_pointer` 704256.
 
 ## What is left
 
