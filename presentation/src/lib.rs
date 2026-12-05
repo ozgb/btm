@@ -25,6 +25,10 @@ mod pic;
 mod rast;
 #[cfg(feature = "probe")]
 mod probe;
+#[cfg(feature = "probe4")]
+mod probe4;
+#[cfg(feature = "probe4")]
+mod probe4_data;
 mod mem;
 mod radar;
 mod tdf;
@@ -2220,6 +2224,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     frame::run();
     #[cfg(feature = "probe")]
     probe::emit(frame as i32);
+    #[cfg(feature = "probe4")]
+    probe4::emit(frame as i32);
     if view != 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
