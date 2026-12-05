@@ -246,3 +246,60 @@ Changes of this session, by chapter:
   So every scenario that sorts before `commander-respawn` (`ai-antinuke-intercept` ... `combat-deaths`, `commander-death`) is
   `equal` for `main` in the sound scope; the verdict names no later scenario, so the list after it is unknown from one submission.
 - req2 (`all`, the merged branch with unspelled names): `refused`, "import Target: a name has a byte the display log spells with %".
+
+# The battle view (third battle session: spec 1.9, kit interfaces-v169 / reference-traces-v85)
+
+## What was built
+
+The branch was merged with `spec-presentation-battle` and brought up to the spec diff. New or changed this session (`src/`):
+
+- **Speed keys and the speed line** (`a.rs`, `a_msg.rs`, `view.rs`): the held keys, the pending line flushed after the messages' expiry,
+  the status panel's speed text; F3 (clear log), F12, the bar keys, the console words `noshake`, `selboxes`, `screenchat`; `Speed` import.
+- **Bars, group digit, build footprint** (`a_orders.rs`): the digit is drawn whatever the health; build trail ends use the ground height
+  when the order's `y` is 0 (A-U25 deviation, see B-Q2); footprint colours.
+- **The exact picture memory** (`rast.rs`, `pic.rs`): the palette's shade and blend tables, texture lookup, the lit-mode kept picture
+  (twice the size, shaded and lit-textured fills with depth plane, shrink through the blend table), so the shadow pictures' lengths
+  come from the real kept picture's key pixels; a coverage fallback above 300,000 pixels.
+- **Features and missions** (`b.rs`, `defs.rs`): feature records scanned recursively (`features\**`); game type 1 unit table with the
+  use-only file found by its base name.
+- **The view stream's order** (`d.rs`): lightning, then the exploded pieces' creations (B-Q4).
+- **The ui-dialogs frame 36 pre-item chain** (`a.rs`): the `SAVE UNDER <- PREFS.GUI` blit the layers need.
+- Probe code stays in the tree behind features (`probe` ... `probe9`, not in a delivered module); `tools/` gained the real-data fakes
+  (`fake/`), `harness2.js` options and `lists.py`.
+
+## Verdicts, in order (third battle session; battle differences / sound differences)
+
+- req1 (`all`, `main`): sound baseline, 15 sound differences; the sound-equal scenarios of `main` are in the list kept in this session.
+- req2 .. req6: 128 battle (before req2) -> 28, 27, 26, 25, 24 battle differences: speed, bars, ui-dialogs, view-los-off-shots, features.
+- req7 .. req12: 21 -> 20 battle differences; the probes of the Text drop (counts, dummy `Fill`, spelling, clip, fonts) and of the
+  mission tables (use-only bits, view-stream counts, unit-table shift) gave no change in the 20, except that they located the
+  mission cause (the use-only file did not load).
+- req13 (the base-name fix): **7 battle, 8 sound differences**: all 13 missions `equal` in `battle`; `mission-capture`,
+  `mission-passes-x`, `mission-passes-z`, `mission-radius` `equal` in `sound` (and `commander-respawn`, `mission-build-unit`,
+  `mission-defeat-passes-x` earlier). No scenario that is `sound`-equal for `main` differs now (checked in the verdict).
+- req14 (text probes, `all`): the same 7 and 8; the font and the offset of the `Text` items do not matter.
+- req15 (probe of the shadow sizes of `view-fleet`) and req16 (the final clean build): see the last lines.
+
+## What is left
+
+Battle differences of the final build, by their first difference:
+
+| scenario | frame | item | kind |
+|---|---|---|---|
+| `ui-build-place` | 35 | `count` | left out: the placement box (definition being placed, state of the menu part) |
+| `view-overlays` | 21 (digit), placement box from 66 | `count` | the digit is the Text drop (open, B-Q5); the placement box is left out (definition being placed) |
+| `view-shadow-again` | 31 | `set` | left out: state set by the options-menu clicks; frame 42 `set` cannot be equal for any module (#1603, B-Q3) |
+| `display-debug-overlay` | 14 | `count` | Text items dropped by the gate's host: not understood (B-Q5) |
+| `ui-debug-keys` | 44 | `count` | the same |
+| `long-great-divide-2p` | 48007 | `ordered` | the picture memory's letters: the exact rasteriser did not fix it (open) |
+| `skirmish4-long` | 22212 | `ordered` | the same |
+
+The last three rows are not left-out items (the first difference is not drawn from another part's state): they are work that I could
+not finish and the Text drop is a spec question (B-Q5). Gaps the spec records: A-U25 (build trail ground height; my deviation, B-Q2),
+A-U13 (the menu speed puts), A-U19 (watch mode not modelled), #1603 (`view-shadow-again` frame 42).
+
+## Where the spec or the kit was unclear
+
+See `/work/SPEC-QUESTIONS.md` (sections B-Q1 .. B-Q6): the period of speech text 43 and the width of a log line; the build trail's
+height; the menu flow of `view-shadow-again`; the place of the pieces' creations in the frame (4.D.6.3); the dropped `Text` items;
+the use-only file's name (4.B.2). Also: `ozgb/byte-tactics-moddable#1603` makes one frame of one scenario unjudgeable.
