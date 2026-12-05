@@ -606,8 +606,8 @@ one of the edge of that side that has the row. The left side's record is `(left,
 vertex of the greatest `y`, and then go down again. More than one edge of the side then has some row, and the sentence above
 about the edge that has the row does not hold. In every fill with two sides (this one, the `polygon` item and the fills of the 3D items), the
 records of a side are matched to rows in the order the walk gives them: edge by edge, and within an edge from its least row
-up to its greatest (after the cut to the rows that are drawn). The record number `k`, from 0, is the side's record at the
-`k`-th row counted from `ymin` (after the cut), whatever row it was computed for, and the records numbered `ymax - ymin`
+up to its greatest (after the cut to the rows that are drawn). The side's record number `k`, counted from 0, is used at
+row `ymin + k` (`ymin` after the cut), whatever row it was computed for, and the records numbered `ymax - ymin`
 (both after the cut) and above are not used. A side always has at least `ymax - ymin` records, so every row from `ymin` to
 `ymax - 1` has one on each side. For a side with no edge that goes up before `imax`, as with every side of a convex face, this
 puts each record at its own row.
@@ -1060,6 +1060,7 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 *A model without `z` and with `build` `00000000`* (the picture has no depth plane: a unit's picture is drawn with no depth test, and a textured fill of a 128-wide texture into it draws each span twice, the second time with the width taken as 64, Q5.6; a structure's picture is drawn on the doubled picture, which has a depth plane, and the plane is dropped when it is shrunk, so its fills are those of a model with `z`, and Q5.7 is never reached; the rest is reached only by the `raster-made` lists). It is drawn like a model with `z`, with these differences:
 - The kept picture is built with the same size and faces, in the lit mode for a structure and the plain mode otherwise, and the shadow rules of step 1 are the same, except that a structure with `h` has as its shadow the silhouette of the kept picture, drawn as a unit's is, with no cut by the sea level or by `h` (there is no depth byte to cut by), and `v` in its `draw` stops that shadow, as it does a unit's; the silhouette of a unit or a feature is not cut below the sea level.
 - There is no composite, build effect or water step: the kept picture is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin (a `sprite_blend` when `cloak` is 1), and then every visible live piece of the model (visible and not kept, flags bit 1 clear) and every visible piece of each cargo (kept or not) is drawn straight on the target, clipped to the area, with the faces rule of `debris`: each vertex `(vx, vy, vz)` of a unit at the world position `(wx, wy, wz)` is placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz - (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item (`(0, 0)` when the frame has none). The pieces are drawn last field first, the faces of a piece in the order of its primitives; a flat face is the polygon rule with colour `byte(colour word)`, a textured face the quad rule of `debris`, with the face's texture frame as the whole picture. An animated texture is at frame 0 when `m` is not in `draw` and at the frame of the clock when it is; a still or a player texture is as in a model with `z`.
+- An item whose `cache` is `-` and whose `draw` has neither `s` nor `z` has no picture ("What is kept"). Of this section only the drawing of live pieces applies to it, and only to its own: every visible piece of the item, kept or not, is drawn on the target as above, whatever its `build` is (there is no picture for a build effect to change), and the `cargo` items that follow it draw nothing.
 
 #### Drawing a `model` item
 
@@ -1176,7 +1177,7 @@ All three draw faces straight on the target, with the polygon and quad rules bel
   the frame `colour`.
 - **`shard <face> ox oy oz ax ay az v1 ... v8`**: the eight vertices `v1`..`v8` as given (not mirrored again) form a box
   whose six faces, in this order, take the vertex numbers `(1,2,3,4)`, `(3,2,7,6)`, `(1,4,5,8)`, `(2,1,8,7)`, `(4,3,6,5)`,
-  `(5,6,7,8)`. If `face` starts with `#`, the faces are flat with the colour `byte(number)` (`number` is a decimal integer of 32 bits); else `face` is
+  `(5,6,7,8)`. If `face` starts with `#` (the character itself: this field is not a name, in which `#` is written `%23`), the faces are flat with the colour `byte(number)` (`number` is a decimal integer of 32 bits); else `face` is
   `<file>:<entry>:<frame>` of a texture picture, drawn as a quad.
 
 *The faces* of a piece are drawn in the order of its primitives (after the selection primitive when there is one). A flat
