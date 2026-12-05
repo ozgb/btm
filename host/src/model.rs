@@ -1083,6 +1083,12 @@ impl Renderer {
             let faces: [[usize; 4]; 6] = [[1, 2, 3, 4], [3, 2, 7, 6], [1, 4, 5, 8], [2, 1, 8, 7], [4, 3, 6, 5], [5, 6, 7, 8]];
             let flat = pspec.strip_prefix('#').map(|s| pnum(s) as u8);
             let tex = if flat.is_none() { this.picture(pspec) } else { None };
+            #[cfg(feature = "testhooks")]
+            let flat = if flat.is_none() && tex.is_none() && this.fake.is_some() {
+                Some(std::env::var("RASTER_MARK").ok().and_then(|s| s.parse().ok()).unwrap_or(254u8))
+            } else {
+                flat
+            };
             if flat.is_none() && tex.is_none() {
                 return;
             }

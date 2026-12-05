@@ -17,6 +17,7 @@ struct Run {
     pos: usize,
     /// ticks whose first frame has been drawn: tick -> (palette sha, pixels sha)
     done: HashMap<i32, (String, String)>,
+    trace: i32,
 }
 
 /// Run one item; a panic inside it loses that item only.
@@ -111,6 +112,19 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
             }
             "bt-display" => {}
             _ => guarded(&mut run.r, tk.get(1).copied().unwrap_or(""), |r| r.item(&tk)),
+        }
+        #[cfg(feature = "testhooks")]
+        if in_target {
+            if let Ok(v) = std::env::var("RASTER_TRACE") {
+                let c: Vec<usize> = v.split(',').filter_map(|s| s.parse().ok()).collect();
+                if let Some(t) = run.r.targets.get("screen") {
+                    let cur = t.pix[c[1] * 640 + c[0]];
+                    if run.trace != cur as i32 {
+                        eprintln!("{} {} -> {} : {}", i, run.trace, cur, &line[..line.len().min(110)]);
+                        run.trace = cur as i32;
+                    }
+                }
+            }
         }
     }
     run.pos = i;
@@ -213,7 +227,7 @@ fn main() {
         let value: String = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name {
             "draw" => {
                 if run.is_none() {
-                    run = make_renderer(&game).map(|r| Run { r, pos: 0, done: HashMap::new() });
+                    run = make_renderer(&game).map(|r| Run { r, pos: 0, done: HashMap::new(), trace: -1 });
                 }
                 match run.as_mut() {
                     None => "null".to_string(),
@@ -233,7 +247,7 @@ fn main() {
             "frame-dump" => match make_renderer(&game) {
                 None => "null".to_string(),
                 Some(r) => {
-                    let mut fresh = Run { r, pos: 0, done: HashMap::new() };
+                    let mut fresh = Run { r, pos: 0, done: HashMap::new(), trace: -1 };
                     advance(&mut fresh, &lines, tick);
                     format!("\"{}\"", util::hex(&frame_file(&fresh.r, tick)))
                 }
