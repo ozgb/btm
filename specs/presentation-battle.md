@@ -135,7 +135,7 @@ and `frontend-endgame`, 4.D.1) and not touched between matches except where said
 | the options `selection boxes` on, `damage bars` off, `clock` off, `textLines` 10, `textScroll` 10, `screenchat` 1 | at the run's start | by #1289's option panel |
 | the option "show ranges" (4.A.6.4) | off, at the run's start | toggled by each console command `ShowRanges` (#1288, #1289; `view-overlays` types `+showranges`) |
 | the status panel's slide `v` (4.A.8) | 0, when the match loads | at stage 20 of every battle frame |
-| the game speed held (4.A.8, "The game speed's keys and line"): the `gameSpeed` of the last view, or the speed the module has asked for since | from the match's first view | by every view, and by a speed key |
+| the game speed held (4.A.8, "The game speed's keys and line"): the `gameSpeed` of the last view, or the speed the module has asked for since | from the match's first view | by every view, and by every `Speed` call the module makes |
 | the input-driven state read here: selection, the primary selected unit, the unit index, the hovered unit, the order mode, the definition being placed, the drag box's corners, the cursor world position, Shift held, paused | #1288 | #1288 |
 | the box's start and end points and their height, shared by the drag box and the placement box, and the build site's validity (4.A.5) | the validity 0 when a match loads; the points not specified before their first write | by #1288 while a box is dragged, and by 4.A.5 at the start of the frames it names |
 
@@ -622,13 +622,13 @@ the drag box's own (#1288 writes them while a box is dragged), so each writer re
 *The height* `r` of both points is the ground level `G` of the definition's footprint at the cell (`specs/map.md`, "The
 ground level of a footprint"; a cell's `low` is the least and its `high` the greatest of the map heights (4.B.9) of
 `(x, y)`, `(x + 1, y)`, `(x, y + 1)` and `(x + 1, y + 1)`, and `sea` is `PlayerView.seaLevel`), **whether the site is
-valid or not**. It is 0 only when the footprint is off the map: `cell.x < 1`, `cell.y < 1`, `cell.x + fx >= mapWidth` or
-`cell.y + fz >= mapHeight` (`PlayerView`).
+valid or not**. The one exception to `r = G` is a footprint off the map, where `r` is 0: `cell.x < 1`, `cell.y < 1`,
+`cell.x + fx >= mapWidth` or `cell.y + fz >= mapHeight` (`PlayerView`).
 
 *Validity.* The site is valid when the build test of `specs/map.md` ("The build test of a unit type at a cell, with a type
 id and a player") gives 1 for the definition at the cell, with the type id 0 and the controller as the player. For its
-sight tests: the visibility word of the site holds the viewer's bit exactly when the site's cell of `PlayerView.sight` is
-not hidden, and `S` is 1 when line of sight is off (`sightOptions` bit 0x2 clear), else 1 when that cell is in sight and 0
+sight tests: the site's cell is found with the height of the cell `(cell.x, cell.y)`, the map height there (4.B.9); the
+visibility word of the site holds the viewer's bit exactly when the site's cell of `PlayerView.sight` is not hidden, and `S` is 1 when line of sight is off (`sightOptions` bit 0x2 clear), else 1 when that cell is in sight and 0
 when it is not. Where the controller is not the viewer (the console's `view`), 3.1c takes `S` from the controller's own
 sight, which the view does not give (Gap A-U24). How the definition's yard map, draft and limits and each cell's unit, flag
 and feature are had from the game files and the view is #1288's to state, for its build site, which the clicks act on too.
@@ -755,7 +755,7 @@ the `max(duration, 1)` rule never applies). While `p < dist`: `f = (p << 16) / d
 `o = (d * f) >> 16` per axis (64-bit product, arithmetic shift), `q = start + o`, `Sprite("anims/cursors.gaf:pathicon:<idx>", SX(q.x), SY(q.y, q.z))`,
 `idx = (idx + 1) % nframes`, `p = p + 0x300000`.
 
-*A build order's trail* (kinds 25 and 54; Gap, A-U25, ozgb/byte-tactics-moddable#1609). The view gives such an order's `y` as 0 (`docs/view.md`, "Orders"), and the stored
+*A build order's trail* (kinds 25 and 54; Gap, A-U25, ozgb/byte-tactics-moddable#1604). The view gives such an order's `y` as 0 (`docs/view.md`, "Orders"), and the stored
 trail can be that of another height: in `view-bars-builds` frames 27 to 66 the trail of the `ARMCA`'s kind 54 order, at the point
 (600, 408), where the map's ground height is 1, is that of an end `y` of 65536 (all 158 `pathicon` items of the 40 frames), while with
 an end `y` of 0 only 4 of those frames agree. The module takes the view's `y`.
@@ -981,8 +981,8 @@ the panel sliding down, or Space held while a text field has the focus (Unrecord
 
 **The game speed's keys and line.** The characters `-` and `_` (45, 95) ask for a speed one below the frame's `gameSpeed`, `+` and `=`
 (43, 61) for one above it. They are keys of the key queue (4.E.6): one a frame, after the frame's last tick step, in a frame of 0 steps
-too. A speed key does nothing (no call and no line) when debug mode is on (4.A.4), when the local player is in watch mode (as for the
-banners below; A-U19), or when `gameSpeed` is already 1 or less (`-`, `_`) or 20 or more (`+`, `=`). Otherwise:
+too. A speed key does nothing (no call and no line) when debug mode is on (4.A.4), when the controller's player (`PlayerView.controller`)
+is in watch mode (as for the banners below; A-U19), or when `gameSpeed` is already 1 or less (`-`, `_`) or 20 or more (`+`, `=`). Otherwise:
 
 1. the module calls `InterfaceCalls.Speed(s)`, `s` the new speed (`docs/presentation-interface.md`, section 2);
 2. for the rest of the frame both speeds are `s` (the status panel of this frame shows it); the view holds it from the next frame;
@@ -997,7 +997,9 @@ third space when it is below, `s - 10` as a decimal, and a newline (byte 10, whi
 **A speed the module did not ask for.** When a view's `gameSpeed` differs from the speed held (section 3: the last view's, or the one
 asked for since), as after another machine's change in a network match, the module takes it and adds its speed line
 (`docs/presentation-interface.md`, section 2). The match's first view gives the speed held and adds no line. The options menu's requests
-are #1289's: its slider asks with `Speed` and that request has no line. (Gap, A-U13) 3.1c adds the line when the change arrives, ahead
+are #1289's. Its slider asks with `Speed`. A request it makes while it is at its right end asks for 20 and adds the line of 20,
+also when the speed held is 20 already; any other request of the slider adds no line (Unrecorded A-U13;
+`docs/presentation-interface.md`, "Speed", leaves the exception out, ozgb/byte-tactics-moddable#1604). (Gap, A-U13) 3.1c adds the line when the change arrives, ahead
 of a tick's events or while the ticks are stopped, and the view does not say in which of a frame's ticks that was: the module adds it at
 the place 4.A.7 gives, with the tick `tick - steps + 1`, or `tick` in a frame of 0 steps.
 
@@ -3745,7 +3747,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   the last segment.
 - **A-U12** the goal drawing of the debug masks.
 - **A-U13** the status panel and the game speed (4.A.8): two speeds that differ, a speed below 10, the speed line `Game Speed Normal`, a
-  speed key at a bound, in debug mode, in watch mode or in a frame of 0 steps, a speed key's line beside other messages of its frame, the
+  speed key at a bound, in debug mode, in watch mode or in a frame of 0 steps, the line of a slider request at its right end, a speed key's line beside other messages of its frame, the
   panel sliding down, and Space with a text field focused; (Gap) the tick and the place of the line of a speed the module did not ask for
   (no stored recording holds one). The network statistics, the lag hourglass, the profile bars and a translation of `Game Time` other
   than the English words: in no stored list.
@@ -3771,9 +3773,10 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   view, drawn with values an earlier frame made, in a frame with no tick, and over values never written (not specified).
   `view-overlays` shows it in frames 66 to 107 only; `ui-build-place` has no stored list.
 - **A-U24** (Gap) the placement box's validity where the controller is not the viewer: `S` of the build test is the
-  controller's sight, and the view gives the viewer's grid alone. No stored recording places a build after `view`.
+  controller's sight, and the view gives the viewer's grid alone; the module takes `S` from that grid all the same, by 4.A.5's
+  rule. No stored recording places a build after `view`.
 - **A-U25** (Gap) the height of a build order's place in its trail (4.A.6.2): the view gives 0, and `view-bars-builds` frames 27 to 66
-  store the trail to a height of 65536; 36 of those 40 frames differ with the view's value (ozgb/byte-tactics-moddable#1609).
+  store the trail to a height of 65536; 36 of those 40 frames differ with the view's value (ozgb/byte-tactics-moddable#1604).
 
 #### 7.U.B Chapter 4.B
 
@@ -4048,7 +4051,7 @@ removal of the match's units come in a frame with no view (4.D.1, "The match's e
 What the sound spec says of the stored recordings is said of its own kit's. Of this kit's, these at least differ:
 `frontend-endgame` records another `Loop` of "BGM" when the menus open again after its match, the last request of its
 sound log, which the sound spec calls unrecorded ("A return to the menus"); it also starts at the menus, with an empty
-map and `loop BGM` as the first line of its log, where the sound spec (sections 3, "Read", and 4.8) names
+map and `loop BGM` as the first line of its log, where the sound spec (sections 2, "Arguments", and 4.8) names
 `frontend-skirmish` alone; `load-camera` is a third loaded saved game, whose frames 2 and 3 carry its loaded tick, 100,
 where 4.8 names `load-midgame` and `load-targets`; `view-steps` and `view-steps-pieces` have frames of 3 steps, where the sound spec says every
 stored frame has `steps` 0 or 1; twelve scenarios, not nine, have a `tail` row with sounds, `ai-react`, `view-mars-burn`
