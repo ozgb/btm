@@ -770,9 +770,9 @@ impl Renderer {
         let ps = pose(&m, &it);
         let structure = it.has('s');
         let build = it.build.to_bits() != 0;
-        let noz = !it.has('z') && !build;
-        // `cache` `-` on this path: no kept picture, so no shadow and every visible piece is drawn live
-        let nokept = noz && it.cache == b'-' && !structure;
+        // `cache` `-` with neither `s` nor `z`: no picture, so no shadow, and every visible piece of the item is drawn live
+        let nokept = it.cache == b'-' && !structure && !it.has('z');
+        let noz = (!it.has('z') && !build) || nokept;
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
         if !nokept && (it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key)) {
             let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
@@ -847,6 +847,9 @@ impl Renderer {
         let mut cgs: Vec<Cg> = Vec::new();
         for c in cargos {
             if c.len() < 6 {
+                continue;
+            }
+            if nokept {
                 continue;
             }
             if let Some(ci) = parse_mitem(&c[6..]) {
@@ -1081,7 +1084,7 @@ impl Renderer {
                 })
                 .collect();
             let faces: [[usize; 4]; 6] = [[1, 2, 3, 4], [3, 2, 7, 6], [1, 4, 5, 8], [2, 1, 8, 7], [4, 3, 6, 5], [5, 6, 7, 8]];
-            let flat = pspec.strip_prefix('#').map(|s| pnum(s) as u8);
+            let flat = pspec.strip_prefix('#').or_else(|| pspec.strip_prefix("%23")).map(|s| pnum(s) as u8);
             let tex = if flat.is_none() { this.picture(pspec) } else { None };
             #[cfg(feature = "testhooks")]
             let flat = if flat.is_none() && tex.is_none() && this.fake.is_some() {
@@ -1208,7 +1211,7 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
             imax = i;
         }
     }
-    if ymax <= ymin || ymax - ymin > 100000 {
+    if ymax <= ymin {
         return;
     }
     let n = (ymax - ymin) as usize;

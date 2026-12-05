@@ -118,9 +118,9 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
             if let Ok(v) = std::env::var("RASTER_TRACE") {
                 let c: Vec<usize> = v.split(',').filter_map(|s| s.parse().ok()).collect();
                 if let Some(t) = run.r.targets.get("screen") {
-                    let cur = t.pix[c[1] * 640 + c[0]];
+                    let cur = if c.len() >= 2 && c[1] < 480 && c[0] < 640 { t.pix[c[1] * 640 + c[0]] } else { 0 };
                     if run.trace != cur as i32 {
-                        eprintln!("{} {} -> {} : {}", i, run.trace, cur, &line[..line.len().min(110)]);
+                        eprintln!("{} {} -> {} : {}", i, run.trace, cur, line.chars().take(100).collect::<String>());
                         run.trace = cur as i32;
                     }
                 }

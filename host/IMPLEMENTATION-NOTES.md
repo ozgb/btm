@@ -244,3 +244,10 @@ left side turns back runs without trouble (no stored frame distinguishes the rul
 
 ### Verdicts (fourteenth session)
 1. req1: `raster` equal on all 30; `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.
+
+## Session 15 (spec: picture-less item, `%23` shard) and review answers
+
+- A `cache` `-` item with neither `s` nor `z` has no picture whatever its `build`: its own visible pieces are drawn live, the following `cargo` items draw nothing (review 10 is answered by the new spec text).
+- A flat shard face is recognised by `#` or `%23`.
+- Review: 1 (trace hook no longer panics), 8 (`Tnt` needs byte 36), 9 (dead row bound removed) fixed. 5 fixed. 2, 3, 4, 6, 7, 11 not changed: no conforming list reaches them; build from `host/` (cargo config there makes it static).
+- Verdicts: made lists 20/20 equal locally; verdicts of the gate below.
