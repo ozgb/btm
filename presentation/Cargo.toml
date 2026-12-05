@@ -19,3 +19,4 @@ panic = "abort"
 [features]
 dbg = []
 probe = []
+probe2 = []

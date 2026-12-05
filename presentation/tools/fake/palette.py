@@ -12,6 +12,11 @@ HERE = Path(__file__).parent
 
 
 def finish(ctx):
+    if (HERE / 'real_palette.bin').exists():
+        ctx.write('palettes/palette.pal', (HERE / 'real_palette.bin').read_bytes(), overwrite=True)
+        ctx.write('palettes/palette.alp', (HERE / 'real_alp.bin').read_bytes(), overwrite=True)
+        ctx.write('palettes/guipal.pal', ctx.guipal((HERE / 'real_palette.bin').read_bytes()), overwrite=True)
+        return
     gray = json.load(open(HERE / 'gray.json'))
     pal = bytearray(ctx.palette())
     level = {}

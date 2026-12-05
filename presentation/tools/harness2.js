@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view'].includes(args[i - 1])));
+const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view', '--dump-tables'].includes(args[i - 1])));
 const [wasmPath, binPath, gameDir] = pos;
 function opt(name) { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; }
 const flag = (n) => args.includes(n);
@@ -627,6 +627,11 @@ while (bo < bin.length && !ended) {
   inFrame = false;
   if (dumpView && frame === dumpView[0]) fs.writeFileSync(dumpView[1], M8.subarray(VIEW, VIEW + 17393792));
   nframes++;
+}
+if (opt('--dump-tables')) { // the palette tables of src/rast.rs (state at PM + 0x1a0080)
+  const st = 0x151a0000 + 0x1a0080, bp = u32(st), sp2 = u32(st + 4), f = opt('--dump-tables');
+  if (u32(st + 8) === 1) { fs.writeFileSync(f + '.blend', M8.subarray(bp, bp + 65536)); fs.writeFileSync(f + '.shade', M8.subarray(sp2, sp2 + 8192)); }
+  else console.error('tables not built, state', u32(st + 8));
 }
 try { fuelSet(); ex.Shutdown(); } catch (e) { fail('Shutdown trapped: ' + e.message, e); }
 flushAll();

@@ -62,6 +62,7 @@ pub unsafe fn reset() {
 
 /// A match is set up: the memory is made anew from the display size the match is shown at.
 pub unsafe fn match_start() {
+    crate::rast::reset();
     let gg = g();
     let (w, h) = if gg.width > 0 && gg.height > 0 { (gg.width, gg.height) } else { (640, 480) };
     w32(P_M, memory_size(w, h));
@@ -257,6 +258,12 @@ unsafe fn parents(p: &Posed, out: usize) {
 /// The posed vertex `v` of the item's piece `q`: `(whole(p.x), whole(p.y), whole(-p.z))` after the turns and moves of the piece and of
 /// every piece above it (4.C.6a, "The size of a kept picture"); `par` holds each piece's parent.
 unsafe fn pose_point(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32) {
+    let pt = pose_full(p, par, q, v);
+    (whole(pt.0), whole(pt.1), whole(pt.2.wrapping_neg()))
+}
+
+/// The posed vertex `v` of the item's piece `q` as the 16.16 words the pose gives (x, y, z).
+unsafe fn pose_full(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32) {
     let (ax, ay, az) = (ri32(p.it + 28), ri32(p.it + 32), ri32(p.it + 36));
     let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
     let (x, y, z) = piece.vertex(v);
@@ -289,7 +296,7 @@ unsafe fn pose_point(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i3
             break;
         }
     }
-    (whole(pt.0), whole(pt.1), whole(pt.2.wrapping_neg()))
+    pt
 }
 
 /// The extent of the picture points of every shown piece's vertices, starting from 0: `(min x, min y, max x, max y)`. The picture
@@ -499,6 +506,132 @@ unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: 
     }
 }
 
+
+/// The pixels of the kept picture (lit mode) of a posed structure that are not the key: the big picture at twice the size drawn with
+/// the shaded and lit textured fills, shrunk with the blend table (4.7, "The picture of a model"). `wk` by `hk` bytes in the temporary
+/// arena, 1 where the pixel is not the key; None when the palette's tables are not there.
+unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: i32, build: bool) -> Option<usize> {
+    use crate::rast::{fill_poly, order_prims, texture, vertex_rows, Fill, Pic, Tex};
+    let (blend, shade) = crate::rast::tables()?;
+    let (bw, bh) = (2 * wk, 2 * hk);
+    let col = tmp_alloc((bw * bh) as usize);
+    let dep = tmp_alloc((bw * bh) as usize);
+    for i in 0..(bw * bh) as usize {
+        w8(col + i, crate::rast::KEY);
+        w8(dep + i, 0);
+    }
+    let pic = Pic { w: bw, h: bh, col, dep };
+    let colour = ri32(p.it + 40);
+    let light = (
+        f32::from_bits(r32(p.it + 52)),
+        f32::from_bits(r32(p.it + 56)),
+        f32::from_bits(r32(p.it + 60)),
+    );
+    for q in (0..p.n).rev() {
+        let fl = r32(p.it + I_SIZE + q * PC + 32);
+        let ok = if build { fl & 1 != 0 } else { fl & 3 == 3 };
+        if !ok {
+            continue;
+        }
+        let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
+        let vc = piece.vertex_count().max(0) as usize;
+        let np = piece.prim_count().max(0) as usize;
+        if vc == 0 || np == 0 {
+            continue;
+        }
+        let tm = tmp_mark();
+        let pvf = tmp_alloc(vc * 12);
+        let pvw = tmp_alloc(vc * 12);
+        for v in 0..vc {
+            let f = pose_full(p, par, q, v);
+            wi32(pvf + v * 12, f.0);
+            wi32(pvf + v * 12 + 4, f.1);
+            wi32(pvf + v * 12 + 8, f.2);
+            wi32(pvw + v * 12, whole(f.0));
+            wi32(pvw + v * 12 + 4, whole(f.1));
+            wi32(pvw + v * 12 + 8, whole(f.2.wrapping_neg()));
+        }
+        let ord = tmp_alloc(np * 2 + 2);
+        let nf = order_prims(&piece, ord);
+        let skip = piece.selection() != -1;
+        let rows = tmp_alloc(vc + 1);
+        if fl & 4 != 0 {
+            let t = tmp_alloc(vc * 16 + 16);
+            vertex_rows(&piece, vc, pvf, ord, nf, skip, light, rows, t);
+        } else {
+            for v in 0..vc {
+                w8(rows + v, 15);
+            }
+        }
+        for fi in (if skip { 1 } else { 0 })..nf {
+            let k = r16(ord + fi * 2) as usize;
+            let (n, idx, tex) = piece.prim(k);
+            if n < 3 || idx == 0 || n > 16 {
+                continue;
+            }
+            let n = n as usize;
+            if idx + n * 2 > p.tdo.buf + p.tdo.len {
+                continue;
+            }
+            let fill = if tex != 0 {
+                match texture(cstr_at(p.tdo.buf + tex), colour) {
+                    Err(()) => Fill::Shaded(209),
+                    Ok(None) => continue,
+                    Ok(Some(t)) => {
+                        if n != 4 {
+                            continue;
+                        }
+                        Fill::Lit(t)
+                    }
+                }
+            } else {
+                Fill::Shaded((piece.prim_colour(k) & 255) as u32)
+            };
+            let (mut x, mut y, mut z, mut s, mut u, mut v) = ([0i32; 16], [0i32; 16], [0i32; 16], [0i32; 16], [0i32; 16], [0i32; 16]);
+            let mut good = true;
+            for c in 0..n {
+                let vi = r16(idx + c * 2) as usize;
+                if vi >= vc {
+                    good = false;
+                    break;
+                }
+                let (px, py, pz) = (ri32(pvw + vi * 12), ri32(pvw + vi * 12 + 4), ri32(pvw + vi * 12 + 8));
+                x[c] = 2 * px + 2 * xo_k;
+                y[c] = 2 * pz - ((2 * py) >> 1) + 2 * yo_k;
+                z[c] = py + 50;
+                s[c] = r8(rows + vi) as i32;
+                if let Fill::Lit(Tex { tw, th, .. }) = fill {
+                    let (tu, tv) = match c {
+                        0 => (0, 0),
+                        1 => (tw - 1, 0),
+                        2 => (tw - 1, th - 1),
+                        _ => (0, th - 1),
+                    };
+                    u[c] = tu;
+                    v[c] = tv;
+                }
+            }
+            if good {
+                fill_poly(&pic, n, &x, &y, &z, &s, &u, &v, fill, shade);
+            }
+        }
+        tmp_release(tm);
+    }
+    // the shrink
+    let mask = tmp_alloc((wk * hk) as usize);
+    let bl = |a: u32, b: u32| r8(blend + (a * 256 + b) as usize);
+    for y in 0..hk {
+        for x in 0..wk {
+            let at = |dx: i32, dy: i32| r8(col + ((2 * y + dy) * bw + 2 * x + dx) as usize);
+            let p1 = bl(at(0, 0), at(1, 0));
+            let p2 = bl(at(0, 1), at(1, 1));
+            let res = bl(p1, p2);
+            w8(mask + (y * wk + x) as usize, (res != crate::rast::KEY) as u32);
+        }
+    }
+    Some(mask)
+}
+
 /// `L` of a shadow picture: the bytes its pixels take compressed row by row.
 pub unsafe fn shadow_len(p: &Posed) -> u32 {
     let tm = tmp_mark();
@@ -520,11 +653,15 @@ pub unsafe fn shadow_len(p: &Posed) -> u32 {
     let sm = tmp_alloc((ws * hs) as usize);
     zero(sm, (ws * hs) as usize);
     draw_faces(p, par, 3, false, sm, ws, hs, &|px, py, pz| (px + (py >> 2) + xo_s, pz - (py >> 2) + yo_s));
-    // the kept picture, at twice the size and shrunk: a pixel is not the key where any of its four big pixels was written
+    // the kept picture, at twice the size and shrunk: from the colours when the palette's tables are there, else a pixel is not the key
+    // where any of its four big pixels was written
+    let exact = kept_nonkey(p, par, wk, hk, xo_k, yo_k, build);
     let (bw, bh) = (2 * wk, 2 * hk);
-    let bm = tmp_alloc((bw * bh) as usize);
-    zero(bm, (bw * bh) as usize);
-    draw_faces(p, par, 3, build, bm, bw, bh, &|px, py, pz| (2 * px + 2 * xo_k, 2 * pz - ((2 * py) >> 1) + 2 * yo_k));
+    let bm = if exact.is_none() { tmp_alloc((bw * bh) as usize) } else { 0 };
+    if exact.is_none() {
+        zero(bm, (bw * bh) as usize);
+        draw_faces(p, par, 3, build, bm, bw, bh, &|px, py, pz| (2 * px + 2 * xo_k, 2 * pz - ((2 * py) >> 1) + 2 * yo_k));
+    }
     // the cut
     let dx = 5 + xo_k - xo_s;
     let dy = yo_s - yo_k;
@@ -540,10 +677,15 @@ pub unsafe fn shadow_len(p: &Posed) -> u32 {
         }
         for i in 0..n.max(0) {
             let (x, y) = (sc + i, r);
-            let covered = r8(bm + ((2 * y) * bw + 2 * x) as usize) != 0
-                || r8(bm + ((2 * y) * bw + 2 * x + 1) as usize) != 0
-                || r8(bm + ((2 * y + 1) * bw + 2 * x) as usize) != 0
-                || r8(bm + ((2 * y + 1) * bw + 2 * x + 1) as usize) != 0;
+            let covered = match exact {
+                Some(m) => r8(m + (y * wk + x) as usize) != 0,
+                None => {
+                    r8(bm + ((2 * y) * bw + 2 * x) as usize) != 0
+                        || r8(bm + ((2 * y) * bw + 2 * x + 1) as usize) != 0
+                        || r8(bm + ((2 * y + 1) * bw + 2 * x) as usize) != 0
+                        || r8(bm + ((2 * y + 1) * bw + 2 * x + 1) as usize) != 0
+                }
+            };
             if covered {
                 let idx = drow * ws + dc + i;
                 if idx >= 0 && idx < total {
