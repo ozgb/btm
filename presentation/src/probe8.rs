@@ -4,7 +4,7 @@ use crate::defs;
 use crate::mem::*;
 
 pub unsafe fn emit(frame: i32) {
-    if g().game_type == 1 && frame == 5 + defs::d().uo_bits as i32 {
+    if g().game_type == 1 && defs::d().uo_bits & 8 == 0 && frame == 5 + defs::d().uo_bits as i32 {
         crate::sound::StopAll();
     }
 }
