@@ -27,6 +27,8 @@ mod rast;
 mod probe;
 #[cfg(feature = "probe4")]
 mod probe4;
+#[cfg(feature = "probe6")]
+mod probe6;
 #[cfg(feature = "probe4")]
 mod probe4_data;
 mod mem;
@@ -2065,6 +2067,8 @@ pub(crate) unsafe fn battle_first_view() {
     a::first_view();
     #[cfg(feature = "probe")]
     probe::checks();
+    #[cfg(feature = "probe6")]
+    probe6::checks();
 }
 
 /// The speech step and the frame's input events (the sound part's order, after the events from before the ticks).
@@ -2226,6 +2230,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     probe::emit(frame as i32);
     #[cfg(feature = "probe4")]
     probe4::emit(frame as i32);
+    #[cfg(feature = "probe6")]
+    probe6::emit(frame as i32);
     if view != 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
