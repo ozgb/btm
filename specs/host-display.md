@@ -382,7 +382,7 @@ The area of a `circle_dashed` is the box of the `circle` above (`r = |radius|`, 
 
 The wrap of step 4 is seen only by a polygon that passes the extent test. In `wrap-polygon-outside` (`raster-made`), in the area `0 100 640 301`, `polygon screen 0 100 640 301 90 -61729,130 -54545,253 -11085,241` and the same polygon mirrored to the right of the area (`61729,130 54545,253 11085,241`, colour 120) draw nothing, and `polygon screen 0 100 640 301 150 -61729,130 -54545,253 400,241`, whose greatest `x` is 400, passes the test and draws colour 150 in the columns 400 to 638 of the frame only.
 
-So a polygon fills the columns from the left boundary up to but not including the right boundary (and never the column `R` itself), and the rows from `ys` up to but not including `ye` (never the row `B`). A polygon whose corners run in the other direction (the side called left is the right boundary) draws nothing (Q1.2). A row that no edge of one side has (a polygon that is not monotone in `y`): no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.
+So a polygon fills the columns from the left boundary up to but not including the right boundary (and never the column `R` itself), and the rows from `ys` up to but not including `ye` (never the row `B`). A polygon whose corners run in the other direction (the side called left is the right boundary) draws nothing (Q1.2). A side that turns back in `y` gives its columns to the rows as "A side that turns back" (section `quad`) says, whose `ymin` and `ymax` are `ys` and `ye` here.
 
 #### blit
 
@@ -601,7 +601,16 @@ Take an edge with `y0 = Di.y` and `y1 = Dk.y`. An edge with `y0 >= y1` gives no 
 and for every row `y` of the quadrilateral (`ymin <= y < ymax`) with `y0 <= y < y1` the edge gives the record
 `((x0 + (y - y0)*dx) >> 16, u0 + (y - y0)*du, v0 + (y - y0)*dv)`, in 32-bit arithmetic. The record of a side at a row is the
 one of the edge of that side that has the row. The left side's record is `(left, ul, vl)`, the right side's `(right, ur, vr)`.
-(A row that no edge of one side has: no stored list has it; the result is not judged, and a host may draw whatever it likes for the item, or nothing, as long as it goes on with the next item.)
+
+*A side that turns back.* A side's walk can go up (to a smaller `y`) before it reaches `imax`, for example after passing a
+vertex of the greatest `y`, and then go down again. More than one edge of the side then has some row, and the sentence above
+about the edge that has the row does not hold. In every fill with two sides (this one, the `polygon` item and the fills of the 3D items), the
+records of a side are matched to rows in the order the walk gives them: edge by edge, and within an edge from its least row
+up to its greatest (after the cut to the rows that are drawn). The record number `k`, from 0, is the side's record at the
+`k`-th row counted from `ymin` (after the cut), whatever row it was computed for, and the records numbered `ymax - ymin`
+(both after the cut) and above are not used. A side always has at least `ymax - ymin` records, so every row from `ymin` to
+`ymax - 1` has one on each side. For a side with no edge that goes up before `imax`, as with every side of a convex face, this
+puts each record at its own row.
 
 *A row.* A row whose `right - left` is not above 0 draws nothing. Otherwise, with `n0 = right - left`:
 
@@ -941,7 +950,7 @@ its parent's, and so on to the root:
 
 #### The picture rasterisers
 
-The pictures of models are built by four fills of convex polygons into a two-plane picture `W` wide and `H` high. Each
+The pictures of models are built by four polygon fills into a two-plane picture `W` wide and `H` high. Each
 takes the polygon's vertices in order, each `(x, y, z)` (and `s`, the shade row, for the shaded ones; the texture ones add
 the texture), with `x y` integers in the picture and `z` the height byte of the vertex. They are the **flat fill** (a
 colour `c`), the **shaded fill** (a colour and a shade row `s` for each vertex), the **textured fill** and the **lit textured
@@ -961,7 +970,14 @@ values; the left (right) values of a row are those of the edge of the left (righ
 - `z` is `(z_i << 16) + (r - y_i) * dz` with `dz = ((z_j << 16) - (z_i << 16)) / dy` (the same for `s`; for a texture fill
   the texel coordinates `u` and `v` are `(tu_i << 16) + (r - y_i) * du` with `du = ((tu_j << 16) - (tu_i << 16)) / dy`, and
   likewise `v` from `tv`, with the texels `(tu, tv)` of the corners `i` and `j`).
-All of this is 32-bit arithmetic. A row that no edge of one side has: no stored frame reaches it; the result is not judged, and a host may draw whatever it likes for that face, or nothing, as long as it goes on with the next face.
+All of this is 32-bit arithmetic. A side that turns back in `y` gives its values to the rows as "A side that turns back" (section `quad`) says. A shard
+seen almost edge on reaches it: in `reference/displaylists/view-bars-builds.txt.xz` line 62514 (tick 260) the sixth face,
+`(5,6,7,8)`, of the textured shard (drawn straight on the target by the quad rule of the three items below, whose sides follow
+these) rounds to the corners `(325,263) (327,264) (321,263) (320,264)`; `imin` is 0 and `imax` 1,
+and the left side passes the corner 3, whose `y` is the greatest, and goes on to the edge from corner 2 to corner 1. That
+edge's record is number 1 of the side and is not used, so row 263 has the left and right `x` 325 and draws nothing. Matching
+that record to the row it was computed for would draw the pixels 321 to 324 of the row. The stored frame of the tick has 62
+at (321,263), as an earlier face of the shard draws it, where this face would draw over it if matched by row.
 
 *The spans.* For each row `r` from `ymin` to `ymax - 1` with left values `lv` and right values `rv`, when `rv.x - lv.x > 0`:
 the **width** is `n = rv.x - lv.x`; the step of each quantity is `(rv.q - lv.q) / n`; the starting values are `lv`'s, moved on
@@ -1134,7 +1150,8 @@ depth byte is less than `low`, `above` if it is `level` or more, else `between`:
 (`/` truncating toward zero, so a negative quotient is wrapped by `byte`.) Then the model's **outline** in colour `c2`:
 for every visible piece (the last field first) and every face of it, the polygon `v0 ... v(n-1), v0` of `n + 1` points, each
 `(qx + xo, qy + yo, py + bias)` of the picture being drawn (not doubled), has its **edge walk** done as the fills' left and
-right sides give it (no clipping to the picture, all rows from the least `y` to the greatest `y` exclusive), and for each
+right sides give it, "A side that turns back" (section `quad`) included (no clipping to the picture, all rows from the least `y`
+to the greatest `y` exclusive), and for each
 row where the left `x` is less than the right `x`: the pixel at the left `x` and the pixel at the right `x`
 (the right one, not one less) are written with `c2` when their depth byte is not above `byte(z >> 16)` of their own
 side's `z`, and their depth byte is set to it.
@@ -2061,6 +2078,8 @@ No stored frame or list reaches, so the rules below are stated as the behaviour 
 - A `blit` whose source is the target it draws on, and a `copy`; a `blit` whose target has a clip rectangle smaller than the target, so that its copied rectangle cut to the target is larger than its area (the `blit` is cut by the target's size, the list gives only the area, and a host draws the area: "The area and the clip").
 - A `fade`, `gray`, `outline_lit` or `dither` on a target other than `screen` or a `.GUI` target of the lists.
 - A palette other than the retail one.
+- **A side that turns back in a `quad` or `polygon` item**: no stored `quad` or `polygon` item has a side with an edge that
+  goes up before `imax`.
 
 #### Pictures and sprites
 
@@ -2076,7 +2095,7 @@ No stored list or frame reaches these (a host must implement them as stated, exc
   `sprite_shadow` of a picture index outside 79 to 110.
 - A made, unknown or target picture as the source of a `sprite`, `sprite_blend`, `sprite_gray`, `sprite_lit` or `sprite_erase` (only
   `sprite_shadow` names made pictures); a picture whose hash is `-`.
-- `quad`: in stored frames only axis-aligned quads of a 32-pixel picture: the whole picture scaled to 20 or 11 pixels, and, in held-out frames only, the source `1,1,31,1,31,31,1,31` on 112 by 36 pixels, some cut at the right of the screen. The skewed quad (`target:FLIPSURFACE`, source `1,1,127,1,127,351,1,351`) is in redraws only. Not reached: picture widths other than 32 and 128, a source outside the picture or with negative corners, a quad with counter-clockwise corners (Q2.4), a quad with a row that no edge of one side has, a target picture
+- `quad`: in stored frames only axis-aligned quads of a 32-pixel picture: the whole picture scaled to 20 or 11 pixels, and, in held-out frames only, the source `1,1,31,1,31,31,1,31` on 112 by 36 pixels, some cut at the right of the screen. The skewed quad (`target:FLIPSURFACE`, source `1,1,127,1,127,351,1,351`) is in redraws only. Not reached: picture widths other than 32 and 128, a source outside the picture or with negative corners, a quad with counter-clockwise corners (Q2.4), a target picture
   in a stored frame, a quad of a compressed or layered picture. A quad taller than a frame holds is not defined.
 - The cursor line (nothing in a stored frame, by the frame dump's definition).
 - A clip rectangle of a target narrower than the target for a `quad` (the stored quads are drawn on the whole `screen`).
@@ -2141,7 +2160,6 @@ For each of these none of the 30 stored lists, held-out scenarios included, has 
 - `sprite_lit` of an uncompressed picture with a byte `s` of 32 or more: not defined.
 - `sprite_shadow` of a picture with an index outside 79 to 110: not defined.
 - `lens`: cannot be drawn from a list alone; no stored list has one.
-- A `quad` or `polygon` row that no edge of one side has.
 - `fade` at row 0 of a colour of 128 or more.
 - A `line` end still outside the clip rectangle after step 8.
 - A `blit` whose copied rectangle cut to the target is larger than its logged area.
@@ -2150,40 +2168,40 @@ For each of these none of the 30 stored lists, held-out scenarios included, has 
 
 #### The counts
 
-Each case above, searched in every one of the 30 stored lists (an exact search of each item, with the rules of this spec), occurs in none. The numbers are the items of the kind that the search covered, and each case's count is 0 in every row: `fade` at row 0 (a `level` of 0, or of -32 or below; the stored levels are -24, -22, -21, -20, -19, 20, 30 and 31, rows 8, 10 to 13, 20, 30 and 31, so no colour of 128 or more is read before the table), `sprite_shadow` with an index outside 79 to 110 (the indices of the drawn pixels of the 263 made shadow pictures are 79 to 110 and the transparent index is 255), `sprite_lit` of an uncompressed picture (all 191 are compressed glyphs of the font `anims/hattfont12.gaf` with the row 15), a `blit` whose copied rectangle cut to the target's size is larger than its area (checked for all 23,322 `blit` items, the 29 whose source is a `SAVE%20UNDER` plane by the size that an earlier `blit` gave that plane), a `quad` or `polygon` with a row that no edge of one side has, a `line` end outside the clip rectangle after step 8 (the 45,980 lines of the `outline` items, the 2,952 of `outline_lit`, the 90,878 `line` items, the 34,880 of the `circle` items and the 32 of the two `circle_dashed` items, of which 6,952 draw nothing and the others have both ends inside), a target read as a picture without a whole write (the six `quad` items of `target:FLIPSURFACE`, three in `ui-dialogs` and three in `view-shadow-again`, each after a `pixels` item of the area `0 0 128 352`), and a cut `terrain` item (all 11428 are `128 32 640 448`).
+Each case above, searched in every one of the 30 stored lists (an exact search of each item, with the rules of this spec), occurs in none. The numbers are the items of the kind that the search covered, and each case's count is 0 in every row: `fade` at row 0 (a `level` of 0, or of -32 or below; the stored levels are -24, -22, -21, -20, -19, 20, 30 and 31, rows 8, 10 to 13, 20, 30 and 31, so no colour of 128 or more is read before the table), `sprite_shadow` with an index outside 79 to 110 (the indices of the drawn pixels of the 263 made shadow pictures are 79 to 110 and the transparent index is 255), `sprite_lit` of an uncompressed picture (all 191 are compressed glyphs of the font `anims/hattfont12.gaf` with the row 15), a `blit` whose copied rectangle cut to the target's size is larger than its area (checked for all 23,322 `blit` items, the 29 whose source is a `SAVE%20UNDER` plane by the size that an earlier `blit` gave that plane), a `line` end outside the clip rectangle after step 8 (the 45,980 lines of the `outline` items, the 2,952 of `outline_lit`, the 90,878 `line` items, the 34,880 of the `circle` items and the 32 of the two `circle_dashed` items, of which 6,952 draw nothing and the others have both ends inside), a target read as a picture without a whole write (the six `quad` items of `target:FLIPSURFACE`, three in `ui-dialogs` and three in `view-shadow-again`, each after a `pixels` item of the area `0 0 128 352`), and a cut `terrain` item (all 11428 are `128 32 640 448`).
 
-| list | `fade` | `sprite_shadow` | `sprite_lit` | `blit` | `quad`, `polygon` | `line`, `outline`, `outline_lit`, `circle`, `circle_dashed` | target picture | `terrain` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `combat-deaths` | 0 | 177 | 0 | 1801 | 783 | 900 | 0 | 900 |
-| `commander-death` | 0 | 23 | 0 | 501 | 117 | 250 | 0 | 250 |
-| `display-chat-dither` | 1 | 0 | 42 | 76 | 27 | 40 | 0 | 27 |
-| `display-debug-overlay` | 0 | 0 | 0 | 61 | 182 | 13358 | 0 | 30 |
-| `display-tab-menu` | 1 | 0 | 0 | 54 | 20 | 124 | 0 | 20 |
-| `load-camera` | 0 | 0 | 0 | 101 | 31 | 50 | 0 | 50 |
-| `orders-air-fights` | 0 | 0 | 0 | 1801 | 49 | 900 | 0 | 900 |
-| `orders-factory` | 0 | 0 | 0 | 2901 | 884 | 1450 | 0 | 1450 |
-| `ui-antinuke-range` | 27 | 0 | 0 | 7225 | 3174 | 3621 | 0 | 3610 |
-| `ui-build-menu` | 29 | 0 | 0 | 160 | 66 | 303 | 0 | 70 |
-| `ui-click-select` | 28 | 0 | 0 | 97 | 44 | 203 | 0 | 40 |
-| `ui-debug-keys` | 0 | 0 | 0 | 145 | 50 | 449 | 0 | 70 |
-| `ui-dialogs` | 5 | 0 | 0 | 225 | 52 | 1542 | 3 | 120 |
-| `ui-scroll-groups` | 39 | 0 | 0 | 1354 | 425 | 2305 | 0 | 655 |
-| `ui-share-chat` | 31 | 0 | 3 | 162 | 56 | 220 | 0 | 55 |
-| `view-acid-plants` | 0 | 2478 | 0 | 1121 | 125 | 1147 | 0 | 560 |
-| `view-bars-builds` | 18 | 3129 | 0 | 591 | 103 | 3511 | 0 | 290 |
-| `view-defeat` | 4 | 1 | 0 | 61 | 31 | 30 | 0 | 30 |
-| `view-fleet` | 0 | 1872 | 0 | 679 | 239 | 483 | 0 | 339 |
-| `view-fog-edges` | 0 | 0 | 0 | 1033 | 49 | 514 | 0 | 514 |
-| `view-follow-structure` | 20 | 536 | 0 | 305 | 107 | 799 | 0 | 150 |
-| `view-los-off-shots` | 0 | 2962 | 0 | 400 | 91 | 1391 | 0 | 199 |
-| `view-mars-burn` | 0 | 330 | 0 | 299 | 87 | 149 | 0 | 149 |
-| `view-overlays` | 69 | 2935 | 146 | 1015 | 376 | 69514 | 0 | 482 |
-| `view-pause-pieces` | 0 | 1603 | 0 | 401 | 92 | 200 | 0 | 205 |
-| `view-shadow-again` | 1 | 0 | 0 | 103 | 51 | 539 | 3 | 52 |
-| `view-speed` | 165 | 0 | 0 | 139 | 158 | 69 | 0 | 69 |
-| `view-steps` | 0 | 0 | 0 | 157 | 39 | 39 | 0 | 39 |
-| `view-steps-pieces` | 0 | 501 | 0 | 293 | 57 | 73 | 0 | 73 |
-| `view-victory` | 4 | 0 | 0 | 61 | 31 | 30 | 0 | 30 |
+| list | `fade` | `sprite_shadow` | `sprite_lit` | `blit` | `line`, `outline`, `outline_lit`, `circle`, `circle_dashed` | target picture | `terrain` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `combat-deaths` | 0 | 177 | 0 | 1801 | 900 | 0 | 900 |
+| `commander-death` | 0 | 23 | 0 | 501 | 250 | 0 | 250 |
+| `display-chat-dither` | 1 | 0 | 42 | 76 | 40 | 0 | 27 |
+| `display-debug-overlay` | 0 | 0 | 0 | 61 | 13358 | 0 | 30 |
+| `display-tab-menu` | 1 | 0 | 0 | 54 | 124 | 0 | 20 |
+| `load-camera` | 0 | 0 | 0 | 101 | 50 | 0 | 50 |
+| `orders-air-fights` | 0 | 0 | 0 | 1801 | 900 | 0 | 900 |
+| `orders-factory` | 0 | 0 | 0 | 2901 | 1450 | 0 | 1450 |
+| `ui-antinuke-range` | 27 | 0 | 0 | 7225 | 3621 | 0 | 3610 |
+| `ui-build-menu` | 29 | 0 | 0 | 160 | 303 | 0 | 70 |
+| `ui-click-select` | 28 | 0 | 0 | 97 | 203 | 0 | 40 |
+| `ui-debug-keys` | 0 | 0 | 0 | 145 | 449 | 0 | 70 |
+| `ui-dialogs` | 5 | 0 | 0 | 225 | 1542 | 3 | 120 |
+| `ui-scroll-groups` | 39 | 0 | 0 | 1354 | 2305 | 0 | 655 |
+| `ui-share-chat` | 31 | 0 | 3 | 162 | 220 | 0 | 55 |
+| `view-acid-plants` | 0 | 2478 | 0 | 1121 | 1147 | 0 | 560 |
+| `view-bars-builds` | 18 | 3129 | 0 | 591 | 3511 | 0 | 290 |
+| `view-defeat` | 4 | 1 | 0 | 61 | 30 | 0 | 30 |
+| `view-fleet` | 0 | 1872 | 0 | 679 | 483 | 0 | 339 |
+| `view-fog-edges` | 0 | 0 | 0 | 1033 | 514 | 0 | 514 |
+| `view-follow-structure` | 20 | 536 | 0 | 305 | 799 | 0 | 150 |
+| `view-los-off-shots` | 0 | 2962 | 0 | 400 | 1391 | 0 | 199 |
+| `view-mars-burn` | 0 | 330 | 0 | 299 | 149 | 0 | 149 |
+| `view-overlays` | 69 | 2935 | 146 | 1015 | 69514 | 0 | 482 |
+| `view-pause-pieces` | 0 | 1603 | 0 | 401 | 200 | 0 | 205 |
+| `view-shadow-again` | 1 | 0 | 0 | 103 | 539 | 3 | 52 |
+| `view-speed` | 165 | 0 | 0 | 139 | 69 | 0 | 69 |
+| `view-steps` | 0 | 0 | 0 | 157 | 39 | 0 | 39 |
+| `view-steps-pieces` | 0 | 501 | 0 | 293 | 73 | 0 | 73 |
+| `view-victory` | 4 | 0 | 0 | 61 | 30 | 0 | 30 |
 
 ### 7.9 Notes
 #### Pictures and sprites
