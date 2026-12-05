@@ -1907,15 +1907,15 @@ draw.
   the second. The options menu's shadows switch (#1288) sets both to the switch's state. The Undo Changes of the menu's
   visuals page, the one with that switch, and the options panel's Cancel put both back to what they were when the options
   panel was last opened (the backup is taken anew each time the in-game menu's button opens it, also after an OK in the same
-  menu), and that page's Restore Defaults sets both on; the Undo Changes and Restore Defaults of the other pages leave
-  both as they are. None of those three drops a kept picture or empties the memory, whatever options it changes back. A
-  change acts on the battle frame of the frame that handles its input (4.E.6). Checked in `view-shadow-again` for the
-  switch (the `mouse left up` listed in frame 36: that frame's `model` items all read `n`, and the shadow items of the
-  features are gone from it to frame 41) and for Undo Changes (the one listed in frame 42: the shadow items of the
-  features are back, no item reads `n`, and two have `r`). That Cancel drops no kept picture is checked in `ui-score-panel`
-  (the `mouse left up` listed in frame 294, on the panel's CANCEL button, no switch having been changed: the four `model`
-  items of frames 294 to 298 stay `k`). That Cancel puts the options back, that page's Restore Defaults and the console lines
-  are **[S]**.
+  menu), and that page's Restore Defaults sets both on; the Undo Changes and Restore Defaults of the other pages leave both
+  as they are. None of those three drops a kept picture or empties the memory, whatever options it changes back. A change
+  acts on the battle frame of the frame that handles its input (4.E.6). Checked in `view-shadow-again` for the switch (the
+  `mouse left up` listed in frame 36: that frame's `model` items all read `n`, and the shadow items of the features are gone
+  from it to frame 41) and for Undo Changes (the one listed in frame 42: the shadow items of the features are back, no item
+  reads `n`, and two have `r`). That Cancel drops no kept picture is checked in `ui-score-panel` (the `mouse left up` listed
+  in frame 294, on the panel's CANCEL button, no switch having been changed: the four `model` items of frames 294 to 298
+  stay `k`). That Cancel puts the two shadow options back, the visuals page's Restore Defaults and the console lines are
+  **[S]**.
 
 #### 4.C.P Pointers of chapter 4.C
 
@@ -2963,17 +2963,20 @@ still waiting are lost, and each such load, a turn of a page included, comes aft
 **[S]**; what loads a page is #1288's. (Unrecorded E-U23: no stored recording has a frame that would handle two keys.)
 
 **The message key.** Each of the 30 slots of the message log (4.A.7) has a **message mark**, clear at the run's start. F3
-goes through the log's entries from the oldest to the newest and takes the first that names a unit (a unit id other than
-0), whose slot has no mark, and whose unit the frame's view has a row of. It marks that slot and makes
-`FocusPoint(whole(x), whole(z))` on that unit's row. When no entry is taken, it clears the marks of all 30 slots and goes
-through the log once more; when none is taken then either, nothing happens. A slot keeps its mark when a later message is
-put in it, and the module clears the marks at no other time, a match start included, which empties the log **[S]**. Checked:
-`ui-message-keys`, F3 at tick 80 with two lines of the commander in the log: from the `scroll` record of tick 82 the scroll
-eases back to the commander. Its later F3s show nothing of the marks or of the emptied log: both lines are the commander's, so
-that of tick 88 has the same target while the scroll still eases, and at those of ticks 95 and 110 the camera is already on
-the commander (the last `scroll` record is of tick 93). F12's emptying shows by itself, as the empty log from frame 104. 3.1c asks whether the unit number holds a live unit, seen or not; the view's rows give the same
-answer for a line of a unit of the viewer's. After the console's `view` has changed the viewer, 3.1c still centres on a
-former viewer's unit that is out of sight, which the module skips (Gap, A-U14) **[S]**.
+goes through the log's entries from the oldest to the newest and takes the first that names a unit (a unit id other than 0),
+whose slot has no mark, and whose unit the frame's view has a row of. It marks that slot and makes `FocusPoint(whole(x),
+whole(z))` on that unit's row. When no entry is taken, it clears the marks of all 30 slots and goes through the log once
+more; when none is taken then either, nothing happens. A slot keeps its mark when a later message is put in it, and the
+module clears the marks at no other time, a match start included, which empties the log **[S]**. Checked: `ui-message-keys`,
+F3 at tick 80 with two lines of the commander in the log: from the `scroll` record of tick 82 the scroll eases back to the
+commander. Its later F3s show nothing of the marks or of the emptied log: both lines are the commander's, so that of tick 88
+has the same target while the scroll still eases, and at those of ticks 95 and 110 the scroll has come to rest at `305 33`,
+a pixel from the target on each axis (the last `scroll` record is of tick 93). F12's emptying shows by itself, as the empty
+log from frame 104. No stored run shows the order from the oldest, an entry passed over for naming no unit or for having no
+row, a marked slot passed over, the clearing of all marks and the second pass, a press that takes nothing (one on an empty
+log included) or F12 leaving the marks (Unrecorded A-U14) **[S]**. 3.1c asks whether the unit number holds a live unit, seen
+or not; the view's rows give the same answer for a line of a unit of the viewer's. After the console's `view` has changed
+the viewer, 3.1c still centres on a former viewer's unit that is out of sight, which the module skips (Gap, A-U14) **[S]**.
 
 **The character `~`** (126) turns no bars over here. With the debug keys enabled, as 4.A.4 assumes, 3.1c takes a `~` that
 is the oldest waiting key when a frame begins out of the queue before the screen on top, an open text line and the rules
@@ -3959,8 +3962,10 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   stored display list shows more than 10 added), the `screenchat` 0 filter, mode 1 and 2 filters; the messages of
   `SIM_EVENT_PLAYER_TOOK_LEAD` and `SIM_EVENT_PLAYER_LEFT` (in 8 and 2 recordings, none with a list), and the slot a
   `SIM_EVENT_PLAYER_LEFT` network id names, and the local player's reject reason, which keeps the message from being made
-  when it is 1 (the view holds neither; in the two recordings the id is the slot's index); (Gap) the message key after the
-  console's `view` has changed the viewer (4.E.6, "The message key").
+  when it is 1 (the view holds neither; in the two recordings the id is the slot's index); the message key's choice among
+  the entries (4.E.6, "The message key": the order, the entries and slots passed over, the second pass, a press that takes
+  nothing and F12 leaving the marks, `ui-message-keys` showing only F3 aiming at the unit of a logged line and F12 emptying
+  the log); (Gap) the message key after the console's `view` has changed the viewer (4.E.6, "The message key").
 - **A-U16** the order overlays other than those of kind 26 (`ui-scroll-groups` frames 46 to 49), the trail of kind 25
   (`view-overlays` frames 84 to 106), the marker of kind 46 (`view-overlays` frames 143 to 156), and the footprints of kinds 25 and 54
   and the trail of kind 54 (`view-bars-builds` frames 27 to 66).
