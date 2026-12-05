@@ -277,8 +277,12 @@ order mode and the interface type.
 ## 4. Behaviour
 
 Within one `Frame` call, only the order of the calls is observable: the display calls make the display list in the
-order they are made (and only the order of dependent items is judged, `docs/display-log.md`, "Which orders count"),
-the sound calls the sound log, the interface calls the UI log, and `Send` the command log.
+order they are made, the sound calls the sound log, the interface calls the UI log, and `Send` the command log. The
+gate judges the order of every item, not only of the items that depend on each other: each scope's `ordered` digest
+(`io` for the `interface` items, the frame line first and the cursor line last) hashes its items in the order they are
+drawn and is compared as it is (`docs/presentation-recordings.md`, "scopes.txt"; `docs/presentation-gate.md`, "The four
+scopes"), and the `display` digest does the same for the whole frame (`docs/display-log.md`, "The digest"). "Which
+orders count" (`docs/display-log.md`) gives only the layers of the `set` digests.
 
 ### 4.1 The frame
 
@@ -340,7 +344,11 @@ call in such a frame, and the host writes those bytes in its frame line: every f
 `28d82e7e3b99a38e`.
 
 1. **The ticks.** For each of the s ticks the frame ran, in order (tick t − s + 1 to t): the battle spec's step of
-   that tick (its camera step and `Scroll` call, 4.E.4 "The per-tick step of the camera" and 4.E.15 "The interface records", its view-stream draws and its `View` call).
+   that tick (its camera step and `Scroll` call, 4.E.4 "The per-tick step of the camera" and 4.E.15 "The interface records", its view-stream draws and its `View` call),
+   and the **minimap composition** of that tick's radar events: the items they make on `RADAR MAPPED` and `RADAR FINAL`,
+   in the order of the events (the battle spec's 4.E.12 "The unit and projectile items (`RADAR FINAL`)", and its 4.E.11
+   "The mapped picture (`RADAR MAPPED`)" for the `pixels` item). `view-steps`, frame 6 (three ticks): three runs of
+   `blit RADAR%20FINAL` and its `radlogo`s, then the `terrain`.
 2. **The selection record.** When the selection (the controller's selected units that are live) differs from the
    last `Select` call, call `Select` with it; the host stamps it with t. The first frame with a view calls `Select`
    (empty) whatever it holds.
@@ -348,7 +356,12 @@ call in such a frame, and the host writes those bytes in its frame line: every f
 4. **The pending keys** (those step 6 of the frame before made, those this frame's `input t.f` events made before step 1,
    and any left over: "Pending keys" above), one code per frame, oldest first (section 4.7, "The game keys"), against
    this frame's view and the hover unit as the frame before left it. Their `Group` and `Groupsel` calls are stamped t,
-   their `Send` events t + 1 and their sounds t. Codes left over stay pending.
+   their `Send` events t + 1 and their sounds t. Codes left over stay pending. The items of this step come after the
+   minimap composition of step 1 and before the draw of step 5: `ui-dialogs` frame 29 (F2 down at tick 20) holds the
+   composition (`blit RADAR%20FINAL`, `radlogo`, `radlogohigh`, two `circle`s), then the opening of `ARMOPT.GUI`
+   (section 4.8.2: `fade ARMCOM1.GUI 0 0 128 352 -24`, `blit ARMOPT.GUI 0 0 128 352 screen 0 -128`,
+   `blit SAVE%20UNDER#2`, the tiles and both full draws), then the `terrain`. Frame 92 (F2 at tick 60) and
+   `display-tab-menu` frame 14 (`TABMENU.GUI`) are alike.
 5. **The draw** (below), with the cursor picture that the mode had at the end of the frame before.
 6. **This frame's events.** The gadgets of section 4.3 see each event first. Then the battle view handles one mouse
    event (section 4.7, "Which mouse event"), against this frame's view and the scroll as steps 1 to 5 of this frame
@@ -371,7 +384,8 @@ call in such a frame, and the host writes those bytes in its frame line: every f
    moves the camera", its paragraph "The cursor's position".
 
 The events of an `input t` line are handled in step 6: the items that step draws come first in the next frame's display
-list, before that frame's own draw, and the sounds it asks for are in the next frame's sound column (`sc sh`,
+list, before the items of that frame's step 1 (`ui-click-select` frame 17: the 17 `ARMCOM1.GUI` items of the update's
+redraw, section 4.3.13, then the minimap composition), and the sounds it asks for are in the next frame's sound column (`sc sh`,
 `docs/presentation-recordings.md`). The events of an `input t.f` line come in the record of the frame after frame f
 (`docs/presentation-recordings.md`, "The input events") and are handled as step 6 handles them, but before step 1 of
 that frame: their items come first in that frame's own list, and their sounds are in its own sound column, stamped
@@ -420,14 +434,24 @@ Checked against the stored logs:
 
 #### The draw, by part
 
+**The frame's list.** A frame with a view holds its items in this order:
+
+1. those of step 6 of the frame before, and those of this frame's `input t.f` events;
+2. step 1's minimap composition;
+3. the items of steps 2 to 4 and of the side panel's refresh (section 4.4.2, which runs after step 4): a layer that a
+   key opens, and a page that the refresh opens, each with its full draw (`ui-click-select` frame 16, `ARMCOM1.GUI`),
+   and the `blit` to `screen` of a layer that the refresh closes (`ui-click-select` frame 37, before `ARMGEN.GUI`);
+4. step 5's draw, from its `terrain` on.
+
+Every layer's gadgets are drawn in 1 or 3, never in step 5. Step 5 draws on `screen` alone: no frame of the stored
+lists has an item on another target after its `terrain`.
+
 Step 5 draws the parts in this order, each only in the frames its own section says it draws (`ui-click-select`,
 frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `display-debug-overlay`, frame 20;
 `ui-dialogs`, frames 14 to 52):
 
 | Part | Target and clip | Spec |
 | --- | --- | --- |
-| the layers' gadgets, when they redraw (the side panel, a dialog, the chat line) | their `.GUI` targets, the whole target | sections 4.3, 4.4 |
-| the minimap's composition | `RADAR FINAL`, `RADAR MAPPED` | the battle spec (4.E.9 "The minimap: events, snapshots, geometry and targets" to 4.E.12 "The unit and projectile items (`RADAR FINAL`)") |
 | the terrain | `screen`, the battle view | the battle spec |
 | the top bar | `screen`, the whole screen | section 4.5 |
 | the bottom panel | `screen`, the whole screen | section 4.5 |
@@ -479,7 +503,9 @@ module reads each frame's width, height and offsets from the GAF file.
 and so the colour table, and every `.GUI` layout are read by the module at run time from the game directory the host
 gives it (`docs/presentation-gate.md`: a presentation is given the recording and the game's data files). The figures
 this spec writes from them (a picture's width, a gadget's position, a `C[n]`) are the stock data's, as examples; a
-replay of the stored lists needs that game directory.
+replay of the stored lists needs that game directory. A build is checked by running it under the gate, whose host
+answers the module's `files` calls from the game directory the gate is given (`--game-dir`, `docs/presentation-gate.md`;
+`docs/module-abi.md`, section 17, "The `files` calls"), so no part of this spec is checked without the game's files.
 
 **What each stored scenario reads.** The files that this part's items need in each stored scenario. They come from the
 stored lists (the `.GUI` targets and the pictures drawn on them and by this part), and they leave out the battle spec's
@@ -1424,8 +1450,8 @@ changes, and they keep their last values; the box's corners and height are also 
 so a box drag and a placement write the same values. At the match's start the order mode is 1, the definition being
 placed is index 0 and the validity is 0 (the corners and height before their first write: Unrecorded, no stored run
 draws them). With `fx`, `fz` the build type's `footprintx`, `footprintz` (16-bit signed) and `X`, `Z` the x and z of
-the cursor's ground point P in 16.16 (section 4.7, "The cursor's ground point": X is the battle spec's `cx` × 65536 and
-Z the 16.16 `z` of its search, whose whole part is its `cz`; those are the world point, not the cell below):
+the cursor's ground point P in 16.16 (section 4.7, "The cursor's ground point": X is the battle spec's world x, a whole
+number, × 65536 and Z the 16.16 world z of its search; those are the world point, not the cell (cx, cz) below):
 
 ```text
 cx = s16((X - fx * 524288 + 524288) >> 20)       cz = s16((Z - fz * 524288 + 524288) >> 20)
@@ -1908,7 +1934,7 @@ and the loser's loss flash to 30; while the option is off it changes nothing.
    s drops by s ÷ 4 (rounding down, at least 1), and when it reaches 0 or less it becomes 0 and `Options` is asked.
    While it is wanted and s is below 125: at s 0 `Panel` is asked, s grows by (125 − s) ÷ 4 (rounding down, at least
    1), and at 125 or more it becomes 125 and `Options` is asked.
-3. With L = W − s: `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
+3. With L = W − s (W the screen's width, 640 in every stored scenario: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
    with `active` not 0 and `type` 1, 2 or 3 (the players the match started with: a defeated or watching player counts,
    an open slot does not; a player who leaves a multiplayer game stops being active and n drops, Unrecorded).
    `view-speed` and `view-overlays`: rows 0 and 1, n = 2. `Kills` at (L + 2, 32) and `Losses` with its right edge at L + 123, y 32. Then from
@@ -2047,8 +2073,8 @@ Unrecorded.
 
 **The cursor's ground point** P is the cursor's world point of the battle spec's 4.E.8 "The ground under the pointer", made once a frame from the
 frame's mouse event, first in the battle view's handling of step 6 (section 4.1), with the scroll as steps 1 to 5 of
-the frame leave it: in 16.16, x = `cx` × 65536, z the 16.16 `z` of its search (whose whole part is `cz`) and y = `ch` ×
-65536, with whole parts (PX, PY, PZ). On the minimap (section 4.6) it is the point under the minimap position; on
+the frame leave it: in 16.16, x = the battle spec's world x (a whole number) × 65536, z the 16.16 world z of its search
+and y = its height × 65536, with whole parts (PX, PY, PZ). On the minimap (section 4.6) it is the point under the minimap position; on
 neither the minimap nor the battle view, the ground point under the point of the battle view nearest the pointer. The
 mouse is **on the battle view** when (mx, my) is inside the battle view, and **on either** when it is on the minimap or
 on the battle view. **The map's ground height** at (x, z) is the battle spec's `G(x, z)` (its area A).
