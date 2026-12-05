@@ -446,6 +446,17 @@ Checked against the stored logs:
 Every layer's gadgets are drawn in 1 or 3, never in step 5. Step 5 draws on `screen` alone: no frame of the stored
 lists has an item on another target after its `terrain`.
 
+**Which spec owns the order.** This spec owns the order of items 1 to 3 above, which come before the battle spec's
+stage 0 (its 4.A.2 "The order of the items of a battle frame" gives the `blit`s to `screen` among them to the panels
+and dialogs), and the order of the items inside each part it states; the items of item 2, and their order within a
+tick, are the battle spec's 4.E.11 and 4.E.12. The order of step 5's parts is the battle spec's 4.A.2: its stage 4 is
+this spec's top bar, bottom panel and minimap copy, in the order of the table below; its stage 19 is the score panel
+and its stage 25 the layers' copies to
+the screen. The table below is that order with the battle spec's stages grouped. It leaves out stages 2 and 3 (the
+map debug overlay and the cursor cross, between the terrain and the top bar), 14 (the order overlays while Shift is
+held, after the units) and 16 (the goal drawing, before the fog), and stage 26's profile bars (before the options
+light bar).
+
 Step 5 draws the parts in this order, each only in the frames its own section says it draws (`ui-click-select`,
 frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `display-debug-overlay`, frame 20;
 `ui-dialogs`, frames 14 to 52):
@@ -480,6 +491,7 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 | `anims/<layer>.gaf`, `anims/commongui.gaf`, `anims/hattfont12.gaf`, `anims/hattfont11.gaf` | the gadgets' pictures and the GAF fonts | 4.3.2 |
 | `fonts/<font>.fnt` | the side's panel font (`console` in the stock data) and `comix`: the width of a `text` item's string | 4.5 |
 | `gamedata/sidedata.tdf` | the side data | 4.5 |
+| `gamedata/translate.tdf` | the translation lookup | 4.2 |
 | `anims/<intgaf>.gaf` | the panel tiles | 4.5 |
 | `textures/logos.gaf` | the players' logos | 4.5 |
 | `anims/cursors.gaf` | the cursor pictures | 4.7 |
@@ -539,11 +551,25 @@ first row.
 colour table of section 4.3.2. In the stored battle palette: `C[0]` 0, `C[4]` 213, `C[10]` 233, `C[12]` 211, `C[14]` 194,
 `C[15]` 255. A colour given as a plain palette index (the bottom panel's 83) is that index.
 
+**The translation lookup.** A text this spec calls translated is the frontend spec's translation lookup of its key
+(its 4.C, the words defined at its start, "The translation lookup"): the text of the key's section of
+`gamedata/translate.tdf` under the column of the game's language, or the key itself when the file has no such section
+or its text there is empty. The
+stored runs are English and the file has no English column, so every lookup gives its key (Unrecorded for another
+language).
+
 **The text of a `text` item.** Its fields are the font, the fore colour, the back colour, the key colour, the position
 and the string; the back and key colours of every `text` item of this part are 254 (the text key colour). The area is
-the string's box, which the host computes from the font; a string whose box is not inside the clip is not drawn
-(`docs/display-log.md`, "Kinds"). Where a rule centres or right-aligns a string it uses the string's width in its
-font: the sum of the widths of its characters' glyphs in the `.fnt` file.
+the string's box, which the host computes from the font: from (x, y) to (x + w, y + h), the right and bottom edges
+excluded as in every area, where w is the string's width (below) and h the font's line height, byte 0 of its `.fnt`
+file. A string whose box is not inside the clip is not drawn and is no item (`docs/display-log.md`, "Kinds"); inside
+means that x + w and y + h are themselves columns and rows of the clip, so on the whole 640 by 480 screen a box whose
+x + w is 640 is not drawn. The width w, which a rule that centres or right-aligns a string also uses, is the sum of the
+widths of its characters' glyphs in the `.fnt` file up to the string's end or its first line feed, a character below
+the file's first code or without a glyph adding 0 (the frontend spec's 4.A.5.4 "The FNT files", which gives the
+layout). `view-overlays`, frame 482: `text screen 464 344 470 355 console 255 254 254 464 344 1` (`1` is 6 wide in
+`console`, whose line height is 11) and `text screen 131 32 182 46 comix 255 254 254 131 32 FRATE:%2030%0A` (line
+height 14; the line feed ends the width).
 
 **Glyphs outside the clip.** A string of a GAF font (section 4.3.2, "Drawing a string") is one `sprite` or
 `sprite_lit` call for each glyph it draws, whatever the clip. A glyph whose picture lies wholly outside the clip changes
@@ -556,11 +582,11 @@ past x 640, has no item.
 
 Every panel of the interface is a **layer** built from a `.GUI` file: the side panels (`ARMMAIN2.GUI`, the build
 menus such as `ARMLAB1.GUI`, `ARMGEN.GUI`), the in-battle dialogs (`ARMOPT.GUI`, `EXITMENU.GUI`, `YESORNO.GUI`,
-`TABMENU.GUI`, `SHARE.GUI`, `TALK.GUI`) and the frontend menus. This section states the kit: how a layer is read,
+`TABMENU.GUI`, `SHARE.GUI`, `TALK.GUI`) and the frontend menus. This section states the widget kit (**the widgets** below; "the kit" in this spec is always the data kit): how a layer is read,
 laid out, drawn into its own target, blitted to `screen`, and driven by the input. What a particular layer does
 when a gadget is selected (its sounds, its commands, which layer it opens, which texts and states it sets) is the
-**layer's handler**, stated by the section that owns that layer. The kit itself makes no sound call, no `Send`
-and no interface call, and reads no field of the view.
+**layer's handler**, stated by the section that owns that layer. The widgets themselves make no sound call, no `Send`
+and no interface call, and read no field of the view.
 
 Words used in this section:
 
@@ -572,13 +598,13 @@ Words used in this section:
 - Colour k is `C[k]`, entry k of the **colour table** (section 4.3.2).
 - LH is the **line height** of the current font (section 4.3.2).
 - A layer **is dirty** when its target has changed since it was last blitted to `screen`.
-- The **changed flag** is one flag of the kit: when set, the top layer is redrawn in full at the start of the
+- The **changed flag** is one flag of the widgets: when set, the top layer is redrawn in full at the start of the
   next update (section 4.3.13).
-- **Key commands** is one flag of the kit: when on, the keyboard moves between gadgets and the current gadget wears
+- **Key commands** is one flag of the widgets: when on, the keyboard moves between gadgets and the current gadget wears
   the selection box. It is off in battle until a dialog's opener turns it on, and the dialogs' close turns it off
   (sections 4.4 and 4.8 say when).
 - Each layer has a **keyboard mode** (off when opened; the opener may turn it on), a **current gadget** (the one
-  the keyboard acts on, or none), and the kit has one **focus** (the gadget that took the last button-down, or the
+  the keyboard acts on, or none), and the widgets have one **focus** (the gadget that took the last button-down, or the
   text input being typed into, or none), one **hot** gadget (the gadget just selected, or none) and one **hover**
   gadget.
 
@@ -589,7 +615,7 @@ one gadget, in file order, whatever the section names; the first is the panel. A
 after the panel. The number of gadgets is the number of sections minus one (the panel's `totalgadgets` key is not
 used). Within a section, the keys below `[COMMON]` are common to every kind; the kind's own keys are in the
 section itself. A missing key reads as 0 or the empty string. Every text key (`help`, `text`) is passed through
-the language translation table when read.
+the translation lookup (section 4.2) when read.
 
 Common keys:
 
@@ -625,7 +651,7 @@ Kinds and their own keys:
 | 12 | picture | none (the picture is found by the gadget's name) |
 | 13 | progress bar | none (set by the layer's handler) |
 
-Bits of `attribs` the kit reads:
+Bits of `attribs` the widgets read:
 
 | Kind | Bits |
 | --- | --- |
@@ -638,14 +664,20 @@ Bits of `attribs` the kit reads:
 
 #### 4.3.2 Fonts, pictures and colours
 
-**GAF fonts.** The kit has two GAF fonts: the **large font** `anims/hattfont12.gaf` and the **small font**
+**GAF fonts.** The widgets have two GAF fonts: the **large font** `anims/hattfont12.gaf` and the **small font**
 `anims/hattfont11.gaf`, each the file's first entry (`Haettenschweiler (120)`); the glyph of character code c is
-frame c. When the kit loads a font it lowers every frame's y offset by the height of frame 73 (`I`) of that font;
+frame c. When the widgets load a font they lower every frame's y offset by the height of frame 73 (`I`) of that font;
 x offsets are kept. The display list therefore names glyphs with those offsets
 (`anims/hattfont12.gaf:Haettenschweiler%20(120):82:0,-1`, `...:101:0,-3`; `ui-dialogs`, frame 29). The large font
 is the **current font**, except while a label, a progress bar or a button with `attribs` 0x8000 is drawn or
 measured: then the small font. LH = height of frame 73 of the current font + 2 (14 for the large font: `ui-dialogs`,
-frame 29, example 7.1). The width of a string is the sum of its glyphs' widths (a character without a frame counts 0).
+frame 29, example 7.1). A glyph's **width** is the `width` field of its frame in the GAF file (`docs/files-gate.md`,
+"COB, GAF and 3DO"), and its height and offsets are the frame's `height`, `x` and `y` (the y offset lowered as above).
+The width is also the glyph's advance: drawing moves on by it (below), so an unclipped glyph item is exactly as wide as
+its advance. The width of a string is the sum of its bytes' glyph widths, every byte counted, those below 32 included
+(a byte without a frame counts 0). `view-overlays`, frame 482 (the score panel at L 526, section 4.5): the
+controller's kills `1` is `sprite screen 535 69 541 81 anims/hattfont12.gaf:Haettenschweiler%20(120):49:0,-1 535 68`,
+6 wide, and the other row's losses `1`, right-aligned at L + 117 = 643, starts at 643 - 6 = 637.
 
 **Drawing a string** at (x, y) with an optional width limit M and a light row R (0 for none): for each byte in
 turn, a byte below 32 is skipped; a byte without a glyph is skipped; if there is a limit and the glyph is wider than
@@ -661,7 +693,7 @@ GAF when `gaffile` bit 0 is set (section 4.3.1); the **panel archive** `anims/<l
 (`anims/armlab1.gaf`, `anims/armopt.gaf`, `anims/talk.gaf`); the **common archive** `anims/commongui.gaf`.
 
 **The colour table.** When the game sets the palette of a screen (the frontend's start, the battle's loading
-screen), the kit makes `C[0..255]`: for each entry i of `palettes/guipal.pal` (256 entries of red, green, blue and a
+screen), the widgets make `C[0..255]`: for each entry i of `palettes/guipal.pal` (256 entries of red, green, blue and a
 fourth byte), `C[i]` is the index j of the current palette that makes |r_i - R_j| + |g_i - G_j| + |b_i - B_j|
 least, the lowest j on a tie. In the stored battle palette `C[0]` = 0, `C[2]` = 2, `C[9]` = 9 (`ui-dialogs`,
 frame 96; `ui-share-chat`, frame 54).
@@ -1080,7 +1112,7 @@ events of an `input t.f` line it is the first thing of their handling before ste
 1. The **menu clock** advances to the frame's menu time (33 milliseconds a frame, scaled to the tick rate); the
    cursor animation steps by the time since the last update.
 2. **The mouse.** Three cases. A button event is queued and lies inside the top layer's screen rectangle, or holds no
-   button: the kit takes it, and its position, message and held buttons are the kit's **point**. A button event is
+   button: the widgets take it, and its position, message and held buttons are the widgets' **point**. A button event is
    queued and lies outside with a button held: it stays queued for the battle and the point is unchanged (the value
    of the last update). No event is queued: the point is the mouse's current state (position and held buttons), that is the pointer and the
    buttons as this frame's events leave them (`ui-build-menu`: the move to 96 187 of frame 23 is the point of frame 23's
@@ -1113,7 +1145,7 @@ of the hovered gadget (empty without one), and the changed flag is set (Unrecord
 **State kept between frames**: the layer stack; per layer its name, modes, dirty mark, keyboard mode, current gadget,
 its targets, and every gadget's position and size after layout, texts (shortened as section 4.3.7
 says), status, stage, grayed and active marks, quick and hot keys, list first row and selection, slider knob, range
-and size, flash levels; for the kit the focus, hot and hover gadgets, the caret, the point, the held buttons, the
+and size, flash levels; for the widgets the focus, hot and hover gadgets, the caret, the point, the held buttons, the
 drag (its start point and knob), the changed flag, key commands, the menu clock and the repeat count of a held end
 button.
 
@@ -1937,7 +1969,8 @@ and the loser's loss flash to 30; while the option is off it changes nothing.
 3. With L = W − s (W the screen's width, 640 in every stored scenario: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
    with `active` not 0 and `type` 1, 2 or 3 (the players the match started with: a defeated or watching player counts,
    an open slot does not; a player who leaves a multiplayer game stops being active and n drops, Unrecorded).
-   `view-speed` and `view-overlays`: rows 0 and 1, n = 2. `Kills` at (L + 2, 32) and `Losses` with its right edge at L + 123, y 32. Then from
+   `view-speed` and `view-overlays`: rows 0 and 1, n = 2. The headings are the translation lookups (section 4.2) of
+   the keys `Kills` and `Losses`: `Kills` at (L + 2, 32) and `Losses` with its right edge at L + 123, y 32. Then from
    y = 47, for each place i from 0 below n, the counted player whose rank is i: a **counted player** is active, of
    type 1, 2 or 3, not defeated (`unitCount` 0 with `unitsCreated` not 0) and not `watching`. For that player:
    when it is the controller, two `fade` items of (L + 4, y − 1, L + 121, y + 38) at levels 31 then 20; its logo
@@ -2774,7 +2807,7 @@ open from frame 14, `SMALLBUTTON` at tick 11 in the sound log.
 ARMGEN.GUI 0 0 128 352 -24`, `blit SHARE.GUI 0 0 233 396 screen -324 -51`; the panel is centred by its file: x 324, y
 51, 233 by 396).
 
-- The sliders `METAL` and `ENERGY`: knob size := the slider's height, range := its width - knob size (after the kit's
+- The sliders `METAL` and `ENERGY`: knob size := the slider's height, range := its width - knob size (after the widgets'
   layout: 102 - 16 = 86 in the stored layer), **top** := the controller's `metal` (or `energy`) truncated to an
   integer, knob := 0; each change sets `METAL#` (`ENERGY#`) to its value as a decimal number, which sets the changed
   flag.
@@ -2838,7 +2871,7 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 Each rule below is stated because an output depends on it: computed another way, some drawn item, record, sound or
 command would differ for some input. The module may compute each one in any way that gives the same results.
 
-- Every division of the kit is on integers and rounds toward zero, except those named floor (whose operands are not
+- Every division of the widgets is on integers and rounds toward zero, except those named floor (whose operands are not
   negative in the stored data). The panel centring, the button text position, the nine-part tiling and the bar
   positions are integer arithmetic on 32-bit signed values; gadget positions and sizes are 16-bit signed.
 - The slider and list ratios (knob size, first row from knob, knob from first row, progress bar width) are computed
@@ -2892,8 +2925,12 @@ command would differ for some input. The module may compute each one in any way 
 - Every division in this part is of 32-bit whole numbers and truncates toward zero, also for negative values. Every
   product is taken before its division, in the order the formulas write it.
 
-- The pick size and the distance test use 64-bit products; the distance test keeps the high 32 bits of each square
-  and adds them in 32 bits.
+- The pick size's products are 64-bit, so none of them wraps. The distance test (section 4.7, "Reach to a unit")
+  decides floor(dx'²) + floor(dz'²) ≤ R², where R² is R × R as a 32-bit product (it wraps for a `range` above 46340;
+  Unrecorded) and dx' and dz' are the differences in whole units with their fractions
+  (the 16.16 values divided by 65536): each square loses its fraction before the two are added, so a target whose
+  exact squared distance is above R² by less than 2 can pass. Each floored square is at most 2^30, and their 32-bit
+  sum wraps (and passes) only when both differences are −32768 whole units (Unrecorded).
 - The launch test runs in double precision; A is a 32-bit float compared with doubles; V is truncated from the double
   product.
 - The event's time is the tick of its input line (section 4.7, "Which mouse event"): the click's 25 and the box's 32
@@ -3050,7 +3087,10 @@ whose FBI `BMcode` is 1 (`ARMLAB` and `ARMSOLAR` have 0), so none of the rows be
 
 ### 7.6 A build site (section 4.4.7)
 
-`ui-build-place`, the button-down of frame 35's record (tick 32). The scroll is 304, 32 (UI log); the cursor at screen 464, 300
+`ui-build-place`, the button-down of frame 35's record (tick 32). A frame of tick t stamps the `Send` events of its step 6
+t + 1 (section 4.1, "The order of one frame", step 6), so the three button-downs that place a site, at ticks 32, 35 and
+61 in the UI log, give the commands stamped 33, 36 and 62 (`reference/commands/ui-build-place.txt`). The scroll is 304,
+32 (UI log); the cursor at screen 464, 300
 over ground of height 1 has the world position X = 640, Z = 300 (whole units). `ARMSOLAR`: `fx` = `fz` = 5.
 
 ```text
