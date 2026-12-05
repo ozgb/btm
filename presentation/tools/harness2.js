@@ -260,6 +260,7 @@ const display = {
   },
   Text: (f, fore, back, key, x, y, s) => {
     const font = cstr(f), str = cstr(s);
+    if (process.env.TEXTLOG) console.error('text', JSON.stringify(str), x, y, 'clip', cur.clip.join(','), 'target', cur.raw);
     const m = textWidth(font, str);
     let area = null;
     if (m) {

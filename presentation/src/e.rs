@@ -331,7 +331,7 @@ pub unsafe fn set_shake(on: bool) {
 // The first view: the start camera (4.E.3).
 
 /// The start position `n` of a schema of the mission file, in pixels.
-unsafe fn start_pos(n: i32) -> Option<(i32, i32)> {
+pub(crate) unsafe fn start_pos(n: i32) -> Option<(i32, i32)> {
     let t = crate::defs::ota()?;
     let schema = crate::defs::d().schema;
     if schema == 0 {
@@ -490,6 +490,7 @@ unsafe fn commander_focus(arg0: i32) {
         focus(ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z));
         if arg0 != 0 {
             marks_clear();
+            crate::select_only(r16(u + U_ID));
         }
     }
 }

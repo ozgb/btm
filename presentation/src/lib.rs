@@ -22,6 +22,8 @@ mod frame;
 mod fs;
 mod math;
 mod pic;
+#[cfg(feature = "probe")]
+mod probe;
 mod mem;
 mod radar;
 mod tdf;
@@ -1268,6 +1270,12 @@ pub(crate) unsafe fn take_panel_load() -> u8 {
     t
 }
 
+/// The commander focus's selection (4.E.7): the interface clears the selection and selects that unit alone.
+pub(crate) unsafe fn select_only(id: u32) {
+    SEL_N = 0;
+    sel_add(id);
+}
+
 unsafe fn sel_add(id: u32) {
     SEL_TOUCHED = true;
     if SEL_N < MAX_SEL && !sel_has(id) {
@@ -2042,6 +2050,8 @@ pub(crate) unsafe fn battle_first_view() {
     b::match_start();
     e::first_view();
     a::first_view();
+    #[cfg(feature = "probe")]
+    probe::checks();
 }
 
 /// The speech step and the frame's input events (the sound part's order, after the events from before the ticks).
@@ -2199,6 +2209,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         match_load();
     }
     frame::run();
+    #[cfg(feature = "probe")]
+    probe::emit(frame as i32);
     if view != 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
