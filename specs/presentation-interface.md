@@ -14,7 +14,9 @@ A reference to "section 4.3" (or any other number) means that section of this sp
 camera'" means that section of `specs/presentation-battle.md` (ozgb/btm#96, at c60ca4d until it merges), named by its
 number and title there so that the title still finds it when the battle spec is renumbered. "(Unrecorded)" marks a rule that no stored scenario reaches: no gate
 judges it, and it is stated so that the module behaves as the reference does all the same. None of these is a guess: each is
-the reference's behaviour, in cases that the stored scenarios do not reach. "(Gap)" marks a rule that needs a
+the reference's behaviour, in cases that the stored scenarios do not reach, but for the frame clock of the score panel's
+flashes and of a held list arrow, the menu clock of a held slider end button, a text input's Insert and Ctrl+V keys, the Ctrl+F9
+and `~` keys, and the gamma and volume options in a match (section 7, "Not covered by any recording"). "(Gap)" marks a rule that needs a
 fact the kit does not give (section 2, "Kit gaps").
 
 ## 1. Role
@@ -938,7 +940,9 @@ the same with right clicks at frames 54 to 56 and 65 to 67.
 A slider end button (both ends carry `attribs` 0x2000), while pressed and held, moves its slider's knob by one (more
 or less, kept within 0 to range - 1), redraws the slider bar and its linked gadgets, and runs the slider's change
 rule (so the texts the owning section ties to the slider follow); the first step comes on the press, then 15 menu
-clock steps pass, then one step on each update on which the clock has moved (Unrecorded).
+clock steps pass, then one step on each update on which the clock has moved (Unrecorded). The reference counts these
+steps on its wall clock, in the same units, so their frames differ from run to run; the module reads no clock and
+takes the menu clock (ozgb/byte-tactics-moddable#1606).
 
 #### 4.3.8 Sliders
 
@@ -1010,8 +1014,10 @@ equal to its **flash level** (its `colorf`; the selection box sets it to 30 or 0
 top + 3) to the same x at top + 3 + LH, in C[9] (`ui-share-chat`, frames 54, 57, 58). In the frame that handles a
 button-down inside, the input becomes current and focused, the caret at the end of its text, and the key queue is
 emptied. While it has the focus, each key of that frame: Home caret to 0; End caret to the end; Backspace deletes
-before the caret; Left and Right move the caret; Delete deletes at the caret; Insert pastes the host's clipboard text
-(at most maxchars - 1 characters, then cut from the end while wider than w); a character from 32 to 127 is inserted
+before the caret; Left and Right move the caret; Delete deletes at the caret; Insert (238) and Ctrl+V (191) leave the
+text as it is (3.1c replaces the text with the host's clipboard text, at most maxchars - 1 characters, then cuts it
+from the end while wider than w, and leaves the caret where it was; with no clipboard text it changes nothing; no call
+of this interface reads a clipboard, so the module takes it as empty; Unrecorded); a character from 32 to 127 is inserted
 at the caret when the text is shorter than maxchars, the character is allowed (`attribs` 2), and the text with it is
 at most w - 4 wide. When the last key the input takes in that update is Enter, it clears the focus and selects the
 input; when it is Escape, it clears the focus, empties the text and selects it; in that update the layer is not made
@@ -1837,8 +1843,9 @@ The texts are in the panel font. `ui-build-menu`, frame 4: `fill screen 471 12 4
 set: each update clears the hover and sets it again from the point (section 4.3.13, step 7), and closing a layer clears
 it (section 4.3.4). So a layer opened in one frame changes it at the next update, and a layer closed makes it none at
 once, until the next update sets it from the point (`ui-dialogs`: the release of `21.4`, frame 33, opens `PREFS.GUI`
-and the tiles are drawn in frame 34; the release of `21.20`, frame 49, closes the top layer and the tiles are drawn in
-frames 49 and 50); its name is the first 16 characters of the gadget's name. The **hover unit**: the unit under the cursor, or
+and the tiles are drawn in frame 34; the release of `21.20`, frame 49, closes the page and then the panel (section
+4.8.3), and the tiles are drawn in frame 49 and, the next update setting the hover against `ARMOPT.GUI`, in frame 50);
+its name is the first 16 characters of the gadget's name. The **hover unit**: the unit under the cursor, or
 none (section 4.7). The **hover feature**: the definition of the feature under the cursor's ground point P, or none
 (section 4.7, "The cursor's ground point": made with P in every frame, wherever the pointer is and in every order
 mode). The snapshot below holds its definition, so two features of one definition are no change.
@@ -1979,7 +1986,8 @@ and the loser's loss flash to 30; while the option is off it changes nothing.
    holds one; the module reads no clock (`docs/presentation-interface.md`) and takes the frame clock instead, 33 × (f −
    1) × 30 ÷ 1000 for frame f, rounding down (Unrecorded: ozgb/byte-tactics-moddable#1606 is to give the reference's
    flash the frame clock in test mode). No stored scenario has the score option on, so no stored
-   flash is taken.
+   flash is taken, and until ozgb/byte-tactics-moddable#1606 lands a module's flashes are judged by nothing: they may differ from any one run of
+   the reference.
 2. The panel is **wanted** while the score option is on, or while the Space key is held (section 4.1, "Held keys": the
    frame's own events count) and the focus (section 4.3) is not a text input. The slide steps once in every frame, with
    no clock. While it is not wanted: at s 0 nothing is drawn; else, at s 125 the interface sound `Panel` (logged `PANEL`) is asked,
@@ -2807,7 +2815,8 @@ paragraph "The visual page") and 4.D.6 "Cancel, Undo and Restore"; in a match:
   shadows are drawn again.
 - `RESTORE`: plays `OPTIONS`; the values of the frontend spec's 4.D.6, with no drop; the page closes and opens again
   (Unrecorded).
-- `GAMMA`: the frontend spec's rule; no call to the host (Unrecorded).
+- `GAMMA`: the frontend spec's rule; no call to the host, where 3.1c sets the host's palette and mixer volumes
+  (Unrecorded). `UNDO`, `RESTORE` and Cancel make no such call either.
 - a button of the panel part: as on the speed page (`view-shadow-again`, frame 48: `PREV` closes the page, then the
   panel).
 
@@ -3274,20 +3283,31 @@ width) / 2 + 128); the target `SPEEDSRT.GUI` is blitted as `blit screen 0 126 27
 
 ### Not covered by any recording
 
+Each rule listed here is the reference's behaviour, as exact as the recorded ones, but no stored scenario shows it, so
+the gate does not judge it, with these exceptions. The score panel's flash decay (section 4.5, "The score panel", step
+1) and the list scrolled by a held arrow (section 4.3.9) run on the frame clock, and a held slider end button's repeat
+(section 4.3.7) on the menu clock, where the reference runs all three on its wall clock, so no run of the reference
+fixes their frames (ozgb/byte-tactics-moddable#1606). These make no call where 3.1c makes a platform call: Ctrl+F9
+and `~` (section 4.8.2), where it writes a picture file or switches window mode; Insert and Ctrl+V in a text input
+(section 4.3.9), where it reads the host's clipboard; and, in a match, every rule that sets the gamma or a volume (the `GAMMA`,
+`FXVOL` and `MUSICVOL` sliders, the sound page's opening (which runs `FXVOL`'s change rule), the `UNDO` and `RESTORE` buttons of the visual, sound and music pages, and Cancel:
+section 4.8.3 and the frontend spec's 4.D.5 and 4.D.6), where it sets the host's palette and mixer volumes. No log holds
+the palette's gamma or a mixer volume, so the recorded `UNDO` of `view-shadow-again` does not judge them either.
+
 Section 4.1: a frame with more than one input event (no stored frame has one), so the held states taking every event of
 a frame before step 1, and the pending keys holding more than one code or reaching 29, are unjudged.
 
-Section 4.3: keyboard commands other than Enter in a text input, quick and hot keys, list clicks other than row 0, slider dragging and end-button repeat, labels, hot spots, progress bars, lines, FNT text, help text, button flash, the no-background fallbacks, vertical sliders and picture rows.
+Section 4.3: keyboard commands other than Enter in a text input, quick and hot keys, list clicks other than row 0, Insert and Ctrl+V in a text input (no call, where 3.1c reads the host's clipboard: the module's choice, not the reference's behaviour), a list scrolled by a held arrow (on the frame clock, not the reference's), end-button repeat (on the menu clock, not the reference's) and slider dragging, labels, hot spots, progress bars, lines, FNT text, help text, button flash, the no-background fallbacks, vertical sliders and picture rows.
 
 Section 4.4: the order buttons and toggles, the page requests and keys, the `DL` file, download entries, page 0, a click on an invalid site (`notoktobuild`), the right-button cancel, and the refresh refused while a dialog is open.
 
-Section 4.5: the score panel's kill and loss flashes, its rank compaction (`PLAYERS_COMPACT_RANKS`), the score option, and Space held while a text input has the focus.
+Section 4.5: the score panel's kill and loss flashes (on the frame clock, not the reference's), its rank compaction (`PLAYERS_COMPACT_RANKS`), the score option, and Space held while a text input has the focus.
 
 Section 4.6: the hover from the minimap; minimap orders with interface type 1 or in the default order mode.
 
 Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; the right button cancelling an order mode, F1 to F4 and F12, the category keys other than `CTRL_C` and `CTRL_V`, squad 0, the air split of a recall, recall with Shift, the debug keys `i`, `P`, `p` and `\`, the game speed changed by another machine, codes 228 and 237, chat targets, an empty-selection order, a right-button order on the minimap.
 
-Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, the load, save, help, briefing and settings dialogs, the sound and music pages, the visual page's `SHADING`, `ANTI`, `GAMMA` and `RESTORE`, Cancel, the speed page's `UNDO` and `RESTORE`, the game speed slider set to 21, the scroll speed slider, the light bar beyond L, the restart dialog, the main-menu intent, the allies and control dialogs, and the share dialog's Cancel.
+Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the sound and music pages (their volume sliders and their `UNDO` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `SHADING`, `ANTI`, `GAMMA` and `RESTORE` (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel (no call, the same), the speed page's `UNDO` and `RESTORE`, the game speed slider set to 21, the scroll speed slider, the light bar beyond L, the restart dialog, the main-menu intent, the allies and control dialogs, and the share dialog's Cancel.
 
 ## 8. Kit version
 
