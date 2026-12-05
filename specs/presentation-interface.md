@@ -142,15 +142,16 @@ the air), which the order cursor's rules test on the unit under the cursor (sect
 such a unit's bits 0x200 and 0x10000000 only. Until the kit gives it, the module takes every unit that is not the
 viewer's as not in the air. "(Gap)" marks the rules it decides.
 
-A second: the display interface gives the module no pixels of a target, and makes no picture from one: `Picture`
-takes the bytes from the module. The options panel's `FLIPSURFACE` (section 4.8.3) is a `pixels` item of a copy of a
-layer's target, whose name carries the hash of those bytes. Until the kit gives a way, the module makes the bytes
-itself, as section 4.8.3 says (Gap).
+A second: the options panel's `FLIPSURFACE` (section 4.8.3) is a picture copied from a rectangle of a layer's
+target, and the display interface of this kit has no call that makes a picture from a target (`Picture` takes its
+bytes from the module). A display call that does, made by the host and logged as the `picture` and `pixels` lines
+are now, is being added to the presentation interface (ozgb/byte-tactics-moddable#1604); the module never makes those
+bytes itself. "(Gap: #1604)" marks the rule until this spec is pinned to the kit that has the call.
 
 ### What else the interface scope needs
 
 The gate's `interface` scope judges, besides this part's items, the `view` and `scroll` records (whose values the
-battle spec's view stream, camera follow and shake decide), the minimap's items (the battle spec's 4.E, "Chapter E: the camera and the minimap") and the
+battle spec's view stream, camera follow and shake decide), the minimap's items (the battle spec's 4.E "Chapter E: the camera and the minimap") and the
 layers of every item, which count the battle items an interface item overlaps or copies
 (`docs/presentation-recordings.md`, "scopes.txt"). A module is `equal` in `interface` only with the battle spec's part
 in place too. In turn the battle spec reads this part's state for some of its items (the selection, the drag box, the
@@ -163,13 +164,16 @@ state block, and no trace row hashes it. What this part keeps between frames, by
 
 | State | Section |
 | --- | --- |
-| The layer stack: the open layers, their gadgets' states, the focused gadget, the targets the layers made and their save-under copies, the redraw marks | 4.3 |
-| The side panel's page of each unit of the viewer, the focus unit, the order mode, the order bits of the selection and the pending refresh | 4.4 |
+| The open layers and their gadgets' states; the focus (whether a key goes to a text input); each layer's target and saved copy (the `blit` items of opening and closing, sections 4.3.4 and 4.3.5); which layers are dirty (blitted to `screen` in the frame, section 4.3.5); and whether the top layer is redrawn in full at the next update (the changed flag, section 4.3.13) | 4.3 |
+| The side panel's page of each unit of the viewer, the focus unit, the order mode, the order bits of the selection, and whether a panel refresh is pending (the side panel's layer changes at the next refresh, section 4.4.2) | 4.4 |
 | The top bar's last drawn record and the frame of each player's last `displayTimer`, the bottom panel's last snapshot, the score panel's slide, flashes and rank copy | 4.5 |
 | The selection, the control groups' last recall, the hover unit and feature, the cursor mode and its picture, the box in progress, the keys queued for the next frame, the chat line, the last `select` value | 4.1, 4.7 |
 | The build site's cell, validity and height of section 4.4.7 | 4.4.7, 4.9 |
 | The game speed the module last asked for or saw | 4.7 |
 | The interface type (0 or 1): `PresentationLoad.interfaceType` at `Load`, then set by each `PRESENTATION_INPUT_INTERFACE_TYPE` input event (a scenario's `+iface` console line) and by the options panel | 4.7, 4.8.3 |
+
+Each value is listed because an output depends on it: the section named states the items, records, sounds or commands
+it decides. The module may keep them in any form that gives the same outputs.
 
 The camera, the minimap's targets, its hot spots and its screen copy, and the message log's ring are the battle spec's
 state (its section 3), kept by the same module.
@@ -203,7 +207,17 @@ Words used in this part and in section 4.7:
   of `input 11`, frame 15 (tick 12) its release.
 - **Held keys**: the module keeps, from `PRESENTATION_INPUT_KEY_DOWN` and `_KEY_UP`, whether Shift (16), Ctrl (17), Alt
   (18), the four arrows (37 to 40) and Space (32) are down, and, from the mouse events, whether each button is down.
-  An event's **Shift**, **Ctrl** and **right button** are those held states as they are after that event.
+  The held states take every event of a frame before step 1 of that frame ("The order of one frame" below), for the
+  events of an `input t` line and of an `input t.f` line alike, though the events themselves are handled where "The
+  order of one frame" places them (step 6, or before step 1 for an `input t.f` line).
+  So every rule of steps 1 to 7 that reads a held state ("Shift held", "Space held", "with Alt held"), the draw of
+  step 5 included, reads it as the frame's last event leaves it. `view-overlays`: Shift goes down at tick 78 (frame 81),
+  and frame 81's own list holds the order overlays (the battle spec's 4.A.6 "The order overlays (markers)", 423 `line` items against 6 in frame 80);
+  Shift goes up at tick 104 (frame 107), and frame 107 has none (its 4 `line` items are a build footprint). `view-speed`: Space goes down at tick 15 (frame 18),
+  and frame 18's own list holds the score panel at L 609 (section 4.5) and the status panel's `LIGHTBAR` at y 437 (the
+  battle spec's 4.A.8 "Hit point bars, group digits and the other stage items"); `view-overlays` frame 474 likewise.
+  An event's **Shift**, **Ctrl** and **right button** (those a mouse event carries) are those held states as the
+  frame's events up to and including that one leave them.
 - **The pointer** is the window position of the last mouse event (320 240 before any).
 - **Pending keys**: the key codes that this frame's key and character events make (section 4.7, "Key codes") and that
   the gadgets of section 4.3 did not take. They wait for the next frame.
@@ -309,11 +323,12 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 | `anims/<intgaf>.gaf` | the panel tiles | 4.5 |
 | `textures/logos.gaf` | the players' logos | 4.5 |
 | `anims/cursors.gaf` | the cursor pictures | 4.7 |
-| `maps/<map>.tnt` | the cell heights (byte 0 of each cell's 4-byte attribute record, the records row by row, as the battle spec's 4.A.2.1 reads them) of the build site test and of the visible list's bottom | 4.4.7, 4.7 |
+| `maps/<map>.tnt` | the cell heights (byte 0 of each cell's 4-byte attribute record, the records row by row, as the battle spec's 4.A.2.1 "The visible list and the unit rows" reads them) of the build site test and of the visible list's bottom | 4.4.7, 4.7 |
 | `gamedata/moveinfo.tdf` | the movement class values of the build site test | 4.4.7 |
 | `palettes/PALETTE.PAL`, `palettes/guipal.pal` | the palette and the colour table | 4.3.2 |
 | `units/<unit>.fbi`, `download/*.tdf`, `weapons/*.tdf`, `features/**/*.tdf` | the loaded definitions the view names by index (`docs/view.md`, "Loaded data"), the FBI's `Category` included (section 4.7, "Select a category") | 4.4, 4.5, 4.7 |
-| `objects3d/<objectname>.3do` | a unit type's model (the FBI's `objectname`, its `UnitName` when the key is absent): the root piece's box for the screen hull, and the model height `H` for the pick size and the visible list, read as the battle spec reads them (its 4.A.5 selection box and 4.C.3 "The model height `H`") | 4.7 |
+| `objects3d/<objectname>.3do` | a unit type's model (the FBI's `objectname`, its `UnitName` when the key is absent): the root piece's box for the screen hull, and the model height `H` for the pick size and the visible list, read as the battle spec reads them (its 4.A.5 "Selection boxes, the drag box and the placement box" and 4.C.3 "The fields of a model item", its paragraph
+"The model height `H`") | 4.7 |
 
 The byte layouts of these formats are not this spec's: a module reads them as the game data holds them. A picture is named in an item by its GAF file, entry and frame
 (`docs/display-log.md`, "Names"), and its rectangle is the frame's size placed by the frame's own offsets, so the
@@ -1237,9 +1252,10 @@ The steps:
    whose definition has `geothermal`; when H ≥ L and H − L > `maxslope`; when K > G; when L < sea − `maxwaterdepth`;
    when the greater of H and K is above sea − `minwaterdepth` (32-bit signed).
 
-**The height** `h` is 0 when step 1 fails, else G of step 4, valid or not. The game takes S from the controller's
-explored map and the hidden test from the viewer's; the view gives the viewer's sight only, and the two differ only
-after the console command `view`, which no stored scenario with a placement uses (Gap with line of sight on). Checked:
+**The height** `h` is 0 when step 1 fails, else G of step 4, valid or not. The module takes both S and the hidden test
+of step 2 from the view's `sight`, which is the viewer's. In 3.1c, S follows the controller's sight (in sight or only
+mapped) and the hidden test the viewer's, so with line of sight on the two can differ when the viewer is not the
+controller, after the console command `view`, which no stored scenario with a placement uses (Gap). Checked:
 `view-overlays`, frames 66 to 107, `ARMSOLAR`: cell 36 16 not valid (a Solar Collector's yard byte 0x2f over unit 4 at
 36 18), then 38 16, 38 18 and 34 21 valid (the metal rock at 33 19 is not blocking), `h` 1 in all; the 42 frames'
 placement boxes reproduce.
@@ -1259,8 +1275,10 @@ validity and `h` are the last ones made (QS7):
   released (below).
 - **not valid**: interface sound `notoktobuild`; nothing else.
 
-In each frame, when return on Shift up is set and Shift is not held, it is cleared, the order mode becomes 1 and the order
-buttons are released. A right button-down while the order mode is not 1 makes it 1 and releases the order buttons, with
+In step 6 of each frame (section 4.1), after the site values and the page request and before the click, when return on Shift up is set and
+Shift is not held, it is cleared, the order mode becomes 1 and the order buttons are released: the frame whose events
+release Shift still draws the placement box (`view-overlays`, frame 107, tick 104). A right button-down while the order
+mode is not 1 makes it 1 and releases the order buttons, with
 no sound. **Releasing the order buttons** sets status 0, and draws, every pressed button of the group of the gadget found
 by `STOP` (section 4.3.7).
 
@@ -1545,7 +1563,10 @@ the frame's tick (`GAMETIME: <tick>`), the camera's scroll and other values; thi
 
 #### The score panel
 
-In game types 2 and 3, in every frame with a view, with the whole screen as the clip.
+In game types 2 and 3, in every frame with a view: in the battle spec's stage 19, after the placement box or drag box
+and before the status panel, with the whole screen as the clip; the clip goes back to the battle view after it,
+whether or not the panel draws (the battle spec's 4.A.2 "The order of the items of a battle frame"). The status panel that also slides on Space (`LIGHTBAR`,
+`Game Time`, `Total Units`, `Game Speed`) is the battle spec's (its 4.A.8 "Hit point bars, group digits and the other stage items", stage 20).
 
 **State**: the **slide** s, from 0 to 125, 0 at a match load; a **kill flash** and a **loss flash** for each player,
 0 at a match load; and the **flash mark**, 0 when the module starts. A `SIM_EVENT_SCORE_FLASH`
@@ -1554,9 +1575,11 @@ In game types 2 and 3, in every frame with a view, with the whole screen as the 
 1. The **flash clock** is the frame clock in thirtieths of a second: 33 × (f − 1) × 30 ÷ 1000 for frame f, rounding
    down. When the flash mark is below the flash clock, the flash mark becomes the flash clock plus 1, and every flash
    above 0 drops by 2. This runs whatever the frame's steps, so the flashes also fade while the game is paused (QP9).
-   No stored scenario shows the panel, so no stored item depends on a flash. (Unrecorded)
-2. The panel is **wanted** while the score option is on, or while the Space key is held and the focused gadget is
-   not a text field. While it is not wanted: at s 0 nothing is drawn; else, at s 125 the interface sound `Panel` (logged `PANEL`) is asked,
+   The one stored flash (`view-overlays`, tick 128: player 0's kill and player 1's loss) has dropped to 0 long before
+   that run shows the panel (frame 474), so no stored item depends on a flash. (Unrecorded)
+2. The panel is **wanted** while the score option is on, or while the Space key is held (section 4.1, "Held keys": the
+   frame's own events count) and the focus (section 4.3) is not a text input. The slide steps once in every frame, with
+   no clock. While it is not wanted: at s 0 nothing is drawn; else, at s 125 the interface sound `Panel` (logged `PANEL`) is asked,
    s drops by s ÷ 4 (rounding down, at least 1), and when it reaches 0 or less it becomes 0 and `Options` is asked.
    While it is wanted and s is below 125: at s 0 `Panel` is asked, s grows by (125 − s) ÷ 4 (rounding down, at least
    1), and at 125 or more it becomes 125 and `Options` is asked.
@@ -1575,7 +1598,25 @@ In game types 2 and 3, in every frame with a view, with the whole screen as the 
    with the width limit 119 (the panel's 125 minus 6), so a longer name is cut; the light row is the kill flash for
    the kills, the loss flash for the losses and 0 for the others. Widths for the right edges are that font's.
 
-No stored scenario shows the panel: only the flash decay and the slide at 0 are recorded. (Unrecorded)
+Stored: `view-speed` (game type 2, Space held from tick 15, frame 18, to tick 70, frame 73) and `view-overlays` (Space
+held from tick 466, frame 474, to the list's last frame 485). In `view-speed` the `fade` at level −24 has L = 609, 586,
+569, 556, 546, 539, 533, 529, 526, 524, 522, 521, 520, 519, 518, 517, 516 in frames 18 to 34 (s = 640 − L)
+and 515 (s 125) from frame 35 (tick 32) on. Each frame has the
+headings, then two rows: the controller's with its two `fade` items, then the other player's. The slide down after
+tick 70 comes after the stored list's last frame (72), so only the digests of `scopes.txt` judge it.
+
+The sounds. The panel's `Panel` and `Options` above are the sound spec's rows for the score panel. The battle spec's
+status panel (its 4.A.8 "Hit point bars, group digits and the other stage items") asks its own on the same held Space, after this panel's, in the same draw. Each is stamped
+with the frame's tick, in that frame's own sound column. `view-speed`'s log:
+- `PANEL` twice at tick 15: this panel at s 0, then the status panel;
+- `OPTIONS` at 24: the status panel fully up;
+- `OPTIONS` at 32: this panel at 125;
+- `PANEL` twice at 70: this panel at s 125, then the status panel;
+- `OPTIONS` at 79: the status panel fully down. This panel is then at s 9, and the run ends before it reaches 0.
+
+In `view-overlays`, Space goes up at tick 478 before this panel reaches 125, so the `PANEL` of that tick is the status
+panel's alone. The flashes, rank compaction, the score option, and Space held while a text input has the focus are not
+stored (Unrecorded).
 
 #### Items over the battle view
 
@@ -1639,7 +1680,7 @@ Words used in this part (with those of section 4.1). The game types are those of
   (`PlayerView.players[controller].firstUnit`) and M slots (its `unitSlots`). The stored scenarios have F = 1 for
   player 0.
 - **The selection** is a set of units the module keeps. **The visit mark** is the battle spec's mark per unit number
-  that the key `n` reads (its 4.E.6, "The focus and follow keys"); this part sets and clears it as below.
+  that the key `n` reads (its 4.E.6 "Input: what moves the camera", its paragraph "The focus and follow keys"); this part sets and clears it as below.
 - **The order mode** is a number the module keeps: 1 (default) or the mode of an order button or order character of
   section 4.4 (2 move, 3 attack, 4 special attack, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 11 teleport, 12
   reclaim, 13 capture, 14 build site). **Stay in mode** is a mark the module keeps. **Back to default** means: the
@@ -2123,13 +2164,11 @@ unless the top layer is the main layout, the top layer closes (Unrecorded).
 **Opening** (the `PREFS` button), in this order:
 
 1. A target `FLIPSURFACE` the size of the options menu's panel (128 by 352) is made and given that layer's pixels as
-   they stand at this moment: a `Picture` named `FLIPSURFACE`, 128 by 352, offsets 0 0, transparent index 0, whose bytes
-   are the options menu layer's target (its first contents, section 4.3.5, and every item drawn on it since), then
-   `Pixels` of it at 0 0 on `FLIPSURFACE`: `pixels FLIPSURFACE 0 0 128 352 @FLIPSURFACE:128x352:<hash>` (`ui-dialogs`,
-   frame 33, hash `c634ef960d7b13d5`). (Gap: section 2, "Kit gaps". The module keeps its own copy of the pixels of each
-   layer target and of the screen's column x 0 to 127, y 128 to 479, from which a side layer's first contents come,
-   by drawing each item it makes on them with the host's rules, `specs/host-display.md`: `sprite`, `sprite_lit`,
-   `clear`, `fade`, `gray`, `outline_lit`, `line`, `fill`, `blit`, `pixels`, and the light bar's `quad`.)
+   they stand at this moment: a picture named `FLIPSURFACE` (the `picture` line), 128 by 352, offsets 0 0, transparent
+   index 0, made by the host from the whole of the options menu layer's target (its first contents, section 4.3.5,
+   and every item drawn on it since; Gap: #1604, section 2, "Kit gaps"), then `Pixels` of it at 0 0 on `FLIPSURFACE`:
+   `pixels FLIPSURFACE 0 0 128 352 @FLIPSURFACE:128x352:<hash>` (`ui-dialogs`, frame 33, hash `c634ef960d7b13d5`). The stored list of `ui-dialogs` gives all 45,056 bytes in the `picture` line before frame
+   33's `pixels` item (`docs/display-log.md`, "The display list").
 2. A target `BKUPSURFACE` of 300 by 480 takes the screen: `blit BKUPSURFACE 0 0 300 480 screen 0 0`.
 3. The **light bar** starts: position X = 0, limit L = the options menu's panel width - 1 (127), base Y = that panel's
    y (128), lift A = 0.
@@ -2332,14 +2371,15 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 
 - The site cell: `X - fx * 524288 + 524288` is 32-bit signed, shifted right by 20 rounding down (arithmetic), and cut to
   a signed 16-bit cell number; `pos` is computed in 32 bits.
-- `h` is an unsigned byte (0 to 255); the sea level minus `draft` is cut to a byte.
+- `h` is taken modulo 256 (0 to 255), and so is the sea level minus `draft`.
 - The count texts are decimal with no padding; a negative queued count would print its minus sign after the `+`
   (Unrecorded).
-- The page state's page is 3 bits: values 0 to 7; a page count above 8 wraps the page number (Unrecorded).
+- A page number is taken modulo 8 (0 to 7) wherever a rule sets it: with a page count above 8, a step from page 7 gives
+  page 0 (Unrecorded).
 - Order of the side panel's work within a frame: the page request (section 4.4.6), then the mouse and the keys, then the
   refresh (section 4.4.2), then the drawing, then the focus unit check (section 4.4.2, "The focus unit dies").
-- A download entry's `MENU` and `BUTTON` are kept as unsigned bytes: a value above 255 wraps (modulo 256) before it
-  is compared or used (Unrecorded).
+- A download entry's `MENU` and `BUTTON` are taken modulo 256 (0 to 255) before they are compared or used: `MENU` 257
+  acts as 1 (Unrecorded).
 
 - The approach of the top bar works on whole numbers: both values truncated toward zero, the difference divided by
   8 toward zero, a step of at least 1 in the difference's direction, the result converted to single precision.
@@ -2363,7 +2403,8 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 - The slider value: trunc((single) knob ÷ (single)(range - 1) × top), each operation rounded to single precision,
   truncated toward zero; `PLAYERS_TRANSFER`'s `amount` is that integer as a single.
 - The knob from a value: f = v × (range - 1) × r in single precision, where r is the single nearest 1/top (for the speed
-  page, r is 1/21, 1/65, 1/30, 1/20 rounded to single); knob = trunc(f), plus 1 when f is not whole; stored in 16 bits.
+  page, r is 1/21, 1/65, 1/30, 1/20 rounded to single); knob = trunc(f), plus 1 when f is not whole, wrapped to a signed
+  16-bit number (no slider's range comes near it).
 - The light bar's numbers are integers: steps of 21 and 6, the end 277, the extra 1 beyond L.
 - The paused title's position: ((screen width + 128) / 2, screen height / 2), integer division.
 - The tab menu, exit menu and question positions follow section 4.3.3 ("Position").
@@ -2419,7 +2460,8 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
   redraw the panel.
 - **QP9** the score panel's flashes decay on the frame clock in thirtieths of a second (section 4.5, "The score
   panel"), not on the game tick: they fade while the game is paused, at a rate that does not follow the game speed.
-  No stored scenario shows the score panel.
+  The stored panel (`view-speed`, `view-overlays`) shows no flash; its slide steps once a frame and does not use this
+  clock (section 4.5).
 - **Qi2** the sight cell of the reclaimable-feature test is the row of the screen point (z − y / 2), not of z.
 - **Qi3** the hover unit is not updated while the mouse is on neither view; keys and orders then use the last one.
 - **Qi4** an order is sent with an empty selection, its `units` all 0.
@@ -2580,6 +2622,8 @@ width) / 2 + 128); the target `SPEEDSRT.GUI` is blitted as `blit screen 0 126 27
 Section 4.3: keyboard commands other than Enter in a text input, quick and hot keys, list clicks other than row 0, slider dragging and end-button repeat, labels, hot spots, progress bars, lines, FNT text, help text, button flash, the no-background fallbacks, vertical sliders and picture rows.
 
 Section 4.4: the order buttons and toggles, the page requests and keys, the `DL` file, download entries, page 0, a click on an invalid site (`notoktobuild`), the right-button cancel, and the refresh refused while a dialog is open.
+
+Section 4.5: the score panel's kill and loss flashes, its rank compaction (`PLAYERS_COMPACT_RANKS`), the score option, and Space held while a text input has the focus.
 
 Section 4.6: the hover from the minimap; minimap orders with interface type 1 or in the default order mode.
 
