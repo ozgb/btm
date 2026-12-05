@@ -258,3 +258,4 @@ left side turns back runs without trouble (no stored frame distinguishes the rul
 - 2 not changed: the numbering origin for an area taller than 65536 rows or with a wrapped height is the case the spec marks Unreached; the cap stays as a bound on work.
 - 4 fixed: a map shorter than 37 bytes keeps its header and has sea 0. 5 fixed (dead `sea_level` removed). 6 fixed (uses the target size).
 - Local: 20 of 20 `raster-made` equal; the `raster` fake-content check output is identical to before.
+- Verdict req1: `raster` equal (30), `raster-made` equal (20, every vector); other groups not judged.
