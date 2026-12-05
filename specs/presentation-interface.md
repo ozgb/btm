@@ -223,7 +223,11 @@ debug keys as allowed, as the battle spec does (its A-U5). Every stored scenario
 `~`, `\` or Ctrl+F10.
 
 **The stored scenarios these gaps hold back.** A module that follows this spec cannot be `equal` in the `interface`
-scope (and the display digest) of these until the issue named lands; the first differing frame is in brackets:
+scope (and the display digest) of these until the issue named lands; the first differing frame is in brackets. Until
+then the gate confirms this part only on the stored scenarios not listed here and, in a listed one, on the frames
+before that first difference (for the 50 of #1614, no frame with a view). The rest is judged by hand, frame by frame,
+the frames this section names as differing excepted: by the stored list where there is one, else by the counts and
+digests of the scenario's `scopes.txt` (as section 4.4.7 does for `ui-build-place`):
 
 - #1614 (the seventh), the 50 scenarios with a `console` line, from the first frame with a view (frame 4, or the next
   on a map whose feature definition 0 has `nodisplayinfo=1`; frame 276 of `frontend-endgame`). With a stored list:
@@ -1632,12 +1636,14 @@ around them: the bottom panel (section 4.5) drawn twice for the hover unit, the 
 stale. In frame 35 because the hovered button became none (the move to 464 300 of frame 34's record, tick 31), in frame
 36 because its first order's name went from `Standby` (kind 41) to `Nanolathing` (kind 25) with the order of frame 35's
 button-down, stamped 33; nine items each (the tile, the title, one bar `fill`, the logo, four resource texts, the order
-name). The queued second site (frame 38's record, tick 35) leaves the first order, so nothing more is drawn. In frame 42
-the hover ends: the `radlogohigh` goes and the bottom panel is drawn as its bare tile, so frames 43 to 51 have 20 (the
-top bar's 14 and the minimap's six). From frame 52 the shown stores have reached the full 1000 and 1000
+name). The queued second site (frame 38's record, tick 35) leaves the first order, so nothing more is drawn. The Shift
+up ends order mode 14 in step 6 of frame 40, after that step has kept the hover unit (section 4.7, "The hover unit"), so
+the hover ends in step 6 of frame 41, the pointer (400 340) being on no unit: frame 42 (21) has no `radlogohigh` and
+draws the bottom panel as its bare tile (the top bar's 14, the minimap's six and the tile), and frames 43 to 51 have 20
+(the top bar's 14 and the minimap's six; the snapshot does not change). From frame 52 the shown stores have reached the full 1000 and 1000
 and the top bar is not drawn (section 4.5, step 6): from frame 52 to frame 140 the count is the minimap's six (the
-`blit` from `RADAR MAPPED`, the commander's `radlogo` and its two rings, the screen copy and the view outline) but in
-these frames. In frame 54 (9) the move to 96 187 of tick 50 (frame 53's record) hovers `ARMWIN` and the bottom panel
+`blit` from `RADAR MAPPED`, the commander's `radlogo` and its two rings, the screen copy and the view outline), but in
+frames 54 to 56, 63, 64, 93 and 123, which follow. In frame 54 (9) the move to 96 187 of tick 50 (frame 53's record) hovers `ARMWIN` and the bottom panel
 shows the button (its tile, `Wind Generator  M:52 E:509` and `Produces Energy`). In frames 55 and 56 (8 each) `ARMWIN` is
 drawn and the layer blitted, for the button-down of frame 54's record (tick 51) and the release of frame 55's record
 (tick 52), and frame 57 has no redraw, as frame 27. In frames 63, 93
@@ -1827,8 +1833,12 @@ The texts are in the panel font. `ui-build-menu`, frame 4: `fill screen 471 12 4
 
 #### The bottom panel
 
-**Inputs.** The **hovered button**: the gadget under the mouse in the side panel's top layer, or none (section
-4.3); its name is the first 16 characters of the gadget's name. The **hover unit**: the unit under the cursor, or
+**Inputs.** The **hovered button**: the gadget under the mouse in the side panel's top layer, or none, as it was last
+set: each update clears the hover and sets it again from the point (section 4.3.13, step 7), and closing a layer clears
+it (section 4.3.4). So a layer opened in one frame changes it at the next update, and a layer closed makes it none at
+once, until the next update sets it from the point (`ui-dialogs`: the release of `21.4`, frame 33, opens `PREFS.GUI`
+and the tiles are drawn in frame 34; the release of `21.20`, frame 49, closes the top layer and the tiles are drawn in
+frames 49 and 50); its name is the first 16 characters of the gadget's name. The **hover unit**: the unit under the cursor, or
 none (section 4.7). The **hover feature**: the definition of the feature under the cursor's ground point P, or none
 (section 4.7, "The cursor's ground point": made with P in every frame, wherever the pointer is and in every order
 mode). The snapshot below holds its definition, so two features of one definition are no change.
@@ -3115,7 +3125,9 @@ command would differ for some input. The module may compute each one in any way 
 
 - **QD1** Closing the speed page with `PREV` or `CANCEL` leaves the options menu open with the options flag off
   (Unrecorded). F2 then does not close it. Step 4 of section 4.1 and the menu's update (section 4.3.13, step 3) both
-  take pending codes again, one each a frame, step 4 first. An F2 the update takes is removed, since no gadget of the
+  take pending codes again, one each a frame, in turn; a newly made code meets an update first (section 4.1, "Pending
+  keys", and section 4.3.13: the update is the first thing of step 6 and of an `input t.f` line's handling). An F2 the
+  update takes is removed, since no gadget of the
   menu takes it, and nothing happens. An F2 that step 4 takes (for example one made in the same frame right behind
   another code, which the update removes) is code 227: without Shift it opens a second options menu over the first.
 - **QD2** The share dialog lists only players of type 2 and 3, but its `OK` accepts a player of type 1 too.
