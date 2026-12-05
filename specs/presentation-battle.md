@@ -134,7 +134,8 @@ and `frontend-endgame`, 4.D.1) and not touched between matches except where said
 | the options `selection boxes` on, `damage bars` off, `clock` off, `textLines` 10, `textScroll` 10, `screenchat` 1 | at the run's start | by #1289's option panel |
 | the option "show ranges" (4.A.6.4) | off, at the run's start | toggled by each console command `ShowRanges` (#1288, #1289; `view-overlays` types `+showranges`) |
 | the status panel's slide `v` (4.A.8) | 0, when the match loads | at stage 20 of every battle frame |
-| the input-driven state read here: selection, the primary selected unit, the unit index, the hovered unit, the order mode, the box corners, the cursor world position, Shift held, paused | #1288 | #1288 |
+| the input-driven state read here: selection, the primary selected unit, the unit index, the hovered unit, the order mode, the definition being placed, the drag box's corners, the cursor world position, Shift held, paused | #1288 | #1288 |
+| the box's start and end points and their height, shared by the drag box and the placement box, and the build site's validity (4.A.5) | the validity 0 when a match loads; the points not specified before their first write | by #1288 while a box is dragged, and by 4.A.5 at the start of the frames it names |
 
 ### 3.B State of chapter 4.B
 
@@ -213,8 +214,8 @@ Created at the match's start (the first frame with a view, or the loading frames
 | shake: `running`, `strength`, `counter`, `sumX`, `sumY` (the same state as 4.D.7's, kept once) | all 0 | 4.E.5; draws from the view stream |
 | `saved[0..3]` | all `(0, 0)` | `Save` |
 | drag flag, mouse-scroll flag with `saved`, `start`, `C` | off | 4.E.6 |
-| the current mouse event: kind, position, held state | at the run's start (not with a match): no kind, `(0, 0)`, nothing held | replaced by each mouse move input, taken in by the frame that handles it (4.E.6; E-U19) |
-| the queue of button events (at most 19, each with kind, position, held state) | at the run's start (not with a match): empty | each button input appends, taken in by the frame that handles it; each frame takes from it as 4.E.6 says; emptied when the main menu opens (#1289) |
+| the current mouse event: kind, position, held state | once, at the run's start (a match load does not set it again): no kind, `(0, 0)`, nothing held | replaced by each mouse move input, taken in by the frame that handles it (4.E.6; E-U19) |
+| the queue of button events (at most 19, each with kind, position, held state) | once, at the run's start: empty | each button input appends, taken in by the frame that handles it; each frame takes from it as 4.E.6 says; emptied when the main menu opens (#1289) |
 | held buttons and keys (left, right, Ctrl, Shift, Alt) | at the run's start: none | each button input and each key input of 17, 16 and 18, in listed order, taken in with the event |
 | the key queue (at most 29 keys) | at the run's start: empty; emptied when a match is set up and by panels and screens (4.E.6) | inputs append, each frame takes from it (4.E.6) |
 | the visit marks, one for each unit number | all clear at the match's start | `n`, selection actions of #1288 and the commander focus (4.E.6) |
@@ -284,8 +285,8 @@ facts, observed in the 24 stored lists and in `scopes.txt`:
    runs it with both 1 ("present" only flips the finished picture to the display: no item). With "draw the objects" 0 (a
    screenshot of the whole map and the movie capture, both reached only by debug keys that no stored scenario presses) the
    battle frame leaves out: the units of stages 9 and 12 (their selection boxes too), particle layers 6, 7 and 9, the
-   projectiles, the explosions, the hit bars and group digits, the goal drawing, the fog, the drag box, the messages, the debug
-   text and the profile bars; the features, the other particle layers and the rest stay. No scenario reaches it (Unrecorded
+   projectiles, the explosions, the hit bars and group digits, the goal drawing, the fog, the drag box and the placement box,
+   the messages, the debug text and the profile bars; the features, the other particle layers and the rest stay. No scenario reaches it (Unrecorded
    A-U1). The module draws the frame as "draw the objects" 1 only.
 5. A match of game type 3 whose end screen opens draws the battle frame a second time in one frame, with the message log
    emptied (`head` = `tail` = 0) before it; no stored scenario does.
@@ -539,8 +540,8 @@ clamped to the view's corner, and the cross is at `128 32` (the two lines `126 3
 ### 4.A.5 Selection boxes, the drag box and the placement box
 
 **What this section is given.** Which units the selection holds (the unit a click picks, the units a drag takes, the keys and
-the groups), when a box drag is on, the box's start and end world points, the order mode, the definition being placed and whether
-the build site is valid, with its height, are the interface's state, which ozgb/byte-tactics-moddable#1288 specifies (the cursor's
+the groups), when a box drag is on, the drag box's start and end world points, the order mode and the definition being placed
+are the interface's state, which ozgb/byte-tactics-moddable#1288 specifies (the cursor's
 world point is 4.E.8's); the same holds for the hovered unit and
 the unit index that 4.A.6 reads. Neither the view nor the recording holds any of them (the view clears the selection's bit from
 `ViewUnit.flags`, `docs/view.md`), and this spec gives no rule for any of them: it says only what is drawn for them, and until
@@ -578,7 +579,8 @@ The four corners are made from the unit's model:
 Checked on 573 boxes in 7 lists of `reference-traces-v80`, every one of a unit whose `bank` is 0; the 25 boxes of a banked aircraft in `view-overlays` frames 202 to 226 agree too.
 
 **The drag box** (stage 18) is made when the interface (#1288) is dragging a selection box in a frame with "draw the
-objects". Its corners are the screen positions of the box's start and end world points,
+objects", unless the order mode is then 14: stage 18 makes one box at most, and in order mode 14 it is the placement box
+below. Its corners are the screen positions of the box's start and end world points,
 with the box's start point `(bx, bz, bh)` and end point (whole pixels, not 16.16), `sx = bx - scrollX + 128`, `sy = bz - (bh >> 1) - scrollY + 32`, and `(ex, ey)` the same for the end point; swap so that
 `sx <= ex` and `sy <= ey`. It makes `Outline(sx, sy, ex, ey, UiColour[15])` and then the inner outline
 `Outline(sx + 1, sy + 1, ex - 1, ey - 1, UiColour[0])`, left out when its area is empty (a box of 1 or 2 pixels in a
@@ -587,14 +589,52 @@ direction; the host drops it). The box is a single pixel `Outline(x, y, x, y, 25
 `outline screen 424 300 425 301 424 300 424 300 255` where the mouse went down at 424 300. For a mouse inside the view the corner is the mouse position itself in the stored samples (the world point under the mouse is
 found by #1288's projection back to the ground, a function of `G`); outside the view it is the clamped point.
 
-**The placement box** (stage 18) is the same stage when the interface's order mode is "build placement" (#1288: the interface is placing a build site)
-and the cursor is inside `VR`: the box is the unit's footprint on the map: with `(cell.x, cell.y)` the cell under the cursor
-(`cell.x = (px - (fx << 19) + 0x80000) >> 20` and `cell.y = (pz - (fz << 19) + 0x80000) >> 20`, 32-bit arithmetic, with `(px, pz)` the cursor's
-world position in 16.16 (4.E.8, #1288) and `(fx, fz)` the footprint of the unit definition being placed, its `footprintx` and `footprintz`), `boxStart = (16 cell.x, 16 cell.y)`,
-`boxEnd = boxStart + 16 (fx, fz)`, both at height `r` (the build site's height when the site is buildable, else the footprint's terrain height, a byte), the colour index is `UiColour[10]`
-(233) when the site is buildable (#1288) and `UiColour[4]` (213) when it is not, and the module makes
-`Outline` of the box in that colour and `Outline` of the box shrunk by one on each side in the *same* colour (not 0). The
-corners are whole-pixel points converted as for the drag box (`boxStart` and `boxEnd` above, at height `r`). The colours are those of a placement even when the interface is also dragging. Checked on `view-overlays` frames 66 to 107, in both colours.
+**The placement box** (stage 18) shows the build site while the interface's order mode is 14, a build site being placed
+(#1288). The module makes it from the order mode and the definition being placed (both #1288's), the pointer and the
+cursor's world point (4.E.8), the camera and the view.
+
+*When it is drawn.* In a frame with "draw the objects" in which the order mode, as the interface has it when the battle
+view draws, is 14, and either the pointer `(mx, my)` of the frame (4.E.8) is inside `VR` (`128 <= mx <= 639` and
+`32 <= my <= 447`) or a selection box is being dragged (#1288). Nothing else is tested: neither a pause nor an open panel
+or dialog keeps it away.
+
+*Its values* are the box's start and end world points, their height and the site's validity. They are made anew at the
+start of a frame, right after the cursor's world point (4.E.8, so with the scroll as the frame before left it) and before
+the frame's first tick step, from the state at the end of the tick before (the view of the frame before), in every frame,
+one with no tick too, in which the order mode is then 14 and the pointer is inside `VR`. In every other frame they stay as
+they were, and a box drawn then has the old ones, under that frame's scroll. The start and end points and their height are
+the drag box's own (#1288 writes them while a box is dragged), so each writer replaces what the other left. The validity is
+0 when a match loads; what the points hold before their first write is not specified (Unrecorded A-U23).
+
+*The cell and the box.* With `(fx, fz)` the definition's `footprintx` and `footprintz`, signed 16-bit numbers, and
+`(px, pz)` the cursor's world point in 16.16 (`px` is 4.E.8's `cx` shifted left by 16, `pz` its 16.16 `z`), the cell is
+
+    cell.x = s16((px - (fx << 19) + 0x80000) >> 20)        cell.y = s16((pz - (fz << 19) + 0x80000) >> 20)
+
+(32-bit arithmetic), the box's start point is `(16 cell.x, 16 cell.y)` and its end point the start point plus `16 (fx, fz)`.
+
+*The height* `r` of both points is the ground level `G` of the definition's footprint at the cell (`specs/map.md`, "The
+ground level of a footprint"; a cell's `low` is the least and its `high` the greatest of the map heights (4.B.9) of
+`(x, y)`, `(x + 1, y)`, `(x, y + 1)` and `(x + 1, y + 1)`, and `sea` is `PlayerView.seaLevel`), **whether the site is
+valid or not**. It is 0 only when the footprint is off the map: `cell.x < 1`, `cell.y < 1`, `cell.x + fx >= mapWidth` or
+`cell.y + fz >= mapHeight` (`PlayerView`).
+
+*Validity.* The site is valid when the build test of `specs/map.md` ("The build test of a unit type at a cell, with a type
+id and a player") gives 1 for the definition at the cell, with the type id 0 and the controller as the player. For its
+sight tests: the visibility word of the site holds the viewer's bit exactly when the site's cell of `PlayerView.sight` is
+not hidden, and `S` is 1 when line of sight is off (`sightOptions` bit 0x2 clear), else 1 when that cell is in sight and 0
+when it is not. Where the controller is not the viewer (the console's `view`), 3.1c takes `S` from the controller's own
+sight, which the view does not give (Gap A-U24). How the definition's yard map, draft and limits and each cell's unit, flag
+and feature are had from the game files and the view is #1288's to state, for its build site, which the clicks act on too.
+
+*The items.* The screen corners are made from the start point, the end point and `r` as the drag box's are, with this
+frame's scroll, and swapped in the same way. The colour `c` is `UiColour[10]` (233) when the site is valid and
+`UiColour[4]` (213) when it is not. The module makes `Outline(sx, sy, ex, ey, c)` and then
+`Outline(sx + 1, sy + 1, ex - 1, ey - 1, c)`: the inner outline has the same colour, not 0. During a drag in order mode 14
+the colour and both outlines are these too.
+
+Checked on `view-overlays` frames 66 to 107, in both colours (7.A, example 9); frame 108, in which the order mode is 1
+again, has no box.
 
 ### 4.A.6 The order overlays (markers)
 
@@ -965,8 +1005,9 @@ Checked on 50 frames (`display-debug-overlay` 14 to 33, `ui-debug-keys` 44 to 73
 
 - From **E**: `scrollX`, `scrollY` of the frame (4.A.3, every stage), the cursor world position `(cx, cz, ch)`, the camera's clamp; the
   minimap (stage 4).
-- From **#1288**: the selection (a set of unit ids), the primary selected unit, the unit index, the hovered unit, the order mode, the box
-  start and end world points, the build placement site and validity, Shift's held state, the pause state, the debug keys, the view options.
+- From **#1288**: the selection (a set of unit ids), the primary selected unit, the unit index, the hovered unit, the order mode, the
+  definition being placed, whether a box is being dragged and its start and end world points, Shift's held state, the pause state, the
+  debug keys, the view options.
 - From **#1289**: the menu layers (stage 25) whose rectangles fall inside the view count as battle scope; the options panel changes the
   options of State.
 - From **#1290**: when a speech line becomes a message (4.A.7).
@@ -2613,7 +2654,7 @@ frame 19 (no tick) and the `mouse left up` listed in frame 53 (a tick again, aft
 
 **The mouse events.** A mouse event has a kind (`move`, `left down`, `left up`, `right down`, `right up`), a position, and a **held state**: which of the left button, the right button, Ctrl and Shift are held at that input, going by the inputs in their listed order up to and including it (a `down` holds its button or key, an `up` releases it; Ctrl and Shift are the key codes 17 and 16; nothing is held at the run's start). The module keeps two things:
 
-- the **current mouse event**: at the run's start no kind, at `0 0`, nothing held. Each mouse **move** input replaces it whole. A button input leaves it as it is, its position included, and so does putting the cursor somewhere (the mouse-scroll, below; but see "A run that started in the menus").
+- the **current mouse event**: at the run's start no kind, at `0 0`, nothing held. Each mouse **move** input replaces it whole. A button input leaves it as it is, its position included, and so does putting the cursor somewhere (the mouse-scroll, below; but see "A run that started in the menus"). A match load does not set it. So in a run that starts in a match, every frame before the first mouse input reads this start value, and its pointer is `(0, 0)`, not the `320 240` at which the cursor starts ("The cursor's position" below): `display-debug-overlay` has no mouse input, and its cursor cross (4.A.4) lies at the view's top left corner, `128 32`.
 - the **button queue**: each button input (`down` or `up`, left or right) appends its event. At most 19 events wait; one that arrives while 19 wait is lost.
 
 **The frame's mouse event `E`.** Every frame of the run, with a view or without, reads one mouse event, after taking in its input: the oldest event of the queue, which leaves the queue, or, with the queue empty, the current event (which stays). So a press or a release is read by one frame; button events that arrive together are read by successive frames in their order; a move that arrives with them, listed before them or after, is read only by a frame that finds the queue empty; and a frame with an empty queue and no new input reads the last move again, with that move's position and held state, not those of a button event read since.
@@ -3249,6 +3290,16 @@ Each is recomputed from the rules above and equals the stored line.
    (frame 111, width 7, y offset 9): `sprite screen 146 55 153 65 ...:111:0,-3 146 52`. Frame 880 shows nine lines at `y = 52, 66, ... 164`.
 8. **Message with a logo** (`commander-death` frame 190): `quad screen 138 136 150 148 textures/logos.gaf:32xlogos:0 138,136 149,136
    149,147 138,147 0,0,32,0,32,32,0,32`, then the glyphs of `Arm forces have gone to a better place` from `x = 154`, `y = 136`.
+9. **Placement box** (`view-overlays`, `ARMSOLAR`, footprint 5 by 5, scroll `304 32`, `sea` 0, line of sight on). The mouse
+   move to `440 300` listed in frame 65 is the pointer of frame 66: the cursor's world point is `cx` 616, `cz` 300, the cell
+   `s16((616 * 65536 - 5 * 524288 + 524288) >> 20)` = 36 and, likewise, 16. The footprint's ground level is 1. The site is
+   not valid: unit 4 stands in cells of the footprint, the first of them `(36, 18)`. `x = 16 * 36 - 304 + 128 = 400`,
+   `y = 16 * 16 - (1 >> 1) - 32 + 32 = 256`, and the far corner is `400 + 80`, `256 + 80`:
+   `outline screen 400 256 481 337 400 256 480 336 213` and
+   `outline screen 401 257 480 336 401 257 479 335 213`. The cells and boxes of the later pointers, all valid and with
+   height 1: frames 72 to 77, cell `(38, 16)`, `432 256 512 336`; frames 78 to 87 and 94 to 107, `(38, 18)`,
+   `432 288 512 368`; frames 88 to 93, `(34, 21)`, `368 336 448 416`; colour 233, as in
+   `outline screen 432 256 513 337 432 256 512 336 233`.
 
 ### 7.B Examples of chapter 4.B
 
@@ -3629,6 +3680,11 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U8** the drag box dragged left of or above its start (the swap of its corners; `view-overlays` drags right and down
   only, frames 118 to 133), the build footprint of kind 25 in the colours of an order whose unit is not selected, and that of
   kind 54.
+- **A-U23** the placement box (4.A.5) of a footprint off the map (height 0), during a drag, with the pointer outside the
+  view, drawn with values an earlier frame made, in a frame with no tick, and over values never written (not specified).
+  `view-overlays` shows it in frames 66 to 107 only; `ui-build-place` has no stored list.
+- **A-U24** (Gap) the placement box's validity where the controller is not the viewer: `S` of the build test is the
+  controller's sight, and the view gives the viewer's grid alone. No stored recording places a build after `view`.
 - **A-U9** the place of a marker whose order has a target outside `PlayerView.units`: the target's `y` (and, with no last seen place, its
   position) is not in the view.
 - **A-U10** the range circles (4.A.6.2, 4.A.6.4): the set of the "show ranges" option off; with it on, the circles `radarjam`,
