@@ -212,7 +212,7 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
             let r1 = q.y.min(ye);
             for r in r0..r1 {
                 if cnt >= rows.len() {
-                    break;
+                    return;
                 }
                 let k = r.wrapping_sub(p.y);
                 let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
@@ -351,7 +351,6 @@ pub struct Renderer {
     pub fake: Option<u64>,
     pub clock: u64,
     pub tick: i32,
-    pub sea_level: i32,
     pub scroll: (i32, i32),
     pub anim: HashMap<(String, usize), AnimState>,
 }
@@ -420,7 +419,6 @@ impl Renderer {
             fake: fake_seed(),
             clock: 0,
             tick: 0,
-            sea_level: 0,
             scroll: (0, 0),
             anim: HashMap::new(),
         }

@@ -252,3 +252,9 @@ left side turns back runs without trouble (no stored frame distinguishes the rul
 - Review: 1 (trace hook no longer panics), 8 (`Tnt` needs byte 36), 9 (dead row bound removed) fixed. 5 fixed. 2, 3, 4, 6, 7, 11 not changed: no conforming list reaches them; build from `host/` (cargo config there makes it static).
 - Verdicts: made lists 20/20 equal locally; verdicts of the gate below.
 - Gate verdict (req1, this session): `raster` equal (30), `raster-made` equal (20, all vectors); other groups failed (no output), as expected. No spec question.
+
+## Sixteenth session (review of session 15)
+- 1, 3 fixed: `edge_walk` bounds its row buffers (checked subtraction, at most 2^20 rows) and stops walking when they are full; `walk_side` returns when full.
+- 2 not changed: the numbering origin for an area taller than 65536 rows or with a wrapped height is the case the spec marks Unreached; the cap stays as a bound on work.
+- 4 fixed: a map shorter than 37 bytes keeps its header and has sea 0. 5 fixed (dead `sea_level` removed). 6 fixed (uses the target size).
+- Local: 20 of 20 `raster-made` equal; the `raster` fake-content check output is identical to before.

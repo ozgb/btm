@@ -1214,7 +1214,8 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
     if ymax <= ymin {
         return;
     }
-    let n = (ymax - ymin) as usize;
+    // the rows are bounded: a polygon taller than this is not a thing the frame can show
+    let n = (ymax.checked_sub(ymin).unwrap_or(1 << 20) as usize).min(1 << 20);
     let mut left: Vec<Option<(i32, i32)>> = vec![None; n];
     let mut right: Vec<Option<(i32, i32)>> = vec![None; n];
     for side in 0..2 {
@@ -1229,15 +1230,18 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
                 let dy = q.y.wrapping_sub(p.y);
                 let dx = (q.x.wrapping_sub(p.x).wrapping_shl(16)).wrapping_div(dy);
                 let dz = (q.a[0].wrapping_shl(16).wrapping_sub(p.a[0].wrapping_shl(16))).wrapping_div(dy);
-                for r in p.y..q.y {
-                    let k = r - p.y;
+                for k in 0..q.y.wrapping_sub(p.y) {
+                    if cnt >= n {
+                        break;
+                    }
                     let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
                     let z = p.a[0].wrapping_shl(16).wrapping_add(k.wrapping_mul(dz));
-                    if cnt < n {
-                        rows[cnt] = Some((x, z));
-                        cnt += 1;
-                    }
+                    rows[cnt] = Some((x, z));
+                    cnt += 1;
                 }
+            }
+            if cnt >= n {
+                break;
             }
             i = j;
         }

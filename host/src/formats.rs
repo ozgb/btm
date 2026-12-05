@@ -376,7 +376,7 @@ impl Tnt {
         let tilemap = i32at(&data, 12)? as usize;
         let attrs = i32at(&data, 16)? as usize;
         let tileset = i32at(&data, 20)? as usize;
-        let sea = *data.get(36)? as i32;
+        let sea = data.get(36).copied().unwrap_or(0) as i32;
         Some(Tnt { data, width, height, version, tilemap, attrs, tileset, sea })
     }
 
