@@ -106,7 +106,7 @@ pub unsafe fn expire(tick: i32) {
 
 /// `GlyphText`: the text in the font `anims/hattfont12.gaf`, entry `Haettenschweiler (120)`, from (x, y).
 pub unsafe fn glyph_text(x0: i32, y: i32, text: &[u8]) {
-    glyph_text_lim(b"hattfont12", x0, y, text, true)
+    glyph_text_lim(b"hattfont12", x0, y, text, false)
 }
 
 /// The glyph text in another font file of `anims/` (`hattfont11` for the status panel).
@@ -135,10 +135,6 @@ pub unsafe fn glyph_text_lim(font: &[u8], x0: i32, y: i32, text: &[u8], limit: b
             Some(f) => f,
             None => continue,
         };
-        // a glyph that would end past x = 500 is not drawn (`view-bars-builds` frame 253: the period of a 52 character line)
-        if limit && x + f.0 > 500 {
-            break;
-        }
         if c != 32 {
             let mut nb = Sb::new();
             nb.s(b"anims/").s(font).s(b".gaf:").s(e.name()).c(b':').i(c as i32).c(b':').i(f.2).c(b',').i(f.3 - hi);
