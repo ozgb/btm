@@ -892,8 +892,10 @@ The kept picture, the depth plane, the shadow picture and the animated texture c
    `b = h(cx+1, cz)`, `e = h(cx, cz+1)`, `f = h(cx+1, cz+1)`, `r = a + (b - a) * fx / 16` and the result is
    `r + (((e + (f - e) * fx / 16) - r) * fz) / 16` (each division truncating toward zero).
 4. **The sea level** (`seaLevel`), a number 0 to 255: the low byte of header word 9 (byte offset 36) of the map file the `terrain`
-   items name (`The Pass` 0, `Gasplant Plain` 75, `Hundred Isles` 80, `Slated Fate` 45, `Mounds of Mars` 75). A frame with no
-   `terrain` item (every `raster-made` list) has the sea level 0.
+   items name (`The Pass` 0, `Gasplant Plain` 75, `Hundred Isles` 80, `Slated Fate` 45, `Mounds of Mars` 75; read from the retail
+   map files, which the kit does not hold and the `raster` group gives the program). A frame with no `terrain` item (every
+   `raster-made` list) has the sea level 0. A sea level changed in play (by the console command `sealevel`)
+   is not in the list; no scenario with a stored list uses the command.
 5. **Tables of the palette**: the blend table `palettes/PALETTE.ALP` (65536 bytes, `blend[(s << 8) + d]` is the colour
    that source colour `s` makes of destination colour `d`) and the shade table `shade` of section Palette and tables (32
    rows of 256, `shade[(r << 8) + c]` is the colour `c` shaded to row `r`, row 0 the darkest), and the **tint table**
@@ -1037,7 +1039,7 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 - `n`: no shadow at all (step 1).
 - `h` (on a model with `z`): the shadow is the silhouette with every pixel of depth byte 125 or less made the key (a cut by the depth byte, not by the sea level), for a structure in place of its shadow picture, and a unit's or a feature's shadow likewise in place of its silhouette cut by the sea; the bias is 125 instead of 50 ("Words and conventions"), and the water step also makes every pixel with a depth byte of 125 or less the key (steps 1 and 6).
 - `v`: a unit's or a feature's silhouette shadow is not drawn (step 1); a structure's shadow is not affected, except that a structure whose `draw` has `h` on a model without `z` and with `build` `00000000` has as its shadow the silhouette, and `v` stops it: `sh` draws the silhouette, `shv` draws no shadow, and `sv` (no `h`) still draws the shadow picture (`model-noz-structure-hv`, `raster-made`).
-- `r`: the shadow picture of the item's key is made again from this item (step 1 of "Drawing a `model` item"). The letter is only on a `model` item (never `cargo`) with `cache` `k` and `s`, and without `n` and `h`, whose shadow picture step 1 draws (`docs/display-log.md`, `draw`).
+- `r`: the shadow picture of the item's key is made again from this item (step 1 of "Drawing a `model` item"). The letter is only on a `model` item (never `cargo`) with `cache` `k` and `s`, and without `n` and `h`, whose shadow picture step 1 draws (it has `u`, or `Wy` is at least the sea level; `docs/display-log.md`, `draw`).
 
 *A model without `z` and with `build` `00000000`* (the picture has no depth plane: a unit's picture is drawn with no depth test, and a textured fill of a 128-wide texture into it draws each span twice, the second time with the width taken as 64, Q5.6; a structure's picture is drawn on the doubled picture, which has a depth plane, and the plane is dropped when it is shrunk, so its fills are those of a model with `z`, and Q5.7 is never reached; the rest is reached only by the `raster-made` lists). It is drawn like a model with `z`, with these differences:
 - The kept picture is built with the same size and faces, in the lit mode for a structure and the plain mode otherwise, and the shadow rules of step 1 are the same, except that a structure with `h` has as its shadow the silhouette of the kept picture, drawn as a unit's is, with no cut by the sea level or by `h` (there is no depth byte to cut by), and `v` in its `draw` stops that shadow, as it does a unit's; the silhouette of a unit or a feature is not cut below the sea level.
@@ -1048,7 +1050,7 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole(wy)`. In this order:
 
 1. **The shadow**, unless `draw` has `n` (reached by `view-fleet`). Its origin is `X = ox + 5` and `Y = oy + (Wy >> 1) - (G >> 1)` with
-   `G = ground(wx, wz)` (when `ground` is -1 (its rule above), `G = -1` and `G >> 1 = -1` with an arithmetic shift, so `Y = oy + (Wy >> 1) + 1`; no case is special). Shadows are drawn only when the unit-shadow option is on (for a unit or feature the vehicle-shadow
+   `G = ground(wx, wz)` (when `ground` is -1 (its rule above), `G = -1` and `G >> 1 = -1` with an arithmetic shift, so `Y = oy + (Wy >> 1) + 1`; no case is special). Shadows are drawn only when the unit-shadow option is on (a unit or feature can need the vehicle-shadow
    option too); a structure's picture is lit only when the lit-structure option is on and is built at twice the size and
    shrunk only when the anti-alias option is on. This spec describes the game with all of these on, and the `raster` calls carry no option
    (section 2.2), so a host draws with all of them on.
@@ -1064,8 +1066,9 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
      and the new shadow picture is cut out by it as below. An item without `r` keeps the shadow picture the key has, and
      makes one only when it has none. (Known difference: at an item with `r`, 3.1c can also make the key's kept picture
      itself again from that item, and then draws and keeps that one. The list does not say when, so a host keeps the kept
-     picture it holds, and such an item and the later `k` items of its key are not judged. No stored frame depends on
-     it.) The shadow picture is a
+     picture it holds. In the only stored list with `r`, `view-shadow-again`, each such item has the pose from which the
+     key's kept picture was made, by its `cache` `n` item of frame 36, so the two cannot differ there, and the list's
+     stored frames are judged as all others.) The shadow picture is a
      picture with the key 1 and the colour plane all the key, of the size and origin `(w_s, h_s, xo_s, yo_s)` of the
      **shadow measure** (the *size* rule above with the picture point replaced by `(px + (py >> 2), pz - (py >> 2))` and
      every visible piece). Each face of every piece that is visible and kept (flags bits 0 and 1) is drawn with the flat
@@ -1787,7 +1790,7 @@ Every number below follows from the stored list and the stored frame by the rule
 
 **`polygon`, Q1.2 and Q1.3.** `reference/displaylists/display-debug-overlay.txt.xz` line 15940 is `polygon screen 624 160 640 177 203 624,160 640,160 640,176 624,176`: an axis-parallel rectangle whose corners run clockwise on the screen (so the left boundary comes first, Q1.2), as in all 452 `polygon` items of the lists (152 in that list, 300 in `view-overlays`). By Q1.3 it paints the columns 624 to 638 and the rows 160 to 175, 15 by 16 pixels, and not column 639 or row 176. No frame that the kit holds draws a `polygon` (the scenario is held out), so this is judged only by the `raster` group on the game directory; in the stored frame of that scenario column 639 of the area never has the colour 203 and the column 638 has it in the rows that no later item covers (a held-out frame: the kit does not hold it; the example is informative).
 
-**`circle`.** `reference/displaylists/ui-debug-keys.txt.xz` line 5573 is `circle RADAR%20FINAL 5 0 34 23 19 8 14 233`. Centre 19,8, radius 14: the 33 points are (33,8), (33,11), (32,13), (31,16), (29,18), (27,20), (24,21), (22,22), (19,22), (16,22), (14,21), (11,20), (9,18), (7,16), (6,13), (5,11), (5,8), (5,5), (6,3), (7,0), (9,-2), (11,-4), (14,-5), (16,-6), (19,-6), (22,-6), (24,-5), (27,-4), (29,-2), (31,0), (32,3), (33,5), (33,8). Several lines go above row 0 and are clipped at row 0. Line 5591 is `blit screen 0 36 126 89 RADAR%20FINAL 0 36`; in `reference/frames/ui-debug-keys/44.bin` the screen pixel (5,41) is 233, which is the circle's pixel (5,5) of `RADAR%20FINAL`; 57 screen pixels that the circle's lines paint are 233 there.
+**`circle`.** `reference/displaylists/ui-debug-keys.txt.xz` line 5573 is `circle RADAR%20FINAL 5 0 34 23 19 8 14 233`. Centre 19,8, radius 14: the 33 points are (33,8), (33,11), (32,13), (31,16), (29,18), (27,20), (24,21), (22,22), (19,22), (16,22), (14,21), (11,20), (9,18), (7,16), (6,13), (5,11), (5,8), (5,5), (6,3), (7,0), (9,-2), (11,-4), (14,-5), (16,-6), (19,-6), (22,-6), (24,-5), (27,-4), (29,-2), (31,0), (32,3), (33,5), (33,8). Several lines go above row 0 and are clipped at row 0. Line 5591 is `blit screen 0 36 126 89 RADAR%20FINAL 0 36`; in `reference/frames/ui-debug-keys/44.bin` the screen pixel (5,41) is 233, which is the circle's pixel (5,5) of `RADAR%20FINAL`; 57 screen pixels that the circle's lines paint are 233 there. That the ends are moved, rather than the pixels cut one at a time, shows in one stored pixel: lines 33438 and 33439 of `reference/displaylists/ui-scroll-groups.txt.xz` are `circle RADAR%20FINAL 2 0 31 28 16 13 14 233` (tick 205), put on the screen by line 33443, `blit screen 0 36 126 89 RADAR%20FINAL 0 36`, and the screen pixel (20,36), the pixel (20,0) of the target, is 168 in `reference/frames/ui-scroll-groups/205.bin`, where cutting pixel by pixel would paint it 233.
 
 **`circle_dashed`.** `reference/displaylists/ui-antinuke-range.txt.xz` line 434339 is `circle_dashed RADAR%20FINAL 0 0 74 53 21 10 52 255 32 1`: `step` is 2048, `i` starts at 1, so the lines 1, 3, 5 ... of the 32 are drawn: the first goes from (73,10) to (72,20), the second drawn from (69,30) to (64,39), the third from (58,47) to (50,53). It is shown on the screen through `blit screen 0 36 126 89 RADAR%20FINAL 0 36` at line 434355. No frame that the kit holds has a `circle_dashed` (the scenario is held out), so this rule is judged only by the `raster` group on the game directory; in the stored frame of that scenario 30 screen pixels that these lines paint are 255 (a held-out frame: the kit does not hold it; the example is informative).
 
@@ -1922,8 +1925,10 @@ six have none. The other 22 have such items after the terrain, whose pixels the 
 `combat-deaths` agrees on its 92,158 checked pixels and tick 900 differs on 798 of 90,927, all of them drawn by the `debris`
 and `shard` items of that frame (section 7.5). Of the other 20, ticks 130, 140, 180, 190, 240 and 250 of `view-bars-builds`, 120
 of `view-mars-burn`, 166 of `view-pause-pieces` and 159 of `view-steps-pieces` agree on every checked pixel; ticks 200 to 230 and
-260 to 290 of `view-bars-builds`, 200 of `view-pause-pieces` and 189 and 219 of `view-steps-pieces` differ on some, and this check
-does not say what drew those. The stored lists hold 11428 `terrain` items, every one on the target `screen`
+260 to 290 of `view-bars-builds`, 200 of `view-pause-pieces` and 189 and 219 of `view-steps-pieces` differ on some. In these 11
+frames, and at tick 900 of `combat-deaths`, every differing pixel lies within 28 pixels on each axis of the screen position
+`(whole(ox) + 128, whole(oz) - (whole(oy) >> 1) + 32)` of a `debris` or `shard` item of the frame, whose pixels the square rule
+does not cover. The stored lists hold 11428 `terrain` items, every one on the target `screen`
 with the area `128 32 640 448`: `The Pass` 9827, `Gasplant Plain` 560, `Slated Fate` 514, `Hundred Isles` 339 and `Mounds of
 Mars` 188 (all of version `0x2000`; their scroll positions include offsets that are 0 and not 0 on both axes). Of these, the
 items in the first frame of a stored tick are covered as above; the others have no stored pixels.
@@ -2047,7 +2052,7 @@ addition, what no stored list reaches at all.
 No stored frame or list reaches, so the rules below are stated as the behaviour a host must have and are not checked by a stored pixel:
 
 - `copy`, which no stored list holds.
-- A line, an `outline`, an `outline_lit`, a `circle` or a `circle_dashed` with a moved end that lies outside the clip rectangle again after step 8 (not specified here). (That the ends are moved, rather than the pixels cut one at a time, is checked by one stored pixel: the `circle` items of lines 33438 and 33439 of `reference/displaylists/ui-scroll-groups.txt.xz`, `circle RADAR%20FINAL 2 0 31 28 16 13 14 233`, leave 168 at screen pixel 20 36 of `reference/frames/ui-scroll-groups/205.bin`, where cutting pixel by pixel would put 233.)
+- A line, an `outline`, an `outline_lit`, a `circle` or a `circle_dashed` with a moved end that lies outside the clip rectangle again after step 8 (not specified here).
 - Sloped lines are checked only in part (see "What the stored frames show"): the 76 sloped `line` items of dumped frames are partly covered by a later `model` item, so a pixel the rules put in a line that the frame does not show cannot be told from a pixel that was covered. The exact checks of lines are the horizontal and vertical ones and the 32 chords of a `circle`, which are of many slopes.
 - `polygon` of any shape but the rectangles of the lists (all 452 are four corners, an axis-parallel rectangle running clockwise on the screen); the slope, the rounding, the cut at the top and the bottom and the winding rule of Q1.2 are not checked by a stored frame.
 - `fade` with a row of 0 and a colour of 128 or more; the levels -22, -21 and -19 (on `screen` in redraws of `view-defeat` and `view-victory` only); `gray` and `outline_lit` pixel by pixel.
@@ -2101,11 +2106,12 @@ No stored list or frame reaches these (a host must implement them as stated, exc
 
 #### The 3D items
 
-No stored frame (or no stored list) reaches these, so they are stated as the behaviour a host must have and are not judged:
+No stored frame (or no stored list) reaches these, so they are stated as the behaviour a host must have and no stored frame judges them (where a bullet names `raster-made` lists, those judge them):
 - **A flat (`#`) shard**, a player texture of a colour other than 0, 1 and 5 (5 only in held-out frames), and a `cache` of `-`.
-- **`r`**: no stored frame shows a pixel that depends on it. The only stored list with the letter is `view-shadow-again` (frame 42, tick 21, `steps` 0, a redraw: lines 6493 and 6497, the keys 2 and 3, `draw` `smtzur`), and each of the two items has the pose of its key's `n` item of frame 36 (lines 4675 and 4677), so a host that ignores `r` makes the same pixels there. No `raster-made` list has the letter.
+- **`r`**: no stored frame shows a pixel that depends on it. The only stored list with the letter is `view-shadow-again` (frame 42, tick 21, `steps` 0, a redraw: lines 6493 and 6497, the keys 2 and 3, `draw` `smtzur`), and each of the two items has the pose of its key's `cache` `n` item of frame 36 (lines 4675 and 4677), for which a host makes the key's shadow picture anew (step 1), so a host that ignores `r` makes the same pixels there. No `raster-made` list has the letter.
 - **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): no stored list has one (`m` occurs, and changes nothing, since every stored model has `z`). The `raster-made` lists have them (with `m`, `s`, `h`, a `cache` of `-`, a cloak, an animated texture, a lit textured fill and a texture 128 wide), and the gate judges them there.
-- **The water without `t`**: no stored model below its sea level lacks `t`. The tint with `t` is reached only by `view-fleet` (held out). The 128-wide textures are reached by the `raster-made` lists `model-noz-wide` and `model-noz-lit-rows`.
+- **The water without `t`**: no stored model below its sea level lacks `t`. The tint with `t` is reached only by `view-fleet` (held out).
+- **Textures 128 wide** are reached by the `raster-made` lists `model-noz-wide` and `model-noz-lit-rows`, and judged there.
 - **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
   face's normal reads past its indices).
 
@@ -2240,10 +2246,19 @@ Every place the game's interface reads a modifier or another key state is in the
    the cursor is hidden. In each frame after that the camera's scroll is set to `(d + s) * 16` on each axis, with
    `d = (p - middle) / 4` (integer division, truncating toward 0), `p` the position of that frame's mouse event (the latest
    move when the queue is empty) and `s` the camera's scroll divided by 16
-   as it was after the previous frame (the scroll at the press for the first frame), and the pointer is moved back to the middle.
+   as the step before left it (for the first step, the scroll at the press), and the pointer is moved back to the middle.
+   The step's scroll is held on each axis from 0 to the playable size less the view's size (512 by 416 at 640 by 480;
+   `docs/view.md`, `playWidth`, `playHeight`), and `s` is that held value divided by 16: what moves the camera after the step
+   in the same frame (the arrow keys, a screen shake) does not enter the next step's `s`. The frame that takes the right
+   press only starts the scroll; the first step, and so the first move of the `terrain` item, is in the frame after it (in a
+   stored run an event is taken at the start of the frame after the one that queued it, "Key state": in `view-fog-edges` the
+   press queued at tick 8 is taken in the frame of tick 9, whose item is still at `864 176`, and the item first moves at tick
+   10).
    In a test-mode run the game's own move of the pointer is no mouse event and does not change the latest move, so the
    same `p` scrolls again in each frame until the next event (`view-fog-edges`: after the one move to `340 260` at tick 9,
-   the `terrain` items of ticks 10, 11 and 12 are at `944 256`, `1024 336` and `1104 416`).
+   the `terrain` items of ticks 10, 11 and 12 are at `944 256`, `1024 336` and `1104 416`; at tick 17 the sum gives a `y` below
+   0 and the item is at `304 0`). Outside a test-mode run the latest move may follow the game's own move of the pointer; no
+   stored run shows that.
    The scroll ends in the first frame whose mouse event has no `RIGHT` bit (that frame still scrolls); the pointer is then moved
    to where the mouse event was at the press and the cursor is shown. Without Ctrl, the right press clears the selection.
 6. **Buttons held.** A menu control stays in focus while the last mouse event the menu took has `LEFT` or `RIGHT` in its
