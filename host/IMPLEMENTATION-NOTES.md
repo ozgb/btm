@@ -266,3 +266,4 @@ left side turns back runs without trouble (no stored frame distinguishes the rul
 - 3, 4 fixed: `trace` field dead-code allowed without `testhooks`; `RASTER_PANIC` is read only in a `testhooks` build.
 - 5 not changed: the three sites test the same range for the spec's "Unreached" case; no behaviour at stake.
 - Local: 20 of 20 `raster-made` equal.
+- Verdict req1: `raster` equal (30), `raster-made` equal (20, every vector); other groups failed (no output), not judged.
