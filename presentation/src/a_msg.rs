@@ -106,8 +106,13 @@ pub unsafe fn expire(tick: i32) {
 
 /// `GlyphText`: the text in the font `anims/hattfont12.gaf`, entry `Haettenschweiler (120)`, from (x, y).
 pub unsafe fn glyph_text(x0: i32, y: i32, text: &[u8]) {
+    // No width limit is applied: `view-bars-builds` frame 253 lacks the period of speech text 43, which a limit of 361 to 365 pixels
+    // would also explain (host-display.md 4.5, "Text drawn from pictures"); the text table has no period instead (SPEC-QUESTIONS B-Q1).
     glyph_text_lim(b"hattfont12", x0, y, text, false)
 }
+
+/// The width limit of the message log's strings, in pixels.
+const LOG_WIDTH: i32 = 362;
 
 /// The glyph text in another font file of `anims/` (`hattfont11` for the status panel).
 pub unsafe fn glyph_text_in(font: &[u8], x0: i32, y: i32, text: &[u8]) {
@@ -127,6 +132,7 @@ pub unsafe fn glyph_text_lim(font: &[u8], x0: i32, y: i32, text: &[u8], limit: b
     };
     let hi = e.frame(&gaf, 73).map(|f| f.1).unwrap_or(0);
     let mut x = x0;
+    let mut left = if limit { LOG_WIDTH } else { i32::MAX };
     for &c in text {
         if c < 32 {
             continue;
@@ -135,6 +141,11 @@ pub unsafe fn glyph_text_lim(font: &[u8], x0: i32, y: i32, text: &[u8], limit: b
             Some(f) => f,
             None => continue,
         };
+        // a character wider than the width left ends the string; the space is tested too
+        if f.0 > left {
+            break;
+        }
+        left -= f.0;
         if c != 32 {
             let mut nb = Sb::new();
             nb.s(b"anims/").s(font).s(b".gaf:").s(e.name()).c(b':').i(c as i32).c(b':').i(f.2).c(b',').i(f.3 - hi);
