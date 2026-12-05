@@ -111,7 +111,7 @@ The entry has no `fuel_budget` yet: a budget for a frame is set when a gate reco
 
 - `PresentationLoad`, `PresentationFrameInput`, `PresentationEvent`, `PresentationInputEvent`, `PresentationRadar`, `PresentationPose`, `PresentationPageBits`: the layouts of `interfaces/presentation.h`. The `view` of a frame is a `PlayerView` (`interfaces/view.h`, `docs/view.md`) at the base of the manifest's `view` region, valid for the call alone. The load record, and a frame's input with its arrays (at most 327680 bytes), are in the scratch area, valid for the call alone.
 - `DisplayModelItem` and `DisplayModelPiece`: `interfaces/presentation.h`. The strings passed to the display calls are NUL-terminated strings of the module's memory, spelled as `docs/display-log.md`, "Names", spells them. The module does the spelling: a space is passed as `%20`, wherever the string comes from, a game file included. Where this spec gives such a name or a `Text` string in plain form (the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`, the GAF entry `smoke 1`, the map `The Pass`), the string passed is the spelled one (`RADAR%20PICTURE`, `anims/fx.gaf:smoke%201:0`, `The%20Pass`). The host refuses a `Target` whose name, or a model item with a type, model or piece name that, holds a byte below 0x21 or above 0x7e.
-- The display calls make the items of `docs/display-log.md`; a draw whose area is empty may be made or left out, and the host drops it (`docs/presentation-interface.md`, section 3).
+- The display calls make the items of `docs/display-log.md`; a draw whose area is empty may be made or left out, and the host drops it (`docs/presentation-interface.md`, section 3). A `Text` whose box is not inside the clip is no item either, and a box whose right edge (`x` plus the string's width) or bottom edge (`y` plus the font's height) reaches the clip's `x1` or `y1` is not inside (the same section; `specs/host-display.md`, 4.5, "Width, box and area").
 - A frame starts on the target `screen` with its whole surface as the clip, and makes one `FrameBegin` and one `FrameEnd` (`docs/presentation-gate.md`, "Running a module"). The chapters say where the clip rectangle is set.
 
 ## 3. State
@@ -845,7 +845,8 @@ whole(z) - (h >> 1) - scrollY + 32)`. A circle with a **label** is followed, aft
 `Text(side font, UiColour[15], KeyColour, KeyColour, lx, ly + 4, label)`, the side font that of 4.A.8's group digit, where
 `(lx, ly)` is the second end of segment `3 j`, `j` the circle's **label number**; when `3 j > n` (or that point is `0 0`),
 the second end of the last segment **[S]**. The module makes every line and every label; the host leaves out a `line` whose
-box is outside the view and a `text` whose box is not wholly inside it (`specs/host-display.md`).
+box is outside the view and a `text` whose box is not inside it, one flush with the view's right or bottom edge
+(`x` plus the width 640, or `y` plus the height 448) included (`specs/host-display.md`, 4.5).
 
 **With the option off** (the default): when the unit's `mincloakdistance` (below) is not 0 and its cloak bit
 (`activateFlags & 4`) is set, a circle of that radius in `UiColour[15]`. Then, when the definition's `kamikaze` key has its
@@ -2972,9 +2973,10 @@ F3 at tick 80 with two lines of the commander in the log: from the `scroll` reco
 commander. Its later F3s show nothing of the marks or of the emptied log: both lines are the commander's, so that of tick 88
 has the same target while the scroll still eases, and at those of ticks 95 and 110 the scroll has come to rest at `305 33`,
 a pixel from the target on each axis (the last `scroll` record is of tick 93). F12's emptying shows by itself, as the empty
-log from frame 104. No stored run shows the order from the oldest, an entry passed over for naming no unit or for having no
-row, a marked slot passed over, the clearing of all marks and the second pass, a press that takes nothing (one on an empty
-log included) or F12 leaving the marks (Unrecorded A-U14) **[S]**. 3.1c asks whether the unit number holds a live unit, seen
+log from frame 104. No stored run shows the marks being clear at the run's start, a slot keeping its mark under a later
+message, that nothing else clears the marks (a match start included), the order from the oldest, an entry passed over for
+naming no unit or for having no row, a marked slot passed over, the clearing of all marks and the second pass, a press that
+takes nothing (one on an empty log included) or F12 leaving the marks (Unrecorded A-U14) **[S]**. 3.1c asks whether the unit number holds a live unit, seen
 or not; the view's rows give the same answer for a line of a unit of the viewer's. After the console's `view` has changed
 the viewer, 3.1c still centres on a former viewer's unit that is out of sight, which the module skips (Gap, A-U14) **[S]**.
 
@@ -3962,10 +3964,11 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   stored display list shows more than 10 added), the `screenchat` 0 filter, mode 1 and 2 filters; the messages of
   `SIM_EVENT_PLAYER_TOOK_LEAD` and `SIM_EVENT_PLAYER_LEFT` (in 8 and 2 recordings, none with a list), and the slot a
   `SIM_EVENT_PLAYER_LEFT` network id names, and the local player's reject reason, which keeps the message from being made
-  when it is 1 (the view holds neither; in the two recordings the id is the slot's index); the message key's choice among
-  the entries (4.E.6, "The message key": the order, the entries and slots passed over, the second pass, a press that takes
-  nothing and F12 leaving the marks, `ui-message-keys` showing only F3 aiming at the unit of a logged line and F12 emptying
-  the log); (Gap) the message key after the console's `view` has changed the viewer (4.E.6, "The message key").
+  when it is 1 (the view holds neither; in the two recordings the id is the slot's index); the message key's marks and its choice among
+  the entries (4.E.6, "The message key": the marks being clear at the run's start, a slot keeping its mark under a later
+  message, nothing else clearing the marks, a match start included, the order, the entries and slots passed over, the
+  second pass, a press that takes nothing and F12 leaving the marks, `ui-message-keys` showing only F3 aiming at the unit
+  of a logged line and F12 emptying the log); (Gap) the message key after the console's `view` has changed the viewer (4.E.6, "The message key").
 - **A-U16** the order overlays other than those of kind 26 (`ui-scroll-groups` frames 46 to 49), the trail of kind 25
   (`view-overlays` frames 84 to 106), the marker of kind 46 (`view-overlays` frames 143 to 156), and the footprints of kinds 25 and 54
   and the trail of kind 54 (`view-bars-builds` frames 27 to 66).
@@ -4251,8 +4254,13 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `interfaces-v172` with `reference-traces-v87`, and the interface is `interfaces/presentation.h` version 1.10
-with `interfaces/view.h` version 2.8 (`docs/view.md`). `interfaces-v170`, the tag on the commit of `reference-traces-v86`,
+The kit is `interfaces-v173` with `reference-traces-v87`, and the interface is `interfaces/presentation.h` version 1.10
+with `interfaces/view.h` version 2.8 (`docs/view.md`). `interfaces-v172`, the tag on the commit of `reference-traces-v87`,
+pairs with that traces tag too: the same two versions, recordings and display lists. Its host counts a `Text` that a hosted
+module makes under the clip `128 32 640 448` in the `interface` scope, not in `battle`, so that the debug text
+(`display-debug-overlay` frame 14, `ui-debug-keys` frame 44) and a group digit (`view-overlays` frame 21) are missing from
+the module's `battle` items there; and it draws and counts a string flush with the clip's right or bottom edge, which is no
+item (`docs/presentation-interface.md`, section 3). `interfaces-v170`, the tag on the commit of `reference-traces-v86`,
 and `interfaces-v171` pair with that traces tag: the same two versions, without `ui-held-timers`. `interfaces-v168`, the tag
 on the commit of `reference-traces-v85`, and `interfaces-v169` pair with that one: presentation 1.9, without
 `DisplayCalls.PictureFromTarget` and `InterfaceCalls.RestoreSpeed`, view 2.6, without another player's mode bits in
