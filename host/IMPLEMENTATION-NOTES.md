@@ -251,3 +251,4 @@ left side turns back runs without trouble (no stored frame distinguishes the rul
 - A flat shard face is recognised by `#` or `%23`.
 - Review: 1 (trace hook no longer panics), 8 (`Tnt` needs byte 36), 9 (dead row bound removed) fixed. 5 fixed. 2, 3, 4, 6, 7, 11 not changed: no conforming list reaches them; build from `host/` (cargo config there makes it static).
 - Verdicts: made lists 20/20 equal locally; verdicts of the gate below.
+- Gate verdict (req1, this session): `raster` equal (30), `raster-made` equal (20, all vectors); other groups failed (no output), as expected. No spec question.
