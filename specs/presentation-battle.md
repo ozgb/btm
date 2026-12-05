@@ -909,9 +909,10 @@ So the log keeps the 9 newest only while `head` is below `textLines`; once `head
 emptied by the next one (that message is stored and then not in the log). Stage 22 shows at most `textLines - 1` of the newest messages of the log, whatever its count.
 
 **Expiry**, once per frame that has `steps` above 0, after its ticks: when `tail != head` and `time(head) + (textScroll +
-1) * 30 < tick`, `head` becomes `(head + 1) mod 30`; at most one message a frame. Besides (1), expiry and the key F12
-(4.E.6), which empties the log, are the only things that remove a message (the count also falls to 0 when `tail` wraps
-onto `head`), and a `head` that expiry brings back below `textLines` (by wrapping from 29 to 0) makes (1) true again.
+1) * 30 < tick`, `head` becomes `(head + 1) mod 30`; at most one message a frame. Besides (1), expiry, the key F12
+(4.E.6), which empties the log, and the emptying of 4.A.1 item 5 are the only things that remove a message (the count also
+falls to 0 when `tail` wraps onto `head`), and a `head` that expiry brings back below `textLines` (by wrapping from 29 to
+0) makes (1) true again.
 
 Sources of entries (the log's use is A's; the triggers belong to the owner named). The module reads the kinds below from `events`
 of the frame input (every tick of the frames since the frame before, in the order of `events`; the match load's, with tick 0, come
@@ -2587,9 +2588,12 @@ hash is `HB` of the `S * S` pixels, row by row (`docs/display-log.md`, "Names"; 
 ### 4.D.7 Screen shake
 
 State, all zero at a match start: `running` (a flag), `strength`, `counter`, `sumX`, `sumY` (signed 32-bit). The **shake
-switch** turns this part off: with it off an event changes nothing and the step draws nothing. It is on at the start of
-every stored run. The console line `NoShake` (typed in the chat dialog, #1288) turns it over, without the debug keys; no
-control of an options screen changes it, and a match start does not set it **[S]** (no stored run types it).
+switch** turns this part off: with it off an event changes nothing. Only events read it: a shake that is running when it
+is turned off runs out as before, with its draws and its offsets. It is on at the start of every stored run. The console
+line `NoShake` (typed in the chat dialog, #1288) turns it over, without the debug keys; no control of an options screen
+changes it, and a match start does not set it. 3.1c also sets it on whenever it reads its settings, at its start and again
+from the menus, as when Skirmish is chosen on the single player menu (#1289), and sets the selection boxes on with it
+(3.A) **[S]** (no stored run types it).
 
 *A `SIM_EVENT_SCREEN_SHAKE` event* (a kind of `events`; the recordings of `reference-traces-v80` hold 9614 of them) with arguments `(ax, ay, av)` as signed integers:
 
@@ -2933,7 +2937,7 @@ through the log once more; when none is taken then either, nothing happens. A sl
 put in it, and the module clears the marks at no other time, a match start included, which empties the log **[S]** (no
 stored run types F3). 3.1c asks whether the unit number holds a live unit, seen or not; the view's rows give the same
 answer for a line of a unit of the viewer's. After the console's `view` has changed the viewer, 3.1c still centres on a
-former viewer's unit that is out of sight, which the module skips **[S]**.
+former viewer's unit that is out of sight, which the module skips (Gap, A-U14) **[S]**.
 
 **The character `~`** (126) turns no bars over here. With the debug keys enabled, as 4.A.4 assumes, 3.1c takes a `~` that
 is the oldest waiting key when a frame begins out of the queue before the screen on top, an open text line and the rules
@@ -3265,10 +3269,12 @@ A frame with `steps` 0 makes no `Scroll` or `View` call (no tick has run): a scr
   E needs the view stream's draws and, for the `View` record, the total count of draws.
 - **To A:** `scrollX`, `scrollY` of each frame (the value after 4.E.6's mouse event and keys of that frame), the cursor world point `(cx, cz, ch)` (4.E.8), `SX`, `SY`.
   A provides: the view stream, `UiColour`, `G(x, z)`.
-- **To #1288:** the interface type, the order mode, the pointer's regions (over the minimap, in the view), selection, hover, Shift and Ctrl state, the box-in-progress flag; E needs
-  them. E provides: `Place`, `Focus`, `FocusPoint`, `Follow`, `StopFollow`, `Save`, `Restore`, the drag and mouse-scroll flags, the cursor position of the mouse-scroll, the hot spots
-  (4.E.13), the key queue and the visit marks (4.E.6), `blink(t)`, the minimap geometry `posX posY rw rh`, and `MapW`, `MapH`.
-- **To #1288:** the console line `NoShake` (4.D.7); the dialogs that redraw the minimap in a tick-less frame (4.E.13).
+- **To #1288:** the interface type, the order mode, the pointer's regions (over the minimap, in the view), selection,
+  hover, Shift and Ctrl state, the box-in-progress flag; E needs them. E provides: `Place`, `Focus`, `FocusPoint`,
+  `Follow`, `StopFollow`, `Save`, `Restore`, the drag and mouse-scroll flags, the cursor position of the mouse-scroll, the
+  hot spots (4.E.13), the key queue and the visit marks (4.E.6), `blink(t)`, the minimap geometry `posX posY rw rh`, and
+  `MapW`, `MapH`. Also to it: the console line `NoShake` (4.D.7) and the dialogs that redraw the minimap in a tick-less
+  frame (4.E.13).
 - **To #1289:** `TargetFree` of the three radar targets at the end of a match.
 - **From the files service:** `maps/<map>.ota`, `maps/<map>.tnt`, `palettes/palette.pal`, `palettes/palette.alp`, `anims/fx.gaf` (`radlogo`, `radlogohigh`, `nuclogo`) and `gamedata/sidedata.tdf` (`commander`).
 
@@ -3913,11 +3919,12 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
   the minutes of the status panel's `Game Time` and of the clock other than `00`. The network statistics, the lag
   hourglass, the profile bars and a translation of `Game Time` other than the English words: in no stored list.
 - **A-U15** the unit state probe and the builder probe (debug keys held with a hovered unit): text panels in the view, not specified.
-- **A-U14** the message log's `head`, `tail` and `count` beyond 10 added messages (4.A.7, the rows 11 to 70 of the table: no stored
-  display list shows more than 10 added), the `screenchat` 0 filter, mode 1 and 2 filters; the
-  messages of `SIM_EVENT_PLAYER_TOOK_LEAD` and `SIM_EVENT_PLAYER_LEFT` (in 8 and 2 recordings, none with a list), and the slot a
-  `SIM_EVENT_PLAYER_LEFT` network id names, and the local player's reject reason, which keeps the message from being made when it is 1 (the view
-  holds neither; in the two recordings the id is the slot's index).
+- **A-U14** (Gap) the message key after the console's `view` has changed the viewer (4.E.6, "The message key"); the
+  message log's `head`, `tail` and `count` beyond 10 added messages (4.A.7, the rows 11 to 70 of the table: no stored
+  display list shows more than 10 added), the `screenchat` 0 filter, mode 1 and 2 filters; the messages of
+  `SIM_EVENT_PLAYER_TOOK_LEAD` and `SIM_EVENT_PLAYER_LEFT` (in 8 and 2 recordings, none with a list), and the slot a
+  `SIM_EVENT_PLAYER_LEFT` network id names, and the local player's reject reason, which keeps the message from being made
+  when it is 1 (the view holds neither; in the two recordings the id is the slot's index).
 - **A-U16** the order overlays other than those of kind 26 (`ui-scroll-groups` frames 46 to 49), the trail of kind 25
   (`view-overlays` frames 84 to 106), the marker of kind 46 (`view-overlays` frames 143 to 156), and the footprints of kinds 25 and 54
   and the trail of kind 54 (`view-bars-builds` frames 27 to 66; A-U25).
