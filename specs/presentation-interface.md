@@ -13,7 +13,8 @@ what is heard is in `specs/presentation-sound.md` (on ozgb/btm main, at 8cb9eae)
 A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6 'Input: what moves the
 camera'" means that section of `specs/presentation-battle.md` (ozgb/btm#96, at c60ca4d until it merges), named by its
 number and title there so that the title still finds it when the battle spec is renumbered. "(Unrecorded)" marks a rule that no stored scenario reaches: no gate
-judges it, and it is stated so that the module behaves as the reference does all the same. "(Gap)" marks a rule that needs a
+judges it, and it is stated so that the module behaves as the reference does all the same. None of these is a guess: each is
+the reference's behaviour, in cases that the stored scenarios do not reach. "(Gap)" marks a rule that needs a
 fact the kit does not give (section 2, "Kit gaps").
 
 ## 1. Role
@@ -394,6 +395,33 @@ and so the colour table, and every `.GUI` layout are read by the module at run t
 gives it (`docs/presentation-gate.md`: a presentation is given the recording and the game's data files). The figures
 this spec writes from them (a picture's width, a gadget's position, a `C[n]`) are the stock data's, as examples; a
 replay of the stored lists needs that game directory.
+
+**What each stored scenario reads.** The files that this part's items need in each stored scenario. They come from the
+stored lists (the `.GUI` targets and the pictures drawn on them and by this part), and they leave out the battle spec's
+items (the minimap among them, though the `interface` scope judges it) and the loading frames.
+
+| Scenarios | `.GUI` files | GAF files (`anims/`) | Other |
+| --- | --- | --- | --- |
+| Every scenario with a view | `<P>MAIN2.GUI`: `CORMAIN2.GUI` for a Core viewer (`orders-air-fights`, `ui-antinuke-range`, `view-acid-plants`, `view-mars-burn`, `view-steps`), else `ARMMAIN2.GUI` | `armint` or `corint` (the side's `intgaf`), `cursors`, and `textures/logos.gaf` | `fonts/console.fnt`, `gamedata/sidedata.tdf`, the two palettes; the unit, weapon, feature and download definitions (the bottom panel, the hover); the map's `.tnt` and the units' `.3do` models (the hover pick) |
+| `ui-build-menu` | `ARMLAB1.GUI` | `armlab1`, `commongui`, `hattfont12` | |
+| `ui-click-select` | `ARMCOM1.GUI`, `ARMGEN.GUI` | `armcom1`, `commongui` | |
+| `ui-debug-keys` | `ARMCOM1.GUI` | `armcom1`, `commongui` | |
+| `ui-dialogs` | `ARMCOM1.GUI`, `ARMOPT.GUI`, `PREFS.GUI`, `SPEEDSRT.GUI`, `EXITMENU.GUI`, `YESORNO.GUI` | `armcom1`, `armopt`, `commongui`, `hattfont11`, `hattfont12`, `igtitles` | |
+| `ui-scroll-groups` | `ARMCOM1.GUI`, `ARMGEN.GUI`, `ARMLAB1.GUI` | `armcom1`, `armlab1`, `commongui`, `hattfont12` | |
+| `ui-share-chat` | `ARMGEN.GUI`, `SHARE.GUI`, `TALK.GUI` | `commongui`, `talk`, `hattfont11`, `hattfont12` | |
+| `ui-antinuke-range` | `CORFMD1.GUI` | `corfmd1`, `commongui`, `hattfont12` | |
+| `display-chat-dither` | `TALK.GUI` | `talk`, `commongui`, `hattfont12` | |
+| `display-tab-menu` | `TABMENU.GUI` | `commongui`, `hattfont12` | |
+| `view-bars-builds` | `ARMCA1.GUI`, `ARMGEN.GUI` | `armca1`, `commongui` | |
+| `view-follow-structure` | `ARMGEN.GUI` | `commongui` | |
+| `view-overlays` | `ARMCOM1.GUI`, `ARMGEN.GUI`, `TALK.GUI` | `armcom1`, `talk`, `commongui`, `hattfont12` (also the score panel's), `igtitles` | `gamedata/moveinfo.tdf` (the placement box) |
+| `view-speed` | | `hattfont12` (the score panel) | |
+| `view-pause-pieces` | | `igtitles` (the pause title) | |
+| `ui-build-place` (no list) | `ARMCOM1.GUI` (section 4.4.7) | `armcom1`, `commongui` | `gamedata/moveinfo.tdf` (the build site test) |
+| `ai-squads`, `commander-respawn`, `los-radar-cloak`, `ui-drag-select`, `ui-groups`, `ui-keys`, `ui-left-click-orders`, `ui-right-click` (selections, no list) | the pages their selections open (section 4.4.2): the kit does not name them | each page's `anims/<layer>.gaf` and `commongui` | |
+
+Every other stored scenario with a view (`ai-react` and `save-camera` among them: they select nothing) needs only the
+first row.
 
 **The colour table.** The colours the interface names by number, "colour n" below, are the entries `C[n]` of the
 colour table of section 4.3.2. In the stored battle palette: `C[0]` 0, `C[4]` 213, `C[10]` 233, `C[12]` 211, `C[14]` 194,
@@ -1087,8 +1115,10 @@ also makes the focus unit none); the page steps (section 4.4.6); a refused back 
 layout; `SIM_EVENT_SELECTION_ORDERS_DIRTY` for a unit of the local player that is selected.
 
 **The focus unit dies.** In each frame, after the frame's ticks and its drawing, when the focus unit is set and is not a
-live unit: back to the main layout. The frame in which the unit dies still draws the old layer; the main layout shows
-from the next frame (Unrecorded).
+live unit: back to the main layout. The frame in which the unit dies still draws the old layer; when no dialog is
+open, the main layout shows from the next frame, unless the next frame's refresh opens a page (Unrecorded). When the
+refresh runs in the frame in which the unit dies, its step 1 makes the focus unit none first, and the layer is left
+as it is (Unrecorded).
 
 #### 4.4.3 The order bits and the order buttons
 
@@ -1722,10 +1752,14 @@ then, when r is not x2, from (r + 1, y1 + yOffset) to (x2, y2 + yOffset) in colo
 frame 14: `fill screen 200 463 291 466 233`; `ui-scroll-groups`, frame 90: `fill screen 510 463 511 466 233` and
 `fill screen 511 463 601 466 213`.
 
-**The debug panel.** While both debug overlay masks 0x1 and 0x2 are on (`docs/view.md`, "What is not sim"), the
-panel is drawn in every frame and has no change test: the tiles, then texts in the font `comix` in palette index 83 with
-the frame's tick (`GAMETIME: <tick>`), the camera's scroll and other values; this layout is not stated further here.
-(Unrecorded)
+**The debug panel.** While debug mode and debug info are both on (F11 turns debug mode on when debug keys are
+allowed; then `i`, a debug key, turns debug info on: section 4.7, "The debug keys"), the debug panel is drawn in place of
+the bottom panel. It is drawn in every frame with a view and has no change test. It leaves the last snapshot as it was,
+so after debug info turns off the bottom panel is drawn again only when its snapshot differs from that one. The debug
+panel holds the tiles, then texts in the font `comix` in palette index 83 (among them `GAMETIME: <tick>`). Its texts are
+not stated here, and some of them are values the view does not give. No stored scenario turns debug info on
+(`display-debug-overlay`, `ui-debug-keys` and `view-overlays` press F11, but none types `i` in debug mode), so no
+stored run draws this panel. (Unrecorded)
 
 #### The score panel
 
@@ -2274,6 +2308,12 @@ frame that handles them, the selection and the order mode its tests read, and co
 At step 3 of each frame, a selected unit that is no longer an own selectable unit, or no longer in `units`, leaves the
 selection; `SIM_EVENT_DESELECT_IF_INELIGIBLE` does the same for its unit and sets the side panel's refresh.
 
+`SIM_EVENT_FOCUS_COMMANDER` with argument 0 (the force flag) not 0, when it finds the viewer's commander (the battle
+spec's 4.E.7 "The camera's operations, and what calls them", "Commander focus"), in the event order of its tick: back to
+default; every unit leaves the selection and loses its visit mark; back to the main layout (section 4.4.2); that unit
+alone is selected; the side panel's refresh is set. No select speech is queued. `commander-respawn`: the event of tick
+360 gives `360 select 1`.
+
 #### What the selection draws
 
 The battle spec draws them from the values of section 4.9: a selected unit's selection box (its 4.A.5 "Selection boxes, the drag box and the placement box"); with Shift
@@ -2573,6 +2613,9 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 
 ## 5. Exactness
 
+Each rule below is stated because an output depends on it: computed another way, some drawn item, record, sound or
+command would differ for some input. The module may compute each one in any way that gives the same results.
+
 - Every division of the kit is on integers and rounds toward zero, except those named floor (whose operands are not
   negative in the stored data). The panel centring, the button text position, the nine-part tiling and the bar
   positions are integer arithmetic on 32-bit signed values; gadget positions and sizes are 16-bit signed.
@@ -2590,8 +2633,18 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
   (Unrecorded).
 - A page number is taken modulo 8 (0 to 7) wherever a rule sets it: with a page count above 8, a step from page 7 gives
   page 0 (Unrecorded).
-- Order of the side panel's work within a frame: the page request (section 4.4.6), then the mouse and the keys, then the
-  refresh (section 4.4.2), then the drawing, then the focus unit check (section 4.4.2, "The focus unit dies").
+- The side panel and the steps of section 4.1:
+  - A frame shows the panel as the frame's own ticks and pending keys (steps 1 to 4) leave it. A selection change, a
+    page key or a `SIM_EVENT_SELECTION_ORDERS_DIRTY` of those steps is shown by that frame's draw (when the refresh
+    runs: section 4.4.2, "The refresh"). What a frame's events set (step 6: a click that selects, a gadget's page
+    request) is shown by the next frame's draw.
+  - In a frame whose events both make a page request (section 4.4.6) and give the battle view a mouse event, the request
+    is taken first: its `nextbuildmenu` comes before that event's sounds in the sound order.
+  - In a frame whose ticks leave the focus unit not live, that frame's draw still shows its page. When no dialog is
+    open and no refresh runs in that frame, the main layout shows from the next frame unless the next frame's refresh
+    opens a page (section 4.4.2, "The focus unit dies"). When the refresh runs, its step 1 makes the focus unit none,
+    and the page stays until a later change of the panel. While a dialog is open the page stays too (section 4.4.2,
+    "Back to the main layout" and "The refresh").
 - A download entry's `MENU` and `BUTTON` are taken modulo 256 (0 to 255) before they are compared or used: `MENU` 257
   acts as 1 (Unrecorded).
 
@@ -2602,8 +2655,16 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
   (converted to double), divided by the single capacity (converted to double), plus the integer x1, then truncated.
 - The change tests compare bytes: singles by their bits, so 0.0 and −0.0 differ, and a NaN differs from every
   value, itself included.
-- `%.1f` and `%.0f` print the single converted to double, rounded to nearest. How an exact tie (such as 0.25 or 2.5)
-  rounds (Unrecorded).
+- `%.1f` and `%.0f` print the single converted to double, rounded to the nearest number with that many decimals. An
+  exact tie rounds away from zero: the magnitude rounds half up on its decimal digits, and the sign is printed apart. So
+  0.25 prints `0.3`, 2.5 prints `3`, 0.5 prints `1`, and −0.25 prints `-0.3` (Unrecorded: no stored value is a tie).
+  Below 10^17, a single that is not an exact tie is never close enough to one for the printed digits to differ from
+  rounding its exact value. A magnitude of 10^17 or more prints 17 significant digits and zeros after them. The 17
+  digits are the nearest (no single there is a tie), except for 22 singles, which print a last digit one less than the
+  nearest: the singles whose bits, sign bit aside, are 0x6b7b8099, 0x6bc841c9, 0x6c2ea261, 0x6d402b8c, 0x703fde96,
+  0x712812dd, 0x7137f003, 0x72040114, 0x729a0142, 0x72f201fa, 0x74802b2f, 0x75dbc100, 0x76004b95, 0x7612b6aa,
+  0x76378cd4, 0x764a99e7, 0x778958a0, 0x781bc3b5, 0x792baec8, 0x7ad69a7a, 0x7afcb0a5 and 0x7f60c510. So 0x6c2ea261
+  (844479621269382035000000512) prints `844479621269382030000000000` (Unrecorded).
 - The unit panel's bar: r = x1 + ((x2 − x1) × v) ÷ m in 32-bit integers, the division rounding toward zero.
 - Every division in this part is of 32-bit whole numbers and truncates toward zero, also for negative values. Every
   product is taken before its division, in the order the formulas write it.
@@ -2630,17 +2691,23 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 - **QW2** A button's text, once shortened to fit its width, stays shortened: every later drawing of the button shows
   the shortened text. A stage button is fitted by stage 0's string whatever stage it shows, and once that string is shortened by k characters,
   stages 1 to k show no text and each later stage shows the string k stages before it (Unrecorded).
-- **QW3** A slider's knob hit rectangle follows `attribs` bit 1, while its bar follows w > h: a horizontal slider
-  without bit 1 is hit-tested as vertical.
+- **QW3** A slider is drawn by its shape (horizontal when w > h), but it is dragged and stepped by its `attribs`
+  (along x with 1, else along y; section 4.3.8, "Dragging"). A slider wider than it is high and without `attribs` 1 is
+  drawn horizontal. A press starts its drag only inside the rectangle a vertical knob would have, (x + 1, y + knob + 2)
+  to (x + w − 1, y + knob + 2 + knob size), and the knob then follows the pointer's vertical moves.
 - **QW4** A label's hot-key underline is placed from G's left edge, not from the aligned text.
-- **QW5** A hot spot is clicked when the click's screen position, not its position in the layer, lies inside the hot
-  spot's rectangle as the `.GUI` file places it in the layer: a layer away from the screen's top left corner has its
-  hot spots answer at the wrong place.
-- **QW6** The keyboard's column grouping stops searching earlier gadgets at a gadget whose column is 0.
-- **QW7** With key commands on and a current gadget, the top layer is drawn in full (every gadget's items) in every
-  frame, not only when a gadget changed.
-- **QW8** In keyboard mode, a key that presses a button by its quick key or a label by its hot key also discards the
-  key queued after it, which then has no effect.
+- **QW5** A clickable hot spot at (x, y), w by h, in its `.GUI` file answers to a press and a release at screen points
+  from (x, y) to (x + w − 1, y + h − 1), wherever its layer is. In a layer whose panel is at (px, py), the hot spot is
+  drawn at screen (px + x, py + y), but it is selected by a press and release at screen (x, y) to (x + w − 1, y + h − 1).
+- **QW6** For Up and Down, a gadget takes the column of an earlier gadget (section 4.3.10) only when that gadget comes
+  before the layer's first gadget with column 0 (a gadget at x 0 that took no earlier column). A gadget within 9 of that
+  one, or of any gadget after it, does not share its column: it takes its own x, unless a gadget before that one matches.
+- **QW7** While key commands are on and the top layer has a current gadget, every frame's list holds the whole top
+  layer again: every gadget's items, then the selection box. This happens also in frames where nothing on the layer
+  changed (`ui-dialogs`, frames 29 to 52; `display-tab-menu`, frames 14 to 23).
+- **QW8** While the top layer's keyboard mode is on, a key that presses a button by its quick key, or clicks a label by
+  its hot key, also removes the next key of the key queue, if there is one. That key presses nothing, and neither the
+  layer nor the battle's keys ever see it. With keyboard mode off, only the matching key is used.
 - **QW9** A bottom-text button (`attribs` 0x20) whose string holds its quick key shows, from its second drawing on,
   only the text before the key character; a centred button shows its whole text.
 
@@ -2650,12 +2717,17 @@ selected, hovered and unit-index units while Shift is held (`ui-scroll-groups`, 
 - **QS3** A second unit with the cloak ability makes cloak mixed (2) even when its cloak equals the first's.
 - **QS4** The `target` of the standing orders, `ACTIVATE`, `DEACTIVATE`, `CLOAK_ON`, `CLOAK_OFF` and `STOP` sent from the
   side panel is the hover unit last picked over the battle view or the minimap, though the cursor is on the panel.
-- **QS5** The ungraying of a build page skips the layer's last gadget.
+- **QS5** When a build page other than page 0 opens (section 4.4.5, step 7), the layer's last gadget is neither grayed nor
+  ungrayed by its name. A build button that is the file's last gadget keeps the grayed mark it had: grayed when the file
+  grays it, even when its name is a unit type, and not grayed when a download entry named it, even when that name is not
+  a unit type.
 - **QS6** The next and previous page requests and the `.` and `,` keys play `nextbuildmenu` even with no focus unit.
 - **QS7** The site's values are not updated while the mouse is outside the battle view (over the minimap, a panel or
   the bars), and a click there uses the last values; a layer over the battle view does not stop them.
-- **QS8** `SIM_EVENT_GUI_CHANGED_IF_SCREEN` redraws the side panel only when its top layer is named `BUILDER.GUI`,
-  which no side panel layer of the stock data is, so the event draws nothing in any stored scenario.
+- **QS8** `SIM_EVENT_GUI_CHANGED_IF_SCREEN` is ignored (it draws nothing and changes nothing) unless the top layer is
+  named `BUILDER.GUI`. No layer of the stock data has that name, so with the stock data, and in every stored scenario,
+  the event is ignored. With a top layer of that name, the event has the top layer drawn in full at the next update
+  (section 4.3.13, step 5).
 
 - **QP1** the top bar's shown values move once per frame, also on frames with 0 steps, so a paused game still shows
   the stores rising (`ui-dialogs`, frames 15 and 16).
