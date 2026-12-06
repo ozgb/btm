@@ -1670,6 +1670,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
         }
         IN_LEFT_DOWN => {
             L_DOWN = true;
+            PLACE_DOWN = false;
             L_X = a;
             L_Y = b;
             L_TICK = tick;
@@ -1681,6 +1682,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 minimap_scroll(view, a, b);
             } else if PLACING && in_battle_view(a, b) {
                 request_named(b"oktobuild", -585);
+                PLACE_DOWN = true;
                 if !HELD_SHIFT {
                     PLACING = false;
                 }
@@ -1694,6 +1696,11 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
             }
             if SHARE_OPEN {
                 share_click(a, b);
+                return;
+            }
+            if PLACE_DOWN {
+                // the release of the click that placed a build site leaves the selection as it is
+                PLACE_DOWN = false;
                 return;
             }
             if a < 128 && b < 128 {
@@ -1776,6 +1783,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
 
 // The frontend's menus (section 4.8): the main menu, the single player menu, the skirmish setup and its map list. A
 // control asks for its sound when the left button is released over it; the layout is read off the recorded clicks.
+static mut PLACE_DOWN: bool = false;
 static mut FE_SCREEN: u8 = 0;
 static mut FE_START: bool = false;
 
@@ -2163,6 +2171,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     HELD_ALT = false;
     CMD_MODE = false;
     PLACING = false;
+    PLACE_DOWN = false;
     CHAT_OPEN = false;
     TAB_OPEN = false;
     SHARE_OPEN = false;

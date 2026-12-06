@@ -15,7 +15,7 @@ use crate::{defs, e, frame};
 
 const UCAP: usize = 8192;
 const FCAP: usize = 2048;
-pub const REC: usize = 32;
+pub const REC: usize = 40;
 const HDR: usize = R_C;
 pub const UREC: usize = R_C + 0x100;
 const FREC: usize = UREC + UCAP * REC;
@@ -38,6 +38,7 @@ const R_CELL: usize = 8; // features: cellX, cellZ (u16 each; the build field is
 const R_FIDX: usize = 20; // features: featureIndex + 1
 pub const R_PIC: usize = 24; // the start + 1 of the stretch that holds the kept picture, 0 for none (4.C.6a)
 pub const R_SHAD: usize = 28; // the same for the shadow picture
+pub const R_MASK: usize = 32; // the block of the kept picture's non-key pixels a structure's shadow is cut by (pic::kept_mask)
 const R_AUX: usize = 22; // units: the piece count of the last draw; features: the stamp of the last frame that had the row
 
 const F_PIC: u32 = 1; // a kept picture exists
@@ -381,8 +382,8 @@ unsafe fn item_bytes(p: &crate::pic::Posed, full: bool) -> u32 {
 }
 
 /// The bytes of the shadow picture `32 + L` of a posed model (4.C.6a): `L` the bytes of its pixels compressed row by row.
-unsafe fn shadow_bytes(p: &crate::pic::Posed) -> u32 {
-    let n = 32 + crate::pic::shadow_len(p);
+unsafe fn shadow_bytes(p: &crate::pic::Posed, rec: usize) -> u32 {
+    let n = 32 + crate::pic::shadow_len(p, r32(rec + R_MASK) as usize);
     #[cfg(feature = "probe9")]
     crate::probe9::record(n);
     n
@@ -632,6 +633,9 @@ pub unsafe fn draw_unit(u: usize) {
             crate::pic::free(rec, true);
             let bytes = item_bytes(&pm, full);
             make_kept(rec, bytes, full);
+            if structure {
+                w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
+            }
         }
         // 2. a structure that has a shadow picture, has a kept picture at this item and has none makes it
         if structure
@@ -641,12 +645,15 @@ pub unsafe fn draw_unit(u: usize) {
             && flags_of(rec) & F_PIC != 0
             && r32(rec + R_SHAD) == 0
         {
-            crate::pic::make(rec, shadow_bytes(&pm), true);
+            crate::pic::make(rec, shadow_bytes(&pm, rec), true);
             // it can take the kept picture of its own unit: that picture is made again at once, from the same item
             if r32(rec + R_PIC) == 0 && r32(rec + R_SHAD) != 0 {
                 let was_full = full;
                 let bytes = item_bytes(&pm, was_full);
                 make_kept(rec, bytes, was_full);
+                if r32(rec + R_PIC) != 0 {
+                    w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
+                }
             }
         }
         // 3. a unit with a full kept picture makes a full picture of each of its cargo
@@ -742,16 +749,20 @@ pub unsafe fn draw_feature_model(f: usize) {
             crate::pic::free(rec, true);
             let bytes = item_bytes(&pm, true);
             make_kept(rec, bytes, true);
+            w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
         }
         if crate::pic::shadows_on()
             && whole(ri32(f + F_Y)) >= ri32(view() + V_SEA_LEVEL)
             && flags_of(rec) & F_PIC != 0
             && r32(rec + R_SHAD) == 0
         {
-            crate::pic::make(rec, shadow_bytes(&pm), true);
+            crate::pic::make(rec, shadow_bytes(&pm, rec), true);
             if r32(rec + R_PIC) == 0 && r32(rec + R_SHAD) != 0 {
                 let bytes = item_bytes(&pm, true);
                 make_kept(rec, bytes, true);
+                if r32(rec + R_PIC) != 0 {
+                    w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
+                }
             }
         }
     }
