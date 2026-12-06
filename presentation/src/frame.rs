@@ -186,8 +186,6 @@ pub unsafe fn run() {
             crate::interface::View(t, gg.draws as i32);
             gg.draws_reported = gg.draws;
         }
-        #[cfg(feature = "probe4")]
-        crate::probe4::tick(t, gg.draws);
         t += 1;
     }
     // events left over (a tick beyond the frame's own): act on them at the frame's tick
