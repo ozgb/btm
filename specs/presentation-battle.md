@@ -2430,8 +2430,13 @@ An **emission** at tick `T` makes five particles, `i` = 0 to 4. Each draws six n
 then its target's x, y, z, each `scale(extent) + start` of its end's segment (position from the source, target from the
 destination). Then, with `vel = target - position` (32-bit):
 
-- `len` = the length of `vel`: x, y, z converted to single-precision floats, their squares and the sum in single precision, the
-  square root in double precision, truncated to an integer;
+- `len` = the length of `vel`: x, y, z converted to single-precision floats (rounded to nearest), then their squares, their sum
+  and the square root in double precision, truncated to an integer. **[V]** In `skirmish4-long`, frame 22212 (tick 22209), the
+  fourth particle (`i` 3) of the first emission of the first beam made at tick 22206 has `vel` `(-1404297, 9151668, 4922000)`: the sum of
+  its squares is exactly 109951161246433 and its square root 10485759.9, so `len` is 10485759 and `s` is 39. In single precision
+  the same sum would be 10485760 squared, `len` 10485760 and `s` 40, and the particle's `fill` would be one row higher than
+  stored. It is the one of the 630 nano `fill` items of that frame that the two rules separate (they differ in `len` by 1 for 95
+  of the 630);
 - `s`: take the 64-bit product `len * 65536`, divide it by 0x40000 (262144), truncating, keep the low 32 bits of the quotient (which is `len / 4`
   truncated) and read its high 16 bits as a signed 16-bit number. For every `len` below 2^31 that is `floor(len / 262144)`, 0 to 8191, with no
   wrap (the product is not taken in 32 bits: `len` 3694268 gives `s` 14, E7); it is the number of ticks the particle takes at 4 world units a tick;
@@ -2454,7 +2459,8 @@ particle is removed when `T` is above its end tick. Then the emission when due. 
 
 The colour value is 161 to 167. **[V]** every 2 by 2 `fill` with a colour of 161 to 167 of the 14 lists of `reference-traces-v80` (only `combat-deaths`,
 `orders-factory` and `ui-scroll-groups` hold any) is reproduced in position and colour, each frame's items in order, from the events
-(a `fill` whose 2 by 2 area is outside the view is no item); the reverse beam (kind 4) occurs in 9 of the 110 recordings of `reference-traces-v80`, none with a list in it,
+(a `fill` whose 2 by 2 area is outside the view is no item; no particle of those lists separates the double-precision length from a
+single-precision one, so they hold under either); the reverse beam (kind 4) occurs in 9 of the 110 recordings of `reference-traces-v80`, none with a list in it,
 so there only its draw counts are checked; `view-fleet` and `view-acid-plants` check its items.
 In `orders-factory` a builder starts a beam at tick 53: the stored `view` count rises by 30 at tick 53 (one emission) and by 60 at each
 tick from 54 to 75 (the second emission of the beam before and the first of the new one); the list's frame of tick 53 holds
@@ -3468,7 +3474,7 @@ A frame with `steps` 0 makes no `Scroll` or `View` call (no tick has run): a scr
 | `scale(n)` | `trunc(r * n / 32768)`, 64-bit product, truncation toward zero |
 | divisions of signed values | truncate toward zero; `>>` of signed values is arithmetic |
 | the wind's step | `windX * 8`, `windZ * 8` (x and z), `gravity * 4` (smoke) or `* 16` (timed plume) for y, 32-bit products |
-| lengths (beams, sparks) | x, y, z to single-precision floats, squares and sum in single precision, `sqrt` in double precision, truncated toward zero **[S]**; wake and lightning lengths: the same with double-precision squares |
+| lengths (beams, sparks) | x, y, z to single-precision floats, then squares, sum and `sqrt` in double precision, truncated toward zero (nano beams **[V]**, 4.D.4.5; the teleport's sparks the same **[S]**); wake and lightning lengths: x, y, z converted straight to double precision (no single-precision step), then the same |
 | beam velocity | `vel / s`, three 32-bit divisions toward zero; thrust and wake step vectors: `(c * g) >> 16` with a 64-bit product |
 | the explosion shadow noise | the arithmetic of 4.D.6.4 in double precision: the constant 1.33 (the double nearest to it), the square root, the `32.0` product and the truncation to an integer then a byte |
 | the nano beam width `s` | the product `len * 65536` in 64 bits, truncating quotient by 0x40000, the high 16 bits of its low 32 bits as a signed 16-bit number (= `floor(len / 262144)`); teleport: the same with 327680 |
@@ -4350,10 +4356,19 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `interfaces-v176` with `reference-traces-v89`, and the interface is
+The kit is `interfaces-v178` with `reference-traces-v90`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.0 (`docs/view.md`), which a manifest asks for as
-`view` 3. `interfaces-v175` is the tag on the commit of `reference-traces-v89`, and `interfaces-v176` the tag on the merge of
-#1645, two merges later. What `interfaces-v176` adds to `interfaces-v175` is two re-recorded seam call recordings of other
+`view` 3. `interfaces-v177` is the tag on the commit of `reference-traces-v90`, and `interfaces-v178` the tag on the merge of
+#1651, two merges later. `reference-traces-v90` keeps every digest, sound log, UI log, event, frame, view, save and presentation
+recording of v89 (134 recordings, 132 of them beginning in a match, 37 lists) and adds, besides what `interfaces-v176` adds
+(below), only vectors for the repository's own judgement of the host's drawing; the kit exported from `interfaces-v178` is the one of `interfaces-v176` file for file but six
+new vectors of `reference/core/raster-made` with their frames, the list `reference/core/raster-made.json`, `tools/rastermade.py`,
+`docs/core-gate.md`, `docs/reference-traces.md` (which names `reference-traces-v90` as the current tag and describes it) and the
+manifest (its commit, tag and file list): the presentation
+interface, the manifest entry, `docs/view.md`, `docs/display-log.md`, `docs/presentation-gate.md` and every file of
+`reference/presentation`, the display lists, the logs and the scope digests are the same, and what this spec cites of the
+changed pages is the same in both. `interfaces-v175` is the tag on the commit of
+`reference-traces-v89`, and `interfaces-v176` the tag on the merge of #1645, two merges later. What `interfaces-v176` adds to `interfaces-v175` is two re-recorded seam call recordings of other
 subsystems, `tests/replay/economy/console-economy.txt` and `tests/replay/map/ui-build-place.txt`, and the count of
 `UnitAccount` calls of `console-economy` (171 to 181) in `docs/replay-format.md`; the kits exported from the two tags are the
 same file for file but those three and the manifest's commit and tag, so the presentation interface, the manifest entry, the
@@ -4387,7 +4402,7 @@ runs, recordings and display lists that this spec gives are those of `reference-
 match, and 30 lists), except where the text names `reference-traces-v80` (110 recordings, 108 runs beginning in a match, 14 lists),
 `reference-traces-v83` (122 recordings, 120 of them beginning in a match, 24 lists) or `reference-traces-v84` (127 recordings, 125 of
 them beginning in a match, 29 lists): those are measurements made on that tag and not made
-again. What this spec says no stored list or recording holds was established on `reference-traces-v83`, and on what v84 to v89
+again. What this spec says no stored list or recording holds was established on `reference-traces-v83`, and on what v84 to v90
 add where the text names it. v81 adds `endgame-army`, which begins in a match (sections 1 and 4.D.1), and changes one recording of v80, in frame 306
 of `frontend-endgame`; this spec cites nothing that `reference-traces-v82` brings. v83 adds `save-camera`, `load-camera` and nine
 `view-*` scenarios, ten of the eleven with display lists, which this spec names where it uses them; it records every view in view 2.5,
@@ -4416,7 +4431,7 @@ shadow options included, and names a surface made in a frame that freed one of i
 lists of the seven of them that have one, by a `#n` name, and in `view-shadow-again` also by the `n` of frames 36 to 41. The
 `battle` scope changes only there, in frames 36 to 41 of `view-shadow-again`; the others' items that change are on the
 `interface` or `frontend` scope. Every other digest, sound log, UI log and presentation recording is that of v88. That makes
-134 recordings, 132 of them beginning in a match, and 37 lists.
+134 recordings, 132 of them beginning in a match, and 37 lists. v90 changes none of them (above).
 
 `specs/presentation-sound.md`, section 8, names the kit it was written against (`interfaces-v148` with
 `reference-traces-v76`, presentation 1.4), and the module of both parts is built against this one's. For the sound part
