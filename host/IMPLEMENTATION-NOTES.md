@@ -275,3 +275,9 @@ makes the key's kept picture again from its own pose after its new shadow pictur
 and `VISUALRT.GUI#2` style names were already handled by the code (targets are named strings). Local: all 26 `raster-made` lists equal
 (`model-structure-picture-again` differed before the change); the 37 `raster` lists could not be run locally (retail game data absent).
 Verdicts: req1 and req2 both answered only `missing or not a regular file: module.wasm` (see SPEC-QUESTIONS.md); no per-group verdict.
+
+## Session 19
+No source change. Built `core` (static, no dynamic loader) and `module.wasm` (`/work/wind_meteors/build.sh`) and submitted twice.
+Verdicts: req1 and req2 both `refused`: "the sandbox could not start ... boot volume mount 'smolvm1' was not restored at
+'.../Total Annihilation'" (gate infrastructure fault, same core sha256 ca69e398...). No per-group verdict, so nothing to fix; the
+37 `raster` lists still cannot be run locally. No new spec question.
