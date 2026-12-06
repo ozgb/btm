@@ -880,7 +880,11 @@ pub unsafe fn draw_frame() {
     let sx = e::scroll_x();
     let sy = e::scroll_y();
     // 1. the terrain
-    display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, 640, 448);
+    // A session that starts at the menus has the map of the match its frontend part starts (`StartMatch`, #1289); this part has
+    // no name for it and draws no terrain (4.A.3 draws the map the session plays, and the host refuses any other).
+    if gg.map[0] != 0 {
+        display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, 640, 448);
+    }
     // 2, 3. the map debug overlay
     note_anchors();
     if s.overlay != 0 && s.debug != 0 {
