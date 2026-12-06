@@ -793,7 +793,8 @@ unsafe fn mouse_rules(kind: i32, mx: i32, my: i32, held: i32) {
         return;
     }
     s.drag_next = 0;
-    let order_mode_1 = !crate::CMD_MODE && !crate::PLACING;
+    // the order mode is the interface's state (#1288, spec 3), which this module does not keep: the mode is the plain one
+    let order_mode_1 = true;
     if s.drag != 0 {
         if (s.itype == 0 && kind == M_RUP) || (s.itype == 1 && kind == M_LUP) {
             s.drag = 0;

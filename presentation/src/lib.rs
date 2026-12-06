@@ -238,7 +238,6 @@ const VIEW_UNIT_COUNT: u32 = 52;
 const VIEW_UNITS: u32 = 1144;
 const UNIT_SIZE: u32 = 84;
 const UNIT_ALIVE: u32 = 0x1000_0000;
-const UNIT_DYING: u32 = 0x4000;
 
 unsafe fn rd32(a: u32) -> u32 {
     read_unaligned(a as *const u32)
@@ -872,7 +871,6 @@ static mut CACHE_NEXT: usize = 0;
 static mut DEFCAT: [u16; UD_MAX + 1] = [0; UD_MAX + 1];
 static mut CAT_NAME: [u8; 40] = [0; 40];
 /// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
-static mut DEFINFO: [u8; UD_MAX + 1] = [0; UD_MAX + 1];
 
 /// Byte offset of `PresentationLoad.map` (seven ints before it, interfaces/presentation.h).
 const LOAD_MAP_OFFSET: usize = 28;
@@ -881,24 +879,10 @@ const UD_MAX: usize = crate::defs::MAX_DEFS;
 /// The `soundcategory` field of the unit definition with this index (4.C.3's unit type table).
 unsafe fn unit_category(def: u32) -> Option<usize> {
     let u = defs::unit(def)?;
-    if (def as usize) < DEFINFO.len() {
-        DEFINFO[def as usize] = 1 + (u.int(b"builder") != 0) as u8;
-    }
     let v = u.key(b"soundcategory")?;
     let b = cut(v, 38);
     CAT_NAME[..b.len()].copy_from_slice(b);
     Some(b.len())
-}
-
-/// True when the unit definition is a builder (its file has `builder=1`).
-unsafe fn is_builder(def: u32) -> bool {
-    if (def as usize) >= DEFINFO.len() {
-        return false;
-    }
-    if DEFINFO[def as usize] == 0 {
-        category_of(def);
-    }
-    DEFINFO[def as usize] == 2
 }
 
 /// The record of gamedata\sound.tdf that is the sound category of the unit definition.
@@ -1176,10 +1160,6 @@ unsafe fn speech_step(tick: u32) {
 const IN_KEY_DOWN: u32 = 1;
 const IN_KEY_UP: u32 = 2;
 const IN_CHAR: u32 = 3;
-const IN_MOVE: u32 = 4;
-const IN_LEFT_DOWN: u32 = 5;
-const IN_LEFT_UP: u32 = 6;
-const IN_RIGHT_UP: u32 = 8;
 
 const VK_SHIFT: u32 = 0x10;
 const VK_CTRL: u32 = 0x11;
@@ -1214,19 +1194,8 @@ pub(crate) unsafe fn group_of(id: u32) -> u32 {
 static mut HELD_SHIFT: bool = false;
 static mut HELD_CTRL: bool = false;
 static mut HELD_ALT: bool = false;
-static mut CMD_MODE: bool = false;
-static mut PLACING: bool = false;
 static mut CHAT_OPEN: bool = false;
 static mut TAB_OPEN: bool = false;
-static mut SHARE_OPEN: bool = false;
-static mut L_DOWN: bool = false;
-static mut L_X: i32 = 0;
-static mut L_Y: i32 = 0;
-static mut L_TICK: u32 = 0;
-static mut L_MOVED: bool = false;
-static mut M_X: i32 = 0;
-static mut M_Y: i32 = 0;
-static mut BUILD_COUNT: [u8; 16] = [0; 16];
 static mut CAM_SAVED: [bool; 4] = [false; 4];
 
 /// The input events of a frame that the interface handles one frame late: the characters and the mouse.
@@ -1268,26 +1237,6 @@ unsafe fn sel_add(id: u32) {
         *SEL.add(SEL_N) = id as u16;
         SEL_N += 1;
     }
-}
-
-unsafe fn sel_remove(id: u32) {
-    SEL_TOUCHED = true;
-    let mut w = 0;
-    for i in 0..SEL_N {
-        if *SEL.add(i) as u32 != id {
-            *SEL.add(w) = *SEL.add(i);
-            w += 1;
-        }
-    }
-    SEL_N = w;
-}
-
-/// The window position of a unit: the world position less the camera, and the battle view's corner.
-unsafe fn unit_screen(u: u32) -> (i32, i32) {
-    let x = (rd32(u + 20) as i32) >> 16;
-    let y = (rd32(u + 24) as i32) >> 16;
-    let z = (rd32(u + 28) as i32) >> 16;
-    (x - e::scroll_x() + 128, z - e::scroll_y() - (y >> 1) + 32)
 }
 
 const REL_CONTROLLED: u32 = 4;
@@ -1368,26 +1317,6 @@ pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
     }
 }
 
-/// A selection that holds mobile units and structures keeps the mobile units (`ui-scroll-groups` frame 655: the recall of group 1,
-/// the lab and a Peewee, selects the Peewee alone).
-unsafe fn drop_structures(view: u32) {
-    let mobile = (0..SEL_N).any(|j| {
-        let u = find_unit(view, *SEL.add(j) as u32);
-        u != 0 && rd8(u + 19) == 0
-    });
-    if mobile {
-        let mut w = 0;
-        for j in 0..SEL_N {
-            let u = find_unit(view, *SEL.add(j) as u32);
-            if u == 0 || rd8(u + 19) == 0 {
-                *SEL.add(w) = *SEL.add(j);
-                w += 1;
-            }
-        }
-        SEL_N = w;
-    }
-}
-
 /// The selected units that are alive and the viewer's in this frame's view.
 pub(crate) unsafe fn sel_live() -> usize {
     let view = mem::g().view as u32;
@@ -1400,80 +1329,18 @@ pub(crate) unsafe fn sel_live() -> usize {
     }).count()
 }
 
-/// Queues the select line of a unit the interface has just selected.
-unsafe fn select_speech(view: u32, id: u32) {
-    let u = find_unit(view, id);
-    if u == 0 || rd8(u + 4) != rd8(view + VIEW_VIEWER) || rd32(u + 8) & (UNIT_ALIVE | UNIT_DYING) != UNIT_ALIVE {
-        return;
-    }
-    queue_line(id, rd16(u + 2), 1, BASE, 0);
-}
-
-/// The unit of the viewer's under a window position, the nearest within 16 pixels.
-unsafe fn unit_at(view: u32, x: i32, y: i32) -> u32 {
-    let n = rd32(view + VIEW_UNIT_COUNT);
-    let mut best = 0u32;
-    let mut best_d = 17 * 17 * 2;
-    for i in 0..n {
-        let u = view + VIEW_UNITS + i * UNIT_SIZE;
-        if !selectable(u) || rd8(u + 5) & 16 != 0 {
-            continue;
-        }
-        let (ux, uy) = unit_screen(u);
-        let (dx, dy) = (ux - x, uy - y);
-        if dx.abs() > 16 || dy.abs() > 16 {
-            continue;
-        }
-        let d = dx * dx + dy * dy;
-        if d < best_d {
-            best_d = d;
-            best = u;
-        }
-    }
-    best
-}
-
-unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool) {
-    let (xa, xb) = (x0.min(x1), x0.max(x1));
-    let (ya, yb) = (y0.min(y1), y0.max(y1));
-    if !shift {
-        SEL_N = 0;
-        SEL_TOUCHED = true;
-    }
-    let n = rd32(view + VIEW_UNIT_COUNT);
-    for i in 0..n {
-        let u = view + VIEW_UNITS + i * UNIT_SIZE;
-        if !selectable(u) {
-            continue;
-        }
-        let (ux, uy) = unit_screen(u);
-        if ux >= xa && ux <= xb && uy >= ya && uy <= yb {
-            sel_add(rd16(u));
-        }
-    }
-    if SEL_N >= 2 {
-        request_named(b"SelectMultipleUnits", -585);
-    } else if SEL_N == 1 {
-        select_speech(view, *SEL.add(0) as u32);
-    }
-}
-
-unsafe fn in_battle_view(x: i32, y: i32) -> bool {
-    x >= 128 && x < 640 && y >= 32 && y < 448
-}
-
 pub(crate) unsafe fn shift_held() -> bool {
     HELD_SHIFT
 }
 
-/// True while the left button is held after a press in the battle view that starts a selection box.
+/// The drag box of the interface (#1288, spec 3): the interface part's state, which this module does not keep; no box is in progress.
 pub(crate) unsafe fn drag_active() -> bool {
-    L_DOWN && in_battle_view(L_X, L_Y) && !PLACING && !PLACE_DOWN && !CMD_MODE && !TAB_OPEN && !CHAT_OPEN && !SHARE_OPEN
+    false
 }
 
-/// The corners of the selection box being dragged: the press and the pointer (inside the view).
+/// The corners of the box in progress (never read while `drag_active` is false).
 pub(crate) unsafe fn drag_corners() -> (i32, i32, i32, i32) {
-    (L_X, L_Y, M_X.clamp(128, 639), M_Y.clamp(32, 447))
+    (0, 0, 0, 0)
 }
 
 pub(crate) unsafe fn primary_selected() -> Option<u32> {
@@ -1484,33 +1351,13 @@ pub(crate) unsafe fn primary_selected() -> Option<u32> {
     }
 }
 
-/// The unit under the pointer (the interface's hovered unit, approximated like a click's pick).
+/// The hovered unit (#1288, spec 3): the interface part's state, which this module does not keep.
 pub(crate) unsafe fn hovered_unit() -> Option<u32> {
-    let v = mem::g().view as u32;
-    if v == 0 {
-        return None;
-    }
-    let u = unit_at(v, M_X, M_Y);
-    if u == 0 {
-        None
-    } else {
-        Some(rd16(u))
-    }
+    None
 }
 
 /// One input event, with the state of the keys and the mouse the earlier ones left.
-unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
-    if (IN_MOVE..=IN_RIGHT_UP).contains(&kind) {
-        M_X = a;
-        M_Y = b;
-        // the options panel and its dialogs take the mouse (a click on them does not reach the game)
-        if view != 0 && a::dialog_open() {
-            if kind == IN_LEFT_UP || kind == IN_LEFT_DOWN {
-                L_DOWN = false;
-            }
-            return;
-        }
-    }
+unsafe fn ui_event(view: u32, kind: u32, a: i32) {
     match kind {
         IN_KEY_DOWN | IN_KEY_UP => {
             let vk = a as u32;
@@ -1553,7 +1400,6 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                             sel_add(rd16(u));
                         }
                     }
-                    drop_structures(view);
                     request_named(b"SelectSquad", -585);
                 }
             } else if (VK_F5..VK_F5 + 4).contains(&vk) {
@@ -1577,225 +1423,16 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 request_named(b"SmallButton", -585);
             } else if c == 9 {
                 TAB_OPEN = !TAB_OPEN;
-                if TAB_OPEN {
-                    a::pre_reader(b"TABMENU.GUI", 510, 33, -130, -447);
-                }
                 request_named(b"SmallButton", -585);
-            } else if lc(c) == b'h' && !TAB_OPEN {
-                SHARE_OPEN = !SHARE_OPEN;
-                if SHARE_OPEN {
-                    a::pre_reader(b"SHARE.GUI", 233, 396, -324, -51);
-                } else {
-                    a::pre_restore(233, 396, 324, 51);
-                }
-            } else if SEL_N > 0 && !TAB_OPEN && !SHARE_OPEN {
+            } else if SEL_N > 0 && !TAB_OPEN {
                 match lc(c) {
-                    b'a' | b'p' | b'm' | b'd' => {
-                        CMD_MODE = true;
-                        request_named(b"immediateorders", -585);
-                    }
-                    b's' => request_named(b"immediateorders", -585),
+                    b'a' | b'p' | b'm' | b'd' | b's' => request_named(b"immediateorders", -585),
                     _ => {}
                 }
             }
         }
-        IN_MOVE => {
-            M_X = a;
-            M_Y = b;
-            if L_DOWN && ((a - L_X).abs() >= 32 || (b - L_Y).abs() >= 32) {
-                L_MOVED = true;
-            }
-        }
-        IN_LEFT_DOWN => {
-            L_DOWN = true;
-            PLACE_DOWN = false;
-            L_X = a;
-            L_Y = b;
-            L_TICK = tick;
-            L_MOVED = false;
-            if view == 0 || TAB_OPEN || CHAT_OPEN {
-                return;
-            }
-            if a < 128 && b < 128 {
-                // the minimap's press: the camera's own rules take it (4.E.6)
-            } else if PLACING && in_battle_view(a, b) {
-                request_named(b"oktobuild", -585);
-                PLACE_DOWN = true;
-                if !HELD_SHIFT {
-                    PLACING = false;
-                }
-            }
-        }
-        IN_LEFT_UP => {
-            let was_down = L_DOWN;
-            L_DOWN = false;
-            if view == 0 || !was_down || TAB_OPEN || CHAT_OPEN {
-                return;
-            }
-            if SHARE_OPEN {
-                share_click(a, b);
-                return;
-            }
-            if PLACE_DOWN {
-                // the release of the click that placed a build site leaves the selection as it is
-                PLACE_DOWN = false;
-                return;
-            }
-            if a < 128 && b < 128 {
-                // a click on the minimap ends an order mode (`ui-left-click-orders`: the drag at tick 71 needs order mode 1)
-                CMD_MODE = false;
-                return;
-            }
-            if a < 128 {
-                // The panel below the minimap: a build button of a builder's menu.
-                if b >= 155 && b < 219 && selection_builds() {
-                    let k = ((a / 64) as usize).min(1);
-                    BUILD_COUNT[k] = BUILD_COUNT[k].saturating_add(if HELD_SHIFT { 5 } else { 1 });
-                    request_named(b"addbuild", -585);
-                    note_click_add(tick);
-                    if selection_mobile_builder(view) {
-                        PLACING = true;
-                    }
-                }
-                return;
-            }
-            if !in_battle_view(L_X, L_Y) {
-                return;
-            }
-            if CMD_MODE {
-                CMD_MODE = false;
-                return;
-            }
-            if PLACING {
-                return;
-            }
-            let click = tick.wrapping_sub(L_TICK) < 25 && !L_MOVED;
-            if click {
-                let u = unit_at(view, a, b);
-                if u == 0 {
-                    if !HELD_SHIFT {
-                        SEL_N = 0;
-                        SEL_TOUCHED = true;
-                        e::marks_clear();
-                    }
-                } else {
-                    let id = rd16(u);
-                    if HELD_SHIFT && sel_has(id) {
-                        sel_remove(id);
-                    } else {
-                        if !HELD_SHIFT {
-                            SEL_N = 0;
-                            SEL_TOUCHED = true;
-                        }
-                        sel_add(id);
-                        select_speech(view, id);
-                        if !HELD_SHIFT {
-                            e::marks_clear();
-                            e::marks_set_visible();
-                        }
-                    }
-                }
-            } else {
-                select_box(view, L_X, L_Y, a, b, HELD_SHIFT);
-                e::marks_clear();
-                if SEL_N > 0 {
-                    e::marks_set_visible();
-                }
-            }
-        }
-        IN_RIGHT_UP => {
-            if view != 0 && a < 128 && b >= 155 && b < 219 && selection_builds() {
-                let k = ((a / 64) as usize).min(1);
-                if BUILD_COUNT[k] > 0 {
-                    BUILD_COUNT[k] = BUILD_COUNT[k].saturating_sub(if HELD_SHIFT { 5 } else { 1 });
-                    request_named(b"subbuild", -585);
-                }
-            } else if PLACING {
-                PLACING = false;
-            }
-        }
         _ => {}
     }
-}
-
-
-// The frontend's menus (section 4.8): the main menu, the single player menu, the skirmish setup and its map list. A
-// control asks for its sound when the left button is released over it; the layout is read off the recorded clicks.
-static mut PLACE_DOWN: bool = false;
-static mut FE_SCREEN: u8 = 0;
-static mut FE_START: bool = false;
-
-fn within(x: i32, y: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
-    x >= x0 && x < x1 && y >= y0 && y < y1
-}
-
-unsafe fn frontend_click(x: i32, y: i32) {
-    match FE_SCREEN {
-        0 => {
-            if within(x, y, 100, 380, 300, 430) {
-                request_named(b"BIGBUTTON", -585);
-                FE_SCREEN = 1;
-            }
-        }
-        1 => {
-            if within(x, y, 400, 150, 620, 230) {
-                request_named(b"SKIRMISH", -585);
-                FE_SCREEN = 2;
-            }
-        }
-        2 => {
-            if within(x, y, 250, 360, 400, 420) {
-                request_named(b"SKIRMISH", -585);
-                FE_SCREEN = 3;
-            } else if within(x, y, 400, 250, 620, 300) {
-                request_named(b"SKIRMISH", -585);
-            } else if within(x, y, 480, 420, 640, 470) {
-                request_named(b"BIGBUTTON", -585);
-                FE_START = true;
-            }
-        }
-        _ => {
-            if within(x, y, 440, 330, 540, 360) {
-                request_named(b"SMALLBUTTON", -585);
-                FE_SCREEN = 2;
-            }
-        }
-    }
-}
-
-
-/// The share dialog: its map, unit and OK controls ask for "Options", its CANCEL control for "Previous"; the layout is
-/// read off the recorded clicks.
-unsafe fn share_click(x: i32, y: i32) {
-    if x < 400 || x >= 480 {
-        return;
-    }
-    if y >= 295 && y < 320 || y >= 320 && y < 345 {
-        request_named(b"Options", -585);
-    } else if y >= 366 && y < 392 {
-        request_named(b"Options", -585);
-        SHARE_OPEN = false;
-        a::pre_restore(233, 396, 324, 51);
-    } else if y >= 392 && y < 416 {
-        request_named(b"Previous", -585);
-        SHARE_OPEN = false;
-        a::pre_restore(233, 396, 324, 51);
-    }
-}
-
-unsafe fn selection_builds() -> bool {
-    let view = VIEW;
-    (0..SEL_N).any(|i| {
-        let u = find_unit(view, *SEL.add(i) as u32);
-        u != 0 && is_builder(rd16(u + 2))
-    })
-}
-
-unsafe fn selection_mobile_builder(view: u32) -> bool {
-    (0..SEL_N).any(|i| {
-        let u = find_unit(view, *SEL.add(i) as u32);
-        u != 0 && rd8(u + 19) == 0 && is_builder(rd16(u + 2))
-    })
 }
 
 
@@ -1955,7 +1592,6 @@ unsafe fn match_load() {
     COOLDOWN = [0; 24];
     LAST_SPEECH = 0;
     DEFCAT = [0; UD_MAX + 1];
-    DEFINFO = [0; UD_MAX + 1];
     CACHE = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
     CACHE_NEXT = 0;
     // the saved camera places are the match's (4.E, State): a place that is not saved holds nothing to restore
@@ -2049,7 +1685,7 @@ pub(crate) unsafe fn speech_and_inputs() {
     // The interface handles a character or a mouse event one frame after the frame that holds it, and a key at once.
     for i in 0..PENDING_N {
         let e = (*PENDING)[i];
-        ui_event(view, e[0], e[1] as i32, e[2] as i32, tick);
+        ui_event(view, e[0], e[1] as i32);
     }
     PENDING_N = 0;
     let input_count = frame::input_count();
@@ -2057,12 +1693,8 @@ pub(crate) unsafe fn speech_and_inputs() {
         let e = frame::input_at(i) as u32;
         let (k, a, b) = (rd32(e), rd32(e + 4), rd32(e + 8));
         if k == IN_KEY_DOWN || k == IN_KEY_UP {
-            ui_event(view, k, a as i32, b as i32, tick);
-        } else if view == 0 {
-            if k == IN_LEFT_UP {
-                frontend_click(a as i32, b as i32);
-            }
-        } else if PENDING_N < MAX_PENDING {
+            ui_event(view, k, a as i32);
+        } else if k == IN_CHAR && view != 0 && PENDING_N < MAX_PENDING {
             (*PENDING)[PENDING_N] = [k, a, b];
             PENDING_N += 1;
         }
@@ -2105,22 +1737,9 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     HELD_SHIFT = false;
     HELD_CTRL = false;
     HELD_ALT = false;
-    CMD_MODE = false;
-    PLACING = false;
-    PLACE_DOWN = false;
     CHAT_OPEN = false;
     TAB_OPEN = false;
-    SHARE_OPEN = false;
-    L_DOWN = false;
-    L_MOVED = false;
-    L_X = 0;
-    L_Y = 0;
-    M_X = 0;
-    M_Y = 0;
     CAM_SAVED = [false; 4];
-    BUILD_COUNT = [0; 16];
-    FE_SCREEN = 0;
-    FE_START = false;
     CACHE = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
     CACHE_NEXT = 0;
     // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
@@ -2178,12 +1797,6 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     // A session that starts at the menus (an empty `map` in its load record) starts their music at frame 3 (section 4.8).
     if frame == 3 && AT_MENUS {
         request_loop_named(b"BGM", -585);
-    }
-    if FE_START {
-        // The menus' match start loads the match: the stop and the rebuilt tables of section 4.8.
-        FE_START = false;
-        LOADED = false;
-        match_load();
     }
     frame::run();
     if view != 0 {
