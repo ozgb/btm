@@ -17,6 +17,8 @@ struct Run {
     pos: usize,
     /// ticks whose first frame has been drawn: tick -> (palette sha, pixels sha)
     done: HashMap<i32, (String, String)>,
+    #[cfg_attr(not(feature = "testhooks"), allow(dead_code))]
+    trace: i32,
 }
 
 /// Run one item; a panic inside it loses that item only.
@@ -112,6 +114,19 @@ fn advance(run: &mut Run, lines: &[&str], tick: i32) -> bool {
             "bt-display" => {}
             _ => guarded(&mut run.r, tk.get(1).copied().unwrap_or(""), |r| r.item(&tk)),
         }
+        #[cfg(feature = "testhooks")]
+        if in_target {
+            if let Ok(v) = std::env::var("RASTER_TRACE") {
+                let c: Vec<usize> = v.split(',').filter_map(|s| s.parse().ok()).collect();
+                if let Some(t) = run.r.targets.get("screen") {
+                    let cur = if c.len() >= 2 && c[1] < t.h as usize && c[0] < t.w as usize { t.pix[c[1] * t.w as usize + c[0]] } else { 0 };
+                    if run.trace != cur as i32 {
+                        eprintln!("{} {} -> {} : {}", i, run.trace, cur, line.chars().take(100).collect::<String>());
+                        run.trace = cur as i32;
+                    }
+                }
+            }
+        }
     }
     run.pos = i;
     false
@@ -148,7 +163,7 @@ fn frame_file(r: &Renderer, tick: i32) -> Vec<u8> {
 }
 
 fn main() {
-    if std::env::var_os("RASTER_PANIC").is_none() {
+    if cfg!(not(feature = "testhooks")) || std::env::var_os("RASTER_PANIC").is_none() {
         std::panic::set_hook(Box::new(|_| {}));
     }
     let args: Vec<String> = std::env::args().collect();
@@ -213,7 +228,7 @@ fn main() {
         let value: String = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match name {
             "draw" => {
                 if run.is_none() {
-                    run = make_renderer(&game).map(|r| Run { r, pos: 0, done: HashMap::new() });
+                    run = make_renderer(&game).map(|r| Run { r, pos: 0, done: HashMap::new(), trace: -1 });
                 }
                 match run.as_mut() {
                     None => "null".to_string(),
@@ -233,7 +248,7 @@ fn main() {
             "frame-dump" => match make_renderer(&game) {
                 None => "null".to_string(),
                 Some(r) => {
-                    let mut fresh = Run { r, pos: 0, done: HashMap::new() };
+                    let mut fresh = Run { r, pos: 0, done: HashMap::new(), trace: -1 };
                     advance(&mut fresh, &lines, tick);
                     format!("\"{}\"", util::hex(&frame_file(&fresh.r, tick)))
                 }

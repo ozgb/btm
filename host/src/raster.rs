@@ -126,12 +126,16 @@ pub fn draw_line<F: FnMut(&mut Target, i32, i32)>(t: &mut Target, c: &Clip, ax: 
     let dx = bx.wrapping_sub(ax);
     let dy = by.wrapping_sub(ay);
     if dx == 0 {
-        for y in ay.min(by)..=ay.max(by) {
-            f(t, ax, y);
+        if ax >= 0 && ax < t.w {
+            for y in ay.min(by).max(0)..=ay.max(by).min(t.h - 1) {
+                f(t, ax, y);
+            }
         }
     } else if dy == 0 {
-        for x in ax..=bx {
-            f(t, x, ay);
+        if ay >= 0 && ay < t.h {
+            for x in ax.max(0)..=bx.min(t.w - 1) {
+                f(t, x, ay);
+            }
         }
     } else {
         let sy = if dy > 0 { 1 } else { -1 };
@@ -197,6 +201,7 @@ const NOSIDE: Side = Side { x: 0, a: [0; 4], ok: false };
 fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, rows: &mut [Side]) {
     let n = v.len();
     let mut i = imin;
+    let mut cnt = 0usize;
     while i != imax {
         let j = ((i as isize + step).rem_euclid(n as isize)) as usize;
         let (p, q) = (&v[i], &v[j]);
@@ -210,13 +215,17 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
             let r0 = p.y.max(ys);
             let r1 = q.y.min(ye);
             for r in r0..r1 {
+                if cnt >= rows.len() {
+                    return;
+                }
                 let k = r.wrapping_sub(p.y);
                 let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
                 let mut a = [0i32; 4];
                 for m in 0..4 {
                     a[m] = p.a[m].wrapping_shl(16).wrapping_add(k.wrapping_mul(da[m]));
                 }
-                rows[(r - ys) as usize] = Side { x, a, ok: true };
+                rows[cnt] = Side { x, a, ok: true };
+                cnt += 1;
             }
         }
         i = j;
@@ -224,7 +233,12 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
 }
 
 /// Fill the rows of a convex polygon; `f(x, y, attrs)` is called for each pixel (attributes interpolated, 16.16).
-pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, mut f: F) {
+pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, f: F) {
+    fill_spans_x(v, c, c.l, c.r, f)
+}
+
+/// As `fill_spans`; the rows are cut by `c`, the columns drawn only from `xl` (inclusive) to `xr` (exclusive end bound as `c.r`).
+pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, xr: i32, mut f: F) {
     if v.len() < 2 {
         return;
     }
@@ -274,14 +288,14 @@ pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, mut f: F) {
         }
         let mut start = l.a;
         let mut lx = l.x;
-        if lx < c.l {
-            let m = c.l.wrapping_sub(lx);
+        if lx < xl {
+            let m = xl.wrapping_sub(lx);
             for k in 0..4 {
                 start[k] = start[k].wrapping_add(step[k].wrapping_mul(m));
             }
-            lx = c.l;
+            lx = xl;
         }
-        let rx = rr.x.min(c.r);
+        let rx = rr.x.min(xr);
         let y = ys + r as i32;
         let mut cur = start;
         let mut x = lx;
@@ -341,7 +355,6 @@ pub struct Renderer {
     pub fake: Option<u64>,
     pub clock: u64,
     pub tick: i32,
-    pub sea_level: i32,
     pub scroll: (i32, i32),
     pub anim: HashMap<(String, usize), AnimState>,
 }
@@ -410,7 +423,6 @@ impl Renderer {
             fake: fake_seed(),
             clock: 0,
             tick: 0,
-            sea_level: 0,
             scroll: (0, 0),
             anim: HashMap::new(),
         }
