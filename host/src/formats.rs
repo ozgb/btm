@@ -182,6 +182,9 @@ impl Gaf {
 pub struct Prim {
     pub colour: i32,
     pub idx: Vec<u16>,
+    /// The words that follow the index list, to make three indices for the normal of a face of under 3 vertices.
+    pub ext: Vec<u16>,
+    io: usize,
     pub tex: Option<String>,
 }
 
@@ -189,6 +192,7 @@ pub struct Piece {
     pub name: String,
     pub offset: [i32; 3],
     pub verts: Vec<[i32; 3]>,
+    vo: usize,
     pub prims: Vec<Prim>,
     pub selection: i32,
     pub parent: Option<usize>,
@@ -207,6 +211,23 @@ impl Model {
         m.chain(d, 0, None, 0)?;
         if m.pieces.is_empty() {
             return None;
+        }
+        // the file as it stands after the mirror: the x and z words of a vertex are negated
+        let mut mir = d.to_vec();
+        for p in &m.pieces {
+            for (i, v) in p.verts.iter().enumerate() {
+                let b = p.vo + 12 * i;
+                mir[b..b + 4].copy_from_slice(&v[0].to_le_bytes());
+                mir[b + 8..b + 12].copy_from_slice(&v[2].to_le_bytes());
+            }
+        }
+        for p in m.pieces.iter_mut() {
+            for pr in p.prims.iter_mut() {
+                for k in pr.idx.len()..3 {
+                    // a word past the end of the file: the face is not defined, draw it as (0,1,0)
+                    pr.ext.push(u16at(&mir, pr.io + 2 * k).unwrap_or(0xFFFF));
+                }
+            }
         }
         Some(m)
     }
@@ -261,7 +282,7 @@ impl Model {
                     let n = s.iter().position(|&c| c == 0)?;
                     Some(crate::raster::name_str(&s[..n]))
                 };
-                prims.push(Prim { colour, idx, tex });
+                prims.push(Prim { colour, idx, ext: Vec::new(), io, tex });
             }
             // the game's reordering of a piece's primitives
             let mut selection = sel;
@@ -294,7 +315,7 @@ impl Model {
                 v[2] = v[2].wrapping_neg();
             }
             let me = self.pieces.len();
-            self.pieces.push(Piece { name, offset: off, verts, prims, selection, parent, children: Vec::new() });
+            self.pieces.push(Piece { name, offset: off, verts, vo, prims, selection, parent, children: Vec::new() });
             if let Some(p) = parent {
                 self.pieces[p].children.push(me);
             }

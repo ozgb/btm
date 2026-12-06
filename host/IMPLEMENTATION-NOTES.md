@@ -281,3 +281,12 @@ No source change. Built `core` (static, no dynamic loader) and `module.wasm` (`/
 Verdicts: req1 and req2 both `refused`: "the sandbox could not start ... boot volume mount 'smolvm1' was not restored at
 '.../Total Annihilation'" (gate infrastructure fault, same core sha256 ca69e398...). No per-group verdict, so nothing to fix; the
 37 `raster` lists still cannot be run locally. No new spec question.
+
+## Session 20
+Reached `equal` on all 26 `raster-made` lists and 36 of 37 `raster` lists; `raster/view-picture-again` differed at pixel (242,32) of ticks 20 and 25.
+An uncommitted `probe` experiment (copying a stored frame into the output) was dropped.
+
+## Session 21 (spec merge: normal of a face with under 3 vertices)
+Merged `spec-host-display-v168`. A lit face with n < 3 now takes its missing indices from the 16-bit words after its own index list in the
+file (after the mirror: vertex x/z words negated), `Prim::ext` in `formats.rs`; `face_normal` uses them (two equal -> (0,1,0); out of range -> (0,1,0));
+the normal counts only toward the face's own vertices. Words past the end of the file (undefined) give (0,1,0).

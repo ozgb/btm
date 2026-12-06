@@ -352,7 +352,8 @@ fn trunc_i32(v: f64) -> i32 {
     }
 }
 
-fn face_normal(p: &[[i32; 3]], idx: &[u16]) -> [f32; 3] {
+fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
+    let idx: Vec<u16> = own.iter().chain(ext.iter()).copied().take(3).collect();
     if idx.len() < 3 {
         return [0.0, 1.0, 0.0];
     }
@@ -516,7 +517,7 @@ impl Renderer {
         let mut sum = vec![[0f32; 3]; nv];
         let mut cnt = vec![0u32; nv];
         for prim in piece.prims.iter().skip(start) {
-            let n = face_normal(pv, &prim.idx);
+            let n = face_normal(pv, &prim.idx, &prim.ext);
             for &i in &prim.idx {
                 let i = i as usize;
                 if i < nv {
