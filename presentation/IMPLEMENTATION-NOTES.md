@@ -506,3 +506,11 @@ Answered, not changed:
   frontend, interface and commands groups of other parts). They are dead in this crate, which this note states.
 - **12** (`b::stage` scan) not changed: the header says only "in cell order", which does not say z-major, so a binary search on `cellZ`
   would rest on an assumption the kit does not make; the cost has not shown up in the fuel of any scenario.
+
+Verdict of req1 of this session (`all`, module of commit 411a90d, `wasm-tools validate` and `wasm_fuel.py --check` passed): `differs`.
+`battle`: only `ui-build-place` frame 35, `ui-view-place` frame 44, `view-overlays` frame 66, item `count` (the placement box, the definition
+being placed: the left-out list, unchanged). `sound`: the same 15 scenarios as the earlier session's verdict (`frontend-endgame` 334,
+`ui-build-place` 84, `ui-dialogs` 33, `ui-held-timers` 9, `ui-message-keys` 128, `ui-score-panel` 129, `ui-view-place` 85, `view-fog-edges` 139,
+`view-overlays` 474, `view-picture-again` 28, `view-shadow-again` 28, `view-shadows-off` 28, `view-speed` 18, `view-steps` 8, `view-steps-pieces` 15), with the same
+first items; the seven required scenarios and every other are equal. The later commits only add notes.
+Left-out list: `ui-build-place` 35, `ui-view-place` 44, `view-overlays` 66, item `count`. Spec gaps unchanged (A-U13, A-U19, A-U22 ff., C-Q1 resolved).
