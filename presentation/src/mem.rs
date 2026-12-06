@@ -16,6 +16,8 @@ pub const R_DEFS: usize = PM + 0x12_0000; // the definitions (defs.rs); 512 KiB
 pub const R_C: usize = PM + 0x1A_0000; // chapter 4.C: unit memories; 1 MiB
 pub const R_E: usize = PM + 0x2A_0000; // chapter 4.E: camera, input, minimap state; 1 MiB
 pub const R_D: usize = PM + 0x3A_0000; // chapter 4.D: particle systems, shake; to 0x100_0000
+/// The selection and the control groups (lib.rs): 10 KiB, then 10 groups of 10 KiB; inside the tail of chapter 4.D's region
+pub const R_SEL: usize = PM + 0xF0_0000;
 pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 32 MiB
 pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to the end of the memory), 16 MiB
 
@@ -436,20 +438,3 @@ pub unsafe fn spell(p: i32) -> i32 {
     }
     b.ptr()
 }
-
-/// Debug ring (build with `--features dbg`; tools/harness2.js `--dbg` prints it after each frame).
-#[cfg(feature = "dbg")]
-pub unsafe fn dbg(v: [i32; 8]) {
-    let c = (PM + 0x8000) as *mut u32;
-    let n = *c as usize;
-    if n < 4000 {
-        let p = (PM + 0x8004 + n * 32) as *mut i32;
-        for i in 0..8 {
-            *p.add(i) = v[i];
-        }
-        *c = n as u32 + 1;
-    }
-}
-#[cfg(not(feature = "dbg"))]
-#[inline(always)]
-pub unsafe fn dbg(_v: [i32; 8]) {}

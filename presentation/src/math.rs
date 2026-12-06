@@ -217,27 +217,3 @@ pub fn turn3(p: (i32, i32, i32), bank: i32, heading: i32, pitch: i32) -> (i32, i
     let (x3, z3) = turn2(heading, x1, z2);
     (x3, y2, z3)
 }
-
-/// The length of a vector as the particles take it: the components to singles, their squares and sum in single precision, the
-/// square root in double precision, truncated.
-pub fn len_f32(x: i32, y: i32, z: i32) -> i32 {
-    let (a, b, c) = (x as f32, y as f32, z as f32);
-    let s = a * a + b * b + c * c;
-    sqrt(s as f64) as i32
-}
-
-/// The length of a vector with double-precision squares, truncated.
-pub fn len_f64(x: i32, y: i32, z: i32) -> i32 {
-    let (a, b, c) = (x as f64, y as f64, z as f64);
-    sqrt(a * a + b * b + c * c) as i32
-}
-
-pub fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
-    if v < lo {
-        lo
-    } else if v > hi {
-        hi
-    } else {
-        v
-    }
-}

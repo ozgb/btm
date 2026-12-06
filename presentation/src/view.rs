@@ -1,4 +1,4 @@
-//! The layout of `PlayerView` (interfaces/view.h, version 2.5) as byte offsets from the base of the view region.
+//! The layout of `PlayerView` (interfaces/view.h, version 3.0) as byte offsets from the base of the view region.
 //! Generated from the header's layout; every struct's size and field offsets are constants here.
 #![allow(dead_code)]
 

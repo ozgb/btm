@@ -1207,10 +1207,14 @@ const VK_CTRL: u32 = 0x11;
 const VK_ALT: u32 = 0x12;
 const VK_F5: u32 = 0x74;
 
-const MAX_SEL: usize = 64;
-static mut SEL: [u16; MAX_SEL] = [0; MAX_SEL];
+/// A unit id is below 5016 (the view's unit table).
+const MAX_SEL: usize = 5016;
+const SEL: *mut u16 = mem::R_SEL as *mut u16;
 static mut SEL_N: usize = 0;
-static mut GROUPS: [[u16; 16]; 10] = [[0; 16]; 10];
+/// The members of group `g`: row `g` of 5016 ids after the selection's.
+unsafe fn group_ids(g: usize) -> *mut u16 {
+    (mem::R_SEL as *mut u16).add(MAX_SEL * (g + 1))
+}
 static mut GROUP_N: [usize; 10] = [0; 10];
 static mut GROUP_STAMP: [u32; 10] = [0; 10];
 static mut GROUP_CLOCK: u32 = 0;
@@ -1221,7 +1225,7 @@ pub(crate) unsafe fn group_of(id: u32) -> u32 {
     let mut best = 0u32;
     let mut stamp = 0;
     for g in 1..10 {
-        if GROUP_STAMP[g] > stamp && (0..GROUP_N[g]).any(|i| GROUPS[g][i] as u32 == id) {
+        if GROUP_STAMP[g] > stamp && (0..GROUP_N[g]).any(|i| *group_ids(g).add(i) as u32 == id) {
             best = g as u32;
             stamp = GROUP_STAMP[g];
         }
@@ -1253,7 +1257,7 @@ static mut PENDING: *mut [[u32; 3]; MAX_PENDING] = PENDING_ADDR as *mut [[u32; 3
 static mut PENDING_N: usize = 0;
 
 unsafe fn sel_has(id: u32) -> bool {
-    (0..SEL_N).any(|i| SEL[i] as u32 == id)
+    (0..SEL_N).any(|i| *SEL.add(i) as u32 == id)
 }
 
 /// Set when the interface's selection was changed by an action that adds or removes units; the frame that handles it draws the
@@ -1282,7 +1286,7 @@ pub(crate) unsafe fn select_only(id: u32) {
 unsafe fn sel_add(id: u32) {
     SEL_TOUCHED = true;
     if SEL_N < MAX_SEL && !sel_has(id) {
-        SEL[SEL_N] = id as u16;
+        *SEL.add(SEL_N) = id as u16;
         SEL_N += 1;
     }
 }
@@ -1291,8 +1295,8 @@ unsafe fn sel_remove(id: u32) {
     SEL_TOUCHED = true;
     let mut w = 0;
     for i in 0..SEL_N {
-        if SEL[i] as u32 != id {
-            SEL[w] = SEL[i];
+        if *SEL.add(i) as u32 != id {
+            *SEL.add(w) = *SEL.add(i);
             w += 1;
         }
     }
@@ -1352,7 +1356,7 @@ pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
         return;
     }
     let n = rd32(view + VIEW_UNIT_COUNT) as usize;
-    let mut ids = [0u16; MAX_SEL];
+    let ids = mem::tmp_alloc(MAX_SEL * 2) as *mut u16;
     let mut k = 0usize;
     for i in 0..n {
         let u = view + VIEW_UNITS + (i as u32) * UNIT_SIZE;
@@ -1365,14 +1369,14 @@ pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
             b'A' => true,
             b'S' => crate::a::is_visible_now(id),
             b'Z' => (0..SEL_N).any(|j| {
-                let su = find_unit(view, SEL[j] as u32);
+                let su = find_unit(view, *SEL.add(j) as u32);
                 su != 0 && rd16(su + 2) == def
             }),
             b'C' => crate::e::is_commander_def(def) || has_category(def, code as u8),
             _ => has_category(def, code as u8),
         };
         if take && k < MAX_SEL {
-            ids[k] = id as u16;
+            *ids.add(k) = id as u16;
             k += 1;
         }
     }
@@ -1381,7 +1385,7 @@ pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
         SEL_TOUCHED = true;
     }
     for j in 0..k {
-        sel_add(ids[j] as u32);
+        sel_add(*ids.add(j) as u32);
     }
 }
 
@@ -1389,15 +1393,15 @@ pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
 /// the lab and a Peewee, selects the Peewee alone).
 unsafe fn drop_structures(view: u32) {
     let mobile = (0..SEL_N).any(|j| {
-        let u = find_unit(view, SEL[j] as u32);
+        let u = find_unit(view, *SEL.add(j) as u32);
         u != 0 && rd8(u + 19) == 0
     });
     if mobile {
         let mut w = 0;
         for j in 0..SEL_N {
-            let u = find_unit(view, SEL[j] as u32);
+            let u = find_unit(view, *SEL.add(j) as u32);
             if u == 0 || rd8(u + 19) == 0 {
-                SEL[w] = SEL[j];
+                *SEL.add(w) = *SEL.add(j);
                 w += 1;
             }
         }
@@ -1416,7 +1420,7 @@ pub(crate) unsafe fn sel_live() -> usize {
         return 0;
     }
     (0..SEL_N).filter(|&j| {
-        let u = find_unit(view, SEL[j] as u32);
+        let u = find_unit(view, *SEL.add(j) as u32);
         u != 0 && selectable(u)
     }).count()
 }
@@ -1475,7 +1479,7 @@ unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool)
     if SEL_N >= 2 {
         request_named(b"SelectMultipleUnits", -585);
     } else if SEL_N == 1 {
-        select_speech(view, SEL[0] as u32);
+        select_speech(view, *SEL.add(0) as u32);
     }
 }
 
@@ -1506,7 +1510,7 @@ pub(crate) unsafe fn drag_corners() -> (i32, i32, i32, i32) {
 
 pub(crate) unsafe fn primary_selected() -> Option<u32> {
     if SEL_N > 0 {
-        Some((*(&raw const SEL))[0] as u32)
+        Some(*SEL as u32)
     } else {
         None
     }
@@ -1558,9 +1562,9 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                     if SEL_N > 0 {
                         GROUP_CLOCK += 1;
                         GROUP_STAMP[g] = GROUP_CLOCK;
-                        GROUP_N[g] = SEL_N.min(16);
+                        GROUP_N[g] = SEL_N;
                         for i in 0..GROUP_N[g] {
-                            GROUPS[g][i] = SEL[i];
+                            *group_ids(g).add(i) = *SEL.add(i);
                         }
                         request_named(b"CreateSquad", -585);
                     }
@@ -1568,7 +1572,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                     SEL_N = 0;
                     SEL_TOUCHED = true;
                     for i in 0..GROUP_N[g] {
-                        let id = GROUPS[g][i] as u32;
+                        let id = *group_ids(g).add(i) as u32;
                         if find_unit(view, id) != 0 {
                             sel_add(id);
                         }
@@ -1817,14 +1821,14 @@ unsafe fn share_click(x: i32, y: i32) {
 unsafe fn selection_builds() -> bool {
     let view = VIEW;
     (0..SEL_N).any(|i| {
-        let u = find_unit(view, SEL[i] as u32);
+        let u = find_unit(view, *SEL.add(i) as u32);
         u != 0 && is_builder(rd16(u + 2))
     })
 }
 
 unsafe fn selection_mobile_builder(view: u32) -> bool {
     (0..SEL_N).any(|i| {
-        let u = find_unit(view, SEL[i] as u32);
+        let u = find_unit(view, *SEL.add(i) as u32);
         u != 0 && rd8(u + 19) == 0 && is_builder(rd16(u + 2))
     })
 }
@@ -2209,6 +2213,9 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
 
+    if match_event == 1 && mem::g().tables != 0 {
+        LOADED = false;
+    }
     if ((frame == 2 && !AT_MENUS) || match_event == 1) && !LOADED {
         match_load();
     }

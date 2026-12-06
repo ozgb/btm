@@ -710,7 +710,32 @@ unsafe fn chat_send() {
     let ctrl = r8(viewp + V_CONTROLLER) as usize;
     let mut name = cstr_at(viewp + V_CHAT_NAMES + ctrl.min(9) * 32);
     let _ = &mut name;
-    sb.c(b'<').s(name).s(b"> ").s(line);
+    let mut recipient: Option<&[u8]> = None;
+    if line.len() >= 2 && matches!(line[1], b',' | b':' | b';') {
+        let c = line[0];
+        let mut addressed = true;
+        if c.is_ascii_digit() {
+            let gt = r8(viewp + V_GAME_TYPE);
+            if c == b'0' && (gt == 1 || gt == 2) {
+                return;
+            }
+            recipient = Some(cstr_at(viewp + V_PLAYER_NAMES + (c - b'0') as usize * 32));
+        } else if c == b'a' || c == b'A' {
+            recipient = Some(b"Allies");
+        } else if c == b'e' || c == b'E' {
+            recipient = Some(b"Enemies");
+        } else {
+            addressed = false;
+        }
+        if addressed {
+            line = &line[2..];
+        }
+    }
+    sb.c(b'<').s(name);
+    if let Some(r) = recipient {
+        sb.s(b"->").s(r);
+    }
+    sb.s(b"> ").s(line);
     let gg = g();
     a_msg::add(sb.bytes(), 4, 0, 10, gg.base);
 }

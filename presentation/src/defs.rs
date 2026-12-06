@@ -687,25 +687,15 @@ pub unsafe fn build_all() {
             let gh = t.sec(0, b"globalheader");
             if gh != 0 {
                 if let Some(name) = t.get(gh, b"useonlyunits") {
-                    // the file is `camps/useonly/<name>.tdf`; a value that already names a directory or the extension is cut to its base name
+                    // 4.B.2 step 3: `camps/useonly/`, the value without everything from its last `.`, then `.tdf`
                     let mut base = trim(name);
-                    while let Some(i) = base.iter().position(|&c| c == b'\\' || c == b'/') {
-                        base = &base[i + 1..];
+                    if let Some(i) = base.iter().rposition(|&c| c == b'.') {
+                        base = &base[..i];
                     }
-                    if base.len() > 4 && eq_ci(&base[base.len() - 4..], b".tdf") {
-                        base = &base[..base.len() - 4];
-                    }
-                    let mut b = Sb::new();
-                    b.s(b"camps\\useonly\\").s(base).s(b".tdf");
-                    use_only = load_perm(b.bytes());
-                    if use_only.is_none() {
-                        // the value as the file spells it, then with the extension added
-                        use_only = load_perm(trim(name));
-                    }
-                    if use_only.is_none() {
-                        let mut b2 = Sb::new();
-                        b2.s(trim(name)).s(b".tdf");
-                        use_only = load_perm(b2.bytes());
+                    if !trim(name).is_empty() {
+                        let mut b = Sb::new();
+                        b.s(b"camps\\useonly\\").s(base).s(b".tdf");
+                        use_only = load_perm(b.bytes());
                     }
                 }
             }

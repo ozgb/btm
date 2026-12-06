@@ -127,6 +127,11 @@ pub unsafe fn run() {
     let base = gg.base;
     let nev = event_count();
 
+    // A later match (4.D.1): its load frame makes the battle state again.
+    if gg.match_event == 1 && gg.tables != 0 {
+        gg.tables = 0;
+        gg.in_match = 0;
+    }
     // The load's frame: the events of tick 0 of a match come with a frame that has no view; the battle state is made then.
     if view == 0 && gg.in_match == 0 {
         let mut load_events = false;

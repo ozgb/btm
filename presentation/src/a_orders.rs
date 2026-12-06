@@ -368,22 +368,35 @@ pub unsafe fn draw_bars() {
 
 /// The side font of the viewer: the key `font` of its side's section in `gamedata/sidedata.tdf` (`console` for Arm).
 unsafe fn side_font() -> i32 {
+    // read once for each side: the name is kept (the file is not read again in a frame)
+    static mut FONT_SIDE: i32 = -1;
+    static mut FONT_LEN: usize = 0;
+    static mut FONT_NAME: [u8; 40] = [0; 40];
     let v = view();
     let viewer = (r8(v + V_VIEWER) as usize).min(9);
-    let side = r8(v + V_PLAYERS + viewer * P_SIZE + P_SIDE);
-    if let Some(t) = crate::tdf::load_tmp(b"gamedata\\sidedata.tdf") {
-        let mut nb = Sb::new();
-        nb.s(b"side").i(side as i32);
-        let sec = t.sec(0, nb.bytes());
-        if sec != 0 {
-            if let Some(f) = t.get(sec, b"font") {
-                let mut fb = Sb::new();
-                fb.s(trim(f));
-                return fb.ptr();
+    let side = r8(v + V_PLAYERS + viewer * P_SIZE + P_SIDE) as i32;
+    if FONT_SIDE != side {
+        FONT_SIDE = side;
+        let nm: &[u8] = b"console";
+        FONT_LEN = nm.len();
+        FONT_NAME[..nm.len()].copy_from_slice(nm);
+        let mark = crate::mem::tmp_mark();
+        if let Some(t) = crate::tdf::load_tmp(b"gamedata\\sidedata.tdf") {
+            let mut nb = Sb::new();
+            nb.s(b"side").i(side);
+            let sec = t.sec(0, nb.bytes());
+            if sec != 0 {
+                if let Some(f) = t.get(sec, b"font") {
+                    let f = trim(f);
+                    let n = f.len().min(40);
+                    FONT_NAME[..n].copy_from_slice(&f[..n]);
+                    FONT_LEN = n;
+                }
             }
         }
+        crate::mem::tmp_release(mark);
     }
-    cs(b"console")
+    cs(&FONT_NAME[..FONT_LEN])
 }
 
 /// A circle of `radius` world pixels about `pos` (4.A.6.4), with an optional label (its text and its label number).
