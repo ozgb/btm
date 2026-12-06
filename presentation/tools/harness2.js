@@ -167,7 +167,7 @@ function box(pts) {
   return cut(x0, y0, x1 + 1, y1 + 1);
 }
 const DRAW = 'smtzunhvr';
-function drawLetters(d) { let s = ''; for (let i = 0; i < 8; i++) if (d >> i & 1) s += DRAW[i]; return s === '' ? '-' : s; }
+function drawLetters(d) { let s = ''; for (let i = 0; i < 9; i++) if (d >> i & 1) s += DRAW[i]; return s === '' ? '-' : s; }
 function modelItem(kind, p) {
   const f = {
     type: cstr(u32(p)), model: cstr(u32(p + 4)), x: i32(p + 8), y: i32(p + 12), wx: i32(p + 16), wy: i32(p + 20), wz: i32(p + 24),

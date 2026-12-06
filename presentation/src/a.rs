@@ -23,6 +23,8 @@ pub struct A {
     pub dlg: u8,
     /// the page of the options panel: 0 the options, 1 preferences, 2 game speed
     pub opt_page: u8,
+    /// the options when the options panel was last opened: bit 0 shadows, bit 1 feature shadows, bit 2 dithered fog
+    pub opt_backup: u8,
     /// the unit panel is loaded
     pub panel_up: u8,
     /// the unit panel's page: 0 the general page, 1 to 3 the build pages
@@ -559,6 +561,7 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
             } else if a == 113 && s.dlg == 0 && s.chat_open == 0 {
                 s.dlg = 1;
                 s.opt_page = 0;
+                s.opt_backup = crate::pic::shadows_on() as u8 | (b::feature_shadows() as u8) << 1 | (b::dither() as u8) << 2;
                 pre_reader(b"ARMOPT.GUI", 128, 352, 0, -128);
             }
         }
@@ -569,6 +572,13 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                 pre_reader(b"SPEEDSRT.GUI", 278, 354, 0, -126);
                 pre_restore_from(b"BKUPSURFACE", 300, 480, 0, 0);
                 s.opt_page = 2;
+            }
+            // the preferences page's third control opens the visuals page: the same five items with its own surface
+            if s.dlg == 1 && s.opt_page == 1 && near(a, b, 61, 291) {
+                pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
+                pre_reader(b"VISUALRT.GUI", 278, 354, 0, -126);
+                pre_restore_from(b"BKUPSURFACE", 300, 480, 0, 0);
+                s.opt_page = 3;
             }
         }
         6 => {
@@ -585,7 +595,23 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                     pre_reader(b"PREFS.GUI", 128, 354, 0, -126);
                     s.opt_page = 1;
                 }
-                1 if s.opt_page == 2 && (near(a, b, 61, 392) || near(a, b, 61, 434)) => {
+                // the visuals page: its shadows switch sets both shadow options to its state and drops the kept pictures; its Undo
+                // Changes puts the options back to what they were when the panel opened (`view-shadow-again` frames 36 and 42)
+                1 if s.opt_page == 3 && near(a, b, 200, 289) => {
+                    let on = !crate::pic::shadows_on();
+                    crate::pic::set_shadows(on);
+                    b::set_feature_shadows(on);
+                    c::drop_pictures();
+                }
+                1 if s.opt_page == 3 && near(a, b, 200, 441) => {
+                    let bk = s.opt_backup;
+                    crate::pic::set_shadows(bk & 1 != 0);
+                    b::set_feature_shadows(bk & 2 != 0);
+                    b::set_dither(bk & 4 != 0);
+                    pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
+                    pre_reader(b"VISUALRT.GUI", 278, 354, 0, -126);
+                }
+                1 if (s.opt_page == 2 || s.opt_page == 3) && (near(a, b, 61, 392) || near(a, b, 61, 434)) => {
                     pre_restore(128, 354, 0, 126);
                     s.opt_page = 0;
                 }
