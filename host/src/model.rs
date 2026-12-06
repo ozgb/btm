@@ -838,6 +838,15 @@ impl Renderer {
                 blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             }
         }
+        // `p`: the kept picture of the key is made again from this item, the shadow picture is kept
+        if it.has('p') && !nokept {
+            let pic = this.build_kept(&m, &ps, &it, bias, !build, noz);
+            let shadow = this.kept.get_mut(&key).and_then(|k| k.shadow.take());
+            this.kept.insert(
+                key.clone(),
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow },
+            );
+        }
         // cargo items
         struct Cg {
             it: MItem,
