@@ -25,6 +25,8 @@ pub struct A {
     pub opt_page: u8,
     /// the options when the options panel was last opened: bit 0 shadows, bit 1 feature shadows, bit 2 dithered fog
     pub opt_backup: u8,
+    /// the left button is down inside the options panel
+    pub opt_down: u8,
     /// the unit panel is loaded
     pub panel_up: u8,
     /// the unit panel's page: 0 the general page, 1 to 3 the build pages
@@ -566,6 +568,7 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
             }
         }
         5 => {
+            s.opt_down = 1;
             // the left button goes down on the preferences page's second control: the game speed page replaces it
             if s.dlg == 1 && s.opt_page == 1 && near(a, b, 61, 249) {
                 pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
@@ -582,6 +585,7 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
             }
         }
         6 => {
+            s.opt_down = 0;
             // a release on the unit panel's page arrows (`ui-score-panel` frames 233 to 246): the left one the previous page, the
             // right one the next
             if s.dlg == 0 && s.panel_up != 0 && a < 128 && b >= 345 && b < 380 {
@@ -641,6 +645,16 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                     s.leaving = 1;
                 }
                 _ => {}
+            }
+        }
+        4 => {
+            // a drag of the game speed slider to its right end asks for the speed 20 and adds its line (4.A.8; `ui-message-keys`
+            // tick 121); the slider's other requests add no line
+            if s.dlg == 1 && s.opt_page == 2 && s.opt_down != 0 && a >= 290 && b >= 150 && b < 170 {
+                crate::interface::Speed(20);
+                s.speed_held = 20;
+                s.speed_use_held = 1;
+                s.speed_line = 20;
             }
         }
         3 => {
