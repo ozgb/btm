@@ -152,3 +152,61 @@ whether these are expected differences.
 `Load` of a session that starts at the menus makes 942 or 862 draws, chosen by the view seed (3122, 3498), and names the map `Coast To Coast`.
 Spec 4.D.2 takes these numbers "as given" and says the menus' draws are #1289's. Evidence: the UI logs' `1 view 943` and `1 view 863`. Is the
 module expected to derive them (from what rule, the menus' own screens' draws?) or may they stay as the stand-in of the menus part?
+
+# Spec questions of the ninth battle session (stand-ins removed; spec 1.11 / kit interfaces-v178)
+
+## B-Q8. A change of the viewer (the console's `view`) and the fog's masks (4.B.6, rule 2): `console-economy` frame 93, `ui-view-place` frame 23
+
+**What the spec says.** 4.B.6 "When the masks are taken", rule 2: a frame takes the masks anew when its `sightOptions` or the
+`ViewSight` of a cell of its `sight` is not that of the last frame that drew the fog, "the one exception is B-Q7"; B-Q7 explains
+the mechanism as 3.1c's: it takes the masks "for a change of the viewer's own seen cells". 7.U.B 14 says that what takes the
+masks anew in 3.1c and the view does not show is a unit's watching and a death.
+
+**What the recordings show.** In `console-economy` (frame 93, tick 90, and the frames after it until the `+control 0` of tick 120)
+and in `ui-view-place` (frame 23, tick 20) a console `+view` makes the viewer another player (`PlayerView.viewer` changes; `sight` is
+now that player's). The stored `battle` count of every such frame is 99 (as before the switch), and the module that follows rule 2 draws
+239: the first `battle` difference of the two scenarios is `count` at frame 93 / tick 90 and frame 23 / tick 20 (gate verdict req2 of
+the ninth session). A module that took the masks from the first viewer's saved sight grid while the viewer was another player drew
+99 in both (the earlier verdicts of the branch had both scenarios equal); that code was keyed to these two recordings and is removed
+(maintainer's decision), so the two scenarios are open.
+
+**The gap.** No rule says that a change of the viewer is not a change of "the viewer's own seen cells". The reading that fits both
+recordings, which the module does not implement because the spec does not state it: when `viewer` differs from the last frame that drew
+the fog, the frame's `sight` becomes the grid the next frame compares with, and the masks are not taken anew for that reason; a later
+change of a cell of the new viewer's `sight` takes them anew. Is that 3.1c's rule (and does a switch back, `+view` of the first
+player, take them anew)?
+
+## E-Q9. Silent limits of the module (review findings 9, 15, 26)
+
+The spec states no cap for these, and the module has one for each, none reached by a stored recording: unit definitions 1024
+(`defs::MAX_DEFS`, taken in the order of the file listing before the sort of 4.C.3, so a larger set would shift every `unitDefIndex`),
+feature records 8192, feature table entries 4096, directory names 4096 for one listing, particle records 48 a list after the draw,
+the picture memory's stretches 65536, a shadow picture above 4,000,000 pixels (its `L` is then 0), a map above 4,194,304 cells (no
+heights, no fog comparison above the same count for the sight grid). What should a module do beyond these (draw nothing for the
+excess, as it does, or fail)? Also: shot kind 2 (a lens) draws no item because no rule names the picture (GAP-D10).
+
+## F-Q1. The unit panel's page keys `.` and `,` (`ui-score-panel` frame 204, tick 201)
+
+The module no longer turns the unit panel's page: the arrows' click handling was named by the maintainer, and the keys `.` and `,`
+(char 46 at ticks 200 and 210, char 44 at ticks 220 and 250 of the UI log of `ui-score-panel`, whose `battle` verdict was `equal` before) were
+fitted to the same recording with no rule of the spec: 4.E.6's table of keys has neither. The first `battle` difference of `ui-score-panel`
+is now `set` at frame 204 / tick 201, the frame that handles the char 46 listed in frame 203 (the panel's `blit` items of the page
+change; 4.A.2 and 4.E.6 name only that the panel "loads a page"). Which part keeps the page, and is a key that turns it #1288's like the
+arrows? The scenario is on the left-out list as the unit panel's page state, which the task names only as click state.
+
+## G-Q1. The sound part's interface stand-ins (not removed)
+
+`lib.rs` holds the click rectangles of the frontend's menus (`frontend_click`), of the share dialog (`share_click`), of the build panel
+(`a < 128`, `155 <= b < 219`, 64-pixel buttons), of the tab menu and the share dialog's surfaces, and the selection by click and by box,
+all read off the recorded clicks. `specs/presentation-sound.md` 4.8 gives "which control asks for which name" to the frontend spec and "which
+control the input hits is the interface spec's" (4.6). Removing them would make `frontend-skirmish`, `ui-share-chat`, `ui-build-menu`,
+`display-tab-menu` differ on `sound` and the selection boxes differ on `battle` (a state no allowed left-out kind covers); the task asks
+to keep the sound scenarios equal, so they stay. Does the maintainer want them removed too?
+
+## H. `sound` after the removals
+
+The `sound` verdict of req2 differs in the same 15 scenarios as the earlier session's (`frontend-endgame` 334, `ui-build-place` 84,
+`ui-dialogs` 33, `ui-held-timers` 9, `ui-message-keys` 128, `ui-score-panel` 129, `ui-view-place` 85, `view-fog-edges` 139, `view-overlays` 474,
+`view-picture-again` 28, `view-shadow-again` 28, `view-shadows-off` 28, `view-speed` 18, `view-steps` 8, `view-steps-pieces` 15), at the same
+first items, and is equal in the other scenarios, the seven required ones among them. Removing the menus' 942/862 draws made no
+scenario differ on `sound`.

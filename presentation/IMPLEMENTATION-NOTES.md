@@ -514,3 +514,125 @@ being placed: the left-out list, unchanged). `sound`: the same 15 scenarios as t
 `view-overlays` 474, `view-picture-again` 28, `view-shadow-again` 28, `view-shadows-off` 28, `view-speed` 18, `view-steps` 8, `view-steps-pieces` 15), with the same
 first items; the seven required scenarios and every other are equal. The later commits only add notes.
 Left-out list: `ui-build-place` 35, `ui-view-place` 44, `view-overlays` 66, item `count`. Spec gaps unchanged (A-U13, A-U19, A-U22 ff., C-Q1 resolved).
+
+## Ninth session: the stand-ins removed and the second review (/srv/inbox/review.md)
+
+### What was removed (the maintainer's decision)
+
+- **(a) The menus' draws and the default map name.** `Load` no longer draws 942 or 862 times for the seeds 3122 and 3498, no longer
+  names a map "Coast To Coast" when `PresentationLoad.map` is empty, and the music's two draws of a session that starts at the menus
+  (`MENU_MUSIC_DRAWS`, `menu_music_draws`) are gone too: 4.D.2 gives them to the frontend part (#1289: "the frontend's own draws are not this
+  chapter's"; `docs/presentation-gate.md`, "The view stream of `frontend-skirmish`": "the part of a module that starts the match is the one whose
+  `View` call must count them"). A session that starts at the menus has no map name here (3.A: it is "the name the module passed to
+  `StartMatch`", which only the frontend part calls), so the module draws **no `Terrain` item** in it: the gate's host refuses a `Terrain`
+  of another map than the session's (req1 of this session was refused for that reason: `import Terrain: the list draws another map`, scenario
+  `frontend-endgame`, with the empty name passed).
+- **(b) The options menu's and the unit panel's click handling.** In `a.rs`: the page changes (preferences, game speed, visuals), the
+  shadows switch, Undo Changes, the page-back and close buttons, the exit menu and its confirmation, the speed slider's drag, the
+  unit panel's page arrows and the keys `.` and `,` that turned its page are gone, with the rectangle test `near`, `opt_page`, `opt_backup`,
+  `opt_down`, `panel_flip`, `leaving` and the surface helper they used. What stays of the menu is the key that opens it (F2): it
+  makes its first items, takes the mouse (`dialog_open`) and the keys (4.E.6: "unless the in-game options menu is open"), and the
+  module never closes it, because closing is a click on #1288's menu. The three shadow options, the speed held, the pause that the menu sets
+  and the unit panel's page therefore stay as the last key or the selection left them, and a frame after the first click on the menu differs
+  from the recording (the left-out list below).
+- **Fog keyed to a recording** (review 2): the fog is made from the view's own `sight` and `sightOptions` (4.B.6); the saved grid of the
+  first viewer (`fog_viewer`, `fog_grid`, comment: `console-economy` frames 93-112) is gone. See the question B-Q8 in /work/SPEC-QUESTIONS.md.
+- Nothing else in the crate is keyed to a seed, a map name, a frame or a scenario (searched: scenario names, `frame ==`, `tick ==`, seeds,
+  map names; `frame == 2` and `frame == 3` of `Frame` are the load frame and the menus' music of the sound spec 4.8 and 4.9, not recordings).
+  **Not removed, named for the maintainer:** the sound part's interface stand-ins in `lib.rs` (`frontend_click`: the menus' click rectangles; `share_click`;
+  the build panel's `a < 128, 155 <= b < 219` buttons; the tab menu and share dialog surfaces; the selection by click and by box). They are
+  geometry the sound spec does not give (4.8: "which control asks for which name is the frontend spec's"), they are fitted to the recorded
+  clicks, and removing them makes `frontend-skirmish`, `ui-share-chat`, `ui-build-menu`, `display-tab-menu`, `ui-click-select`, `ui-drag-select`,
+  `ui-groups` and the selection boxes of the battle view differ; the selection is the one state of #1288 that no allowed left-out kind covers. The task said to keep
+  the sound scenarios equal, so they stay; a decision to remove them needs a rule for the selection from the interface spec.
+
+### The review, finding by finding
+
+1. **Fixed**: `Load` is no longer keyed (above). `StartMatch` is the frontend part's call (spec section 2: "`StartMatch` ... belong to the other presentation specs and are not made by the battle view"); it is imported only because the manifest entry lists it (ABI 9.1).
+2. **Fixed**: fog from the view's `sight` (4.B.6). The comparison grid is kept up to 4,194,304 cells instead of 1,048,576 (`SIGHT_MAX`, finding 15).
+3. **Fixed**: the options menu's open state takes the keys (`frame_keys` tests `a::dialog_open`), and the unit panel's page load empties the queue after the frame's key (`e::keys_clear`, 4.E.6 [S]). The menu can only be opened by F2 here (closing is #1288's click), see (b).
+4. **Fixed**: `stop_follow` clears the followed shot (`shot_on`) as it clears the unit and the pinned count (4.E.7: "StopFollow() clears both" and E-U3 makes the shot part of the follow). `Follow` through `t`/`T` leaves the shot as 4.E.7 says it leaves the pinned count.
+5. **Answered with the spec's words**: "The options menu's requests and restores are the in-game options menu's (#1288) ... the menu, whose slider asks with `Speed` too, is #1288's" (4.A.8, section 2: the battle view's `RestoreSpeed` is "where the options menu puts the speed back"; 3: the shadows switch, Undo Changes, Restore Defaults, Cancel, `textLines` and `textScroll` are "State set by clicks in the in-game options menu (#1288 as well)"). With the click handling removed (b) the module makes none of those calls and sets none of that state; the hit tests of the recorded coordinates are gone.
+6. **Fixed**: an announcement event of a frame with no view reads the latest view there is (`latest_view`, 4.D.1 "the latest there is [S]"): the draw is made and the message is added (`d::announce_draw`, `a::announce`).
+7. **Fixed**: the mask blocks of `kept_mask` are given back when a record is cleared or made again and the next mask takes a freed block that fits (`pic::release_mask`, `mask_block`; 256 blocks listed, reset at the match start), so a remake adds nothing to the permanent arena once a block of the size exists.
+8. **Fixed**: the file cache has 8192 entries in the permanent arena, keeps each path and compares it (no aliasing of two paths); a full table reads the file again instead of reporting it missing.
+9. **Fixed**: `UD_MAX` is `defs::MAX_DEFS` (1024). The cap itself (`MAX_DEFS`, taken in listing order) is not in the spec: SPEC-QUESTIONS E-Q9. The stock data has fewer than 1024 FBI files.
+10. **Moot**: the slider's `Speed(20)` line was part of the click handling that is removed (b); the key line and the unasked-for line are placed as 4.A.7/4.A.8 say.
+11. **Fixed**: `a::inputs` runs before the events of step 0 and the speech step (the typed chat line comes first, 4.A.7); only keys and characters are queued there (the mouse is the camera's, 4.E.6, which reads one event a frame), so the 48 places cannot run out of mouse events.
+12. **Fixed**: `formats::fits` for every offset test, the counts of vertices and primitives of a piece and of the COB are bounded by the file's length, `GafEntry::frame` tests the frame number and the table against the file.
+13. **Fixed**: the circle's `n` stops at 65536 (above it `0x10000 / n` is 0 and every segment lies on one point); the footprint loop runs over the cells inside the map only; the texture probe loops are bounded by their tables. **Answered**: the lightning's `n` is read as a signed 16-bit number (4.D.5), so it is at most 32767; `order_prims` is the game's bubble pass, bounded by 4096 passes and by the piece's face count, which `prim_count` now bounds by the file.
+14. **Fixed**: the map size product is checked (`checked_mul`, at most 4,194,304 cells, `defs::MAP_CELLS_MAX`); a larger map draws no ground heights and the module does not trap.
+15. **Answered**: the caps are memory limits of the module (8192 feature records, 4096 table entries, 4096 directory names, 48 particle records, the shadow picture sizes of 4.C.6a) that no stored recording nears; the spec gives none, so they are in SPEC-QUESTIONS E-Q9, with the changes that were made (the sight grid, the stamp). `pic::kept_bytes` is the game's 32-bit arithmetic (4.C.6a: `w*h + 32`). The stretch array (`pic::replace`) is not bounded by `CAP`: a picture memory of 65536 stretches is far beyond the stored runs (SPEC-QUESTIONS E-Q9).
+16. **Answered**: no stored scenario ran out of fuel with these scans (the gate's verdicts show none) and the entry has no fuel budget (spec section 2, "Fuel"); `sync_feature_spots`'s stamp is 16 bits, and a record that is kept by a `drawn` 0 row is stamped with the frame's, so none outlives a wrap (fixed).
+17. **Answered**: the group keys and F5-F8 of `lib.rs` are the sound part's requests (`SelectSquad`, `CreateSquad`): the interface's squads are #1288's (spec 4.A.8: "The numbers of such a frame are the interface part's (#1288)") and the camera's own F5-F8 go through the key queue in `e.rs`. They are not changed. The chat state `CHAT_OPEN` of the sound part and `a.chat_open` are two states of the same dialog kept for two parts.
+18. **Fixed**: rule 3 of 4.E.6 tests `box_active`. The minimap rectangle of the camera is `minimap_rect` (the picture's own); the `a < 128` tests of `lib.rs` are the sound part's interface stand-ins (above).
+19. **Answered**: 4.E.13: "For the minimap's picking by the pointer (#1288), the module keeps, for each unit record of the last `RADAR_UNITS` event ... `(id, posX + bx, posY + by)`, and their count": the module keeps them (`radar::hot_at`, `hot_count`); the picking is #1288's.
+20. **Answered**: 4.E.9 and 4.E.15 give the freeing of the three radar targets at a match's end to #1289 ("end-of-match duty"); the battle view makes them again at the next match's first radar event.
+21. **Answered**: A-U14 (spec 4.A, 7.U): "the slot a `SIM_EVENT_PLAYER_LEFT` network id names ... (the view holds neither; in the two recordings the id is the slot's index)". The view has no network id, so the argument is taken as a slot, as the two recordings show.
+22. **Fixed**: `build.sh` keeps the status of `stack_depth.py` (`out=$(...) || exit 1`). The tool ignores `call_indirect`: the one indirect call of the crate is `Shutdown`'s dead keep table (`KEEP == 8`), which no code sets.
+23. **Fixed**: `Load` and `match_load` reset `CAM_SAVED`, `L_X/L_Y`, `M_X/M_Y`; `MENU_MUSIC_DRAWS` no longer exists.
+24. **Fixed**: `fd_name` reads the find record as `docs/module-abi.md` documents it (attributes at 0, NUL-ended name at 20, a directory is no file). The three copies of `find_unit` belong to the sound part and stay.
+25. **Answered**: the imports are exactly the manifest entry (ABI 9.1: "no import outside its entry's list" and every listed import must be present). `keep_all` links those the battle view does not call itself; the spec (section 2) names `Pause`, `RestoreSpeed`, `Clear` and `StartMatch` as other parts' calls.
+26. **Fixed in part**: kind 4's `color` is compared as a signed number (255 or more draws nothing, 4.D.5). **Answered**: kind 2 (a lens) draws no item because the spec does not name the lens picture (GAP-D10, "No match of the stock data uses one"); SPEC-QUESTIONS E-Q9.
+27. **Fixed**: the crate doc, `minimap_scroll`, `VIEW_MAP_W/H`, `sel_count`, `left_down`, `dragging`, `last_announce_draw`, `before`, `debug_mode`, `is_tall`, `floor`, `cos`, `own_len`, `bytes_mut`, `perm_mark`, `count_secs`, `M_NONE`, `PC`, `I_SIZE`, `VIEW`, `keys_blocked` are gone; `#![allow(dead_code)]` stays only in `view.rs` (the layout table of the header) and is local on the items other parts of the module use (`frame.rs` constants, `e.rs` and `radar.rs` calls "for the interface part").
+28. **Fixed**: the map name holds 255 bytes (`presentation.h`: 256), the TDF nesting stack 64. **Answered**: an empty link value is "present" (4.B.2 steps 3 and 4: "each when the key is present"), so it is a name like another: one empty name enters the table.
+29. **Fixed in these notes**: the stack pointer of this build is 706272 (the build prints it); the recorded values of the Eighth and Ninth sessions are of older builds.
+30. **Answered**: the placement box (4.A.5) is drawn from the order mode and the definition being placed, both #1288's (3: "State of the interface part (#1288): ... the definition being placed"); it is the left-out `count` of the three scenarios below. The score panel (stage 19) is #1288's and an `interface` item.
+
+### Verdicts, in order (ninth session)
+
+1. **req1** (`all`, commit 924d618): `refused`: `import Terrain: the list draws another map` in `frontend-endgame`. With the default map name removed the module
+   passed the empty name of `PresentationLoad.map` to `Terrain`; the host refuses a `Terrain` of another map than the session's, and the whole run
+   is refused, so no scenario was judged. Change: no `Terrain` item while the session has no map name (`a::draw_frame`).
+2. **req2** (`all`, the module of the commit "Fix: Draw no terrain without a map name"; `wasm-tools validate` and `wasm_fuel.py --check` pass, `__stack_pointer` 706272, deepest
+   chain 2384 bytes): `differs`.
+   - `battle`, 12 scenarios: `console-economy` 93 `count`, `frontend-endgame` 276 `count`, `frontend-skirmish` 276 `count`, `ui-build-place` 35 `count`, `ui-dialogs` 33 `set`,
+     `ui-message-keys` 128 `set`, `ui-score-panel` 204 `set`, `ui-view-place` 23 `count`, `view-overlays` 66 `count`, `view-picture-again` 28 `set`, `view-shadow-again` 28 `set`,
+     `view-shadows-off` 28 `set`. Every other scenario is `equal` on `battle` (the review's changes and the removals moved nothing else).
+   - `sound`: the 15 scenarios of the earlier session's verdict, at the same first items; the seven required scenarios (`commander-respawn`, `mission-build-unit`,
+     `mission-capture`, `mission-defeat-passes-x`, `mission-passes-x`, `mission-passes-z`, `mission-radius`) and every other are `equal`.
+   - `interface`, `frontend`, `display`: differ (other parts, not the goal).
+
+### Left out of the `battle` goal (the first difference is an item drawn from state that another part keeps)
+
+Evidence is the stored UI log (`/data/reference/ui/<scenario>.txt`, `input` lines with their ticks) and the recording's input list (`presentation.bin`: the frame that lists the input;
+the frame that handles it is the one named).
+
+| scenario | owner | frame | tick | item | state, and the evidence |
+|---|---|---|---|---|---|
+| `ui-dialogs` | #1288 | 33 | 21 | `set` | options menu click: F2 at tick 20 (`key down 113`, frame 28), then `mouse left up 61 248` at tick 21 (frame 33), the first click on a page button: the five `blit` items of 4.A.2 (`PREFS.GUI#2` ...) that the click makes and the gate's `set` takes; the sound log has `OPTIONS` at tick 21 |
+| `view-shadow-again` | #1288 | 28 | 21 | `set` | the same: `key down 113` tick 20 (frame 23), `mouse left up 61 248` tick 21 (frame 28) |
+| `view-picture-again` | #1288 | 28 | 21 | `set` | the same inputs, frame 28 |
+| `view-shadows-off` | #1288 | 28 | 21 | `set` | the same inputs, frame 28 |
+| `ui-message-keys` | #1288 | 128 | 121 | `set` | `key down 113` tick 120 (frame 123), `mouse left up 61 248` tick 121 (frame 128) |
+| `ui-score-panel` | #1288 | 204 | 201 | `set` | the unit panel's page: `char 46` at tick 200 (listed in frame 203, handled in frame 204); a key, not a click (F-Q1) |
+| `ui-build-place` | #1288 | 35 | 32 | `count` | the definition being placed: the build panel click `mouse left up 32 187` at tick 22 starts the placing; `mouse move 464 300` at tick 31 (frame 34) puts the placement box (4.A.5) in the frame 35 |
+| `view-overlays` | #1288 | 66 | 63 | `count` | the same: `mouse left up 32 187` at tick 58, `mouse move 440 300` at tick 62 (frame 65), the box in frame 66 |
+| `frontend-skirmish` | #1289 | 276 | 1 | `count` | the menus' state: the session has no map name (`PresentationLoad.map` empty, the name is the `StartMatch` call's), so no `Terrain` and no feature of the map; frame 276 is the first frame with a view (4.A.1; UI log `1 view 943`) |
+| `frontend-endgame` | #1289 | 276 | 1 | `count` | the same (UI log `1 view 863`) |
+
+For these the frames after the first difference are not judged by the verdict (one difference for each scenario). For the frontend runs also the menus' own draws (942 and 862 before frame 276, and the music's two
+after tick 1) are the frontend's: 4.D.2, "the frontend's own draws are not this chapter's"; they no longer count in the view stream of this module, so every particle of those two runs
+that draws from the stream differs after the first difference as well.
+
+### Open, not left out: a spec question
+
+| scenario | frame | tick | item | question |
+|---|---|---|---|---|
+| `console-economy` | 93 | 90 | `count` | B-Q8: the fog after a change of the viewer (`+view`): the stored frame holds 99 items, the module following 4.B.6 rule 2 makes 239 |
+| `ui-view-place` | 23 | 20 | `count` | B-Q8 (the same, 99 against 239); its placement box at frame 44 is behind it |
+
+Both were `equal` (the first) and `equal` up to the placement box (the second) with the fog code keyed to `console-economy` that the maintainer's decision removes. The question and the
+reading that fits both recordings are in /work/SPEC-QUESTIONS.md, B-Q8.
+
+### Gaps of the spec that keep a frame from being equal (frame and item where known)
+
+A-U13 (the options menu's restores in watch mode; the panel after a request in a frame of 0 steps), A-U19 (watch mode), A-U22 to A-U24 (a valid box under a controller that is not the
+viewer), the `[S]` rules no recording tests; the options menu's state after its first click in the six scenarios above (the menu is never closed by this module, so every frame
+of those runs after the first click and the unit panel's page after `.` differ from the recording as well); and, in `ui-view-place` and `console-economy`, B-Q8 from the frames above.
+
+### Unclear in the spec or the kit (this session)
+
+B-Q8 (fog after a viewer change), E-Q9 (the module's limits), F-Q1 (page keys of the unit panel), G-Q1 (the sound part's stand-ins), all in /work/SPEC-QUESTIONS.md. The gate refuses a `Terrain` that
+names no map of the session and the whole run with it (req1): `docs/presentation-gate.md` and the interface doc say it ("`Terrain` of another map than the one the session plays"), but a module
+of the battle view alone cannot learn a map name for a session that starts at the menus: the module draws no terrain there.
