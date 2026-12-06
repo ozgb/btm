@@ -636,3 +636,23 @@ of those runs after the first click and the unit panel's page after `.` differ f
 B-Q8 (fog after a viewer change), E-Q9 (the module's limits), F-Q1 (page keys of the unit panel), G-Q1 (the sound part's stand-ins), all in /work/SPEC-QUESTIONS.md. The gate refuses a `Terrain` that
 names no map of the session and the whole run with it (req1): `docs/presentation-gate.md` and the interface doc say it ("`Terrain` of another map than the one the session plays"), but a module
 of the battle view alone cannot learn a map name for a session that starts at the menus: the module draws no terrain there.
+
+## Tenth session: the viewer change of 4.B.6 (spec commit merged from `spec-presentation-battle`)
+
+**Spec diff read in full**: (1) 4.B.6 rule 2: a change of the viewer takes no masks by rules 2, 5 or 6; the frame draws the masks it has and its `sight`, `sightOptions` and the viewer's unit numbers become the baseline; a watching point belongs to the viewer it was made for (its end takes nothing while another player is the viewer); rules 1, 3, 4 hold, rule 5 reads the frame's events as written. (2) 4.E.6: the keys `,` and `.` are the unit panel's (#1288) and the battle view keeps nothing of them: unchanged (the battle view does not handle them). (3) E-U28: the spec bounds no count; the module's bounds are listed below.
+
+**Change** (`b.rs`, commit "Fix: Keep the fog's masks over a change of viewer"): the fog state keeps the viewer of the last frame that drew the fog (`prev_viewer`) and the viewer each watching point was made for (`watch_for`). In `take_anew` a frame whose `PlayerView.viewer` differs from `prev_viewer` takes nothing by the changed `sight`/`sightOptions`/length or by a new unit of the viewer; it still takes by rules 1, 3, 4 (`fog_dirty` from a camera operation or camera step) and by a death in its events; the baseline is replaced by this frame's. A watching point's end sets `fog_dirty` only if its viewer is the current one. Nothing is keyed to a scenario, frame or recording.
+
+**Bounds of the module** (E-U28; each draws nothing for the excess, none is reached by a stored recording): 1024 unit definitions (`defs::MAX_DEFS`, listing order); 8192 feature records and 4096 feature-table entries; 4096 directory names of a listing; 48 particle records; 8192 file-cache entries; 256 kept shadow-mask blocks and the shadow picture sizes of 4.C.6a; sight grid compared up to 4,194,304 cells and maps up to 4,194,304 cells (no ground heights beyond); map name 255 bytes; TDF nesting 64; 20 watching points (the spec's); the circle's `n` 65536; `order_prims` 4096 passes. Also in SPEC-QUESTIONS E-Q9.
+
+**Review** (/srv/inbox/review.md): the 30 findings re-read against the head; every answer of the ninth session still holds with the new spec (30 findings: fixed or answered above; finding 5/30's states are #1288's per spec 3, and F-Q1 is now answered by 4.E.6).
+
+### Verdict (tenth session)
+1. **req1** (`all`, commit 57d0757; `wasm-tools validate`, `wasm_fuel.py --check` and `build.sh` pass): `differs`.
+   - `battle`: 11 scenarios: the ten of the left-out list of the ninth session at their first items (`frontend-endgame` 276 `count`, `frontend-skirmish` 276 `count`, `ui-build-place` 35 `count`, `ui-dialogs` 33 `set`, `ui-message-keys` 128 `set`, `ui-score-panel` 204 `set`, `view-overlays` 66 `count`, `view-picture-again` 28 `set`, `view-shadow-again` 28 `set`, `view-shadows-off` 28 `set`) and `ui-view-place` frame 44 (tick 41) `count`: the placement box, drawn from the order mode and the definition being placed (#1288), as expected. `console-economy` is `equal`, and `ui-view-place` frame 23 is equal (B-Q8 answered by the spec).
+   - `sound`: differs in exactly the 15 scenarios of the earlier session's last verdict (`frontend-endgame`, `ui-build-place`, `ui-dialogs`, `ui-held-timers`, `ui-message-keys`, `ui-score-panel`, `ui-view-place`, `view-fog-edges`, `view-overlays`, `view-picture-again`, `view-shadow-again`, `view-shadows-off`, `view-speed`, `view-steps`, `view-steps-pieces`); the seven required scenarios and every other are `equal`.
+   - `interface`, `frontend`, `display`: differ (other parts).
+
+### Left out of the `battle` goal (this session)
+The ten of the ninth session's table above stay as written there (owner, frame, tick, item, evidence). To them is added **`ui-view-place`**: #1288, frame 44, tick 41, item `count`: the placement box of the definition being placed (the build panel click starts the placing, the mouse move puts the box; the stored UI log `/data/reference/ui/ui-view-place.txt`). Its earlier first difference (frame 23, B-Q8) is gone.
+Gaps of the spec that keep a frame from being equal: those listed in the ninth session; B-Q8 no longer is one.
