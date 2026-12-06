@@ -138,3 +138,11 @@ Which part asks for the menu's sounds, and with which sound (and at which of the
 
 The revision of the spec gives no evidence for it (the new `p`/`n` rules are all in lists with a shadow switch; no stored list or recording holds
 `skirmish4-long`'s memory). It is the one `battle` difference that is neither a left-out placement box nor understood.
+
+## Seventh session: sound differences of scenarios not in the earlier kit's list (req1)
+
+The newer kit's sound scope differs on `ui-build-place` (frame 84, line 9), `ui-held-timers` (9, count), `ui-message-keys` (128, count),
+`ui-score-panel` (129, count), `ui-view-place` (85, count), `view-picture-again` (28, count) and `view-shadows-off` (28, count), which the
+task's earlier-kit list does not name. Evidence is only the verdict's first item per scenario; the sound spec was not found to cover them,
+and most plausibly they are sounds the options menu / dialogs / interface parts of the module make (not specified here). Please say
+whether these are expected differences.

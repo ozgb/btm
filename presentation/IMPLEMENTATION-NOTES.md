@@ -447,3 +447,25 @@ Verdicts: req1 (`all`, module of that commit, `wasm-tools validate` and `wasm_fu
 had appeared in /srv/inbox after more than 50 minutes. Nothing is handed over, because the module to hand over must be the one a
 verdict was read for. The left-out list is unchanged (`ui-build-place` 35, `ui-view-place` 44, `view-overlays` 66, item `count`,
 the placement box); `skirmish4-long` 22212 `ordered` is expected to be fixed by this change and is unconfirmed.
+
+## Seventh session: verdict of req1
+
+Tree clean at e305881, 0e5dfa5 an ancestor; the module of that tree was built with build.sh, validated, `wasm_fuel.py --check` passed, and
+submitted unchanged as req1 (`all`). Verdicts, in order: **req1 (module of e305881): `differs`.**
+
+- `battle`: three scenarios differ, all of the left-out list, item `count` (the placement box): `ui-build-place` frame 35,
+  `ui-view-place` frame 44, `view-overlays` frame 66. No other scenario differs, so `skirmish4-long` 22212 is now equal (the nano-length fix worked).
+- `sound`: 15 scenarios differ: `frontend-endgame` 334 count, `ui-build-place` 84 line 9, `ui-dialogs` 33 count, `ui-held-timers` 9 count,
+  `ui-message-keys` 128 count, `ui-score-panel` 129 count, `ui-view-place` 85 count, `view-fog-edges` 139 count, `view-overlays` 474 count,
+  `view-picture-again` 28 count, `view-shadow-again` 28 count, `view-shadows-off` 28 count, `view-speed` 18 count, `view-steps` 8 line 3,
+  `view-steps-pieces` 15 line 3. The seven that must be equal (`commander-respawn`, `mission-build-unit`, `mission-capture`,
+  `mission-defeat-passes-x`, `mission-passes-x`, `mission-passes-z`, `mission-radius`) are equal. Of the differing ones, eight are in the
+  earlier kit's list (`frontend-endgame`, `ui-dialogs`, `view-fog-edges`, `view-overlays`, `view-shadow-again`, `view-speed`, `view-steps`,
+  `view-steps-pieces`); seven are not (`ui-build-place`, `ui-held-timers`, `ui-message-keys`, `ui-score-panel`, `ui-view-place`,
+  `view-picture-again`, `view-shadows-off`): listed in /work/SPEC-QUESTIONS.md. Most are on frames after the options menu or dialogs, i.e. sounds of
+  interface state kept by another part of the module (not examined further, the verdict gives only the first item).
+- `interface`, `frontend`, `display`: differ on all 134 scenarios (other parts of the module, not specified; not the goal).
+
+Left-out list (unchanged): `ui-build-place` frame 35, `ui-view-place` frame 44, `view-overlays` frame 66, item `count`, the
+placement box (drawn from the order mode / definition being placed kept by the interface part).
+Spec gaps: none new for `battle`.
