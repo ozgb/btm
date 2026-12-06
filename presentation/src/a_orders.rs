@@ -68,6 +68,59 @@ pub unsafe fn find_unit(id: u32) -> usize {
     0
 }
 
+/// Whether the controller has an eye on the sight cell of the point (4.A.5, 4.B.7): with line of sight on, the cell is in
+/// sight while the controller is the viewer and has the controller's eye bit while it is not; with it off, not hidden.
+unsafe fn controller_point_seen(p: (i32, i32, i32)) -> bool {
+    let v = view();
+    let xw = (p.0 >> 16) as i16 as i32;
+    let yw = (p.1 >> 16) as i16 as i32;
+    let zw = (p.2 >> 16) as i16 as i32;
+    let c = xw >> 5;
+    let r = (zw - (yw >> 1)) >> 5;
+    let gw = ri32(v + V_GRID_WIDTH);
+    let gh = ri32(v + V_GRID_HEIGHT);
+    if c < 0 || c >= gw || r < 0 || r >= gh {
+        return false;
+    }
+    let idx = r as usize * gw as usize + c as usize;
+    if idx >= 1_048_576 {
+        return false;
+    }
+    let b = r8(v + V_SIGHT + idx);
+    if r16(v + V_SIGHT_OPTIONS) & 2 != 0 {
+        if r8(v + V_CONTROLLER) == r8(v + V_VIEWER) {
+            b & 3 == 2
+        } else {
+            b & 0x80 != 0
+        }
+    } else {
+        b & 3 != 0
+    }
+}
+
+/// 4.A.6.2: whether the controller sees the target unit whose row is `t`.
+unsafe fn controller_sees(t: usize) -> bool {
+    let v = view();
+    if r8(t + U_OWNER) == r8(v + V_CONTROLLER) {
+        return true;
+    }
+    if r32(t + U_ACTIVATE_FLAGS) & 4 != 0 {
+        return false;
+    }
+    let def = r16(t + U_UNIT_DEF_INDEX);
+    let (fx, fz, hh) = crate::c::bounds(def);
+    let (x, y, z) = (ri32(t + U_X), ri32(t + U_Y), ri32(t + U_Z));
+    if r32(t + U_FLAGS) & 0x200 == 0 && y.wrapping_add(hh) < ri32(v + V_SEA_LEVEL).wrapping_shl(16) {
+        return false;
+    }
+    let (lx, ly, lz) = (x.wrapping_sub(fx.wrapping_mul(0x80000)), y, z.wrapping_sub(fz.wrapping_mul(0x80000)));
+    let (hx, hy, hz) = (x.wrapping_add(fx.wrapping_mul(0x80000)), y.wrapping_add(hh), z.wrapping_add(fz.wrapping_mul(0x80000)));
+    controller_point_seen((lx, hy, lz))
+        || controller_point_seen((hx, hy, lz))
+        || controller_point_seen((hx, ly, hz))
+        || controller_point_seen((lx, ly, hz))
+}
+
 /// The order's place and the last seen place of its target (4.A.6.2); `oi` is the order's row.
 unsafe fn place(oi: usize, o: usize) -> (i32, i32, i32) {
     let s = st();
@@ -76,27 +129,22 @@ unsafe fn place(oi: usize, o: usize) -> (i32, i32, i32) {
         let t = find_unit(target - 1);
         let seen = s.seen as usize + oi.min(65535) * 8;
         let flag = s.seen as usize + 65536 * 8 + oi.min(65535);
+        let has_last = r8(flag) != 0;
         if t != 0 {
             let (x, y, z) = (ri32(t + U_X), ri32(t + U_Y), ri32(t + U_Z));
+            if has_last && !controller_sees(t) {
+                return (ri32(seen).wrapping_shl(16), y, ri32(seen + 4).wrapping_shl(16));
+            }
             wi32(seen, whole(x));
             wi32(seen + 4, whole(z));
             w8(flag, 1);
             return (x, y, z);
         }
-        if r8(flag) != 0 {
+        if has_last {
             return (ri32(seen).wrapping_shl(16), ri32(o + O_Y), ri32(seen + 4).wrapping_shl(16));
         }
     }
-    let (x, y, z) = (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z));
-    // a build order's `y` is 0 in the view (A-U25); the stored trail runs to the ground height of the place
-    let kind = r8(o + O_KIND);
-    if (kind == 25 || kind == 54) && y == 0 {
-        let gh = defs::ground(whole(x), whole(z));
-        if gh > 0 {
-            return (x, gh << 16, z);
-        }
-    }
-    (x, y, z)
+    (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z))
 }
 
 unsafe fn cursor_entry(n: usize) -> Option<(crate::formats::Gaf, crate::formats::GafEntry)> {
@@ -247,7 +295,7 @@ pub unsafe fn draw() {
                 continue;
             }
             let m = (MASK[kind] & mask) as u32;
-            let pl = place(oi, o);
+            let pl = if m & 0xa != 0 { place(oi, o) } else { base };
             if m & 1 != 0 {
                 footprint(o, (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z)), sel, tick);
             }
@@ -264,7 +312,7 @@ pub unsafe fn draw() {
                 rings_done = true;
                 unit_rings(u, i, tick);
             }
-            if m & 0xe != 0 {
+            if m & 0xa != 0 {
                 base = pl;
             } else if m & 1 != 0 && r16(o + O_BUILD_DEF_INDEX) != 0 {
                 base = (ri32(o + O_X), ri32(o + O_Y), ri32(o + O_Z));

@@ -110,6 +110,7 @@ import_group!(dispraw, "display", {
     Projectile(a, b, c, d, e, f, g, h);
     Debris(a, b, c, d, e, f, g, h);
     Shard(a, b, c, d, e, f, g, h, i);
+    PictureFromTarget(a, b, c, d, e, f);
 });
 
 
@@ -228,6 +229,7 @@ import_group!(interface, "interface", {
     Console(a);
     StartMatch(a) -> i32;
     Speed(a);
+    RestoreSpeed(a);
 });
 
 import_group!(commands, "commands", {
@@ -1470,7 +1472,7 @@ unsafe fn unit_at(view: u32, x: i32, y: i32) -> u32 {
     let mut best_d = 17 * 17 * 2;
     for i in 0..n {
         let u = view + VIEW_UNITS + i * UNIT_SIZE;
-        if !selectable(u) {
+        if !selectable(u) || rd8(u + 5) & 16 != 0 {
             continue;
         }
         let (ux, uy) = unit_screen(u);
