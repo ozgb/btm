@@ -334,6 +334,14 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
 - **The picture memory** (4.C.6a): a structure's or feature's kept picture keeps the bits of its non-key pixels (`pic::kept_mask`), and a
   shadow picture made later at a `k` item is cut by that stored picture, not by one made from the later pose.
 - The probe features and modules (`probe` to `probe9`) and the control-flow marks of the game type 1 table are gone.
+- **A fault of the earlier sessions found and fixed: the faces of a model.** `formats::Piece::prim` handed the offset of a face's
+  vertex indices to the callers as an address (they add nothing), so every face read its indices from low memory, got vertex 0 for each
+  corner and drew nothing: the kept pictures of structures were all key and every shadow picture was a picture of all-key rows
+  (`32 + 2 * h_s` bytes, not `32 + L`). `view-fleet` is blind to it (the spec's U17 says it keeps every letter with no shadow pictures at all),
+  and so is every other list; the two long runs were not (their memory wraps with the shadow pictures' real lengths). It is found with the
+  `raster-made` frames of the kit (`tools/rastcheck.patch`, a build with a temporary `rastcheck` feature that runs the module's kept picture
+  and shadow picture on a made item, and `harness2.js --rc LIST,FRAME`): after the fix the kept pictures of the twelve structures of
+  `model-noz-lit-rows` and of the textured `model-noz-lit-textured` equal the stored frame pixel for pixel (0 bad), and so do their shadows.
 
 ## Verdicts, in order (fourth battle session; `all` requests)
 
