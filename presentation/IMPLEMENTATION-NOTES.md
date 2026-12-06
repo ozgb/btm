@@ -656,3 +656,150 @@ of the battle view alone cannot learn a map name for a session that starts at th
 ### Left out of the `battle` goal (this session)
 The ten of the ninth session's table above stay as written there (owner, frame, tick, item, evidence). To them is added **`ui-view-place`**: #1288, frame 44, tick 41, item `count`: the placement box of the definition being placed (the build panel click starts the placing, the mouse move puts the box; the stored UI log `/data/reference/ui/ui-view-place.txt`). Its earlier first difference (frame 23, B-Q8) is gone.
 Gaps of the spec that keep a frame from being equal: those listed in the ninth session; B-Q8 no longer is one.
+
+## Eleventh session: the click geometry and the selection removed (spec re-pinned to interfaces-v180 / reference-traces-v91)
+
+### Spec diff (read in full)
+`spec-presentation-battle` was merged first (merge commit 5985c90). The diff is chapter 8 only: the kit is `interfaces-v180` with `reference-traces-v91` and view 3.1
+(a `Reclaim`/`VTOL_Reclaim` order gives its `y`; the recordings differ in five bytes of such orders and in the views' minor number); no rule or number changed, and no item of any
+stored list depends on those `y` values. The module asks for view 3 as before.
+
+### Removed (the maintainer's decision of 2026-12-06), `lib.rs` and one line of `e.rs`
+- the frontend menus' click rectangles (`frontend_click`, `FE_SCREEN`, `FE_START`, `within`) and with them the match start the clicks made (`StartMatch` is the frontend's call);
+- the share dialog (`share_click`, `SHARE_OPEN`, the `h` key that opened it and its `SHARE.GUI` surface and restore), the tab menu's `TABMENU.GUI` surface (the Tab character still toggles the
+  tab menu's state and asks for "SmallButton", 4.7);
+- the build panel (`a < 128`, `155 <= b < 219`, the 64-pixel buttons, `BUILD_COUNT`, the placing mode `PLACING`/`PLACE_DOWN`, `selection_builds`, `selection_mobile_builder`, `is_builder`
+  and the definition table `DEFINFO` that only they read), the order mode `CMD_MODE` and the minimap-press rule that ended it;
+- the selection by click and by box (`unit_at`, `select_box`, `select_speech`, `unit_screen`, `sel_remove`, `in_battle_view`, the click/drag timing `L_*`, the pointer `M_*`) and every mouse arm of
+  `ui_event`; the mouse events are no longer queued. The hovered unit and the drag box (`hovered_unit`, `drag_active`, `drag_corners`) are the interface's state (3: "the hovered unit, the
+  selection, the order mode, a drag box in progress ... are the same module's, kept by the part that #1288 specifies"): this module keeps none, so they answer "none" and the box, the
+  hover and the placement box are not drawn; `e::mouse_rules` takes the order mode as the plain one (the camera's minimap press rules of 4.E.6 run unchanged).
+- `drop_structures` (a recall of a group keeps the mobile units: fitted to `ui-scroll-groups` frame 655, no rule of the spec) and `CAM_SAVED` (a camera-place key asked for
+  "SelectSquad" only after a Ctrl+F-key saved a place; the sound spec's row has no such condition and `view-fog-edges` presses F6 and F5 with nothing saved: fixed, see I-Q3).
+- Kept, the selection that the **keys** and the spec's rules make: Ctrl+digit and Alt+digit (squads; 4.7 rows "CreateSquad"/"SelectSquad", 4.A.8's group digit), the Ctrl+letter selections
+  (`ctrl_select`, the rule of `specs/host-display.md`, "Keys"), the commander focus's `select_only` (4.E.7) and the command letters' "immediateorders" while something is selected.
+  After the removal nothing selects by a click, so the selection is empty unless a key or the focus makes it.
+
+Searched again for anything keyed to a scenario, seed, map name, frame, tick or recording (names of the stored scenarios, `frame ==`, `tick ==`, seeds, map names, "recorded"/"stored" in the
+comments): what is left are comments that cite a recording as the check of a spec rule, `frame == 2` and `frame == 3` of `Frame` (4.8 and 4.9) and the load frames of `a::first_view`; no data or code is
+keyed to one.
+
+### What stays of rectangles and layouts, and the spec that states it
+| part | where | stated by |
+|---|---|---|
+| the battle view's rectangle `128 32 640 448` and the clips `VR` | `a.rs`, `d.rs` draws | battle spec 4.A.2 (the stage table, `Clip`) |
+| the minimap's rectangle (`minimap_rect`, `radar::geometry`) and the camera's press/drag rules on it | `e.rs`, `radar.rs` | 4.E.6, 4.E.9, 4.E.13 |
+| the screen's edges for the edge scroll (`x` 0/639, `y` 0/479) | `e.rs` | 4.E.6, "Edge and arrow scrolling" |
+| the saved-under pictures: the unit panel and options menu `0 128 128 480`, the chat strip `128 447 640 480` (`pre_reader`, `pre_restore`; the surface names are the module's, the areas are the spec's) | `a.rs` | 4.A.2, the areas of the `blit` items before the `terrain` item (the share dialog's `324 51 557 447` is stated there too, for frame 51 of `ui-share-chat`; its opening is #1288's and not made) |
+| the options menu's first-click `blit` items (`PREFS.GUI#2`, `VISUALRT.GUI` ...) | `a.rs` | 4.A.2, the numbered items 1 to 5 |
+| the status panel (`LIGHTBAR`, the three texts), the group digit, the hit point bar | `a.rs`, `a_orders.rs` | 4.A.8 |
+| the message log's strings and its width 362 | `a_msg.rs` | 4.A.7 |
+| the drag box and the placement box drawings | `a.rs` | 4.A.5 (from the interface's state, which the module does not keep) |
+
+The sound part keeps no rectangle: the sound spec gives none (4.7: "which control the input hits is the interface spec's"; 4.8: "which control asks for which name is the frontend spec's").
+
+### Build checks
+`build.sh` (module of the last commit: `__stack_pointer` 705120, deepest chain 2608 bytes), `wasm-tools validate` and `wasm_fuel.py --check` pass.
+
+### Verdicts, in order (eleventh session)
+1. **req1** (`all`, commit c728def): `differs`. `battle` 28 scenarios, `sound` 28, `interface`, `frontend`, `display` differ (other parts). The first differences are in the tables below.
+2. **req2** (`all`, commit 34a4cca: `SelectSquad` for every camera-place key): `battle` the same 28 at the same items; `sound` 27: `view-fog-edges` is `equal` now, the others are unchanged.
+
+Every `battle` difference is at the first click, key or surface of the scenario that the removal made differ, in the item of the state that #1288/#1289 keep (below). In 21 of the 28 the first difference is
+the frame that handles the first click that selects (a drag box from the press, or the selection boxes of the selected units after the release); the other seven are named in the table.
+
+### Left out
+Owner: #1288 is the in-game interface (controls, selection, panels, dialogs, the options menu), #1289 the frontend's menus. The frame is the frame of the verdict, the tick its tick.
+Evidence is the stored UI log's `input` and `select` lines near the tick (`select` lines carry the tick whose end changed the selection, one after the click's release; the host stamps them with the frame's).
+For a drag the box is drawn from the press (the pointer moves after the `left down`); for a click that selects, the selected unit's selection box and bar items appear in the frame that handles the `select`.
+
+#### battle (28 scenarios; `sound` 27 below)
+
+
+#### battle
+
+| scenario | owner | frame | tick | item | state, and the evidence (UI log `/data/reference/ui/<scenario>.txt`) |
+|---|---|---|---|---|---|
+| `ai-squads` | #1288 | 15 | 12 | `count` | drag box: `10 input mouse move 230 240; 11 input mouse left down 230 240; 12 input mouse move 320 320; 15 select 2,3,4` |
+| `display-tab-menu` | #1288 | 14 | 11 | `set` | tab menu surface (a control rectangle): `10 input char 9` |
+| `frontend-endgame` | #1289 | 276 | 1 | `count` | the menus start the match (no map name, no Terrain): `0 input mouse move 188 402; 0 input mouse left down 188 402; 0 input mouse left up 188 402; ...; 0 input mouse left down 550 445; 0 input mouse left up 550 445; 1 select -` |
+| `frontend-skirmish` | #1289 | 276 | 1 | `count` | the menus start the match (no map name, no Terrain): `0 input mouse move 188 402; 0 input mouse left down 188 402; 0 input mouse left up 188 402; ...; 0 input mouse left down 550 445; 0 input mouse left up 550 445; 1 select -` |
+| `los-radar-cloak` | #1288 | 25 | 22 | `count` | drag box: `20 input mouse move 300 270; 21 input mouse left down 300 270; 22 input mouse move 340 300; 26 select 2,3` |
+| `ui-antinuke-range` | #1288 | 3611 | 3608 | `count` | selection box of the unit a click selects: `3606 input mouse move 424 300; 3607 input mouse left down 424 300; 3608 input mouse left up 424 300; 3609 select 2` |
+| `ui-build-menu` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 424 300; 11 input mouse left down 424 300; 12 input mouse left up 424 300; 13 select 2` |
+| `ui-build-place` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `ui-click-select` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `ui-debug-keys` | #1288 | 10 | 7 | `count` | selection box of the unit a click selects: `5 input mouse move 384 240; 6 input mouse left down 384 240; 7 input mouse left up 384 240; 8 select 1` |
+| `ui-dialogs` | #1288 | 10 | 7 | `count` | selection box of the unit a click selects: `5 input mouse move 384 240; 6 input mouse left down 384 240; 7 input mouse left up 384 240; 8 select 1` |
+| `ui-drag-select` | #1288 | 15 | 12 | `count` | drag box: `10 input mouse move 300 270; 11 input mouse left down 300 270; 12 input mouse move 340 300; 16 select 2,3,4` |
+| `ui-groups` | #1288 | 15 | 12 | `count` | drag box: `10 input mouse move 300 270; 11 input mouse left down 300 270; 12 input mouse move 340 300; 16 select 2,3` |
+| `ui-held-timers` | #1288 | 179 | 176 | `set` | share dialog surface (a control rectangle): `175 input char 104` |
+| `ui-keys` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `ui-left-click-orders` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `ui-message-keys` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `ui-right-click` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `ui-score-panel` | #1288 | 195 | 192 | `count` | selection box of the unit a click selects: `190 input mouse move 384 240; 191 input mouse left down 384 240; 192 input mouse left up 384 240; 193 select 1` |
+| `ui-scroll-groups` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 424 300; 11 input mouse left down 424 300; 12 input mouse left up 424 300; 13 select 2` |
+| `ui-share-chat` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 444 278; 11 input mouse left down 444 278; 12 input mouse left up 444 278; 13 select 2` |
+| `ui-view-place` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `view-bars-builds` | #1288 | 21 | 18 | `count` | selection box of the unit a click selects: `14 input char 96; 16 input mouse move 244 345; 17 input mouse left down 244 345; 18 input mouse left up 244 345; 19 select 3` |
+| `view-follow-structure` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 432 300; 11 input mouse left down 432 300; 12 input mouse left up 432 300; 13 select 2` |
+| `view-overlays` | #1288 | 15 | 12 | `count` | selection box of the unit a click selects: `10 input mouse move 384 240; 11 input mouse left down 384 240; 12 input mouse left up 384 240; 13 select 1` |
+| `view-picture-again` | #1288 | 28 | 21 | `set` | options menu click: `20 input key down 113; 21 input key up 113; 21 input mouse move 61 248; ...; 21 input mouse move 62 434; 21 input mouse left down 62 434; 21 input mouse left up 62 434` |
+| `view-shadow-again` | #1288 | 28 | 21 | `set` | options menu click: `20 input key down 113; 21 input key up 113; 21 input mouse move 61 248; ...; 21 input mouse move 62 434; 21 input mouse left down 62 434; 21 input mouse left up 62 434` |
+| `view-shadows-off` | #1288 | 28 | 21 | `set` | options menu click: `20 input key down 113; 21 input key up 113; 21 input mouse move 61 248; ...; 21 input mouse move 62 434; 21 input mouse left down 62 434; 21 input mouse left up 62 434` |
+
+#### sound
+
+| scenario | owner | frame | tick | item | state, and the evidence (UI log `/data/reference/ui/<scenario>.txt`) |
+|---|---|---|---|---|---|
+| `ai-squads` | #1288 | 18 | 15 | `count` | selection: a click or box that selects: `11 input mouse left down 230 240; 12 input mouse move 320 320; 13 input mouse move 320 321; 14 input mouse left up 320 321; 15 select 2,3,4` |
+| `frontend-endgame` | #1289 | 23 | 0 | `count` | frontend menu click: `0 input mouse move 188 402; 0 input mouse left down 188 402; 0 input mouse left up 188 402; ...; 0 input mouse left down 550 445; 0 input mouse left up 550 445; 1 select -` |
+| `frontend-skirmish` | #1289 | 23 | 0 | `count` | frontend menu click: `0 input mouse move 188 402; 0 input mouse left down 188 402; 0 input mouse left up 188 402; ...; 0 input mouse left down 550 445; 0 input mouse left up 550 445; 1 select -` |
+| `los-radar-cloak` | #1288 | 29 | 26 | `count` | selection: a click or box that selects: `22 input mouse move 340 300; 23 input mouse move 400 330; 24 input mouse move 430 350; 25 input mouse left up 430 350; 26 select 2,3` |
+| `ui-antinuke-range` | #1288 | 3613 | 3610 | `count` | selection: a click or box that selects: `3606 input mouse move 424 300; 3607 input mouse left down 424 300; 3608 input mouse left up 424 300; 3609 select 2` |
+| `ui-build-menu` | #1288 | 26 | 23 | `count` | build panel rectangle: `20 input mouse move 96 187; 21 input mouse left down 96 187; 22 input mouse left up 96 187` |
+| `ui-build-place` | #1288 | 26 | 23 | `count` | build panel rectangle: `20 input mouse move 32 187; 21 input mouse left down 32 187; 22 input mouse left up 32 187` |
+| `ui-click-select` | #1288 | 38 | 35 | `count` | selection: a click or box that selects: `31 input key down 16; 32 input mouse left down 324 300; 33 input mouse left up 324 300; 34 input key up 16; 34 select 2,3` |
+| `ui-dialogs` | #1288 | 33 | 21 | `count` | options menu click: `20 input key down 113; 21 input key up 113; 21 input mouse move 61 248; ...; 21 input mouse move 62 434; 21 input mouse left down 62 434; 21 input mouse left up 62 434` |
+| `ui-drag-select` | #1288 | 19 | 16 | `count` | selection: a click or box that selects: `12 input mouse move 340 300; 13 input mouse move 400 330; 14 input mouse move 430 350; 15 input mouse left up 430 350; 16 select 2,3,4` |
+| `ui-groups` | #1288 | 19 | 16 | `count` | selection: a click or box that selects: `12 input mouse move 340 300; 13 input mouse move 400 330; 14 input mouse move 430 350; 15 input mouse left up 430 350; 16 select 2,3` |
+| `ui-keys` | #1288 | 24 | 21 | `count` | command letter needs the selection a click made: `20 input char 97; 21 input mouse move 470 310` |
+| `ui-left-click-orders` | #1288 | 24 | 21 | `count` | command letter needs the selection a click made: `20 input char 97; 21 input mouse move 470 310` |
+| `ui-message-keys` | #1288 | 128 | 121 | `count` | options menu click: `120 input key down 113; 121 input key up 113; 121 input mouse move 61 248; ...; 121 input mouse move 62 434; 121 input mouse left down 62 434; 121 input mouse left up 62 434` |
+| `ui-scroll-groups` | #1288 | 20 | 17 | `count` | Ctrl+1 needs the selection a click made: `13 select 2; 15 input key down 17; 16 input key down 49; 17 input key up 49` |
+| `ui-share-chat` | #1288 | 41 | 38 | `count` | share dialog click: `35 input mouse move 437 307; 36 input mouse left down 437 307; 37 input mouse left up 437 307` |
+| `ui-view-place` | #1288 | 36 | 33 | `count` | build panel rectangle: `30 input mouse move 32 187; 31 input mouse left down 32 187; 32 input mouse left up 32 187` |
+| `view-bars-builds` | #1288 | 88 | 85 | `count` | selection: a click or box that selects: `84 input mouse left up 290 260; 85 select 4,5,6` |
+| `view-overlays` | #1288 | 21 | 18 | `count` | Ctrl+1 needs the selection a click made: `14 input char 96; 16 input key down 17; 17 input key down 49; 18 input key up 49` |
+| `view-picture-again` | #1288 | 28 | 21 | `count` | options menu click: `20 input key down 113; 21 input key up 113; 21 input mouse move 61 248; ...; 21 input mouse move 62 434; 21 input mouse left down 62 434; 21 input mouse left up 62 434` |
+| `view-shadow-again` | #1288 | 28 | 21 | `count` | options menu click: `20 input key down 113; 21 input key up 113; 21 input mouse move 61 248; ...; 21 input mouse move 62 434; 21 input mouse left down 62 434; 21 input mouse left up 62 434` |
+| `view-shadows-off` | #1288 | 28 | 21 | `count` | options menu click: `20 input key down 113; 21 input key up 113; 21 input mouse move 61 248; ...; 21 input mouse move 62 434; 21 input mouse left down 62 434; 21 input mouse left up 62 434` |
+
+Two rows of the `battle` table are not at a click: `display-tab-menu` (Tab character at tick 10, the tab menu's `TABMENU.GUI` surface read from `screen`, a `set` of the layers) and
+`ui-held-timers` (the character `h` at tick 175, the share dialog's `SHARE.GUI` surface). They are a dialog's surface, i.e. a control's rectangle (#1288), that the maintainer's decision removed; the spec
+gives only the dialog's closing area (4.A.2, `324 51 557 447`). Both are listed as left out for that reason, and the reading is open to the maintainer's correction.
+The three `view-*-again`/`view-shadows-off` rows are the options menu's first click (F2 at tick 20, the first click at tick 21 on the page button: 4.A.2's `blit` items) as before.
+`frontend-skirmish` and `frontend-endgame` start in the menus: the match is the frontend's call (`StartMatch`), so the module has no map name, draws no `Terrain` (the gate refuses a `Terrain` of another map) and the frame of the first view (276) has none of the map's items; the sound scope's first
+difference is the menus' first click sound at tick 0 (the UI log's clicks at tick 0; 4.8: "which control asks for which name is the frontend spec's").
+
+### Not left out (work or spec question)
+These first differences are at a key or a frame stamp, not at a click, a box or a rectangle (SPEC-QUESTIONS I-Q1, I-Q2):
+- `sound` `ui-held-timers` 9 (tick 6), `ui-score-panel` 129 (tick 126), `view-speed` 18 (tick 15): the sounds `PANEL`/`OPTIONS` of the score panel's slide (F4's release, or Space with the status panel), I-Q1. The module makes none.
+- `sound` `view-steps` 8 (line 3, tick 13) and `view-steps-pieces` 15 (line 3, tick 36): the stored stamp of a request in a frame of three steps is two to three ticks before the host's stamp, I-Q2.
+All five were different before this session (the earlier session's verdict), and are unchanged by the removal.
+
+### `sound` scenarios that were `equal` in the earlier session's verdict and now differ
+`ai-squads` (frame 18, tick 15, `count`: the box at tick 15 selects units 2-4), `frontend-skirmish` (23, tick 0), `los-radar-cloak` (29, 26), `ui-antinuke-range` (3613, 3610), `ui-build-menu` (26, 23: the build
+panel's "addbuild" at the release of tick 22), `ui-click-select` (38, 35), `ui-drag-select` (19, 16), `ui-groups` (19, 16), `ui-keys` (24, 21), `ui-left-click-orders` (24, 21), `ui-scroll-groups` (20, 17), `ui-share-chat` (41, 38) and
+`view-bars-builds` (88, 85); each is in the `sound` table above with its owner and evidence. Scenarios whose first `sound` difference moved earlier: `ui-build-place` 84 to 26, `ui-view-place` 85 to 36,
+`view-overlays` 474 to 21, `frontend-endgame` 334 to 23. `view-fog-edges` (139) was different and is equal now. None of the seven scenarios named by the task
+(`commander-respawn`, `mission-build-unit`, `mission-capture`, `mission-defeat-passes-x`, `mission-passes-x`, `mission-passes-z`, `mission-radius`) differs on `sound` or on `battle`.
+
+### Gaps of the spec that keep a frame from being equal
+As before: A-U13 (the options menu's restores in watch mode; the panel after a request in a frame of 0 steps), A-U19, A-U22 to A-U24, the `[S]` rules no recording tests; after the removal also every frame after the first
+difference of a left-out scenario (the verdict judges one difference per scenario). The first `battle` item of `ui-view-place`, `ui-build-place` and `view-overlays` is now the first click's selection box (frame 15), no longer the placement box of frames 44/35/66.
+
+### Unclear in the spec or the kit (this session)
+I-Q1 (which part gives the score panel's slide and its sounds), I-Q2 (the stamp of a request in a frame of several steps), I-Q3 (fixed); the question whether the tab menu's and the share dialog's surfaces are a "control's rectangle" in the sense of
+the task (the two `battle` rows above).
