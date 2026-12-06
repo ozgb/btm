@@ -248,11 +248,11 @@ fn sy_of(wy: i32, wz: i32, scroll: i32) -> i32 {
     s16(whole(wz) - (whole(wy) >> 1) - scroll + 32)
 }
 
-/// The length of a vector with single-precision squares, truncated (4.D.4.5), as a 64-bit number.
+/// The length of a vector whose components are rounded to single precision, the squares, sum and root in double precision,
+/// truncated (4.D.4.5), as a 64-bit number.
 fn len_single(x: i32, y: i32, z: i32) -> i64 {
-    let (a, b, c) = (x as f32, y as f32, z as f32);
-    let s = a * a + b * b + c * c;
-    sqrt(s as f64) as i64
+    let (a, b, c) = (x as f32 as f64, y as f32 as f64, z as f32 as f64);
+    sqrt(a * a + b * b + c * c) as i64
 }
 
 /// The length of a vector with double-precision squares, truncated (4.D.4.8, lightning).
