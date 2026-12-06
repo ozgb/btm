@@ -210,3 +210,41 @@ The `sound` verdict of req2 differs in the same 15 scenarios as the earlier sess
 `view-picture-again` 28, `view-shadow-again` 28, `view-shadows-off` 28, `view-speed` 18, `view-steps` 8, `view-steps-pieces` 15), at the same
 first items, and is equal in the other scenarios, the seven required ones among them. Removing the menus' 942/862 draws made no
 scenario differ on `sound`.
+
+# Spec questions of the eleventh session (spec re-pinned to interfaces-v180 / reference-traces-v91; the click geometry of the sound part removed)
+
+## I-Q1. `sound` of the score panel's and the status panel's slide: `ui-held-timers` 9, `ui-score-panel` 129, `view-speed` 18 (and `view-overlays`)
+
+These three scenarios differ first at a **key**, not at a click, a box or a control's rectangle, so they are not on the left-out list; they are the
+old D-Q1/C-Q4 question with its evidence made exact. The stored sound logs (`/data/reference/sounds/`) and UI logs (`/data/reference/ui/`):
+
+- `ui-held-timers`: `key down 115` (F4) at tick 5, `key up 115` at tick 6; the log has `6 play PANEL` and `23 play OPTIONS` (17 ticks later). `ui-score-panel`:
+  `key down/up 115` at ticks 125/126, 180/181; the log has `PANEL` at 126, `OPTIONS` at 143, `PANEL` at 181, `OPTIONS` at 198. So F4's release slides the score
+  panel (#1288's, stage 19) and the slide takes 17 ticks.
+- `view-speed`: `key down 32` (Space) at tick 15; the log has **two** `PANEL` at 15, `OPTIONS` at 24 and `OPTIONS` at 32, and at the release (`key up 32`, tick 70) two
+  `PANEL` at 70, `OPTIONS` at 79. 24 = 15 + 9 is the status panel's slide of battle spec 4.A.8 (`v` -10 to -31 in ten steps; the battle part keeps it), and 32 = 15 + 17 is the
+  score panel's slide again, which `docs/host-display`'s rule 10 says Space moves too ("slides the score panel and the status panel into view").
+  `view-overlays` has the same: two `PANEL` at tick 466 (Space down), one `OPTIONS` at 475 (the status panel's), one `PANEL` at 478 (Space up).
+
+The sound spec's table (4.7) states the two rows ("starts to slide ... reaches its fully shown or fully hidden position") and cites only `ui-dialogs`; it does not
+state which key or what slides the score panel, nor its 17-tick slide, and the module has no state of that panel (#1288's). The status panel's own part (4.A.8's `v`) is the battle
+part's, but each of these scenarios needs the other panel's sound in the same frame. Question: which part asks for these sounds and by which rule is the score panel's slide (key F4, Space, 17 ticks) given?
+The module makes none of them.
+
+## I-Q2. `sound` of `view-steps` (frame 8, line 3) and `view-steps-pieces` (frame 15, line 3): the stamp of a 3-step frame
+
+Both record three ticks a drawn frame. The stored lines are stamped with the **event's** tick or the speech step's counter, and the host stamps every `Play`/`PlayFile` with the frame's tick
+(`docs/presentation-gate.md`, "Sound stamps": the gate accepts the frame's tick or the tick before it):
+
+- `view-steps`: stored `13 play Flamhvy1` (a `SIM_EVENT_SOUND_AT` of tick 13); the frame that holds it has tick 15 (frames of ticks 3, 6, 9, 12, 15), where 4.1 step 2 says the request is
+  made. A module has no frame of tick 13 or 14. (Local replay with the made-up files: mine `15 play ...`, the same lines otherwise; `view-steps` line 4, tick 24, a frame's own tick, agrees.)
+- `view-steps-pieces`: stored `36 play_file count2.WAV` (speech line played by the step of 4.1 step 1, stamp = `tick - steps` of the playing frame); the playing frame has tick 39, host stamp 39.
+  Playing it in the frame of tick 36 would contradict 4.1 ("played in the next frame, never in its own") and the per-frame `sc` counts.
+
+With `steps` 3 the stored stamps are 2 or 3 ticks before the host's; the rule "the frame's tick or the tick before" cannot accept them for any module that follows 4.1. Is the gate's stamp rule meant to be wider for
+frames of several steps (as it is for the unit lists, "frame_driven_ui")? Until then these two scenarios cannot be `equal` on `sound`; they were different in the earlier kit too.
+
+## I-Q3. `view-fog-edges` sound (fixed, for the record)
+
+The module asked for `SelectSquad` on a camera-place key only after a Ctrl+F-key had saved a place (a state fitted to `ui-scroll-groups`); `view-fog-edges` presses F6 and F5 with nothing saved and its log has `SELECTSQUAD` at each
+(ticks 136, 236, 346, 476). The sound spec's row says "save or restore a camera place"; the condition is removed.
