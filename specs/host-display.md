@@ -1071,7 +1071,7 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 
 Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole(wy)`. In this order:
 
-1. **The shadow**, unless `draw` has `n` (in stored frames of `view-fleet` and `view-picture-again`, and in frames no stored frame holds of `view-shadow-again`, `view-picture-again` and `view-shadows-off`). An item with `n` neither draws nor makes a shadow picture; a `k` item with `n` leaves its key's shadow picture as it is. Its origin is `X = ox + 5` and `Y = oy + (Wy >> 1) - (G >> 1)` with
+1. **The shadow**, unless `draw` has `n` (in the stored frames of `view-fleet` and `view-shadows-off`, both held out: the kit has none of their frames, and the gate judges them; in the stored frames of `view-picture-again`; and in frames no stored frame holds of `view-shadow-again`, `view-picture-again` and `view-shadows-off`). An item with `n` neither draws nor makes a shadow picture: a `k` item with `n` leaves its key's shadow picture as it is, and an item whose `cache` is `n` drops it whether or not it has `n` ("What is kept"). The shadow's origin is `X = ox + 5` and `Y = oy + (Wy >> 1) - (G >> 1)` with
    `G = ground(wx, wz)` (when `ground` is -1 (its rule above), `G = -1` and `G >> 1 = -1` with an arithmetic shift, so `Y = oy + (Wy >> 1) + 1`; no case is special). 3.1c draws a shadow only when its shadow options let it, and an item it draws
    without a shadow for that reason has `n` ("The `draw` letters"), so a host reads the shadow options from `n` alone. A structure's picture is lit only when
    the lit-structure option is on and is built at twice the size and shrunk only when the anti-alias option is on. This spec describes the game with
