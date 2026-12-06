@@ -1,6 +1,5 @@
 //! TDF files (`[name] { key=value; [inner] { } }`, `//` and `/* */` comments) read whole into a tree in the arena.
 //! A lookup returns the last value a key was given (docs/files-gate.md, "The TDF reading").
-#![allow(dead_code)]
 
 use crate::mem::*;
 
@@ -102,7 +101,7 @@ unsafe fn strip(p: usize, len: usize) -> usize {
 
 unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
     let mut count = 1usize; // the root
-    let mut stack = [0u32; 40];
+    let mut stack = [0u32; 64];
     let mut depth = 0usize;
     if emit {
         zero(nodes, 32);
@@ -153,7 +152,7 @@ unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
                 if d == b'{' as i32 {
                     let name = trim(bytes(cur.p + st, e - st));
                     let idx = add!(KIND_SEC, name.as_ptr() as usize, name.len(), 0, 0);
-                    if depth < 39 {
+                    if depth < 63 {
                         depth += 1;
                         stack[depth] = idx as u32;
                     }
@@ -163,7 +162,7 @@ unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
             }
             b'{' => {
                 let idx = add!(KIND_SEC, 0, 0, 0, 0);
-                if depth < 39 {
+                if depth < 63 {
                     depth += 1;
                     stack[depth] = idx as u32;
                 }
@@ -284,18 +283,6 @@ impl Tdf {
             Some(v) => atoi(v),
             None => 0,
         }
-    }
-    /// The number of section children.
-    pub unsafe fn count_secs(&self, parent: u32) -> usize {
-        let mut c = self.first(parent);
-        let mut n = 0;
-        while c != 0 {
-            if self.node(c).kind == KIND_SEC {
-                n += 1;
-            }
-            c = self.next(c);
-        }
-        n
     }
 }
 

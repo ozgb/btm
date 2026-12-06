@@ -1,5 +1,4 @@
 //! Chapter 4.A.7 to 4.A.9: the message log, the glyph text, the debug text, the pause picture and the banners.
-#![allow(dead_code)]
 
 use crate::a::{st, UI};
 use crate::display;

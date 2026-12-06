@@ -1,5 +1,4 @@
 //! Chapter 4.A.4: the map debug overlay (map overlay mode other than 0) and the cursor cross.
-#![allow(dead_code)]
 
 use crate::a::{st, UI};
 use crate::defs;

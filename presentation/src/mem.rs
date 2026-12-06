@@ -1,11 +1,9 @@
 //! The module's own memory: the `presentation_memory` region of the manifest (64 MiB at 0x151a0000, zero at the start, the
 //! module's alone) and the helpers that read and write it. The window (32 KiB with the stack) holds only the sound part's
 //! tables and the string literals, so everything else lives here, at the fixed addresses below.
-#![allow(dead_code)]
 
 pub const PM: usize = 0x151a_0000;
 pub const PM_LEN: usize = 0x400_0000;
-pub const VIEW: usize = 0x1410_0000;
 
 // Regions: each is owned by one part of the battle view and holds that part's state struct at its start.
 pub const R_G: usize = PM; // 0x0000: the globals (G, below), 64 KiB
@@ -35,6 +33,8 @@ pub struct G {
     pub tick: i32,
     pub steps: i32,
     pub view: usize,
+    /// The view of the latest frame that had one (the region keeps it): what an event of a view-less frame reads (4.D.1).
+    pub last_view: usize,
     pub match_event: i32,
     pub input: usize,
     pub at_menus: i32,
@@ -49,7 +49,7 @@ pub struct G {
     pub width: i32,
     pub height: i32,
     /// The map's name (`PresentationLoad.map`, or the one the menus start), NUL ended.
-    pub map: [u8; 128],
+    pub map: [u8; 256],
     /// 1 when a match is loaded (set by the first frame that has a view, until the match ends).
     pub in_match: i32,
     /// The tick the match started from: `tick - steps` of the first frame with a view.
@@ -126,11 +126,6 @@ pub unsafe fn wi32(a: usize, v: i32) {
 pub unsafe fn bytes(a: usize, n: usize) -> &'static [u8] {
     core::slice::from_raw_parts(a as *const u8, n)
 }
-#[inline(always)]
-pub unsafe fn bytes_mut(a: usize, n: usize) -> &'static mut [u8] {
-    core::slice::from_raw_parts_mut(a as *mut u8, n)
-}
-
 /// The NUL-ended string at `a`.
 pub unsafe fn cstr_at(a: usize) -> &'static [u8] {
     let mut n = 0;
@@ -167,13 +162,6 @@ pub unsafe fn alloc(n: usize) -> usize {
     a
 }
 
-pub unsafe fn perm_mark() -> usize {
-    let gg = g();
-    if gg.arena_top == 0 {
-        gg.arena_top = R_ARENA;
-    }
-    gg.arena_top
-}
 pub unsafe fn perm_reset(m: usize) {
     g().arena_top = m;
 }

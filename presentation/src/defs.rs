@@ -1,7 +1,6 @@
 //! The game's definitions the battle view reads: the unit type table (4.C.3), the models and scripts of the unit types, the
 //! movement classes, the weapons, the mission file (`.ota`) with its chosen schema (4.B.2), and the map's height grid (4.B.9).
 //! All of it is built from the files service when a match loads, in the permanent arena.
-#![allow(dead_code)]
 
 use crate::formats::*;
 use crate::fs;
@@ -568,12 +567,22 @@ pub unsafe fn weapon(id: i32) -> Option<(Tdf, u32)> {
 // The map (4.B.9): the heights of the cells and the features the file places.
 
 /// Reads the height grid and the placed features of `maps\<map>.tnt` for a map of `mw` by `mh` cells.
+/// The most cells of a map the module takes (the arena holds several bytes for each).
+pub const MAP_CELLS_MAX: usize = 1 << 22;
+
 pub unsafe fn load_map(mw: usize, mh: usize) {
     let dd = d();
     dd.map_ok = 0;
     dd.map_w = mw as u32;
     dd.map_h = mh as u32;
-    let cells = mw * mh;
+    let cells = match mw.checked_mul(mh) {
+        Some(c) if c <= MAP_CELLS_MAX => c,
+        _ => {
+            dd.map_w = 0;
+            dd.map_h = 0;
+            return;
+        }
+    };
     dd.heights = alloc(cells + 8) as u32;
     dd.fids = alloc(cells * 2 + 8) as u32;
     for i in 0..cells {

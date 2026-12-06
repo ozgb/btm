@@ -1,6 +1,5 @@
 //! The game's files, through the `files` group: whole files read into the arenas, a cache of the permanent ones, and
 //! directory listings.
-#![allow(dead_code)]
 
 use crate::files;
 use crate::mem::*;
@@ -90,8 +89,10 @@ pub unsafe fn read_range(path: &[u8], pos: usize, dst: usize, n: usize) -> usize
 // ---------------------------------------------------------------------------------------------------------------------
 // The cache of whole files that stay for the match (the GAF files, the models, the scripts, the TDF files).
 
-const CACHE_N: usize = 512;
-const CACHE_AT: usize = R_G + 0x4000; // 512 entries of 16 bytes: hash, address, length, state (1 read, 2 missing)
+const CACHE_N: usize = 8192;
+/// The table of the cache: `CACHE_N` entries of 32 bytes (hash, address, length, state (1 read, 2 missing), the path as kept, its
+/// length), in the permanent arena, made at the first use after a match's arena reset.
+static mut CACHE_TAB: usize = 0;
 
 fn path_hash(p: &[u8]) -> u32 {
     let mut h: u32 = 2166136261;
@@ -102,16 +103,31 @@ fn path_hash(p: &[u8]) -> u32 {
     h | 1
 }
 
-/// The file kept for the match: read once, found again by its path (case and the kind of slash do not matter).
+/// Whether the kept path (lower case, `/`) is the path.
+fn same_path(kept: &[u8], p: &[u8]) -> bool {
+    kept.len() == p.len() && kept.iter().zip(p).all(|(&k, &c)| k == if c == b'\\' { b'/' } else { lc(c) })
+}
+
+/// The file kept for the match: read once, found again by its path (case and the kind of slash do not matter). A path that
+/// finds the table full is read and kept apart (a read for each call), never taken for missing.
 pub unsafe fn cached(path: &[u8]) -> Option<&'static [u8]> {
+    if CACHE_TAB == 0 {
+        CACHE_TAB = alloc(CACHE_N * 32);
+    }
     let h = path_hash(path);
     let mut i = (h as usize) % CACHE_N;
     for _ in 0..CACHE_N {
-        let e = CACHE_AT + i * 16;
+        let e = CACHE_TAB + i * 32;
         let eh = r32(e);
         if eh == 0 {
             // a free slot: read the file
+            let kept = alloc(path.len());
+            for (k, &c) in path.iter().enumerate() {
+                w8(kept + k, (if c == b'\\' { b'/' } else { lc(c) }) as u32);
+            }
             w32(e, h);
+            w32(e + 16, kept as u32);
+            w32(e + 20, path.len() as u32);
             return match read_perm(path) {
                 Some((a, n)) => {
                     w32(e + 4, a as u32);
@@ -125,17 +141,20 @@ pub unsafe fn cached(path: &[u8]) -> Option<&'static [u8]> {
                 }
             };
         }
-        if eh == h {
+        if eh == h && same_path(bytes(r32(e + 16) as usize, r32(e + 20) as usize), path) {
             return if r32(e + 12) == 1 { Some(bytes(r32(e + 4) as usize, r32(e + 8) as usize)) } else { None };
         }
         i = (i + 1) % CACHE_N;
     }
-    None
+    match read_perm(path) {
+        Some((a, n)) => Some(bytes(a, n)),
+        None => None,
+    }
 }
 
 /// Forgets every cached file (a new match; the arena is reset with it).
 pub unsafe fn cache_clear() {
-    zero(CACHE_AT, CACHE_N * 16);
+    CACHE_TAB = 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

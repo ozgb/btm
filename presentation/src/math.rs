@@ -1,7 +1,6 @@
 //! Arithmetic the spec pins down: the correctly rounded square root, sine and cosine of a double, the angle tables of the game
 //! (`ScaleSin`, `ScaleCos`) and the turns of a point (`Turn2`, `Turn3`). No part of `core` gives a square root without the
 //! standard library, so it is made here from integers.
-#![allow(dead_code)]
 
 use crate::mem::*;
 
@@ -88,16 +87,6 @@ const PI: f64 = 3.141592653589793;
 const PIO2_HI: f64 = 1.5707963267948966;
 const PIO2_LO: f64 = 6.123233995736766e-17;
 
-fn floor(x: f64) -> f64 {
-    // |x| below 2^52 here
-    let t = (x as i64) as f64;
-    if t > x {
-        t - 1.0
-    } else {
-        t
-    }
-}
-
 /// `rint`: to the nearest integer, ties to even.
 pub fn rint(x: f64) -> f64 {
     if x.abs() >= 4503599627370496.0 {
@@ -155,10 +144,6 @@ pub fn sincos(x: f64) -> (f64, f64) {
 pub fn sin(x: f64) -> f64 {
     sincos(x).0
 }
-pub fn cos(x: f64) -> f64 {
-    sincos(x).1
-}
-
 pub fn s16(v: i32) -> i32 {
     v as i16 as i32
 }

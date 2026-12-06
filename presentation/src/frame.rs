@@ -1,12 +1,11 @@
 //! The order of a frame (specs/presentation-battle.md 4.D.1, with specs/presentation-sound.md 4.1): the events from before the
 //! frame's ticks, the speech step, the inputs, then each tick (its events, the camera and the shake, the particles, the `View`
 //! record), then the frame's own drawing.
-#![allow(dead_code)]
 
 use crate::mem::*;
-use crate::view::*;
 use crate::{a, c, d, e, radar};
 
+#[allow(dead_code)] // the event kinds and input words of `docs/presentation-interface.md`, kept as a table
 pub const EV_UNIT_SPEECH: u32 = 1;
 pub const EV_NANO: u32 = 3;
 pub const EV_REVERSE_NANO: u32 = 4;
@@ -19,25 +18,32 @@ pub const EV_TIMED_SUB: u32 = 10;
 pub const EV_SHAKE: u32 = 11;
 pub const EV_FORCES_DESTROYED: u32 = 13;
 pub const EV_FOCUS_COMMANDER: u32 = 19;
+#[allow(dead_code)]
 pub const EV_PLAYER_TOOK_LEAD: u32 = 21;
 pub const EV_PLAYER_LEFT: u32 = 22;
 pub const EV_SMOKE: u32 = 27;
 pub const EV_WHITE_SMOKE: u32 = 28;
 pub const EV_BLACK_SMOKE: u32 = 29;
 pub const EV_REMOVE_UNIT_SPEECH: u32 = 32;
+#[allow(dead_code)]
 pub const EV_MESSAGE: u32 = 33;
 pub const EV_RADAR_UNITS: u32 = 34;
 pub const EV_RADAR_MAPPED: u32 = 35;
 
 // The fields of a `PresentationFrameInput` (interfaces/presentation.h).
+#[allow(dead_code)]
 pub const FI_FRAME: usize = 0;
+#[allow(dead_code)]
 pub const FI_TICK: usize = 4;
+#[allow(dead_code)]
 pub const FI_STEPS: usize = 8;
 pub const FI_INPUT_COUNT: usize = 12;
 pub const FI_INPUTS: usize = 16;
 pub const FI_EVENT_COUNT: usize = 20;
 pub const FI_EVENTS: usize = 24;
+#[allow(dead_code)]
 pub const FI_VIEW: usize = 28;
+#[allow(dead_code)]
 pub const FI_MATCH_EVENT: usize = 32;
 pub const FI_RADAR_COUNT: usize = 36;
 pub const FI_RADAR: usize = 40;
@@ -150,10 +156,9 @@ pub unsafe fn run() {
         crate::battle_first_view();
     }
 
-    // the music of the match a menus session started (two draws between tick 1's count and tick 2's)
-    if gg.steps > 0 && base >= 1 {
-        crate::menu_music_draws(base);
-    }
+    // the inputs of the frame (4.A.7: the typed chat line comes before the events of step 0 and the speech line)
+    a::inputs();
+
     // 0. the events from before the frame's ticks (tick <= base), in order
     let mut i = 0;
     while i < nev {
@@ -169,7 +174,6 @@ pub unsafe fn run() {
 
     // frame input of the camera (the mouse), before the first tick step
     e::frame_start();
-    a::inputs();
     a::speed_frame_start();
     if view != 0 {
         c::apply_poses();

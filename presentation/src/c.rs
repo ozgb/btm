@@ -5,7 +5,6 @@
 //! has a last pose, draw count not 0), the last drawn `buildLeft`, the address of the unit's piece bytes (the cached and
 //! shaded bits of each piece of the last drawn pose, one byte each, made from the permanent arena when the unit is first
 //! drawn) with its capacity and the piece count of the last draw.
-#![allow(dead_code)]
 
 use crate::formats::{walk, Tdo};
 use crate::math::{s16, whole};
@@ -74,13 +73,22 @@ unsafe fn set_flag(rec: usize, f: u32, on: bool) {
 
 /// A match is set up: every unit's memory is clear (the light is the session's and stays).
 pub unsafe fn match_start() {
+    crate::pic::mask_reset();
     zero(UREC, SCRATCH + REC - UREC);
     w32(HDR + H_STAMP, 0);
     crate::pic::match_start();
 }
 
 /// Clears the memory record but keeps the piece bytes for reuse.
+/// The record's mask block (`pic::kept_mask`) is made again from the posed item; the old block is given back first.
+unsafe fn set_mask(rec: usize, pm: &crate::pic::Posed) {
+    crate::pic::release_mask(r32(rec + R_MASK) as usize);
+    w32(rec + R_MASK, 0);
+    w32(rec + R_MASK, crate::pic::kept_mask(pm) as u32);
+}
+
 unsafe fn clear_rec(rec: usize) {
+    crate::pic::release_mask(r32(rec + R_MASK) as usize);
     crate::pic::free(rec, false);
     crate::pic::free(rec, true);
     let mem = r32(rec + R_MEM);
@@ -197,12 +205,16 @@ unsafe fn sync_feature_spots() {
         }
         if !keep {
             drop_feature_memory(rec);
+        } else {
+            // the stamp is 16 bits: a kept record is stamped with this frame's so that none outlives a wrap of it
+            w16(rec + R_AUX, st);
         }
     }
 }
 
 /// A feature's memory goes (its kept picture stays in its stretch of the picture memory, holding none, 4.C.6a).
 unsafe fn drop_feature_memory(rec: usize) {
+    crate::pic::release_mask(r32(rec + R_MASK) as usize);
     crate::pic::free(rec, false);
     crate::pic::free(rec, true);
     zero(rec, REC);
@@ -655,7 +667,7 @@ pub unsafe fn draw_unit(u: usize) {
             let bytes = item_bytes(&pm, full);
             make_kept(rec, bytes, full);
             if structure {
-                w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
+                set_mask(rec, &pm);
             }
         }
         // 2. a structure that has a shadow picture, has a kept picture at this item and has none makes it
@@ -673,7 +685,7 @@ pub unsafe fn draw_unit(u: usize) {
                 let bytes = item_bytes(&pm, was_full);
                 make_kept(rec, bytes, was_full);
                 if r32(rec + R_PIC) != 0 {
-                    w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
+                    set_mask(rec, &pm);
                 }
             }
         }
@@ -784,7 +796,7 @@ pub unsafe fn draw_feature_model(f: usize) {
             crate::pic::free(rec, true);
             let bytes = item_bytes(&pm, true);
             make_kept(rec, bytes, true);
-            w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
+            set_mask(rec, &pm);
         }
         if crate::pic::shadows_on()
             && whole(ri32(f + F_Y)) >= ri32(view() + V_SEA_LEVEL)
@@ -796,7 +808,7 @@ pub unsafe fn draw_feature_model(f: usize) {
                 let bytes = item_bytes(&pm, true);
                 make_kept(rec, bytes, true);
                 if r32(rec + R_PIC) != 0 {
-                    w32(rec + R_MASK, crate::pic::kept_mask(&pm) as u32);
+                    set_mask(rec, &pm);
                 }
             }
         }

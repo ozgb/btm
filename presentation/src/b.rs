@@ -1,5 +1,4 @@
 //! Chapter 4.B: the features, the fog of war, the sight test and the animation clock (4.B).
-#![allow(dead_code)]
 
 use crate::formats::*;
 use crate::mem::*;
@@ -25,12 +24,6 @@ struct B {
     rec_hash: u32,
     shadows_off: u32,
     dither: u32,
-    /// The viewer of the first view and the last sight grid (and options) that viewer had: the fog is drawn from them when the
-    /// view's viewer is another player (B-Q7, `console-economy`).
-    fog_viewer: u32,
-    fog_grid: u32,
-    fog_len: u32,
-    fog_opts: u32,
     lo: [u8; 272],
     hi: [u8; 272],
     /// The masks are taken anew when this is set (a camera operation, 4.B.6 rules 3 and 4, or a death, rule 5).
@@ -288,11 +281,8 @@ pub unsafe fn match_start() {
     {
         let v = g().view;
         let n = (ri32(v + V_GRID_WIDTH).max(0) as usize) * (ri32(v + V_GRID_HEIGHT).max(0) as usize);
-        if v != 0 && n > 0 && n <= 1_048_576 {
-            s.fog_grid = alloc(n) as u32;
+        if v != 0 && n > 0 && n <= SIGHT_MAX {
             s.prev_grid = alloc(n) as u32;
-            s.fog_len = n as u32;
-            s.fog_viewer = r8(v + V_VIEWER) + 1;
         }
     }
     load_records();
@@ -398,11 +388,6 @@ pub unsafe fn feature_int(i: u32, key: &[u8]) -> i32 {
         return 0;
     }
     Tdf { nodes: f.nodes as usize, n: 0 }.int(f.node, key)
-}
-
-/// True when the definition's height byte is 10 or more (a feature of pass 2, drawn with the ground units' rows).
-pub unsafe fn is_tall(index: u32) -> bool {
-    (index as usize) < st().count as usize && feat(index as usize).height >= 10
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -696,6 +681,9 @@ unsafe fn fog_pic(sprite: bool, name: &[u8], v: i32, mask: u8, x: i32, y: i32, p
 }
 
 /// Whether this frame takes the fog's masks anew (4.B.6, "When the masks are taken"); keeps what the next frame compares with.
+/// The most cells of a sight grid the module compares between frames (the arena holds a copy).
+const SIGHT_MAX: usize = 4_194_304;
+
 unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> bool {
     let s = st();
     let mut anew = s.have_prev == 0 || s.fog_dirty != 0 || s.prev_len as usize != n || s.prev_opts != opts;
@@ -770,7 +758,7 @@ unsafe fn take_masks(src: usize, gx0: i32, gy0: i32, gw: i32, gh: i32, mw: i32, 
                 continue;
             }
             let idx = (gy as usize) * gw as usize + gx as usize;
-            let sv = if idx < 1_048_576 { r8(src + idx) & 3 } else { 0 };
+            let sv = if idx < SIGHT_MAX { r8(src + idx) & 3 } else { 0 };
             if los && sv != 2 {
                 or_bit(&mut s.hi, ci, cj, 1);
                 or_bit(&mut s.hi, ci - 1, cj, 2);
@@ -809,20 +797,9 @@ pub unsafe fn stage_fog() {
     let gh = ri32(v + V_GRID_HEIGHT);
     let mw = ri32(v + V_MAP_WIDTH);
     let mh = ri32(v + V_MAP_HEIGHT);
-    // The fog is the first viewer's: while the view is another player's (`+control 1`, `+view 1`) its tiles stay those of the
-    // sight the first viewer had (`console-economy` frames 93 to 112: 99 battle items, as before the switch, not 239).
-    let mut src = v + V_SIGHT;
-    let mut opts = r16(v + V_SIGHT_OPTIONS);
+    let src = v + V_SIGHT;
+    let opts = r16(v + V_SIGHT_OPTIONS);
     let n = (gw.max(0) as usize) * (gh.max(0) as usize);
-    if s.fog_grid != 0 && n == s.fog_len as usize {
-        if r8(v + V_VIEWER) + 1 == s.fog_viewer {
-            copy(s.fog_grid as usize, v + V_SIGHT, n);
-            s.fog_opts = opts;
-        } else {
-            src = s.fog_grid as usize;
-            opts = s.fog_opts;
-        }
-    }
     let los = opts & 2 != 0;
     if take_anew(v, src, n, opts, los) {
         take_masks(src, gx0, gy0, gw, gh, mw, mh, los);
@@ -877,7 +854,7 @@ pub unsafe fn in_sight(x: i32, y: i32, z: i32) -> bool {
         return false;
     }
     let idx = r as usize * gw as usize + c as usize;
-    let sv = if idx < 1_048_576 { r8(v + V_SIGHT + idx) & 3 } else { 0 };
+    let sv = if idx < SIGHT_MAX { r8(v + V_SIGHT + idx) & 3 } else { 0 };
     if r16(v + V_SIGHT_OPTIONS) & 2 != 0 {
         sv == 2
     } else {

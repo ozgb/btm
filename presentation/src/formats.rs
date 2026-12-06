@@ -1,6 +1,5 @@
 //! The binary game files the battle view reads: GAF animations (entries and frame tables), 3DO models (piece trees) and COB
 //! scripts (piece names), as `docs/files-gate.md` describes them. Each is read whole and kept for the match.
-#![allow(dead_code)]
 
 use crate::fs;
 use crate::mem::*;
@@ -25,6 +24,12 @@ pub struct GafEntry {
     pub kind: u32,
 }
 
+/// Whether `n` bytes at `off` lie inside a file of `len` bytes (no wrapping of the 32-bit sum).
+#[inline]
+pub fn fits(off: usize, n: usize, len: usize) -> bool {
+    off <= len && n <= len - off
+}
+
 impl GafEntry {
     /// The entry's name as the file spells it.
     pub unsafe fn name(&self) -> &'static [u8] {
@@ -41,8 +46,13 @@ impl GafEntry {
     }
     /// The frame record `i`: (width, height, x offset, y offset).
     pub unsafe fn frame(&self, g: &Gaf, i: usize) -> Option<(i32, i32, i32, i32)> {
+        // the frame table lies in the file, and `i` is one of the entry's frames
+        let table = (self.rec + 40).wrapping_sub(g.buf);
+        if i >= self.frames || !fits(table, (i + 1) * 8, g.len) {
+            return None;
+        }
         let off = r32(self.rec + 40 + i * 8) as usize;
-        if off + 24 > g.len {
+        if !fits(off, 24, g.len) {
             return None;
         }
         let f = g.buf + off;
@@ -62,11 +72,11 @@ impl Gaf {
         Some(Gaf { buf, len: d.len(), n: if n < 0 { 0 } else { n as usize } })
     }
     pub unsafe fn entry_at(&self, i: usize) -> Option<GafEntry> {
-        if 12 + i * 4 + 4 > self.len {
+        if !fits(12 + i * 4, 4, self.len) {
             return None;
         }
         let off = r32(self.buf + 12 + i * 4) as usize;
-        if off + 40 > self.len {
+        if !fits(off, 40, self.len) {
             return None;
         }
         let rec = self.buf + off;
@@ -113,7 +123,7 @@ impl Tdo {
         Piece { off: 0, tdo: *self }
     }
     fn ok(&self, off: usize) -> bool {
-        off != 0 && off + 52 <= self.len
+        off != 0 && fits(off, 52, self.len)
     }
 }
 
@@ -123,7 +133,8 @@ impl Piece {
         r32(self.tdo.buf + self.off + i * 4)
     }
     pub unsafe fn vertex_count(&self) -> i32 {
-        self.w(1) as i32
+        // no more vertices than the file has room for
+        (self.w(1) as i32).clamp(0, (self.tdo.len / 12) as i32)
     }
     /// The offset from the parent piece (x, y, z) as the file holds it.
     pub unsafe fn offset(&self) -> (i32, i32, i32) {
@@ -142,15 +153,15 @@ impl Piece {
     }
     /// The vertex `i` (x, y, z), as the file holds it.
     pub unsafe fn vertex(&self, i: usize) -> (i32, i32, i32) {
-        let vo = self.w(9) as usize + i * 12;
-        if vo + 12 > self.tdo.len {
+        let vo = (self.w(9) as usize).wrapping_add(i.wrapping_mul(12));
+        if i > self.tdo.len || !fits(vo, 12, self.tdo.len) {
             return (0, 0, 0);
         }
         let a = self.tdo.buf + vo;
         (ri32(a), ri32(a + 4), ri32(a + 8))
     }
     pub unsafe fn prim_count(&self) -> i32 {
-        self.w(2) as i32
+        (self.w(2) as i32).clamp(0, (self.tdo.len / 32) as i32)
     }
     /// The selection primitive (-1 for none), before the file's reordering moves it to the front.
     pub unsafe fn selection(&self) -> i32 {
@@ -158,8 +169,8 @@ impl Piece {
     }
     /// Primitive `i` as the file holds it: (vertex count, address of its 16-bit vertex indices, offset of its texture name or 0).
     pub unsafe fn prim(&self, i: usize) -> (i32, usize, usize) {
-        let base = self.w(10) as usize + i * 32;
-        if base + 32 > self.tdo.len {
+        let base = (self.w(10) as usize).wrapping_add(i.wrapping_mul(32));
+        if i > self.tdo.len || !fits(base, 32, self.tdo.len) {
             return (0, 0, 0);
         }
         let a = self.tdo.buf + base;
@@ -168,8 +179,8 @@ impl Piece {
     }
     /// The colour word of primitive `i` as the file holds it.
     pub unsafe fn prim_colour(&self, i: usize) -> i32 {
-        let base = self.w(10) as usize + i * 32;
-        if base + 32 > self.tdo.len {
+        let base = (self.w(10) as usize).wrapping_add(i.wrapping_mul(32));
+        if i > self.tdo.len || !fits(base, 32, self.tdo.len) {
             return 0;
         }
         ri32(self.tdo.buf + base)
@@ -309,14 +320,14 @@ impl Cob {
         if n < 0 {
             0
         } else {
-            n as usize
+            (n as usize).min(self.len / 4)
         }
     }
     /// The name of piece `i`.
     pub unsafe fn piece_name(&self, i: usize) -> &'static [u8] {
         let tbl = r32(self.buf + 32) as usize;
-        let at = tbl + i * 4;
-        if at + 4 > self.len {
+        let at = tbl.wrapping_add(i.wrapping_mul(4));
+        if i > self.len || !fits(at, 4, self.len) {
             return b"";
         }
         let o = r32(self.buf + at) as usize;

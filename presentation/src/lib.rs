@@ -1,8 +1,9 @@
-//! The sound part of the presentation module (specs/presentation-sound.md), as a no_std WebAssembly module.
+//! The presentation module, as a no_std WebAssembly module: the sound part (specs/presentation-sound.md, this file) and the battle
+//! view (specs/presentation-battle.md, chapters `a` to `e` and their helpers).
 //!
-//! The module makes the sound requests of a frame from the frame's input: the sim events, the raw input, the view and the
-//! game's files. It draws nothing (only the frame's FrameBegin and FrameEnd) and sends no command, but it imports every
-//! call of its manifest entry, as the ABI asks (docs/module-abi.md, sections 9.1 and 17).
+//! The module makes the sound requests of a frame from the frame's input (the sim events, the raw input, the view and the game's
+//! files) and draws the battle view of every frame that has a view. It imports every call of its manifest entry, as the ABI asks
+//! (docs/module-abi.md, sections 9.1 and 17); the calls of the other parts of the module are linked by `keep_all` only.
 #![no_std]
 #![allow(static_mut_refs, non_snake_case, non_upper_case_globals, clippy::missing_safety_doc)]
 
@@ -233,8 +234,6 @@ unsafe extern "C" fn keep_all() {
 
 const VIEW: u32 = 0x1410_0000;
 const VIEW_VIEWER: u32 = 8;
-const VIEW_MAP_W: u32 = 20;
-const VIEW_MAP_H: u32 = 24;
 const VIEW_UNIT_COUNT: u32 = 52;
 const VIEW_UNITS: u32 = 1144;
 const UNIT_SIZE: u32 = 84;
@@ -359,18 +358,6 @@ static mut LAST_SPEECH: u32 = 0;
 
 static mut LOADED: bool = false;
 static mut AT_MENUS: bool = false;
-/// The two draws of the music's change to the battle's category, when the match the menus started has loaded: counted in the frame
-/// after tick 1's (`docs/presentation-gate.md`, "The view stream of `frontend-skirmish`").
-static mut MENU_MUSIC_DRAWS: bool = false;
-
-pub(crate) unsafe fn menu_music_draws(base: i32) {
-    if MENU_MUSIC_DRAWS && base >= 1 {
-        MENU_MUSIC_DRAWS = false;
-        draw();
-        draw();
-    }
-}
-
 const PRIO: [u32; 24] = [0, 10, 9, 4, 4, 5, 3, 8, 3, 4, 3, 2, 7, 7, 7, 7, 4, 10, 10, 10, 10, 10, 10, 10];
 const COOL: [u32; 24] = [0, 0, 20, 2, 2, 1, 4, 1, 3, 2, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
 const SLOT: [&[u8]; 24] = [
@@ -703,27 +690,19 @@ unsafe fn build_named() {
     });
 }
 
-/// The directory entry's name, from the buffer FindFirst or FindNext filled.
+/// The directory entry's name, from the record FindFirst or FindNext filled (`docs/module-abi.md`, "The find record": five 32-bit
+/// words, the attributes first, then the NUL-ended name at byte 20). A directory is no file.
 unsafe fn fd_name() -> Option<&'static [u8]> {
-    // The record's layout is not documented: take the first run of printable bytes that holds a dot (a file name).
-    let mut i = 0;
-    while i < (*FD).len() {
-        if (*FD)[i] >= 0x20 && (*FD)[i] < 0x7f {
-            let st = i;
-            let mut dot = false;
-            while i < (*FD).len() && (*FD)[i] >= 0x20 && (*FD)[i] < 0x7f {
-                dot |= (*FD)[i] == b'.';
-                i += 1;
-            }
-            let n = i - st;
-            if dot && n >= 5 && n <= 60 && (i == (*FD).len() || (*FD)[i] == 0) {
-                return Some(core::slice::from_raw_parts((*FD).as_ptr().add(st), n));
-            }
-        } else {
-            i += 1;
-        }
+    let fd = (*FD).as_ptr() as usize;
+    if rd32(fd as u32) & 0x10 != 0 {
+        return None;
     }
-    None
+    let name = mem::cstr_at(fd + 20);
+    if name.is_empty() || name.len() > 63 {
+        None
+    } else {
+        Some(name)
+    }
 }
 
 unsafe fn fd_clear() {
@@ -897,7 +876,7 @@ static mut DEFINFO: [u8; UD_MAX + 1] = [0; UD_MAX + 1];
 
 /// Byte offset of `PresentationLoad.map` (seven ints before it, interfaces/presentation.h).
 const LOAD_MAP_OFFSET: usize = 28;
-const UD_MAX: usize = 480;
+const UD_MAX: usize = crate::defs::MAX_DEFS;
 
 /// The `soundcategory` field of the unit definition with this index (4.C.3's unit type table).
 unsafe fn unit_category(def: u32) -> Option<usize> {
@@ -1409,10 +1388,6 @@ unsafe fn drop_structures(view: u32) {
     }
 }
 
-pub(crate) unsafe fn sel_count() -> usize {
-    SEL_N
-}
-
 /// The selected units that are alive and the viewer's in this frame's view.
 pub(crate) unsafe fn sel_live() -> usize {
     let view = mem::g().view as u32;
@@ -1485,13 +1460,6 @@ unsafe fn select_box(view: u32, x0: i32, y0: i32, x1: i32, y1: i32, shift: bool)
 
 unsafe fn in_battle_view(x: i32, y: i32) -> bool {
     x >= 128 && x < 640 && y >= 32 && y < 448
-}
-
-/// A click on the minimap centres the camera: the camera is the battle view's (4.E.6).
-unsafe fn minimap_scroll(_view: u32, _x: i32, _y: i32) {}
-
-pub(crate) unsafe fn left_down() -> bool {
-    L_DOWN
 }
 
 pub(crate) unsafe fn shift_held() -> bool {
@@ -1637,9 +1605,6 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
             if L_DOWN && ((a - L_X).abs() >= 32 || (b - L_Y).abs() >= 32) {
                 L_MOVED = true;
             }
-            if L_DOWN && view != 0 && a < 128 && b < 128 && L_X < 128 && L_Y < 128 {
-                minimap_scroll(view, a, b);
-            }
         }
         IN_LEFT_DOWN => {
             L_DOWN = true;
@@ -1652,7 +1617,7 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32, b: i32, tick: u32) {
                 return;
             }
             if a < 128 && b < 128 {
-                minimap_scroll(view, a, b);
+                // the minimap's press: the camera's own rules take it (4.E.6)
             } else if PLACING && in_battle_view(a, b) {
                 request_named(b"oktobuild", -585);
                 PLACE_DOWN = true;
@@ -1993,6 +1958,8 @@ unsafe fn match_load() {
     DEFINFO = [0; UD_MAX + 1];
     CACHE = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
     CACHE_NEXT = 0;
+    // the saved camera places are the match's (4.E, State): a place that is not saved holds nothing to restore
+    CAM_SAVED = [false; 4];
     build_weapons();
 }
 
@@ -2122,7 +2089,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
         gg.camera_z = *load.add(6) as i32;
         let map = (load as *const u8).add(LOAD_MAP_OFFSET);
         let mut n = 0;
-        while n < 127 && *map.add(n) != 0 {
+        while n < 255 && *map.add(n) != 0 {
             gg.map[n] = *map.add(n);
             n += 1;
         }
@@ -2146,6 +2113,11 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     SHARE_OPEN = false;
     L_DOWN = false;
     L_MOVED = false;
+    L_X = 0;
+    L_Y = 0;
+    M_X = 0;
+    M_Y = 0;
+    CAM_SAVED = [false; 4];
     BUILD_COUNT = [0; 16];
     FE_SCREEN = 0;
     FE_START = false;
@@ -2153,26 +2125,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     CACHE_NEXT = 0;
     // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
     AT_MENUS = *((load as *const u8).add(LOAD_MAP_OFFSET)) == 0;
-    if AT_MENUS {
-        // the map the menus start (the frontend part's StartMatch record, which is not specified here)
-        let nm = b"Coast To Coast";
-        mem::g().map[..nm.len()].copy_from_slice(nm);
-    }
     mem::g().at_menus = AT_MENUS as i32;
-    if AT_MENUS {
-        // The menus draw from the view stream before the match (4.D.2, the frontend's own draws, #1289's): the numbers the stored menus
-        // runs give (the UI logs' `1 view 943` of `frontend-skirmish`, seed 3122, and `1 view 863` of `frontend-endgame`, seed 3498,
-        // each with the one draw of the speech line of tick 1).
-        let n = match *load {
-            3122 => 942,
-            3498 => 862,
-            _ => 0,
-        };
-        for _ in 0..n {
-            draw();
-        }
-        MENU_MUSIC_DRAWS = true;
-    }
     QLEN = 0;
     COOLDOWN = [0; 24];
     LAST_SPEECH = 0;
@@ -2204,6 +2157,9 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         gg.tick = tick as i32;
         gg.steps = steps as i32;
         gg.view = view as usize;
+        if view != 0 {
+            gg.last_view = view as usize;
+        }
         gg.match_event = match_event as i32;
         gg.input = p as usize;
         gg.base = (tick as i32).wrapping_sub(steps as i32);

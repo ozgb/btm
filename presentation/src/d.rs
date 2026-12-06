@@ -1,6 +1,5 @@
 //! Chapter 4.D: the sim events, the particles, the projectiles, the explosions and the debris (4.D). The screen shake is
 //! chapter E's (`e::event`, `e::camera_step`).
-#![allow(dead_code)]
 
 use crate::formats::{Gaf, Tdo};
 use crate::math::*;
@@ -189,16 +188,11 @@ pub unsafe fn match_end() {
     s.used = [0; SYS_MAX];
 }
 
-/// The raw value of the last `SIM_EVENT_FORCES_DESTROYED` / `SIM_EVENT_PLAYER_LEFT` draw (for the message log's text).
-pub unsafe fn last_announce_draw() -> u32 {
-    st().ann_draw
-}
-
 /// The draw of an announcement event (kind 13 or 22) with its first argument; made by `event`, and by the frame after a match's
 /// end for the players left (4.D.1). Calls `a::announce` with the drawn value.
 pub unsafe fn announce_draw(kind: u32, a0: i32) {
     if kind == frame::EV_PLAYER_LEFT {
-        let view = g().view;
+        let view = latest_view();
         if view == 0 || a0 < 0 || a0 >= 10 || r8(view + V_PLAYERS + a0 as usize * P_SIZE + P_ACTIVE) == 0 {
             return;
         }
@@ -584,7 +578,6 @@ pub unsafe fn step(tick: i32) {
                 st().alive -= 1;
                 continue;
             }
-            let before = g().draws;
             update(slot, tick, wx, wz, gr, sea);
             st().lists[l][w] = slot as u16;
             w += 1;
@@ -963,7 +956,7 @@ unsafe fn draw_projectile(p: usize) -> bool {
             // GAP-D10: the game's lens picture is not known; no item
         }
         4 => {
-            let color = tdf.int(node, b"color") as u32;
+            let color = tdf.int(node, b"color");
             if color >= 255 {
                 return true;
             }

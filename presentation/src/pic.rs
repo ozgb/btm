@@ -1,7 +1,6 @@
 //! Chapter 4.C.6a: the picture memory. The kept pictures of the units and of the features drawn as models, and the shadow pictures of
 //! the structures among them, lie in one memory of `M` bytes, a row of stretches that cover it, each holding one picture or none, with
 //! a position `c`. Only where each picture lies matters to the items: a picture lost to a later one reads `n` at its next item.
-#![allow(dead_code)]
 
 use crate::formats::{walk_parents, Tdo};
 use crate::math::{s16, turn3, whole};
@@ -154,18 +153,6 @@ pub unsafe fn free(rec: usize, shadow: bool) {
             set_own(i, 0);
         }
         w32(rec + at, 0);
-    }
-}
-
-/// The length of the stretch that holds `rec`'s kept picture, 0 for none.
-unsafe fn own_len(rec: usize) -> u32 {
-    let p = r32(rec + crate::c::R_PIC);
-    if p == 0 {
-        return 0;
-    }
-    match find(p - 1) {
-        Some(i) => len(i),
-        None => 0,
     }
 }
 
@@ -458,19 +445,23 @@ unsafe fn texture_found(name: &[u8]) -> bool {
     }
     let tab = r32(P_TEX) as usize;
     let mut k = (h as usize ^ (h >> 12) as usize) & (TEX_SLOTS - 1);
-    loop {
+    let mut full = true;
+    for _ in 0..TEX_SLOTS {
         let e = tab + k * 8;
         if r32(e) == h {
             return r32(e + 4) == 1;
         }
         if r32(e) == 0 {
+            full = false;
             break;
         }
         k = (k + 1) & (TEX_SLOTS - 1);
     }
     let found = texture_scan(name);
-    w32(tab + k * 8, h);
-    w32(tab + k * 8 + 4, if found { 1 } else { 2 });
+    if !full {
+        w32(tab + k * 8, h);
+        w32(tab + k * 8 + 4, if found { 1 } else { 2 });
+    }
     found
 }
 
@@ -679,6 +670,52 @@ unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: 
 /// picture is cut by the kept picture as it is when the shadow is made, which has the pixels of the item that made it). The
 /// permanent arena holds it; 0 when the picture is too large for the exact rasteriser.
 pub unsafe fn kept_mask(p: &Posed) -> usize {
+    mask_make(p)
+}
+
+/// Blocks of dropped masks, kept for the next mask that fits (the permanent arena has no free).
+static mut FREE_MASKS: [usize; 256] = [0; 256];
+
+fn mask_bytes(w: i32, h: i32) -> usize {
+    ((w as usize) * (h as usize) + 7) / 8
+}
+
+/// A mask block is no longer used by its record.
+pub unsafe fn release_mask(blk: usize) {
+    if blk == 0 {
+        return;
+    }
+    let mut i = 0;
+    while i < FREE_MASKS.len() {
+        if FREE_MASKS[i] == 0 {
+            FREE_MASKS[i] = blk;
+            return;
+        }
+        i += 1;
+    }
+}
+
+pub unsafe fn mask_reset() {
+    FREE_MASKS = [0; 256];
+}
+
+unsafe fn mask_block(w: i32, h: i32) -> usize {
+    let need = mask_bytes(w, h);
+    let mut i = 0;
+    while i < FREE_MASKS.len() {
+        let b = FREE_MASKS[i];
+        if b != 0 && mask_bytes(ri32(b), ri32(b + 4)) >= need {
+            FREE_MASKS[i] = 0;
+            // the block's header still has its last size, which is what its bytes hold
+            zero(b + 16, mask_bytes(ri32(b), ri32(b + 4)));
+            return b;
+        }
+        i += 1;
+    }
+    alloc(16 + need)
+}
+
+unsafe fn mask_make(p: &Posed) -> usize {
     let tm = tmp_mark();
     let par = tmp_alloc(p.n * 4 + 4);
     parents(p, par);
@@ -689,7 +726,7 @@ pub unsafe fn kept_mask(p: &Posed) -> usize {
     if wk > 0 && hk > 0 && (wk as i64) * (hk as i64) <= 300_000 {
         if let Some(m) = kept_nonkey(p, par, wk, hk, 2 - kx0, 2 - ky0, build) {
             let n = (wk * hk) as usize;
-            blk = alloc(16 + (n + 7) / 8);
+            blk = mask_block(wk, hk);
             wi32(blk, wk);
             wi32(blk + 4, hk);
             wi32(blk + 8, 2 - kx0);

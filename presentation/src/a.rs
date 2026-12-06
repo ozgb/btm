@@ -1,5 +1,4 @@
 //! Chapter 4.A: the frame, its terrain and its overlays (specs/presentation-battle.md, 4.A).
-#![allow(dead_code)]
 
 use crate::a_msg::{self, Msg, MSG_SLOTS};
 use crate::defs;
@@ -21,18 +20,10 @@ pub struct A {
     pub paused: u8,
     /// The options panel and the dialogs over it (#1289): 0 none, 1 the options panel, 2 its exit menu, 3 the confirmation
     pub dlg: u8,
-    /// the page of the options panel: 0 the options, 1 preferences, 2 game speed
-    pub opt_page: u8,
-    /// the options when the options panel was last opened: bit 0 shadows, bit 1 feature shadows, bit 2 dithered fog, bit 3 unit shadows
-    pub opt_backup: u8,
-    /// the left button is down inside the options panel
-    pub opt_down: u8,
     /// the unit panel is loaded
     pub panel_up: u8,
     /// the unit panel's page: 0 the general page, 1 to 3 the build pages
     pub panel_page: u8,
-    pub panel_flip: u8,
-    pub leaving: u8,
     pub sel_boxes: u8,
     pub dmg_bars: u8,
     pub clock: u8,
@@ -109,8 +100,6 @@ pub unsafe fn match_start() {
     s.dlg = 0;
     s.panel_up = 0;
     s.panel_page = 1;
-    s.panel_flip = 0;
-    s.leaving = 0;
     s.slide = 0;
     s.pend_n = 0;
     s.chat_open = 0;
@@ -129,7 +118,7 @@ pub unsafe fn first_view() {
     let v = view();
     let mw = r32(v + V_MAP_WIDTH) as usize;
     let mh = r32(v + V_MAP_HEIGHT) as usize;
-    if mw == 0 || mh == 0 || mw * mh > (1 << 24) {
+    if mw == 0 || mh == 0 || mw.checked_mul(mh).map_or(true, |c| c > crate::defs::MAP_CELLS_MAX) {
         return;
     }
     let n = mw * mh;
@@ -167,8 +156,9 @@ pub unsafe fn first_view() {
         }
         let (fx, fz) = b::footprint(idx);
         let (cx, cz) = (r16(f + F_CELL_X) as i32, r16(f + F_CELL_Z) as i32);
-        for j in 0..fz {
-            for k in 0..fx {
+        // only the footprint's cells inside the map count
+        for j in 0..fz.min(mh as i32 - cz).max(0) {
+            for k in 0..fx.min(mw as i32 - cx).max(0) {
                 let (x, z) = (cx + k, cz + j);
                 if x >= 0 && z >= 0 && (x as usize) < mw && (z as usize) < mh {
                     w8(s.metal as usize + z as usize * mw + x as usize, (m & 255) as u32);
@@ -222,10 +212,6 @@ pub unsafe fn match_end() {}
 /// The debug overlay's mode (4.A.4, 4.C.9): 0 to 4; while it is not 0 every model item says `cloak` 1.
 pub unsafe fn overlay_mode() -> i32 {
     st().overlay as i32
-}
-
-pub unsafe fn debug_mode() -> bool {
-    st().debug != 0
 }
 
 /// True when the unit with this id was in the visible list of the latest frame that drew (4.A.2.1): the events of a frame are
@@ -283,14 +269,14 @@ pub unsafe fn event(ev: usize, tick: i32) {
 }
 
 unsafe fn player_name(p: usize) -> &'static [u8] {
-    cstr_at(view() + V_PLAYER_NAMES + p * 32)
+    cstr_at(latest_view() + V_PLAYER_NAMES + p * 32)
 }
 
 /// A forces-destroyed or player-left announcement (4.A.7): `kind` is the event's kind, `arg` its first argument and `draw`
 /// the value drawn from the view stream.
 pub unsafe fn announce(kind: u32, arg: i32, draw: u32) {
     let tick = g().tick;
-    if view() == 0 {
+    if latest_view() == 0 {
         return;
     }
     let t = event_tick_hint(tick);
@@ -299,7 +285,7 @@ pub unsafe fn announce(kind: u32, arg: i32, draw: u32) {
         if !(0..10).contains(&p) {
             return;
         }
-        let side = r8(view() + V_PLAYERS + p as usize * P_SIZE + P_SIDE);
+        let side = r8(latest_view() + V_PLAYERS + p as usize * P_SIZE + P_SIDE);
         let words: [&[u8]; 3] = [b"forces have been obliterated", b"vermin have been exterminated", b"forces have gone to a better place"];
         let mut b = Sb::new();
         b.s(if side == 0 { b"Arm " } else { b"Core" }).s(if side == 0 { b"" } else { b" " }).s(words[(draw % 3) as usize]);
@@ -445,20 +431,24 @@ pub unsafe fn inputs() {
     s.pend_n = 0;
     for i in 0..n {
         let e = s.pend[i];
-        handle_input(e[0], e[1], e[2]);
+        handle_input(e[0], e[1]);
     }
     for i in 0..frame::input_count() {
         let ev = frame::input_at(i);
         let k = ri32(ev);
-        let (a, b) = (ri32(ev + 4), ri32(ev + 8));
+        let a = ri32(ev + 4);
         // the held state of Space includes the key events the frame lists (4.A.8)
         if a == 32 && (k == 1 || k == 2) {
             s.space = (k == 1) as u8;
         }
+        // only keys and characters are this chapter's; the mouse is the camera's (4.E.6) and the interface's
+        if k != 1 && k != 3 {
+            continue;
+        }
         if now_too {
-            handle_input(k, a, b);
+            handle_input(k, a);
         } else if (s.pend_n as usize) < s.pend.len() {
-            s.pend[s.pend_n as usize] = [k, a, b];
+            s.pend[s.pend_n as usize] = [k, a, 0];
             s.pend_n += 1;
         }
     }
@@ -488,21 +478,6 @@ pub unsafe fn pre_restore_from(name: &[u8], w: i32, h: i32, x: i32, y: i32) {
     display::Target(cs(b"screen"));
     display::Blit(cs(name), x, y);
     display::TargetFree(cs(name));
-}
-
-/// A page's surface read from the screen, saved into the save-under surface and copied back (`ui-dialogs` frame 36, the
-/// preferences page that the speed page replaces): three items, each depending on the one before.
-unsafe fn pre_reader_save_restore(gui: &[u8], w: i32, h: i32, dx: i32, dy: i32) {
-    display::TargetCreate(cs(gui), w, h);
-    display::Target(cs(gui));
-    display::Blit(cs(b"screen"), dx, dy);
-    display::TargetCreate(cs(b"SAVE UNDER"), w, h);
-    display::Target(cs(b"SAVE UNDER"));
-    display::Blit(cs(gui), 0, 0);
-    display::Target(cs(b"screen"));
-    display::Blit(cs(b"SAVE UNDER"), 0, -dy);
-    display::TargetFree(cs(b"SAVE UNDER"));
-    display::TargetFree(cs(gui));
 }
 
 /// The unit panel's page `panel_page` read from the screen.
@@ -536,6 +511,8 @@ unsafe fn panel_load() {
     s.panel_page = 1;
     panel_read();
     s.panel_up = 1;
+    // the keys still waiting are lost, after this frame's key was taken (4.E.6, "The key queue" **[S]**)
+    e::keys_clear();
 }
 
 /// True while the chat dialog's text line is open.
@@ -546,14 +523,10 @@ pub unsafe fn chat_is_open() -> bool {
 /// True while the options panel or one of its dialogs is open: the game takes no mouse input then.
 pub unsafe fn dialog_open() -> bool {
     let s = st();
-    s.dlg != 0 || s.leaving != 0
+    s.dlg != 0
 }
 
-fn near(a: i32, b: i32, x: i32, y: i32) -> bool {
-    (a - x).abs() <= 14 && (b - y).abs() <= 12
-}
-
-unsafe fn handle_input(kind: i32, a: i32, b: i32) {
+unsafe fn handle_input(kind: i32, a: i32) {
     let s = st();
     match kind as u32 {
         1 => {
@@ -562,101 +535,7 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                 s.paused ^= 1;
             } else if a == 113 && s.dlg == 0 && s.chat_open == 0 {
                 s.dlg = 1;
-                s.opt_page = 0;
-                s.opt_backup = crate::pic::shadows_on() as u8 | (b::feature_shadows() as u8) << 1 | (b::dither() as u8) << 2 | (crate::pic::tshadows_on() as u8) << 3;
                 pre_reader(b"ARMOPT.GUI", 128, 352, 0, -128);
-            }
-        }
-        5 => {
-            s.opt_down = 1;
-            // the left button goes down on the preferences page's second control: the game speed page replaces it
-            if s.dlg == 1 && s.opt_page == 1 && near(a, b, 61, 249) {
-                pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
-                pre_reader(b"SPEEDSRT.GUI", 278, 354, 0, -126);
-                pre_restore_from(b"BKUPSURFACE", 300, 480, 0, 0);
-                s.opt_page = 2;
-            }
-            // the preferences page's third control opens the visuals page: the same five items with its own surface
-            if s.dlg == 1 && s.opt_page == 1 && near(a, b, 61, 291) {
-                pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
-                pre_reader(b"VISUALRT.GUI", 278, 354, 0, -126);
-                pre_restore_from(b"BKUPSURFACE", 300, 480, 0, 0);
-                s.opt_page = 3;
-            }
-        }
-        6 => {
-            s.opt_down = 0;
-            // a release on the unit panel's page arrows (`ui-score-panel` frames 233 to 246): the left one the previous page, the
-            // right one the next
-            if s.dlg == 0 && s.panel_up != 0 && a < 128 && b >= 345 && b < 380 {
-                s.panel_page = if a >= 64 { (s.panel_page + 1) % 4 } else { (s.panel_page + 3) % 4 };
-                s.panel_flip = 1;
-            }
-            // a left button release inside the options panel and its dialogs (the layout of `ui-dialogs`)
-            match s.dlg {
-                1 if s.opt_page == 0 && near(a, b, 61, 248) => {
-                    pre_reader(b"BKUPSURFACE", 300, 480, 0, 0);
-                    pre_reader(b"PREFS.GUI", 128, 354, 0, -126);
-                    s.opt_page = 1;
-                }
-                // the visuals page: its shadows switch sets both shadow options to its state and drops the kept pictures; its Undo
-                // Changes puts the options back to what they were when the panel opened (`view-shadow-again` frames 36 and 42)
-                1 if s.opt_page == 3 && near(a, b, 200, 289) => {
-                    let on = !crate::pic::shadows_on();
-                    crate::pic::set_shadows(on);
-                    crate::pic::set_tshadows(on);
-                    b::set_feature_shadows(on);
-                    c::drop_pictures();
-                }
-                1 if s.opt_page == 3 && near(a, b, 200, 441) => {
-                    let bk = s.opt_backup;
-                    crate::pic::set_shadows(bk & 1 != 0);
-                    crate::pic::set_tshadows(bk & 8 != 0);
-                    b::set_feature_shadows(bk & 2 != 0);
-                    b::set_dither(bk & 4 != 0);
-                    pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
-                    pre_reader(b"VISUALRT.GUI", 278, 354, 0, -126);
-                }
-                1 if (s.opt_page == 2 || s.opt_page == 3) && (near(a, b, 61, 392) || near(a, b, 61, 434)) => {
-                    pre_restore(128, 354, 0, 126);
-                    s.opt_page = 0;
-                }
-                1 if s.opt_page == 0 && near(a, b, 62, 434) => {
-                    s.dlg = 0;
-                    pre_restore(128, 352, 0, 128);
-                }
-                1 if s.opt_page == 0 && near(a, b, 61, 374) => {
-                    s.dlg = 2;
-                    pre_reader(b"EXITMENU.GUI", 150, 155, -309, -162);
-                }
-                2 if near(a, b, 384, 295) => {
-                    s.dlg = 1;
-                    pre_restore(150, 155, 309, 162);
-                }
-                2 if near(a, b, 385, 222) => {
-                    s.dlg = 3;
-                    pre_restore(150, 155, 309, 162);
-                    pre_reader(b"YESORNO.GUI", 400, 100, -184, -190);
-                }
-                3 if near(a, b, 457, 255) => {
-                    s.dlg = 1;
-                    pre_restore(400, 100, 184, 190);
-                }
-                3 if near(a, b, 312, 255) => {
-                    s.dlg = 0;
-                    s.leaving = 1;
-                }
-                _ => {}
-            }
-        }
-        4 => {
-            // a drag of the game speed slider to its right end asks for the speed 20 and adds its line (4.A.8; `ui-message-keys`
-            // tick 121); the slider's other requests add no line
-            if s.dlg == 1 && s.opt_page == 2 && s.opt_down != 0 && a >= 290 && b >= 150 && b < 170 {
-                crate::interface::Speed(20);
-                s.speed_held = 20;
-                s.speed_use_held = 1;
-                s.speed_line = 20;
             }
         }
         3 => {
@@ -677,10 +556,6 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                     s.chat[s.chat_n as usize] = c;
                     s.chat_n += 1;
                 }
-            } else if (a == 46 || a == 44) && s.panel_up != 0 && s.dlg == 0 {
-                // the keys `.` and `,`: the next and the previous page of the unit panel
-                s.panel_page = if a == 46 { (s.panel_page + 1) % 4 } else { (s.panel_page + 3) % 4 };
-                s.panel_flip = 1;
             } else if a == 13 {
                 s.chat_open = 1;
                 s.chat_n = 0;
@@ -982,10 +857,6 @@ unsafe fn drag_box() {
 pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
-    if s.leaving != 0 {
-        // the frame that leaves the match holds no battle frame (4.A.1, item 3)
-        return;
-    }
     let v = view();
     match crate::take_panel_load() {
         1 => panel_load(),
@@ -1002,13 +873,6 @@ pub unsafe fn draw_frame() {
                 pre_restore(128, 352, 0, 128);
                 st().panel_up = 0;
             }
-        }
-    }
-    if s.panel_flip != 0 {
-        s.panel_flip = 0;
-        if s.panel_up != 0 {
-            pre_restore(128, 352, 0, 128);
-            panel_read();
         }
     }
     display::Target(cs(b"screen"));

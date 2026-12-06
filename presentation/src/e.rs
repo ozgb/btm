@@ -11,8 +11,7 @@
 //! * `cursor_world()` (4.E.8), `mouse_pos()` (the position of the frame's mouse event), `cursor_pos()` (the cursor of the
 //!   mouse-scroll and of the last mouse input), `interface_type()`, `followed_unit()`, `minimap_rect()`.
 //! * for #1288's part: `place`, `focus`, `focus_point`, `follow`, `stop_follow`, the visit marks (`mark`, `marks_clear`,
-//!   `marks_set_visible`), `keys_clear`, `set_keys_blocked`, `set_shake`, `box_in_progress`.
-#![allow(dead_code)]
+//!   `marks_set_visible`), `keys_clear`, `set_shake`, `box_in_progress`.
 
 use crate::frame::*;
 use crate::math::{s16, whole};
@@ -33,7 +32,6 @@ const H_SHIFT: i32 = 8;
 const H_ALT: i32 = 16;
 
 // mouse event kinds
-const M_NONE: i32 = 0;
 const M_MOVE: i32 = 1;
 const M_LDOWN: i32 = 2;
 const M_LUP: i32 = 3;
@@ -80,7 +78,6 @@ pub struct E {
     q: [[i32; 4]; NQ],
     kn: i32,
     keys: [u32; NK],
-    keys_blocked: i32,
     pend_n: i32,
     pend: [[i32; 3]; NPEND],
     prev_stopped: i32,
@@ -280,6 +277,7 @@ pub unsafe fn stop_follow() {
     let s = st();
     s.follow_set = 0;
     s.pinned = 0;
+    s.shot_on = 0;
 }
 
 pub unsafe fn followed_unit() -> Option<u32> {
@@ -291,17 +289,20 @@ pub unsafe fn followed_unit() -> Option<u32> {
     }
 }
 
+#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn interface_type() -> i32 {
     st().itype
 }
 
 /// The position of the frame's mouse event (4.E.6), the pointer of 4.E.8.
+#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn mouse_pos() -> (i32, i32) {
     let s = st();
     (s.ptr_x, s.ptr_y)
 }
 
 /// The cursor's position: the last mouse input listed, or what the mouse-scroll put.
+#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn cursor_pos() -> (i32, i32) {
     let s = st();
     (s.cursor_x, s.cursor_y)
@@ -309,14 +310,9 @@ pub unsafe fn cursor_pos() -> (i32, i32) {
 
 /// True while a selection box is dragged (#1288's); this part keeps its own approximation: a left press read in the view
 /// that has not been released.
+#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn box_in_progress() -> bool {
     st().box_active != 0
-}
-
-/// The drag of the minimap and the mouse-scroll are on.
-pub unsafe fn dragging() -> bool {
-    let s = st();
-    s.drag != 0 || s.ms != 0
 }
 
 pub unsafe fn shake_off() -> bool {
@@ -815,7 +811,7 @@ unsafe fn mouse_rules(kind: i32, mx: i32, my: i32, held: i32) {
         }
     } else if kind == M_RDOWN {
         if order_mode_1 && s.itype == 0 {
-            if over_minimap(mx, my) && !in_view(mx, my) {
+            if over_minimap(mx, my) && !in_view(mx, my) && s.box_active == 0 {
                 s.drag_next = 1;
             } else if in_view(mx, my) && held & H_CTRL != 0 {
                 stop_follow();
@@ -999,14 +995,9 @@ pub unsafe fn marks_set_visible() {
     }
 }
 
-/// The key queue is emptied (a panel's page load, a screen that takes the keys).
+/// The key queue is emptied: the unit panel has loaded a page (4.E.6, "The key queue" **[S]**).
 pub unsafe fn keys_clear() {
     st().kn = 0;
-}
-
-/// The in-game options menu is open (#1289): no key is taken.
-pub unsafe fn set_keys_blocked(b: bool) {
-    st().keys_blocked = b as i32;
 }
 
 unsafe fn key_n(c: u32) {
@@ -1137,7 +1128,7 @@ unsafe fn key_ctrl_c(c: u32) {
 pub unsafe fn frame_keys() {
     let gg = g();
     let s = st();
-    if gg.tables != 0 && gg.view != 0 && s.kn > 0 && s.keys_blocked == 0 {
+    if gg.tables != 0 && gg.view != 0 && s.kn > 0 && !crate::a::dialog_open() {
         let k = s.keys[0];
         for i in 1..s.kn as usize {
             s.keys[i - 1] = s.keys[i];

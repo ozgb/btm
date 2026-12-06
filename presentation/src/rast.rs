@@ -2,7 +2,6 @@
 //! model", the lit mode): the big picture at twice the size drawn with the shaded and the lit textured fills, shrunk with the blend
 //! table. 4.C.6a needs it for the length of a shadow picture: the kept picture cuts the shadow where its pixel is not the key 1,
 //! and whether a shrunk pixel is the key depends on the colours of its four big pixels.
-#![allow(dead_code)]
 
 use crate::formats::{Gaf, Piece};
 use crate::math::sqrt;
@@ -12,8 +11,6 @@ const ST: usize = R_C + 0x80; // [0] the blend table, [1] the shade table, [2] s
 const TC_SLOTS: usize = 1024;
 
 pub const KEY: u32 = 1;
-const PC: usize = 60;
-const I_SIZE: usize = 88;
 
 /// A match start: the permanent arena is gone, so are the tables and the textures found.
 pub unsafe fn reset() {
@@ -175,12 +172,15 @@ unsafe fn find_entry(name: &[u8]) -> Option<(usize, usize, bool)> {
     }
     let h = hash(name);
     let mut k = (h as usize ^ (h >> 11) as usize) & (TC_SLOTS - 1);
-    loop {
+    // a full table is searched once round and then not added to
+    let mut full = true;
+    for _ in 0..TC_SLOTS {
         let e = tab + k * 16;
         if r32(e) == h {
             return if r32(e + 12) == 0 { None } else { Some((r32(e + 4) as usize, r32(e + 8) as usize, r32(e + 12) == 2)) };
         }
         if r32(e) == 0 {
+            full = false;
             break;
         }
         k = (k + 1) & (TC_SLOTS - 1);
@@ -209,6 +209,9 @@ unsafe fn find_entry(name: &[u8]) -> Option<(usize, usize, bool)> {
                 res = Some((g.buf, e.rec, true));
             }
         }
+    }
+    if full {
+        return res;
     }
     let e = tab + k * 16;
     w32(e, h);

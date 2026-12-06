@@ -1,7 +1,7 @@
 //! The layout of `PlayerView` (interfaces/view.h, version 3.0) as byte offsets from the base of the view region.
 //! Generated from the header's layout; every struct's size and field offsets are constants here.
-#![allow(dead_code)]
 
+#![allow(dead_code)]
 use crate::mem::*;
 
 pub const V_VERSION_MAJOR: usize = 0;
@@ -261,4 +261,10 @@ pub const VIEW_UNIT_DYING: u32 = 0x4000;
 #[inline(always)]
 pub fn view() -> usize {
     g().view
+}
+
+/// The view of the latest frame that had one, 0 before any (what the events of a view-less frame read, 4.D.1).
+#[inline(always)]
+pub fn latest_view() -> usize {
+    g().last_view
 }

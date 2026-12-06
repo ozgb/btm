@@ -1,5 +1,4 @@
 //! Chapter 4.A.6 and 4.A.8: the order overlays (Shift held), the hit point bars and the group digits.
-#![allow(dead_code)]
 
 use crate::a::{st, UI};
 use crate::defs;
@@ -404,7 +403,8 @@ unsafe fn circle(pos: (i32, i32, i32), radius: i32, colour: i32, label: Option<(
     if radius == 0 {
         return;
     }
-    let n = (radius as f64 * 2.0 * core::f64::consts::PI * 0.125) as i32;
+    // above 65536 the step `0x10000 / n` is 0 and every segment lies on one point: the count stops there
+    let n = ((radius as f64 * 2.0 * core::f64::consts::PI * 0.125) as i32).min(0x10000);
     if n <= 0 {
         return;
     }
