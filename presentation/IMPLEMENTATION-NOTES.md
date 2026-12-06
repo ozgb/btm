@@ -304,3 +304,66 @@ A-U13 (the menu speed puts), A-U19 (watch mode not modelled), #1603 (`view-shado
 See `/work/SPEC-QUESTIONS.md` (sections B-Q1 .. B-Q6): the period of speech text 43 and the width of a log line; the build trail's
 height; the menu flow of `view-shadow-again`; the place of the pieces' creations in the frame (4.D.6.3); the dropped `Text` items;
 the use-only file's name (4.B.2). Also: `ozgb/byte-tactics-moddable#1603` makes one frame of one scenario unjudgeable.
+
+
+# The battle view (fourth battle session: spec 1.10, kit interfaces-v174 / reference-traces-v88, view 3.0)
+
+## What was built
+
+The branch was merged with `spec-presentation-battle` (the spec's diff read in full) and brought up to the spec as it now is.
+
+- **The ABI.** `display.PictureFromTarget` and `interface.RestoreSpeed` are imported as the manifest lists them (the manifest names
+  `view` 3); `wasm-tools` and the kit's `wasm_fuel.py --check` accept the module; the imports and exports equal the entry.
+- **View 3.** A cell's `ViewSight` is `sight & VIEW_SIGHT_STATE_MASK` everywhere (the fog's masks, the sight test, the sight
+  comparison that takes the masks anew, the map overlay's mode 4); a row with `VIEW_RELATION_UNSEEN` is a row like any other
+  except that the visible list (4.A.2.1) leaves it out, so no model, selection box, bar or digit is made for it; the click and
+  the pointer in the battle view do not find it; the drag box, the focus keys, the message key, the follow and the order
+  overlays take it. 4.A.6.2: the place of an order's marker is made by the controller's *sees the target* test (cloaked, under
+  water, the four corners against the controller's eye bit or, with line of sight off, a cell that is not hidden) and the order's
+  last seen place; step 6 of 4.A.6 takes the marker's place as `base`. A build order's trail ends at the view's `y`: the ground
+  height of B-Q2 is gone.
+- **The unit panel's pages** (not in the spec, see the questions): the keys `.` and `,` and a release on the page arrows turn the
+  unit panel's page (ring `ARMGEN`, `ARMCOM1` to `ARMCOM3`) and make the same four `blit` items a selection makes, which the layers of the
+  battle items (`set`) depend on (`ui-score-panel` frames 204 to 246). A placement's release no longer clears the selection and
+  no drag box follows it (`ui-build-place`: the third click of the build menu came with the next `ADDBUILD`).
+- **The options panel** (`a.rs`, `handle_input`): the visuals page (the preferences page's control at y 291): the five items of the
+  spec's list for the first click, the shadows switch (sets both shadow options to the opposite of the shadows' state, drops the kept
+  pictures), Undo Changes (puts the options back to those of the panel's opening, makes items 1 to 4 and drops nothing), the page's
+  OK and Cancel; the Cancel of the speed page (`ui-score-panel`); the slider dragged to its right end asks `Speed` 20 and adds the
+  speed line (`ui-message-keys` tick 121). The layout is read off the recordings (x 61/200 and the y values above).
+- **The picture memory** (4.C.6a): a structure's or feature's kept picture keeps the bits of its non-key pixels (`pic::kept_mask`), and a
+  shadow picture made later at a `k` item is cut by that stored picture, not by one made from the later pose.
+- The probe features and modules (`probe` to `probe9`) and the control-flow marks of the game type 1 table are gone.
+
+## Verdicts, in order (fourth battle session; `all` requests)
+
+1. req1 (imports of the two new calls only): battle 8 differences (`long-great-divide-2p` 48007 `ordered`, `skirmish4-long`
+   22212 `ordered`, `ui-build-place` 35, `ui-message-keys` 137, `ui-score-panel` 204 `set`, `ui-view-place` 23, `view-overlays` 66,
+   `view-shadow-again` 31 `set`); sound 13 (the seven named scenarios `equal`). `display-debug-overlay`, `ui-debug-keys` and
+   `view-overlays` frame 21 (the `Text` items of B-Q5) are `equal` on this kit's host.
+2. req2 (view 3 rules and the new orders' marker rules): `ui-view-place` 44 (the placement box), `ui-score-panel` 236 `set`.
+3. req3 (a variant that draws every face of a shadow flat, textured non-quads included): the same first differences; dropped.
+4. req4 (page keys and arrows, placement release, kept masks): `ui-score-panel` `equal`; sound of `ui-build-place` now first differs at
+   tick 81 (`NOTOKTOBUILD`).
+5. req5 (the visuals page): `view-shadow-again` `equal` in `battle`, frame 42 included.
+6. req6: see the end of this section.
+
+## What is left
+
+| scenario | frame | item | kind |
+|---|---|---|---|
+| `long-great-divide-2p` | 48007 | `ordered` | work not finished: the picture memory (4.C.6a); the `armmex` reads `k` where the game's reads `n` |
+| `skirmish4-long` | 22212 | `ordered` | the same |
+| `ui-build-place` | 35 | `count` | left out: the placement box (the definition being placed, the build menu's) |
+| `ui-view-place` | 44 | `count` | left out: the placement box |
+| `view-overlays` | 66 | `count` | left out: the placement box |
+| `ui-message-keys` | see the verdicts | | the slider's other requests |
+
+The frames after the first difference of the left-out scenarios are not judged by the verdict (one difference for each scenario): in
+my local replay they differ only by the box, and, after the box's frames, by what the order mode ends: my approximation ends the
+placing mode at any click at a site, where the game keeps it while the site is refused (`ui-view-place` ticks 71 and 81 sound
+`NOTOKTOBUILD`, the minimap press at tick 81 is no drag then): the camera of those frames is the order mode's.
+
+Gaps the spec records that keep a frame from being equal: A-U13 (the options menu's restores in watch mode, the panel after a
+request in a frame of 0 steps), A-U19 (watch mode), A-U22, A-U23, A-U24 (a valid box under a controller that is not the viewer),
+the `[S]` rules (no recording tests them).
