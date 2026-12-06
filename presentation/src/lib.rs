@@ -1486,6 +1486,10 @@ unsafe fn in_battle_view(x: i32, y: i32) -> bool {
 /// A click on the minimap centres the camera: the camera is the battle view's (4.E.6).
 unsafe fn minimap_scroll(_view: u32, _x: i32, _y: i32) {}
 
+pub(crate) unsafe fn left_down() -> bool {
+    L_DOWN
+}
+
 pub(crate) unsafe fn shift_held() -> bool {
     HELD_SHIFT
 }
