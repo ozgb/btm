@@ -11,3 +11,10 @@ Please state the walk that way (it is the same for every convex face).
 
 
 **Answered (fourteenth session).** The spec's "A side that turns back" (section `quad`) states the walk: all edges up to `imax`, records matched to rows in walk order, record `k` to the `k`-th row from the cut `ymin`. Implemented; nothing unclear remains.
+
+## Gate answers `missing or not a regular file: module.wasm` (session 18)
+
+Both req1 and req2 (outbox holds `core` and `ready`, no `subsystem`, as the task states) got
+`{"error": "missing or not a regular file: module.wasm", "gate": "oraclegate"}` and no per-group verdict. `docs/core-gate.md`
+says the raster groups are run on the executable `core`; nothing there asks for a `module.wasm`. I did not build one. Please say
+whether the gate is mis-configured for this task or the submission needs another file.

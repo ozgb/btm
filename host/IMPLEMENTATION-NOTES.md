@@ -267,3 +267,11 @@ left side turns back runs without trouble (no stored frame distinguishes the rul
 - 5 not changed: the three sites test the same range for the spec's "Unreached" case; no behaviour at stake.
 - Local: 20 of 20 `raster-made` equal.
 - Verdict req1: `raster` equal (30), `raster-made` equal (20, every vector); other groups failed (no output), not judged.
+
+## Session 18 (kit interfaces-v178 / reference-traces-v90, spec merge)
+
+Merged `spec-host-display-v168` (draw letters `p` and `n`, `#n` target names, pin). Only `p` needed code: an item with `p` (after `r`)
+makes the key's kept picture again from its own pose after its new shadow picture, keeping that shadow (`model_item`). `n` (no shadow)
+and `VISUALRT.GUI#2` style names were already handled by the code (targets are named strings). Local: all 26 `raster-made` lists equal
+(`model-structure-picture-again` differed before the change); the 37 `raster` lists could not be run locally (retail game data absent).
+Verdicts: req1 and req2 both answered only `missing or not a regular file: module.wasm` (see SPEC-QUESTIONS.md); no per-group verdict.
