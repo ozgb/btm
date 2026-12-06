@@ -1035,10 +1035,14 @@ pieces). A face whose texture or frame is missing draws nothing.
   precision); otherwise the face's normal is `(0, 1, 0)`. A face whose `n` is less than 3 has a face normal all the same:
   the indices it lacks are the 16-bit words (unsigned) that follow its own index list in the 3DO file, `i_k` for `k` from
   `n` to 2 being the word at byte `d + 2k` of the file, where `d` is the face's offset of its vertex indices
-  (`docs/files-gate.md`, "COB, GAF and 3DO"); the words are read from the file as it is, whatever primitive or other data
-  they belong to. Such a face is not defined (a host may draw the item as it likes, or not at all, and go on with the next
-  item) when one of those words would lie past the end of the file, or when a word it takes is not below the piece's vertex
-  count. The normal counts toward the vertex normals of the face's own `n` vertices only, and how the face itself
+  (`docs/files-gate.md`, "COB, GAF and 3DO"). A word is taken as it stands after "The mirror": a word in a primitive's
+  index list, or in the `y` of a vertex, is the file's word; a word in the `x` or `z` of a vertex is the matching half of the
+  negated 32-bit value (the low half at the lower byte). For example, a face of 2 vertices of the piece `wake4` of
+  `objects3d/cormh.3do` takes the low half of a vertex `x` of 1, so its third index is 65535. Such a face is not defined (a
+  host may draw the item as it likes, or not at all, and go on with the next item) when a word it takes lies anywhere else
+  (in a piece's or a primitive's record of words, in a name, or past the end of the file). Otherwise, when two of the three
+  indices are equal its normal is `(0, 1, 0)` whatever they are; when they are all different and one of them is not below
+  the piece's vertex count, the face is not defined. The normal counts toward the vertex normals of the face's own `n` vertices only, and how the face itself
   is drawn is as its kind says. For example, the piece `base` of `objects3d/corsy.3do` (the file of `ccdata.ccx`) has a
   face of the two vertices 10 and 9, whose next word is 16 (the first index of the next primitive in the file), so its
   normal is that of `(10, 9, 16)`; every `corsy` of `view-picture-again` shows it (the frames of ticks 20 and 25, rows 32
