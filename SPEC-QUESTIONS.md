@@ -62,15 +62,17 @@ all 13 are `equal` in `battle` and the four `sound` scenarios of the missions ar
 B-Q1, B-Q2, B-Q5 and B-Q6 above are answered by this spec (line 43 has no period and a line is not cut; the build trail takes the view's `y`;
 the `Text` items count in `battle` on this kit's host; the use-only file's name) and are closed. B-Q3 is answered by the five-item list of 4.A.2.
 
-## C-Q1. The picture memory still differs in `skirmish4-long` (frame 22212)
+## C-Q1. `skirmish4-long` differs in the `ordered` digest of `battle` at frame 22212 (tick 22209)
 
 `long-great-divide-2p` is `equal` since the fault of the module that drew no face (`formats::Piece::prim`, see the notes) was found with the
-`raster-made` frames. `skirmish4-long` differs in the `ordered` digest of `battle` at the frame where the game's memory wraps (the module's has not
-wrapped there: its sum of sizes before the wrap is smaller). Everything before is `equal`. The kit's evidence of sizes is `view-fleet`'s (blind to
-the shadow pictures) and the two letters of `long-great-divide-2p`. Does the spec's "Each face of every piece that is visible and kept is drawn with
-the flat fill, colour 0" include a textured face that is not a quadrilateral (the module's kept picture draws it not, as the face kinds say, and
-its shadow picture now draws it)? Can the kit say more of 3.1c's log of this run, for instance the first 30 sizes of kept and shadow pictures with the frame
-and the unit?
+`raster-made` frames; `skirmish4-long` stays at the same frame it differed at before that fix, with an equal count of items: some item has other
+content (a letter, a position or a frame number), or the order of two items. Everything before the frame is `equal`. What I checked: the frame has no
+new unit or feature type; its events are of kinds the run holds hundreds of times (3, 11, 12, 27, 30, 34); the module's replay of the recording (made-up
+files) never reaches the 1000 systems nor the 401 of a list at that frame (list 6 holds 400 from frame 17927 on, equal until 22212); its camera and visible
+lists are right up to the frame; and the picture memory is not the cause I can name, because the frame did not move when the shadow pictures went from
+all-key rows to the real ones (a change of 1 % or more of the memory's use). The spec does not mention this recording. Which item differs? The verdict
+gives the digest only; the spec's evidence for rules that no list tests is `view-fleet`'s and the two letters of `long-great-divide-2p`. Can the kit
+give a display list (or the first differing item) for this recording, or say which of the spec's rules marked **[S]** this run reaches?
 
 ## C-Q2. The unit panel's pages and the build menu (4.A.2, "an input event of #1288")
 

@@ -293,7 +293,7 @@ Battle differences of the final build, by their first difference:
 | `display-debug-overlay` | 14 | `count` | Text items dropped by the gate's host: not understood (B-Q5) |
 | `ui-debug-keys` | 44 | `count` | the same |
 | `long-great-divide-2p` | 48007 | `ordered` | the picture memory's letters: the exact rasteriser did not fix it (open) |
-| `skirmish4-long` | 22212 | `ordered` | work not finished: the picture memory (4.C.6a); the game's memory wraps in this frame, the module's later |
+| `skirmish4-long` | 22212 | `ordered` | work not finished, a spec question (C-Q1): the first differing item is not known; the frame did not move when the shadow pictures were fixed, so it is not the picture memory's sizes |
 
 The last three rows are not left-out items (the first difference is not drawn from another part's state): they are work that I could
 not finish and the Text drop is a spec question (B-Q5). Gaps the spec records: A-U25 (build trail ground height; my deviation, B-Q2),
@@ -365,7 +365,7 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
 
 | scenario | frame | item | kind |
 |---|---|---|---|
-| `skirmish4-long` | 22212 | `ordered` | work not finished: the picture memory (4.C.6a); the game's memory wraps in this frame, the module's later |
+| `skirmish4-long` | 22212 | `ordered` | work not finished, a spec question (C-Q1): the first differing item is not known; the frame did not move when the shadow pictures were fixed, so it is not the picture memory's sizes |
 | `ui-build-place` | 35 | `count` | left out: the placement box (the definition being placed, the build menu's) |
 | `ui-view-place` | 44 | `count` | left out: the placement box |
 | `view-overlays` | 66 | `count` | left out: the placement box |
