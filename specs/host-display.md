@@ -1032,7 +1032,15 @@ pieces). A face whose texture or frame is missing draws nothing.
   of two double products of the single-precision components, then rounded to single precision) `c = (a.y*b.z - a.z*b.y,
   a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x)`, divided by its length (computed in double precision as the square root of the
   sum of the squares of the single-precision components, each component divided by that double, then rounded to single
-  precision); otherwise the face's normal is `(0, 1, 0)`. The **vertex normal** of a vertex is the sum of the normals of
+  precision); otherwise the face's normal is `(0, 1, 0)`. A face whose `n` is less than 3 has a face normal all the same:
+  the indices it lacks are the 16-bit words (unsigned) that follow its own index list in the 3DO file, `i_k` for `k` from
+  `n` to 2 being the word at byte `d + 2k` of the file, where `d` is the face's offset of its vertex indices
+  (`docs/files-gate.md`, "COB, GAF and 3DO"); the words are read from the file as it is, whatever primitive or other data
+  they belong to. The normal counts toward the vertex normals of the face's own `n` vertices only, and how the face itself
+  is drawn is as its kind says. For example, the piece `base` of `objects3d/corsy.3do` (the file of `ccdata.ccx`) has a
+  face of the two vertices 10 and 9, whose next word is 16 (the first index of the next primitive in the file), so its
+  normal is that of `(10, 9, 16)`; every `corsy` of `view-picture-again` shows it (the frames of ticks 20 and 25, rows 32
+  to 35 at `x` 241 to 257 among others), where `(0, 1, 0)` gives other shade rows. The **vertex normal** of a vertex is the sum of the normals of
   all the faces of the piece that list it (a running single-precision sum, face by face in order; a face that lists the
   vertex twice counts twice), divided (in single precision) by the number of those faces (counted the same way); a vertex of no face has the sum 0. The **shade row** of a vertex of a face is
   `byte5(trunc(5.0 * ((nx * lx + ny * ly) + nz * lz)))`, where the vertex normal is `(nx, ny, nz)` and the products and
@@ -2139,8 +2147,8 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
 - **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): the only stored ones are the 131 `corfav` items of `ui-held-timers` (`draw` `u`, frames 5 to 135), which no stored frame holds; `m` occurs only on models with `z`, where it changes nothing. The `raster-made` lists have them (with `m`, `s`, `h`, a `cache` of `-`, a cloak, an animated texture, a lit textured fill and a texture 128 wide; `model-noz-cache-build` has items whose `cache` is `-` with neither `s` nor `z`, a `build` other than `00000000` and a `cargo` item after each, the last bullet of "A model without `z`"), and the gate judges them there.
 - **The water without `t`**: no stored model below its sea level lacks `t`. The tint with `t` is reached only by `view-fleet` (held out).
 - **Textures 128 wide** are reached by the `raster-made` lists `model-noz-wide` and `model-noz-lit-rows`, and judged there.
-- **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
-  face's normal reads past its indices).
+- **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece whose
+  lacking indices would lie past the end of its 3DO file.
 
 #### The cursor
 
