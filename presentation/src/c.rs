@@ -474,7 +474,17 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     if zb {
         draw |= 8;
     }
-    if ud.nodraw_shadow == 1 {
+    // 4.C.4 `n`: no shadow, by the definition (a), the option shadows (b) or the option unit shadows (c); a `cargo` item has (a) only
+    let plane = match letter {
+        1 => zb || build_nz,
+        2 => flags_of(rec) & F_FULL != 0,
+        _ => false,
+    };
+    let no_shadow = ud.nodraw_shadow == 1
+        || (!cargo
+            && (!crate::pic::shadows_on()
+                || (!crate::pic::tshadows_on() && ((!structure && ud.digger != 1) || (ud.digger == 1 && !plane)))));
+    if no_shadow {
         draw |= 32;
     }
     if ud.digger == 1 {
@@ -483,16 +493,29 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     if ud.hover == 1 {
         draw |= 128;
     }
-    // `r`
-    if !cargo
+    // `r` and `p`
+    let r_item = !cargo
         && letter == 2
         && structure
         && ud.nodraw_shadow == 0
         && ud.digger == 0
         && crate::pic::shadows_on()
-        && r32(rec + R_SHAD) == 0
-    {
+        && r32(rec + R_SHAD) == 0;
+    if r_item {
         draw |= 256;
+        if let Some(mo) = model {
+            // `p` needs the item's pieces, which are written here first
+            let n = row_count(u, model);
+            let rows = view() + V_PIECES + r32(u + U_FIRST_PIECE) as usize * PC_SIZE;
+            for q in 0..cnt {
+                let row = if q < n { rows + q * PC_SIZE } else { 0 };
+                fill_piece(it + I_SIZE + q * PC, mo.piece(q), row);
+            }
+            let pm = posed(it, mo.tdo, mo.pose as usize, mo.n as usize);
+            if crate::pic::shadow_takes_own(rec, shadow_bytes(&pm, rec)) {
+                draw |= 512;
+            }
+        }
     }
     w32(it + 76, draw);
     w32(it + 80, cnt as u32);
@@ -721,11 +744,6 @@ pub unsafe fn draw_feature_model(f: usize) {
     set_i(it, 36, ri16(rec + R_PITCH));
     let letter = cache_letter(rec, true, true, false, 0);
     w32(it + 72, letter);
-    let r_bit = letter == 2
-        && crate::pic::shadows_on()
-        && whole(ri32(f + F_Y)) >= ri32(view() + V_SEA_LEVEL)
-        && r32(rec + R_SHAD) == 0;
-    w32(it + 76, if r_bit { 13 | 256 } else { 13 });
     w32(it + 80, cnt as u32);
     w32(it + 84, (it + I_SIZE) as u32);
     let pose = tmp_alloc(cnt * 4 + 4);
@@ -738,6 +756,25 @@ pub unsafe fn draw_feature_model(f: usize) {
             true
         });
     }
+    // `n` while the option shadows is off; `r` and `p` (4.C.4)
+    let mut fdraw = 13u32;
+    if !crate::pic::shadows_on() {
+        fdraw |= 32;
+    }
+    if letter == 2
+        && crate::pic::shadows_on()
+        && whole(ri32(f + F_Y)) >= ri32(view() + V_SEA_LEVEL)
+        && r32(rec + R_SHAD) == 0
+    {
+        fdraw |= 256;
+        if let Some(t) = tdo {
+            let pm = posed(it, t, pose, cnt);
+            if crate::pic::shadow_takes_own(rec, shadow_bytes(&pm, rec)) {
+                fdraw |= 512;
+            }
+        }
+    }
+    w32(it + 76, fdraw);
     crate::display::Model(it as i32);
     after_model(rec);
     // the pictures (4.C.6a, 4.C.8): the feature's is full; its shadow picture is made when its height is at the sea level or above

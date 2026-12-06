@@ -17,6 +17,7 @@ const P_CNT: usize = P + 4;
 const P_C: usize = P + 8;
 const P_M: usize = P + 12;
 const P_SHADOWS_OFF: usize = P + 16;
+const P_TSHADOWS_OFF: usize = P + 24;
 const P_TEX: usize = P + 20; // the texture names looked up: (hash, 1 found / 2 missing) in 4096 slots
 const TEX_SLOTS: usize = 4096;
 
@@ -76,6 +77,48 @@ pub unsafe fn shadows_on() -> bool {
 }
 pub unsafe fn set_shadows(on: bool) {
     w32(P_SHADOWS_OFF, !on as u32);
+}
+
+/// The option unit shadows (4.C.9).
+pub unsafe fn tshadows_on() -> bool {
+    r32(P_TSHADOWS_OFF) == 0
+}
+pub unsafe fn set_tshadows(on: bool) {
+    w32(P_TSHADOWS_OFF, !on as u32);
+}
+
+/// Whether a shadow picture of `n` bytes, made now for `rec`, would take the room of `rec`'s own kept picture (4.C.6a, "Placing
+/// it, and losing it"): the same steps 2 and 3 as `make`, with nothing changed.
+pub unsafe fn shadow_takes_own(rec: usize, n: u32) -> bool {
+    let m = r32(P_M);
+    let p = r32(rec + crate::c::R_PIC);
+    if n == 0 || n > m || p == 0 {
+        return false;
+    }
+    let mine = owner_of(rec, false);
+    let c = r32(P_C);
+    let mut s = c;
+    if c + n > m {
+        if let Some(i0) = find(c) {
+            for i in i0..cnt() {
+                if own(i) == mine {
+                    return true;
+                }
+            }
+        }
+        s = 0;
+    }
+    let mut t = 0u32;
+    if let Some(mut j) = find(s) {
+        while t < n && j < cnt() {
+            if own(j) == mine {
+                return true;
+            }
+            t += len(j);
+            j += 1;
+        }
+    }
+    false
 }
 
 /// The index of the stretch that starts at `s`.

@@ -23,7 +23,7 @@ pub struct A {
     pub dlg: u8,
     /// the page of the options panel: 0 the options, 1 preferences, 2 game speed
     pub opt_page: u8,
-    /// the options when the options panel was last opened: bit 0 shadows, bit 1 feature shadows, bit 2 dithered fog
+    /// the options when the options panel was last opened: bit 0 shadows, bit 1 feature shadows, bit 2 dithered fog, bit 3 unit shadows
     pub opt_backup: u8,
     /// the left button is down inside the options panel
     pub opt_down: u8,
@@ -563,7 +563,7 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
             } else if a == 113 && s.dlg == 0 && s.chat_open == 0 {
                 s.dlg = 1;
                 s.opt_page = 0;
-                s.opt_backup = crate::pic::shadows_on() as u8 | (b::feature_shadows() as u8) << 1 | (b::dither() as u8) << 2;
+                s.opt_backup = crate::pic::shadows_on() as u8 | (b::feature_shadows() as u8) << 1 | (b::dither() as u8) << 2 | (crate::pic::tshadows_on() as u8) << 3;
                 pre_reader(b"ARMOPT.GUI", 128, 352, 0, -128);
             }
         }
@@ -604,12 +604,14 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                 1 if s.opt_page == 3 && near(a, b, 200, 289) => {
                     let on = !crate::pic::shadows_on();
                     crate::pic::set_shadows(on);
+                    crate::pic::set_tshadows(on);
                     b::set_feature_shadows(on);
                     c::drop_pictures();
                 }
                 1 if s.opt_page == 3 && near(a, b, 200, 441) => {
                     let bk = s.opt_backup;
                     crate::pic::set_shadows(bk & 1 != 0);
+                    crate::pic::set_tshadows(bk & 8 != 0);
                     b::set_feature_shadows(bk & 2 != 0);
                     b::set_dither(bk & 4 != 0);
                     pre_reader_save_restore(b"PREFS.GUI", 128, 354, 0, -126);
@@ -734,6 +736,8 @@ unsafe fn console_line(line: &[u8]) {
         s.sel_boxes ^= 1;
     } else if eq_ci(word, b"screenchat") {
         s.screenchat ^= 1;
+    } else if eq_ci(word, b"tshadow") {
+        crate::pic::set_tshadows(!crate::pic::tshadows_on());
     } else if eq_ci(word, b"fshadow") {
         b::set_feature_shadows(!b::feature_shadows());
     } else if eq_ci(word, b"light") {
