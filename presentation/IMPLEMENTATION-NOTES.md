@@ -301,7 +301,7 @@ A-U13 (the menu speed puts), A-U19 (watch mode not modelled), #1603 (`view-shado
 
 ## Where the spec or the kit was unclear
 
-See `/work/SPEC-QUESTIONS.md` (sections B-Q1 .. B-Q6): the period of speech text 43 and the width of a log line; the build trail's
+See `/work/presentation/SPEC-QUESTIONS.md` (sections B-Q1 .. B-Q6): the period of speech text 43 and the width of a log line; the build trail's
 height; the menu flow of `view-shadow-again`; the place of the pieces' creations in the frame (4.D.6.3); the dropped `Text` items;
 the use-only file's name (4.B.2). Also: `ozgb/byte-tactics-moddable#1603` makes one frame of one scenario unjudgeable.
 
@@ -357,7 +357,7 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
 6. req6 (the slider's right end; the final module): battle **5 differences**: `long-great-divide-2p` 48007 and `skirmish4-long` 22212
    (`ordered`, the picture memory) and the three placement-box scenarios of the left-out list below; `ui-message-keys` is `equal`. Sound 13: the
    seven named scenarios `equal`, the eight that `main` had different are the same, and `ui-build-place` (tick 81), `ui-held-timers`,
-   `ui-message-keys`, `ui-score-panel` and `ui-view-place` (new or re-recorded: C-Q3, C-Q4 of `/work/SPEC-QUESTIONS.md`) differ.
+   `ui-message-keys`, `ui-score-panel` and `ui-view-place` (new or re-recorded: C-Q3, C-Q4 of `/work/presentation/SPEC-QUESTIONS.md`) differ.
 7. req7 (the faces fix): battle **4 differences**: `long-great-divide-2p` is `equal`; `skirmish4-long` 22212 `ordered` stays, and the three
    placement-box scenarios. Sound as in req6.
 8. req8 (req7 with the shadow drawing every face flat, textured non-quads included): the same verdict; not kept (the delivered module is req7's).
@@ -384,7 +384,7 @@ the `[S]` rules (no recording tests them).
 
 ## Where the spec or the kit was unclear (this session)
 
-All in `/work/SPEC-QUESTIONS.md`, C-Q1 to C-Q5: the two scenarios of the picture memory (no evidence in the kit but `view-fleet`'s for
+All in `/work/presentation/SPEC-QUESTIONS.md`, C-Q1 to C-Q5: the two scenarios of the picture memory (no evidence in the kit but `view-fleet`'s for
 the sizes); the unit panel's pages and their `blit` items; the build placement's validity and the order mode it keeps; the speed
 slider's geometry and the `PANEL`/`OPTIONS` sounds; the re-recorded `ui-build-place`'s sound. The earlier questions B-Q1 to B-Q6 are
 answered by the spec as it stands. The kit's `tools/presentationrec.py` has no `read_recording`; `load` and `frames` are the readers.
@@ -462,7 +462,7 @@ submitted unchanged as req1 (`all`). Verdicts, in order: **req1 (module of e3058
   `mission-defeat-passes-x`, `mission-passes-x`, `mission-passes-z`, `mission-radius`) are equal. Of the differing ones, eight are in the
   earlier kit's list (`frontend-endgame`, `ui-dialogs`, `view-fog-edges`, `view-overlays`, `view-shadow-again`, `view-speed`, `view-steps`,
   `view-steps-pieces`); seven are not (`ui-build-place`, `ui-held-timers`, `ui-message-keys`, `ui-score-panel`, `ui-view-place`,
-  `view-picture-again`, `view-shadows-off`): listed in /work/SPEC-QUESTIONS.md. Most are on frames after the options menu or dialogs, i.e. sounds of
+  `view-picture-again`, `view-shadows-off`): listed in /work/presentation/SPEC-QUESTIONS.md. Most are on frames after the options menu or dialogs, i.e. sounds of
   interface state kept by another part of the module (not examined further, the verdict gives only the first item).
 - `interface`, `frontend`, `display`: differ on all 134 scenarios (other parts of the module, not specified; not the goal).
 
@@ -536,7 +536,7 @@ Left-out list: `ui-build-place` 35, `ui-view-place` 44, `view-overlays` 66, item
   and the unit panel's page therefore stay as the last key or the selection left them, and a frame after the first click on the menu differs
   from the recording (the left-out list below).
 - **Fog keyed to a recording** (review 2): the fog is made from the view's own `sight` and `sightOptions` (4.B.6); the saved grid of the
-  first viewer (`fog_viewer`, `fog_grid`, comment: `console-economy` frames 93-112) is gone. See the question B-Q8 in /work/SPEC-QUESTIONS.md.
+  first viewer (`fog_viewer`, `fog_grid`, comment: `console-economy` frames 93-112) is gone. See the question B-Q8 in /work/presentation/SPEC-QUESTIONS.md.
 - Nothing else in the crate is keyed to a seed, a map name, a frame or a scenario (searched: scenario names, `frame ==`, `tick ==`, seeds,
   map names; `frame == 2` and `frame == 3` of `Frame` are the load frame and the menus' music of the sound spec 4.8 and 4.9, not recordings).
   **Not removed, named for the maintainer:** the sound part's interface stand-ins in `lib.rs` (`frontend_click`: the menus' click rectangles; `share_click`;
@@ -623,7 +623,7 @@ that draws from the stream differs after the first difference as well.
 | `ui-view-place` | 23 | 20 | `count` | B-Q8 (the same, 99 against 239); its placement box at frame 44 is behind it |
 
 Both were `equal` (the first) and `equal` up to the placement box (the second) with the fog code keyed to `console-economy` that the maintainer's decision removes. The question and the
-reading that fits both recordings are in /work/SPEC-QUESTIONS.md, B-Q8.
+reading that fits both recordings are in /work/presentation/SPEC-QUESTIONS.md, B-Q8.
 
 ### Gaps of the spec that keep a frame from being equal (frame and item where known)
 
@@ -633,7 +633,7 @@ of those runs after the first click and the unit panel's page after `.` differ f
 
 ### Unclear in the spec or the kit (this session)
 
-B-Q8 (fog after a viewer change), E-Q9 (the module's limits), F-Q1 (page keys of the unit panel), G-Q1 (the sound part's stand-ins), all in /work/SPEC-QUESTIONS.md. The gate refuses a `Terrain` that
+B-Q8 (fog after a viewer change), E-Q9 (the module's limits), F-Q1 (page keys of the unit panel), G-Q1 (the sound part's stand-ins), all in /work/presentation/SPEC-QUESTIONS.md. The gate refuses a `Terrain` that
 names no map of the session and the whole run with it (req1): `docs/presentation-gate.md` and the interface doc say it ("`Terrain` of another map than the one the session plays"), but a module
 of the battle view alone cannot learn a map name for a session that starts at the menus: the module draws no terrain there.
 

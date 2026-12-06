@@ -74,4 +74,4 @@ tick, so draws made outside a tick fall into the next tick's record as the spec 
 * A GAF picture name is `<file path lower case with />:<entry as the file spells it>:<frame>`.
 * `unsafe` everywhere is fine; keep functions small (the stack).
 * Verify against `reference/displaylists` (`tools/`), not by guessing; when the spec and the data disagree, write the question
-  in `/work/SPEC-QUESTIONS.md` (a new section) and say so in the report.
+  in `/work/presentation/SPEC-QUESTIONS.md` (a new section) and say so in the report.
