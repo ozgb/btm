@@ -119,3 +119,22 @@ sound spec has them for `ui-dialogs` alone, and its table does not say when the 
 `reference-traces-v86` re-records `ui-build-place` with `ADDBUILD` at tick 72 (the commander's menu again after a placement; the release of
 the placing click must not clear the selection, fixed) and `NOTOKTOBUILD` at tick 81 (C-Q3). The second is the only `sound` difference of the
 scenario left.
+
+# Spec questions of the fifth battle session (spec 1.11 / kit interfaces-v176, reference-traces-v89)
+
+## D-Q1. The `sound` scope of the two new scenarios and of the re-recorded `ui-*` ones (the options menu's `OPTIONS` and `PANEL`)
+
+Verdict req1 (battle `equal` but for the left-out list and `skirmish4-long`): `sound` differs in `view-picture-again` (frame 28, `count`),
+`view-shadows-off` (frame 28, `count`) and `view-shadow-again` (frame 28, `count`). The three stored sound logs hold `stop_all`, then at tick 21 a
+`play OPTIONS` for each click on the options menu and one `play PANEL` (the spec's section 9 says so); the module makes none of them. As in C-Q4
+no part of the module (the sound spec has them for `ui-dialogs`, 4.6/"BigButton"-class tables do not say when the menu itself asks for
+`OPTIONS`/`PANEL`) specifies when the options menu asks for them. `view-shadow-again` was different on `main` for the same reason; the
+other two are new. The same open question holds for `ui-held-timers` (frame 9), `ui-message-keys` (128), `ui-score-panel` (129),
+`ui-dialogs` (33), `view-speed` (18); `ui-build-place` (line 9) and `ui-view-place` (85) are C-Q3's `NOTOKTOBUILD`. All of those but the three new/re-recorded
+`ui-build-place`, `ui-view-place` and the two new ones are on the list of scenarios that differed on `main` or are named in C-Q3 to C-Q5.
+Which part asks for the menu's sounds, and with which sound (and at which of the click's frames)?
+
+## D-Q2. `skirmish4-long` frame 22212 (`ordered`) is unchanged: C-Q1 stands
+
+The revision of the spec gives no evidence for it (the new `p`/`n` rules are all in lists with a shadow switch; no stored list or recording holds
+`skirmish4-long`'s memory). It is the one `battle` difference that is neither a left-out placement box nor understood.

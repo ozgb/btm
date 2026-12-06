@@ -388,3 +388,48 @@ All in `/work/SPEC-QUESTIONS.md`, C-Q1 to C-Q5: the two scenarios of the picture
 the sizes); the unit panel's pages and their `blit` items; the build placement's validity and the order mode it keeps; the speed
 slider's geometry and the `PANEL`/`OPTIONS` sounds; the re-recorded `ui-build-place`'s sound. The earlier questions B-Q1 to B-Q6 are
 answered by the spec as it stands. The kit's `tools/presentationrec.py` has no `read_recording`; `load` and `frames` are the readers.
+
+
+# The battle view (fifth battle session: spec 1.11, kit interfaces-v176 / reference-traces-v89)
+
+## What was built
+
+`impl/s4-tip` was merged into `impl/presentation-battle` (merge commit, conflicts in the two notes files kept with both texts), then
+`spec-presentation-battle`; the diff of the spec was read in full. The code changes it asked for:
+
+- **The draw letter `n`** (4.C.4): a `model` item has it for (a) the definition's `NoShadow`, (b) the option shadows off, (c) the option
+  unit shadows off and the item taking its shadow by it (no `s` and no `h`, or `h` and a kept picture without depth plane: the picture's
+  `full` flag); a `cargo` item keeps (a) only. A model feature has it while the option shadows is off.
+- **The option unit shadows** (`pic::tshadows_on`): console line `TShadow`, set with the other two by the visuals page's shadows switch,
+  put back by its Undo Changes (bit 3 of the options backup).
+- **The draw letter `p`** (`DISPLAY_MODEL_DRAW_NEW_PICTURE`, 512): an `r` item whose new shadow picture would take the room of its own
+  unit's or feature's kept picture. `pic::shadow_takes_own` replays steps 2 and 3 of "Making a picture" without changing the memory
+  (the shadow's size is made before the item's `Model` call, from the pieces written to the item). The making again of that picture and
+  the cut of the shadow by the picture as it was were already as the spec says.
+- The surface names of frame 42 (`VISUALRT.GUI#2`) need nothing: the module frees and makes the surface under the game's name; the host
+  writes the suffix.
+
+## Verdicts, in order
+
+1. req1 (`all`): battle **4 differences**: `skirmish4-long` 22212 `ordered` (open, C-Q1), and the left-out `ui-build-place` 35,
+   `ui-view-place` 44, `view-overlays` 66 (`count`, the placement box). `view-shadow-again` (frames 36 to 42 included),
+   `view-shadows-off` and `view-picture-again` are `equal` in `battle`. Sound: the seven named scenarios `equal`; the scenarios that
+   differ are those of `main`'s list, the five of the older questions (C-Q3 to C-Q5: `ui-build-place`, `ui-held-timers`,
+   `ui-message-keys`, `ui-score-panel`, `ui-view-place`) and the two new `view-picture-again` and `view-shadows-off` (frame 28, the
+   options menu's `OPTIONS`/`PANEL` sounds: D-Q1).
+
+## Left out of the `battle` goal
+
+| scenario | frame | item | state it is drawn from |
+|---|---|---|---|
+| `ui-build-place` | 35 | `count` | the definition being placed (the placement box) |
+| `ui-view-place` | 44 | `count` | the same |
+| `view-overlays` | 66 | `count` | the same (its digit of frame 21 is `equal` on this host) |
+
+Not left out, open: `skirmish4-long` 22212 `ordered` (C-Q1, D-Q2). Gaps of the spec that keep a frame from being equal: A-U13, A-U19, A-U22 to
+A-U24 as before; the Cancel's and the Restore Defaults' restore of the three shadow options is `[S]` and not implemented (no recording clicks
+them with a change).
+
+## Unclear
+
+D-Q1 (who asks for the options menu's sounds), D-Q2 (`skirmish4-long`).
