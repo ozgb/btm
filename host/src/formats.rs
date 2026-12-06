@@ -203,11 +203,12 @@ pub struct Model {
     /// Pieces in tree order (a piece, its children and theirs, then its next sibling); 0 is the root.
     pub pieces: Vec<Piece>,
     cells: usize,
+    seen: std::collections::HashSet<usize>,
 }
 
 impl Model {
     pub fn parse(d: &[u8]) -> Option<Model> {
-        let mut m = Model { pieces: Vec::new(), cells: 0 };
+        let mut m = Model { pieces: Vec::new(), cells: 0, seen: Default::default() };
         m.chain(d, 0, None, 0)?;
         if m.pieces.is_empty() {
             return None;
@@ -215,20 +216,16 @@ impl Model {
         if m.pieces.iter().all(|p| p.prims.iter().all(|pr| pr.idx.len() >= 3)) {
             return Some(m);
         }
-        // the bytes of the file that the mirror changes: the x and z words of a vertex are negated
-        let mut mir: std::collections::HashMap<usize, u8> = std::collections::HashMap::new();
+        // a copy of the file with the mirror applied: the x and z words of a vertex are negated (last writer wins)
+        let mut mir = d.to_vec();
         for p in &m.pieces {
             for (i, v) in p.verts.iter().enumerate() {
                 let b = p.vo + 12 * i;
-                for (k, x) in v[0].to_le_bytes().into_iter().enumerate() {
-                    mir.insert(b + k, x);
-                }
-                for (k, x) in v[2].to_le_bytes().into_iter().enumerate() {
-                    mir.insert(b + 8 + k, x);
-                }
+                mir[b..b + 4].copy_from_slice(&v[0].to_le_bytes());
+                mir[b + 8..b + 12].copy_from_slice(&v[2].to_le_bytes());
             }
         }
-        let byte = |o: usize| mir.get(&o).copied().or_else(|| d.get(o).copied());
+        let byte = |o: usize| mir.get(o).copied();
         for p in m.pieces.iter_mut() {
             for pr in p.prims.iter_mut() {
                 for k in pr.idx.len()..3 {
@@ -248,6 +245,10 @@ impl Model {
         }
         loop {
             if self.pieces.len() > (1 << 16) || self.cells > (1 << 24) {
+                return None;
+            }
+            // a piece named as sibling or child twice is not called: refuse it
+            if !self.seen.insert(at) {
                 return None;
             }
             let nv = i32at(d, at + 4)?;

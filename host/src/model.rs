@@ -357,9 +357,8 @@ fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
     let (Some(w0), Some(w1), Some(w2)) = (it.next(), it.next(), it.next()) else {
         return [0.0, 1.0, 0.0];
     };
-    let idx = [w0, w1, w2];
-    let (i0, i1, i2) = (idx[0] as usize, idx[1] as usize, idx[2] as usize);
-    if idx[0] == idx[1] || idx[0] == idx[2] || idx[1] == idx[2] || i0 >= p.len() || i1 >= p.len() || i2 >= p.len() {
+    let (i0, i1, i2) = (w0 as usize, w1 as usize, w2 as usize);
+    if i0 == i1 || i0 == i2 || i1 == i2 || i0 >= p.len() || i1 >= p.len() || i2 >= p.len() {
         return [0.0, 1.0, 0.0];
     }
     let mut a = [0f32; 3];

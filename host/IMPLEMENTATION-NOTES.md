@@ -309,3 +309,11 @@ Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed
   extra-word path. The spec calls such a face undefined, so no behaviour change.
 - 4 fixed: `face_normal` takes three `next()` calls on the chained iterator (let-else).
 - Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
+
+## Session 24 (review of session 23)
+- 1 fixed: `Model::chain` keeps a set of piece offsets; a piece reached twice (sibling/child named by two pieces) refuses the model
+  (the spec lists it among the "not called" cases), so a tiny file cannot multiply primitives.
+- 2 fixed: the HashMap overlay is replaced by one mirrored copy of the file (`Vec<u8>`, slice writes per vertex), built only when
+  a face has under 3 indices; cost is bounded by file size plus the vertex cells.
+- 3 fixed: `face_normal` binds the three indices directly.
+- Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
