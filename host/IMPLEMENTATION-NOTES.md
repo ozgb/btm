@@ -301,3 +301,11 @@ Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed
 - 4 fixed (comment): 0xFFFF as sentinel is stated as such; a piece of 65536+ vertices with such a face is undefined by the spec.
 - Local: `tools/madecheck.py` expects a game dir with `lists/`; not re-run (gate is the check). Executable has no INTERP segment.
 - Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
+
+## Session 23 (review of session 22)
+- 1 fixed: every primitive counts one cell against the 2^24 cap (`Model::chain`), so zero-index primitives are bounded too.
+- 2 fixed: no copy of the file; only the bytes the mirror changes are kept (`HashMap` overlay, last writer wins), read through `byte()`.
+- 3 accepted: the session 22 note was inaccurate: a negative `io` wraps to a valid offset on the n >= 3 path, but gives "past the end" on the
+  extra-word path. The spec calls such a face undefined, so no behaviour change.
+- 4 fixed: `face_normal` takes three `next()` calls on the chained iterator (let-else).
+- Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.

@@ -215,21 +215,26 @@ impl Model {
         if m.pieces.iter().all(|p| p.prims.iter().all(|pr| pr.idx.len() >= 3)) {
             return Some(m);
         }
-        // the file as it stands after the mirror: the x and z words of a vertex are negated
-        let mut mir = d.to_vec();
+        // the bytes of the file that the mirror changes: the x and z words of a vertex are negated
+        let mut mir: std::collections::HashMap<usize, u8> = std::collections::HashMap::new();
         for p in &m.pieces {
             for (i, v) in p.verts.iter().enumerate() {
                 let b = p.vo + 12 * i;
-                mir[b..b + 4].copy_from_slice(&v[0].to_le_bytes());
-                mir[b + 8..b + 12].copy_from_slice(&v[2].to_le_bytes());
+                for (k, x) in v[0].to_le_bytes().into_iter().enumerate() {
+                    mir.insert(b + k, x);
+                }
+                for (k, x) in v[2].to_le_bytes().into_iter().enumerate() {
+                    mir.insert(b + 8 + k, x);
+                }
             }
         }
+        let byte = |o: usize| mir.get(&o).copied().or_else(|| d.get(o).copied());
         for p in m.pieces.iter_mut() {
             for pr in p.prims.iter_mut() {
                 for k in pr.idx.len()..3 {
                     // a word past the end of the file (or a negative offset): the face is not defined and is
                     // drawn as (0,1,0); 0xFFFF stands for it (a piece of 65536 or more vertices is undefined too)
-                    let w = pr.io.checked_add(2 * k).and_then(|o| u16at(&mir, o));
+                    let w = pr.io.checked_add(2 * k).and_then(|o| Some(u16::from_le_bytes([byte(o)?, byte(o.checked_add(1)?)?])));
                     pr.ext.push(w.unwrap_or(0xFFFF));
                 }
             }
@@ -268,6 +273,10 @@ impl Model {
             let mut prims = Vec::new();
             for i in 0..np.max(0) as usize {
                 let b = po + 32 * i;
+                self.cells += 1;
+                if self.cells > (1 << 24) {
+                    return None;
+                }
                 let colour = i32at(d, b)?;
                 let n = i32at(d, b + 4)?.max(0) as usize;
                 let io = i32at(d, b + 12)? as usize;

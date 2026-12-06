@@ -353,15 +353,11 @@ fn trunc_i32(v: f64) -> i32 {
 }
 
 fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
-    let mut idx = [0u16; 3];
-    let mut got = 0;
-    for &w in own.iter().chain(ext.iter()).take(3) {
-        idx[got] = w;
-        got += 1;
-    }
-    if got < 3 {
+    let mut it = own.iter().chain(ext.iter()).copied();
+    let (Some(w0), Some(w1), Some(w2)) = (it.next(), it.next(), it.next()) else {
         return [0.0, 1.0, 0.0];
-    }
+    };
+    let idx = [w0, w1, w2];
     let (i0, i1, i2) = (idx[0] as usize, idx[1] as usize, idx[2] as usize);
     if idx[0] == idx[1] || idx[0] == idx[2] || idx[1] == idx[2] || i0 >= p.len() || i1 >= p.len() || i2 >= p.len() {
         return [0.0, 1.0, 0.0];
