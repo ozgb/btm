@@ -205,3 +205,115 @@ the eighth and ninth sessions naming `fill_spans_x`/`xtest` are history; the cur
 
 ### Verdicts (twelfth session)
 1. req1: `raster` equal (14); `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.
+
+## Thirteenth session (spec v168: 30 stored lists, sea level, `r`)
+
+Changes: the sea level is the low byte of header word 9 (byte 36) of the map that the frame's `terrain` item names (0 with no
+`terrain` item); `r` in `draw` makes the structure's shadow picture again from the item; a cargo is built from its own item
+whatever its `cache` (already so); `smlfont` is read like any font; the animated texture clock is the sum of the `steps`
+(already so, `load-camera` included).
+
+Polygon sides: the spec says the left side is the edges from `imin` through decreasing indices *until `imax`* (the first index
+of the greatest `y`). For a convex polygon that is the same as stopping at the first vertex of the walk that has the greatest
+`y`; for a self-intersecting face (a shard seen edge on, rounded to a bow-tie, for example the `Juncam04` shard of
+`view-bars-builds` tick 260 with the points (325,263) (327,264) (321,263) (320,264)) it is not: walking on past a vertex of
+the greatest `y` lets a later, upward edge overwrite the row, and the face then draws pixels. The verdicts showed that the
+game stops: each side now ends at the first vertex of the walk whose `y` is the greatest (`walk_side`, `edge_walk`). The spec
+does not say it (SPEC-QUESTIONS.md).
+
+Test hooks (feature `testhooks` only): `RASTER_TRACE=x,y` prints the items that change a pixel, `RASTER_MARK`/`RASTER_SHARDDBG`
+mark and print the shard faces when files are missing.
+
+### Verdicts (thirteenth session)
+1. req1 (commit before the polygon change): `raster` differs on 2 of 30 (`view-bars-builds` tick 260, `view-los-off-shots`
+   tick 199; the other 28 equal, `view-shadow-again` among them); `raster-made` equal on all 20 vectors (dither-wide,
+   model-archive-order, model-disk-order, model-high-byte-name, model-noz-animated, model-noz-cache, model-noz-cargo,
+   model-noz-cloak, model-noz-lit-rows, model-noz-lit-textured, model-noz-moving, model-noz-structure-h,
+   model-noz-structure-hv, model-noz-structure, model-noz-unit, model-noz-wide, wrap-circle, wrap-line, wrap-polygon-outside,
+   wrap-polygon). Other groups failed (no output), as expected.
+2. req2 (sides stop at the first vertex of the greatest `y`): `raster` equal on all 30; `raster-made` equal on all 20 (same names).
+
+## Fourteenth session (spec: "A side that turns back")
+
+The early stop at the first vertex of the greatest `y` is gone. Each side now walks every edge from `imin` to `imax` (edges with
+`y0 >= y1` give none); each edge's rows, cut to the drawn rows, are numbered in walk order and record `k` goes to the `k`-th drawn
+row; records from `ymax - ymin` up are dropped (`walk_side`, `edge_walk` in the outline, uncut). The rows are cut by the item's
+own area (`fill_spans_x`: rows from the area, columns clamped to the plane), so the numbering does not depend on the plane clamp.
+The question in SPEC-QUESTIONS.md is answered by the spec. Local: all 20 `raster-made` vectors equal; a hand-made polygon whose
+left side turns back runs without trouble (no stored frame distinguishes the rules; the Juncam04 shard case follows the spec text).
+
+### Verdicts (fourteenth session)
+1. req1: `raster` equal on all 30; `raster-made` equal on all 20 vectors; other groups failed (no output), as expected.
+
+## Session 15 (spec: picture-less item, `%23` shard) and review answers
+
+- A `cache` `-` item with neither `s` nor `z` has no picture whatever its `build`: its own visible pieces are drawn live, the following `cargo` items draw nothing (review 10 is answered by the new spec text).
+- A flat shard face is recognised by `#` or `%23`.
+- Review: 1 (trace hook no longer panics), 8 (`Tnt` needs byte 36), 9 (dead row bound removed) fixed. 5 fixed. 2, 3, 4, 6, 7, 11 not changed: no conforming list reaches them; build from `host/` (cargo config there makes it static).
+- Verdicts: made lists 20/20 equal locally; verdicts of the gate below.
+- Gate verdict (req1, this session): `raster` equal (30), `raster-made` equal (20, all vectors); other groups failed (no output), as expected. No spec question.
+
+## Sixteenth session (review of session 15)
+- 1, 3 fixed: `edge_walk` bounds its row buffers (checked subtraction, at most 2^20 rows) and stops walking when they are full; `walk_side` returns when full.
+- 2 not changed: the numbering origin for an area taller than 65536 rows or with a wrapped height is the case the spec marks Unreached; the cap stays as a bound on work.
+- 4 fixed: a map shorter than 37 bytes keeps its header and has sea 0. 5 fixed (dead `sea_level` removed). 6 fixed (uses the target size).
+- Local: 20 of 20 `raster-made` equal; the `raster` fake-content check output is identical to before.
+- Verdict req1: `raster` equal (30), `raster-made` equal (20, every vector); other groups not judged.
+
+## Seventeenth session (review of session 16)
+- 1 fixed: axis-parallel `draw_line` runs are clamped to the plane (no pixel changes); sloped lines unchanged (clipping would move the Bresenham start).
+- 2 not changed: the 2^20 row cap stays a bound on work; above it the spec defines nothing reachable (see session 16, finding 2).
+- 3, 4 fixed: `trace` field dead-code allowed without `testhooks`; `RASTER_PANIC` is read only in a `testhooks` build.
+- 5 not changed: the three sites test the same range for the spec's "Unreached" case; no behaviour at stake.
+- Local: 20 of 20 `raster-made` equal.
+- Verdict req1: `raster` equal (30), `raster-made` equal (20, every vector); other groups failed (no output), not judged.
+
+## Session 18 (kit interfaces-v178 / reference-traces-v90, spec merge)
+
+Merged `spec-host-display-v168` (draw letters `p` and `n`, `#n` target names, pin). Only `p` needed code: an item with `p` (after `r`)
+makes the key's kept picture again from its own pose after its new shadow picture, keeping that shadow (`model_item`). `n` (no shadow)
+and `VISUALRT.GUI#2` style names were already handled by the code (targets are named strings). Local: all 26 `raster-made` lists equal
+(`model-structure-picture-again` differed before the change); the 37 `raster` lists could not be run locally (retail game data absent).
+Verdicts: req1 and req2 both answered only `missing or not a regular file: module.wasm` (see SPEC-QUESTIONS.md); no per-group verdict.
+
+## Session 19
+No source change. Built `core` (static, no dynamic loader) and `module.wasm` (`/work/wind_meteors/build.sh`) and submitted twice.
+Verdicts: req1 and req2 both `refused`: "the sandbox could not start ... boot volume mount 'smolvm1' was not restored at
+'.../Total Annihilation'" (gate infrastructure fault, same core sha256 ca69e398...). No per-group verdict, so nothing to fix; the
+37 `raster` lists still cannot be run locally. No new spec question.
+
+## Session 20
+Reached `equal` on all 26 `raster-made` lists and 36 of 37 `raster` lists; `raster/view-picture-again` differed at pixel (242,32) of ticks 20 and 25.
+An uncommitted `probe` experiment (copying a stored frame into the output) was dropped.
+
+## Session 21 (spec merge: normal of a face with under 3 vertices)
+Merged `spec-host-display-v168`. A lit face with n < 3 now takes its missing indices from the 16-bit words after its own index list in the
+file (after the mirror: vertex x/z words negated), `Prim::ext` in `formats.rs`; `face_normal` uses them (two equal -> (0,1,0); out of range -> (0,1,0));
+the normal counts only toward the face's own vertices. Words past the end of the file (undefined) give (0,1,0).
+Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question; the spec's example
+(a face of 2 vertices, `wake4`/`corsy` `base`) was clear.
+
+## Session 22 (review of session 21)
+- 1 fixed: `io.checked_add(2 * k)`, so a negative/huge offset gives "past the end" (0xFFFF), same as the n >= 3 path.
+- 2 fixed: the mirrored copy of the file is built only when some face has fewer than 3 indices. Overlapping vertex ranges of two pieces
+  remain unspecified (last writer wins); no vector has it.
+- 3 fixed: `face_normal` uses a `[u16; 3]`, no allocation.
+- 4 fixed (comment): 0xFFFF as sentinel is stated as such; a piece of 65536+ vertices with such a face is undefined by the spec.
+- Local: `tools/madecheck.py` expects a game dir with `lists/`; not re-run (gate is the check). Executable has no INTERP segment.
+- Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
+
+## Session 23 (review of session 22)
+- 1 fixed: every primitive counts one cell against the 2^24 cap (`Model::chain`), so zero-index primitives are bounded too.
+- 2 fixed: no copy of the file; only the bytes the mirror changes are kept (`HashMap` overlay, last writer wins), read through `byte()`.
+- 3 accepted: the session 22 note was inaccurate: a negative `io` wraps to a valid offset on the n >= 3 path, but gives "past the end" on the
+  extra-word path. The spec calls such a face undefined, so no behaviour change.
+- 4 fixed: `face_normal` takes three `next()` calls on the chained iterator (let-else).
+- Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
+
+## Session 24 (review of session 23)
+- 1 fixed: `Model::chain` keeps a set of piece offsets; a piece reached twice (sibling/child named by two pieces) refuses the model
+  (the spec lists it among the "not called" cases), so a tiny file cannot multiply primitives.
+- 2 fixed: the HashMap overlay is replaced by one mirrored copy of the file (`Vec<u8>`, slice writes per vertex), built only when
+  a face has under 3 indices; cost is bounded by file size plus the vertex cells.
+- 3 fixed: `face_normal` binds the three indices directly.
+- Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
