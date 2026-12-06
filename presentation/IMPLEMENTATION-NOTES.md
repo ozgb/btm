@@ -820,3 +820,17 @@ Each finding was checked against the kit (`docs/files-gate.md`, `interfaces/view
 
 ### Verdict (twelfth session)
 1. **req1** (`all`, commit a8dee4d): `battle` differs in the same 28 scenarios as the eleventh session's table, with the same frames, ticks and items; `sound` in the same 27 (22 of the table plus the five of I-Q1/I-Q2: `ui-held-timers` 9, `ui-score-panel` 129, `view-speed` 18, `view-steps` 8, `view-steps-pieces` 15), at the same frames, ticks and items. No scenario moved, none is new. `interface`, `frontend`, `display` differ as before (other parts). The review's fixes changed no recorded output.
+
+## Thirteenth session: merge, file move, verdict (housekeeping; the module's source is unchanged)
+
+**Merged heads.** `impl/presentation-battle` (53b7e42) took `spec-presentation-battle` (37f8a05) with `git merge --no-ff` (commit "Update: Merge spec-presentation-battle"). `main` had no commit the branch lacked (the spec branch contains it), so no second merge was made. **No conflict**: the merge went through with the `ort` strategy, so no file needed a settlement (`specs/host-display.md` came in from the spec branch as it is; the other files it brought are `host/` files, not read). The merged diff of `presentation/` is empty. `git merge-base --is-ancestor 53b7e42 impl/presentation-battle` succeeds.
+
+**File move.** The root `SPEC-QUESTIONS.md` (battle view's questions B-Q1.., C-Q.., E-Q9, F-Q1, G-Q1, I-Q1, I-Q2) is appended to `presentation/SPEC-QUESTIONS.md` under the heading `# Questions of the battle view`, after the sound part's text, and the root file is deleted. Because of a slip of mine the deletion and the addition are two consecutive commits ("Docs: Move the battle questions into presentation/", twice: the first deletes the root file, the second adds the text and fixes the paths); no commit was rewritten. Mentions of `/work/SPEC-QUESTIONS.md` in `IMPLEMENTATION-NOTES.md` and `DESIGN.md` now name `/work/presentation/SPEC-QUESTIONS.md`; the module's tools had none, `src/a_msg.rs` names only a question (B-Q1) in a comment, which is unchanged. Mentions of the bare name in the older sessions' text mean the sound part's questions or are historic. New questions go to `/work/presentation/SPEC-QUESTIONS.md`.
+
+**Build.** `sh build.sh`, `wasm-tools validate` and `wasm_fuel.py --check` all pass (module 155020 bytes, `__stack_pointer` 705120, worst stack depth 2608). Submitted as req1 with `all`.
+
+**Verdict (req1).** `battle` differs in 28 scenarios and `sound` in 26; `interface`, `frontend` and `display` differ in 134 each (other parts). Compared by a script with the eleventh session's tables (frame, tick, item): `battle` is the same 28 scenarios at the same first frames, ticks and items, all on the left-out list. `sound` is the baseline's 27 minus `view-steps`: the 21 left-out ones plus `ui-held-timers` 9, `ui-score-panel` 129, `view-speed` 18 (I-Q1) and `view-steps-pieces` 15 (tick 36, `line 3`, I-Q2), all unchanged. No scenario moved and none is new. The seven scenarios named in the task are `equal` on both scopes.
+
+**`view-steps` and `view-steps-pieces`.** `view-steps` is now `equal` on `sound` (the corrected stamp rule). `view-steps-pieces` still differs at frame 15, tick 36, `line 3`, as before; so I-Q2 stays open for it only (the stamp of a request in a frame of several steps still differs there). Noted as open question; no module change was made.
+
+**Unclear this session:** nothing new. Newer kit re-recordings that differ for a reason the sound spec does not cover: none beyond I-Q1 and I-Q2.
