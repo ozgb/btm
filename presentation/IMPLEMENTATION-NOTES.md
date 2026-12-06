@@ -803,3 +803,20 @@ difference of a left-out scenario (the verdict judges one difference per scenari
 ### Unclear in the spec or the kit (this session)
 I-Q1 (which part gives the score panel's slide and its sounds), I-Q2 (the stamp of a request in a frame of several steps), I-Q3 (fixed); the question whether the tab menu's and the share dialog's surfaces are a "control's rectangle" in the sense of
 the task (the two `battle` rows above).
+
+## Twelfth session: code review round 3 (`/srv/inbox/review.md`)
+
+Each finding was checked against the kit (`docs/files-gate.md`, `interfaces/view.h`) before the change. Commit "Fix: Apply the round 3 review findings".
+
+1. **bug, fixed** (`rast.rs`, `texture()`): the GAF frame record has `compressed` at offset 9 and the subframe count at 10 (`files-gate.md`: width, height, x, y, then transparent, `compressed`, subframes, `blend`); the code read 13 and 14. Now 9 and 10.
+2. **bug, fixed** (`b.rs`, `SIGHT_MAX`): the sight array is `VIEW_MAX_GRID_CELLS` = 1,048,576 bytes (a larger grid is `VIEW_TRUNCATED_SIGHT`); the bound was 4,194,304. Now 1,048,576 (also bounds the `prev_grid` allocation).
+3. **risk, fixed** (`pic.rs`, `shadow_len`): the copy width is `min(wk - sc, ws - dc)`, so a left shift of the destination cannot wrap into the next row.
+4. **risk, fixed** (`a.rs`, `chat_send`): reads `latest_view()` (the view of the latest frame that had one, 4.D.1's rule for what a view-less frame reads) and does nothing when there has been none.
+5. **risk, answered**: the piece-name slot is the 32 bytes of the interface's piece record (`Model`/`Cargo`, 60-byte piece), the name being NUL-terminated within it; the spelled name cannot be stored beyond 31 bytes in that record, and cutting it is the only way to stay in the record. The files service names are bounded by that same 32-byte field, so a name that needs more than 31 bytes after `%XX` spelling cannot be named in the interface; no recording reaches it. Left as is.
+6. **risk, fixed** (`a.rs`, `match_start`): `s.metal` and `s.anch` are zeroed with the other per-match fields.
+7. **nit, fixed** (`tools/stack_depth.py`): a result computed while a cycle was cut is no longer cached; the unused `ind` bookkeeping stays as the record of indirect calls (their targets are not resolvable from the text). Figure after the fix: 2608 bytes (limit checked 3584).
+8. **nit, answered**: `cargo_chain` is O(V·N) per frame; the recorded unit lists (tens of units) are far below the fuel limits, and a per-frame index would be a new structure with no rule of the spec behind it. Not changed, to keep the verified drawing order untouched.
+9. **nit, answered**: the double `fill_piece` loop of `r_item` and the repeated `sound.tdf` parses are redundant work only, with the same output; left to avoid a change of behaviour with no recording to check it.
+
+### Verdict (twelfth session)
+1. **req1** (`all`, commit a8dee4d): `battle` differs in the same 28 scenarios as the eleventh session's table, with the same frames, ticks and items; `sound` in the same 27 (22 of the table plus the five of I-Q1/I-Q2: `ui-held-timers` 9, `ui-score-panel` 129, `view-speed` 18, `view-steps` 8, `view-steps-pieces` 15), at the same frames, ticks and items. No scenario moved, none is new. `interface`, `frontend`, `display` differ as before (other parts). The review's fixes changed no recorded output.
