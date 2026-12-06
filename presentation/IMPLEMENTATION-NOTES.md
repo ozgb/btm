@@ -433,3 +433,17 @@ them with a change).
 ## Unclear
 
 D-Q1 (who asks for the options menu's sounds), D-Q2 (`skirmish4-long`).
+
+## Sixth battle session (spec pinned to v178)
+
+Merged `spec-presentation-battle` (adf11db) with a merge commit. Its whole diff against the revision the branch held (d6989a5):
+the nano beam's `len` takes the components rounded to single precision and then squares, sum and root in double precision (4.D.4.5,
+**[V]** `skirmish4-long` frame 22212, particle 3: `len` 10485759, not 10485760); the teleport's sparks the same **[S]**; wake and
+lightning lengths are straight double precision (the code already did that); the kit is `interfaces-v178`/`reference-traces-v90`,
+which changes no recording. This is the rule C-Q1 asked about. Change: `len_single` in `src/d.rs` now squares in double precision
+(commit "Fix: Double-precision squares for the nano length").
+
+Verdicts: req1 (`all`, module of that commit, `wasm-tools validate` and `wasm_fuel.py` pass) was submitted at 08:42 UTC; no verdict
+had appeared in /srv/inbox after more than 50 minutes. Nothing is handed over, because the module to hand over must be the one a
+verdict was read for. The left-out list is unchanged (`ui-build-place` 35, `ui-view-place` 44, `view-overlays` 66, item `count`,
+the placement box); `skirmish4-long` 22212 `ordered` is expected to be fixed by this change and is unconfirmed.
