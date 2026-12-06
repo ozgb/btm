@@ -346,7 +346,10 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
 4. req4 (page keys and arrows, placement release, kept masks): `ui-score-panel` `equal`; sound of `ui-build-place` now first differs at
    tick 81 (`NOTOKTOBUILD`).
 5. req5 (the visuals page): `view-shadow-again` `equal` in `battle`, frame 42 included.
-6. req6: see the end of this section.
+6. req6 (the slider's right end; the final module): battle **5 differences**: `long-great-divide-2p` 48007 and `skirmish4-long` 22212
+   (`ordered`, the picture memory) and the three placement-box scenarios of the left-out list below; `ui-message-keys` is `equal`. Sound 13: the
+   seven named scenarios `equal`, the eight that `main` had different are the same, and `ui-build-place` (tick 81), `ui-held-timers`,
+   `ui-message-keys`, `ui-score-panel` and `ui-view-place` (new or re-recorded: C-Q3, C-Q4 of `/work/SPEC-QUESTIONS.md`) differ.
 
 ## What is left
 
@@ -357,7 +360,6 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
 | `ui-build-place` | 35 | `count` | left out: the placement box (the definition being placed, the build menu's) |
 | `ui-view-place` | 44 | `count` | left out: the placement box |
 | `view-overlays` | 66 | `count` | left out: the placement box |
-| `ui-message-keys` | see the verdicts | | the slider's other requests |
 
 The frames after the first difference of the left-out scenarios are not judged by the verdict (one difference for each scenario): in
 my local replay they differ only by the box, and, after the box's frames, by what the order mode ends: my approximation ends the
@@ -367,3 +369,10 @@ placing mode at any click at a site, where the game keeps it while the site is r
 Gaps the spec records that keep a frame from being equal: A-U13 (the options menu's restores in watch mode, the panel after a
 request in a frame of 0 steps), A-U19 (watch mode), A-U22, A-U23, A-U24 (a valid box under a controller that is not the viewer),
 the `[S]` rules (no recording tests them).
+
+## Where the spec or the kit was unclear (this session)
+
+All in `/work/SPEC-QUESTIONS.md`, C-Q1 to C-Q5: the two scenarios of the picture memory (no evidence in the kit but `view-fleet`'s for
+the sizes); the unit panel's pages and their `blit` items; the build placement's validity and the order mode it keeps; the speed
+slider's geometry and the `PANEL`/`OPTIONS` sounds; the re-recorded `ui-build-place`'s sound. The earlier questions B-Q1 to B-Q6 are
+answered by the spec as it stands. The kit's `tools/presentationrec.py` has no `read_recording`; `load` and `frames` are the readers.
