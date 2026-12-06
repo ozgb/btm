@@ -55,3 +55,56 @@ The 13 game type 1 scenarios differed at frame 4. The cause was the file `camps/
 `UseOnlyUnits` value carries a directory and an extension in some missions (and 4.B.2 does not say how the name is turned into a
 file). The module now takes the base name (strips directory and `.tdf`) and tries `trim(name)` and `name + ".tdf"` as fallbacks;
 all 13 are `equal` in `battle` and the four `sound` scenarios of the missions are `equal` since. Suggest that 4.B.2 says so.
+
+
+# Spec questions of the battle view (fourth battle session, spec 1.10 / kit interfaces-v174, reference-traces-v88)
+
+B-Q1, B-Q2, B-Q5 and B-Q6 above are answered by this spec (line 43 has no period and a line is not cut; the build trail takes the view's `y`;
+the `Text` items count in `battle` on this kit's host; the use-only file's name) and are closed. B-Q3 is answered by the five-item list of 4.A.2.
+
+## C-Q1. The picture memory still differs in `long-great-divide-2p` (frame 48007) and `skirmish4-long` (frame 22212)
+
+Both differ in the `ordered` digest of `battle` at the frame where the game's memory wraps for the first time (the `armmex`'s `model`
+item reads `n` in the stored list of the spec's 4.C.6a, "The two letters are judged"); my module has the item's letter as `k`, so its memory
+has not wrapped there. Everything before those frames is `equal`, so the camera, the visible lists and the letters are right; what is
+left is the sum of the sizes (kept pictures and shadow pictures) before the wrap: the module's is smaller than the game's by some bytes.
+`view-fleet` (four wraps, 16,149 kept pictures, 8 shadow pictures) is `equal`. The spec's rules are implemented as written (4.C.6a, and the
+host spec's "The picture of a model" and "Drawing a `model` item"; the shadow picture is cut by the stored kept picture since the fourth
+session), and a variant that fills the faces of every kind flat in the shadow measure changed no verdict. Cannot the kit say more of 3.1c's
+own log for these two runs, for instance the first 30 sizes it logs for kept pictures and shadow pictures, with the frame and the unit (the
+stored values of 4.C.6a, "Evidence", are `view-fleet`'s alone)? Or is there a rule of the sizes that no stored list reaches: a model whose
+extent depends on a piece the item does not list, `Turn2` of a piece with a large angle in extended precision, a face with more than four
+vertices in the kept picture, a texture whose key texel decides a pixel (the cut keeps the pixel of the key index when the texel is the key)?
+
+## C-Q2. The unit panel's pages and the build menu (4.A.2, "an input event of #1288")
+
+`ui-score-panel` frames 204, 214, 224, 236, 246, 254 and 264 hold the four `blit` items of a page change before the `terrain` item (the
+panel read from `screen` into `ARMCOM2.GUI`, ..., and copied into `SAVE UNDER`), and their `battle` `set` digest needs them. The spec
+lists the five items of the options menu's first page click but none of the unit panel's: which keys and controls change the page
+(`.`, `,` and a release on the arrows at y 345 to 380 are what the recording shows), what the pages are (`ARMGEN`, `ARMCOM1` to `ARMCOM3`;
+a ring is my guess from `ARMCOM1` to `ARMGEN` on the `,` of frame 263), and what the first page of other builders is. The module has
+the commander's four pages only.
+
+## C-Q3. The build placement (4.A.5): its validity and the order mode
+
+`ui-build-place`, `ui-view-place` and `view-overlays` are left out from the frame of their first placement box (the definition being placed is
+#1288's). The module also ends the placing mode at any click at a site, where the game keeps it while the site is refused:
+`ui-view-place` has `NOTOKTOBUILD` at ticks 71, 81 and 110 and `OKTOBUILD` at 130, and in frames 86 to 98 the camera must not follow the
+minimap drag of ticks 81 to 85. The build test of `specs/map.md` needs the definition's yard map and limits, which the build menu's files hold
+and no document describes. Is the build test meant to be in the interface's part? The `sound` of `ui-build-place` (tick 81,
+`NOTOKTOBUILD`) and of `ui-view-place` (ticks 71, 81, 110) differ for the same reason (`presentation-sound.md` has "a build site is
+refused" with no scenario).
+
+## C-Q4. The game speed slider's other requests, the score panel's and the options menu's sounds
+
+The module makes the slider's right end (`ui-message-keys` tick 121: `Speed` 20 and the line) from one recorded drag to x 300 and calls
+every drag to x 290 or more the right end; no recording gives the slider's geometry. The slider's other requests (`ui-score-panel` ticks 271)
+make no `Speed` call in the module. The sounds `PANEL` and `OPTIONS` of the score panel's and the status panel's slide and of the options
+menu (`ui-held-timers` 6 and 23, `ui-message-keys` 121, `ui-score-panel` 126, `view-speed` 15) are in none of the module's parts: the
+sound spec has them for `ui-dialogs` alone, and its table does not say when the menu itself asks for `OPTIONS`/`PANEL`.
+
+## C-Q5. The `sound` scope of the re-recorded `ui-build-place`
+
+`reference-traces-v86` re-records `ui-build-place` with `ADDBUILD` at tick 72 (the commander's menu again after a placement; the release of
+the placing click must not clear the selection, fixed) and `NOTOKTOBUILD` at tick 81 (C-Q3). The second is the only `sound` difference of the
+scenario left.
