@@ -38,6 +38,9 @@ struct B {
     /// The ends (ticks) of the live death's watching points, at most 20.
     watch: [i32; 20],
     watch_n: u32,
+    /// The viewer each watching point was made for, and the viewer of the last frame that drew the fog.
+    watch_for: [u8; 20],
+    prev_viewer: u32,
 }
 
 #[inline(always)]
@@ -686,9 +689,11 @@ const SIGHT_MAX: usize = 4_194_304;
 
 unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> bool {
     let s = st();
-    let mut anew = s.have_prev == 0 || s.fog_dirty != 0 || s.prev_len as usize != n || s.prev_opts != opts;
-    // the viewer's unit numbers now, against those of the last frame that drew the fog
     let viewer = r8(v + V_VIEWER);
+    // a change of the viewer takes nothing by rules 2, 5 or 6 (4.B.6): the masks kept are drawn, and this frame becomes the baseline
+    let switched = s.have_prev != 0 && s.prev_viewer != viewer as u32;
+    let mut anew = s.have_prev == 0 || s.fog_dirty != 0 || (!switched && (s.prev_len as usize != n || s.prev_opts != opts));
+    // the viewer's unit numbers now, against those of the last frame that drew the fog
     let nu = r32(v + V_UNIT_COUNT) as usize;
     let mut now = [0u8; 640];
     let mut fresh = false;
@@ -704,11 +709,11 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
             }
         }
     }
-    if los && fresh {
+    if los && fresh && !switched {
         anew = true;
     }
     s.ids = now;
-    if !anew && n > 0 && s.prev_grid != 0 {
+    if !anew && !switched && n > 0 && s.prev_grid != 0 {
         // the sight grid itself
         let (a, b) = (src, s.prev_grid as usize);
         let words = n / 4;
@@ -731,7 +736,8 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
             }
         }
     }
-    if anew {
+    s.prev_viewer = viewer as u32;
+    if anew || switched {
         if n > 0 && s.prev_grid != 0 {
             copy(s.prev_grid as usize, src, n);
         }
@@ -884,9 +890,13 @@ pub unsafe fn fog_tick(t: i32) {
     let mut i = 0;
     while i < s.watch_n as usize {
         if s.watch[i] == t {
-            s.fog_dirty = 1;
+            let v = g().view;
+            if v != 0 && r8(v + V_VIEWER) == s.watch_for[i] as u32 {
+                s.fog_dirty = 1;
+            }
             s.watch_n -= 1;
             s.watch[i] = s.watch[s.watch_n as usize];
+            s.watch_for[i] = s.watch_for[s.watch_n as usize];
         } else {
             i += 1;
         }
@@ -913,6 +923,7 @@ pub unsafe fn event(ev: usize, t: i32) {
         s.fog_dirty = 1;
         if (s.watch_n as usize) < 20 {
             s.watch[s.watch_n as usize] = t + 61;
+            s.watch_for[s.watch_n as usize] = viewer as u8;
             s.watch_n += 1;
         }
     }
