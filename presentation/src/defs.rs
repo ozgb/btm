@@ -74,8 +74,6 @@ pub struct Defs {
     pub tnt_names: u32,
     pub tnt_name_count: u32,
     pub map_ok: u32,
-    /// control-flow marks of the game type 1 table (a probe reads them): 1 ota, 2 header, 4 key, 8 file, 16 sections, 32 restricted, 64 a record matched no definition
-    pub uo_bits: u32,
     pub uo_total: u32,
 }
 
@@ -684,15 +682,11 @@ pub unsafe fn build_all() {
     let game_type = r8(view + crate::view::V_GAME_TYPE);
     g().game_type = game_type as i32;
     let mut use_only = None;
-    d().uo_bits = 0;
     if game_type == 1 {
         if let Some(t) = ota() {
-            d().uo_bits |= 1;
             let gh = t.sec(0, b"globalheader");
             if gh != 0 {
-                d().uo_bits |= 2;
                 if let Some(name) = t.get(gh, b"useonlyunits") {
-                    d().uo_bits |= 4;
                     // the file is `camps/useonly/<name>.tdf`; a value that already names a directory or the extension is cut to its base name
                     let mut base = trim(name);
                     while let Some(i) = base.iter().position(|&c| c == b'\\' || c == b'/') {
@@ -713,35 +707,11 @@ pub unsafe fn build_all() {
                         b2.s(trim(name)).s(b".tdf");
                         use_only = load_perm(b2.bytes());
                     }
-                    if use_only.is_some() {
-                        d().uo_bits |= 8;
-                    }
                 }
             }
         }
     }
-    if let Some(u) = use_only {
-        if u.first(0) != 0 {
-            d().uo_bits |= 16;
-        }
-    }
     build_units(use_only);
-    if d().n < d().uo_total {
-        d().uo_bits |= 32;
-    }
-    if let Some(u) = use_only {
-        let mut secs = 0u32;
-        let mut c = u.first(0);
-        while c != 0 {
-            if u.is_sec(c) {
-                secs += 1;
-            }
-            c = u.next(c);
-        }
-        if secs > d().n {
-            d().uo_bits |= 64;
-        }
-    }
     load_map(r32(view + crate::view::V_MAP_WIDTH) as usize, r32(view + crate::view::V_MAP_HEIGHT) as usize);
     let mut players = 0usize;
     for i in 0..10usize {

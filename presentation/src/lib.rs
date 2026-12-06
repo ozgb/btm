@@ -23,18 +23,6 @@ mod fs;
 mod math;
 mod pic;
 mod rast;
-#[cfg(feature = "probe")]
-mod probe;
-#[cfg(feature = "probe4")]
-mod probe4;
-#[cfg(feature = "probe6")]
-mod probe6;
-#[cfg(feature = "probe8")]
-mod probe8;
-#[cfg(feature = "probe9")]
-mod probe9;
-#[cfg(feature = "probe4")]
-mod probe4_data;
 mod mem;
 mod radar;
 mod tdf;
@@ -174,29 +162,6 @@ pub mod display {
     pub unsafe fn Blit(a: i32, b: i32, c: i32) { r::Blit(sp(a), b, c) }
     pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Copy(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Text(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) {
-        #[cfg(feature = "probe2")]
-        {
-            if matches!(crate::mem::g().view_seed, 3054 | 2319) {
-                return r::Text(sp(a), b, c, d, e, f, g);
-            }
-        }
-        #[cfg(feature = "probe7")]
-        {
-            match crate::mem::g().view_seed {
-                // the text lower in the view
-                3054 => {
-                    return r::Text(sp(a), b, c, d, e, f + 40, sp(g));
-                }
-                // the other font
-                2319 => {
-                    return r::Text(sp(crate::mem::cs(b"console")), b, c, d, e, f, sp(g));
-                }
-                7005 => {
-                    return r::Text(sp(crate::mem::cs(b"comix")), b, c, d, e, f, sp(g));
-                }
-                _ => {}
-            }
-        }
         r::Text(sp(a), b, c, d, e, f, sp(g))
     }
     pub unsafe fn Pixels(a: i32, b: i32, c: i32) { r::Pixels(a, b, sp(c)) }
@@ -1527,7 +1492,7 @@ pub(crate) unsafe fn shift_held() -> bool {
 
 /// True while the left button is held after a press in the battle view that starts a selection box.
 pub(crate) unsafe fn drag_active() -> bool {
-    L_DOWN && in_battle_view(L_X, L_Y) && !PLACING && !CMD_MODE && !TAB_OPEN && !CHAT_OPEN && !SHARE_OPEN
+    L_DOWN && in_battle_view(L_X, L_Y) && !PLACING && !PLACE_DOWN && !CMD_MODE && !TAB_OPEN && !CHAT_OPEN && !SHARE_OPEN
 }
 
 /// The corners of the selection box being dragged: the press and the pointer (inside the view).
@@ -2096,10 +2061,6 @@ pub(crate) unsafe fn battle_first_view() {
     b::match_start();
     e::first_view();
     a::first_view();
-    #[cfg(feature = "probe")]
-    probe::checks();
-    #[cfg(feature = "probe6")]
-    probe6::checks();
 }
 
 /// The speech step and the frame's input events (the sound part's order, after the events from before the ticks).
@@ -2258,16 +2219,6 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         match_load();
     }
     frame::run();
-    #[cfg(feature = "probe")]
-    probe::emit(frame as i32);
-    #[cfg(feature = "probe4")]
-    probe4::emit(frame as i32);
-    #[cfg(feature = "probe6")]
-    probe6::emit(frame as i32);
-    #[cfg(feature = "probe8")]
-    probe8::emit(frame as i32);
-    #[cfg(feature = "probe9")]
-    probe9::emit(frame as i32);
     if view != 0 {
         new_build_orders(view, tick);
         save_prev_units(view);

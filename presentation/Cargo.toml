@@ -18,11 +18,3 @@ panic = "abort"
 
 [features]
 dbg = []
-probe = []
-probe2 = []
-probe4 = []
-probe5 = []
-probe6 = []
-probe7 = []
-probe8 = []
-probe9 = []
