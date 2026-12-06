@@ -565,6 +565,69 @@ try {
   if (r !== 0) fail('Load returned ' + r);
 } catch (e) { fail('Load trapped: ' + e.message, e); }
 if (O.display) put(O.display, 'bt-display 1.2');
+if (opt('--rc')) { // temporary: the kept and shadow pictures of a made list against its stored frame (rastcheck build)
+  const [listPath, framePath] = opt('--rc').split(',');
+  const fr = fs.readFileSync(framePath);
+  const FW = fr.readUInt16LE(6), FH = fr.readUInt16LE(8), PX = fr.subarray(1040);
+  const blendF = fs.readFileSync(path.join(gameDir, 'palettes', fs.readdirSync(path.join(gameDir, 'palettes')).find((n) => /\.alp$/i.test(n))));
+  const items = fs.readFileSync(listPath, 'latin1').split('\n').filter((l) => l.startsWith('model '));
+  for (const line of items) {
+    const f = line.split(' ');
+    const [type, model] = [f[6], f[7]];
+    const ox = +f[8], oy = +f[9], wx = +f[10], wy = +f[11], wz = +f[12], ax = +f[13], ay = +f[14], az = +f[15], colour = +f[16], build = f[17], cloak = +f[18];
+    const light = f[19].split(',').map((h) => parseInt(h, 16));
+    const key = f[20], cache = f[21], draw = f[22];
+    const pieces = f.slice(23).map((p) => p.split(','));
+    const IT = SCR + 0x20000, STR = SCR + 0x30000;
+    let sp = STR;
+    const putS = (str) => { const a = sp; for (let i = 0; i < str.length; i++) M8[sp++] = str.charCodeAt(i); M8[sp++] = 0; return a; };
+    M8.fill(0, IT, IT + 88 + 60 * pieces.length);
+    DV.setUint32(IT, putS(type), true); DV.setUint32(IT + 4, putS(model), true);
+    [ox, oy, wx, wy, wz, ax, ay, az, colour].forEach((v, i) => DV.setInt32(IT + 8 + 4 * i, v, true));
+    DV.setUint32(IT + 44, parseInt(build, 16), true); DV.setInt32(IT + 48, cloak, true);
+    light.forEach((v, i) => DV.setUint32(IT + 52 + 4 * i, v, true));
+    DV.setUint32(IT + 80, pieces.length, true); DV.setUint32(IT + 84, IT + 88, true);
+    pieces.forEach((p, i) => {
+      const b = IT + 88 + 60 * i;
+      for (let k = 0; k < p[0].length; k++) M8[b + k] = p[0].charCodeAt(k);
+      for (let k = 1; k <= 7; k++) DV.setInt32(b + 32 + 4 * (k - 1), +p[k], true);
+    });
+    const OUT = SCR + 0x10000;
+    const rr = ex.rc_run(IT, OUT);
+    if (rr) { console.log(`${key}: rc_run ${rr}`); continue; }
+    const [w, h, L] = [i32(OUT), i32(OUT + 4), i32(OUT + 8)];
+    const col = Array.from({ length: 5 }, (_, k) => i32(OUT + 12 + 4 * k)), sh = Array.from({ length: 5 }, (_, k) => i32(OUT + 32 + 4 * k));
+    const [wk, hk, xok, yok, cp] = col, [ws, hs, xos, yos, sp2] = sh;
+    const bg = 3, shb = blendF[(0 << 8) + bg];
+    { const hist = {}; for (let q = 0; q < wk * hk; q++) { const v = M8[cp + q]; hist[v] = (hist[v] || 0) + 1; } console.log('  col hist', JSON.stringify(hist).slice(0, 200), 'shadow nonzero', (() => { let c = 0; for (let q = 0; q < ws * hs; q++) if (M8[sp2 + q]) c++; return c; })()); }
+    let bad = 0, okc = 0, badk = 0, oks = 0, bads = 0, tot = 0;
+    const Wy = (wy >> 16) << 16 >> 16;
+    for (let j = 0; j < hk; j++) for (let i = 0; i < wk; i++) {
+      const x = ox - xok + i, y = oy - yok + j;
+      if (x < 128 || x >= 640 || y < 32 || y >= 448) continue;
+      const c = M8[cp + j * wk + i], fp = PX[y * FW + x];
+      if (c !== 1) { if (fp === c) okc++; else bad++; }
+    }
+    // the shadow: where the picture has no pixel
+    const X = ox + 5, Y = oy + (Wy >> 1) - (-0 >> 1);
+    const shadowAt = new Map();
+    for (let j = 0; j < hs; j++) for (let i = 0; i < ws; i++) if (M8[sp2 + j * ws + i] !== 1 && M8[sp2 + j * ws + i] !== 0 ? false : true) {}
+    let shpix = 0;
+    for (let j = 0; j < hs; j++) for (let i = 0; i < ws; i++) {
+      const x = X - xos + i, y = Y - yos + j;
+      if (x < 128 || x >= 640 || y < 32 || y >= 448) continue;
+      const kx = x - (ox - xok), ky = y - (oy - yok);
+      let covered = kx >= 0 && ky >= 0 && kx < wk && ky < hk && M8[cp + ky * wk + kx] !== 1;
+      if (covered) continue;
+      const sv = M8[sp2 + j * ws + i]; // nonzero: the shadow pixel is not the key (the mask holds 1 there)
+      const fp = PX[y * FW + x];
+      if (sv !== 0) { shpix++; if (fp === shb) oks++; else bads++; } else { if (fp === bg) oks++; else bads++; }
+    }
+    console.log(`${key} ${model} ${draw}: kept ${wk}x${hk} (${okc} ok ${bad} bad), shadow ${ws}x${hs} L ${L} (${oks} ok ${bads} bad, ${shpix} shadow pixels)`);
+  }
+  process.exit(0);
+}
+
 
 const dumpView = opt('--dump-view') ? [+opt('--dump-view').split(':')[0], opt('--dump-view').split(':').slice(1).join(':')] : null;
 const t0 = Date.now();

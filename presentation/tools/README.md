@@ -233,3 +233,12 @@ test build: a copy of the crate whose `e.rs` shakes, adds the speech draw at `0x
 - `fake/weapons.py` has the shots of `view-bars-builds` and `view-los-off-shots` (guessed from their items), `fake/base.py` the footprint of
   `armsolar` (5 by 5), the builders `armck` and `armca` and the `MaxDamage` of the units of `view-bars-builds`; `lists.py` names the six
   new lists on The Pass.
+
+
+## rastcheck (kept and shadow pictures against the `raster-made` frames)
+
+`rastcheck.patch` adds a temporary `rastcheck` feature (not in the delivered module): `rc_run` runs the module's kept picture
+(`pic::kept_mask`) and shadow picture (`pic::shadow_len`) on a made `model` item. Apply it with `git apply tools/rastcheck.patch`, build with
+`CARGO_FLAGS="--features rastcheck" sh build.sh`, make the game directory with `python3 -I /data/tools/rastermade.py build DIR`, decompress
+`reference/rastermade/frames/<case>/20.bin.xz` and run `node harness2.js module.wasm ANY.bin DIR --rc DIR/lists/<case>.txt,FRAME.bin`: each
+`model` item with `s` in its `draw` prints how many pixels of the picture and of the shadow equal the frame's.

@@ -293,7 +293,7 @@ Battle differences of the final build, by their first difference:
 | `display-debug-overlay` | 14 | `count` | Text items dropped by the gate's host: not understood (B-Q5) |
 | `ui-debug-keys` | 44 | `count` | the same |
 | `long-great-divide-2p` | 48007 | `ordered` | the picture memory's letters: the exact rasteriser did not fix it (open) |
-| `skirmish4-long` | 22212 | `ordered` | the same |
+| `skirmish4-long` | 22212 | `ordered` | work not finished, a spec question (C-Q1): the first differing item is not known; the frame did not move when the shadow pictures were fixed, so it is not the picture memory's sizes |
 
 The last three rows are not left-out items (the first difference is not drawn from another part's state): they are work that I could
 not finish and the Text drop is a spec question (B-Q5). Gaps the spec records: A-U25 (build trail ground height; my deviation, B-Q2),
@@ -334,6 +334,14 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
 - **The picture memory** (4.C.6a): a structure's or feature's kept picture keeps the bits of its non-key pixels (`pic::kept_mask`), and a
   shadow picture made later at a `k` item is cut by that stored picture, not by one made from the later pose.
 - The probe features and modules (`probe` to `probe9`) and the control-flow marks of the game type 1 table are gone.
+- **A fault of the earlier sessions found and fixed: the faces of a model.** `formats::Piece::prim` handed the offset of a face's
+  vertex indices to the callers as an address (they add nothing), so every face read its indices from low memory, got vertex 0 for each
+  corner and drew nothing: the kept pictures of structures were all key and every shadow picture was a picture of all-key rows
+  (`32 + 2 * h_s` bytes, not `32 + L`). `view-fleet` is blind to it (the spec's U17 says it keeps every letter with no shadow pictures at all),
+  and so is every other list; the two long runs were not (their memory wraps with the shadow pictures' real lengths). It is found with the
+  `raster-made` frames of the kit (`tools/rastcheck.patch`, a build with a temporary `rastcheck` feature that runs the module's kept picture
+  and shadow picture on a made item, and `harness2.js --rc LIST,FRAME`): after the fix the kept pictures of the twelve structures of
+  `model-noz-lit-rows` and of the textured `model-noz-lit-textured` equal the stored frame pixel for pixel (0 bad), and so do their shadows.
 
 ## Verdicts, in order (fourth battle session; `all` requests)
 
@@ -350,6 +358,9 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
    (`ordered`, the picture memory) and the three placement-box scenarios of the left-out list below; `ui-message-keys` is `equal`. Sound 13: the
    seven named scenarios `equal`, the eight that `main` had different are the same, and `ui-build-place` (tick 81), `ui-held-timers`,
    `ui-message-keys`, `ui-score-panel` and `ui-view-place` (new or re-recorded: C-Q3, C-Q4 of `/work/SPEC-QUESTIONS.md`) differ.
+7. req7 (the faces fix): battle **4 differences**: `long-great-divide-2p` is `equal`; `skirmish4-long` 22212 `ordered` stays, and the three
+   placement-box scenarios. Sound as in req6.
+8. req8 (req7 with the shadow drawing every face flat, textured non-quads included): the same verdict; not kept (the delivered module is req7's).
 
 ## What is left
 
@@ -357,6 +368,7 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
 |---|---|---|---|
 | `long-great-divide-2p` | 48007 | `ordered` | work not finished: the picture memory (4.C.6a); the `armmex` reads `k` where the game's reads `n` |
 | `skirmish4-long` | 22212 | `ordered` | the same |
+| `skirmish4-long` | 22212 | `ordered` | work not finished, a spec question (C-Q1): the first differing item is not known; the frame did not move when the shadow pictures were fixed, so it is not the picture memory's sizes |
 | `ui-build-place` | 35 | `count` | left out: the placement box (the definition being placed, the build menu's) |
 | `ui-view-place` | 44 | `count` | left out: the placement box |
 | `view-overlays` | 66 | `count` | left out: the placement box |

@@ -163,7 +163,8 @@ impl Piece {
             return (0, 0, 0);
         }
         let a = self.tdo.buf + base;
-        (ri32(a + 4), r32(a + 12) as usize, r32(a + 16) as usize)
+        let idx = r32(a + 12) as usize;
+        (ri32(a + 4), if idx == 0 || idx >= self.tdo.len { 0 } else { self.tdo.buf + idx }, r32(a + 16) as usize)
     }
     /// The colour word of primitive `i` as the file holds it.
     pub unsafe fn prim_colour(&self, i: usize) -> i32 {

@@ -75,6 +75,17 @@ own log for these two runs, for instance the first 30 sizes it logs for kept pic
 stored values of 4.C.6a, "Evidence", are `view-fleet`'s alone)? Or is there a rule of the sizes that no stored list reaches: a model whose
 extent depends on a piece the item does not list, `Turn2` of a piece with a large angle in extended precision, a face with more than four
 vertices in the kept picture, a texture whose key texel decides a pixel (the cut keeps the pixel of the key index when the texel is the key)?
+## C-Q1. `skirmish4-long` differs in the `ordered` digest of `battle` at frame 22212 (tick 22209)
+
+`long-great-divide-2p` is `equal` since the fault of the module that drew no face (`formats::Piece::prim`, see the notes) was found with the
+`raster-made` frames; `skirmish4-long` stays at the same frame it differed at before that fix, with an equal count of items: some item has other
+content (a letter, a position or a frame number), or the order of two items. Everything before the frame is `equal`. What I checked: the frame has no
+new unit or feature type; its events are of kinds the run holds hundreds of times (3, 11, 12, 27, 30, 34); the module's replay of the recording (made-up
+files) never reaches the 1000 systems nor the 401 of a list at that frame (list 6 holds 400 from frame 17927 on, equal until 22212); its camera and visible
+lists are right up to the frame; and the picture memory is not the cause I can name, because the frame did not move when the shadow pictures went from
+all-key rows to the real ones (a change of 1 % or more of the memory's use). The spec does not mention this recording. Which item differs? The verdict
+gives the digest only; the spec's evidence for rules that no list tests is `view-fleet`'s and the two letters of `long-great-divide-2p`. Can the kit
+give a display list (or the first differing item) for this recording, or say which of the spec's rules marked **[S]** this run reaches?
 
 ## C-Q2. The unit panel's pages and the build menu (4.A.2, "an input event of #1288")
 
