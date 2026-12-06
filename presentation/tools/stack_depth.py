@@ -26,14 +26,21 @@ for i,line in enumerate(lines):
                 if mm and 'i32.sub' in lines[j+2]: funcs[cur]['fr']=int(mm.group(1))
                 break
 memo={}
+cut=[False]
 def depth(f,path=()):
+    # a result computed while a cycle was cut is not cached (it depends on the path)
     if f in memo: return memo[f]
-    if f in path or f not in funcs: return (0,[f])
-    best=(0,[])
+    if f in path or f not in funcs:
+        if f in path: cut[0]=True
+        return (0,[f])
+    best=(0,[]); saved=cut[0]; cut[0]=False
     for c in funcs[f]['calls']:
         d=depth(c,path+(f,))
         if d[0]>best[0]: best=d
-    r=(funcs[f]['fr']+best[0],[f]+best[1]); memo[f]=r; return r
+    r=(funcs[f]['fr']+best[0],[f]+best[1])
+    if not cut[0]: memo[f]=r
+    cut[0]=cut[0] or saved
+    return r
 res=sorted(((depth(f)[0],f) for f in funcs),reverse=True)[:5]
 pass
 worst=res[0][0]

@@ -110,6 +110,8 @@ pub unsafe fn match_start() {
     s.seen = alloc(65536 * 8 + 65536 + 8) as u32;
     s.prev_steps = 0;
     s.prev_view = 0;
+    s.metal = 0;
+    s.anch = 0;
 }
 
 /// The first frame with a view: the metal of every cell (4.A.4, mode 3) and the anchor memory.
@@ -581,7 +583,10 @@ unsafe fn chat_send() {
         crate::interface::Console(cs(line));
         console_line(line);
     }
-    let viewp = view();
+    let viewp = latest_view();
+    if viewp == 0 {
+        return;
+    }
     let ctrl = r8(viewp + V_CONTROLLER) as usize;
     let mut name = cstr_at(viewp + V_CHAT_NAMES + ctrl.min(9) * 32);
     let _ = &mut name;

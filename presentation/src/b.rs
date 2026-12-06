@@ -685,7 +685,7 @@ unsafe fn fog_pic(sprite: bool, name: &[u8], v: i32, mask: u8, x: i32, y: i32, p
 
 /// Whether this frame takes the fog's masks anew (4.B.6, "When the masks are taken"); keeps what the next frame compares with.
 /// The most cells of a sight grid the module compares between frames (the arena holds a copy).
-const SIGHT_MAX: usize = 4_194_304;
+const SIGHT_MAX: usize = 1_048_576;
 
 unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> bool {
     let s = st();

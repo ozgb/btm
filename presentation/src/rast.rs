@@ -250,8 +250,8 @@ pub unsafe fn texture(name: &[u8], colour: i32) -> Result<Option<Tex>, ()> {
     let fo = r32(rec + 40 + frame * 8) as usize;
     let f = buf + fo;
     let (tw, th) = (r16(f) as i32, r16(f + 2) as i32);
-    let compressed = r8(f + 13);
-    let sub = r8(f + 14);
+    let compressed = r8(f + 9);
+    let sub = r8(f + 10);
     if tw <= 0 || th <= 0 || compressed != 0 || sub != 0 {
         return Ok(None);
     }

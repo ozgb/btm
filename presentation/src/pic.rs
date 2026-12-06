@@ -790,7 +790,7 @@ pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
     let dy = yo_s - yo_k;
     let (sr, dr) = if dy < 0 { (-dy, 0) } else { (0, dy) };
     let (sc, dc) = if dx > 0 { (dx, 0) } else { (0, -dx) };
-    let n = (wk - sc).min(ws);
+    let n = (wk - sc).min(ws - dc);
     let total = ws * hs;
     let mut r = sr;
     while r < hk {
