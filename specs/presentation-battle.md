@@ -16,7 +16,7 @@ The battle view is judged by the `battle` scope of `docs/presentation-gate.md`: 
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.10)
+### Slots (`interfaces/presentation.h`, version 1.11)
 
 | Slot | When the core calls it |
 | --- | --- |
@@ -130,8 +130,9 @@ items drawn from it apply to whatever those parts hold.
   camera's rules read some of it too (4.E.6, 4.E.8). The squad numbers that a squad key gives are this part's too in the frame
   that takes the key (4.A.8, the group digit).
 - State set by clicks in the in-game options menu (#1288 as well). The shadows switch of its visuals page, that page's
-  Undo Changes and Restore Defaults and the menu's Cancel set the two shadow options (4.C.9), and so decide the `r`
-  letters, the `n` letters that follow the switch's drop of the kept pictures, and the shadow items of features (4.B.4).
+  Undo Changes and Restore Defaults and the menu's Cancel set the three shadow options (4.C.9), and so decide the `n` and
+  `r` letters of `draw`, the `p` letters that go with `r`, the `n` letters of `cache` that follow the switch's drop of the
+  kept pictures, and the shadow items of features (4.B.4).
   That Undo Changes and the Cancel put the dithered fog option back too (4.B.6). Its switches for shading and anti-aliasing
   drop the kept pictures too (4.C.9) and so decide `n` letters. The speed
   slider, its page's Undo Changes and Restore Defaults and the menu's Cancel decide the `Speed` and `RestoreSpeed` calls, the slider's
@@ -400,7 +401,14 @@ options panel opened makes, before the `Clip` of stage 0 and in this order:
 (`view-shadow-again` frame 31, where the frame's `battle` `set` takes all five.) A later page change **[S]**, a page's Undo
 Changes (`view-shadow-again` frame 42) and its Restore Defaults **[S]** make 1 to 4. Item 4 is the page's own surface
 (`SPEEDSRT.GUI` for the Interface page, `ui-message-keys` frame 131); item 5 puts back that rectangle of `screen` as it was
-when the panel opened; surface numbers are the smallest free ones.
+when the panel opened. A surface's name is the game's name for it, with a suffix when that name is taken
+(`docs/display-log.md`, "Names"): a name is taken while a surface made under it is not freed, and until the end of the frame
+when one made under it was freed earlier in the frame after an item drew on it or read it. A surface made under a taken name
+is `<name>#<n>`, `n` the smallest from 2 whose name is not taken, so no two surfaces have one name in a frame. A module names
+a surface as the game does and never spells the suffix (`docs/presentation-gate.md`, "The names of surfaces"). In frame 42 of
+`view-shadow-again` the frame's first items draw on the page's surface `VISUALRT.GUI`, the game frees it and makes it again,
+and item 4 is `blit VISUALRT.GUI#2 0 0 278 354 screen 0 -126`: the dialog's items of frames 43 to 47 are on `VISUALRT.GUI#2`
+too, and a surface keeps its name until the game frees it.
 
 In the 8240
 frames of the 14 lists of `reference-traces-v80` the items of stages 1, 2, 4, the group 6 to 13, 14, 17, 18, 22, 23, 24
@@ -1291,7 +1299,7 @@ Let (`cx`, `cz`) be the anchor cell, `d` the definition, `fx` and `fz` its `foot
 
 (every read is inside the grid: a feature in the window has `cx` at most `W - 2` and `cz` at most `Hm - 2` (4.B.3), so `c + W + 1` is at most the last cell. The views of 6 stored recordings have rows in the last row or the last column, which are outside the window and make no item.)
 
-**The shadow switch.** A feature's shadow is drawn only when the option **feature shadows** is on. It is on at the start of a run, no match start turns it back on (4.C.9), and the console line `+fshadow` toggles it (the chat and console area owns the line; this chapter reads the option: `B-Opt-1`). The options menu sets it too, and the console line `Shadow`, of the structures' shadow pictures, leaves it as it is (4.C.9, "The two shadow options"). Checked: `view-shadow-again` frames 36 to 41, with the options menu's shadows switch turned off, hold none of the 7 shadow items of features that frames 35 and 42 hold.
+**The shadow switch.** A feature's shadow is drawn only when the option **feature shadows** is on. It is on at the start of a run, no match start turns it back on (4.C.9), and the console line `+fshadow` toggles it (the chat and console area owns the line; this chapter reads the option: `B-Opt-1`). The options menu sets it too, and the console line `Shadow`, of the structures' shadow pictures, leaves it as it is (4.C.9, "The three shadow options"). Checked: `view-shadow-again` frames 36 to 41, with the options menu's shadows switch turned off, hold none of the 7 shadow items of features that frames 35 and 42 hold.
 
 **A feature without a spot** (the row's `spot` has `VIEW_SPOT_PRESENT` clear, so `spot` is 0 and `model` is 0). Its items, in this order:
 
@@ -1627,8 +1635,8 @@ writes the line: the list shows the first piece first, as here).
 
 ### 4.C.4 The draw letters
 
-`draw` is the set of `DisplayModelDraw` bits `1 2 4 8 16 32 64 128 256`, which the host writes as the letters
-`s m t z u n h v r` in that order (`-` for none):
+`draw` is the set of `DisplayModelDraw` bits `1 2 4 8 16 32 64 128 256 512`, which the host writes as the letters
+`s m t z u n h v r p` in that order (`-` for none):
 
 | Letter | Set when |
 |---|---|
@@ -1637,15 +1645,26 @@ writes the line: the list shows the first piece first, as here).
 | `t` | bit 0x200 of `u.flags` is set (sonar has the unit), or `u.owner == PlayerView.viewer`, the `viewer` field of the `PlayerView` the frame is given |
 | `z` | the definition's `ZBuffer` is 1 |
 | `u` | always (a unit's definition index is never 0) |
-| `n` | the definition's `NoShadow` is 1 |
+| `n` | a `model` item: 3.1c draws it with no shadow, that is, one of (a) the definition's `NoShadow` is 1; (b) the option **shadows** is off (4.C.9); (c) the option **unit shadows** is off and the item takes its shadow by that option: it has neither `s` nor `h`, or it has `h` and its picture has no depth plane (an item with `h` whose picture has one draws its shadow without that option). A `cargo` item: (a) alone |
 | `h` | the definition's `Digger` is 1 |
 | `v` | the definition's `CanHover` is 1 or its `Floater` is 1 |
 | `r` | all of: the item is a `model` item (a `cargo` item never has `r`); its `cache` is `k` (so no item with `cache` `n` or `-` has it); its unit or feature is one that has a shadow picture (4.C.6a, "Which units and features have a shadow picture": the option shadows is on, `s`, neither `n` nor `h` in `draw`, and `u` or `whole(wy) >= PlayerView.seaLevel`); and it holds no shadow picture at this item, so that one is made from this item's pose (4.C.6a, "When pictures are made", step 2), which it keeps for its later items |
+| `p` | all of: the item has `r`; and placing the item's new shadow picture takes the room of the kept picture of its own unit or feature, which 3.1c then makes again from this item's pose (4.C.6a, "Placing it, and losing it") |
 
 For a unit neither the viewer's nor the controller's, `ViewUnit.flags` holds only bits 0 and 1 (the unit's mode: 1 on the
 ground, 2 in the air), 0x200 and 0x10000000 (`docs/view.md`, "Units"); `t` reads 0x200.
 
-`r` is the one letter that depends on what the module keeps: it is decided item by item, in the order of the frame's `model`
+**The depth plane** of (c) above. A picture has one when it was made with `z` in `draw` or with `build` other than
+`00000000`: at this item when its `cache` is `n`, and otherwise at the last earlier `model` or `cargo` item of the key whose
+`cache` is `n` or that has `p`. An item with `p` reads the picture it had before it made it again: the key's later items
+read the new one, made at this item. A structure with no `h` never has (c). (c) is **[S]** (`docs/display-log.md`, "Kinds",
+`model`): no stored list has the option **unit shadows** off with the option **shadows** on. (b) is checked in
+`view-shadow-again` frames 36 to 41 (the three `model` items), `view-shadows-off` frames 36 to 58 and `view-picture-again`
+frames 36 to 41 (every `model` item): each has `n`, and in no other frame of those lists does an item have it for
+(b). The commander, a unit that is not a structure, has no `n` in the frames before 36, which shows the option
+**unit shadows** on at the start of a run.
+
+`r` and `p` depend on what the module keeps: they are decided item by item, in the order of the frame's `model`
 items, from the picture memory as the earlier items have left it (4.C.6a). A unit or feature holds no shadow picture at a `k`
 item when a later picture or shadow picture has taken its stretch, or when its kept picture was made while the option shadows
 was off and no item since has made it a shadow picture.
@@ -1786,8 +1805,9 @@ each of those units):
 A unit drawn twice in a frame (C-Q4) goes through this at each of its items. A picture can so be lost between two items of one
 frame, also the carrier's own to one of its cargo's.
 
-**Which units and features have a shadow picture.** While the option **shadows** (4.C.9) is off no shadow picture is made
-(checked by frames 36 to 41 of `view-shadow-again` and the `r` of frame 42, below); it is on in every other stored frame.
+**Which units and features have a shadow picture.** While the option **shadows** (4.C.9) is off no shadow picture is made, and every `model` item has `n` in its `draw` (4.C.4)
+(checked by frames 36 to 41 of `view-shadow-again` and of `view-picture-again`, frames 36 to 58 of `view-shadows-off` and the
+`r` of frame 42 of the first two, below); it is on in every other stored frame.
 With it on, the units and features that have one are those whose `model` item has `s` in its `draw`, neither `n` nor `h`,
 and `u` or `whole(wy) >= PlayerView.seaLevel` (4.C.4, 4.C.8). That is a unit that is a structure (`ViewUnit.immobile` 1)
 whose definition has `NoShadow` and `Digger` 0, wherever it stands, and a feature drawn as a model whose `whole(y)` is at
@@ -1814,7 +1834,10 @@ stretches of its own: step 1 does not apply, and the unit's kept picture stays w
 loses the pictures it is laid over, kept and shadow alike, as a kept picture does. **When it takes the kept picture of its
 own unit or feature,** that picture is made again at once, from the same item (by the steps above; the unit has none, so
 steps 2 and 3), before the cargo's pictures. The shadow picture stays (unless that new picture takes its stretch in turn),
-and the item's letter, its `draw` (with `r` at a `k` item) and the draw count are as without this.
+and the item's letter and the draw count are as without this, and so is its `draw` but for the `p` it has after its `r`
+(4.C.4). The shadow picture of that item is cut by the kept picture as it was before the item made it again, which is the
+picture the item reads; the unit's or feature's later items read the new one, made from this item's pose. At an item that
+reads `n` the making again shows in no letter.
 
 A unit or feature has its shadow picture until one of these:
 
@@ -1840,14 +1863,28 @@ pictures there, 13,894 of them in the unit's own stretch (step 1), and 8 shadow 
 kept pictures and 6 shadow pictures are lost to later ones. 57 unit items and 2 feature items of its frames 103 to 287 read
 `n` only because of that: a memory eight times as large gives those 59 as `k` and every other letter the same.
 
-**The letter `r`** (`view-shadow-again`, `reference-traces-v85`: an `armrad`, unit 2, and an `armsolar`, unit 3, beside the
-viewer's commander). The game's menus hold frames 25 to 51 at tick 21. The options menu's shadows switch, turned off in frame 36, empties
-the memory: every `model` item of that frame reads `n`, and no shadow picture is made for the two structures. In frames 37
-to 41 the items read `k` without `r`. The Undo Changes of the menu's page with that switch, in frame 42, turns the option on again and leaves the memory as it is:
-the items of the two structures read `k` with `smtzur` in `draw`, and make their shadow pictures there. Frames 43 to 51 read
-`k` without `r`. Replayed with the memory, the rules above give the `cache` letter and the `draw` letters' `r` of all 154
-`model` items of the list. No item of the other 29 stored lists holds `r`, and the stored scope digests of the other 127
-recordings are those of `reference-traces-v84`, whose items had no such letter.
+**The letters `n`, `r` and `p`** (`view-shadow-again`, `view-shadows-off` and `view-picture-again`, `reference-traces-v89`).
+In `view-shadow-again` an `armrad`, unit 2, and an `armsolar`, unit 3, stand beside the viewer's commander. The game's menus
+hold frames 25 to 51 at tick 21. The options menu's shadows switch, turned off in frame 36, empties the memory: every
+`model` item of that frame reads `n`, no shadow picture is made for the two structures, and the three items have `n` in
+`draw` too (4.C.4, (b)). In frames 37 to 41 the items read `k` without `r` and keep `n` in `draw`. The Undo Changes of the
+menu's page with that switch, in frame 42, turns the options on again and leaves the memory as it is: the items of the two
+structures read `k` with `smtzur` in `draw`, make their shadow pictures there, and the commander's reads `tzu`. Frames 43 to 51
+read `k` without `r`, and no item has `n` in `draw`. Replayed with the memory, the rules above give the `cache` letter and the
+`r` of all 154 `model` items of the list; its `n` of `draw` is that of 4.C.4 (b). `view-shadows-off` is the same switch with
+the menu closed and no Undo Changes: its six `model` items (the viewer's commander, an `armrad`, an `armsolar` and three
+mobile units) have `n` in `draw` in every frame from 36 to 58, and none has `r`.
+
+`view-picture-again` is 156 `model` items, the first of them (in the drawing order) a `coravp`, unit 2, with 155 other units
+and structures on screen. The switch in frame 36 gives every item `n` in `cache` and `draw`, frames 37 to 41 give `k`, and
+the Undo Changes of frame 42 turns the options on. In frame 42 the first item reads `k` and has `stzurp` in `draw`, and the
+other 155 read `n` (42 of them also have `n` in `draw`, their definitions having `NoShadow`). No other item of the 37 stored
+lists has `p`, and that item is the only one of its list with `r`; of the other 36 lists only `view-shadow-again`, with two,
+holds an `r`. What the rule says of it: the plant's kept picture is the first of the memory, the plant's new shadow picture
+does not fit after the position `c` (step 2 of "Making a picture") and is placed from the start, where it takes that
+picture's stretch; the picture is made again, and each later item's picture was lost to the pictures made before it. The
+sizes of this list were not replayed against the 3DO files: what is checked is the letters. The stored `battle` scope digests
+of the 131 other recordings of `reference-traces-v88` are those of v89, but for `view-shadow-again` frames 36 to 41.
 
 **Against 3.1c's own memory.** All 122 recordings of `reference-traces-v83` were run again with every allocation in this
 memory logged and every frame listed, each run's recording and display digests equal to the stored ones. 120 of them draw
@@ -1912,7 +1949,7 @@ differ from a unit's (`4.B.8` has the rest):
 | `colour` | `PlayerView.players[0].color` |
 | `build`, `cloak` | `00000000`, and 0 unless the debug overlay's mode is not 0 |
 | `keyKind`, `keyNumber` | `DISPLAY_MODEL_KEY_FEATURE`, the feature's spot number: `ViewFeature.spot & VIEW_SPOT_NUMBER_MASK` (the host writes the key `f<number>`) |
-| `draw` | `stz` always (never `m`, `u`, `n`, `h`, `v`), and `r` under the conditions of 4.C.4, which for a feature ask for `whole(wy) >= PlayerView.seaLevel` (Unrecorded for a feature: no stored item of a model feature has `r`) |
+| `draw` | `stz` (never `m`, `u`, `h`, `v`); `n` while the option shadows is off (4.C.4, (b); Unrecorded for a feature: no stored list has a model feature on screen while it is off); and `r` and `p` under the conditions of 4.C.4, which for a feature ask for `whole(wy) >= PlayerView.seaLevel` (Unrecorded for a feature: no stored item of a model feature has `r`) |
 | pieces | the 3DO's pieces in the walk order of 4.C.3a step 1 only (no script), each with bit 1 as for a piece with no row, bits 2 and 4 set, no turn or move |
 
 `cache`, the pose angles, the kept picture and the shadow picture follow 4.C.5, 4.C.6 and 4.C.6a for a structure with
@@ -1936,22 +1973,27 @@ draw.
 - **The kept pictures** of all units and features are dropped by the console lines `Shading`, `AntiAlias`, `Shadow` and
   `RCache`, by a console line `Logo` that gives a player a colour, and by the options panel's switches for shading,
   anti-aliasing and shadows while the panel is open. The picture memory is then as at a match start (4.C.6a).
-- **The two shadow options.** The option **shadows** (the shadow pictures of structures and model features, 4.C.6a, and so
-  `r`) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are settings of the player's.
-  Both are on at the start of a run (3.1c reads them from the player's stored settings, which no view or call gives; every
-  stored run begins with both on), and the module keeps them from match to match: a match start does not turn them back on
-  (**[S]**: no stored run starts a second match after a change). The console line `Shadow` toggles the first and `FShadow`
-  the second. The options menu's shadows switch (#1288) sets both to the switch's state. The Undo Changes of the menu's
-  visuals page, the one with that switch, and the options panel's Cancel put both back to what they were when the options
+- **The three shadow options.** The option **shadows** (the shadow pictures of structures and model features, 4.C.6a, and so
+  `r` and `p`; while it is off every `model` item has `n`, 4.C.4), the option **unit shadows** (the shadow of the units that
+  are not structures, 4.C.4, (c)) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are
+  settings of the player's. All three are on at the start of a run (3.1c reads them from the player's stored settings, which
+  no view or call gives; every stored run begins with all three on), and the module keeps them from match to match: a match
+  start does not turn them back on (**[S]**: no stored run starts a second match after a change). The console line `Shadow`
+  toggles the first, `TShadow` the second and `FShadow` the third; of the three only `Shadow` drops the kept pictures (above)
+  **[S]**. The options menu's shadows switch (#1288) sets all three to the switch's state. The Undo Changes of the menu's
+  visuals page, the one with that switch, and the options panel's Cancel put the three back to what they were when the options
   panel was last opened (the backup is taken anew each time the in-game menu's button opens it, also after an OK in the same
-  menu), and that page's Restore Defaults sets both on; the Undo Changes and Restore Defaults of the other pages leave both
-  as they are. None of those three drops a kept picture or empties the memory, whatever options it changes back. A change
-  acts on the battle frame of the frame that handles its input (4.E.6). Checked in `view-shadow-again` for the switch (the
-  `mouse left up` listed in frame 36: that frame's `model` items all read `n`, and the shadow items of the features are gone
-  from it to frame 41) and for Undo Changes (the one listed in frame 42: the shadow items of the features are back, no item
-  reads `n`, and two have `r`). That Cancel drops no kept picture is checked in `ui-score-panel` (the `mouse left up` listed
+  menu), and that page's Restore Defaults sets all three on; the Undo Changes and Restore Defaults of the other pages leave
+  them as they are. None of those three drops a kept picture or empties the memory, whatever options it changes back. A change
+  acts on the battle frame of the frame that handles its input (4.E.6). Checked for the switch in `view-shadow-again`,
+  `view-picture-again` and `view-shadows-off` (the `mouse left up` listed in frame 36: that frame's `model` items all read `n`
+  in `cache` and in `draw`, and in `view-shadow-again` the shadow items of the features are gone from it to frame 41), for
+  the options staying off when the menu closes with no Undo Changes in `view-shadows-off` (`n` in `draw` to frame 58), and
+  for Undo Changes in the first two (the one listed in frame 42 of `view-shadow-again`: the shadow items of the features are
+  back, no item has `n` in `draw` but those whose definition has `NoShadow`, and two have `r`; frame 42 of `view-picture-again`
+  has one `r`, with `p`). That Cancel drops no kept picture is checked in `ui-score-panel` (the `mouse left up` listed
   in frame 294, on the panel's CANCEL button, no switch having been changed: the four `model` items of frames 294 to 298
-  stay `k`). That Cancel puts the two shadow options back, the visuals page's Restore Defaults and the console lines are
+  stay `k`). That Cancel puts the three shadow options back, the visuals page's Restore Defaults and the console lines are
   **[S]**.
 
 #### 4.C.P Pointers of chapter 4.C
@@ -1959,14 +2001,15 @@ draw.
 Needed from other areas:
 
 - **The frame's poses** (`PresentationFrameInput.poses`, `docs/presentation-recordings.md`, "The poses"): read in 4.C.5.
-- **The console and chat area** and **the in-game options menu** (both #1288): the console line `Shadow`, the shadows
-  switch, the Undo Changes and Restore Defaults of its page and the menu's Cancel, which set the option shadows (4.C.9).
+- **The console and chat area** and **the in-game options menu** (both #1288): the console lines `Shadow` and `TShadow`, the
+  shadows switch, the Undo Changes and Restore Defaults of its page and the menu's Cancel, which set the options shadows and
+  unit shadows (4.C.9).
 - **The camera** (area E): `scrollX scrollY` at the frame's draw; and from
   area A the clip `128 32 640 448` set before the items, the stage order (first pass, second pass, `B.F1`, `B.F2(r)`),
   the selection box before each selected unit, the keys of the debug overlay's mode (4.C.9) and that objects are drawn.
 - **Area B:** the height grid (`4.B.9`) for the non-ground box; which features are models and their stage (`4.B.3`,
   `4.B.8`). Where `4.B.8` says "`s` and `t` (with `z` when the model's depth rule gives it)", 4.C.8 says `z` always and
-  gives `u`, `n`, `h`, `v` as never set.
+  gives `u`, `h`, `v` as never set, and `n` as set only while the option shadows is off.
 - **Files** (`docs/files-gate.md`): `units/*.fbi` (`UNITINFO`: `UnitName`, `ObjectName`, `Version`, `Copyright`,
   `FootprintX`, `FootprintZ`, `MovementClass`, `ZBuffer`, `NoShadow`, `Digger`, `CanHover`, `Floater`),
   `gamedata/moveinfo.tdf`, `objects3d/<ObjectName>.3do` (the piece tree, `name`, `vertices`, `offset`) and the 3DO file of a
@@ -4093,14 +4136,8 @@ decides which are drawn), the letters `n`, `h` and `v` (`view-fleet` from frame 
 `view-fleet` from frame 33), a carrier with two cargo (`view-fleet` from frame 206), a cargo of the viewer's with bit
 0x20000, which makes no item (from frame 159), `cloak` from `activateFlags` (`view-fleet` from frame 33), units that
 leave the view and come back with their memory (`view-fog-edges` frames 18, 156 and 191, `view-fleet` frame 271), and the
-options menu's shadows switch and Undo Changes with the letter `r` (`view-shadow-again` frames 36 and 42, 4.C.6a).
-
-(Gap) Frame 42 of `view-shadow-again`: the options menu makes its surface `VISUALRT.GUI` anew there under the same name, and
-the list does not mark the new surface (`docs/presentation-gate.md`, "What the native proof does not show";
-ozgb/byte-tactics-moddable#1603). The `set` digests that `scopes.txt` holds for that frame's `battle` and `interface` scopes are
-those with the two surfaces told apart as two targets. The list's items with the targets told apart by name give another
-`set` digest in each of the two scopes, and the same counts and `ordered` digests. Until #1603 lands a module that asks for
-exactly the listed items differs in those two digests, since the host keys targets by name.
+options menu's shadows switch and Undo Changes with the letters `n`, `r` and `p` (`view-shadow-again` frames 36 and 42,
+`view-shadows-off` frame 36 on, `view-picture-again` frames 36 and 42, 4.C.6a).
 
 Rules that no stored list reaches (each is a scenario gap):
 
@@ -4131,20 +4168,21 @@ Rules that no stored list reaches (each is a scenario gap):
   either.
 - **U11** a unit row `R` outside 0 to 57: in no stored list. Rows of more than 44 units are 4.A.2.1's (A-U3 lists what of
   them no list holds).
-- **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `FShadow`, `RCache` and `Logo`, the options menu's
+- **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `TShadow`, `FShadow`, `RCache` and `Logo`, the options menu's
   switches for shading and anti-aliasing, its Cancel after a change of a switch and the Restore Defaults of the page with
   those switches, with a model on the screen, and with them their emptying of the picture memory or their leaving it as it is (4.C.6a, 4.C.9).
-  `ui-dialogs` opens the options panel and changes none of them; `view-shadow-again` reaches the shadows switch and Undo
-  Changes; `ui-score-panel` presses Cancel with no switch changed (4.C.9).
+  `ui-dialogs` opens the options panel and changes none of them; `view-shadow-again` and `view-picture-again` reach the
+  shadows switch and Undo Changes, `view-shadows-off` the switch alone; `ui-score-panel` presses Cancel with no switch changed (4.C.9).
 - **U16** the shadow pictures on stored letters: every `cache` letter of the 24 stored lists of `reference-traces-v83` is the same without them.
   Two stored letters need them, in `long-great-divide-2p`, a recording without a list, and the gate judges both through
   that recording's `battle` digests (4.C.6a, "Against 3.1c's own memory" and "The two letters are judged"). A shadow picture
-  made at an item with the letter `k` shows as `r`, which `view-shadow-again` judges in its frame 42, for shadows that were
+  made at an item with the letter `k` shows as `r`, which `view-shadow-again` and `view-picture-again` judge in their frame 42, for shadows that were
   not made at the `n` items of frame 36 that made the kept pictures (4.C.6a); each of the 2,328 shadow pictures of that run of
   `reference-traces-v83` was made at the `n` item that made the kept picture. **[S]**, since no stored recording or logged run
   has any of these: a shadow picture lost to a later picture and made again at a `k` item (and so one cut by a kept picture
   made from an earlier item's other pose: in `view-shadow-again` no tick runs between the two frames); a shadow picture that
-  takes the kept picture of its own unit (and so that picture's making again); a row of a shadow picture with a run of 128 or
+  takes the kept picture of its own unit at an item that reads `n` (and so that picture's making again, which shows in no
+  letter; at a `k` item it shows as `p`, `view-picture-again` frame 42, 4.C.6a); a row of a shadow picture with a run of 128 or
   more key pixels, or of more than 64 others (the longest of that run are 119 and 30); and the shadow pictures of a match
   shown larger than 640 by 480. The stored frame of tick 25 of `view-shadow-again` (`frames/view-shadow-again/25.bin`, the
   picture of frame 55) is drawn after the `r` of frame 42, and the `armrad`'s items read `k` in every frame from 37 to 55;
@@ -4310,9 +4348,19 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
-The kit is `interfaces-v174` with `reference-traces-v88`, two tags of one commit, and the interface is
-`interfaces/presentation.h` version 1.10 with `interfaces/view.h` version 3.0 (`docs/view.md`), which a manifest asks for as
-`view` 3. `interfaces-v173` and `interfaces-v172`, the second the tag on the commit of `reference-traces-v87`, pair with that
+The kit is `interfaces-v176` with `reference-traces-v89`, and the interface is
+`interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.0 (`docs/view.md`), which a manifest asks for as
+`view` 3. `interfaces-v175` is the tag on the commit of `reference-traces-v89`, and `interfaces-v176` the tag on the merge of
+#1645, two commits later. What `interfaces-v176` adds to `interfaces-v175` is two re-recorded seam call recordings of other
+subsystems, `tests/replay/economy/console-economy.txt` and `tests/replay/map/ui-build-place.txt`, and the count of
+`UnitAccount` calls of `console-economy` (171 to 181) in `docs/replay-format.md`; the kits exported from the two tags are the
+same file for file but those three and the manifest's commit and tag, so the presentation interface, the manifest entry, the
+documents and every file of `reference/` are the same, and this spec cites none of the three. `interfaces-v174`, the tag on the
+commit of `reference-traces-v88`, pairs with that traces tag: presentation 1.10 and view 3.0, without the draw bit
+`DISPLAY_MODEL_DRAW_NEW_PICTURE` (the letter `p`, 4.C.4), without `view-picture-again` and `view-shadows-off`, and with
+display lists that do not mark a surface made again in a frame under the name of one freed there (frame 42 of
+`view-shadow-again`, 4.A.2) and that write no `n` for the shadow options (frames 36 to 41 of `view-shadow-again`, 4.C.4).
+`interfaces-v173` and `interfaces-v172`, the second the tag on the commit of `reference-traces-v87`, pair with that
 traces tag: presentation 1.10 and view 2.8, in which `units` holds no unit of the controller's that the viewer may not draw, a
 cell of `sight` has no controller's eye, and a controller that is not the viewer has neither its units' own fields nor its
 metal and energy; the display lists are those of this kit. The host of `interfaces-v172` counts a `Text` that a hosted
@@ -4337,7 +4385,7 @@ runs, recordings and display lists that this spec gives are those of `reference-
 match, and 30 lists), except where the text names `reference-traces-v80` (110 recordings, 108 runs beginning in a match, 14 lists),
 `reference-traces-v83` (122 recordings, 120 of them beginning in a match, 24 lists) or `reference-traces-v84` (127 recordings, 125 of
 them beginning in a match, 29 lists): those are measurements made on that tag and not made
-again. What this spec says no stored list or recording holds was established on `reference-traces-v83`, and on what v84 to v88
+again. What this spec says no stored list or recording holds was established on `reference-traces-v83`, and on what v84 to v89
 add where the text names it. v81 adds `endgame-army`, which begins in a match (sections 1 and 4.D.1), and changes one recording of v80, in frame 306
 of `frontend-endgame`; this spec cites nothing that `reference-traces-v82` brings. v83 adds `save-camera`, `load-camera` and nine
 `view-*` scenarios, ten of the eleven with display lists, which this spec names where it uses them; it records every view in view 2.5,
@@ -4357,7 +4405,16 @@ UI log, display and scope digests and views. In the other recordings the views d
 of `console-economy` (after its `+view`, up to the `+control 0` of tick 120) and frames 133 to 202 of `console-sight` (after its
 `+view`), which also carry what view 3.0 adds. Every display list, and the
 display and scope digests, sound logs and UI logs of the other runs, are those of v87. That makes 132 recordings, 130 of them
-beginning in a match, and 35 lists.
+beginning in a match, and 35 lists. v89 adds `view-picture-again` (4.C.6a, the letter `p`) and `view-shadows-off` (4.C.4),
+each with a display list and views, and presentation 1.11. It writes `n` on every `model` item drawn with no shadow, the
+shadow options included, and names a surface made in a frame that freed one of its name after an item drew on it `<name>#<n>`
+(`docs/display-log.md`, "Names"). Of the 132 earlier recordings the display and scope digests and `scopes.txt` of
+`ai-squads`, `frontend-endgame`, `frontend-skirmish`, `ui-click-select`, `ui-dialogs`, `ui-drag-select`, `ui-groups`,
+`ui-score-panel`, `ui-scroll-groups`, `view-bars-builds`, `view-overlays` and `view-shadow-again` are new, and the display
+lists of the seven of them that have one, by a `#n` name, and in `view-shadow-again` also by the `n` of frames 36 to 41. The
+`battle` scope changes only there, in frames 36 to 41 of `view-shadow-again`; the others' items that change are on the
+`interface` or `frontend` scope. Every other digest, sound log, UI log and presentation recording is that of v88. That makes
+134 recordings, 132 of them beginning in a match, and 37 lists.
 
 `specs/presentation-sound.md`, section 8, names the kit it was written against (`interfaces-v148` with
 `reference-traces-v76`, presentation 1.4), and the module of both parts is built against this one's. For the sound part
@@ -4378,4 +4435,5 @@ stored frame has `steps` 0 or 1; twelve scenarios, not nine, have a `tail` row w
 and `view-steps` too; this kit's gate leaves the tail out of the comparison for every scenario
 (`docs/presentation-gate.md`, "Known gaps of the recording"), where 4.10 says the gate compares it; and
 `features-forest-fire` has eight scripted `qbuild` orders, each with an `ADDBUILD` line, which the list of such
-scenarios in 4.7 does not name.
+scenarios in 4.7 does not name. The two scenarios of v89 hold the sound logs of `view-shadow-again`'s kind alone: a `stop_all`,
+`play OPTIONS` for each click on the options menu and one `play PANEL`; no sound log of an earlier recording changes.
