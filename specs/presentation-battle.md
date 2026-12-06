@@ -202,8 +202,8 @@ same `featureIndex` on the same cell, with its number or while it is out of sigh
 
 All of it steps by frame, not by tick: the poses of a frame step the first two rows before the frame's first item, in
 the order the frame gives them (tick, then unit), and the draw steps the rows as above in each frame that draws the unit.
-A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the option **shadows**
-(4.C.9) and the picture memory's stretches
+A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the options **shadows** and **unit shadows**
+(4.C.9; the option **feature shadows** is area B's, 4.B.4) and the picture memory's stretches
 and position (4.C.6a: one stretch of the whole memory and position 0 at a match start), which stretch holds the shadow
 picture of which unit or feature (4.C.6a: none at a match start), and the debug overlay's mode and
 the light (4.C.9). Nothing here is random.
@@ -407,7 +407,7 @@ when one made under it was freed earlier in the frame after an item drew on it o
 is `<name>#<n>`, `n` the smallest from 2 whose name is not taken, so no two surfaces have one name in a frame. A module names
 a surface as the game does and never spells the suffix (`docs/presentation-gate.md`, "The names of surfaces"). In frame 42 of
 `view-shadow-again` the frame's first items draw on the page's surface `VISUALRT.GUI`, the game frees it and makes it again,
-and item 4 is `blit VISUALRT.GUI#2 0 0 278 354 screen 0 -126`: the dialog's items of frames 43 to 47 are on `VISUALRT.GUI#2`
+and item 4 is `blit VISUALRT.GUI#2 0 0 278 354 screen 0 -126`: the dialog's items of frames 43 to 48 are on `VISUALRT.GUI#2`
 too, and a surface keeps its name until the game frees it.
 
 In the 8240
@@ -1657,7 +1657,8 @@ ground, 2 in the air), 0x200 and 0x10000000 (`docs/view.md`, "Units"); `t` reads
 **The depth plane** of (c) above. A picture has one when it was made with `z` in `draw` or with `build` other than
 `00000000`: at this item when its `cache` is `n`, and otherwise at the last earlier `model` or `cargo` item of the key whose
 `cache` is `n` or that has `p`. An item with `p` reads the picture it had before it made it again: the key's later items
-read the new one, made at this item. A structure with no `h` never has (c). (c) is **[S]** (`docs/display-log.md`, "Kinds",
+read the new one, made at this item. A `cargo` item makes no picture of its own: a cargo unit's kept picture is the full one its
+carrier's `model` item gives it (4.C.6, "A carrier's full picture"), and whether that picture has a depth plane is Unrecorded. A structure with no `h` never has (c). (c) is **[S]** (`docs/display-log.md`, "Kinds",
 `model`): no stored list has the option **unit shadows** off with the option **shadows** on. (b) is checked in
 `view-shadow-again` frames 36 to 41 (the three `model` items), `view-shadows-off` frames 36 to 58 and `view-picture-again`
 frames 36 to 41 (every `model` item): each has `n`, and in no other frame of those lists does an item have it for
@@ -1883,8 +1884,9 @@ lists has `p`, and that item is the only one of its list with `r`; of the other 
 holds an `r`. What the rule says of it: the plant's kept picture is the first of the memory, the plant's new shadow picture
 does not fit after the position `c` (step 2 of "Making a picture") and is placed from the start, where it takes that
 picture's stretch; the picture is made again, and each later item's picture was lost to the pictures made before it. The
-sizes of this list were not replayed against the 3DO files: what is checked is the letters. The stored `battle` scope digests
-of the 131 other recordings of `reference-traces-v88` are those of v89, but for `view-shadow-again` frames 36 to 41.
+sizes of this list were not replayed against the 3DO files, so a replay does not reproduce its stored letters: what is checked is
+only that they are the ones the rule expects, item by item. The stored `battle` scope digests
+of the 132 recordings of `reference-traces-v88` are those of v89, but for `view-shadow-again` frames 36 to 41.
 
 **Against 3.1c's own memory.** All 122 recordings of `reference-traces-v83` were run again with every allocation in this
 memory logged and every frame listed, each run's recording and display digests equal to the stored ones. 120 of them draw
@@ -1974,8 +1976,8 @@ draw.
   `RCache`, by a console line `Logo` that gives a player a colour, and by the options panel's switches for shading,
   anti-aliasing and shadows while the panel is open. The picture memory is then as at a match start (4.C.6a).
 - **The three shadow options.** The option **shadows** (the shadow pictures of structures and model features, 4.C.6a, and so
-  `r` and `p`; while it is off every `model` item has `n`, 4.C.4), the option **unit shadows** (the shadow of the units that
-  are not structures, 4.C.4, (c)) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are
+  `r` and `p`; while it is off every `model` item has `n`, 4.C.4), the option **unit shadows** (whether an item takes its
+  shadow by it, 4.C.4, (c): a unit that is not a structure, and a structure with `h` whose picture has no depth plane) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are
   settings of the player's. All three are on at the start of a run (3.1c reads them from the player's stored settings, which
   no view or call gives; every stored run begins with all three on), and the module keeps them from match to match: a match
   start does not turn them back on (**[S]**: no stored run starts a second match after a change). The console line `Shadow`
@@ -4351,7 +4353,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 The kit is `interfaces-v176` with `reference-traces-v89`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.0 (`docs/view.md`), which a manifest asks for as
 `view` 3. `interfaces-v175` is the tag on the commit of `reference-traces-v89`, and `interfaces-v176` the tag on the merge of
-#1645, two commits later. What `interfaces-v176` adds to `interfaces-v175` is two re-recorded seam call recordings of other
+#1645, two merges later. What `interfaces-v176` adds to `interfaces-v175` is two re-recorded seam call recordings of other
 subsystems, `tests/replay/economy/console-economy.txt` and `tests/replay/map/ui-build-place.txt`, and the count of
 `UnitAccount` calls of `console-economy` (171 to 181) in `docs/replay-format.md`; the kits exported from the two tags are the
 same file for file but those three and the manifest's commit and tag, so the presentation interface, the manifest entry, the
@@ -4363,7 +4365,7 @@ display lists that do not mark a surface made again in a frame under the name of
 `interfaces-v173` and `interfaces-v172`, the second the tag on the commit of `reference-traces-v87`, pair with that
 traces tag: presentation 1.10 and view 2.8, in which `units` holds no unit of the controller's that the viewer may not draw, a
 cell of `sight` has no controller's eye, and a controller that is not the viewer has neither its units' own fields nor its
-metal and energy; the display lists are those of this kit. The host of `interfaces-v172` counts a `Text` that a hosted
+metal and energy; the display lists are those of `interfaces-v174`. The host of `interfaces-v172` counts a `Text` that a hosted
 module makes under the clip `128 32 640 448` in the `interface` scope, not in `battle`, so that the debug text
 (`display-debug-overlay` frame 14, `ui-debug-keys` frame 44) and a group digit (`view-overlays` frame 21) are missing from
 the module's `battle` items there; and it draws and counts a string flush with the clip's right or bottom edge, which is no
