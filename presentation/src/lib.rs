@@ -1196,7 +1196,6 @@ static mut HELD_CTRL: bool = false;
 static mut HELD_ALT: bool = false;
 static mut CHAT_OPEN: bool = false;
 static mut TAB_OPEN: bool = false;
-static mut CAM_SAVED: [bool; 4] = [false; 4];
 
 /// The input events of a frame that the interface handles one frame late: the characters and the mouse.
 const MAX_PENDING: usize = 96;
@@ -1403,13 +1402,8 @@ unsafe fn ui_event(view: u32, kind: u32, a: i32) {
                     request_named(b"SelectSquad", -585);
                 }
             } else if (VK_F5..VK_F5 + 4).contains(&vk) {
-                let k = (vk - VK_F5) as usize;
-                if HELD_CTRL {
-                    CAM_SAVED[k] = true;
-                    request_named(b"SelectSquad", -585);
-                } else if CAM_SAVED[k] {
-                    request_named(b"SelectSquad", -585);
-                }
+                // "save or restore a camera place" asks for "SelectSquad" (sound spec 4.7), whether or not a place was saved
+                request_named(b"SelectSquad", -585);
             }
         }
         IN_CHAR => {
@@ -1595,7 +1589,6 @@ unsafe fn match_load() {
     CACHE = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
     CACHE_NEXT = 0;
     // the saved camera places are the match's (4.E, State): a place that is not saved holds nothing to restore
-    CAM_SAVED = [false; 4];
     build_weapons();
 }
 
@@ -1739,7 +1732,6 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     HELD_ALT = false;
     CHAT_OPEN = false;
     TAB_OPEN = false;
-    CAM_SAVED = [false; 4];
     CACHE = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
     CACHE_NEXT = 0;
     // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
