@@ -726,7 +726,7 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
         let words = n / 4;
         let mut i = 0;
         while i < words {
-            if r32(a + i * 4) != r32(b + i * 4) {
+            if (r32(a + i * 4) ^ r32(b + i * 4)) & 0x0303_0303 != 0 {
                 anew = true;
                 break;
             }
@@ -735,7 +735,7 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
         if !anew {
             let mut j = words * 4;
             while j < n {
-                if r8(a + j) != r8(b + j) {
+                if (r8(a + j) ^ r8(b + j)) & 3 != 0 {
                     anew = true;
                     break;
                 }
@@ -770,7 +770,7 @@ unsafe fn take_masks(src: usize, gx0: i32, gy0: i32, gw: i32, gh: i32, mw: i32, 
                 continue;
             }
             let idx = (gy as usize) * gw as usize + gx as usize;
-            let sv = if idx < 1_048_576 { r8(src + idx) } else { 0 };
+            let sv = if idx < 1_048_576 { r8(src + idx) & 3 } else { 0 };
             if los && sv != 2 {
                 or_bit(&mut s.hi, ci, cj, 1);
                 or_bit(&mut s.hi, ci - 1, cj, 2);
@@ -877,7 +877,7 @@ pub unsafe fn in_sight(x: i32, y: i32, z: i32) -> bool {
         return false;
     }
     let idx = r as usize * gw as usize + c as usize;
-    let sv = if idx < 1_048_576 { r8(v + V_SIGHT + idx) } else { 0 };
+    let sv = if idx < 1_048_576 { r8(v + V_SIGHT + idx) & 3 } else { 0 };
     if r16(v + V_SIGHT_OPTIONS) & 2 != 0 {
         sv == 2
     } else {

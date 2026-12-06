@@ -25,6 +25,9 @@ pub struct A {
     pub opt_page: u8,
     /// the unit panel is loaded
     pub panel_up: u8,
+    /// the unit panel's page: 0 the general page, 1 to 3 the build pages
+    pub panel_page: u8,
+    pub panel_flip: u8,
     pub leaving: u8,
     pub sel_boxes: u8,
     pub dmg_bars: u8,
@@ -101,6 +104,8 @@ pub unsafe fn match_start() {
     s.paused = 0;
     s.dlg = 0;
     s.panel_up = 0;
+    s.panel_page = 1;
+    s.panel_flip = 0;
     s.leaving = 0;
     s.slide = 0;
     s.pend_n = 0;
@@ -496,13 +501,36 @@ unsafe fn pre_reader_save_restore(gui: &[u8], w: i32, h: i32, dx: i32, dy: i32) 
     display::TargetFree(cs(gui));
 }
 
+/// The unit panel's page `panel_page` read from the screen.
+unsafe fn panel_read() {
+    let p = st().panel_page;
+    let mut nb = Sb::new();
+    nb.s(b"ARM");
+    if p == 0 {
+        nb.s(b"GEN");
+    } else {
+        nb.s(b"COM").i(p as i32);
+    }
+    nb.s(b".GUI");
+    display::TargetCreate(cs(nb.bytes()), 128, 352);
+    display::Target(cs(nb.bytes()));
+    display::Blit(cs(b"screen"), 0, -128);
+    display::TargetCreate(cs(b"SAVE UNDER"), 128, 352);
+    display::Target(cs(b"SAVE UNDER"));
+    display::Blit(cs(nb.bytes()), 0, 0);
+    display::Target(cs(b"screen"));
+    display::TargetFree(cs(b"SAVE UNDER"));
+    display::TargetFree(cs(nb.bytes()));
+}
+
 /// The unit panel: loaded when a selection leaves units selected; the page before it is copied back first.
 unsafe fn panel_load() {
     let s = st();
     if s.panel_up != 0 {
         pre_restore(128, 352, 0, 128);
     }
-    pre_reader(b"ARMCOM1.GUI", 128, 352, 0, -128);
+    s.panel_page = 1;
+    panel_read();
     s.panel_up = 1;
 }
 
@@ -551,7 +579,7 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                     pre_reader(b"PREFS.GUI", 128, 354, 0, -126);
                     s.opt_page = 1;
                 }
-                1 if s.opt_page == 2 && near(a, b, 61, 392) => {
+                1 if s.opt_page == 2 && (near(a, b, 61, 392) || near(a, b, 61, 434)) => {
                     pre_restore(128, 354, 0, 126);
                     s.opt_page = 0;
                 }
@@ -601,6 +629,10 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
                     s.chat[s.chat_n as usize] = c;
                     s.chat_n += 1;
                 }
+            } else if (a == 46 || a == 44) && s.panel_up != 0 && s.dlg == 0 {
+                // the keys `.` and `,`: the next and the previous page of the unit panel
+                s.panel_page = if a == 46 { (s.panel_page + 1) % 4 } else { (s.panel_page + 3) % 4 };
+                s.panel_flip = 1;
             } else if a == 13 {
                 s.chat_open = 1;
                 s.chat_n = 0;
@@ -717,7 +749,7 @@ unsafe fn make_visible() {
     for i in 0..n {
         let u = v + V_UNITS + i * U_SIZE;
         let def = r16(u + U_UNIT_DEF_INDEX);
-        if def == 0 {
+        if def == 0 || r8(u + U_RELATION) & 16 != 0 {
             continue;
         }
         let (fx, fz, hh) = c::bounds(def);
@@ -895,6 +927,13 @@ pub unsafe fn draw_frame() {
                 pre_restore(128, 352, 0, 128);
                 st().panel_up = 0;
             }
+        }
+    }
+    if s.panel_flip != 0 {
+        s.panel_flip = 0;
+        if s.panel_up != 0 {
+            pre_restore(128, 352, 0, 128);
+            panel_read();
         }
     }
     display::Target(cs(b"screen"));

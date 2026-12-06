@@ -181,7 +181,7 @@ pub unsafe fn draw_overlay() {
                 display::Line(p0.0, p0.1, p1.0, p1.1, UI[0] as i32);
                 display::Line(p0.0, p0.1, p3.0, p3.1, UI[0] as i32);
                 let sgi = (y / 2) * sgw + x / 2;
-                if sgi >= 0 && r8(v + V_SIGHT + sgi as usize) == 2 {
+                if sgi >= 0 && r8(v + V_SIGHT + sgi as usize) & 3 == 2 {
                     display::Fill(p0.0 - 5, p0.1 - 5, p0.0 + 6, p0.1 + 6, UI[15] as i32);
                 }
             }
