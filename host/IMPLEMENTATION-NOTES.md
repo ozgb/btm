@@ -290,3 +290,5 @@ An uncommitted `probe` experiment (copying a stored frame into the output) was d
 Merged `spec-host-display-v168`. A lit face with n < 3 now takes its missing indices from the 16-bit words after its own index list in the
 file (after the mirror: vertex x/z words negated), `Prim::ext` in `formats.rs`; `face_normal` uses them (two equal -> (0,1,0); out of range -> (0,1,0));
 the normal counts only toward the face's own vertices. Words past the end of the file (undefined) give (0,1,0).
+Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question; the spec's example
+(a face of 2 vertices, `wake4`/`corsy` `base`) was clear.
