@@ -360,6 +360,7 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
    `ui-message-keys`, `ui-score-panel` and `ui-view-place` (new or re-recorded: C-Q3, C-Q4 of `/work/SPEC-QUESTIONS.md`) differ.
 7. req7 (the faces fix): battle **4 differences**: `long-great-divide-2p` is `equal`; `skirmish4-long` 22212 `ordered` stays, and the three
    placement-box scenarios. Sound as in req6.
+8. req8 (req7 with the shadow drawing every face flat, textured non-quads included): the same verdict; not kept (the delivered module is req7's).
 
 ## What is left
 
