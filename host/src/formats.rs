@@ -212,6 +212,9 @@ impl Model {
         if m.pieces.is_empty() {
             return None;
         }
+        if m.pieces.iter().all(|p| p.prims.iter().all(|pr| pr.idx.len() >= 3)) {
+            return Some(m);
+        }
         // the file as it stands after the mirror: the x and z words of a vertex are negated
         let mut mir = d.to_vec();
         for p in &m.pieces {
@@ -224,8 +227,10 @@ impl Model {
         for p in m.pieces.iter_mut() {
             for pr in p.prims.iter_mut() {
                 for k in pr.idx.len()..3 {
-                    // a word past the end of the file: the face is not defined, draw it as (0,1,0)
-                    pr.ext.push(u16at(&mir, pr.io + 2 * k).unwrap_or(0xFFFF));
+                    // a word past the end of the file (or a negative offset): the face is not defined and is
+                    // drawn as (0,1,0); 0xFFFF stands for it (a piece of 65536 or more vertices is undefined too)
+                    let w = pr.io.checked_add(2 * k).and_then(|o| u16at(&mir, o));
+                    pr.ext.push(w.unwrap_or(0xFFFF));
                 }
             }
         }

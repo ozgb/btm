@@ -353,8 +353,13 @@ fn trunc_i32(v: f64) -> i32 {
 }
 
 fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
-    let idx: Vec<u16> = own.iter().chain(ext.iter()).copied().take(3).collect();
-    if idx.len() < 3 {
+    let mut idx = [0u16; 3];
+    let mut got = 0;
+    for &w in own.iter().chain(ext.iter()).take(3) {
+        idx[got] = w;
+        got += 1;
+    }
+    if got < 3 {
         return [0.0, 1.0, 0.0];
     }
     let (i0, i1, i2) = (idx[0] as usize, idx[1] as usize, idx[2] as usize);

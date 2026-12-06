@@ -292,3 +292,12 @@ file (after the mirror: vertex x/z words negated), `Prim::ext` in `formats.rs`; 
 the normal counts only toward the face's own vertices. Words past the end of the file (undefined) give (0,1,0).
 Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question; the spec's example
 (a face of 2 vertices, `wake4`/`corsy` `base`) was clear.
+
+## Session 22 (review of session 21)
+- 1 fixed: `io.checked_add(2 * k)`, so a negative/huge offset gives "past the end" (0xFFFF), same as the n >= 3 path.
+- 2 fixed: the mirrored copy of the file is built only when some face has fewer than 3 indices. Overlapping vertex ranges of two pieces
+  remain unspecified (last writer wins); no vector has it.
+- 3 fixed: `face_normal` uses a `[u16; 3]`, no allocation.
+- 4 fixed (comment): 0xFFFF as sentinel is stated as such; a piece of 65536+ vertices with such a face is undefined by the spec.
+- Local: `tools/madecheck.py` expects a game dir with `lists/`; not re-run (gate is the check). Executable has no INTERP segment.
+- Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
