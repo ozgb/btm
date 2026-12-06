@@ -71,8 +71,8 @@ options it reads from the items, as below. A target other than `screen` is held 
 
 The shadow options need no input of their own: every `model` item that 3.1c draws without a shadow because a shadow option is off has `n` in its `draw`
 (section The 3D items, "The `draw` letters"), so a host that draws no shadow for an `n` item draws what 3.1c drew. `view-shadows-off` turns the shadows off
-with the options menu, and its frame of tick 28 is drawn with them off; the frames 36 to 41 of `view-shadow-again` and of `view-picture-again`, redraws of
-tick 21 that no stored frame holds, are drawn with them off too.
+with the options menu, and its frame of tick 28 (held out: the kit has no frame of it, and the gate judges it) is drawn with them off; the frames 36 to 41 of `view-shadow-again` and of `view-picture-again`, redraws of
+tick 21 that no stored frame holds, are drawn with them off too (a call for tick 25 draws them on its way, and the kept pictures, shadow pictures and targets they leave carry into the later frames).
 
 (Known gap: the lists of the pinned kit do not mark the options that turn off the lit structure or the anti-aliasing. A host draws with both on, as this spec
 states, and what 3.1c drew with either off is not judged.)
@@ -258,7 +258,7 @@ A display list (`docs/display-log.md`) is read from the first line to the last. 
   | `RADAR%20FINAL` | `11 0 30 16`, `18 7 22 11`, `110 37 126 53`, `53 17 67 31`, `12 40 23 50`, `18 2 30 13`, `25 2 33 10`, `59 1 70 10` |
   | `RADAR%20MAPPED` | 84 distinct rectangles, every one inside `0 0 126 126`, none wider than 74 or higher than 126, among them `11 0 30 16`, `11 0 31 16` and `110 37 126 53` |
 
-  The other targets (the `.GUI` menu and dialog planes, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`) have no `pixels` item. The rectangles that a `blit` reads from a target other than `screen` are, from 0,0: from `RADAR%20MAPPED` and `RADAR%20FINAL` the whole minimap, whose size depends on the map (126 by 53 on `The Pass`, and 126 by 98, 125 by 126, 74 by 126, 59 by 126 and 126 by 22 (`Lava Run`) on the other stored maps; `RADAR%20FINAL` is put on the screen centred in the square `0 0 126 126`, at `0 36`, `0 14`, `0 0`, `26 0`, `33 0` and `0 52`), and, for each menu or dialog plane, the whole of it: 128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480. A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354, 150 by 155 and 400 by 100 in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them, because every rectangle that a `blit` of the stored lists reads from such a plane has been written by items, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
+  The other targets (the `.GUI` menu and dialog planes but `ARMMAIN2.GUI` and `CORMAIN2.GUI`, `SAVE%20UNDER` and its `#n`, `BKUPSURFACE`) have no `pixels` item. The rectangles that a `blit` reads from a target other than `screen` are, from 0,0: from `RADAR%20MAPPED` and `RADAR%20FINAL` the whole minimap, whose size depends on the map (126 by 53 on `The Pass`, and 126 by 98, 125 by 126, 74 by 126, 59 by 126 and 126 by 22 (`Lava Run`) on the other stored maps; `RADAR%20FINAL` is put on the screen centred in the square `0 0 126 126`, at `0 36`, `0 14`, `0 0`, `26 0`, `33 0` and `0 52`), and, for each menu or dialog plane, the whole of it: 128 by 352, 128 by 354, 512 by 33, 510 by 33, 150 by 155, 400 by 100, 233 by 396, 278 by 354 and 300 by 480. A list may use one name for a new plane of another size after a plane of that name is gone (`SAVE%20UNDER` is 128 by 352 and later 512 by 33 in `ui-share-chat`; `SAVE%20UNDER#3` is 128 by 354 and later 150 by 155, and `SAVE%20UNDER#4` 128 by 354 and later 400 by 100, in `ui-dialogs`), and the list does not mark it: a host that keeps the older pixels outside the new rectangle reads none of them, because every rectangle that a `blit` of the stored lists reads from such a plane has been written by items, except those from `RADAR%20MAPPED`, whose unwritten pixels are 0.
 - Every target is all 0 when the list starts. A target keeps its pixels from frame to frame until an item changes them: a frame draws on what the frames before it left (the stored frames are not redrawn from blank each time; the first frames of a list start with `clear` items for `screen`).
 - The name of a target (after the escaping of `docs/display-log.md`, "Names") denotes one plane for the whole list, `SAVE%20UNDER#2` and `SAVE%20UNDER#3` being planes of their own. A plane that a later `blit` or `pixels` item fills completely before anything reads it has no earlier content that matters.
 - A surface that the game makes while another surface has its name, or that it makes later in a frame in which an item drew on or read a surface of that name and the game then freed that surface, is named `<name>#<n>` with the smallest `n` from 2 whose name is free (`docs/display-log.md`, "Names"), and so is a target of its own. In `view-shadow-again` and `view-picture-again` the options dialog is freed and made again in frame 42, after the frame's items drew on `VISUALRT.GUI`: from there on its items are on `VISUALRT.GUI#2`, whose first item is a `blit` from `screen` that writes the whole dialog (`0 0 278 354`). A target keeps its name until the game frees it, so the items of one frame never use one name for two surfaces.
@@ -764,7 +764,7 @@ part. This section is what the list shows of the layout, for a host that has to 
   width left like the other characters. A code without a frame is skipped, with no test and no advance. This is not seen in a
   list apart from the missing items.
 - With a style other than 0 the items are `sprite_lit` with the style as the row, otherwise `sprite`.
-- In the stored lists, in all but 3132 of the 185348 pairs of consecutive items of one file, one `y` and one kind, the second one's
+- In the stored lists, in all but 3132 of the 185348 pairs of consecutive items (next to each other in the list, with no other item between them) of one file, one `y` and one kind, the second one's
   `x` minus the first's is the first's frame width plus a whole number (20633 of the pairs: 1 or more) of space widths. The other
   3132, in `ui-held-timers` (2696), `view-speed` (232), `ui-score-panel` (164) and `view-overlays` (40), have gaps of 40, 41, 50, 92 or 94 pixels: two strings one after the other on one row.
 - Unreached: the frame of a code the file lacks (every code has a frame), and the limit rule.
@@ -1032,7 +1032,21 @@ pieces). A face whose texture or frame is missing draws nothing.
   of two double products of the single-precision components, then rounded to single precision) `c = (a.y*b.z - a.z*b.y,
   a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x)`, divided by its length (computed in double precision as the square root of the
   sum of the squares of the single-precision components, each component divided by that double, then rounded to single
-  precision); otherwise the face's normal is `(0, 1, 0)`. The **vertex normal** of a vertex is the sum of the normals of
+  precision); otherwise the face's normal is `(0, 1, 0)`. A face whose `n` is less than 3 has a face normal all the same:
+  the indices it lacks are the 16-bit words (unsigned) that follow its own index list in the 3DO file, `i_k` for `k` from
+  `n` to 2 being the word at byte `d + 2k` of the file, where `d` is the face's offset of its vertex indices
+  (`docs/files-gate.md`, "COB, GAF and 3DO"). A word is taken as it stands after "The mirror": a word in a primitive's
+  index list, or in the `y` of a vertex, is the file's word; a word in the `x` or `z` of a vertex is the matching half of the
+  negated 32-bit value (the low half at the lower byte). For example, a face of 2 vertices of the piece `wake4` of
+  `objects3d/cormh.3do` takes the low half of a vertex `x` of 1, so its third index is 65535. Such a face is not defined (a
+  host may draw the item as it likes, or not at all, and go on with the next item) when a word it takes lies anywhere else
+  (in a piece's or a primitive's record of words, in a name, or past the end of the file). Otherwise, when two of the three
+  indices are equal its normal is `(0, 1, 0)` whatever they are; when they are all different and one of them is not below
+  the piece's vertex count, the face is not defined. The normal counts toward the vertex normals of the face's own `n` vertices only, and how the face itself
+  is drawn is as its kind says. For example, the piece `base` of `objects3d/corsy.3do` (the file of `ccdata.ccx`) has a
+  face of the two vertices 10 and 9, whose next word is 16 (the first index of the next primitive in the file), so its
+  normal is that of `(10, 9, 16)`; every `corsy` of `view-picture-again` shows it (the frames of ticks 20 and 25, rows 32
+  to 35 at `x` 242 to 247 among others), where `(0, 1, 0)` gives other shade rows. The **vertex normal** of a vertex is the sum of the normals of
   all the faces of the piece that list it (a running single-precision sum, face by face in order; a face that lists the
   vertex twice counts twice), divided (in single precision) by the number of those faces (counted the same way); a vertex of no face has the sum 0. The **shade row** of a vertex of a face is
   `byte5(trunc(5.0 * ((nx * lx + ny * ly) + nz * lz)))`, where the vertex normal is `(nx, ny, nz)` and the products and
@@ -1043,9 +1057,9 @@ pieces). A face whose texture or frame is missing draws nothing.
   half the key, takes a mixed colour), and each pixel of the depth plane is the big picture's depth at `(2x, 2y)`.
 
 *What is kept.* The item's key field names the kept picture (two keys are the same when their field texts are equal; the item's `id` is the decimal number of the text, or 0 when it starts with `f`, a feature): the two planes, `xo`, `yo`, and the shadow (below) if one has
-been made. An item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key field's picture is replaced only by a `cache` `n` item with that key field, or by an item with that key field whose `draw` has `p`; nothing else ends it (no other item with that key replaces the picture; the shadow of a structure, made by the first item that needs it or made again by an item with `r`, is kept with the picture, below):** no frame, tick, target or end of a list does, and an item of another model or a reused unit number under the key does not, unless its `cache` is `n` or its `draw` has `p`. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item is not judged. An item whose `cache`
+been made. An item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key field's picture is replaced only by a `cache` `n` item with that key field, or by an item with that key field whose `draw` has `p`; nothing else ends it (no other item with that key replaces the picture; the shadow of a structure, made by the first item that needs it or made again by an item with `r`, is kept with the picture, below):** no frame, tick, target or end of a list does, and an item of another model or a reused unit number under the key does not, unless its `cache` is `n` or its `draw` has `p`. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item, one with `r` or `p` included, is not judged. An item whose `cache`
 is `k` uses the picture kept for its key field, whatever its own pose is (the pieces that are kept in its fields are not
-drawn again). The kept picture is not changed by being drawn. An item whose `cache` is `-` has no kept picture: when its `draw` has `s` or `z` it is drawn as an item whose `cache` is `n`; otherwise it has no picture and no shadow, and every visible piece, kept or not, is drawn live on the target as "A model without `z`" describes, in its order. (Every stored model has `z` in its `draw`, which is the path described here, except the 131 `corfav` items of `ui-held-timers`, which are in no stored frame and take the path of "A model without `z`"; a `-` item is reached only by the `raster-made` lists.)
+drawn again). The kept picture is not changed by being drawn. An item whose `cache` is `-` has no kept picture, and its key holds none after it: 3.1c writes `-` only on an item whose `draw` has neither `s` nor `z` (an item with either has a picture, made at it with `n` when the key had none), and a `-` item with `s` or `z` is not defined (no list has one); it has no picture and no shadow, and every visible piece, kept or not, is drawn live on the target as "A model without `z`" describes, in its order. (Every stored model has `z` in its `draw`, which is the path described here, except the 131 `corfav` items of `ui-held-timers`, which are in no stored frame and take the path of "A model without `z`"; a `-` item is reached only by the `raster-made` lists.)
 
 #### The `draw` letters
 
@@ -1071,7 +1085,7 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 
 Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole(wy)`. In this order:
 
-1. **The shadow**, unless `draw` has `n` (reached by `view-fleet` and the stored frames of `view-picture-again`). Its origin is `X = ox + 5` and `Y = oy + (Wy >> 1) - (G >> 1)` with
+1. **The shadow**, unless `draw` has `n` (in the stored frames of `view-fleet` and the stored frame of tick 28 of `view-shadows-off` (its frame of tick 20 has none), both held out: the kit has none of their frames, and the gate judges them; in the stored frames of `view-picture-again`; and in frames no stored frame holds of `view-shadow-again`, `view-picture-again` and `view-shadows-off`). An item with `n` neither draws nor makes a shadow picture: a `k` item with `n` leaves its key's shadow picture as it is, and an item whose `cache` is `n` drops it whether or not it has `n` ("What is kept"). The shadow's origin is `X = ox + 5` and `Y = oy + (Wy >> 1) - (G >> 1)` with
    `G = ground(wx, wz)` (when `ground` is -1 (its rule above), `G = -1` and `G >> 1 = -1` with an arithmetic shift, so `Y = oy + (Wy >> 1) + 1`; no case is special). 3.1c draws a shadow only when its shadow options let it, and an item it draws
    without a shadow for that reason has `n` ("The `draw` letters"), so a host reads the shadow options from `n` alone. A structure's picture is lit only when
    the lit-structure option is on and is built at twice the size and shrunk only when the anti-alias option is on. This spec describes the game with
@@ -2139,8 +2153,7 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
 - **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): the only stored ones are the 131 `corfav` items of `ui-held-timers` (`draw` `u`, frames 5 to 135), which no stored frame holds; `m` occurs only on models with `z`, where it changes nothing. The `raster-made` lists have them (with `m`, `s`, `h`, a `cache` of `-`, a cloak, an animated texture, a lit textured fill and a texture 128 wide; `model-noz-cache-build` has items whose `cache` is `-` with neither `s` nor `z`, a `build` other than `00000000` and a `cargo` item after each, the last bullet of "A model without `z`"), and the gate judges them there.
 - **The water without `t`**: no stored model below its sea level lacks `t`. The tint with `t` is reached only by `view-fleet` (held out).
 - **Textures 128 wide** are reached by the `raster-made` lists `model-noz-wide` and `model-noz-lit-rows`, and judged there.
-- **A key with `cache` `k` and no earlier picture**, and a face with fewer than three vertices in a lit piece (the
-  face's normal reads past its indices).
+- **A key with `cache` `k` and no earlier picture**.
 
 #### The cursor
 
