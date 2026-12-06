@@ -483,7 +483,7 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     if ud.hover == 1 {
         draw |= 128;
     }
-    // `r` (4.C.4): a `k` model item of a unit that has a shadow picture class but holds none, which this item makes
+    // `r`
     if !cargo
         && letter == 2
         && structure
