@@ -203,7 +203,7 @@ same `featureIndex` on the same cell, with its number or while it is out of sigh
 All of it steps by frame, not by tick: the poses of a frame step the first two rows before the frame's first item, in
 the order the frame gives them (tick, then unit), and the draw steps the rows as above in each frame that draws the unit.
 A frame with `steps` 0 has no poses. A match start clears all memories. The module also keeps the options **shadows** and **unit shadows**
-(4.C.9; the option **feature shadows** is area B's, 4.B.4) and the picture memory's stretches
+(4.C.9; the option **feature shadows** is read by area B, 3.B and 4.B.4, and owned by the console area) and the picture memory's stretches
 and position (4.C.6a: one stretch of the whole memory and position 0 at a match start), which stretch holds the shadow
 picture of which unit or feature (4.C.6a: none at a match start), and the debug overlay's mode and
 the light (4.C.9). Nothing here is random.
@@ -1655,7 +1655,7 @@ For a unit neither the viewer's nor the controller's, `ViewUnit.flags` holds onl
 ground, 2 in the air), 0x200 and 0x10000000 (`docs/view.md`, "Units"); `t` reads 0x200.
 
 **The depth plane** of (c) above. A picture has one when it was made with `z` in `draw` or with `build` other than
-`00000000`: at this item when its `cache` is `n`, and otherwise at the last earlier `model` or `cargo` item of the key whose
+`00000000`: at this item when its `cache` is `n`, and otherwise at the last earlier `model` item of the key whose
 `cache` is `n` or that has `p`. An item with `p` reads the picture it had before it made it again: the key's later items
 read the new one, made at this item. A `cargo` item makes no picture of its own: a cargo unit's kept picture is the full one its
 carrier's `model` item gives it (4.C.6, "A carrier's full picture"), and whether that picture has a depth plane is Unrecorded. A structure with no `h` never has (c). (c) is **[S]** (`docs/display-log.md`, "Kinds",
@@ -1884,7 +1884,7 @@ lists has `p`, and that item is the only one of its list with `r`; of the other 
 holds an `r`. What the rule says of it: the plant's kept picture is the first of the memory, the plant's new shadow picture
 does not fit after the position `c` (step 2 of "Making a picture") and is placed from the start, where it takes that
 picture's stretch; the picture is made again, and each later item's picture was lost to the pictures made before it. The
-sizes of this list were not replayed against the 3DO files, so a replay does not reproduce its stored letters: what is checked is
+sizes of this list were not replayed against the 3DO files, so no replay here reproduced its stored letters: what is checked is
 only that they are the ones the rule expects, item by item. The stored `battle` scope digests
 of the 132 recordings of `reference-traces-v88` are those of v89, but for `view-shadow-again` frames 36 to 41.
 
@@ -1977,7 +1977,7 @@ draw.
   anti-aliasing and shadows while the panel is open. The picture memory is then as at a match start (4.C.6a).
 - **The three shadow options.** The option **shadows** (the shadow pictures of structures and model features, 4.C.6a, and so
   `r` and `p`; while it is off every `model` item has `n`, 4.C.4), the option **unit shadows** (whether an item takes its
-  shadow by it, 4.C.4, (c): a unit that is not a structure, and a structure with `h` whose picture has no depth plane) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are
+  shadow by it: an item with neither `s` nor `h`, or with `h` and a picture with no depth plane, 4.C.4, (c)) and the option **feature shadows** (`B-Opt-1`, the shadows of sprite features, 4.B.4) are
   settings of the player's. All three are on at the start of a run (3.1c reads them from the player's stored settings, which
   no view or call gives; every stored run begins with all three on), and the module keeps them from match to match: a match
   start does not turn them back on (**[S]**: no stored run starts a second match after a change). The console line `Shadow`
