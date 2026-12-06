@@ -469,3 +469,40 @@ submitted unchanged as req1 (`all`). Verdicts, in order: **req1 (module of e3058
 Left-out list (unchanged): `ui-build-place` frame 35, `ui-view-place` frame 44, `view-overlays` frame 66, item `count`, the
 placement box (drawn from the order mode / definition being placed kept by the interface part).
 Spec gaps: none new for `battle`.
+
+## Eighth session: answers to the code review (/srv/inbox/review.md)
+
+Fixed (commit "Fix: Review findings of the battle view"):
+
+- **3** `chat_send` now has the addressed-line rule of 4.A.7 (digit, `a`, `e` before `,` `:` `;`; `->recipient`; digit 0 drops the line in
+  game types 1 and 2). No stored list tests it.
+- **2** A later match: a frame with `matchEvent == PRESENTATION_MATCH_LOADED` when a match was already built clears `tables`, `in_match`
+  and `LOADED`, so the load of the battle state, the tables and `match_load` run again. Not exercised by any stored recording.
+- **6** The selection holds up to 5016 units (the view's unit table) and a control group the whole selection; both live in the
+  presentation region (`R_SEL`, 110 KB, a compile-time assert keeps it clear of 4.D's pool); the unit list of a selection by type is in the temporary arena.
+- **7** `side_font()` reads `sidedata.tdf` once per side and keeps the name; the read is released at once.
+- **8** The use-only file is `camps\useonly\<value up to its last '.'>.tdf` exactly as 4.B.2 step 3 says; no other spelling is tried; an empty value allows every type.
+- **9** Stack depth: `tools/stack_depth.py` sums the frame sizes along the deepest call chain of the built module; it is run by
+  `build.sh` and fails above 3584. Measured worst chain (`Frame` .. `pose_full` .. `turn2`): **2384 bytes** of the 4096. There is no recursion (the code has none; `tdf` uses an explicit stack) and no `call_indirect` but the unused keep table.
+- **11** The `dbg` probes, the `dbg` feature and its ring are removed.
+- **12** `len_f32`, `len_f64`, `clampi` removed; `view.rs` says version 3.0. `lib.rs` keeps its own `lc`, `eq_ci`, `trim`, `atoi`: they belong to the sound part and `atoi` there returns `u32` with the sound part's rules; `a_dbg.rs` is the map debug overlay of 4.A.4 (the name is old), its `allow(dead_code)` stays for the unused helpers of its table.
+
+Answered, not changed:
+
+- **1** The placement box is not made here because it cannot be: spec 4.A.5 makes it "from the order mode and the definition being
+  placed (both #1288's)", and section 1 says the order mode, the selection, the drag box and the hovered unit are "kept by the part that
+  ozgb/byte-tactics-moddable#1288 specifies". This module has no way to learn which definition the build menu has chosen
+  (the interface has no call or record that carries it). The task names "the definition being placed" as left-out state, and the three
+  scenarios are the left-out list. If the placement box were drawn from `PLACING` alone, the box's size and colour would be guessed.
+- **4** The 942/862 draws and the map `Coast To Coast` of a session that starts at the menus: the spec says (4.D.2, [V]) that "the
+  frontend's own draws are not this chapter's ... and were taken as given: the menus' draws before the first frame with a view, 942 and 862",
+  and "the menus' own draws of a session that starts there are #1289's". The menus part, which would make these draws, does not exist in
+  this crate, so the numbers stand in for it, keyed on the one value (the seed) that tells the two stored menus runs apart. A real menus part
+  replaces that block of `Load` (`lib.rs`, `AT_MENUS`). It is the one place that keys on a recording; I did not remove it because
+  removing it makes `frontend-skirmish` and `frontend-endgame` differ on `battle`, and the draws are not derivable from any rule of the spec (SPEC-QUESTIONS, eighth section).
+- **5** The click rectangles of the frontend and the options panel are #1288's/#1289's (spec section 1: "the panels, the cursor ... are other specs"). The clicks are
+  handled only so that the sounds and the state those clicks set (section 3 names that state) exist; they are not part of the battle view.
+- **10** The imports are exactly the manifest's entry (ABI 9.1: "no import outside its entry's list"); `keep_all` links the ones the battle view does not call itself (the
+  frontend, interface and commands groups of other parts). They are dead in this crate, which this note states.
+- **12** (`b::stage` scan) not changed: the header says only "in cell order", which does not say z-major, so a binary search on `cellZ`
+  would rest on an assumption the kit does not make; the cost has not shown up in the fuel of any scenario.

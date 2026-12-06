@@ -146,3 +146,9 @@ The newer kit's sound scope differs on `ui-build-place` (frame 84, line 9), `ui-
 task's earlier-kit list does not name. Evidence is only the verdict's first item per scenario; the sound spec was not found to cover them,
 and most plausibly they are sounds the options menu / dialogs / interface parts of the module make (not specified here). Please say
 whether these are expected differences.
+
+## Eighth session: the menus' draws and map name (review item 4)
+
+`Load` of a session that starts at the menus makes 942 or 862 draws, chosen by the view seed (3122, 3498), and names the map `Coast To Coast`.
+Spec 4.D.2 takes these numbers "as given" and says the menus' draws are #1289's. Evidence: the UI logs' `1 view 943` and `1 view 863`. Is the
+module expected to derive them (from what rule, the menus' own screens' draws?) or may they stay as the stand-in of the menus part?
