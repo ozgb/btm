@@ -632,16 +632,53 @@ unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: 
     Some(mask)
 }
 
-/// `L` of a shadow picture: the bytes its pixels take compressed row by row.
-pub unsafe fn shadow_len(p: &Posed) -> u32 {
+/// The block of a structure's kept picture: its size and origin and one bit for each pixel that is not the key (4.C.6a: the shadow
+/// picture is cut by the kept picture as it is when the shadow is made, which has the pixels of the item that made it). The
+/// permanent arena holds it; 0 when the picture is too large for the exact rasteriser.
+pub unsafe fn kept_mask(p: &Posed) -> usize {
+    let tm = tmp_mark();
+    let par = tmp_alloc(p.n * 4 + 4);
+    parents(p, par);
+    let build = r32(p.it + 44) != 0;
+    let (kx0, ky0, kx1, ky1) = extent(p, par, false);
+    let (wk, hk) = (kx1 - kx0 + 4, ky1 - ky0 + 4);
+    let mut blk = 0usize;
+    if wk > 0 && hk > 0 && (wk as i64) * (hk as i64) <= 300_000 {
+        if let Some(m) = kept_nonkey(p, par, wk, hk, 2 - kx0, 2 - ky0, build) {
+            let n = (wk * hk) as usize;
+            blk = alloc(16 + (n + 7) / 8);
+            wi32(blk, wk);
+            wi32(blk + 4, hk);
+            wi32(blk + 8, 2 - kx0);
+            wi32(blk + 12, 2 - ky0);
+            for i in 0..n {
+                if r8(m + i) != 0 {
+                    let b = blk + 16 + (i >> 3);
+                    w8(b, r8(b) | (1 << (i & 7)));
+                }
+            }
+        }
+    }
+    tmp_release(tm);
+    blk
+}
+
+/// `L` of a shadow picture: the bytes its pixels take compressed row by row; `blk` is the kept picture's block (`kept_mask`), 0 for none.
+pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
     let tm = tmp_mark();
     let par = tmp_alloc(p.n * 4 + 4);
     parents(p, par);
     let build = r32(p.it + 44) != 0;
     // the kept picture's size and origin, and the shadow measure
     let (kx0, ky0, kx1, ky1) = extent(p, par, false);
-    let (wk, hk) = (kx1 - kx0 + 4, ky1 - ky0 + 4);
-    let (xo_k, yo_k) = (2 - kx0, 2 - ky0);
+    let (mut wk, mut hk) = (kx1 - kx0 + 4, ky1 - ky0 + 4);
+    let (mut xo_k, mut yo_k) = (2 - kx0, 2 - ky0);
+    if blk != 0 {
+        wk = ri32(blk);
+        hk = ri32(blk + 4);
+        xo_k = ri32(blk + 8);
+        yo_k = ri32(blk + 12);
+    }
     let (sx0, sy0, sx1, sy1) = extent(p, par, true);
     let (ws, hs) = (sx1 - sx0 + 4, sy1 - sy0 + 4);
     let (xo_s, yo_s) = (2 - sx0, 2 - sy0);
@@ -655,10 +692,16 @@ pub unsafe fn shadow_len(p: &Posed) -> u32 {
     draw_faces(p, par, 3, false, sm, ws, hs, &|px, py, pz| (px + (py >> 2) + xo_s, pz - (py >> 2) + yo_s));
     // the kept picture, at twice the size and shrunk: from the colours when the palette's tables are there, else a pixel is not the key
     // where any of its four big pixels was written
-    let exact = if (wk as i64) * (hk as i64) <= 300_000 { kept_nonkey(p, par, wk, hk, xo_k, yo_k, build) } else { None };
+    let exact = if blk != 0 {
+        None
+    } else if (wk as i64) * (hk as i64) <= 300_000 {
+        kept_nonkey(p, par, wk, hk, xo_k, yo_k, build)
+    } else {
+        None
+    };
     let (bw, bh) = (2 * wk, 2 * hk);
-    let bm = if exact.is_none() { tmp_alloc((bw * bh) as usize) } else { 0 };
-    if exact.is_none() {
+    let bm = if exact.is_none() && blk == 0 { tmp_alloc((bw * bh) as usize) } else { 0 };
+    if exact.is_none() && blk == 0 {
         zero(bm, (bw * bh) as usize);
         draw_faces(p, par, 3, build, bm, bw, bh, &|px, py, pz| (2 * px + 2 * xo_k, 2 * pz - ((2 * py) >> 1) + 2 * yo_k));
     }
@@ -677,13 +720,18 @@ pub unsafe fn shadow_len(p: &Posed) -> u32 {
         }
         for i in 0..n.max(0) {
             let (x, y) = (sc + i, r);
-            let covered = match exact {
+            let covered = if blk != 0 {
+                let i = (y * wk + x) as usize;
+                r8(blk + 16 + (i >> 3)) & (1 << (i & 7)) != 0
+            } else {
+                match exact {
                 Some(m) => r8(m + (y * wk + x) as usize) != 0,
                 None => {
                     r8(bm + ((2 * y) * bw + 2 * x) as usize) != 0
                         || r8(bm + ((2 * y) * bw + 2 * x + 1) as usize) != 0
                         || r8(bm + ((2 * y + 1) * bw + 2 * x) as usize) != 0
                         || r8(bm + ((2 * y + 1) * bw + 2 * x + 1) as usize) != 0
+                }
                 }
             };
             if covered {

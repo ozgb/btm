@@ -572,6 +572,12 @@ unsafe fn handle_input(kind: i32, a: i32, b: i32) {
             }
         }
         6 => {
+            // a release on the unit panel's page arrows (`ui-score-panel` frames 233 to 246): the left one the previous page, the
+            // right one the next
+            if s.dlg == 0 && s.panel_up != 0 && a < 128 && b >= 345 && b < 380 {
+                s.panel_page = if a >= 64 { (s.panel_page + 1) % 4 } else { (s.panel_page + 3) % 4 };
+                s.panel_flip = 1;
+            }
             // a left button release inside the options panel and its dialogs (the layout of `ui-dialogs`)
             match s.dlg {
                 1 if s.opt_page == 0 && near(a, b, 61, 248) => {
