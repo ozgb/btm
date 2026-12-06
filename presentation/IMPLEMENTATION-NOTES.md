@@ -293,7 +293,7 @@ Battle differences of the final build, by their first difference:
 | `display-debug-overlay` | 14 | `count` | Text items dropped by the gate's host: not understood (B-Q5) |
 | `ui-debug-keys` | 44 | `count` | the same |
 | `long-great-divide-2p` | 48007 | `ordered` | the picture memory's letters: the exact rasteriser did not fix it (open) |
-| `skirmish4-long` | 22212 | `ordered` | the same |
+| `skirmish4-long` | 22212 | `ordered` | work not finished: the picture memory (4.C.6a); the game's memory wraps in this frame, the module's later |
 
 The last three rows are not left-out items (the first difference is not drawn from another part's state): they are work that I could
 not finish and the Text drop is a spec question (B-Q5). Gaps the spec records: A-U25 (build trail ground height; my deviation, B-Q2),
@@ -358,13 +358,14 @@ The branch was merged with `spec-presentation-battle` (the spec's diff read in f
    (`ordered`, the picture memory) and the three placement-box scenarios of the left-out list below; `ui-message-keys` is `equal`. Sound 13: the
    seven named scenarios `equal`, the eight that `main` had different are the same, and `ui-build-place` (tick 81), `ui-held-timers`,
    `ui-message-keys`, `ui-score-panel` and `ui-view-place` (new or re-recorded: C-Q3, C-Q4 of `/work/SPEC-QUESTIONS.md`) differ.
+7. req7 (the faces fix): battle **4 differences**: `long-great-divide-2p` is `equal`; `skirmish4-long` 22212 `ordered` stays, and the three
+   placement-box scenarios. Sound as in req6.
 
 ## What is left
 
 | scenario | frame | item | kind |
 |---|---|---|---|
-| `long-great-divide-2p` | 48007 | `ordered` | work not finished: the picture memory (4.C.6a); the `armmex` reads `k` where the game's reads `n` |
-| `skirmish4-long` | 22212 | `ordered` | the same |
+| `skirmish4-long` | 22212 | `ordered` | work not finished: the picture memory (4.C.6a); the game's memory wraps in this frame, the module's later |
 | `ui-build-place` | 35 | `count` | left out: the placement box (the definition being placed, the build menu's) |
 | `ui-view-place` | 44 | `count` | left out: the placement box |
 | `view-overlays` | 66 | `count` | left out: the placement box |

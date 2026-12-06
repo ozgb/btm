@@ -62,19 +62,15 @@ all 13 are `equal` in `battle` and the four `sound` scenarios of the missions ar
 B-Q1, B-Q2, B-Q5 and B-Q6 above are answered by this spec (line 43 has no period and a line is not cut; the build trail takes the view's `y`;
 the `Text` items count in `battle` on this kit's host; the use-only file's name) and are closed. B-Q3 is answered by the five-item list of 4.A.2.
 
-## C-Q1. The picture memory still differs in `long-great-divide-2p` (frame 48007) and `skirmish4-long` (frame 22212)
+## C-Q1. The picture memory still differs in `skirmish4-long` (frame 22212)
 
-Both differ in the `ordered` digest of `battle` at the frame where the game's memory wraps for the first time (the `armmex`'s `model`
-item reads `n` in the stored list of the spec's 4.C.6a, "The two letters are judged"); my module has the item's letter as `k`, so its memory
-has not wrapped there. Everything before those frames is `equal`, so the camera, the visible lists and the letters are right; what is
-left is the sum of the sizes (kept pictures and shadow pictures) before the wrap: the module's is smaller than the game's by some bytes.
-`view-fleet` (four wraps, 16,149 kept pictures, 8 shadow pictures) is `equal`. The spec's rules are implemented as written (4.C.6a, and the
-host spec's "The picture of a model" and "Drawing a `model` item"; the shadow picture is cut by the stored kept picture since the fourth
-session), and a variant that fills the faces of every kind flat in the shadow measure changed no verdict. Cannot the kit say more of 3.1c's
-own log for these two runs, for instance the first 30 sizes it logs for kept pictures and shadow pictures, with the frame and the unit (the
-stored values of 4.C.6a, "Evidence", are `view-fleet`'s alone)? Or is there a rule of the sizes that no stored list reaches: a model whose
-extent depends on a piece the item does not list, `Turn2` of a piece with a large angle in extended precision, a face with more than four
-vertices in the kept picture, a texture whose key texel decides a pixel (the cut keeps the pixel of the key index when the texel is the key)?
+`long-great-divide-2p` is `equal` since the fault of the module that drew no face (`formats::Piece::prim`, see the notes) was found with the
+`raster-made` frames. `skirmish4-long` differs in the `ordered` digest of `battle` at the frame where the game's memory wraps (the module's has not
+wrapped there: its sum of sizes before the wrap is smaller). Everything before is `equal`. The kit's evidence of sizes is `view-fleet`'s (blind to
+the shadow pictures) and the two letters of `long-great-divide-2p`. Does the spec's "Each face of every piece that is visible and kept is drawn with
+the flat fill, colour 0" include a textured face that is not a quadrilateral (the module's kept picture draws it not, as the face kinds say, and
+its shadow picture now draws it)? Can the kit say more of 3.1c's log of this run, for instance the first 30 sizes of kept and shadow pictures with the frame
+and the unit?
 
 ## C-Q2. The unit panel's pages and the build menu (4.A.2, "an input event of #1288")
 
