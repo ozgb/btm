@@ -47,7 +47,8 @@ def build(ctx):
     sides = []
     for i, (n, c, gaf) in enumerate([('Arm', 'ARMCOM', 'ARMINT'), ('Core', 'CORCOM', 'CORINT'), ('Side2', 'SIDE2COM', 'ARMINT'),
                                      ('Side3', 'SIDE3COM', 'ARMINT'), ('Side4', 'SIDE4COM', 'ARMINT')]):
-        items = [('name', n), ('commander', c), ('font', 'console'), ('intgaf', gaf), ('energycolor', 208), ('metalcolor', 224)]
+        pre = 'COR' if i == 1 else 'ARM'
+        items = [('name', n), ('nameprefix', pre), ('commander', c), ('font', 'console'), ('intgaf', gaf), ('energycolor', 208), ('metalcolor', 224)]
         sides.append((f'SIDE{i}', items + [subsection(r) for r in STOCK]))
     ctx.write('gamedata/sidedata.tdf', ctx.tdf(sides), overwrite=True)
     ctx.write('fonts/console.fnt', fnt(11, CONSOLE))

@@ -100,10 +100,11 @@ let cur = null;
 const pictures = new Map(); // escaped name -> {w,h,xo,yo}
 const givenPictures = new Set();
 const pending = new Map();
+const freedNames = new Set();
 function mkTarget(raw, w, h) {
   const base = esc(raw);
   let n = 1, disp = base;
-  while (targets.some((t) => t.disp === disp)) { n++; disp = base + '#' + n; }
+  while (targets.some((t) => t.disp === disp) || freedNames.has(disp)) { n++; disp = base + '#' + n; }
   const t = { raw, disp, w, h, clip: [0, 0, w, h] };
   targets.push(t);
   return t;
@@ -124,6 +125,7 @@ function item(kind, area, fields) {
   needFrame(kind);
   if (area && (area[0] >= area[2] || area[1] >= area[3])) { stat.dropped++; return; }
   const t = cur;
+  t.used = true;
   if (!frameHasView) { stat.fc++; letters.push('f'); }
   else if (t.raw === 'screen' && inBattle(t.clip)) { stat.bc++; if (!area) stat.bq++; letters.push('b'); }
   else { stat.ic++; letters.push('i'); }
@@ -197,7 +199,7 @@ function textWidth(font, s) {
 const display = {
   FrameBegin: (f, t, s) => {
     if (inFrame) throw new Error(`FrameBegin inside a frame (frame ${curFrame})`);
-    inFrame = true; sawBegin = true;
+    inFrame = true; sawBegin = true; freedNames.clear(); for (const tt of targets) tt.used = false;
     // the surface of the frame, with its whole surface as clip
     const scr = targets.find((x) => x.raw === 'screen');
     if (scr) scr.clip = [0, 0, scr.w, scr.h];
@@ -207,7 +209,7 @@ const display = {
   FrameEnd: () => { needFrame('FrameEnd'); inFrame = false; sawEnd = true; },
   Palette: (p) => { lastPalette = Buffer.from(M8.subarray(p, p + 1024)); },
   TargetCreate: (n, w, h) => { mkTarget(cstr(n), w, h); },
-  TargetFree: (n) => { const t = findTarget(cstr(n), 'TargetFree'); targets.splice(targets.indexOf(t), 1); if (cur === t) cur = targets.find((x) => x.raw === 'screen'); },
+  TargetFree: (n) => { const t = findTarget(cstr(n), 'TargetFree'); if (t.used) freedNames.add(t.disp); targets.splice(targets.indexOf(t), 1); if (cur === t) cur = targets.find((x) => x.raw === 'screen'); },
   Target: (n) => { cur = findTarget(cstr(n), 'Target'); },
   Clip: (x0, y0, x1, y1) => { cur.clip = [Math.max(x0, 0), Math.max(y0, 0), Math.min(x1, cur.w), Math.min(y1, cur.h)]; },
   Picture: (n, w, h, xo, yo, tr, px) => {
@@ -238,9 +240,9 @@ const display = {
     item('quad', box([[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]),
       `${escPic(cstr(p))} ${q[0]},${q[1]} ${q[2]},${q[3]} ${q[4]},${q[5]} ${q[6]},${q[7]} ${src}`);
   },
-  Blit: (s, x, y) => { const src = findTarget(cstr(s), 'Blit'); item('blit', cut(x, y, x + src.w, y + src.h), `${src.disp} ${x} ${y}`); },
+  Blit: (s, x, y) => { const src = findTarget(cstr(s), 'Blit'); src.used = true; item('blit', cut(x, y, x + src.w, y + src.h), `${src.disp} ${x} ${y}`); },
   Copy: (s, sx0, sy0, sx1, sy1, x, y) => {
-    const src = findTarget(cstr(s), 'Copy');
+    const src = findTarget(cstr(s), 'Copy'); src.used = true;
     item('copy', cut(x, y, x + sx1 - sx0 + 1, y + sy1 - sy0 + 1), `${src.disp} ${sx0} ${sy0} ${sx1} ${sy1} ${x} ${y}`);
   },
   Clear: (c) => item('clear', [0, 0, cur.w, cur.h], `${c}`),

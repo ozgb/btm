@@ -137,6 +137,14 @@ pub unsafe fn controller() -> usize {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+/// The unit type's `UnitName` as the FBI writes it (the page files are named by it).
+unsafe fn type_name(d: &defs::UnitDef) -> &'static [u8] {
+    match d.key(b"unitname") {
+        Some(n) => n,
+        None => d.name(),
+    }
+}
+
 // The pages of a unit type (4.4.1).
 
 unsafe fn load_downloads() {
@@ -194,7 +202,7 @@ pub unsafe fn page_count(def: u32) -> i32 {
         Some(d) => d,
         None => return 0,
     };
-    let name = ud.name();
+    let name = type_name(ud);
     let exists = |k: i32| -> bool {
         let mut nb = Sb::new();
         nb.s(name).i(k).s(b".GUI");
@@ -217,7 +225,7 @@ pub unsafe fn page_count(def: u32) -> i32 {
     for i in 0..t.dl_n as usize {
         let e = t.dl as usize + i * 56;
         let um = cstr_at(e);
-        if eq_ci(um, name) {
+        if eq_ci(um, ud.name()) {
             best = best.max(r32(e + 16) as i32);
         }
     }
@@ -407,6 +415,8 @@ const C_DGUN: usize = 9;
 /// Applies the order bits to the top layer with the unit (or none) (4.4.3).
 pub unsafe fn apply_bits(l: &Layer, unit: Option<usize>) {
     let t = s();
+    // a status or a gray mark changes the layer: the update redraws it (4.3.13, step 5)
+    gui::w().changed = 1;
     let gray = |name: &[u8]| {
         if let Some(i) = gui::find(l, name) {
             gui::gray(l, i);
@@ -567,7 +577,7 @@ pub unsafe fn refresh() {
             let p = if id < NID && t.page_open[id] != 0 { t.page[id] as i32 } else { 0 };
             if p > 0 || has_page0(def) {
                 let mut nb = Sb::new();
-                nb.s(defs::unit(def).map(|d| d.name()).unwrap_or(b"")).i(p).s(b".GUI");
+                nb.s(defs::unit(def).map(|d| type_name(d)).unwrap_or(b"")).i(p).s(b".GUI");
                 let same = gui::top_is(nb.bytes()) && s0.focus_unit == id as i32;
                 if !same {
                     if back_to_main() {
@@ -661,7 +671,7 @@ unsafe fn open_build_page(p: i32, ur: usize) {
         return;
     }
     let def = r16(ur + U_UNIT_DEF_INDEX);
-    let uname = defs::unit(def).map(|d| d.name()).unwrap_or(b"");
+    let uname = defs::unit(def).map(|d| type_name(d)).unwrap_or(b"");
     let mut nb = Sb::new();
     nb.s(uname).i(p).s(b".GUI");
     let opened = if gui::gui_exists(nb.bytes()) {

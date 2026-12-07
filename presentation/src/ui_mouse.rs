@@ -160,8 +160,7 @@ unsafe fn select_hover(shift: bool) {
             queue_speech(id);
         }
     } else {
-        sel_clear();
-        e::marks_clear();
+        clear_selection();
         e::marks_set_visible();
         sel_add(id);
         queue_speech(id);

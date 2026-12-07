@@ -404,22 +404,33 @@ fn s16(v: i32) -> i32 {
 /// The text keys (`help`, `text`) go through the translation lookup (4.2): the stored runs have no language column, so the key itself.
 unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
     *g = core::mem::zeroed();
-    g.kind = key_int(t, sec, b"id");
-    g.assoc = key_int(t, sec, b"assoc");
-    if let Some(n) = t.get(sec, b"name") {
+    // the common keys are below `[COMMON]` (4.3.1); the kind's own keys are in the section itself
+    let cm = t.sec(sec, b"common");
+    let ck = |k: &[u8]| -> Option<&'static [u8]> {
+        if cm != 0 {
+            if let Some(v) = t.get(cm, k) {
+                return Some(v);
+            }
+        }
+        t.get(sec, k)
+    };
+    let ci = |k: &[u8]| -> i32 { ck(k).map(atoi).unwrap_or(0) };
+    g.kind = ci(b"id");
+    g.assoc = ci(b"assoc");
+    if let Some(n) = ck(b"name") {
         g.set_name(n);
     }
-    g.x = s16(key_int(t, sec, b"xpos"));
-    g.y = s16(key_int(t, sec, b"ypos"));
-    g.w = s16(key_int(t, sec, b"width"));
-    g.h = s16(key_int(t, sec, b"height"));
-    g.attribs = key_int(t, sec, b"attribs");
-    g.colorf = key_int(t, sec, b"colorf") & 0xffff;
-    g.colorb = key_int(t, sec, b"colorb") & 0xffff;
-    g.fontnum = key_int(t, sec, b"fontnumber");
-    g.active = if t.get(sec, b"active").is_some() { key_int(t, sec, b"active") } else { 0 };
-    g.cattribs = key_int(t, sec, b"commonattribs");
-    g.gaffile = key_int(t, sec, b"gaffile");
+    g.x = s16(ci(b"xpos"));
+    g.y = s16(ci(b"ypos"));
+    g.w = s16(ci(b"width"));
+    g.h = s16(ci(b"height"));
+    g.attribs = ci(b"attribs");
+    g.colorf = ci(b"colorf") & 0xffff;
+    g.colorb = ci(b"colorb") & 0xffff;
+    g.fontnum = ci(b"fontnumber");
+    g.active = ci(b"active");
+    g.cattribs = ci(b"commonattribs");
+    g.gaffile = ci(b"gaffile");
     g.status = key_int(t, sec, b"status");
     g.stages = key_int(t, sec, b"stages");
     g.grayed = key_int(t, sec, b"grayedout") & 1;
