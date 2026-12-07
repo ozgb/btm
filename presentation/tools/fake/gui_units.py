@@ -21,7 +21,8 @@ ABILITY = {
     'corveng': COMBAT,
     # the Kbot Lab (ui-build-menu frame 16: MOVE, STOP, PATROL not grayed, ATTACK, DEFEND, BLAST grayed; ui-scroll-groups frame 305: the
     # lab has a standing move order, so MOVEORD is mixed with the commander's) and its immobility (BMcode 0)
-    'armlab': {'canmove': 1, 'canstop': 1, 'canpatrol': 1, 'mobilestandorders': 1},
+    'armlab': {'canmove': 1, 'canstop': 1, 'canpatrol': 1, 'mobilestandorders': 1,
+               'Category': 'ARM PLANT CTRL_F LEVEL1 NOWEAPON NOTAIR NOTSUB'},
     # the L.L.T. (view-follow-structure frame 16: STOP and ATTACK not grayed, MOVE, PATROL, DEFEND grayed, FIREORD 2, MOVEORD gray)
     'armllt': {'canstop': 1, 'canattack': 1, 'firestandorders': 1},
     # the scout aircraft (view-overlays frame 201: MOVE, STOP, PATROL, DEFEND not grayed, ATTACK grayed, FIREORD gray, MOVEORD 1)
@@ -70,6 +71,8 @@ def finish(ctx):
     for u in ctx.units.values():
         n = u.name.lower()
         u.fbi.update(ABILITY.get(n, {}))
+        if n == 'armpw':
+            u.fbi['Category'] = 'ARM KBOT LEVEL1 WEAPON NOTAIR NOTSUB CTRL_W'   # ui-groups: the spec's example
         if n in NEW:
             if NEW[n][0]:
                 u.fbi.setdefault('YardMap', 'y' * (NEW[n][1][0] * NEW[n][1][1]))

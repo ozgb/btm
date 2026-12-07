@@ -38,6 +38,9 @@ pub struct S {
     pub frame_seen: i32,
     /// The unit whose count texts are to be written once the frame's view holds the order just sent (id + 1, 0 none).
     pub counts_unit: i32,
+    /// The factories' queues as the interface made them (the view's queue orders do not name their unit type): per factory its id,
+    /// the number of entries and (definition, count) of each, in the order they were queued.
+    pub qm: [[i32; 18]; 16],
 }
 
 #[inline(always)]
@@ -84,6 +87,7 @@ pub unsafe fn match_start() {
     t.req = [0; 4];
     t.frame_seen = 0;
     t.counts_unit = 0;
+    t.qm = [[0; 18]; 16];
     t.prefix_ok = 0;
 }
 
@@ -617,24 +621,123 @@ pub unsafe fn refresh() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The build page (4.4.5).
 
+/// The queue entries the interface made for the factory `id`, as the view's queue orders hold them: the slot of the model.
+unsafe fn qm_slot(id: u32) -> Option<usize> {
+    let t = s();
+    for k in 0..16 {
+        if t.qm[k][0] == id as i32 + 1 {
+            return Some(k);
+        }
+    }
+    for k in 0..16 {
+        if t.qm[k][0] == 0 {
+            t.qm[k] = [0; 18];
+            t.qm[k][0] = id as i32 + 1;
+            return Some(k);
+        }
+    }
+    None
+}
+
+/// A queue build the interface sent: `count` of the type `def` for the factory (the entry of the type changes, or a new one follows
+/// the others; an entry whose count falls to 0 goes).
+pub unsafe fn qm_apply(id: u32, def: u32, count: i32) {
+    let t = s();
+    let k = match qm_slot(id) {
+        Some(k) => k,
+        None => return,
+    };
+    let n = t.qm[k][1] as usize;
+    for e in 0..n {
+        if t.qm[k][2 + e * 2] == def as i32 {
+            t.qm[k][3 + e * 2] += count;
+            if t.qm[k][3 + e * 2] <= 0 {
+                for j in e..n - 1 {
+                    t.qm[k][2 + j * 2] = t.qm[k][4 + j * 2];
+                    t.qm[k][3 + j * 2] = t.qm[k][5 + j * 2];
+                }
+                t.qm[k][1] -= 1;
+            }
+            return;
+        }
+    }
+    if count > 0 && n < 8 {
+        t.qm[k][2 + n * 2] = def as i32;
+        t.qm[k][3 + n * 2] = count;
+        t.qm[k][1] += 1;
+    }
+}
+
+/// The queued count of the type `def_index` for the unit (4.4.5): the sum of the counts of its build orders (those with bit 0x100 of
+/// their flags in both lists) that build it. A queue order of the factory (kind 12) does not name its type in the view: the
+/// type is the one the interface queued at that place of the queue.
 unsafe fn queued_count(ur: usize, def_index: i32) -> i32 {
     let v = g().view;
+    let id = r16(ur + U_ID);
+    let row_i = (ur - (v + V_UNITS)) / U_SIZE;
+    let um = v + V_UNITS_MORE + row_i * UM_SIZE;
+    let lists = [
+        (r32(ur + U_FIRST_ORDER) as usize, r32(ur + U_ORDER_COUNT) as usize),
+        (r32(um + UM_FIRST_ORDER2) as usize, r32(um + UM_ORDER_COUNT2) as usize),
+    ];
+    // the queue orders of the factory, in order
+    let mut qrows = [0usize; 16];
+    let mut qn = 0usize;
     let mut sum = 0i32;
-    let of = |first: usize, count: usize, sum: &mut i32| {
+    for (first, count) in lists {
         for k in 0..count {
             let oi = first + k;
             let o = v + V_ORDERS + oi * O_SIZE;
             let flags = r32(v + V_ORDER_FLAGS + oi * 4);
-            if flags & 0x100 != 0 && r16(o + O_BUILD_DEF_INDEX) as i32 == def_index {
-                *sum += r16(o + O_COUNT) as i16 as i32;
+            if flags & 0x100 == 0 {
+                continue;
+            }
+            let bdef = r16(o + O_BUILD_DEF_INDEX) as i32;
+            if bdef != 0 {
+                if bdef == def_index {
+                    sum += r16(o + O_COUNT) as i16 as i32;
+                }
+            } else if r8(o + O_KIND) == 12 {
+                if qn < 16 {
+                    qrows[qn] = o;
+                    qn += 1;
+                }
+            } else if def_index == 0 {
+                sum += r16(o + O_COUNT) as i16 as i32;
             }
         }
-    };
-    of(r32(ur + U_FIRST_ORDER) as usize, r32(ur + U_ORDER_COUNT) as usize, &mut sum);
-    // `unitsMore` is by the row of units
-    let row_i = (ur - (v + V_UNITS)) / U_SIZE;
-    let um = v + V_UNITS_MORE + row_i * UM_SIZE;
-    of(r32(um + UM_FIRST_ORDER2) as usize, r32(um + UM_ORDER_COUNT2) as usize, &mut sum);
+    }
+    if def_index != 0 && qn > 0 {
+        // the interface's entries, the first ones gone when the factory has finished them
+        let t = s();
+        if let Some(k) = (0..16).find(|&k| t.qm[k][0] == id as i32 + 1) {
+            let mut m = t.qm[k][1] as usize;
+            let mut from = 0usize;
+            if m > qn {
+                from = m - qn;
+                m = qn;
+            }
+            // forget the finished entries
+            if from > 0 {
+                let total = t.qm[k][1] as usize;
+                for j in 0..total - from {
+                    t.qm[k][2 + j * 2] = t.qm[k][2 + (j + from) * 2];
+                    t.qm[k][3 + j * 2] = t.qm[k][3 + (j + from) * 2];
+                }
+                t.qm[k][1] = (total - from) as i32;
+            }
+            // the rows that are not the interface's come first (a scripted order), then the interface's, in order
+            let skip = qn - m;
+            for e in 0..m {
+                let o = qrows[skip + e];
+                let cnt = r16(o + O_COUNT) as i16 as i32;
+                t.qm[k][3 + e * 2] = cnt;
+                if t.qm[k][2 + e * 2] == def_index {
+                    sum += cnt;
+                }
+            }
+        }
+    }
     sum
 }
 
@@ -918,6 +1021,9 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         let n = if shift { 5 } else { 1 };
         let count = if btn != 0 { -n } else { n };
         send::queue_build(r16(uref + U_ID), count, t);
+        if let Some(d) = find_type(t) {
+            qm_apply(r16(uref + U_ID), d, count);
+        }
         let v = g().view;
         if r8(uref + U_OWNER) == r8(v + V_VIEWER) {
             sound(if count > 0 { b"addbuild" } else { b"subbuild" });
