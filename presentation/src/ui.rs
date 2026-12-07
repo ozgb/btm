@@ -600,9 +600,25 @@ unsafe fn sync_battle_state() {
     a.chat_open = text_focus() as u8;
 }
 
+/// A session that starts in a match gives the game palette in frame 1 (frontend spec 4.A.1.5, "The frame line"): the 1024 bytes of
+/// `palettes/PALETTE.PAL`, which the frame lines of the frames after it carry (a session that starts at the menus is the frontend's).
+unsafe fn game_palette() {
+    let m = tmp_mark();
+    let buf = tmp_alloc(1024);
+    zero(buf, 1024);
+    if let Some((a, n)) = crate::fs::read_tmp(b"palettes/PALETTE.PAL") {
+        copy(buf, a, n.min(1024));
+    }
+    crate::display::Palette(buf as i32);
+    tmp_release(m);
+}
+
 /// The start of a frame: the input is taken in, the pass of the frame before at its end gives its output, and the pass before step 1.
 pub unsafe fn frame_begin() {
     let gg = g();
+    if gg.frame == 1 && gg.map[0] != 0 {
+        game_palette();
+    }
     intake();
     cap::replay();
     u().lb_start = crate::dlg::d().lb_on;
