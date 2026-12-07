@@ -75,3 +75,39 @@ tick, so draws made outside a tick fall into the next tick's record as the spec 
 * `unsafe` everywhere is fine; keep functions small (the stack).
 * Verify against `reference/displaylists` (`tools/`), not by guessing; when the spec and the data disagree, write the question
   in `/work/presentation/SPEC-QUESTIONS.md` (a new section) and say so in the report.
+
+# The interface part (interface spec 4.1 to 4.9)
+
+Source: `specs/presentation-interface.md`. Files added to the crate:
+
+| File | What |
+|---|---|
+| `ui.rs` | the state `U` (`R_UI`): held keys, mouse queue, key codes, selection, order mode, hover, cursor; `frame_begin`, `steps_2_to_4`, `after_draw`, `cursor_line`; `pass` (an input pass of 4.1) |
+| `ui_mouse.rs` | the battle view's one mouse event of a pass (4.7): P, hover feature and unit, cursor mode, box, click, orders |
+| `ui_keys.rs` | the game keys of step 4 (4.7): groups, categories, self-destruct, the debug keys |
+| `ordercur.rs` | the order cursor of a unit (4.7) and its reach tests |
+| `gui.rs`, `gui_in.rs` | the widget kit (4.3): `.GUI` layers, layout, draws, the stack, and the update with the gadgets' actions |
+| `gaffont.rs` | the GAF fonts (4.3.2) |
+| `side.rs` | the side panel (4.4): pages, order bits, build page, page stepping, sim events |
+| `site.rs` | the build site (4.4.7) |
+| `dlg.rs` | the dialogs (4.8): pause, options menu and panel and pages, exit menu, question, tab menu, share dialog, chat |
+| `panels.rs`, `fnt.rs` | the top bar, bottom panel and score panel (4.5) |
+| `cap.rs` | captured output (below) |
+| `send.rs` | the commands (`Send` payloads) |
+
+**The order of a frame** (`frame.rs`): `FrameBegin`; the input of the frame is taken in (`ui::intake`: held states, cursor position, host events);
+the output the pass of the frame before kept is made (`cap::replay`); the pass before step 1, when 4.1's table says one; the
+sim events from before the ticks, the speech step; each tick (events, camera, minimap composition, particles, `View`); step 2
+(`Select`), 3 (deselect), 4 (one pending code), the side panel's refresh, the visible list; the battle frame's drawing
+(`a::draw_frame`: the top bar and bottom panel at stage 4, the score panel at stage 19, the layers' blits and the options light bar
+at stage 25); the pass of step 6 (its display and sound calls captured); the cursor line; `FrameEnd`.
+
+**Captured output.** The reference's pass of step 6 of frame F draws and asks for sounds after frame F's list is closed, so its items are
+the first of frame F + 1's list and its sounds are in F + 1's sound column (4.1). The module makes the pass at the end of F, with F's
+view and scroll, and keeps the display and sound calls the pass makes (`cap`); `Send`, `Select`, `Pause`, `Speed` and the like are made
+at once (the host stamps a command with the tick of the call plus 1, which is what the reference stamps). A select speech is queued by the
+pass but only after the speech step of the next frame (`ui::defer_speech`).
+
+**Window.** The 15 KB of free data window the battle crate left is the budget of the whole part: names are built with `Sb`, tables
+are computed or kept in the presentation memory, and a function never copies a `Gadget` (400 bytes) onto the 4096-byte stack: use
+`&*gad(l, i)`.
