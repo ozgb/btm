@@ -1,0 +1,1047 @@
+//! The in-game dialogs (interface spec 4.8): the pause, the options menu (F2) with its panel and pages, the exit menu and the yes-or-no
+//! question, the tab menu, the share dialog and the chat line.
+
+use crate::gui::{self, Layer, LK_EXIT, LK_OPT, LK_PREFS, LK_SHARE, LK_TAB, LK_TALK, LK_YESNO, M_DIM, M_NOBG, M_VIEWCENTRED};
+use crate::mem::*;
+use crate::ui::{self, u};
+use crate::view::*;
+use crate::{a_msg, display, interface, send};
+
+pub const R_DLG: usize = R_UI + 0x3_8000;
+
+#[repr(C)]
+pub struct D {
+    // the option values (4.8, "Words used"); the message lines and the text scroll are the battle part's (`a.text_lines`)
+    pub scroll_speed: i32,
+    pub unit_chat: i32,
+    pub unit_chat_text: i32,
+    pub shading: i32,
+    pub antialias: i32,
+    pub shadows: i32,
+    pub unit_shadows: i32,
+    pub feature_shadows: i32,
+    pub gamma: i32,
+    pub fog_dither: i32,
+    // the backup taken when the options panel opens
+    pub b_lines: i32,
+    pub b_scroll: i32,
+    pub b_speed: i32,
+    pub b_ss: i32,
+    pub b_itype: i32,
+    pub b_uc: i32,
+    pub b_uct: i32,
+    pub b_shading: i32,
+    pub b_aa: i32,
+    pub b_shadows: i32,
+    pub b_ushadows: i32,
+    pub b_fshadows: i32,
+    pub b_gamma: i32,
+    pub b_fog: i32,
+    // the light bar
+    pub lb_on: i32,
+    pub lb_x: i32,
+    pub lb_l: i32,
+    pub lb_y: i32,
+    pub lb_a: i32,
+    pub exit_intent: i32,
+    pub share_n: i32,
+    pub share_player: [i32; 10],
+    pub quit: i32,
+    pub init: i32,
+}
+
+#[inline(always)]
+pub fn d() -> &'static mut D {
+    unsafe { &mut *(R_DLG as *mut D) }
+}
+
+pub unsafe fn load() {
+    zero(R_DLG, core::mem::size_of::<D>());
+    let t = d();
+    t.scroll_speed = 32;
+    t.unit_chat = 10;
+    t.unit_chat_text = 5;
+    t.shading = 1;
+    t.antialias = 1;
+    t.shadows = 1;
+    t.unit_shadows = 1;
+    t.feature_shadows = 1;
+    t.gamma = 12;
+    t.init = 1;
+}
+
+fn play(n: &[u8]) {
+    unsafe { crate::request_named(n, -585) }
+}
+
+pub unsafe fn game_type() -> u32 {
+    let v = g().view;
+    if v == 0 {
+        0
+    } else {
+        r8(v + V_GAME_TYPE)
+    }
+}
+
+/// The pause request (4.8.1): `Pause` is called each time it changes.
+pub unsafe fn set_pause(on: bool) {
+    let s = u();
+    if (s.pause_req != 0) != on {
+        s.pause_req = on as i32;
+        interface::Pause(on as i32);
+    }
+}
+
+pub unsafe fn key_pause() {
+    let s = u();
+    set_pause(s.pause_req == 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The codes that come before the top layer's update (4.8.2).
+
+pub unsafe fn pre_update_rules() {
+    let s = u();
+    let k = match ui::key_head() {
+        Some(k) => k,
+        None => return,
+    };
+    if k == 214 {
+        ui::key_pop();
+        return;
+    }
+    if k == 126 && s.debug_keys != 0 {
+        ui::key_pop();
+        return;
+    }
+    if s.options_flag != 0 && k == 227 {
+        ui::key_pop();
+        crate::side::back_to_main();
+        s.options_flag = 0;
+        let gt = game_type();
+        if gt == 1 || gt == 2 {
+            set_pause(false);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The options menu (4.8.2).
+
+pub unsafe fn open_options() {
+    let s = u();
+    if s.options_flag != 0 {
+        return;
+    }
+    s.options_flag = 1;
+    if !gui::open(b"ARMOPT.GUI", M_DIM, LK_OPT) {
+        s.options_flag = 0;
+        return;
+    }
+    let gt = game_type();
+    if let Some(l) = gui::top() {
+        if gt == 3 {
+            for nm in [&b"SAVEGAME"[..], b"LOADGAME"] {
+                if let Some(i) = gui::find_exact(l, nm) {
+                    gui::gray(l, i);
+                }
+            }
+        }
+        if gt == 2 || gt == 3 {
+            if let Some(i) = gui::find_exact(l, b"MISSION") {
+                gui::set_text(l, i, b"Settings", true);
+            }
+        }
+        gui::w().key_commands = 1;
+        l.kbmode = 1;
+        ui::target_layer(l);
+        gui::redraw(l, true, false);
+    }
+    if gt == 1 || gt == 2 {
+        set_pause(true);
+    }
+}
+
+/// The owner's close rule of the layer at stack index `idx` (4.3.4).
+pub unsafe fn on_close(idx: usize) {
+    let l = gui::layer(idx);
+    match l.owner {
+        LK_OPT => {
+            gui::w().key_commands = 0;
+            lightbar_stop(false);
+            let gt = game_type();
+            if gt == 1 || gt == 2 {
+                set_pause(false);
+            }
+            u().options_flag = 0;
+        }
+        LK_PREFS => {
+            if !l.is(b"PREFS.GUI") {
+                // a page closes: the options flag turns off (QD1)
+                u().options_flag = 0;
+            }
+            lightbar_stop(true);
+        }
+        LK_EXIT | LK_YESNO | LK_TAB | LK_SHARE => {
+            match l.owner {
+                LK_TAB => {
+                    gui::w().key_commands = 0;
+                    u().tab_open = 0;
+                }
+                LK_SHARE => {
+                    u().share_open = 0;
+                    d().share_n = 0;
+                }
+                LK_YESNO => u().yesno_open = 0,
+                _ => {}
+            }
+        }
+        LK_TALK => {
+            u().chat_open = 0;
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The options panel (4.8.3).
+
+unsafe fn backup_values() {
+    let t = d();
+    let a = crate::a::st();
+    t.b_lines = a.text_lines;
+    t.b_scroll = a.text_scroll;
+    t.b_speed = a.speed_held;
+    t.b_ss = t.scroll_speed;
+    t.b_itype = u().itype;
+    t.b_uc = t.unit_chat;
+    t.b_uct = t.unit_chat_text;
+    t.b_shading = t.shading;
+    t.b_aa = t.antialias;
+    t.b_shadows = t.shadows;
+    t.b_ushadows = t.unit_shadows;
+    t.b_fshadows = t.feature_shadows;
+    t.b_gamma = t.gamma;
+    t.b_fog = t.fog_dither;
+}
+
+unsafe fn apply_visuals() {
+    let t = d();
+    crate::pic::set_shadows(t.shadows != 0);
+    crate::pic::set_tshadows(t.unit_shadows != 0);
+    crate::b::set_feature_shadows(t.feature_shadows != 0);
+    crate::b::set_dither(t.fog_dither != 0);
+}
+
+pub unsafe fn shading_off() -> bool {
+    d().shading == 0
+}
+pub unsafe fn antialias_off() -> bool {
+    d().antialias == 0
+}
+
+unsafe fn open_panel() {
+    // 1. FLIPSURFACE holds the options menu layer's pixels as they stand
+    let opt = match gui::find_layer(b"ARMOPT.GUI") {
+        Some(i) => i,
+        None => return,
+    };
+    let (ow, oh, oy) = {
+        let l = gui::layer(opt);
+        (l.w, l.h, l.y)
+    };
+    display::TargetCreate(cs(b"FLIPSURFACE"), ow, oh);
+    display::PictureFromTarget(cs(b"FLIPSURFACE"), cs(b"ARMOPT.GUI"), 0, 0, ow - 1, oh - 1);
+    display::Target(cs(b"FLIPSURFACE"));
+    display::Pixels(0, 0, cs(b"FLIPSURFACE"));
+    // 2. BKUPSURFACE takes the screen
+    display::TargetCreate(cs(b"BKUPSURFACE"), 300, 480);
+    display::Target(cs(b"BKUPSURFACE"));
+    display::Blit(cs(b"screen"), 0, 0);
+    // 3. the light bar starts
+    let t = d();
+    t.lb_on = 1;
+    t.lb_x = 0;
+    t.lb_l = ow - 1;
+    t.lb_y = oy;
+    t.lb_a = 0;
+    // 4. PREFS.GUI opens
+    let s = u();
+    s.options_flag = 1;
+    if gui::open(b"PREFS.GUI", M_NOBG, LK_PREFS) {
+        gui::w().key_commands = 1;
+        let gt = game_type();
+        if let Some(l) = gui::top() {
+            l.kbmode = 1;
+            ui::target_layer(l);
+            gui::redraw(l, false, false);
+        }
+        if gt == 1 || gt == 2 {
+            set_pause(true);
+        }
+        play(b"PANEL");
+        backup_values();
+    }
+}
+
+/// The light bar stops: on a page opening and on the panel's close the saved screen goes back and both targets are freed.
+unsafe fn lightbar_stop(blit_back: bool) {
+    let t = d();
+    if t.lb_on == 0 {
+        return;
+    }
+    t.lb_on = 0;
+    if blit_back {
+        display::Target(cs(b"screen"));
+        display::Blit(cs(b"BKUPSURFACE"), 0, 0);
+    }
+    display::TargetFree(cs(b"BKUPSURFACE"));
+    display::TargetFree(cs(b"FLIPSURFACE"));
+}
+
+/// Each frame while the light bar runs, after the layers are blitted (4.8.3).
+pub unsafe fn light_bar() {
+    let t = d();
+    if t.lb_on == 0 {
+        return;
+    }
+    let old = t.lb_x;
+    if t.lb_x < 277 {
+        t.lb_x += 21;
+        if t.lb_x >= 277 {
+            t.lb_x = 277;
+            play(b"OPTIONS");
+        }
+    }
+    if t.lb_x > t.lb_l && old < t.lb_l {
+        display::Target(cs(b"FLIPSURFACE"));
+        display::Sprite(cs(b"anims/commongui.gaf:LIGHTBAR:2"), 0, 0);
+    }
+    if t.lb_x < t.lb_l {
+        t.lb_a += 6;
+    } else {
+        t.lb_a = (t.lb_a - 6).max(0);
+    }
+    display::Target(cs(b"screen"));
+    let (x, l, y, a) = (t.lb_x, t.lb_l, t.lb_y, t.lb_a);
+    let corners: [i32; 8] = if x <= l {
+        [x, y - a, 127, y, 127, 479, x, 479]
+    } else {
+        [l, y, x, y - a, x, 479, l, 479]
+    };
+    let src: [i32; 8] = [1, 1, 127, 1, 127, 351, 1, 351];
+    let c = tmp_alloc(64);
+    for k in 0..8 {
+        wi32(c + k * 4, corners[k]);
+        wi32(c + 32 + k * 4, src[k]);
+    }
+    display::Quad(cs(b"target:FLIPSURFACE"), c as i32, (c + 32) as i32);
+    if x > l && x < 277 {
+        t.lb_x += 1;
+    }
+    gui::w().changed = 1;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The sliders' values (4.8.6, "A slider's value").
+
+unsafe fn slider_value(g: &gui::Gadget) -> i32 {
+    if g.range <= 1 {
+        return 0;
+    }
+    let k = g.knob as f32;
+    let r = (g.range - 1) as f32;
+    let top = g.top as f32;
+    let q = k / r;
+    (q * top) as i32
+}
+
+unsafe fn knob_from_value(g: &mut gui::Gadget, v: i32, top: i32) {
+    g.top = top;
+    let v = v.min(top).max(0);
+    let r = (1.0f32 / top as f32) as f32;
+    let f = (v as f32) * ((g.range - 1) as f32) * r;
+    let mut k = f as i32;
+    if f != (k as f32) {
+        k += 1;
+    }
+    g.knob = k as i16 as i32;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The speed page and the visual page.
+
+/// Opens the page `file` over the options panel (4.8.3).
+unsafe fn open_page(file: &[u8]) {
+    let s = u();
+    s.options_flag = 1;
+    lightbar_stop(true);
+    if !gui::open(b"PREFS.GUI", M_NOBG, LK_PREFS) {
+        return;
+    }
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    gui::lose_targets(l);
+    // the panel widens by 150 and gains a sub-panel PANEL
+    let h = l.h;
+    l.w += 150;
+    let n = l.ngad as usize;
+    if n < gui::MAX_GAD {
+        let g = gui::gad(l, n);
+        *g = core::mem::zeroed();
+        g.kind = gui::K_SUBPANEL;
+        g.set_name(b"PANEL");
+        g.x = 128;
+        g.y = 0;
+        g.w = 150;
+        g.h = h;
+        g.active = 1;
+        g.laid = 1;
+        l.ngad += 1;
+    }
+    if !gui::open(file, gui::M_MERGE, LK_PREFS) {
+        return;
+    }
+    gui::w().key_commands = 1;
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    // the panel's radio button of the page is pressed
+    let name: &[u8] = if file.starts_with(b"SPEED") { b"SPEEDS" } else { b"VISUALS" };
+    if let Some(i) = gui::find_exact(l, name) {
+        gui::set_status(l, i, 1);
+    }
+    for i in 0..l.ngad as usize {
+        let g = gui::gad(l, i);
+        if g.kind == gui::K_LABEL {
+            g.attribs |= 8;
+        }
+    }
+    l.kbmode = 1;
+    set_controls(l);
+    ui::target_layer(l);
+    gui::redraw(l, true, false);
+    // each slider's change rule runs once
+    if file.starts_with(b"SPEED") {
+        for nm in [&b"GAME"[..], b"SCREEN", b"MAXLINES", b"TXTSCROL"] {
+            if let Some(i) = gui::find_exact(l, nm) {
+                slider_changed(l, i);
+            }
+        }
+    }
+}
+
+/// The controls of a page from the option values.
+unsafe fn set_controls(l: &Layer) {
+    let t = d();
+    let a = crate::a::st();
+    let set = |nm: &[u8], v: i32, top: i32| {
+        if let Some(i) = gui::find_exact(l, nm) {
+            knob_from_value(gui::gad(l, i), v, top);
+        }
+    };
+    set(b"GAME", a.speed_held, 21);
+    set(b"SCREEN", t.scroll_speed, 65);
+    set(b"MAXLINES", a.text_lines, 30);
+    set(b"TXTSCROL", a.text_scroll, 20);
+    set(b"GAMMA", t.gamma.min(20), 20);
+    let stage = |nm: &[u8], v: i32| {
+        if let Some(i) = gui::find_exact(l, nm) {
+            gui::gad(l, i).stage = v;
+        }
+    };
+    stage(b"LEFTCLICK", u().itype);
+    stage(b"UNITCHAT", t.unit_chat_text / 5);
+    stage(b"SHADING", t.shading);
+    stage(b"ANTI", t.antialias);
+    stage(b"BSHADOWS", t.feature_shadows);
+}
+
+/// A slider's change rule (4.8.3): sets the option.
+pub unsafe fn slider_changed(l: &Layer, i: usize) {
+    let g = &*gui::gad(l, i);
+    let name = g.name();
+    let v = slider_value(&g);
+    let t = d();
+    let a = crate::a::st();
+    if name == b"GAME" {
+        let s = v.max(1).min(20);
+        interface::Speed(s);
+        a.speed_held = s;
+        if v >= 21 {
+            a_msg::speed_line(20, u().pass_tick);
+        }
+    } else if name == b"SCREEN" {
+        t.scroll_speed = v.max(1);
+    } else if name == b"MAXLINES" {
+        a.text_lines = v;
+    } else if name == b"TXTSCROL" {
+        a.text_scroll = v;
+    } else if name == b"GAMMA" {
+        t.gamma = v;
+    } else if name == b"METAL" || name == b"ENERGY" {
+        share_slider(l, i);
+    }
+    gui::w().changed = 1;
+}
+
+unsafe fn restore_backup() {
+    let t = d();
+    let a = crate::a::st();
+    a.text_lines = t.b_lines;
+    a.text_scroll = t.b_scroll;
+    t.scroll_speed = t.b_ss;
+    u().itype = t.b_itype;
+    t.unit_chat = t.b_uc;
+    t.unit_chat_text = t.b_uct;
+    t.shading = t.b_shading;
+    t.antialias = t.b_aa;
+    t.shadows = t.b_shadows;
+    t.unit_shadows = t.b_ushadows;
+    t.feature_shadows = t.b_fshadows;
+    t.gamma = t.b_gamma;
+    t.fog_dither = t.b_fog;
+    apply_visuals();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What a selected gadget does.
+
+/// The panel's buttons on the panel layer (PREV, CANCEL, SPEEDS, VISUALS, SOUND, MUSIC).
+unsafe fn panel_button(name: &[u8]) -> bool {
+    if name == b"PREV" {
+        play(b"OPTIONS");
+        // the values stay as the controls left them: nothing to do; the panel closes
+        return false;
+    }
+    if name == b"CANCEL" {
+        play(b"PREVIOUS");
+        restore_backup();
+        let t = d();
+        interface::RestoreSpeed(t.b_speed);
+        crate::a::st().speed_held = t.b_speed;
+        return false;
+    }
+    if name == b"SPEEDS" {
+        play(b"OPTIONS");
+        open_page(b"SPEEDSRT.GUI");
+        return true;
+    }
+    if name == b"VISUALS" {
+        play(b"OPTIONS");
+        open_page(b"VISUALRT.GUI");
+        return true;
+    }
+    if name == b"SOUND" || name == b"MUSIC" {
+        play(b"OPTIONS");
+        return true;
+    }
+    true
+}
+
+pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
+    let name = gui::gad(l, gi).name();
+    let _ = btn;
+    match l.owner {
+        LK_OPT => opt_button(name),
+        LK_PREFS => prefs_button(l, gi, name),
+        LK_EXIT => exit_button(name),
+        LK_YESNO => yesno_button(name),
+        LK_TAB => tab_button(name),
+        LK_SHARE => share_button(l, gi, name),
+        LK_TALK => talk_button(l, gi),
+        gui::LK_MSGBOX => false,
+        _ => true,
+    }
+}
+
+unsafe fn opt_button(name: &[u8]) -> bool {
+    match name {
+        b"PREFS" => {
+            play(b"OPTIONS");
+            open_panel();
+            true
+        }
+        b"EXIT" => {
+            play(b"OPTIONS");
+            open_exit();
+            true
+        }
+        b"OK" => {
+            play(b"OPTIONS");
+            false
+        }
+        b"LOADGAME" | b"SAVEGAME" | b"HELP" | b"MISSION" => {
+            play(b"OPTIONS");
+            true
+        }
+        _ => true,
+    }
+}
+
+unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
+    if l.is(b"PREFS.GUI") {
+        return panel_button(name);
+    }
+    // a page
+    match name {
+        b"UNDO" => {
+            play(b"OPTIONS");
+            let file: &[u8] = if l.is(b"SPEEDSRT.GUI") { b"SPEEDSRT.GUI" } else { b"VISUALRT.GUI" };
+            let t = d();
+            let a = crate::a::st();
+            if l.is(b"SPEEDSRT.GUI") {
+                a.text_lines = t.b_lines;
+                a.text_scroll = t.b_scroll;
+                t.scroll_speed = t.b_ss;
+                a.speed_held = t.b_speed;
+            } else {
+                t.shading = t.b_shading;
+                t.antialias = t.b_aa;
+                t.shadows = t.b_shadows;
+                t.unit_shadows = t.b_ushadows;
+                t.feature_shadows = t.b_fshadows;
+                t.gamma = t.b_gamma;
+                t.fog_dither = t.b_fog;
+                apply_visuals();
+            }
+            gui::close_top();
+            open_page(file);
+            true
+        }
+        b"RESTORE" => {
+            play(b"OPTIONS");
+            let file: &[u8] = if l.is(b"SPEEDSRT.GUI") { b"SPEEDSRT.GUI" } else { b"VISUALRT.GUI" };
+            let t = d();
+            if l.is(b"SPEEDSRT.GUI") {
+                let a = crate::a::st();
+                a.text_lines = 10;
+                a.text_scroll = 10;
+                a.speed_held = 10;
+                t.scroll_speed = 32;
+                u().itype = 0;
+                t.unit_chat = 10;
+                t.unit_chat_text = 5;
+            } else {
+                t.shading = 1;
+                t.antialias = 1;
+                t.shadows = 1;
+                t.unit_shadows = 1;
+                t.feature_shadows = 1;
+                t.gamma = 12;
+                apply_visuals();
+            }
+            gui::close_top();
+            open_page(file);
+            true
+        }
+        b"LEFTCLICK" => {
+            play(b"OPTIONS");
+            u().itype = gui::gad(l, gi).stage;
+            true
+        }
+        b"UNITCHAT" => {
+            play(b"OPTIONS");
+            d().unit_chat_text = 5 * gui::gad(l, gi).stage;
+            true
+        }
+        b"SHADING" | b"ANTI" | b"BSHADOWS" => {
+            play(b"OPTIONS");
+            let on = gui::gad(l, gi).stage;
+            let t = d();
+            if name == b"SHADING" {
+                t.shading = on;
+            } else if name == b"ANTI" {
+                t.antialias = on;
+            } else {
+                t.shadows = on;
+                t.unit_shadows = on;
+                t.feature_shadows = on;
+                apply_visuals();
+            }
+            if u().options_flag != 0 {
+                crate::c::drop_pictures();
+            }
+            gui::w().changed = 1;
+            true
+        }
+        b"PREV" | b"CANCEL" | b"SPEEDS" | b"VISUALS" | b"SOUND" | b"MUSIC" => {
+            // the page closes, then the panel acts on that button
+            gui::close_top();
+            let stays = match gui::top() {
+                Some(p) if p.is(b"PREFS.GUI") => panel_button(name),
+                _ => true,
+            };
+            if !stays {
+                gui::close_top();
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The exit menu and the question (4.8.4).
+
+unsafe fn open_exit() {
+    if !gui::open(b"EXITMENU.GUI", M_VIEWCENTRED | M_DIM, LK_EXIT) {
+        return;
+    }
+    let gt = game_type();
+    if let Some(l) = gui::top() {
+        if gt == 1 || gt == 2 {
+            if let Some(i) = gui::find_exact(l, b"RESTART") {
+                gui::set_active(l, i, true);
+                gui::set_text(l, i, b"Restart", true);
+            }
+        }
+        l.kbmode = 1;
+        ui::target_layer(l);
+        gui::redraw(l, true, false);
+    }
+}
+
+unsafe fn exit_button(name: &[u8]) -> bool {
+    play(b"OPTIONS");
+    match name {
+        b"MAINMENU" => {
+            gui::close_top();
+            d().exit_intent = 0;
+            open_question();
+            true
+        }
+        b"EXITGAME" => {
+            gui::close_top();
+            d().exit_intent = 1;
+            open_question();
+            true
+        }
+        b"RESTART" => {
+            gui::close_top();
+            gui::open(b"RESTART.GUI", M_VIEWCENTRED, LK_YESNO);
+            true
+        }
+        b"CANCEL" => false,
+        _ => true,
+    }
+}
+
+unsafe fn open_question() {
+    u().yesno_open = 1;
+    if !gui::open(b"YESORNO.GUI", M_VIEWCENTRED, LK_YESNO) {
+        u().yesno_open = 0;
+        return;
+    }
+    if let Some(l) = gui::top() {
+        l.kbmode = 1;
+        if let Some(c2) = gui::find_exact(l, b"CHOICE2") {
+            l.enter_g = c2 as i32;
+            l.esc_g = c2 as i32;
+            l.cur = c2 as i32;
+        }
+        if let Some(i) = gui::find_exact(l, b"CHOICE1") {
+            gui::set_text(l, i, b"Yes", true);
+        }
+        if let Some(i) = gui::find_exact(l, b"CHOICE2") {
+            gui::set_text(l, i, b"No", true);
+        }
+        if let Some(i) = gui::find_exact(l, b"TITLE") {
+            let t: &[u8] = if d().exit_intent == 0 {
+                b"Surrender this battle and return to main menu?"
+            } else {
+                b"Surrender this battle and exit to Windows?"
+            };
+            gui::set_text(l, i, t, false);
+        }
+        ui::target_layer(l);
+        gui::redraw(l, true, false);
+    }
+}
+
+unsafe fn yesno_button(name: &[u8]) -> bool {
+    play(b"EXIT");
+    match name {
+        b"CHOICE1" => {
+            if d().exit_intent == 1 {
+                send::header(send::PLAYERS_LEAVE_GAME, None);
+                d().quit = 1;
+                u().quit = 1;
+            }
+            true
+        }
+        b"CHOICE2" => false,
+        _ => true,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The tab menu (4.8.5).
+
+pub unsafe fn key_tab() {
+    let s = u();
+    play(b"SmallButton");
+    if s.tab_open != 0 {
+        if gui::top_is(b"TABMENU.GUI") {
+            gui::close_top();
+        }
+        return;
+    }
+    s.tab_open = 1;
+    if !gui::open(b"TABMENU.GUI", M_DIM, LK_TAB) {
+        s.tab_open = 0;
+        return;
+    }
+    let v = g().view;
+    if let Some(l) = gui::top() {
+        // ALLIES and SHARE are active when some slot of the ten is neither a local human nor in watch mode
+        let mut some = false;
+        for p in 0..10usize {
+            let r = v + V_PLAYERS + p * P_SIZE;
+            if !(r8(r + P_TYPE) == 1 && r8(r + P_ACTIVE) != 0) && r8(r + P_WATCHING) == 0 {
+                some = true;
+            }
+        }
+        for nm in [&b"ALLIES"[..], b"SHARE"] {
+            if let Some(i) = gui::find_exact(l, nm) {
+                gui::set_active(l, i, some);
+            }
+        }
+        if let Some(i) = gui::find_exact(l, b"CONTROL") {
+            gui::set_active(l, i, true);
+        }
+        gui::w().key_commands = 1;
+        l.kbmode = 1;
+        ui::target_layer(l);
+        gui::redraw(l, true, false);
+    }
+}
+
+unsafe fn tab_button(name: &[u8]) -> bool {
+    match name {
+        b"OPTIONS" => {
+            play(b"BigButton");
+            open_options();
+            true
+        }
+        b"SHARE" => {
+            play(b"BigButton");
+            open_share();
+            true
+        }
+        b"ALLIES" | b"CONTROL" => {
+            play(b"BigButton");
+            true
+        }
+        b"CANCEL" => false,
+        _ => true,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The share dialog (4.8.6).
+
+pub unsafe fn open_share() {
+    let s = u();
+    let v = g().view;
+    // the players of the list
+    let t = d();
+    t.share_n = 0;
+    for p in 0..10usize {
+        let r = v + V_PLAYERS + p * P_SIZE;
+        let ty = r8(r + P_TYPE);
+        let alive = r32(r + P_UNIT_COUNT - 0) != 0 || r32(r + P_UNITS_CREATED) == 0;
+        let alive = (r16(r + P_UNIT_COUNT) != 0) || (r32(r + P_UNITS_CREATED) == 0);
+        let _ = alive;
+        if r8(r + P_ACTIVE) != 0 && (ty == 2 || ty == 3) && r8(r + P_WATCHING) == 0 && (r16(r + P_UNIT_COUNT) != 0 || r32(r + P_UNITS_CREATED) == 0) {
+            t.share_player[t.share_n as usize] = p as i32;
+            t.share_n += 1;
+        }
+    }
+    if t.share_n == 0 {
+        return;
+    }
+    s.share_open = 1;
+    if !gui::open(b"SHARE.GUI", M_DIM, LK_SHARE) {
+        s.share_open = 0;
+        return;
+    }
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    let ctl = r8(v + V_CONTROLLER) as usize;
+    let cr = v + V_PLAYERS + ctl.min(9) * P_SIZE;
+    for (nm, val) in [(&b"METAL"[..], rf32(cr + P_METAL)), (b"ENERGY", rf32(cr + P_ENERGY))] {
+        if let Some(i) = gui::find_exact(l, nm) {
+            let g = gui::gad(l, i);
+            g.knobsize = g.h;
+            g.range = g.w - g.knobsize;
+            g.top = val as i32;
+            g.knob = 0;
+        }
+    }
+    if let Some(i) = gui::find_exact(l, b"PLYRLIST") {
+        let rows = alloc(10 * 32) as u32;
+        let g = gui::gad(l, i);
+        g.rows = rows;
+        g.nrows = t.share_n;
+        for k in 0..t.share_n as usize {
+            let p = t.share_player[k] as usize;
+            let nm = cstr_at(v + V_PLAYER_NAMES + p * 32);
+            for (j, &ch) in nm.iter().take(31).enumerate() {
+                w8(rows as usize + k * 32 + j, ch as u32);
+            }
+        }
+    }
+    for nm in [&b"METAL#"[..], b"ENERGY#"] {
+        if let Some(i) = gui::find_exact(l, nm) {
+            gui::set_text(l, i, b"0", false);
+        }
+    }
+    gui::w().changed = 1;
+    l.kbmode = 1;
+    ui::target_layer(l);
+    gui::redraw(l, true, false);
+}
+
+unsafe fn share_slider(l: &Layer, i: usize) {
+    let g = &*gui::gad(l, i);
+    let nm: &[u8] = if g.name() == b"METAL" { b"METAL#" } else { b"ENERGY#" };
+    if let Some(j) = gui::find_exact(l, nm) {
+        let v = slider_value(&g);
+        let mut sb = Sb::new();
+        sb.i(v);
+        gui::set_text(l, j, sb.bytes(), false);
+    }
+}
+
+unsafe fn share_button(l: &Layer, _gi: usize, name: &[u8]) -> bool {
+    match name {
+        b"SHARUNIT" | b"MAPINFO" => {
+            play(b"OPTIONS");
+            gui::w().changed = 1;
+            true
+        }
+        b"OK" => {
+            play(b"OPTIONS");
+            let v = g().view;
+            let t = d();
+            let li = match gui::find_exact(l, b"PLYRLIST") {
+                Some(i) => i,
+                None => return false,
+            };
+            let sel = gui::gad(l, li).sel;
+            if sel >= 0 && sel < t.share_n {
+                let p = t.share_player[sel as usize] as usize;
+                let r = v + V_PLAYERS + p * P_SIZE;
+                let ty = r8(r + P_TYPE);
+                let ok = r8(r + P_ACTIVE) != 0
+                    && (1..=3).contains(&ty)
+                    && r8(r + P_WATCHING) == 0
+                    && (r16(r + P_UNIT_COUNT) != 0 || r32(r + P_UNITS_CREATED) == 0);
+                if ok {
+                    let ctl = r8(v + V_CONTROLLER) as i32;
+                    let val = |nm: &[u8]| -> f32 {
+                        match gui::find_exact(l, nm) {
+                            Some(i) => slider_value(gui::gad(l, i)) as f32,
+                            None => 0.0,
+                        }
+                    };
+                    send::transfer(ctl, p as i32, 1, val(b"METAL"), 1);
+                    send::transfer(ctl, p as i32, 0, val(b"ENERGY"), 1);
+                    let stage = |nm: &[u8]| gui::find_exact(l, nm).map(|i| gui::gad(l, i).stage).unwrap_or(0);
+                    if stage(b"SHARUNIT") != 0 {
+                        for k in 0..ui::sel_count() {
+                            let id = ui::sel_at(k);
+                            let ur = crate::ordercur::row(id);
+                            if ur == 0 {
+                                continue;
+                            }
+                            let cat = crate::ordercur::def_of(ur).and_then(|d| d.key(b"category")).unwrap_or(b"");
+                            let commander = cat.split(|&c| c <= b' ').any(|w| eq_ci(w, b"COMMANDER"));
+                            if commander || rf32(ur + U_BUILD_LEFT) != 0.0 || r16(ur + U_CARRIER) != 0 {
+                                continue;
+                            }
+                            let carrying = {
+                                let n = r32(v + V_UNIT_COUNT) as usize;
+                                (0..n).any(|q| r16(v + V_UNITS + q * U_SIZE + U_CARRIER) == id + 1)
+                            };
+                            if carrying {
+                                continue;
+                            }
+                            send::give_unit(id, p as i32);
+                        }
+                    }
+                    if stage(b"MAPINFO") != 0 {
+                        send::share_map(ctl, p as i32);
+                    }
+                }
+            }
+            false
+        }
+        b"CANCEL" => {
+            play(b"Previous");
+            false
+        }
+        _ => true,
+    }
+}
+
+pub unsafe fn key_h() {
+    if game_type() != 3 {
+        return;
+    }
+    open_share();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The chat line (4.7, "The chat line and Console").
+
+pub unsafe fn key_enter() {
+    let s = u();
+    play(b"SmallButton");
+    if s.chat_open != 0 {
+        return;
+    }
+    s.chat_open = 1;
+    if !gui::open(b"TALK.GUI", 0, LK_TALK) {
+        s.chat_open = 0;
+        return;
+    }
+    if let Some(l) = gui::top() {
+        if let Some(i) = gui::find_exact(l, b"TALK") {
+            l.cur = i as i32;
+            let ww = gui::w();
+            ww.focus = i as i32;
+            let g = gui::gad(l, i);
+            g.caret = g.tlen;
+            ui::keys_clear();
+            ui::target_layer(l);
+            gui::redraw(l, true, false);
+        }
+    }
+}
+
+unsafe fn talk_button(l: &Layer, gi: usize) -> bool {
+    let g = &*gui::gad(l, gi);
+    let text = g.text();
+    let mut line = text;
+    while !line.is_empty() && line[0] == b' ' {
+        line = &line[1..];
+    }
+    if !line.is_empty() {
+        crate::a::chat_line(line);
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The sim events of the dialogs (4.8.7) are unrecorded; the codes below are called from the game keys (ui_keys).
+
+pub unsafe fn quit_pending() -> bool {
+    d().quit != 0
+}

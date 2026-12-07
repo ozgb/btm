@@ -46,6 +46,7 @@ pub struct G {
     pub view_seed: u32,
     pub crt_seed: u32,
     pub interface_type: i32,
+    pub debug_keys: i32,
     pub difficulty: i32,
     pub side: i32,
     pub width: i32,

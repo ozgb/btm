@@ -423,155 +423,20 @@ pub unsafe fn speed_frame_start() {
     }
 }
 
-/// The keys and mouse of the frame's input that are this chapter's: the pause key and the chat line.
-pub unsafe fn inputs() {
-    let s = st();
-    let gg = g();
-    // the frame handles the events of the frame before (they were listed there), and its own when the ticks were stopped
-    let now_too = gg.steps == 0 || (s.prev_view != 0 && s.prev_steps == 0);
-    let n = s.pend_n as usize;
-    s.pend_n = 0;
-    for i in 0..n {
-        let e = s.pend[i];
-        handle_input(e[0], e[1]);
-    }
-    for i in 0..frame::input_count() {
-        let ev = frame::input_at(i);
-        let k = ri32(ev);
-        let a = ri32(ev + 4);
-        // the held state of Space includes the key events the frame lists (4.A.8)
-        if a == 32 && (k == 1 || k == 2) {
-            s.space = (k == 1) as u8;
-        }
-        // only keys and characters are this chapter's; the mouse is the camera's (4.E.6) and the interface's
-        if k != 1 && k != 3 {
-            continue;
-        }
-        if now_too {
-            handle_input(k, a);
-        } else if (s.pend_n as usize) < s.pend.len() {
-            s.pend[s.pend_n as usize] = [k, a, 0];
-            s.pend_n += 1;
-        }
-    }
-    s.prev_steps = gg.steps;
-    s.prev_view = (gg.view != 0) as i32;
-}
-
-/// An item of the interface that opens a panel or dialog (#1288, #1289), made ahead of the frame's battle items: its surface
-/// copies the screen first (`blit <gui> 0 0 w h screen dx dy`). Everything drawn on `screen` after it depends on that read
-/// (`docs/display-log.md`, "Which orders count"), which is what the battle scope's layers see.
-pub unsafe fn pre_reader(gui: &[u8], w: i32, h: i32, dx: i32, dy: i32) {
-    display::TargetCreate(cs(gui), w, h);
-    display::Target(cs(gui));
-    display::Blit(cs(b"screen"), dx, dy);
-    display::Target(cs(b"screen"));
-    display::TargetFree(cs(gui));
-}
-
-/// The saved picture of a closed panel or dialog copied back onto the screen, a `w` by `h` rectangle at `x y`.
-pub unsafe fn pre_restore(w: i32, h: i32, x: i32, y: i32) {
-    pre_restore_from(b"SAVE UNDER", w, h, x, y);
-}
-
-/// The same from the named surface.
-pub unsafe fn pre_restore_from(name: &[u8], w: i32, h: i32, x: i32, y: i32) {
-    display::TargetCreate(cs(name), w, h);
-    display::Target(cs(b"screen"));
-    display::Blit(cs(name), x, y);
-    display::TargetFree(cs(name));
-}
-
-/// The unit panel's page `panel_page` read from the screen.
-unsafe fn panel_read() {
-    let p = st().panel_page;
-    let mut nb = Sb::new();
-    nb.s(b"ARM");
-    if p == 0 {
-        nb.s(b"GEN");
-    } else {
-        nb.s(b"COM").i(p as i32);
-    }
-    nb.s(b".GUI");
-    display::TargetCreate(cs(nb.bytes()), 128, 352);
-    display::Target(cs(nb.bytes()));
-    display::Blit(cs(b"screen"), 0, -128);
-    display::TargetCreate(cs(b"SAVE UNDER"), 128, 352);
-    display::Target(cs(b"SAVE UNDER"));
-    display::Blit(cs(nb.bytes()), 0, 0);
-    display::Target(cs(b"screen"));
-    display::TargetFree(cs(b"SAVE UNDER"));
-    display::TargetFree(cs(nb.bytes()));
-}
-
-/// The unit panel: loaded when a selection leaves units selected; the page before it is copied back first.
-unsafe fn panel_load() {
-    let s = st();
-    if s.panel_up != 0 {
-        pre_restore(128, 352, 0, 128);
-    }
-    s.panel_page = 1;
-    panel_read();
-    s.panel_up = 1;
-    // the keys still waiting are lost, after this frame's key was taken (4.E.6, "The key queue" **[S]**)
-    e::keys_clear();
-}
-
 /// True while the chat dialog's text line is open.
 pub unsafe fn chat_is_open() -> bool {
-    st().chat_open != 0
+    crate::ui::text_focus()
 }
 
 /// True while the options panel or one of its dialogs is open: the game takes no mouse input then.
 pub unsafe fn dialog_open() -> bool {
-    let s = st();
-    s.dlg != 0
+    false
 }
 
-unsafe fn handle_input(kind: i32, a: i32) {
-    let s = st();
-    match kind as u32 {
-        1 => {
-            // key down: the Pause key toggles the pause; F2 opens the options panel
-            if a == 19 {
-                s.paused ^= 1;
-            } else if a == 113 && s.dlg == 0 && s.chat_open == 0 {
-                s.dlg = 1;
-                pre_reader(b"ARMOPT.GUI", 128, 352, 0, -128);
-            }
-        }
-        3 => {
-            if s.chat_open != 0 {
-                let c = a as u8;
-                if c == 13 {
-                    chat_send();
-                    s.chat_open = 0;
-                    pre_restore(512, 33, 128, 447);
-                } else if c == 27 {
-                    s.chat_open = 0;
-                    pre_restore(512, 33, 128, 447);
-                } else if c == 8 {
-                    if s.chat_n > 0 {
-                        s.chat_n -= 1;
-                    }
-                } else if c >= 32 && (s.chat_n as usize) < s.chat.len() - 1 {
-                    s.chat[s.chat_n as usize] = c;
-                    s.chat_n += 1;
-                }
-            } else if a == 13 {
-                s.chat_open = 1;
-                s.chat_n = 0;
-                pre_reader(b"TALK.GUI", 512, 33, -128, -447);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The Enter of the chat dialog (4.A.7): the line is added to the log, and a line that starts with `+` is run as a console line.
-unsafe fn chat_send() {
-    let s = st();
-    let mut line = &s.chat[..s.chat_n as usize];
+/// A line the chat dialog sends (4.7, "The chat line and `Console`"): a line that starts with `+` is run as a console line; the
+/// line is added to the message log like any other (4.A.7).
+pub unsafe fn chat_line(line: &[u8]) {
+    let mut line = line;
     while !line.is_empty() && line[0] == b' ' {
         line = &line[1..];
     }
@@ -588,8 +453,7 @@ unsafe fn chat_send() {
         return;
     }
     let ctrl = r8(viewp + V_CONTROLLER) as usize;
-    let mut name = cstr_at(viewp + V_CHAT_NAMES + ctrl.min(9) * 32);
-    let _ = &mut name;
+    let name = cstr_at(viewp + V_CHAT_NAMES + ctrl.min(9) * 32);
     let mut recipient: Option<&[u8]> = None;
     if line.len() >= 2 && matches!(line[1], b',' | b':' | b';') {
         let c = line[0];
@@ -617,7 +481,7 @@ unsafe fn chat_send() {
     }
     sb.s(b"> ").s(line);
     let gg = g();
-    a_msg::add(sb.bytes(), 4, 0, 10, gg.base);
+    a_msg::add(sb.bytes(), 4, 0, 10, gg.tick);
 }
 
 /// The console lines that set the battle view's own options (4.A State, 4.B.6, 4.C.9): the core takes the line too.
@@ -691,7 +555,7 @@ pub unsafe fn frame_end() {}
 // ---------------------------------------------------------------------------------------------------------------------
 // The visible list and the unit rows (4.A.2.1).
 
-unsafe fn make_visible() {
+pub unsafe fn make_visible() {
     let s = st();
     let v = view();
     s.vis_n = 0;
@@ -763,19 +627,14 @@ unsafe fn selected(id: u32) -> bool {
     crate::sel_has(id)
 }
 
-/// The four lines of the selection box of the unit at `u`.
-unsafe fn selection_box(u: usize) {
+/// The four screen corners of the unit's hull (4.A.5, 4.7 "The screen hull"): the bounding box of the root piece's vertices rotated
+/// by the unit's angles; None when the unit's type or its model is unknown.
+pub unsafe fn hull_points(u: usize) -> Option<[(i32, i32); 4]> {
     let def = r16(u + U_UNIT_DEF_INDEX);
-    let ud = match defs::unit(def) {
-        Some(x) => x,
-        None => return,
-    };
+    let ud = defs::unit(def)?;
     let mut nb = Sb::new();
     nb.s(b"objects3d\\").s(ud.obj()).s(b".3do");
-    let tdo = match crate::formats::Tdo::open(nb.bytes()) {
-        Some(t) => t,
-        None => return,
-    };
+    let tdo = crate::formats::Tdo::open(nb.bytes())?;
     let root = tdo.root();
     let off = root.offset();
     let off = (off.0.wrapping_neg(), off.1, off.2.wrapping_neg());
@@ -821,6 +680,15 @@ unsafe fn selection_box(u: usize) {
         let zz = crate::math::s16(uz.wrapping_sub(syp).wrapping_sub(sz) >> 16);
         pts[k] = (xx + 128, zz - (yy >> 1) + 32);
     }
+    Some(pts)
+}
+
+/// The four lines of the selection box of the unit at `u`.
+unsafe fn selection_box(u: usize) {
+    let pts = match hull_points(u) {
+        Some(p) => p,
+        None => return,
+    };
     let col = UI[10] as i32;
     for k in 0..4 {
         let p = pts[k];
@@ -844,13 +712,16 @@ unsafe fn unit_items(u: usize) {
 // The drag box (4.A.5, stage 18).
 
 unsafe fn drag_box() {
-    // the sound part keeps the mouse state of the interface
-    if !crate::drag_active() {
+    // the interface part keeps the box and the build site (4.9)
+    if let Some((xa, ya, xb, yb, col)) = crate::ui::placement() {
+        display::Outline(xa, ya, xb, yb, col);
+        display::Outline(xa + 1, ya + 1, xb - 1, yb - 1, col);
         return;
     }
-    let (x0, y0, x1, y1) = crate::drag_corners();
-    let (xa, xb) = (x0.min(x1), x0.max(x1));
-    let (ya, yb) = (y0.min(y1), y0.max(y1));
+    if crate::ui::order_mode() == 14 || !crate::ui::drag_active() {
+        return;
+    }
+    let (xa, ya, xb, yb) = crate::ui::box_corners();
     display::Outline(xa, ya, xb, yb, UI[15] as i32);
     display::Outline(xa + 1, ya + 1, xb - 1, yb - 1, UI[0] as i32);
 }
@@ -863,23 +734,6 @@ pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
     let v = view();
-    match crate::take_panel_load() {
-        1 => panel_load(),
-        2 => {
-            // nothing selected: the panel goes and the picture under it is copied back
-            if st().panel_up != 0 {
-                pre_restore(128, 352, 0, 128);
-                st().panel_up = 0;
-            }
-        }
-        _ => {
-            // every selected unit is gone (given away, killed): the panel closes
-            if st().panel_up != 0 && crate::sel_live() == 0 {
-                pre_restore(128, 352, 0, 128);
-                st().panel_up = 0;
-            }
-        }
-    }
     display::Target(cs(b"screen"));
     display::Clip(128, 32, 640, 448);
     let sx = e::scroll_x();
@@ -978,5 +832,9 @@ pub unsafe fn draw_frame() {
     // 24. the pause picture and the banners
     a_msg::draw_banners();
     a_msg::draw_clock();
+    // 25. the layers' copies to the screen, then the options light bar
+    display::Clip(0, 0, 640, 480);
+    crate::gui::blit_layers();
+    crate::dlg::light_bar();
     let _ = v;
 }
