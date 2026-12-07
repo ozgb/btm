@@ -1370,6 +1370,9 @@ unsafe fn button_text(g: &Gadget) {
 /// Draws a button: its picture, its text and the gray border (4.3.7).
 pub unsafe fn draw_button(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
+    if l.has_tgt == 0 {
+        return;
+    }
     l.dirty = 1;
     let (n, b, s, k, nn) = (g.nframes, g.frame_base, g.status, g.stage, g.stages);
     if g.pic_src != 0 && n > 0 {
@@ -1675,7 +1678,7 @@ unsafe fn draw_slider(l: &mut Layer, i: usize) {
 /// Draws one gadget of the layer as its kind's rule says; `full` is a full draw (lines are drawn only then).
 pub unsafe fn draw_gadget(l: &mut Layer, i: usize, full: bool) {
     let g = gad(l, i);
-    if g.active == 0 {
+    if g.active == 0 || l.has_tgt == 0 {
         return;
     }
     match g.kind {

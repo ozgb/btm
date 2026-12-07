@@ -248,6 +248,9 @@ unsafe fn open_panel() {
     };
     let (ow, oh, oy) = {
         let l = gui::layer(opt);
+        if l.has_tgt == 0 {
+            return;
+        }
         (l.w, l.h, l.y)
     };
     display::TargetCreate(cs(b"FLIPSURFACE"), ow, oh);

@@ -223,7 +223,9 @@ pub unsafe fn dialog_open() -> bool {
     u().options_flag != 0 || gui::count() > 1
 }
 pub unsafe fn target_layer(l: &Layer) {
-    crate::display::Target(cs(l.name()));
+    if l.has_tgt != 0 {
+        crate::display::Target(cs(l.name()));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

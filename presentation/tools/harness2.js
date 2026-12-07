@@ -270,6 +270,11 @@ const display = {
     }
     item('text', area, `${esc(font)} ${fore} ${back} ${key} ${x} ${y} ${esc(str)}`);
   },
+  PictureFromTarget: (n, s, sx0, sy0, sx1, sy1) => {
+    const name = cstr(n), en = escPic(name);
+    findTarget(cstr(s), 'PictureFromTarget');
+    pictures.set(en, { w: sx1 - sx0 + 1, h: sy1 - sy0 + 1, xo: 0, yo: 0, hash: '0000000000000000' });
+  },
   Pixels: (x0, y0, p) => {
     const name = cstr(p), en = escPic(name);
     let sz = picSize(name, en);
@@ -318,6 +323,7 @@ const iface = {
   Group: (n, c, p) => put(O.ui, `${curTick} group ${n} ${unitList(c, p)}`),
   Groupsel: (n, c, p) => put(O.ui, `${curTick} groupsel ${n} ${unitList(c, p)}`),
   Speed: (n) => put(O.ui, `${curTick} speed ${n}`),
+  RestoreSpeed: (n) => {},
   Pause: (p) => put(O.cmd, `${curTick} pause ${p}`),
   Console: (p) => put(O.cmd, `${curTick} console ${cstr(p)}`),
   StartMatch: (p) => { put(O.cmd, `${curTick} startmatch ${p}`); return 1; },
