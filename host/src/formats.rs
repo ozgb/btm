@@ -182,6 +182,9 @@ impl Gaf {
 pub struct Prim {
     pub colour: i32,
     pub idx: Vec<u16>,
+    /// The words that follow the index list, to make three indices for the normal of a face of under 3 vertices.
+    pub ext: Vec<u16>,
+    io: usize,
     pub tex: Option<String>,
 }
 
@@ -189,6 +192,7 @@ pub struct Piece {
     pub name: String,
     pub offset: [i32; 3],
     pub verts: Vec<[i32; 3]>,
+    vo: usize,
     pub prims: Vec<Prim>,
     pub selection: i32,
     pub parent: Option<usize>,
@@ -199,14 +203,38 @@ pub struct Model {
     /// Pieces in tree order (a piece, its children and theirs, then its next sibling); 0 is the root.
     pub pieces: Vec<Piece>,
     cells: usize,
+    seen: std::collections::HashSet<usize>,
 }
 
 impl Model {
     pub fn parse(d: &[u8]) -> Option<Model> {
-        let mut m = Model { pieces: Vec::new(), cells: 0 };
+        let mut m = Model { pieces: Vec::new(), cells: 0, seen: Default::default() };
         m.chain(d, 0, None, 0)?;
         if m.pieces.is_empty() {
             return None;
+        }
+        if m.pieces.iter().all(|p| p.prims.iter().all(|pr| pr.idx.len() >= 3)) {
+            return Some(m);
+        }
+        // a copy of the file with the mirror applied: the x and z words of a vertex are negated (last writer wins)
+        let mut mir = d.to_vec();
+        for p in &m.pieces {
+            for (i, v) in p.verts.iter().enumerate() {
+                let b = p.vo + 12 * i;
+                mir[b..b + 4].copy_from_slice(&v[0].to_le_bytes());
+                mir[b + 8..b + 12].copy_from_slice(&v[2].to_le_bytes());
+            }
+        }
+        let byte = |o: usize| mir.get(o).copied();
+        for p in m.pieces.iter_mut() {
+            for pr in p.prims.iter_mut() {
+                for k in pr.idx.len()..3 {
+                    // a word past the end of the file (or a negative offset): the face is not defined and is
+                    // drawn as (0,1,0); 0xFFFF stands for it (a piece of 65536 or more vertices is undefined too)
+                    let w = pr.io.checked_add(2 * k).and_then(|o| Some(u16::from_le_bytes([byte(o)?, byte(o.checked_add(1)?)?])));
+                    pr.ext.push(w.unwrap_or(0xFFFF));
+                }
+            }
         }
         Some(m)
     }
@@ -217,6 +245,10 @@ impl Model {
         }
         loop {
             if self.pieces.len() > (1 << 16) || self.cells > (1 << 24) {
+                return None;
+            }
+            // a piece named as sibling or child twice is not called: refuse it
+            if !self.seen.insert(at) {
                 return None;
             }
             let nv = i32at(d, at + 4)?;
@@ -242,6 +274,10 @@ impl Model {
             let mut prims = Vec::new();
             for i in 0..np.max(0) as usize {
                 let b = po + 32 * i;
+                self.cells += 1;
+                if self.cells > (1 << 24) {
+                    return None;
+                }
                 let colour = i32at(d, b)?;
                 let n = i32at(d, b + 4)?.max(0) as usize;
                 let io = i32at(d, b + 12)? as usize;
@@ -261,7 +297,7 @@ impl Model {
                     let n = s.iter().position(|&c| c == 0)?;
                     Some(crate::raster::name_str(&s[..n]))
                 };
-                prims.push(Prim { colour, idx, tex });
+                prims.push(Prim { colour, idx, ext: Vec::new(), io, tex });
             }
             // the game's reordering of a piece's primitives
             let mut selection = sel;
@@ -294,7 +330,7 @@ impl Model {
                 v[2] = v[2].wrapping_neg();
             }
             let me = self.pieces.len();
-            self.pieces.push(Piece { name, offset: off, verts, prims, selection, parent, children: Vec::new() });
+            self.pieces.push(Piece { name, offset: off, verts, vo, prims, selection, parent, children: Vec::new() });
             if let Some(p) = parent {
                 self.pieces[p].children.push(me);
             }
@@ -365,6 +401,7 @@ pub struct Tnt {
     tilemap: usize,
     attrs: usize,
     tileset: usize,
+    pub sea: i32,
 }
 
 impl Tnt {
@@ -375,7 +412,8 @@ impl Tnt {
         let tilemap = i32at(&data, 12)? as usize;
         let attrs = i32at(&data, 16)? as usize;
         let tileset = i32at(&data, 20)? as usize;
-        Some(Tnt { data, width, height, version, tilemap, attrs, tileset })
+        let sea = data.get(36).copied().unwrap_or(0) as i32;
+        Some(Tnt { data, width, height, version, tilemap, attrs, tileset, sea })
     }
 
     pub fn grid_w(&self) -> i32 {

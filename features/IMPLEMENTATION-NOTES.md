@@ -53,3 +53,39 @@ Verdict of the resubmission (req1, kit interfaces-v81): `equal` on all six recor
 - Finding 5: the `KEEP` read stays: it is what keeps the table import (ABI 9.1); the branch is cheap and fuel is not yet judged.
 - Finding 6: fixed, REMOVE_ALL has an explicit `36` arm, and `_` gives 0.
 - Finding 7: `build.sh` now writes its temporary module under `target/`.
+
+## Fifth session (kit interfaces-v123, spec with D20)
+Changes: D8's PASS_MAPS is now emitted after every write of the removal (FREE_STATE still before any write); D9's
+INIT_STATE is emitted after the spot's writes and before the cell writes, and the plume and PASS_MAPS come last, after
+the owner and footprint cell writes (D20). The PLACE sink's `vel` words were already written after the placement.
+D17's timer drop already precedes the AREA_DAMAGE, which ends the update (the result `prev` is read first).
+Verdict: req1 `equal` on all six recordings; module 12258 bytes (size budget 15800).
+Unclear / not checked: the fuel budget (253430) is not judged by the gate and I have not measured it; the order of
+writes among imports is not visible in the recordings, so D20 is followed from the spec text alone.
+
+## Sixth session (review of the fifth)
+Changes: a removal's PASS_MAPS x and z are kept to signed 16 bits like a placement's (finding 3); `hit` clamps the
+`playerIndex` to 9 before indexing `Game.players` (finding 5). Finding 4 (unreachable arm) is harmless, left.
+Verdict: req1 `equal` on all six recordings; module 12268 bytes (budget 15800).
+- Finding 1 (fuel): not measured here; there is no local runner, and the gate does not judge fuel for a blocked entry.
+  The recorded phase driver is the realistic load; a pool of 2048 spots burning out in one tick is outside the recordings.
+- Finding 2 (re-entrant `Apply` during the AREA_DAMAGE publish): spec D16/D17 says the walk continues from the `prev`
+  read before the publish; followed literally, unchanged.
+- D20's write order is judged by the game only (spec "Kit gaps"); it is followed from the spec text.
+
+## Seventh session (review of the sixth, spec with the budgets)
+- Finding 2: the `.min(9)` on `Game.playerIndex` is dropped (D14 gives no clamp).
+- Finding 1 (fuel): the rule meters 1 per call and per loop iteration. The worst call is REMOVE_ALL: about 3 units per
+  cell of the 224x102 map plus each removal's calls, well under 253430; no local runner measured it.
+- Findings 3, 4: dead branches and the unguarded driver left; they cost a few units and change no specified behaviour.
+- Finding 5: SPEC-QUESTIONS.md rewritten.
+Verdicts this session: req1 (unchanged code) `equal` on six recordings; req2 (after the edits) `equal`, 12260 bytes.
+
+## Eighth session (second review, spec with D20 and budgets)
+Rechecked every D-definition against D20's table (FREE_STATE before any write; INIT_STATE after the spot's writes and
+before the cell writes; PASS_MAPS last; AREA_DAMAGE after the timer drop and ends the update; the sink's `vel` after
+PASS_MAPS): the code already does so. No code change. Verdict: req1 `equal` on six recordings, 12260 bytes.
+- Correction to the seventh session: REMOVE_ALL costs about 1 fuel per cell (the review measured 24,502 on the recorded
+  map), not 3. The review's finding 1 (about 1,580 simultaneous spreads would exceed 253430 in one tick, ~160 per
+  spread) is accepted as a limit: no recording or realistic fire reaches it; not optimised.
+- Review nits 2 and 3: answered as before (spec gives no clamp; dead branches are harmless).

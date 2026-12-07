@@ -1,0 +1,118 @@
+diff --git a/presentation/Cargo.toml b/presentation/Cargo.toml
+index cdd97a1..5ce0270 100644
+--- a/presentation/Cargo.toml
++++ b/presentation/Cargo.toml
+@@ -18,3 +18,4 @@ panic = "abort"
+ 
+ [features]
+ dbg = []
++rastcheck = []
+diff --git a/presentation/src/lib.rs b/presentation/src/lib.rs
+index 92587b2..1031205 100644
+--- a/presentation/src/lib.rs
++++ b/presentation/src/lib.rs
+@@ -22,6 +22,8 @@ mod frame;
+ mod fs;
+ mod math;
+ mod pic;
++#[cfg(feature = "rastcheck")]
++mod rc;
+ mod rast;
+ mod mem;
+ mod radar;
+diff --git a/presentation/src/pic.rs b/presentation/src/pic.rs
+index 01fd85d..cdf9cc2 100644
+--- a/presentation/src/pic.rs
++++ b/presentation/src/pic.rs
+@@ -619,6 +619,8 @@ unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k:
+     }
+     // the shrink
+     let mask = tmp_alloc((wk * hk) as usize);
++    #[cfg(feature = "rastcheck")]
++    let colbuf = alloc((wk * hk) as usize);
+     let bl = |a: u32, b: u32| r8(blend + (a * 256 + b) as usize);
+     for y in 0..hk {
+         for x in 0..wk {
+@@ -627,8 +629,14 @@ unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k:
+             let p2 = bl(at(0, 1), at(1, 1));
+             let res = bl(p1, p2);
+             w8(mask + (y * wk + x) as usize, (res != crate::rast::KEY) as u32);
++            #[cfg(feature = "rastcheck")]
++            w8(colbuf + (y * wk + x) as usize, res);
+         }
+     }
++    #[cfg(feature = "rastcheck")]
++    {
++        RC_COL = [wk, hk, xo_k, yo_k, colbuf as i32];
++    }
+     Some(mask)
+ }
+ 
+@@ -743,6 +751,12 @@ pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
+         }
+         r += 1;
+     }
++    #[cfg(feature = "rastcheck")]
++    {
++        let keep = alloc((ws * hs) as usize);
++        copy(keep, sm, (ws * hs) as usize);
++        RC_SH = [ws, hs, xo_s, yo_s, keep as i32];
++    }
+     // L: 2 bytes a row; a row with a pixel that is not the key adds its runs
+     let mut l = 0u32;
+     for row in 0..hs {
+@@ -786,3 +800,8 @@ pub fn kept_bytes(w: i32, h: i32, full: bool) -> u32 {
+         px.wrapping_add(32)
+     }
+ }
++
++#[cfg(feature = "rastcheck")]
++pub static mut RC_COL: [i32; 5] = [0; 5];
++#[cfg(feature = "rastcheck")]
++pub static mut RC_SH: [i32; 5] = [0; 5];
+diff --git a/presentation/src/rc.rs b/presentation/src/rc.rs
+new file mode 100644
+index 0000000..356c2e4
+--- /dev/null
++++ b/presentation/src/rc.rs
+@@ -0,0 +1,40 @@
++//! Temporary: runs the module's kept picture and shadow picture on one made item (never delivered).
++use crate::formats::*;
++use crate::mem::*;
++use crate::pic;
++
++#[no_mangle]
++pub unsafe extern "C" fn rc_run(item: u32, out: u32) -> u32 {
++    let it = item as usize;
++    let model = cstr_at(r32(it + 4) as usize);
++    let mut pb = Sb::new();
++    pb.s(b"objects3d\\").lower(model).s(b".3do");
++    let tdo = match Tdo::open(pb.bytes()) {
++        Some(t) => t,
++        None => return 1,
++    };
++    let n = r32(it + 80) as usize;
++    let pose = alloc(n * 4 + 4);
++    for i in 0..n {
++        let name = cstr_at(it + 88 + i * 60);
++        walk(&tdo, &mut |p, _| {
++            if eq_ci(p.name(), name) {
++                w32(pose + i * 4, p.off as u32);
++            }
++            true
++        });
++    }
++    let pm = pic::Posed { it, tdo, pose, n };
++    let (w, h) = pic::measure(&pm, false);
++    let blk = pic::kept_mask(&pm);
++    let l = pic::shadow_len(&pm, blk);
++    let o = out as usize;
++    wi32(o, w);
++    wi32(o + 4, h);
++    wi32(o + 8, l as i32);
++    for k in 0..5 {
++        wi32(o + 12 + k * 4, pic::RC_COL[k]);
++        wi32(o + 32 + k * 4, pic::RC_SH[k]);
++    }
++    0
++}
