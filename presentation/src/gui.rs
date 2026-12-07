@@ -154,6 +154,8 @@ pub struct W {
     pub focus: i32,
     pub hot: i32,
     pub hover: i32,
+    /// The first 16 characters of the hovered gadget's name (kept: the hover belongs to the layer it was set on).
+    pub hover_name: [u8; 20],
     pub clock: i32,
     pub last_clock: i32,
     pub point_x: i32,
@@ -554,6 +556,7 @@ pub unsafe fn match_start() {
     ww.focus = -1;
     ww.hot = -1;
     ww.hover = -1;
+    ww.hover_name = [0; 20];
     ww.clock = 0;
     ww.last_clock = 0;
     ww.point_x = 0;
@@ -1885,6 +1888,7 @@ pub unsafe fn close_top() {
     ww.hot = -1;
     ww.focus = -1;
     ww.hover = -1;
+    ww.hover_name = [0; 20];
     let idx = ww.n as usize - 1;
     crate::ui::on_close(idx);
     let l = &mut ww.layers[idx];

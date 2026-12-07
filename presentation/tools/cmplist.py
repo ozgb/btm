@@ -324,7 +324,7 @@ def cmp_ui(args, prefix, scen):
     if not os.path.exists(p):
         print('ui: no stored log for', scen)
         return 0
-    kinds = {'scroll', 'view', 'select', 'group', 'groupsel'}
+    kinds = {'scroll', 'view', 'select', 'group', 'groupsel', 'speed'}
     sto = [l.rstrip('\n') for l in open(p) if len(l.split()) > 1 and l.split()[1] in kinds]
     mine = [l.rstrip('\n') for l in open(prefix + '.ui.txt')]
     rng = tick_range(args, scen)

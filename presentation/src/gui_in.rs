@@ -948,6 +948,7 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     let py = ww.point_y - l.y;
     let old_hover = ww.hover;
     ww.hover = -1;
+    ww.hover_name = [0; 20];
     let mut selected: Option<usize> = forced;
     let n = l.ngad as usize;
     let mut i = 1;
@@ -959,6 +960,7 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
         }
         if g.kind != K_PANEL && g.contains(px, py) {
             ww.hover = i as i32;
+            ww.hover_name = g.name;
         }
         let act = match g.kind {
             K_BUTTON => button_act(l, i, px, py, &mut key),

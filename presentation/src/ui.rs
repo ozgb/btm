@@ -167,10 +167,11 @@ pub unsafe fn match_start() {
 
 pub unsafe fn hover_button() -> &'static [u8] {
     let ww = gui::w();
-    match gui::top() {
-        Some(l) if ww.hover > 0 && ww.hover < l.ngad => gui::gad(l, ww.hover as usize).name(),
-        _ => b"",
+    let mut n = 0;
+    while n < 16 && ww.hover_name[n] != 0 {
+        n += 1;
     }
+    bytes(ww.hover_name.as_ptr() as usize, n)
 }
 pub unsafe fn hover_unit() -> Option<u32> {
     let h = u().hover_unit;
