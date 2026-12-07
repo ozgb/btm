@@ -105,6 +105,9 @@ pub struct U {
     pub quit: i32,
     pub quit_frame: i32,
     pub draw_set: i32,
+    pub main_open: i32,
+    pub sq_n: i32,
+    pub sq: [[u32; 2]; 16],
 }
 
 #[inline(always)]
@@ -148,6 +151,8 @@ pub unsafe fn match_start() {
     s.last_sel_valid = 0;
     s.squad_n = 0;
     s.first_view_done = 0;
+    s.main_open = 0;
+    s.sq_n = 0;
     s.options_flag = 0;
     s.pause_req = 0;
     s.chat_open = 0;
@@ -178,10 +183,10 @@ pub unsafe fn hover_feature() -> i32 {
     u().hover_feature
 }
 pub unsafe fn debug_mode() -> bool {
-    u().debug != 0
+    crate::a::st().debug != 0
 }
 pub unsafe fn debug_info() -> bool {
-    u().debug_info != 0
+    crate::a::st().info != 0
 }
 pub unsafe fn score_option() -> bool {
     u().score_option != 0
@@ -600,6 +605,12 @@ pub unsafe fn frame_begin() {
         return;
     }
     let s = u();
+    if s.main_open == 0 {
+        s.main_open = 1;
+        let mut nb = Sb::new();
+        nb.s(side::prefix_of(r8(gg.view + V_VIEWER) as usize)).s(b"MAIN2.GUI");
+        gui::open_main(nb.bytes());
+    }
     side::page_state_update();
     let (steps, pv, ps) = (gg.steps, s.prev_view != 0, s.prev_steps);
     let has_events = s.ev_n > 0;
@@ -729,4 +740,23 @@ pub unsafe fn cursor_line() {
     nb.s(b"anims/cursors.gaf:").s(names[m]);
     let (x, y) = e::cursor_pos();
     crate::display::Cursor(nb.ptr(), x, y);
+}
+
+/// A select speech asked by a pass: queued after the speech step of the frame that makes the output of the pass (4.1).
+pub unsafe fn defer_speech(id: u32, tick: u32) {
+    let s = u();
+    if (s.sq_n as usize) < s.sq.len() {
+        s.sq[s.sq_n as usize] = [id, tick];
+        s.sq_n += 1;
+    }
+}
+
+pub unsafe fn flush_speech() {
+    let s = u();
+    let n = s.sq_n as usize;
+    s.sq_n = 0;
+    for i in 0..n {
+        let e = s.sq[i];
+        crate::queue_select(e[0], e[1]);
+    }
 }

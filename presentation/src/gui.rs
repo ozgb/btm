@@ -679,6 +679,42 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
     true
 }
 
+/// The side's main layout (4.4.2): laid out with its target made and nothing drawn (the loading frames draw it; they belong to the
+/// frontend part), dirty so that the first frame blits it.
+pub unsafe fn open_main(file: &[u8]) -> bool {
+    let ww = w();
+    if ww.n as usize >= MAX_LAYERS || !gui_exists(file) {
+        return false;
+    }
+    let idx = ww.n as usize;
+    let l = &mut ww.layers[idx];
+    *l = core::mem::zeroed();
+    l.gads = alloc_gads();
+    l.cur = -1;
+    l.enter_g = -1;
+    l.esc_g = -1;
+    l.owner = LK_MAIN;
+    l.modes = M_NOSAVE | M_NOBG;
+    l.dirty = 1;
+    set_names(l, file);
+    ww.n += 1;
+    let n = read_file(l, file, 0).unwrap_or(0);
+    if n == 0 {
+        ww.n -= 1;
+        return false;
+    }
+    l.ngad = n as i32;
+    read_panel_keys(l, file);
+    let p = gad(l, 0);
+    l.w = p.w;
+    l.h = p.h;
+    place_panel(l, p.x, p.y);
+    layout(l);
+    display::TargetCreate(cs(l.name()), l.w, l.h);
+    l.has_tgt = 1;
+    true
+}
+
 /// Steps 5 to 7 of the opening.
 pub unsafe fn after_open(l: &mut Layer) {
     // 5. the Enter and the Escape gadgets

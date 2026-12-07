@@ -138,7 +138,7 @@ pub unsafe fn back_to_default() {
 
 /// The select speech of a unit just selected (4.7): kind 1, queued with the pass's tick counter.
 unsafe fn queue_speech(id: u32) {
-    crate::queue_select(id, u().pass_tick as u32);
+    crate::ui::defer_speech(id, u().pass_tick as u32);
 }
 
 /// Selects the hover unit when it is an own selectable unit (4.7, "Select the hover unit").

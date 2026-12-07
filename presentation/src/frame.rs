@@ -173,6 +173,7 @@ pub unsafe fn run() {
     }
     // 1. the speech step, then the inputs
     crate::speech_and_inputs();
+    crate::ui::flush_speech();
 
     // frame input of the camera (the mouse), before the first tick step
     e::frame_start();
