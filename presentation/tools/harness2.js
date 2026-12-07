@@ -267,7 +267,7 @@ const display = {
     let area = null;
     if (m) {
       const a = [x + m.dx, y + m.dy, x + m.dx + m.w, y + m.dy + m.h], c = cur.clip;
-      if (a[0] < c[0] || a[1] < c[1] || a[2] > c[2] || a[3] > c[3]) { stat.dropped++; return; }
+      if (a[0] < c[0] || a[1] < c[1] || a[2] >= c[2] || a[3] >= c[3]) { stat.dropped++; return; }
       area = a;
     }
     item('text', area, `${esc(font)} ${fore} ${back} ${key} ${x} ${y} ${esc(str)}`);

@@ -200,11 +200,18 @@ unsafe fn self_destruct() {
         if !sel_has(id) {
             continue;
         }
-        let (fo, oc) = (r32(ur + U_FIRST_ORDER) as usize, r32(ur + U_ORDER_COUNT) as usize);
+        // the orders of both lists (the self-destruct order of a unit is in its second list: `ViewUnitMore.firstOrder2`)
+        let um = v + V_UNITS_MORE + i * UM_SIZE;
+        let lists = [
+            (r32(ur + U_FIRST_ORDER) as usize, r32(ur + U_ORDER_COUNT) as usize),
+            (r32(um + UM_FIRST_ORDER2) as usize, r32(um + UM_ORDER_COUNT2) as usize),
+        ];
         let mut has = false;
-        for k in 0..oc {
-            if r8(v + V_ORDERS + (fo + k) * O_SIZE + O_KIND) == 38 {
-                has = true;
+        for (fo, oc) in lists {
+            for k in 0..oc.min(4096) {
+                if fo + k < r32(v + V_ORDER_COUNT) as usize && r8(v + V_ORDERS + (fo + k) * O_SIZE + O_KIND) == 38 {
+                    has = true;
+                }
             }
         }
         if has {
