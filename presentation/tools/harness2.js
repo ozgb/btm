@@ -351,7 +351,12 @@ const dirs = new Map();  // lower dir path ('' root) -> [{name, dir:bool, size, 
   dirs.set(rel.toLowerCase(), lst);
 })('') : null);
 const fileCache = new Map();
-function norm(p) { return p.replace(/\\/g, '/').toLowerCase().replace(/^(\.\/)+/, '').replace(/^\/+/, '').replace(/\/+/g, '/'); }
+// the game's files are all in archives (nothing is loose, as the vectors of reference/files/lookup.json say): an archive name is
+// separated by `\` only, `/` is an ordinary character, so a name with a `/`, a leading or a doubled `\` finds nothing
+function norm(p) {
+  if (p.includes('/') || p.startsWith('\\') || p.includes('\\\\') || p.endsWith('\\')) return '\0missing';
+  return p.replace(/\\/g, '/').toLowerCase();
+}
 function fileBytes(k) { let b = fileCache.get(k); if (!b) { b = fs.readFileSync(index.get(k).real); fileCache.set(k, b); } return b; }
 function wildRe(p) { p = p === '*.*' ? '*' : p; return new RegExp('^' + p.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$'); }
 function listing(pathPat) {
