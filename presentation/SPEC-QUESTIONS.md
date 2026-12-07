@@ -380,3 +380,57 @@ frames of several steps (as it is for the unit lists, "frame_driven_ui")? Until 
 
 The module asked for `SelectSquad` on a camera-place key only after a Ctrl+F-key had saved a place (a state fitted to `ui-scroll-groups`); `view-fog-edges` presses F6 and F5 with nothing saved and its log has `SELECTSQUAD` at each
 (ticks 136, 236, 346, 476). The sound spec's row says "save or restore a camera place"; the condition is removed.
+
+# Questions of the interface part (`specs/presentation-interface.md`)
+
+Questions where the spec or the kit was unclear or silent while the interface part was written. Each says what the module does.
+
+## J-Q1. `ViewOrder.buildDefIndex` is 0 for a factory's queued builds (kind 12); the count texts of a build page (4.4.5)
+
+The spec sums `ViewOrder.count` over the orders "whose `buildDefIndex` is `v`" for the `+<q>` text of a build button. The stored views
+(`reference/views/ui-build-menu`) give `buildDefIndex` 0 for the queue orders of a factory (order kind 12, the flag 0x100 set), so the
+type a queue order builds is not in the view. The module keeps, for each factory it has queued for (`side.rs`, `qm`), the types it
+sent in order and the count of each, drops the first entries when the factory's queue is shorter than the list (a build finished), and
+reads the count of a queue row from the view. A queue of a scripted order (kind 12 with no entry of the interface) comes first and
+counts for no type. Asked: whether the view should carry `buildDefIndex` for kind 12, or the spec say the type is the interface's to remember.
+
+## J-Q2. A unit's self-destruct order is in its second order list (4.7, "Self-destruct")
+
+The spec says "an order of type 38 among its `orders`". In the stored views (`ui-message-keys` tick 25) the unit's first list
+(`firstOrder`, `orderCount`) holds only its `Standby` (kind 41); the self-destruct order (kind 38) is row 1 of `orders`, in the second list
+(`ViewUnitMore.firstOrder2`). The module looks in both lists (as the queued count of 4.4.5 does). Asked: that the spec's word "orders" name both lists.
+
+## J-Q3. File names in the spec's tables are written with `/`; the files service takes `\` for an archive's names
+
+`docs/module-abi.md` section 17 and the `lookup` vectors of `reference/files` say an archive's names are separated by `\` only (`units/core.fbi`
+is missing, `units\core.fbi` is found). The tables of 4.2 write `guis/<name>.gui`, `anims/...`, `palettes/...`, `gamedata/...`, `fonts/...`. The module
+turns every `/` of a path into `\` before the call (`fs.rs`); the display names of pictures (`anims/armint.gaf:PANELTOP:0`) keep `/`.
+A first submission that passed the spec's spelling to the files service found none of these files. Asked: a sentence in 4.2 (or in the
+files seam's text) saying names are given to the service with `\`.
+
+## J-Q4. The opener of the chat line (`TALK.GUI`) in a game that is not a multiplayer one (4.7, "The chat line", 4.8)
+
+Enter opens `TALK.GUI` (dimmed, no background). In `ui-share-chat` and `display-chat-dither` the stored list shows, besides the full draw, a draw
+of the input with its caret, then with its text emptied, then a redraw without the send-to control (`OPTIONS`) in a game of type 1 or 2; in game
+type 3 the control stays. The spec states the redraw, not this sequence, and not why it depends on the game type. The module does what the
+lists show, keyed on the game type of the load (`dlg::key_enter`), not on a scenario. Asked: the rule of the opening of `TALK.GUI`.
+
+## J-Q5. Defaults the `.GUI` reading leaves open (4.3.1, 4.3.3)
+
+- `active` when the key is missing: the spec says a missing key reads 0 and that `active` 0 means "not drawn and not hit-tested"; read literally,
+  a gadget with no `active` key is off. The module reads a missing `active` as 0 (so such a gadget is off) as written.
+- `defaultfocus` when missing: no gadget is current.
+- A layer's changed flag after a page's refresh writes the count texts (4.4.5): the module sets it (`side::apply_bits`), as the stored frame 17 of
+  `ui-build-place` shows a redraw the step before it did not make, and the spec's "changed" rule lists no such writer.
+
+## J-Q6. `select -` of the first frame with a view in a frame of three steps (`view-steps`, `view-steps-pieces`)
+
+The spec's step 2 of frame 4 calls `Select` with no units and the stored log has `1 select -`. In `view-steps` frame 4 has tick 3 (three steps)
+and the host stamps the call with the frame's tick, so the module's record is `3 select -`. `Select` carries no tick (`Scroll` and `View` do). The
+module cannot make `1 select -` there. Asked: a tick argument for `Select`, or a rule that the first one is stamped with the tick of the frame's first step.
+
+## J-Q7. A pass before step 1 in the frame that ends a stall (4.1, the table of passes)
+
+The pass before step 1 of a frame with `steps` 0 following frames with `steps` 0 uses the view of the frame before, per the table. For the frame
+that ends the run of frames with `steps` 0 the module takes the pass as the table does (the frame's own view), with the stamp `t - 1` the table
+gives; no stored scenario distinguishes the two views. Left as the spec reads.
