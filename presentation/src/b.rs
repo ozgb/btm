@@ -1,0 +1,930 @@
+//! Chapter 4.B: the features, the fog of war, the sight test and the animation clock (4.B).
+
+use crate::formats::*;
+use crate::mem::*;
+use crate::tdf::*;
+use crate::view::*;
+use crate::{c, defs, display, e, fs};
+
+const CAP: usize = 4096; // features of the table
+const HS: usize = 16384; // slots of the table's name hash
+const RCAP: usize = 8192; // feature records
+const RHS: usize = 32768; // slots of the records' name hash
+const TW: usize = 18;
+const TH: usize = 15;
+
+/// The state of the chapter, at the start of its region.
+#[repr(C)]
+struct B {
+    table: u32,
+    count: u32,
+    hash: u32,
+    recs: u32,
+    rec_count: u32,
+    rec_hash: u32,
+    shadows_off: u32,
+    dither: u32,
+    lo: [u8; 272],
+    hi: [u8; 272],
+    /// The masks are taken anew when this is set (a camera operation, 4.B.6 rules 3 and 4, or a death, rule 5).
+    fog_dirty: u32,
+    /// The `sight`, its length and the `sightOptions` of the last frame that drew the fog; 0 before the first.
+    prev_grid: u32,
+    prev_len: u32,
+    prev_opts: u32,
+    have_prev: u32,
+    /// The viewer's unit numbers in the view of the last frame that drew the fog (a bit set over the ids).
+    ids: [u8; 640],
+    /// The ends (ticks) of the live death's watching points, at most 20.
+    watch: [i32; 20],
+    watch_n: u32,
+    /// The viewer each watching point was made for, and the viewer of the last frame that drew the fog.
+    watch_for: [u8; 20],
+    prev_viewer: u32,
+}
+
+#[inline(always)]
+fn st() -> &'static mut B {
+    unsafe { &mut *(R_B as *mut B) }
+}
+
+/// A definition of the feature table. `rec` holds the records of the entries named by the eight `seq*` keys
+/// (seqname, shad, burn, burnshad, die, dieshad, reclamate, reclamateshad) in the file's GAF: 0 for none.
+#[repr(C)]
+struct Feat {
+    name: u32,
+    name_len: u32,
+    nodes: u32,
+    node: u32,
+    fname: u32,
+    fname_len: u32,
+    obj: u32,
+    obj_len: u32,
+    rec: [u32; 8],
+    fx: i16,
+    fz: i16,
+    height: u8,
+    /// 1 animating, 2 animtrans, 4 shadtrans, 8 object (model feature)
+    flags: u8,
+    resolved: u8,
+    pad: u8,
+}
+
+const SEQ_KEYS: [&[u8]; 8] = [
+    b"seqname",
+    b"seqnameshad",
+    b"seqnameburn",
+    b"seqnameburnshad",
+    b"seqnamedie",
+    b"seqnamedieshad",
+    b"seqnamereclamate",
+    b"seqnamereclamateshad",
+];
+
+impl Feat {
+    unsafe fn name(&self) -> &'static [u8] {
+        bytes(self.name as usize, self.name_len as usize)
+    }
+    unsafe fn fname(&self) -> &'static [u8] {
+        bytes(self.fname as usize, self.fname_len as usize)
+    }
+}
+
+#[inline(always)]
+unsafe fn feat(i: usize) -> &'static mut Feat {
+    &mut *((st().table as usize + i * core::mem::size_of::<Feat>()) as *mut Feat)
+}
+
+fn hash_ci(s: &[u8]) -> usize {
+    let mut h: u32 = 2166136261;
+    for &c in s {
+        h = (h ^ lc(c) as u32).wrapping_mul(16777619);
+    }
+    (h ^ (h >> 15)) as usize
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The feature records of `features\**\*.tdf`.
+
+/// A record: name pointer, length, the file's nodes, the section's node.
+unsafe fn find_rec(name: &[u8]) -> Option<(usize, u32)> {
+    let s = st();
+    if s.rec_hash == 0 {
+        return None;
+    }
+    let mask = RHS - 1;
+    let mut k = hash_ci(name) & mask;
+    loop {
+        let v = r32(s.rec_hash as usize + k * 4) as usize;
+        if v == 0 {
+            return None;
+        }
+        let e = s.recs as usize + (v - 1) * 16;
+        if eq_ci(bytes(r32(e) as usize, r32(e + 4) as usize), name) {
+            return Some((r32(e + 8) as usize, r32(e + 12)));
+        }
+        k = (k + 1) & mask;
+    }
+}
+
+unsafe fn add_rec(name: &'static [u8], nodes: usize, node: u32) {
+    let s = st();
+    if s.rec_count as usize >= RCAP || find_rec(name).is_some() {
+        return;
+    }
+    let mask = RHS - 1;
+    let mut k = hash_ci(name) & mask;
+    while r32(s.rec_hash as usize + k * 4) != 0 {
+        k = (k + 1) & mask;
+    }
+    let e = s.recs as usize + s.rec_count as usize * 16;
+    w32(e, name.as_ptr() as u32);
+    w32(e + 4, name.len() as u32);
+    w32(e + 8, nodes as u32);
+    w32(e + 12, node);
+    s.rec_count += 1;
+    w32(s.rec_hash as usize + k * 4, s.rec_count);
+}
+
+/// Reads the `*.tdf` files of one directory (`dir` ends with a backslash or is empty after `features\`).
+unsafe fn scan_dir(dir: &[u8]) {
+    let m = tmp_mark();
+    let mut p = Sb::new();
+    p.s(b"features\\").s(dir).s(b"*.tdf");
+    let (arr, n) = fs::list(p.bytes());
+    for i in 0..n {
+        let mut b = Sb::new();
+        b.s(b"features\\").s(dir).s(fs::list_name(arr, i));
+        if let Some(t) = load_perm(b.bytes()) {
+            let mut c = t.first(0);
+            while c != 0 {
+                if t.is_sec(c) && t.node(c).nlen != 0 {
+                    add_rec(t.name(c), t.nodes, c);
+                }
+                c = t.next(c);
+            }
+        }
+    }
+    tmp_release(m);
+}
+
+unsafe fn load_records() {
+    let s = st();
+    s.recs = alloc(RCAP * 16) as u32;
+    s.rec_hash = alloc(RHS * 4) as u32;
+    scan_tree(b"", 0);
+}
+
+/// The records of `features\<dir>*.tdf`, then of every directory under it (`features/**/*.tdf`, 4.B.2).
+unsafe fn scan_tree(dir: &[u8], depth: usize) {
+    scan_dir(dir);
+    if depth >= 8 {
+        return;
+    }
+    let m = tmp_mark();
+    let mut pat = Sb::new();
+    pat.s(b"features\\").s(dir).s(b"*");
+    let (arr, n) = fs::list_dirs(pat.bytes());
+    for i in 0..n {
+        let mut d = Sb::new();
+        d.s(dir).s(fs::list_name(arr, i)).s(b"\\");
+        // the path lives in the temporary arena while the directory below it is walked
+        let len = d.bytes().len();
+        let keep = tmp_alloc(len + 1);
+        copy(keep, d.ptr() as usize, len);
+        w8(keep + len, 0);
+        scan_tree(bytes(keep, len), depth + 1);
+    }
+    tmp_release(m);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The feature table (4.B.2).
+
+/// Fills the definition from its record.
+unsafe fn fill(f: &mut Feat, name: &'static [u8]) {
+    f.name = name.as_ptr() as u32;
+    f.name_len = name.len() as u32;
+    if let Some((nodes, node)) = find_rec(name) {
+        let t = Tdf { nodes, n: 0 };
+        f.nodes = nodes as u32;
+        f.node = node;
+        f.fx = t.int(node, b"footprintx") as i16;
+        f.fz = t.int(node, b"footprintz") as i16;
+        f.height = t.int(node, b"height") as u8;
+        let mut fl = (t.int(node, b"animating") & 1) as u8;
+        fl |= ((t.int(node, b"animtrans") & 1) as u8) << 1;
+        fl |= ((t.int(node, b"shadtrans") & 1) as u8) << 2;
+        if let Some(v) = t.get(node, b"object") {
+            fl |= 8;
+            f.obj = v.as_ptr() as u32;
+            f.obj_len = v.len() as u32;
+        }
+        f.flags = fl;
+        if let Some(v) = t.get(node, b"filename") {
+            f.fname = v.as_ptr() as u32;
+            f.fname_len = v.len() as u32;
+        }
+    }
+}
+
+/// Adds a feature; with `unique` only when no feature of that name (ignoring case) is in the table.
+unsafe fn push(name: &'static [u8], unique: bool) {
+    let s = st();
+    if s.count as usize >= CAP {
+        return;
+    }
+    let mask = HS - 1;
+    let mut k = hash_ci(name) & mask;
+    let mut slot = usize::MAX;
+    loop {
+        let v = r32(s.hash as usize + k * 4) as usize;
+        if v == 0 {
+            slot = k;
+            break;
+        }
+        if eq_ci(feat(v - 1).name(), name) {
+            if unique {
+                return;
+            }
+            break;
+        }
+        k = (k + 1) & mask;
+    }
+    let i = s.count as usize;
+    s.count += 1;
+    fill(feat(i), name);
+    if slot != usize::MAX {
+        w32(s.hash as usize + slot * 4, (i + 1) as u32);
+    }
+}
+
+/// The map file's version word.
+unsafe fn map_version() -> u32 {
+    let m = tmp_mark();
+    let a = tmp_alloc(8);
+    zero(a, 8);
+    let mut b = Sb::new();
+    b.s(b"maps\\").s(cstr_at(g().map.as_ptr() as usize)).s(b".tnt");
+    let v = if fs::read_range(b.bytes(), 0, a, 4) == 4 { r32(a) } else { 0 };
+    tmp_release(m);
+    v
+}
+
+/// The first view of a match: builds the feature table (4.B.2).
+pub unsafe fn match_start() {
+    let s = st();
+    // the options are the player's settings: a match start does not turn them back (4.B.4, 4.B.6)
+    let (keep_dither, keep_shadows) = (s.dither, s.shadows_off);
+    zero(R_B, core::mem::size_of::<B>());
+    s.dither = keep_dither;
+    s.shadows_off = keep_shadows;
+    s.table = alloc(CAP * core::mem::size_of::<Feat>()) as u32;
+    s.hash = alloc(HS * 4) as u32;
+    {
+        let v = g().view;
+        let n = (ri32(v + V_GRID_WIDTH).max(0) as usize) * (ri32(v + V_GRID_HEIGHT).max(0) as usize);
+        if v != 0 && n > 0 && n <= SIGHT_MAX {
+            s.prev_grid = alloc(n) as u32;
+        }
+    }
+    load_records();
+    // 1. the names of the map file
+    let dd = defs::d();
+    for i in 0..dd.tnt_name_count as usize {
+        push(defs::tnt_name(i), false);
+    }
+    // 2. the features the mission file places
+    if g().from_save == 0 && dd.schema != 0 && map_version() == 0x2000 {
+        if let Some(t) = defs::ota() {
+            let fs_ = t.sec(dd.schema, b"features");
+            let mut c = if fs_ != 0 { t.first(fs_) } else { 0 };
+            while c != 0 {
+                if t.is_sec(c) {
+                    let name = t.get(c, b"featurename").unwrap_or(b"");
+                    let x = t.get(c, b"xpos").map(atoi).unwrap_or(-1);
+                    let z = t.get(c, b"zpos").map(atoi).unwrap_or(-1);
+                    if !name.is_empty() && x >= 0 && z >= 0 {
+                        push(name, true);
+                    }
+                }
+                c = t.next(c);
+            }
+        }
+    }
+    // 3. the corpse of each unit type
+    for i in 1..=defs::unit_count() as u32 {
+        if let Some(u) = defs::unit(i) {
+            if let Some(n) = u.key(b"corpse") {
+                push(n, true);
+            }
+        }
+    }
+    // 4. the links, over the growing table
+    let mut i = 0usize;
+    while i < s.count as usize {
+        let f = feat(i);
+        if f.node != 0 {
+            let t = Tdf { nodes: f.nodes as usize, n: 0 };
+            let node = f.node;
+            for k in [&b"featuredead"[..], b"featurereclamate", b"featureburnt"] {
+                if let Some(n) = t.get(node, k) {
+                    push(n, true);
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+/// The number of features of the table.
+pub unsafe fn feature_count() -> usize {
+    st().count as usize
+}
+
+/// The definition's name as the files spell it (empty when the index is out of the table).
+pub unsafe fn feature_name(i: u32) -> &'static [u8] {
+    if (i as usize) < st().count as usize {
+        feat(i as usize).name()
+    } else {
+        b""
+    }
+}
+
+/// The 3DO name of a model feature (the key `object` without directory and extension; not lower-cased); None for a sprite
+/// feature or an index outside the table.
+pub unsafe fn feature_object(i: u32) -> Option<&'static [u8]> {
+    if (i as usize) >= st().count as usize {
+        return None;
+    }
+    let f = feat(i as usize);
+    if f.flags & 8 == 0 {
+        return None;
+    }
+    let mut o = bytes(f.obj as usize, f.obj_len as usize);
+    if let Some(p) = o.iter().rposition(|&c| c == b'/' || c == b'\\') {
+        o = &o[p + 1..];
+    }
+    if let Some(p) = o.iter().rposition(|&c| c == b'.') {
+        o = &o[..p];
+    }
+    Some(o)
+}
+
+/// The definition's footprint (footprintx, footprintz) in cells; (0, 0) for an index outside the table.
+pub unsafe fn footprint(feature_index: u32) -> (i32, i32) {
+    if (feature_index as usize) < st().count as usize {
+        let f = feat(feature_index as usize);
+        (f.fx as i32, f.fz as i32)
+    } else {
+        (0, 0)
+    }
+}
+
+/// An integer key of the feature definition `i` (0 when absent or the definition has no record).
+pub unsafe fn feature_int(i: u32, key: &[u8]) -> i32 {
+    if i as usize >= st().count as usize {
+        return 0;
+    }
+    let f = feat(i as usize);
+    if f.node == 0 {
+        return 0;
+    }
+    Tdf { nodes: f.nodes as usize, n: 0 }.int(f.node, key)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Options.
+
+pub unsafe fn set_feature_shadows(on: bool) {
+    st().shadows_off = !on as u32;
+}
+pub unsafe fn feature_shadows() -> bool {
+    st().shadows_off == 0
+}
+pub unsafe fn set_dither(on: bool) {
+    st().dither = on as u32;
+}
+pub unsafe fn dither() -> bool {
+    st().dither != 0
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The window (4.B.3, 4.A.2.2): (x0, y0, w, h, skip).
+
+pub unsafe fn window() -> (i32, i32, i32, i32, i32) {
+    let v = g().view;
+    let mw = ri32(v + V_MAP_WIDTH);
+    let mh = ri32(v + V_MAP_HEIGHT);
+    let vx = e::scroll_x() / 16;
+    let vy = e::scroll_y() / 16;
+    let mut y0 = vy.wrapping_sub(16);
+    let mut h = 58i32;
+    let skip;
+    if y0 < 0 {
+        skip = y0.wrapping_neg();
+        h -= skip;
+        y0 = 0;
+    } else {
+        skip = 0;
+    }
+    if h.wrapping_add(y0) > mh - 1 {
+        h = mh.wrapping_sub(y0).wrapping_sub(1);
+    }
+    let mut x0 = vx.wrapping_sub(10);
+    let mut w = 44i32;
+    if x0 < 0 {
+        w += x0;
+        x0 = 0;
+    }
+    if w.wrapping_add(x0) > mw - 1 {
+        w = mw.wrapping_sub(x0).wrapping_sub(1);
+    }
+    (x0, y0, w, h, skip)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The clock (4.B.10).
+
+/// The frame of the entry record `rec` after `n` ticks; None when a once entry is over or the entry has no frame.
+unsafe fn clock(rec: usize, n: i32) -> Option<usize> {
+    let frames = r16(rec) as usize;
+    if frames == 0 {
+        return None;
+    }
+    let ge = GafEntry { rec, frames, kind: r8(rec + 2) };
+    let mut p: i64 = 0;
+    for i in 0..frames {
+        p += (ge.duration(i) as i64).max(1);
+    }
+    let mut t = (n as i64).max(0);
+    if ge.kind == 1 {
+        t %= p;
+    } else if t >= p {
+        return None;
+    }
+    let mut c: i64 = 0;
+    for i in 0..frames {
+        c += (ge.duration(i) as i64).max(1);
+        if t < c {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// `N` of 4.B.10.
+unsafe fn ticks_run() -> i32 {
+    let gg = g();
+    if gg.from_save != 0 {
+        gg.tick.wrapping_sub(gg.t0)
+    } else {
+        gg.tick
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The items of a feature (4.B.4).
+
+/// Finds the entries of the definition's file the eight keys name (once).
+unsafe fn resolve(f: &mut Feat) {
+    if f.resolved != 0 {
+        return;
+    }
+    f.resolved = 1;
+    if f.node == 0 || f.fname_len == 0 {
+        return;
+    }
+    let mut p = Sb::new();
+    p.s(b"anims\\").lower(f.fname()).s(b".gaf");
+    let gaf = match Gaf::open(p.bytes()) {
+        Some(g) => g,
+        None => return,
+    };
+    let t = Tdf { nodes: f.nodes as usize, n: 0 };
+    for k in 0..8 {
+        if let Some(n) = t.get(f.node, SEQ_KEYS[k]) {
+            if !n.is_empty() {
+                if let Some(en) = gaf.entry(n) {
+                    f.rec[k] = en.rec as u32;
+                }
+            }
+        }
+    }
+}
+
+/// The picture `anims/<file>.gaf:<entry>:<frame>`, drawn by `call` at (x, y).
+unsafe fn draw_pic(f: &Feat, rec: u32, frame: usize, x: i32, y: i32, blend: bool) {
+    let en = GafEntry { rec: rec as usize, frames: r16(rec as usize) as usize, kind: 0 };
+    let mut b = Sb::new();
+    b.s(b"anims/").lower(f.fname()).s(b".gaf:").s(en.name()).c(b':').i(frame as i32);
+    if blend {
+        display::SpriteBlend(b.ptr(), x, y);
+    } else {
+        display::Sprite(b.ptr(), x, y);
+    }
+}
+
+unsafe fn frames_of(rec: u32) -> usize {
+    if rec == 0 {
+        0
+    } else {
+        r16(rec as usize) as usize
+    }
+}
+
+/// The items of the feature row at `row`.
+unsafe fn draw_feature(row: usize) {
+    let idx = r16(row + F_FEATURE_INDEX) as usize;
+    if idx >= st().count as usize {
+        return;
+    }
+    let f = feat(idx);
+    if r8(row + F_MODEL) != 0 {
+        c::draw_feature_model(row);
+        return;
+    }
+    resolve(f);
+    let v = g().view;
+    let w = ri32(v + V_MAP_WIDTH);
+    let cx = r16(row + F_CELL_X) as i32;
+    let cz = r16(row + F_CELL_Z) as i32;
+    let cc = cz.wrapping_mul(w).wrapping_add(cx) as usize;
+    let sum = defs::cell_lin(cc) + defs::cell_lin(cc + 1) + defs::cell_lin(cc + w as usize) + defs::cell_lin(cc + w as usize + 1);
+    let shade = sum >> 3;
+    let x = (f.fx as i32 * 8).wrapping_add((cx + 8) * 16).wrapping_sub(e::scroll_x());
+    let y = (f.fz as i32 * 8).wrapping_sub(shade).wrapping_add((cz + 2) * 16).wrapping_sub(e::scroll_y());
+    let shadows = st().shadows_off == 0;
+    let spot = r16(row + F_SPOT);
+    if spot & 0x800 == 0 {
+        let anim = f.flags & 1 != 0;
+        let n = ticks_run();
+        if f.rec[1] != 0 && shadows {
+            let fr = if anim { clock(f.rec[1] as usize, n) } else if frames_of(f.rec[1]) > 0 { Some(0) } else { None };
+            if let Some(fr) = fr {
+                draw_pic(f, f.rec[1], fr, x, y, f.flags & 4 != 0);
+            }
+        }
+        if f.rec[0] != 0 {
+            let fr = if anim { clock(f.rec[0] as usize, n) } else if frames_of(f.rec[0]) > 0 { Some(0) } else { None };
+            if let Some(fr) = fr {
+                draw_pic(f, f.rec[0], fr, x, y, f.flags & 2 != 0);
+            }
+        }
+    } else {
+        let kind = ((spot >> 12) & 3) as usize;
+        if kind == 0 {
+            return;
+        }
+        let (a, s) = (f.rec[kind * 2], f.rec[kind * 2 + 1]);
+        let sf = r16(row + F_SHADOW_FRAME) as usize;
+        if s != 0 && shadows && sf < frames_of(s) {
+            draw_pic(f, s, sf, x, y, false);
+        }
+        let fr = r16(row + F_FRAME) as usize;
+        if a != 0 && fr < frames_of(a) {
+            draw_pic(f, a, fr, x, y, false);
+        }
+    }
+}
+
+/// The rows of the window that are drawn, of the pass: `row` is the map row for pass 2 (-1 for pass 1).
+unsafe fn stage(pass2: bool, row: i32) {
+    let v = g().view;
+    if v == 0 {
+        return;
+    }
+    let (x0, y0, w, h, _) = window();
+    if pass2 && (row < y0 || row >= y0 + h) {
+        return;
+    }
+    let n = r32(v + V_FEATURE_COUNT) as usize;
+    let count = st().count as usize;
+    let mut a = v + V_FEATURES;
+    for _ in 0..n {
+        let cz = r16(a + F_CELL_Z) as i32;
+        let cx = r16(a + F_CELL_X) as i32;
+        if (!pass2 || cz == row) && r8(a + F_DRAWN) == 1 && cx >= x0 && cx < x0 + w && cz >= y0 && cz < y0 + h {
+            let idx = r16(a + F_FEATURE_INDEX) as usize;
+            if idx < count && (feat(idx).height >= 10) == pass2 {
+                draw_feature(a);
+            }
+        }
+        a += F_SIZE;
+    }
+}
+
+/// Stage `B.F1`: the features of pass 1 in the window.
+pub unsafe fn stage_f1() {
+    stage(false, 0);
+}
+
+/// Stage `B.F2(r)`: the features of pass 2 of map row `r`.
+pub unsafe fn stage_f2(row: i32) {
+    stage(true, row);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The fog (4.B.6).
+
+#[inline(always)]
+fn or_bit(a: &mut [u8; 272], i: i32, j: i32, bit: u8) {
+    if i >= 0 && j >= 0 && (i as usize) < TW && (j as usize) < TH {
+        a[j as usize * TW + i as usize] |= bit;
+    }
+}
+
+fn copy_bit(a: &mut [u8; 272], t: usize, from: u8, to: u8) {
+    if a[t] & from != 0 {
+        a[t] |= to;
+    }
+}
+
+/// The edge copies on one mask array.
+fn edges(a: &mut [u8; 272], gx0: i32, gy0: i32, mw: i32, mh: i32) {
+    if gy0 < 0 {
+        for i in 0..TW {
+            copy_bit(a, i, 4, 1);
+            copy_bit(a, i, 8, 2);
+        }
+    }
+    if gy0 + 15 > mh / 2 {
+        for i in 0..TW {
+            let t = 13 * TW + i;
+            copy_bit(a, t, 1, 4);
+            copy_bit(a, t, 2, 8);
+        }
+    }
+    if gx0 < 0 {
+        for j in 0..TH {
+            let t = j * TW;
+            copy_bit(a, t, 8, 4);
+            copy_bit(a, t, 2, 1);
+        }
+    }
+    if gx0 + 18 > mw / 2 {
+        for j in 0..TH {
+            let t = j * TW + 16;
+            copy_bit(a, t, 4, 8);
+            copy_bit(a, t, 1, 2);
+        }
+    }
+}
+
+unsafe fn fog_pic(sprite: bool, name: &[u8], v: i32, mask: u8, x: i32, y: i32, parity: i32, erase: bool) {
+    let mut b = Sb::new();
+    b.s(b"anims/fog.gaf:").s(name).i(v + 1).c(b':').i(mask as i32 - 1);
+    if sprite {
+        display::Sprite(b.ptr(), x, y);
+    } else if erase {
+        display::SpriteErase(b.ptr(), x, y, parity);
+    } else {
+        display::SpriteGray(b.ptr(), x, y);
+    }
+}
+
+/// Whether this frame takes the fog's masks anew (4.B.6, "When the masks are taken"); keeps what the next frame compares with.
+/// The most cells of a sight grid the module compares between frames (the arena holds a copy).
+const SIGHT_MAX: usize = 1_048_576;
+
+unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> bool {
+    let s = st();
+    let viewer = r8(v + V_VIEWER);
+    // a change of the viewer takes nothing by rules 2, 5 or 6 (4.B.6): the masks kept are drawn, and this frame becomes the baseline
+    let switched = s.have_prev != 0 && s.prev_viewer != viewer as u32;
+    let mut anew = s.have_prev == 0 || s.fog_dirty != 0 || (!switched && (s.prev_len as usize != n || s.prev_opts != opts));
+    // the viewer's unit numbers now, against those of the last frame that drew the fog
+    let nu = r32(v + V_UNIT_COUNT) as usize;
+    let mut now = [0u8; 640];
+    let mut fresh = false;
+    for i in 0..nu {
+        let u = v + V_UNITS + i * U_SIZE;
+        if r8(u + U_OWNER) == viewer {
+            let id = r16(u + U_ID) as usize;
+            if id < 5120 {
+                now[id >> 3] |= 1 << (id & 7);
+                if s.ids[id >> 3] & (1 << (id & 7)) == 0 {
+                    fresh = true;
+                }
+            }
+        }
+    }
+    if los && fresh && !switched {
+        anew = true;
+    }
+    s.ids = now;
+    if !anew && !switched && n > 0 && s.prev_grid != 0 {
+        // the sight grid itself
+        let (a, b) = (src, s.prev_grid as usize);
+        let words = n / 4;
+        let mut i = 0;
+        while i < words {
+            if (r32(a + i * 4) ^ r32(b + i * 4)) & 0x0303_0303 != 0 {
+                anew = true;
+                break;
+            }
+            i += 1;
+        }
+        if !anew {
+            let mut j = words * 4;
+            while j < n {
+                if (r8(a + j) ^ r8(b + j)) & 3 != 0 {
+                    anew = true;
+                    break;
+                }
+                j += 1;
+            }
+        }
+    }
+    s.prev_viewer = viewer as u32;
+    if anew || switched {
+        if n > 0 && s.prev_grid != 0 {
+            copy(s.prev_grid as usize, src, n);
+        }
+        s.prev_len = n as u32;
+        s.prev_opts = opts;
+        s.have_prev = 1;
+        s.fog_dirty = 0;
+    }
+    anew
+}
+
+unsafe fn take_masks(src: usize, gx0: i32, gy0: i32, gw: i32, gh: i32, mw: i32, mh: i32, los: bool) {
+    let s = st();
+    s.lo = [0; 272];
+    s.hi = [0; 272];
+    for cj in 0..TH as i32 {
+        let gy = gy0.wrapping_add(cj);
+        if gy < 0 || gy >= gh {
+            continue;
+        }
+        for ci in 0..TW as i32 {
+            let gx = gx0.wrapping_add(ci);
+            if gx < 0 || gx >= gw {
+                continue;
+            }
+            let idx = (gy as usize) * gw as usize + gx as usize;
+            let sv = if idx < SIGHT_MAX { r8(src + idx) & 3 } else { 0 };
+            if los && sv != 2 {
+                or_bit(&mut s.hi, ci, cj, 1);
+                or_bit(&mut s.hi, ci - 1, cj, 2);
+                or_bit(&mut s.hi, ci, cj - 1, 4);
+                or_bit(&mut s.hi, ci - 1, cj - 1, 8);
+            }
+            if sv == 0 {
+                or_bit(&mut s.lo, ci, cj, 1);
+                or_bit(&mut s.lo, ci - 1, cj, 2);
+                or_bit(&mut s.lo, ci, cj - 1, 4);
+                or_bit(&mut s.lo, ci - 1, cj - 1, 8);
+            }
+        }
+    }
+    edges(&mut s.lo, gx0, gy0, mw, mh);
+    if los {
+        edges(&mut s.hi, gx0, gy0, mw, mh);
+    }
+}
+
+/// Stage `B.Fog`.
+pub unsafe fn stage_fog() {
+    let v = g().view;
+    if v == 0 {
+        return;
+    }
+    let s = st();
+    let sx = e::scroll_x();
+    let sy = e::scroll_y();
+    let (rx, ry) = (sx % 32, sy % 32);
+    let fx = if rx < 16 { -16 - rx } else { 16 - rx };
+    let fy = if ry < 16 { -16 - ry } else { 16 - ry };
+    let gx0 = if rx < 16 { sx / 32 - 1 } else { sx / 32 };
+    let gy0 = if ry < 16 { sy / 32 - 1 } else { sy / 32 };
+    let gw = ri32(v + V_GRID_WIDTH);
+    let gh = ri32(v + V_GRID_HEIGHT);
+    let mw = ri32(v + V_MAP_WIDTH);
+    let mh = ri32(v + V_MAP_HEIGHT);
+    let src = v + V_SIGHT;
+    let opts = r16(v + V_SIGHT_OPTIONS);
+    let n = (gw.max(0) as usize) * (gh.max(0) as usize);
+    let los = opts & 2 != 0;
+    if take_anew(v, src, n, opts, los) {
+        take_masks(src, gx0, gy0, gw, gh, mw, mh, los);
+    }
+    let q = (sx + 16) / 32 + (sy + 16) / 32;
+    let parity = (sx.wrapping_add(sy)) & 1;
+    let dith = s.dither != 0;
+    for j in 0..TH as i32 {
+        for i in 0..TW as i32 {
+            let t = j as usize * TW + i as usize;
+            let (lo, hi) = (s.lo[t], s.hi[t]);
+            let l = 128 + fx + 32 * i;
+            let tp = 32 + fy + 32 * j;
+            if lo == 15 {
+                display::Fill(l, tp, l + 32, tp + 32, 0);
+                continue;
+            }
+            let vv = (q + i + j) & 3;
+            if hi >= 1 && hi <= 14 {
+                fog_pic(false, b"Gray", vv, hi, l, tp, parity, dith);
+            } else if hi == 15 {
+                if dith {
+                    display::Dither(l, tp, l + 32, tp + 32, parity);
+                } else {
+                    display::Gray(l, tp, l + 32, tp + 32);
+                }
+            }
+            if lo >= 1 && lo <= 14 {
+                fog_pic(true, b"Black", vv, lo, l, tp, 0, false);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The sight test (4.B.7).
+
+/// `B-Sight`: the point (16.16 coordinates) is in sight.
+pub unsafe fn in_sight(x: i32, y: i32, z: i32) -> bool {
+    let v = g().view;
+    if v == 0 {
+        return false;
+    }
+    let xw = (x >> 16) as i16 as i32;
+    let yw = (y >> 16) as i16 as i32;
+    let zw = (z >> 16) as i16 as i32;
+    let c = xw >> 5;
+    let r = (zw - (yw >> 1)) >> 5;
+    let gw = ri32(v + V_GRID_WIDTH);
+    let gh = ri32(v + V_GRID_HEIGHT);
+    if c < 0 || c >= gw || r < 0 || r >= gh {
+        return false;
+    }
+    let idx = r as usize * gw as usize + c as usize;
+    let sv = if idx < SIGHT_MAX { r8(v + V_SIGHT + idx) & 3 } else { 0 };
+    if r16(v + V_SIGHT_OPTIONS) & 2 != 0 {
+        sv == 2
+    } else {
+        sv != 0
+    }
+}
+
+/// The feature definition `idx` of the feature table: its name and its `object` key (the 3DO file), as the files spell them;
+/// None when the index has no definition. Used by chapter C's `draw_feature_model` (4.C.8).
+pub unsafe fn feature_def_names(idx: u32) -> Option<(&'static [u8], &'static [u8])> {
+    if idx as usize >= feature_count() {
+        return None;
+    }
+    let obj = feature_object(idx)?;
+    Some((feature_name(idx), obj))
+}
+
+/// A camera operation (`Place`, `Restore`, a centring, a mouse-scroll's frame, `Focus`, `FocusPoint`) or a tick step of the camera
+/// that had a follow position or found `scroll` off its target: the next frame that draws the fog takes the masks anew.
+pub unsafe fn fog_touch() {
+    st().fog_dirty = 1;
+}
+
+/// A tick the frame runs: the end of a death's watching point takes the masks anew (4.B.6, rule 5).
+pub unsafe fn fog_tick(t: i32) {
+    let s = st();
+    let mut i = 0;
+    while i < s.watch_n as usize {
+        if s.watch[i] == t {
+            let v = g().view;
+            if v != 0 && r8(v + V_VIEWER) == s.watch_for[i] as u32 {
+                s.fog_dirty = 1;
+            }
+            s.watch_n -= 1;
+            s.watch[i] = s.watch[s.watch_n as usize];
+            s.watch_for[i] = s.watch_for[s.watch_n as usize];
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// A sim event, at tick `t`: the death of a unit of the viewer's takes the masks anew and leaves a watching point (rule 5).
+pub unsafe fn event(ev: usize, t: i32) {
+    use crate::frame::*;
+    if ev_kind(ev) != EV_REMOVE_UNIT_SPEECH {
+        return;
+    }
+    let v = g().view;
+    if v == 0 || r16(v + V_SIGHT_OPTIONS) & 2 == 0 {
+        return;
+    }
+    let unit = ev_arg(ev, 0);
+    let viewer = r8(v + V_VIEWER) as usize;
+    let p = v + V_PLAYERS + viewer.min(9) * P_SIZE;
+    let first = r16(p + P_FIRST_UNIT) as i32;
+    let slots = r32(p + P_UNIT_SLOTS) as i32;
+    if unit >= first && unit < first + slots {
+        let s = st();
+        s.fog_dirty = 1;
+        if (s.watch_n as usize) < 20 {
+            s.watch[s.watch_n as usize] = t + 61;
+            s.watch_for[s.watch_n as usize] = viewer as u8;
+            s.watch_n += 1;
+        }
+    }
+}

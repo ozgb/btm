@@ -1,0 +1,428 @@
+//! The module's own memory: the `presentation_memory` region of the manifest (64 MiB at 0x151a0000, zero at the start, the
+//! module's alone) and the helpers that read and write it. The window (32 KiB with the stack) holds only the sound part's
+//! tables and the string literals, so everything else lives here, at the fixed addresses below.
+
+pub const PM: usize = 0x151a_0000;
+pub const PM_LEN: usize = 0x400_0000;
+
+// Regions: each is owned by one part of the battle view and holds that part's state struct at its start.
+pub const R_G: usize = PM; // 0x0000: the globals (G, below), 64 KiB
+pub const R_STR: usize = PM + 0x1_0000; // 0x1_0000: the ring of string buffers, 64 KiB
+pub const R_A: usize = PM + 0x2_0000; // chapter 4.A: frame, overlays, message log, debug text; 512 KiB
+pub const R_B: usize = PM + 0xA_0000; // chapter 4.B: feature table, fog; 512 KiB
+pub const R_DEFS: usize = PM + 0x12_0000; // the definitions (defs.rs); 512 KiB
+pub const R_C: usize = PM + 0x1A_0000; // chapter 4.C: unit memories; 1 MiB
+pub const R_E: usize = PM + 0x2A_0000; // chapter 4.E: camera, input, minimap state; 1 MiB
+pub const R_D: usize = PM + 0x3A_0000; // chapter 4.D: particle systems, shake; to 0x100_0000
+/// The selection and the control groups (lib.rs): 10 KiB, then 10 groups of 10 KiB; inside the tail of chapter 4.D's region
+pub const R_SEL: usize = PM + 0xF0_0000;
+pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 32 MiB
+pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to the end of the memory), 16 MiB
+
+pub const NAME_RING: usize = 64;
+pub const NAME_SLOT: usize = 1024;
+
+/// The globals every part shares.
+#[repr(C)]
+pub struct G {
+    pub arena_top: usize,
+    pub tmp_top: usize,
+    pub ring: usize,
+    // The frame being made (set by `Frame` before anything else).
+    pub frame: i32,
+    pub tick: i32,
+    pub steps: i32,
+    pub view: usize,
+    /// The view of the latest frame that had one (the region keeps it): what an event of a view-less frame reads (4.D.1).
+    pub last_view: usize,
+    pub match_event: i32,
+    pub input: usize,
+    pub at_menus: i32,
+    pub from_save: i32,
+    pub camera_x: i32,
+    pub camera_z: i32,
+    pub view_seed: u32,
+    pub crt_seed: u32,
+    pub interface_type: i32,
+    pub difficulty: i32,
+    pub side: i32,
+    pub width: i32,
+    pub height: i32,
+    /// The map's name (`PresentationLoad.map`, or the one the menus start), NUL ended.
+    pub map: [u8; 256],
+    /// 1 when a match is loaded (set by the first frame that has a view, until the match ends).
+    pub in_match: i32,
+    /// The tick the match started from: `tick - steps` of the first frame with a view.
+    pub t0: i32,
+    /// The draws made from the view stream since the start of the run, and the count of the last `View` call.
+    pub draws: u32,
+    pub draws_reported: u32,
+    /// The value of the last draw (for the callers that need it: the text of an announcement).
+    pub last_draw: u32,
+    /// `tick - steps` of the frame.
+    pub base: i32,
+    /// 1 when the first view of the match has been handled (the tables are built).
+    pub tables: i32,
+    /// The match's game type, difficulty (the view's, or the load's) once the tables are built.
+    pub game_type: i32,
+    /// 1 from the frame that ends a match until the frame after it (the match's removal events, 4.D.1) has been handled.
+    pub ending: i32,
+    /// The unit rows (id, unitDefIndex, flags: 8 bytes each) of the latest frame that had a view, for what a frame's step 0 looks up
+    pub prev_rows: usize,
+    pub prev_n: u32,
+}
+
+#[inline(always)]
+pub fn g() -> &'static mut G {
+    unsafe { &mut *(R_G as *mut G) }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reading and writing at an address.
+
+#[inline(always)]
+pub unsafe fn r8(a: usize) -> u32 {
+    *(a as *const u8) as u32
+}
+#[inline(always)]
+pub unsafe fn r16(a: usize) -> u32 {
+    core::ptr::read_unaligned(a as *const u16) as u32
+}
+#[inline(always)]
+pub unsafe fn ri16(a: usize) -> i32 {
+    core::ptr::read_unaligned(a as *const i16) as i32
+}
+#[inline(always)]
+pub unsafe fn r32(a: usize) -> u32 {
+    core::ptr::read_unaligned(a as *const u32)
+}
+#[inline(always)]
+pub unsafe fn ri32(a: usize) -> i32 {
+    core::ptr::read_unaligned(a as *const i32)
+}
+#[inline(always)]
+pub unsafe fn rf32(a: usize) -> f32 {
+    core::ptr::read_unaligned(a as *const f32)
+}
+#[inline(always)]
+pub unsafe fn w8(a: usize, v: u32) {
+    *(a as *mut u8) = v as u8
+}
+#[inline(always)]
+pub unsafe fn w16(a: usize, v: u32) {
+    core::ptr::write_unaligned(a as *mut u16, v as u16)
+}
+#[inline(always)]
+pub unsafe fn w32(a: usize, v: u32) {
+    core::ptr::write_unaligned(a as *mut u32, v)
+}
+#[inline(always)]
+pub unsafe fn wi32(a: usize, v: i32) {
+    core::ptr::write_unaligned(a as *mut i32, v)
+}
+
+/// A slice of memory.
+#[inline(always)]
+pub unsafe fn bytes(a: usize, n: usize) -> &'static [u8] {
+    core::slice::from_raw_parts(a as *const u8, n)
+}
+/// The NUL-ended string at `a`.
+pub unsafe fn cstr_at(a: usize) -> &'static [u8] {
+    let mut n = 0;
+    while *((a + n) as *const u8) != 0 {
+        n += 1;
+    }
+    bytes(a, n)
+}
+
+pub unsafe fn zero(a: usize, n: usize) {
+    core::ptr::write_bytes(a as *mut u8, 0, n);
+}
+
+pub unsafe fn copy(dst: usize, src: usize, n: usize) {
+    core::ptr::copy(src as *const u8, dst as *mut u8, n);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The arenas: a permanent one for tables that live as long as the match, and a temporary one that is released in a stack
+// order (a file read for a parse, scratch arrays).
+
+/// Memory from the permanent arena, zeroed, 8-aligned.
+pub unsafe fn alloc(n: usize) -> usize {
+    let gg = g();
+    if gg.arena_top == 0 {
+        gg.arena_top = R_ARENA;
+    }
+    let a = (gg.arena_top + 7) & !7;
+    gg.arena_top = a + n;
+    if gg.arena_top > R_TMP {
+        core::arch::wasm32::unreachable();
+    }
+    zero(a, n);
+    a
+}
+
+pub unsafe fn perm_reset(m: usize) {
+    g().arena_top = m;
+}
+
+/// Memory from the temporary arena, not zeroed, 8-aligned.
+pub unsafe fn tmp_alloc(n: usize) -> usize {
+    let gg = g();
+    if gg.tmp_top == 0 {
+        gg.tmp_top = R_TMP;
+    }
+    let a = (gg.tmp_top + 7) & !7;
+    gg.tmp_top = a + n;
+    if gg.tmp_top > PM + PM_LEN {
+        core::arch::wasm32::unreachable();
+    }
+    a
+}
+pub unsafe fn tmp_mark() -> usize {
+    let gg = g();
+    if gg.tmp_top == 0 {
+        gg.tmp_top = R_TMP;
+    }
+    gg.tmp_top
+}
+pub unsafe fn tmp_release(m: usize) {
+    g().tmp_top = m;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Strings.
+
+#[inline]
+pub fn lc(c: u8) -> u8 {
+    if c.wrapping_sub(b'A') < 26 {
+        c + 32
+    } else {
+        c
+    }
+}
+
+pub fn eq_ci(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| lc(*x) == lc(*y))
+}
+
+/// Case-insensitive comparison, byte by byte after folding `A`-`Z`.
+pub fn cmp_ci(a: &[u8], b: &[u8]) -> core::cmp::Ordering {
+    let n = a.len().min(b.len());
+    for i in 0..n {
+        let (x, y) = (lc(a[i]), lc(b[i]));
+        if x != y {
+            return x.cmp(&y);
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+pub fn starts_ci(s: &[u8], p: &[u8]) -> bool {
+    s.len() >= p.len() && eq_ci(&s[..p.len()], p)
+}
+
+pub fn trim(s: &[u8]) -> &[u8] {
+    let mut a = 0;
+    let mut b = s.len();
+    while a < b && s[a] <= b' ' {
+        a += 1;
+    }
+    while b > a && s[b - 1] <= b' ' {
+        b -= 1;
+    }
+    &s[a..b]
+}
+
+/// C `atoi` of the text: leading white space, an optional sign, then digits (32-bit wrapping).
+pub fn atoi(s: &[u8]) -> i32 {
+    let mut i = 0;
+    while i < s.len() && (s[i] == b' ' || (9..=13).contains(&s[i])) {
+        i += 1;
+    }
+    let mut neg = false;
+    if i < s.len() && (s[i] == b'-' || s[i] == b'+') {
+        neg = s[i] == b'-';
+        i += 1;
+    }
+    let mut v = 0i32;
+    while i < s.len() && s[i].wrapping_sub(b'0') <= 9 {
+        v = v.wrapping_mul(10).wrapping_add((s[i] - b'0') as i32);
+        i += 1;
+    }
+    if neg {
+        v.wrapping_neg()
+    } else {
+        v
+    }
+}
+
+/// C `atof` for plain decimals (sign, digits, a fraction); an exponent is read too.
+pub fn atof(s: &[u8]) -> f64 {
+    let mut i = 0;
+    while i < s.len() && (s[i] == b' ' || (9..=13).contains(&s[i])) {
+        i += 1;
+    }
+    let mut neg = false;
+    if i < s.len() && (s[i] == b'-' || s[i] == b'+') {
+        neg = s[i] == b'-';
+        i += 1;
+    }
+    let mut v = 0f64;
+    while i < s.len() && s[i].wrapping_sub(b'0') <= 9 {
+        v = v * 10.0 + (s[i] - b'0') as f64;
+        i += 1;
+    }
+    if i < s.len() && s[i] == b'.' {
+        i += 1;
+        let mut f = 0.1f64;
+        while i < s.len() && s[i].wrapping_sub(b'0') <= 9 {
+            v += (s[i] - b'0') as f64 * f;
+            f *= 0.1;
+            i += 1;
+        }
+    }
+    if neg {
+        -v
+    } else {
+        v
+    }
+}
+
+/// A string builder over one slot of the ring of buffers, so that a few of them can be alive at once (a call's several
+/// names). A slot is reused after `NAME_RING` builders.
+pub struct Sb {
+    p: usize,
+    pub n: usize,
+}
+
+impl Sb {
+    pub unsafe fn new() -> Sb {
+        let gg = g();
+        let slot = gg.ring % NAME_RING;
+        gg.ring += 1;
+        let p = R_STR + slot * NAME_SLOT;
+        *(p as *mut u8) = 0;
+        Sb { p, n: 0 }
+    }
+    pub unsafe fn c(&mut self, c: u8) -> &mut Sb {
+        if self.n < NAME_SLOT - 1 {
+            *((self.p + self.n) as *mut u8) = c;
+            self.n += 1;
+            *((self.p + self.n) as *mut u8) = 0;
+        }
+        self
+    }
+    pub unsafe fn s(&mut self, s: &[u8]) -> &mut Sb {
+        for &c in s {
+            self.c(c);
+        }
+        self
+    }
+    /// The bytes of `s` lower-cased.
+    pub unsafe fn lower(&mut self, s: &[u8]) -> &mut Sb {
+        for &c in s {
+            self.c(lc(c));
+        }
+        self
+    }
+    pub unsafe fn i(&mut self, v: i32) -> &mut Sb {
+        let mut tmp = [0u8; 12];
+        let mut n = 0;
+        let mut u = (v as i64).unsigned_abs();
+        if u == 0 {
+            tmp[0] = b'0';
+            n = 1;
+        }
+        while u > 0 {
+            tmp[n] = b'0' + (u % 10) as u8;
+            u /= 10;
+            n += 1;
+        }
+        if v < 0 {
+            self.c(b'-');
+        }
+        while n > 0 {
+            n -= 1;
+            self.c(tmp[n]);
+        }
+        self
+    }
+    /// `v` as `digits` lower-case hexadecimal digits.
+    pub unsafe fn hex(&mut self, v: u64, digits: usize) -> &mut Sb {
+        let mut k = digits;
+        while k > 0 {
+            k -= 1;
+            let d = ((v >> (4 * k)) & 15) as u8;
+            self.c(if d < 10 { b'0' + d } else { b'a' + d - 10 });
+        }
+        self
+    }
+    /// The NUL-ended string's address, for a call.
+    pub fn ptr(&self) -> i32 {
+        self.p as i32
+    }
+    pub unsafe fn bytes(&self) -> &'static [u8] {
+        bytes(self.p, self.n)
+    }
+}
+
+/// The address of a NUL-ended copy of `s`.
+pub unsafe fn cs(s: &[u8]) -> i32 {
+    let mut b = Sb::new();
+    b.s(s);
+    b.ptr()
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The hash of docs/trace-format.md, section 3 (`HB`): FNV-1a over 8-byte little-endian words, then single bytes.
+
+pub fn hb(data: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut i = 0;
+    while i + 8 <= data.len() {
+        let w = u64::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3], data[i + 4], data[i + 5], data[i + 6], data[i + 7]]);
+        h = (h ^ w).wrapping_mul(0x100000001b3);
+        i += 8;
+    }
+    while i < data.len() {
+        h = (h ^ data[i] as u64).wrapping_mul(0x100000001b3);
+        i += 1;
+    }
+    h
+}
+
+/// The spelled copy of the NUL-ended string at `p` (spec section 2): a byte below 0x21 or above 0x7e, and `%`, become `%` and
+/// two upper-case hexadecimal digits. The string itself when no byte needs it; else a copy in a slot of the ring.
+pub unsafe fn spell(p: i32) -> i32 {
+    let mut q = p as usize;
+    let mut need = false;
+    while *(q as *const u8) != 0 {
+        let c = *(q as *const u8);
+        if c < 0x21 || c > 0x7e || c == b'%' {
+            need = true;
+        }
+        q += 1;
+    }
+    if !need {
+        return p;
+    }
+    let mut b = Sb::new();
+    let mut q = p as usize;
+    loop {
+        let c = *(q as *const u8);
+        if c == 0 {
+            break;
+        }
+        if c < 0x21 || c > 0x7e || c == b'%' {
+            b.c(b'%');
+            let h = b"0123456789ABCDEF";
+            b.c(h[(c >> 4) as usize]);
+            b.c(h[(c & 15) as usize]);
+        } else {
+            b.c(c);
+        }
+        q += 1;
+    }
+    b.ptr()
+}
