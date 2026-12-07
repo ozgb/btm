@@ -1011,7 +1011,7 @@ pub unsafe fn key_enter() {
         return;
     }
     s.chat_open = 1;
-    if !gui::open(b"TALK.GUI", 0, LK_TALK) {
+    if !gui::open(b"TALK.GUI", M_DIM | M_NOBG, LK_TALK) {
         s.chat_open = 0;
         return;
     }
@@ -1024,7 +1024,18 @@ pub unsafe fn key_enter() {
             g.caret = g.tlen;
             ui::keys_clear();
             ui::target_layer(l);
-            gui::redraw(l, true, false);
+            // the send-to control is the multiplayer game's: another game draws the input twice (with its caret, then with its text
+            // emptied) and leaves the control out of the redraw that follows
+            if game_type() != 3 {
+                gui::draw_gadget(l, i, false);
+                gui::set_text(l, i, b"", false);
+                gui::draw_gadget(l, i, false);
+                if let Some(b) = gui::find_exact(l, b"OPTIONS") {
+                    gui::set_active(l, b, false);
+                }
+            }
+            gui::redraw(l, false, false);
+            ww.changed = 1;
         }
     }
 }

@@ -1574,7 +1574,7 @@ unsafe fn draw_input(l: &mut Layer, i: usize) {
 
 unsafe fn draw_list(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
-    let font = match font(true) {
+    let font = match font(false) {
         Some(f) => f,
         None => return,
     };
@@ -1770,7 +1770,7 @@ pub unsafe fn full_draw(l: &mut Layer) {
     for i in 0..l.ngad as usize {
         let g = gad(l, i);
         if g.kind == K_LIST {
-            let lh = font(true).map(|f| f.lh()).unwrap_or(14);
+            let lh = font(false).map(|f| f.lh()).unwrap_or(14);
             g.first_row = 0;
             g.sel = 0;
             g.mark = clock;

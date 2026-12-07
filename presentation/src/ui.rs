@@ -702,7 +702,10 @@ pub unsafe fn steps_2_to_4() {
 pub unsafe fn after_draw() {
     let gg = g();
     let s = u();
+    // after the frame's drawing: what it draws belongs to the next frame's list, as a pass's does
+    cap::begin();
     side::focus_dies();
+    cap::end();
     s.cmode_draw = if s.cursor_inside != 0 { 19 } else { s.cmode };
     s.draw_set = 1;
     let steps = gg.steps;

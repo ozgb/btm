@@ -631,8 +631,9 @@ unsafe fn queued_count(ur: usize, def_index: i32) -> i32 {
         }
     };
     of(r32(ur + U_FIRST_ORDER) as usize, r32(ur + U_ORDER_COUNT) as usize, &mut sum);
-    let id = r16(ur + U_ID) as usize;
-    let um = v + V_UNITS_MORE + id * UM_SIZE;
+    // `unitsMore` is by the row of units
+    let row_i = (ur - (v + V_UNITS)) / U_SIZE;
+    let um = v + V_UNITS_MORE + row_i * UM_SIZE;
     of(r32(um + UM_FIRST_ORDER2) as usize, r32(um + UM_ORDER_COUNT2) as usize, &mut sum);
     sum
 }

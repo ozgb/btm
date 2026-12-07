@@ -637,6 +637,11 @@ unsafe fn input_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<
     let taken = if l.kbmode != 0 { *key } else { None };
     let last = input_keys(l, i, taken);
     *key = None;
+    // any key redraws the input (with its caret: the focus is cleared after the draw)
+    if last != 0 {
+        ui::target_layer(l);
+        draw_input_alone(l, i);
+    }
     let mut sel = false;
     if last == KEY_ENTER {
         ww.focus = -1;
@@ -649,13 +654,15 @@ unsafe fn input_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<
         gg.caret = 0;
         sel = true;
     }
-    ui::target_layer(l);
-    draw_gadget(l, i, false);
     if sel {
-        // in that update the layer is not made dirty (the draw above did; it is cleared again)
         return Act::Selected;
     }
     Act::None
+}
+
+/// An input redrawn by itself.
+unsafe fn draw_input_alone(l: &mut Layer, i: usize) {
+    draw_gadget(l, i, false);
 }
 
 unsafe fn label_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<u32>) -> Act {
@@ -994,9 +1001,12 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
         let btn = ww.sel_btn;
         ww.focus = if gad(l, s).kind == K_INPUT { s as i32 } else { -1 };
         if gad(l, s).kind == K_INPUT && ww.focus >= 0 {
+            // a text input takes the focus back with its caret at the end, and is drawn so
             let gg = gad(l, s);
             gg.caret = gg.tlen;
             ui::keys_clear();
+            ui::target_layer(l);
+            draw_input_alone(l, s);
         }
         let stays = ui::selected(lidx, s, btn);
         if !stays {
