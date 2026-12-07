@@ -393,6 +393,18 @@ pub unsafe fn feature_int(i: u32, key: &[u8]) -> i32 {
     Tdf { nodes: f.nodes as usize, n: 0 }.int(f.node, key)
 }
 
+/// A text key of the feature definition `i` (the last value given); None when absent or the definition has no record.
+pub unsafe fn feature_str(i: u32, key: &[u8]) -> Option<&'static [u8]> {
+    if i as usize >= st().count as usize {
+        return None;
+    }
+    let f = feat(i as usize);
+    if f.node == 0 {
+        return None;
+    }
+    Tdf { nodes: f.nodes as usize, n: 0 }.get(f.node, key)
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Options.
 

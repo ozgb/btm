@@ -19,6 +19,7 @@ mod d;
 mod defs;
 mod e;
 mod formats;
+mod fnt;
 mod frame;
 mod gaffont;
 mod fs;
@@ -790,7 +791,7 @@ unsafe fn request_loop_named(name: &[u8], vol: i32) {
     }
 }
 
-unsafe fn request_named(name: &[u8], vol: i32) {
+pub(crate) unsafe fn request_named(name: &[u8], vol: i32) {
     if let Some(i) = find_logical(name) {
         request(i, vol, 0, 0, 0, 0);
     }
