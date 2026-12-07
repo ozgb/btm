@@ -1384,6 +1384,7 @@ pub unsafe fn draw_button(l: &mut Layer, i: usize) {
     if l.has_tgt == 0 {
         return;
     }
+    target_of(l);
     l.dirty = 1;
     let (n, b, s, k, nn) = (g.nframes, g.frame_base, g.status, g.stage, g.stages);
     if g.pic_src != 0 && n > 0 {
@@ -1692,6 +1693,7 @@ pub unsafe fn draw_gadget(l: &mut Layer, i: usize, full: bool) {
     if g.active == 0 || l.has_tgt == 0 {
         return;
     }
+    target_of(l);
     match g.kind {
         K_SUBPANEL => draw_background(l, Some(i)),
         K_PICTURE => draw_picture_gadget(l, i),
