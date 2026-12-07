@@ -543,7 +543,7 @@ unsafe fn put(fin: usize, x: i32, y: i32, v: u32, tr: u32) {
 pub unsafe fn panel_items() {
     let s = st();
     let gg = g();
-    if s.ready == 0 || gg.view == 0 || s.last_frame != gg.frame {
+    if s.ready == 0 || gg.view == 0 || (s.last_frame != gg.frame && !crate::ui::minimap_again()) {
         return;
     }
     display::Blit(cs(N_FIN), s.pos_x, s.pos_y);

@@ -63,7 +63,7 @@ def main():
     o.write(MAGIC)
     o.write(struct.pack('<7i', h.view_seed, h.width, h.height, h.crt_seed, h.from_save, h.camera_x, h.camera_z))
     o.write(h.map.encode('latin-1').ljust(256, b'\0'))
-    o.write(struct.pack('<4i', h.interface_type, h.page_bit_count, h.difficulty, h.side))
+    o.write(struct.pack('<5i', h.interface_type, h.page_bit_count, h.difficulty, h.side, h.debug_keys))
     for unit, bits in h.page_bits:
         o.write(struct.pack('<ii', unit, bits))
     prev = None

@@ -36,6 +36,8 @@ pub struct S {
     pub page: [u8; NID],
     pub live: [u8; NID],
     pub frame_seen: i32,
+    /// The unit whose count texts are to be written once the frame's view holds the order just sent (id + 1, 0 none).
+    pub counts_unit: i32,
 }
 
 #[inline(always)]
@@ -81,6 +83,7 @@ pub unsafe fn match_start() {
     t.live = [0; NID];
     t.req = [0; 4];
     t.frame_seen = 0;
+    t.counts_unit = 0;
     t.prefix_ok = 0;
 }
 
@@ -532,6 +535,22 @@ unsafe fn open_orders(unit: Option<usize>) {
     }
 }
 
+/// The count texts a queue build asked for, written from the view that holds the order (4.4.4).
+pub unsafe fn flush_counts() {
+    let t = s();
+    if t.counts_unit <= 0 {
+        return;
+    }
+    let id = (t.counts_unit - 1) as u32;
+    t.counts_unit = 0;
+    let ur = row(id);
+    if ur != 0 {
+        if let Some(l) = gui::top() {
+            write_counts(l, ur);
+        }
+    }
+}
+
 /// The refresh (4.4.2), once in each frame after the keys.
 pub unsafe fn refresh() {
     let s0 = u();
@@ -908,7 +927,8 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
             .map(|w| w.0.int(w.1, b"stockpile") == 1)
             .unwrap_or(false);
         if r8(uref + U_IMMOBILE) != 0 || weapon_stock {
-            write_counts(l, uref);
+            // the order is in the view of the next frame (the command is applied at once, the view is taken at the end of a tick)
+            st.counts_unit = r16(uref + U_ID) as i32 + 1;
         }
         ww.changed = 1;
     }

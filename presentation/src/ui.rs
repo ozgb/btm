@@ -106,6 +106,7 @@ pub struct U {
     pub quit_frame: i32,
     pub draw_set: i32,
     pub main_open: i32,
+    pub lb_start: i32,
     pub sq_n: i32,
     pub sq: [[u32; 2]; 16],
 }
@@ -603,6 +604,7 @@ pub unsafe fn frame_begin() {
     let gg = g();
     intake();
     cap::replay();
+    u().lb_start = crate::dlg::d().lb_on;
     if gg.view == 0 || gg.tables == 0 {
         return;
     }
@@ -690,6 +692,7 @@ pub unsafe fn steps_2_to_4() {
             crate::ui_keys::handle_code(c);
         }
     }
+    side::flush_counts();
     side::refresh();
     crate::a::make_visible();
     sync_battle_state();
@@ -761,4 +764,9 @@ pub unsafe fn flush_speech() {
         let e = s.sq[i];
         crate::queue_select(e[0], e[1]);
     }
+}
+
+/// The options menu's opening animation (4.6): the frames that start with the light bar running make the minimap's screen copy again.
+pub unsafe fn minimap_again() -> bool {
+    u().lb_start != 0
 }

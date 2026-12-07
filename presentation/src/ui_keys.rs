@@ -178,22 +178,8 @@ unsafe fn select_category(letter: u8) {
         }
     }
     if !shift {
-        // each other leaves the selection
-        let keep = tmp_alloc(4 * 64) as *mut u32;
-        let mut kn = 0;
-        for i in 0..sel_count() {
-            let id = sel_at(i);
-            let ur = row(id);
-            let own = ur != 0 && r8(ur + U_OWNER) == ctl && own_selectable(ur);
-            if !own && kn < 64 {
-                *keep.add(kn) = id;
-                kn += 1;
-            }
-        }
-        sel_clear();
-        for k in 0..kn {
-            sel_add(*keep.add(k));
-        }
+        // each other leaves the selection: the selection is cleared (4.7, "Clear the selection")
+        clear_selection();
     }
     for i in 0..tn {
         sel_add(*take.add(i));

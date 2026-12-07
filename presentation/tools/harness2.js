@@ -66,7 +66,7 @@ const fontMetrics = loadJson(opt('--fonts') || path.join(here, 'fake', 'fonts.js
 // ---------------------------------------------------------------------------------------------------------------
 // Recording
 const replay = opt('--replay-list');
-let bin = null, exp = {}, bo = 4, L = [0, 640, 480, 0, 0, 0, 0], mapName = Buffer.alloc(256), interfaceType = 0, pageBitCount = 0, difficulty = 0, side = 0, pageBits = Buffer.alloc(0);
+let bin = null, exp = {}, bo = 4, L = [0, 640, 480, 0, 0, 0, 0], mapName = Buffer.alloc(256), interfaceType = 0, pageBitCount = 0, difficulty = 0, side = 0, debugKeys = 0, pageBits = Buffer.alloc(0);
 if (!replay) {
   bin = fs.readFileSync(binPath);
   if (bin.toString('latin1', 0, 3) !== 'PR2') throw new Error('not an export2 file');
@@ -74,7 +74,7 @@ if (!replay) {
   L = [];
   for (let i = 0; i < 7; i++) { L.push(bin.readInt32LE(bo)); bo += 4; }
   mapName = bin.subarray(bo, bo + 256); bo += 256;
-  [interfaceType, pageBitCount, difficulty, side] = [0, 1, 2, 3].map((i) => bin.readInt32LE(bo + 4 * i)); bo += 16;
+  [interfaceType, pageBitCount, difficulty, side, debugKeys] = [0, 1, 2, 3, 4].map((i) => bin.readInt32LE(bo + 4 * i)); bo += 20;
   pageBits = bin.subarray(bo, bo + 8 * pageBitCount); bo += 8 * pageBitCount;
 }
 const DISPLAY_W = L[1], DISPLAY_H = L[2];
@@ -559,7 +559,8 @@ function fail(msg, err) {
   M8.set(mapName, SCR + 28);
   DV.setInt32(SCR + 284, interfaceType, true);
   DV.setInt32(SCR + 288, pageBitCount, true);
-  const pb = SCR + 304;
+  DV.setInt32(SCR + 304, debugKeys, true);
+  const pb = SCR + 320;
   M8.set(pageBits, pb);
   DV.setUint32(SCR + 292, pageBitCount ? pb : 0, true);
   DV.setInt32(SCR + 296, difficulty, true);
