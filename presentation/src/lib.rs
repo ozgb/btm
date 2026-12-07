@@ -20,13 +20,16 @@ mod defs;
 mod e;
 mod formats;
 mod frame;
+mod gaffont;
 mod fs;
 mod math;
 mod pic;
 mod rast;
 mod mem;
+mod panels;
 mod radar;
 mod tdf;
+mod ui;
 mod view;
 
 #[panic_handler]
@@ -1649,6 +1652,7 @@ pub(crate) unsafe fn battle_load_frame() {
     e::match_start();
     radar::match_start();
     c::match_start();
+    panels::match_start();
     gg.in_match = 1;
 }
 
@@ -1748,6 +1752,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     SCAN_SEEN = false;
     CLICK_ADDS = [0; 8];
     a::load();
+    panels::load();
     d::load();
     e::load();
     build_named();

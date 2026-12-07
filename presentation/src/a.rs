@@ -897,6 +897,7 @@ pub unsafe fn draw_frame() {
     }
     // 4. the panels (other parts: the minimap's items), then the clip of the battle view again
     display::Clip(0, 0, 640, 480);
+    crate::panels::draw_bars();
     crate::radar::panel_items();
     display::Clip(128, 32, 640, 448);
     make_visible();
@@ -962,6 +963,10 @@ pub unsafe fn draw_frame() {
     b::stage_fog();
     // 18. the drag box
     drag_box();
+    // 19. the score panel (the whole screen as the clip)
+    display::Clip(0, 0, 640, 480);
+    crate::panels::draw_score_panel();
+    display::Clip(128, 32, 640, 448);
     // 20. the status panel
     a_msg::draw_status_panel();
     // 22. the message log

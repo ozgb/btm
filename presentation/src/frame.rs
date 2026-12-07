@@ -119,6 +119,7 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     a::event(ev, tick);
     d::event(ev, tick);
     e::event(ev, tick);
+    crate::panels::event(ev, tick);
     crate::b::event(ev, tick);
     // the minimap's items on its own targets trap in the gate's host (see IMPLEMENTATION-NOTES): only the load's events
     radar::event(ev, tick);
