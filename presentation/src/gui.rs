@@ -1575,6 +1575,70 @@ unsafe fn draw_input(l: &mut Layer, i: usize) {
     l.dirty = 1;
 }
 
+/// The bar of a list's group is sized from the list (4.3.8, "Knob size from the list"): for V = floor((list h - 2) / max(row step, LH + 1))
+/// visible rows of `rows`, the knob is trunc(V / rows * (h - 3)), at least 10, and the range h - knob - 3; with no row the knob is 10,
+/// and a list that has rows and no more than fit has its bar and its two end buttons inactive.
+unsafe fn size_bar(l: &mut Layer, li: usize, lh: i32) {
+    let (assoc, lh_list, step, rows) = {
+        let t = &*gad(l, li);
+        (t.assoc, t.h, t.itemh, t.nrows)
+    };
+    let vis = (lh_list - 2) / step.max(lh + 1).max(1);
+    let n = l.ngad as usize;
+    let mut bar: Option<usize> = None;
+    for j in 0..n {
+        let b = &*gad(l, j);
+        if b.kind == K_SLIDER && b.assoc == assoc && b.w < b.h {
+            bar = Some(j);
+        }
+    }
+    let j = match bar {
+        Some(j) => j,
+        None => return,
+    };
+    let on;
+    {
+        let b = gad(l, j);
+        if rows <= 0 {
+            b.knobsize = 10;
+            on = None;
+        } else if rows <= vis {
+            b.range = 0;
+            on = Some(false);
+        } else {
+            let k = ((vis as f64) / (rows as f64) * ((b.h - 3) as f64)) as i32;
+            b.knobsize = k.max(10);
+            b.range = b.h - b.knobsize - 3;
+            on = Some(true);
+        }
+    }
+    if let Some(a) = on {
+        let av = a as i32;
+        gad(l, j).active = av;
+        for e in 0..n {
+            let b = gad(l, e);
+            if b.kind == K_BUTTON && b.assoc == assoc && b.attribs & 0x2000 != 0 && b.attribs & 0x400 != 0 {
+                b.active = av;
+            }
+        }
+    }
+}
+
+/// A list was given its rows: its bar is sized from them and drawn alone (`ui-held-timers`, frame 179: the bar with the knob of the 9 rows
+/// between the full draw with the list empty and the redraw), unless the rows all fit and the bar is inactive.
+pub unsafe fn bar_from_list(l: &mut Layer, li: usize) {
+    let lh = font(false).map(|f| f.lh()).unwrap_or(14);
+    size_bar(l, li, lh);
+    let assoc = gad(l, li).assoc;
+    for j in 0..l.ngad as usize {
+        let b = &*gad(l, j);
+        if b.kind == K_SLIDER && b.assoc == assoc && b.w < b.h && b.active != 0 && l.has_tgt != 0 {
+            target_of(l);
+            draw_slider(l, j);
+        }
+    }
+}
+
 unsafe fn draw_list(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     let font = match font(false) {
@@ -1582,6 +1646,7 @@ unsafe fn draw_list(l: &mut Layer, i: usize) {
         None => return,
     };
     let lh = font.lh();
+    size_bar(l, i, lh);
     if l.modes & M_NOBG == 0 {
         if let Some((ge, e)) = find_entry(b"anims/commongui.gaf", b"LISTBOX") {
             tile(l, 2, &ge, &e, true, g.x - 3, g.y - 3, g.w + 6, g.h + 6);

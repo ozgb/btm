@@ -341,6 +341,8 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
                         ww.hold_clock = ww.clock;
                         ww.hold_n += 1;
                         if ww.hold_n > 15 {
+                            // a counting pass that steps draws the pressed end button again, then the bar
+                            draw_button(l, i);
                             end_step(l, i);
                         }
                     }
@@ -941,7 +943,7 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     if ww.changed != 0 {
         ww.changed = 0;
         ui::target_layer(l);
-        redraw(l, l.modes & M_NOBG == 0 || true, false);
+        redraw(l, l.modes & M_NOBG == 0, false);
     }
     // 7. the gadgets
     let px = ww.point_x - l.x;

@@ -899,6 +899,7 @@ pub unsafe fn open_share() {
                 w8(rows as usize + k * 32 + j, ch as u32);
             }
         }
+        gui::bar_from_list(l, i);
     }
     for nm in [&b"METAL#"[..], b"ENERGY#"] {
         if let Some(i) = gui::find_exact(l, nm) {

@@ -99,6 +99,8 @@ struct Sd {
 #[derive(Clone, Copy)]
 struct Snap {
     button: [u8; 16],
+    /// Whether a gadget is hovered (one with no name is not none: the end buttons of a slider have none).
+    has_button: u32,
     unit: u32,
     feature: i32,
     health: i32,
@@ -650,6 +652,7 @@ unsafe fn slot_reload(v: usize, row: usize, def: Option<&defs::UnitDef>, k: usiz
 unsafe fn snapshot(v: usize, viewer: u32) -> Snap {
     let mut s = Snap {
         button: [0; 16],
+        has_button: crate::gui::w().hover.max(-1).wrapping_add(1).min(1) as u32,
         unit: 0,
         feature: ui::hover_feature(),
         health: 0,
