@@ -178,6 +178,28 @@ passes"). No stored run sends a command or asks for a speed there, and the gate 
 frame's tick or the tick before it, or with the tick of the first frame at or after its stored stamp
 (`docs/presentation-gate.md`, "Known gaps of the recording", "Sound stamps").
 
+One more thing is the gate's and not the host's (ozgb/byte-tactics-moddable#1670): the five `play_file count` lines of
+`view-steps-pieces` (section 4.1, "The sound column and stamp of an input") are stamped with the tick of the frame before the
+one that plays them, and the gate accepts only the frame's tick, the tick before it and a stored stamp above the tick of the
+frame before and up to the frame's own, so the module's lines differ in their stamps and nothing the module can do changes it.
+
+One more fact of the view is missing (ozgb/byte-tactics-moddable#1669): the unit type a factory's queued build (order
+kind 12) builds. `ViewOrder.buildDefIndex` is 0 for it, as for a stockpile build (kind 13); only kinds 25 and 54 carry it.
+The module takes the type from the queue builds it sent itself (section 4.4.5), which gives every stored text. A view
+that fills `buildDefIndex` for every order with bit 0x100 of `orderFlags` (the unit type for kinds 12, 25 and 54; kind 13
+is Unrecorded) would make the sum of section 4.4.5 the whole rule. The decision is taken: a later view (3.2) fills it so, and
+then the sum alone is the rule; until that view is the kit's, the module's rule over its own sends stands.
+
+One more fact of the view is missing, and it is the battle spec's rule that needs it (ozgb/byte-tactics-moddable#1671): the
+position of a shot the camera follows while the shot is out of sight, and its end tick. In `view-follow-held-shot` the
+shell is in the view's projectile table in ticks 70 to 75 only, and the stored `scroll` records of ticks 76 to 107 (none from
+108 to 131, then 132 to 142) follow it to its detonation at tick 102 (the screen shake event of that tick) and rest through
+the 30 ticks' hold. This part does not decide those records: they are made by the battle spec's `Scroll` call, whose rule for a
+followed shot (its 4.E.4 and 4.E.6) the battle spec has not yet written for this scenario. The decision is taken: a later view
+(3.2) keeps the shot the camera follows in the projectile table while it follows it, whatever the shot's sight, so the module
+has its row to its end; until that view is the kit's, the `scroll` records of `view-follow-held-shot` from tick 76 are an open
+gap.
+
 The battle spec's gap on watch mode (its A-U19; section 2, "What the interface reads") decides rules of this part, which
 no stored scenario reaches.
 
@@ -309,7 +331,7 @@ call in such a frame, and the host writes those bytes in its frame line: every f
    `blit RADAR%20FINAL` and its `radlogo`s, then the `terrain`.
 2. **The selection record.** In a frame with `steps` above 0, when the selection (the controller's selected units that
    are live) differs from the last `Select` call, call `Select` with it; the host stamps it with t. The first frame with
-   a view calls `Select` (empty) whatever it holds. A frame with `steps` 0 makes no call: a selection changed while no
+   a view calls `Select` (empty) whatever it holds (its stamp in a frame of several ticks: section 4.1, "The first frames"). A frame with `steps` 0 makes no call: a selection changed while no
    tick runs is reported by the next frame with `steps` above 0, and not at all when it is by then as the last call
    gave it (Unrecorded: no stored run changes the selection while no tick runs).
 3. **Deselect** the units that are no longer selectable (section 4.7, "What deselects").
@@ -344,9 +366,16 @@ call in such a frame, and the host writes those bytes in its frame line: every f
    The key and character events become key codes; the gadgets take theirs now (the quick keys of section 4.3.11, among
    them the order buttons' keys of section 4.4.3: `ui-keys`, `s` at tick 50 selects `ARMSTOP`, whose sound is stamped 50
    and whose `Send` is stamped 51) and the rest become pending.
-7. **The cursor line**: `Cursor` with the picture of step 5 and the cursor position as it is after this frame's events
-   and the battle spec's puts of this frame, in the order of the battle spec's 4.E.6 "Input: what
-   moves the camera", its paragraph "The cursor's position".
+7. **The cursor line**: `Cursor` with the picture of step 5 and the cursor position: the position of the last mouse event
+   (move or button) that this frame lists, else the position the frame before left, which is the last place the mouse-scroll
+   put it (the battle spec's 4.E.6 "Input: what moves the camera", its paragraphs "The mouse-scroll" and "The cursor's
+   position"). A put that step 6 of this frame makes (the one that starts the scroll, a frame of it, the one that ends it) is
+   the battle spec's put of the next frame, the one that handles the event ("Which frame handles an input"): the line of this
+   frame does not show it, the next frame's line does, and a mouse event that the next frame lists replaces it there.
+   `view-fog-edges`: frame 11 lists the right press with Ctrl held at 300 200, step 6 starts the scroll, and the line is
+   `300 200`; frame 12 lists the move to 340 260 and shows `340 260`, frame 13 lists none and shows the put, `320 240`;
+   frame 15 (the move to 280 240) shows `280 240`, frame 16 `320 240`; frame 20 lists the right release at 320 200, which
+   ends the scroll in step 6, and shows `320 200`; frame 21 shows the end's put, `300 200`.
 
 #### Input passes
 
@@ -381,7 +410,15 @@ composition), and the sounds it asks for are in the next frame's sound column (`
 `docs/presentation-recordings.md`).
 
 A pass before step 1 reads the view and the tick of the frame before (the same as this frame's when this frame ran no
-tick) and the scroll as that frame left it. The items it draws come first in its own frame's list, after those of step 6
+tick) and the scroll as that frame left it. In the frame that ends a run of frames with `steps` 0 it is the same: the
+pass is made before the frame's own ticks, so it reads the view of the last frame of the run, not the view of the
+frame itself (which has the frame's ticks in it), and the tick of that frame, the frame's `tick` minus its `steps`.
+(Unrecorded: the eleven stored frames that end a run, frames 20 and 53 of `ui-dialogs`, 148 of `ui-message-keys`, 298 of
+`ui-score-panel`, 219 of `view-overlays`, 175 of `view-pause-pieces` and 52 of `view-anti-alias-off`,
+`view-picture-again`, `view-shading-off`, `view-shadow-again` and `view-shadows-off`, all have `steps` 1, and their
+passes take the release of the Pause key or of a click on a button of a menu; the cursor line of each equals the
+frame before's, so no stored cursor line tells the two views apart, and no stored run has `steps` above 1 there.) The items
+it draws come first in its own frame's list, after those of step 6
 of the frame before, its sounds are in its own frame's sound column, and the codes it makes are pending in its own
 frame's step 4. No sound call, `Send`, `Console` or `Speed` takes a tick: the host stamps the pass's sounds and `speed`
 record with this frame's tick, and its `Send` events and what a `Console` line publishes with that tick plus 1. In a
@@ -446,12 +483,23 @@ record lists the input, t its `tick`.
 | a gadget's press or release, a quick key (section 4.3.11), the mouse press of a build site, the release of a box | step 6 of F, `steps` above 0 | t | F + 1 | `ui-build-place`, release of frame 25 (tick 22): `22 play ADDBUILD` in frame 26; button-down of frame 35 (tick 32): `32 play OKTOBUILD` in frame 36; `ui-keys`, `a` of frame 23 (tick 20): `20 play IMMEDIATEORDERS` in frame 24; `ui-drag-select`, release of frame 18 (tick 15): `15 play SelectMultipleUnits` in frame 19 |
 | a key code that no gadget took (a game key, section 4.7) | step 4 of F + 1 | t + 1 | F + 1 | `ui-groups`, `1` down in frame 24 (tick 21): `22 play CREATESQUAD` in frame 25; `ui-score-panel`, `.` of frame 203 (tick 200): `201 play NEXTBUILDMENU` in frame 204 |
 | a gadget's press or release in a frame whose pass is before step 1 (`steps` 0) | before step 1 of F | t | F | `ui-dialogs`, release of frame 33 (tick 21): `21 play OPTIONS` and `21 play PANEL` in frame 33; press of frame 36: `21 play OPTIONS` in frame 36 |
-| the same, in the frame that ends the run of frames with `steps` 0 | before step 1 of F | t − 1 | F | `ui-dialogs`, release of frame 53 (tick 22): `21 play OPTIONS`; `ui-message-keys` frame 148 (tick 122): `121`; `ui-score-panel` frame 298 (tick 272): `271` (the module's stamp is t: Gap ozgb/byte-tactics-moddable#1633) |
+| the same, in the frame that ends the run of frames with `steps` 0 | before step 1 of F | t − `steps` (`steps` is 1 in every stored case) | F | `ui-dialogs`, release of frame 53 (tick 22): `21 play OPTIONS`; `ui-message-keys` frame 148 (tick 122): `121`; `ui-score-panel` frame 298 (tick 272): `271` (the module's stamp is t: Gap ozgb/byte-tactics-moddable#1633) |
 | the select speech a click or a box queued (section 4.7) | queued in step 6 of F, played by the speech step of F + 2 | t + 1 (that frame's `tick` minus `steps`) | F + 2 | `ui-click-select`, release of frame 36 (tick 33): `34 play_file servtny2.WAV` in frame 38 |
 
 No sound call carries a tick: the host stamps the module's call, and the gate accepts a line stamped with the frame's tick or the
 tick before it (`docs/presentation-gate.md`, "Sound stamps"), so a stamp of a row that is one below the host's is no difference.
 Every stored interface sound of the scenarios of this part has the stamp and the column of its row.
+
+In a frame of several steps the speech step's stamp, `tick` minus `steps` (the sound spec's 4.6 "Unit speech"), is the tick of
+the frame before, `steps` below the host's stamp. With `steps` 1 that is the tick before the frame's, which the gate accepts.
+With `steps` 3 it is three below, and the gate accepts neither it nor the host's stamp for it: `view-steps-pieces` holds five
+lines, `36 play_file count2.WAV` (frame 16, tick 39), `66 ... count3.WAV` (frame 26, tick 69), `96 ... count4.WAV` (frame 36, tick
+99), `126 ... count5.WAV` (frame 46, tick 129) and `156 ... count6.WAV` (frame 56, tick 159), each in the sound column of the
+frame named and stamped with the tick of the frame before it. The module plays each in that frame, as the sound spec's 4.6
+says, and the host stamps it with that frame's tick, so the line differs in its stamp only (Gap:
+ozgb/byte-tactics-moddable#1670). Every other stored sound line of the two scenarios of three steps a frame (the 99 of `view-steps` that are in frames, its other 3 being the
+tail's, which the gate leaves out, and the 5 of `view-steps-pieces`: `stop_all` and four explosions) is stamped with the frame's tick, the tick before it or a tick after the frame before's and before
+the frame's own, and is accepted.
 
 #### The first frames
 
@@ -461,7 +509,12 @@ Every stored interface sound of the scenarios of this part has the stamp and the
 - Frame 4 is the first with a view (`matchEvent` `PRESENTATION_MATCH_LOADED`): tick 1, or 3 in `view-steps` (three
   ticks a frame), or the saved tick plus 1 (101 in `load-camera`). Its step 1 sets the camera to the start position or
   the saved game's (the battle spec's 4.E.3 "The start camera") and makes the battle spec's first `Scroll` (`1 scroll 304 32` in
-  `ui-click-select`); step 2 calls `Select` with no units (`1 select -`; `901 select -` in `load-midgame`). Its cursor
+  `ui-click-select`); step 2 calls `Select` with no units, which the host stamps with the frame's tick (`1 select -` in `ui-click-select`,
+  `901 select -` in `load-midgame`). In `view-steps` and `view-steps-pieces` the frame's tick is 3 and the stored record is
+  `1 select -`, a tick with no frame: the gate compares the stored list with the stamp of the first frame at or after its
+  own, `3 select -` (`docs/presentation-gate.md`, "Known gaps of the recording", "The stamp of a unit list"), so the call
+  needs nothing different there. In all 137 stored scenarios the first `select` record is `select -`, and with that rule its
+  stamp is the tick of the first frame with a view (frame 4, or frame 276 in the two frontend scenarios). Its cursor
   line is still the hourglass, and its step 6 sets the cursor mode to normal.
 - From frame 5 on the cursor line shows the mode (`ui-click-select`, frame 5: `cursor anims/cursors.gaf:cursornormal
   320 240`).
@@ -470,11 +523,15 @@ Every stored interface sound of the scenarios of this part has the stamp and the
 
 **The frame's list.** A frame with a view holds its items in this order:
 
-1. those of step 6 of the frame before, and those of this frame's pass before step 1;
+1. those of step 6 of the frame before, and those of this frame's pass before step 1: among them the `blit` that puts
+   the side panel's saved pixels back when a clear of the selection in that pass closes its page (section 4.7, "Clear
+   the selection"; `ui-click-select` frame 26 and `view-bars-builds` frame 88 begin with `blit screen 0 128 128 480
+   SAVE%20UNDER 0 128`, before the minimap composition);
 2. step 1's minimap composition;
 3. the items of steps 2 to 4 and of the side panel's refresh (section 4.4.2, which runs after step 4): a layer that a
    key opens, and a page that the refresh opens, each with its full draw (`ui-click-select` frame 16, `ARMCOM1.GUI`),
-   and the `blit` to `screen` of a layer that the refresh closes (`ui-click-select` frame 37, before `ARMGEN.GUI`);
+   and the `blit` to `screen` of a layer that the refresh closes (`ui-click-select` frame 37 and `ui-scroll-groups` frame
+   305, after the minimap composition and before `ARMGEN.GUI`; a layer that a clear of the selection closed in an input pass is item 1's);
 4. step 5's draw, from its `terrain` on.
 
 Every layer's gadgets are drawn in 1 or 3, never in step 5. Step 5 draws on `screen` alone: no frame of the stored
@@ -517,7 +574,15 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 ### 4.2 Files, colours and words
 
 **Files.** Every name is looked up through the `files` imports, case-insensitively, as the files service finds it
-(`docs/files-gate.md`), loose files over the archives. This part reads:
+(`docs/files-gate.md`), loose files over the archives. A path is given to the files service with `\` between its directory names
+(`guis\talk.gui`, `gamedata\sidedata.tdf`): that spelling is found on the disk and in an archive alike, while `/` is
+found on the disk only, an archive's names being separated by `\` only and a `/` being an ordinary character there
+(`docs/module-abi.md`, section 17, "What a search reads"; the `lookup` vectors of `reference/files`, `separators` and
+`by_name`: `units\core.fbi`, held by an archive, is found and `units/core.fbi` is not, while `units/arm.fbi` and
+`units\arm.fbi`, a loose file, are both found). Every path of this spec is written with `/`, as the tables below write
+them, and the module gives it to the service with `\`. The names of pictures in the display list keep `/`
+(`anims/armint.gaf:PANELTOP:0`, `cursor anims/cursors.gaf:cursornormal 320 240`; `docs/display-log.md`, "Names").
+This part reads:
 
 | File | Read for | Section |
 | --- | --- | --- |
@@ -571,7 +636,7 @@ all the same, for the pause title, whose state is this part's.
 | `display-chat-dither` | `TALK.GUI` | `talk`, `commongui`, `hattfont12` | |
 | `display-tab-menu` | `TABMENU.GUI` | `commongui`, `hattfont12` | |
 | `view-bars-builds` | `ARMCA1.GUI`, `ARMGEN.GUI` | `armca1`, `commongui` | |
-| `view-follow-structure` | `ARMGEN.GUI` | `commongui` | |
+| `view-follow-held-shot`, `view-follow-structure` | `ARMGEN.GUI` | `commongui` | |
 | `view-overlays` | `ARMCOM1.GUI`, `ARMGEN.GUI`, `TALK.GUI` | `armcom1`, `talk`, `commongui`, `hattfont12` (also the score panel's), `igtitles` | `gamedata/moveinfo.tdf` (the placement box) |
 | `view-speed` | | `hattfont12` (the score panel) | |
 | `view-pause-pieces` | | `igtitles` (the pause title) | |
@@ -661,14 +726,14 @@ Common keys:
 | Key | Meaning |
 | --- | --- |
 | `id` | the gadget's **kind** (table below) |
-| `assoc` | the gadget's **group**: buttons of one group are a radio group; a list, its slider and its text input are linked by their group |
+| `assoc` | the gadget's **group**: buttons of one group are a radio group; a list, its slider and its text input are linked by their group. Group 0 is no group: a button whose `assoc` is 0 has no other button to release, wherever a rule says "the other pressed buttons of its group are released" (section 4.3.7, section 4.4.3: `ARMGEN.GUI` has `ARMFIREORD`, `ARMMOVEORD`, `ARMONOFF` and `ARMCLOAK` in group 0, `ARMORDERS` and `ARMBUILD` in group 8, `ARMMOVE` and the other order buttons in group 1) |
 | `name` | up to 16 characters; gadgets are found by name comparing the first 16 characters, case-sensitive |
 | `xpos`, `ypos` | position; for the panel, its screen position (section 4.3.3); for the others, relative to the panel's top left |
 | `width`, `height` | size |
 | `attribs` | bits per kind (below) |
 | `colorf`, `colorb` | two colour numbers, used per kind (16 bits each) |
 | `fontnumber` | n selects the n-th (from 0, in file order) gadget of kind 7 as the gadget's FNT font; none: the default font |
-| `active` | 0: the gadget is not drawn and not hit-tested |
+| `active` | an integer cut to 8 bits; 0: the gadget is not drawn and not hit-tested; any other value: it is active (a panel's `-51` reads as 205). A missing key reads 0, so a gadget without the key is off (Unrecorded: every gadget section of the game's `guis/*.GUI` files has the key). The key's 0 in a file is drawn off: `RESTART` of `EXITMENU.GUI` and `CANCEL` of `TABMENU.GUI` have `active` 0 and are not drawn until an opener makes them active (`ui-dialogs`, frame 96, first pass; `display-tab-menu`, frame 14) |
 | `commonattribs`, `texturenumber`, `gaffile` | `gaffile` bit 0: the gadget's pictures come from `anims/<name>_gadget.gaf`, entry `<name>`; `commonattribs` 4 (0x4) marks a build button and 8 (0x8) a stockpile button of a side panel page (section 4.4.5), and its other bits and `texturenumber` change nothing |
 | `help` | help text (section 4.3.13, "Help text") |
 
@@ -766,10 +831,16 @@ Opening, in this order, all in the frame of the call:
 5. The **Enter gadget** is the `crdefault` gadget, or, when that key is empty, the first button whose name begins
    with `OK` or `NEXT`; the **Escape gadget** is the `escdefault` gadget, or the first button whose name begins with
    `PREV` or `Cancel` (both prefixes compared case-insensitively).
-6. The current gadget is the `defaultfocus` gadget (none when no gadget has that name); when the key is empty, it is
-   the gadget the keyboard's "next" step (section 4.3.10) reaches from the panel itself. The hot gadget is cleared.
-   `ui-dialogs`, frame 29: `ARMOPT.GUI` at y 128 starts on its lowest button (y 291), the first one below the panel's
-   own position; `display-tab-menu`, frame 14: `TABMENU.GUI` at y 447 wraps to its first button.
+6. The current gadget comes from the panel's `defaultfocus`. When the key is missing (it reads as the empty string,
+   section 4.3.1) or empty, the current gadget is the gadget the keyboard's "next" step (section 4.3.10) reaches from
+   the panel itself; so a layer whose file has no key, such as `ARMLAB1.GUI`, `ARMGEN.GUI`, `ARMCOM1.GUI` and
+   `YESORNO.GUI`, starts on that gadget, not on none (Unrecorded: no stored selection box shows it for a file without
+   the key; the opener of `YESORNO.GUI` sets its own current gadget, section 4.8.4). When the key is not empty, the
+   current gadget is the first gadget, from index 1 up, of any kind and active or not, whose name's first 16 characters
+   equal the key's (case-sensitive), and none (no selection box, no gadget for the keys to act on) when no gadget has that
+   name. The hot gadget is cleared. `EXITMENU.GUI` (empty key, panel at (309, 162)): the box is on `MAINMENU`, the first
+   button below the panel's position (`ui-dialogs`, frame 96, second pass); `ARMOPT.GUI` (key `OK`): the box is on `OK`
+   (y 291, `ui-dialogs`, frame 29); `TABMENU.GUI` (key `OPTIONS`): on `OPTIONS` (`display-tab-menu`, frame 14).
 7. A file whose only gadget is a text input: that input becomes current and has the focus, its caret at the end of
    its text, and the key queue is emptied.
 
@@ -1033,8 +1104,8 @@ max(row step, LH + 1)) visible rows of `rows`, knob = trunc(V / rows * (h - 3)) 
 range = 0 when rows <= V, else h - knob - 3; with no row at all the knob size is 10. `ui-held-timers`: the share
 dialog's list of 9 rows with 6 visible (step 15) and its bar of h 85 give knob 54 (trunc(6 ÷ 9 × 82)) and range 28 (85 - 54
 - 3); the layer's full draw in frame 179, made before the list has any row, draws the knob with size 10 (`SLIDERS:3` at 69,
-`SLIDERS:4` at 70, 73 and 75, `SLIDERS:5` at 78), and the redraw of the same frame, after the opening has filled the list,
-with size 54 (`SLIDERS:3` at 69, `SLIDERS:4` at 70, 73, ..., 118 and 119, `SLIDERS:5` at 122).
+`SLIDERS:4` at 70, 73 and 75, `SLIDERS:5` at 78), the bar alone again with size 54 right after that full draw (the opening having filled the list, section 4.8.6), and the redraw of the same
+frame with size 54 too (`SLIDERS:3` at 69, `SLIDERS:4` at 70, 73, ..., 118 and 119, `SLIDERS:5` at 122).
 
 **The list to the bar.** When a scroll or a selection moves a list's first row, the knob of the slider linked to it (the
 same group) becomes trunc(range × first row ÷ last first row) in double precision (the last first row is the list's
@@ -1176,7 +1247,8 @@ Right) picks the eligible gadget with the least row-major key above the current 
 not above it (so it wraps); "previous" (and Left) the greatest below, subtracting 25,000,000 from keys not below it;
 Down and Up do the same with column-major keys. The current gadget's own key is computed even if it is not eligible
 (the panel's from its screen position, with column 0 for Down and Up). The result becomes current and the focus is cleared; a text input reached
-this way takes the focus with its caret at the end.
+this way takes the focus with its caret at the end, and is drawn (`fill`, the text, then the caret `line`) twice in a
+row (`display-chat-dither`, frame 14: section 4.7, "The chat line and `Console`").
 
 **Commands** (only with key commands on and the layer's keyboard mode on), applied to the key the update takes:
 
@@ -1252,7 +1324,9 @@ In a menu loop, once per pass of the loop. The opening of a message box makes on
 3. **The key.** With the top layer's keyboard mode off, the key is the head of the key queue, left in the queue, and
    F1 to F10 read as no key; with it on, the key is removed from the queue.
 4. Keyboard commands (section 4.3.10) when the keyboard mode and key commands are on.
-5. If the changed flag is set, it is cleared and the top layer is redrawn.
+5. If the changed flag is set, it is cleared and the top layer is redrawn, without its background when the layer was opened with the
+   no-background mode and has not lost it (section 4.3.5, "A redraw", step 1; section 4.3.3, "Merging"). The sections that own a rule set the flag
+   where they say so, among them the count texts' writes of section 4.4.5.
 6. **The cursor**: inside the top layer's rectangle (screen coordinates, edges included) it is
    `anims/cursors.gaf:cursornormal` (frame 0, not animated); outside, the cursor the battle or menu last set
    (`ui-build-menu`, frames 24 to 73, `cursor anims/cursors.gaf:cursornormal 96 187`; `ui-dialogs`, frame 29,
@@ -1295,7 +1369,7 @@ Words used in this section:
   that `UnitName`, compared without regard to case, and its number is that definition's position. In game type 1 the
   table holds only the types the mission allows (the battle spec's 4.B.2 "The feature table: from `featureIndex` to a definition", step 3, and its quirk B-Q10), so every number here is
   one of that shorter table: the build type, `params[0]` of `ORDERS_GROUP_BUILD` (section 4.4.7) and the
-  `buildDefIndex` of the queued counts (section 4.4.5); a button whose name is a type the mission leaves out names no
+  build types of the queued counts (section 4.4.5); a button whose name is a type the mission leaves out names no
   unit type (a build page other than the first grays it, section 4.4.5, step 7). `ui-build-place` (game type 2): `ARMSOLAR` is 112 and
   `ARMWIN` 135, the `params` of its commands.
 - The **selection** is the set of units the select record names (the selection is stated with the input). A unit is
@@ -1431,8 +1505,13 @@ Each unit type has these **abilities**, from keys of its FBI file (a key that is
   reclaim**, **can capture**, **can d-gun**: 1 when any of the units has the ability, else 0.
 
 **Applying the order bits** to the top layer, with a unit or none, in this order ("gray" sets the gadget's grayed mark
-and never clears one; "status" sets the button's status as section 4.3.7 does, which releases the other pressed buttons
-of its group):
+and never clears one; "status" sets the button's status as section 4.3.7 does, which, for a button whose group is not 0
+(section 4.3.1, `assoc`), releases the other pressed buttons of its group and draws them, and for a button of group 0
+releases nothing and draws nothing: in `ARMGEN.GUI` the four buttons of group 0 keep their statuses together, so a
+Peewee's `ARMMOVEORD:1` stays after `ARMFIREORD:2` is set; the items of the redraw that follows are the only items these
+steps make when no button of a nonzero group has a pressed peer, which is so in every stored page: the two buttons of group 8
+in `ARMGEN.GUI`, `ARMORDERS` and `ARMBUILD`, are both grayed there, or (`ui-score-panel`, frames 264 to 299) `ARMORDERS:1`
+beside `ARMBUILD:0`, never both pressed):
 
 1. Found by `BUILD`: with a unit whose type has build pages, status = the unit's open; otherwise gray.
 2. Found by `ORDERS`: with such a unit, status = 1 - open; otherwise gray.
@@ -1462,14 +1541,18 @@ and in `ARMGEN.GUI` also `FIREORD` `f`, `MOVEORD` `v`, `ONOFF` `x`, `CAPTURE` `c
 `l`, `CLOAK` `k`, `UNLOAD` `u`. `ui-keys` (the commander, `ARMCOM1.GUI`): `a` at tick 20 gives `20 play
 IMMEDIATEORDERS` and the attack of the click at tick 22 (`23 ORDERS_GROUP_COMMAND ... mode 3`); `p` at 30 mode 9; `m`
 with Shift at 41 mode 2 with `queue` 1; `s` at 50 the `STOP` (`51 ... type 45`); `d` at 60 mode 4.
-`ui-left-click-orders` (a Peewee, `ARMGEN.GUI`): `a`, `p`, `m`, `s`, `m` likewise.
+`ui-left-click-orders` (the commander too, `ARMCOM1.GUI`: the selection is unit 1): `a` at tick 20, `p` at 30, `m` at 40, `s` at 50 and `m`
+at 60 likewise.
 
 `ui-click-select`, frame 26 (one Peewee: `ARMORDERS:2` and `ARMBUILD:2` grayed, `ARMFIREORD:2`, `ARMMOVEORD:1`,
-`ARMONOFF:4` and `ARMCLOAK:4` (grayed stage buttons), `ARMCAPTURE`, `ARMRECLAIM`, `ARMREPAIR`, `ARMBLAST` and `ARMUNLOAD`
-grayed, no `ARMLOAD` item); `ui-scroll-groups`, frame 306 (the commander and the lab: `ARMMOVEORD:3`, mixed;
+`ARMONOFF:4` and `ARMCLOAK:4` (grayed cycle buttons: their last frame and no gray border, section 4.3.7), `ARMCAPTURE`, `ARMRECLAIM`, `ARMREPAIR`, `ARMBLAST` and `ARMUNLOAD`
+grayed, no `ARMLOAD` item); `ui-scroll-groups`, frame 305 (the commander and the lab, in the second draw: `ARMFIREORD:2`, `ARMMOVEORD:3`, mixed, `ARMONOFF:4` grayed;
 `ARMCLOAK:0`, only the commander cloaks; capture, reclaim, repair and the d-gun not grayed); `ui-build-menu`, frame 16
 (the lab: `ARMATTACK`, `ARMDEFEND`, `ARMBLAST` grayed, `ARMBUILD:1`); `ui-antinuke-range`, frame 3612 (`CORFMD1.GUI`:
-`CORMOVE`, `CORSTOP`, `CORPATROL`, `CORATTACK`, `CORDEFEND`, `CORBLAST` grayed, `CORBUILD:1`).
+`CORMOVE`, `CORSTOP`, `CORPATROL`, `CORATTACK`, `CORDEFEND`, `CORBLAST` grayed, `CORBUILD:1`); `view-follow-held-shot`, frame 16
+(one Big Bertha, `ViewUnit.fireOrder` 0, `moveOrder` 2, `activateFlags` 0, `immobile` 1; its type has no standing move order, so `moveOrder` is not read: `ARMFIREORD:0`, `ARMMOVEORD:5`, `ARMONOFF:4` and `ARMCLOAK:4`
+(grayed cycle buttons); `ARMORDERS:2`, `ARMBUILD:2`, `ARMMOVE:2`, `ARMPATROL:2`, `ARMDEFEND:2`, `ARMCAPTURE:2`, `ARMRECLAIM:2`, `ARMREPAIR:2`, `ARMBLAST:2`
+and `ARMUNLOAD:2` grayed; `ARMSTOP:0` and `ARMATTACK:0` not grayed; no `ARMLOAD` item).
 
 #### 4.4.4 Selecting a gadget of an orders or build page
 
@@ -1558,8 +1641,9 @@ when `commonattribs` has 8 (0x8). A unit button draws its picture from the layer
 (Unrecorded).
 
 **The count texts** of the top layer for a unit U are written: when a build page opens; after a queue build (above); and
-on `SIM_EVENT_BUILD_MENU_UPDATE` for the focus unit (whatever the top layer is). Each write sets the changed flag. For
-each button of the layer:
+on `SIM_EVENT_BUILD_MENU_UPDATE` for the focus unit (whatever the top layer is). Each write sets the changed flag at its
+end, whether or not any text changed and whatever the layer holds (`ui-build-place`, frame 17: the page opened in frame 16
+wrote its texts, all empty, and frame 17 redraws the layer). For each button of the layer:
 
 - with the build button mark, whose name is a unit type `t`: its text becomes `+<q>` with `q` the queued count of `t` in
   decimal, or empty when `q` is 0; a button whose name is not a unit type keeps its text;
@@ -1569,9 +1653,61 @@ each button of the layer:
 The **queued count** of a type `v` (a unit definition index; the stockpile builds are `v` 0) for U is the sum of
 `ViewOrder.count` over U's orders of both lists (the rows `firstOrder` to `firstOrder + orderCount − 1` of `orders`,
 and the rows `ViewUnitMore.firstOrder2` to `firstOrder2 + orderCount2 − 1`) whose `orderFlags` entry has bit 0x100 and
-whose `buildDefIndex` is `v`. The texts are the buttons' texts of section 4.3.7.
-`ui-build-menu`: frame 27 `+1` on `ARMPW`, frame 37 `+6`, frame 47 `+1` on `ARMCK`, frame 56 `+5`, frame 67 `ARMPW` empty;
-`ui-antinuke-range`, frame 3612: `1` on `CORMAKEANTI` (one missile stocked, none queued).
+whose **build type** is `v`. The texts are the buttons' texts of section 4.3.7.
+
+In every stored view an order with bit 0x100 is of kind 12, 13, 25 or 54, and its build type is:
+
+| Kind | What it is | Build type | Stored |
+| --- | --- | --- | --- |
+| 25, 54 | a build of a mobile builder | `ViewOrder.buildDefIndex` | `ui-build-place`, frame 36: kind 25, `buildDefIndex` 112, `count` 0, flags 0x101509 (a build placed by section 4.4.7 has `count` 0, so it adds nothing to a text); `view-bars-builds`, frame 15: kind 54. A mobile builder's queue build (section 4.4.4) is Unrecorded |
+| 13 | a stockpile build, in the second list | 0 | `ui-antinuke-range`, frame 13 to 3607: one order, kind 13, `count` 1, flags 0xc0141, `buildDefIndex` 0 (the page `CORFMD1.GUI` is not open until frame 3612, so no `+<q>` is drawn while the order is queued) |
+| 12 | a factory's queued build, in the first list | the type the interface queued: see below (Gap: ozgb/byte-tactics-moddable#1669) | `ui-build-menu`, from frame 26: kind 12, `buildDefIndex` 0, flags 0x10110d (0x10010d on an order that another follows, frames 46 to 65), `count` the queued number |
+
+(Unrecorded: any other kind with bit 0x100, and a kind 13 order of a weapon slot other than 0.)
+
+**The type of a kind 12 order** is not in the view: `ViewOrder.buildDefIndex` is 0 for it in every stored view, and no other
+field of `ViewOrder`, `ViewUnit` or `ViewUnitMore` holds a unit type for it (Gap: ozgb/byte-tactics-moddable#1669; section 2, "Kit
+gaps"). The module takes it from what the interface itself sent for the unit, in order. For each own unit U it keeps a
+list of **queue entries**, each a unit type, one for each kind 12 order U's first list ends with (the orders are in the
+rows `firstOrder` to `firstOrder + orderCount − 1`, in run order). A queue build sent for U (section 4.4.4: name `T`,
+count `c`) changes the entries at the send, in the same input pass: the sim applies the send there, before any tick, so the
+texts that pass writes count it, and the view that holds the new order is the next frame's (`ui-build-menu`, release in
+frame 25's record at tick 22: the view of frame 25 has no order, the view of frame 26 has it). It changes them only when all
+hold: U is `immobile` (a mobile builder's order is kind 25 or 54, which carries its type),
+`T` does not contain `MAKENUKE` or `MAKEANTI` (compared on the text, case-sensitive: a stockpile build, kind 13, no
+entry), and `T` names a unit type `v` (section 4.4); otherwise it changes nothing. Then:
+
+- `c` above 0: when U's last entry is of type `v`, nothing is added (the order's count grows); otherwise an entry `v` is
+  appended (`ui-build-menu`: ARMPW +1, then +5 at tick 33: one entry, count 6; ARMCK at tick 43: a second entry).
+  (Unrecorded: a unit whose first list holds an order after its kind 12 orders.)
+- `c` below 0, `m` = −`c`: while `m` is above 0, take the last entry of type `v` (stop when none) and `n` the `count` of
+  the kind 12 order it pairs with (below) in the last view, as the earlier sends of the pass left it (two sends in one
+  pass: Unrecorded); when `n` is above `m` the entry stays and `m` becomes 0,
+  otherwise the entry is removed and `m` becomes `m − n` (`ui-build-menu`: −1 at tick 52 leaves ARMPW with count 5, −5
+  at tick 63 removes it).
+- In every frame with a view, with `r` the number of U's kind 12 orders and `k` the number of entries (after the changes
+  above): when `k` is above `r` the first `k − r` entries are dropped (`ui-scroll-groups`, frame 573: unit 2 loses its one
+  order, `count` 1); the entries pair, in order, with the last `k` kind 12 orders; the first `r − k` orders, when `r` is above
+  `k`, count for no type (an order the interface did not queue: `orders-factory`, from frame 613: kind 12 orders, no interface
+  command at all, and no build page open in its stored display list; its texts are Unrecorded).
+
+**When the texts of a queue build are written** (section 4.4.4: "at once"): in the pass of the release, after the released
+button is redrawn, from the queue as the send leaves it: the count of each kind 12 order is its `ViewOrder.count` in the last
+view (the view of the frame of the release's record), changed by the send as the bullets above say, and the other orders are
+those of that view. The changed flag then makes the next pass redraw the layer, so the redraw of the released button, in the
+frame after the record, shows the text before the write, and the full redraw, the frame after that, the new one. Stored,
+`ui-build-menu` (the release is in the record of frame F; the last view is frame F's):
+
+| Release | F | View of F, kind 12 orders | After the send | Frame F + 1 (the button) | Frame F + 2 (the redraw) |
+| --- | --- | --- | --- | --- | --- |
+| tick 22, `ARMPW` +1 | 25 | none | ARMPW 1 | no text | `+1` |
+| tick 32, `ARMPW` +5 (Shift) | 35 | ARMPW 1 | ARMPW 6 | `+1` | `+6` |
+| tick 42, `ARMCK` +1 | 45 | ARMPW 6 | ARMPW 6, ARMCK 1 | no text | `+6` on `ARMPW`, `+1` on `ARMCK` |
+| tick 51, `ARMPW` −1 (right button) | 54 | ARMPW 6, ARMCK 1 | ARMPW 5, ARMCK 1 | `+6` | `+5` and `+1` |
+| tick 62, `ARMPW` −5 (Shift, right button) | 65 | ARMPW 5, ARMCK 1 | ARMCK 1 | `+5` | `+1` on `ARMCK`, none on `ARMPW` |
+
+`ui-scroll-groups`, release at tick 22 (frame 25's record): frame 27 `+1` on `ARMPW`. `ui-antinuke-range`, frame 3612: `1` on `CORMAKEANTI` (one missile stocked,
+none queued).
 
 #### 4.4.6 Page stepping
 
@@ -1758,7 +1894,16 @@ Shift is not held, it is cleared, the order mode becomes 1 and the order buttons
 release Shift still draws the placement box (`view-overlays`, frame 107, tick 104). A right button-down while the order
 mode is not 1 makes it 1 and releases the order buttons, with
 no sound (`ui-build-place`, below). **Releasing the order buttons** sets status 0, and draws, every pressed button of the group of the gadget found
-by `STOP` (section 4.3.7).
+by `STOP` (section 4.3.7). Each button drawn is its `sprite` at frame 0 and the layer's `blit` to `screen` (2 items for one button,
+as for a build button, `ui-build-place`, frame 26). When at least one button was pressed and is drawn, the changed flag is set, so the update of
+the next frame redraws the top layer without its background (section 4.3.13, step 5): for `ARMCOM1.GUI` its 17 `sprite`s and the `blit`, 18 items. When
+no button of the group is pressed, nothing is drawn and the flag is not set (`ui-build-place`, frames 94 and 95, below).
+`ui-keys` (the commander, `ARMCOM1.GUI`, 22 interface items in the frames around): the `ATTACK` button pressed by the key of tick 20 is
+released by the click of ticks 22 and 23, frame 26 (tick 23) has 24 items and frame 27 has 40 (22 + 18); the `PATROL` button, clicked at
+ticks 32 and 33, gives 24 in frame 36 and 40 in frame 37; the Shift of the `MOVE` key of tick 41 is released at tick 45 (stay in mode ends, the
+button is released), 24 in frame 49 and 40 in frame 50. `ui-left-click-orders` (the commander too, 20 items around): frames 26 and 27 have 22
+and 38 (the click of ticks 22 and 23), frames 36 and 37 the same (ticks 32 and 33), frames 46 and 47 the same (ticks 42 and 43). These two
+scenarios have no stored display list, so only the counts are known.
 
 `ui-build-place`. As in section 4.1, an event is named by the frame whose input record holds it ("frame N's record");
 the mouse events below are handled in step 6 of that frame, after its draw, so the items their handling draws are in
@@ -1773,7 +1918,7 @@ queue 0 ... pos 640 1 384 ... params 135`. `ARMSOLAR` is selected again by the r
 cell (33, 13), whose footprint holds cells of the commander, in sight, gives `NOTOKTOBUILD` (`81 play NOTOKTOBUILD`):
 nothing is sent and the order mode stays 14. The right button-down of frame 94's record (tick 91) makes the order mode
 1 with no sound and no command; no order button is pressed there, and frames 94 and 95 hold the same six interface
-items (the redraw of a released order button is (Unrecorded)). The placement box of frames 84 to 94 has colour 213
+items: no order button is pressed there, so none is released, drawn or flagged ("Releasing the order buttons", above). The placement box of frames 84 to 94 has colour 213
 (frame 84: `outline screen 352 208 433 289 352 208 432 288 213`), and frame 95 has none.
 
 `ui-build-place` has a stored display list for frames 1 to 98 (to tick 95); its later frames are judged by the counts
@@ -2009,8 +2154,8 @@ mode). The snapshot below holds its definition, so two features of one definitio
 **The change test.** Each frame with a view the module makes a **snapshot**: the hovered button, the hover unit's
 id, the hover feature, and, when there is a hover unit:
 
-- its `health`, its `killCount` and the name of its first order (`orderKind` by the table of order names below;
-  `orderKind` 0, `Ready`, also when it has no order). The names are compared as texts, so a change between two kinds
+- its `health`, its `killCount` and the name of its first order (`orderKind` by the table of order names below: the kind of
+  the first row of its first order list, never of its second list; `orderKind` 0, `Ready`, also when that list is empty). The names are compared as texts, so a change between two kinds
   with the same name (such as 12 and 25, both `Nanolathing`) is no change (QP8);
 - for each of its three weapon slots k (0 to 2), the slot's reload timer `ViewUnitMore.weapons[k].reload` when the
   slot's weapon has a reload time above 30 ticks and bit 0x2 of `ViewUnitMore.weapons[k].flags` (as the view gives it)
@@ -2041,9 +2186,19 @@ m and e its `buildcostmetal` and `buildcostenergy` truncated, as `%d`; then the 
 frame 24: `Peewee  M:53 E:697` at 132 452 and `Infantry Kbot` at 132 465; frame 44: `Construction KBot  M:120 E:2410`
 and `Tech Level 1`.
 
-**A hover unit that is dead** (`unitDefIndex` 0): nothing more.
+**A hover unit that is dead**, that is, not in `units` (`docs/view.md`, "Units": a living unit has its row whether the viewer sees it
+or not): nothing more, so the panel is its tile alone. The draw (section 4.1, step 5) comes before the frame's input pass (step 6), so the
+hover unit is still the dead unit in the draw of the first frame whose view lacks it; the pass of that frame then sets the hover unit
+to none, the pointer being on the battle view and the unit not in the visible list (section 4.7, "The hover unit"). A hover unit
+missing from `units` counts as different from the last snapshot, which had its row, so that draw happens; the next frame's snapshot, with
+no hover unit, differs from it too, and the panel is drawn again, bare. `ui-debug-keys`: the pointer stays at 294 290 from tick 50 over
+the enemy unit 252; frame 54 draws its panel (`Attacking`, the four rates as `+0.0 +0 -0.0 -0`); frame 55 draws none; unit 252 is not in
+`units` from frame 56 (tick 53) on; frames 56 and 57 each draw the tile alone (`sprite screen 129 448 640 480
+anims/armint.gaf:PANELBOT:0 129 415`, 7 interface items in each), frame 56 with `cursorattack` as the mode of the frame before and frame 57
+with `cursormove`, which the pass of frame 56 set; frame 58 draws none. (Unrecorded: a dead hover unit that the pass leaves in place, as in
+order mode 14 or with the pointer off the battle view and the minimap.)
 
-**A hover unit not in `units`, or in it with `VIEW_RELATION_UNSEEN`**: the text `S: Unidentified object` when the blip's `VIEW_BLIP_SONAR` is set, else
+**A hover unit in `units` with `VIEW_RELATION_UNSEEN`**: the text `S: Unidentified object` when the blip's `VIEW_BLIP_SONAR` is set, else
 `R: Unidentified object`, centred at `UNITNAME`.x1, y1 + yOffset; nothing more. (Unrecorded)
 
 **A hover unit in `units`** (without `VIEW_RELATION_UNSEEN`):
@@ -2320,20 +2475,20 @@ Words used in this part (with those of section 4.1). The game types are those of
   sets `debug_keys 1`); each `PRESENTATION_INPUT_DEBUG_KEYS` input event sets it to its `a`, 1 set and 0 clear. The event is a
   host event, not key or mouse input: a scenario's `console` line changed bit 0x2 of `uiOptionFlags`, as the cheat code of
   `docs/commands.md`, section 3 ("The cheat code"), does, and it reaches the module in the frame that follows the line's
-  tick. The 37 stored events all have `a` 1 and lie in frame 4, the first frame with a view (tick 1; tick 3 in `view-steps`
+  tick. The 38 stored events all have `a` 1 and lie in frame 4, the first frame with a view (tick 1; tick 3 in `view-steps`
   and `view-steps-pieces`), but for the one of `frontend-endgame`, in frame 276: `display-debug-overlay`, `view-overlays`
-  and 34 more. In seven recordings (`ai-react`, `ai-squads`, `los-radar-cloak`, `ui-held-timers`, `ui-score-panel`,
-  `view-bars-builds` and `view-overlays`) frame 4 holds this event and a `PRESENTATION_INPUT_INTERFACE_TYPE` event, in
+  and 35 more. In eight recordings (`ai-react`, `ai-squads`, `los-radar-cloak`, `ui-held-timers`, `ui-score-panel`,
+  `view-bars-builds`, `view-follow-held-shot` and `view-overlays`) frame 4 holds this event and a `PRESENTATION_INPUT_INTERFACE_TYPE` event, in
   either order; the two set unrelated state. A `PRESENTATION_INPUT_DEBUG_KEYS` with `a` 0 (Unrecorded) turns the permission
   off, and a key event of the frame that holds an event is Unrecorded too.
 - **The interface type** is 0 or 1: `PresentationLoad.interfaceType` at the start; each `PRESENTATION_INPUT_INTERFACE_TYPE`
   input event (a scenario's `+iface` console line) sets it to its `a` (as the battle spec's 4.E.6 "Input: what moves the camera" says when it takes
-  effect), and the options panel's `LEFTCLICK` sets it (section 4.8.3). It is 0 at the start of all 136 recordings, and
-  25 of their scenarios have a `+iface` line: `ui-debug-keys`, `ui-dialogs` and `ui-left-click-orders` set 0, and 22 set 1
+  effect), and the options panel's `LEFTCLICK` sets it (section 4.8.3). It is 0 at the start of all 137 recordings, and
+  26 of their scenarios have a `+iface` line: `ui-debug-keys`, `ui-dialogs` and `ui-left-click-orders` set 0, and 23 set 1
   (`ai-react`, `ai-squads`, `los-radar-cloak`, `save-camera`, `ui-build-menu`, `ui-build-place`, `ui-click-select`,
   `ui-drag-select`, `ui-groups`, `ui-held-timers`, `ui-keys`, `ui-message-keys`, `ui-right-click`, `ui-score-panel`,
-  `ui-scroll-groups`, `ui-share-chat`, `ui-view-place`, `view-bars-builds`, `view-fog-edges`, `view-follow-structure`,
-  `view-overlays` and `view-speed`); the other 111 stay at 0. Each of the 25 has one such line, at tick 1 but for `view-fog-edges`, whose line is at tick 35 (frame 38: its interface type is 0 until then).
+  `ui-scroll-groups`, `ui-share-chat`, `ui-view-place`, `view-bars-builds`, `view-fog-edges`, `view-follow-held-shot`,
+  `view-follow-structure`, `view-overlays` and `view-speed`); the other 111 stay at 0. Each of the 26 has one such line, at tick 1 but for `view-fog-edges`, whose line is at tick 35 (frame 38: its interface type is 0 until then).
 - **Truncate**: drop the fraction, toward zero. **Floor shift**: shift right with the sign kept (rounds down).
 - **The ref of unit i** is as section 2 says.
 
@@ -2586,9 +2741,24 @@ visited, select it and queue its select speech. `ui-click-select`: `13 select 1`
 plays a line with its sound only when the speech step's tick counter is at least the last speech tick plus 30, and the counters
 there are 13 and 23 (the last speech tick is 0 until a line has sounded). `ai-squads` is the same for the clicks released at ticks 24 and 68
 (counters 25 and 69; the line of tick 46 sounded at 47) and sounds for the one released at 46 (`47 play_file servtny2.WAV`).
+`view-follow-held-shot` is the same for the click released at tick 12 on a Big Bertha, unit 2 (`13 select 2`, counter 13: no sound); the first
+line of that scenario to sound is the unit's answer to the order of tick 30 (`SIM_EVENT_UNIT_SPEECH` of unit 2, line kind 5, in frame 33, tick 30),
+logged as `30 play_file Servlrg3.WAV` and counted in frame 34 (tick 31, `steps` 1: counter 30, the last speech tick 0 plus 30).
 
-**Clear the selection**: every unit leaves the selection and loses its visit mark, and the side panel returns to its
-first layout and closes the build menu (section 4.4). `ui-click-select`: `53 select -`.
+**Clear the selection**: every unit leaves the selection and loses its visit mark, and the side panel goes back to the main
+layout at once, in the pass or the code that clears (section 4.4.2, "Back to the main layout": the layers above the main
+layout close now, each with the items of section 4.3.4, and the focus unit becomes none; with a dialog open nothing
+closes and panel refresh pending is set). Every clear named in this part is this one: the click's, the box selection's
+(without Shift the selection is cleared first, before any unit is selected, whether or not the box then holds a unit), the hover unit's
+without Shift, Esc's and code 188's. The items of a clear made in an input pass are the first of the next frame's list
+(section 4.1, "The draw, by part", item 1), those of a clear made by a pending code (step 4) come after the minimap
+composition. Selecting a unit by the click or the box then sets panel refresh pending, whose refresh (section 4.4.2) opens the
+next page after the clear's close. `ui-click-select`: `53 select -`; the release at tick 22 (frame 25's record, one Peewee
+selected over the commander) closes `ARMCOM1.GUI` in the pass, so frame 26 begins with `blit screen 0 128 128 480
+SAVE%20UNDER 0 128`, then the minimap composition, then the opening of `ARMGEN.GUI`; `view-bars-builds`: the box released
+at tick 84 (frame 87's record) closes `ARMCA1.GUI` in the pass, and frame 88 begins with the same `blit`; the shifted
+click of tick 33 and Ctrl+A of `ui-scroll-groups` (code 170, which adds units and clears nothing) do not clear, and
+their frames close the open page in the refresh (`ARMGEN.GUI` in frame 37, `ARMCOM1.GUI` in frame 305) and open `ARMGEN.GUI`.
 
 Every change here and in the keys below that selects a unit sets the side panel's refresh (section 4.4). Clearing the
 selection (here, by Esc, and by code 188 when no own unit is in the visible list) sets none.
@@ -2721,6 +2891,11 @@ In debug mode every code also does its **debug key** after the effect above (Qi5
 
 `ui-scroll-groups` shows Ctrl+F5 at 171 (`172 play SELECTSQUAD`), F5 at 200, `n` at 210, `t` at 220, Ctrl+C at 281,
 Ctrl+Z at 291 (no change), Ctrl+A at 301 (`303 select 1,2`), Ctrl+S at 311 (no change), Ctrl+V at 321 (`323 select -`).
+`view-follow-held-shot` has `t` (`20 input char 116`, listed in frame 23) with unit 2, a Big Bertha, the only unit selected (`13 select 2`):
+the key is the camera's (the battle spec's 4.E.6 "Input: what moves the camera", "The focus and follow keys"), and the `scroll` records
+it and the shot's flight and hold lead to, `22 scroll 324 59` to `142 scroll 343 88` (the battle spec's 4.E.4 "The per-tick step of the camera" and its
+E-U3), and the `view` records are the battle spec's too: no call of this part makes one. The orders page opened by the click is
+section 4.4.3's, and no button of it takes the character `t`.
 
 **Make group n.** For each live unit of the controller's range in `id` order: a selected unit gets `Send`
 `AI_SET_SQUAD` (`AiSetSquad`: the ref of the unit, squad n); an unselected unit whose `group` is n gets one with squad 0.
@@ -2762,7 +2937,11 @@ characters) holds `X` as one of its words, words separated by white space and co
 type is also in the category `ALL`. `Commander` (code 172) is the same rule, as the battle spec's Ctrl+C states it. Each own selectable unit
 whose type is in it is selected; without Shift, each other leaves the selection. Back to default.
 
-**Self-destruct.** For each selected unit in `id` order with an order of type 38 among its `orders`: `Send`
+**Self-destruct.** For each selected unit in `id` order with an order of type 38 in its **second order list** (the rows
+`ViewUnitMore.firstOrder2` to `firstOrder2 + orderCount2 − 1` of `orders`; the first list, `ViewUnit.firstOrder` and
+`orderCount`, holds no order of type 38 in any stored view: `ui-message-keys` frame 26, tick 23, unit 1: the first list
+is its `Standby` (kind 41) and the second list is the one order, kind 38, `count` 4, flags 0x42041, gone in frame 56 after
+the cancel of tick 53; `ui-keys`, frames 86 to 95 likewise): `Send`
 `ORDERS_CANCEL` (`OrdersCancel`: the ref of the unit, type 38). When no unit had one: give the order with `mode` 0,
 `type` 38, no position, `queue` from the Shift of the last input pass's mouse event (Qi8) and the hover unit as
 `target`. `ui-keys`: `83 ORDERS_GROUP_COMMAND unit 1
@@ -2802,6 +2981,41 @@ it is open, character events go to its `TALK` gadget. When the line is sent: lea
 then starts with `+` is given to `Console`, `+` included, and is then added to the message log like any other line. What
 is added for a line that is not empty (its name, its addressed forms, its `+`, key 4, unit 0 and last 10, so with no
 sound) is the battle spec's: its 4.A.7 "The message log", the table's row for a line typed in the chat dialog.
+**The opening.** The key of code 13 (section 4.7, "The game keys") opens `TALK.GUI` (a panel 512 by 33 at (128, 447)) in
+step 4 of the frame that handles it, with the dim mode and the no-background mode (section 4.3.3), unless a rule above keeps
+it shut. After its full draw its current gadget is `SENDTO` (the file names no default focus, and the "next" step from the
+panel reaches `SENDTO` before `TALK`: their row-major keys are 375 + 5000 × 6 = 30,375 and 16 + 5000 × 7 = 35,016, the
+panel's own key from its screen position being above both; section 4.3.10). The items of the opening come, in this order,
+after the frame's minimap composition and before its `terrain`:
+
+1. The dim, the targets and the full draw (sections 4.3.3 and 4.3.5), with no caret since no gadget has the focus:
+   `fade ARMMAIN2.GUI 0 0 128 352 -24`, `blit TALK.GUI 0 0 512 33 screen -128 -447`, `blit SAVE%20UNDER 0 0 512 33 TALK.GUI 0 0`,
+   then the picture (`sprite TALK.GUI 2 0 510 32 anims/talk.gaf:console:0 321 240`), the input (`fill TALK.GUI 16 7 366 26 0`)
+   and `SENDTO` (`sprite TALK.GUI 375 6 495 26 anims/commongui.gaf:stagebuttn1:0:0,0 375 6`, then its text `Options` as seven
+   `sprite` items of `anims/hattfont12.gaf:Haettenschweiler%20(120)`, glyphs 79, 112, 116, 105, 111, 110, 115, at x 378, 386,
+   393, 400, 405, 412 and 420).
+2. The text of `TALK` is set to the kept text of the line (empty in every stored opening) and the stage of `SENDTO` to 0:
+   nothing is drawn, and the changed flag is set.
+3. Only when `gameType` is 1 or 2: `SENDTO` is made inactive. It is the current gadget, so the current gadget moves on by the
+   "next" step of section 4.3.10: `TALK`, the only eligible gadget left, becomes current and takes the focus with its caret at
+   the end of its text, and is drawn twice in a row, each time `fill TALK.GUI 16 7 366 26 0` then
+   `line TALK.GUI 16 10 17 25 16 10 16 24 9`. In `gameType` 3 `SENDTO` stays active, and nothing is drawn here.
+4. `TALK` becomes the current gadget and takes the focus (in `gameType` 3 only now: in 1 and 2 it has them already), and the
+   layer is redrawn without its background (section 4.3.5, "A redraw"): its active gadgets in index order, so
+   `sprite TALK.GUI 2 0 510 32 anims/talk.gaf:console:0 321 240`, `fill TALK.GUI 16 7 366 26 0`,
+   `line TALK.GUI 16 10 17 25 16 10 16 24 9` and, in `gameType` 3 only, `SENDTO` again (the button and its seven glyphs).
+
+The changed flag that steps 2 and 3 set is cleared by the update of the frame's pass of step 6, which redraws the layer once
+more without its background (section 4.3.13, step 5): the same items as step 4's, which are the first of the next frame's list
+(three items, eleven in `gameType` 3). After that the layer draws only what a key it takes makes (section 4.3.9, "Text
+input"). The frame's last item of the layer is the blit of section 4.3.5, `blit screen 128 447 640 480 TALK.GUI 128 447`.
+`view-overlays` (`gameType` 2) opens the line three times, in frames 26, 35 and 49 (each holds `blit TALK.GUI 0 0 512 33 screen -128 -447` after the dim), as
+`display-chat-dither` does (frame 26 of `view-overlays` has 47 interface items).
+Stored: `display-chat-dither` (`gameType` 2), frame 14 (tick 11): the 3 items of step 1's dim and targets, its 10 of the full
+draw, the 4 items of the two input draws, the 3 of the redraw; frame 15 has the 3 items of the redraw of step 6 and the
+blit, and frame 16 the typed `+` (section 4.3.9). `ui-share-chat` (`gameType` 3), frame 54 (tick 51): 3, 10 and the 11 items
+of the redraw; frame 55 the 11 items of the redraw of step 6. A selection of `SENDTO` in `gameType` 3 closes the line and
+opens it again as `TALK2.GUI`, which has the recipient controls, with the text typed so far (Unrecorded).
 The line is acted on when its `TALK` gadget is selected: by an Enter that is the last key the text input takes in an update, or by an
 Escape, which first empties the text (section 4.3.9, "Text input"). The dialog closes (auto-close) whenever the gadget is selected, so
 an Enter that sends the line, an Enter on an empty line (or one of spaces alone) and an Escape all close it, and the last two send nothing
@@ -3032,6 +3246,15 @@ X >  L:  (L, Y), (X, Y - A), (X, 479), (L, 479), and then X increases by 1 when 
 
 and the changed flag is set (so the top layer is redrawn in full every such frame). `ui-dialogs`, frames 33, 34, 35:
 `quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 ...`, then `42,116`, then `63,110`.
+The update after the opening redraws the layer without its background (section 4.3.13, step 5: the mode of step 4 above is kept), and
+every update after it does the same while the light bar or the selection box sets the flag. Its items are the 53 of the layer, in this
+order, and no background (no `BackTile` item):
+the picture `IGOPT` (1 `sprite`); the six buttons in index order, each its `BUTTONS0` `sprite`, the glyph `sprite`s of its text and the
+`line` under its quick key (6 `line`s); the selection box (6 `outline_lit`): 41 `sprite`s, 6 `line`s and 6 `outline_lit`s. The frame's other
+items are the top bar, the minimap, the bottom panel's tile, the light bar's `quad` and the layer's `blit`: `view-shadow-again`, frames 29
+and 30: 72 items in all, 19 of them on `screen`;
+`view-picture-again`, `view-shadows-off`, `view-shading-off` and `view-anti-alias-off`, frame 29: 72 too; `ui-message-keys`, frame 129: 58
+(the same 53 and 5 on `screen`: `PANELBOT`, the minimap's `blit` and `outline`, the light bar's `quad` and the layer's `blit`).
 The light bar stops when a page opens, when the options panel closes (`PREV`, `CANCEL`) and when the options menu
 closes. On a page opening and on the panel's close, `blit screen 0 0 300 480 BKUPSURFACE 0 0` puts the saved screen
 back and both targets are freed (`ui-dialogs`, frame 36; `view-shadow-again`, frame 31, after the visual page's
@@ -3268,9 +3491,14 @@ ARMGEN.GUI 0 0 128 352 -24`, `blit SHARE.GUI 0 0 233 396 screen -324 -51`; the p
   in watch mode, and not defeated (`unitCount` not 0, or `unitsCreated` 0), each its `PlayerView.playerNames` entry. With no such player the dialog closes at once.
 - `METAL#` and `ENERGY#` := `0`; the changed flag is set; the layer's keyboard mode turns on; the layer is redrawn.
 
-The first frame of the dialog holds both draws (`ui-held-timers`, frame 179, tick 176): the full draw (section 4.3.5: `blit
+The first frame of the dialog holds three draws (`ui-held-timers`, frame 179, tick 176, 702 interface items): the full draw (section 4.3.5: `blit
 SHARE.GUI 0 0 233 396 screen -324 -51`, `blit SAVE%20UNDER 0 0 233 396 SHARE.GUI 0 0`, the background tiles, then the
-gadgets) with the list still empty and the list's bar drawn with knob size 10 (section 4.3.8), and the redraw after these
+gadgets) with the list still empty and the list's bar drawn with knob size 10 (section 4.3.8: 11 `sprite`s, `SLIDERS:0` at 66, `SLIDERS:1`
+at 82, 98, 114 and 130, `SLIDERS:2` at 135, `SLIDERS:3` at 69, `SLIDERS:4` at 70, 73 and 75, `SLIDERS:5` at 78; then the 4 end buttons of the
+sliders `METAL` and `ENERGY` below, and the 2 of the list's bar, `SLIDERS:6` at (176, 56) and `SLIDERS:8` at (176, 151)); then the bar alone
+again, because the opening has filled the list and its knob became 54 (section 4.3.8, "Knob size from the list"): 26 `sprite`s and no end
+buttons (`SLIDERS:0` at 66, `SLIDERS:1` at 82, 98, 114 and 130, `SLIDERS:2` at 135, `SLIDERS:3` at 69, `SLIDERS:4` at 70, 73, 76, ..., 115, 118
+and 119, `SLIDERS:5` at 122); and the redraw after these
 rules, with the list at (39, 59), 133 by 96 (its tiles from (36, 56)), 9 rows (the players 1 to 9, none of them defeated)
 at a step of 15 (rows at y 61, 76, 91, 106, 121 and 136, so 6 shown), row 0 selected (`fade SHARE.GUI 41 61 173 77 30`), the
 bar at x 176 from y 66 to 151 (knob 54, range 28, drawn at 69), and the sliders `METAL` and `ENERGY` at knob 0 with their
@@ -3602,9 +3830,11 @@ more end at 49 - (9 - 120) = 160 with `SLIDERS:18`. Limit 58 + 101 = 159. Frame 
 unit, page 1, `ARMLAB1.GUI` on top. The release on `ARMPW` (frame 25's event, no Shift, the left button): `ARMPW` is a unit type
 whose FBI `BMcode` is 1 (`ARMLAB` and `ARMSOLAR` have 0), so none of the rows before the last applies; the lab is selected; `n` = 1. Send
 `ORDERS_QUEUE_BUILD`, ref of unit 2, `count` 1, `name` `41524d5057` then 27 zero bytes; sound `addbuild` (logged
-`ADDBUILD`, -585). The lab is immobile, so the count texts are written: queued count of `ARMPW` = 1, text `+1`
-(frame 27). The release with Shift held (frame 35's event) adds 5: the text becomes `+6` (frame 37), drawn at x 89 to 103 (`+` 7 pixels,
-`6` 7 pixels wide).
+`ADDBUILD`, -585). The lab is immobile, so the count texts are written in the same pass, from the queue as the send leaves it:
+the last view (frame 25's) holds no order, so the queued count of `ARMPW` is 1 and the text `+1`. The released button's redraw
+(frame 26) has no text; the changed flag's redraw of frame 27 draws `+1`. The release with Shift held (frame 35's event) adds
+5: the last view (frame 35's) holds `ARMPW` 1, so the count is 6; frame 36 still shows `+1` and frame 37 `+6`, drawn at x 89 to 103
+(`+` 7 pixels, `6` 7 pixels wide).
 
 ### 7.6 A build site (section 4.4.7)
 
@@ -3771,7 +4001,7 @@ run is unjudged as well (Gap: ozgb/byte-tactics-moddable#1633).
 
 Section 4.3: keyboard commands other than Enter in a text input, quick and hot keys, list clicks other than row 0, Insert and Ctrl+V in a text input (no call, where 3.1c reads the host's clipboard: the module's choice, not the reference's behaviour), the cases of slider dragging that section 4.3.8 marks (a vertical or list-linked slider's drag among them), a list's keys Up and Down and its double click, the held end buttons other than the recorded one (the press on the `more` end of the share dialog's `METAL` slider, tick 221 of `ui-held-timers`, is the only press on a slider end button in any stored scenario): a held `less` end button (the upper or left one, which steps the knob down by one while the knob is above 0), the end buttons of a list's bar (the pass that steps the knob also moves the linked list's first row, section 4.3.8, "The list to the bar", and redraws the list), a held end button of the other slider of the dialog (`ENERGY`), a held end button whose slider is at its first or last knob place (the knob stays; the bar is still redrawn and the change rule still runs, as section 4.3.7 says), and a grayed end button (a grayed button takes no press and no hold, and is drawn with the picture of the table of section 4.3.7 (grayed, slider end button); no stored scenario grays a slider), labels, hot spots, progress bars, lines, FNT text, help text, button flash, the no-background fallbacks and picture rows.
 
-Section 4.4: an order button selected with the mouse, `DEFEND`, `REPAIR`, `RECLAIM`, `CAPTURE`, `LOAD` and `UNLOAD` selected at all (the stored runs select only `MOVE`, `STOP`, `ATTACK`, `PATROL` and `BLAST`, by their quick keys), the four toggles (`MOVEORD`, `FIREORD`, `ONOFF`, `CLOAK`), a wrap by `.`, next or previous, `.` and `,` with the pages closed, a page step without a focus unit, a build site tested on a cut view (the module's choice, not the reference's behaviour), the digit pages, the `BUILD` and `ORDERS` buttons, the `DL` file, download entries, page 0, closing a layer by `SIM_EVENT_POP_TO_GAME_LAYOUT`, the redraw of a released order button, and the refresh refused while a dialog is open.
+Section 4.4: an order button selected with the mouse, `DEFEND`, `REPAIR`, `RECLAIM`, `CAPTURE`, `LOAD` and `UNLOAD` selected at all (the stored runs select only `MOVE`, `STOP`, `ATTACK`, `PATROL` and `BLAST`, by their quick keys), the four toggles (`MOVEORD`, `FIREORD`, `ONOFF`, `CLOAK`), a wrap by `.`, next or previous, `.` and `,` with the pages closed, a page step without a focus unit, a build site tested on a cut view (the module's choice, not the reference's behaviour), the digit pages, the `BUILD` and `ORDERS` buttons, the `DL` file, download entries, page 0, closing a layer by `SIM_EVENT_POP_TO_GAME_LAYOUT`, and the refresh refused while a dialog is open.
 
 Section 4.5: a gap closed
 in the score panel next to a frame with `steps` 0 or in the frame that brings its slide to 0, and Space held while a text
@@ -3788,7 +4018,7 @@ Every rule that turns on a player in watch mode is also unrecorded.
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v183` and `reference-traces-v94`, the pair of the kit export this spec
+The gate judges this part against `interfaces-v184` and `reference-traces-v95`, the pair of the kit export this spec
 was written against: `interfaces/presentation.h`, version 1.13; `interfaces/view.h`, version 3.1; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.4,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
