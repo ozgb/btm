@@ -854,7 +854,11 @@ screen is not drawn (Unrecorded).
 - Text input: its `maxchars` is at most 127 and its text is emptied (the opener sets it).
 - List box: all list boxes of one group take the largest row step among them.
 - Picture: frame 0 of the entry with the gadget's name, panel archive first.
-- Label: a label with an empty `link` gets `attribs` 0x10; otherwise its hot key is chosen (section 4.3.11).
+- Label: a label with an empty `link` gets `attribs` 0x10; otherwise its hot key is chosen (section 4.3.11). Its flash level,
+  the field of the file that is called `colorf`, becomes 0, as a button's and a picture's do (section 4.3.9). A label that
+  code adds to a layer after its layout (the frontend spec's, and the lines of the unit info dialog, section 4.7, key 226)
+  is not laid out when it is added: it keeps the flash level its adder gave it (15), unless a full draw of the layer
+  follows the adding, which lays it out and makes it 0. Nothing here is recorded for such a label (Unrecorded).
 - Font: the FNT file is loaded.
 
 **Merging.** With the merge mode the file's gadgets are added after the top layer's gadgets and the file's panel is
@@ -1191,8 +1195,12 @@ the next frame (frames 57, 58), Enter at tick 58.
 
 **Label.** In the small font. If x is -1, x becomes floor((panel w - W) / 2) for good. With `colorb` not 0, `fill` G
 in C[`colorb`] first. The text's x: `attribs` 4, left + w - W; 2, left + floor(w / 2) - floor(W / 2); else left; y =
-top. When h - 1 > 2 LH (that is, h > 2 LH + 1) the text is wrapped within w by h; else one line with the limit w; the light row is `colorf`
-(`ui-share-chat`, frame 20: labels as `sprite` from `hattfont11`). A grayed label adds `gray` and `fade` -20 over G;
+top. When h - 1 > 2 LH (that is, h > 2 LH + 1) the text is wrapped within w by h; else one line with the limit w;
+the light row is the label's flash level, which layout makes 0 for a label of a file whatever its `colorf` (section 4.3.3):
+in the in-game layers such a label draws every glyph as `sprite`, never `sprite_lit` (the frontend's screens, which colour some labels by code, are the frontend spec's; `ui-share-chat`, frames 19 and 20: labels as `sprite` from
+`hattfont11`; `ui-dialogs`, frame 108: `TITLE` of `YESORNO.GUI`, `colorf` 15 in the file, draws its text `Title` in the full
+draw of that frame and the question later in the same frame and in frames 109 to 112, all as `sprite`). A label that
+code adds is as section 4.3.3 says (Unrecorded). A grayed label adds `gray` and `fade` -20 over G;
 otherwise, when it has a hot key (section 4.3.11: only a label with a `link` has one) and its text holds the key's
 character (compared exactly), one `line` item follows the glyphs of the text, in C[2]: with (x, y) the left and top of G,
 a the sum of the small font's glyph widths of the text before the first such character and k the width of that
