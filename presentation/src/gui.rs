@@ -336,7 +336,9 @@ pub unsafe fn pic_name(src: i32, stem: &[u8], gaf: &Gaf, ent: &GafEntry, f: usiz
             b.s(b"anims/commongui.gaf");
         }
         _ => {
-            b.s(b"anims/").lower(own).s(b".gaf");
+            // 4.3.1 `gaffile` bit 0: `anims/<name>_gadget.gaf`, entry `<name>` (`own` is unused: the file is named from the entry)
+            let _ = own;
+            b.s(b"anims/").lower(ent.name()).s(b"_gadget.gaf");
         }
     }
     b.c(b':').s(ent.name()).c(b':').i(f as i32);
@@ -1492,6 +1494,10 @@ unsafe fn draw_label(l: &mut Layer, i: usize) {
     // (`ui-dialogs`, frame 108: `Title` at 188, then the question at 76, both floor((400 - W) / 2))
     if g.xauto != 0 {
         g.x = (l.w - wd) / 2;
+    }
+    // 4.3.1, label attribs 1: the width shrinks to the text (the alignments below then agree with the left edge)
+    if g.attribs & 1 != 0 {
+        g.w = wd;
     }
     let g = &*gad(l, i);
     if g.colorb != 0 {

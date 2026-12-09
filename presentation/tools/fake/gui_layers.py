@@ -128,21 +128,21 @@ def visualrt():
         label('SHADETEXT', 13, 47, 100, 14, 'Shading'),
         # choice: a stage button that carries the file key `c`, so that the layout of CANCEL (laid out before it) finds `C` taken
         # and takes `a`, as the stored underline does (view-shadow-again, frame 31: `Ca` with the line under the `a`)
-        stage_button('SHADING', 13, 63, 'Off|On', 41),
+        stage_button('SHADING', 13, 63, 'Off|On', 41, stages=0),
         label('ANTITEXT', 13, 91, 100, 14, 'Antialias'),
-        stage_button('ANTI', 13, 108, 'Off|On', 42, key='c'),
+        stage_button('ANTI', 13, 108, 'Off|On', 42, stages=0),
         slider_h('GAMMA', 13, 24, 43), label('GAMMATEXT', 13, 8, 100, 14, 'Gamma'),
-        dlg_button('RESTORE', 13, 269, 120, 20, 'Restore Defaults', assoc=35),
-        dlg_button('UNDO', 13, 304, 120, 20, 'Undo Changes', assoc=36),
+        dlg_button('RESTORE', 13, 269, 120, 20, 'Restore Defaults', assoc=35, key='c'),
+        dlg_button('UNDO', 13, 304, 120, 20, 'Undo Changes', assoc=36, key='c'),
         label('SHADOWTEXT', 13, 135, 100, 14, 'Shadows'),
-        stage_button('BSHADOWS', 13, 152, 'Off|On', 44),
+        stage_button('BSHADOWS', 13, 152, 'Off|On', 44, stages=0),
     ]
 
 
 def share():
     return [
         panel('SHARE', 233, 396, 324, 51),
-        label('TITLE', 64, 14, 110, 14, 'TRANSFER RESOURCES'),
+        label('TEXT', 64, 14, 110, 14, 'TRANSFER RESOURCES', attribs=16),
         dlg_button('CANCEL', 65, 348, 96, 31, 'Cancel', assoc=51),
         dlg_button('OK', 65, 312, 96, 31, 'OK', assoc=52),
         slider_h('METAL', 49, 188, 53), label('METALTEXT', 49, 173, 60, 14, 'Metal'),
@@ -151,7 +151,7 @@ def share():
         stage_button('SHARUNIT', 53, 246, 'Chosen Units', 55, stages=1),
         label('METAL#', 174, 191, 50, 14, 'METAL#'), label('ENERGY#', 175, 223, 50, 14, 'ENERGY#'),
         gadget(LIST, 'PLYRLIST', 39, 59, 133, 96, [('itemheight', 15)], attribs=LEFT | 0x10, assoc=G_LIST),
-        label('SELTEXT', 0, 40, 233, 14, 'Select Player:', attribs=CENTRE),
+        label('SELTEXT', -1, 40, 233, 14, 'Select Player:', attribs=CENTRE | 1),
         stage_button('MAPINFO', 53, 271, 'Map Info', 56, stages=1),
         slider('PLYRBAR', 176, 56, 16, 105, attribs=0, assoc=G_LIST, rng=0, knobsize=10),
     ]
@@ -200,7 +200,7 @@ def layers():
         panel('YESORNO', 400, 100, 0, 0),
         dlg_button('CHOICE1', 80, 55, 96, 20, 'Yes', assoc=1),
         dlg_button('CHOICE2', 225, 55, 96, 20, 'No', assoc=2),
-        label('TITLE', -1, 25, 360, 20, 'Title'),
+        label('TITLE', -1, 25, 360, 20, 'Title', attribs=3),
     ]
     L['TABMENU'] = [
         panel('TABMENU', 510, 33, 130, 447),
