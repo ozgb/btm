@@ -21,8 +21,8 @@ and `~` keys, the gamma and volume options in a match, what the build site test 
 and three about input passes: the second pass in the first frame of a run of frames with `steps` 0, the pass that takes
 an event of an `input t.f` line between two frames that run ticks, and the pass that takes an event of an `input t` line
 in the frame that ends such a run (section 4.1, "Input passes"). Section 7, "Not covered by any recording", lists them
-among the rest. "(Gap)" marks a rule that needs a fact the kit does not give, or a call that it does not offer (section
-2, "Kit gaps").
+among the rest. "(decided in ozgb/byte-tactics-moddable#N)" marks a value the module takes for a fact the kit does not give,
+or for a call that the host does not take a tick for, as the maintainer decided in that closed issue (section 2, "Kit gaps").
 
 ## 1. Role
 
@@ -165,40 +165,22 @@ None. The module records no sim event; the kinds it reads are listed above, with
 
 ### Kit gaps
 
-Four facts of the host are not in the kit
-(ozgb/byte-tactics-moddable#1632): the figures of the debug info panel (section 4.5), whether a match came from the
-multiplayer lobby (section 4.8.4), whether the host has a music device (section 4.8.3) and the option values the player
-had stored when a session starts outside a test-mode run (section 4.8). "(Gap)" marks the rules they decide, with the
-issue. Until the kit gives the facts the module takes values
-of its own, stated where each is read: 0 for each of the panel's figures that the kit lacks, no lobby, a music device,
-and the option values of a test-mode run's start. No stored result differs because of them. And one thing cannot be said
-to the host (ozgb/byte-tactics-moddable#1633): no sound, command or speed call takes a tick, so those of a pass before
+The kit does not give four facts of the host: the figures of the debug info panel (section 4.5), whether a match came from
+the multiplayer lobby (section 4.8.4), whether the host has a music device (section 4.8.3) and the option values the player
+had stored when a session starts outside a test-mode run (section 4.8). None is game logic and no stored result depends on
+any of them. The maintainer decided (ozgb/byte-tactics-moddable#1632, closed) that the module takes a value of its own for
+each, which is the module's choice and not the reference's behaviour, stated where each is read: 0 for each of the panel's
+figures that the kit lacks, no lobby, a music device, and the option values of a test-mode run's start. "(decided in
+ozgb/byte-tactics-moddable#1632)" marks the rules they decide.
+
+And one thing cannot be said to the host: no sound, command, speed or console call takes a tick, so those of a pass before
 step 1 in the frame that ends a run of frames with `steps` 0 are stamped later than the reference's (section 4.1, "Input
-passes"). No stored run sends a command or asks for a speed there, and the gate accepts a sound line stamped with the
-frame's tick or the tick before it, or with the tick of the first frame at or after its stored stamp
-(`docs/presentation-gate.md`, "Known gaps of the recording", "Sound stamps").
-
-One more thing is the gate's and not the host's (ozgb/byte-tactics-moddable#1670): the five `play_file count` lines of
-`view-steps-pieces` (section 4.1, "The sound column and stamp of an input") are stamped with the tick of the frame before the
-one that plays them, and the gate accepts only the frame's tick, the tick before it and a stored stamp above the tick of the
-frame before and up to the frame's own, so the module's lines differ in their stamps and nothing the module can do changes it.
-
-One more fact of the view is missing (ozgb/byte-tactics-moddable#1669): the unit type a factory's queued build (order
-kind 12) builds. `ViewOrder.buildDefIndex` is 0 for it, as for a stockpile build (kind 13); only kinds 25 and 54 carry it.
-The module takes the type from the queue builds it sent itself (section 4.4.5), which gives every stored text. A view
-that fills `buildDefIndex` for every order with bit 0x100 of `orderFlags` (the unit type for kinds 12, 25 and 54; kind 13
-is Unrecorded) would make the sum of section 4.4.5 the whole rule. The decision is taken: a later view (3.2) fills it so, and
-then the sum alone is the rule; until that view is the kit's, the module's rule over its own sends stands.
-
-One more fact of the view is missing, and it is the battle spec's rule that needs it (ozgb/byte-tactics-moddable#1671): the
-position of a shot the camera follows while the shot is out of sight, and its end tick. In `view-follow-held-shot` the
-shell is in the view's projectile table in ticks 70 to 75 only, and the stored `scroll` records of ticks 76 to 107 (none from
-108 to 131, then 132 to 142) follow it to its detonation at tick 102 (the screen shake event of that tick) and rest through
-the 30 ticks' hold. This part does not decide those records: they are made by the battle spec's `Scroll` call, whose rule for a
-followed shot (its 4.E.4 and 4.E.6) the battle spec has not yet written for this scenario. The decision is taken: a later view
-(3.2) keeps the shot the camera follows in the projectile table while it follows it, whatever the shot's sight, so the module
-has its row to its end; until that view is the kit's, the `scroll` records of `view-follow-held-shot` from tick 76 are an open
-gap.
+passes"). The maintainer decided (ozgb/byte-tactics-moddable#1633, closed) that the host stays as it is: the difference is
+the module's choice, and no stored run sends a command or asks for a speed there (Unrecorded). The gate accepts a sound
+line stamped with the frame's tick or the tick before it, or with the tick of the first frame at or after its stored stamp,
+or with the tick of the first frame strictly after it (`docs/presentation-gate.md`, "Known gaps of the recording", "Sound
+stamps"); the last is what takes the five `view-steps-pieces` speech lines (section 4.1, "The sound column and stamp of an
+input").
 
 The battle spec's gap on watch mode (its A-U19; section 2, "What the interface reads") decides rules of this part, which
 no stored scenario reaches.
@@ -424,7 +406,7 @@ frame's step 4. No sound call, `Send`, `Console` or `Speed` takes a tick: the ho
 record with this frame's tick, and its `Send` events and what a `Console` line publishes with that tick plus 1. In a
 frame with `steps` 0 those are the reference's stamps. In the frame that ends a run of frames with `steps` 0 the
 reference stamps them with the tick of the frame before, and its events with that tick plus 1: the module's stamps are
-later, and a command sent there is applied after the tick the reference applies it in (Gap:
+later, and a command sent there is applied after the tick the reference applies it in (decided in
 ozgb/byte-tactics-moddable#1633) (no stored run sends a command or asks for a speed there: Unrecorded). A stored sound
 line there holds the earlier tick, which the gate accepts (`docs/presentation-gate.md`, "Sound stamps").
 
@@ -443,7 +425,7 @@ key's release (`ui-dialogs`, frame 20; `view-overlays`, frame 219; `view-pause-p
 still `cursorselect 384 240`; frame 31 lists the move to 61 248, whose pass comes before step 1, and its cursor line is
 `cursornormal 61 248`; frame 40's left down gives the update's full redraw of `SPEEDSRT.GUI`, then `stagebuttn2:3`,
 both before the battle's items of frame 40's list; frame 53, tick 22, holds the release of `21.24`, whose stored sound
-line is stamped 21, where the host stamps the module's 22 (Gap: ozgb/byte-tactics-moddable#1633).
+line is stamped 21, where the host stamps the module's 22 (decided in ozgb/byte-tactics-moddable#1633).
 
 A select speech (section 4.7, "The left button") is queued in step 6 too, at the same point as that step's sounds and
 with the same tick counter t; like them it belongs to the next frame's sound order, where it is queued after that
@@ -483,7 +465,7 @@ record lists the input, t its `tick`.
 | a gadget's press or release, a quick key (section 4.3.11), the mouse press of a build site, the release of a box | step 6 of F, `steps` above 0 | t | F + 1 | `ui-build-place`, release of frame 25 (tick 22): `22 play ADDBUILD` in frame 26; button-down of frame 35 (tick 32): `32 play OKTOBUILD` in frame 36; `ui-keys`, `a` of frame 23 (tick 20): `20 play IMMEDIATEORDERS` in frame 24; `ui-drag-select`, release of frame 18 (tick 15): `15 play SelectMultipleUnits` in frame 19 |
 | a key code that no gadget took (a game key, section 4.7) | step 4 of F + 1 | t + 1 | F + 1 | `ui-groups`, `1` down in frame 24 (tick 21): `22 play CREATESQUAD` in frame 25; `ui-score-panel`, `.` of frame 203 (tick 200): `201 play NEXTBUILDMENU` in frame 204 |
 | a gadget's press or release in a frame whose pass is before step 1 (`steps` 0) | before step 1 of F | t | F | `ui-dialogs`, release of frame 33 (tick 21): `21 play OPTIONS` and `21 play PANEL` in frame 33; press of frame 36: `21 play OPTIONS` in frame 36 |
-| the same, in the frame that ends the run of frames with `steps` 0 | before step 1 of F | t − `steps` (`steps` is 1 in every stored case) | F | `ui-dialogs`, release of frame 53 (tick 22): `21 play OPTIONS`; `ui-message-keys` frame 148 (tick 122): `121`; `ui-score-panel` frame 298 (tick 272): `271` (the module's stamp is t: Gap ozgb/byte-tactics-moddable#1633) |
+| the same, in the frame that ends the run of frames with `steps` 0 | before step 1 of F | t − `steps` (`steps` is 1 in every stored case) | F | `ui-dialogs`, release of frame 53 (tick 22): `21 play OPTIONS`; `ui-message-keys` frame 148 (tick 122): `121`; `ui-score-panel` frame 298 (tick 272): `271` (the module's stamp is t, decided in ozgb/byte-tactics-moddable#1633) |
 | the select speech a click or a box queued (section 4.7) | queued in step 6 of F, played by the speech step of F + 2 | t + 1 (that frame's `tick` minus `steps`) | F + 2 | `ui-click-select`, release of frame 36 (tick 33): `34 play_file servtny2.WAV` in frame 38 |
 
 No sound call carries a tick: the host stamps the module's call, and the gate accepts a line stamped with the frame's tick or the
@@ -492,12 +474,11 @@ Every stored interface sound of the scenarios of this part has the stamp and the
 
 In a frame of several steps the speech step's stamp, `tick` minus `steps` (the sound spec's 4.6 "Unit speech"), is the tick of
 the frame before, `steps` below the host's stamp. With `steps` 1 that is the tick before the frame's, which the gate accepts.
-With `steps` 3 it is three below, and the gate accepts neither it nor the host's stamp for it: `view-steps-pieces` holds five
+With `steps` 3 it is three below, which the gate accepts as the tick of the first frame strictly after the stored stamp (`docs/presentation-gate.md`, "Sound stamps"): `view-steps-pieces` holds five
 lines, `36 play_file count2.WAV` (frame 16, tick 39), `66 ... count3.WAV` (frame 26, tick 69), `96 ... count4.WAV` (frame 36, tick
 99), `126 ... count5.WAV` (frame 46, tick 129) and `156 ... count6.WAV` (frame 56, tick 159), each in the sound column of the
 frame named and stamped with the tick of the frame before it. The module plays each in that frame, as the sound spec's 4.6
-says, and the host stamps it with that frame's tick, so the line differs in its stamp only (Gap:
-ozgb/byte-tactics-moddable#1670). Every other stored sound line of the two scenarios of three steps a frame (the 99 of `view-steps` that are in frames, its other 3 being the
+says, and the host stamps it with that frame's tick, so the gate accepts the host's stamp for it, and the module does nothing more. Every other stored sound line of the two scenarios of three steps a frame (the 99 of `view-steps` that are in frames, its other 3 being the
 tail's, which the gate leaves out, and the 5 of `view-steps-pieces`: `stop_all` and four explosions) is stamped with the frame's tick, the tick before it or a tick after the frame before's and before
 the frame's own, and is accepted.
 
@@ -1610,7 +1591,7 @@ keys"): `51 ORDERS_GROUP_COMMAND ... type 45` is its `STOP`; `ui-left-click-orde
 button other than the left, send `ORDERS_QUEUE_BUILD` (`OrdersQueueBuild`): `h.kind` ORDERS_QUEUE_BUILD, `h.unit` the ref of U, `count`
 that number, `name` `T` followed by zero bytes to 32. When U's owner is the viewer, interface sound `addbuild` when the
 count is above 0, else `subbuild`. Then, when U is `immobile`, or the first weapon its FBI names has `stockpile` 1,
-the count texts are written (section 4.4.5) at once. In both cases the changed flag of section 4.3 is then set. `ui-build-menu`: the
+the count texts are written (section 4.4.5) in the next input pass. In both cases the changed flag of section 4.3 is then set. `ui-build-menu`: the
 release on `ARMPW`, frame 25's event (tick 22), gives `ADDBUILD` (stamped 22, in frame 26's sound column) and `23 ORDERS_QUEUE_BUILD unit 2 count 1 name ARMPW`;
 Shift (release at tick 32) gives `ADDBUILD` stamped 32 and count 5 stamped 33, `ARMCK` (release at 42) `ADDBUILD` stamped 42 and count 1
 stamped 43, the right button (release at 51) `SUBBUILD` stamped 51 and count -1 stamped 52, Shift and the right button (release at 62)
@@ -1645,10 +1626,11 @@ when `commonattribs` has 8 (0x8). A unit button draws its picture from the layer
 (`ui-build-menu`, frame 16; `ui-click-select`, frame 16). Download entries, the `DL` file and step 7's ungraying are
 (Unrecorded).
 
-**The count texts** of the top layer for a unit U are written: when a build page opens; after a queue build (above); and
-on `SIM_EVENT_BUILD_MENU_UPDATE` for the focus unit (whatever the top layer is). Each write sets the changed flag at its
-end, whether or not any text changed and whatever the layer holds (`ui-build-place`, frame 17: the page opened in frame 16
-wrote its texts, all empty, and frame 17 redraws the layer). For each button of the layer:
+**The count texts** of the top layer for a unit U are written: when a build page opens; after a queue build that section 4.4.4 says writes them,
+in the next input pass and not in the one of the release (below); and on `SIM_EVENT_BUILD_MENU_UPDATE` for the focus unit
+(whatever the top layer is). Each write sets the changed flag at its end, whether or not any text changed and whatever the
+layer holds (`ui-build-place`, frame 17: the page opened in frame 16 wrote its texts, all empty, and frame 17 redraws the
+layer). For each button of the layer:
 
 - with the build button mark, whose name is a unit type `t`: its text becomes `+<q>` with `q` the queued count of `t` in
   decimal, or empty when `q` is 0; a button whose name is not a unit type keeps its text;
@@ -1658,61 +1640,53 @@ wrote its texts, all empty, and frame 17 redraws the layer). For each button of 
 The **queued count** of a type `v` (a unit definition index; the stockpile builds are `v` 0) for U is the sum of
 `ViewOrder.count` over U's orders of both lists (the rows `firstOrder` to `firstOrder + orderCount − 1` of `orders`,
 and the rows `ViewUnitMore.firstOrder2` to `firstOrder2 + orderCount2 − 1`) whose `orderFlags` entry has bit 0x100 and
-whose **build type** is `v`. The texts are the buttons' texts of section 4.3.7.
+whose `ViewOrder.buildDefIndex` is `v`, in the view the write reads (below). The interface keeps no queue of its own: an
+order that a script, a loaded game or another machine made counts as one the player queued (`docs/view.md`, "Orders").
+The texts are the buttons' texts of section 4.3.7.
 
-In every stored view an order with bit 0x100 is of kind 12, 13, 25 or 54, and its build type is:
+In every stored view an order with bit 0x100 is of kind 12, 13, 25 or 54, and its `buildDefIndex` is:
 
-| Kind | What it is | Build type | Stored |
+| Kind | What it is | `buildDefIndex` | Stored |
 | --- | --- | --- | --- |
-| 25, 54 | a build of a mobile builder | `ViewOrder.buildDefIndex` | `ui-build-place`, frame 36: kind 25, `buildDefIndex` 112, `count` 0, flags 0x101509 (a build placed by section 4.4.7 has `count` 0, so it adds nothing to a text); `view-bars-builds`, frame 15: kind 54. A mobile builder's queue build (section 4.4.4) is Unrecorded |
-| 13 | a stockpile build, in the second list | 0 | `ui-antinuke-range`, frame 13 to 3607: one order, kind 13, `count` 1, flags 0xc0141, `buildDefIndex` 0 (the page `CORFMD1.GUI` is not open until frame 3612, so no `+<q>` is drawn while the order is queued) |
-| 12 | a factory's queued build, in the first list | the type the interface queued: see below (Gap: ozgb/byte-tactics-moddable#1669) | `ui-build-menu`, from frame 26: kind 12, `buildDefIndex` 0, flags 0x10110d (0x10010d on an order that another follows, frames 46 to 65), `count` the queued number |
+| 12 | a factory's queued build, in the first list | the unit type | `ui-build-menu`, from frame 26: kind 12, `buildDefIndex` 95 (the type of `ARMPW`), flags 0x10110d, `count` the queued number; from frame 46 a second order, `buildDefIndex` 32 (`ARMCK`), and the first has flags 0x10010d (until frame 65) |
+| 13 | a stockpile build, in the second list | the weapon slot it fills | `ui-antinuke-range`, frame 13 to 3607: one order, kind 13, `count` 1, flags 0xc0141, `buildDefIndex` 0 (slot 0; the page `CORFMD1.GUI` is not open until frame 3612, so no `+<q>` is drawn while the order is queued) |
+| 25, 54 | a build of a mobile builder | the unit type | `ui-build-place`, frame 36: kind 25, `buildDefIndex` 112, `count` 0, flags 0x101509 (a build placed by section 4.4.7 has `count` 0, so it adds nothing to a text); `view-bars-builds`, frame 15: kind 54, `buildDefIndex` 112, `count` 0, flags 0x101509 |
 
-(Unrecorded: any other kind with bit 0x100, and a kind 13 order of a weapon slot other than 0.)
+(Unrecorded: any other kind with bit 0x100; a kind 13 order of a weapon slot other than 0, whose `count` the sum gives to the
+build button of the unit type with that index, while the stockpile text counts slot 0 only; an interface-sent queue
+build of a mobile builder (section 4.4.4), whose order has a `count` above 0 in a view; and the text drawn for an order that a script or a loaded
+game made while a build page of its unit is open: in `orders-factory`, from frame 613, the script's kind 12 order of
+`buildDefIndex` 95, count 2, is in the view and no build page is open in its stored display list.)
 
-**The type of a kind 12 order** is not in the view: `ViewOrder.buildDefIndex` is 0 for it in every stored view, and no other
-field of `ViewOrder`, `ViewUnit` or `ViewUnitMore` holds a unit type for it (Gap: ozgb/byte-tactics-moddable#1669; section 2, "Kit
-gaps"). The module takes it from what the interface itself sent for the unit, in order. For each own unit U it keeps a
-list of **queue entries**, each a unit type, one for each kind 12 order U's first list ends with (the orders are in the
-rows `firstOrder` to `firstOrder + orderCount − 1`, in run order). A queue build sent for U (section 4.4.4: name `T`,
-count `c`) changes the entries at the send, in the same input pass: the sim applies the send there, before any tick, so the
-texts that pass writes count it, and the view that holds the new order is the next frame's (`ui-build-menu`, release in
-frame 25's record at tick 22: the view of frame 25 has no order, the view of frame 26 has it). It changes them only when all
-hold: U is `immobile` (a mobile builder's order is kind 25 or 54, which carries its type),
-`T` does not contain `MAKENUKE` or `MAKEANTI` (compared on the text, case-sensitive: a stockpile build, kind 13, no
-entry), and `T` names a unit type `v` (section 4.4); otherwise it changes nothing. Then:
+**Which view the texts of a queue build read.** The reference writes them in the pass of the release, from the unit's
+orders as the send leaves them, so the new order counts at once. The view that pass reads, the one of the
+frame F whose record lists the release, does not hold the order; the view of frame F + 1 does. The module writes the texts in the next input pass, the pass of step 6 of
+frame F + 1 (section 4.1, "Input passes"), before that pass's update, from the view of frame F + 1, with the sum above; the
+changed flag that the send set (section 4.4.4) makes the update of that pass redraw the layer, as the redraw of the next
+pass does in the reference. The released button's redraw, made by the pass of F and first in the list of F + 1, shows the text
+the button had before the write; the layer's full redraw, made by the pass of F + 1 and first in the list of F + 2, shows
+the new text. (Unrecorded: a pass of F + 1 that is not in step 6, which is the case when F + 1 has `steps` 0.) The write
+that `SIM_EVENT_BUILD_MENU_UPDATE` asks for reads the view of the frame that lists the event (the stored event with the page
+open, frame 66 of `ui-build-menu`, comes with the queue build's own write from the same view, so it does not tell the views
+apart). Stored, `ui-build-menu` (the release is in the record of frame F; the sum is over the view of frame F + 1; the
+button of frame F + 1 and the redraw of frame F + 2 are read from the display list):
 
-- `c` above 0: when U's last entry is of type `v`, nothing is added (the order's count grows); otherwise an entry `v` is
-  appended (`ui-build-menu`: ARMPW +1, then +5 at tick 33: one entry, count 6; ARMCK at tick 43: a second entry).
-  (Unrecorded: a unit whose first list holds an order after its kind 12 orders.)
-- `c` below 0, `m` = −`c`: while `m` is above 0, take the last entry of type `v` (stop when none) and `n` the `count` of
-  the kind 12 order it pairs with (below) in the last view, as the earlier sends of the pass left it (two sends in one
-  pass: Unrecorded); when `n` is above `m` the entry stays and `m` becomes 0,
-  otherwise the entry is removed and `m` becomes `m − n` (`ui-build-menu`: −1 at tick 52 leaves ARMPW with count 5, −5
-  at tick 63 removes it).
-- In every frame with a view, with `r` the number of U's kind 12 orders and `k` the number of entries (after the changes
-  above): when `k` is above `r` the first `k − r` entries are dropped (`ui-scroll-groups`, frame 573: unit 2 loses its one
-  order, `count` 1); the entries pair, in order, with the last `k` kind 12 orders; the first `r − k` orders, when `r` is above
-  `k`, count for no type (an order the interface did not queue: `orders-factory`, from frame 613: kind 12 orders, no interface
-  command at all, and no build page open in its stored display list; its texts are Unrecorded).
+| Release | F | View of F + 1, kind 12 orders (`count`) | Frame F + 1 (the button) | Frame F + 2 (the redraw) |
+| --- | --- | --- | --- | --- |
+| tick 22, `ARMPW` +1 | 25 | `ARMPW` 1 | no text | `+1` |
+| tick 32, `ARMPW` +5 (Shift) | 35 | `ARMPW` 6 | `+1` | `+6` |
+| tick 42, `ARMCK` +1 | 45 | `ARMPW` 6, `ARMCK` 1 | no text | `+6` on `ARMPW`, `+1` on `ARMCK` |
+| tick 51, `ARMPW` −1 (right button) | 54 | `ARMPW` 5, `ARMCK` 1 | `+6` | `+5` and `+1` |
+| tick 62, `ARMPW` −5 (Shift, right button) | 65 | `ARMCK` 1, no `ARMPW` order | `+5` | `+1` on `ARMCK`, none on `ARMPW` |
 
-**When the texts of a queue build are written** (section 4.4.4: "at once"): in the pass of the release, after the released
-button is redrawn, from the queue as the send leaves it: the count of each kind 12 order is its `ViewOrder.count` in the last
-view (the view of the frame of the release's record), changed by the send as the bullets above say, and the other orders are
-those of that view. The changed flag then makes the next pass redraw the layer, so the redraw of the released button, in the
-frame after the record, shows the text before the write, and the full redraw, the frame after that, the new one. Stored,
-`ui-build-menu` (the release is in the record of frame F; the last view is frame F's):
-
-| Release | F | View of F, kind 12 orders | After the send | Frame F + 1 (the button) | Frame F + 2 (the redraw) |
-| --- | --- | --- | --- | --- | --- |
-| tick 22, `ARMPW` +1 | 25 | none | ARMPW 1 | no text | `+1` |
-| tick 32, `ARMPW` +5 (Shift) | 35 | ARMPW 1 | ARMPW 6 | `+1` | `+6` |
-| tick 42, `ARMCK` +1 | 45 | ARMPW 6 | ARMPW 6, ARMCK 1 | no text | `+6` on `ARMPW`, `+1` on `ARMCK` |
-| tick 51, `ARMPW` −1 (right button) | 54 | ARMPW 6, ARMCK 1 | ARMPW 5, ARMCK 1 | `+6` | `+5` and `+1` |
-| tick 62, `ARMPW` −5 (Shift, right button) | 65 | ARMPW 5, ARMCK 1 | ARMCK 1 | `+5` | `+1` on `ARMCK`, none on `ARMPW` |
-
-`ui-scroll-groups`, release at tick 22 (frame 25's record): frame 27 `+1` on `ARMPW`. `ui-antinuke-range`, frame 3612: `1` on `CORMAKEANTI` (one missile stocked,
-none queued).
+The view of frame F itself gives a wrong text in every row (no order in frame 25's, where frame 27 shows `+1`; `ARMPW` 1 in
+frame 35's, where frame 37 shows `+6`; no `ARMCK` order in frame 45's, where frame 47 shows `+1` on it; `ARMPW` 6 in frame
+54's, where frame 56 shows `+5`; `ARMPW` 5 in frame 65's, where frame 67 shows none), and the sum over the view of frame F + 1
+gives every stored text.
+`ui-scroll-groups`, release at tick 22 (frame 25's record): frame 27 `+1` on `ARMPW`, from its view of frame 26 (`ARMPW` 1, kind 12,
+`buildDefIndex` 95); at frame 573 its three `SIM_EVENT_BUILD_MENU_UPDATE` events come with the unit's one order gone from the
+view, and no build page is open, so no text is drawn. `ui-antinuke-range`, frame 3612: `1` on `CORMAKEANTI` (the page opens
+in the pass of frame 3611, from its view: one missile stocked, no kind 13 order of slot 0 any more, so no `+<q>`).
 
 #### 4.4.6 Page stepping
 
@@ -2279,7 +2253,7 @@ the width):
    section 4.7) and that cell's height in `maps/<map>.tnt` (section 4.2, "Files").
 
 The kit gives neither a, b (the reference's display device), u, nor p1 to p3, nor m and f for a hover unit that is
-not the viewer's (the view gives 0): the module prints 0 for each (Gap: ozgb/byte-tactics-moddable#1632). No stored
+not the viewer's (the view gives 0): the module prints 0 for each (decided in ozgb/byte-tactics-moddable#1632). No stored
 scenario turns debug info on (`display-debug-overlay`, `ui-debug-keys` and `view-overlays` press F11, but none types
 `i` in debug mode), so no stored run draws this panel. (Unrecorded)
 
@@ -2898,8 +2872,8 @@ In debug mode every code also does its **debug key** after the effect above (Qi5
 Ctrl+Z at 291 (no change), Ctrl+A at 301 (`303 select 1,2`), Ctrl+S at 311 (no change), Ctrl+V at 321 (`323 select -`).
 `view-follow-held-shot` has `t` (`20 input char 116`, listed in frame 23) with unit 2, a Big Bertha, the only unit selected (`13 select 2`):
 the key is the camera's (the battle spec's 4.E.6 "Input: what moves the camera", "The focus and follow keys"), and the `scroll` records
-it and the shot's flight and hold lead to, `22 scroll 324 59` to `142 scroll 343 88` (the battle spec's 4.E.4 "The per-tick step of the camera" and its
-E-U3), and the `view` records are the battle spec's too: no call of this part makes one. The orders page opened by the click is
+it and the shot's flight and hold lead to, `22 scroll 324 59` to `142 scroll 343 88` (the battle spec's 4.E.4 "The per-tick step of the camera", with the
+followed shot and its hold as section 4.10 states them), and the `view` records are the battle spec's too: no call of this part makes one. The orders page opened by the click is
 section 4.4.3's, and no button of it takes the character `t`.
 
 **Make group n.** For each live unit of the controller's range in `id` order: a selected unit gets `Send`
@@ -3100,7 +3074,7 @@ Words used here:
   right-click: section 4.7, from `PresentationLoad.interfaceType` at the start), the **message lines** (0 to 30,
   "None" for 0), the **text scroll** time (seconds, 0 to 20), the **scroll speed** (1 to 65), the **game speed** (the
   speed held, section 4.7, "The game speed"), the **unit chat** level (10) and **unit chat text** (0, 5 or 10). In
-  the reference the others' first values come from the player's stored settings, which the kit does not give (Gap:
+  the reference the others' first values come from the player's stored settings, which the kit does not give (decided in
   ozgb/byte-tactics-moddable#1632): the module takes those of a test-mode run's start in every session: message lines
   10 and text scroll 10 (the battle spec's 3.A), scroll speed 32, unit chat 10, unit chat text 5, the game speed as the
   battle spec gives the speed held, and the visual values of section 4.8.3, "The visual page" (a session that starts
@@ -3231,7 +3205,7 @@ F2's release, which makes none.)
 4. `PREFS.GUI` opens with the no-background mode, the options flag turns on, key commands turn on, in `gameType` 1
    and 2 the pause request turns on (already on from the options menu), the layer's
    keyboard mode turns on, it is redrawn without its background, and the panel plays `PANEL`. `MUSIC` is grayed when
-   the host has no music device, a fact the kit does not give (Gap: ozgb/byte-tactics-moddable#1632): the module takes the device as
+   the host has no music device, a fact the kit does not give (decided in ozgb/byte-tactics-moddable#1632): the module takes the device as
    present, as in every stored run of a match (`ui-dialogs`, frame 33: `MUSIC` is drawn as the other buttons; a host
    without one: Unrecorded). The current option values, the speed held among them, are kept as the **backup** for
    Cancel and Undo.
@@ -3417,7 +3391,7 @@ their sounds, which the sound log has as `OPTIONS`, `PANEL` and four `OPTIONS`:
 | 201 356 | 39 to 41 | `LEFTCLICK`: pressed (`stagebuttn2:3`) in frame 40; the release steps it to `Right Click` (`stagebuttn2:1`) | `OPTIONS`, frame 41 |
 | 230 277 | 43 to 45 | the `MAXLINES` bar, right of the knob: the press takes the focus, the release steps the knob by one (182 to 183, frame 45) | none |
 | 61 392 | 47 to 49 | `PREV` (text `OK`): the release closes the page and the panel | `OPTIONS`, frame 49 |
-| 62 434 | 51 to 53 | `OK` of `ARMOPT.GUI` (text `Resume`): the release closes the menu | `OPTIONS`, frame 53, stored stamp 21, the module's 22 (Gap: ozgb/byte-tactics-moddable#1633) |
+| 62 434 | 51 to 53 | `OK` of `ARMOPT.GUI` (text `Resume`): the release closes the menu | `OPTIONS`, frame 53, stored stamp 21, the module's 22 (decided in ozgb/byte-tactics-moddable#1633) |
 
 `view-shadow-again` opens the menu with F2 at tick 20 (frame 24 draws it, with `steps` 1; frames 25 to 51 have
 `steps` 0) and makes six clicks at tick 21, which the sound log has as `OPTIONS`, `PANEL` and five `OPTIONS`:
@@ -3429,7 +3403,7 @@ their sounds, which the sound log has as `OPTIONS`, `PANEL` and four `OPTIONS`:
 | 200 289 | 34 to 36 | `BSHADOWS`: pressed (`stagebuttn1:3`) in frame 35; the release steps it to `Off` (`stagebuttn1:0`) and drops the kept pictures | `OPTIONS`, frame 36 |
 | 200 441 | 40 to 42 | `UNDO` (text `Undo Changes`): pressed in frame 41; the release puts the shadows back on and reopens the page | `OPTIONS`, frame 42 |
 | 61 392 | 46 to 48 | `PREV` (text `OK`): the release closes the page and the panel (`blit screen 0 126 128 480 SAVE%20UNDER#2 0 126`) | `OPTIONS`, frame 48 |
-| 62 434 | 50 to 52 | `OK` of `ARMOPT.GUI` (text `Resume`): the release closes the menu | `OPTIONS`, frame 52 (tick 22), stored stamp 21, the module's 22 (Gap: ozgb/byte-tactics-moddable#1633) |
+| 62 434 | 50 to 52 | `OK` of `ARMOPT.GUI` (text `Resume`): the release closes the menu | `OPTIONS`, frame 52 (tick 22), stored stamp 21, the module's 22 (decided in ozgb/byte-tactics-moddable#1633) |
 
 **The sounds of the other stored options menus.** Every click below is a move, a button-down and a release in the records of three
 successive frames, as those of `ui-dialogs`, and every sound is stamped with the tick of its menu, the sound spec's rows being the
@@ -3451,7 +3425,7 @@ The pause key (code 248, section 4.7), the opening of a menu by F2 and the press
 **The exit menu** (the options menu's `EXIT`): `EXITMENU.GUI` opens with the view-centred and dim modes (at (309, 162)
 for its 150 by 155 panel: `ui-dialogs`, frame 96). In `gameType` 1 and 2 `RESTART` is made active with the text
 `Restart`; otherwise, when the match came from the multiplayer lobby, `MAINMENU` is made inactive. The kit does not
-give that fact (Gap: ozgb/byte-tactics-moddable#1632): the module takes every match as not from the lobby, so
+give that fact (decided in ozgb/byte-tactics-moddable#1632): the module takes every match as not from the lobby, so
 `MAINMENU` stays active (a match from the lobby: Unrecorded). The layer's keyboard mode turns on
 and it is redrawn (frame 96: the first pass with the selection box around the panel, the second with `Restart` and the
 box on `MAINMENU`, the first button).
@@ -3473,7 +3447,7 @@ box on `MAINMENU`, the first button).
 108). Its keyboard mode turns on; both the Enter gadget and the Escape gadget are `CHOICE2`; `CHOICE1` := `Yes`,
 `CHOICE2` := `No`; `TITLE` := `Surrender this battle and return to main menu?` for the main-menu intent, and for the
 desktop intent `Surrender this battle and exit to Windows?` (`Exit the Battle` when the match came from the multiplayer
-lobby, which the module takes no match to have: Gap: ozgb/byte-tactics-moddable#1632) (Unrecorded); all
+lobby, which the module takes no match to have, decided in ozgb/byte-tactics-moddable#1632) (Unrecorded); all
 translated. `CHOICE2` becomes current and the layer is redrawn (frame 108: the first pass shows the file's `Title`,
 the second the question and the box on `No`).
 
@@ -3696,6 +3670,87 @@ Stored `battle` items that show this state: the placement box of `view-overlays`
 press in the view (`view-overlays`, frames 117 to 133: one pixel in frame 117, then two `outline` items, a drag); and the order overlays of the selected, hovered and
 unit-index units while Shift is held (`ui-scroll-groups`, frame 46).
 
+### 4.10 The camera's followed shot (view 3.2)
+
+This section completes the battle spec's 4.E.4 "The per-tick step of the camera" (its step 1, the follow position) and its
+E-U3 "The camera follows a projectile" for a followed shot. E-U3 has the module look for the shot's row in
+`PlayerView.projectiles` (its Gap), keep a pinned count set from the weapon's hold time, and says that no stored scenario
+follows a shot of a weapon with a hold (stale since `reference-traces-v95`); `view-follow-held-shot` does, and the shot leaves `projectiles` while it is still followed.
+Version 3.2 of the view gives the module the point the camera follows (`docs/view.md`, "The world"), so that **the module needs no search for a row, no weapon definition and no pinned count of its own**:
+the rule below replaces E-U3's way of finding the point and of counting the hold, and every other part of 4.E.4 stands as
+the battle spec states it: from the point `P` the target, the approach, the shake and the clamp (its steps 2 to 5), and
+the followed unit when there is no `P` (its step 1, second case). The unit the camera follows is still the battle spec's
+(its 4.E.6 and 4.E.7: `t`, `T`, Ctrl+C), and the interface's keys of "The game keys" reach it as before. Which unit fires
+the shot and which weapon it is no longer matter to the module: the view says whether a shot is followed.
+
+**The fields.** `followShot`, `followHold`, `followX`, `followY` and `followZ` of the `PlayerView` of a tick are the state
+the camera's step of that tick **left**: the step of a tick runs before the view of that tick is filled. `followHold` is the
+ticks of the hold still to be taken after that step. `followX`, `followY` and `followZ` are 16.16 values, as the position of
+a unit and of a shot are. Exactly one of three cases holds in each view (`docs/view.md`): `followHold` not 0 (the point is
+the place the shot ended at; `followShot` is 0); else `followShot` 1 (the point is the shot's position at this tick); else
+all five are 0.
+
+**The follow position of a tick's step.** In the step of tick `t`, with `H(t)` the `followHold` of the view of tick `t`, the
+follow position `P` of 4.E.4's step 1 is, in this order:
+
+1. when `H(t)` is not 0: `P = (followX, followY, followZ)` of the view of tick `t`: the held place, whatever else is
+   followed or tracked;
+2. else when `H(t - 1)` was 1 (the view of the tick before holds one tick of the hold left, which the step of tick `t` takes
+   and so ends: the view of tick `t` already shows `followHold` 0 and no point, or the point of a new shot that the
+   followed unit fired in that tick, which the hold outranks: Unrecorded): `P` is the point of the view of tick
+   `t - 1`, the same held place; no hold remains after it;
+3. else when `followShot` of the view of tick `t` is 1: `P = (followX, followY, followZ)` of that view, the shot's position
+   (the row of `projectiles` is not read: the shot may be out of sight and have no row);
+4. else, as 4.E.4 says: the followed unit's position when a unit is followed and alive, else no `P`.
+
+4.E.4's steps 2 to 5 then run with that `P`: the target is `Clamp(s16(px >> 16) - HX, s16((pz - (py >> 1)) >> 16) - HY)`,
+with the height halved before the whole part is taken (so a held place below the ground, `followY` negative, raises the
+target's row by half of it), then the approach, the shake and the clamp. The tick of a hold therefore counts as the battle
+spec's pinned ticks do: a weapon whose hold time is 1 second holds the place for 30 ticks, the first 29 of them at
+`followHold` 29 down to 1 (rule 1) and the 30th, with `followHold` 0, by rule 2. The place held is the shot's position at the
+tick that ends it (the tick whose view first shows `followHold`, with `followShot` 0), which is not the position of the
+tick before: the shot's last position can lie below the ground (`followY` -86348 at tick 102 of `view-follow-held-shot`).
+
+**What the module keeps.** From the view of the tick before, only `followHold` and the three coordinates, for rule 2: no
+pinned count, no pinned position and no followed shot of its own. A call of the battle spec's `StopFollow` (4.E.7: the
+centre on the pointer or on the minimap, `Restore`, the start of a mouse-scroll, the commander focus) clears the hold as it
+clears the followed unit: when one was made since the step of tick `t - 1`, rule 2 does not apply (the later views show
+`followHold` 0 as the step of the next tick would leave it; Unrecorded: no stored scenario stops the follow while a shot
+is followed or held). A `Follow` (`t`, `T`, Ctrl+C) leaves the hold and the shot as they are, and the view shows them.
+
+**A frame of several ticks and a hold of one tick.** A frame with `steps` above 1 has the view of its last tick alone: the
+module reads that view at every step of the frame, as the battle spec's E-U25 says (Unrecorded: neither stored scenario with
+such frames follows a shot). A weapon whose hold time in seconds times 30, truncated, is 1 leaves a view that shows
+`followHold` 0 and no point in the tick that takes the held place, so rule 2 has nothing to read (Unrecorded: no stock
+weapon has a hold of 1 tick, the battle spec's E-U3 giving the stock holds as none or 1 second).
+
+**The stored evidence.** Every stored view and recording of `view-follow-held-shot` is of the 3.2 view: a selected Big
+Bertha (unit 2, `13 select 2`, `ViewUnit.immobile` 1, `x` 39321600, `y` 65536, `z` 19398656) is followed after the key `t`
+of tick 20 (the battle spec's 4.E.6), and fires one shell at tick 70 (`order` of tick 30). The map is `The Pass`:
+`playWidth` 3552 and `playHeight` 1504, so the clamp's limits are 3040 and 1088, which no target here reaches.
+
+| Ticks | `followShot` | `followHold` | The point | The follow position |
+| --- | --- | --- | --- | --- |
+| 1 to 69 | 0 | 0 | none | none for ticks 1 to 21; from tick 22 the Bertha (rule 4) |
+| 70 to 101 | 1 | 0 | the shell: `39284511 3369252 24255228` at 70 to `37968561 148042 78324064` at 101, `followX` falling 42450 and `followZ` rising 1744156 each tick | the shell (rule 3) |
+| 102 | 0 | 29 | the place the shell ended at: `37926111 -86348 80068220` | the held place (rule 1) |
+| 103 to 130 | 0 | 28 down to 1, one less each tick | the same point | the held place (rule 1) |
+| 131 | 0 | 0 | none | the held place of tick 130 (rule 2) |
+| 132 to 149 | 0 | 0 | none | the Bertha (rule 4) |
+
+`projectiles` holds the shell (`spawnTick` 70, `weaponIndex` 72, `attackerOwner` 0) at ticks 70 to 75 only, its `x`, `y`
+and `z` equal to the point there, and no row from tick 76 to the tick of its end, 101 (the stored views of ticks 90, 110, 130
+and 145 have `projectileCount` 0 and, in that order, `followShot` 1, `followHold` 21, `followHold` 1 and all five 0).
+
+Steps 1 to 5 with these views reproduce **every** `scroll` record of `view-follow-held-shot` (the 56 of its UI log: the
+start `1 scroll 304 32`, ticks 22 to 27, 70 to 107 and 132 to 142), and every tick without one leaves the scroll as it
+was (ticks 28 to 69, 108 to 131 and from 143: the scroll is one pixel from the target on an axis, which the approach does not
+move, as the battle spec's step 3 says). Without rule 2 the records from 131 on come one tick early (`131 scroll 333 693`,
+where the stored record is `132 scroll 333 693`, and every later record of the return comes a tick early), while the
+records up to tick 130 agree with or without it. The same rules, with rule 3 in place of E-U3's row search, reproduce the 105 records after
+the first of `view-follow-structure` (36 ticks with `followShot` 1, never a hold), where E-U3's search agreed with them
+too. Section 7.20 works the ticks 22, 70, 76, 102, 131 and 132.
+
 ## 5. Exactness
 
 Each rule below is stated because an output depends on it: computed another way, some drawn item, record, sound or
@@ -3911,11 +3966,13 @@ more end at 49 - (9 - 120) = 160 with `SLIDERS:18`. Limit 58 + 101 = 159. Frame 
 unit, page 1, `ARMLAB1.GUI` on top. The release on `ARMPW` (frame 25's event, no Shift, the left button): `ARMPW` is a unit type
 whose FBI `BMcode` is 1 (`ARMLAB` and `ARMSOLAR` have 0), so none of the rows before the last applies; the lab is selected; `n` = 1. Send
 `ORDERS_QUEUE_BUILD`, ref of unit 2, `count` 1, `name` `41524d5057` then 27 zero bytes; sound `addbuild` (logged
-`ADDBUILD`, -585). The lab is immobile, so the count texts are written in the same pass, from the queue as the send leaves it:
-the last view (frame 25's) holds no order, so the queued count of `ARMPW` is 1 and the text `+1`. The released button's redraw
-(frame 26) has no text; the changed flag's redraw of frame 27 draws `+1`. The release with Shift held (frame 35's event) adds
-5: the last view (frame 35's) holds `ARMPW` 1, so the count is 6; frame 36 still shows `+1` and frame 37 `+6`, drawn at x 89 to 103
-(`+` 7 pixels, `6` 7 pixels wide).
+`ADDBUILD`, -585). The lab is immobile, so the count texts are written, in the next pass: the view of frame 25 holds no build order of the lab,
+and the view of frame 26 holds the lab's one order, kind 12, `buildDefIndex` 95 (`ARMPW`), `count` 1, flags 0x10110d, so the queued count of
+`ARMPW` is 1 and the text `+1`. The released button's redraw (frame 26) has no text; the changed flag's redraw of frame 27, made
+by the pass of frame 26, draws `+1`. The release with Shift held (frame 35's event) adds
+5: frame 36 still shows `+1` (the button's redraw, made by the pass of frame 35), the pass of frame 36 writes the sum over the view of frame 36 (the one order, `count` 6),
+and frame 37 draws `+6`, at x 89 to 103 (`+` 7 pixels, `6` 7 pixels wide). The release on `ARMCK` (frame 45's event) makes the view of frame 46 hold two orders, `buildDefIndex` 95
+with `count` 6 and 32 with `count` 1, and frame 47 draws `+1` on `ARMCK` and `+6` on `ARMPW`.
 
 ### 7.6 A build site (section 4.4.7)
 
@@ -4060,6 +4117,35 @@ type 1) is the third refusal and has no step 2 of its own: no pass makes site va
 validity is the last one made, by the pass of step 6 of frame 82 for the cell 38 21 at 464 380 (not valid, as at tick 71): `81 play
 NOTOKTOBUILD`, counted in frame 85, no command, and the order mode stays 14 (frames 84 to 87 draw the cursor `cursorfindsite`).
 
+### 7.20 A followed shell and its hold (section 4.10)
+
+`view-follow-held-shot`, `HX` 256 and `HY` 208 (the battle spec's 4.E.1), the scroll 304 32 from tick 1. The Bertha (unit 2) is
+at `x` 39321600, `y` 65536, `z` 19398656 for the whole run. A target is
+`Clamp(s16(px >> 16) - HX, s16((pz - (py >> 1)) >> 16) - HY)`, an approach moves an axis by half the distance, truncated
+toward zero, and by 320 when it is more than 320 (the battle spec's 4.E.4, steps 2 and 3).
+
+```text
+tick 22   rule 4, the Bertha: px >> 16 = 600, pz - (py >> 1) = 19365888, whole 295         target (344, 87)
+          x: 304 - 344 = -40 -> 304 + 20 = 324      y: 32 - 87 = -55 -> 32 + 27 = 59      stored: 22 scroll 324 59
+tick 70   rule 3 (followShot 1, followHold 0), P = 39284511 3369252 24255228:
+          whole x 599, pz - (py >> 1) = 24255228 - 1684626 = 22570602, whole 344             target (343, 136)
+          x: 343, no change   y: 86 - 136 = -50 -> 86 + 25 = 111                             stored: 70 scroll 343 111
+tick 76   rule 3, P = 39029811 3357417 34720164 (no row in projectiles since tick 75):
+          whole x 595, 34720164 - 1678708 = 33041456, whole 504                              target (339, 296)
+          x: 341 - 339 = 2 -> 340   y: 242 - 296 = -54 -> 242 + 27 = 269                     stored: 76 scroll 340 269
+tick 102  rule 1 (followShot 0, followHold 29), P = 37926111 -86348 80068220:
+          whole x 578, 80068220 - (-43174) = 80111394, whole 1222                            target (322, 1014)
+          x: 324 - 322 = 2 -> 323   y: 957 - 1014 = -57 -> 957 + 28 = 985                    stored: 102 scroll 323 985
+tick 107  scroll (323, 1013): each axis is one pixel from the target (322, 1014), no record from tick 108 to 131
+tick 131  followHold 0, no point; followHold of tick 130 was 1: rule 2, P = the same place, no change
+tick 132  rule 4, the Bertha, target (344, 87): x: 323 - 344 = -21 -> 333
+          y: 1013 - 87 = 926 > 320 -> 1013 - 320 = 693                                       stored: 132 scroll 333 693
+tick 133  y: 693 - 87 = 606 > 320 -> 373, x: 333 - 344 = -11 -> 338                          stored: 133 scroll 338 373
+```
+
+The ticks 134 to 142 go on by halves (`134 scroll 341 230`) to the last record, `142 scroll 343 88`, one pixel
+from the target (344, 87) on both axes.
+
 ### Not covered by any recording
 
 Each rule listed here is the reference's behaviour, as exact as the recorded ones, but no stored scenario shows it, so
@@ -4078,14 +4164,13 @@ selection changed while no tick runs. Unjudged too, and the module's choices, no
 second pass of a run's first frame with `steps` 0 does beyond the Pause key's release; an event of an `input t` line,
 other than the Pause key's release, in the frame that ends such a run; and an event of an `input t.f` line when its frame
 and frame f both have `steps` above 0. A command or a speed request of a pass before step 1 in the frame that ends such a
-run is unjudged as well (Gap: ozgb/byte-tactics-moddable#1633).
+run is unjudged as well (decided in ozgb/byte-tactics-moddable#1633).
 
 Section 4.3: keyboard commands other than Enter in a text input, quick and hot keys, list clicks other than row 0, Insert and Ctrl+V in a text input (no call, where 3.1c reads the host's clipboard: the module's choice, not the reference's behaviour), the cases of slider dragging that section 4.3.8 marks (a vertical or list-linked slider's drag among them), a list's keys Up and Down and its double click, the held end buttons other than the recorded one (the press on the `more` end of the share dialog's `METAL` slider, tick 221 of `ui-held-timers`, is the only press on a slider end button in any stored scenario): a held `less` end button (the upper or left one, which steps the knob down by one while the knob is above 0), the end buttons of a list's bar (the pass that steps the knob also moves the linked list's first row, section 4.3.8, "The list to the bar", and redraws the list), a held end button of the other slider of the dialog (`ENERGY`), a held end button whose slider is at its first or last knob place (the knob stays; the bar is still redrawn and the change rule still runs, as section 4.3.7 says), and a grayed end button (a grayed button takes no press and no hold, and is drawn with the picture of the table of section 4.3.7 (grayed, slider end button); no stored scenario grays a slider), labels, hot spots, progress bars, lines, FNT text, help text, button flash, the no-background fallbacks and picture rows.
 
 Section 4.4: an order button selected with the mouse, `DEFEND`, `REPAIR`, `RECLAIM`, `CAPTURE`, `LOAD` and `UNLOAD` selected at all (the stored runs select only `MOVE`, `STOP`, `ATTACK`, `PATROL` and `BLAST`, by their quick keys), the four toggles (`MOVEORD`, `FIREORD`, `ONOFF`, `CLOAK`), a wrap by `.`, next or previous, `.` and `,` with the pages closed, a page step without a focus unit, a build site tested on a cut view (the module's choice, not the reference's behaviour), the digit pages, the `BUILD` and `ORDERS` buttons, the `DL` file, download entries, page 0, closing a layer by `SIM_EVENT_POP_TO_GAME_LAYOUT`, and the refresh refused while a dialog is open.
 
-Section 4.5: a gap closed
-in the score panel next to a frame with `steps` 0 or in the frame that brings its slide to 0, and Space held while a text
+Section 4.5: a gap closed in the score panel next to a frame with `steps` 0 or in the frame that brings its slide to 0, and Space held while a text
 input has the focus.
 
 Section 4.6: the hover from the minimap; minimap orders with interface type 1 or in the default order mode.
@@ -4099,8 +4184,8 @@ Every rule that turns on a player in watch mode is also unrecorded.
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v184` and `reference-traces-v95`, the pair of the kit export this spec
-was written against: `interfaces/presentation.h`, version 1.13; `interfaces/view.h`, version 3.1; `interfaces/files.h`,
+The gate judges this part against `interfaces-v186` and `reference-traces-v96`, the pair of the kit export this spec
+was written against: `interfaces/presentation.h`, version 1.13; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.4,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,
