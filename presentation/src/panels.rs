@@ -803,6 +803,10 @@ unsafe fn bottom_panel(sd: &Sd, c: &Ctx, v: usize, viewer: u32) {
 
 unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
     let row = find_unit(v, id);
+    // a hover unit that is not in `units` is dead: the panel is its tile alone (4.5)
+    if row.is_none() {
+        return;
+    }
     let seen = row.map_or(false, |r| r8(v + V_UNITS + r * U_SIZE + U_RELATION) & 16 == 0);
     if !seen {
         let sonar = find_blip(v, id).map_or(false, |b| r8(b + B_FLAGS) & 2 != 0);
@@ -984,7 +988,8 @@ pub unsafe fn draw_bars() {
     let mut bottom = false;
     if !debug {
         let snap = snapshot(v, viewer);
-        if s.snap_ok == 0 || snap_bytes(&snap) != snap_bytes(&s.snap) {
+        // 4.6: the frames of the options menu's opening animation have the panel's tile, the screen copy follows it
+        if s.snap_ok == 0 || ui::minimap_again() || snap_bytes(&snap) != snap_bytes(&s.snap) {
             s.snap = snap;
             s.snap_ok = 1;
             bottom = true;

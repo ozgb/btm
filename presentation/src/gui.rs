@@ -2057,7 +2057,8 @@ pub unsafe fn set_text(l: &Layer, i: usize, t: &[u8], pick: bool) {
 pub unsafe fn set_status(l: &Layer, i: usize, v: i32) {
     let g = gad(l, i);
     g.status = v;
-    if v != 0 || true {
+    // group 0 is no group (4.3.1, 4.4.3): nothing is released
+    if g.assoc != 0 {
         let grp = g.assoc;
         for j in 1..l.ngad as usize {
             if j != i {

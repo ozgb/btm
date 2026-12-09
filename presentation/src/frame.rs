@@ -216,6 +216,10 @@ pub unsafe fn run() {
         if !crate::ui::quitting() {
             a::draw_frame();
             crate::ui::after_draw();
+        } else {
+            // 4.8.4: the yes of the exit question to the desktop blanks the screen; the frame has no draw of its own
+            crate::gui::target_screen();
+            crate::display::Clear(0);
         }
     }
     a::frame_end();

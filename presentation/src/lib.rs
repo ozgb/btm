@@ -1568,7 +1568,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         save_prev_units(view);
     }
     display::FrameEnd();
-    0
+    // 4.8.4: the module is done in the frame that handles the yes of the exit question
+    ui::quitting() as i32
 }
 
 #[no_mangle]

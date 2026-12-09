@@ -50,6 +50,9 @@ unsafe fn inside_layer(l: &Layer, x: i32, y: i32) -> bool {
 /// Releases the other pressed buttons of the group of gadget `i` (drawn).
 unsafe fn release_group(l: &mut Layer, i: usize) {
     let grp = gad(l, i).assoc;
+    if grp == 0 {
+        return;
+    }
     for j in 1..l.ngad as usize {
         if j == i {
             continue;
@@ -71,12 +74,18 @@ pub unsafe fn release_order_buttons() {
     if let Some(i) = find(l, b"STOP") {
         let grp = gad(l, i).assoc;
         ui::target_layer(l);
+        let mut any = false;
         for j in 1..l.ngad as usize {
             let o = gad(l, j);
             if o.kind == K_BUTTON && o.assoc == grp && o.status != 0 {
                 o.status = 0;
                 draw_button(l, j);
+                any = true;
             }
+        }
+        // 4.4.7: a button drawn sets the changed flag; the next update redraws the top layer without its background
+        if any {
+            crate::gui::w().changed = 1;
         }
     }
 }
