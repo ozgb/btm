@@ -856,3 +856,12 @@ Local checking: `tools/` (`run_scenario.sh`, `ifall.sh`, `cmpscopes.py`, `cmplay
    `view-follow-held-shot` (frame 79, tick 76: the gap #1671); `sound` only in `frontend-endgame`, `frontend-skirmish` and `view-steps-pieces` (frame 15, tick 36, line 3: the gap #1670);
    `interface` differs in 28 scenarios (the work of this session); `display` and `frontend` differ everywhere at frame 1 (other parts). All 26 `battle` and 20 `sound` scenarios of the goal were already `equal`.
    Handed over (bundle) after this verdict.
+2. **req2** (the first fixes): `interface` differed in 15 scenarios (the 3 frontend/gap ones included); `battle` and `sound` as in req1. Fixed since req1: the release of the order buttons sets the changed flag (4.4.7: the redraw without background
+   of the next update; `ui-keys`, `ui-left-click-orders`, `ui-build-place`, `view-overlays` 26 first), the bottom panel's tile in the frames of the options light bar (4.6: `ui-dialogs` 35, `view-*-again`), a dead hover unit draws the tile alone
+   (4.5: `ui-debug-keys` 56), the exit question's blank and `Frame` returning 1 (4.8.4: `ui-dialogs` 124), group 0 is no group (4.3.1, 4.4.3: `ARMFIREORD:2` no longer releases `ARMMOVEORD:1`; this was the first difference of
+   `ai-squads`, `los-radar-cloak`, `ui-click-select`, `ui-drag-select`, `ui-groups`, `ui-share-chat`, `view-bars-builds`).
+3. **req3**: `interface` differs in 15 (12 of the goal's scenarios + 3 frontend/gap): `ui-message-keys`, `ui-score-panel`, `ui-dialogs` 36, `ui-keys`, `ui-left-click-orders`, `ui-build-place`, `ui-view-place` and the others of req2's list are `equal`.
+   Fixed since: the page opening's `BKUPSURFACE` blit comes after the page's items (4.8.3: "after the visual page's items"), a merge lays the earlier gadgets' quick keys out again while the new gadgets still hold their file keys
+   (4.3.3 "Merging", 4.3.11: `PREV` `OK` takes `K` on the speed page), the cursor picture follows the battle's mode only when the mode changes and the line shows the position before the pass of step 6 (4.1 step 7, 4.3.13 step 6:
+   `view-fog-edges`, `ui-dialogs` 39), the main layout is opened without the no-background mode (4.4.2) and a redraw makes no layer dirty by itself (4.3.5: `view-shadow-again` 53).
+4. **req4** (submitted): the box selection clears with "Clear the selection" (4.7: closes the open page in the pass; `ai-squads` 40, `view-bars-builds` 88) and the chat opener's send-to control is `SENDTO` (4.7 "The opening": `display-chat-dither` 14, `view-overlays` 26).
