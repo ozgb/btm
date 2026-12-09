@@ -1495,10 +1495,6 @@ unsafe fn draw_label(l: &mut Layer, i: usize) {
     if g.xauto != 0 {
         g.x = (l.w - wd) / 2;
     }
-    // 4.3.1, label attribs 1: the width shrinks to the text (the alignments below then agree with the left edge)
-    if g.attribs & 1 != 0 {
-        g.w = wd;
-    }
     let g = &*gad(l, i);
     if g.colorb != 0 {
         display::Fill(g.x, g.y, g.x + g.w, g.y + g.h, c(g.colorb as usize));

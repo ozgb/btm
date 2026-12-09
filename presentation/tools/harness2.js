@@ -20,7 +20,7 @@ const outPrefix = opt('--out');
 let fromFrame = 0, toFrame = 1e9;
 if (opt('--frames')) { const m = opt('--frames').split('-'); fromFrame = +m[0]; toFrame = m.length > 1 && m[1] !== '' ? +m[1] : 1e9; }
 
-const PAGES = 6426, TABLE = 560;
+const PAGES = 6426, TABLE = +(process.env.TABLE || 560);
 const SCR = 720896, SCRATCH = 327680, VIEW = 0x14100000;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -690,6 +690,12 @@ while (bo < bin.length && !ended) {
   } catch (e) {
     for (const k in saved) O[k] = saved[k];
     fail(`frame ${frame} (tick ${tick}) trapped: ${e.message}`, e);
+  }
+  if (process.env.COVBASE) { // function coverage of an instrumented build: bytes at COVBASE, one for each function; print the functions first seen in this frame
+    const cb = +process.env.COVBASE; const CN = +(process.env.COVN || 4096); global.__cov = global.__cov || new Uint8Array(CN);
+    const fresh = [];
+    for (let i = 0; i < CN; i++) { if (M8[cb + i] && !global.__cov[i]) { global.__cov[i] = 1; fresh.push(i); } }
+    if (fresh.length) console.log(`cov frame ${frame}: ${fresh.join(' ')}`);
   }
   if (flag('--dbg')) { // the debug ring of a build with the `dbg` feature: count at PM+0x8000, 8 words an entry from PM+0x8004
     const pm = 0x151a0000 + 0x8000, nd = u32(pm);

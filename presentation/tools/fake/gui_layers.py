@@ -197,10 +197,10 @@ def layers():
         dlg_button('RESTART', 15, 81, 120, 20, '', assoc=4, active=0),   # made active with the text `Restart` by the opener (4.8.4)
     ]
     L['YESORNO'] = [
-        panel('YESORNO', 400, 100, 0, 0),
-        dlg_button('CHOICE1', 80, 55, 96, 20, 'Yes', assoc=1),
-        dlg_button('CHOICE2', 225, 55, 96, 20, 'No', assoc=2),
-        label('TITLE', -1, 25, 360, 20, 'Title', attribs=3),
+        panel('HEADER', 400, 100, 112, 118),
+        dlg_button('CHOICE1', 80, 55, 95, 20, 'Yes', assoc=1),
+        dlg_button('CHOICE2', 225, 55, 95, 20, 'No', assoc=2),
+        label('TITLE', 25, 25, 350, 20, 'Title', attribs=2),
     ]
     L['TABMENU'] = [
         panel('TABMENU', 510, 33, 130, 447),
@@ -214,8 +214,37 @@ def layers():
     return L
 
 
+def fuzzed(gads, mode):
+    """GUIFUZZ: variants of the made-up files in fields the stored lists do not show (a check of the module's reading, not data)."""
+    out = []
+    for common, own in gads:
+        c = []
+        name = dict(common).get('name')
+        for k, v in common:
+            if mode == 'assoc0' and k == 'assoc' and name not in ('PLYRLIST', 'PLYRBAR'):
+                v = 0
+            if mode == 'assocsame' and k == 'assoc' and name not in ('PLYRLIST', 'PLYRBAR'):
+                v = 7
+            if mode == 'colorcd' and k in ('colorf', 'colorb') and v == 0 and name in ('CHOICE1', 'CHOICE2'):
+                v = 0xcdcd
+            if mode == 'cattr' and k == 'commonattribs':
+                v = 0xcdcd
+            c.append((k, v))
+        o = list(own)
+        if mode == 'statuscd':
+            o = o + [('status', 0)]
+        if mode == 'noncommon':
+            pass
+        out.append((c, o))
+    return out
+
+
 def build(ctx):
+    import os
+    fuzz = os.environ.get('GUIFUZZ', '')
     for name, gads in layers().items():
+        if fuzz and name in ('YESORNO', 'SHARE', 'VISUALRT'):
+            gads = fuzzed(gads, fuzz)
         # the panel's `totalgadgets` is not used by the widgets (4.3.1) but the real files carry it
         common, own = gads[0]
         own.append(('totalgadgets', len(gads) - 1))
