@@ -872,15 +872,48 @@ Local checking: `tools/` (`run_scenario.sh`, `ifall.sh`, `cmpscopes.py`, `cmplay
 
 First step: the branch (three commits after the last bundle) was handed over (bundle) before any work.
 
-**The state.** req5 (session 2's last verdict) left `interface` different in eight scenarios, all `ordered` (the count equal): `ui-dialogs` 108, `ui-held-timers` 179, `ui-share-chat` 19,
-`view-anti-alias-off`, `view-picture-again`, `view-shading-off`, `view-shadow-again`, `view-shadows-off` 31 (besides `frontend-endgame`, `frontend-skirmish` (the frontend's) and `view-follow-held-shot` (#1671)).
+**State at the start.** req5 (session 2's last verdict) left `interface` different in eight scenarios, all `ordered` (the count equal): `ui-dialogs` 108,
+`ui-held-timers` 179, `ui-share-chat` 19, `view-anti-alias-off`, `view-picture-again`, `view-shading-off`, `view-shadow-again`, `view-shadows-off` 31, besides
+`frontend-endgame`, `frontend-skirmish` (the frontend's) and `view-follow-held-shot` (#1671, `scroll` records; the gap).
 
-**What the local check shows.** With the made-up files the module reproduces the stored items of all eight frames in order and with areas (`tools/run_scenario.sh`, `cmplist.py --area`, `cmplayer.py`, `cmpcursor.py`; the
-interface item totals the spec gives for frames 108 (247), 31 (464) and ui-share-chat 19 (446) agree with the module's output). So the difference is data the made-up files do not reproduce:
-every one of the eight frames is the first draw of a layer made from a file whose fields no stored list shows (`YESORNO.GUI`, `SHARE.GUI`, the merged `VISUALRT.GUI`), and each has labels.
-A variant of the made-up `YESORNO.GUI` (the `TITLE` label with x -1 and `attribs` 3, width 360), which gives the same stored `Title` at 188 and the question at 76 when the width shrinks to the text (4.3.1: label bit 1),
-made the module draw the title at 356 (count equal at the first draw, `ordered` different): the label's bit 1 was not implemented.
+### Verdicts, in order (this session)
 
-**Change (req6).** A label with `attribs` bit 1 takes the width of its text at each draw (4.3.1 "width shrinks to the text"); the picture of a `gaffile` button is named `anims/<name>_gadget.gaf` (4.3.1; the module had
-named it `anims/.gaf`). `tools/fake/gui_layers.py` now follows the spec's file facts more closely (the visual page's `RESTORE` and `UNDO` hold the file key 99; the `Off|On` buttons have `stages` 0; `TITLE` has
-x -1 and `attribs` 3; `TEXT` of `SHARE.GUI` is `attribs` 16; `Select Player:` has x -1 and `attribs` 3); the stored lists are still reproduced.
+1. **req6** (`all`, the module with a label-width change, "a label with `attribs` bit 1 takes the width of its text"): the same eight scenarios, the same frames and items;
+   `battle` differs only in the frontend's two and `view-follow-held-shot` (#1671), `sound` in the frontend's two and `view-steps-pieces` (#1670). No better than req5: no hand-over.
+2. **req7** (`tier`, the same module): `ui-dialogs` 108 and `ui-share-chat` 19 `ordered` (the tier holds those two of the eight). A tier request is answered in 7 to 12 minutes.
+3. **req8**, **req9** (`tier`, probes of the values the gate hands the module: a hash of the view's header, players and player names, a hash of each frame's input
+   counts, inputs, events and poses, each against the hash the local host gives): no mismatch in any frame, so the view and the inputs the gate gives are the ones
+   the local host gives. First differences unchanged.
+4. **req10** was refused (a probe build whose stack pointer left the window: my fault, not the module's). **req11** (probe: a hash of the module's calls on the targets
+   of layers): a difference already at the first layer of each scenario (`ui-dialogs` 11, `ui-share-chat` 16), where the gate's digests are equal, so that hash is too
+   coarse (calls that make no item differ).
+5. **req13**: the same probe restricted to the calls on `YESORNO.GUI`, `SHARE.GUI` and `VISUALRT.GUI`: the marker fires at 108 and 19, the frames of the first difference.
+   **req14** (markers delayed, no information: a first difference hides a later one). **req15** to **req17** (by category of call, one bit for each scenario and run, the marker in
+   the frame itself): in frame 108 the **sequence of the calls on `YESORNO.GUI`** differs from the local run's while the names of its targets do not; in frame 19 the
+   **positions of the sprites on `SHARE.GUI`** differ while their names do not. That is, the module's own calls differ in the gate's world from what the local run makes with
+   the made-up files: the cause is something the module reads (a file) and not the host's formatting or the inputs.
+6. **req18** to **req25**: the gate stopped working (`failed`: "the game exited with code 2" for every scenario from `orders-air-repair` on in req18, then `no-run` for every
+   request, a control with the module of req7 included). Nothing is known of req18's "equal"; it is not a verdict. (Written at 23:20; see below for what came after.)
+
+### What was built or found (the tools)
+
+* `tools/hbcheck2.py` rebuilds what the gate compares, the `io` digest of the interface scope, from my output (the frame line, the interface items in the order drawn by the local
+  scope letters, the cursor line, `HB`) with the stored areas put where the local host has none, and compares it with `scopes.txt`: `ui-dialogs` equal in 120 of 121 frames
+  (frame 33 only for the `pixels FLIPSURFACE` hash the local host does not compute), frame 108 included.
+* `tools/cmpiface.py` compares every non-battle item (including those on `screen` after the battle view) of the stored list and mine; `tools/covinstr.py` instruments a build for
+  function and block coverage (`COVBASE`, `COVN` of `harness2.js`); `harness2.js` has `SHOWDROP`, `VIEWHASH`, `INHASH`, `CALLHASH` and `SPMIN` for the probes above.
+* Block coverage: frame 108 runs one function no earlier frame ran, `dlg::open_question`, and the `EXITGAME` branch of the exit menu's handler.
+* `tools/fake/gui_layers.py` now follows the facts the specs state about the files: `YESORNO.GUI` as the frontend spec's 4.G.4.1 lists it (panel `HEADER` at 112, 118, `CHOICE1`/`CHOICE2`
+  95 by 20, `TITLE` 25, 25, 350 by 20, `attribs` 2), the visual page's `RESTORE` and `UNDO` with the file key 99, the speed page's `UNITCHAT` with 79 (numbers, as the spec says), `Off|On`
+  buttons with `stages` 0; `GUIFUZZ` makes variants in fields no list shows. The stored lists are still reproduced.
+
+### Code changes
+
+A `gaffile` button's picture is named `anims/<name>_gadget.gaf` (4.3.1; it was named `anims/.gaf`). The label-width change of req6 was taken out again: the frontend spec's
+selector (4.C.7) wraps a label marked "shrinks" at its file width, so bit 1 does not make the width the text's at each draw.
+
+### Left out of the goal / open
+
+The eight scenarios above stay `ordered` and are not left out: the difference is in what the module reads of files the kit does not give. `SPEC-QUESTIONS.md` (the root file of the
+repository, section K-Q1) holds the evidence and the question. Left out for the reasons the task names: `frontend-endgame`, `frontend-skirmish` (the frontend's), `view-follow-held-shot`
+(`battle` and `interface`, #1671), `view-steps-pieces` (`sound`, #1670).

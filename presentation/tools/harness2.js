@@ -123,7 +123,7 @@ function needFrame(what) { if (!inFrame) throw new Error(`${what} outside a fram
 // an item: kind, area [x0,y0,x1,y1] already cut (or null for unknown), fields text
 function item(kind, area, fields) {
   needFrame(kind);
-  if (area && (area[0] >= area[2] || area[1] >= area[3])) { stat.dropped++; return; }
+  if (area && (area[0] >= area[2] || area[1] >= area[3])) { stat.dropped++; if (process.env.SHOWDROP) console.log(`drop frame ${curFrame} ${kind} ${cur.disp} ${area.join(' ')} ${fields}`); return; }
   const t = cur;
   t.used = true;
   if (!frameHasView) { stat.fc++; letters.push('f'); }
@@ -690,6 +690,28 @@ while (bo < bin.length && !ended) {
   } catch (e) {
     for (const k in saved) O[k] = saved[k];
     fail(`frame ${frame} (tick ${tick}) trapped: ${e.message}`, e);
+  }
+  if (process.env.VIEWHASH && hasView) { // the probe's hash of the view's header, players and player names (FNV-1a 64), for the table of a probe build
+    let h = 0xcbf29ce484222325n; const P = 0x100000001b3n, MK = (1n << 64n) - 1n;
+    const hb = (a, n) => { for (let i = 0; i < n; i++) h = ((h ^ BigInt(M8[a + i])) * P) & MK; };
+    hb(VIEW, 1144); hb(VIEW + 8542352, 320);
+    console.log(`vh ${frame} ${h.toString(16)}`);
+  }
+  if (process.env.INHASH) { // the probe's hash of the frame's input (FNV-1a 64 of the counts, the inputs, the events and the poses)
+    let h = 0xcbf29ce484222325n; const P = 0x100000001b3n, MK = (1n << 64n) - 1n;
+    const hw = (v) => { for (let k = 0; k < 4; k++) h = ((h ^ BigInt((v >>> (8 * k)) & 255)) * P) & MK; };
+    const hb = (a, n) => { for (let i = 0; i < n; i++) h = ((h ^ BigInt(M8[a + i])) * P) & MK; };
+    for (const v of [frame, tick, steps, nin, nev, me, nrad, nposes]) hw(v >>> 0);
+    hb(inA, 12 * nin); hb(evA, 32 * nev); hb(poA, 16 * nposes);
+    console.log(`ih ${frame} ${h.toString(16)}`);
+  }
+  if (process.env.CALLHASH) { // the probe build's category hashes of its calls on the watched layers: 7 u64 at PM + 0x7000, the count at +64
+    const a = 0x151a7000, hs = [];
+    for (let k = 0; k < 12; k++) hs.push((BigInt(u32(a + 8 * k + 4)) << 32n | BigInt(u32(a + 8 * k))).toString(16));
+    console.log(`ch ${frame} ${u32(a + 96)} ${hs.join(' ')}`);
+  }
+  if (process.env.SPMIN) { // the lowest stack pointer the instrumented build wrote (a cell at 0x18000000)
+    const v = u32(402653184); if (!global.__spmin || v < global.__spmin) { global.__spmin = v; console.log(`spmin frame ${frame} ${v}`); }
   }
   if (process.env.COVBASE) { // function coverage of an instrumented build: bytes at COVBASE, one for each function; print the functions first seen in this frame
     const cb = +process.env.COVBASE; const CN = +(process.env.COVN || 4096); global.__cov = global.__cov || new Uint8Array(CN);

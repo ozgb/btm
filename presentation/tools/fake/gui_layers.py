@@ -117,7 +117,7 @@ def speedsrt():
         label('UCTEXT', 13, 84, 100, 14, 'Unit Chat'), label('LINESTEXT', 13, 126, 100, 14, 'Text Lines'),
         slider_h('MAXLINES', 12, 142, 37),
         # choice: the file key `o` of this stage button is why PREV's `O` is taken in the merged page (stored: `OK` with the line under the `K`)
-        stage_button('UNITCHAT', 13, 101, 'Off|Medium|Full', 38, 3, key='o'),
+        stage_button('UNITCHAT', 13, 101, 'Off|Medium|Full', 38, 3, key=79),
     ]
 
 
@@ -132,8 +132,8 @@ def visualrt():
         label('ANTITEXT', 13, 91, 100, 14, 'Antialias'),
         stage_button('ANTI', 13, 108, 'Off|On', 42, stages=0),
         slider_h('GAMMA', 13, 24, 43), label('GAMMATEXT', 13, 8, 100, 14, 'Gamma'),
-        dlg_button('RESTORE', 13, 269, 120, 20, 'Restore Defaults', assoc=35, key='c'),
-        dlg_button('UNDO', 13, 304, 120, 20, 'Undo Changes', assoc=36, key='c'),
+        dlg_button('RESTORE', 13, 269, 120, 20, 'Restore Defaults', assoc=35, key=99),
+        dlg_button('UNDO', 13, 304, 120, 20, 'Undo Changes', assoc=36, key=99),
         label('SHADOWTEXT', 13, 135, 100, 14, 'Shadows'),
         stage_button('BSHADOWS', 13, 152, 'Off|On', 44, stages=0),
     ]
