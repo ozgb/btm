@@ -834,3 +834,25 @@ Each finding was checked against the kit (`docs/files-gate.md`, `interfaces/view
 **`view-steps` and `view-steps-pieces`.** `view-steps` is now `equal` on `sound` (the corrected stamp rule). `view-steps-pieces` still differs at frame 15, tick 36, `line 3`, as before; so I-Q2 stays open for it only (the stamp of a request in a frame of several steps still differs there). Noted as open question; no module change was made.
 
 **Unclear this session:** nothing new. Newer kit re-recordings that differ for a reason the sound spec does not cover: none beyond I-Q1 and I-Q2.
+
+# The interface part (spec `presentation-interface.md`, kit interfaces-v184 / reference-traces-v95)
+
+## What was built
+
+The interface part (files in `DESIGN.md`, "The interface part"): the widget kit (`gui.rs`, `gui_in.rs`, `gaffont.rs`: 4.3), the side panel and build menu (`side.rs`, `site.rs`: 4.4),
+the top bar, bottom panel and score panel (`panels.rs`, `fnt.rs`: 4.5), selection, cursor and keys (`ui.rs`, `ui_mouse.rs`, `ui_keys.rs`, `ordercur.rs`: 4.7),
+the dialogs (`dlg.rs`: 4.8), the commands (`send.rs`) and the captured output of the pass of step 6 (`cap.rs`: 4.1). Every rule's section is named in a comment next to it.
+Local checking: `tools/` (`run_scenario.sh`, `ifall.sh`, `cmpscopes.py`, `cmplayer.py`, `cmpcursor.py`, `cmpitems.py`) with a made-up game directory (`tools/fake`, whose
+`.GUI` groups now follow 4.3.1 and 4.4.3: group 0 for `FIREORD`, `MOVEORD`, `ONOFF`, `CLOAK`, 8 for `ORDERS`/`BUILD`, 1 for the other order buttons).
+
+## Sessions
+
+* Session 1 (usage limit before hand-over): the whole part, four gate submissions, no hand-over, no notes.
+* Session 2 (this one, spec re-pinned to interfaces-v184 / reference-traces-v95, which answers J-Q1 to J-Q7). The spec was read in full again.
+
+### Verdicts, in order
+
+1. **req1** (`all`, the branch as session 1 left it, built with the new kit): `battle` differs only in `frontend-endgame`, `frontend-skirmish` (frontend's) and
+   `view-follow-held-shot` (frame 79, tick 76: the gap #1671); `sound` only in `frontend-endgame`, `frontend-skirmish` and `view-steps-pieces` (frame 15, tick 36, line 3: the gap #1670);
+   `interface` differs in 28 scenarios (the work of this session); `display` and `frontend` differ everywhere at frame 1 (other parts). All 26 `battle` and 20 `sound` scenarios of the goal were already `equal`.
+   Handed over (bundle) after this verdict.
