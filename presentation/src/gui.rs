@@ -92,6 +92,8 @@ pub struct Gadget {
     /// A slider's picture style (0 or 10).
     pub style: i32,
     pub locked: i32,
+    /// A label whose file x is -1: its x is made from the width of its text at each draw (4.3.9).
+    pub xauto: i32,
     pub laid: i32,
     pub hotspot_pic: i32,
     pub frame_base: i32,
@@ -423,6 +425,7 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
         g.set_name(n);
     }
     g.x = s16(ci(b"xpos"));
+    g.xauto = (g.x == -1 && g.kind == K_LABEL) as i32;
     g.y = s16(ci(b"ypos"));
     g.w = s16(ci(b"width"));
     g.h = s16(ci(b"height"));
@@ -1350,7 +1353,9 @@ unsafe fn button_text(g: &Gadget) {
         k += 1;
     }
     let wd = font.width(&s0[..s0.len() - k]);
-    let cur = if g.stages > 0 { nth_stage(full, g.stage.max(0) as usize) } else { full };
+    // a stage past the last string shows the last one (a text of one string on a two-stage button: `ui-share-chat`, frames 40 and 41)
+    let nstr = full.iter().filter(|&&c| c == b'|').count() + 1;
+    let cur = if g.stages > 0 { nth_stage(full, (g.stage.max(0) as usize).min(nstr - 1)) } else { full };
     let shown = &cur[..cur.len().saturating_sub(k)];
     let pressed = g.status != 0;
     let (t, f) = if pressed { (1, 1) } else { (0, 0) };
@@ -1479,7 +1484,9 @@ unsafe fn draw_label(l: &mut Layer, i: usize) {
     let lh = font.lh();
     let t = g.text();
     let wd = font.width(t);
-    if g.x == -1 {
+    // 4.3.9: x -1 becomes floor((panel w - W) / 2); the stored runs show it made again from the text each time it is set
+    // (`ui-dialogs`, frame 108: `Title` at 188, then the question at 76, both floor((400 - W) / 2))
+    if g.xauto != 0 {
         g.x = (l.w - wd) / 2;
     }
     let g = &*gad(l, i);

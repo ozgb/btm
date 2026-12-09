@@ -148,11 +148,11 @@ def share():
         slider_h('METAL', 49, 188, 53), label('METALTEXT', 49, 173, 60, 14, 'Metal'),
         slider_h('ENERGY', 49, 222, 54), label('ENERGYTEXT', 48, 207, 60, 14, 'Energy'),
         # choice: both stage buttons read `Text|Text` with attribs 0x4000 so that stage 1 shows the same words (frame 41)
-        stage_button('SHARUNIT', 53, 246, 'Chosen Units|Chosen Units', 55, attribs=STAGE1),
+        stage_button('SHARUNIT', 53, 246, 'Chosen Units', 55, stages=1),
         label('METAL#', 174, 191, 50, 14, 'METAL#'), label('ENERGY#', 175, 223, 50, 14, 'ENERGY#'),
         gadget(LIST, 'PLYRLIST', 39, 59, 133, 96, [('itemheight', 15)], attribs=LEFT | 0x10, assoc=G_LIST),
         label('SELTEXT', 0, 40, 233, 14, 'Select Player:', attribs=CENTRE),
-        stage_button('MAPINFO', 53, 271, 'Map Info|Map Info', 56, attribs=STAGE1),
+        stage_button('MAPINFO', 53, 271, 'Map Info', 56, stages=1),
         slider('PLYRBAR', 176, 56, 16, 105, attribs=0, assoc=G_LIST, rng=0, knobsize=10),
     ]
 
@@ -200,7 +200,7 @@ def layers():
         panel('YESORNO', 400, 100, 0, 0),
         dlg_button('CHOICE1', 80, 55, 96, 20, 'Yes', assoc=1),
         dlg_button('CHOICE2', 225, 55, 96, 20, 'No', assoc=2),
-        label('TITLE', 20, 25, 360, 20, 'Title', attribs=CENTRE),
+        label('TITLE', -1, 25, 360, 20, 'Title'),
     ]
     L['TABMENU'] = [
         panel('TABMENU', 510, 33, 130, 447),
