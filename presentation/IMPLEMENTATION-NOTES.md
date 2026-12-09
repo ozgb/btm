@@ -867,3 +867,20 @@ Local checking: `tools/` (`run_scenario.sh`, `ifall.sh`, `cmpscopes.py`, `cmplay
 4. **req4** (submitted): the box selection clears with "Clear the selection" (4.7: closes the open page in the pass; `ai-squads` 40, `view-bars-builds` 88) and the chat opener's send-to control is `SENDTO` (4.7 "The opening": `display-chat-dither` 14, `view-overlays` 26).
    **Verdict of req4**: `interface` differs in `ui-dialogs` 108 (tick 61), `ui-held-timers` 179 (176), `ui-share-chat` 19 (16), `view-anti-alias-off`, `view-picture-again`, `view-shading-off`, `view-shadow-again`, `view-shadows-off` (frame 31, tick 21), all `ordered`,
    besides `frontend-endgame`, `frontend-skirmish` (the frontend's) and `view-follow-held-shot` 79 (the gap #1671). `battle` differs only in the frontend's two and `view-follow-held-shot`; `sound` only in the frontend's two and `view-steps-pieces` (#1670).
+
+## Third session of the interface part (spec revised again: 4.3.3, 4.3.6, 4.8.3, 4.8.4, 4.8.6)
+
+First step: the branch (three commits after the last bundle) was handed over (bundle) before any work.
+
+**The state.** req5 (session 2's last verdict) left `interface` different in eight scenarios, all `ordered` (the count equal): `ui-dialogs` 108, `ui-held-timers` 179, `ui-share-chat` 19,
+`view-anti-alias-off`, `view-picture-again`, `view-shading-off`, `view-shadow-again`, `view-shadows-off` 31 (besides `frontend-endgame`, `frontend-skirmish` (the frontend's) and `view-follow-held-shot` (#1671)).
+
+**What the local check shows.** With the made-up files the module reproduces the stored items of all eight frames in order and with areas (`tools/run_scenario.sh`, `cmplist.py --area`, `cmplayer.py`, `cmpcursor.py`; the
+per-draw counts the spec gives for frames 108 (64, 78, 99 of 247), 179 (210, 26, 287 of 702) and 31 (53, 9, 56, 164, 161 of 464) agree). So the difference is data the made-up files do not reproduce:
+every one of the eight frames is the first draw of a layer made from a file whose fields no stored list shows (`YESORNO.GUI`, `SHARE.GUI`, the merged `VISUALRT.GUI`), and each has labels.
+A variant of the made-up `YESORNO.GUI` (the `TITLE` label with x -1 and `attribs` 3, width 360), which gives the same stored `Title` at 188 and the question at 76 when the width shrinks to the text (4.3.1: label bit 1),
+made the module draw the title at 356 (count equal at the first draw, `ordered` different): the label's bit 1 was not implemented.
+
+**Change (req6).** A label with `attribs` bit 1 takes the width of its text at each draw (4.3.1 "width shrinks to the text"); the picture of a `gaffile` button is named `anims/<name>_gadget.gaf` (4.3.1; the module had
+named it `anims/.gaf`). `tools/fake/gui_layers.py` now follows the spec's file facts more closely (the visual page's `RESTORE` and `UNDO` hold the file key 99; the `Off|On` buttons have `stages` 0; `TITLE` has
+x -1 and `attribs` 3; `TEXT` of `SHARE.GUI` is `attribs` 16; `Select Player:` has x -1 and `attribs` 3); the stored lists are still reproduced.
