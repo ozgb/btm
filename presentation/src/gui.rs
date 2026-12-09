@@ -1102,6 +1102,8 @@ pub unsafe fn layout(l: &mut Layer) {
                     g.itemh = step;
                 }
                 K_LABEL => {
+                    // 4.3.3: layout makes a label's flash level 0 whatever the file gives
+                    g.colorf = 0;
                     if g.link[0] == 0 {
                         g.attribs |= 0x10;
                     } else {

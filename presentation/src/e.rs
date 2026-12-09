@@ -45,14 +45,10 @@ pub struct E {
     ty: i32,
     follow_set: i32,
     follow: i32,
-    pinned: i32,
-    pin: [i32; 3],
-    // the followed structure's shot (E-U3): its weapon `ID`, owner and spawn tick, and where it was last seen
-    shot_on: i32,
-    shot_weapon: i32,
-    shot_owner: i32,
-    shot_spawn: i32,
-    shot_last: [i32; 3],
+    // 4.10: `followHold` and the point of the view of the tick before, and whether a stop-follow came since that tick's step
+    prev_hold: i32,
+    prev_pt: [i32; 3],
+    stopped: i32,
     run: i32,
     strength: i32,
     counter: i32,
@@ -135,9 +131,9 @@ pub unsafe fn match_start() {
     s.ty = 0;
     s.follow_set = 0;
     s.follow = 0;
-    s.pinned = 0;
-    s.pin = [0; 3];
-    s.shot_on = 0;
+    s.prev_hold = 0;
+    s.prev_pt = [0; 3];
+    s.stopped = 0;
     s.run = 0;
     s.strength = 0;
     s.counter = 0;
@@ -277,8 +273,7 @@ pub unsafe fn follow(id: u32) {
 pub unsafe fn stop_follow() {
     let s = st();
     s.follow_set = 0;
-    s.pinned = 0;
-    s.shot_on = 0;
+    s.stopped = 1;
 }
 
 pub unsafe fn followed_unit() -> Option<u32> {
@@ -537,109 +532,31 @@ fn approach(sc: i32, t: i32) -> i32 {
     }
 }
 
-/// The last row of `projectiles` (in the table's order) with this weapon `ID`, owner and spawn tick: its position.
-unsafe fn find_shot(weapon: i32, owner: i32, spawn: i32) -> Option<(i32, i32, i32)> {
-    let v = g().view;
-    let n = r32(v + V_PROJECTILE_COUNT) as usize;
-    let mut found = None;
-    for i in 0..n {
-        let p = v + V_PROJECTILES + i * PJ_SIZE;
-        if r16(p + PJ_WEAPON_INDEX) as i32 == weapon && r8(p + PJ_ATTACKER_OWNER) as i32 == owner && ri32(p + PJ_SPAWN_TICK) == spawn {
-            found = Some((ri32(p + PJ_X), ri32(p + PJ_Y), ri32(p + PJ_Z)));
-        }
-    }
-    found
-}
-
-/// The weapon's `holdtime` in ticks (a TDF key in seconds, read as a decimal, times 30, truncated toward zero), 0 when absent.
-unsafe fn shot_hold(weapon: i32) -> i32 {
-    match crate::defs::weapon(weapon) {
-        Some((t, node)) => match t.get(node, b"holdtime") {
-            Some(v) => (atof(v) * 30.0) as i32,
-            None => 0,
-        },
-        None => 0,
-    }
-}
-
-/// The new shot of a followed structure begun at `tick`: the last row whose `attackerOwner` is the unit's owner, whose `spawnTick`
-/// is the tick and whose `weaponIndex` is the `ID` of a weapon the unit's definition names; the camera follows it from now on.
-unsafe fn new_shot_of(u: usize, tick: i32) -> Option<(i32, i32, i32)> {
-    let v = g().view;
-    let ud = crate::defs::unit(r16(u + U_UNIT_DEF_INDEX))?;
-    let owner = r8(u + U_OWNER) as i32;
-    let mut ids = [-1i32; 3];
-    for (k, key) in [&b"weapon1"[..], b"weapon2", b"weapon3"].iter().enumerate() {
-        if let Some(name) = ud.key(key) {
-            if let Some((t, node)) = crate::defs::weapon_by_name(trim(name)) {
-                ids[k] = t.int(node, b"id");
-            }
-        }
-    }
-    let n = r32(v + V_PROJECTILE_COUNT) as usize;
-    let mut found: Option<usize> = None;
-    for i in 0..n {
-        let p = v + V_PROJECTILES + i * PJ_SIZE;
-        let w = r16(p + PJ_WEAPON_INDEX) as i32;
-        if r8(p + PJ_ATTACKER_OWNER) as i32 == owner && ri32(p + PJ_SPAWN_TICK) == tick && ids.contains(&w) {
-            found = Some(p);
-        }
-    }
-    let p = found?;
-    let s = st();
-    s.shot_on = 1;
-    s.shot_weapon = r16(p + PJ_WEAPON_INDEX) as i32;
-    s.shot_owner = owner;
-    s.shot_spawn = tick;
-    let pos = (ri32(p + PJ_X), ri32(p + PJ_Y), ri32(p + PJ_Z));
-    s.shot_last = [pos.0, pos.1, pos.2];
-    Some(pos)
-}
-
 /// The camera's step of one tick: follow, approach, shake (two draws), clamp; then the `Scroll` record.
 pub unsafe fn camera_step(tick: i32) {
     let s = st();
-    // 1. the follow position
+    // 1. the follow position (4.10: the view says whether a shot is followed or held)
+    let v = g().view;
+    let hold = r16(v + V_FOLLOW_HOLD) as i32;
+    let pt = (ri32(v + V_FOLLOW_X), ri32(v + V_FOLLOW_Y), ri32(v + V_FOLLOW_Z));
     let mut p: Option<(i32, i32, i32)> = None;
-    if s.pinned != 0 {
-        p = Some((s.pin[0], s.pin[1], s.pin[2]));
-        s.pinned -= 1;
-    } else {
-        // the followed structure's shot (E-U3), before the followed unit
-        if s.shot_on != 0 {
-            match find_shot(s.shot_weapon, s.shot_owner, s.shot_spawn) {
-                Some(pos) => {
-                    s.shot_last = [pos.0, pos.1, pos.2];
-                    p = Some(pos);
-                }
-                None => {
-                    // it detonated or was removed: the camera holds at its last position for the weapon's `holdtime`
-                    s.shot_on = 0;
-                    let hold = shot_hold(s.shot_weapon);
-                    if hold > 0 {
-                        s.pin = s.shot_last;
-                        s.pinned = hold - 1;
-                        p = Some((s.pin[0], s.pin[1], s.pin[2]));
-                    }
-                }
-            }
-        }
-        if p.is_none() && s.follow_set != 0 {
-            let u = find_row(s.follow as u32);
-            if u != 0 && r32(u + U_FLAGS) & VIEW_UNIT_ALIVE != 0 {
-                p = Some((ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z)));
-                if r8(u + U_IMMOBILE) != 0 {
-                    if let Some(pos) = new_shot_of(u, tick) {
-                        p = Some(pos);
-                    }
-                }
-            } else {
-                s.follow_set = 0;
-                s.pinned = 0;
-                s.shot_on = 0;
-            }
+    if hold != 0 {
+        p = Some(pt);
+    } else if s.prev_hold == 1 && s.stopped == 0 {
+        p = Some((s.prev_pt[0], s.prev_pt[1], s.prev_pt[2]));
+    } else if r16(v + V_FOLLOW_SHOT) == 1 {
+        p = Some(pt);
+    } else if s.follow_set != 0 {
+        let u = find_row(s.follow as u32);
+        if u != 0 && r32(u + U_FLAGS) & VIEW_UNIT_ALIVE != 0 {
+            p = Some((ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z)));
+        } else {
+            s.follow_set = 0;
         }
     }
+    s.prev_hold = hold;
+    s.prev_pt = [pt.0, pt.1, pt.2];
+    s.stopped = 0;
     // 2. the target
     if let Some((px, py, pz)) = p {
         focus(px, py, pz);

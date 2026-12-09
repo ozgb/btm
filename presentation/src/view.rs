@@ -61,6 +61,11 @@ pub const V_CELLS: usize = 9004860;
 pub const V_CHAT_NAMES: usize = 17393468;
 pub const V_PLAY_WIDTH: usize = 17393788;
 pub const V_PLAY_HEIGHT: usize = 17393792;
+pub const V_FOLLOW_SHOT: usize = 17393800;
+pub const V_FOLLOW_HOLD: usize = 17393802;
+pub const V_FOLLOW_X: usize = 17393804;
+pub const V_FOLLOW_Y: usize = 17393808;
+pub const V_FOLLOW_Z: usize = 17393812;
 pub const V_GAME_SPEED: usize = 17393796;
 pub const V_EFF_SPEED: usize = 17393798;
 
