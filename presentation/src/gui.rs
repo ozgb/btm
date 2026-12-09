@@ -708,7 +708,8 @@ pub unsafe fn open_main(file: &[u8]) -> bool {
     l.enter_g = -1;
     l.esc_g = -1;
     l.owner = LK_MAIN;
-    l.modes = M_NOSAVE | M_NOBG;
+    // 4.4.2: opened with the no-save-under mode only, so its changed-flag redraws draw the background
+    l.modes = M_NOSAVE;
     l.dirty = 1;
     set_names(l, file);
     ww.n += 1;
@@ -1508,7 +1509,7 @@ unsafe fn draw_label(l: &mut Layer, i: usize) {
             display::Line(g.x + a, g.y + lh - 1, g.x + a + kw - 1, g.y + lh - 1, c(2));
         }
     }
-    l.dirty = 1;
+    // 4.3.5: a label makes no layer dirty
 }
 
 unsafe fn draw_picture_gadget(l: &mut Layer, i: usize) {
@@ -1526,7 +1527,7 @@ unsafe fn draw_picture_gadget(l: &mut Layer, i: usize) {
 unsafe fn draw_hotspot(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     display::Fill(g.x, g.y, g.x + g.w, g.y + g.h, c(7));
-    l.dirty = 1;
+    // no dirty
 }
 
 unsafe fn draw_progress(l: &mut Layer, i: usize) {
@@ -1539,7 +1540,7 @@ unsafe fn draw_progress(l: &mut Layer, i: usize) {
     if wbar > 0 {
         display::Fill(g.x + 2, g.y + 2, g.x + 2 + wbar + 1, g.y + g.h - 1, c(g.colorf as usize));
     }
-    l.dirty = 1;
+    // no dirty
 }
 
 unsafe fn draw_line(l: &mut Layer, i: usize) {
@@ -1827,7 +1828,6 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
         draw_gadget(l, i, full);
     }
     selection_box(l);
-    l.dirty = 1;
 }
 
 /// The full draw of a layer on opening (4.3.5): the targets, then a redraw.
@@ -1936,6 +1936,14 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
     l.modes = modes & M_DIM;
     if modes & M_DEFERRED != 0 {
         return true;
+    }
+    // the whole layer is laid out again in index order (4.3.3, "Merging"): the keys of the earlier gadgets are chosen anew while
+    // the file keys of the new gadgets, not yet laid out, still count (4.3.11)
+    for i in 1..at {
+        let k = gad(l, i).kind;
+        if (k == K_BUTTON || k == K_LABEL) && gad(l, i).gaffile & 1 == 0 {
+            choose_quick(l, i);
+        }
     }
     full_draw(l);
     after_merge(l);

@@ -68,6 +68,7 @@ pub struct U {
     pub hover_feature: i32,
     pub cmode: i32,
     pub cmode_draw: i32,
+    pub pic: i32,
     pub cursor_inside: i32,
     // the pass in progress
     pub pass_tick: i32,
@@ -109,6 +110,9 @@ pub struct U {
     pub lb_start: i32,
     pub sq_n: i32,
     pub sq: [[u32; 2]; 16],
+    pub line_x: i32,
+    pub line_y: i32,
+    pub line_set: i32,
 }
 
 #[inline(always)]
@@ -127,6 +131,7 @@ pub unsafe fn load() {
     s.debug_keys = gg.debug_keys;
     s.omode = 1;
     s.cmode = 20;
+    s.pic = 20;
     s.hover_unit = -1;
     s.hover_feature = 0;
     s.focus_unit = -1;
@@ -506,6 +511,8 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
         pop_mouse();
     }
     s.cursor_inside = out.inside as i32;
+    // 4.3.13, step 6: inside the top layer the cursor is the normal one, outside it is the battle's
+    s.pic = if out.inside { 19 } else { s.cmode };
     // the page request, once
     side::take_page_request();
     // the battle view's one mouse event (4.7, "Which mouse event")
@@ -719,11 +726,16 @@ pub unsafe fn steps_2_to_4() {
 pub unsafe fn after_draw() {
     let gg = g();
     let s = u();
+    // 4.1, step 7: the cursor line shows the position as it stands before the pass of step 6, whose puts are the next frame's
+    let (lx, ly) = e::cursor_pos();
+    s.line_x = lx;
+    s.line_y = ly;
+    s.line_set = 1;
     // after the frame's drawing: what it draws belongs to the next frame's list, as a pass's does
     cap::begin();
     side::focus_dies();
     cap::end();
-    s.cmode_draw = if s.cursor_inside != 0 { 19 } else { s.cmode };
+    s.cmode_draw = s.pic;
     s.draw_set = 1;
     let steps = gg.steps;
     let pv = s.prev_view != 0;
@@ -753,7 +765,7 @@ pub unsafe fn cursor_line() {
         s.prev_steps = gg.steps;
         return;
     }
-    let mode = if s.draw_set != 0 { s.cmode_draw } else { s.cmode };
+    let mode = if s.draw_set != 0 { s.cmode_draw } else { s.pic };
     s.draw_set = 0;
     let names: [&[u8]; 20] = [
         b"cursorattack", b"cursorairstrike", b"cursortoofar", b"cursorcapture", b"cursordefend", b"cursorrepair", b"cursorpatrol",
@@ -763,7 +775,9 @@ pub unsafe fn cursor_line() {
     let m = (mode.max(1).min(20) - 1) as usize;
     let mut nb = Sb::new();
     nb.s(b"anims/cursors.gaf:").s(names[m]);
-    let (x, y) = e::cursor_pos();
+    // a frame that drew nothing of its own (no `after_draw`) shows the position as it stands
+    let (x, y) = if s.line_set != 0 { (s.line_x, s.line_y) } else { e::cursor_pos() };
+    s.line_set = 0;
     crate::display::Cursor(nb.ptr(), x, y);
 }
 

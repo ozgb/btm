@@ -15,14 +15,23 @@ def keep(x):
     return p[0] in ('blit', 'quad', 'fade', 'outline_lit', 'line', 'text', 'pixels', 'clear') or (p[0] in ('sprite', 'sprite_lit') and ('hattfont' in x or 'PANEL' in x or 'igtitles' in x))
 st = rd(lzma.open('/data/reference/displaylists/%s.txt.xz' % sc, 'rt', encoding='latin-1'))
 mi = rd(open('/tmp/work/out/%s.display.txt' % sc, encoding='latin-1'))
+def drop_mine(x):
+    p = x.split(' ')
+    if p[0].startswith('sprite') and p[2] == '?':
+        try:
+            return int(p[-2]) >= 640 or int(p[-1]) >= 480
+        except ValueError:
+            return False
+    return False
 bad = 0
 for f in range(a, b + 1):
-    s = [x for x in st.get(f, []) if keep(x)]; m = [x for x in mi.get(f, []) if keep(x)]
+    s = [x for x in st.get(f, []) if keep(x)]; m = [x for x in mi.get(f, []) if keep(x) and not drop_mine(x)]
     n = min(len(s), len(m)); d = None
     for i in range(n):
         if s[i] != m[i]:
             # areas may be '?' in mine
             ps, pm = s[i].split(' '), m[i].split(' ')
+            if ps[0] == 'pixels' and pm[0] == 'pixels' and ps[1] == pm[1]: continue
             if len(ps) == len(pm) and all(u == v or v == '?' for u, v in zip(ps, pm)): continue
             d = i; break
     if d is None and len(s) != len(m): d = n

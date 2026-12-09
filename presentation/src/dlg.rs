@@ -376,9 +376,13 @@ unsafe fn knob_from_value(g: &mut gui::Gadget, v: i32, top: i32) {
 
 /// Opens the page `file` over the options panel (4.8.3).
 unsafe fn open_page(file: &[u8]) {
-    let s = u();
-    s.options_flag = 1;
+    u().options_flag = 1;
+    open_page_layers(file);
+    // the saved screen goes back after the page's items (4.8.3: `view-shadow-again`, frame 31)
     lightbar_stop(true);
+}
+
+unsafe fn open_page_layers(file: &[u8]) {
     if !gui::open(b"PREFS.GUI", M_NOBG, LK_PREFS) {
         return;
     }

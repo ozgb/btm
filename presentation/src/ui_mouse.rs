@@ -253,6 +253,16 @@ unsafe fn click(ev: &MouseEv, p: (i32, i32, i32)) {
     }
 }
 
+/// A new cursor mode: the picture follows the mode when the mode changes (4.3.13, step 6: the update's normal cursor inside the
+/// top layer stays while the battle's mode does not change).
+pub unsafe fn set_mode(m: i32) {
+    let s = u();
+    if m != s.cmode {
+        s.cmode = m;
+        s.pic = m;
+    }
+}
+
 /// The battle view handles one mouse event (4.7).
 pub unsafe fn battle_event(ev: MouseEv) {
     let s = u();
@@ -277,10 +287,10 @@ pub unsafe fn battle_event(ev: MouseEv) {
     if s.omode == 14 && onv {
         side::site_values(p);
     } else if !onv && !onm {
-        s.cmode = 19;
+        set_mode(19);
     } else {
         s.hover_unit = if onv { pick_unit(mx, my) } else { pick_minimap(mx, my) };
-        s.cmode = resolve(p);
+        set_mode(resolve(p));
     }
     // return on Shift up; stay in mode
     if s.ret_shift != 0 && s.shift == 0 {
@@ -323,7 +333,7 @@ pub unsafe fn battle_event(ev: MouseEv) {
                 }
             } else if onm {
                 e::drag_start();
-                s.cmode = 19;
+                set_mode(19);
             }
         } else if onv || onm {
             give_order(1, p, (ev.held & HB_SHIFT != 0) as i32);
@@ -363,11 +373,11 @@ pub unsafe fn battle_event(ev: MouseEv) {
             s.box_end = q;
             s.box_time = s.pass_tick;
             s.box_on = 1;
-            s.cmode = 19;
+            set_mode(19);
         } else if onm {
             if itype == 1 {
                 e::drag_start();
-                s.cmode = 19;
+                set_mode(19);
             } else {
                 click(&ev, p);
             }
