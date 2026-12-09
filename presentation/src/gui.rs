@@ -433,7 +433,7 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
     g.colorf = ci(b"colorf") & 0xffff;
     g.colorb = ci(b"colorb") & 0xffff;
     g.fontnum = ci(b"fontnumber");
-    g.active = ci(b"active");
+    g.active = ci(b"active") & 0xff; // an integer cut to 8 bits (4.3.1)
     g.cattribs = ci(b"commonattribs");
     g.gaffile = ci(b"gaffile");
     g.status = key_int(t, sec, b"status");
@@ -920,21 +920,20 @@ unsafe fn layout_button(l: &mut Layer, i: usize) {
     let mut generic = false;
     if found.is_none() {
         // a generic entry of the common archive
+        // 4.3.3: a check box; with stages `stagebuttn<min(stages, 4)>`, except that a button whose text is exactly `Off|On`, or whose
+        // stages is 1, or that has attribs 0x4000, takes `stagebuttn1` and gets 2 stages and attribs 0x4000; otherwise `BUTTONS0`
+        let t = g.text();
         let name: &[u8] = if g.attribs & 0x80 != 0 {
             b"CHECKBOX"
+        } else if t == b"Off|On" || g.stages == 1 || g.attribs & 0x4000 != 0 {
+            g.stages = 2;
+            g.attribs |= 0x4000;
+            b"stagebuttn1"
         } else if g.stages > 0 {
-            let t = g.text();
-            if t == b"Off|On" || g.stages == 1 || g.attribs & 0x4000 != 0 {
-                g.stages = 2;
-                g.attribs |= 0x4000;
-                b"stagebuttn1"
-            } else {
-                match g.stages.min(4) {
-                    1 => b"stagebuttn1",
-                    2 => b"stagebuttn2",
-                    3 => b"stagebuttn3",
-                    _ => b"stagebuttn4",
-                }
+            match g.stages.min(4) {
+                2 => b"stagebuttn2",
+                3 => b"stagebuttn3",
+                _ => b"stagebuttn4",
             }
         } else {
             b"BUTTONS0"
@@ -979,7 +978,12 @@ unsafe fn layout_button(l: &mut Layer, i: usize) {
         }
     }
     if g.stages > 0 {
+        let keep = g.attribs & 0x10000 != 0;
         g.attribs = 1 | (g.attribs & 0x4000);
+        // a stage button ends with no quick key (the frontend spec's 4.A.1.2), whichever rule made it one
+        if !keep {
+            g.quick = 0;
+        }
     }
 }
 
