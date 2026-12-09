@@ -883,7 +883,12 @@ otherwise each moves by the new panel's `xpos`, `ypos`. The layer takes the new 
 of the merging call (a no-background mode the layer was opened with is dropped, so its later redraws draw the
 background), and (unless deferred) is laid out and given a full draw again, with new targets (`ui-dialogs`, frame 36,
 `SPEEDSRT.GUI`; frame 37, a changed-flag redraw that starts with the `BackTile` tiling though `PREFS.GUI` was opened
-without background).
+without background). The layout runs over every gadget of the layer again, in index order: the earlier layer's buttons
+choose their quick keys again (section 4.3.11), each first losing the key it holds, while the merged file's buttons still
+hold their file keys, which count in the comparison. So the speed page's `PREV` (text `OK`) takes `K`, the file key of
+`UNITCHAT` being 79 (`O`): `line SPEEDSRT.GUI 61 272 69 273 61 272 68 272 2` under the `K` (`ui-dialogs`, frame 36). And
+the visual page's `CANCEL` (text `Cancel`) takes `a`, the file keys of `RESTORE` and `UNDO` being 99 (`c`): `line
+VISUALRT.GUI 48 314 55 315 48 314 54 314 2` under the `a` (section 4.8.3, "The visual page"; `view-shadow-again`, frame 31).
 
 #### 4.3.4 Closing a layer
 
@@ -3332,6 +3337,31 @@ of its gadgets is the frontend spec's 4.D.5 "The sound, music and visual pages" 
 | dithered fog (`B-Opt-2`) | off | none | left as it is |
 | display size | 640 by 480 | none (a match's page shows no screen-size control) | left as it is |
 
+**The layer of the visual page** (`view-shadow-again`, `view-picture-again`, `view-shadows-off`, `view-shading-off` and
+`view-anti-alias-off`, frame 31, the same interface items in the five): the gadgets, in index order, are the
+picture `IGOPT` and the panel's buttons `SOUND`, `SPEEDS`, `VISUALS`, `PREV`, `CANCEL`, `MUSIC` (in the file's order, at
+(13, 24), (13, 108), (13, 150), (13, 251), (13, 293) and (13, 66), each `BUTTONS0:24`), then the page's:
+the picture `VISUALSRT` (128, 1), the label `Shading` (text at 141, 48), `SHADING` (141, 64), the label `Antialias` (text at
+141, 92), `ANTI` (141, 109), the slider `GAMMA` (141, 25), the label `Gamma` (text at 141, 9), `RESTORE` (141, 270,
+`BUTTONS0:8`, text `Restore Defaults`), `UNDO` (141, 305, `BUTTONS0:8`, text `Undo Changes`), the label `Shadows` (text at
+141, 136), `BSHADOWS` (141, 153), and last the two end buttons of `GAMMA` (`SLIDERS:16` at (141, 25) and `SLIDERS:18` at
+(252, 25); the bar from 150 to 251 and 102 wide, 88 of range). The three stage buttons are `stagebuttn1` with the stage text
+at their left (`Off` at (144, 66) in the full draw, `On` in the redraw) and have no quick key. The labels are in the
+small font. The buttons' quick keys, chosen as section 4.3.3 "Merging" says, are `S` (`SOUND`), `I` (`SPEEDS`), `V`
+(`VISUALS`), `O` (`PREV`, the underline under the first glyph: `line VISUALRT.GUI 53 272 61 273 53 272 60 272 2`), `a`
+(`CANCEL`), `M` (`MUSIC`), `R` (`RESTORE`) and `U` (`UNDO`): the `PREV` of the speed page is not the one of this page.
+Frame 31 lists 464 interface items in this order: the changed-flag redraw of `PREFS.GUI` without background (53: the
+layer's items of the list above, the box on `PREV`) and the press, which draws `VISUALS` pressed (9: `BUTTONS0:25` at
+(13, 150), its text one pixel right and down, its underline in colour 0); the reopened `PREFS.GUI#2`
+(`blit PREFS.GUI#2 0 0 128 354 screen 0 -126`, `blit SAVE%20UNDER#3 0 0 128 354 PREFS.GUI#2 0 0`, its 53 items with the
+box around the whole panel, `blit screen 0 126 128 480 SAVE%20UNDER#3 0 126`: 56); `blit VISUALRT.GUI 0 0 278 354 screen 0
+-126`; the full draw of `VISUALRT.GUI` (164: 30 tiles of its background, 128 items of the gadgets, the 6 of the box on `PREV`)
+and its redraw (161: 30 tiles, 125 items, the 6 of the box; the stage texts `On` have one glyph less than the `Off` of the
+full draw each); `blit screen 0 0 300 480 BKUPSURFACE 0 0`; the 14 items of the top bar; `PANELBOT`; the minimap's `blit`
+and `outline`; the layers' two `blit`s (`PREFS.GUI`, `blit screen 0 126 128 480 PREFS.GUI 0 126`, then `VISUALRT.GUI`,
+`blit screen 0 126 278 480 VISUALRT.GUI 0 126`). Frame 32 lists 176 interface items: the redraw of the layer alone (161, with its
+background), the 14 of the top bar and the layer's `blit`.
+
 At the opening `SHADING` and `ANTI` take stage 1 (`On`) when shading and anti-alias are on, `BSHADOWS` when feature shadows
 are on (the other two shadow options do not decide it), else stage 0 (`Off`); `GAMMA` has top 20, and its knob is set from the lesser of the gamma and 20 as section 4.8.6 sets
 a knob (53 of range 88 for 12). The opening runs no change rule. Its effects:
@@ -3447,6 +3477,20 @@ lobby, which the module takes no match to have: Gap: ozgb/byte-tactics-moddable#
 translated. `CHOICE2` becomes current and the layer is redrawn (frame 108: the first pass shows the file's `Title`,
 the second the question and the box on `No`).
 
+**Frame 108's items** (`ui-dialogs`, the release on `EXITGAME`; 247 interface items, in this order): the 64 of
+`EXITMENU.GUI`: its changed-flag redraw with the box on `MAINMENU` (9 tiles, the four buttons with `EXITGAME` still pressed
+as `BUTTONS0:9`, the 6 of the box: 54), then `EXITGAME` drawn released (10); the close's `blit screen 309 162 459 317
+SAVE%20UNDER#3 309 162`; the 78 of the redraw of `ARMOPT.GUI` with its background and the box on `OK` (section 4.3.4);
+`blit YESORNO.GUI 0 0 400 100 screen -184 -190` and `blit SAVE%20UNDER#4 0 0 400 100 YESORNO.GUI 0 0`; the 99 of the
+question (its full draw: 14 tiles, `CHOICE1` with `Yes`, `CHOICE2` with `No` and `TITLE` with `Title`, the box around the
+whole panel: 28 and 6; its redraw: the 14 tiles, the two buttons, the 36 glyphs of the title and the box on `CHOICE2`: 59 and
+6); and, after the battle view's items, `PANELBOT` (the bottom panel's snapshot changes as in frame 100: the close clears the
+hovered button, section 4.5, "The bottom panel"), `blit screen 0 128 128 480 ARMOPT.GUI 0 128` and `blit screen 184 190 584
+290 YESORNO.GUI 184 190`, the layers from the bottom to the top. The menu closes before the question opens, so the close's
+items come first. The `TITLE` label is centred (section 4.3.9: `Title` at x 188, the question at x 76 for a width of 248);
+the `b` of `battle` has the x offset -1 (`...:98:-1,-1 165 25`, area 166 26 172 36). `CHOICE1`'s quick key is `Y` and
+`CHOICE2`'s `N` (underlines at 117 and 266). Frame 120 repeats all of it.
+
 | Gadget | Plays | Effect |
 | --- | --- | --- |
 | `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent: the battle ends and the frontend opens (frontend spec #1289; Unrecorded) |
@@ -3507,6 +3551,43 @@ clock of that draw. The list scrolls while the pointer is held above or below it
 held, as sections 4.3.9 and 4.3.7 say (`ui-held-timers`: the hold below the list from tick 182 to 200 and above it to 216,
 the press on the `METAL` end button of tick 221 to its release at 262; the click on row 0 at ticks 264 and 265 and on `OK`
 at 267 and 268 send the two transfers of the table below, `from 0 to 1`, at tick 269).
+
+**The gadgets of `SHARE.GUI`, in file order** (the order of every draw below; the stock file's, section 4.2): 1 label `TEXT`,
+`TRANSFER RESOURCES` (attribs 18, centred); 2 button `CANCEL`; 3 button `OK`; 4 slider `METAL`; 5 label `Metal`; 6 slider
+`ENERGY`; 7 label `Energy`; 8 stage button `SHARUNIT`; 9 label `METAL#` (text `METAL#`, at 174, 191); 10 label `ENERGY#` (text
+`ENERGY#`, at 175, 223); 11 list `PLYRLIST` (at 39, 59, 133 by 101, group 50: the full draw cuts its height to 96 = 101 - 101 mod 16);
+12 label `Select Player:`; 13 stage button `MAPINFO`; 14 slider `SLIDER`, the list's bar (group 50, at 176, 56, 16 by 105, knob size 10
+in the file; 85 high from y 66 after layout); then the end buttons that layout adds, in the order of their sliders: `METAL`'s two,
+`ENERGY`'s two, `SLIDER`'s two (`SLIDERS:6` and `SLIDERS:8`). So the list's bar is drawn after `MAPINFO`, not beside the list, and its
+two end buttons are the last two items of a draw that has them. `METAL#` and `ENERGY#` are labels (section 4.3.9), not text inputs: until
+the opening writes them, a draw shows the file's texts, the 6 glyphs `METAL#` from (174, 191) and the 7 of `ENERGY#` from (175, 223)
+(`sprite SHARE.GUI 174 192 181 202 anims/hattfont11.gaf:Haettenschweiler%20(120):77:0,-1 174 191` is the `M`); after it, the readout
+`0` (`sprite SHARE.GUI 174 192 180 202 anims/hattfont11.gaf:Haettenschweiler%20(120):48:0,-1 174 191` and `... 175 224 181 234 ...:48:0,-1
+175 223`).
+
+**The three draws of the opening, with their item counts** (`ui-held-timers` frame 179 holds items 8 to 533 of its 702 as these;
+`ui-share-chat` frame 19 holds items 4 to 427 of its 446; the minimap composition comes before, the top bar, the minimap copy, the score
+panel and the layers' copies after, as sections 4.1 and 4.3.5 say). After the dim `fade` and the two `blit`s (3 items):
+
+1. **The full draw: 210 items in both frames**: the 28 background tiles, then the gadgets above in file order drawn in the state the file
+   gives (the list with no row: its 63 tiles and nothing else; the labels `METAL#` and `ENERGY#` with the file's texts; the bar of
+   `SLIDER` with knob size 10, active as its file says), then the 6 end buttons.
+2. **The list gets its rows** (the opening's `PLYRLIST` step). The list's first row and selected row become 0, its row step is
+   max(its `itemheight`, LH + 1) = 15, and its last first row is its number of rows less the rows that fit, floor(h / step) = 6 (9 rows,
+   so 3; 0 when they all fit). When the rows do not all fit (rows × step > h = 96: `ui-held-timers`, 9 × 15 = 135), the bar `SLIDER` and the end
+   buttons of its group become active and the bar alone is drawn, with the knob size of section 4.3.8 ("Knob size from the list"), 54:
+   **26 items** in frame 179 (and no end buttons). When they do fit (`ui-share-chat`, rows of the slots 1 and 2, 2 × 15 = 30), the bar
+   and its two end buttons become inactive and **nothing is drawn**: frame 19 has no item between its full draw and its redraw. Either way
+   the changed flag is set.
+3. **The redraw** (section 4.3.5, "A redraw", after `METAL#` and `ENERGY#` became `0` and the layer's keyboard mode turned on):
+   **287 items in frame 179** (28 tiles, the gadgets, 6 rows with the `fade` after row 0's text, the bar's 26 items, and 6 end buttons:
+   `METAL`'s `SLIDERS:16` at (49, 188) and `SLIDERS:18` at (160, 188), `ENERGY`'s at y 222, then `SLIDERS:6` at (176, 56) and `SLIDERS:8`
+   at (176, 151)) and **211 in frame 19** (2 rows, the `fade` after row 0, no bar item, 4 end buttons). No draw of the dialog has a selection
+   box: the opener leaves key commands off (section 4.3.10), though the file's `defaultfocus` is `OK`; only the layer's keyboard mode is on.
+
+The pass of the same frame redraws the layer once more (the changed flag, section 4.3.13): its items open the next frame's list
+(`ui-share-chat` frame 20: the 211 items of frame 19's redraw again; `ui-held-timers` frame 180: the 287 of frame 179's redraw again, then the frame's 173 other interface items).
+
 **A slider's value** is trunc(knob / (range - 1) × top), with the division and the product in single precision
 (0 when range <= 1). Setting a knob from a value v (the speed page): v is limited to the top, f = v × (range - 1) ×
 (1 / top) in single precision (the reciprocal as the single nearest to it), and the knob is f truncated, plus 1 when f
@@ -3526,8 +3607,8 @@ The dialog's opening, a click on a row of the list, and the presses and holds of
 and the click on the row (ticks 264 and 265) have none, where the release on `OK` at tick 268 (frame 271) gives `268 play OPTIONS`,
 counted in frame 272.
 
-When it closes, its list of names is dropped. `ui-share-chat`: `h` at tick 15 (opens frame 19); row 0 of the list
-(the only player) at tick 21; a click on `METAL` right of the knob at tick 26 moves the knob to 1 (frame 31,
+When it closes, its list of names is dropped. `ui-share-chat`: `h` at tick 15 (opens frame 19, whose list holds the two rows
+`Player 1 First`, slot 1 of `type` 3 with no unit created yet, and `Player 2 First`, slot 2); row 0 of the list (player 1) at tick 21; a click on `METAL` right of the knob at tick 26 moves the knob to 1 (frame 31,
 `SLIDERS:13` at 62) and `METAL#` to `1176` (frame 32); the same on `ENERGY` (frames 36, 37); `SHARUNIT` and `MAPINFO`
 on (sounds at ticks 37 and 42); `OK` (sound at 47) sends the four events stamped 48 (`reference/commands/
 ui-share-chat.txt`): `amount 1150484480` is the single 1176.0, and `PLAYERS_GIVE_UNIT unit 2 player 1`. The dialog's
