@@ -8,7 +8,8 @@ frames). What the lists do not determine (a gadget kind, `attribs`, groups, key 
 from _guikit import *
 
 # the groups (`assoc`): buttons of one group are a radio group (4.3.7); every group has one purpose, no gadget is left in group 0
-G_TAB, G_ORD, G_FIRE, G_MOVEO, G_ONOFF, G_CLOAK, G_PREV, G_NEXT, G_UNIT, G_PREFS, G_LIST = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20
+# (4.3.1, 4.4.3: ORDERS and BUILD are group 8, the order buttons group 1, FIREORD MOVEORD ONOFF CLOAK group 0)
+G_TAB, G_ORD, G_FIRE, G_MOVEO, G_ONOFF, G_CLOAK, G_PREV, G_NEXT, G_UNIT, G_PREFS, G_LIST = 8, 1, 0, 0, 0, 0, 17, 18, 9, 10, 20
 
 # the order buttons (4.4.3): name -> (x, y, w, h, attribs, assoc). ORDERS and BUILD are radio buttons (their status is the page's
 # open flag); the order modes are toggles of one group, STOP a plain button of that group (4.4.7 releases "the group of STOP");
