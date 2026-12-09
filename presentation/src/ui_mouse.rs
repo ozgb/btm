@@ -178,7 +178,8 @@ unsafe fn box_select(shift: bool) {
     let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
     let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
     if !shift {
-        sel_clear();
+        // 4.7, "Clear the selection": the side panel goes back to the main layout in the pass, whether or not the box holds a unit
+        clear_selection();
     }
     let v = g().view;
     let n = r32(v + V_UNIT_COUNT) as usize;

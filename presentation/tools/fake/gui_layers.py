@@ -164,7 +164,7 @@ def talk():
         gadget(INPUT, 'TALK', 16, 7, 350, 19, [('maxchars', 127)], attribs=1, assoc=61, colorf=15),
         # choice: the stored frame 14 draws a stage button `Options` in the opening's full draw and in no later redraw; its name is not
         # in any list (the opener has to make it inactive: see GUI-NOTES.md)
-        stage_button('OPTIONS', 375, 6, 'Options', 62, stages=1),
+        stage_button('SENDTO', 375, 6, 'Options', 62, stages=1),
     ]
 
 

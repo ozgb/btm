@@ -1035,7 +1035,7 @@ pub unsafe fn key_enter() {
                 gui::draw_gadget(l, i, false);
                 gui::set_text(l, i, b"", false);
                 gui::draw_gadget(l, i, false);
-                if let Some(b) = gui::find_exact(l, b"OPTIONS") {
+                if let Some(b) = gui::find_exact(l, b"SENDTO") {
                     gui::set_active(l, b, false);
                 }
             }
