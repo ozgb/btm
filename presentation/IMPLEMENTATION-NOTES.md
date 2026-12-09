@@ -876,7 +876,7 @@ First step: the branch (three commits after the last bundle) was handed over (bu
 `view-anti-alias-off`, `view-picture-again`, `view-shading-off`, `view-shadow-again`, `view-shadows-off` 31 (besides `frontend-endgame`, `frontend-skirmish` (the frontend's) and `view-follow-held-shot` (#1671)).
 
 **What the local check shows.** With the made-up files the module reproduces the stored items of all eight frames in order and with areas (`tools/run_scenario.sh`, `cmplist.py --area`, `cmplayer.py`, `cmpcursor.py`; the
-per-draw counts the spec gives for frames 108 (64, 78, 99 of 247), 179 (210, 26, 287 of 702) and 31 (53, 9, 56, 164, 161 of 464) agree). So the difference is data the made-up files do not reproduce:
+interface item totals the spec gives for frames 108 (247), 31 (464) and ui-share-chat 19 (446) agree with the module's output). So the difference is data the made-up files do not reproduce:
 every one of the eight frames is the first draw of a layer made from a file whose fields no stored list shows (`YESORNO.GUI`, `SHARE.GUI`, the merged `VISUALRT.GUI`), and each has labels.
 A variant of the made-up `YESORNO.GUI` (the `TITLE` label with x -1 and `attribs` 3, width 360), which gives the same stored `Title` at 188 and the question at 76 when the width shrinks to the text (4.3.1: label bit 1),
 made the module draw the title at 356 (count equal at the first draw, `ordered` different): the label's bit 1 was not implemented.
