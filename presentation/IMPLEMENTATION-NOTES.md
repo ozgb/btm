@@ -917,3 +917,21 @@ selector (4.C.7) wraps a label marked "shrinks" at its file width, so bit 1 does
 The eight scenarios above stay `ordered` and are not left out: the difference is in what the module reads of files the kit does not give. `SPEC-QUESTIONS.md` (the root file of the
 repository, section K-Q1) holds the evidence and the question. Left out for the reasons the task names: `frontend-endgame`, `frontend-skirmish` (the frontend's), `view-follow-held-shot`
 (`battle` and `interface`, #1671), `view-steps-pieces` (`sound`, #1670).
+
+## Fourth session of the interface part (spec revised: 4.3.3/4.3.9 label flash, 4.4.5 `buildDefIndex`, 4.10 followed shot; kit interfaces-v186)
+
+First step: the branch was handed over (bundle); the third session's probe files (`probe.rs`, `probe_table.rs`, the `lib.rs` edits) were deleted, none of it was committed.
+
+### Code changes
+* A label's `colorf` is 0 after layout (4.3.3, 4.3.9): its glyphs are `sprite`, never `sprite_lit` (`gui.rs`, `layout`).
+* The queued count (4.4.5) is the plain sum of `ViewOrder.count` over orders with flag 0x100 whose `buildDefIndex` is the type; the interface's own
+  queue model (`qm_*`) of the earlier sessions is gone (`side.rs`).
+* The camera's follow position follows 4.10 (`e.rs`, `camera_step`): `followHold` (rule 1), the held place of the tick before when its hold was 1 and no
+  stop-follow came since (rule 2), `followShot` (rule 3), the followed unit (rule 4). E-U3's projectile search, pinned count and the new-shot lookup are removed.
+  `V_FOLLOW_*` offsets in `view.rs` (after `effectiveGameSpeed`: 17393800 to 17393812, `sizeof(PlayerView)` 17393816).
+* The bottom panel: any hovered gadget (also one with no name, such as a slider's end button) is a "hovered button" and hides the hover unit and feature (4.5);
+  this was the difference of `ui-held-timers` frame 224 (pointer on the share dialog's slider end).
+
+### Verdicts, in order
+1. **req1** (`all`; label, queued count, followed shot): `battle` and `sound` differ only in `frontend-endgame`, `frontend-skirmish`; `interface` only in those two and
+   `ui-held-timers` 224 (tick 221, count). The eight scenarios of the earlier verdict, `view-follow-held-shot` and `view-steps-pieces` are `equal`. Handed over.
