@@ -17,7 +17,7 @@ number and title there so that the title still finds it when the battle spec is 
 judges it, and it is stated so that the module behaves as the reference does all the same. Each is the reference's
 behaviour, taken from the reference and not guessed, in cases that the stored scenarios do not reach. The exceptions are
 the module's own choices, named as such where they are stated: a text input's Insert and Ctrl+V keys, the Ctrl+F9
-and `~` keys, the gamma and volume options in a match, what the build site test reads in a cut view (section 4.4.7),
+and `~` keys, the gamma and volume options in a match, the `Yes` of the exit question with the intent to the main menu (section 4.8.4), what the build site test reads in a cut view (section 4.4.7),
 and three about input passes: the second pass in the first frame of a run of frames with `steps` 0, the pass that takes
 an event of an `input t.f` line between two frames that run ticks, and the pass that takes an event of an `input t` line
 in the frame that ends such a run (section 4.1, "Input passes"). Section 7, "Not covered by any recording", lists them
@@ -3479,7 +3479,7 @@ the `b` of `battle` has the x offset -1 (`...:98:-1,-1 165 25`, area 166 26 172 
 
 | Gadget | Plays | Effect |
 | --- | --- | --- |
-| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent: the battle ends and the frontend opens (frontend spec #1289; Unrecorded) |
+| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (Unrecorded): in the reference `Yes` ends the battle and opens the main menus; the interface has no call that leaves a match before its own end (`docs/presentation-interface.md`, section 5, "Leaving a match early": a call a later minor version adds), so the module plays `EXIT` and does nothing more: no `Send`, the question stays open and `Frame` returns 0, the module's choice, not the reference's behaviour |
 | `CHOICE2` (`No`) | `EXIT` | the question closes (auto-close); the options menu is the top layer again |
 | any other | `EXIT` | stays |
 
@@ -4165,7 +4165,7 @@ the gate does not judge it, with these exceptions, which are the module's own ch
 and `~` (section 4.8.2), where it writes a picture file or switches window mode; Insert and Ctrl+V in a text input
 (section 4.3.9), where it reads the host's clipboard; and, in a match, every rule that sets the gamma or a volume (the `GAMMA`,
 `FXVOL` and `MUSICVOL` sliders, the sound page's opening (which runs `FXVOL`'s change rule), the `UNDO` and `RESTORE` buttons of the visual, sound and music pages, and Cancel's restore of the gamma and the volumes:
-section 4.8.3 and the frontend spec's 4.D.5 and 4.D.6), where it sets the host's palette and mixer volumes. No log holds
+section 4.8.3 and the frontend spec's 4.D.5 and 4.D.6), where it sets the host's palette and mixer volumes; and the `Yes` of the exit question with the intent to the main menu (section 4.8.4), where 3.1c ends the match and the interface has no call for that. No log holds
 the palette's gamma or a mixer volume, so the recorded `UNDO` of `view-shadow-again` and the recorded Cancel of
 `ui-score-panel` do not judge them either. The module's choices about input passes are named under section 4.1 below.
 
@@ -4190,7 +4190,7 @@ Section 4.6: the hover from the minimap; minimap orders with interface type 1 or
 Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; F1, the category keys other than `CTRL_C` and `CTRL_V`, squad 0, recall with Shift, the debug keys `i`, `P`, `p` and `\`, Ctrl+F10, a `PRESENTATION_INPUT_DEBUG_KEYS` event with `a` 0 or one in the frame of a key event, the select speech of a selection made while the controller is not the viewer, the game speed changed by another machine, chat targets, an empty-selection order, a right-button order on the minimap.
 
 Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the watch mode notice, a host without a music device, a match from
-the multiplayer lobby, stored settings other than a test-mode run's, the sound and music pages (their volume sliders, their `UNDO` and `RESTORE` and the sound page's opening make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `GAMMA` and `RESTORE` (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel's restore of the gamma and the volumes (no call, the same), the speed page's `UNDO` and `RESTORE`, the scroll speed slider, the light bar beyond L, the restart dialog, the main-menu intent, the allies and control dialogs, the share dialog's Cancel, and the question after a defeat (section 4.8.7).
+the multiplayer lobby, stored settings other than a test-mode run's, the sound and music pages (their volume sliders, their `UNDO` and `RESTORE` and the sound page's opening make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `GAMMA` and `RESTORE` (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel's restore of the gamma and the volumes (no call, the same), the speed page's `UNDO` and `RESTORE`, the scroll speed slider, the light bar beyond L, the restart dialog, the main-menu intent (its `Yes` leaves the match in the reference and does nothing here: the module's choice, not the reference's behaviour), the allies and control dialogs, the share dialog's Cancel, and the question after a defeat (section 4.8.7).
 
 Every rule that turns on a player in watch mode is also unrecorded.
 
