@@ -591,9 +591,6 @@ pub fn strcopy(dst: &mut [u8], s: &[u8]) {
 
 /// A key the layer's commands did not take enters the record of the last 15 (4.B.2.6, 4.C.3), in upper case.
 unsafe fn key_record(k: u32) {
-    if !(32..127).contains(&k) {
-        return;
-    }
     let f = fe();
     for i in 0..14 {
         f.keyrec[i] = f.keyrec[i + 1];

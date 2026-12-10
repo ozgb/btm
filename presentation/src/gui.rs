@@ -1491,47 +1491,52 @@ pub unsafe fn draw_button(l: &mut Layer, i: usize) {
 
 /// The wrapped text of a label or a tall list row: breaks at spaces and carriage returns, lines LH + 2 apart.
 pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text: &[u8], row: i32) {
+    // interface spec 4.3.2, "Wrapped text": a break byte is a space or a carriage return (the end of the string is one too); the width
+    // tried at a break byte leaves that byte out
     let lh = font.lh();
     let mut line_y = y;
+    let mut left = ht;
     let mut pos = 0usize;
-    while pos < text.len() && line_y < y + ht {
-        // the end of the line: the last break before the word that makes it wider than wd
-        let mut end = pos;
-        let mut last_break = None;
-        let mut width = 0;
-        let mut i = pos;
-        let mut forced = false;
-        while i < text.len() {
-            let ch = text[i];
-            if ch == b'\r' || ch == b'\n' {
-                end = i;
-                forced = true;
-                break;
+    let mut first = true;
+    while pos < text.len() && (first || left > 0) {
+        first = false;
+        let mut last: Option<usize> = None;
+        let mut e = pos;
+        let end;
+        let next;
+        loop {
+            while e < text.len() && text[e] != b' ' && text[e] != b'\r' {
+                e += 1;
             }
-            width += font.glyph_width(ch);
-            // a line ends at the last break before the word that makes it wider than M: a space that goes past M is itself the break
-            if ch == b' ' {
-                if width > wd && i > pos {
-                    end = i;
-                    break;
+            let mut width = 0;
+            for k in pos..e {
+                width += font.glyph_width(text[k]);
+            }
+            if width > wd {
+                match last {
+                    Some(b) => {
+                        end = b;
+                        next = b + 1;
+                    }
+                    None => {
+                        end = pos;
+                        next = pos + 1;
+                    }
                 }
-                last_break = Some(i);
-            } else if width > wd && last_break.is_some() {
-                end = last_break.unwrap();
                 break;
             }
-            i += 1;
-            end = i;
+            if e >= text.len() || text[e] == b'\r' {
+                end = e;
+                next = e + 1;
+                break;
+            }
+            last = Some(e);
+            e += 1;
         }
         font.draw(x, line_y, &text[pos..end], Some(wd), row);
-        pos = end;
-        if forced {
-            pos += 1;
-        }
-        while pos < text.len() && (text[pos] == b' ') {
-            pos += 1;
-        }
+        pos = next;
         line_y += lh + 2;
+        left -= lh + 2;
     }
 }
 
