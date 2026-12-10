@@ -88,10 +88,8 @@ struct Backup {
 
 #[repr(C)]
 pub struct S {
-    /// The options of 4.D.2 that no other part keeps: the selected track, the category of each track (a place more than the 100 tracks,
-    /// for D-Q4), the display size.
+    /// The options of 4.D.2 that no other part keeps: the selected track, the display size.
     sel_track: i32,
-    cat: [u8; 104],
     disp_w: i32,
     disp_h: i32,
     bk: Backup,
@@ -191,7 +189,7 @@ unsafe fn take_backup() {
         fog: crate::b::dither() as i32,
         w: t.disp_w,
         h: t.disp_h,
-        cat: t.cat,
+        cat: d.cat,
     };
 }
 
@@ -264,7 +262,7 @@ unsafe fn undo_music() {
     let t = s();
     set_play_order(t.bk.order);
     for k in 0..100 {
-        t.cat[k + 1] = t.bk.cat[k];
+        dlg::d().cat[k + 1] = t.bk.cat[k];
     }
     let d = dlg::d();
     d.music_vol = t.bk.mvol;
@@ -452,7 +450,7 @@ unsafe fn add_label(l: &mut Layer, x: i32, y: i32, w: i32, txt: &[u8]) {
     if (l.ngad as usize) >= gui::MAX_GAD {
         return;
     }
-    let i = new_gadget(l);
+    let Some(i) = new_gadget(l) else { return };
     let g = gad(l, i);
     g.kind = K_LABEL;
     g.set_name(text!("TEXT"));
@@ -532,10 +530,7 @@ unsafe fn open_full() {
             gui::redraw(l, true, false);
             // 6. the backup
             take_backup();
-            // 7. `MUSIC` is grayed: the module has no way to ask for a music device (the device is taken as absent)
-            if let Some(i) = gui::find_exact(l, text!("MUSIC")) {
-                gui::gray(l, i);
-            }
+            // 7. `MUSIC` is not grayed: the music device is taken as present (4.D.3, step 7)
         }
         t.open = 1;
         t.page = 0;
@@ -803,10 +798,6 @@ unsafe fn open_page(k: i32) {
         return;
     }
     if let Some(l) = gui::top() {
-        // the new panel layer is the frontend panel's again: `MUSIC` is grayed in it (4.D.3, step 7)
-        if let Some(i) = gui::find_exact(l, text!("MUSIC")) {
-            gui::gray(l, i);
-        }
         gui::lose_targets(l);
     }
     if !gui::open(page_file(k), M_MERGE, LK_FE) {
@@ -872,7 +863,7 @@ unsafe fn set_controls(l: &Layer, k: i32) {
             knob_of(l, text!("MUSICVOL"), d.music_vol, 64);
             stage_of(l, text!("NOTRAK"), d.cd_music);
             stage_of(l, text!("TRACKMODE"), d.play_order - 1);
-            stage_of(l, text!("TRACKTYPE"), t.cat[t.sel_track.min(100).max(0) as usize] as i32);
+            stage_of(l, text!("TRACKTYPE"), d.cat[t.sel_track.min(100).max(0) as usize] as i32);
             music_gadgets(l);
         }
         _ => {
@@ -909,7 +900,6 @@ unsafe fn music_gadgets(l: &Layer) {
     let off = (d.cd_music == 0) as i32;
     if let Some(i) = gui::find_exact(l, text!("TRACKNUM")) {
         gui::set_text(l, i, text!("NO DISC"), false);
-        gad(l, i).grayed = off;
     }
     if let Some(i) = gui::find_exact(l, text!("TRACKTYPE")) {
         gad(l, i).grayed = (d.cd_music == 0 || d.play_order != 4) as i32;
@@ -1088,6 +1078,9 @@ unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
     } else if name_eq(gd, text!("TRACKMODE")) {
         set_play_order(gd.stage + 1);
         music_gadgets(l);
+    } else if name_eq(gd, text!("TRACKTYPE")) {
+        // the category of the selected track (no disc: track 0)
+        dlg::d().cat[s().sel_track.min(100).max(0) as usize] = gd.stage as u8;
     }
     gui::w().changed = 1;
     true
@@ -1105,7 +1098,7 @@ unsafe fn visual_selected(l: &mut Layer, gi: usize) -> bool {
         d.antialias = stg;
     } else if name_eq(gd, text!("BSHADOWS")) {
         play_opt();
-        // unit shadows, vehicle shadows and feature shadows := the stage (no kept picture to drop: no match is loaded)
+        // shadows, unit shadows and feature shadows := the stage (no kept picture to drop: no match is loaded)
         set_shadow_options(stg, stg, stg);
     }
     gui::w().changed = 1;
@@ -1132,7 +1125,7 @@ pub unsafe fn open_help() {
 }
 
 /// Page `page` (0 to 2) is put in the layer: the labels of the page before are dropped and the rows of the page added (17 keys from
-/// `Line17n`; a key that is absent makes no row and does not move the next); the changed flag is set.
+/// `Line17n`; a key that is absent makes no row and leaves no gap: k counts the keys present, row k at y 50 + 18 k); the changed flag is set.
 #[inline(never)]
 unsafe fn help_put(l: &mut Layer, page: i32) {
     l.ngad = s().help_base;
@@ -1140,6 +1133,7 @@ unsafe fn help_put(l: &mut Layer, page: i32) {
     if let Some(t) = crate::tdf::load_tmp(text!("gamedata/help.tdf")) {
         let sec = t.sec(0, text!("Help"));
         if sec != 0 {
+            let mut k = 0;
             for n in 0..17 {
                 let mut kb = Sb::new();
                 kb.s(text!("Line")).i(17 * page + n);
@@ -1150,8 +1144,9 @@ unsafe fn help_put(l: &mut Layer, page: i32) {
                     };
                     // the value `|` alone makes a row whose left text is one space (4.D.7); texts are translated (English: unchanged)
                     let left: &[u8] = if v == b"|" { b" " } else { left };
-                    // an absent key leaves its place empty and moves no other row (4.D.7)
-                    let y = 50 + 18 * n;
+                    // the rows are numbered in the order they are made (4.D.7)
+                    let y = 50 + 18 * k;
+                    k += 1;
                     add_label(l, 40, y, 78, left);
                     add_label(l, 125, y, 300, right);
                 }
@@ -1606,10 +1601,12 @@ unsafe fn brief_page(l: &mut Layer) {
         }
     };
     let d = height + 2;
-    let (ty, region_h) = match gui::find_exact(l, text!("TextRegion")) {
-        Some(i) => (gad(l, i).y, gad(l, i).h),
-        None => (0, 148),
+    let (tx, ty, region_h) = match gui::find_exact(l, text!("TextRegion")) {
+        Some(i) => (gad(l, i).x, gad(l, i).y, gad(l, i).h),
+        None => (24, 0, 148),
     };
+    // 4.D.8: the line labels are at the region's x + 5 and are as wide as the layer allows (the width -1 rule)
+    let lx = tx + 5;
     // n = floor(148 / d) lines to a page (a loop: no division, so no check)
     let mut n = 1;
     while (n + 1) * d <= region_h {
@@ -1650,14 +1647,14 @@ unsafe fn brief_page(l: &mut Layer) {
             Some(p) => from + p,
             None => wl,
         };
-        add_line(l, sl(wtxt, from, end), y, side);
+        add_line(l, sl(wtxt, from, end), lx, y, side);
         at = if end < wl { end + 1 } else { wl };
     }
 }
 
 /// One line label of a page (4.B.7.2, step 4) and the blink words of its spans.
 #[inline(never)]
-unsafe fn add_line(l: &mut Layer, line: &[u8], y: i32, side: i32) {
+unsafe fn add_line(l: &mut Layer, line: &[u8], lx: i32, y: i32, side: i32) {
     if (l.ngad as usize) >= gui::MAX_GAD {
         return;
     }
@@ -1689,7 +1686,7 @@ unsafe fn add_line(l: &mut Layer, line: &[u8], y: i32, side: i32) {
                 inspan = true;
                 let rest = sl(line, i + 2, line.len());
                 let e = rest.iter().position(|&c| c == b'&').unwrap_or(rest.len()).min(127);
-                let x = 53 + font.map(|f| f.width(sl(&buf, 0, o))).unwrap_or(0);
+                let x = lx + font.map(|f| f.width(sl(&buf, 0, o))).unwrap_or(0);
                 add_blink(sl(rest, 0, e), x, y, col);
                 i += 2;
                 continue;
@@ -1699,14 +1696,15 @@ unsafe fn add_line(l: &mut Layer, line: &[u8], y: i32, side: i32) {
         o += 1;
         i += 1;
     }
-    let k = new_gadget(l);
+    let Some(k) = new_gadget(l) else { return };
     let g = gad(l, k);
     g.kind = K_LABEL;
     g.set_name(text!("TextRegion"));
-    // 4.B.7.2: x 53, width 640 - 53 - 5 (the screen's), height 15, `attribs` 0x411, the side's font number, the body colour
-    g.x = 53;
+    // 4.B.7.2 with this layer's numbers: x the region's x + 5, width the layer's width - x - 5, height 15, `attribs` 0x411, the side's
+    // font number, the body colour
+    g.x = lx;
     g.y = y;
-    g.w = 640 - 53 - 5;
+    g.w = l.w - lx - 5;
     g.h = 15;
     g.attribs = 0x411;
     g.fontnum = side + 1;

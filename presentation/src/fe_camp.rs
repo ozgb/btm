@@ -1259,13 +1259,15 @@ unsafe fn show_page(l: &mut Layer) {
     l.ngad = s.nfile;
     s.nblink = 0;
     let ty = if s.bi[B_TEXT] > 0 { gad(l, s.bi[B_TEXT] as usize).y } else { 285 };
+    // 4.B.7.2 step 4: the line labels are at the text region's x + 5 and as wide as the layer allows
+    let lx = if s.bi[B_TEXT] > 0 { gad(l, s.bi[B_TEXT] as usize).x } else { 48 } + 5;
     for k in 0..n as usize {
         let mut e = at;
         while e < ml && el!(marked, e) != 10 {
             e += 1;
         }
         let ln = if at < ml { sl(marked, at, e) } else { sl(marked, 0, 0) };
-        add_line(l, k, ln, ty + d / 2 + k as i32 * d, side);
+        add_line(l, k, ln, lx, ty + d / 2 + k as i32 * d, side);
         at = if e < ml { e + 1 } else { ml };
     }
 }
@@ -1273,14 +1275,14 @@ unsafe fn show_page(l: &mut Layer) {
 /// One line of a page (4.B.7.2 step 4): a label named `TextRegion`, the text of the line with its colour spans taken out, a blink word
 /// for each span.
 #[inline(never)]
-unsafe fn add_line(l: &mut Layer, k: usize, raw: &[u8], y: i32, side: usize) {
+unsafe fn add_line(l: &mut Layer, k: usize, raw: &[u8], lx: i32, y: i32, side: usize) {
     let s = st();
-    let gi = new_gadget(l);
+    let Some(gi) = new_gadget(l) else { return };
     let g = gad(l, gi);
     g.kind = gui::K_LABEL;
-    g.x = 53;
+    g.x = lx;
     g.y = y;
-    g.w = 582;
+    g.w = l.w - lx - 5;
     g.h = 15;
     g.attribs = 0x411;
     g.fontnum = side as i32 + 1;
@@ -1313,7 +1315,7 @@ unsafe fn add_line(l: &mut Layer, k: usize, raw: &[u8], y: i32, side: usize) {
                 while e < raw.len() && el!(raw, e) != b'&' && e - a < 127 {
                     e += 1;
                 }
-                let x = 53 + font.map_or(0, |f| f.width(sl(out, 0, o)));
+                let x = lx + font.map_or(0, |f| f.width(sl(out, 0, o)));
                 add_blink(sl(raw, a, e), x, y, colour(idx), 94, 1.0, 0.25, t);
                 inside = true;
             }
@@ -1693,8 +1695,6 @@ unsafe fn start_campaign() {
     gg.map = [0; 256];
     let b = base_name(cz(&el!(s.mfile, mi)));
     copy(gg.map.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
-    // the mission the match plays: the end of the match files its result under it (4.F.13)
-    en().mission = s.mission;
     start_match(rec);
     begin_loading(true);
 }
@@ -2051,6 +2051,11 @@ unsafe fn scroll_to(l: &mut Layer, li: usize, sel: i32) {
     }
 }
 
+/// The ENDED frame's copy of the loaded mission's index (3.F; 4.F.3: only in a campaign match).
+pub unsafe fn take_mission() {
+    en().mission = st().mission;
+}
+
 /// `Start` or a double click on a mission of the end mission screen (4.F.7, "What the gadgets do"); true when the layer stays.
 #[inline(never)]
 pub unsafe fn end_start(l: &mut Layer) -> bool {
@@ -2065,7 +2070,9 @@ pub unsafe fn end_start(l: &mut Layer) -> bool {
         return true;
     }
     // the frontend goes to the main menu as a base and enters the briefing with the screen mode 2
-    // the statistics copy stays as the match left it: the screen opens again from it (4.F.7, "Coming back to the screen")
+    // the statistics copy stays as the match left it: the screen opens again from it (4.F.7, "What is written where");
+    // the end values become game type 1 (the result byte and the flag are read by no rule)
+    e.game_type = 1;
     e.state = -1;
     s.origin = 2;
     let f = fe();

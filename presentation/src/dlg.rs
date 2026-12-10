@@ -42,6 +42,9 @@ pub struct D {
     pub b_mode: i32,
     pub b_mvol: i32,
     pub b_cd: i32,
+    /// The category of each track (frontend spec 4.D.2) and its backup: the page shows track 0's.
+    pub cat: [u8; 104],
+    pub b_cat: [u8; 104],
     pub b_order: i32,
     pub b_locked: i32,
     pub b_shading: i32,
@@ -81,6 +84,7 @@ pub unsafe fn load() {
     t.music_vol = 32;
     t.cd_music = 1;
     t.play_order = 4;
+    t.cat[0] = 1;
     t.shading = 1;
     t.antialias = 1;
     t.shadows = 1;
@@ -253,6 +257,7 @@ unsafe fn backup_values() {
     t.b_mode = crate::OPT_MODE;
     t.b_mvol = t.music_vol;
     t.b_cd = t.cd_music;
+    t.b_cat = t.cat;
     t.b_order = t.play_order;
     t.b_locked = t.locked_track;
     t.b_shading = t.shading;
@@ -519,6 +524,7 @@ unsafe fn set_controls(l: &Layer) {
     stage(b"SPEECH", if crate::OPT_SPEECH != 0 { crate::OPT_CHAT / 5 } else { 0 });
     stage(b"NOTRAK", t.cd_music);
     stage(b"TRACKMODE", t.play_order - 1);
+    stage(b"TRACKTYPE", t.cat[0] as i32);
     sound_gadgets(l);
     music_gadgets(l);
     stage(b"LEFTCLICK", u().itype);
@@ -551,7 +557,6 @@ unsafe fn music_gadgets(l: &Layer) {
     let off = (t.cd_music == 0) as i32;
     if let Some(i) = gui::find_exact(l, b"TRACKNUM") {
         gui::set_text(l, i, b"NO DISC", false);
-        gui::gad(l, i).grayed = off;
     }
     if let Some(i) = gui::find_exact(l, b"TRACKTYPE") {
         gui::gad(l, i).grayed = (t.cd_music == 0 || t.play_order != 4) as i32;
@@ -637,6 +642,10 @@ unsafe fn restore_music() {
     t.play_order = t.b_order;
     t.cd_music = t.b_cd;
     t.locked_track = t.b_locked;
+    // the categories are restored one place off (D-Q4): track 0's is never put back
+    for k in 0..100 {
+        t.cat[k + 1] = t.b_cat[k];
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -873,7 +882,12 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             music_gadgets(l);
             true
         }
-        b"TRACKTYPE" | b"CDPREV" | b"CDSTOP" | b"CDPLAY" | b"CDNEXT" => {
+        b"TRACKTYPE" => {
+            play(b"OPTIONS");
+            d().cat[0] = gui::gad(l, gi).stage as u8;
+            true
+        }
+        b"CDPREV" | b"CDSTOP" | b"CDPLAY" | b"CDNEXT" => {
             play(b"OPTIONS");
             true
         }

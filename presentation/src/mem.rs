@@ -195,6 +195,68 @@ pub unsafe fn tmp_release(m: usize) {
     g().tmp_top = m;
 }
 
+/// A stable sort of `n` rows of `size` bytes at `base` (n below 65536): a merge sort of an index array, then the rows are put in place
+/// cycle by cycle through one spare row. `after(a, b)` is true when the row at `a` must come after the row at `b`.
+pub unsafe fn sort_rows(base: usize, size: usize, n: usize, after: unsafe fn(usize, usize) -> bool) {
+    if n < 2 {
+        return;
+    }
+    let m = tmp_mark();
+    let (mut a, mut b) = (tmp_alloc(n * 2), tmp_alloc(n * 2));
+    for i in 0..n {
+        w16(a + i * 2, i as u32);
+    }
+    let mut w = 1;
+    while w < n {
+        let mut s = 0;
+        while s < n {
+            let (mid, end) = ((s + w).min(n), (s + 2 * w).min(n));
+            let (mut i, mut j, mut o) = (s, mid, s);
+            while i < mid || j < end {
+                let take_right = if i >= mid {
+                    true
+                } else if j >= end {
+                    false
+                } else {
+                    after(base + r16(a + i * 2) as usize * size, base + r16(a + j * 2) as usize * size)
+                };
+                if take_right {
+                    w16(b + o * 2, r16(a + j * 2));
+                    j += 1;
+                } else {
+                    w16(b + o * 2, r16(a + i * 2));
+                    i += 1;
+                }
+                o += 1;
+            }
+            s += 2 * w;
+        }
+        core::mem::swap(&mut a, &mut b);
+        w *= 2;
+    }
+    // position i takes the row a[i]; a[i] is set to n once the position is done
+    let spare = tmp_alloc(size);
+    for i in 0..n {
+        let mut src = r16(a + i * 2) as usize;
+        if src == i || src == n {
+            continue;
+        }
+        copy(spare, base + i * size, size);
+        let mut pos = i;
+        loop {
+            w16(a + pos * 2, n as u32);
+            if src == i {
+                copy(base + pos * size, spare, size);
+                break;
+            }
+            copy(base + pos * size, base + src * size, size);
+            pos = src;
+            src = r16(a + pos * 2) as usize;
+        }
+    }
+    tmp_release(m);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Strings.
 

@@ -31,6 +31,8 @@ const S_NEW: i32 = ST_MP + 6;
 const S_SCORE: i32 = ST_MP + 7;
 /// The join attempt (4.E.7, "Join or watch" step 6).
 const S_JOIN: i32 = ST_MP + 8;
+/// The frame that moves the flow from the game list stage to the provider stage (4.E.7 step 6): no item.
+const S_BRIDGE: i32 = ST_MP + 9;
 
 /// After the main menu's `MULTI` (4.E.2): the main menu has closed, the screen is blanked.
 const A_MAIN: i32 = P_MP;
@@ -103,8 +105,6 @@ const SL_SPEEDS: usize = 14;
 
 #[repr(C)]
 struct Mp {
-    /// The stage that follows once the message box on top has closed (0 none).
-    resume: i32,
     // the settings (G3): `Nickname`, `Game Name`, `Password`, `TCPADDR`, `SERBAUD`, `SERPORT`, `MODEMNUMBERS`
     nick: [u8; 17],
     game: [u8; 17],
@@ -498,20 +498,10 @@ pub unsafe fn stage(st_: i32) -> bool {
             }
         }
         S_JOIN => join_attempt(),
+        S_BRIDGE => fe().stage = S_PROV,
         _ => return false,
     }
     true
-}
-
-/// The frame of a layer: when a stage waits for a message box to close and none is open now, it comes next.
-pub unsafe fn resume() -> bool {
-    let s = st();
-    if s.resume != 0 && !gui::top_is(text!("MSGBOX.GUI")) {
-        fe().stage = s.resume;
-        s.resume = 0;
-        return true;
-    }
-    false
 }
 
 /// An action that a handler asked for runs after the update (`fe.pend`).
@@ -612,7 +602,7 @@ unsafe fn prov_services(l: &mut Layer) {
         if id == -1 || l.ngad as usize >= gui::MAX_GAD {
             continue;
         }
-        let i = new_gadget(l);
+        let Some(i) = new_gadget(l) else { continue };
         core::ptr::copy_nonoverlapping(gad(l, sx) as *const gui::Gadget, gad(l, i) as *mut gui::Gadget, 1);
         let mut nb = Sb::new();
         nb.s(text!("SERVICE")).i(k as i32);
@@ -1085,15 +1075,14 @@ unsafe fn refresh_ask() {
     s.opening = 0;
     if n < 0 {
         if opening {
-            // 4.E.7 step 6: the layer closes, a message box opens and the stage is the provider stage; nothing else is done
+            // 4.E.7 step 6: the layer closes, a message box opens and the next stage is the provider stage, which does not wait for the
+            // box: one frame with no item moves the flow, the next opens `SELPROV.GUI` over the box
             if gui::top_is(text!("SELGAME.GUI")) {
                 gui::close_top();
             }
             msg(text!("Invalid TCP/IP Address"), 200);
             fe_msg::flush();
-            // the box is answered before the provider stage opens its screen (the stage waits in `resume`)
-            s.resume = S_PROV;
-            fe().stage = ST_RUN;
+            fe().stage = S_BRIDGE;
         } else {
             fe().stage = ST_RUN;
             body();
@@ -1274,7 +1263,8 @@ unsafe fn join_or_watch(l: &mut Layer, watch: bool) -> bool {
         msg(text!("You must enter your name"), 200);
         return false;
     }
-    strcopy(&mut s.nick, &nick[..nick.len().min(16)]);
+    // the room's local name: at most 10 characters here (4.G.2.1)
+    strcopy(&mut s.nick, &nick[..nick.len().min(10)]);
     // 4
     let pw = text_of(l, text!("PASSWORD"));
     let pw = &pw[..pw.len().min(10)];

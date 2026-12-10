@@ -453,11 +453,7 @@ unsafe fn menus_frame() {
             }
             body();
         }
-        ST_RUN => {
-            if !crate::fe_mp::resume() {
-                body()
-            }
-        }
+        ST_RUN => body(),
         st => {
             let _ = crate::fe_camp::stage(st) || crate::fe_opt::stage(st) || crate::fe_mp::stage(st) || crate::fe_save::stage(st);
         }
@@ -594,19 +590,18 @@ pub unsafe fn hook_list_changed(l: &mut gui::Layer, gi: usize) {
 }
 
 /// A new gadget at the end of the layer's list: zeroed, active, taken as laid out.
-pub unsafe fn new_gadget(l: &mut gui::Layer) -> usize {
-    let mut i = l.ngad as usize;
+/// None when the layer holds as many gadgets as the kit's block does: the caller leaves that gadget out.
+pub unsafe fn new_gadget(l: &mut gui::Layer) -> Option<usize> {
+    let i = l.ngad as usize;
     if i >= gui::MAX_GAD {
-        // a layer is as large as the kit's block holds: a file with more gadgets than that makes the last one the new gadget's
-        i = gui::MAX_GAD - 1;
-    } else {
-        l.ngad += 1;
+        return None;
     }
+    l.ngad += 1;
     let g = gui::gad(l, i);
     *g = core::mem::zeroed();
     g.laid = 1;
     g.active = 1;
-    i
+    Some(i)
 }
 
 /// Copies `s` into `dst` as a NUL-ended string (cut to fit).

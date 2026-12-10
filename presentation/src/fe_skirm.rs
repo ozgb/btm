@@ -266,6 +266,12 @@ unsafe fn start_positions(name: &[u8], p: i32) -> i32 {
     taken
 }
 
+/// "Loading the map `m`" (4.C.5): the header and the schema choice; false when the file or its `GlobalHeader` is missing, or when no
+/// `Network` schema has a start position ("Listed and loadable": the first candidate with a count that is not 0 is always taken).
+unsafe fn load_map(name: &[u8], h: &mut Header) -> bool {
+    load_header(name, h) && start_positions(name, 0) != 0
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The stored settings (4.C.4).
 
@@ -310,7 +316,7 @@ unsafe fn enter() {
     // the map must load, else the first map of the list
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
     let nm = cstr(&s.op.map);
-    if !load_header(nm, &mut h) {
+    if !load_map(nm, &mut h) {
         let first = if s.n_names > 0 { cstr(name_at(0)) } else { b"" };
         strcopy(&mut s.op.map, first);
     }
@@ -322,7 +328,6 @@ unsafe fn enter() {
 
 pub unsafe fn sk_open() {
     enter();
-    key_clear();
     blank();
     fe().stage = ST_SK_FULL;
 }
@@ -364,7 +369,7 @@ unsafe fn add_rows(l: &mut Layer) {
     for i in 0..n {
         let y = row_y(n, i);
         // Player<i>
-        let k = new_gadget(l);
+        let Some(k) = new_gadget(l) else { continue };
         let g = gad(l, k);
         g.kind = gui::K_BUTTON;
         g.x = 45;
@@ -373,7 +378,7 @@ unsafe fn add_rows(l: &mut Layer) {
         row_name(g, b"Player", i);
         set_picture(l, g, b"skirmname");
         // Side<i>
-        let k = new_gadget(l);
+        let Some(k) = new_gadget(l) else { continue };
         let g = gad(l, k);
         g.kind = gui::K_BUTTON;
         g.x = 163;
@@ -383,7 +388,7 @@ unsafe fn add_rows(l: &mut Layer) {
         row_name(g, b"Side", i);
         set_picture(l, g, b"SIDEx");
         // Color<i>
-        let k = new_gadget(l);
+        let Some(k) = new_gadget(l) else { continue };
         let g = gad(l, k);
         g.kind = gui::K_HOT;
         g.x = 214;
@@ -396,7 +401,7 @@ unsafe fn add_rows(l: &mut Layer) {
         strcopy(&mut g.ent_name, b"32xlogos");
         row_name(g, b"Color", i);
         // Allies<i>
-        let k = new_gadget(l);
+        let Some(k) = new_gadget(l) else { continue };
         let g = gad(l, k);
         g.kind = gui::K_HOT;
         g.x = 241;
@@ -415,7 +420,7 @@ unsafe fn add_rows(l: &mut Layer) {
             (286, &b"Metal"[..], &b"Left click to increase metal. Right click to decrease metal."[..]),
             (337, &b"Energy"[..], &b"Left click to increase energy. Right click to decrease energy."[..]),
         ] {
-            let k = new_gadget(l);
+            let Some(k) = new_gadget(l) else { continue };
             let g = gad(l, k);
             g.kind = gui::K_BUTTON;
             g.x = x;
@@ -867,7 +872,7 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
     let name_buf = s.op.map;
     let name = cstr(&name_buf);
-    if !load_header(name, &mut h) {
+    if !load_map(name, &mut h) {
         crate::fe_msg::open(b"The terrain for the selected map does not exist.", MSG_W, true, true);
         return false;
     }
@@ -878,7 +883,8 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
         return false;
     }
     let mut hi = 0;
-    for i in 0..10.min(n) {
+    // all ten slots of the options are looked at, the ones at or above N too (4.C.5, "The schema choice")
+    for i in 0..10 {
         if s.op.slots[i].kind != 0 {
             hi = i as i32 + 1;
         }
@@ -1083,7 +1089,8 @@ unsafe fn show_info(l: &mut Layer, row: usize) {
     }
     let name = sorted_name(row);
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
-    if !load_header(name, &mut h) {
+    // after a failed load the texts and the picture stay as the last map that loaded showed them (4.C.5)
+    if !load_map(name, &mut h) {
         return;
     }
     let mut sb = Sb::new();

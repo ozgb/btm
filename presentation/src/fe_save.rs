@@ -589,16 +589,7 @@ unsafe fn maps_build(first_only: bool) -> usize {
     }
     tmp_release(m);
     if !first_only {
-        let v = tmp_alloc(MAP_NAME);
-        for i in 1..c {
-            copy(v, MAPN + i * MAP_NAME, MAP_NAME);
-            let mut j = i;
-            while j > 0 && cmp_ci(map_name_at(j - 1), cstr_at(v)) == core::cmp::Ordering::Greater {
-                copy(MAPN + j * MAP_NAME, MAPN + (j - 1) * MAP_NAME, MAP_NAME);
-                j -= 1;
-            }
-            copy(MAPN + j * MAP_NAME, v, MAP_NAME);
-        }
+        sort_rows(MAPN, MAP_NAME, c, name_after);
         // the kit's rows of the list
         for i in 0..c {
             zero(MAPS + i * 32, 32);
@@ -606,6 +597,16 @@ unsafe fn maps_build(first_only: bool) -> usize {
         }
     }
     c
+}
+
+/// The map list's order: without regard to case (a stable sort).
+unsafe fn name_after(a: usize, b: usize) -> bool {
+    cmp_ci(cstr_at(a), cstr_at(b)) == core::cmp::Ordering::Greater
+}
+
+/// The saved games' order: the latest write time first.
+unsafe fn newer_first(a: usize, b: usize) -> bool {
+    r32(a + 256) < r32(b + 256)
 }
 
 /// The checksum of n bytes (4.G.2.6): four bytes a, b, c, e fed one byte at a time.
@@ -743,12 +744,17 @@ unsafe fn map_load(name: &[u8]) -> bool {
             }
             k += 1;
         }
-        if gh != 0 && any {
-            ok = true;
+        if gh != 0 {
+            // the header is read before the schema choice: a load that fails there has the asked name and the new map's texts
             let s = st();
             put(&mut s.desc, tf.get(gh, t!("missiondescription")).unwrap_or(t!("No description available")));
             put(&mut s.mem, tf.get(gh, t!("memory")).unwrap_or(b""));
             put(&mut s.np, tf.get(gh, t!("numplayers")).unwrap_or(b""));
+            ok = any;
+            if !any {
+                put(&mut s.cur, name);
+                s.cur_ok = 0;
+            }
         }
     }
     tmp_release(m);
@@ -1102,7 +1108,7 @@ unsafe fn open_selector() {
     put(&mut s.old_map, cur_name());
     let n = maps_build(false);
     s.n_maps = n as i32;
-    if s.cur_ok == 0 || n == 0 {
+    if cur_name().is_empty() || n == 0 {
         msg(t!("There are no multiplayer maps to choose from"), 320);
         return;
     }
@@ -1164,12 +1170,17 @@ unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
     if n == t!("MAPNAMES") || n == t!("LOAD") {
         play(t!("MULTI"));
         let sel = by(l, t!("MAPNAMES")).map(|g| g.sel).unwrap_or(-1);
+        // L's record: the selected row's name and the map checksum, whatever the load made of the map (broadcast, event 5, game info:
+        // out of scope)
+        let mut nm = [0u8; 256];
         if sel >= 0 && sel < s.n_maps {
-            map_load(map_name_at(sel as usize));
+            put(&mut nm, map_name_at(sel as usize));
+            map_load(cstr(&nm));
+        } else {
+            put(&mut nm, cur_name());
         }
-        // L's record: the mission name and the map checksum (broadcast, event 5, game info: out of scope)
         let g = &mut s.gm;
-        put(&mut g.map, cur_name());
+        put(&mut g.map, cstr(&nm));
         g.map_crc = s.crc;
         for k in 0..10 {
             if !local(k) {
@@ -1448,7 +1459,7 @@ unsafe fn build_slots(l: &mut Layer) {
     let sz = core::mem::size_of::<Gadget>();
     for p in 0..10 {
         for k in 0..10 {
-            let ni = new_gadget(l);
+            let Some(ni) = new_gadget(l) else { continue };
             copy(gad(l, ni) as *mut Gadget as usize, gad(l, ti[k]) as *mut Gadget as usize, sz);
             let g = gad(l, ni);
             let mut nm = Sb::new();
@@ -1842,12 +1853,14 @@ pub unsafe fn open_room() {
     for nm in [t!("MAXUNITS"), t!("ENERGY"), t!("METAL")] {
         gray(l, nm, off);
     }
-    // 13. the map list for multiplayer: the first map with a multiplayer schema becomes the current map
+    // 13. the map list for multiplayer: the first listed map of the unsorted list becomes the current map; the room goes on with its
+    // name whether or not it loaded (4.C.5, "Listed and loadable")
     s.cur_ok = 0;
-    if maps_build(false) > 0 {
+    s.cur = [0; 256];
+    if maps_build(true) > 0 {
         map_load(map_name_at(0));
     }
-    if s.cur_ok == 0 {
+    if cur_name().is_empty() {
         fatal(t!("Could not find the multiplayer map!!"));
     } else {
         let g = &mut s.gm;
@@ -2098,8 +2111,11 @@ pub unsafe fn stage(st_: i32) -> bool {
 unsafe fn leave_room() {
     // every local slot leaves the game (network: out of scope)
     st().reject = 0;
-    if gui::top_is(t!("LOUNGE2.GUI")) {
-        gui::close_top();
+    if let Some(i) = gui::find_layer(t!("LOUNGE2.GUI")) {
+        // the room and every layer above it (a message box, the allies, the restrictions, the map selector)
+        while gui::count() > i {
+            gui::close_top();
+        }
     }
     left_game();
 }
@@ -2289,6 +2305,13 @@ unsafe fn click_player(l: &mut Layer, i: usize) {
             x.join_time = tick();
             x.team = 5;
             x.ready = sl(lloc()).ready;
+            // a computer slot is named `AI:` and L's name, 16 characters at most (4.G.2.1)
+            let mut nb = Sb::new();
+            nb.s(t!("AI:")).s(cstr(&sl(lloc()).name));
+            let nm = nb.bytes();
+            let n = nm.len().min(16);
+            x.name = [0; 32];
+            x.name[..n].copy_from_slice(&nm[..n]);
         }
     }
     let _ = l;
@@ -2897,18 +2920,8 @@ unsafe fn files_list(pattern: &[u8]) -> usize {
         }
         files::FindClose(h);
     }
-    let v = tmp_alloc(FILE_ENT);
-    for i in 1..n {
-        copy(v, FILES + i * FILE_ENT, FILE_ENT);
-        let tm = r32(v + 256);
-        let mut j = i;
-        while j > 0 && r32(FILES + (j - 1) * FILE_ENT + 256) < tm {
-            copy(FILES + j * FILE_ENT, FILES + (j - 1) * FILE_ENT, FILE_ENT);
-            j -= 1;
-        }
-        copy(FILES + j * FILE_ENT, v, FILE_ENT);
-    }
     tmp_release(m);
+    sort_rows(FILES, FILE_ENT, n, newer_first);
     for i in 0..n {
         let nm = cstr_at(FILES + i * FILE_ENT);
         let b = base_of(nm);

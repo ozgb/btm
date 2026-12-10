@@ -146,6 +146,7 @@ pub unsafe fn ended() {
         }
         e.copied = 1;
         if e.game_type == 1 {
+            crate::fe_camp::take_mission();
             crate::fe_camp::mission_result(e.result != 0);
         }
     }
@@ -319,7 +320,7 @@ unsafe fn fill_rows(l: &mut Layer) {
         if r.made == 0 || r.shown == 0 {
             continue;
         }
-        let k = new_gadget(l);
+        let Some(k) = new_gadget(l) else { return };
         let g = gad(l, k);
         g.kind = gui::K_HOT;
         g.x = 16;
@@ -332,7 +333,7 @@ unsafe fn fill_rows(l: &mut Layer) {
         strcopy(&mut g.ent_name, b"32xlogos");
         g.frame_base = r.color;
         g.set_name(b"COLOR");
-        let k = new_gadget(l);
+        let Some(k) = new_gadget(l) else { return };
         let g = gad(l, k);
         g.kind = gui::K_LABEL;
         g.x = 16;
@@ -347,7 +348,7 @@ unsafe fn fill_rows(l: &mut Layer) {
         g.tlen = n as i32;
         g.set_name(b"NAME");
         for c in 0..7 {
-            let k = new_gadget(l);
+            let Some(k) = new_gadget(l) else { return };
             let g = gad(l, k);
             g.kind = gui::K_PROGRESS;
             g.active = 0;
@@ -409,10 +410,15 @@ unsafe fn state7() {
     let t = menu_tick(g().frame);
     if gui::count() > 0 {
         update_end();
+        // 4.F.7, "A selection in end states 7 and 8": a first update that left the end screens hands the frame to the
+        // frontend's step, and the end state's step does not run at all (no key taken, no sound, no counter)
+        if fe().mode != MODE_END {
+            return;
+        }
     }
-    // 4.F.7, "A selection in end states 7 and 8": a layer the second update closed leaves the rest of the step to run on
-    // what is then on top (no layer: no bar is set and nothing is copied, but the key is taken and the counters go on)
-    if gui::count() > 0 && fe().mode == MODE_END {
+    // a layer the second update closed leaves the rest of the step to run on what is then on top (no layer: no bar is
+    // set and nothing is copied, but the key is taken and the counters go on)
+    if gui::count() > 0 {
         let l = match gui::top() {
             Some(l) => l,
             None => return,
@@ -498,11 +504,14 @@ unsafe fn state8() {
 
 #[inline(never)]
 pub unsafe fn end_selected(l: &mut Layer, gi: usize) -> bool {
+    let e = en();
     let n = gad(l, gi).name();
     gui::w().hot = -1;
     if n == b"MainMenu" {
         play(b"BigButton");
         set_cursor(20);
+        // the end values: game type 0 when the frontend's step runs (Unrecorded)
+        e.game_type = 0;
         let f = fe();
         f.mode = MODE_MENUS;
         f.stage = ST_MM_BLANK;
