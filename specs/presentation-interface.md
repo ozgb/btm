@@ -2169,7 +2169,11 @@ the panel is drawn (frame 4 of every stored scenario).
 (case not counted either):
 the text `<Name>  M:<m> E:<e>` (two spaces before `M:`) at `NAME` (x1, y1 + yOffset), with the type's `Name`, and
 m and e its `buildcostmetal` and `buildcostenergy` truncated, as `%d`; then the type's `Description` at
-`DESCRIPTION`. Otherwise nothing more. In both cases the unit and the feature are not drawn. `ui-build-menu`,
+`DESCRIPTION`. Otherwise nothing more. In both cases the unit and the feature are not drawn. A hovered gadget of any kind
+counts, one with no name too (the end button of a slider has none): it names no unit type, so nothing more is drawn and the
+hover feature is hidden (`ui-held-timers`: the pointer reaches 488 247 in frame 223, whose pass sets the hover to the end button of the
+share dialog's `METAL` slider, so the draw of frame 224 is the tile alone and the `Node` text of the feature under the pointer is not
+drawn; frame 226, the pointer at 488 300 on `SHARUNIT`, which is no unit type: the tile alone). `ui-build-menu`,
 frame 24: `Peewee  M:53 E:697` at 132 452 and `Infantry Kbot` at 132 465; frame 44: `Construction KBot  M:120 E:2410`
 and `Tech Level 1`.
 
