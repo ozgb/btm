@@ -3197,7 +3197,7 @@ for in frame 334; then the columns follow every 11 frames (the clock moves 1 tic
 reaches the step in the stored run.
 
 *A bar's growth* (during each update, for each active bar whose `value` is below its target and whose gadget is active, in the order of the layer's gadgets: the first row's seven bars, then the second row's):
-when T is **above** the bar's next time (the clock plus the bar's interval, 1, at the layer's opening and at every forced full draw, and a plain redraw does not change it: frame 332 opens the end layer at T 327, so the next time is 328, which T 329 of the first update after the first bar is active is above): `value` grows by the whole part of the step
+when T is **above** the bar's next time (0 when the bar is added; a forced full draw of the layer sets the next time of each active bar to the clock plus the bar's interval, 1; a plain redraw and setting a bar active leave it; so the first update after a bar is set active steps at once, T being above 0): `value` grows by the whole part of the step
 (toward zero), a value above the target becomes the target and the bar stops, the next time becomes T + 1; and in any case the bar is drawn as above
 on the layer's target (so a bar that is active and short of its target draws at each update, besides what a redraw of the layer
 draws). A bar whose target is 0 is already complete, so it is never drawn by this path (F-Q7).
