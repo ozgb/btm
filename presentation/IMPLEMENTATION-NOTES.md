@@ -1159,3 +1159,36 @@ Answered, not changed:
 - 4.D.8: whether the briefing dialog's line labels take `TextRegion`'s own x and width (24, 360) or the constants of 4.B.7.2 (53, 582).
 - 4.D.7: "a key that is absent makes none and does not move the next row" read as the key's index fixing the row.
 - 4.E.7 step 6: a modal message box followed by the provider stage; the module's box is a layer, so the stage waits for it to close.
+
+## Third session of the frontend part (kit interfaces-v187 / reference-traces-v97; second code review; spec merged)
+
+### The spec's new statements (merged `spec-presentation-frontend`, read in full)
+
+- 4.F.7 (the two rules stated exactly): the table "A selection in end states 7 and 8": a first update that leaves the end screens hands the frame to the frontend and **nothing** of the end state's
+  step runs (`state7` returns at once, `fe_end.rs`); a second update that leaves lets the step go on on what is on top. "What is written where" and section 3 F: the **end values** (game type,
+  result byte, "match over" flag) are not the statistics copy (rows, result "won", mission index, `watching`, tick): `Start` writes the game type 1 of the end values and leaves the copy alone (`fe_camp::end_start`),
+  the ENDED frame takes the mission index only when the game type is 1 (`fe_camp::take_mission`), the main menu's return sets the end game type 0 (Unrecorded).
+- 4.C.5: the schema choice looks at all ten slots (`start_positions(name, hi)` with `hi` over `0..10`); "Listed and loadable": a listed map without a `StartPos` section does not load (`load_map`), a failed
+  load shows nothing in the skirmish selector and the `Start` says `The terrain for the selected map does not exist.`; in the lobby a failed load keeps the asked name and the new header texts (`map_load`),
+  `Select Map` writes the selected row's name whatever the result, the room's first map is the first **listed** map of the unsorted list (`maps_build(true)`), the room goes on when it fails to load.
+- 4.D.2 (the three shadow options, track 0's category 1, `MUSIC` not grayed, `TRACKNUM` never grayed), 4.D.5 (the music page merges with the no-background mode as well: `gui::merge` keeps the mode for the full draw alone,
+  `dlg.rs` and `fe_opt.rs` open the page so), 4.D.6 (D-Q4: track 0's category is not restored; the category is kept in `dlg::D.cat` for the in-game page and the frontend's), 4.D.7 (help rows are numbered by the keys present),
+  4.D.8 and 4.B.7.2 (the line labels are at the text region's x + 5 and as wide as the layer allows: `fe_opt::add_line`, `fe_camp::add_line`).
+- 4.E.7 step 6 (the failed refresh): the provider stage does not wait for the box: one frame with no item (`S_BRIDGE`), then `SELPROV.GUI` opens over the box; `fe_mp::resume` is gone.
+- 4.G.2.1: the room's name is the nickname at `Join` (10 characters), a computer slot is `AI:` and the name (16 in all).
+- 4.G.4.2 (the control dialog over a battle) rests on the lobby model made from the view: `fe_save::model_from_view` (the slots are the view's players, L is the controller; team 5, `alliedBy` 0 and a human
+  for the view's type 3 are the lobby's defaults for what the view lacks, G-Gap 7).
+
+### Code review (second round, nine findings)
+
+1. Fixed: `state7` returns when the first update left (4.F.7's table). 2. Fixed: `Start` sets the end game type 1, the result and the flag are read by no rule (4.F.7, "What is written where"); the
+   conflict the review saw between "Coming back to the screen" and the `Start` row is settled by the spec's new table. 3. Fixed: `new_gadget` returns `Option` and every caller skips. 4. Fixed: `leave_room` closes every layer from the
+   room upward. 5. Answered: the reject paths are dead on purpose; the spec says so (4.F, "Not settled by the stored data": "The reject reason's paths are dead in the module", written for the rules of the game), so
+   they stay as the rules state them. 6. Fixed: `mem::sort_rows` (a stable merge sort of an index array, the rows put in place by cycles). 7. Fixed (the scratch row is gone with the sort). 8. Fixed: `sk_open` no
+   longer clears the previous layer's key record (the other `key_clear` calls run with their own layer on top). 9. `tools/rastcheck.patch` is removed; `tools/fake` is test infrastructure (the made-up files of the
+   local host; no module code reads it); the duplicate radar-picture code of `fe_save.rs` stays: the lobby's picture differs in its state (`radar_live` of the lobby, its own names) and a shared function would touch the recorded skirmish code.
+
+### Interface-part changes this session (what the new recordings of the in-game panel and the control dialog showed)
+
+- `cap.rs`/`lib.rs`: `display::Quad` is a captured call (three kept calls, put together when the frame starts): a hot spot's logo drawn by a dialog opened in a pass belongs to the next frame.
+- `gui::set_locked`: a locked slider covers its two end buttons with `gray` and `fade` as well (`ui-options-sound-pages`, frame 25; 4.D.5 "the bar of `FXVOL` with its two end buttons").
