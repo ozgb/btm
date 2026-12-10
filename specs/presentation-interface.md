@@ -9,7 +9,7 @@ view's items, its particles, its camera follow and shake and its draws from the 
 `specs/presentation-battle.md`; the frontend's screens, and the dialogs of frames with no view, are in `specs/presentation-frontend.md`;
 what is heard is in `specs/presentation-sound.md`. Where this spec says "the battle spec", "the frontend spec" or "the sound spec" it means
 those files: the battle spec (ozgb/btm main, `specs/presentation-battle.md`, pinned `interfaces-v180` and `reference-traces-v91`), the sound spec (ozgb/btm main) and the frontend spec
-(ozgb/btm#110, at 242c37d, not merged).
+(ozgb/btm#110, not merged).
 
 A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6 'Input: what moves the
 camera'" means that section of `specs/presentation-battle.md` (ozgb/btm main), named by its
@@ -117,7 +117,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   `ORDERS_GROUP_BUILD`, 192 `PLAYERS_GIVE_UNIT`, 196 `PLAYERS_TRANSFER`, 197 `PLAYERS_SET_STORE`, 202
   `PLAYERS_LEAVE_GAME`, 205 `PLAYERS_COMPACT_RANKS`, 206 `PLAYERS_SET_WATCHING` (kit v189), 398 `UNITS_FORGET_ATTACKER`. Every field the payload struct has
   is given; a field this spec does not name is 0. `PlayersSetWatching` is the header (the unit 0) and `player`, `watching`: the control dialog's
-  Watching button sends it (the frontend spec's 4.G.4.2); the route is synchronous, so the player's flag is stored, and its record sent to the other machines, before the next tick.
+  Watching button sends it (the frontend spec's 4.G.4.2); the player's flag is stored, and its record sent to the other machines, before the next tick.
 - **A unit in a payload** (`h.unit`, `target`, a `PlayersOwnershipRecord`'s unit) is a ref: "the ref of unit `i`"
   is `3315584 + 280 * i`, with `i` the unit's `ViewUnit.id`, and "no unit" is 0 (`docs/commands.md`, section 2, "A
   unit ref written by a presentation module"). A decoded record of `reference/commands` shows the unit's index
@@ -4244,16 +4244,16 @@ Every rule that turns on a player in watch mode is also unrecorded.
 ## 8. Kit version
 
 The gate judges this part against `interfaces-v189` and `reference-traces-v98`, the pair of the kit export this spec
-was last read against: `interfaces/presentation.h`, version 1.14; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
+was written against: `interfaces/presentation.h`, version 1.14; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,
 `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the camera, the
-minimap and the battle view's items, and `specs/presentation-frontend.md` (ozgb/btm#110, at 242c37d, not merged) for the
+minimap and the battle view's items, and `specs/presentation-frontend.md` (ozgb/btm#110, not merged) for the
 screens with no view.
 
-This spec states no rule that only `ui-unit-info`, `ui-download-pages`, `ui-big-selection-b` or `ui-ctrl-window` shows
-(Unrecorded), so the gate can show a first difference in their frames that no section of this spec explains.
+This spec states no rule that only `ui-unit-info`, `ui-download-pages`, `ui-big-selection-b` or `ui-ctrl-window` shows,
+so the gate can show a first difference in their frames that no section of this spec explains.
 
 **Where the sound spec differs.** The stored sound logs of this kit hold facts that the sound spec's 4.7 "Requests of the
 interface" (its table and its paragraph "The frame of an input's request") and its list "Not covered by any stored scenario"
