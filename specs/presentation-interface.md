@@ -9,7 +9,7 @@ view's items, its particles, its camera follow and shake and its draws from the 
 `specs/presentation-battle.md`; the frontend's screens, and the dialogs of frames with no view, are in `specs/presentation-frontend.md`;
 what is heard is in `specs/presentation-sound.md`. Where this spec says "the battle spec", "the frontend spec" or "the sound spec" it means
 those files: the battle spec (ozgb/btm main, `specs/presentation-battle.md`, pinned `interfaces-v180` and `reference-traces-v91`), the sound spec (ozgb/btm main) and the frontend spec
-(ozgb/btm#110, at 242c37d, not merged).
+(ozgb/btm#110, not merged).
 
 A reference to "section 4.3" (or any other number) means that section of this spec; "the battle spec's 4.E.6 'Input: what moves the
 camera'" means that section of `specs/presentation-battle.md` (ozgb/btm main), named by its
@@ -42,7 +42,7 @@ It never writes the state block and calls no slot of another subsystem.
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.13)
+### Slots (`interfaces/presentation.h`, version 1.14)
 
 | Slot | When the core calls it | This spec's part |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ section 4.8.4). The frontend spec says when else it returns 1.
 
 The kit's entry (`wasm/modules.json`, the entry named `presentation`) is the module's entry, and this spec follows it
 exactly; `docs/module-abi.md`, section 17, states it in full. The battle spec's section 2, "The manifest entry", lists
-the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.13 add no call):
+the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"):
 `display.PictureFromTarget`, `[linear linear int int int int] -> void`, the 41st display call, and
 `interface.RestoreSpeed`, `[int] -> void`, the tenth interface call:
 
@@ -110,13 +110,14 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   `display` calls).
 - **Commands.** `Send(event, size)` takes the payload struct of the kind, with `size` its `sizeof`: `AiSetSquad` 12
   bytes, `LosRadarShareMap` 12, `OrdersCancel` 12, `OrdersQueueBuild` 44, `OrdersGroupCommand` 112 (for
-  `ORDERS_GROUP_COMMAND` and `ORDERS_GROUP_BUILD`), `PlayersGiveUnit` 48, `PlayersSetStore` 24, `PlayersTransfer`
-  28, and the 8-byte headers `PlayersEventHeader` and `UnitsEventHeader` for `PLAYERS_COMPACT_RANKS`,
+  `ORDERS_GROUP_COMMAND` and `ORDERS_GROUP_BUILD`), `PlayersGiveUnit` 48, `PlayersSetStore` 24, `PlayersSetWatching` 16,
+  `PlayersTransfer` 28, and the 8-byte headers `PlayersEventHeader` and `UnitsEventHeader` for `PLAYERS_COMPACT_RANKS`,
   `PLAYERS_LEAVE_GAME` and `UNITS_FORGET_ATTACKER`. The kind is the first field: 226 `AI_SET_SQUAD`, 136
   `LOS_RADAR_SHARE_MAP`, 296 `ORDERS_CANCEL`, 289 `ORDERS_QUEUE_BUILD`, 297 `ORDERS_GROUP_COMMAND`, 298
   `ORDERS_GROUP_BUILD`, 192 `PLAYERS_GIVE_UNIT`, 196 `PLAYERS_TRANSFER`, 197 `PLAYERS_SET_STORE`, 202
-  `PLAYERS_LEAVE_GAME`, 205 `PLAYERS_COMPACT_RANKS`, 398 `UNITS_FORGET_ATTACKER`. Every field the payload struct has
-  is given; a field this spec does not name is 0.
+  `PLAYERS_LEAVE_GAME`, 205 `PLAYERS_COMPACT_RANKS`, 206 `PLAYERS_SET_WATCHING` (kit v189), 398 `UNITS_FORGET_ATTACKER`. Every field the payload struct has
+  is given; a field this spec does not name is 0. `PlayersSetWatching` is the header (the unit 0) and `player`, `watching`: the control dialog's
+  Watching button sends it (the frontend spec's 4.G.4.2); the player's flag is stored, and its record sent to the other machines, before the next tick.
 - **A unit in a payload** (`h.unit`, `target`, a `PlayersOwnershipRecord`'s unit) is a ref: "the ref of unit `i`"
   is `3315584 + 280 * i`, with `i` the unit's `ViewUnit.id`, and "no unit" is 0 (`docs/commands.md`, section 2, "A
   unit ref written by a presentation module"). A decoded record of `reference/commands` shows the unit's index
@@ -153,7 +154,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   `SIM_EVENT_DESELECT_IF_INELIGIBLE` and `SIM_EVENT_FOCUS_COMMANDER` (section 4.7, "What deselects") and
   `SIM_EVENT_WATCH_PROMPT` and `SIM_EVENT_WATCH_MODE_NOTICE` (section 4.8.7). The arguments are `docs/sim-events.md`'s.
 - **Watch mode** is a player's info flag 0x40 (`docs/sim-events.md`), which the view does not hold
-  (`ViewPlayer.watching` is another flag, the lobby's watch setting, which no rule of this part reads: with the local slot's option on, the share dialog opens, lists the players and sends as with it off, recorded by `ui-share-flag`, kit v187, section 4.8.6). It is never set
+  (`ViewPlayer.watching` is another flag, the lobby's watch setting, which the control dialog's Watching button sets through `PLAYERS_SET_WATCHING` (above) and which no other rule of this part reads: with the local slot's option on, the share dialog opens, lists the players and sends as with it off, recorded by `ui-share-flag`, kit v187, section 4.8.6). It is never set
   in a match of game type 1 or 2; in game type 3 the module takes it as clear (a gap, the battle spec's A-U19). A rule
   of this part that names watch mode is therefore stated as the reference's and is (Unrecorded).
 - **The files**, read through the `files` imports: section 4.2.
@@ -3547,7 +3548,7 @@ box, the second with the box on `OPTIONS`, the first button; key commands keep i
 | --- | --- | --- |
 | `OPTIONS` | `BigButton` | the options flag turns on and the options menu opens over it (section 4.8.2); stays |
 | `SHARE` | `BigButton` | the share dialog opens over it; stays |
-| `ALLIES`, `CONTROL` | `BigButton` | `ALLIES`: the allies dialog (Unrecorded). `CONTROL`: the control dialog, over the tab menu, which stays (the frontend spec's 4.G.4.2; `ui-share-flag` and `ui-watch-prompt`, kit v187: `BIGBUTTON` at tick 10, the dialog open from frame 14) |
+| `ALLIES`, `CONTROL` | `BigButton` | `ALLIES`: the allies dialog (Unrecorded). `CONTROL`: the control dialog, over the tab menu, which stays (the frontend spec's 4.G.4.2, which says what its Watching button sends; `ui-share-flag` and `ui-watch-prompt`, kit v187: `BIGBUTTON` at tick 10, the dialog open from frame 14) |
 | `CANCEL` | none | the menu closes |
 
 When it closes, key commands turn off and the tab menu counts as closed. `display-tab-menu`: Tab at tick 10, the menu
@@ -4242,14 +4243,17 @@ Every rule that turns on a player in watch mode is also unrecorded.
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v186` and `reference-traces-v96`, the pair of the kit export this spec
-was written against: `interfaces/presentation.h`, version 1.13; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
-version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.4,
+The gate judges this part against `interfaces-v189` and `reference-traces-v98`, the pair of the kit export this spec
+was written against: `interfaces/presentation.h`, version 1.14; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
+version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,
 `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the camera, the
-minimap and the battle view's items, and `specs/presentation-frontend.md` (ozgb/btm#110, at 242c37d, not merged) for the
+minimap and the battle view's items, and `specs/presentation-frontend.md` (ozgb/btm#110, not merged) for the
 screens with no view.
+
+This spec states no rule that only `ui-unit-info`, `ui-download-pages`, `ui-big-selection-b` or `ui-ctrl-window` shows,
+so the gate can show a first difference in their frames that no section of this spec explains.
 
 **Where the sound spec differs.** The stored sound logs of this kit hold facts that the sound spec's 4.7 "Requests of the
 interface" (its table and its paragraph "The frame of an input's request") and its list "Not covered by any stored scenario"
