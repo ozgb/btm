@@ -935,3 +935,14 @@ First step: the branch was handed over (bundle); the third session's probe files
 ### Verdicts, in order
 1. **req1** (`all`; label, queued count, followed shot): `battle` and `sound` differ only in `frontend-endgame`, `frontend-skirmish`; `interface` only in those two and
    `ui-held-timers` 224 (tick 221, count). The eight scenarios of the earlier verdict, `view-follow-held-shot` and `view-steps-pieces` are `equal`. Handed over.
+2. **req2** (`all`; the hovered-gadget fix): `battle`, `sound` and `interface` differ only in `frontend-endgame` and `frontend-skirmish`
+   (`battle` frame 276 tick 1 `count`, `interface` frame 276 tick 1 `ordered`, `sound` frame 23 tick 0 `count`): `equal` on every other scenario, so on the whole goal.
+   (`display` and `frontend` differ at frame 1 of every scenario: other parts.) Handed over.
+
+### Left out of the goal
+`frontend-endgame` and `frontend-skirmish`, scopes `battle` (frame 276, tick 1, `count`), `interface` (frame 276, tick 1, `ordered`) and `sound` (frame 23, tick 0, `count`):
+their frames are menus drawn by the frontend part (no view), so the frontend owns them. No gap of the kit is left in the goal: `view-follow-held-shot` and `view-steps-pieces` are `equal`.
+
+### Unclear in the spec
+* 4.5 says "a hovered button" by the gadget's name; a slider's end button has none, and the spec's rule (nothing more drawn, the unit and feature hidden) applies to it as well
+  (`ui-held-timers` 224). Worth saying in the spec.
