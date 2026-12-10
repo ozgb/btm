@@ -73,11 +73,12 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
   `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
 - **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480), and `map`, the map's name, which is
   empty exactly when the session starts at the menus (`docs/presentation-interface.md`, section 2;
-  `docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` alone has it
-  empty, and the other 108 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
+  `docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` and `frontend-endgame` have it
+  empty, and the other 135 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
 - The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
   host stamps it (the gate accepts the frame's tick or the tick before, `docs/presentation-gate.md`, "Known gaps of the
-  recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1; a request of an input is stamped with the frame's tick or the tick before it, both occurring). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
+  recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1 but those of `view-steps` and `view-steps-pieces`, which have three; a request of an input is stamped with the frame's tick or the tick before it, both occurring). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
+  In a frame of three steps the speech step's counter, `tick` minus `steps`, is three below the frame's tick. `view-steps-pieces` holds five speech lines, `36 play_file count2.WAV` in frame 16 (tick 39), then `66`, `96`, `126` and `156` (`count3.WAV` to `count6.WAV`) in frames 26, 36, 46 and 56 (ticks 69, 99, 129 and 159), each stamped with the tick of the frame before its frame. The module plays each in that frame as 4.6 says and the host stamps the call with that frame's tick, which the gate accepts as the stored stamp (`docs/presentation-gate.md`, "Sound stamps"; `specs/presentation-interface.md` 4.1, "The sound column and stamp of an input"), so the module does nothing more. Every other stored sound line of the two scenarios of three steps a frame (the 99 lines of `view-steps` that are in frames, and the `stop_all` and four explosions of `view-steps-pieces`) is stamped with the frame's tick, the tick before it, or a tick after the frame before's and before the frame's own, and is accepted.
 
 ## 3. State
 
@@ -133,8 +134,13 @@ In one `Frame` the requests are made in this order:
 2. The requests of the frame's sim events, in the order of `events` (so ticks in ascending order and, within a
    tick, the order the events were raised): 4.4 and 4.5, and the queueing of 4.6. A request of a sim event is
    counted in the frame that holds the event (every stored `SIM_EVENT_SOUND_AT` is).
-3. The requests of the frame's input events, each in the frame 4.7 says. The order of an input's request against a
-   sim event's in one frame is unrecorded: no stored frame holds both a request of an input and a request of a sim event.
+3. The requests of the frame's input events, each in the frame 4.7 says. A frame's column can hold both an input's request and a
+   sim event's. A request that 4.7 counts a frame after its input comes first in that frame's column, before the frame's own requests:
+   `view-overlays` frame 84 (tick 81) holds `80 play OKTOBUILD`, then `81 play lasrfir1`, `81 play lasrhit1` and `81 play armsml2`, and
+   frame 90 (tick 87) `86 play OKTOBUILD`, then `87 play lasrhit1` and `87 play armsml2`. A panel's slide sound (the rows "Panel" and
+   "Options" of 4.7) is asked in the frame's own draw, after the frame's sim events: `view-overlays` frame 474 (tick 466) holds
+   `466 play armsml2`, then `466 play PANEL` twice, and frame 483 (tick 475) `475 play armsml2`, then `475 play OPTIONS`. Whether
+   an input's request that 4.7 counts in its own frame comes before or after a sim event's is unrecorded.
 
 A sound's stamp is the host's (see section 2). The order of the sounds within a frame is what the sound
 scope judges (`docs/presentation-gate.md`, "The four scopes"). A match load (4.8) makes its stop in the frame 4.8
@@ -290,24 +296,29 @@ column is the logical name of the table as a lookup is made (case does not matte
 | A rectangle selects 2 or more units | "SelectMultipleUnits" | `ui-drag-select`, `ui-groups` |
 | Create-squad key (a control group made) | "CreateSquad" | `ui-groups`, `ui-scroll-groups` |
 | Recall a squad by its key, or save or restore a camera place | "SelectSquad" | `ui-groups`, `ui-scroll-groups` |
-| Open the chat entry (the talk key) | "SmallButton" | none |
-| A build site is placed on ground that accepts it | "oktobuild" | `ui-build-place` |
-| A build site is refused | "notoktobuild" | none |
+| Open the chat entry (the talk key, Enter), a key code that no control took | "SmallButton" | `display-chat-dither` (Enter at tick 10, `11 play SMALLBUTTON`), `ui-share-chat` (tick 50, `51`), `view-overlays` (ticks 22, 31 and 45, `23`, `32` and `46`) |
+| A left button-down in order mode 14 (a build site) on a site that is valid, asked at the button-down and not at the release | "oktobuild" | `ui-build-place` (32, 35, 61), `ui-view-place` (130), `view-overlays` (80, 86) |
+| A left button-down in order mode 14 on a site that is refused (`specs/presentation-interface.md` 4.4.7 says which sites are), asked at the button-down | "notoktobuild" | `ui-build-place` (81), `ui-view-place` (71, 81, 110) |
 | The order buttons MOVE, STOP, ATTACK, BLAST, DEFEND, PATROL and LOAD (the first of the names MOVE, STOP, ATTACK, BLAST, DEFEND, REPAIR, PATROL, RECLAIM, CAPTURE, UNLOAD, LOAD that the button's name contains wins, so UNLOAD is not LOAD) | "immediateorders" | `ui-left-click-orders`, `ui-keys` |
 | The order buttons REPAIR, RECLAIM, CAPTURE and UNLOAD, and the on-off and cloak buttons | "specialorders" | none |
 | The standing move-order button and the standing fire-order button | "setmoveorders", "setfireorders" | none |
 | The ORDERS button and the BUILD button of a builder's panel | "ordersbutton", "buildbutton" | none |
-| A click on a unit type of a factory's build menu, for a factory of the viewer's (the same sound can also come from `SIM_EVENT_BUILD_QUEUE_SOUND`) | "addbuild" (the count goes up) or "subbuild" (it goes down) | `ui-build-menu` |
-| A click on a building type of a builder's build menu | "addbuild" | none |
-| A build menu's page changes, or the next-page control is used | "nextbuildmenu" | `ui-build-menu` |
-| The score panel or the status panel starts to slide, in either direction (a frame that moves it from its fully shown or fully hidden position) | "Panel" | `ui-dialogs` |
-| The score panel or the status panel reaches its fully shown or fully hidden position | "Options" | `ui-dialogs`, `ui-share-chat` |
-| The share dialog's MAPINFO, SHARUNIT and OK controls; its CANCEL control | "Options"; "Previous" | `ui-share-chat` |
+| A click on a unit type of a factory's build menu, for a factory of the viewer's (the same sound can also come from `SIM_EVENT_BUILD_QUEUE_SOUND`) | "addbuild" (the count goes up) or "subbuild" (it goes down) | `ui-build-menu` (`addbuild` 22, 32, 42; `subbuild` 51, 62), `ui-scroll-groups` (22) |
+| A click on a building type of a builder's build menu (it opens the build site, `specs/presentation-interface.md` 4.4.4) | "addbuild" | `ui-build-place` (22, 52, 72), `ui-view-place` (32), `view-overlays` (58) |
+| A build menu's page changes, or the next-page control is used (the keys `.` and `,` and the controls NEXT and PREV of the build menu), also with no focus unit | "nextbuildmenu" | `ui-score-panel` (ticks 201, 211, 221, 232, 242, 251 and 261: seven lines, `specs/presentation-interface.md` 4.4.6), not `ui-build-menu` |
+| The score panel or the status panel starts to slide, in either direction (a frame that moves it from its fully shown or fully hidden position) | "Panel" | `ui-score-panel` (126, 181), `ui-held-timers` (6), `view-speed` (15 twice, 70 twice), `view-overlays` (466 twice, 478) |
+| The score panel or the status panel reaches its fully shown or fully hidden position | "Options" | `ui-score-panel` (143, 198), `ui-held-timers` (23), `view-speed` (24, 32, 79), `view-overlays` (475) |
+| The share dialog's MAPINFO, SHARUNIT and OK controls | "Options" | `ui-share-chat` (37, 42, 47), `ui-held-timers` (268) |
+| The share dialog's CANCEL control | "Previous" | none (`ui-share-chat` has no `PREVIOUS`) |
+| The options menu's (F2) PREFS, EXIT, OK (`Resume`), LOADGAME, SAVEGAME, HELP and MISSION controls; the options panel's SPEEDS, VISUALS, SOUND, MUSIC, PREV and OK controls; every control of the exit menu and of the restart dialog (`specs/presentation-interface.md` 4.8.2 to 4.8.4); a control of a page of the options panel as that spec says | "Options" | `ui-dialogs` (tick 21: six lines with `PANEL`; tick 61: the exit menu's), `ui-message-keys`, `ui-score-panel` (271), `view-shadow-again`, `view-picture-again`, `view-shadows-off`, `view-shading-off`, `view-anti-alias-off` |
+| The options menu's PREFS control opens the options panel, which also asks | "Panel" | `ui-dialogs` (21), `ui-message-keys`, `ui-score-panel` (271) and the `view-*` scenarios above, on the frame of the PREFS release, after its "Options" |
+| The options panel's CANCEL control | "Previous" | `ui-score-panel` (271: `271 play PREVIOUS`) |
+| The exit question's controls (`CHOICE1`, `CHOICE2`, any other) | "Exit" | `ui-dialogs` (two lines at tick 61, the `No` and the `Yes`) |
 | The tab menu's OPTIONS, SHARE, CONTROL and ALLIES controls; the continue-watching dialog's button | "BigButton" | `display-tab-menu` |
 | The control dialog's WATCHING and OK controls, and the allies dialog's player toggles, VICTORY and OK controls | "Options" | none |
 | Opening or closing the tab menu; the chat dialog's player toggles, send-to and send-type controls | "SmallButton" | `display-tab-menu`, `display-chat-dither` |
 | The unit information dialog's button | "smlbutton" | none |
-| A chat or network message arrives from a player | "MessageArrived" | `ui-share-chat` |
+| A chat or network message arrives from a player | "MessageArrived" | none (`ui-share-chat` types a line at ticks 53 to 58, with its Enter at 58, and its log has no `MessageArrived`; the `MessageArrived` lines of the stored logs are those of the events of 4.4, for example `console-iwin` tick 30, and some whose cause this spec does not state: `ui-score-panel` tick 150, `ui-dialogs` tick 61 twice) |
 
 A message the message log takes with a last-player value other than "console line" (an announcement
 or a chat line from another player) asks for "MessageArrived"; a line from a console command or the
@@ -324,20 +335,30 @@ the stored recordings that a module cannot reproduce from its frame input.
 **The frame of an input's request.** In the stored recordings the frame that carries the request depends on the
 control and the kind of input that completes the action:
 
-- a release of the left button on a control of the frontend's menus, the options dialogs and the build placement is
-  counted in the frame that holds the release (`frontend-skirmish`; `ui-dialogs` frames 33, 41, 49, 53 and from 96;
-  `ui-build-place` frames 36, 39 and 65);
+- a release of the left button on a control of the frontend's menus and the options dialogs is
+  counted in the frame that holds the release (`frontend-skirmish`; `ui-dialogs` frames 33, 41, 49, 53 and from 96); the
+  frame is the one of the frame's pass before its first step in a run of frames with `steps` 0, and in a frame that ends such a run
+  the stamp is the frame's tick minus `steps` (`specs/presentation-interface.md` 4.1, "The sound column and stamp of an input");
+- the requests of a build site, `oktobuild` and `notoktobuild`, are asked at the left button-down of order mode 14, and the release
+  asks nothing: the stamp is the button-down's tick and the request is counted in the frame after the one that holds the button-down
+  (`ui-build-place`: the button-downs of ticks 32, 35, 61 and 81 are in frames 35, 38, 64 and 84, and their requests are counted in
+  frames 36, 39, 65 and 85, stamped 32, 35, 61 and 81, where the releases of ticks 33, 36, 62 and 82 are in the same frames 36, 39, 65 and 85;
+  `ui-view-place`: the button-down of tick 81 (frame 84) is released at tick 85 (frame 88), and `81 play NOTOKTOBUILD` is counted in frame 85, as are the others, in frames 75, 114 and 134, after their button-downs of ticks 71, 110 and 130);
 - some controls count in other frames: a build-menu control of `ui-build-place` (frames 26 and 56) and the
   build-menu clicks of `ui-build-menu` (frames 26, 36 and 46 after left releases, 55 and 66 after right releases) are
   counted a frame after their release, and `ui-dialogs` has one request counted at the press (frame 36) and one a frame after a
   right release (frame 64);
-- a key release of a control group or camera place key is counted in the frame that holds the release
-  (`ui-groups`, `ui-scroll-groups`);
+- a key code that no control took (a game key: a control group or camera place key, the talk key, a build menu's page key) is handled in the frame after the one that lists its key
+  down or character, and its request is counted there and stamped with the tick of the frame that lists it plus 1: `ui-groups`, `1` down in frame 24 (tick 21), `22 play CREATESQUAD` in frame 25;
+  `ui-score-panel`, `.` in frame 203 (tick 200), `201 play NEXTBUILDMENU` in frame 204. The release of such a key is a tick later in every stored run, which is why counting it
+  in the frame that holds the release gives the same frame (`ui-groups`, `ui-scroll-groups`);
 - a typed character (`PRESENTATION_INPUT_CHAR`: the command letters, the tab menu's keys) is counted in the frame
-  after the one that holds the character (`ui-keys`, `ui-left-click-orders`, `display-tab-menu`, `ui-share-chat`);
+  after the one that holds the character (`ui-keys`, `ui-left-click-orders`, `display-tab-menu`, `ui-share-chat`). A quick key of an
+  order button asks its sound in step 6 of the frame that lists its character and is stamped with that character's tick (`ui-keys`, `a` in frame 23, tick 20: `20 play IMMEDIATEORDERS` in frame 24),
+  where a game key's sound, taken in the frame after, is stamped a tick later;
 - a left-button release in the battle view that selects two or more units is counted in the frame after the one that
   holds the release (`ui-drag-select`, `ui-groups`: `SelectMultipleUnits`);
-- a left-button click release in the battle view that selects one unit: the selection is handled in the frame after the release, and its speech line (kind 1) is counted in the frame after that, two frames after the release (`ui-click-select`: release in frame 36, line counted in frame 38, stamp 34); a right-button release that orders is followed by its speech line one frame later (`ui-right-click`: release in 65, request in 66);
+- a left-button click release in the battle view that selects one unit: the selection is handled in the frame after the release, and its speech line (kind 1) is counted in the frame after that, two frames after the release (`ui-click-select`: release in frame 36, line counted in frame 38, stamp 34); the spoken answer to an order (a right-button release, an order button or a key) is not asked by the interface: the simulation raises a `SIM_EVENT_UNIT_SPEECH` when the command applies (4.4, 4.6), and the line plays through the speech queue (`ui-right-click`: the release of tick 62 is in frame 65, and `62 play_file kcarmmov.WAV` is counted in frame 66);
 - a left-button release that completes a click in the share dialog is counted in the frame after the release
   (`ui-share-chat`).
 
@@ -346,19 +367,19 @@ This spec states only the frame of each request; which control the input hits is
 ### 4.8 The start of a match, and the other stops
 
 - **When a match loads**: one `StopAll`, made in frame 2 of a session that starts in a match (section 3: its
-  `map` is not empty; frame 2 in each of the 108 stored recordings that have a map, with tick 0, or with the loaded save's
+  `map` is not empty; frame 2 in each of the 135 stored recordings that have a map, with tick 0, or with the loaded save's
   tick in `load-midgame` and `load-targets`), and, for a match the menus start with `StartMatch`, in the frame after the
   match is started (`frontend-skirmish`: the last click, a release, is in frame 273, `StopAll` is counted in frame 274,
-  `matchEvent` 1 is in frame 276). A session that starts at the menus makes no `StopAll` in frame 2. At that stop the
+  `matchEvent` 1 is in frame 276; `frontend-endgame`: `StopAll` in frame 274 too). A session that starts at the menus makes no `StopAll` in frame 2. At that stop the
   speech queue, the cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such
   stop: every stored scenario holds exactly one `stop_all`, at the match load. It is the first line of each log except in
-  `frontend-skirmish` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
+  `frontend-skirmish` and `frontend-endgame` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
   tick).
 - **When the menus start**: in a session that starts at the menus, one `Loop` of "BGM" at -585 with no position, made
   in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log, counted in frame 3). A session that
   starts in a match makes none. The load record's `map` is what tells the two kinds of session apart: frames 1 to 3
   of both carry no view, no input, steps 0 and `matchEvent` 0, and differ only in that frame 2 of a session that starts
-  in a match carries the match load's events, with tick 0, and their radar snapshots (all 108 stored recordings that have a map; tick 0 in every
+  in a match carries the match load's events, with tick 0, and their radar snapshots (all 135 stored recordings that have a map; tick 0 in every
   frame 1 to 3, except that frames 2 and 3 of `load-midgame` and `load-targets` carry the loaded tick).
 - **Playing a video** asks for `StopAll` (unrecorded).
 - **The options screen** (the frontend spec owns its controls) asks for `StopAll` when the sound mode is set to 0, for
@@ -420,12 +441,14 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
   `mission-radius` 1632 384, in mission scenarios; no stored datum says how the camera's place at the start of a mission is chosen). A unit's screen position
   is `(x - sx + 128, z - sz - y / 2 + 32)` (`docs/ui-log.md`); whether a unit on the edge of the view counts as drawn
   is unrecorded.
-- **A return to the menus.** No stored scenario goes back to the menus after a match, so whether the menus make
-  another `Loop` of "BGM" when they open again is unrecorded; 4.8 states only the one at the start of a session.
+- **A return to the menus.** `frontend-endgame` goes back to the menus after a match, and its menus make another `Loop` of "BGM" at -585 with no position when they open again:
+  the release on Main Menu is in frame 421 (`BIGBUTTON`, stamped 30) and the `Loop` is counted in frame 424 (stamped 30), the frame that draws the main menu anew, after the
+  end-of-game screen's sounds (`ENDGAMESTATBAR` six times, `ENDGAMESCORE`), which the frontend spec owns. Whether the menus loop again when they open after any other
+  way back (a quit from a battle's exit menu, for one) is unrecorded; 4.8 also states the one at the start of a session.
 - **The interface's controls.** Where each control is, and which input hits it, belong to the specs of the in-game
   interface and the frontend; this spec states only the sound a control asks for and the frame of the request
   (4.7). A module of the sound part alone has to take the controls from the recordings: `ui-dialogs` (its dialogs and
-  panels, with "Panel", "Options" and "Exit") is not reproducible from this spec's rows without the
+  panels, with "Panel", "Options" and "Exit": the rows of 4.7 for the options menu, the options panel and the exit menu) is not reproducible from this spec's rows without the
   dialogs' layout.
 
 ## 5. Exactness
@@ -534,7 +557,7 @@ Each is recomputed from this spec's definitions against the stored recording `re
    and (550, 445) (the click at (190, 167), frame 173, asks for none), each with volume -585 and no position.
 
 Not covered by any stored scenario: the positional sound mode (4.5), `Loop` of a sound other than
-the menu's loop, the order buttons of 4.7 marked "none", `notoktobuild`, the plain sound path, the
+the menu's loop, the order buttons of 4.7 marked "none", the share dialog's Cancel, a chat or network message's `MessageArrived`, the plain sound path, the
 changes of the sound options, the video stop, the kinds of unit speech other than 1, 2, 5, 9, 17 to 22
 that no scenario queues, a console-driven sound, the sound table past 255 entries, `StopStream`, and
 the music.
@@ -542,3 +565,5 @@ the music.
 ## 8. Kit version
 
 The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4.
+
+The rows of 4.7 and the lists of 4.8, 4.10 and section 7 that name a stored scenario and a tick were checked against the sound logs of `reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
