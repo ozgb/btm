@@ -49,6 +49,8 @@ pub const LK_TALK: i32 = 10;
 pub const LK_MSGBOX: i32 = 11;
 pub const LK_RESTART: i32 = 12;
 pub const LK_WATCH: i32 = 13;
+/// A layer of the frontend (fe.rs): its gadgets are handled by `fe::selected`.
+pub const LK_FE: i32 = 14;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -104,8 +106,13 @@ pub struct Gadget {
     pub pic_gaf: Gaf,
     pub pic_ent: GafEntry,
     pub ent_name: [u8; 32],
+    /// A hot spot's picture: `hotspot_pic` 1 is a GAF frame (the path of the file here, NUL ended; its entry is `ent_name`, its frame
+    /// `frame_base`); 2 is a picture the module made, named here (`w` by `h` pixels).
+    pub pic_path: [u8; 48],
     pub name: [u8; 20],
     pub link: [u8; 20],
+    /// The `help` text (4.3.13, "Help text"), NUL ended.
+    pub help: [u8; 64],
     pub tlen: i32,
     pub text: [u8; 128],
 }
@@ -141,6 +148,11 @@ pub struct Layer {
     pub crdef: [u8; 20],
     pub escdef: [u8; 20],
     pub deffocus: [u8; 20],
+    /// The backing picture (frontend spec 4.A.5.2): the name of its picture target, NUL ended; `has_bd` is 1 when it is set.
+    pub backdrop: [u8; 48],
+    pub has_bd: i32,
+    /// 1 when the layer's draws name `screen` for its target (frontend spec 4.F.7, F-Q11).
+    pub alias: i32,
 }
 
 #[repr(C)]
@@ -178,6 +190,12 @@ pub struct W {
     pub selected: i32,
     /// The generic frame numbering of targets freed: the number of the layers' targets made in this frame (not used by the host's names).
     pub cursor_set: i32,
+    /// 1 while the frontend runs an update (its hooks are called).
+    pub fe: i32,
+    /// 1 in a menus session before its first match: a full draw first drops the quick key of every button (frontend spec 4.A.1.2).
+    pub drop_keys: i32,
+    /// The key an update left (a key no command or quick key took), -1 when none.
+    pub left_key: i32,
 }
 
 pub const W_ADDR: usize = R_UI + 0x2_0000;
@@ -216,6 +234,10 @@ impl Layer {
 }
 
 impl Gadget {
+    /// The help text (empty without one).
+    pub unsafe fn help_text(&self) -> &'static [u8] {
+        cstr_at(self.help.as_ptr() as usize)
+    }
     pub fn name(&self) -> &'static [u8] {
         let mut n = 0;
         while n < 16 && self.name[n] != 0 {
@@ -254,13 +276,22 @@ impl Gadget {
 
 /// Makes C[0..255] from `palettes/guipal.pal` and `palettes/PALETTE.PAL` (1024 bytes of red, green, blue and 0 each).
 pub unsafe fn make_ctab() {
+    let m = tmp_mark();
+    if let Some((bp, bn)) = crate::fs::read_tmp(b"palettes/PALETTE.PAL") {
+        if bn >= 1024 {
+            make_ctab_with(bp);
+        }
+    }
+    tmp_release(m);
+}
+
+/// Makes C[0..255] against the palette at `bp` (1024 bytes).
+pub unsafe fn make_ctab_with(bp: usize) {
     let ww = w();
     ww.ctab_ok = 0;
     let m = tmp_mark();
-    let a = crate::fs::read_tmp(b"palettes/guipal.pal");
-    let b = crate::fs::read_tmp(b"palettes/PALETTE.PAL");
-    if let (Some((ap, an)), Some((bp, bn))) = (a, b) {
-        if an >= 1024 && bn >= 1024 {
+    if let Some((ap, an)) = crate::fs::read_tmp(b"palettes/guipal.pal") {
+        if an >= 1024 {
             for i in 0..256usize {
                 let (r, g, bl) = (r8(ap + i * 4) as i32, r8(ap + i * 4 + 1) as i32, r8(ap + i * 4 + 2) as i32);
                 let mut best = i32::MAX;
@@ -278,6 +309,13 @@ pub unsafe fn make_ctab() {
         }
     }
     tmp_release(m);
+}
+
+/// The table before it is first made: every colour 0 (frontend spec 4.A.1.5).
+pub unsafe fn ctab_zero() {
+    let ww = w();
+    ww.ctab = [0; 256];
+    ww.ctab_ok = 1;
 }
 
 /// Colour `n` of the colour table (`C[n]`); the battle part's interface colours before the table is made.
@@ -454,6 +492,10 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
         let n = l.len().min(16);
         g.link[..n].copy_from_slice(&l[..n]);
     }
+    if let Some(h) = ck(b"help") {
+        let n = h.len().min(63);
+        g.help[..n].copy_from_slice(&h[..n]);
+    }
     if let Some(tx) = t.get(sec, b"text") {
         let n = tx.len().min(127);
         g.text[..n].copy_from_slice(&tx[..n]);
@@ -519,8 +561,17 @@ unsafe fn read_file(l: &mut Layer, file: &[u8], at: usize) -> Option<usize> {
 // ---------------------------------------------------------------------------------------------------------------------
 // Names and targets.
 
+/// The name the layer's draws give for its target.
+pub unsafe fn tname(l: &Layer) -> i32 {
+    if l.alias != 0 {
+        cs(b"screen")
+    } else {
+        cs(l.name())
+    }
+}
+
 unsafe fn target_of(l: &Layer) {
-    display::Target(cs(l.name()));
+    display::Target(tname(l));
 }
 
 pub unsafe fn target_screen() {
@@ -559,6 +610,7 @@ pub unsafe fn match_start() {
     ww.drag = 0;
     ww.hold_n = 0;
     ww.hold_valid = 0;
+    ww.drop_keys = 0;
     make_ctab();
 }
 
@@ -1533,21 +1585,75 @@ unsafe fn draw_picture_gadget(l: &mut Layer, i: usize) {
 
 unsafe fn draw_hotspot(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
+    if g.hotspot_pic == 2 {
+        let a = tmp_alloc(64);
+        let (pw, ph) = (g.nframes, g.itemh);
+        let cv = [g.x, g.y, g.right(), g.y, g.right(), g.bottom(), g.x, g.bottom()];
+        let sv = [1, 1, pw - 1, 1, pw - 1, ph - 1, 1, ph - 1];
+        for k in 0..8 {
+            wi32(a + k * 4, cv[k]);
+            wi32(a + 32 + k * 4, sv[k]);
+        }
+        display::Quad(cs(cstr_at(g.pic_path.as_ptr() as usize)), a as i32, (a + 32) as i32);
+        return;
+    }
+    if g.hotspot_pic != 0 {
+        if let Some(gf) = Gaf::open(cstr_at(g.pic_path.as_ptr() as usize)) {
+            if let Some(e) = gf.entry(cstr_at(g.ent_name.as_ptr() as usize)) {
+                let f = g.frame_base.max(0) as usize;
+                if let Some((pw, ph, xo, yo)) = e.frame(&gf, f) {
+                    let mut nb = Sb::new();
+                    nb.s(cstr_at(g.pic_path.as_ptr() as usize)).c(b':').s(e.name()).c(b':').i(f as i32);
+                    // C-Q5: frame 0 of a picture whose offsets the screen zeroed is drawn with its corner as its origin
+                    let zero = g.zero_off != 0 && f == 0;
+                    if zero && (xo != 0 || yo != 0) {
+                        nb.s(b":0,0");
+                    }
+                    let (xo, yo) = if zero { (0, 0) } else { (xo, yo) };
+                    if e.compressed(&gf, f) {
+                        display::Sprite(nb.ptr(), g.x + xo, g.y + yo);
+                    } else {
+                        let a = tmp_alloc(64);
+                        let cv = [g.x, g.y, g.right(), g.y, g.right(), g.bottom(), g.x, g.bottom()];
+                        let sv = [1, 1, pw - 1, 1, pw - 1, ph - 1, 1, ph - 1];
+                        for k in 0..8 {
+                            wi32(a + k * 4, cv[k]);
+                            wi32(a + 32 + k * 4, sv[k]);
+                        }
+                        display::Quad(nb.ptr(), a as i32, (a + 32) as i32);
+                    }
+                    return;
+                }
+            }
+        }
+    }
     display::Fill(g.x, g.y, g.x + g.w, g.y + g.h, c(7));
     // no dirty
 }
 
-unsafe fn draw_progress(l: &mut Layer, i: usize) {
+/// A progress bar (frontend spec 4.F.7): the value is `knob`, the total `top`, `sel` says that the value is shown as text.
+pub unsafe fn draw_progress(l: &mut Layer, i: usize) {
+    // F-Q11: the first bar's draw makes the layer's draws name `screen`
+    if l.alias == 0 && l.owner == LK_FE {
+        l.alias = 1;
+        display::Target(cs(b"screen"));
+    }
     let g = &*gad(l, i);
-    // a filled bevel box, its inside filled with colorb, then the bar in colorf (Unrecorded: the value is the handler's)
-    display::Fill(g.x, g.y, g.x + g.w + 1, g.y + g.h + 1, c(g.colorb as usize));
+    display::Fill(g.x, g.y, g.x + g.w + 1, g.y + g.h + 1, c(20));
     bevel(g.x, g.y, g.x + g.w, g.y + g.h, c(0), c(17), false);
+    display::Fill(g.x + 2, g.y + 2, g.x + g.w - 1, g.y + g.h - 1, c(g.colorb as usize));
     let tot = g.top.max(1) as f64;
     let wbar = (g.knob as f64 / tot * (g.w - 4) as f64) as i32;
-    if wbar > 0 {
-        display::Fill(g.x + 2, g.y + 2, g.x + 2 + wbar + 1, g.y + g.h - 1, c(g.colorf as usize));
+    display::Fill(g.x + 2, g.y + 2, g.x + 3 + wbar, g.y + g.h - 1, c(g.colorf as usize));
+    if g.sel != 0 {
+        if let Some(f) = font(true) {
+            let mut sb = Sb::new();
+            sb.i(g.knob);
+            let t = sb.bytes();
+            let wd = f.width(t);
+            f.draw(g.x + g.w / 2 - wd / 2, g.y + g.h / 2 - 6, t, None, 0);
+        }
     }
-    // no dirty
 }
 
 unsafe fn draw_line(l: &mut Layer, i: usize) {
@@ -1571,6 +1677,8 @@ unsafe fn draw_input(l: &mut Layer, i: usize) {
     let lh = font.lh();
     if g.attribs & 1 != 0 {
         display::Fill(g.x, g.y, g.x + g.w, g.y + g.h, c(0));
+    } else if l.has_bd != 0 {
+        display::Copy(cs(cstr_at(l.backdrop.as_ptr() as usize)), g.x, g.y, g.x + g.w - 1, g.y + g.h - 1, g.x, g.y);
     } else if let Some((ge, e)) = find_entry(b"anims/commongui.gaf", b"LISTBOX") {
         tile(l, 2, &ge, &e, true, g.x - 3, g.y - 3, g.w + 6, g.h + 6);
     }
@@ -1608,7 +1716,10 @@ unsafe fn size_bar(l: &mut Layer, li: usize, lh: i32) {
     {
         let b = gad(l, j);
         if rows <= 0 {
-            b.knobsize = 10;
+            // the in-game lists size an empty list's bar to 10; the frontend's keep the file's knob (frontend spec 4.C.5: 175 at 0)
+            if l.owner != LK_FE {
+                b.knobsize = 10;
+            }
             on = None;
         } else if rows <= vis {
             b.range = 0;
@@ -1655,7 +1766,10 @@ unsafe fn draw_list(l: &mut Layer, i: usize) {
     };
     let lh = font.lh();
     size_bar(l, i, lh);
-    if l.modes & M_NOBG == 0 {
+    if l.has_bd != 0 {
+        // 4.C.5: the list's rectangle is copied from the backing picture
+        display::Copy(cs(cstr_at(l.backdrop.as_ptr() as usize)), g.x, g.y, g.x + g.w - 1, g.y + g.h - 1, g.x, g.y);
+    } else if l.modes & M_NOBG == 0 {
         if let Some((ge, e)) = find_entry(b"anims/commongui.gaf", b"LISTBOX") {
             tile(l, 2, &ge, &e, true, g.x - 3, g.y - 3, g.w + 6, g.h + 6);
         }
@@ -1828,7 +1942,10 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
         return;
     }
     target_of(l);
-    if bg {
+    if l.has_bd != 0 {
+        // 4.A.5.2: a layer with a backing picture starts every redraw with its blit, whatever the open mode
+        display::Blit(cs(cstr_at(l.backdrop.as_ptr() as usize)), 0, 0);
+    } else if bg {
         draw_background(l, None);
     }
     for i in 1..l.ngad as usize {
@@ -1840,6 +1957,14 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
 /// The full draw of a layer on opening (4.3.5): the targets, then a redraw.
 pub unsafe fn full_draw(l: &mut Layer) {
     crate::ui::keys_clear();
+    if w().drop_keys != 0 {
+        for i in 1..l.ngad as usize {
+            let g = gad(l, i);
+            if g.kind == K_BUTTON && g.laid == 0 {
+                g.quick = 0;
+            }
+        }
+    }
     layout(l);
     let clock = w().clock;
     for i in 0..l.ngad as usize {
@@ -2016,9 +2141,27 @@ pub unsafe fn blit_layers() {
                 target_screen();
                 any = true;
             }
-            display::Blit(cs(l.name()), l.x, l.y);
+            display::Blit(tname(l), l.x, l.y);
             l.dirty = 0;
         }
+    }
+}
+
+/// The frontend's blit of the layers (interface spec 4.3.5): each layer from the bottom that is dirty.
+pub unsafe fn blit_layers_dirty() {
+    let ww = w();
+    let mut any = false;
+    for i in 0..ww.n as usize {
+        let l = &mut ww.layers[i];
+        if l.has_tgt == 0 || l.dirty == 0 {
+            continue;
+        }
+        if !any {
+            target_screen();
+            any = true;
+        }
+        display::Blit(tname(l), l.x, l.y);
+        l.dirty = 0;
     }
 }
 

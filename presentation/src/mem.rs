@@ -18,7 +18,9 @@ pub const R_D: usize = PM + 0x3A_0000; // chapter 4.D: particle systems, shake; 
 pub const R_SEL: usize = PM + 0xF0_0000;
 /// The interface part (ui.rs and its files): 768 KiB, `R_UI + 0x1_0000 * k` for the state of each file (see `ui.rs`).
 pub const R_UI: usize = PM + 0xF4_0000;
-pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 32 MiB
+pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 28 MiB
+/// The frontend's own state (fe.rs and its files), which outlives the match load's reset of the arena: 4 MiB.
+pub const R_FE: usize = PM + 0x2C0_0000;
 pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to the end of the memory), 16 MiB
 
 pub const NAME_RING: usize = 64;
@@ -158,7 +160,7 @@ pub unsafe fn alloc(n: usize) -> usize {
     }
     let a = (gg.arena_top + 7) & !7;
     gg.arena_top = a + n;
-    if gg.arena_top > R_TMP {
+    if gg.arena_top > R_FE {
         core::arch::wasm32::unreachable();
     }
     zero(a, n);

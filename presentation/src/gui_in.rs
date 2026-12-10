@@ -604,6 +604,9 @@ unsafe fn list_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
         ui::target_layer(l);
         draw_gadget(l, i, false);
         list_to_bar(l, i);
+        if ww.fe != 0 {
+            crate::fe::hook_list_changed(l, i);
+        }
     }
     if selected {
         Act::Selected
@@ -737,6 +740,27 @@ unsafe fn label_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<
         return Act::Selected;
     }
     Act::None
+}
+
+/// A progress bar grows (frontend spec 4.F.7, "A bar's growth"): each active bar below its target steps when the clock is above its
+/// next time, and is drawn in any case; a bar at its target is not drawn by this path.
+unsafe fn progress_act(l: &mut Layer, i: usize) {
+    let ww = w();
+    let g = &*gad(l, i);
+    if g.knob >= g.range {
+        return;
+    }
+    let gg = gad(l, i);
+    if ww.clock > g.mark {
+        let step = f32::from_bits(g.knobsize as u32);
+        gg.knob = gg.knob.wrapping_add(step as i32);
+        if gg.knob > g.range {
+            gg.knob = g.range;
+        }
+        gg.mark = ww.clock + 1;
+    }
+    ui::target_layer(l);
+    draw_progress(l, i);
 }
 
 unsafe fn hot_act(l: &mut Layer, i: usize) -> Act {
@@ -922,6 +946,9 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
         }
     }
     let inside = inside_layer(l, ww.point_x, ww.point_y);
+    if ww.fe != 0 {
+        crate::fe::hook_cursor(inside);
+    }
     // 3. the key
     let mut key: Option<u32> = if l.kbmode == 0 {
         match ui::key_head() {
@@ -950,6 +977,7 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     // 7. the gadgets
     let px = ww.point_x - l.x;
     let py = ww.point_y - l.y;
+    let hover_before = ww.hover;
     ww.hover = -1;
     ww.hover_name = [0; 20];
     let mut selected: Option<usize> = forced;
@@ -972,6 +1000,10 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
             K_INPUT => input_act(l, i, px, py, &mut key),
             K_LABEL => label_act(l, i, px, py, &mut key),
             K_HOT => hot_act(l, i),
+            K_PROGRESS => {
+                progress_act(l, i);
+                Act::None
+            }
             _ => Act::None,
         };
         // flash levels fall when the menu clock has moved since the last update that saw it move
@@ -991,12 +1023,29 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
         }
         i += 1;
     }
+    // 8. the hover changed: the help text
+    if ww.hover != hover_before {
+        if let Some(h) = find_exact(l, b"HELPTEXT") {
+            let t: &[u8] = if ww.hover > 0 { gad(l, ww.hover as usize).help_text() } else { b"" };
+            if gad(l, h).text() != t {
+                set_text(l, h, t, false);
+            }
+            ww.changed = 1;
+        }
+    }
     if ww.clock != ww.last_clock {
         ww.last_clock = ww.clock;
     }
     // a text input with the focus makes its layer dirty at every update (unless it was just left)
     if ww.focus > 0 && (ww.focus as usize) < n && gad(l, ww.focus as usize).kind == K_INPUT {
         l.dirty = 1;
+    }
+    ww.left_key = match key {
+        Some(k) => k as i32,
+        None => -1,
+    };
+    if ww.fe != 0 {
+        crate::fe::hook_before_select(lidx);
     }
     // 9. a selected gadget
     if let Some(s) = selected {

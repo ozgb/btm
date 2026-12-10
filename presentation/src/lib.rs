@@ -21,6 +21,15 @@ mod d;
 mod defs;
 mod e;
 mod formats;
+mod fe;
+mod fe_camp;
+mod fe_end;
+mod fe_main;
+mod fe_mp;
+mod fe_msg;
+mod fe_opt;
+mod fe_save;
+mod fe_skirm;
 mod fnt;
 mod frame;
 mod gaffont;
@@ -805,7 +814,7 @@ unsafe fn request(idx: usize, vol: i32, has_pos: i32, x: i32, y: i32, z: i32) {
     sound::Play(name, vol, has_pos, x, y, z);
 }
 
-unsafe fn request_loop_named(name: &[u8], vol: i32) {
+pub(crate) unsafe fn request_loop_named(name: &[u8], vol: i32) {
     if let Some(i) = find_logical(name) {
         if i < N_ENT && gates() {
             let off = if (*E_LOG)[i] != 0 { (*E_LOG)[i] } else { (*E_FILE)[i] };
@@ -1389,6 +1398,11 @@ unsafe fn sound_at_name(name: &[u8], args: u32) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The match, the camera and the entries.
 
+/// The load of a match the menus started (frontend spec 4.A.6.2): the stop of all sounds is counted in the load's frame.
+pub(crate) unsafe fn match_load_menus() {
+    match_load();
+}
+
 unsafe fn match_load() {
     if LOADED {
         return;
@@ -1536,6 +1550,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     SCAN_SEEN = false;
     CLICK_ADDS = [0; 8];
     ui::load();
+    gui::w().drop_keys = AT_MENUS as i32;
     dlg::load();
     side::keep_page_bits(*load.add(7 + 64 + 1) as usize, *load.add(7 + 64 + 2) as usize);
     a::load();
@@ -1543,6 +1558,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     d::load();
     e::load();
     build_named();
+    fe::load();
     0
 }
 
@@ -1578,11 +1594,10 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     if ((frame == 2 && !AT_MENUS) || match_event == 1) && !LOADED {
         match_load();
     }
-    // A session that starts at the menus (an empty `map` in its load record) starts their music at frame 3 (section 4.8).
-    if frame == 3 && AT_MENUS {
-        request_loop_named(b"BGM", -585);
-    }
     frame::run();
+    if match_event == 1 {
+        fe::first_view_draws();
+    }
     if view != 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
@@ -1590,7 +1605,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     e::menus_sync();
     display::FrameEnd();
     // 4.8.4: the module is done in the frame that handles the yes of the exit question
-    ui::quitting() as i32
+    (ui::quitting() || fe::quitting()) as i32
 }
 
 #[no_mangle]
