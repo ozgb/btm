@@ -253,6 +253,11 @@ unsafe fn state5() {
             e.state = 7;
             e.sub = 0;
             let _ = f;
+            // the screen opened again from the briefing goes on with the layers' copy and the first run of end state 7 (4.F.7)
+            if crate::fe_camp::take_reopened() {
+                gui::blit_layers_dirty();
+                state7();
+            }
         }
     }
 }

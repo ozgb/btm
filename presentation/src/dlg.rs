@@ -1,7 +1,7 @@
 //! The in-game dialogs (interface spec 4.8): the pause, the options menu (F2) with its panel and pages, the exit menu and the yes-or-no
 //! question, the tab menu, the share dialog and the chat line.
 
-use crate::gui::{self, Layer, LK_EXIT, LK_OPT, LK_PREFS, LK_RESTART, LK_SHARE, LK_TAB, LK_TALK, LK_WATCH, LK_YESNO, M_CENTRED, M_DIM, M_NOBG, M_VIEWCENTRED};
+use crate::gui::{self, Layer, LK_EXIT, LK_OPT, LK_PREFS, LK_SHARE, LK_TAB, LK_TALK, LK_WATCH, LK_YESNO, M_CENTRED, M_DIM, M_NOBG, M_VIEWCENTRED};
 use crate::mem::*;
 use crate::ui::{self, u};
 use crate::view::*;
@@ -691,7 +691,6 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         LK_PREFS => prefs_button(l, gi, name),
         LK_EXIT => exit_button(name),
         LK_YESNO => yesno_button(name),
-        LK_RESTART => restart_button(name),
         LK_WATCH => watch_button(name),
         LK_TAB => tab_button(name),
         LK_SHARE => share_button(l, gi, name),
@@ -717,7 +716,21 @@ unsafe fn opt_button(name: &[u8]) -> bool {
             play(b"OPTIONS");
             false
         }
-        b"LOADGAME" | b"SAVEGAME" | b"HELP" | b"MISSION" => {
+        b"HELP" => {
+            play(b"OPTIONS");
+            crate::fe_opt::open_help();
+            true
+        }
+        b"MISSION" => {
+            play(b"OPTIONS");
+            if game_type() == 1 {
+                crate::fe_opt::open_briefing();
+            } else {
+                crate::fe_opt::open_settings();
+            }
+            true
+        }
+        b"LOADGAME" | b"SAVEGAME" => {
             play(b"OPTIONS");
             true
         }
@@ -942,7 +955,7 @@ unsafe fn exit_button(name: &[u8]) -> bool {
         }
         b"RESTART" => {
             gui::close_top();
-            open_restart();
+            crate::fe_opt::open_restart();
             true
         }
         b"CANCEL" => false,
@@ -1280,34 +1293,6 @@ unsafe fn talk_button(l: &Layer, gi: usize) -> bool {
         crate::a::chat_line(line);
     }
     false
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The restart dialog (4.8.4, Unrecorded).
-
-unsafe fn open_restart() {
-    if !gui::open(b"RESTART.GUI", M_VIEWCENTRED, LK_RESTART) {
-        return;
-    }
-    if let Some(l) = gui::top() {
-        l.kbmode = 1;
-        ui::target_layer(l);
-        gui::redraw(l, true, false);
-    }
-}
-
-/// `RESTART.GUI` has its own handling and no intent: `RESTART` and `CANCEL` close it, `Difficulty` plays once more, nothing leaves
-/// the game (the interface has no call that restarts a match: the module's choice).
-unsafe fn restart_button(name: &[u8]) -> bool {
-    play(b"OPTIONS");
-    if eq_ci(name, b"CANCEL") || eq_ci(name, b"RESTART") {
-        return false;
-    }
-    if eq_ci(name, b"Difficulty") {
-        play(b"OPTIONS");
-    }
-    gui::w().hot = -1;
-    true
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

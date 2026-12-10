@@ -105,6 +105,8 @@ def build(ctx):
            button('Difficulty', 460, 442, 120, 20, 'Easy|Medium|Hard', attribs=1, stages=3, active=0),
            label('AdjustDiff', 460, 423, 120, 15, 'Adjust Difficulty', attribs=2, active=0)]
     gui(ctx, 'ENDMSN', end)
+    # the message box (frontend spec 4.F.9): the panel 372 by 272 at (116, 82), `OK` at (264, 208), 80 by 42
+    gui(ctx, 'MSGBOX', [panel('MsgBox.GUI', 372, 272, 116, 82), button('OK', 264, 208, 80, 42, 'OK', attribs=2)])
     # --- the pictures ----------------------------------------------------------------------------------------------------------
     ctx.gaf_entry('anims/mainmenu.gaf', 'Credits', 5, sizes=[(80, 40, 290, 219)] * 5)
     ctx.gaf_entry('anims/single.gaf', 'AnyMsn', 5, sizes=[(48, 44, 0, 0)] * 5)

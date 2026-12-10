@@ -30,3 +30,5 @@ pub unsafe fn slider_changed(_l: &mut Layer, _gi: usize) {}
 pub unsafe fn pend(_p: i32) -> bool {
     false
 }
+
+pub unsafe fn open_room() {}

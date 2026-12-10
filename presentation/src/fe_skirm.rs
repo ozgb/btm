@@ -4,7 +4,7 @@ use crate::fe::*;
 use crate::gui::{self, gad, Gadget, Layer};
 use crate::mem::*;
 use crate::tdf::{self, Tdf};
-use crate::{display, interface};
+use crate::display;
 
 const MAXMAP: usize = 512;
 const NAMELEN: usize = 32;
@@ -900,6 +900,14 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
 
 /// The frame of the click on Start, after the update: the record, `StartMatch`, the game palette and the blank (4.A.6).
 pub unsafe fn start_frame() {
+    // a skirmish start resets the campaign's mission status (4.F.13)
+    {
+        let st = &mut crate::fe_end::en().status;
+        for b in st.iter_mut() {
+            *b = b'U';
+        }
+        st[25] = 0;
+    }
     let s = sk();
     let n = s.op.n as usize;
     let rec = s.rec.as_mut_ptr() as usize;

@@ -1400,6 +1400,7 @@ unsafe fn sound_at_name(name: &[u8], args: u32) {
 
 /// The load of a match the menus started (frontend spec 4.A.6.2): the stop of all sounds is counted in the load's frame.
 pub(crate) unsafe fn match_load_menus() {
+    LOADED = false;
     match_load();
 }
 

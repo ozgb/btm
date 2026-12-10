@@ -612,12 +612,6 @@ pub unsafe fn key_ends(s: &[u8]) -> bool {
     n <= 15 && f.keyrec[15 - n..15] == *s
 }
 
-/// The record's end for the skirmish cheat: the keys of the record from its end.
-pub unsafe fn key_tail(n: usize) -> &'static [u8] {
-    let f = fe();
-    core::slice::from_raw_parts(f.keyrec.as_ptr().add(15 - n), n)
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The dispatch of the selected gadgets and the close of a layer.
 
@@ -781,6 +775,7 @@ unsafe fn light_bars() {
 
 /// Calls `StartMatch` with the record at `rec`; the result is not examined (4.A.6.1).
 pub unsafe fn start_match(rec: usize) {
+    crate::fe_opt::keep_record(rec);
     interface::StartMatch(rec as i32);
 }
 

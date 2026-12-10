@@ -839,6 +839,18 @@ unsafe fn keyboard(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
                         g.first_row = s - shown + 1;
                     }
                     ww.changed = 1;
+                    // the selection is copied to the lists of the group, the bar follows, and the owner's rule for a list change runs
+                    let (assoc, ci) = (g.assoc, cur as usize);
+                    for j in 1..l.ngad as usize {
+                        let o = gad(l, j);
+                        if j != ci && o.kind == K_LIST && o.assoc == assoc {
+                            o.sel = s;
+                        }
+                    }
+                    list_to_bar(l, ci);
+                    if ww.fe != 0 {
+                        crate::fe::hook_list_changed(l, ci);
+                    }
                 }
             } else {
                 let n = nav(l, cur.max(0) as usize, if k == KEY_UP { 3 } else { 2 });
@@ -968,6 +980,11 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
             ww.hot = -1;
         }
     }
+    // the key the commands left: the frontend's layers keep a record of them (frontend spec 4.B.2.6, 4.C.3), the gadgets still see it
+    ww.left_key = match key {
+        Some(k) if l.kbmode != 0 => k as i32,
+        _ => -1,
+    };
     // 5. the changed flag
     if ww.changed != 0 {
         ww.changed = 0;
@@ -1040,10 +1057,6 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     if ww.focus > 0 && (ww.focus as usize) < n && gad(l, ww.focus as usize).kind == K_INPUT {
         l.dirty = 1;
     }
-    ww.left_key = match key {
-        Some(k) => k as i32,
-        None => -1,
-    };
     if ww.fe != 0 {
         crate::fe::hook_before_select(lidx);
     }

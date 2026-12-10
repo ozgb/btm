@@ -28,11 +28,6 @@ unsafe fn mm() -> &'static mut Mm {
     &mut *((R_FE + 0xC_0000) as *mut Mm)
 }
 
-/// Marks B as decoded.
-pub unsafe fn b_ready() {
-    mm().b_valid = 1;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The opening (4.A.3.1): the full draw with the all-zero colour table, then the backdrop, the first redraw and the label.
 
