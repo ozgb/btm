@@ -624,6 +624,10 @@ pub unsafe fn selected(layer: usize, gadget: usize, btn: i32) -> bool {
     }
 }
 pub unsafe fn slider_changed(l: &Layer, i: usize) {
+    if l.owner == gui::LK_FE {
+        crate::fe::slider_changed(gui::layer(gui::w().n.max(1) as usize - 1), i);
+        return;
+    }
     crate::dlg::slider_changed(l, i);
 }
 

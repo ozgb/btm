@@ -1485,11 +1485,16 @@ pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
     gui::w().hot = -1;
     gui::w().changed = 1;
     tmp_release(mk);
-    ui::whole_update();
+    if g().view == 0 {
+        // a frame of the frontend: the update is the menu's (frontend spec 4.F.9, step 7)
+        crate::fe::update_plain();
+    } else {
+        ui::whole_update();
+    }
 }
 
-/// The line step of the message box (the frontend spec's 4.F.9, step 4): the height of the display's current FNT font plus 5. In a
-/// match the current font is the side's panel font, `console` (16: the spec gives 16 with `console`, 19 with `comix`).
-fn font_step() -> i32 {
-    16
+/// The line step of the message box (the frontend spec's 4.F.9, step 4): the height of the display's current FNT font plus 5: 19 with
+/// `comix` (the frontend's), 16 with `console` (a side's panel font, the current font after a match).
+unsafe fn font_step() -> i32 {
+    crate::fe::fnt_height() + 5
 }

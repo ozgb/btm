@@ -32,6 +32,16 @@ pub const ST_SINGLE_PIC: i32 = 4;
 pub const ST_SK_FULL: i32 = 5;
 /// Nothing is open: the frame draws nothing (the module waits for the host).
 pub const ST_NONE: i32 = 6;
+/// The stages of the other chapters: from these numbers each module numbers its own (its `stage` function runs the frame).
+pub const ST_CAMP: i32 = 100;
+pub const ST_OPT: i32 = 200;
+pub const ST_MP: i32 = 300;
+pub const ST_SAVE: i32 = 400;
+/// The pending actions of the other chapters (`pend` of each module).
+pub const P_CAMP: i32 = 100;
+pub const P_OPT: i32 = 200;
+pub const P_MP: i32 = 300;
+pub const P_SAVE: i32 = 400;
 
 // The actions a handler asks for after the update (4.A.1.1: what a handler does after a blank belongs to the next frame).
 pub const P_NONE: i32 = 0;
@@ -93,6 +103,14 @@ pub struct Fe {
     pub brightness_hold: i32,
     /// The play order option (4.D.2): 1 play all, 2 random, 3 repeat, 4 custom.
     pub play_order: i32,
+    /// The display's current FNT font: 0 `comix` (the frontend's), 1 `console` (a side's panel font, after a match).
+    pub fnt: i32,
+    /// A message box asked for: the text (up to 319 bytes), its wrap width, `OK` shown and the width fitted.
+    pub msg_n: i32,
+    pub msg_wrap: i32,
+    pub msg_shown: i32,
+    pub msg_fit: i32,
+    pub msg: [u8; 320],
 }
 
 #[inline(always)]
@@ -125,6 +143,10 @@ pub unsafe fn load() {
     f.stage = ST_MM_BLANK;
     crate::fe_skirm::load();
     crate::fe_end::load();
+    crate::fe_camp::load();
+    crate::fe_opt::load();
+    crate::fe_mp::load();
+    crate::fe_save::load();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -423,7 +445,9 @@ unsafe fn menus_frame() {
             body();
         }
         ST_RUN => body(),
-        _ => {}
+        st => {
+            let _ = crate::fe_camp::stage(st) || crate::fe_opt::stage(st) || crate::fe_mp::stage(st) || crate::fe_save::stage(st);
+        }
     }
 }
 
@@ -464,8 +488,11 @@ pub unsafe fn after_update() {
         }
         P_OPEN_SELECTOR => crate::fe_skirm::selector_open(),
         P_OPEN_NEWGAME => crate::fe_camp::open_newgame(),
-        _ => {}
+        p => {
+            let _ = crate::fe_camp::pend(p) || crate::fe_opt::pend(p) || crate::fe_mp::pend(p) || crate::fe_save::pend(p);
+        }
     }
+    crate::fe_msg::flush();
 }
 
 /// The main menu opens again (4.A.3.6): the frame ends with a blank and the layers' opening follows in the next frames.
@@ -474,6 +501,20 @@ pub unsafe fn open_main_menu() {
     f.mode = MODE_MENUS;
     f.stage = ST_MM_FULL;
     blank();
+}
+
+/// The line height of the display's current FNT font.
+pub unsafe fn fnt_height() -> i32 {
+    let nm: &[u8] = if fe().fnt == 1 { b"console" } else { b"comix" };
+    crate::fnt::open(nm).map(|f| f.height).unwrap_or(14)
+}
+
+/// One update with no second take (a message box's opening, the second update of an end state).
+pub unsafe fn update_plain() {
+    let ww = gui::w();
+    ww.fe = 1;
+    ui::fe_update(menu_tick(g().frame));
+    ww.fe = 0;
 }
 
 /// The kit's hook before a selected gadget is handled (4.3.13, step 9).
@@ -494,12 +535,28 @@ pub unsafe fn hook_before_select(lidx: usize) {
             crate::fe_skirm::sk_keys(l);
         }
     }
+    crate::fe_camp::hook_select(l);
+    crate::fe_opt::hook_select(l);
+    crate::fe_mp::hook_select(l);
+    crate::fe_save::hook_select(l);
+}
+
+/// A slider's knob moved on a layer of the frontend.
+pub unsafe fn slider_changed(l: &mut gui::Layer, gi: usize) {
+    crate::fe_camp::slider_changed(l, gi);
+    crate::fe_opt::slider_changed(l, gi);
+    crate::fe_mp::slider_changed(l, gi);
+    crate::fe_save::slider_changed(l, gi);
 }
 
 /// The kit's hook after a click changed a list's selection (4.3.9).
 pub unsafe fn hook_list_changed(l: &mut gui::Layer, gi: usize) {
     if l.owner == gui::LK_FE {
         crate::fe_skirm::list_changed(l, gi);
+        crate::fe_camp::list_changed(l, gi);
+        crate::fe_opt::list_changed(l, gi);
+        crate::fe_mp::list_changed(l, gi);
+        crate::fe_save::list_changed(l, gi);
     }
 }
 
@@ -575,6 +632,12 @@ pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
         crate::fe_skirm::sel_selected(l, gi)
     } else if l.is(b"ENDMSN.GUI") {
         crate::fe_end::end_selected(l, gi)
+    } else if let Some(r) = crate::fe_camp::selected(l, gi, btn)
+        .or_else(|| crate::fe_opt::selected(l, gi, btn))
+        .or_else(|| crate::fe_mp::selected(l, gi, btn))
+        .or_else(|| crate::fe_save::selected(l, gi, btn))
+    {
+        r
     } else {
         gui::w().hot = -1;
         true
@@ -591,6 +654,8 @@ pub unsafe fn on_close(l: &mut gui::Layer) {
         crate::fe_skirm::sel_close(l);
     } else if l.is(b"ENDMSN.GUI") {
         crate::fe_end::end_close(l);
+    } else {
+        let _ = crate::fe_camp::on_close(l) || crate::fe_opt::on_close(l) || crate::fe_mp::on_close(l) || crate::fe_save::on_close(l);
     }
 }
 

@@ -431,3 +431,47 @@ pub unsafe fn spell(p: i32) -> i32 {
     }
     b.ptr()
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Texts in code: the window holds the module's data, and it is small. A text written with `text!` is not data: its bytes are the
+// immediates of the stores that write it into a string buffer (a slot of the ring), 8 at a time.
+
+/// The `i`th group of 8 bytes of `s` (little endian, zero padded after its end).
+pub const fn chunk8(s: &[u8], i: usize) -> u64 {
+    let mut v = 0u64;
+    let mut k = 0;
+    while k < 8 {
+        let at = i * 8 + k;
+        if at < s.len() {
+            v |= (s[at] as u64) << (8 * k);
+        }
+        k += 1;
+    }
+    v
+}
+
+/// Writes the groups of 8 bytes of the text `$s` (and its NUL) at `$dst`, as stores of constants, for the group numbers `$k`.
+#[macro_export]
+macro_rules! emit_chunks {
+    ($dst:expr, $s:literal; $($k:literal)*) => {
+        $(
+            if $k * 8 <= $s.len() {
+                const V: u64 = $crate::mem::chunk8($s.as_bytes(), $k);
+                core::ptr::write_volatile(($dst + $k * 8) as *mut u64, V);
+            }
+        )*
+    };
+}
+
+/// A text of the module's code as a byte string in a buffer of the ring (valid for the next 64 buffers made). At most 319 bytes.
+#[macro_export]
+macro_rules! text {
+    ($s:literal) => {{
+        const _: () = assert!($s.len() < 320);
+        let mut sb = $crate::mem::Sb::new();
+        let dst = sb.ptr() as usize;
+        $crate::emit_chunks!(dst, $s; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39);
+        sb.n = $s.len();
+        sb.bytes()
+    }};
+}

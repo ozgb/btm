@@ -105,7 +105,7 @@ unsafe fn check_version() {
     tmp_release(m);
     if !ok {
         crate::fe_msg::open(
-            b"Warning!  Your copy of Revision.GPF is the wrong version for this executable.  You may experience some problems if you continue playing.  Please download the latest version of the TA patch from www.cavedog.com and reinstall the patch.",
+            crate::text!("Warning!  Your copy of Revision.GPF is the wrong version for this executable.  You may experience some problems if you continue playing.  Please download the latest version of the TA patch from www.cavedog.com and reinstall the patch."),
             480,
             true,
             true,
