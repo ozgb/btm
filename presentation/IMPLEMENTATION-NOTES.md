@@ -1089,7 +1089,7 @@ Everything the frontend spec (`specs/presentation-frontend.md`) gives to a frame
 1. **req1** (`all`; first frontend build): `battle`, `interface`, `sound` equal everywhere; `frontend` and `display` differed only at frame 123 of `frontend-skirmish` and `frontend-endgame`
    (a wrapped label broke before a word whose following space overflowed). Fixed (`06aab19`).
 2. **req2** (`all`; commit `154ae9e`, with the four helper chapters): `battle`, `interface`, `sound`, `frontend` and `display` all `equal`; verdict `equal`.
-3. **req3**: see the end of this file.
+3. **req3** (`all`; the module of commit `Fix: Wrap labels by the aligned spec's rule`, after merging the spec branch; the notes commits change no source): all five scopes `equal`, verdict `equal`. The module handed over is this one. No probe is in it.
 
 ## Left-out scenarios
 
