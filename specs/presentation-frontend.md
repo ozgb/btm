@@ -236,10 +236,6 @@ chapters list them in full (4.B Unrecorded, 4.D.2, 4.E Unrecorded "E-G1 to E-G9"
 | the map header checksum, and `fbiChecksum` with its override | the lobby (4.G) |
 | the frame offset at which the multiplayer room's and the unit restrictions' clocks read the menu clock: the kit states the clock (33 milliseconds for each frame drawn) and the reading of its three timers (`docs/display-log.md`, "Three timers of the interface") only; the module reads these clocks as the menu tick of 4.B.1, the end screens' clock, and G-Gap 8 says so | the room's start and portrait clocks, the heartbeat (4.G.2.5, 4.G.6.5) |
 
-**Where the host differs from the stored data** (this spec states the stored data; a module is judged on them):
-
-- The stored lists name a surface by a rule wider than the one the glue of the module's host applies (`docs/presentation-gate.md`, "The names of surfaces"; `docs/display-log.md`, "A target"; 4.A.1.1, item 5): a name is taken while a live surface has it, and until the end of the frame when a surface of that name was freed earlier in it. The host applies the first part only. The module spells no suffix and does nothing more for the second part.
-
 **What the kit gives** (the chapters state the rule that follows from each):
 
 - **The viewer's side, in a session that starts in a match**: `PresentationLoad.side` (0 to 4), and `PresentationLoad.difficulty` (0 to 2), which carry the side of the
@@ -461,7 +457,7 @@ the skirmish menu's, whose first act is a blank, ends frame 73 with it and makes
    one: a call's name means the newest live surface of that name, so save-unders that nest are freed in the reverse of the order of their making. The names the **list** gives are
    the display log's (`docs/display-log.md`, "A target"), formed from the module's plain names (the module never spells a suffix): a surface made while its name is taken is `SAVE%20UNDER#2`
    (the smallest `#n` from 2 whose name is not taken), and a name is taken while a live surface has it and also, until the end of the frame, when a
-   surface of that name was freed earlier in the frame after an item of the frame drew on it or read it. The glue of the module's host applies the first condition only (`docs/presentation-gate.md`, "The names of surfaces", which says so): a module that frees the main menu's save-under (after the item that reads it) and then makes `SINGLE.GUI`'s, in frame 23, is logged `SAVE%20UNDER` for the second by that host, where the stored list has `SAVE%20UNDER#2`, as it has for a module that makes it first. This spec states the stored rule; the module does nothing more for the `#2`. In `frontend-skirmish` (and `frontend-endgame` and `frontend-still-mouse`, whose frames 1 to 25 are the same):
+   surface of that name was freed earlier in the frame after an item of the frame drew on it or read it. The host gives each surface the log name by that whole rule: a module that frees the main menu's save-under (after the item that reads it) and then makes `SINGLE.GUI`'s, in frame 23, gets `SAVE%20UNDER#2` for the second in the list, as does one that makes it first, and no name stays taken into the next frame. The module does nothing more for the `#2`, and a call that names a surface freed earlier in the frame names no surface (`Target` of it is refused). In `frontend-skirmish` (and `frontend-endgame` and `frontend-still-mouse`, whose frames 1 to 25 are the same):
    - frame 2: the main menu's save-under is `SAVE%20UNDER`; in frame 23 the close's `blit screen 0 0 640 480 SAVE%20UNDER 0 0` reads it and it is freed, so the save-under that `SINGLE.GUI` makes later in that
      frame is `SAVE%20UNDER#2` (`blit SAVE%20UNDER#2 0 0 640 480 SINGLE.GUI 0 0`), and the single player menu's close in frame 73 reads it by that name (`blit screen 0 0 640 480 SAVE%20UNDER#2 0 0`);
    - frame 74: `SKIRMISH.GUI`'s save-under is `SAVE%20UNDER` again (frame 73 has ended, and the name is free);
@@ -5161,7 +5157,7 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v189` and `reference-traces-v98`:
+The gate judges this part against `interfaces-v190` and `reference-traces-v98`:
 `interfaces/presentation.h`, version 1.14 (the interface of the module is `presentation` 1); `interfaces/view.h`, version 3.2 (`docs/view.md`), which the manifest asks for as `view` 3;
 `interfaces/files.h`, version 3.0 (`files` 3); `interfaces/host.h`, version 3.2, for the scope name of 4.D.2; and `interfaces/sim_events.h`, version 1.0, for the kinds of sim event named in section 2. The frontend sends one
 command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload struct `PlayersSetWatching` is in `interfaces/players.h`, version 5.5.
@@ -5177,6 +5173,6 @@ command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload st
 
 Chapters 4.E and 4.G, and the screens of 4.B and 4.D that these scenarios do not open, are Unrecorded. No recording opens a layer of the saved-game screens (4.G.8).
 
-**The other specs of the module** this spec cites by file name: `specs/presentation-interface.md` (ozgb/btm main, pinned `interfaces-v189` and `reference-traces-v98`) for the widget kit
+**The other specs of the module** this spec cites by file name: `specs/presentation-interface.md` (ozgb/btm main, pinned `interfaces-v190` and `reference-traces-v98`) for the widget kit
 and the in-game dialogs, `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the view stream and the minimap,
 and `specs/presentation-sound.md` (ozgb/btm main, pinned `interfaces-v148` and `reference-traces-v76`, `presentation.h` version 1.4) for the sound table, its gates and the sounds of the match load.
