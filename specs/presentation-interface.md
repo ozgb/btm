@@ -4243,7 +4243,7 @@ Every rule that turns on a player in watch mode is also unrecorded.
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v189` and `reference-traces-v98`, the pair of the kit export this spec
+The gate judges this part against `interfaces-v190` and `reference-traces-v98`, the pair of the kit export this spec
 was written against: `interfaces/presentation.h`, version 1.14; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
