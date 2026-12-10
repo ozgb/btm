@@ -394,7 +394,7 @@ Words used in this chapter, besides those of `docs/display-log.md`, `docs/presen
   - **`Pixels`** (every decode and every layer picture of this spec: `bitmaps\<name>.PCX`, `<prefix>MAIN2.GUI`): the list names the picture of a `pixels` item itself, as `@<target>:<w>x<h>:<HB>`, from the log's name of the
     surface the item draws on (`<target>`, with its `#<n>` suffix if it has one), the picture's size and its pixels, whatever string the module gave. The module gives `Picture` and `Pixels` the **plain name of the target** it draws on
     (`bitmaps\FrontendX.PCX`, `bitmaps\singlebg.PCX`, `<prefix>MAIN2.GUI`, spelled as the log spells a name: a space as `%20`), as the battle part does for its radar pictures. The `picture` line that comes before the item has that same `@` name.
-  - **Every other item call that takes a picture** (`Sprite`, `Quad`, the sprite kinds, `Lens`; here the two map pictures of 4.C.5): the string is the **`@` form** `@<name>:<w>x<h>:<hash field>`, and the list shows the picture as
+  - **Every other item call that takes a picture** (`Sprite`, `Quad`, the sprite kinds, `Lens`; here the map pictures of 4.C.5, two names and three pictures): the string is the **`@` form** `@<name>:<w>x<h>:<hash field>`, and the list shows the picture as
     `@<name>:<w>x<h>:<HB>`. `<name>` is what the list shows after the `@`, as the log spells it (`RADARPIC`, `TEMP%20RADAR%20PIC`); the host takes it from the part of the string before its last two colons, and takes the size and the
     hash from the picture itself. The module writes the picture's size and the HB of its pixels in the two fields, which is what the list shows; the host reads neither, so each is any text with no colon in it.
     A string that does not start with `@` is listed as `?<w>x<h>:<HB>` and is not the name of any stored picture.
@@ -1712,7 +1712,7 @@ remainder by the number of frames of `32xlogos` (10), a result of -1 becoming th
 colour. The gadget's picture frame is set to it and the layer marked changed.
 
 **The keys.** `Start` is selected by Enter (`crdefault`) and by `S`; `PrevMenu` by Escape and by `P`; the other quick keys and hot keys
-are the kit's. Keys that do not select a gadget go to the cheat text (4.C.3).
+are the kit's. Every key that no keyboard command takes enters the layer's record of typed keys, and the cheat text reads it (4.C.3).
 
 #### 4.C.3 The cheat text
 
@@ -1823,9 +1823,8 @@ is the count of the schema finally taken. (Coast To Coast and Canal Crossing hav
 
 ##### Opening the selector (frame 123)
 
-**One layer file, two screens.** `SELMAP.GUI` is the layer of two screens: the skirmish screen's map selector (this section) and the multiplayer lobby's (4.G.3.1). The file, its gadgets, its draws and the kit's rules are the same for both;
-what differs is what the layer's handler and the list's change rule do with a click on `Select Map`, `Cancel` or a row, the entries of the list and what follows the close, and those are the opening screen's. The module therefore
-keeps which screen opened the layer, for as long as the layer is open, and applies that screen's controls (this section's, or 4.G.3.1's).
+**One layer file, two screens.** `SELMAP.GUI` is the layer of two screens: the skirmish screen's map selector (this section) and the multiplayer lobby's (4.G.3.1). The file, its gadgets and the kit's rules are the same for both;
+what differs is how the layer opens (the skirmish selector with the dim and no background, its panel at 84, 12 as the file gives it; the lobby's also centred, its panel at 73, 30 and every coordinate of its draws shifted by (-11, +18), 4.G.1), what the layer's handler and the list's change rule do with a click on `Select Map`, `Cancel` or a row, the entries of the list and what follows the close: the controls are those of the screen that opened the layer (this section's, or 4.G.3.1's).
 
 Guard: the screen's `SelectMap` click. The cursor is set to `cursorhourglass` and the map list (above) is made; the cursor line of frame 123 is `cursornormal`, as the opener's end sets it (4.A.2.1). If the list is empty the screen opens the message box `There are no skirmish maps to choose from` (width 320; the message box is the frontend's shared dialog, chapter 4.F; Unrecorded here) and the selector does not open. Otherwise, in frame 123 after the release's own redraw
 items (the released `SelectMap` button, items 194 to 204), the frame holds, in order:
@@ -1905,8 +1904,7 @@ selection box now around `SelectMap`, which became the current gadget when it wa
    31 high (h > 2 LH + 1, wrapped), `SIZE` is 18 high (one line). The wrap is the kit's, with M 235 and the height 31 (so up to three lines, at y 300, 314 and 328:
    each line takes 14 of the 31, and a line is drawn while the height left is above 0; a third line is Unrecorded); the stored lines are
    `16 X 17  Four land masses separated by` / `canals.` (rows at y 300 and 314) and `7 X 4  Water between two coasts. Weak` / `tides.`. The second is the case
-   of 4.3.2's rule that a break byte is not counted in the width it ends: the line `7 X 4  Water between two coasts. Weak` is 234 wide, and the space after `Weak`
-   (which would make it wider than 235) ends the line, so `Weak` stays on it and `tides.` starts the next.
+   of 4.3.2's rule that a break byte is not counted in the width it ends: the line `7 X 4  Water between two coasts. Weak` is 234 wide, and the space after `Weak` ends the line (the next break is the end of the string, which would make it wider than 235), so `Weak` stays on it and `tides.` starts the next.
 3. The picture of `MAPPIC` (below). If the TNT has no minimap or cannot be read, the hot spot gets no picture and the kit draws its `fill` in C[7] (85) over its rectangle (not recorded for
    a map without).
 
