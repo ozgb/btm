@@ -1065,3 +1065,50 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
 
 ### Unclear in the spec
 Nothing new: no question was added to `/work/SPEC-QUESTIONS.md` this session.
+
+---
+
+# The frontend part (the frames with no view)
+
+## What was built
+
+Everything the frontend spec (`specs/presentation-frontend.md`) gives to a frame with no view. `FRONTEND.md` is the design; each chapter's own notes are in `notes/fe_*.md`.
+
+- `fe.rs`: the state (`Fe`, in the frontend's region `R_FE`, which outlives a match load), the frame (a stage machine: one `Frame` call is one list frame; a blank ends it), the picture cache
+  (`pic_request`, PCX decode), palette and cursor, the loading frames, the dispatch of the kit's hooks to the screens.
+- `fe_main.rs`: main menu and sparks (4.A.3, 4.A.4), single player menu (4.B.2). `fe_skirm.rs`: skirmish screen, map list and selector, minimap pictures, match setup (4.C).
+  `fe_end.rs`: end of game, `ENDMSN.GUI` and its bars (4.F). `fe_msg.rs`: the message box. `fe_camp.rs` (4.B.3 on), `fe_opt.rs` (4.D), `fe_mp.rs` (4.E, 4.F.8),
+  `fe_save.rs` (4.G: room, restrictions, saved games): written by helper agents on `sonnet` and integrated; no recording reaches them.
+- Kit changes (`gui.rs`, `gui_in.rs`, `ui.rs`): the layer's backdrop, the frontend layer kind `LK_FE` with its hooks, the 12-item progress bar and its growth, the hot spot's named pictures, the colour table
+  helpers, the layer's record of typed keys, `draw_wrapped` as interface 4.3.2 now states it (the width at a break byte leaves that byte out).
+- Text is written with `text!` (immediate stores, no data window). Stack worst case 3040 of 3584 (`tools/stack_depth.py`); `__stack_pointer` 717392 (limit 720896).
+- Tools: `tools/README.md`, "The frontend's tools" (made-up game files, synthetic menu recordings, the digest oracle that rebuilds a frame's display digest from the module's output).
+
+## Verdicts, in order
+
+1. **req1** (`all`; first frontend build): `battle`, `interface`, `sound` equal everywhere; `frontend` and `display` differed only at frame 123 of `frontend-skirmish` and `frontend-endgame`
+   (a wrapped label broke before a word whose following space overflowed). Fixed (`06aab19`).
+2. **req2** (`all`; commit `154ae9e`, with the four helper chapters): `battle`, `interface`, `sound`, `frontend` and `display` all `equal`; verdict `equal`.
+3. **req3**: see the end of this file.
+
+## Left-out scenarios
+
+None. (No scenario's first difference is an (Unrecorded) or (Gap) rule.) `display` was equal wherever `frontend` was.
+
+## After req2: the spec branch moved
+
+`spec-presentation-frontend` had new commits after the start (merged). They answer F-Q1 to F-Q7 of `SPEC-QUESTIONS.md` and agree with the module as built, except two rules the module changed after req2:
+the wrapped text of interface 4.3.2 (an empty first line when a word alone is too wide, spaces stay in a line) and the layer's record of typed keys (every untaken key, not only printable ones, enters it).
+The second take (4.A.1.2) was already only after a frame's first update.
+
+## Unrecorded points implemented as written
+
+The chapters no recording reaches (4.B.3 on, 4.D, 4.E, 4.G, the multiplayer end states, the game version check's message, the multiplayer CD message) follow the spec's text and nothing more; each chapter's notes list its rules.
+The window-mode message for `INTRO`/`Credits` (4.A.3.4) is the windowed host's rule: the module has no video call.
+
+## Where the spec or the kit was unclear
+
+- `SPEC-QUESTIONS.md`, "Questions on the frontend part", F-Q1 to F-Q7 (all since answered by the spec).
+- Gaps of the kit, with no call to make: music requests (the module uses `Loop` of `BGM` where the spec says so), video, writing saved games and settings files beyond the files service's calls.
+- Not applied from the helper chapters' `notes/needs_fe_*.md`: the 31-character list rows, the FNT label drawing in `draw_label`, and carrying the selection into `hook_before_select`: the spec's text for them is Unrecorded.
+- The record of typed keys is kept once for the frontend (`Fe.keyrec`), not per layer; it is cleared where a screen opens (`key_clear`), which is the spec's "0 when the layer opens" for the one layer open at a time.
