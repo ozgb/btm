@@ -236,7 +236,7 @@ Created at the match's start (the first frame with a view, or the loading frames
 | State | Created | Stepped / changed |
 |---|---|---|
 | `scroll`, `target` | 4.E.3 | 4.E.4 each tick; 4.E.6, 4.E.7 |
-| follow: `followedUnit` (id or none), `pinned` count, `pinnedPos` | none, 0 | 4.E.4 each tick; set by `Follow` (E-U3: pinned) |
+| follow: `followedUnit` (id or none), and the hold memory of `specs/presentation-interface.md` 4.10 (`followHold` and the three followed coordinates of the view of the tick before, and whether a `StopFollow` came since) | none, none | 4.E.4 each tick; `followedUnit` set by `Follow`, the hold memory by 4.10 (no pinned count of the module's own) |
 | shake: `running`, `strength`, `counter`, `sumX`, `sumY` (the same state as 4.D.7's, kept once) | all 0 | 4.E.5; draws from the view stream |
 | `saved[0..3]` | all `(0, 0)` | `Save` |
 | drag flag, mouse-scroll flag with `saved`, `start`, `C` | off | 4.E.6 |
@@ -2870,9 +2870,12 @@ the same tick; the events of the tick draw before the shake, `view` count 7 to 1
 draws of the explosion's events, then the shake's two), the camera steps:
 
 1. **Follow position.** A *follow position* `P = (px, py, pz)` (16.16) is chosen:
-   - while the **pinned count** is not 0: `P` is the **pinned position**, and the count goes down by 1;
+   - **a held place or a followed shot first**: when the view says the camera holds the place a followed shot ended at, or follows a
+     shot (`PlayerView.followHold`, `followShot`, `followX`, `followY`, `followZ`, view 3.2, `docs/view.md`, "The world"), `P` is that
+     point, by the rules 1 to 3 of `specs/presentation-interface.md` 4.10 (the held place of this tick's view; the held place of the tick
+     before when its `followHold` was 1; the shot's position). The module keeps no pinned count, no pinned position and no weapon's hold time (E-U3);
    - else while a **followed unit** is set: when the unit is in `PlayerView.units` with flag `0x10000000` (alive) set, `P` is its
-     `(x, y, z)`, a row with `VIEW_RELATION_UNSEEN` included (3.1c follows a unit while it lives, seen or not **[S]**); otherwise the follow state is cleared (the followed unit, the pinned count) and there is no `P` (Gap: the console's `control` can leave a living followed unit with no row, E-U27);
+     `(x, y, z)`, a row with `VIEW_RELATION_UNSEEN` included (3.1c follows a unit while it lives, seen or not **[S]**); otherwise the followed unit is cleared and there is no `P` (Gap: the console's `control` can leave a living followed unit with no row, E-U27);
    - else there is no `P`.
 2. When there is a `P`, the target becomes
    `Clamp(s16(px >> 16) - HX, s16((pz - (py >> 1)) >> 16) - HY)`: the 32-bit value `pz - (py >> 1)` (a 16.16 value; the height is
@@ -2887,7 +2890,8 @@ draws of the explosion's events, then the shake's two), the camera steps:
 4. **Shake** (4.E.5), which adds its offset to `scroll`.
 5. `Clamp(scrollX, scrollY)` (the target is not touched).
 
-`P` for a *pinned* position is only ever set by the follow of a projectile (E-U3); with no follow state the step is steps 3 to 5 only,
+The steps 2 to 5 are the same for a `P` of a held place or a shot as for one of a unit (`specs/presentation-interface.md` 4.10 and its example 7.20 work
+`view-follow-held-shot`); with no followed unit, no shot and no hold the step is steps 3 to 5 only,
 and while `scroll` equals the target and no shake runs it changes nothing.
 
 The step runs for every tick, whether or not input moved the camera that frame (a frame of several steps: E-U25).
@@ -2992,7 +2996,7 @@ minimap's geometry (4.E.9),
     x = MapW * (mx - posX) / rw  -  HX            y = MapH * (my - posY) / rh  -  HY
 
 (`/` truncating toward zero, 32-bit), then `scroll = Clamp(x, y)`, `target = scroll` and the follow state cleared (the followed unit
-and the pinned count). The same position every frame gives the same scroll: the drag follows the mouse and does nothing
+and the hold, as `StopFollow` clears them, 4.E.7). The same position every frame gives the same scroll: the drag follows the mouse and does nothing
 more. A frame of the drag that finds the queue empty centres on the last move's position, also when that move came before the press that started the drag. Checked on `ui-scroll-groups`: `left down 40 40` at tick 151 (no effect), then `mouse move 60 50` (tick 152), `80 70`, `100 90`
 move the scroll at the records of ticks 153, 154, 155 to `(1435, 189)`, `(1999, 756)`, `(2563, 1088)`: the last is clamped from
 `(2563, 1324)`; `left up`, listed at tick 155 (frame 158), is the `E` of frame 159 and ends the drag there.
@@ -3104,12 +3108,12 @@ number starts with it.
 - **`t` and `T`**: with `f` the `firstUnit` of the `ViewPlayer` row of `C` and `l = f + unitSlots - 1`, let `s` be the followed
   unit's `id` when a unit is followed and `f <= id <= l`, else `f`. `t` tries the numbers `s + 1` up to `l`, then `f` up to `s`;
   `T` tries `s - 1` down to `f`, then `l` down to `s`. The first that is a selected unit (#1288's selection, as it is at the key)
-  becomes the followed unit; when none is, no unit is followed. The pinned count is left. (With no unit followed `t` therefore
+  becomes the followed unit; when none is, no unit is followed. A shot followed and a hold are left. (With no unit followed `t` therefore
   takes the lowest selected number above `f`, and `f` itself only when no other is selected; `T` takes the highest.)
 - **Ctrl+C**: besides the selection it makes (#1288), the followed unit becomes the unit of `C` of **highest** `id` whose type's
   FBI file has the word `commander` in its key `Category` (`UNITINFO`; in the value's first 99 characters, words separated by
   white space, compared ignoring case; in the stock data only the two commanders' types have it); with no such unit the
-  followed unit is left. The pinned count is left.
+  followed unit is left. A shot followed and a hold are left.
 
 The marks are one set, which these also write:
 
@@ -3144,7 +3148,7 @@ Other chapters call these (the triggers are theirs); each leaves `scroll` and `t
   the camera moves there at the rate of the step (4.E.4). Used by the `n` key (4.E.6 chooses the unit) and by the commander focus. The follow state is **not** cleared by it.
 - **`FocusPoint(xw, zw)`**: `target = Clamp(xw - HX, zw - HY)` (whole coordinates, the height is not used), scroll
   unchanged. Used by the message key (F3, 4.E.6, "The message key") with the unit's whole `x` and `z`.
-- **`Follow(unit id)`** sets the followed unit and leaves the pinned count; **`StopFollow()`** clears both. `Follow` is called
+- **`Follow(unit id)`** sets the followed unit and leaves the shot and the hold as the view shows them; **`StopFollow()`** clears the followed unit, a followed shot and the hold (`specs/presentation-interface.md` 4.10 for the hold). `Follow` is called
   by `t`, `T` and Ctrl+C (4.E.6 chooses the unit; `t` and `T` may leave no unit followed). A match begins with no unit
   followed (3.E): in `ui-scroll-groups` the commander walks from `(560, 240)` at tick 32 to `(547, 232)` at tick 59, and no `scroll`
   record lies between that of tick 1 (`304 32`) and that of tick 153 **[V]**. `StopFollow` is called by the
@@ -4284,22 +4288,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 #### 7.U.E Chapter 4.E
 
-- **E-U3 The camera follows a projectile.** When the followed unit is a **structure** (`ViewUnit.immobile` 1) and it fires, the camera follows the new shot: while the shot lives the target is its position each tick (4.E.4, step 2 with the shot's `(x, y, z)`; this comes before the followed unit
-  in the order of step 1 and after the pinned count) and, when it detonates or is removed, the `pinned` count is set to the weapon's `holdtime` (a TDF key in seconds, read as a decimal, multiplied by 30 and truncated toward zero) with `pinnedPos` its last position, then the unit is followed again.
-
-  `view-follow-structure` follows a laser tower that shoots, and every `scroll` record of its ticks agrees; its weapon has no
-  `holdtime`, and no stored scenario follows a shot of one that has, so a `pinned` count above 0 is reached by none (of the stock weapons
-  only `ARM_BERTHACANNON` and `CORE_INTIMIDATOR` have the key, both 1).
-  (Gap) The view does not say which shot a unit fired (`ViewProjectile.attackerOwner` is the shooter's player only, and
-  `startX`, `startY`, `startZ` do not stay at the muzzle: those of the tower's shots move while they fly). The module takes
-  as the followed unit's new shot the last row, in the table's order, whose `attackerOwner` is the unit's owner, whose
-  `spawnTick` is the tick and whose `weaponIndex` is the `ID` of a weapon the unit's definition names (`"weapon1"`,
-  `"weapon2"`, `"weapon3"`), and finds it in later frames as the last row with those three values. (Of several shots the
-  followed unit begins in a tick, 3.1c follows the latest, each replacing the one before, and a later shot's row comes after
-  an earlier one's **[S]**.) This agrees on every `scroll` record of `view-follow-structure` (its shots are of `ID` 80, the
-  tower's; its owner's commander has another weapon), where no tick has two such rows. The module cannot tell the followed
-  unit's shot from one that another unit of that player begins with such a weapon, in the same tick or any other, nor, once
-  the followed shot is gone, that a remaining row with the same three values is another shot.
+- **E-U3 The camera follows a projectile: superseded by `specs/presentation-interface.md` 4.10** (and its example 7.20): the view says whether a shot is followed (`followShot`) and where (`followX`, `followY`, `followZ`), and the place held after it ends (`followHold`). The module therefore makes no search for the shot's row of `projectiles`, reads no weapon's `holdtime` and keeps no pinned count or pinned position. Of the stock weapons only `ARM_BERTHACANNON` and `CORE_INTIMIDATOR` have a hold time, both 1 second, which 4.10 takes as 30 ticks of hold. What remains of the camera's follow is 4.E.4's steps 2 to 5 with the follow position of step 1, and the followed unit (4.E.6, 4.E.7). `view-follow-structure` (a laser tower's shots, `followShot` 1 and never a hold) and `view-follow-held-shot` (a Big Bertha's shell and the hold after it) hold every `scroll` record that 4.10 reproduces. What 4.10 marks Unrecorded stays Unrecorded: a `StopFollow` while a shot is followed or held, a frame of several steps that follows a shot, a weapon with a hold of 1 tick, and a new shot fired in the tick that ends a hold.
 - **E-U4 (Gap) The mouse-scroll's pointer** (4.E.6; `view-fog-edges` holds a mouse-scroll): the interface has no call that moves a
   live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the
   inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus
@@ -4345,8 +4334,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
   key, a mark or a follow that takes a unit with `VIEW_RELATION_UNSEEN` **[S]**.
 - **E-U24 What the focus keys lack (Gap).** A loaded saved game restores the visit marks it was saved with, and no input
   carries them: the module starts with all clear.
-- **E-U25 The follow in a frame of several steps (Gap)** (4.E.4): the step of each tick reads the followed unit or shot as that
-  tick leaves it, and the view holds the last tick's alone; the module reads the frame's view at every step. No stored record
+- **E-U25 The follow in a frame of several steps (Gap)** (4.E.4): the step of each tick reads the followed unit, shot or held place as that
+  tick leaves it, and the view holds the last tick's alone; the module reads the frame's view at every step (`specs/presentation-interface.md` 4.10 states it for a shot and a hold, Unrecorded). No stored record
   decides it: neither `view-steps` nor `view-steps-pieces`, the stored runs with such frames, has a `scroll` record after its first.
 - **E-U26 The clamp of a saved game's scroll** (4.E.3): the three stored saved games hold a scroll within the limits, so no stored record shows the clamp changing it **[S]**.
 - **E-U27 The follow after `control` (Gap)** (4.E.4): the console's `control N` makes `N` both viewer and controller and leaves
@@ -4357,6 +4346,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 - **E-U28 Sizes (Gap)**: the spec bounds no count: the unit definitions, the feature records and table entries, the directory entries of a listing, the records of a particle list, the stretches of the picture memory, the pixels of a shadow picture and the cells of a map. 3.1c bounds them by its own tables, which no stored recording reaches, and the stored sets are far below any bound that a module's memory sets. A module that keeps a bound lists it in its notes, draws nothing for the excess and never lets a bound change what it draws within the sizes of the stored recordings; what lies beyond is not specified.
 
 ## 8. Kit version
+
+The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that view 3.2 adds (`interfaces-v186`, `reference-traces-v96`), later than the kit pair below: its rules are those of `specs/presentation-interface.md` 4.10, and the pair of this spec is not moved here.
 
 The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.1 (`docs/view.md`), which a manifest asks for as
@@ -4450,8 +4441,7 @@ sound log, which the sound spec calls unrecorded ("A return to the menus"); it a
 map and `loop BGM` as the first line of its log, where the sound spec (sections 2, "Arguments", and 4.8) names
 `frontend-skirmish` alone; `load-camera` is a third loaded saved game, whose frames 2 and 3 carry its loaded tick, 100,
 where 4.8 names `load-midgame` and `load-targets`; `view-steps` and `view-steps-pieces` have frames of 3 steps, where the sound spec says every
-stored frame has `steps` 0 or 1; twelve scenarios, not nine, have a `tail` row with sounds, `ai-react`, `view-mars-burn`
-and `view-steps` too; this kit's gate leaves the tail out of the comparison for every scenario
+stored frame has `steps` 0 or 1; this kit's gate leaves the tail out of the comparison for every scenario
 (`docs/presentation-gate.md`, "Known gaps of the recording"), where 4.10 says the gate compares it; and
 `features-forest-fire` has eight scripted `qbuild` orders, each with an `ADDBUILD` line, which the list of such
 scenarios in 4.7 does not name. The two scenarios of v89 hold the sound logs of `view-shadow-again`'s kind alone: a `stop_all`,

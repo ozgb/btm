@@ -387,10 +387,17 @@ Words used in this chapter, besides those of `docs/display-log.md`, `docs/presen
   `anims/cursors.gaf:cursorhourglass 320 240`, interface spec 4.1) and has no frontend frame until a match ends (4.A.7).
 - **A frontend frame** is a frame whose `view` is null.
 - **The pointer** and **a button event** are those of interface spec 4.1 (the pointer starts at 320 240).
-- **HB** is the hash of `docs/trace-format.md`, section 3, applied once to a run of bytes. A **picture name** `@<target>:<w>x<h>:<hash field>` is the display log's name of a picture the module made
-  (`docs/display-log.md`, "Names"). **The module computes the hash field**: it is the 16 lowercase hexadecimal digits of HB of the picture's pixels, row by row, one byte each; the host does not read the field.
-  The module passes `Picture` that name, with `<name>` as the log spells it (a space as `%20`), and passes the same string to the call that draws the picture (`Pixels`, a sprite call).
+- **HB** is the hash of `docs/trace-format.md`, section 3, applied once to a run of bytes: for a picture, to its pixels, row by row, one byte each, written as 16 lowercase hexadecimal digits.
   Every `HB` value this chapter gives is the one the display list shows.
+- **The name of a picture the module made.** The module gives `Picture` a string and gives the call that draws the picture the same string, byte for byte; the display log's name of the picture
+  (`docs/display-log.md`, "Names") depends on which call draws it:
+  - **`Pixels`** (every decode and every layer picture of this spec: `bitmaps\<name>.PCX`, `<prefix>MAIN2.GUI`): the list names the picture of a `pixels` item itself, as `@<target>:<w>x<h>:<HB>`, from the log's name of the
+    surface the item draws on (`<target>`, with its `#<n>` suffix if it has one), the picture's size and its pixels, whatever string the module gave. The module gives `Picture` and `Pixels` the **plain name of the target** it draws on
+    (`bitmaps\FrontendX.PCX`, `bitmaps\singlebg.PCX`, `<prefix>MAIN2.GUI`, spelled as the log spells a name: a space as `%20`), as the battle part does for its radar pictures. The `picture` line that comes before the item has that same `@` name.
+  - **Every other item call that takes a picture** (`Sprite`, `Quad`, the sprite kinds, `Lens`; here the map pictures of 4.C.5, two names and three pictures): the string is the **`@` form** `@<name>:<w>x<h>:<hash field>`, and the list shows the picture as
+    `@<name>:<w>x<h>:<HB>`. `<name>` is what the list shows after the `@`, as the log spells it (`RADARPIC`, `TEMP%20RADAR%20PIC`); the host takes it from the part of the string before its last two colons, and takes the size and the
+    hash from the picture itself. The module writes the picture's size and the HB of its pixels in the two fields, which is what the list shows; the host reads neither, so each is any text with no colon in it.
+    A string that does not start with `@` is listed as `?<w>x<h>:<HB>` and is not the name of any stored picture.
 - **The backdrop** is the picture a layer is given as its backing picture (4.A.5.2).
 
 Every frame of the menus session of `frontend-skirmish` is a frame of this chapter up to its frame 275; frame 276 is the first
@@ -441,7 +448,7 @@ the skirmish menu's, whose first act is a blank, ends frame 73 with it and makes
    - frame 74: `SKIRMISH.GUI`'s save-under is `SAVE%20UNDER` again (frame 73 has ended, and the name is free);
    - frame 123: `SELMAP.GUI`'s, made while the skirmish screen's is live, is `SAVE%20UNDER#2` until its close in frame 193 (`blit screen 84 12 578 432 SAVE%20UNDER#2 84 12`);
    - frame 273: the skirmish screen's close reads `SAVE%20UNDER`.
-6. A picture the module makes (the decodes of 4.A.5.1, the map pictures of 4.C.5): `TargetCreate` of its target when it has one, `Picture` (`interfaces/presentation.h`: the name, the width and height, the x and y offsets, the transparent index and the pixels row by row, one byte each; the module gives the size and the pixels, and the name is the display log's spelling `@<target>:<w>x<h>:<HB>`, whose `<w>x<h>` is the size it gives; the two map pictures of 4.C.5 are two names), then `Target` of the target and `Pixels` (frame 3: `bitmaps\FrontendX.PCX`; frame 24: `bitmaps\singlebg.PCX`; frame 123: the `RADARPIC` and `TEMP RADAR PIC` pictures of 4.C.5). `Picture` comes before the first item that names the picture and is made once for each picture (a repeated call for a name already given is Unrecorded). A decoded backdrop's target is made once for as long as the picture is kept (4.A.5.1).
+6. A picture the module makes (the decodes of 4.A.5.1, the map pictures of 4.C.5): `TargetCreate` of its target when it has one, `Picture` (`interfaces/presentation.h`: the name, the width and height, the x and y offsets, the transparent index and the pixels row by row, one byte each; the module gives the size and the pixels; the name is as "The name of a picture the module made" of this chapter's words says: the plain name of the target for a picture that `Pixels` draws, the `@` form for a picture that `Sprite` or `Quad` draws; the two map pictures of 4.C.5 are two names, both in the `@` form), then, for a picture drawn by `Pixels`, `Target` of the target and `Pixels` (frame 3: `bitmaps\FrontendX.PCX`; frame 24: `bitmaps\singlebg.PCX`); the map pictures of frame 123 (4.C.5) are drawn by `Sprite` and `Quad` instead. `Picture` comes before the first item that names the picture and is made once for each picture (a repeated call for a name already given is Unrecorded). A decoded backdrop's target is made once for as long as the picture is kept (4.A.5.1).
 7. `Cursor(...)`, then `FrameEnd`: a `Frame` call makes one `FrameBegin` and one `FrameEnd`.
 
 **An idle main-menu frame** (frames 4 to 21 of `frontend-skirmish`; frames 22 and 23 begin with the same items) holds these items, in this order:
@@ -456,7 +463,7 @@ The frame's `inputs` are those of the recording, in order. A mouse move changes 
 shows it: frame 21 has the pointer at 188 402). A mouse button event waits in the queue of interface spec 4.3.13, step 2: **a frame shows the effect of at most one button event, taken by its first update**
 (frames 22 and 23 of `frontend-skirmish` hold one press and one release; the end states' second update, 4.F.7 and 4.F.8, and a message
 box's opening update, 4.F.9, can each take one more); the events after it wait for the next frames' updates.
-**The second take.** If, after that first update, the oldest waiting button event is of the same kind (the same button; a press, a
+**The second take** follows the frame's first update and no other: the extra updates that a frame can hold (the end states' second update, 4.F.7 and 4.F.8, and a message box's opening update, 4.F.9) are plain updates of the kit (4.3.13) that take their own button event and key code and are followed by no second take. If, after the frame's first update, the oldest waiting button event is of the same kind (the same button; a press, a
 release or a double click) as the one that was oldest before the update, it is discarded and no layer sees it: so an event that
 the update left waiting (outside the top layer's rectangle with a button held, or with no layer to take it) is gone in that frame, and
 so is the second of two like events in a row. (Unrecorded.) No stored frame holds an event before a layer is open (frames 1 and 2 have none). Key and character events become key codes (interface spec 4.7, "Key codes") and wait in the key queue.
@@ -1029,13 +1036,13 @@ main menu's opener is 4.A's). The frame of the release holds, after the control'
 
 ##### 4.B.2.6 The any-mission toggle
 
-The layer's text rule is armed (the layer's record of its last 15 untaken keys, 4.3.10, in upper case, oldest first): after a key is added to the record, when the **last seven
+The layer's text rule is armed (the layer's record of its last 15 untaken keys, interface spec 4.3.10, "The layer's record of typed keys", in upper case, oldest first; a key that a quick key or a hot key then acts on is in the record too): after a key is added to the record, when the **last seven
 keys** are `DRDEATH` the toggle runs; no other record changes it. On the toggle:
 
 1. When the any-mission flag is 0: `AnyMsn` becomes active and the flag becomes 1; otherwise `AnyMsn` becomes inactive and the flag becomes 0.
 2. The flag is saved to the settings (4.B.3) and the changed flag is set.
 
-At the opening of the screen (4.B.2.2), `AnyMsn` is made active when the flag is 1. The letters of `DRDEATH` are not quick keys of this layer, so they reach the record.
+At the opening of the screen (4.B.2.2), `AnyMsn` is made active when the flag is 1. The letters of `DRDEATH` are not quick keys of this layer; they reach the record all the same as every key that no keyboard command takes does (a quick key's key enters it too).
 
 #### 4.B.3 The session values and the slots the campaign screens use
 
@@ -1705,12 +1712,12 @@ remainder by the number of frames of `32xlogos` (10), a result of -1 becoming th
 colour. The gadget's picture frame is set to it and the layer marked changed.
 
 **The keys.** `Start` is selected by Enter (`crdefault`) and by `S`; `PrevMenu` by Escape and by `P`; the other quick keys and hot keys
-are the kit's. Keys that do not select a gadget go to the cheat text (4.C.3).
+are the kit's. Every key that no keyboard command takes enters the layer's record of typed keys, and the cheat text reads it (4.C.3).
 
 #### 4.C.3 The cheat text
 
-The layer keeps the kit's record of its last 15 keys, upper case, the newest last (4.3.10: a key the layer's commands do not take is
-shifted in; here the record is also the cheat's input). After every key that enters the record the screen reads the record's end:
+The layer keeps the kit's record of its last 15 untaken keys, upper case, the newest last (interface spec 4.3.10, "The layer's record of typed keys": with the keyboard mode and key commands on, every key that
+the kit's keyboard commands (Tab, Escape, Enter, Space, the arrows) do not take is shifted in before the gadgets see it, and the gadgets still act on the same key press; here the record is also the cheat's input, the screen's text rule). After every key that enters the record the screen reads the record's end:
 
 | Ends with | N becomes | Record cleared after |
 | --- | --- | --- |
@@ -1780,7 +1787,11 @@ The list is made from the files service when first needed:
    The module keeps every name that is not `.` and not `..`, with its extension and in the order of the entries: the **unsorted list**.
 2. For each name `n`: the file `maps\<n without extension>.OTA` is read as a TDF (`docs/files-gate.md`, "The TDF reading"). The map is in the list
    when the file loads and has a `GlobalHeader` section and at least one section `Schema <k>` (k = 0, 1, ... while the section
-   exists) whose `type` equals, ignoring case, `Network 1`, `Network 2`, `Network 3` or `Network 4`. (A `GlobalHeader` section missing is fatal in the game:
+   exists) whose `type` equals, ignoring case, `Network 1`, `Network 2`, `Network 3` or `Network 4`. **Where the sections are looked up**: `GlobalHeader` is a section at the top level of the
+   file (the first with that name, names compared ignoring case) and each `Schema <k>` is a **sub-section of `GlobalHeader`**, not a section at the top of the file; a section
+   named `Schema <k>` at the top level is never looked at, and `specials` and its sub-sections are in turn sub-sections of the schema. Every stored `.ota` file (275, 635 schemas) has exactly one top-level
+   section, `GlobalHeader`, holding its schemas. A schema with no `type` field is passed over and the walk goes on to the next `<k>`; the walk stops at the first `<k>` with no section
+   (Unrecorded: no stored file has a gap or a schema with no `type`). (A `GlobalHeader` section missing is fatal in the game:
    Unrecorded.)
 3. The entry's text is the file name without its extension, with the case the listing gave it (the translation lookup of its lower-case form
    if that differs from the lower-case form itself, else the name: the name, in every stored run).
@@ -1798,7 +1809,7 @@ sort, so equal names keep their unsorted order; the names never start with a bac
 
 - `maps\<m>.OTA` as a TDF; when it does not load, the name tried next is the first key of the translation table whose value equals `m` without regard to case (none in English), with the file
   `maps\<that key>.OTA` and, below, its `.TNT`; the load fails when that name has no key or its file does not load either;
-- its `GlobalHeader` section (fail: an error box of the host, not a game dialog) and the schema choice below (fail when none);
+- its `GlobalHeader` section (a top-level section; fail: an error box of the host, not a game dialog) and the schema choice below (fail when none), the schemas being its sub-sections `Schema <k>` ("The map list", step 2);
 - from the header: `missiondescription` (default `No description available`; passed through the translation lookup of its lower-case form,
   falling back to the text itself when that returns the lower-case form), `memory` and `numplayers` (strings, default empty);
 - `maps\<m>.TNT` for the picture (4.C.6).
@@ -1811,6 +1822,9 @@ type, in section order). A candidate's **count** is the number of sub-sections o
 is the count of the schema finally taken. (Coast To Coast and Canal Crossing have one schema, `Network 1`, with 10 start positions each.)
 
 ##### Opening the selector (frame 123)
+
+**One layer file, two screens.** `SELMAP.GUI` is the layer of two screens: the skirmish screen's map selector (this section) and the multiplayer lobby's (4.G.3.1). The file, its gadgets and the kit's rules are the same for both;
+what differs is how the layer opens (the skirmish selector with the dim and no background, its panel at 84, 12 as the file gives it; the lobby's also centred, its panel at 73, 30: its draws on the panel's own target are the same, and the blits between the panel and the screen use that position, 4.G.1), what the layer's handler and the list's change rule do with a click on `Select Map`, `Cancel` or a row, the entries of the list and what follows the close: the controls are those of the screen that opened the layer (this section's, or 4.G.3.1's).
 
 Guard: the screen's `SelectMap` click. The cursor is set to `cursorhourglass` and the map list (above) is made; the cursor line of frame 123 is `cursornormal`, as the opener's end sets it (4.A.2.1). If the list is empty the screen opens the message box `There are no skirmish maps to choose from` (width 320; the message box is the frontend's shared dialog, chapter 4.F; Unrecorded here) and the selector does not open. Otherwise, in frame 123 after the release's own redraw
 items (the released `SelectMap` button, items 194 to 204), the frame holds, in order:
@@ -1843,7 +1857,7 @@ The gadgets of `SELMAP.GUI` (file order; the panel has `crdefault` `MAPNAMES`, `
 
 The kit adds the slider's two end buttons (4.3.8: the vertical slider becomes y 85, height 183; the end buttons are `SLIDERS:6` at (305, 75) and
 `SLIDERS:8` at (305, 268)). The first redraw of the selector draws, in order: `Cancel` (`BUTTONS0:12` at (356, 360), text `Cancel` with underline), `Select Map` (`BUTTONS0:12` at (357,
-325), text with underline), the slider (bar and knob of size 175 at 0), `fill SELMAP.GUI 347 147 472 272 85` (the hot spot has no picture yet: the kit's
+325), text with underline), the slider (bar and knob of size 175 at 0: the list has no text rows yet, so the bar keeps the file's knob size, interface spec 4.3.8, "Knob size from the list"; the knob is sized from the list only once the list is given the sorted list, below), `fill SELMAP.GUI 347 147 472 272 85` (the hot spot has no picture yet: the kit's
 `fill` in C[7], which is 85, 4.A.1.5), the labels at their file texts (`Description` at (60, 300), `Size` at (60, 330), small font), and the two end buttons.
 
 **The list's rows.** The list has `n` rows (99), the lines being the sorted list. Its height is cut to a multiple of LH + 2 (4.3.5): 192; its
@@ -1887,8 +1901,10 @@ selection box now around `SelectMap`, which became the current gadget when it wa
 1. `SIZE` label text: `<memory>  <the translation lookup of "Players">: <numplayers>` (two spaces after `<memory>`), with `memory` and `numplayers` the header strings: `16 mb  Players: 2, 4, 8`
    for `Canal Crossing`, `16 mb  Players: 2` for `Coast To Coast`.
 2. `DESCRIPTION` label text: the translated `missiondescription`. The kit draws these labels wrapped (4.3.2) in the small font: `DESCRIPTION` is 235 wide and
-   31 high (h > 2 LH + 1, wrapped), `SIZE` is 18 high (one line). The wrap is the kit's; the stored lines are
-   `16 X 17  Four land masses separated by` / `canals.` (rows at y 300 and 314) and `7 X 4  Water between two coasts. Weak` / `tides.`.
+   31 high (h > 2 LH + 1, wrapped), `SIZE` is 18 high (one line). The wrap is the kit's, with M 235 and the height 31 (so up to three lines, at y 300, 314 and 328:
+   each line takes 14 of the 31, and a line is drawn while the height left is above 0; a third line is Unrecorded); the stored lines are
+   `16 X 17  Four land masses separated by` / `canals.` (rows at y 300 and 314) and `7 X 4  Water between two coasts. Weak` / `tides.`. The second is the case
+   of 4.3.2's rule that a break byte is not counted in the width it ends: the line `7 X 4  Water between two coasts. Weak` is 234 wide, and the space after `Weak` ends the line (the next break is the end of the string, which would make it wider than 235), so `Weak` stays on it and `tides.` starts the next.
 3. The picture of `MAPPIC` (below). If the TNT has no minimap or cannot be read, the hot spot gets no picture and the kit draws its `fill` in C[7] (85) over its rectangle (not recorded for
    a map without).
 
@@ -1928,7 +1944,7 @@ The display items, in the order of frame 123 (items 344 to 346) and frame 172 (t
    `quad SELMAP.GUI 347 147 472 272 @RADARPIC:125x125:<hash> 347,147 471,147 471,271 347,271 1,1,124,1,124,124,1,124` (the kit's hot spot rule, 4.3.9).
 
 The module calls `Picture` for the three pictures it makes (252 by 252 `RADARPIC`, 252 by 252 `TEMP RADAR PIC`, 125 by 125 `RADARPIC`), `TargetCreate` and `TargetFree` for the two targets as above, and the item calls
-named. The module gives `Picture` the name, size and pixels and names the picture in the item calls by the string `@<name>:<w>x<h>:<hash field>` (the words of 4.A); the hash field is `HB` (`docs/trace-format.md`, section 3) of the picture's pixels, row by row without padding (the display log's rule, "Names"): the module computes it and the host does not read it.
+named. The module gives `Picture` the name, size and pixels and names the picture in the item calls (`Sprite`, `Quad`) by the same string, in the `@` form `@<name>:<w>x<h>:<hash field>` (the words of 4.A, "The name of a picture the module made"): `<name>` is `RADARPIC` or `TEMP%20RADAR%20PIC`, and the two fields are the size and the HB of the picture's pixels, which the module writes and the host does not read. The two 252 by 252 pictures hold the same pixels `T`, so their hash fields are equal; the 125 by 125 `RADARPIC` is a third string.
 
 #### 4.C.7 Start and the match
 
@@ -3151,7 +3167,7 @@ button at (460, 442), `Easy|Medium|Hard` (3 stages), text left, `stagebuttn3`; `
 2. When all bars are complete (every bar gadget of the top layer is active and its `value` is at or above its target; a layer
    with no bar is complete): key commands turn on, the cursor mode is 19, the cursor overlay is on, the end state becomes 8, and
    the frame ends: no second update, no copy of the layers, no further key.
-3. Otherwise a **second update** of the top layer, made as the first: one more button event when one waits, one more key code,
+3. Otherwise a **second update** of the top layer, a plain update with no second take after it, made as the first: one more button event when one waits, one more key code,
    the redraw when the changed flag is set, the bars (a bar that grew in the first update does not grow again, its next time being
    T + 1, but it is drawn again while its value is below its target), a selected gadget. Then the layers are copied to `screen`
    (`blit screen 0 0 640 480 <the layer's target> 0 0` when the layer is dirty, a redraw or a pressed or released button having made it so; interface spec 4.3.5; the
@@ -3202,7 +3218,7 @@ items, `1`) and the copy `blit screen 0 0 640 480 screen 0 0`. (Frame 346's 84 =
 **End state 8**: each run of its step makes two frames.
 
 - Frame 1: the first update of the top layer and the second take of a button event (4.F.4), then a **second update**, each
-  taking its own button event and key code and each handling a selected gadget. An update redraws the layer whole only when the
+  taking its own button event and key code and each handling a selected gadget (the second is a plain update: the second take of 4.A.1.2 follows the first update only). An update redraws the layer whole only when the
   changed flag is set; a redraw with key commands on and a current gadget sets it again (4.3.10), so from the first such redraw
   on, every update redraws (every active gadget as 4.3.5 says, then the selection box). Turning key commands on in end state 7
   sets no flag: after a battle those redraws begin when something first sets it. **No** copy of the layers; the frame ends.
@@ -3279,7 +3295,7 @@ run of end state 7, its first update included, and ends where that run's frame e
 - End state 1: while the top layer is named `MSGBOX.GUI` after the frame's first update (4.F.4), each run of the step makes two
   frames. Frame 1: the first update's items, then the copy of the last frame drawn onto `screen` at (640, 480), which is outside
   the screen (**no item**, F-Q2; the copy itself is empty), the message log (the interface spec, 4.7, "The messages": the same
-  draw, with the ring as the match left it), a second update of the box (one more button event and key code), the copy of the
+  draw, with the ring as the match left it), a second update of the box (a plain update: one more button event and key code, and no second take), the copy of the
   layers; the frame ends. Frame 2 holds no item. When the top layer is not `MSGBOX.GUI` the end state becomes 2.
 - States 7 and 8 in game type 3: a third key code does not bring end state 7's step forward (when the step is due anyway, it
   still starts every bar), and each column step sends two economy packets (host).
@@ -3316,7 +3332,7 @@ pixels), `shown` (1 or 0: whether `OK` is shown) and `fit` (1 or 0: whether the 
    the screen's pixels under the panel as the first contents, tiling, `OK`, the labels as the kit draws them: small font, centred, with their
    glyphs as plain `sprite` items, never `sprite_lit`: this full draw lays the labels out, which makes a label's flash level 0 whatever light row it was added with (15) (interface spec 4.3.3, "Label",
    and 4.3.9, "Label"; the end mission screen's labels, which no full draw follows, keep row 15 and draw `sprite_lit`, 4.F.7); a panel wider than 640 or higher than 480 is not drawn, 4.3.3); the layer's handler is set; the changed flag is set; **one whole update** of
-   the kit is made, input included (4.3.13: it takes a waiting button event and key code, makes the redraw the changed flag asks for,
+   the kit is made, input included (a plain update: no second take of a button event follows it, 4.A.1.2; 4.3.13: it takes a waiting button event and key code, makes the redraw the changed flag asks for,
    with the selection box when key commands are on, and sets the cursor and hover; a selection it makes, as by Enter on `OK`, is handled
    in the opener's frame; what the update takes from the key queue is Unrecorded). Its items are in the opener's frame.
 
@@ -3855,8 +3871,8 @@ allowed, the game status (`closed`), the unit restrictions (4.G.6) or which slot
 
 ##### 4.G.3.1 The selector (`SELMAP.GUI`)
 
-Opened by `MAP` when L is the host, and by `START` when no map is chosen. The gadgets (the same layer the skirmish
-screen draws):
+Opened by `MAP` when L is the host, and by `START` when no map is chosen. The gadgets (the same layer file the skirmish
+screen draws, with this screen's controls: 4.C.5, "One layer file, two screens"):
 
 | # | kind | name | x, y | w x h | attribs | active | notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -3873,7 +3889,7 @@ Opening:
 
 1. The current map's name is remembered as the **old map**.
 2. The map list for the game is refreshed for the full list: every entry of the listing of `maps\*.ota` (Words, "Reading files";
-   each file is read whole) whose `GlobalHeader` has a schema record (`Schema 0`, `Schema 1`, ...) whose `type` is `Network 1`, `Network 2`,
+   each file is read whole) whose `GlobalHeader` has a sub-section `Schema 0`, `Schema 1`, ... (4.C.5, "The map list") whose `type` is `Network 1`, `Network 2`,
    `Network 3` or `Network 4` (case-insensitive) is a map of the list. Its entry is the language table's translation of
    the lower-cased file name when that differs from it, else the file name without its extension. The entries are
    sorted without regard to case (a stable sort on a case-insensitive comparison). When no map is chosen, or when the
@@ -4339,7 +4355,7 @@ viewer opener, the copy of the save-name field, the swap of two slots and the te
   knob position = `trunc(range * first / largest first row)` in double precision: 21.93 to 21).
 - **5.C.6 The picture**: 4.C.6's formula. The products are below 2^31 (`MH * 252` is below 2^23 for 1000-cell maps). The `>> 16` of non-negative values. Only rows `0..123` and columns `0..123` of the 125 by 125 picture are drawn (C-Q2).
 - **5.C.7 The schema's count of `StartPos`**: a sub-section counts when `specialwhat` begins with the eight characters `StartPos`, case-insensitive.
-- **5.C.8 Wrapped labels**: the kit's wrap with M = the label's width, trailing spaces of a broken line dropped, the next line LH + 2 lower (14 for the small font whose LH is 12).
+- **5.C.8 Wrapped labels**: the kit's wrap (interface spec 4.3.2) with M = the label's width: the width tried at a break byte leaves that byte out, so a space that follows a word which fits never makes the line too wide (the `Weak` line of 4.C.5 is 234 wide against M 235); a line that is too wide ends at the previous break byte, which is not part of it, and the next line starts after it; the next line is LH + 2 lower (14 for the small font whose LH is 12).
 
 ### D The options screens, the settings and the help, briefing and game settings dialogs
 
