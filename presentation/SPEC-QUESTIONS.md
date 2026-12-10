@@ -486,3 +486,13 @@ screen that opened it (`fe_save::mp_selector()`). The spec could say it.
 
 4.A.1.2's "second take" is said for the first update of a frame; 4.F.7 says a second update "made as the first". The module makes the second take after
 the first update only (the second update takes one more button event and no second take); the stored run does not tell.
+
+## F-Q8. The music page, one frame after `TRACKMODE` becomes `Repeat` (4.D.5, "The music page"; `ui-options-music-page`, frame 53)
+
+The stored run clicks `TRACKMODE` four times (frames 42 to 56: `Play All`, `Random`, `Repeat`, `Custom`). Frame 52 draws `Repeat` (play order 3) and the page as before; **frame 53, which has no input**,
+draws `TRACKNUM` as `1` (font 11, at x 198, not `NO DISC` at x 180) and `TRACKTYPE` at its first stage, `Building` (stage 0, still covered by `gray` and `fade`, 274 items in frame 52 and 264 in frame 53), and frame 54
+is the page of frame 52 again (`NO DISC`, `Battle`). No other click of the four visits has such a frame (`Random` and `Play All` have none; frames 106, 119, 136 and 171, the page's openings, draw `#` from the file). The spec says
+for the page with no disc only "`TRACKNUM` reads `NO DISC`, `TRACKTYPE` shows the category of track 0" (4.D.5) and that `TRACKMODE` "sets the play order to its stage plus 1". It says nothing about a play order of 3 (Repeat)
+making the page read a track number (`1`, the category of track 1, which is `Building` because track 0's is the one the page changed: D-Q4) for one frame. The module draws the rule as the spec states it and so
+differs in `ui-options-music-page`, frame 53, tick 4 (`interface` count, `display` digest line 55). Asked: the rule that gives that frame (what the page does when the play order is Repeat: which values it writes, in
+which frame it writes them and which frame resets them), or a statement that it is a kit fact the module does not reproduce.
