@@ -2353,7 +2353,8 @@ Values, by control; "backup" is 4.D.2. Sounds are `OPTIONS` for the page buttons
 | speed page `RESTORE` | text scroll 10, message lines 10, game speed 10, scroll speed 32, interface type 0, unit chat level 10, unit chat text level 5; page reopened, and its `GAME` slider asks `Speed(10)`; in watch mode `RestoreSpeed(10)` instead |
 | sound page `UNDO` | the sound part of Cancel: effects volume, acknowledgement effects flag and build effects flag := backup, speech switch := the backup's build effects flag (D-Q1), sound mode := backup, unit chat level := backup; reopened |
 | sound page `RESTORE` | effects volume 27; acknowledgement effects flag and build effects flag on; speech switch on; sound mode 1; unit chat level 10; reopened |
-| music page `UNDO`, `RESTORE` | music volume, play order, categories, CD music, locked track := backup (stored only when not above the number of tracks); Restore: music volume 32, play order 4, CD music on; reopened |
+| music page `UNDO` | music volume, play order, categories, CD music := backup; locked track := backup (stored only when not above the number of tracks); reopened |
+| music page `RESTORE` | music volume 32, play order 4, CD music on; the locked track and the categories are unchanged; reopened |
 | visual page `UNDO` | anti-alias, shadows, unit shadows, feature shadows, shading, dithered fog := backup; gamma := backup; display size := backup when no match is loaded; reopened |
 | visual page `RESTORE` | anti-alias, shadows, unit shadows, feature shadows, shading on; gamma 12; when no match is loaded: display size 640 by 480 and dithered fog off (in a match dithered fog is kept: D-Q6); reopened |
 
