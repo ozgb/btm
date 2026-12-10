@@ -1505,12 +1505,16 @@ pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text:
                 break;
             }
             width += font.glyph_width(ch);
-            if width > wd && last_break.is_some() {
+            // a line ends at the last break before the word that makes it wider than M: a space that goes past M is itself the break
+            if ch == b' ' {
+                if width > wd && i > pos {
+                    end = i;
+                    break;
+                }
+                last_break = Some(i);
+            } else if width > wd && last_break.is_some() {
                 end = last_break.unwrap();
                 break;
-            }
-            if ch == b' ' {
-                last_break = Some(i);
             }
             i += 1;
             end = i;

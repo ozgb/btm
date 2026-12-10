@@ -114,7 +114,9 @@ def build(ctx):
     ctx.gaf_entry(sk, 'skirmname', 1, sizes=[(112, 20, 265, 172)])
     ctx.gaf_entry(sk, 'SIDEx', 2, sizes=[(44, 20, 230, 200)] * 2)
     ctx.gaf_entry(sk, 'skirmmet', 1, sizes=[(46, 20, 37, 209)])
-    ctx.gaf_entry(sk, 'TEAMICONSx', 12, sizes=[(38, 20, 244, 173)] * 12)
+    # the team icons are stored compressed (the kit draws a hot spot's compressed picture as a sprite, 4.3.9)
+    for fr, _ in ctx.gaf_entry(sk, 'TEAMICONSx', 12, sizes=[(38, 20, 244, 173)] * 12).frames:
+        fr.compressed = 1
     ctx.gaf_entry('textures/logos.gaf', '32xlogos', 10, sizes=[(32, 32, 0, 0)] * 10)
     ctx.gaf_entry('anims/igtitles.gaf', 'igvictory', 1, sizes=[(129, 29, 59, 15)])
     ctx.gaf_entry('anims/igtitles.gaf', 'igdefeat', 1, sizes=[(101, 29, 48, 13)])
