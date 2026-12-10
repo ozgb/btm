@@ -1152,7 +1152,7 @@ Answered, not changed:
 
 ### Verdicts, in order
 
-(see below)
+1. **req1** (`all`; the module of commit `4c09190`, the review's fixes on the merged spec; the later commits change notes only): `battle`, `interface`, `sound`, `frontend` and `display` all `equal`; verdict `equal`. No probe is in the module. Left-out scenarios: none.
 
 ### Unclear in the spec
 
