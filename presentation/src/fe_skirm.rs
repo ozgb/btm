@@ -6,8 +6,18 @@ use crate::mem::*;
 use crate::tdf::{self, Tdf};
 use crate::display;
 
-const MAXMAP: usize = 512;
-const NAMELEN: usize = 32;
+const MAXMAP: usize = 1024;
+/// A map name is up to 255 bytes (4.C.5).
+const NAMELEN: usize = 256;
+/// The names of the map list, `NAMELEN` bytes each, in the listing's order.
+const NAMES: usize = R_FE + 0x20_0000;
+const _: () = assert!(MAXMAP * NAMELEN <= 0x4_0000);
+/// The rows the selector's list shows (the kit's 32-byte rows).
+const ROWS: usize = R_FE + 0x24_0000;
+
+unsafe fn name_at(k: usize) -> &'static mut [u8; NAMELEN] {
+    &mut *((NAMES + k * NAMELEN) as *mut [u8; NAMELEN])
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -31,7 +41,7 @@ pub struct Settings {
     pub los_type: i32,
     pub fixed: i32,
     pub diff: i32,
-    pub map: [u8; 64],
+    pub map: [u8; NAMELEN],
     pub slots: [Slot; 10],
 }
 
@@ -44,7 +54,6 @@ pub struct Sk {
     pub click_mode: i32,
     pub list_ok: i32,
     pub n_names: i32,
-    pub names: [[u8; NAMELEN]; MAXMAP],
     pub order: [u16; MAXMAP],
     /// 1 while the target `RADARPIC` is live.
     pub radar_live: i32,
@@ -84,7 +93,7 @@ fn cstr(b: &[u8]) -> &[u8] {
     &b[..n]
 }
 
-/// The section `Schema <k>` of a map file: inside `GlobalHeader` (where the game's files keep it) or at the top of the file.
+/// The section `Schema <k>` of a map file: a sub-section of `GlobalHeader`; a top-level one is never looked at (4.C.5).
 unsafe fn schema(t: &Tdf, k: i32) -> u32 {
     let mut nb = Sb::new();
     nb.s(b"Schema ").i(k);
@@ -95,7 +104,7 @@ unsafe fn schema(t: &Tdf, k: i32) -> u32 {
             return s;
         }
     }
-    t.sec(0, nb.bytes())
+    0
 }
 
 /// Whether the map file `maps/<base>.OTA` makes an entry of the list (4.C.5, step 2).
@@ -152,9 +161,9 @@ unsafe fn make_list(first_only: bool) {
             continue;
         }
         let base = base_of(name);
-        if map_listed(base) && (s.n_names as usize) < MAXMAP {
+        if base.len() < NAMELEN && (s.n_names as usize) < MAXMAP && map_listed(base) {
             let k = s.n_names as usize;
-            strcopy(&mut s.names[k], base);
+            strcopy(name_at(k), base);
             s.n_names += 1;
             if first_only {
                 break;
@@ -173,7 +182,7 @@ unsafe fn make_list(first_only: bool) {
     for i in 1..cnt {
         let v = s.order[i];
         let mut j = i;
-        while j > 0 && cmp_ci(cstr(&s.names[s.order[j - 1] as usize]), cstr(&s.names[v as usize])) == core::cmp::Ordering::Greater {
+        while j > 0 && cmp_ci(cstr(name_at(s.order[j - 1] as usize)), cstr(name_at(v as usize))) == core::cmp::Ordering::Greater {
             s.order[j] = s.order[j - 1];
             j -= 1;
         }
@@ -185,7 +194,7 @@ unsafe fn make_list(first_only: bool) {
 /// The text of row `r` of the sorted list.
 unsafe fn sorted_name(r: usize) -> &'static [u8] {
     let s = sk();
-    cstr(&*(&s.names[s.order[r] as usize] as *const [u8; NAMELEN]))
+    cstr(name_at(s.order[r] as usize))
 }
 
 struct Header {
@@ -293,7 +302,7 @@ unsafe fn enter() {
     }
     // the map name: the stored one, else the first map of the list
     if cstr(&s.st.map).is_empty() {
-        let first = if s.n_names > 0 { cstr(&s.names[0]) } else { b"" };
+        let first = if s.n_names > 0 { cstr(name_at(0)) } else { b"" };
         strcopy(&mut s.op.map, first);
     } else {
         s.op.map = s.st.map;
@@ -302,7 +311,7 @@ unsafe fn enter() {
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
     let nm = cstr(&s.op.map);
     if !load_header(nm, &mut h) {
-        let first = if s.n_names > 0 { cstr(&s.names[0]) } else { b"" };
+        let first = if s.n_names > 0 { cstr(name_at(0)) } else { b"" };
         strcopy(&mut s.op.map, first);
     }
     fe().difficulty = s.op.diff;
@@ -556,6 +565,7 @@ pub unsafe fn sk_full() {
     let ww = gui::w();
     ww.key_commands = 1;
     if !gui::open(b"SKIRMISH.GUI", 0, gui::LK_FE) {
+        recover_if_empty();
         return;
     }
     let l = match gui::top() {
@@ -1000,10 +1010,12 @@ pub unsafe fn selector_open() {
     };
     // the list gets the sorted list, and the slider follows it
     let n = s.n_names as usize;
-    let rows = alloc(n * 32);
+    // the kit's rows of the list, 32 bytes each, in a block of the module's own (no allocation for each opening)
+    let rows = ROWS;
     for r in 0..n {
         let t = sorted_name(r);
         let k = t.len().min(31);
+        zero(rows + r * 32, 32);
         copy(rows + r * 32, t.as_ptr() as usize, k);
     }
     {
@@ -1089,6 +1101,10 @@ unsafe fn show_info(l: &mut Layer, row: usize) {
 /// The map's picture (4.C.6): made from the TNT's minimap into the 125 by 125 picture of the hot spot.
 #[inline(never)]
 unsafe fn map_picture(l: &mut Layer, name: &[u8]) {
+    // 4.C.6 item 3: a map with no usable minimap leaves the hot spot with no picture (the kit's fill), not the previous map's
+    if let Some(i) = gui::find_exact(l, b"MAPPIC") {
+        gad(l, i).hotspot_pic = 0;
+    }
     let m = tmp_mark();
     let mut p = Sb::new();
     p.s(b"maps/").s(name).s(b".TNT");
@@ -1118,6 +1134,11 @@ unsafe fn map_picture(l: &mut Layer, name: &[u8]) {
     }
     let t = tmp_alloc(252 * 252);
     if crate::fs::read_range(p.bytes(), off + 8, t, 252 * 252) < 252 * 252 {
+        tmp_release(m);
+        return;
+    }
+    // the products of the formula stay below 2^31 for the sizes the game makes (5.C.6); a header beyond them has no picture
+    if !(0..=4000).contains(&cw) || !(0..=4000).contains(&ch) {
         tmp_release(m);
         return;
     }

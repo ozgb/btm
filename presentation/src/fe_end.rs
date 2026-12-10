@@ -242,6 +242,8 @@ unsafe fn state5() {
             let ww = gui::w();
             let _ = ww;
             gui::open(b"ENDMSN.GUI", gui::M_NOBG, gui::LK_FE);
+            e.step = 0;
+            e.deadline = 0;
             if let Some(l) = gui::top() {
                 l.kbmode = 1;
                 e.open_clock = menu_tick(g().frame);
@@ -359,7 +361,7 @@ unsafe fn fill_rows(l: &mut Layer) {
             g.top = e.totals[c];
             g.range = r.v[c];
             g.sel = 1;
-            g.mark = e.open_clock + 1;
+            g.mark = 0;
             let step = (r.v[c] as f32 * 0.06666667f32).max(1.0f32);
             g.knobsize = step.to_bits() as i32;
             g.set_name(b"BAR");
@@ -407,26 +409,26 @@ unsafe fn state7() {
     let t = menu_tick(g().frame);
     if gui::count() > 0 {
         update_end();
-        if fe().mode != MODE_END || gui::count() == 0 {
+    }
+    // 4.F.7, "A selection in end states 7 and 8": a layer the second update closed leaves the rest of the step to run on
+    // what is then on top (no layer: no bar is set and nothing is copied, but the key is taken and the counters go on)
+    if gui::count() > 0 && fe().mode == MODE_END {
+        let l = match gui::top() {
+            Some(l) => l,
+            None => return,
+        };
+        if bars_complete(l) {
+            gui::w().key_commands = 1;
+            set_cursor(19);
+            e.state = 8;
+            e.phase8 = 0;
             return;
         }
+        update_plain();
+        if fe().mode == MODE_END && gui::count() > 0 {
+            gui::blit_layers_dirty();
+        }
     }
-    let l = match gui::top() {
-        Some(l) => l,
-        None => return,
-    };
-    if bars_complete(l) {
-        gui::w().key_commands = 1;
-        set_cursor(19);
-        e.state = 8;
-        e.phase8 = 0;
-        return;
-    }
-    update_plain();
-    if fe().mode != MODE_END || gui::count() == 0 {
-        return;
-    }
-    gui::blit_layers_dirty();
     // a further key code taken now is the third of the frame
     let clicked = ui::key_pop().is_some();
     let skip = clicked && e.game_type != 3;

@@ -5,7 +5,7 @@
 
 use crate::formats::Gaf;
 use crate::mem::*;
-use crate::{display, e, files, gui, interface, sound, ui};
+use crate::{display, e, gui, interface, ui};
 
 // The modes of the frontend.
 /// The screens of the menus.
@@ -86,7 +86,6 @@ pub struct Fe {
     /// 1 when the game data's version has been checked.
     pub version_checked: i32,
     /// The last 15 untaken keys of the top layer (upper case, oldest last), NUL ended.
-    pub keyrec: [u8; 16],
     pub pc_n: i32,
     pub pc: [PicEnt; PIC_N],
     /// The palette last given to `Palette` (1024 bytes) and whether one was.
@@ -103,7 +102,6 @@ pub struct Fe {
     pub any_mission: i32,
     pub saved_side: i32,
     pub saved_difficulty: i32,
-    pub brightness_hold: i32,
     /// The play order option (4.D.2): 1 play all, 2 random, 3 repeat, 4 custom.
     pub play_order: i32,
     /// The display's current FNT font: 0 `comix` (the frontend's), 1 `console` (a side's panel font, after a match).
@@ -222,10 +220,12 @@ unsafe fn pcx_read_inner(path: &[u8], dst: usize, cap: usize, pal: usize) -> Opt
     }
     let w = (r16(a + 8) as i32).wrapping_sub(r16(a + 4) as i32).wrapping_add(1);
     let h = (r16(a + 10) as i32).wrapping_sub(r16(a + 6) as i32).wrapping_add(1);
-    if w <= 0 || h <= 0 || (w as usize) * (h as usize) > cap {
+    if w <= 0 || h <= 0 || (w as u64) * (h as u64) > cap as u64 {
         return None;
     }
     let (w, h) = (w as usize, h as usize);
+    // a truncated file leaves no stale bytes in the picture
+    zero(dst, w * h);
     let mut p = a + 128;
     let end = a + n;
     for row in 0..h {
@@ -448,13 +448,27 @@ unsafe fn menus_frame() {
         }
         ST_SK_FULL => {
             crate::fe_skirm::sk_full();
-            f.stage = ST_RUN;
+            if f.stage == ST_SK_FULL {
+                f.stage = ST_RUN;
+            }
             body();
         }
-        ST_RUN => body(),
+        ST_RUN => {
+            if !crate::fe_mp::resume() {
+                body()
+            }
+        }
         st => {
             let _ = crate::fe_camp::stage(st) || crate::fe_opt::stage(st) || crate::fe_mp::stage(st) || crate::fe_save::stage(st);
         }
+    }
+}
+
+/// A screen whose layer file did not open leaves no layer: the menus go back to the main menu rather than stay blank with no exit
+/// (the files of a screen are the game's own; no rule of the spec covers their absence).
+pub unsafe fn recover_if_empty() {
+    if gui::count() == 0 && fe().mode == MODE_MENUS {
+        fe().stage = ST_MM_BLANK;
     }
 }
 
@@ -525,15 +539,13 @@ pub unsafe fn update_plain() {
     ww.fe = 0;
 }
 
-/// The kit's hook before a selected gadget is handled (4.3.13, step 9).
+/// The kit's hook for an untaken key (interface spec 4.3.10): it enters the layer's record, then the layer's text rule runs, before
+/// the gadgets see the key.
 #[inline(never)]
-pub unsafe fn hook_before_select(lidx: usize) {
+pub unsafe fn hook_keys(lidx: usize) {
     let l = gui::layer(lidx);
     if l.owner != gui::LK_FE {
         return;
-    }
-    if l.is(b"MAINMENU.GUI") {
-        crate::fe_main::sparks_step(l);
     }
     let k = gui::w().left_key;
     if k >= 0 {
@@ -543,6 +555,18 @@ pub unsafe fn hook_before_select(lidx: usize) {
         } else if l.is(b"SKIRMISH.GUI") {
             crate::fe_skirm::sk_keys(l);
         }
+    }
+}
+
+/// The kit's hook before a selected gadget is handled (4.3.13, step 9).
+#[inline(never)]
+pub unsafe fn hook_before_select(lidx: usize) {
+    let l = gui::layer(lidx);
+    if l.owner != gui::LK_FE {
+        return;
+    }
+    if l.is(b"MAINMENU.GUI") {
+        crate::fe_main::sparks_step(l);
     }
     crate::fe_camp::hook_select(l);
     crate::fe_opt::hook_select(l);
@@ -571,8 +595,13 @@ pub unsafe fn hook_list_changed(l: &mut gui::Layer, gi: usize) {
 
 /// A new gadget at the end of the layer's list: zeroed, active, taken as laid out.
 pub unsafe fn new_gadget(l: &mut gui::Layer) -> usize {
-    let i = l.ngad as usize;
-    l.ngad += 1;
+    let mut i = l.ngad as usize;
+    if i >= gui::MAX_GAD {
+        // a layer is as large as the kit's block holds: a file with more gadgets than that makes the last one the new gadget's
+        i = gui::MAX_GAD - 1;
+    } else {
+        l.ngad += 1;
+    }
     let g = gui::gad(l, i);
     *g = core::mem::zeroed();
     g.laid = 1;
@@ -589,14 +618,17 @@ pub fn strcopy(dst: &mut [u8], s: &[u8]) {
     }
 }
 
-/// A key the layer's commands did not take enters the record of the last 15 (4.B.2.6, 4.C.3), in upper case.
+/// A key the layer's commands did not take enters the layer's record of the last 15 (4.B.2.6, 4.C.3), in upper case; a key that is
+/// not a byte enters as 0.
 unsafe fn key_record(k: u32) {
-    let f = fe();
-    for i in 0..14 {
-        f.keyrec[i] = f.keyrec[i + 1];
+    if let Some(l) = gui::top() {
+        let r = &mut l.keyrec;
+        for i in 0..14 {
+            r[i] = r[i + 1];
+        }
+        r[14] = if k < 256 { lc_up(k as u8) } else { 0 };
+        r[15] = 0;
     }
-    f.keyrec[14] = lc_up(k as u8);
-    f.keyrec[15] = 0;
 }
 
 fn lc_up(c: u8) -> u8 {
@@ -607,15 +639,20 @@ fn lc_up(c: u8) -> u8 {
     }
 }
 
+/// Empties the record of the top layer.
 pub unsafe fn key_clear() {
-    fe().keyrec = [0; 16];
+    if let Some(l) = gui::top() {
+        l.keyrec = [0; 16];
+    }
 }
 
-/// The record's end: whether the last `s.len()` keys are `s`.
+/// The record's end: whether the last `s.len()` keys of the top layer are `s`.
 pub unsafe fn key_ends(s: &[u8]) -> bool {
-    let f = fe();
     let n = s.len();
-    n <= 15 && f.keyrec[15 - n..15] == *s
+    match gui::top() {
+        Some(l) => n <= 15 && l.keyrec[15 - n..15] == *s,
+        None => false,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -789,8 +826,3 @@ pub unsafe fn start_match(rec: usize) {
     interface::StartMatch(rec as i32);
 }
 
-#[allow(dead_code)]
-unsafe fn _unused() {
-    let _ = files::LengthByName(0);
-    sound::StopAll();
-}

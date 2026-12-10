@@ -103,6 +103,8 @@ const SL_SPEEDS: usize = 14;
 
 #[repr(C)]
 struct Mp {
+    /// The stage that follows once the message box on top has closed (0 none).
+    resume: i32,
     // the settings (G3): `Nickname`, `Game Name`, `Password`, `TCPADDR`, `SERBAUD`, `SERPORT`, `MODEMNUMBERS`
     nick: [u8; 17],
     game: [u8; 17],
@@ -119,7 +121,6 @@ struct Mp {
     host: i32,
     done: i32,
     chosen_kind: i32,
-    chosen: i32,
     /// The command line's provider choice (G1), forgotten after the first look (4.E.2 step 4).
     cmd_kind: i32,
     // the error line (4.E.1)
@@ -137,7 +138,6 @@ struct Mp {
     speed: i32,
     // the modem screen (4.E.6)
     m_names: [u8; 200],
-    m_count: i32,
     acc: [u8; N_ACC * REC],
     acc_valid: i32,
     acc_tmp: [u8; REC],
@@ -148,8 +148,6 @@ struct Mp {
     /// 1 while the refresh is part of the screen's opening (4.E.7 step 6), 0 for the refresh of `Update`.
     opening: i32,
     // the tracking of a list's selected row by the keys (the kit's Up and Down do not run the owner's rule)
-    tr_gi: i32,
-    tr_sel: i32,
     cur_prev: i32,
     /// The end state 1's run: 1 after its first frame (4.F.8).
     end_ph: i32,
@@ -194,11 +192,6 @@ mod host {
     }
     /// G1: the command line asked to host a game.
     pub fn cmd_host() -> bool {
-        false
-    }
-    /// G1: the game was started from a lobby.
-    #[allow(dead_code)]
-    pub fn lobby_started() -> bool {
         false
     }
     /// G1: the number of online services the host reports.
@@ -266,7 +259,6 @@ mod host {
 pub unsafe fn load() {
     zero(R_FE + 0x18_0000, core::mem::size_of::<Mp>());
     // G3: every key reads as absent: the stored strings are empty
-    st().tr_gi = -1;
 }
 
 /// The main menu's `MULTI` asks for the provider stage (4.E.2): the menu's layer closes after this handler; the pend then blanks.
@@ -276,7 +268,6 @@ pub unsafe fn open_from_main() {
 
 /// Leaving the battle room (4.E.1, "The flow"): back to the game list stage when the provider is not a modem and not a serial one, to
 /// the provider stage when it is. For the battle room's code (4.G): call it where the room is left, with the room's layers closed.
-#[allow(dead_code)]
 pub unsafe fn leave_room() {
     let f = fe();
     f.mode = MODE_MENUS;
@@ -322,7 +313,6 @@ unsafe fn set_rows(l: &mut Layer, gi: usize, slot: usize, n: usize) {
             b.active = on as i32;
         }
     }
-    rebase(l);
 }
 
 /// Selects row `r` of a list (4.E.1): its selected row is `r`; when `r` is not among the shown rows the first shown row becomes `r`, at
@@ -339,22 +329,9 @@ unsafe fn select_row(l: &Layer, gi: usize, r: i32) {
         (g.assoc, g.first_row, lastf)
     };
     follow_bar(l, assoc, first, lastf);
-    rebase(l);
 }
 
 /// The knob of the slider of group `assoc` follows the first row (4.3.8): trunc(range x first / last first row), left alone at 0.
-/// The selected row of the current list is the baseline of the tracking of Up and Down (`track_list`).
-unsafe fn rebase(l: &Layer) {
-    let s = st();
-    let cur = l.cur;
-    if cur > 0 && cur < l.ngad && gad(l, cur as usize).kind == gui::K_LIST {
-        s.tr_gi = cur;
-        s.tr_sel = gad(l, cur as usize).sel;
-    } else {
-        s.tr_gi = -1;
-    }
-}
-
 unsafe fn follow_bar(l: &Layer, assoc: i32, first: i32, lastf: i32) {
     if lastf <= 0 {
         return;
@@ -365,23 +342,6 @@ unsafe fn follow_bar(l: &Layer, assoc: i32, first: i32, lastf: i32) {
             s.knob = ((s.range as f64) * (first as f64) / (lastf as f64)) as i32;
         }
     }
-}
-
-/// A list's selected row changed by Up or Down: copied (at most rows - 1) to every list of the group, the bar follows (4.E.1).
-unsafe fn copy_group(l: &Layer, gi: usize) {
-    let (assoc, sel, nrows, first, lastf) = {
-        let g = &*gad(l, gi);
-        let per = (g.h / g.itemh.max(1)).max(1);
-        (g.assoc, g.sel, g.nrows, g.first_row, (g.nrows - per).max(0))
-    };
-    let v = sel.min(nrows - 1);
-    for j in 1..l.ngad as usize {
-        let o = gad(l, j);
-        if j != gi && o.kind == gui::K_LIST && o.assoc == assoc {
-            o.sel = v;
-        }
-    }
-    follow_bar(l, assoc, first, lastf);
 }
 
 // ---- the text inputs (4.E.1, "A text input's maximum", quirk E-Q1) ---------------------------------------------------------------------
@@ -459,7 +419,6 @@ unsafe fn open_layer(file: &[u8], modes: i32) -> Option<&'static mut Layer> {
     }
     let l = gui::top()?;
     let s = st();
-    s.tr_gi = -1;
     s.cur_prev = l.cur;
     Some(l)
 }
@@ -542,6 +501,17 @@ pub unsafe fn stage(st_: i32) -> bool {
         _ => return false,
     }
     true
+}
+
+/// The frame of a layer: when a stage waits for a message box to close and none is open now, it comes next.
+pub unsafe fn resume() -> bool {
+    let s = st();
+    if s.resume != 0 && !gui::top_is(text!("MSGBOX.GUI")) {
+        fe().stage = s.resume;
+        s.resume = 0;
+        return true;
+    }
+    false
 }
 
 /// An action that a handler asked for runs after the update (`fe.pend`).
@@ -667,7 +637,6 @@ unsafe fn prov_cmdline() -> bool {
     }
     for i in 0..s.n_prov as usize {
         if s.prov[i].kind == want {
-            s.chosen = i as i32;
             s.chosen_kind = want;
             gui::close_top();
             addr_stage();
@@ -710,6 +679,9 @@ unsafe fn conn_step() {
 /// The battle room stage (4.G.2).
 unsafe fn room_stage() {
     fe().stage = ST_RUN;
+    // the local slot's name is the nickname the screens kept (4.E.7, 4.E.8)
+    let nick = cstr_of(&st().nick);
+    crate::fe_save::set_local_name(nick);
     crate::fe_save::open_room();
 }
 
@@ -924,7 +896,6 @@ unsafe fn modem_open() {
 unsafe fn modem_names(count: usize) {
     let s = st();
     s.m_names = [0; 200];
-    s.m_count = count as i32;
     let mut at = 0usize;
     let mut next = 0usize;
     for i in 0..count {
@@ -1120,7 +1091,9 @@ unsafe fn refresh_ask() {
             }
             msg(text!("Invalid TCP/IP Address"), 200);
             fe_msg::flush();
-            fe().stage = S_PROV;
+            // the box is answered before the provider stage opens its screen (the stage waits in `resume`)
+            s.resume = S_PROV;
+            fe().stage = ST_RUN;
         } else {
             fe().stage = ST_RUN;
             body();
@@ -1232,7 +1205,6 @@ unsafe fn list_finish(l: &mut Layer) {
     // step 9: the error line
     show_err();
     s.cur_prev = l.cur;
-    rebase(l);
 }
 
 /// The selection rule (4.E.7): the entry of the list's selected row, its flags and version decide which buttons are grayed and whether
@@ -1513,7 +1485,6 @@ unsafe fn prov_selected(l: &mut Layer, gi: usize) -> bool {
             Some(i) => gad(l, i).sel.max(0),
             None => 0,
         };
-        s.chosen = r;
         s.chosen_kind = if (r as usize) < N_PROV && r < s.n_prov { s.prov[r as usize].kind } else { 0 };
         // an online configuration with a lobby password (G5): the stored password becomes it
         if let Some(p) = host::lobby_password() {
@@ -1766,7 +1737,6 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
         // closing the screen discards the modem names and the account records (nothing observable)
         let s = st();
         s.m_names = [0; 200];
-        s.m_count = 0;
         s.acc_valid = 0;
         true
     } else {
@@ -1820,9 +1790,6 @@ pub unsafe fn list_changed(l: &mut Layer, gi: usize) {
         return;
     }
     list_rule(l, gi);
-    let s = st();
-    s.tr_gi = gi as i32;
-    s.tr_sel = gad(l, gi).sel;
 }
 
 /// A slider's knob moved (a drag or a step): the kit's rule only.

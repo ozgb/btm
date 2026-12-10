@@ -21,17 +21,22 @@ macro_rules! t {
 const BASE: usize = R_FE + 0x1C_0000;
 /// The names of the map list (4.G.3.1): 32 bytes each, the sorted list.
 const MAPS: usize = BASE + 0x4000;
-const MAP_MAX: usize = 512;
+const MAP_MAX: usize = 1024;
+/// The full names of the map list (up to 255 bytes, 4.C.5), `MAP_NAME` bytes each, beside the kit's 32-byte rows at `MAPS`.
+const MAPN: usize = R_FE + 0x2E_0000;
+const MAP_NAME: usize = 256;
 /// The rows of the unit restrictions (4.G.6.1): `Row` each, sorted.
-const ROWS: usize = BASE + 0x1_0000;
-const ROW_MAX: usize = 700;
+const ROWS: usize = R_FE + 0x33_0000;
+const ROW_MAX: usize = 2048;
 /// The file list of the limit lists dialogs (4.G.7): 32 bytes of name, then the write time (4 bytes) and 4 bytes of zero.
-const FILES: usize = BASE + 0x2_E000;
-const FILE_MAX: usize = 200;
+const FILES: usize = R_FE + 0x28_0000;
+const FILE_MAX: usize = 1000;
+/// An entry of the file list: the name (up to 255 bytes) and the write time at 256.
+const FILE_ENT: usize = 264;
 
 const _: () = assert!(core::mem::size_of::<S>() <= MAPS - BASE);
-const _: () = assert!(ROWS + ROW_MAX * core::mem::size_of::<Row>() <= FILES);
-const _: () = assert!(FILES + 0x2000 + FILE_MAX * 32 <= BASE + 0x4_0000);
+const _: () = assert!(ROWS + ROW_MAX * core::mem::size_of::<Row>() <= R_FE + 0x40_0000);
+const _: () = assert!(FILES + FILE_MAX * FILE_ENT <= ROWS_L);
 
 // The templates of the slot gadgets, in the order the room appends them (4.G.2.3).
 const K_PLAYER: usize = 0;
@@ -105,7 +110,7 @@ pub struct Game {
     pub energy: i32,
     pub ping_limit: i32,
     pub map_crc: u32,
-    pub map: [u8; 64],
+    pub map: [u8; 256],
 }
 
 #[repr(C)]
@@ -122,8 +127,6 @@ pub struct S {
     /// The unit sync's all-synced (network: out of scope; 0 until the network side says).
     pub synced: i32,
     /// The saved settings' display size and maximum of units.
-    pub disp_w: i32,
-    pub disp_h: i32,
     pub saved_max_units: i32,
     // the room (4.G.2)
     pub dirty: i32,
@@ -141,7 +144,7 @@ pub struct S {
     pub cur_ok: i32,
     pub tnt_len: i32,
     pub crc: u32,
-    pub cur: [u8; 64],
+    pub cur: [u8; 256],
     pub desc: [u8; 128],
     pub mem: [u8; 32],
     pub np: [u8; 32],
@@ -151,7 +154,7 @@ pub struct S {
     pub sel_handled: i32,
     pub n_maps: i32,
     pub radar_live: i32,
-    pub old_map: [u8; 64],
+    pub old_map: [u8; 256],
     // the dialogs
     pub reject_slot: i32,
     pub allies_open: i32,
@@ -170,7 +173,7 @@ pub struct S {
     // the match record (4.G.2.10)
     pub rec: [u8; 320],
     pub sides: [[u8; 24]; 10],
-    pub map_buf: [u8; 64],
+    pub map_buf: [u8; 256],
     pub chat: [[u8; 32]; 30],
     pub out_rows: [[u8; 32]; 30],
 }
@@ -213,12 +216,6 @@ unsafe fn row(i: usize) -> &'static mut Row {
     &mut *((ROWS + i * core::mem::size_of::<Row>()) as *mut Row)
 }
 
-/// The lobby model (4.G.2.1) for the side that fills it: the network is out of scope and no input of the module carries it (G-Gap 1).
-#[allow(dead_code)]
-pub unsafe fn model() -> &'static mut S {
-    st()
-}
-
 /// Makes the module's state at `Load` (FRONTEND.md): the lobby holds the local human alone, the settings their first values.
 pub unsafe fn load() {
     zero(BASE, 0x4_0000);
@@ -237,8 +234,6 @@ pub unsafe fn load() {
     me.kind = 1;
     me.has_cd = 1;
     s.local = 0;
-    s.disp_w = 640;
-    s.disp_h = 480;
     s.saved_max_units = 200;
     s.gm.max_units = 200;
     s.gm.metal = 10;
@@ -247,7 +242,6 @@ pub unsafe fn load() {
 }
 
 /// The local slot's name is the player's nickname (4.E, the settings): the multiplayer menus give it here.
-#[allow(dead_code)]
 pub unsafe fn set_local_name(name: &[u8]) {
     let s = st();
     let n = name.len().min(30);
@@ -353,12 +347,6 @@ unsafe fn hg() -> &'static mut Game {
     } else {
         &mut s.gm
     }
-}
-
-/// The record of the game's fields of the host's slot, for the side that fills the lobby model.
-#[allow(dead_code)]
-pub unsafe fn host_game() -> &'static mut Game {
-    &mut st().gh
 }
 
 /// The menu tick T (4.B.1) of the frame.
@@ -495,7 +483,7 @@ unsafe fn sl_set(g: &mut Gadget, v: i32, top: i32) {
 
 use crate::tdf::{self, Tdf};
 
-/// The section `Schema <k>` of a map file (inside `GlobalHeader`, else at the top, as 4.C.5 reads it).
+/// The section `Schema <k>` of a map file (a sub-section of `GlobalHeader`; a top-level one is never looked at, 4.C.5).
 unsafe fn schema(tf: &Tdf, k: i32) -> u32 {
     let mut nb = Sb::new();
     nb.s(t!("Schema ")).i(k);
@@ -506,7 +494,7 @@ unsafe fn schema(tf: &Tdf, k: i32) -> u32 {
             return s;
         }
     }
-    tf.sec(0, nb.bytes())
+    0
 }
 
 /// Whether the section is a multiplayer schema: its `type` is `Network 1` to `Network 4` (4.G.3.1).
@@ -573,7 +561,7 @@ fn base_of(name: &[u8]) -> &[u8] {
 }
 
 unsafe fn map_name_at(r: usize) -> &'static [u8] {
-    cstr_at(MAPS + r * 32)
+    cstr_at(MAPN + r * MAP_NAME)
 }
 
 /// The list of maps for the game (4.G.3.1, step 2): every `maps\*.ota` whose header has a multiplayer schema, sorted without regard
@@ -589,10 +577,10 @@ unsafe fn maps_build(first_only: bool) -> usize {
             continue;
         }
         let base = base_of(name);
-        if c < MAP_MAX && map_listed(base) {
-            let mut e = [0u8; 32];
-            put(&mut e, base);
-            copy(MAPS + c * 32, e.as_ptr() as usize, 32);
+        if c < MAP_MAX && base.len() < MAP_NAME && map_listed(base) {
+            let k = base.len().min(MAP_NAME - 1);
+            zero(MAPN + c * MAP_NAME, MAP_NAME);
+            copy(MAPN + c * MAP_NAME, base.as_ptr() as usize, k);
             c += 1;
             if first_only {
                 break;
@@ -601,15 +589,20 @@ unsafe fn maps_build(first_only: bool) -> usize {
     }
     tmp_release(m);
     if !first_only {
+        let v = tmp_alloc(MAP_NAME);
         for i in 1..c {
-            let mut v = [0u8; 32];
-            copy(v.as_mut_ptr() as usize, MAPS + i * 32, 32);
+            copy(v, MAPN + i * MAP_NAME, MAP_NAME);
             let mut j = i;
-            while j > 0 && cmp_ci(map_name_at(j - 1), cstr(&v)) == core::cmp::Ordering::Greater {
-                copy(MAPS + j * 32, MAPS + (j - 1) * 32, 32);
+            while j > 0 && cmp_ci(map_name_at(j - 1), cstr_at(v)) == core::cmp::Ordering::Greater {
+                copy(MAPN + j * MAP_NAME, MAPN + (j - 1) * MAP_NAME, MAP_NAME);
                 j -= 1;
             }
-            copy(MAPS + j * 32, v.as_ptr() as usize, 32);
+            copy(MAPN + j * MAP_NAME, v, MAP_NAME);
+        }
+        // the kit's rows of the list
+        for i in 0..c {
+            zero(MAPS + i * 32, 32);
+            copy(MAPS + i * 32, MAPN + i * MAP_NAME, map_name_at(i).len().min(31));
         }
     }
     c
@@ -807,6 +800,11 @@ unsafe fn map_picture_in(l: &Layer, name: &[u8]) {
     let (tw, th) = (r32(dim) as usize, r32(dim + 4) as usize);
     let tx = tmp_alloc(252 * 252);
     if tw != 252 || th != 252 || crate::fs::read_range(p.bytes(), off + 8, tx, 252 * 252) < 252 * 252 {
+        g_.hotspot_pic = 0;
+        return;
+    }
+    // the products of the formula stay below 2^31 for the sizes the game makes (4.C.6, 5.C.6); a header beyond them has no picture
+    if cw > 4000 || ch > 4000 {
         g_.hotspot_pic = 0;
         return;
     }
@@ -1167,9 +1165,7 @@ unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
         play(t!("MULTI"));
         let sel = by(l, t!("MAPNAMES")).map(|g| g.sel).unwrap_or(-1);
         if sel >= 0 && sel < s.n_maps {
-            let mut e = [0u8; 32];
-            put(&mut e, map_name_at(sel as usize));
-            map_load(cstr(&e));
+            map_load(map_name_at(sel as usize));
         }
         // L's record: the mission name and the map checksum (broadcast, event 5, game info: out of scope)
         let g = &mut s.gm;
@@ -1186,7 +1182,7 @@ unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
     }
     if n == t!("PREVMENU") {
         play(t!("PREVIOUS"));
-        let mut o = [0u8; 64];
+        let mut o = [0u8; 256];
         put(&mut o, cstr(&s.old_map));
         map_load(cstr(&o));
         s.sel_handled = 1;
@@ -1205,7 +1201,7 @@ unsafe fn selector_closed() {
     }
     if s.sel_handled == 0 {
         // closed by another owner's rule (fe.rs routes SELMAP.GUI to fe_skirm): the cancel, the old map is loaded again
-        let mut o = [0u8; 64];
+        let mut o = [0u8; 256];
         put(&mut o, cstr(&s.old_map));
         map_load(cstr(&o));
         s.dirty = 1;
@@ -1213,7 +1209,7 @@ unsafe fn selector_closed() {
     map_free();
     s.mp_sel = 0;
     s.sel_handled = 0;
-    s.old_map = [0; 64];
+    s.old_map = [0; 256];
 }
 
 /// Opens the viewer (4.G.3.3).
@@ -1257,7 +1253,6 @@ unsafe fn open_reject(i: usize) {
 }
 
 /// The control dialog (4.G.4.2), opened over a battle by the tab menu's `CONTROL`; nothing opens for a watcher.
-#[allow(dead_code)]
 #[inline(never)]
 pub unsafe fn open_control() {
     if lc_i(lloc()).watcher != 0 {
@@ -1277,7 +1272,6 @@ pub unsafe fn open_control() {
 }
 
 /// The allies dialog (4.G.5.1), opened over a battle by the tab menu's `ALLIES`.
-#[allow(dead_code)]
 #[inline(never)]
 pub unsafe fn open_allies() {
     if !gui::open(t!("ALLIES.GUI"), gui::M_DIM, gui::LK_FE) {
@@ -1313,12 +1307,6 @@ pub unsafe fn open_allies() {
         gray_idx(l, i, team_size(lo.team, true) > 1 || lo.watcher != 0);
     }
     open_done(l);
-}
-
-/// Whether the allies dialog is open (the interface's flag of 4.G.5.1).
-#[allow(dead_code)]
-pub unsafe fn allies_open() -> bool {
-    st().allies_open != 0
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1500,16 +1488,6 @@ unsafe fn r1_chat(l: &Layer) {
     }
 }
 
-/// A chat line arrives (the network side, 4.G.2.4 R1): it enters the ring.
-#[allow(dead_code)]
-pub unsafe fn chat_push(text: &[u8]) {
-    let s = st();
-    let t = (s.chat_tail % 30) as usize;
-    put(&mut s.chat[t], text);
-    s.chat_tail = (s.chat_tail + 1) % 30;
-    s.dirty = 1;
-}
-
 /// R2: the seven option buttons' stages from the host's slot (4.G.2.4).
 unsafe fn r2_options(l: &Layer) {
     let g = &*hg();
@@ -1543,7 +1521,7 @@ unsafe fn r3_map(l: &Layer) {
                 map_texts(v);
             }
         } else {
-            let mut o = [0u8; 64];
+            let mut o = [0u8; 256];
             put(&mut o, cur_name());
             map_load(cstr(&o));
         }
@@ -1770,7 +1748,6 @@ unsafe fn room_backdrop(l: &mut Layer) {
 }
 
 /// Opens the multiplayer battle room (4.G.2.2); the multiplayer menus (fe_mp.rs) call it where the room opens.
-#[allow(dead_code)]
 #[inline(never)]
 pub unsafe fn open_room() {
     let s = st();
@@ -1786,8 +1763,9 @@ pub unsafe fn open_room() {
     s.started = 0;
     {
         let me = sl(loc);
-        me.width = s.disp_w;
-        me.height = s.disp_h;
+        let (dw, dh) = crate::fe_opt::display_size();
+        me.width = dw;
+        me.height = dh;
         me.has_cd = 1;
     }
     if is_host() {
@@ -1800,6 +1778,7 @@ pub unsafe fn open_room() {
         f.stage = ST_ROOM;
     }
     if !gui::open(t!("LOUNGE2.GUI"), 0, gui::LK_FE) {
+        recover_if_empty();
         return;
     }
     let l = match gui::top() {
@@ -1865,10 +1844,8 @@ pub unsafe fn open_room() {
     }
     // 13. the map list for multiplayer: the first map with a multiplayer schema becomes the current map
     s.cur_ok = 0;
-    if maps_build(true) > 0 {
-        let mut e = [0u8; 32];
-        put(&mut e, map_name_at(0));
-        map_load(cstr(&e));
+    if maps_build(false) > 0 {
+        map_load(map_name_at(0));
     }
     if s.cur_ok == 0 {
         fatal(t!("Could not find the multiplayer map!!"));
@@ -2032,12 +2009,12 @@ unsafe fn room_dirty(l: &mut Layer) {
     if !is_host() && host_exists() {
         if gui::top_is(t!("LOUNGE2.GUI")) {
             let h = hg();
-            let mut o = [0u8; 64];
+            let mut o = [0u8; 256];
             put(&mut o, cstr(&h.map));
             map_load(cstr(&o));
             bind_sliders(l, h.metal * 100, h.energy * 100, h.max_units);
         } else if gui::top_is(t!("VIEWMAP.GUI")) && cur_name() != cstr(&hg().map) {
-            let mut o = [0u8; 64];
+            let mut o = [0u8; 256];
             put(&mut o, cstr(&hg().map));
             map_load(cstr(&o));
             if let Some(v) = gui::top() {
@@ -2121,7 +2098,9 @@ pub unsafe fn stage(st_: i32) -> bool {
 unsafe fn leave_room() {
     // every local slot leaves the game (network: out of scope)
     st().reject = 0;
-    gui::close_top();
+    if gui::top_is(t!("LOUNGE2.GUI")) {
+        gui::close_top();
+    }
     left_game();
 }
 
@@ -2887,7 +2866,7 @@ unsafe fn restrict_closed() {
 // The limit lists: the save and load dialogs (4.G.7) and the saved game screens (4.G.8).
 
 /// The rows of the file lists: 32 bytes each, after the entries.
-const ROWS_L: usize = FILES + 0x2000;
+const ROWS_L: usize = R_FE + 0x2D_0000;
 
 /// The listing of a pattern (4.G Words, "Reading files"): the entries (name, write time) sorted by the write time, newest first, ties in
 /// the listing's order; the rows are the names with the text from the last `.` cut off. Returns the number of entries.
@@ -2905,11 +2884,11 @@ unsafe fn files_list(pattern: &[u8]) -> usize {
     if h >= 0 {
         loop {
             let name = cstr_at(fd + 20);
-            if name != t!(".") && name != t!("..") && n < FILE_MAX {
-                let e = FILES + n * 40;
-                zero(e, 40);
-                copy(e, name.as_ptr() as usize, name.len().min(31));
-                w32(e + 32, r32(fd + 12));
+            if name != t!(".") && name != t!("..") && n < FILE_MAX && name.len() < 256 {
+                let e = FILES + n * FILE_ENT;
+                zero(e, FILE_ENT);
+                copy(e, name.as_ptr() as usize, name.len().min(255));
+                w32(e + 256, r32(fd + 12));
                 n += 1;
             }
             if files::FindNext(h, fd as i32) != 0 {
@@ -2918,20 +2897,20 @@ unsafe fn files_list(pattern: &[u8]) -> usize {
         }
         files::FindClose(h);
     }
-    let v = tmp_alloc(40);
+    let v = tmp_alloc(FILE_ENT);
     for i in 1..n {
-        copy(v, FILES + i * 40, 40);
-        let tm = r32(v + 32);
+        copy(v, FILES + i * FILE_ENT, FILE_ENT);
+        let tm = r32(v + 256);
         let mut j = i;
-        while j > 0 && r32(FILES + (j - 1) * 40 + 32) < tm {
-            copy(FILES + j * 40, FILES + (j - 1) * 40, 40);
+        while j > 0 && r32(FILES + (j - 1) * FILE_ENT + 256) < tm {
+            copy(FILES + j * FILE_ENT, FILES + (j - 1) * FILE_ENT, FILE_ENT);
             j -= 1;
         }
-        copy(FILES + j * 40, v, 40);
+        copy(FILES + j * FILE_ENT, v, FILE_ENT);
     }
     tmp_release(m);
     for i in 0..n {
-        let nm = cstr_at(FILES + i * 40);
+        let nm = cstr_at(FILES + i * FILE_ENT);
         let b = base_of(nm);
         zero(ROWS_L + i * 32, 32);
         copy(ROWS_L + i * 32, b.as_ptr() as usize, b.len().min(31));
@@ -3047,7 +3026,8 @@ unsafe fn apply_list_file(name: &[u8]) {
     pb.s(t!("SAVEGAME/")).s(name);
     if let Some((p, len)) = crate::fs::read_tmp(pb.bytes()) {
         if len >= 4 {
-            let c = r32(p) as usize;
+            // a list holds at most a pair for each row
+            let c = (r32(p) as usize).min(ROW_MAX);
             for k in 0..c {
                 let off = 4 + k * 8;
                 if off + 8 > len {
@@ -3095,9 +3075,7 @@ unsafe fn limit_selected(l: &mut Layer, gi: usize, save: bool) -> bool {
         play(t!("OPTIONS"));
         let sel = by(l, t!("GAMES")).map(|g| g.sel).unwrap_or(-1);
         if sel >= 0 && sel < s.n_files {
-            let mut nm = [0u8; 32];
-            put(&mut nm, cstr_at(FILES + sel as usize * 40));
-            apply_list_file(cstr(&nm));
+            apply_list_file(cstr_at(FILES + sel as usize * FILE_ENT));
         }
         // the rows' sliders of the restrictions dialog are set again (4.G.6.3)
         if let Some(i) = gui::find_layer(t!("RESTRICT2.GUI")) {

@@ -982,9 +982,12 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     }
     // the key the commands left: the frontend's layers keep a record of them (frontend spec 4.B.2.6, 4.C.3), the gadgets still see it
     ww.left_key = match key {
-        Some(k) if l.kbmode != 0 => k as i32,
+        Some(k) if l.kbmode != 0 && ww.key_commands != 0 && k != 0 => k as i32,
         _ => -1,
     };
+    if ww.fe != 0 {
+        crate::fe::hook_keys(lidx);
+    }
     // 5. the changed flag
     if ww.changed != 0 {
         ww.changed = 0;

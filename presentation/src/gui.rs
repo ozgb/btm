@@ -47,7 +47,6 @@ pub const LK_TAB: i32 = 8;
 pub const LK_SHARE: i32 = 9;
 pub const LK_TALK: i32 = 10;
 pub const LK_MSGBOX: i32 = 11;
-pub const LK_RESTART: i32 = 12;
 pub const LK_WATCH: i32 = 13;
 /// A layer of the frontend (fe.rs): its gadgets are handled by `fe::selected`.
 pub const LK_FE: i32 = 14;
@@ -119,6 +118,8 @@ pub struct Gadget {
 
 #[repr(C)]
 pub struct Layer {
+    /// The last 15 keys the layer's commands did not take (4.B.2.6, 4.C.3), upper case, 0 at the layer's open.
+    pub keyrec: [u8; 16],
     pub name: [u8; 20],
     pub nlen: i32,
     pub owner: i32,
@@ -277,6 +278,8 @@ impl Gadget {
 /// Makes C[0..255] from `palettes/guipal.pal` and `palettes/PALETTE.PAL` (1024 bytes of red, green, blue and 0 each).
 pub unsafe fn make_ctab() {
     let m = tmp_mark();
+    // a palette that cannot be read leaves no table (not the one of an earlier call)
+    w().ctab_ok = 0;
     if let Some((bp, bn)) = crate::fs::read_tmp(b"palettes/PALETTE.PAL") {
         if bn >= 1024 {
             make_ctab_with(bp);
@@ -1989,6 +1992,9 @@ pub unsafe fn full_draw(l: &mut Layer) {
             g.mark = clock;
             let st = lh + 2;
             g.h -= g.h % st;
+        } else if g.kind == K_PROGRESS && g.active != 0 {
+            // 4.F.7: a forced full draw sets the next time of each active bar to the clock plus its interval
+            g.mark = clock + 1;
         } else if g.kind == K_SLIDER {
             g.knob = 0;
         } else if g.kind == K_INPUT {

@@ -88,7 +88,6 @@ struct Backup {
 
 #[repr(C)]
 pub struct S {
-    init: i32,
     /// The options of 4.D.2 that no other part keeps: the selected track, the category of each track (a place more than the 100 tracks,
     /// for D-Q4), the display size.
     sel_track: i32,
@@ -105,12 +104,10 @@ pub struct S {
     act: [u8; 20],
     /// The help dialog: the file's gadget count, the page.
     help_base: i32,
-    help_page: i32,
     /// The briefing dialog: the file's gadget count, the page, the side whose font it uses, the lines of a page, whether there is a text.
     br_base: i32,
     br_page: i32,
     br_side: i32,
-    br_n: i32,
     br_text: i32,
     br_wrap_n: i32,
     /// A copy of a match record that another chapter handed over (`keep_record`).
@@ -147,7 +144,6 @@ unsafe fn cp(dst: *mut u8, src: &[u8], n: usize) {
 pub unsafe fn load() {
     zero(BASE, core::mem::size_of::<S>());
     let t = s();
-    t.init = 1;
     t.disp_w = 640;
     t.disp_h = 480;
     // the game speed option: 10 at the start of a menus session (4.D.2)
@@ -156,7 +152,6 @@ pub unsafe fn load() {
 
 /// Another chapter that starts a match (the campaign's) hands over its `PresentationMatch` record, which the settings, briefing and
 /// restart dialogs read (State, "the match record"). The skirmish's record is read from `fe_skirm::sk().rec`.
-#[allow(dead_code)]
 pub unsafe fn keep_record(rec: usize) {
     let t = s();
     copy(t.rec.as_mut_ptr() as usize, rec, 320);
@@ -403,15 +398,18 @@ fn play_opt() {
 /// The match record the settings, briefing and restart dialogs read (State, "the match record"): the skirmish's, else the one another
 /// chapter handed over; None for a match the module did not start.
 unsafe fn record() -> Option<usize> {
-    let sk = crate::fe_skirm::sk().rec.as_ptr() as usize;
-    if r32(sk) != 0 {
-        return Some(sk);
-    }
+    // the record of the last `StartMatch` (State, "the match record"): `fe::start_match` keeps every one it makes
     let t = s();
     if t.kept != 0 && r32(t.rec.as_ptr() as usize) != 0 {
         return Some(t.rec.as_ptr() as usize);
     }
     None
+}
+
+/// The display size of the settings (4.D.2), which the multiplayer room's local slot takes (4.G.2.2 step 1).
+pub unsafe fn display_size() -> (i32, i32) {
+    let t = s();
+    (t.disp_w, t.disp_h)
 }
 
 /// The difficulty of the match (4.D.9): the record's, else `PresentationLoad.difficulty`.
@@ -1118,7 +1116,6 @@ unsafe fn visual_selected(l: &mut Layer, gi: usize) -> bool {
 // The help dialog (4.D.7).
 
 /// The `HELP` button of the in-game options menu (the button's `OPTIONS` is played by the caller).
-#[allow(dead_code)]
 #[inline(never)]
 pub unsafe fn open_help() {
     if !gui::open(text!("HELP.GUI"), M_DIM | M_VIEWCENTRED | M_NOBG, LK_FE) {
@@ -1128,7 +1125,6 @@ pub unsafe fn open_help() {
         fe::backing_target(l, text!("dhelp.PCX"));
         let t = s();
         t.help_base = l.ngad;
-        t.help_page = 0;
         help_put(l, 0);
         l.kbmode = 1;
         gui::redraw(l, true, false);
@@ -1144,7 +1140,6 @@ unsafe fn help_put(l: &mut Layer, page: i32) {
     if let Some(t) = crate::tdf::load_tmp(text!("gamedata/help.tdf")) {
         let sec = t.sec(0, text!("Help"));
         if sec != 0 {
-            let mut row = 0;
             for n in 0..17 {
                 let mut kb = Sb::new();
                 kb.s(text!("Line")).i(17 * page + n);
@@ -1155,10 +1150,10 @@ unsafe fn help_put(l: &mut Layer, page: i32) {
                     };
                     // the value `|` alone makes a row whose left text is one space (4.D.7); texts are translated (English: unchanged)
                     let left: &[u8] = if v == b"|" { b" " } else { left };
-                    let y = 50 + 18 * row;
+                    // an absent key leaves its place empty and moves no other row (4.D.7)
+                    let y = 50 + 18 * n;
                     add_label(l, 40, y, 78, left);
                     add_label(l, 125, y, 300, right);
-                    row += 1;
                 }
             }
         }
@@ -1172,7 +1167,6 @@ unsafe fn help_selected(l: &mut Layer, gi: usize) -> bool {
     if name_eq(gd, text!("Page")) {
         play_opt();
         let st = gd.stage;
-        s().help_page = st;
         help_put(l, st);
         true
     } else if name_eq(gd, text!("OK")) {
@@ -1187,7 +1181,6 @@ unsafe fn help_selected(l: &mut Layer, gi: usize) -> bool {
 // The game settings dialog (4.D.9).
 
 /// The `MISSION` button when `gameType` is 2 or 3 (the button's `OPTIONS` is played by the caller).
-#[allow(dead_code)]
 #[inline(never)]
 pub unsafe fn open_settings() {
     if !gui::open(text!("GAMEOPTIONS.GUI"), M_DIM | M_VIEWCENTRED | M_NOBG, LK_FE) {
@@ -1347,7 +1340,6 @@ unsafe fn word_wrap(text: &[u8], m: i32, out: &mut [u8], measure: &dyn Fn(&[u8])
 /// The `RESTART` button of the exit menu (`gui::close_top` of the exit menu is the caller's): `RESTART.GUI` opens with the view-centred
 /// mode only, the cursor mode becomes 19, the mission's name is wrapped to the width of `MISSIONNAME` in the small GAF font and split at
 /// its first line feed, `Difficulty` takes the stage of the match's difficulty, the keyboard mode is on.
-#[allow(dead_code)]
 #[inline(never)]
 pub unsafe fn open_restart() {
     if !gui::open(text!("RESTART.GUI"), M_VIEWCENTRED, LK_FE) {
@@ -1358,7 +1350,7 @@ pub unsafe fn open_restart() {
     if let Some(l) = gui::top() {
         fe::backing_target(l, text!("drestart.PCX"));
         restart_name(l);
-        let df = difficulty();
+        let df = difficulty().clamp(0, 2);
         if let Some(i) = gui::find_exact(l, text!("Difficulty")) {
             gad(l, i).stage = df;
         }
@@ -1420,7 +1412,6 @@ unsafe fn restart_selected(l: &mut Layer, gi: usize) -> bool {
 /// The `MISSION` button when `gameType` is 1 (the button's `OPTIONS` is played by the caller): `BRIEFING.GUI` opens with no mode at all,
 /// its backing picture is set after the full draw, `MOREBAR` and `TextRegion` become clickable, the text and the first page are put in,
 /// a redraw copies the picture; the keyboard mode stays off.
-#[allow(dead_code)]
 #[inline(never)]
 pub unsafe fn open_briefing() {
     if !gui::open(text!("BRIEFING.GUI"), 0, LK_FE) {

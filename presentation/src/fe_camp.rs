@@ -25,7 +25,7 @@ const ST_BACK_END: i32 = ST_CAMP + 4;
 const P_BRIEF_NOW: i32 = P_CAMP;
 const P_MATCH: i32 = P_CAMP + 1;
 
-const NC: usize = 128;
+const NC: usize = 512;
 const NM: usize = 64;
 const NB: usize = 15;
 const NL: usize = 12;
@@ -71,6 +71,8 @@ struct Blink {
     next: f32,
     phase: i32,
 }
+
+const _: () = assert!(core::mem::size_of::<S>() <= 0x4_0000);
 
 #[repr(C)]
 struct S {
@@ -253,7 +255,8 @@ unsafe fn list_camps() {
         loop {
             let attr = r32(fd);
             let name = cstr_at(fd + 20);
-            if !name.is_empty() && name[0] != b'.' && attr != 0x10 && (s.nc as usize) < NC {
+            // a name that does not fit the table is not listed (a cut name would name no file)
+            if !name.is_empty() && name[0] != b'.' && attr != 0x10 && (s.nc as usize) < NC && base_name(name).len() < 64 {
                 let k = s.nc as usize;
                 strcopy(&mut elm!(s.names, k), base_name(name));
                 s.nc += 1;
@@ -360,7 +363,7 @@ unsafe fn read_missions(t: &Tdf) {
     s.cn = n as i32;
 }
 
-/// The section `Schema <k>` of a mission file: inside `GlobalHeader`, else at the top of the file.
+/// The section `Schema <k>` of a mission file: a sub-section of `GlobalHeader` (4.C.5: a top-level one is never looked at).
 #[inline(never)]
 unsafe fn schema(t: &Tdf, k: i32) -> u32 {
     let mut nb = Sb::new();
@@ -372,7 +375,7 @@ unsafe fn schema(t: &Tdf, k: i32) -> u32 {
             return s;
         }
     }
-    t.sec(0, nb.bytes())
+    0
 }
 
 /// Whether the mission file has a schema that the kind of game uses (4.B.4.3): by the difficulty, `Easy`, `Medium` and `Hard` in the
@@ -386,11 +389,15 @@ unsafe fn has_schema(t: &Tdf) -> bool {
         _ => return false,
     };
     for o in order {
-        let want: &[u8] = match o {
+        // held across the loop below, whose lookups use the ring of name buffers: a copy of its own
+        let mut wbuf = [0u8; 8];
+        let src: &[u8] = match o {
             0 => text!("Easy"),
             1 => text!("Medium"),
             _ => text!("Hard"),
         };
+        wbuf[..src.len()].copy_from_slice(src);
+        let want = &wbuf[..src.len()];
         let mut k = 0;
         loop {
             let sc = schema(t, k);
@@ -658,10 +665,15 @@ unsafe fn ng_side_offsets() {
     if let Some(gf) = Gaf::open(text!("anims/newgame.gaf")) {
         for nm in [text!("Side0"), text!("Side1")] {
             if let Some(e) = gf.entry(nm) {
-                if e.frames > 0 {
-                    let f = gf.buf + r32(e.rec + 40) as usize;
-                    w16(f + 4, 0);
-                    w16(f + 6, 0);
+                // the frame lies in the file (a bad file leaves the cached copy as it is)
+                let table = (e.rec + 40).wrapping_sub(gf.buf);
+                if e.frames > 0 && crate::formats::fits(table, 8, gf.len) {
+                    let off = r32(e.rec + 40) as usize;
+                    if crate::formats::fits(off, 24, gf.len) {
+                        let f = gf.buf + off;
+                        w16(f + 4, 0);
+                        w16(f + 6, 0);
+                    }
                 }
             }
         }
@@ -727,6 +739,7 @@ unsafe fn ng_full() {
     list_camps();
     s.simple = (s.nc <= 2) as i32;
     if !gui::open(text!("NEWGAME.GUI"), gui::M_DEFERRED, gui::LK_FE) {
+        recover_if_empty();
         return;
     }
     let l = match gui::top() {
@@ -900,6 +913,9 @@ unsafe fn brief_open() {
     gui::open(text!("MSNBRIEF.GUI"), gui::M_NOBG, gui::LK_FE);
     blank();
     fe().stage = ST_BR_PIC;
+    if gui::count() == 0 {
+        recover_if_empty();
+    }
 }
 
 /// The FNT files of the layer: the `filename` of its font gadgets, in file order (4.B.6.1).
@@ -1006,7 +1022,7 @@ unsafe fn planet_setup(l: &mut Layer) {
         s.pl_ok = 1;
         hot_picture(l, s.bi[B_PLANET] as usize, path.bytes(), rot);
         if let Some(e) = gf.entry(rot) {
-            s.seq_left = e.duration(0) as i32;
+            s.seq_left = e.duration_in(&gf, 0) as i32;
         }
     }
 }
@@ -1465,7 +1481,7 @@ unsafe fn rule_planet(l: &mut Layer) {
         if s.seq_idx >= e.frames as i32 {
             s.seq_idx = 0;
         }
-        s.seq_left = e.duration(s.seq_idx as usize) as i32;
+        s.seq_left = e.duration_in(&gf, s.seq_idx as usize) as i32;
     } else {
         s.seq_left -= 1;
     }
@@ -1677,6 +1693,8 @@ unsafe fn start_campaign() {
     gg.map = [0; 256];
     let b = base_name(cz(&el!(s.mfile, mi)));
     copy(gg.map.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+    // the mission the match plays: the end of the match files its result under it (4.F.13)
+    en().mission = s.mission;
     start_match(rec);
     begin_loading(true);
 }
@@ -1709,14 +1727,16 @@ pub unsafe fn stage(stg: i32) -> bool {
         }
         ST_NG_FULL => {
             ng_full();
-            fe().stage = ST_RUN;
+            if fe().stage == ST_NG_FULL {
+                fe().stage = ST_RUN;
+            }
             body();
         }
         ST_BR_OPEN => brief_open(),
         ST_BR_PIC => {
+            // the opening ends with step 8 (4.B.6.2): the frame's rules run from the next frame on
             brief_pic();
             fe().stage = ST_RUN;
-            body();
         }
         ST_BACK_END => {
             blank();
@@ -1776,7 +1796,6 @@ pub unsafe fn pend(p: i32) -> bool {
 
 /// True once after the end mission screen was opened again from the briefing (4.F.7, "Coming back to the screen from the frontend"):
 /// its frame d then goes on with the copy of the layers and the first run of end state 7 (see `notes/needs_fe_camp.md`).
-#[allow(dead_code)]
 pub unsafe fn take_reopened() -> bool {
     let s = st();
     let r = s.reopen_d != 0;
@@ -2046,110 +2065,11 @@ pub unsafe fn end_start(l: &mut Layer) -> bool {
         return true;
     }
     // the frontend goes to the main menu as a base and enters the briefing with the screen mode 2
-    e.mission = sel;
-    e.game_type = 1;
-    e.result = 0;
+    // the statistics copy stays as the match left it: the screen opens again from it (4.F.7, "Coming back to the screen")
     e.state = -1;
     s.origin = 2;
     let f = fe();
     f.mode = MODE_MENUS;
     f.stage = ST_BR_OPEN;
     false
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The helpers that other chapters use (4.B.11).
-
-/// The Difficulty buttons (4.B.11): on the top layer's gadget `Difficulty` the stage is the session difficulty.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn difficulty_buttons(l: &Layer) {
-    let d = fe().difficulty;
-    if let Some(i) = gui::find_exact(l, text!("Difficulty")) {
-        gad(l, i).stage = d;
-    }
-    let nm: &[u8] = match d {
-        0 => text!("Easy"),
-        1 => text!("Medium"),
-        _ => text!("Hard"),
-    };
-    if let Some(i) = gui::find_exact(l, nm) {
-        gui::set_status(l, i, 1);
-    }
-    gui::w().changed = 1;
-}
-
-/// The side list for the saved-game screens (4.B.11): the names of the sides with every character after the first raised by 32.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn side_list(out: &mut [[u8; 24]; 2]) {
-    for k in 0..2 {
-        let mut nm = [0u8; 24];
-        side_key(k as i32, text!("name"), &mut nm);
-        out[k] = [0; 24];
-        for (i, &c) in cz(&nm).iter().enumerate() {
-            out[k][i] = if i > 0 { c.wrapping_add(32) } else { c };
-        }
-    }
-}
-
-/// The slot counts of the skirmish menu (4.B.11), over the first `playerSlots` slots of the skirmish options.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn slots_of_kind(kind: i32) -> i32 {
-    let o = &crate::fe_skirm::sk().op;
-    (0..o.n as usize).filter(|&i| o.slots[i].kind == kind).count() as i32
-}
-
-/// The number of computer slots (kind 1), of human slots (kind 2).
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn computer_slots() -> i32 {
-    slots_of_kind(1)
-}
-
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn human_slots() -> i32 {
-    slots_of_kind(2)
-}
-
-/// The index of the first open slot, -1 when there is none.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn first_open_slot() -> i32 {
-    let o = &crate::fe_skirm::sk().op;
-    (0..o.n as usize).find(|&i| o.slots[i].kind == 0).map_or(-1, |i| i as i32)
-}
-
-/// 1 when every slot is open.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn all_open() -> i32 {
-    let o = &crate::fe_skirm::sk().op;
-    (0..o.n as usize).all(|i| o.slots[i].kind == 0) as i32
-}
-
-/// 1 when some other slot than `skip` whose controller is not 0 has colour `c`.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn colour_taken(c: i32, skip: i32) -> i32 {
-    let o = &crate::fe_skirm::sk().op;
-    (0..o.n as usize).any(|i| i as i32 != skip && o.slots[i].kind != 0 && o.slots[i].color == c) as i32
-}
-
-/// The lowest colour 0 to 9 that no slot (open or not) has, -1 when there is none.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn lowest_free_colour() -> i32 {
-    let o = &crate::fe_skirm::sk().op;
-    (0..10).find(|&c| !(0..o.n as usize).any(|i| o.slots[i].color == c)).unwrap_or(-1)
-}
-
-/// The number of slots of ally group `g` whose controller is not 0.
-#[allow(dead_code)]
-#[inline(never)]
-pub unsafe fn group_count(g: i32) -> i32 {
-    let o = &crate::fe_skirm::sk().op;
-    (0..o.n as usize).filter(|&i| o.slots[i].team == g && o.slots[i].kind != 0).count() as i32
 }

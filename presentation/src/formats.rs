@@ -44,6 +44,14 @@ impl GafEntry {
     pub unsafe fn duration(&self, i: usize) -> u32 {
         r16(self.rec + 40 + i * 8 + 4)
     }
+    /// The duration of frame `i`, 0 when the entry has no such frame or its table is not inside the file.
+    pub unsafe fn duration_in(&self, g: &Gaf, i: usize) -> u32 {
+        let table = (self.rec + 40).wrapping_sub(g.buf);
+        if i >= self.frames || !fits(table, (i + 1) * 8, g.len) {
+            return 0;
+        }
+        self.duration(i)
+    }
     /// The frame record `i`: (width, height, x offset, y offset).
     pub unsafe fn frame(&self, g: &Gaf, i: usize) -> Option<(i32, i32, i32, i32)> {
         // the frame table lies in the file, and `i` is one of the entry's frames

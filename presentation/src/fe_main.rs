@@ -50,7 +50,9 @@ pub unsafe fn mm_full() {
 pub unsafe fn mm_pic() {
     let f = fe();
     let ww = gui::w();
+    let mut pic = false;
     if let Some(i) = pic_request(b"FrontendX", true) {
+        pic = true;
         mm().b_valid = 1;
         let pal = f.pc[i].pal.as_ptr() as usize;
         give_palette(pal);
@@ -63,8 +65,11 @@ pub unsafe fn mm_pic() {
         None => return,
     };
     l.kbmode = 1;
-    set_backdrop(l, b"FrontendX");
-    copy(D_ADDR, B_ADDR, PIX);
+    // a picture that could not be made has no target to blit from (interface spec, "What the host refuses")
+    if pic {
+        set_backdrop(l, b"FrontendX");
+        copy(D_ADDR, B_ADDR, PIX);
+    }
     gui::redraw(l, true, false);
     // the version label becomes active after the first redraw: its text is the module's own constant, its x from the width of the
     // text in the large font (4.A.3.1, A-Q7)
@@ -237,6 +242,7 @@ pub unsafe fn single_open() {
     key_clear();
     blank();
     fe().stage = ST_SINGLE_PIC;
+    recover_if_empty();
 }
 
 pub unsafe fn single_pic() {
