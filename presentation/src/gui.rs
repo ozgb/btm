@@ -1043,6 +1043,20 @@ unsafe fn layout_button(l: &mut Layer, i: usize) {
     }
 }
 
+/// Locks (or unlocks) a slider by its layer: the bar is covered by `gray` and `fade` and so are its two end buttons, which are
+/// buttons of the slider's group made with it (`ui-options-sound-pages`, frame 25: the bar's cover, then each end's after its sprite).
+pub unsafe fn set_locked(l: &Layer, i: usize, on: i32) {
+    let g = gad(l, i);
+    g.locked = on;
+    let assoc = g.assoc;
+    for j in (i + 1)..l.ngad as usize {
+        let b = gad(l, j);
+        if b.kind == K_BUTTON && b.assoc == assoc && b.attribs & 0x1800 != 0 && b.attribs & 0x400 != 0 {
+            b.grayed = on;
+        }
+    }
+}
+
 unsafe fn layout_slider(l: &mut Layer, i: usize) {
     let sl = stem_len(l);
     let stem = l.stem;
@@ -2084,8 +2098,11 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
     }
     l.ngad = (at + added) as i32;
     set_names(l, file);
-    l.modes = modes & M_DIM;
+    // the layer keeps only the dim mode of the merging call; a no-background mode of the call (the music page's: `ui-options-music-page`,
+    // frame 14) leaves the background out of this full draw alone
+    l.modes = modes & (M_DIM | M_NOBG);
     if modes & M_DEFERRED != 0 {
+        l.modes &= !M_NOBG;
         return true;
     }
     // the whole layer is laid out again in index order (4.3.3, "Merging"): the keys of the earlier gadgets are chosen anew while
@@ -2097,6 +2114,7 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
         }
     }
     full_draw(l);
+    l.modes &= !M_NOBG;
     after_merge(l);
     true
 }

@@ -1263,9 +1263,48 @@ unsafe fn open_reject(i: usize) {
     open_done(l);
 }
 
+/// The lobby model of a dialog opened over a battle (4.G, Words: "In a match, `ViewPlayer.type`"): the slots are the view's players, the local
+/// slot is the controller. What the view lacks (the team, `alliedBy`, whether a player of another machine is human, 4.G.5.1) is the lobby's
+/// default: team 5, `alliedBy` 0, a human. The fields the room keeps (ready, ping, the game's fields) stay as they are.
+#[inline(never)]
+unsafe fn model_from_view() {
+    let v = crate::mem::g().view;
+    if v == 0 {
+        return;
+    }
+    let s = st();
+    s.local = (r8(v + crate::view::V_CONTROLLER) as i32).min(9);
+    for i in 0..10usize {
+        let p = v + crate::view::V_PLAYERS + i * crate::view::P_SIZE;
+        let x = sl(i);
+        x.active = (r8(p + crate::view::P_ACTIVE) != 0) as i32;
+        x.ty = r8(p + crate::view::P_TYPE) as i32;
+        x.color = r8(p + crate::view::P_COLOR) as i32;
+        x.watcher = (r8(p + crate::view::P_WATCHING) != 0) as i32;
+        x.unit_count = r16(p + crate::view::P_UNIT_COUNT) as i32;
+        x.units_created = r32(p + crate::view::P_UNITS_CREATED) as i32;
+        x.gidx = i as i32;
+        x.kind = if x.ty == 3 { 1 } else { 0 };
+        x.team = 5;
+        x.allied_by = [0; 10];
+        let nm = v + crate::view::V_PLAYER_NAMES + i * 32;
+        x.name = [0; 32];
+        for k in 0..31 {
+            x.name[k] = r8(nm + k) as u8;
+        }
+    }
+    // L's `allied[i]` is the view's `allied` (1 for a player allied to the viewer)
+    let loc = lloc();
+    for i in 0..10usize {
+        let p = v + crate::view::V_PLAYERS + i * crate::view::P_SIZE;
+        sl(loc).allied[i] = r8(p + crate::view::P_ALLIED) as u8;
+    }
+}
+
 /// The control dialog (4.G.4.2), opened over a battle by the tab menu's `CONTROL`; nothing opens for a watcher.
 #[inline(never)]
 pub unsafe fn open_control() {
+    model_from_view();
     if lc_i(lloc()).watcher != 0 {
         return;
     }
@@ -1279,12 +1318,15 @@ pub unsafe fn open_control() {
     player_list(l, true);
     set_stage(l, t!("WATCHING"), st().gm.watching);
     gui::w().changed = 1;
+    // over a battle the layer's own target is the one the redraw draws on (the interface's dialogs do the same)
+    crate::ui::target_layer(l);
     open_done(l);
 }
 
 /// The allies dialog (4.G.5.1), opened over a battle by the tab menu's `ALLIES`.
 #[inline(never)]
 pub unsafe fn open_allies() {
+    model_from_view();
     if !gui::open(t!("ALLIES.GUI"), gui::M_DIM, gui::LK_FE) {
         return;
     }
@@ -1317,6 +1359,7 @@ pub unsafe fn open_allies() {
         gad(l, i).stage = lo.victory;
         gray_idx(l, i, team_size(lo.team, true) > 1 || lo.watcher != 0);
     }
+    crate::ui::target_layer(l);
     open_done(l);
 }
 

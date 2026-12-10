@@ -190,7 +190,17 @@ pub mod display {
     pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } r::SpriteLit(sp(a), b, c, d) }
     pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
     pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
-    pub unsafe fn Quad(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
+    pub unsafe fn Quad(a: i32, b: i32, c: i32) {
+        if cap::on() {
+            // 16 numbers and a name: three kept calls, put together again when they are made (cap.rs)
+            let d = |k: usize| crate::mem::ri32(b as usize + 4 * k);
+            let e = |k: usize| crate::mem::ri32(c as usize + 4 * k);
+            cap::rec(cap::QUADA, [a, d(0), d(1), d(2), d(3), d(4), d(5), d(6)], 1);
+            cap::rec(cap::QUADB, [d(7), e(0), e(1), e(2), e(3), e(4), e(5), e(6)], 0);
+            return cap::rec(cap::QUADC, [e(7), 0, 0, 0, 0, 0, 0, 0], 0);
+        }
+        r::Quad(sp(a), b, c)
+    }
     pub unsafe fn Blit(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::BLIT, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Blit(sp(a), b, c) }
     pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { if cap::on() { return cap::rec(cap::COPY, [a, b, c, d, e, f, g, 0], 1) } r::Copy(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Text(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) {

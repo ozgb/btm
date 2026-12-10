@@ -452,7 +452,10 @@ unsafe fn open_page_layers(file: &[u8]) {
         g.laid = 1;
         l.ngad += 1;
     }
-    if !gui::open(file, gui::M_MERGE, LK_PREFS) {
+    // the music page merges with the no-background mode as well (frontend spec 4.D.5; `ui-options-music-page`, frame 14: no tile in the
+    // opening's full draw)
+    let mode = if file.starts_with(b"MUSIC") { gui::M_MERGE | gui::M_NOBG } else { gui::M_MERGE };
+    if !gui::open(file, mode, LK_PREFS) {
         return;
     }
     gui::w().key_commands = 1;
@@ -542,7 +545,7 @@ unsafe fn sound_gadgets(l: &Layer) {
         gui::set_active(l, i, !off);
     }
     if let Some(i) = gui::find_exact(l, b"FXVOL") {
-        gui::gad(l, i).locked = off as i32;
+        gui::set_locked(l, i, off as i32);
     }
     for nm in [&b"TEST"[..], b"SPEECH"] {
         if let Some(i) = gui::find_exact(l, nm) {
@@ -567,7 +570,7 @@ unsafe fn music_gadgets(l: &Layer) {
         }
     }
     if let Some(i) = gui::find_exact(l, b"MUSICVOL") {
-        gui::gad(l, i).locked = off;
+        gui::set_locked(l, i, off);
     }
 }
 

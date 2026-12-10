@@ -139,6 +139,42 @@ def visualrt():
     ]
 
 
+def soundsrt():
+    # merged (dx 128, dy 1) positions from the spec's 4.D.5 and the stored frame (ui-options-sound-pages, 16 and 25): file = merged - (128, 1)
+    return [
+        panel('SOUNDSRT', 150, 352, 0, 0),
+        picture('SOUNDSRT', 0, 0, 150, 352),
+        slider('FXVOL', 12, 68, 122, 16, attribs=1, assoc=61, rng=88, knobsize=10),
+        stage_button('SPEECH', 13, 108, 'Off|Medium|Full', 62, 3),
+        label('UNITTEXT', 12, 91, 100, 14, 'Unit Sounds'),
+        stage_button('MODE', 14, 24, 'Off|Mono|3D', 63, 3),
+        dlg_button('RESTORE', 13, 269, 120, 20, 'Restore Defaults', assoc=35),
+        dlg_button('UNDO', 13, 304, 120, 20, 'Undo Changes', assoc=36),
+        label('MODETEXT', 11, 6, 100, 14, 'Sound Mode'),
+        label('VOLTEXT', 12, 51, 100, 14, 'Sound Volume'),
+        # choice: the file key `c` of TEST (the spec's 4.D.3: CANCEL takes `a`)
+        dlg_button('TEST', 14, 152, 120, 20, 'TEST', assoc=64, key=99),
+    ]
+
+
+def musicrt():
+    return [
+        panel('MUSICRT', 150, 352, 0, 0),
+        picture('MUSICRT', 0, 0, 150, 352),
+        stage_button('NOTRAK', 14, 24, 'Off|On', 71, 2),
+        slider('MUSICVOL', 12, 68, 121, 16, attribs=1, assoc=72, rng=88, knobsize=10),
+        label('MVTEXT', 13, 50, 100, 14, 'Music Volume'),
+        stage_button('TRACKTYPE', 13, 202, 'Building|Battle|Victory|Defeat|Unused', 73, 5),
+        button('CDPREV', 13, 151, 30, 15, assoc=74), button('CDSTOP', 44, 151, 30, 15, assoc=75),
+        button('CDPLAY', 74, 151, 30, 15, assoc=76), button('CDNEXT', 104, 151, 30, 15, assoc=77),
+        stage_button('TRACKMODE', 14, 108, 'Play All|Random|Repeat|Custom', 78, 4),
+        label('TRACKNUM', 14, 178, 116, 14, '#', attribs=2),
+        dlg_button('RESTORE', 13, 269, 120, 20, 'Restore Defaults', assoc=35),
+        # choice: a key `c` held by one of the page's buttons, as in the sound page
+        dlg_button('UNDO', 13, 304, 120, 20, 'Undo Changes', assoc=36, key=99),
+    ]
+
+
 def share():
     return [
         panel('SHARE', 233, 396, 324, 51),
@@ -189,6 +225,8 @@ def layers():
     L['PREFS'] = [panel('PREFS', 128, 354, 0, -354, defaultfocus='PREV'), picture('IGOPT', 0, 2, 128, 352)] + prefs_buttons()
     L['SPEEDSRT'] = speedsrt()
     L['VISUALRT'] = visualrt()
+    L['SOUNDSRT'] = soundsrt()
+    L['MUSICRT'] = musicrt()
     L['EXITMENU'] = [
         panel('EXITMENU', 150, 155, 0, 0),
         dlg_button('MAINMENU', 16, 20, 120, 20, 'Exit to Menu', assoc=1),
