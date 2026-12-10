@@ -768,10 +768,29 @@ controller's kills `1` is `sprite screen 535 69 541 81 anims/hattfont12.gaf:Haet
 turn, a byte below 32 is skipped; a byte without a glyph is skipped; if there is a limit and the glyph is wider than
 M, the string stops; a byte other than space draws its glyph as `sprite` with its origin at (x, y), or as `sprite_lit`
 with row R when R is not 0; with a limit, M decreases by the glyph's width and the string stops when M becomes
-negative; x increases by the glyph's width. **Wrapped text** (labels and tall list rows) breaks at spaces and
-carriage returns: a line ends at the last break before the word that makes it wider than M; each line is drawn as
-above, the next one LH + 2 lower, until the height given is used up. (The FNT fonts of kind 7 draw `text` items
-instead, only where a rule below says FNT (Unrecorded).)
+negative; x increases by the glyph's width. **Wrapped text** (labels and tall list rows) is cut into lines at its
+spaces and carriage returns (bytes 32 and 13), with the limit M. A line starts at a byte S (the string's first byte, or
+the byte after the break that ended the line before) and the walk that finds its end tries, in order, each **break
+byte** E at or after S (a space or a carriage return; the end of the string is one too). The **width** tried at E is the
+sum of the glyph widths (the width of a string, above) of the bytes from S up to E, **E's own byte not counted**: a
+space after a word that fits does not make the line too wide, however wide it is. Then:
+
+- When that width is greater than M, the line ends at the last break byte the walk passed before E, and that byte is not
+  part of the line; the next line starts at the byte after it. When the walk has passed none since S (the first word
+  alone is wider than M), the line is empty (it draws no glyph and still takes its height) and the next line starts one
+  byte after S, so the first byte of that word is lost.
+- Otherwise, when E is a carriage return or the end of the string, the line ends at E and the next line starts at the byte
+  after a carriage return (a carriage return that ends the string makes no further line).
+- Otherwise E is a space that fits: the walk goes on to the first break byte after E.
+
+So two spaces in a row stay in the line (each counts its width), and a second space that ends the line is the first byte of
+the next one (drawn as a gap, as a space is). A line is drawn as above from S to its end, with the limit M, at (x, y);
+the next one is LH + 2 lower. The height given is used up: after each line it is lessened by LH + 2, and no line is drawn
+once it is 0 or less (the first line is always drawn). Stored: the label `DESCRIPTION` of `Coast To Coast` in
+`frontend-skirmish` (M 235, small font) breaks `7 X 4  Water between two coasts. Weak` (234 wide, ending at x 294, the
+last glyph of `Weak` from 288 to 294) from `tides.`: the space after `Weak` would make it wider than 235 and does not
+count; the line ends there, not before `Weak`. (The FNT fonts of kind 7 draw `text` items instead, only where a rule below says FNT
+(Unrecorded).)
 
 **Where a gadget's pictures come from.** A name is looked up, case-insensitively, in this order: the gadget's own
 GAF when `gaffile` bit 0 is set (section 4.3.1); the **panel archive** `anims/<layer name without extension>.gaf`
@@ -1089,11 +1108,16 @@ N = 54 and knob 9 at y0 = 78: `SLIDERS:3` at 78, `SLIDERS:4` at 79, 82, ..., 127
 0 (frames 179 and 210), 18 (frame 189) and 28 (frame 192): y0 = 69, 87 and, because 97 is past the limit 150 - 54 - 2, 94. The end buttons are the two added buttons (section 4.3.7): `SLIDERS:6` at (x, y - 10) and `SLIDERS:8` at (x, y + h),
 drawn after the bars. (Unrecorded: a last `SLIDERS:4` tile that ends exactly at y0 + N - 1, a vertical bar not tied to a list, a knob size above h - 6.) A text list that has no more rows than fit its height has its bar and its end buttons inactive and not drawn: in `ui-share-chat` frame 19 draws them while the list is empty (knob size 10), and frame 20 and every later frame have no `SLIDERS` item of the bar and no `SLIDERS:6` or `SLIDERS:8`.
 
-**Knob size from the list** of its group (when redrawn by the list): for text rows with V = floor((list h - 2) /
+**Knob size from the list** of its group (when redrawn by the list): only a list that has **text rows** sets it, that is, a
+list whose `attribs` have the bit 0x10, which the opener's call that gives the list its rows sets (the file's lists have it
+clear). A bar whose list has no text rows yet keeps the knob size and range of its own gadget, the file's `knobsize` and `range`: 10
+in the `PLYRLIST` bar of `SHARE.GUI`, 175 in the `SLIDER` of the frontend's `SELMAP.GUI` (frontend spec 4.C.5, whose first redraw draws that
+bar at 175 with the list still empty, the list's `attribs` being 1). For text rows with V = floor((list h - 2) /
 max(row step, LH + 1)) visible rows of `rows`, knob = trunc(V / rows * (h - 3)) in double precision, at least 10, and
-range = 0 when rows <= V, else h - knob - 3; with no row at all the knob size is 10. `ui-held-timers`: the share
+range = 0 when rows <= V, else h - knob - 3; a list given no row (a count of 0) has an infinite quotient: the knob size is 10
+and the range 0 (Unrecorded). `ui-held-timers`: the share
 dialog's list of 9 rows with 6 visible (step 15) and its bar of h 85 give knob 54 (trunc(6 ÷ 9 × 82)) and range 28 (85 - 54
-- 3); the layer's full draw in frame 179, made before the list has any row, draws the knob with size 10 (`SLIDERS:3` at 69,
+- 3); the layer's full draw in frame 179, made before the list has any row, draws the knob with the file's size 10 (`SLIDERS:3` at 69,
 `SLIDERS:4` at 70, 73 and 75, `SLIDERS:5` at 78), the bar alone again with size 54 right after that full draw (the opening having filled the list, section 4.8.6), and the redraw of the same
 frame with size 54 too (`SLIDERS:3` at 69, `SLIDERS:4` at 70, 73, ..., 118 and 119, `SLIDERS:5` at 122).
 
@@ -1255,8 +1279,24 @@ row (`display-chat-dither`, frame 14: section 4.7, "The chat line and `Console`"
 | Up, Down | a current list moves its selection (and the owning section's rule for a list change applies); else navigation up / down; changed | yes |
 | Left, Right | not on a text input. A horizontal slider moves its knob by one (redraws, changed); else previous / next | yes |
 
-A key not taken clears the hot gadget; no in-game layer does more with it (the frontend's menus read the keys typed on
-them, the frontend spec). (Unrecorded, except Enter on a focused text input: `ui-share-chat`, tick 58.)
+**The layer's record of typed keys.** A layer holds a record of its last 15 **untaken keys**, 15 bytes, all 0 when the
+layer opens, and a **text rule**, a handler its owning section may arm (none otherwise; the frontend's menus arm one, the
+frontend spec). A key enters the record when all of these hold in the update (section 4.3.13, step 3): the layer's keyboard
+mode is on (so the key was removed from the queue), key commands are on, the key code is not 0, and the commands above did
+not take it. A key a command takes never enters it: Tab; an Escape that selects the Escape gadget; an Enter that selects
+the Enter gadget, or that acts as Space; a Space (or such an Enter) on a current gadget that is an active button that is
+not grayed, a list or a hot spot; Up and Down; Left and Right unless the current gadget is a text input. Every other key
+is untaken: an Escape with no active Escape gadget, an Enter with the focus on a text input or one that finds neither an
+Enter gadget nor a current gadget it can act on as Space, a Space on a text input or on any other kind of gadget, Left and Right on a text input, and every code no command names (letters, digits, the
+other keys, the function keys). With key commands off, or the keyboard mode off, no key enters the record.
+
+An untaken key is recorded **before** the gadgets see it and **without being removed from their input**: the record's 14
+newest bytes move one place toward the oldest (the oldest is dropped), the key code goes in as the newest byte (the
+letters `a` to `z` as `A` to `Z`, every other code unchanged, one byte each), then the layer's text rule runs once if it
+has one, reading the record (a rule that matches may clear it or change it), and the hot gadget is cleared. The key is
+then still the key that step 7 gives to each active gadget, so a quick key (section 4.3.11), a hot key and a text input
+act on the very key press that was recorded. A key not taken thus clears the hot gadget; no in-game layer does more with
+it. (Unrecorded, except Enter on a focused text input: `ui-share-chat`, tick 58.)
 
 **The selection box.** At the end of every redraw with a current gadget and key commands on: every text input's flash
 level becomes 0; a current text input gets flash level 30 and nothing is drawn; a current label or list draws
