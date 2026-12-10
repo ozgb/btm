@@ -1192,3 +1192,47 @@ Answered, not changed:
 
 - `cap.rs`/`lib.rs`: `display::Quad` is a captured call (three kept calls, put together when the frame starts): a hot spot's logo drawn by a dialog opened in a pass belongs to the next frame.
 - `gui::set_locked`: a locked slider covers its two end buttons with `gray` and `fade` as well (`ui-options-sound-pages`, frame 25; 4.D.5 "the bar of `FXVOL` with its two end buttons").
+
+### More interface-part changes found by the new recordings (all in the in-game dialogs the frontend spec describes)
+
+- `dlg.rs`/`gui.rs`: the music page is merged with the no-background mode as well (4.D.5): the merge keeps that mode for its full draw alone (`ui-options-music-page`, frame 14: no tile in the full draw, the tiles in the redraw).
+- `dlg.rs`: the page's `TRACKTYPE` shows and sets the category of track 0 (default 1, `Battle`), `TRACKNUM` is not grayed, the categories are backed up and restored one place off (D-Q4); `MUSIC` is not grayed.
+- `fe_save.rs`: the control and allies dialogs opened over a battle read the lobby model from the view (`model_from_view`) and draw on their own target (`ui::target_layer`) like the interface's dialogs.
+- `dlg.rs`: the question after a defeat leaves the changed flag set (the pass of the frame redraws it once more: `ui-watch-prompt`, frame 364); the tab menu's keyboard mode is off, so a key stays in the queue for the game keys
+  (`h` opens the share dialog with the menu open: `ui-share-flag`, frame 34).
+
+### Verdicts, in order (third session; every request `all`)
+
+1. **req1** (commit `0af0168`: the review's fixes and the merged spec): `frontend` `equal` on all 151 recordings. Differences in the other scopes: the options pages' music page (frame 14: the tile in its full draw) and sound page
+   (frame 25: the slider's end buttons not covered), the control dialog (frame 14: no player list, its logos drawn on `screen`), and the scenarios listed below as not the frontend's.
+2. **req2** (`a7160aa`: the dialogs' slots from the view, `Quad` captured, `set_locked`): the sound page, `ui-share-flag` frame 14 and `ui-watch-prompt` frame 14 are fixed; `ui-watch-prompt` differed at frame 364 (the redraw), `ui-share-flag` at frame 34 (the share dialog did not open under the tab menu).
+3. **req3** (`36bf1d1`, the module handed over; the commits after it change notes only): `frontend` `equal`; the differences left are the ones listed below.
+
+### Left out of the goal, and what stays different
+
+`frontend` is `equal` on the 151 recordings (the three loading frames of each, the 275 menu frames of `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse`, the 126 end-of-game frames), and `battle`, `interface`, `sound` and
+`display` are `equal` on `frontend-skirmish` and `frontend-endgame` and on every scenario that was `equal` before (no scenario of the 137 of the earlier kit differs in any scope). The display scope differs only on frames where another scope differs.
+
+**Spec question (my chapter 4.D, not a rule of the spec):**
+
+| scenario | scope | frame | tick | item | reason |
+| --- | --- | --- | --- | --- | --- |
+| `ui-options-music-page` | `interface` (and `display`, digest line 55) | 53 | 4 | `count` | one frame after `TRACKMODE` becomes `Repeat` the page shows `TRACKNUM` `1` and `TRACKTYPE` `Building`; no rule of 4.D.5 gives it (SPEC-QUESTIONS F-Q8) |
+
+**New scenarios: not the frontend's** (a first difference in a rule of the in-game interface, battle or sound spec, which was written for the 137 earlier recordings; none of the three is named in the frontend spec):
+
+| scenario | scope | frame | tick | item | rule |
+| --- | --- | --- | --- | --- | --- |
+| `ui-unit-info` | `battle` | 28 | 25 | `set` | the unit info dialog opened by F1 (interface spec, no section for it); also `interface` `count` at frame 28, `sound` `count` at frame 41 (tick 38: the stored `SMLBUTTON`), `display` digest line 30 |
+| `ui-download-pages` | `interface` | 24 | 21 | `ordered` | the build menu's second page with download entries (interface 4.4.5); also `display` digest line 26 at frame 24, `sound` `count` at frame 36 (tick 33, the stored `ADDBUILD`) |
+| `ui-big-selection-b` | `sound` | 38 | 35 | `line 3` | selections made in the tick of a death (the sound and interface specs' selection speech) |
+| `frontend-still-mouse` | `interface` | 287 | 12 | `line 2` | the commands log: the debug key `]` with the pointer left on the commander by the menus (interface spec 4.7 "The debug keys"; its 275 menu frames and the cursor lines of the match are `equal`) |
+
+I could not find the cause of the last one from here (the local host with made-up files gives the stored command and sound lines); it is first seen at tick 12, the tick of the `]` command, in a battle frame, so it is not one of the frontend's frames.
+
+### Unclear in the spec or the kit (this session)
+
+- 4.D.5: the one frame after `Repeat` (F-Q8 above).
+- 4.G.4.2: the control dialog's list is made from "the lobby model", which a match has only through `ViewPlayer`; the spec says so for `type` (4.G, Words) and not for the team, `alliedBy` and the kind of a remote player: the module takes team 5, `alliedBy` 0 and a human (G-Gap 7).
+- 4.D.9 `gameType` 3: the lobby host's starting metal times 100 is not readable from a match (Unrecorded): the record's value is printed.
+- The local host and its made-up files cannot judge a rule that rests on a real file's contents (the control dialog's quick keys: `tools/fake/gui_save.py` gives the nine player buttons a key each, which the stored full draw does not show for the fifth; the gate's real file gave `equal`).
