@@ -1112,3 +1112,50 @@ The window-mode message for `INTRO`/`Credits` (4.A.3.4) is the windowed host's r
 - Gaps of the kit, with no call to make: music requests (the module uses `Loop` of `BGM` where the spec says so), video, writing saved games and settings files beyond the files service's calls.
 - Not applied from the helper chapters' `notes/needs_fe_*.md`: the 31-character list rows, the FNT label drawing in `draw_label`, and carrying the selection into `hook_before_select`: the spec's text for them is Unrecorded.
 - The record of typed keys is kept once for the frontend (`Fe.keyrec`), not per layer; it is cleared where a screen opens (`key_clear`), which is the spec's "0 when the layer opens" for the one layer open at a time.
+
+## Second session of the frontend part (code review `review.md`, 33 findings; the spec's completeness answers)
+
+### The spec's new statements (merged `spec-presentation-frontend`)
+
+The renames (E-G1 to E-G9, the surface names), the `frontend-endgame` view numbers (863 and 865), frame 3's order and the label's x were already what the module did (req3 `equal`). Changed by the merge:
+the bar's next time is 0 when the bar is added and a forced full draw (`gui::full_draw`) sets it to the clock plus 1 (4.F.7; before: the open clock plus 1 at the add), and the end screen's step counter and
+deadline are 0 at the layer's open (4.F.7, 3.F), not at `Load`.
+
+### Findings and what became of them
+
+Fixed in `4c09190` (numbers are the review's):
+1. `fe_end.rs`: step and deadline are zeroed where `ENDMSN.GUI` opens. 2. `state7` runs the key take and step counters when the second update closed the layer (4.F.7, "A selection in end states 7 and 8").
+3. `mm_pic` blits and sets the backdrop only when the picture was made; a layer file that does not open sends the menus back to the main menu (`recover_if_empty`; no spec rule covers a missing game file).
+4. `schema()` of the three chapters no longer looks at a top-level `Schema <k>` (4.C.5). 5. `map_picture` clears the hot spot's picture first (4.C.6 item 3). 6. map names up to 255 bytes, 1024 maps, in a block of
+`R_FE`; a name longer than the table is not listed (a cut name would name no file). 7. `fe_opt::record` reads the record `start_match` kept (the last `StartMatch`). 8. the room's local slot takes the display size of `fe_opt`.
+9. the save list is sorted before it is cut (limit 1000, names up to 255); map and row limits are 1024 and 2048. 10. the briefing's opening frame ends at 4.B.6.2 step 8 (no `body()`). 12. the PCX size is tested in 64 bits and the
+decode buffer zeroed. 13. `ng_full`, `brief_open`, `sk_full`, `single_open` and the room go back to the main menu when their layer does not open. 14. the record of typed keys is the layer's own (`Layer.keyrec`), a key above 255 enters as 0.
+15. `left_key` is set only with key commands on and a key code that is not 0, and the text rules run (`hook_keys`) before the gadgets see the key. 16. `new_gadget` stops at `MAX_GAD`. 17. `end_start` leaves the statistics copy as it is;
+`start_campaign` files the mission index. 18. GAF frame accesses of the new game screen and the planet are checked (`duration_in`). 19. campaign names must fit their table (63), `NC` 512; the marked buffer of `mark_spans` already stops
+before it can overflow (every write is guarded by `o + 5 < cap`: the claimed overflow cannot happen). 20. the `want` of `has_schema` is copied out of the ring. 21. `set_local_name` is called when the room opens. 22. the first map of the room is the first of the
+sorted list (4.G.3.1). 23. the TNT header sizes are bounded (`cw`, `ch` at most 4000), the limit list's pair count is bounded by the rows. 24. the selector's rows are a block of the module's own. 25. `fe_msg::open` opens a waiting box before queueing the next;
+`leave_room` closes only the room. 26. a failed refresh waits for its message box before the provider stage opens (`fe_mp::resume`). 27. help rows sit at `50 + 18 n` of the key's index (4.D.7); the restart difficulty is clamped.
+29. dead code removed (the 4.B.11 helpers nobody calls, `copy_group`, `rebase` and the fields it wrote, `lobby_started`, `model`, `host_game`, `allies_open`, `chat_push`, `LK_RESTART`, `init`, `help_page`, `br_n`, `brightness_hold`, `_unused`); the stale `allow(dead_code)` are gone.
+31. `make_ctab` forgets an earlier table when `PALETTE.PAL` is missing.
+
+Answered, not changed:
+- 11. 4.A.6.1: "the module does not examine the result" of `StartMatch`; a refused start goes on to the loading frames by the spec. 4.C.5 gives `c + 1 > P` as the check; slots from `n` up are not part of the setting, hence `0..n`.
+- 22 (the rest). A map of the list needs only a `Network` schema (4.G.3.1 step 2) while loading it needs a start position (4.C.5, "Loading a map": "fail when none"): a listed map can fail to load, and the spec then keeps the current map, which is what `sel_selected` does.
+- 8 (`saved_max_units`). No setting of the module holds it: 200 is the value of a machine with no saved settings (4.D.2).
+- 19, 31 (limits). The spec gives no limit for the campaign names (63), the missions (64), the briefing text (12 KiB) or the help text (63): tables of the module, larger than any stored file; `set_text` keeps 127 (interface spec, gadget table: "up to 127 characters").
+- 27 (briefing dialog). 4.D.8 sends to "the briefing text rules of the mission briefing screen"; 4.B.7.2 gives x 53 and width 582 as constants, so the dialog uses them (a spec question below). Metal and energy for `gameType` 3: the record's value is printed; the spec says "the host's value times 100", which the module cannot know (Unrecorded).
+  The restart name keeps the `\r` of the wrap: "split at its first line feed" (4.D.10) and the kit does not draw control characters (4.3.2).
+- 28. 4.G.6.6 "the portraits are freed": the interface has no call that frees a named picture, so the rows are dropped only. The compaction keeps the number L (4.G.? "does not change the number L"), so `local` is not renumbered.
+- 29/30. `S.variant` (4.B.5.9, the campaign variant "for completeness") stays: it is reachable by a mod only. The duplicated `sides_count`, slider arithmetic and row scrolling are per chapter on purpose (their rules differ at `n.max(1)` and `top <= 0`).
+- 32. Only unrecorded places: 4.B.6.3's order of the page lines against the selection box, 4.F.6 branch B's palette call, the over-wide word of 4.F.10, are implemented as the spec's words read. `main_layer_pixels` takes the temporary arena for one picture, released at once.
+- 33. Cut at 16000 bytes (briefing) and `color` 255 as -1 are table limits of the frontend's own memory, unrecorded; the English map column is not translated (4.E: translation only when the language is not English).
+
+### Verdicts, in order
+
+(see below)
+
+### Unclear in the spec
+
+- 4.D.8: whether the briefing dialog's line labels take `TextRegion`'s own x and width (24, 360) or the constants of 4.B.7.2 (53, 582).
+- 4.D.7: "a key that is absent makes none and does not move the next row" read as the key's index fixing the row.
+- 4.E.7 step 6: a modal message box followed by the provider stage; the module's box is a layer, so the stage waits for it to close.
