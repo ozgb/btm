@@ -973,3 +973,12 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
     left (each sits on its own region's data and is a dozen lines).
 
 ### Verdicts, in order
+1. **req1** (`all`; the review's fixes): `battle` differs only in `frontend-endgame`, `frontend-skirmish` (frame 276, tick 1, `count`); `interface` only in those two
+   (frame 276, tick 1, `ordered`); `sound` only in those two (frame 23, tick 0, `count`). Every other scenario is `equal` in the three scopes, as after the fourth session,
+   so on the whole goal. (`display` and `frontend` differ at frame 1 of every scenario: other parts.) Handed over.
+
+### Left out of the goal
+`frontend-endgame` and `frontend-skirmish` (the three scopes above): their first differing frames are menus drawn by the frontend part (no view). Nothing else is left out.
+
+### Unclear in the spec
+* Section I-Q1 of `/work/SPEC-QUESTIONS.md`: what `Yes` on the exit question does with the main-menu intent (4.8.4).
