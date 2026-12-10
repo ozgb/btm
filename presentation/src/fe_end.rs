@@ -87,6 +87,7 @@ unsafe fn multipliers() -> (f32, f32) {
 }
 
 /// Called after the draw of the frame with `PRESENTATION_MATCH_ENDED`: the copy of what the end screens read, the layers closed.
+#[inline(never)]
 pub unsafe fn ended() {
     let gg = g();
     let view = gg.view;
@@ -263,6 +264,7 @@ unsafe fn state5() {
 }
 
 /// Frame d of the opening (4.F.7): the screen's picture and palette, the banner, the redraw, the rows, the buttons.
+#[inline(never)]
 unsafe fn open_screen() {
     let e = en();
     let l = match gui::top() {
@@ -399,6 +401,7 @@ unsafe fn activate(l: &Layer, c: usize, all: bool) {
     }
 }
 
+#[inline(never)]
 unsafe fn state7() {
     let e = en();
     let t = menu_tick(g().frame);
@@ -491,6 +494,7 @@ unsafe fn state8() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The handlers (4.F.7, "What the gadgets do") and the close.
 
+#[inline(never)]
 pub unsafe fn end_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     gui::w().hot = -1;

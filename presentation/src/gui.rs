@@ -467,6 +467,10 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
     g.active = ci(b"active") & 0xff; // an integer cut to 8 bits (4.3.1)
     g.cattribs = ci(b"commonattribs");
     g.gaffile = ci(b"gaffile");
+    // a hot spot is clickable when bit 0 of `hotornot` says so (4.3.1)
+    if g.kind == K_HOT {
+        g.attribs = (g.attribs & !1) | (key_int(t, sec, b"hotornot") & 1);
+    }
     g.status = key_int(t, sec, b"status");
     g.stages = key_int(t, sec, b"stages");
     g.grayed = key_int(t, sec, b"grayedout") & 1;

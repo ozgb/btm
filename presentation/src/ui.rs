@@ -536,6 +536,8 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
         }
     };
     crate::ui_mouse::battle_event(ev);
+    // a message box that a layer of this pass asked for (the frontend's, 4.F.9) opens after the pass
+    crate::fe_msg::flush();
 }
 
 /// One whole update of the top layer (4.3.13) outside a pass: the mouse of the queue and the current event as the passes left them.

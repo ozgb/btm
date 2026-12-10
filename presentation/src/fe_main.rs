@@ -46,6 +46,7 @@ pub unsafe fn mm_full() {
     blank();
 }
 
+#[inline(never)]
 pub unsafe fn mm_pic() {
     let f = fe();
     let ww = gui::w();
@@ -111,6 +112,7 @@ unsafe fn check_version() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sparks (4.A.4).
 
+#[inline(never)]
 pub unsafe fn sparks_step(l: &mut Layer) {
     if l.has_bd == 0 || mm().b_valid == 0 {
         return;
@@ -174,6 +176,7 @@ pub unsafe fn sparks_step(l: &mut Layer) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The handlers (4.A.3.4).
 
+#[inline(never)]
 pub unsafe fn mm_selected(l: &mut Layer, gi: usize) -> bool {
     let f = fe();
     let n = gad(l, gi).name();
@@ -247,6 +250,7 @@ pub unsafe fn single_pic() {
     set_cursor(19);
 }
 
+#[inline(never)]
 pub unsafe fn single_selected(l: &mut Layer, gi: usize) -> bool {
     let f = fe();
     let n = gad(l, gi).name();

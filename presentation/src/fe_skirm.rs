@@ -599,6 +599,7 @@ unsafe fn free_color() -> i32 {
     -1
 }
 
+#[inline(never)]
 pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
     let ww = gui::w();
     let s = sk();
@@ -802,6 +803,7 @@ unsafe fn sides_count() -> i32 {
 }
 
 /// The cheat text (4.C.3): the record's end sets N.
+#[inline(never)]
 pub unsafe fn sk_keys(l: &mut Layer) {
     let table: [(&[u8], i32, bool); 8] = [
         (b"*IV", 4, true),
@@ -848,6 +850,7 @@ pub unsafe fn sk_keys(l: &mut Layer) {
 const MSG_W: i32 = 480;
 
 /// The start rules; true when the match starts (the layer closes).
+#[inline(never)]
 unsafe fn start_rules(_l: &mut Layer) -> bool {
     let s = sk();
     let n = s.op.n as usize;
@@ -899,6 +902,7 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
 }
 
 /// The frame of the click on Start, after the update: the record, `StartMatch`, the game palette and the blank (4.A.6).
+#[inline(never)]
 pub unsafe fn start_frame() {
     // a skirmish start resets the campaign's mission status (4.F.13)
     {
@@ -972,6 +976,7 @@ pub unsafe fn start_frame() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The map selector (4.C.5).
 
+#[inline(never)]
 pub unsafe fn selector_open() {
     let ww = gui::w();
     let s = sk();
@@ -1050,7 +1055,7 @@ pub unsafe fn selector_open() {
 
 /// The selection of the list changed (a click): the map of the new row is shown (4.C.5, 4.C.6).
 pub unsafe fn list_changed(l: &mut Layer, gi: usize) {
-    if !l.is(b"SELMAP.GUI") {
+    if !l.is(b"SELMAP.GUI") || crate::fe_save::mp_selector() {
         return;
     }
     let sel = gad(l, gi).sel;
@@ -1082,6 +1087,7 @@ unsafe fn show_info(l: &mut Layer, row: usize) {
 }
 
 /// The map's picture (4.C.6): made from the TNT's minimap into the 125 by 125 picture of the hot spot.
+#[inline(never)]
 unsafe fn map_picture(l: &mut Layer, name: &[u8]) {
     let m = tmp_mark();
     let mut p = Sb::new();
@@ -1197,6 +1203,7 @@ unsafe fn s_k() -> &'static mut Sk {
     sk()
 }
 
+#[inline(never)]
 pub unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
     let s = sk();
     let n = gad(l, gi).name();

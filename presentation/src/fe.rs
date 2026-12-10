@@ -92,6 +92,9 @@ pub struct Fe {
     /// The palette last given to `Palette` (1024 bytes) and whether one was.
     pub pal: [u8; 1024],
     pub pal_set: i32,
+    /// The palette of the picture being decoded (made on the stage, then copied into its cache entry).
+    pub pal_stage: [u8; 1024],
+    pub pc_stage: [u8; 1088],
     /// 1 when the match that is loading was started by the menus' `StartMatch`.
     pub menus_match: i32,
     /// The session values (4.B.3).
@@ -281,6 +284,16 @@ pub unsafe fn pics_free_all() {
     f.pc_n = 0;
 }
 
+/// Moves cache entry `i` to the end of the first `n` (the entries move down one place): through the staging entry, not the stack.
+unsafe fn pc_to_end(i: usize, n: usize) {
+    let f = fe();
+    let sz = core::mem::size_of::<PicEnt>();
+    let base = f.pc.as_mut_ptr() as usize;
+    core::ptr::copy_nonoverlapping((base + i * sz) as *const u8, f.pc_stage.as_mut_ptr(), sz);
+    core::ptr::copy((base + (i + 1) * sz) as *const u8, (base + i * sz) as *mut u8, (n - i - 1) * sz);
+    core::ptr::copy_nonoverlapping(f.pc_stage.as_ptr(), (base + (n - 1) * sz) as *mut u8, sz);
+}
+
 /// A backdrop request (4.A.5.1, step 2): a kept name makes no item; any other is decoded `bitmaps/<name>.PCX` into a picture target
 /// (`TargetCreate`, `Picture`, `Target`, `Pixels`). Returns the entry's index (its palette is `pc[i].pal`), None when the file is no PCX.
 /// `keep_b`: the pixels are also kept as the sparks' picture B.
@@ -289,11 +302,7 @@ pub unsafe fn pic_request(name: &[u8], keep_b: bool) -> Option<usize> {
     for i in 0..f.pc_n as usize {
         if cstr_at(f.pc[i].name.as_ptr() as usize) == name {
             // most recently requested: last
-            let e = f.pc[i];
-            for k in i..f.pc_n as usize - 1 {
-                f.pc[k] = f.pc[k + 1];
-            }
-            f.pc[f.pc_n as usize - 1] = e;
+            pc_to_end(i, f.pc_n as usize);
             return Some(f.pc_n as usize - 1);
         }
     }
@@ -301,8 +310,7 @@ pub unsafe fn pic_request(name: &[u8], keep_b: bool) -> Option<usize> {
     pth.s(b"bitmaps/").s(name).s(b".PCX");
     let m = tmp_mark();
     let buf = tmp_alloc(PIX);
-    let mut pal = [0u8; 1024];
-    let (w, h) = match pcx_read(pth.bytes(), buf, PIX, pal.as_mut_ptr() as usize) {
+    let (w, h) = match pcx_read(pth.bytes(), buf, PIX, f.pal_stage.as_mut_ptr() as usize) {
         Some(v) => v,
         None => {
             tmp_release(m);
@@ -311,9 +319,7 @@ pub unsafe fn pic_request(name: &[u8], keep_b: bool) -> Option<usize> {
     };
     if f.pc_n as usize >= PIC_N {
         pic_free(0);
-        for k in 0..PIC_N - 1 {
-            f.pc[k] = f.pc[k + 1];
-        }
+        pc_to_end(0, PIC_N);
         f.pc_n -= 1;
     }
     let tn = pic_target_name(name);
@@ -331,7 +337,7 @@ pub unsafe fn pic_request(name: &[u8], keep_b: bool) -> Option<usize> {
     f.pc[i].name[..n].copy_from_slice(&name[..n]);
     f.pc[i].w = w;
     f.pc[i].h = h;
-    f.pc[i].pal = pal;
+    f.pc[i].pal = f.pal_stage;
     tmp_release(m);
     Some(i)
 }
@@ -418,6 +424,7 @@ pub fn quitting() -> bool {
     unsafe { fe().quit != 0 }
 }
 
+#[inline(never)]
 unsafe fn menus_frame() {
     let f = fe();
     match f.stage {
@@ -473,6 +480,7 @@ pub unsafe fn update_once() -> crate::gui_in::Out {
 }
 
 /// The actions that the handlers of the update asked for run after it, in the frame of the update (4.A.1.1).
+#[inline(never)]
 pub unsafe fn after_update() {
     let f = fe();
     let p = f.pend;
@@ -518,6 +526,7 @@ pub unsafe fn update_plain() {
 }
 
 /// The kit's hook before a selected gadget is handled (4.3.13, step 9).
+#[inline(never)]
 pub unsafe fn hook_before_select(lidx: usize) {
     let l = gui::layer(lidx);
     if l.owner != gui::LK_FE {
@@ -615,6 +624,7 @@ pub unsafe fn key_ends(s: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------------
 // The dispatch of the selected gadgets and the close of a layer.
 
+#[inline(never)]
 pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
     if l.is(b"MAINMENU.GUI") {
         crate::fe_main::mm_selected(l, gi)
@@ -622,7 +632,7 @@ pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
         crate::fe_main::single_selected(l, gi)
     } else if l.is(b"SKIRMISH.GUI") {
         crate::fe_skirm::sk_selected(l, gi, btn)
-    } else if l.is(b"SELMAP.GUI") {
+    } else if l.is(b"SELMAP.GUI") && !crate::fe_save::mp_selector() {
         crate::fe_skirm::sel_selected(l, gi)
     } else if l.is(b"ENDMSN.GUI") {
         crate::fe_end::end_selected(l, gi)
@@ -639,12 +649,13 @@ pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
 }
 
 /// The owner's close rule (4.3.4), before the kit frees the targets.
+#[inline(never)]
 pub unsafe fn on_close(l: &mut gui::Layer) {
     if l.is(b"MAINMENU.GUI") {
         crate::fe_main::mm_close();
     } else if l.is(b"SKIRMISH.GUI") {
         free_backing(l);
-    } else if l.is(b"SELMAP.GUI") {
+    } else if l.is(b"SELMAP.GUI") && !crate::fe_save::mp_selector() {
         crate::fe_skirm::sel_close(l);
     } else if l.is(b"ENDMSN.GUI") {
         crate::fe_end::end_close(l);
@@ -656,6 +667,7 @@ pub unsafe fn on_close(l: &mut gui::Layer) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The loading frames (4.A.6).
 
+#[inline(never)]
 unsafe fn loading_frame() {
     let f = fe();
     match f.lstep {
@@ -696,6 +708,7 @@ pub unsafe fn load_backdrop() {
 }
 
 /// The load's frame (4.A.6.2): the minimap items are made by the radar part; here the backdrop, the side's layout layer and the blank.
+#[inline(never)]
 unsafe fn load_frame() {
     let f = fe();
     if f.menus_match != 0 {

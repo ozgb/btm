@@ -730,8 +730,14 @@ unsafe fn opt_button(name: &[u8]) -> bool {
             }
             true
         }
-        b"LOADGAME" | b"SAVEGAME" => {
+        b"LOADGAME" => {
             play(b"OPTIONS");
+            crate::fe_save::open_load();
+            true
+        }
+        b"SAVEGAME" => {
+            play(b"OPTIONS");
+            crate::fe_save::open_save();
             true
         }
         _ => true,
@@ -1079,8 +1085,14 @@ unsafe fn tab_button(name: &[u8]) -> bool {
             open_share();
             true
         }
-        b"ALLIES" | b"CONTROL" => {
+        b"ALLIES" => {
             play(b"BigButton");
+            crate::fe_save::open_allies();
+            true
+        }
+        b"CONTROL" => {
+            play(b"BigButton");
+            crate::fe_save::open_control();
             true
         }
         b"CANCEL" => false,
