@@ -11,14 +11,6 @@ fn play(n: &[u8]) {
     unsafe { crate::request_named(n, -585) }
 }
 
-/// The controller's range: the first slot and the number of slots.
-unsafe fn range() -> (u32, u32) {
-    let v = g().view;
-    let c = r8(v + V_CONTROLLER) as usize;
-    let p = v + V_PLAYERS + c.min(9) * P_SIZE;
-    (r16(p + P_FIRST_UNIT), r32(p + P_UNIT_SLOTS))
-}
-
 /// Whether the type is in the category `word` (4.7, "Select a category"): the word among the first 99 characters of `Category`.
 unsafe fn in_category(def: u32, word: &[u8]) -> bool {
     if eq_ci(word, b"ALL") {
@@ -327,21 +319,24 @@ pub unsafe fn handle_code(code: u32) {
         195 => {
             let ctl = r8(v + V_CONTROLLER);
             let cnt = r32(v + V_UNIT_COUNT) as usize;
-            let mut defs_sel = [0u32; 64];
-            let mut dn = 0;
+            // the types of the selection, one bit for each definition index
+            let m0 = tmp_mark();
+            let types = tmp_alloc(8192);
+            zero(types, 8192);
             for i in 0..sel_count() {
                 let ur = row(sel_at(i));
-                if ur != 0 && dn < 64 {
-                    defs_sel[dn] = r16(ur + U_UNIT_DEF_INDEX);
-                    dn += 1;
+                if ur != 0 {
+                    let d = r16(ur + U_UNIT_DEF_INDEX) as usize;
+                    w8(types + d / 8, r8(types + d / 8) | (1 << (d % 8)));
                 }
             }
             for i in 0..cnt {
                 let ur = v + V_UNITS + i * U_SIZE;
-                if r8(ur + U_OWNER) == ctl && own_selectable(ur) && defs_sel[..dn].contains(&r16(ur + U_UNIT_DEF_INDEX)) {
+                if r8(ur + U_OWNER) == ctl && own_selectable(ur) && { let d = r16(ur + U_UNIT_DEF_INDEX) as usize; r8(types + d / 8) & (1 << (d % 8)) != 0 } {
                     sel_add(r16(ur + U_ID));
                 }
             }
+            tmp_release(m0);
             back_to_default();
             if sel_count() > 0 {
                 side::selection_changed();

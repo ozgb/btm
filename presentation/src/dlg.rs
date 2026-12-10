@@ -1,7 +1,7 @@
 //! The in-game dialogs (interface spec 4.8): the pause, the options menu (F2) with its panel and pages, the exit menu and the yes-or-no
 //! question, the tab menu, the share dialog and the chat line.
 
-use crate::gui::{self, Layer, LK_EXIT, LK_OPT, LK_PREFS, LK_SHARE, LK_TAB, LK_TALK, LK_YESNO, M_DIM, M_NOBG, M_VIEWCENTRED};
+use crate::gui::{self, Layer, LK_EXIT, LK_OPT, LK_PREFS, LK_RESTART, LK_SHARE, LK_TAB, LK_TALK, LK_WATCH, LK_YESNO, M_CENTRED, M_DIM, M_NOBG, M_VIEWCENTRED};
 use crate::mem::*;
 use crate::ui::{self, u};
 use crate::view::*;
@@ -46,6 +46,8 @@ pub struct D {
     pub exit_intent: i32,
     pub share_n: i32,
     pub share_player: [i32; 10],
+    /// The names of the share dialog's list: ten rows of 32 bytes, made again at each opening.
+    pub share_rows: [u8; 320],
     pub init: i32,
 }
 
@@ -53,6 +55,8 @@ pub struct D {
 pub fn d() -> &'static mut D {
     unsafe { &mut *(R_DLG as *mut D) }
 }
+
+const _: () = assert!(core::mem::size_of::<D>() < 0x7FE0);
 
 pub unsafe fn load() {
     zero(R_DLG, core::mem::size_of::<D>());
@@ -556,6 +560,8 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         LK_PREFS => prefs_button(l, gi, name),
         LK_EXIT => exit_button(name),
         LK_YESNO => yesno_button(name),
+        LK_RESTART => restart_button(name),
+        LK_WATCH => watch_button(name),
         LK_TAB => tab_button(name),
         LK_SHARE => share_button(l, gi, name),
         LK_TALK => talk_button(l, gi),
@@ -728,7 +734,7 @@ unsafe fn exit_button(name: &[u8]) -> bool {
         }
         b"RESTART" => {
             gui::close_top();
-            gui::open(b"RESTART.GUI", M_VIEWCENTRED, LK_YESNO);
+            open_restart();
             true
         }
         b"CANCEL" => false,
@@ -738,16 +744,35 @@ unsafe fn exit_button(name: &[u8]) -> bool {
 
 unsafe fn open_question() {
     u().yesno_open = 1;
-    if !gui::open(b"YESORNO.GUI", M_VIEWCENTRED, LK_YESNO) {
+    let t: &[u8] = if d().exit_intent == 0 {
+        b"Surrender this battle and return to main menu?"
+    } else {
+        b"Surrender this battle and exit to Windows?"
+    };
+    if !question_layer(M_VIEWCENTRED, LK_YESNO, t, false) {
         u().yesno_open = 0;
-        return;
+    }
+}
+
+/// `YESORNO.GUI` with `Yes`, `No` and the title (4.8.4, 4.8.7); `CHOICE2` is the Escape gadget and, with `enter2`, the Enter gadget
+/// too (the exit question: it is also the current one); the layer's keyboard mode is on and it is redrawn.
+unsafe fn question_layer(modes: i32, owner: i32, title: &[u8], watch: bool) -> bool {
+    if !gui::open(b"YESORNO.GUI", modes, owner) {
+        return false;
     }
     if let Some(l) = gui::top() {
         l.kbmode = 1;
         if let Some(c2) = gui::find_exact(l, b"CHOICE2") {
-            l.enter_g = c2 as i32;
             l.esc_g = c2 as i32;
-            l.cur = c2 as i32;
+            if !watch {
+                l.enter_g = c2 as i32;
+                l.cur = c2 as i32;
+            }
+        }
+        if watch {
+            if let Some(c1) = gui::find_exact(l, b"CHOICE1") {
+                l.enter_g = c1 as i32;
+            }
         }
         if let Some(i) = gui::find_exact(l, b"CHOICE1") {
             gui::set_text(l, i, b"Yes", true);
@@ -756,16 +781,12 @@ unsafe fn open_question() {
             gui::set_text(l, i, b"No", true);
         }
         if let Some(i) = gui::find_exact(l, b"TITLE") {
-            let t: &[u8] = if d().exit_intent == 0 {
-                b"Surrender this battle and return to main menu?"
-            } else {
-                b"Surrender this battle and exit to Windows?"
-            };
-            gui::set_text(l, i, t, false);
+            gui::set_text(l, i, title, false);
         }
         ui::target_layer(l);
         gui::redraw(l, true, false);
     }
+    true
 }
 
 unsafe fn yesno_button(name: &[u8]) -> bool {
@@ -887,7 +908,8 @@ pub unsafe fn open_share() {
         }
     }
     if let Some(i) = gui::find_exact(l, b"PLYRLIST") {
-        let rows = alloc(10 * 32) as u32;
+        zero(t.share_rows.as_ptr() as usize, 320);
+        let rows = t.share_rows.as_ptr() as u32;
         let g = gui::gad(l, i);
         g.rows = rows;
         g.nrows = t.share_n;
@@ -1054,5 +1076,213 @@ unsafe fn talk_button(l: &Layer, gi: usize) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The sim events of the dialogs (4.8.7) are unrecorded; the codes below are called from the game keys (ui_keys).
+// The restart dialog (4.8.4, Unrecorded).
 
+unsafe fn open_restart() {
+    if !gui::open(b"RESTART.GUI", M_VIEWCENTRED, LK_RESTART) {
+        return;
+    }
+    if let Some(l) = gui::top() {
+        l.kbmode = 1;
+        ui::target_layer(l);
+        gui::redraw(l, true, false);
+    }
+}
+
+/// `RESTART.GUI` has its own handling and no intent: `RESTART` and `CANCEL` close it, `Difficulty` plays once more, nothing leaves
+/// the game (the interface has no call that restarts a match: the module's choice).
+unsafe fn restart_button(name: &[u8]) -> bool {
+    play(b"OPTIONS");
+    if eq_ci(name, b"CANCEL") || eq_ci(name, b"RESTART") {
+        return false;
+    }
+    if eq_ci(name, b"Difficulty") {
+        play(b"OPTIONS");
+    }
+    gui::w().hot = -1;
+    true
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The question after a defeat and the watch mode notice (4.8.7, Unrecorded: no stored scenario raises the events).
+
+/// A `SIM_EVENT_WATCH_PROMPT` for the controller: `YESORNO.GUI` with the centred and dim modes.
+pub unsafe fn watch_prompt() {
+    question_layer(M_CENTRED | M_DIM, LK_WATCH, b"You're out!  Continue Watching?", true);
+}
+
+unsafe fn watch_button(name: &[u8]) -> bool {
+    play(b"BigButton");
+    match name {
+        b"CHOICE1" => false,
+        b"CHOICE2" => {
+            send::header(send::PLAYERS_LEAVE_GAME, None);
+            false
+        }
+        _ => true,
+    }
+}
+
+/// The watch mode notice: the generic message box (the frontend spec's 4.F.9) with the dim mode, wrapped at 500, fitted, `OK` shown.
+pub unsafe fn watch_notice() {
+    msgbox(
+        b"You are placed in watch mode because you are hosting AI players which are still alive.  If you exit, they will be terminated.",
+        500,
+        true,
+        true,
+    );
+}
+
+/// Word wrap (the frontend spec's 4.F.10) in the large GAF font. Returns the length of the output in `out`; a line that holds no space
+/// or hyphen to break at is left as it is (the spec's choice there is a trap: the module does not trap).
+unsafe fn wrap_text(text: &[u8], m: i32, out: &mut [u8]) -> usize {
+    let font = match gui::font(false) {
+        Some(f) => f,
+        None => {
+            let n = text.len().min(out.len());
+            out[..n].copy_from_slice(&text[..n]);
+            return n;
+        }
+    };
+    let m0 = tmp_mark();
+    let src = core::slice::from_raw_parts_mut(tmp_alloc(1280) as *mut u16, 640);
+    let mut n = 0usize;
+    let mut line_start = 0usize;
+    let mut i = 0usize;
+    let mut guard = 0;
+    while i < text.len() && text[i] != 0 && text[i] != 255 && n + 2 < out.len() && guard < 4000 {
+        guard += 1;
+        let c = text[i];
+        out[n] = c;
+        src[n] = i as u16;
+        n += 1;
+        if c == b'\n' {
+            line_start = n;
+        }
+        let next = if i + 1 < text.len() { text[i + 1] } else { 0 };
+        if next == b' ' || next == b'\n' || next == b'-' {
+            let w = font.width(&out[line_start..n]);
+            if m <= w {
+                let mut k = n;
+                let mut found = None;
+                while k > line_start {
+                    k -= 1;
+                    if out[k] == b' ' || out[k] == b'-' {
+                        found = Some(k);
+                        break;
+                    }
+                }
+                if let Some(k) = found {
+                    i = src[k] as usize + 1;
+                    out[k] = b'\r';
+                    out[k + 1] = b'\n';
+                    n = k + 2;
+                    line_start = n;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    tmp_release(m0);
+    n
+}
+
+/// The generic message box (the frontend spec's 4.F.9): `text`, the wrap width, whether `OK` is shown and whether the width is fitted.
+pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
+    if !gui::open(b"MSGBOX.GUI", M_DIM, gui::LK_MSGBOX) {
+        return;
+    }
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    // 2. the first draw is closed again
+    gui::lose_targets(l);
+    // 3. the text is wrapped, cut to its first 254 bytes and into lines; empty pieces are dropped
+    let mk = tmp_mark();
+    let buf = core::slice::from_raw_parts_mut(tmp_alloc(640) as *mut u8, 640);
+    let n = wrap_text(text, wrap, buf).min(254);
+    let font = gui::font(false);
+    let step = font_step();
+    let mut count = 0usize;
+    let mut widest = 0;
+    let mut starts = [(0usize, 0usize); 16];
+    let mut p = 0usize;
+    while p <= n && count < 16 {
+        let mut e = p;
+        while e < n && buf[e] != b'\n' {
+            e += 1;
+        }
+        if e > p {
+            starts[count] = (p, e.min(p + 127));
+            count += 1;
+            let lw = font.map(|f| f.width(&buf[p..e])).unwrap_or(0);
+            if lw > widest {
+                widest = lw;
+            }
+        }
+        p = e + 1;
+    }
+    // 5. the panel's size and position
+    let wd = if fit { 20 + widest } else { wrap };
+    let ok = gui::find_exact(l, b"OK");
+    let okh = ok.map(|i| gui::gad(l, i).h).unwrap_or(20);
+    let ht = 25 * count as i32 + okh + 40;
+    // 4. a label for each line
+    let mut y = 20;
+    for k in 0..count {
+        let at = l.ngad as usize;
+        if at >= gui::MAX_GAD {
+            break;
+        }
+        let gd = gui::gad(l, at);
+        *gd = core::mem::zeroed();
+        gd.kind = gui::K_LABEL;
+        gd.set_name(b"TEXT");
+        gd.x = 0;
+        gd.y = y;
+        gd.w = wd;
+        gd.h = 15;
+        gd.colorf = 15;
+        gd.attribs = 2;
+        gd.active = 1;
+        let (a, b) = starts[k];
+        gd.text[..b - a].copy_from_slice(&buf[a..b]);
+        gd.tlen = (b - a) as i32;
+        l.ngad += 1;
+        y += step;
+    }
+    let pg = gui::gad(l, 0);
+    pg.w = wd;
+    pg.h = ht;
+    l.w = wd;
+    l.h = ht;
+    l.x = (640 - wd) / 2;
+    l.y = (480 - ht) / 2;
+    // 6. OK
+    if let Some(i) = ok {
+        if shown {
+            let g = gui::gad(l, i);
+            g.x = wd - g.w - 15;
+            g.y = ht - g.h - 15;
+            l.enter_g = i as i32;
+            l.esc_g = i as i32;
+        } else {
+            gui::gad(l, i).active = 0;
+        }
+    }
+    // 7. keyboard mode, the full draw again, one whole update
+    l.kbmode = 1;
+    gui::full_draw(l);
+    gui::w().hot = -1;
+    gui::w().changed = 1;
+    tmp_release(mk);
+    ui::whole_update();
+}
+
+/// The line step of the message box (the frontend spec's 4.F.9, step 4): the height of the display's current FNT font plus 5. In a
+/// match the current font is the side's panel font, `console` (16: the spec gives 16 with `console`, 19 with `comix`).
+fn font_step() -> i32 {
+    16
+}

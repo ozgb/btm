@@ -982,3 +982,38 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
 
 ### Unclear in the spec
 * Section I-Q1 of `/work/SPEC-QUESTIONS.md`: what `Yes` on the exit question does with the main-menu intent (4.8.4).
+
+## Sixth session of the interface part (second code review `review.md`, thirteen findings; spec answers I-Q1 and the restart dialog)
+
+### The spec's new statements
+* 4.8.4, the question: `Yes` with the main-menu intent plays `EXIT`, sends nothing, the question stays, `Frame` returns 0 (what the module already did); I-Q1 of the
+  root `SPEC-QUESTIONS.md` is marked answered.
+* 4.8.4, the restart dialog: a layer of its own (`LK_RESTART`, `dlg::restart_button`), no intent and no `CHOICE1`: `CANCEL` and `RESTART` play `OPTIONS` and close;
+  `Difficulty` plays `OPTIONS` twice and stays; any other gadget plays `OPTIONS`, clears the hot gadget and stays. It no longer shares `exit_intent` (finding 5).
+
+### Findings and what became of them
+1. **Watch prompt and notice (4.8.7)**: fixed. `side::event` kinds 25 and 26 for the controller call `dlg::watch_prompt` (`YESORNO.GUI`, centred and dim, `CHOICE1`
+   Enter, `CHOICE2` Escape, `BigButton`, `CHOICE2` sends `PLAYERS_LEAVE_GAME`; owner `LK_WATCH`, so it sets no dialog flag and a pop closes it) and `dlg::watch_notice`
+   (`dlg::msgbox`: the frontend spec's 4.F.9 and 4.F.10 with wrap 500, shown, fit; the notes of the spec are followed step by step, ending with `ui::whole_update`).
+   The line step is 16 (the side's `console` font is the current FNT font in a match). Unrecorded; the labels' flash level is question I-Q3 (the module takes 0,
+   the interface spec's rule).
+2. **Ctrl+Z over 64 units** (`ui_keys.rs`): fixed. The types of the selection are a bit set over the definition indices (8 KiB, temporary arena), whatever the
+   selection's size.
+3. **Control groups over 64 units** (`ui.rs`): fixed. `squad` holds 520 entries (the selection's limit is 500).
+4. **F1** (code 226): answered by a question, not built: `UNITINFOx.GUI`'s file name, its lines and its closing are in no spec (I-Q2). The chat guard rests on the
+   same dialog. Nothing opens at F1, as before; now written in the notes and the questions.
+5. **Restart dialog sharing `exit_intent`**: fixed (see above); `exit_intent` is read only by the exit question.
+6. **Ctrl at the end of the frame's events** (`ui.rs`, `take_events`): fixed. Ctrl is the held state the frame's events leave (4.7, "Key codes"); Alt stays per event.
+7. **Capture buffer** (`cap.rs`): fixed as the review proposes. The calls and strings are in buffers of the permanent arena made once for each match (12288 calls,
+   640 KiB of strings: more than ten times the largest recorded pass, which is about 700 calls); the early flush stays only as the fallback beyond that.
+8. **A string longer than the buffer** (`cap.rs`): fixed: the copy is cut to the room left.
+9. **`open_share` arena allocation** (`dlg.rs`): fixed. The names table is a field of `D` (320 bytes), zeroed at each opening.
+10. **Event slots** (`ui.rs`): fixed. A key release and a key press that no held state turns into a code take no slot (the test: no code even with Ctrl and Alt
+    held); the array holds 128.
+11. **Dead code**: removed (`e.rs`, `ui.rs`, `ui_keys.rs`, `gui.rs`, `send.rs`, `ui_mouse.rs`, the `let _ =`), and the file-wide `allow(dead_code)` of `ui.rs`
+    and `panels.rs` and the item allows of `e.rs` and `radar.rs` are gone; `view.rs` keeps its allow (it is the table of the header's offsets). `frame.rs`'s allows
+    stay (the table of the kit's event kinds and input words).
+12. **Orphaned comments**: removed; the 4.8.7 footer is now the code it announced.
+13. **`cap::rec` scanned strings twice**: fixed (the lengths are measured once).
+
+### Verdicts, in order

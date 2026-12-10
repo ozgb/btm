@@ -1,14 +1,13 @@
 //! The battle view's handling of one mouse event (interface spec 4.7): the cursor's ground point, the hover unit, the cursor mode, the
 //! box, the clicks and the orders they give.
 
-use crate::gui_in::{MouseEv, HB_CTRL, HB_L, HB_R, HB_SHIFT};
+use crate::gui_in::{MouseEv, HB_CTRL, HB_SHIFT};
 use crate::mem::*;
 use crate::ordercur::{self, own_selectable, row};
 use crate::ui::*;
 use crate::view::*;
 use crate::{e, radar, send, side};
 
-pub const MODE_NORMAL: i32 = 19;
 
 fn in_view(x: i32, y: i32) -> bool {
     (128..=639).contains(&x) && (32..=447).contains(&y)
@@ -384,5 +383,4 @@ pub unsafe fn battle_event(ev: MouseEv) {
             }
         }
     }
-    let _ = (HB_L, HB_R);
 }

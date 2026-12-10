@@ -21,8 +21,6 @@ pub const K_INPUT: i32 = 3;
 pub const K_SLIDER: i32 = 4;
 pub const K_LABEL: i32 = 5;
 pub const K_HOT: i32 = 6;
-pub const K_FONT: i32 = 7;
-pub const K_SURFACE: i32 = 8;
 pub const K_LINE: i32 = 10;
 pub const K_SUBPANEL: i32 = 11;
 pub const K_PICTURE: i32 = 12;
@@ -38,7 +36,6 @@ pub const M_MERGE: i32 = 32;
 pub const M_DEFERRED: i32 = 64;
 
 // The owners of a layer (who handles its selected gadgets).
-pub const LK_NONE: i32 = 0;
 pub const LK_MAIN: i32 = 1;
 pub const LK_ORDERS: i32 = 2;
 pub const LK_BUILD: i32 = 3;
@@ -50,6 +47,8 @@ pub const LK_TAB: i32 = 8;
 pub const LK_SHARE: i32 = 9;
 pub const LK_TALK: i32 = 10;
 pub const LK_MSGBOX: i32 = 11;
+pub const LK_RESTART: i32 = 12;
+pub const LK_WATCH: i32 = 13;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -248,10 +247,6 @@ impl Gadget {
     pub fn contains(&self, px: i32, py: i32) -> bool {
         px >= self.x && px <= self.right() && py >= self.y && py <= self.bottom()
     }
-    /// A button with a stage list.
-    pub fn is_stage(&self) -> bool {
-        self.stages > 0
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -397,10 +392,6 @@ pub unsafe fn font(small: bool) -> Option<GFont> {
 // ---------------------------------------------------------------------------------------------------------------------
 // Reading a `.GUI` file (4.3.1).
 
-fn lc_eq(a: &[u8], b: &[u8]) -> bool {
-    eq_ci(a, b)
-}
-
 unsafe fn key_int(t: &Tdf, sec: u32, k: &[u8]) -> i32 {
     t.int(sec, k)
 }
@@ -537,10 +528,6 @@ unsafe fn target_of(l: &Layer) {
 pub unsafe fn target_screen() {
     display::Target(cs(b"screen"));
     display::Clip(0, 0, 640, 480);
-}
-
-fn is_letter_or_digit(c: u8) -> bool {
-    c.is_ascii_alphanumeric()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

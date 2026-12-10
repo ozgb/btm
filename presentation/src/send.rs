@@ -22,7 +22,6 @@ pub const T_ACTIVATE: i32 = 1;
 pub const T_CLOAK_OFF: i32 = 15;
 pub const T_CLOAK_ON: i32 = 16;
 pub const T_DEACTIVATE: i32 = 17;
-pub const T_SELFDESTRUCT: i32 = 38;
 pub const T_STANDING_FIREORDER: i32 = 43;
 pub const T_STANDING_MOVEORDER: i32 = 44;
 pub const T_STOP: i32 = 45;

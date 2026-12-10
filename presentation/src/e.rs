@@ -24,10 +24,8 @@ const NQ: usize = 19;
 const NK: usize = 29;
 const NPEND: usize = 96;
 
-// held bits
+/// The right button's held bit.
 const H_R: i32 = 2;
-
-// mouse event kinds
 
 /// The state of the part (3.E), at the start of `R_E`.
 #[repr(C)]
@@ -272,30 +270,10 @@ pub unsafe fn followed_unit() -> Option<u32> {
     }
 }
 
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
-pub unsafe fn interface_type() -> i32 {
-    st().itype
-}
-
-/// The position of the frame's mouse event (4.E.6), the pointer of 4.E.8.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
-pub unsafe fn mouse_pos() -> (i32, i32) {
-    let s = st();
-    (s.ptr_x, s.ptr_y)
-}
-
 /// The cursor's position: the last mouse input listed, or what the mouse-scroll put.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn cursor_pos() -> (i32, i32) {
     let s = st();
     (s.cursor_x, s.cursor_y)
-}
-
-/// True while a selection box is dragged (#1288's); this part keeps its own approximation: a left press read in the view
-/// that has not been released.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
-pub unsafe fn box_in_progress() -> bool {
-    st().box_active != 0
 }
 
 pub unsafe fn shake_off() -> bool {
@@ -758,11 +736,6 @@ pub unsafe fn marks_set_visible() {
     }
 }
 
-/// The key queue is emptied: the unit panel has loaded a page (4.E.6, "The key queue" **[S]**).
-pub unsafe fn keys_clear() {
-    st().kn = 0;
-}
-
 unsafe fn key_n(c: u32) {
     let v = g().view;
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -867,10 +840,6 @@ unsafe fn is_commander_type(idx: u32) -> bool {
         }
     }
     false
-}
-
-pub unsafe fn is_commander_def(def: u32) -> bool {
-    is_commander_type(def)
 }
 
 unsafe fn key_ctrl_c(c: u32) {

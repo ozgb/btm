@@ -53,3 +53,19 @@ Evidence: the kit's `presentation-interface.md` and `presentation-recordings.md`
 and `frontend-endgame` start in the menus and go the other way. So the module's `CHOICE1` with the main-menu intent plays `EXIT` and leaves the question open (the
 layer stays), which is not what the spec describes; I did not guess a sequence of closes, blanks and a state reset. Question: what are the calls and the state
 changes of the frame that handles this `Yes` (is it `Send PLAYERS_LEAVE_GAME` too, as the desktop intent does; does `Frame` return 0 and the next frames carry no view)?
+
+**Answered (sixth session):** the spec's 4.8.4 now says the module's choice for the main-menu intent: `Yes` plays `EXIT`, sends nothing, the question stays and `Frame` returns 0; and for the restart dialog, `RESTART` plays `OPTIONS` and closes, never sending `PLAYERS_LEAVE_GAME`. The module does so (the restart dialog has its own handler since this session).
+
+## I-Q2. Which file is `UNITINFOx.GUI`, and what is in the unit info dialog (key 226, F1)?
+
+Interface spec 4.7, the row for code 226: without Shift "the layer `UNITINFOx.GUI` (section 4.3.3)" opens, for the hovered button's unit type or the hover unit's type; "its contents are not stated here". Section 4.3.3 (line 859) mentions "the lines of the unit info dialog" as labels that code adds to a layer after its layout.
+
+Evidence: a search of the interface, battle and frontend specs and of `/data/docs`, `/data/reference` for `UNITINFO` finds the FBI section `[UNITINFO]` only. No spec gives what `x` is (a side letter, a language, a number), the file's gadgets, the labels that are added (which unit keys, in which order, at which y), the panel's size, its modes, its Enter and Escape gadgets, nor how it closes. Without them an opening would invent a file name that may not exist (`gui_exists` would fail and nothing would open) and the lines of a dialog nobody describes. The chat line's guard (code 13 is ignored while this dialog is open, spec "The chat line and `Console`") depends on the same dialog.
+
+Question: what is the layer's file name (the value of `x`), and what does the dialog hold and do (labels, size, modes, buttons, close, sounds)? Until the spec says, the module makes nothing at F1 and the chat line has no such guard (Unrecorded in both: no stored scenario presses F1).
+
+## I-Q3. Do the labels of a message box have the flash level 0 or 15?
+
+Interface spec 4.3.9 (and the layout paragraph, line 859): a label that code adds to a layer is laid out by the next full draw, which makes its flash level 0 (so its glyphs are `sprite`, never `sprite_lit`). The frontend spec's 4.F.9 (step 7, and "The message box (shared)") makes the message box's labels "centred, `sprite_lit` row 15" and adds them with `colorf` 15 and then runs a full draw of the layer ("the layer is fully drawn again at the new size and position", step 7). By the interface spec's rule that full draw would lay the labels out and set them to 0.
+
+The module follows the interface spec (the labels are laid out by step 7's full draw: `sprite`). No stored frame holds a message box, so nothing shows which is right. Question: is a message box's text drawn with `sprite` (flash 0) or `sprite_lit` row 15?

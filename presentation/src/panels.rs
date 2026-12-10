@@ -2,7 +2,6 @@
 //!
 //! State lives in the region `R_UI + 0x1_0000 * K_PANELS` (`S` below). The side data is read at run time from
 //! `gamedata/sidedata.tdf`, the fonts from `fonts/<font>.fnt` (fnt.rs) and the GAF frames for their sizes and offsets.
-#![allow(dead_code)]
 
 use crate::a::UI;
 use crate::defs;

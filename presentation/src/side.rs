@@ -1102,6 +1102,16 @@ pub unsafe fn event(ev: usize, _tick: i32) {
                 set_refresh();
             }
         }
+        25 | 26 => {
+            // SIM_EVENT_WATCH_PROMPT, SIM_EVENT_WATCH_MODE_NOTICE (4.8.7): for the controller only
+            if ev_arg(ev, 0) as usize == controller() {
+                if kind == 25 {
+                    crate::dlg::watch_prompt();
+                } else {
+                    crate::dlg::watch_notice();
+                }
+            }
+        }
         _ => {}
     }
 }

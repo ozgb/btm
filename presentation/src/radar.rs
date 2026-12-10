@@ -63,7 +63,6 @@ pub unsafe fn geometry() -> (i32, i32, i32, i32, i32, i32) {
 }
 
 /// The number of hot spots of the last units event.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn hot_count() -> usize {
     let s = st();
     if s.ready == 0 {
@@ -74,7 +73,6 @@ pub unsafe fn hot_count() -> usize {
 }
 
 /// Hot spot `i`: (unit id, x, y) in window pixels.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn hot_at(i: usize) -> (u32, i32, i32) {
     let a = st().base + O_HOT + i * 8;
     (r16(a), ri16(a + 2), ri16(a + 4))

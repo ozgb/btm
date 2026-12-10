@@ -4,7 +4,6 @@
 //! The mouse and keys of a frame are taken in at the frame's start (the held states, the cursor); an input **pass** then handles them
 //! (`pass`): the gadgets' update, the page request, the battle view's one mouse event, the key codes. A pass at the end of a frame
 //! (step 6) has its display and sound calls kept (`cap`) and made at the start of the next frame, where the reference's list has them.
-#![allow(dead_code)]
 
 use crate::gui::{self, Layer};
 use crate::gui_in::{MouseEv, HB_CTRL, HB_L, HB_R, HB_SHIFT};
@@ -30,7 +29,7 @@ pub struct U {
     pub mbtn: i32,
     // the frame's raw events with the held state at each
     pub ev_n: i32,
-    pub ev: [[i32; 5]; 64],
+    pub ev: [[i32; 5]; 128],
     // the mouse
     pub mq_n: i32,
     pub mq: [[i32; 4]; NQ],
@@ -77,7 +76,6 @@ pub struct U {
     pub pass_my: i32,
     pub pass_shift: i32,
     pub pass_held: i32,
-    pub events_taken: i32,
     // the side panel
     pub refresh: i32,
     pub focus_unit: i32,
@@ -85,7 +83,7 @@ pub struct U {
     // the control groups
     pub squad_frame: i32,
     pub squad_n: i32,
-    pub squad: [[u16; 2]; 64],
+    pub squad: [[u16; 2]; 520],
     // the frame
     pub prev_steps: i32,
     pub prev_view: i32,
@@ -163,6 +161,7 @@ pub unsafe fn match_start() {
     s.pause_req = 0;
     s.chat_open = 0;
     s.tab_open = 0;
+    cap::match_start();
     gui::match_start();
     side::match_start();
 }
@@ -214,17 +213,8 @@ pub unsafe fn alt_held() -> bool {
 pub unsafe fn shift_held() -> bool {
     u().shift != 0
 }
-pub unsafe fn ctrl_held() -> bool {
-    u().ctrl != 0
-}
-pub unsafe fn interface_type() -> i32 {
-    u().itype
-}
 pub unsafe fn order_mode() -> i32 {
     u().omode
-}
-pub unsafe fn pause_on() -> bool {
-    u().pause_req != 0
 }
 pub unsafe fn target_layer(l: &Layer) {
     if l.has_tgt != 0 {
@@ -405,7 +395,6 @@ fn code_of(kind: i32, a: i32, ctrl: bool, alt: bool) -> Option<u32> {
 unsafe fn intake() {
     let s = u();
     s.ev_n = 0;
-    s.events_taken = 0;
     let n = frame::input_count();
     for i in 0..n {
         let ev = frame::input_at(i);
@@ -438,7 +427,13 @@ unsafe fn intake() {
             10 => s.debug_keys = a,
             _ => {}
         }
-        if (1..=8).contains(&k) {
+        // a key release and a key press that no held state could turn into a code take no slot
+        let slot = match k {
+            1 => code_of(1, a, true, true).is_some(),
+            2 => false,
+            _ => (1..=8).contains(&k),
+        };
+        if slot {
             let held = s.mbtn | if s.ctrl != 0 { HB_CTRL } else { 0 } | if s.shift != 0 { HB_SHIFT } else { 0 };
             let ev = [k, a, b, held, s.alt];
             let n = s.ev_n as usize;
@@ -484,7 +479,7 @@ unsafe fn take_events() {
                 }
             }
             1 | 3 => {
-                if let Some(c) = code_of(k, a, held & HB_CTRL != 0, e[4] != 0) {
+                if let Some(c) = code_of(k, a, s.ctrl != 0, e[4] != 0) {
                     key_push(c);
                 }
             }
@@ -547,6 +542,16 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
         }
     };
     crate::ui_mouse::battle_event(ev);
+}
+
+/// One whole update of the top layer (4.3.13) outside a pass: the mouse of the queue and the current event as the passes left them.
+pub unsafe fn whole_update() {
+    let s = u();
+    let head = if s.mq_n > 0 { Some(MouseEv { kind: s.mq[0][0], x: s.mq[0][1], y: s.mq[0][2], held: s.mq[0][3] }) } else { None };
+    let out = crate::gui_in::update(clock_of(s.pass_frame), head, cur_event());
+    if out.took {
+        pop_mouse();
+    }
 }
 
 unsafe fn pop_mouse() {

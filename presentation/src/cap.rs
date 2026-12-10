@@ -6,21 +6,39 @@
 use crate::display;
 use crate::mem::*;
 
-const ENT_MAX: usize = 4096;
-const STR_MAX: usize = 160 * 1024;
-const BASE: usize = R_UI + 0x4_0000;
-const STRS: usize = R_UI + 0x8_0000;
+// The kept calls and their strings live in the permanent arena, made once for each match (a pass of the stored runs keeps about a
+// thousand calls: the buffers hold more than ten times that, and a pass that would still fill them makes its calls early).
+const ENT_MAX: usize = 12288;
+const STR_MAX: usize = 640 * 1024;
+const HDR: usize = R_UI + 0x3_FFE0;
 
 #[repr(C)]
 struct C {
     on: i32,
     n: i32,
     str_n: i32,
+    ents: u32,
+    strs: u32,
 }
 
 #[inline(always)]
 unsafe fn st() -> &'static mut C {
-    &mut *((BASE - 32) as *mut C)
+    &mut *(HDR as *mut C)
+}
+
+/// The arena was reset (a match load): the buffers are made again at the next capture.
+pub unsafe fn match_start() {
+    let s = st();
+    s.ents = 0;
+    s.strs = 0;
+}
+
+unsafe fn ensure() {
+    let s = st();
+    if s.ents == 0 {
+        s.ents = alloc(ENT_MAX * 40) as u32;
+        s.strs = alloc(STR_MAX) as u32;
+    }
 }
 
 pub const SP: u8 = 1;
@@ -44,7 +62,6 @@ pub const DITHER: u8 = 19;
 pub const CLEAR: u8 = 20;
 pub const PLAY: u8 = 21;
 pub const PLAYFILE: u8 = 22;
-pub const PIC: u8 = 23;
 
 #[inline(always)]
 pub fn on() -> bool {
@@ -52,6 +69,7 @@ pub fn on() -> bool {
 }
 
 pub unsafe fn begin() {
+    ensure();
     let s = st();
     s.on = 1;
 }
@@ -61,19 +79,21 @@ pub unsafe fn end() {
 }
 
 /// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
-/// now, in order, and then emptied: the calls come out of the pass a little early rather than being lost.
+/// now, in order, and then emptied (not reached by any pass the interface makes).
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
+    let mut lens = [0usize; 8];
     let mut need = 0usize;
     for k in 0..8 {
         if strmask & (1 << k) != 0 && a[k] != 0 {
-            need += cstr_at(a[k] as usize).len() + 1;
+            lens[k] = cstr_at(a[k] as usize).len();
+            need += lens[k] + 1;
         }
     }
     if st().n as usize >= ENT_MAX || st().str_n as usize + need > STR_MAX {
         flush(false);
     }
     let s = st();
-    let e = BASE + s.n as usize * 40;
+    let e = s.ents as usize + s.n as usize * 40;
     w32(e, op as u32);
     for k in 0..8 {
         let mut v = a[k];
@@ -82,12 +102,13 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
                 w32(e + 4 + 4 * k, 0);
                 continue;
             }
-            let src = cstr_at(v as usize);
-            let dst = STRS + s.str_n as usize;
-            copy(dst, src.as_ptr() as usize, src.len());
-            w8(dst + src.len(), 0);
-            s.str_n += src.len() as i32 + 1;
-            v = (dst - STRS) as i32 + 1;
+            // a string longer than the whole buffer is cut to it
+            let len = lens[k].min(STR_MAX - s.str_n as usize - 1);
+            let dst = s.strs as usize + s.str_n as usize;
+            copy(dst, v as usize, len);
+            w8(dst + len, 0);
+            v = s.str_n + 1;
+            s.str_n += len as i32 + 1;
         }
         wi32(e + 4 + 4 * k, v);
     }
@@ -112,14 +133,14 @@ unsafe fn flush(to_screen: bool) {
     s.n = 0;
     s.str_n = 0;
     for i in 0..n {
-        let e = BASE + i * 40;
+        let e = st().ents as usize + i * 40;
         let op = r32(e) as u8;
         let mask = r32(e + 36);
         let mut a = [0i32; 8];
         for k in 0..8 {
             let v = ri32(e + 4 + 4 * k);
             a[k] = if mask & (1 << k) != 0 {
-                if v == 0 { 0 } else { (STRS + (v as usize - 1)) as i32 }
+                if v == 0 { 0 } else { (st().strs as usize + (v as usize - 1)) as i32 }
             } else {
                 v
             };
