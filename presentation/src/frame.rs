@@ -1,0 +1,237 @@
+//! The order of a frame (specs/presentation-battle.md 4.D.1, with specs/presentation-sound.md 4.1): the events from before the
+//! frame's ticks, the speech step, the inputs, then each tick (its events, the camera and the shake, the particles, the `View`
+//! record), then the frame's own drawing.
+
+use crate::mem::*;
+use crate::{a, c, d, e, radar};
+
+#[allow(dead_code)] // the event kinds and input words of `docs/presentation-interface.md`, kept as a table
+pub const EV_UNIT_SPEECH: u32 = 1;
+pub const EV_NANO: u32 = 3;
+pub const EV_REVERSE_NANO: u32 = 4;
+pub const EV_TELEPORT: u32 = 5;
+pub const EV_THRUST: u32 = 6;
+pub const EV_WAKE: u32 = 7;
+pub const EV_BUBBLES: u32 = 8;
+pub const EV_WEAPON_SMOKE: u32 = 9;
+pub const EV_TIMED_SUB: u32 = 10;
+pub const EV_SHAKE: u32 = 11;
+pub const EV_FORCES_DESTROYED: u32 = 13;
+pub const EV_FOCUS_COMMANDER: u32 = 19;
+#[allow(dead_code)]
+pub const EV_PLAYER_TOOK_LEAD: u32 = 21;
+pub const EV_PLAYER_LEFT: u32 = 22;
+pub const EV_SMOKE: u32 = 27;
+pub const EV_WHITE_SMOKE: u32 = 28;
+pub const EV_BLACK_SMOKE: u32 = 29;
+pub const EV_REMOVE_UNIT_SPEECH: u32 = 32;
+#[allow(dead_code)]
+pub const EV_MESSAGE: u32 = 33;
+pub const EV_RADAR_UNITS: u32 = 34;
+pub const EV_RADAR_MAPPED: u32 = 35;
+
+// The fields of a `PresentationFrameInput` (interfaces/presentation.h).
+#[allow(dead_code)]
+pub const FI_FRAME: usize = 0;
+#[allow(dead_code)]
+pub const FI_TICK: usize = 4;
+#[allow(dead_code)]
+pub const FI_STEPS: usize = 8;
+pub const FI_INPUT_COUNT: usize = 12;
+pub const FI_INPUTS: usize = 16;
+pub const FI_EVENT_COUNT: usize = 20;
+pub const FI_EVENTS: usize = 24;
+#[allow(dead_code)]
+pub const FI_VIEW: usize = 28;
+#[allow(dead_code)]
+pub const FI_MATCH_EVENT: usize = 32;
+pub const FI_RADAR_COUNT: usize = 36;
+pub const FI_RADAR: usize = 40;
+pub const FI_POSE_COUNT: usize = 44;
+pub const FI_POSES: usize = 48;
+
+/// The frame input: its fields as the frame was given them.
+#[inline(always)]
+pub unsafe fn input_u32(off: usize) -> u32 {
+    r32(g().input + off)
+}
+
+pub unsafe fn event_count() -> usize {
+    input_u32(FI_EVENT_COUNT) as usize
+}
+/// The address of event `i` (a `PresentationEvent`: tick at 0, then the 28 bytes of a `ViewMessage`).
+pub unsafe fn event_at(i: usize) -> usize {
+    input_u32(FI_EVENTS) as usize + i * 32
+}
+pub unsafe fn ev_tick(ev: usize) -> i32 {
+    ri32(ev)
+}
+pub unsafe fn ev_kind(ev: usize) -> u32 {
+    r16(ev + 4)
+}
+pub unsafe fn ev_flags(ev: usize) -> u32 {
+    r16(ev + 6)
+}
+/// Argument `i` of the event (0 to 5 in the record, 6 to 11 in the continuation record that follows it).
+pub unsafe fn ev_arg(ev: usize, i: usize) -> i32 {
+    if i < 6 {
+        ri32(ev + 8 + i * 4)
+    } else {
+        ri32(ev + 32 + 8 + (i - 6) * 4)
+    }
+}
+/// True for the second record of an event of more than six arguments (flag bit 15).
+pub unsafe fn ev_is_continuation(ev: usize) -> bool {
+    ev_flags(ev) & 0x8000 != 0
+}
+
+pub unsafe fn input_count() -> usize {
+    input_u32(FI_INPUT_COUNT) as usize
+}
+/// The address of input event `i`: kind, a, b (i32 each).
+pub unsafe fn input_at(i: usize) -> usize {
+    input_u32(FI_INPUTS) as usize + i * 12
+}
+
+pub unsafe fn pose_count() -> usize {
+    input_u32(FI_POSE_COUNT) as usize
+}
+/// The address of pose `i`: tick (i32), unit (i32), bank, heading, pitch, dropped (i16 each).
+pub unsafe fn pose_at(i: usize) -> usize {
+    input_u32(FI_POSES) as usize + i * 16
+}
+
+pub unsafe fn radar_count() -> usize {
+    input_u32(FI_RADAR_COUNT) as usize
+}
+/// The address of radar snapshot `i`: tick (i32), kind (i32), size (i32), bytes (address).
+pub unsafe fn radar_at(i: usize) -> usize {
+    input_u32(FI_RADAR) as usize + i * 16
+}
+
+/// One sim event of the frame, acted on at `tick`: the sound part's requests and every battle part that reads the kind.
+unsafe fn dispatch(ev: usize, tick: i32) {
+    if ev_is_continuation(ev) {
+        return;
+    }
+    a::EVENT_TICK = tick;
+    crate::sound_event(ev);
+    a::event(ev, tick);
+    d::event(ev, tick);
+    e::event(ev, tick);
+    crate::panels::event(ev, tick);
+    crate::side::event(ev, tick);
+    crate::b::event(ev, tick);
+    // the minimap's items on its own targets trap in the gate's host (see IMPLEMENTATION-NOTES): only the load's events
+    radar::event(ev, tick);
+}
+
+/// Handles the frame: everything of `Frame` but the call of `FrameBegin` and `FrameEnd`.
+pub unsafe fn run() {
+    let gg = g();
+    let view = gg.view;
+    let steps = gg.steps;
+    let tick = gg.tick;
+    let base = gg.base;
+    let nev = event_count();
+
+    // A later match (4.D.1): its load frame makes the battle state again.
+    if gg.match_event == 1 && gg.tables != 0 {
+        gg.tables = 0;
+        gg.in_match = 0;
+    }
+    // The load's frame: the events of tick 0 of a match come with a frame that has no view; the battle state is made then.
+    if view == 0 && gg.in_match == 0 {
+        let mut load_events = false;
+        for i in 0..nev {
+            if ev_tick(event_at(i)) == 0 {
+                load_events = true;
+                break;
+            }
+        }
+        if load_events && gg.tables == 0 {
+            crate::battle_load_frame();
+        }
+    }
+    // The first frame with a view.
+    if view != 0 && gg.tables == 0 {
+        crate::battle_first_view();
+    }
+
+    // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
+    crate::ui::frame_begin();
+
+    // 0. the events from before the frame's ticks (tick <= base), in order
+    let mut i = 0;
+    while i < nev {
+        let ev = event_at(i);
+        if ev_tick(ev) > base {
+            break;
+        }
+        dispatch(ev, ev_tick(ev));
+        i += 1;
+    }
+    // 1. the speech step, then the inputs
+    crate::speech_and_inputs();
+    crate::ui::flush_speech();
+
+    // frame input of the camera (the mouse), before the first tick step
+    e::frame_start();
+    a::speed_frame_start();
+    if view != 0 {
+        c::apply_poses();
+    }
+
+    // 2. each tick
+    let mut t = base + 1;
+    while t <= tick && steps > 0 {
+        while i < nev && ev_tick(event_at(i)) <= t {
+            let ev = event_at(i);
+            dispatch(ev, t);
+            i += 1;
+        }
+        e::camera_step(t);
+        crate::b::fog_tick(t);
+        d::step(t);
+        let gg = g();
+        if gg.draws != gg.draws_reported {
+            crate::interface::View(t, gg.draws as i32);
+            gg.draws_reported = gg.draws;
+        }
+        t += 1;
+    }
+    // events left over (a tick beyond the frame's own): act on them at the frame's tick
+    while i < nev {
+        let ev = event_at(i);
+        dispatch(ev, ev_tick(ev));
+        i += 1;
+    }
+    radar::after_events();
+    // steps 2 to 4 of the interface part (4.1), the side panel's refresh, the visible list
+    crate::ui::steps_2_to_4();
+    a::expire_messages();
+
+    // 3. the frame's own drawing
+    if view != 0 {
+        if !crate::ui::quitting() {
+            a::draw_frame();
+            crate::ui::after_draw();
+        } else {
+            // 4.8.4: the yes of the exit question to the desktop blanks the screen; the frame has no draw of its own
+            crate::gui::target_screen();
+            crate::display::Clear(0);
+        }
+    }
+    a::frame_end();
+    crate::ui::cursor_line();
+    // The match's end (4.D.1): the frame that ends it is drawn like any other; the frame after it (no view) holds the events of the
+    // removal of the match's units, and after those events every system of the match is dropped.
+    if gg.ending != 0 && view == 0 {
+        d::match_end();
+        a::match_end();
+        gg.ending = 0;
+    }
+    if gg.match_event == 2 {
+        gg.ending = 1;
+    }
+}

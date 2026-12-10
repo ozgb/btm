@@ -9,3 +9,9 @@ cargo rustc --release $CARGO_FLAGS --target wasm32-unknown-unknown -- -C linker=
  -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
 cp target/wasm32-unknown-unknown/release/presentation.wasm raw.wasm
 python3 -I "$FUEL_PASS" raw.wasm -o module.wasm
+# ABI 3.1: check the result. __stack_pointer must lie inside the window 688128..720896.
+sp=$(wasm-tools print module.wasm | grep -m1 'global $__stack_pointer' | grep -o 'i32.const [0-9]*' | cut -d' ' -f2)
+echo "__stack_pointer $sp"
+[ "$sp" -gt 688128 ] && [ "$sp" -le 720896 ] || { echo "stack leaves the window" >&2; exit 1; }
+out=$(python3 -I tools/stack_depth.py module.wasm 3584) || { echo "$out" >&2; exit 1; }
+echo "$out" | tail -1
