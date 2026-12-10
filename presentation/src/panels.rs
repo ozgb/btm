@@ -1150,9 +1150,6 @@ pub unsafe fn draw_score_panel() {
         }
     }
     if moved {
-        let ev = tmp_alloc(8);
-        wi32(ev, 205);
-        wi32(ev + 4, 0);
-        crate::commands::Send(ev as i32, 8);
+        crate::send::header(crate::send::PLAYERS_COMPACT_RANKS, None);
     }
 }

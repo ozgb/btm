@@ -344,16 +344,14 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
             // the button is held
             if is_end(&g) {
                 // an end button stays pressed wherever the pointer goes; counting passes step the slider
-                if !(down && ww.point_msg == msg && false) {
-                    if ww.hold_valid == 0 || ww.hold_clock != ww.clock {
-                        ww.hold_valid = 1;
-                        ww.hold_clock = ww.clock;
-                        ww.hold_n += 1;
-                        if ww.hold_n > 15 {
-                            // a counting pass that steps draws the pressed end button again, then the bar
-                            draw_button(l, i);
-                            end_step(l, i);
-                        }
+                if ww.hold_valid == 0 || ww.hold_clock != ww.clock {
+                    ww.hold_valid = 1;
+                    ww.hold_clock = ww.clock;
+                    ww.hold_n += 1;
+                    if ww.hold_n > 15 {
+                        // a counting pass that steps draws the pressed end button again, then the bar
+                        draw_button(l, i);
+                        end_step(l, i);
                     }
                 }
                 return Act::None;
@@ -361,7 +359,7 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
             if kind == 0 || kind == 2 {
                 let want = if inside { 1 } else { 0 };
                 let gg = gad(l, i);
-                if gg.status != want && !(kind == 2 && false) {
+                if gg.status != want {
                     gg.status = want;
                     draw_button(l, i);
                 }

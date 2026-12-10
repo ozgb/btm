@@ -946,3 +946,30 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
 ### Unclear in the spec
 * 4.5 says "a hovered button" by the gadget's name; a slider's end button has none, and the spec's rule (nothing more drawn, the unit and feature hidden) applies to it as well
   (`ui-held-timers` 224). Worth saying in the spec.
+
+## Fifth session of the interface part (code review `review.md`, ten findings)
+
+### Findings and what became of them
+1. **Layer opens leaked the arena** (`gui.rs`): fixed. `W.pool` keeps one gadget table for each layer slot, made once and zeroed on reuse; cleared at the match start,
+   where the arena is reset. A layer's table is used only while it is on the stack, so reuse by the next layer in the slot is safe.
+2. **`download/*.tdf` with a slash** (`side.rs`): fixed in `fs::list_sel`, which now passes the pattern through `native()` like every other path (ABI 17: only `\` splits
+   names in an archive).
+3. **`menus_sync` an empty stub** (`e.rs`): fixed. In a run that started in the menus the current mouse event takes the cursor's position at the end of every frame
+   (E-U19, battle spec 4.E.6), kind and held state unchanged; called from `Frame` before `FrameEnd`. Unrecorded (no stored frame reaches it).
+4. **At most 8 events a frame** (`ui.rs`): fixed. A run of moves takes one slot (only the last move of a run sets the current event; the held state of each event is
+   stored with it), and the array holds 64 events.
+5. **`CHOICE1` with the main-menu intent**: answered by a question, not a guess: `SPEC-QUESTIONS.md` section I-Q1. The spec (4.8.4) says only "the battle ends and the
+   frontend opens (Unrecorded)", and neither it nor the frontend spec gives the calls or the state changes of that frame. The module plays `EXIT` and leaves the question open.
+6. **`&& false` terms**: removed (`ui_mouse.rs`, `gui_in.rs`). The spec's selection rule (4.7, box select, Ctrl+A, groups) tests the relation bits (controlled and selectable)
+   of the viewer's own units and no alive bit; the earlier sessions' tests of the bit were switched off because they made scenarios differ. The dead conditions are deleted.
+7. **Capture overflow** (`cap.rs`): fixed. A full buffer (4096 calls or 160 KiB of strings) is made now, in order, and emptied (the calls come out of the pass early instead
+   of being dropped); `lost` is gone. The doc comment now says what `replay` does (it ends with `Target("screen")`; a clip is per target and no call restores it).
+8. **Per-frame cost**: answered. `page_state_update` touches a table of fixed size (5016 bytes) once a frame; `pick_unit` runs for the frame's one mouse event and its
+   `hull_points` reads from the file cache. Neither grows without bound and the fuel budget (2^31 a frame) is far above them; a bounding-box reject would be a rule the
+   spec does not give (4.6 picks by the hull test alone), so it is not added.
+9. **Dead code**: removed the unused `a.rs` fields and functions, `dlg::quit_pending` and `D.quit` (`ui.quit` is the one), `ui::dialog_open`, the `e.rs` constants and
+   `in_view`, the doubled `alive` of `open_share`, the dead lines of `page_state_update`, the odd size of `ui::load`'s zeroing. `ui_keys` items reached only by keys were kept.
+10. **Hand-built command, copies of the row search**: the rank compaction uses `send::header(PLAYERS_COMPACT_RANKS)`. The copies of the unit-row binary search are
+    left (each sits on its own region's data and is a dozen lines).
+
+### Verdicts, in order

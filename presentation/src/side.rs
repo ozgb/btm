@@ -2,12 +2,12 @@
 //! pages and their count texts, the page stepping and the placing of a build site.
 
 use crate::defs;
-use crate::gui::{self, Layer, LK_BUILD, LK_MAIN, LK_ORDERS};
+use crate::gui::{self, Layer, LK_BUILD, LK_ORDERS};
 use crate::mem::*;
 use crate::ordercur::{self, row};
 use crate::ui::{self, u};
 use crate::view::*;
-use crate::{e, send};
+use crate::send;
 
 pub const R_SIDE: usize = R_UI + 0x3_0000;
 const NID: usize = 5016;
@@ -258,10 +258,8 @@ pub unsafe fn page_state_update() {
     }
     let t = s();
     let n = r32(v + V_UNIT_COUNT) as usize;
-    let mut seen = [0u32; 0];
-    let _ = &mut seen;
     // the ids live in this frame
-    let mut live_now = tmp_alloc(NID);
+    let live_now = tmp_alloc(NID);
     zero(live_now, NID);
     let from_save = g().from_save != 0;
     for i in 0..n {
@@ -299,8 +297,6 @@ pub unsafe fn page_state_update() {
     for id in 0..NID {
         t.live[id] = r8(live_now + id) as u8;
     }
-    live_now = 0;
-    let _ = live_now;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

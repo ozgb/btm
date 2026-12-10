@@ -25,18 +25,9 @@ const NK: usize = 29;
 const NPEND: usize = 96;
 
 // held bits
-const H_L: i32 = 1;
 const H_R: i32 = 2;
-const H_CTRL: i32 = 4;
-const H_SHIFT: i32 = 8;
-const H_ALT: i32 = 16;
 
 // mouse event kinds
-const M_MOVE: i32 = 1;
-const M_LDOWN: i32 = 2;
-const M_LUP: i32 = 3;
-const M_RDOWN: i32 = 4;
-const M_RUP: i32 = 5;
 
 /// The state of the part (3.E), at the start of `R_E`.
 #[repr(C)]
@@ -230,10 +221,6 @@ pub unsafe fn minimap_rect() -> (i32, i32, i32, i32) {
 unsafe fn over_minimap(x: i32, y: i32) -> bool {
     let (px, py, rw, rh) = minimap_rect();
     x >= px && x <= px + rw - 1 && y >= py && y <= py + rh - 1
-}
-
-fn in_view(x: i32, y: i32) -> bool {
-    x >= 128 && x < 640 && y >= 32 && y < 448
 }
 
 /// `Place(x, y)` (4.E.7): `scroll = Clamp(x, y)`, `target = scroll`.
@@ -931,6 +918,10 @@ pub unsafe fn handle_code(code: u32) {
 /// A run that started in the menus: the current mouse event takes the cursor's position (E-U19), at the end of each frame.
 pub unsafe fn menus_sync() {
     if g().at_menus != 0 {
-        // the interface part keeps the current mouse event
+        // kind and held state stay as the last move left them
+        let (x, y) = cursor_pos();
+        let s = crate::ui::u();
+        s.cur[1] = x;
+        s.cur[2] = y;
     }
 }

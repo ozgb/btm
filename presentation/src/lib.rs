@@ -1567,6 +1567,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         new_build_orders(view, tick);
         save_prev_units(view);
     }
+    e::menus_sync();
     display::FrameEnd();
     // 4.8.4: the module is done in the frame that handles the yes of the exit question
     ui::quitting() as i32

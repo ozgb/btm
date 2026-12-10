@@ -20,10 +20,6 @@ pub struct A {
     pub paused: u8,
     /// The options panel and the dialogs over it (#1289): 0 none, 1 the options panel, 2 its exit menu, 3 the confirmation
     pub dlg: u8,
-    /// the unit panel is loaded
-    pub panel_up: u8,
-    /// the unit panel's page: 0 the general page, 1 to 3 the build pages
-    pub panel_page: u8,
     pub sel_boxes: u8,
     pub dmg_bars: u8,
     pub clock: u8,
@@ -56,16 +52,8 @@ pub struct A {
     // which a row of `features` has been anchored in a frame of the match
     pub metal: u32,
     pub anch: u32,
-    // the frame that handled the inputs last, for the timing of the pause and the chat keys
-    pub prev_steps: i32,
-    pub prev_view: i32,
-    // pending key and mouse input of the frame before (listed there, handled here)
-    pub pend_n: u32,
-    pub pend: [[i32; 3]; 48],
     // the chat line being typed
     pub chat_open: u8,
-    pub chat_n: u8,
-    pub chat: [u8; 128],
     // the game speed (4.A.8): the speed held, whether the first view has given it, whether the panel shows the held speed in this
     // and the stopped frames after it, and the speed whose line a speed key adds after the frame's expiry (0 for none)
     pub speed_held: i32,
@@ -98,18 +86,12 @@ pub unsafe fn match_start() {
     s.vis_prev_n = 0;
     s.paused = 0;
     s.dlg = 0;
-    s.panel_up = 0;
-    s.panel_page = 1;
     s.slide = 0;
-    s.pend_n = 0;
     s.chat_open = 0;
-    s.chat_n = 0;
     s.speed_first = 0;
     s.speed_use_held = 0;
     s.speed_line = 0;
     s.seen = alloc(65536 * 8 + 65536 + 8) as u32;
-    s.prev_steps = 0;
-    s.prev_view = 0;
     s.metal = 0;
     s.anch = 0;
 }
@@ -421,16 +403,6 @@ pub unsafe fn speed_frame_start() {
             a_msg::speed_line(sp, gg.tick - gg.steps + 1);
         }
     }
-}
-
-/// True while the chat dialog's text line is open.
-pub unsafe fn chat_is_open() -> bool {
-    crate::ui::text_focus()
-}
-
-/// True while the options panel or one of its dialogs is open: the game takes no mouse input then.
-pub unsafe fn dialog_open() -> bool {
-    false
 }
 
 /// A line the chat dialog sends (4.7, "The chat line and `Console`"): a line that starts with `+` is run as a console line; the

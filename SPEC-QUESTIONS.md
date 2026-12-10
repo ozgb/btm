@@ -40,3 +40,16 @@ that I cannot see: the stock files (or the host). I cannot find it by guessing a
 
 **What the module does meanwhile** (so that the answer can be checked against it): a label with x -1 is placed at floor((panel w - W) / 2) at each draw, W in the small
 font; a label with `attribs` bit 1 keeps its file width (the frontend spec's selector, 4.C.7, wraps a label marked `shrinks` at its file width of 235); the other label rules are 4.3.9's.
+
+## I-Q1. What does `Yes` on the exit question do with the main-menu intent?
+
+Interface spec 4.8.4 (the question's gadget table): `CHOICE1` with the main-menu intent is "the battle ends and the frontend opens (frontend spec #1289;
+Unrecorded)". 4.8.7 lists the main-menu intent among the unrecorded features. The frontend spec says only, in 4.A.3.1 (line 591), that "whenever the frontend returns to
+the main menu (... the end of a match) the opening of 4.A.3.1 runs again", and, in the battle spec's state table, that the button queue is emptied when the main menu
+opens; none of them says which `Frame` call ends the match, what closes the layers of the battle (the question, the options layer, the side panel, the targets of the
+match) nor how `Frame`'s own return value or the `view` of the following frames change. No stored run takes this branch (`ui-dialogs` ends on the desktop intent).
+
+Evidence: the kit's `presentation-interface.md` and `presentation-recordings.md` have no frame with a view followed by menu frames of the same run; `frontend-skirmish`
+and `frontend-endgame` start in the menus and go the other way. So the module's `CHOICE1` with the main-menu intent plays `EXIT` and leaves the question open (the
+layer stays), which is not what the spec describes; I did not guess a sequence of closes, blanks and a state reset. Question: what are the calls and the state
+changes of the frame that handles this `Yes` (is it `Send PLAYERS_LEAVE_GAME` too, as the desktop intent does; does `Frame` return 0 and the next frames carry no view)?

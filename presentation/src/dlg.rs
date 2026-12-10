@@ -46,7 +46,6 @@ pub struct D {
     pub exit_intent: i32,
     pub share_n: i32,
     pub share_player: [i32; 10],
-    pub quit: i32,
     pub init: i32,
 }
 
@@ -775,7 +774,6 @@ unsafe fn yesno_button(name: &[u8]) -> bool {
         b"CHOICE1" => {
             if d().exit_intent == 1 {
                 send::header(send::PLAYERS_LEAVE_GAME, None);
-                d().quit = 1;
                 u().quit = 1;
             }
             true
@@ -860,9 +858,6 @@ pub unsafe fn open_share() {
     for p in 0..10usize {
         let r = v + V_PLAYERS + p * P_SIZE;
         let ty = r8(r + P_TYPE);
-        let alive = r32(r + P_UNIT_COUNT - 0) != 0 || r32(r + P_UNITS_CREATED) == 0;
-        let alive = (r16(r + P_UNIT_COUNT) != 0) || (r32(r + P_UNITS_CREATED) == 0);
-        let _ = alive;
         if r8(r + P_ACTIVE) != 0 && (ty == 2 || ty == 3) && r8(r + P_WATCHING) == 0 && (r16(r + P_UNIT_COUNT) != 0 || r32(r + P_UNITS_CREATED) == 0) {
             t.share_player[t.share_n as usize] = p as i32;
             t.share_n += 1;
@@ -1061,6 +1056,3 @@ unsafe fn talk_button(l: &Layer, gi: usize) -> bool {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sim events of the dialogs (4.8.7) are unrecorded; the codes below are called from the game keys (ui_keys).
 
-pub unsafe fn quit_pending() -> bool {
-    d().quit != 0
-}

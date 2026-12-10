@@ -30,7 +30,7 @@ pub struct U {
     pub mbtn: i32,
     // the frame's raw events with the held state at each
     pub ev_n: i32,
-    pub ev: [[i32; 5]; 8],
+    pub ev: [[i32; 5]; 64],
     // the mouse
     pub mq_n: i32,
     pub mq: [[i32; 4]; NQ],
@@ -124,7 +124,7 @@ pub fn u() -> &'static mut U {
 // The hooks of the session.
 
 pub unsafe fn load() {
-    zero(R_UI, 0x2_0000 - 0x1_0000 + 0x1_0000);
+    zero(R_UI, 0x2_0000);
     let s = u();
     let gg = g();
     s.itype = gg.interface_type;
@@ -225,9 +225,6 @@ pub unsafe fn order_mode() -> i32 {
 }
 pub unsafe fn pause_on() -> bool {
     u().pause_req != 0
-}
-pub unsafe fn dialog_open() -> bool {
-    u().options_flag != 0 || gui::count() > 1
 }
 pub unsafe fn target_layer(l: &Layer) {
     if l.has_tgt != 0 {
@@ -441,10 +438,17 @@ unsafe fn intake() {
             10 => s.debug_keys = a,
             _ => {}
         }
-        if (1..=8).contains(&k) && (s.ev_n as usize) < s.ev.len() {
+        if (1..=8).contains(&k) {
             let held = s.mbtn | if s.ctrl != 0 { HB_CTRL } else { 0 } | if s.shift != 0 { HB_SHIFT } else { 0 };
-            s.ev[s.ev_n as usize] = [k, a, b, held, s.alt];
-            s.ev_n += 1;
+            let ev = [k, a, b, held, s.alt];
+            let n = s.ev_n as usize;
+            // only the last of a run of moves sets the current event, so a run takes one slot
+            if k == 4 && n > 0 && s.ev[n - 1][0] == 4 {
+                s.ev[n - 1] = ev;
+            } else if n < s.ev.len() {
+                s.ev[n] = ev;
+                s.ev_n += 1;
+            }
         }
     }
 }

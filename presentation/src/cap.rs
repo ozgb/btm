@@ -16,7 +16,6 @@ struct C {
     on: i32,
     n: i32,
     str_n: i32,
-    lost: i32,
 }
 
 #[inline(always)]
@@ -61,13 +60,19 @@ pub unsafe fn end() {
     st().on = 0;
 }
 
-/// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied).
+/// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
+/// now, in order, and then emptied: the calls come out of the pass a little early rather than being lost.
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
-    let s = st();
-    if s.n as usize >= ENT_MAX {
-        s.lost = 1;
-        return;
+    let mut need = 0usize;
+    for k in 0..8 {
+        if strmask & (1 << k) != 0 && a[k] != 0 {
+            need += cstr_at(a[k] as usize).len() + 1;
+        }
     }
+    if st().n as usize >= ENT_MAX || st().str_n as usize + need > STR_MAX {
+        flush(false);
+    }
+    let s = st();
     let e = BASE + s.n as usize * 40;
     w32(e, op as u32);
     for k in 0..8 {
@@ -78,10 +83,6 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
                 continue;
             }
             let src = cstr_at(v as usize);
-            if s.str_n as usize + src.len() + 1 > STR_MAX {
-                s.lost = 1;
-                return;
-            }
             let dst = STRS + s.str_n as usize;
             copy(dst, src.as_ptr() as usize, src.len());
             w8(dst + src.len(), 0);
@@ -94,14 +95,22 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     s.n += 1;
 }
 
-/// Makes the kept calls (the capture is off), and forgets them. The target is the screen with its whole clip afterwards.
+/// Makes the kept calls (the capture is off), and forgets them. The target is the screen afterwards.
 pub unsafe fn replay() {
+    flush(true);
+}
+
+/// Makes the kept calls; the capture stays as it was. `to_screen` ends with the screen as the target and the capture off.
+unsafe fn flush(to_screen: bool) {
     let s = st();
+    if to_screen {
+        s.on = 0;
+    }
+    let was_on = s.on;
     s.on = 0;
     let n = s.n as usize;
     s.n = 0;
     s.str_n = 0;
-    s.lost = 0;
     for i in 0..n {
         let e = BASE + i * 40;
         let op = r32(e) as u8;
@@ -140,5 +149,8 @@ pub unsafe fn replay() {
             _ => {}
         }
     }
-    display::Target(cs(b"screen"));
+    st().on = was_on;
+    if to_screen {
+        display::Target(cs(b"screen"));
+    }
 }

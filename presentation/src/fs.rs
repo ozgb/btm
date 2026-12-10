@@ -180,8 +180,7 @@ pub unsafe fn list_dirs(pattern: &[u8]) -> (usize, usize) {
 }
 
 unsafe fn list_sel(pattern: &[u8], dirs: bool) -> (usize, usize) {
-    let mut b = Sb::new();
-    b.s(pattern);
+    let b = native(pattern);
     let fd = tmp_alloc(288);
     zero(fd, 288);
     let h = files::FindFirst(b.ptr(), fd as i32, -1, 1);

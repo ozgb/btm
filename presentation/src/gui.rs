@@ -147,6 +147,8 @@ pub struct Layer {
 #[repr(C)]
 pub struct W {
     pub n: i32,
+    /// The gadget tables of the layer slots, made once (from the permanent arena) and reused by every layer opened in the slot.
+    pub pool: [u32; MAX_LAYERS],
     pub layers: [Layer; MAX_LAYERS],
     /// The colour table C (entries 0..255), made at a match load; 0 until then.
     pub ctab: [u8; 256],
@@ -556,6 +558,7 @@ pub unsafe fn load() {
 pub unsafe fn match_start() {
     let ww = w();
     ww.n = 0;
+    ww.pool = [0; MAX_LAYERS];
     ww.key_commands = 0;
     ww.changed = 0;
     ww.focus = -1;
@@ -579,8 +582,15 @@ fn screen_size() -> (i32, i32) {
     (if gg.width > 0 { gg.width } else { 640 }, if gg.height > 0 { gg.height } else { 480 })
 }
 
-unsafe fn alloc_gads() -> u32 {
-    alloc(MAX_GAD * core::mem::size_of::<Gadget>()) as u32
+unsafe fn alloc_gads(idx: usize) -> u32 {
+    let ww = w();
+    let size = MAX_GAD * core::mem::size_of::<Gadget>();
+    if ww.pool[idx] == 0 {
+        ww.pool[idx] = alloc(size) as u32;
+    } else {
+        zero(ww.pool[idx] as usize, size);
+    }
+    ww.pool[idx]
 }
 
 unsafe fn set_names(l: &mut Layer, file: &[u8]) {
@@ -663,7 +673,7 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
     let idx = ww.n as usize;
     let l = &mut ww.layers[idx];
     *l = core::mem::zeroed();
-    l.gads = alloc_gads();
+    l.gads = alloc_gads(idx);
     l.cur = -1;
     l.enter_g = -1;
     l.esc_g = -1;
@@ -708,7 +718,7 @@ pub unsafe fn open_main(file: &[u8]) -> bool {
     let idx = ww.n as usize;
     let l = &mut ww.layers[idx];
     *l = core::mem::zeroed();
-    l.gads = alloc_gads();
+    l.gads = alloc_gads(idx);
     l.cur = -1;
     l.enter_g = -1;
     l.esc_g = -1;

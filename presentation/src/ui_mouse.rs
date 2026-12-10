@@ -186,7 +186,7 @@ unsafe fn box_select(shift: bool) {
     let mut inbox = 0;
     for i in 0..n {
         let ur = v + V_UNITS + i * U_SIZE;
-        if !own_selectable(ur) || r32(ur + U_FLAGS) & VIEW_UNIT_ALIVE == 0 && false {
+        if !own_selectable(ur) {
             continue;
         }
         let (ux, uy, uz) = (ri32(ur + U_X) >> 16, ri32(ur + U_Y) >> 16, ri32(ur + U_Z) >> 16);
