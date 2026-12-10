@@ -216,7 +216,6 @@ unsafe fn footprint(o: usize, pos: (i32, i32, i32), selected: bool, tick: i32) {
         return;
     }
     let (fx, fz, hh) = crate::c::bounds(def);
-    let _ = hh;
     let lo = (pos.0.wrapping_sub(fx.wrapping_mul(0x80000)), pos.1, pos.2.wrapping_sub(fz.wrapping_mul(0x80000)));
     let hi = (pos.0.wrapping_add(fx.wrapping_mul(0x80000)), pos.1.wrapping_add(hh), pos.2.wrapping_add(fz.wrapping_mul(0x80000)));
     let l = sx_of(lo.0);

@@ -31,6 +31,8 @@ pub unsafe fn match_start() {
     let s = st();
     s.ents = 0;
     s.strs = 0;
+    s.n = 0;
+    s.str_n = 0;
 }
 
 unsafe fn ensure() {
@@ -62,6 +64,7 @@ pub const DITHER: u8 = 19;
 pub const CLEAR: u8 = 20;
 pub const PLAY: u8 = 21;
 pub const PLAYFILE: u8 = 22;
+pub const STOPALL: u8 = 23;
 
 #[inline(always)]
 pub fn on() -> bool {
@@ -167,6 +170,7 @@ unsafe fn flush(to_screen: bool) {
             CLEAR => display::Clear(a[0]),
             PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
             PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
+            STOPALL => crate::sound::StopAll(),
             _ => {}
         }
     }

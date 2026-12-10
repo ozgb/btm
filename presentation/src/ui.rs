@@ -25,11 +25,10 @@ pub struct U {
     pub ctrl: i32,
     pub alt: i32,
     pub space: i32,
-    pub arrows: i32,
     pub mbtn: i32,
     // the frame's raw events with the held state at each
     pub ev_n: i32,
-    pub ev: [[i32; 5]; 128],
+    pub ev: [[i32; 5]; 1024],
     // the mouse
     pub mq_n: i32,
     pub mq: [[i32; 4]; NQ],
@@ -48,7 +47,6 @@ pub struct U {
     pub pause_req: i32,
     // the selection
     pub sel_n: i32,
-    pub sel_touched: i32,
     pub last_sel_n: i32,
     pub last_sel_valid: i32,
     pub last_sel: [u16; 512],
@@ -88,17 +86,12 @@ pub struct U {
     pub prev_steps: i32,
     pub prev_view: i32,
     pub first_view_done: i32,
-    pub pass_pending: i32,
     pub site: [i32; 6],
     pub site_valid: i32,
     pub site_h: i32,
     pub site_cell: [i32; 2],
-    pub site_start: [i32; 2],
-    pub site_end: [i32; 2],
     pub chat_open: i32,
     pub tab_open: i32,
-    pub speed_held_menu: i32,
-    pub visit_n: i32,
     pub share_open: i32,
     pub yesno_open: i32,
     pub quit: i32,
@@ -112,6 +105,8 @@ pub struct U {
     pub line_y: i32,
     pub line_set: i32,
 }
+
+const _: () = assert!(core::mem::size_of::<U>() < 0x1_0000);
 
 #[inline(always)]
 pub fn u() -> &'static mut U {
@@ -162,6 +157,7 @@ pub unsafe fn match_start() {
     s.chat_open = 0;
     s.tab_open = 0;
     cap::match_start();
+    crate::a::hull_cache_clear();
     gui::match_start();
     side::match_start();
 }
@@ -492,13 +488,11 @@ unsafe fn take_events() {
 /// An input pass (4.1, "Input passes") with the view and scroll as they stand. `events` says whether the frame's events are handled.
 pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
     let s = u();
-    let gg = g();
     if events {
         take_events();
     }
     s.pass_tick = tick;
     s.pass_frame = clock_frame;
-    let _ = gg;
     // the codes of 4.8.2 that come before the top layer's update
     crate::dlg::pre_update_rules();
     // the gadgets' update
@@ -611,7 +605,6 @@ unsafe fn sync_battle_state() {
     let s = u();
     let a = crate::a::st();
     a.paused = (s.pause_req != 0) as u8;
-    a.dlg = 0;
     a.space = (s.space != 0) as u8;
     a.chat_open = text_focus() as u8;
 }
@@ -677,7 +670,6 @@ pub unsafe fn steps_2_to_4() {
         return;
     }
     // 2. the selection record
-    let cnt = r32(v + V_UNIT_COUNT) as usize;
     if gg.steps > 0 || s.first_view_done == 0 {
         let ids = tmp_alloc(2 * 512) as *mut u16;
         let mut n = 0usize;
@@ -718,7 +710,6 @@ pub unsafe fn steps_2_to_4() {
             k += 1;
         }
     }
-    let _ = cnt;
     // 4. one pending code, unless the options flag is on
     if s.options_flag == 0 {
         if let Some(c) = key_pop() {

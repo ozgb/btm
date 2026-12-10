@@ -638,8 +638,6 @@ unsafe fn queued_count(ur: usize, def_index: i32) -> i32 {
 
 /// The count texts of the top layer for the unit (4.4.5).
 pub unsafe fn write_counts(l: &Layer, ur: usize) {
-    let id = r16(ur + U_ID);
-    let _ = id;
     for i in 1..l.ngad as usize {
         let g = gui::gad(l, i);
         if g.kind != gui::K_BUTTON {
@@ -940,7 +938,6 @@ unsafe fn reapply(l: &Layer, uref: usize) {
         ui::target_layer(top);
         gui::redraw(top, true, false);
     }
-    let _ = l;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

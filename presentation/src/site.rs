@@ -5,7 +5,7 @@ use crate::mem::*;
 use crate::ordercur::class_int;
 use crate::ui::u;
 use crate::view::*;
-use crate::{send, ui};
+use crate::send;
 
 fn s16(v: i32) -> i32 {
     v as i16 as i32
@@ -164,8 +164,7 @@ pub unsafe fn test(def: u32, cx: i32, cz: i32) -> (bool, i32) {
     } else {
         sbyte & 0x80 != 0
     };
-    let _ = sflag;
-    let eye_s = if r16(v + V_SIGHT_OPTIONS) & 2 == 0 { 1 } else if sflag { 1 } else { 0 };
+    let eye_s = sflag as i32;
     // 3. cells
     if valid && have_yard {
         let cell_count = r32(v + V_CELL_COUNT) as i64;
@@ -285,5 +284,4 @@ pub unsafe fn click(shift: bool) {
     } else {
         crate::request_named(b"notoktobuild", -585);
     }
-    let _ = ui::sel_count;
 }

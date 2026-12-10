@@ -124,7 +124,6 @@ pub unsafe fn friendly(t: usize) -> bool {
     let prow = v + V_PLAYERS + owner * P_SIZE;
     // `allied` is the viewer's row; `controllerAllied` lives in the ViewPlayer reserved byte? The view gives it as a field of the
     // row (see the player table); while the controller is the viewer the `allied` byte holds the answer.
-    let _ = viewer;
     if ctl == viewer {
         r8(prow + P_ALLIED) != 0
     } else {
@@ -256,9 +255,13 @@ pub unsafe fn feature_under(p: (i32, i32, i32)) -> Option<(usize, bool, bool)> {
     let n = r32(v + V_FEATURE_COUNT) as usize;
     for i in 0..n {
         let f = v + V_FEATURES + i * F_SIZE;
+        let (ax, az) = (r16(f + F_CELL_X) as i32, r16(f + F_CELL_Z) as i32);
+        // the footprint is not below 0 cells: a feature whose corner is past the cell cannot hold it
+        if cx < ax || cz < az {
+            continue;
+        }
         let idx = r16(f + F_FEATURE_INDEX);
         let (fx, fz) = crate::b::footprint(idx);
-        let (ax, az) = (r16(f + F_CELL_X) as i32, r16(f + F_CELL_Z) as i32);
         if cx >= ax && cx < ax + fx && cz >= az && cz < az + fz {
             let reclaim = crate::b::feature_int(idx, b"reclaimable") & 1 != 0;
             // in sight: the sight cell of (x >> 5, (z - (y >> 1)) >> 5) of P's whole parts (Qi2)

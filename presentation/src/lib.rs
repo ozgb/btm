@@ -317,11 +317,11 @@ fn atoi(s: &[u8]) -> u32 {
 const MAX_SOUNDS: usize = 255;
 const NO_SOUND: u32 = 65535;
 
-static mut OPT_EFFECTS: i32 = 27;
-static mut OPT_MODE: i32 = 1;
-static mut OPT_SPEECH: i32 = 1;
-static mut OPT_CHAT: i32 = 10;
-static mut OPT_TEXT: i32 = 5;
+pub(crate) static mut OPT_EFFECTS: i32 = 27;
+pub(crate) static mut OPT_MODE: i32 = 1;
+pub(crate) static mut OPT_SPEECH: i32 = 1;
+pub(crate) static mut OPT_CHAT: i32 = 10;
+pub(crate) static mut OPT_TEXT: i32 = 5;
 
 static mut RNG: u32 = 0;
 
@@ -812,6 +812,26 @@ unsafe fn request_loop_named(name: &[u8], vol: i32) {
             sound::Loop((*POOL).as_ptr().add(off as usize) as i32, vol, 0, 0, 0, 0);
         }
     }
+}
+
+/// `StopAll` (the options page, frontend spec 4.D.5), kept with the pass's other calls while a pass is captured.
+pub(crate) unsafe fn stop_all() {
+    if cap::on() {
+        return cap::rec(cap::STOPALL, [0; 8], 0);
+    }
+    sound::StopAll();
+}
+
+/// The sound page's `TEST` (frontend spec 4.D.5): `PlayFile` of the raw path `sounds\explode.wav` at -585, under the gates.
+pub(crate) unsafe fn play_test_file() {
+    if !gates() {
+        return;
+    }
+    let name = b"sounds\\explode.wav\0";
+    if cap::on() {
+        return cap::rec(cap::PLAYFILE, [name.as_ptr() as i32, -585, 0, 0, 0, 0, 0, 0], 1);
+    }
+    sound::PlayFile(name.as_ptr() as i32, -585);
 }
 
 pub(crate) unsafe fn request_named(name: &[u8], vol: i32) {

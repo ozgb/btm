@@ -504,8 +504,6 @@ pub unsafe fn build_weapons() {
     let (arr, n) = fs::list(b"weapons\\*.tdf");
     // count first: parse each file into the permanent arena
     let mut total = 0usize;
-    let mut files: [(Tdf, u32); 0] = [];
-    let _ = &mut files;
     let tab_cap = 4096usize;
     let tab = alloc(tab_cap * 16);
     for i in 0..n {

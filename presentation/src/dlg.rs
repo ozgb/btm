@@ -13,8 +13,6 @@ pub const R_DLG: usize = R_UI + 0x3_8000;
 pub struct D {
     // the option values (4.8, "Words used"); the message lines and the text scroll are the battle part's (`a.text_lines`)
     pub scroll_speed: i32,
-    pub unit_chat: i32,
-    pub unit_chat_text: i32,
     pub shading: i32,
     pub antialias: i32,
     pub shadows: i32,
@@ -30,6 +28,22 @@ pub struct D {
     pub b_itype: i32,
     pub b_uc: i32,
     pub b_uct: i32,
+    // the sound and music options (frontend spec 4.D.2): the effects volume, the sound mode, the speech switch and the unit chat
+    // levels are the sound part's (`crate::OPT_*`)
+    pub ack_fx: i32,
+    pub build_fx: i32,
+    pub music_vol: i32,
+    pub cd_music: i32,
+    pub play_order: i32,
+    pub locked_track: i32,
+    pub b_effects: i32,
+    pub b_ack: i32,
+    pub b_build: i32,
+    pub b_mode: i32,
+    pub b_mvol: i32,
+    pub b_cd: i32,
+    pub b_order: i32,
+    pub b_locked: i32,
     pub b_shading: i32,
     pub b_aa: i32,
     pub b_shadows: i32,
@@ -62,8 +76,11 @@ pub unsafe fn load() {
     zero(R_DLG, core::mem::size_of::<D>());
     let t = d();
     t.scroll_speed = 32;
-    t.unit_chat = 10;
-    t.unit_chat_text = 5;
+    t.ack_fx = 1;
+    t.build_fx = 1;
+    t.music_vol = 32;
+    t.cd_music = 1;
+    t.play_order = 4;
     t.shading = 1;
     t.antialias = 1;
     t.shadows = 1;
@@ -209,7 +226,18 @@ pub unsafe fn on_close(idx: usize) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The options panel (4.8.3).
 
+/// The visual options live in the battle view's state (the console lines set them there); the panel reads them back before it
+/// uses its copies (4.8.3, "The visual page").
+unsafe fn sync_live() {
+    let t = d();
+    t.shadows = crate::pic::shadows_on() as i32;
+    t.unit_shadows = crate::pic::tshadows_on() as i32;
+    t.feature_shadows = crate::b::feature_shadows() as i32;
+    t.fog_dither = crate::b::dither() as i32;
+}
+
 unsafe fn backup_values() {
+    sync_live();
     let t = d();
     let a = crate::a::st();
     t.b_lines = a.text_lines;
@@ -217,8 +245,16 @@ unsafe fn backup_values() {
     t.b_speed = a.speed_held;
     t.b_ss = t.scroll_speed;
     t.b_itype = u().itype;
-    t.b_uc = t.unit_chat;
-    t.b_uct = t.unit_chat_text;
+    t.b_uc = crate::OPT_CHAT;
+    t.b_uct = crate::OPT_TEXT;
+    t.b_effects = crate::OPT_EFFECTS;
+    t.b_ack = t.ack_fx;
+    t.b_build = t.build_fx;
+    t.b_mode = crate::OPT_MODE;
+    t.b_mvol = t.music_vol;
+    t.b_cd = t.cd_music;
+    t.b_order = t.play_order;
+    t.b_locked = t.locked_track;
     t.b_shading = t.shading;
     t.b_aa = t.antialias;
     t.b_shadows = t.shadows;
@@ -420,7 +456,15 @@ unsafe fn open_page_layers(file: &[u8]) {
         None => return,
     };
     // the panel's radio button of the page is pressed
-    let name: &[u8] = if file.starts_with(b"SPEED") { b"SPEEDS" } else { b"VISUALS" };
+    let name: &[u8] = if file.starts_with(b"SPEED") {
+        b"SPEEDS"
+    } else if file.starts_with(b"SOUND") {
+        b"SOUND"
+    } else if file.starts_with(b"MUSIC") {
+        b"MUSIC"
+    } else {
+        b"VISUALS"
+    };
     if let Some(i) = gui::find_exact(l, name) {
         gui::set_status(l, i, 1);
     }
@@ -434,18 +478,24 @@ unsafe fn open_page_layers(file: &[u8]) {
     set_controls(l);
     ui::target_layer(l);
     gui::redraw(l, true, false);
-    // each slider's change rule runs once
-    if file.starts_with(b"SPEED") {
-        for nm in [&b"GAME"[..], b"SCREEN", b"MAXLINES", b"TXTSCROL"] {
-            if let Some(i) = gui::find_exact(l, nm) {
-                slider_changed(l, i);
-            }
+    // each slider's change rule runs once (the visual page's run none)
+    let rules: &[&[u8]] = if file.starts_with(b"SPEED") {
+        &[b"GAME", b"SCREEN", b"MAXLINES", b"TXTSCROL"]
+    } else if file.starts_with(b"SOUND") {
+        &[b"FXVOL"]
+    } else {
+        &[]
+    };
+    for nm in rules {
+        if let Some(i) = gui::find_exact(l, nm) {
+            slider_changed(l, i);
         }
     }
 }
 
 /// The controls of a page from the option values.
 unsafe fn set_controls(l: &Layer) {
+    sync_live();
     let t = d();
     let a = crate::a::st();
     let set = |nm: &[u8], v: i32, top: i32| {
@@ -463,11 +513,57 @@ unsafe fn set_controls(l: &Layer) {
             gui::gad(l, i).stage = v;
         }
     };
+    set(b"FXVOL", crate::OPT_EFFECTS, 64);
+    set(b"MUSICVOL", t.music_vol, 64);
+    stage(b"MODE", crate::OPT_MODE);
+    stage(b"SPEECH", if crate::OPT_SPEECH != 0 { crate::OPT_CHAT / 5 } else { 0 });
+    stage(b"NOTRAK", t.cd_music);
+    stage(b"TRACKMODE", t.play_order - 1);
+    sound_gadgets(l);
+    music_gadgets(l);
     stage(b"LEFTCLICK", u().itype);
-    stage(b"UNITCHAT", t.unit_chat_text / 5);
+    stage(b"UNITCHAT", crate::OPT_TEXT / 5);
     stage(b"SHADING", t.shading);
     stage(b"ANTI", t.antialias);
     stage(b"BSHADOWS", t.feature_shadows);
+}
+
+/// The sound page's gadgets that follow the sound mode (frontend spec 4.D.5): `VOLTEXT` is active when the mode is not 0; `FXVOL`
+/// (locked), `TEST` and `SPEECH` are grayed when it is 0.
+unsafe fn sound_gadgets(l: &Layer) {
+    let off = crate::OPT_MODE == 0;
+    if let Some(i) = gui::find_exact(l, b"VOLTEXT") {
+        gui::set_active(l, i, !off);
+    }
+    if let Some(i) = gui::find_exact(l, b"FXVOL") {
+        gui::gad(l, i).locked = off as i32;
+    }
+    for nm in [&b"TEST"[..], b"SPEECH"] {
+        if let Some(i) = gui::find_exact(l, nm) {
+            gui::gad(l, i).grayed = off as i32;
+        }
+    }
+}
+
+/// The music page with no disc (frontend spec 4.D.5): `TRACKNUM` reads `NO DISC`; the controls follow CD music and the play order.
+unsafe fn music_gadgets(l: &Layer) {
+    let t = d();
+    let off = (t.cd_music == 0) as i32;
+    if let Some(i) = gui::find_exact(l, b"TRACKNUM") {
+        gui::set_text(l, i, b"NO DISC", false);
+        gui::gad(l, i).grayed = off;
+    }
+    if let Some(i) = gui::find_exact(l, b"TRACKTYPE") {
+        gui::gad(l, i).grayed = (t.cd_music == 0 || t.play_order != 4) as i32;
+    }
+    for nm in [&b"CDPREV"[..], b"CDSTOP", b"CDPLAY", b"CDNEXT", b"TRACKMODE"] {
+        if let Some(i) = gui::find_exact(l, nm) {
+            gui::gad(l, i).grayed = off;
+        }
+    }
+    if let Some(i) = gui::find_exact(l, b"MUSICVOL") {
+        gui::gad(l, i).locked = off;
+    }
 }
 
 /// A slider's change rule (4.8.3): sets the option.
@@ -492,6 +588,10 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
         a.text_scroll = v;
     } else if name == b"GAMMA" {
         t.gamma = v;
+    } else if name == b"FXVOL" {
+        crate::OPT_EFFECTS = v;
+    } else if name == b"MUSICVOL" {
+        t.music_vol = v;
     } else if name == b"METAL" || name == b"ENERGY" {
         share_slider(l, i);
     }
@@ -505,8 +605,10 @@ unsafe fn restore_backup() {
     a.text_scroll = t.b_scroll;
     t.scroll_speed = t.b_ss;
     u().itype = t.b_itype;
-    t.unit_chat = t.b_uc;
-    t.unit_chat_text = t.b_uct;
+    crate::OPT_CHAT = t.b_uc;
+    crate::OPT_TEXT = t.b_uct;
+    restore_sound();
+    restore_music();
     t.shading = t.b_shading;
     t.antialias = t.b_aa;
     t.shadows = t.b_shadows;
@@ -515,6 +617,26 @@ unsafe fn restore_backup() {
     t.gamma = t.b_gamma;
     t.fog_dither = t.b_fog;
     apply_visuals();
+}
+
+/// The sound part of Cancel and of the sound page's `UNDO` (frontend spec 4.D.6; no `StopAll`, no `Loop`): the speech switch takes
+/// the backup's build effects flag (D-Q1).
+unsafe fn restore_sound() {
+    let t = d();
+    crate::OPT_EFFECTS = t.b_effects;
+    t.ack_fx = t.b_ack;
+    t.build_fx = t.b_build;
+    crate::OPT_SPEECH = t.b_build;
+    crate::OPT_MODE = t.b_mode;
+    crate::OPT_CHAT = t.b_uc;
+}
+
+unsafe fn restore_music() {
+    let t = d();
+    t.music_vol = t.b_mvol;
+    t.play_order = t.b_order;
+    t.cd_music = t.b_cd;
+    t.locked_track = t.b_locked;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -545,8 +667,14 @@ unsafe fn panel_button(name: &[u8]) -> bool {
         open_page(b"VISUALRT.GUI");
         return true;
     }
-    if name == b"SOUND" || name == b"MUSIC" {
+    if name == b"SOUND" {
         play(b"OPTIONS");
+        open_page(b"SOUNDSRT.GUI");
+        return true;
+    }
+    if name == b"MUSIC" {
+        play(b"OPTIONS");
+        open_page(b"MUSICRT.GUI");
         return true;
     }
     true
@@ -555,6 +683,9 @@ unsafe fn panel_button(name: &[u8]) -> bool {
 pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
     let name = gui::gad(l, gi).name();
     let _ = btn;
+    if l.owner == LK_PREFS {
+        sync_live();
+    }
     match l.owner {
         LK_OPT => opt_button(name),
         LK_PREFS => prefs_button(l, gi, name),
@@ -594,6 +725,21 @@ unsafe fn opt_button(name: &[u8]) -> bool {
     }
 }
 
+/// The page file a layer is (0 speed, 1 visual, 2 sound, 3 music).
+fn page_of(l: &Layer) -> usize {
+    if l.is(b"SPEEDSRT.GUI") {
+        0
+    } else if l.is(b"SOUNDSRT.GUI") {
+        2
+    } else if l.is(b"MUSICRT.GUI") {
+        3
+    } else {
+        1
+    }
+}
+
+const PAGE_FILES: [&[u8]; 4] = [b"SPEEDSRT.GUI", b"VISUALRT.GUI", b"SOUNDSRT.GUI", b"MUSICRT.GUI"];
+
 unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
     if l.is(b"PREFS.GUI") {
         return panel_button(name);
@@ -602,52 +748,114 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
     match name {
         b"UNDO" => {
             play(b"OPTIONS");
-            let file: &[u8] = if l.is(b"SPEEDSRT.GUI") { b"SPEEDSRT.GUI" } else { b"VISUALRT.GUI" };
+            let page = page_of(l);
             let t = d();
             let a = crate::a::st();
-            if l.is(b"SPEEDSRT.GUI") {
-                a.text_lines = t.b_lines;
-                a.text_scroll = t.b_scroll;
-                t.scroll_speed = t.b_ss;
-                a.speed_held = t.b_speed;
-            } else {
-                t.shading = t.b_shading;
-                t.antialias = t.b_aa;
-                t.shadows = t.b_shadows;
-                t.unit_shadows = t.b_ushadows;
-                t.feature_shadows = t.b_fshadows;
-                t.gamma = t.b_gamma;
-                t.fog_dither = t.b_fog;
-                apply_visuals();
+            match page {
+                0 => {
+                    a.text_lines = t.b_lines;
+                    a.text_scroll = t.b_scroll;
+                    t.scroll_speed = t.b_ss;
+                    a.speed_held = t.b_speed;
+                    u().itype = t.b_itype;
+                    crate::OPT_CHAT = t.b_uc;
+                    crate::OPT_TEXT = t.b_uct;
+                }
+                2 => restore_sound(),
+                3 => restore_music(),
+                _ => {
+                    t.shading = t.b_shading;
+                    t.antialias = t.b_aa;
+                    t.shadows = t.b_shadows;
+                    t.unit_shadows = t.b_ushadows;
+                    t.feature_shadows = t.b_fshadows;
+                    t.gamma = t.b_gamma;
+                    t.fog_dither = t.b_fog;
+                    apply_visuals();
+                }
             }
             gui::close_top();
-            open_page(file);
+            open_page(PAGE_FILES[page]);
             true
         }
         b"RESTORE" => {
             play(b"OPTIONS");
-            let file: &[u8] = if l.is(b"SPEEDSRT.GUI") { b"SPEEDSRT.GUI" } else { b"VISUALRT.GUI" };
+            let page = page_of(l);
             let t = d();
-            if l.is(b"SPEEDSRT.GUI") {
-                let a = crate::a::st();
-                a.text_lines = 10;
-                a.text_scroll = 10;
-                a.speed_held = 10;
-                t.scroll_speed = 32;
-                u().itype = 0;
-                t.unit_chat = 10;
-                t.unit_chat_text = 5;
-            } else {
-                t.shading = 1;
-                t.antialias = 1;
-                t.shadows = 1;
-                t.unit_shadows = 1;
-                t.feature_shadows = 1;
-                t.gamma = 12;
-                apply_visuals();
+            match page {
+                0 => {
+                    let a = crate::a::st();
+                    a.text_lines = 10;
+                    a.text_scroll = 10;
+                    a.speed_held = 10;
+                    t.scroll_speed = 32;
+                    u().itype = 0;
+                    crate::OPT_CHAT = 10;
+                    crate::OPT_TEXT = 5;
+                }
+                2 => {
+                    crate::OPT_EFFECTS = 27;
+                    t.ack_fx = 1;
+                    t.build_fx = 1;
+                    crate::OPT_SPEECH = 1;
+                    crate::OPT_MODE = 1;
+                    crate::OPT_CHAT = 10;
+                }
+                3 => {
+                    t.music_vol = 32;
+                    t.play_order = 4;
+                    t.cd_music = 1;
+                }
+                _ => {
+                    t.shading = 1;
+                    t.antialias = 1;
+                    t.shadows = 1;
+                    t.unit_shadows = 1;
+                    t.feature_shadows = 1;
+                    t.gamma = 12;
+                    apply_visuals();
+                }
             }
             gui::close_top();
-            open_page(file);
+            open_page(PAGE_FILES[page]);
+            true
+        }
+        b"MODE" => {
+            // the stage has advanced; the mode becomes it (frontend spec 4.D.5; `Loop` of `BGM` is for no match loaded)
+            let mode = gui::gad(l, gi).stage;
+            crate::OPT_MODE = mode;
+            if mode == 0 {
+                crate::stop_all();
+            }
+            sound_gadgets(l);
+            play(b"OPTIONS");
+            true
+        }
+        b"SPEECH" => {
+            play(b"OPTIONS");
+            let st = gui::gad(l, gi).stage;
+            crate::OPT_SPEECH = (st != 0) as i32;
+            crate::OPT_CHAT = 5 * st;
+            true
+        }
+        b"TEST" => {
+            crate::play_test_file();
+            true
+        }
+        b"NOTRAK" => {
+            play(b"OPTIONS");
+            d().cd_music = gui::gad(l, gi).stage;
+            music_gadgets(l);
+            true
+        }
+        b"TRACKMODE" => {
+            play(b"OPTIONS");
+            d().play_order = gui::gad(l, gi).stage + 1;
+            music_gadgets(l);
+            true
+        }
+        b"TRACKTYPE" | b"CDPREV" | b"CDSTOP" | b"CDPLAY" | b"CDNEXT" => {
+            play(b"OPTIONS");
             true
         }
         b"LEFTCLICK" => {
@@ -657,7 +865,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
         }
         b"UNITCHAT" => {
             play(b"OPTIONS");
-            d().unit_chat_text = 5 * gui::gad(l, gi).stage;
+            crate::OPT_TEXT = 5 * gui::gad(l, gi).stage;
             true
         }
         b"SHADING" | b"ANTI" | b"BSHADOWS" => {
@@ -827,7 +1035,7 @@ pub unsafe fn key_tab() {
         let mut some = false;
         for p in 0..10usize {
             let r = v + V_PLAYERS + p * P_SIZE;
-            if !(r8(r + P_TYPE) == 1 && r8(r + P_ACTIVE) != 0) && r8(r + P_WATCHING) == 0 {
+            if !(r8(r + P_TYPE) == 1 && r8(r + P_ACTIVE) != 0) {
                 some = true;
             }
         }
@@ -879,7 +1087,7 @@ pub unsafe fn open_share() {
     for p in 0..10usize {
         let r = v + V_PLAYERS + p * P_SIZE;
         let ty = r8(r + P_TYPE);
-        if r8(r + P_ACTIVE) != 0 && (ty == 2 || ty == 3) && r8(r + P_WATCHING) == 0 && (r16(r + P_UNIT_COUNT) != 0 || r32(r + P_UNITS_CREATED) == 0) {
+        if r8(r + P_ACTIVE) != 0 && (ty == 2 || ty == 3) && (r16(r + P_UNIT_COUNT) != 0 || r32(r + P_UNITS_CREATED) == 0) {
             t.share_player[t.share_n as usize] = p as i32;
             t.share_n += 1;
         }
@@ -966,7 +1174,6 @@ unsafe fn share_button(l: &Layer, _gi: usize, name: &[u8]) -> bool {
                 let ty = r8(r + P_TYPE);
                 let ok = r8(r + P_ACTIVE) != 0
                     && (1..=3).contains(&ty)
-                    && r8(r + P_WATCHING) == 0
                     && (r16(r + P_UNIT_COUNT) != 0 || r32(r + P_UNITS_CREATED) == 0);
                 if ok {
                     let ctl = r8(v + V_CONTROLLER) as i32;

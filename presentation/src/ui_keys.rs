@@ -118,7 +118,7 @@ unsafe fn recall_group(n: i32) {
     let shift = shift_held();
     if !shift {
         // every own selectable unit that is not one of the group's leaves the selection
-        let keep = tmp_alloc(4 * 64) as *mut u32;
+        let keep = tmp_alloc(4 * 512) as *mut u32;
         let mut kn = 0;
         for i in 0..sel_count() {
             let id = sel_at(i);
@@ -126,7 +126,7 @@ unsafe fn recall_group(n: i32) {
             let ur = row(id);
             let own = ur != 0 && own_selectable(ur);
             if !own || in_group {
-                if kn < 64 {
+                if kn < 512 {
                     *keep.add(kn) = id;
                     kn += 1;
                 }

@@ -19,7 +19,6 @@ pub struct A {
     pub overlay: u8,
     pub paused: u8,
     /// The options panel and the dialogs over it (#1289): 0 none, 1 the options panel, 2 its exit menu, 3 the confirmation
-    pub dlg: u8,
     pub sel_boxes: u8,
     pub dmg_bars: u8,
     pub clock: u8,
@@ -85,7 +84,6 @@ pub unsafe fn match_start() {
     s.vis_n = 0;
     s.vis_prev_n = 0;
     s.paused = 0;
-    s.dlg = 0;
     s.slide = 0;
     s.chat_open = 0;
     s.speed_first = 0;
@@ -599,10 +597,21 @@ unsafe fn selected(id: u32) -> bool {
     crate::sel_has(id)
 }
 
-/// The four screen corners of the unit's hull (4.A.5, 4.7 "The screen hull"): the bounding box of the root piece's vertices rotated
-/// by the unit's angles; None when the unit's type or its model is unknown.
-pub unsafe fn hull_points(u: usize) -> Option<[(i32, i32); 4]> {
-    let def = r16(u + U_UNIT_DEF_INDEX);
+/// The model boxes (low and high corner of the root piece's vertices) of the unit types met, kept by the type's index; a match
+/// load clears them.
+static mut HULL_BOX: [(u32, [i32; 6]); 128] = [(0, [0; 6]); 128];
+
+pub unsafe fn hull_cache_clear() {
+    HULL_BOX = [(0, [0; 6]); 128];
+}
+
+unsafe fn model_box(def: u32) -> Option<([i32; 3], [i32; 3])> {
+    let key = def;
+    let slot = key as usize % 128;
+    let e = HULL_BOX[slot];
+    if e.0 == key + 1 {
+        return Some(([e.1[0], e.1[1], e.1[2]], [e.1[3], e.1[4], e.1[5]]));
+    }
     let ud = defs::unit(def)?;
     let mut nb = Sb::new();
     nb.s(b"objects3d\\").s(ud.obj()).s(b".3do");
@@ -637,6 +646,16 @@ pub unsafe fn hull_points(u: usize) -> Option<[(i32, i32); 4]> {
             }
         }
     }
+    HULL_BOX[slot] = (key + 1, [lo.0, lo.1, lo.2, hi.0, hi.1, hi.2]);
+    Some(([lo.0, lo.1, lo.2], [hi.0, hi.1, hi.2]))
+}
+
+/// The four screen corners of the unit's hull (4.A.5, 4.7 "The screen hull"): the bounding box of the root piece's vertices rotated
+/// by the unit's angles; None when the unit's type or its model is unknown.
+pub unsafe fn hull_points(u: usize) -> Option<[(i32, i32); 4]> {
+    let def = r16(u + U_UNIT_DEF_INDEX);
+    let (lo, hi) = model_box(def as u32)?;
+    let (lo, hi) = ((lo[0], lo[1], lo[2]), (hi[0], hi[1], hi[2]));
     let corners = [(lo.0, lo.1, lo.2), (hi.0, lo.1, lo.2), (hi.0, lo.1, hi.2), (lo.0, lo.1, hi.2)];
     let bank = ri16(u + U_BANK);
     let heading = ri16(u + U_HEADING);
@@ -705,7 +724,6 @@ unsafe fn drag_box() {
 pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
-    let v = view();
     display::Target(cs(b"screen"));
     display::Clip(128, 32, 640, 448);
     let sx = e::scroll_x();
@@ -808,5 +826,4 @@ pub unsafe fn draw_frame() {
     display::Clip(0, 0, 640, 480);
     crate::gui::blit_layers();
     crate::dlg::light_bar();
-    let _ = v;
 }

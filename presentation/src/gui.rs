@@ -323,7 +323,7 @@ pub unsafe fn lookup(stem: &[u8], name: &[u8]) -> Option<(i32, Gaf, GafEntry)> {
 
 /// The picture name of frame `f` of an entry: `anims/<file>.gaf:<entry>:<f>`, with `:0,0` when the offsets are drawn as 0 and the
 /// file's differ (docs/display-log.md, "Names").
-pub unsafe fn pic_name(src: i32, stem: &[u8], gaf: &Gaf, ent: &GafEntry, f: usize, zero: bool, own: &[u8]) -> Sb {
+pub unsafe fn pic_name(src: i32, stem: &[u8], gaf: &Gaf, ent: &GafEntry, f: usize, zero: bool) -> Sb {
     let mut b = Sb::new();
     match src {
         1 => {
@@ -334,7 +334,6 @@ pub unsafe fn pic_name(src: i32, stem: &[u8], gaf: &Gaf, ent: &GafEntry, f: usiz
         }
         _ => {
             // 4.3.1 `gaffile` bit 0: `anims/<name>_gadget.gaf`, entry `<name>` (`own` is unused: the file is named from the entry)
-            let _ = own;
             b.s(b"anims/").lower(ent.name()).s(b"_gadget.gaf");
         }
     }
@@ -363,8 +362,7 @@ pub unsafe fn frame_of(g: &Gadget, f: usize) -> Option<(i32, i32, i32, i32)> {
 /// offsets": the item's origin is (x + x offset, y + y offset)); `row` > 0 draws `sprite_lit`.
 pub unsafe fn draw_pic(l: &Layer, g: &Gadget, f: usize, x: i32, y: i32, row: i32) {
     if let Some((_, _, xo, yo)) = frame_of(g, f) {
-        let own = [0u8; 0];
-        let nm = pic_name(g.pic_src, &l.stem[..stem_len(l)], &g.pic_gaf, &g.pic_ent, f, g.zero_off != 0, &own);
+        let nm = pic_name(g.pic_src, &l.stem[..stem_len(l)], &g.pic_gaf, &g.pic_ent, f, g.zero_off != 0);
         if row > 0 {
             display::SpriteLit(nm.ptr(), x + xo, y + yo, row);
         } else {
@@ -992,16 +990,14 @@ unsafe fn layout_slider(l: &mut Layer, i: usize) {
     let n = l.ngad as usize;
     let g = gad(l, i);
     let found = lookup(&stem[..sl], b"SLIDERS");
-    let mut common = false;
     if let Some((src, gf, e)) = found {
         g.pic_src = src;
         g.pic_gaf = gf;
         g.pic_ent = e;
         g.nframes = e.frames as i32;
-        common = src == 2;
         let en = e.name();
         g.ent_name[..en.len().min(31)].copy_from_slice(&en[..en.len().min(31)]);
-        if common {
+        if src == 2 {
             g.zero_off = 1;
             g.style = if g.w > g.h { 10 } else { 0 };
             let s = g.style as usize;
@@ -1065,7 +1061,6 @@ unsafe fn layout_slider(l: &mut Layer, i: usize) {
     mk(l.ngad, sx, sy, s + 6, 0x1000, f6);
     mk(l.ngad + 1, more_xy.0, more_xy.1, s + 8, 0x800, f8);
     l.ngad += 2;
-    let _ = common;
 }
 
 /// Lays out every gadget not laid out yet, in index order (4.3.3).
@@ -1231,7 +1226,7 @@ pub unsafe fn nav_next(l: &Layer, cur: usize, _prev: bool) -> i32 {
 
 unsafe fn sprite_at(l: &Layer, g: &Gadget, f: usize, px: i32, py: i32) {
     let sl = stem_len(l);
-    let nm = pic_name(g.pic_src, &l.stem[..sl], &g.pic_gaf, &g.pic_ent, f, g.zero_off != 0, &[]);
+    let nm = pic_name(g.pic_src, &l.stem[..sl], &g.pic_gaf, &g.pic_ent, f, g.zero_off != 0);
     display::Sprite(nm.ptr(), px, py);
 }
 
@@ -1266,7 +1261,7 @@ unsafe fn tile(l: &Layer, src: i32, gaf: &Gaf, ent: &GafEntry, zero: bool, cx: i
         while x < rw {
             let (cx2, off) = if x + tw >= rw { (rw - tw, 2) } else if x == 0 { (0, 0) } else { (x, 1) };
             let f = base + off;
-            let nm = pic_name(src, &l.stem[..sl], gaf, ent, f as usize, zero, &[]);
+            let nm = pic_name(src, &l.stem[..sl], gaf, ent, f as usize, zero);
             display::Sprite(nm.ptr(), cx + cx2, cy + ry);
             x += tw;
         }
@@ -1289,7 +1284,7 @@ pub unsafe fn draw_background(l: &Layer, sub: Option<usize>) {
             if e.frames > 1 {
                 tile(l, 2, &g, &e, true, cx, cy, rw, rh);
             } else if let Some(_) = e.frame(&g, 0) {
-                let nm = pic_name(2, &l.stem[..stem_len(l)], &g, &e, 0, true, &[]);
+                let nm = pic_name(2, &l.stem[..stem_len(l)], &g, &e, 0, true);
                 display::Sprite(nm.ptr(), 0, 0);
             }
         }
@@ -1306,7 +1301,7 @@ pub unsafe fn draw_background(l: &Layer, sub: Option<usize>) {
         tile(l, l.bg_src, &l.bg_gaf, &l.bg_ent, l.bg_zero != 0, cx, cy, rw, rh);
     } else if l.bg_ent.frame(&l.bg_gaf, 0).is_some() {
         // QW1: a one-frame entry is drawn at the layer's (0, 0), for a sub-panel too
-        let nm = pic_name(l.bg_src, &l.stem[..stem_len(l)], &l.bg_gaf, &l.bg_ent, 0, l.bg_zero != 0, &[]);
+        let nm = pic_name(l.bg_src, &l.stem[..stem_len(l)], &l.bg_gaf, &l.bg_ent, 0, l.bg_zero != 0);
         display::Sprite(nm.ptr(), 0, 0);
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::gui::*;
 use crate::mem::*;
-use crate::{display, ui};
+use crate::ui;
 
 /// A mouse event: its kind (1 move, 2 left down, 3 left up, 4 right down, 5 right up), its position and what it holds (bit 1 the
 /// left button, 2 the right button, 4 Ctrl, 8 Shift).
@@ -114,7 +114,7 @@ unsafe fn slider_moved(l: &mut Layer, i: usize) {
     };
     for j in 1..l.ngad as usize {
         let t = gad(l, j);
-        if t.kind == K_LIST && t.assoc == assoc && t.attribs & 0x10 != 0 || (t.kind == K_LIST && t.assoc == assoc) {
+        if t.kind == K_LIST && t.assoc == assoc {
             let step = t.itemh.max(1);
             let per = t.h / step;
             let span = (t.nrows - per).max(0);
@@ -307,12 +307,8 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
             let k = if l.kbmode != 0 { *key } else { ui::key_head() };
             if let Some(kc) = k {
                 if kc < 256 && lc(kc as u8) == lc(g.quick as u8) {
-                    if l.kbmode == 0 {
-                        ui::key_pop();
-                    } else {
-                        // QW8: the next key typed is used up too
-                        ui::key_pop();
-                    }
+                    // the key is removed whatever the keyboard mode (QW8)
+                    ui::key_pop();
                     *key = None;
                     let gg = gad(l, i);
                     match press_kind(&g) {
@@ -743,7 +739,7 @@ unsafe fn label_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<
     Act::None
 }
 
-unsafe fn hot_act(l: &mut Layer, i: usize, key: &mut Option<u32>) -> Act {
+unsafe fn hot_act(l: &mut Layer, i: usize) -> Act {
     let ww = w();
     let g = &*gad(l, i);
     if g.attribs & 1 == 0 {
@@ -759,7 +755,6 @@ unsafe fn hot_act(l: &mut Layer, i: usize, key: &mut Option<u32>) -> Act {
         ww.focus = -1;
         return Act::Selected;
     }
-    let _ = key;
     Act::None
 }
 
@@ -955,7 +950,6 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     // 7. the gadgets
     let px = ww.point_x - l.x;
     let py = ww.point_y - l.y;
-    let old_hover = ww.hover;
     ww.hover = -1;
     ww.hover_name = [0; 20];
     let mut selected: Option<usize> = forced;
@@ -977,7 +971,7 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
             K_LIST => list_act(l, i, px, py),
             K_INPUT => input_act(l, i, px, py, &mut key),
             K_LABEL => label_act(l, i, px, py, &mut key),
-            K_HOT => hot_act(l, i, &mut key),
+            K_HOT => hot_act(l, i),
             _ => Act::None,
         };
         // flash levels fall when the menu clock has moved since the last update that saw it move
@@ -1004,7 +998,6 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     if ww.focus > 0 && (ww.focus as usize) < n && gad(l, ww.focus as usize).kind == K_INPUT {
         l.dirty = 1;
     }
-    let _ = old_hover;
     // 9. a selected gadget
     if let Some(s) = selected {
         ww.hot = s as i32;
@@ -1025,9 +1018,4 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
         }
     }
     Out { took, inside }
-}
-
-/// Draws target of the layer (for the callers that need it).
-pub unsafe fn _unused() {
-    let _ = display::Fade;
 }
