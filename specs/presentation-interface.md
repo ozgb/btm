@@ -1108,9 +1108,9 @@ N = 54 and knob 9 at y0 = 78: `SLIDERS:3` at 78, `SLIDERS:4` at 79, 82, ..., 127
 0 (frames 179 and 210), 18 (frame 189) and 28 (frame 192): y0 = 69, 87 and, because 97 is past the limit 150 - 54 - 2, 94. The end buttons are the two added buttons (section 4.3.7): `SLIDERS:6` at (x, y - 10) and `SLIDERS:8` at (x, y + h),
 drawn after the bars. (Unrecorded: a last `SLIDERS:4` tile that ends exactly at y0 + N - 1, a vertical bar not tied to a list, a knob size above h - 6.) A text list that has no more rows than fit its height has its bar and its end buttons inactive and not drawn: in `ui-share-chat` frame 19 draws them while the list is empty (knob size 10), and frame 20 and every later frame have no `SLIDERS` item of the bar and no `SLIDERS:6` or `SLIDERS:8`.
 
-**Knob size from the list** of its group (when redrawn by the list): only a list that has **text rows** sets it, that is, a
-list whose `attribs` have the bit 0x10, which the opener's call that gives the list its rows sets (the file's lists have it
-clear). A bar whose list has no text rows yet keeps the knob size and range of its own gadget, the file's `knobsize` and `range`: 10
+**Knob size from the list** of its group (when redrawn by the list): a list sets it by the rule of its rows. A list with **text rows**,
+a list whose `attribs` have the bit 0x10, sets it as below; a list with picture rows (`attribs` bit 0x20 or 0x80) has a rule of its own
+(Unrecorded). The file's lists have all of these bits clear, so a bar whose list has none yet (the opener has not given it rows) keeps the knob size and range of its own gadget, the file's `knobsize` and `range`: 10
 in the `PLYRLIST` bar of `SHARE.GUI`, 175 in the `SLIDER` of the frontend's `SELMAP.GUI` (frontend spec 4.C.5, whose first redraw draws that
 bar at 175 with the list still empty, the list's `attribs` being 1). For text rows with V = floor((list h - 2) /
 max(row step, LH + 1)) visible rows of `rows`, knob = trunc(V / rows * (h - 3)) in double precision, at least 10, and
@@ -1281,11 +1281,10 @@ row (`display-chat-dither`, frame 14: section 4.7, "The chat line and `Console`"
 
 **The layer's record of typed keys.** A layer holds a record of its last 15 **untaken keys**, 15 bytes, all 0 when the
 layer opens, and a **text rule**, a handler its owning section may arm (none otherwise; the frontend's menus arm one, the
-frontend spec). A key enters the record when all of these hold in the update (section 4.3.13, step 3): the layer's keyboard
-mode is on (so the key was removed from the queue), key commands are on, the key code is not 0, and the commands above did
+frontend spec). A key enters the record when all of these hold in the update (section 4.3.13, step 4): the layer's keyboard
+mode is on (the key was taken in step 3), key commands are on, the key code is not 0, and the commands above did
 not take it. A key a command takes never enters it: Tab; an Escape that selects the Escape gadget; an Enter that selects
-the Enter gadget, or that acts as Space; a Space (or such an Enter) on a current gadget that is an active button that is
-not grayed, a list or a hot spot; Up and Down; Left and Right unless the current gadget is a text input. Every other key
+the Enter gadget, or that acts as Space; a Space (or such an Enter) on a current gadget that is active and is a button (not grayed), a list or a hot spot; Up and Down; Left and Right unless the current gadget is a text input. Every other key
 is untaken: an Escape with no active Escape gadget, an Enter with the focus on a text input or one that finds neither an
 Enter gadget nor a current gadget it can act on as Space, a Space on a text input or on any other kind of gadget, Left and Right on a text input, and every code no command names (letters, digits, the
 other keys, the function keys). With key commands off, or the keyboard mode off, no key enters the record.
