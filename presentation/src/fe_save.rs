@@ -3248,6 +3248,14 @@ unsafe fn control_selected(l: &mut Layer, gi: usize) -> bool {
         play(t!("OPTIONS"));
         let g = &mut st().gm;
         g.watching = (g.watching == 0) as i32;
+        let v = crate::mem::g().view;
+        if v != 0 && crate::dlg::game_type() == 3 {
+            // over a battle: the view's flag of the controller gives the value sent, which the button shows at once (4.G.4.2)
+            let c = r8(v + crate::view::V_CONTROLLER) as usize;
+            let w = r8(v + crate::view::V_PLAYERS + c.min(9) * crate::view::P_SIZE + crate::view::P_WATCHING) == 0;
+            g.watching = w as i32;
+            crate::send::set_watching(c as i32, w as i32);
+        }
         gad(l, gi).stage = g.watching;
     } else if name == t!("OK") {
         // the game info is updated; the watchers are removed when `watching` is 0 (network: out of scope)

@@ -267,7 +267,9 @@ unsafe fn undo_music() {
     let d = dlg::d();
     d.music_vol = t.bk.mvol;
     d.cd_music = t.bk.cd;
-    d.locked_track = t.bk.locked;
+    if t.bk.locked <= 0 {
+        d.locked_track = t.bk.locked;
+    }
 }
 
 /// 4.D.6, music page `RESTORE`.
@@ -865,8 +867,8 @@ unsafe fn set_controls(l: &Layer, k: i32) {
             knob_of(l, text!("MUSICVOL"), d.music_vol, 64);
             stage_of(l, text!("NOTRAK"), d.cd_music);
             stage_of(l, text!("TRACKMODE"), d.play_order - 1);
-            stage_of(l, text!("TRACKTYPE"), d.cat[t.sel_track.min(100).max(0) as usize] as i32);
             music_gadgets(l);
+            dlg::music_open(l);
         }
         _ => {
             stage_of(l, text!("ANTI"), d.antialias);
@@ -900,9 +902,6 @@ unsafe fn sound_gadgets(l: &Layer) {
 unsafe fn music_gadgets(l: &Layer) {
     let d = dlg::d();
     let off = (d.cd_music == 0) as i32;
-    if let Some(i) = gui::find_exact(l, text!("TRACKNUM")) {
-        gui::set_text(l, i, text!("NO DISC"), false);
-    }
     if let Some(i) = gui::find_exact(l, text!("TRACKTYPE")) {
         gad(l, i).grayed = (d.cd_music == 0 || d.play_order != 4) as i32;
     }
@@ -1079,10 +1078,11 @@ unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
         music_gadgets(l);
     } else if name_eq(gd, text!("TRACKMODE")) {
         set_play_order(gd.stage + 1);
+        dlg::music_mode(l, gd.stage);
         music_gadgets(l);
     } else if name_eq(gd, text!("TRACKTYPE")) {
         // the category of the selected track (no disc: track 0)
-        dlg::d().cat[s().sel_track.min(100).max(0) as usize] = gd.stage as u8;
+        dlg::d().cat[dlg::d().sel_track.clamp(0, 100) as usize] = gd.stage as u8;
     }
     gui::w().changed = 1;
     true

@@ -1056,6 +1056,10 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     if ww.clock != ww.last_clock {
         ww.last_clock = ww.clock;
     }
+    // the music page's check (frontend spec 4.D.5), after the help text and before a selected gadget
+    if l.is(b"MUSICRT.GUI") {
+        crate::dlg::music_check(l);
+    }
     // a text input with the focus makes its layer dirty at every update (unless it was just left)
     if ww.focus > 0 && (ww.focus as usize) < n && gad(l, ww.focus as usize).kind == K_INPUT {
         l.dirty = 1;

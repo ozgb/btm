@@ -15,6 +15,7 @@ pub const PLAYERS_TRANSFER: i32 = 196;
 pub const PLAYERS_SET_STORE: i32 = 197;
 pub const PLAYERS_LEAVE_GAME: i32 = 202;
 pub const PLAYERS_COMPACT_RANKS: i32 = 205;
+pub const PLAYERS_SET_WATCHING: i32 = 206;
 pub const UNITS_FORGET_ATTACKER: i32 = 398;
 
 // The order types (`MissionTypeFromName`, the order type table of specs/orders.md).
@@ -153,4 +154,13 @@ pub unsafe fn share_map(from: i32, to: i32) {
     wi32(b + 4, from);
     wi32(b + 8, to);
     go(b, 12);
+}
+
+/// `PlayersSetWatching` (16 bytes): the control dialog's Watching button (frontend spec 4.G.4.2).
+pub unsafe fn set_watching(player: i32, watching: i32) {
+    let b = zbuf(16);
+    wi32(b, PLAYERS_SET_WATCHING);
+    wi32(b + 8, player);
+    wi32(b + 12, watching);
+    go(b, 16);
 }

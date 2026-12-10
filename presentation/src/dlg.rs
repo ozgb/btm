@@ -36,6 +36,8 @@ pub struct D {
     pub cd_music: i32,
     pub play_order: i32,
     pub locked_track: i32,
+    /// The music page's selected track (frontend spec 4.D.5, "The selected track and the page's check").
+    pub sel_track: i32,
     pub b_effects: i32,
     pub b_ack: i32,
     pub b_build: i32,
@@ -84,7 +86,9 @@ pub unsafe fn load() {
     t.music_vol = 32;
     t.cd_music = 1;
     t.play_order = 4;
+    t.locked_track = 1;
     t.cat[0] = 1;
+    t.cat[1] = 0;
     t.shading = 1;
     t.antialias = 1;
     t.shadows = 1;
@@ -527,9 +531,11 @@ unsafe fn set_controls(l: &Layer) {
     stage(b"SPEECH", if crate::OPT_SPEECH != 0 { crate::OPT_CHAT / 5 } else { 0 });
     stage(b"NOTRAK", t.cd_music);
     stage(b"TRACKMODE", t.play_order - 1);
-    stage(b"TRACKTYPE", t.cat[0] as i32);
     sound_gadgets(l);
     music_gadgets(l);
+    if l.is(b"MUSICRT.GUI") {
+        music_open(l);
+    }
     stage(b"LEFTCLICK", u().itype);
     stage(b"UNITCHAT", crate::OPT_TEXT / 5);
     stage(b"SHADING", t.shading);
@@ -558,9 +564,6 @@ unsafe fn sound_gadgets(l: &Layer) {
 unsafe fn music_gadgets(l: &Layer) {
     let t = d();
     let off = (t.cd_music == 0) as i32;
-    if let Some(i) = gui::find_exact(l, b"TRACKNUM") {
-        gui::set_text(l, i, b"NO DISC", false);
-    }
     if let Some(i) = gui::find_exact(l, b"TRACKTYPE") {
         gui::gad(l, i).grayed = (t.cd_music == 0 || t.play_order != 4) as i32;
     }
@@ -572,6 +575,76 @@ unsafe fn music_gadgets(l: &Layer) {
     if let Some(i) = gui::find_exact(l, b"MUSICVOL") {
         gui::set_locked(l, i, off);
     }
+}
+
+/// The page's write (frontend spec 4.D.5): `TRACKTYPE`'s stage := the category of the selected track, `TRACKNUM` := `NO DISC` for 0 and else
+/// the number; with the play order 3 the locked track := the selected track when that is not above the number of tracks (0, no disc).
+pub unsafe fn music_write(l: &Layer) {
+    let t = d();
+    let sel = t.sel_track.clamp(0, 100);
+    if let Some(i) = gui::find_exact(l, b"TRACKTYPE") {
+        gui::gad(l, i).stage = t.cat[sel as usize] as i32;
+    }
+    if let Some(i) = gui::find_exact(l, b"TRACKNUM") {
+        if sel == 0 {
+            gui::set_text(l, i, b"NO DISC", false);
+        } else {
+            let mut b = [0u8; 4];
+            let n = if sel >= 100 { 3 } else if sel >= 10 { 2 } else { 1 };
+            let mut v = sel;
+            for k in (0..n).rev() {
+                b[k] = b'0' + (v % 10) as u8;
+                v /= 10;
+            }
+            gui::set_text(l, i, &b[..n], false);
+        }
+    }
+    if t.play_order == 3 && sel <= 0 {
+        t.locked_track = sel;
+    }
+    gui::w().changed = 1;
+}
+
+/// The page's opening write: with the play order 3 the selected track := the locked track first.
+pub unsafe fn music_open(l: &Layer) {
+    let t = d();
+    if t.play_order == 3 {
+        t.sel_track = t.locked_track;
+    }
+    music_write(l);
+}
+
+/// The page's check, in each update of the page before a selected gadget is handled (4.3.13, steps 8 and 9): the number `TRACKNUM` reads
+/// against the music player's current track (0, no disc).
+pub unsafe fn music_check(l: &Layer) {
+    let Some(i) = gui::find_exact(l, b"TRACKNUM") else { return };
+    let mut num = 0i32;
+    for &c in gui::gad(l, i).text() {
+        if !c.is_ascii_digit() {
+            break;
+        }
+        num = num * 10 + (c - b'0') as i32;
+    }
+    if num != 0 {
+        d().sel_track = 0;
+        music_write(l);
+    }
+}
+
+/// A click on `TRACKMODE`: the play order, then the write (4.D.5).
+pub unsafe fn music_mode(l: &Layer, stage: i32) {
+    let t = d();
+    t.play_order = stage + 1;
+    if t.play_order == 3 {
+        t.sel_track = t.locked_track;
+    } else if t.play_order == 4 {
+        let sel = t.sel_track.clamp(0, 100) as usize;
+        if let Some(i) = gui::find_exact(l, b"TRACKTYPE") {
+            gui::gad(l, i).stage = t.cat[sel] as i32;
+            t.cat[sel] = gui::gad(l, i).stage as u8;
+        }
+    }
+    music_write(l);
 }
 
 /// A slider's change rule (4.8.3): sets the option.
@@ -644,7 +717,9 @@ unsafe fn restore_music() {
     t.music_vol = t.b_mvol;
     t.play_order = t.b_order;
     t.cd_music = t.b_cd;
-    t.locked_track = t.b_locked;
+    if t.b_locked <= 0 {
+        t.locked_track = t.b_locked;
+    }
     // the categories are restored one place off (D-Q4): track 0's is never put back
     for k in 0..100 {
         t.cat[k + 1] = t.b_cat[k];
@@ -881,13 +956,14 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
         }
         b"TRACKMODE" => {
             play(b"OPTIONS");
-            d().play_order = gui::gad(l, gi).stage + 1;
+            music_mode(l, gui::gad(l, gi).stage);
             music_gadgets(l);
             true
         }
         b"TRACKTYPE" => {
             play(b"OPTIONS");
-            d().cat[0] = gui::gad(l, gi).stage as u8;
+            let sel = d().sel_track.clamp(0, 100) as usize;
+            d().cat[sel] = gui::gad(l, gi).stage as u8;
             true
         }
         b"CDPREV" | b"CDSTOP" | b"CDPLAY" | b"CDNEXT" => {
