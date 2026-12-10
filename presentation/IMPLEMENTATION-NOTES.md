@@ -1057,3 +1057,11 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
 
 ### Left out of the goal
 `frontend-endgame` and `frontend-skirmish`, as before (menus drawn by the frontend part). Nothing else.
+
+### Verdicts, in order
+1. **req1** (`all`; source of commit f8097fb, the notes commit changes no source): `battle` differs only in `frontend-endgame`, `frontend-skirmish` (frame 276, tick 1, `count`); `interface` only in
+   those two (frame 276, tick 1, `ordered`); `sound` only in those two (frame 23, tick 0, `count`). Every other scenario is `equal` in the three scopes: the goal holds. (`display` and
+   `frontend` differ at frame 1 of every scenario: other parts.) No probe is in the module; the module handed over is the one of req1.
+
+### Unclear in the spec
+Nothing new: no question was added to `/work/SPEC-QUESTIONS.md` this session.
