@@ -1029,6 +1029,11 @@ unsafe fn question_layer(modes: i32, owner: i32, title: &[u8], watch: bool) -> b
         }
         ui::target_layer(l);
         gui::redraw(l, true, false);
+        if watch {
+            // the text writes of the opening leave the changed flag set: the pass of the frame redraws the layer once more, and its
+            // items open the next frame's list (`ui-watch-prompt`, frame 364; the same rule as the share dialog's, 4.8.6)
+            gui::w().changed = 1;
+        }
     }
     true
 }
@@ -1084,7 +1089,9 @@ pub unsafe fn key_tab() {
             gui::set_active(l, i, true);
         }
         gui::w().key_commands = 1;
-        l.kbmode = 1;
+        // the tab menu's update takes no key: with its keyboard mode off the key stays in the queue for the game keys (`h` opens the
+        // share dialog with the menu open: `ui-share-flag`, frame 34)
+        l.kbmode = 0;
         ui::target_layer(l);
         gui::redraw(l, true, false);
     }
