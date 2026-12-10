@@ -1027,3 +1027,33 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
 ### Unclear in the spec
 * I-Q2 (F1's `UNITINFOx.GUI`: file name and contents) and I-Q3 (the message box's label flash: the interface and frontend specs differ) in the root `SPEC-QUESTIONS.md`.
 * No probe is in the module; the module handed over is the one of req1 (commit 9394c8f's source).
+
+## Seventh session of the interface part (third code review `review.md`, ten findings)
+
+### Findings and what became of them (commit f8097fb unless said)
+1. **Options panel's stale copy of the visual options**: fixed. `dlg::sync_live` reads shadows, unit shadows, feature shadows and dithered fog back from
+   the battle view's state (where the console lines `+dither`, `TShadow`, `FShadow`, `Shadow` set them) before the backup, before a page's controls are set and
+   before every selection on the panel or a page (4.8.3 "The visual page", frontend 4.D.6: dithered fog is kept by `RESTORE` in a match).
+2. **`ViewPlayer.watching`**: fixed. Section 2 ("Watch mode") says no rule of this part reads it and that watch mode is taken as clear in game type 3; the tab
+   menu's "some slot" test, the `PLYRLIST` filter and the `OK` re-check no longer read it.
+3. **`SOUND` and `MUSIC`**: built (they were Unrecorded and are in this part: 4.8.3's panel table names `SOUNDSRT.GUI`, `MUSICRT.GUI` "merged as the speed page is").
+   The sound page (`MODE`: mode := stage, `StopAll` when 0 (the `Loop` of `BGM` is for no match loaded, so never here); `FXVOL` (top 64, the opening runs its change rule),
+   `SPEECH` (speech switch := stage not 0, unit chat := 5 x stage), `TEST` (`PlayFile` of the raw path `sounds\explode.wav` at -585 under the sound gates), `VOLTEXT`/`FXVOL`/`TEST`/`SPEECH`
+   follow the mode) and the music page with no disc (`NOTRAK`, `TRACKMODE`, `MUSICVOL`, `TRACKNUM` `NO DISC`, grays by CD music and play order; the transport buttons and
+   `TRACKTYPE` only play `OPTIONS`: the spec gives them no other effect, and the categories of the 100 tracks never change, so the backup does not copy them). `UNDO`/`RESTORE` of
+   each page and `CANCEL` follow frontend 4.D.6 (the speech switch takes the backup's build effects flag: D-Q1; no `StopAll`, no `Loop`). The unit chat levels are now the sound
+   part's own options (`OPT_CHAT`, `OPT_TEXT`, which the speed page's `UNITCHAT` and `RESTORE` had not reached before). `StopAll` and `PlayFile` go through `cap` like the other calls of a pass.
+   No gadget file of these pages is in the kit: their names are the frontend spec's; the pages are Unrecorded and unjudged.
+4. **Speed page `UNDO`**: fixed: it also restores interface type, unit chat and unit chat text (frontend 4.D.6).
+5. **`LOADGAME`, `SAVEGAME`, `HELP`, `MISSION`**: answered, not built here. Interface spec 4.8.2 gives them to the frontend spec (`HELP.GUI`: 4.D.7; the briefing: 4.D.8; the game
+   settings dialog: 4.D.9), "Unrecorded in battle"; they play `OPTIONS` and open nothing in this part.
+6. **128 event slots**: the array holds 1024 slots now (a frame's input is at most the scratch area's 327680 bytes, ABI 2.1); `U` is checked to fit its 64 KiB region.
+7. **Time**: `feature_under` skips a feature whose corner is past the cell before it looks the footprint up; `a::hull_points` keeps the model box of each unit type (128 slots by
+   index, cleared at a match load) so the `.3do` is read once per type. The two `make_visible` runs and the per-unit scans stay: they are the spec's order; not measured.
+8. **`cap::match_start`**: also clears `n` and `str_n`.
+9. **`recall_group` without Shift**: the keep buffer holds 512 ids.
+10. **Dead code**: removed the unused `U` fields, `a.dlg`, `gui_in::_unused`, the `let _ =` silencers (with the parameters and variables they hid), the `sflag` round trip in `site.rs`, the
+    redundant condition in `gui_in.rs` (list of a slider's group) and the equal arms of the quick-key pop. The `tdf.rs` warnings are older code and stay.
+
+### Left out of the goal
+`frontend-endgame` and `frontend-skirmish`, as before (menus drawn by the frontend part). Nothing else.
