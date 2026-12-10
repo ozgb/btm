@@ -242,3 +242,17 @@ test build: a copy of the crate whose `e.rs` shakes, adds the speech draw at `0x
 `CARGO_FLAGS="--features rastcheck" sh build.sh`, make the game directory with `python3 -I /data/tools/rastermade.py build DIR`, decompress
 `reference/rastermade/frames/<case>/20.bin.xz` and run `node harness2.js module.wasm ANY.bin DIR --rc DIR/lists/<case>.txt,FRAME.bin`: each
 `model` item with `s` in its `draw` prints how many pixels of the picture and of the shadow equal the frame's.
+
+## The frontend's tools (the menus, the loading and the end-of-game frames: no view)
+
+| File | What it does |
+|---|---|
+| `synth_menus.py OUT.bin N "frame:kind,a,b;..."` | a recording of a session at the menus that never starts a match: N frames with no view and the given input events (kinds of `docs/ui-log.md`), to reach a screen no stored scenario reaches |
+| `fake/gui_front.py` (and `gui_camp.py`, `gui_opt.py`, `gui_mp.py`, `gui_save.py`) | the made-up `.GUI` files, GAF entries, PCX pictures, maps (OTA, TNT) and files of the frontend's screens; positions, sizes and texts are the spec's, pixels are made up |
+| `recon.py PREFIX GAMEDIR SCENARIO 1 [SIZES.json]` | the size (`[w, h, xo, yo]`) of every picture a list names, read from the made-up game's GAF files, to hand `harness2.js` as `--picsizes` so that every sprite has its area |
+| `recon_digest.py PREFIX SCENARIO FRAME...`, `recon_all.py PREFIX SCENARIO LAST [FIRST]`, `recon.sh SCENARIO FRAME...` | rebuild the display digest of frames of the module's output (`tools/displaylog.py` of the kit) and compare it with `reference/display/<scenario>.txt`: the item lines, with the areas, the frame line and the cursor line are all the digest holds, so a frame whose texts and pictures have the real sizes reproduces the stored digest exactly. `recon_digest.py` patches what the made-up data cannot have (the palette hash of the frame line by range of frames, the colour of the underlines, the hash fields of the pictures that the spec names); set `SCEN=end` for `frontend-endgame` |
+| `fit_glyph_comma.py`, `fit_glyph_apos.py` | how the small font's `,` and `'` (no stored list shows them) were found: the glyph's `(w, h, xo, yo)` that makes frame 125 and frame 222 equal to the stored digest (4 by 5, offsets 0 -6 and 0 -1); `fake/_guikit.py` holds them |
+| `perm_frame.py` | tries every order of the groups of a frame against the stored digest (it showed that the order of the groups was right and the wrapped label was not) |
+
+In a local run on the made-up data, 274 of the 275 menu frames of `frontend-skirmish` and of `frontend-endgame` (all but the loading frame with the
+match's own minimap) and the 126 end-of-game frames of `frontend-endgame` reproduce the stored digests.

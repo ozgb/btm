@@ -434,3 +434,55 @@ module cannot make `1 select -` there. Asked: a tick argument for `Select`, or a
 The pass before step 1 of a frame with `steps` 0 following frames with `steps` 0 uses the view of the frame before, per the table. For the frame
 that ends the run of frames with `steps` 0 the module takes the pass as the table does (the frame's own view), with the stamp `t - 1` the table
 gives; no stored scenario distinguishes the two views. Left as the spec reads.
+
+# Questions on the frontend part (specs/presentation-frontend.md, kit interfaces-v186 / reference-traces-v96)
+
+The module reproduces, in a local run on made-up data with the stored glyph sizes, the stored display digest of 274 of the 275 menu frames of
+`frontend-skirmish` and of `frontend-endgame` (the 275th is the loading frame with the match's own minimap) and of the 126 end-of-game
+frames of `frontend-endgame` (`tools/recon.py`, the notes). The points below are where the spec was open, said two things or
+had to be read against the stored digests. The readings of chapters 4.B, 4.D, 4.E and 4.G (no recording reaches them) are in `notes/fe_camp.md`,
+`notes/fe_opt.md`, `notes/fe_mp.md` and `notes/fe_save.md`, each with its section "Where the spec is open".
+
+## F-Q1. Where a wrapped label breaks when the space after a word that fits is past the width (kit 4.3.2, frontend 5.C.8, 4.C.5)
+
+4.3.2 says a wrapped line "ends at the last break before the word that makes it wider than M". Read with the glyph widths of the stored lines
+(`7 X 4  Water between two coasts. Weak` / `tides.` at M = 235), the line `... Weak` is 234 wide: the word `Weak` does not make it wider, the
+*space after it* does. The stored lines break at that space. The first version of the module broke at the space *before* `Weak`
+(the break test ran on every glyph, a space included) and was `differs` in frame 123 of both menu scenarios. Fixed: a space never makes the
+overflow, the first non-space glyph past M does, and a space past M ends the line itself. Asked: say so in 4.3.2 (a space that goes past M
+is itself the break).
+
+## F-Q2. The name of a picture the module made (4.A "Words used", 4.C.6, battle spec 4.E.10)
+
+4.A says the module passes `Picture` and every draw call (`Pixels` included) the string `@<target>:<w>x<h>:<hash field>`. The battle spec says a
+`pixels` item's `@` name is spelled by the host from the target and the pixels, and the minimap's pictures are given with the target's plain name; both
+are right for what the gate shows (the loading frames and the screens' `pixels` items are `equal`). The module gives `Pixels` and its `Picture` the
+plain target name and the item calls of the map selector's pictures (`sprite`, `quad`) the full `@` string, which is what the battle part does for the
+explosion's shadows. No stored difference tells the two readings apart for a `sprite`; the spec could say which calls take which form.
+
+## F-Q3. A map file's `Schema <k>` sections: inside `GlobalHeader` or at the top (4.C.5, "The map list", "Loading a map")
+
+The spec says the file "has a `GlobalHeader` section and at least one section `Schema <k>`". The game's `.ota` files hold the schemas inside
+`GlobalHeader`; the spec does not say at which level they are looked up. The module looks inside `GlobalHeader` first and then at the top of the
+file. The stored run's 99 listed maps and 10 start positions agree with either. Asked: the level.
+
+## F-Q4. The bar of an empty list (kit 4.3.8, "Knob size from the list", and frontend 4.C.5)
+
+4.3.8 says an empty list sizes its bar's knob to 10; the map selector's first redraw (frontend 4.C.5) draws the knob of the file, 175, with the list
+empty. The module keeps the file's knob for the frontend's layers (`gui::size_bar`, `LK_FE`) and the 10 for the in-game ones.
+
+## F-Q5. Which keys enter a layer's record of typed keys (kit 4.3.10, frontend 4.B.2.6, 4.C.3)
+
+4.3.10 says a key the layer's commands do not take is shifted in; 4.C.3 says a quick key or hot key acts on the same key press (the `I` of `*III`
+also cycles the line of sight). The module records every key that the keyboard commands (Tab, Escape, Enter, Space, the arrows) left, before the
+gadgets see it, and the gadgets still act on it. Not recorded; stated as read.
+
+## F-Q6. `SELMAP.GUI` is two screens' layer (4.C.5, 4.G.3.1)
+
+The skirmish map selector and the multiplayer map selector are the same layer file with different handlers. The module tells them apart by the
+screen that opened it (`fe_save::mp_selector()`). The spec could say it.
+
+## F-Q7. The frame of the second update of an end state and of a message box's opening update (4.A.1.2, 4.F.4, 4.F.9)
+
+4.A.1.2's "second take" is said for the first update of a frame; 4.F.7 says a second update "made as the first". The module makes the second take after
+the first update only (the second update takes one more button event and no second take); the stored run does not tell.
