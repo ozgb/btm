@@ -153,7 +153,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   `SIM_EVENT_DESELECT_IF_INELIGIBLE` and `SIM_EVENT_FOCUS_COMMANDER` (section 4.7, "What deselects") and
   `SIM_EVENT_WATCH_PROMPT` and `SIM_EVENT_WATCH_MODE_NOTICE` (section 4.8.7). The arguments are `docs/sim-events.md`'s.
 - **Watch mode** is a player's info flag 0x40 (`docs/sim-events.md`), which the view does not hold
-  (`ViewPlayer.watching` is another flag, the lobby's watch setting, which no rule of this part reads). It is never set
+  (`ViewPlayer.watching` is another flag, the lobby's watch setting, which no rule of this part reads: with the local slot's option on, the share dialog opens, lists the players and sends as with it off, recorded by `ui-share-flag`, kit v187, section 4.8.6). It is never set
   in a match of game type 1 or 2; in game type 3 the module takes it as clear (a gap, the battle spec's A-U19). A rule
   of this part that names watch mode is therefore stated as the reference's and is (Unrecorded).
 - **The files**, read through the `files` imports: section 4.2.
@@ -330,7 +330,7 @@ call in such a frame, and the host writes those bytes in its frame line: every f
    `display-tab-menu` frame 14 (`TABMENU.GUI`) are alike.
 5. **The draw** (below), with the cursor picture that the mode had at the end of the frame before, or, in a frame with
    a pass before step 1, as that pass left it. In a frame whose step 1 opens the watch mode notice (section 4.8.7), it
-   is the picture as that box's opening update left it (section 4.3.13, step 6) (Unrecorded).
+   is the picture as that box's opening update left it (section 4.3.13, step 6) (Unrecorded: `ui-watch-notice`, frame 333, draws `cursornormal` at 560 400, as the frame before does).
 6. **This frame's events**, in a frame that makes an input pass here ("Input passes" below). The gadgets of section 4.3
    see each event first. Then the battle view handles one mouse
    event (section 4.7, "Which mouse event"), against this frame's view and the scroll as steps 1 to 5 of this frame
@@ -892,7 +892,7 @@ choose their quick keys again (section 4.3.11), each first losing the key it hol
 hold their file keys, which count in the comparison. So the speed page's `PREV` (text `OK`) takes `K`, the file key of
 `UNITCHAT` being 79 (`O`): `line SPEEDSRT.GUI 61 272 69 273 61 272 68 272 2` under the `K` (`ui-dialogs`, frame 36). And
 the visual page's `CANCEL` (text `Cancel`) takes `a`, the file keys of `RESTORE` and `UNDO` being 99 (`c`): `line
-VISUALRT.GUI 48 314 55 315 48 314 54 314 2` under the `a` (section 4.8.3, "The visual page"; `view-shadow-again`, frame 31).
+VISUALRT.GUI 48 314 55 315 48 314 54 314 2` under the `a` (section 4.8.3, "The visual page"; `view-shadow-again`, frame 31). On the other pages (kit v187): the speed page's `CANCEL` keeps `C` (`line SPEEDSRT.GUI 40 314 48 315 40 314 47 314 2`, `ui-options-speed-undo`, frame 22); on the sound page (`ui-options-sound-pages`, frame 16) and the music page (`ui-options-music-page`, frame 15) `PREV` keeps `O` and `CANCEL` takes `a`, the two lines being those of the visual page on `SOUNDSRT.GUI` and `MUSICRT.GUI`.
 
 #### 4.3.4 Closing a layer
 
@@ -3257,7 +3257,7 @@ F2's release, which makes none.)
    and 2 the pause request turns on (already on from the options menu), the layer's
    keyboard mode turns on, it is redrawn without its background, and the panel plays `PANEL`. `MUSIC` is grayed when
    the host has no music device, a fact the kit does not give (decided in ozgb/byte-tactics-moddable#1632): the module takes the device as
-   present, as in every stored run of a match (`ui-dialogs`, frame 33: `MUSIC` is drawn as the other buttons; a host
+   present, as in every stored run of a match (`ui-dialogs`, frame 33; `ui-options-music-page`, frames 11 and 12, kit v187: `MUSIC` is drawn as the other buttons, with no `gray` item; a host
    without one: Unrecorded). The current option values, the speed held among them, are kept as the **backup** for
    Cancel and Undo.
    `ui-dialogs`, frame 33: `blit PREFS.GUI 0 0 128 354 screen 0 -126`, `SAVE%20UNDER#3`, the picture `IGOPT`, six
@@ -3298,14 +3298,14 @@ the `OPTIONS` at 277 (Unrecorded).
 | --- | --- | --- |
 | `SPEEDS` | `OPTIONS` | the speed page (below) |
 | `VISUALS` | `OPTIONS` | the visual page (below; `view-shadow-again`, frame 31) |
-| `SOUND`, `MUSIC` | `OPTIONS` | the sound and music pages (`SOUNDSRT.GUI`, `MUSICRT.GUI`, merged as the speed page is; their gadgets: the frontend spec's 4.D.5 "The sound, music and visual pages") (Unrecorded) |
+| `SOUND`, `MUSIC` | `OPTIONS` | the sound and music pages (`SOUNDSRT.GUI`, `MUSICRT.GUI`, merged as the speed page is: `ui-options-sound-pages`, frame 15, and `ui-options-music-page`, frame 14, kit v187, the first visits, with `SOUND` or `MUSIC` drawn pressed (`BUTTONS0:25`) and the layer named `SOUNDSRT.GUI#2` or `MUSICRT.GUI#2` when the page opens again after `UNDO`; their gadgets and effects: the frontend spec's 4.D.5 "The sound, music and visual pages") |
 | `PREV` | `OPTIONS` | the option values are saved as the player's settings; the panel closes |
 | `CANCEL` | `Previous` | every option value goes back to the backup (below); the panel closes |
 
 **What `CANCEL` restores**, from the backup taken when the options panel opened (after `PREV` and a new opening, the
 values of that opening): the interface type, the message lines, the text scroll, the scroll speed, unit chat and unit
 chat text; the game speed, by `RestoreSpeed` (below); the visual values as the visual page's `UNDO` restores them
-(below), with no kept picture dropped; and the sound and music values (the frontend spec's 4.D.6).
+(below), with no kept picture dropped; and the sound and music values (the frontend spec's 4.D.6; recorded by `ui-options-sound-pages`, the third visit's `CANCEL` (`PREVIOUS` at tick 17), after which the move order of tick 44 plays its acknowledgement again, and by `ui-options-music-page`, the third visit's `CANCEL` (`PREVIOUS` at tick 10), after which the page of the fourth visit shows the values of the third visit's opening, frame 171; the visual values: `ui-options-visual-restore`, frame 127, kit v187).
 
 **Cancel and the speed.** `CANCEL` calls `RestoreSpeed` with the speed held when the options panel opened, whether or
 not it has changed since; that speed becomes the speed held, the host writes no `speed` record and no line is added.
@@ -3331,7 +3331,7 @@ Its controls (sliders have the value rule of section 4.8.6):
 | `TXTSCROL` | slider | 0 to 20 | text scroll := value; nothing is drawn for the number |
 | `LEFTCLICK` | stage button | | plays `OPTIONS`; interface type := its stage (`ui-dialogs`, frames 40 and 41: `stagebuttn2:3` pressed, then `stagebuttn2:1`) |
 | `UNITCHAT` | stage button | | plays `OPTIONS`; unit chat text := 5 × its stage |
-| `UNDO` | button | | plays `OPTIONS`; the speed values go back to the backup; the page closes and opens again, and the reopened `GAME` slider asks for the speed; in watch mode, in which it asks nothing, `RestoreSpeed` of the backup's speed instead (Unrecorded) |
+| `UNDO` | button | | plays `OPTIONS`; the speed values go back to the backup; the page closes and opens again, and the reopened `GAME` slider asks for the speed; in watch mode, in which it asks nothing, `RestoreSpeed` of the backup's speed instead (Unrecorded). `ui-options-speed-undo` (kit v187), frames 33 to 35: pressed in frame 33; in frame 34 the page closes and opens again (`SPEEDSRT.GUI#2`: its full draw and its redraw), `UNITCHAT` and `LEFTCLICK` showing the backup's stages again (`Medium`, `Left Click`) after both were stepped, and the reopened `GAME` slider asks `Speed(10)` (the second `speed` record of tick 11; the speed held was 10 throughout); the interface type is the backup's again (a right click orders nothing and the left-click move order is sent: the frontend spec's 4.D.4) |
 | `RESTORE` | button | | plays `OPTIONS`; the speed values take the Restore values; the page closes and opens again, and the reopened `GAME` slider asks; in watch mode, `RestoreSpeed(10)` instead (Unrecorded) |
 | a button of the panel part (`PREV`, `CANCEL`, `SPEEDS`, ...) | button | | the page closes, then the panel acts on that button as in its table |
 
@@ -3414,9 +3414,9 @@ a knob (53 of range 88 for 12). The opening runs no change rule. Its effects:
   released, the page closes (no save-under) and opens again (`PREFS.GUI#2` with `SAVE%20UNDER#3`, which loses its
   targets, then `VISUALRT.GUI#2`, the new page's target: section 4.3.5), with `BSHADOWS` at
   `On`; the battle items keep `cache` `k`, the feature shadows are drawn again, and the items of the `armrad` and the
-  `armsolar` have `r` (the battle spec's 4.C.6a).
+  `armsolar` have `r` (the battle spec's 4.C.6a). `ui-options-visual-restore` (kit v187) changes the shadow options and the dithered fog by console lines between three visits: `UNDO` puts back the values of its own visit's opening and drops no kept picture (`cache` `k` on every `model` item). At the first visit the unit shadows were off and stay off after `UNDO` (frame 60: `n` ends the units' `draw` and not the structure's, which has `r`); at the second the shadows were off and stay off (frame 119: `n` ends all three).
 - `RESTORE`: plays `OPTIONS`; sets the values of the table's last column (shading, anti-alias and the three shadow options
-  on, the gamma 12; dithered fog and the display size as they are), with no drop; the page closes and opens again (Unrecorded).
+  on, the gamma 12; dithered fog and the display size as they are), with no drop; the page closes and opens again. `ui-options-visual-restore` (kit v187): `RESTORE` in frame 68 (first visit, after `BSHADOWS` turned the three shadow options off) and in frame 165 (third visit, with the shadows and the unit shadows off) turns the three on (`n` gone from every `draw`), keeps the dithered fog as it was (the `dither` items stay), drops no kept picture (`cache` `k` on every `model` item), and the reopened page shows `BSHADOWS` at `On` (frame 166); the gamma: Unrecorded.
 - `GAMMA`: a change of the knob sets the gamma to the slider's value (section 4.8.6, "A slider's value"); no call to
   the host, where 3.1c sets the host's palette and mixer volumes (Unrecorded). `UNDO`, `RESTORE` and Cancel make no
   gamma or volume call either. The page's `UNDO` and `RESTORE` leave the speed as it is.
@@ -3468,6 +3468,10 @@ tables above (a sound of a release is counted in the frame that lists the releas
 | `view-shading-off`, `view-anti-alias-off` (F2 at tick 20) | as `view-shadows-off`, with `SHADING` (200 201) or `ANTI` (200 246) in place of `BSHADOWS`: the release in frame 36, `PREV` at frame 42, `OK` at frame 52 (tick 22, stamp 21), no `UNDO` click | `OPTIONS`, `PANEL`, `OPTIONS` four times, all stamped 21 |
 | `ui-message-keys` (F2 pressed at tick 120, released at 121) | `PREFS` (frame 128: `OPTIONS` and `PANEL`), `SPEEDS` (press, frame 131: `OPTIONS`), the drag of the `GAME` slider (press frame 135, release frame 139: no sound), `PREV` (frame 144: `OPTIONS`), `OK` (frame 148, tick 122, stamp 121: `OPTIONS`) | `OPTIONS`, `PANEL`, `OPTIONS` three times, all stamped 121 |
 | `ui-score-panel` (F2 pressed at tick 270, released at 271) | `PREFS` (frame 278: `OPTIONS` and `PANEL`), `SPEEDS` (press, frame 281: `OPTIONS`), the drag of the `GAME` slider to 1 (press frame 285, release frame 289: no sound), `CANCEL` at 61 434 (release, frame 294: `Previous`), `OK` (frame 298, tick 272, stamp 271: `OPTIONS`) | `OPTIONS`, `PANEL`, `OPTIONS`, `PREVIOUS`, `OPTIONS`, all stamped 271 |
+| `ui-options-speed-undo` (F2 pressed at tick 10, released at 11; kit v187) | the releases of tick 11: `PREFS`, `SPEEDS`, `LEFTCLICK`, `UNITCHAT`, `UNDO`, `PREV` and the menu's `OK` | `OPTIONS`, `PANEL`, `OPTIONS` six times, all stamped 11 |
+| `ui-options-visual-restore` (F2 at ticks 40, 72 and 95; kit v187) | first visit: `PREFS`, `VISUALS`, `BSHADOWS`, `UNDO`, `BSHADOWS`, `RESTORE`, `PREV`, `OK`; second: `PREFS`, `VISUALS`, `UNDO`, `BSHADOWS`, `CANCEL`, `OK`; third: `PREFS`, `VISUALS`, `RESTORE`, `PREV`, `OK` | `OPTIONS`, `PANEL`, `OPTIONS` seven times, stamped 41; `OPTIONS`, `PANEL`, `OPTIONS` three times, `PREVIOUS`, `OPTIONS`, stamped 73; `OPTIONS`, `PANEL`, `OPTIONS` four times, stamped 96 (the console lines' `SMALLBUTTON`s between the visits are not the menu's) |
+
+The sound logs of `ui-options-sound-pages` and `ui-options-music-page` (kit v187) follow the same rule: each visit starts with `OPTIONS` and `PANEL`, every button of a page plays `OPTIONS` except the grayed ones and the ones the frontend spec's 4.D.5 names, the panel's `CANCEL` plays `PREVIOUS`, and the sequences are in that section.
 
 The pause key (code 248, section 4.7), the opening of a menu by F2 and the pressing of a slider ask for no sound in any stored run.
 
@@ -3475,7 +3479,7 @@ The pause key (code 248, section 4.7), the opening of a menu by F2 and the press
 
 **The exit menu** (the options menu's `EXIT`): `EXITMENU.GUI` opens with the view-centred and dim modes (at (309, 162)
 for its 150 by 155 panel: `ui-dialogs`, frame 96). In `gameType` 1 and 2 `RESTART` is made active with the text
-`Restart`; otherwise, when the match came from the multiplayer lobby, `MAINMENU` is made inactive. The kit does not
+`Restart` (`ui-restart-dialog`, kit v187, frame 28: the button at (15, 81), drawn after the other three); otherwise, when the match came from the multiplayer lobby, `MAINMENU` is made inactive. The kit does not
 give that fact (decided in ozgb/byte-tactics-moddable#1632): the module takes every match as not from the lobby, so
 `MAINMENU` stays active (a match from the lobby: Unrecorded). The layer's keyboard mode turns on
 and it is redrawn (frame 96: the first pass with the selection box around the panel, the second with `Restart` and the
@@ -3485,11 +3489,13 @@ box on `MAINMENU`, the first button).
 | --- | --- | --- |
 | `MAINMENU` (`Exit to Menu`) | `OPTIONS` | the menu closes; the question opens with **intent** "to the main menu" |
 | `EXITGAME` (`Exit Game`) | `OPTIONS` | the menu closes; the question opens with intent "to the desktop" |
-| `RESTART` | `OPTIONS` | the menu closes; `RESTART.GUI` opens (view-centred) (Unrecorded) |
+| `RESTART` | `OPTIONS` | the menu closes; `RESTART.GUI` opens (view-centred; `ui-restart-dialog`, frame 32, in `gameType` 1) |
 | `CANCEL` | `OPTIONS` | the menu closes (auto-close) |
 | any other | `OPTIONS` | stays |
 
-**The restart dialog** (`RESTART.GUI`, opened by the exit menu's `RESTART`; Unrecorded): a layer with its own handling, not the exit question's: it has no intent and no `CHOICE1`. Its buttons are `Difficulty` (a stage button, `Easy|Medium|Hard`, section 4.3.7), `CANCEL` and `RESTART`; the file's Enter and Escape buttons are `CANCEL` and its default focus is `Difficulty`; its keyboard mode is on. A button hit plays `OPTIONS`. `CANCEL` closes it (auto-close). `Difficulty` plays `OPTIONS` once more (so twice in all) and the hot gadget is cleared, so the dialog stays. `RESTART` closes the dialog (auto-close): in `gameType` 1 and 2 the reference also sets the difficulty from `Difficulty`'s stage and restarts the mission, in any other `gameType` it only plays the sound and closes. The interface has no call that restarts a match (section 4 of `docs/presentation-interface.md` lists none, and its section 5 says leaving a match early is not a call), so the module asks for nothing: `RESTART` plays `OPTIONS` and closes the dialog, never leaving the game and never sending `PLAYERS_LEAVE_GAME`: the module's choice, not the reference's behaviour. Any other gadget: the hot gadget is cleared and the dialog stays.
+**The restart dialog** (`RESTART.GUI`, opened by the exit menu's `RESTART`; recorded in `gameType` 1 by `ui-restart-dialog`, kit v187, apart from what `Difficulty` and `RESTART` do, which no stored run selects: Unrecorded): a layer with its own handling, not the exit question's: it has no intent and no `CHOICE1`. Its buttons are `Difficulty` (a stage button, `Easy|Medium|Hard`, section 4.3.7), `CANCEL` and `RESTART`; the file's Enter and Escape buttons are `CANCEL` and its default focus is `Difficulty`; its keyboard mode is on. A button hit plays `OPTIONS`. `CANCEL` closes it (auto-close). `Difficulty` plays `OPTIONS` once more (so twice in all) and the hot gadget is cleared, so the dialog stays. `RESTART` closes the dialog (auto-close): in `gameType` 1 and 2 the reference also sets the difficulty from `Difficulty`'s stage and restarts the mission, in any other `gameType` it only plays the sound and closes. The interface has no call that restarts a match (section 4 of `docs/presentation-interface.md` lists none, and its section 5 says leaving a match early is not a call), so the module asks for nothing: `RESTART` plays `OPTIONS` and closes the dialog, never leaving the game and never sending `PLAYERS_LEAVE_GAME`: the module's choice, not the reference's behaviour. Any other gadget: the hot gadget is cleared and the dialog stays.
+
+`ui-restart-dialog` (`gameType` 1, difficulty 0, the mission `Com Pattern Five`): the release on `RESTART` is handled in frame 32, which holds the exit menu's last redraw, its close (`blit screen 309 162 459 317 SAVE%20UNDER#3 309 162`), the redraw of `ARMOPT.GUI` (78 items), `blit RESTART.GUI 0 0 252 221 screen -258 -129` (no `fade`: there is no dim mode), the full draw (the panel at (258, 129), 252 by 221; the selection box around the whole panel, key commands being on), `blit RESTART.GUI 0 0 252 221 bitmaps\drestart.PCX 0 0`, the redraw with the box on `Difficulty` (the file's default focus: `outline_lit RESTART.GUI 66 126 188 148 66 126 187 147 31` to `61 121 193 153 61 121 192 152 6`) and the layers' last `blit` (`blit screen 258 129 510 350 RESTART.GUI 258 129`). `Difficulty` is drawn as `stagebuttn3:0` with `Easy`, the stage of the difficulty 0, at (67, 127); `CANCEL` and `RESTART` are `BUTTONS0:20` at (43, 178) and (134, 178) with their quick-key underlines; the labels and the mission's name are the frontend spec's 4.D.10. The opening sets the cursor mode to 19: the cursor line is `cursormove` in frame 32 and `cursornormal` in frames 33 to 36. The click on `CANCEL` is pressed in frame 35 (`BUTTONS0:21`) and the layer closes in frame 36 (`blit screen 258 129 510 350 SAVE%20UNDER#4 258 129`, then `blit screen 0 128 128 480 ARMOPT.GUI 0 128`); the exit menu is not reopened and frame 37 redraws `ARMOPT.GUI` (78 items) as the redraws after the exit menu's close do (section 4.3.4). The sound log holds `OPTIONS` four times at tick 21 (`EXIT`, `RESTART`, `CANCEL` and the menu's `OK`) and the commands list is empty.
 
 `ui-dialogs`, tick 61: `EXIT` (frame 96), `CANCEL` (closes, frame 100), `EXIT` again (frame 104), `EXITGAME` (frame
 108), `No`, `EXIT`, `EXITGAME`, `Yes`; the sound log holds their eight sounds in that order: `OPTIONS` four times,
@@ -3541,7 +3547,7 @@ box, the second with the box on `OPTIONS`, the first button; key commands keep i
 | --- | --- | --- |
 | `OPTIONS` | `BigButton` | the options flag turns on and the options menu opens over it (section 4.8.2); stays |
 | `SHARE` | `BigButton` | the share dialog opens over it; stays |
-| `ALLIES`, `CONTROL` | `BigButton` | the allies and control dialogs (Unrecorded) |
+| `ALLIES`, `CONTROL` | `BigButton` | `ALLIES`: the allies dialog (Unrecorded). `CONTROL`: the control dialog, over the tab menu, which stays (the frontend spec's 4.G.4.2; `ui-share-flag` and `ui-watch-prompt`, kit v187: `BIGBUTTON` at tick 10, the dialog open from frame 14) |
 | `CANCEL` | none | the menu closes |
 
 When it closes, key commands turn off and the tab menu counts as closed. `display-tab-menu`: Tab at tick 10, the menu
@@ -3552,7 +3558,7 @@ open from frame 14, `SMALLBUTTON` at tick 11 in the sound log.
 **Opening.** In `gameType` 3, the key `h` (character 104) or the tab menu's `SHARE`, unless the local player is in
 watch mode: `SHARE.GUI` opens with the dim mode (`ui-share-chat`, frame 19: `fade
 ARMGEN.GUI 0 0 128 352 -24`, `blit SHARE.GUI 0 0 233 396 screen -324 -51`; the panel is centred by its file: x 324, y
-51, 233 by 396).
+51, 233 by 396). The layer below is the one dimmed: with the tab menu open it is the tab menu, and the Watching option of the local slot, turned on in the control dialog, changes nothing of the dialog (`ui-share-flag`, kit v187: `h` at tick 30 over the tab menu opened at tick 5, frame 34: `fade TABMENU.GUI 0 0 510 33 -24`, the same two `blit`s, the list `PLYRLIST` with the two rows `Player 1 First` and `Player 2 First`, and the `OK` of tick 62 sends its four events, `PLAYERS_TRANSFER` twice, `PLAYERS_GIVE_UNIT` and `LOS_RADAR_SHARE_MAP`, stamped 63).
 
 - The sliders `METAL` and `ENERGY`: knob size := the slider's height, range := its width - knob size (after the widgets'
   layout: 102 - 16 = 86 in the stored layer), **top** := the controller's `metal` (or `energy`) truncated to an
@@ -3610,7 +3616,7 @@ panel and the layers' copies after, as sections 4.1 and 4.3.5 say). After the di
    **287 items in frame 179** (28 tiles, the gadgets, 6 rows with the `fade` after row 0's text, the bar's 26 items, and 6 end buttons:
    `METAL`'s `SLIDERS:16` at (49, 188) and `SLIDERS:18` at (160, 188), `ENERGY`'s at y 222, then `SLIDERS:6` at (176, 56) and `SLIDERS:8`
    at (176, 151)) and **211 in frame 19** (2 rows, the `fade` after row 0, no bar item, 4 end buttons). No draw of the dialog has a selection
-   box: the opener leaves key commands off (section 4.3.10), though the file's `defaultfocus` is `OK`; only the layer's keyboard mode is on.
+   box when key commands are off, as in these two: the opener leaves key commands as they are (section 4.3.10), though the file's `defaultfocus` is `OK`; only the layer's keyboard mode turns on. With key commands already on (the tab menu turned them on: `ui-share-flag`, kit v187, frames 34 to 36) the full draw ends with the box around the whole panel (six `outline_lit`, `-1 -1 233 396 31` to `-6 -6 238 401 6`) and the redraw with the box on `OK` (`64 311 162 344 64 311 161 343 31` to `59 306 167 349 59 306 166 348 6`), so the draws hold 216 and 217 items, and every later frame redraws the layer in full (section 4.3.10, QW7: frames 35 and 36, 217 items).
 
 The pass of the same frame redraws the layer once more (the changed flag, section 4.3.13): its items open the next frame's list
 (`ui-share-chat` frame 20: the 211 items of frame 19's redraw again; `ui-held-timers` frame 180: the 287 of frame 179's redraw again, then the frame's 173 other interface items).
@@ -3649,8 +3655,7 @@ events. Its keyboard mode turns on; `CHOICE1` is its Enter gadget and `CHOICE2` 
 `CHOICE1` := `Yes`, `CHOICE2` := `No`, `TITLE` := `You're out!  Continue Watching?` (two spaces), all translated; the
 layer is redrawn. A selected gadget plays `BigButton`: `CHOICE1` closes the question (auto-close) and sends no command;
 `CHOICE2` sends `PLAYERS_LEAVE_GAME` and closes it (auto-close); any other stays. Its closing does nothing more. It is
-not one of the dialogs that make a back to the main layout fail (section 4.4.2), so such a pop closes it. (Unrecorded:
-no stored scenario raises the event.)
+not one of the dialogs that make a back to the main layout fail (section 4.4.2), so such a pop closes it. Recorded by `ui-watch-prompt` (kit v187; `gameType` 3, the Watching option on, a remote player in the game and no computer player): the event comes in tick 360, and frame 363 (`steps` 1: nothing is paused) holds, after the minimap composition, `fade ARMMAIN2.GUI 0 0 128 352 -24`, `blit YESORNO.GUI 0 0 400 100 screen -120 -190`, `blit SAVE%20UNDER 0 0 400 100 YESORNO.GUI 0 0`, the full draw (28 items: the file's `Title`, `Yes` and `No` with their quick-key underlines) and the redraw with the new title (50 items), with no selection box (key commands are off), the battle items, and `blit screen 120 190 520 290 YESORNO.GUI 120 190`; frame 364 redraws the layer once more (50 items). The click on `No` (ticks 380 to 382) plays `BIGBUTTON` (tick 382) and sends `PLAYERS_LEAVE_GAME` (stamped 383); the stored display list ends at frame 378, before it. `Yes` and the closing: Unrecorded.
 
 **The watch mode notice.** A `SIM_EVENT_WATCH_MODE_NOTICE` whose argument 0 is the controller opens the generic message
 box (the frontend spec's 4.F.9, "The message box"), in step 1 at the event's place among its tick's events: `MSGBOX.GUI`
@@ -3663,7 +3668,7 @@ and of the input it has only the mouse (step 2, from the mouse queue and the cur
 left them; the events that step 6 of this frame handles are not yet among them). No code that waited reaches step 4
 (Unrecorded). Selecting `OK` closes the box and does nothing more. The event pauses nothing, plays no sound and sends no
 command; the box is not one of the dialogs that make a back to the main layout fail (section 4.4.2), so such a pop closes
-it. With another argument the event does nothing. (Unrecorded: no stored scenario raises it.)
+it. With another argument the event does nothing (Unrecorded). Recorded by `ui-watch-notice` (kit v187; `gameType` 3, a remote player and a computer player in the game, the commander lost): frame 333 (tick 330, `steps` 1) holds, after the minimap composition, `fade ARMMAIN2.GUI 0 0 128 352 -24`, the first draw of `MSGBOX.GUI` at the file's size (`blit MSGBOX.GUI 0 0 372 272 screen -116 -82`, 35 items on the layer, closed again by `blit screen 116 82 488 354 SAVE%20UNDER 116 82`), and the box at the fitted size, `MSGBOX.GUI#2`: 522 by 110 at (59, 185), the text in two lines (the break after `which`), `OK` at (427, 75), the full draw and the redraw of 124 items each, then the battle items and `blit screen 59 185 581 295 MSGBOX.GUI#2 59 185`; the frames after it keep `steps` 1. The click on `OK` (525, 270; ticks 340 to 342) draws it pressed in frame 345 (`BUTTONS0:21`) and the box closes in frame 346 (`blit screen 59 185 581 295 SAVE%20UNDER#2 59 185`); no sound and no command at any point.
 
 ### 4.9 What the battle view reads of this part
 
@@ -4230,8 +4235,8 @@ Section 4.6: the hover from the minimap; minimap orders with interface type 1 or
 
 Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; F1, the category keys other than `CTRL_C` and `CTRL_V`, squad 0, recall with Shift, the debug keys `i`, `P`, `p` and `\`, Ctrl+F10, a `PRESENTATION_INPUT_DEBUG_KEYS` event with `a` 0 or one in the frame of a key event, the select speech of a selection made while the controller is not the viewer, the game speed changed by another machine, chat targets, an empty-selection order, a right-button order on the minimap.
 
-Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the watch mode notice, a host without a music device, a match from
-the multiplayer lobby, stored settings other than a test-mode run's, the sound and music pages (their volume sliders, their `UNDO` and `RESTORE` and the sound page's opening make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `GAMMA` and `RESTORE` (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel's restore of the gamma and the volumes (no call, the same), the speed page's `UNDO` and `RESTORE`, the scroll speed slider, the light bar beyond L, the restart dialog (its `RESTART` restarts the mission in the reference and does nothing here: the module's choice, not the reference's behaviour), the main-menu intent (its `Yes` leaves the match in the reference and does nothing here: the module's choice, not the reference's behaviour), the allies and control dialogs, the share dialog's Cancel, and the question after a defeat (section 4.8.7).
+Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the watch mode notice (a code waiting when it opens, and an event with another argument), a host without a music device, a match from
+the multiplayer lobby, stored settings other than a test-mode run's, the host calls of the sound and music pages (their volume sliders, their `UNDO` and `RESTORE` and the sound page's opening make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `GAMMA` and the gamma that its `RESTORE` sets (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel's restore of the gamma and the volumes (no call, the same), the speed page's `RESTORE`, its `UNDO` in watch mode, the scroll speed slider, the light bar beyond L, the restart dialog's `Difficulty` and `RESTART` (`RESTART` restarts the mission in the reference and does nothing here: the module's choice, not the reference's behaviour), the main-menu intent (its `Yes` leaves the match in the reference and does nothing here: the module's choice, not the reference's behaviour), the allies dialog, the share dialog's Cancel, and the question after a defeat apart from its opening and its `No` (section 4.8.7).
 
 Every rule that turns on a player in watch mode is also unrecorded.
 
