@@ -337,7 +337,7 @@ control and the kind of input that completes the action:
 
 - a release of the left button on a control of the frontend's menus and the options dialogs is
   counted in the frame that holds the release (`frontend-skirmish`; `ui-dialogs` frames 33, 41, 49, 53 and from 96); the
-  frame is the one of the frame's pass before its first step in a run of frames with `steps` 0, and in a frame that ends such a run
+  frame is the one whose pass before step 1 handles it, in a run of frames with `steps` 0, and in a frame that ends such a run
   the stamp is the frame's tick minus `steps` (`specs/presentation-interface.md` 4.1, "The sound column and stamp of an input");
 - the requests of a build site, `oktobuild` and `notoktobuild`, are asked at the left button-down of order mode 14, and the release
   asks nothing: the stamp is the button-down's tick and the request is counted in the frame after the one that holds the button-down
@@ -413,9 +413,9 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
 - **The announcement lines of `+iwin` and `+ilose`.** `console-iwin` and `console-ilose` hold a "MessageArrived" at
   tick 30. Their cause is unrecorded (the stored event logs hold only digests): a last-tick event no frame carries (the
   tail, below); 4.4 states the request of a `SIM_EVENT_FORCES_DESTROYED`.
-- **The tail.** Nine stored scenarios have a `tail` row with sounds: `conditions-dark-side` (1), `console-ilose`
+- **The tail.** Twelve stored scenarios have a `tail` row with sounds: `ai-react` (2), `conditions-dark-side` (1), `console-ilose`
   (2), `console-iwin` (1), `edges-targeting-lead` (1), `load-targets` (1), `mission-defeat-passes-x` (1),
-  `orders-guard-attacked` (3), `save-targets` (1) and `ten-lava-run` (1). They are the requests of the events of the
+  `orders-guard-attacked` (3), `save-targets` (1), `ten-lava-run` (1), `view-mars-burn` (2) and `view-steps` (3). They are the requests of the events of the
   run's last tick or ticks, which no frame carries: the last frame of `conditions-dark-side` is tick 3199 and its
   sound is stamped 3200. The gate compares the tail (`docs/presentation-gate.md`, "The four
   scopes"), and the frame input has nothing from which a module asks for them; no stored data says how a module
@@ -566,4 +566,4 @@ the music.
 
 The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4.
 
-The rows of 4.7 and the lists of 4.8, 4.10 and section 7 that name a stored scenario and a tick were checked against the sound logs of `reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
+The rows of 4.7 and the lists of 4.8 and 4.10 that name a stored scenario and a tick were checked against the sound logs of `reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
