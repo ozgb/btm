@@ -63,7 +63,6 @@ pub unsafe fn geometry() -> (i32, i32, i32, i32, i32, i32) {
 }
 
 /// The number of hot spots of the last units event.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn hot_count() -> usize {
     let s = st();
     if s.ready == 0 {
@@ -74,7 +73,6 @@ pub unsafe fn hot_count() -> usize {
 }
 
 /// Hot spot `i`: (unit id, x, y) in window pixels.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn hot_at(i: usize) -> (u32, i32, i32) {
     let a = st().base + O_HOT + i * 8;
     (r16(a), ri16(a + 2), ri16(a + 4))
@@ -543,7 +541,7 @@ unsafe fn put(fin: usize, x: i32, y: i32, v: u32, tr: u32) {
 pub unsafe fn panel_items() {
     let s = st();
     let gg = g();
-    if s.ready == 0 || gg.view == 0 || s.last_frame != gg.frame {
+    if s.ready == 0 || gg.view == 0 || (s.last_frame != gg.frame && !crate::ui::minimap_again()) {
         return;
     }
     display::Blit(cs(N_FIN), s.pos_x, s.pos_y);

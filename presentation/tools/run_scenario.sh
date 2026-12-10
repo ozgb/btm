@@ -34,3 +34,4 @@ else
   # no stored list: counts, sounds and the UI log only
   python3 -I "$HERE/cmplist.py" "$OUT/$S" "$S" $F --scopes --sound --ui $CMP || true
 fi
+python3 -I "$HERE/cmpcmd.py" "$OUT/$S" "$S" || true

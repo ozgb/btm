@@ -8,7 +8,7 @@ use crate::mem::*;
 use crate::view::*;
 
 /// The feature number `o` of a cell (4.A.4 step 2): 0xffff for none.
-unsafe fn feature_number(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
+pub unsafe fn feature_number(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
     let v = view();
     let nf = r32(v + V_FEATURE_COUNT) as usize;
     // the anchor cell of a row

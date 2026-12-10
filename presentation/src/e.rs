@@ -24,19 +24,8 @@ const NQ: usize = 19;
 const NK: usize = 29;
 const NPEND: usize = 96;
 
-// held bits
-const H_L: i32 = 1;
+/// The right button's held bit.
 const H_R: i32 = 2;
-const H_CTRL: i32 = 4;
-const H_SHIFT: i32 = 8;
-const H_ALT: i32 = 16;
-
-// mouse event kinds
-const M_MOVE: i32 = 1;
-const M_LDOWN: i32 = 2;
-const M_LUP: i32 = 3;
-const M_RDOWN: i32 = 4;
-const M_RUP: i32 = 5;
 
 /// The state of the part (3.E), at the start of `R_E`.
 #[repr(C)]
@@ -45,14 +34,10 @@ pub struct E {
     ty: i32,
     follow_set: i32,
     follow: i32,
-    pinned: i32,
-    pin: [i32; 3],
-    // the followed structure's shot (E-U3): its weapon `ID`, owner and spawn tick, and where it was last seen
-    shot_on: i32,
-    shot_weapon: i32,
-    shot_owner: i32,
-    shot_spawn: i32,
-    shot_last: [i32; 3],
+    // 4.10: `followHold` and the point of the view of the tick before, and whether a stop-follow came since that tick's step
+    prev_hold: i32,
+    prev_pt: [i32; 3],
+    stopped: i32,
     run: i32,
     strength: i32,
     counter: i32,
@@ -86,6 +71,7 @@ pub struct E {
     ptr_x: i32,
     ptr_y: i32,
     cw: [i32; 3],
+    cwz: i32,
     box_active: i32,
     last_valid: i32,
     last_x: i32,
@@ -134,9 +120,9 @@ pub unsafe fn match_start() {
     s.ty = 0;
     s.follow_set = 0;
     s.follow = 0;
-    s.pinned = 0;
-    s.pin = [0; 3];
-    s.shot_on = 0;
+    s.prev_hold = 0;
+    s.prev_pt = [0; 3];
+    s.stopped = 0;
     s.run = 0;
     s.strength = 0;
     s.counter = 0;
@@ -235,10 +221,6 @@ unsafe fn over_minimap(x: i32, y: i32) -> bool {
     x >= px && x <= px + rw - 1 && y >= py && y <= py + rh - 1
 }
 
-fn in_view(x: i32, y: i32) -> bool {
-    x >= 128 && x < 640 && y >= 32 && y < 448
-}
-
 /// `Place(x, y)` (4.E.7): `scroll = Clamp(x, y)`, `target = scroll`.
 pub unsafe fn place(x: i32, y: i32) {
     crate::b::fog_touch();
@@ -276,8 +258,7 @@ pub unsafe fn follow(id: u32) {
 pub unsafe fn stop_follow() {
     let s = st();
     s.follow_set = 0;
-    s.pinned = 0;
-    s.shot_on = 0;
+    s.stopped = 1;
 }
 
 pub unsafe fn followed_unit() -> Option<u32> {
@@ -289,30 +270,10 @@ pub unsafe fn followed_unit() -> Option<u32> {
     }
 }
 
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
-pub unsafe fn interface_type() -> i32 {
-    st().itype
-}
-
-/// The position of the frame's mouse event (4.E.6), the pointer of 4.E.8.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
-pub unsafe fn mouse_pos() -> (i32, i32) {
-    let s = st();
-    (s.ptr_x, s.ptr_y)
-}
-
 /// The cursor's position: the last mouse input listed, or what the mouse-scroll put.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
 pub unsafe fn cursor_pos() -> (i32, i32) {
     let s = st();
     (s.cursor_x, s.cursor_y)
-}
-
-/// True while a selection box is dragged (#1288's); this part keeps its own approximation: a left press read in the view
-/// that has not been released.
-#[allow(dead_code)] // for the interface part (#1288), which this crate does not hold
-pub unsafe fn box_in_progress() -> bool {
-    st().box_active != 0
 }
 
 pub unsafe fn shake_off() -> bool {
@@ -485,7 +446,6 @@ unsafe fn commander_focus(arg0: i32) {
         stop_follow();
         focus(ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z));
         if arg0 != 0 {
-            marks_clear();
             crate::select_only(r16(u + U_ID));
         }
     }
@@ -537,109 +497,31 @@ fn approach(sc: i32, t: i32) -> i32 {
     }
 }
 
-/// The last row of `projectiles` (in the table's order) with this weapon `ID`, owner and spawn tick: its position.
-unsafe fn find_shot(weapon: i32, owner: i32, spawn: i32) -> Option<(i32, i32, i32)> {
-    let v = g().view;
-    let n = r32(v + V_PROJECTILE_COUNT) as usize;
-    let mut found = None;
-    for i in 0..n {
-        let p = v + V_PROJECTILES + i * PJ_SIZE;
-        if r16(p + PJ_WEAPON_INDEX) as i32 == weapon && r8(p + PJ_ATTACKER_OWNER) as i32 == owner && ri32(p + PJ_SPAWN_TICK) == spawn {
-            found = Some((ri32(p + PJ_X), ri32(p + PJ_Y), ri32(p + PJ_Z)));
-        }
-    }
-    found
-}
-
-/// The weapon's `holdtime` in ticks (a TDF key in seconds, read as a decimal, times 30, truncated toward zero), 0 when absent.
-unsafe fn shot_hold(weapon: i32) -> i32 {
-    match crate::defs::weapon(weapon) {
-        Some((t, node)) => match t.get(node, b"holdtime") {
-            Some(v) => (atof(v) * 30.0) as i32,
-            None => 0,
-        },
-        None => 0,
-    }
-}
-
-/// The new shot of a followed structure begun at `tick`: the last row whose `attackerOwner` is the unit's owner, whose `spawnTick`
-/// is the tick and whose `weaponIndex` is the `ID` of a weapon the unit's definition names; the camera follows it from now on.
-unsafe fn new_shot_of(u: usize, tick: i32) -> Option<(i32, i32, i32)> {
-    let v = g().view;
-    let ud = crate::defs::unit(r16(u + U_UNIT_DEF_INDEX))?;
-    let owner = r8(u + U_OWNER) as i32;
-    let mut ids = [-1i32; 3];
-    for (k, key) in [&b"weapon1"[..], b"weapon2", b"weapon3"].iter().enumerate() {
-        if let Some(name) = ud.key(key) {
-            if let Some((t, node)) = crate::defs::weapon_by_name(trim(name)) {
-                ids[k] = t.int(node, b"id");
-            }
-        }
-    }
-    let n = r32(v + V_PROJECTILE_COUNT) as usize;
-    let mut found: Option<usize> = None;
-    for i in 0..n {
-        let p = v + V_PROJECTILES + i * PJ_SIZE;
-        let w = r16(p + PJ_WEAPON_INDEX) as i32;
-        if r8(p + PJ_ATTACKER_OWNER) as i32 == owner && ri32(p + PJ_SPAWN_TICK) == tick && ids.contains(&w) {
-            found = Some(p);
-        }
-    }
-    let p = found?;
-    let s = st();
-    s.shot_on = 1;
-    s.shot_weapon = r16(p + PJ_WEAPON_INDEX) as i32;
-    s.shot_owner = owner;
-    s.shot_spawn = tick;
-    let pos = (ri32(p + PJ_X), ri32(p + PJ_Y), ri32(p + PJ_Z));
-    s.shot_last = [pos.0, pos.1, pos.2];
-    Some(pos)
-}
-
 /// The camera's step of one tick: follow, approach, shake (two draws), clamp; then the `Scroll` record.
 pub unsafe fn camera_step(tick: i32) {
     let s = st();
-    // 1. the follow position
+    // 1. the follow position (4.10: the view says whether a shot is followed or held)
+    let v = g().view;
+    let hold = r16(v + V_FOLLOW_HOLD) as i32;
+    let pt = (ri32(v + V_FOLLOW_X), ri32(v + V_FOLLOW_Y), ri32(v + V_FOLLOW_Z));
     let mut p: Option<(i32, i32, i32)> = None;
-    if s.pinned != 0 {
-        p = Some((s.pin[0], s.pin[1], s.pin[2]));
-        s.pinned -= 1;
-    } else {
-        // the followed structure's shot (E-U3), before the followed unit
-        if s.shot_on != 0 {
-            match find_shot(s.shot_weapon, s.shot_owner, s.shot_spawn) {
-                Some(pos) => {
-                    s.shot_last = [pos.0, pos.1, pos.2];
-                    p = Some(pos);
-                }
-                None => {
-                    // it detonated or was removed: the camera holds at its last position for the weapon's `holdtime`
-                    s.shot_on = 0;
-                    let hold = shot_hold(s.shot_weapon);
-                    if hold > 0 {
-                        s.pin = s.shot_last;
-                        s.pinned = hold - 1;
-                        p = Some((s.pin[0], s.pin[1], s.pin[2]));
-                    }
-                }
-            }
-        }
-        if p.is_none() && s.follow_set != 0 {
-            let u = find_row(s.follow as u32);
-            if u != 0 && r32(u + U_FLAGS) & VIEW_UNIT_ALIVE != 0 {
-                p = Some((ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z)));
-                if r8(u + U_IMMOBILE) != 0 {
-                    if let Some(pos) = new_shot_of(u, tick) {
-                        p = Some(pos);
-                    }
-                }
-            } else {
-                s.follow_set = 0;
-                s.pinned = 0;
-                s.shot_on = 0;
-            }
+    if hold != 0 {
+        p = Some(pt);
+    } else if s.prev_hold == 1 && s.stopped == 0 {
+        p = Some((s.prev_pt[0], s.prev_pt[1], s.prev_pt[2]));
+    } else if r16(v + V_FOLLOW_SHOT) == 1 {
+        p = Some(pt);
+    } else if s.follow_set != 0 {
+        let u = find_row(s.follow as u32);
+        if u != 0 && r32(u + U_FLAGS) & VIEW_UNIT_ALIVE != 0 {
+            p = Some((ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z)));
+        } else {
+            s.follow_set = 0;
         }
     }
+    s.prev_hold = hold;
+    s.prev_pt = [pt.0, pt.1, pt.2];
+    s.stopped = 0;
     // 2. the target
     if let Some((px, py, pz)) = p {
         focus(px, py, pz);
@@ -682,95 +564,9 @@ pub unsafe fn camera_step(tick: i32) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Input: the taking in (4.E.6).
+// Input: the pieces the interface part's passes call (interface spec 4.1 and 4.7 own the order of an input pass).
 
-fn is_letter(a: i32) -> bool {
-    (0x41..=0x5a).contains(&a)
-}
-
-unsafe fn push_key(code: i32, is_char: bool, ctrl: bool) {
-    let s = st();
-    if (s.kn as usize) < NK {
-        s.keys[s.kn as usize] = code as u32 | ((is_char as u32) << 16) | ((ctrl as u32) << 17);
-        s.kn += 1;
-    }
-}
-
-unsafe fn take_key_input(down: bool, a: i32) {
-    let s = st();
-    let bit = match a {
-        17 => H_CTRL,
-        16 => H_SHIFT,
-        18 => H_ALT,
-        _ => 0,
-    };
-    if bit != 0 {
-        if down {
-            s.held |= bit;
-        } else {
-            s.held &= !bit;
-        }
-    }
-    if !down {
-        return;
-    }
-    let ctrl = s.held & H_CTRL != 0;
-    let alt = s.held & H_ALT != 0;
-    let named = (0x70..=0x7b).contains(&a) || (33..=40).contains(&a) || a == 45 || a == 46 || a == 19;
-    if named {
-        push_key(a, false, ctrl);
-    } else if (ctrl || alt)
-        && ((0x30..=0x39).contains(&a) || is_letter(a) || (0xba..=0xc0).contains(&a) || (0xdb..=0xde).contains(&a))
-    {
-        if alt && !ctrl && is_letter(a) {
-            push_key(a + 32, true, false);
-        } else {
-            push_key(a, false, ctrl);
-        }
-    }
-}
-
-unsafe fn take_in(kind: u32, a: i32, b: i32) {
-    let s = st();
-    match kind {
-        1 | 2 => take_key_input(kind == 1, a),
-        3 => {
-            // an open text line takes the keys (4.E.6, "The chat dialog")
-            if crate::a::chat_is_open() {
-                return;
-            }
-            let ctrl = s.held & H_CTRL != 0;
-            push_key(a, true, ctrl);
-        }
-        4 => {
-            s.cur_kind = M_MOVE;
-            s.cur_x = a;
-            s.cur_y = b;
-            s.cur_held = s.held & (H_L | H_R | H_CTRL | H_SHIFT);
-        }
-        5..=8 => {
-            let (k, bit, down) = match kind {
-                5 => (M_LDOWN, H_L, true),
-                6 => (M_LUP, H_L, false),
-                7 => (M_RDOWN, H_R, true),
-                _ => (M_RUP, H_R, false),
-            };
-            if down {
-                s.held |= bit;
-            } else {
-                s.held &= !bit;
-            }
-            if (s.qn as usize) < NQ {
-                s.q[s.qn as usize] = [k, a, b, s.held & (H_L | H_R | H_CTRL | H_SHIFT)];
-                s.qn += 1;
-            }
-        }
-        9 => s.new_itype = a,
-        _ => {}
-    }
-}
-
-unsafe fn put_cursor(x: i32, y: i32) {
+pub unsafe fn put_cursor(x: i32, y: i32) {
     let s = st();
     s.cursor_x = x;
     s.cursor_y = y;
@@ -786,54 +582,57 @@ unsafe fn centre(mx: i32, my: i32) {
     stop_follow();
 }
 
-/// The camera's rules for the frame's mouse event.
-unsafe fn mouse_rules(kind: i32, mx: i32, my: i32, held: i32) {
+/// True while a minimap drag is on (4.E.6, rule 1).
+pub unsafe fn drag_on() -> bool {
+    st().drag != 0
+}
+pub unsafe fn drag_end() {
+    st().drag = 0;
+}
+/// The drag starts: it is on from the next pass, with no centring in this one.
+pub unsafe fn drag_start() {
+    st().drag = 1;
+}
+/// Centres on the mouse (4.E.6).
+pub unsafe fn centre_mouse(mx: i32, my: i32) {
+    centre(mx, my);
+}
+pub unsafe fn ms_on() -> bool {
+    st().ms != 0
+}
+/// Starts the mouse-scroll (4.E.6, rule 3): the follow state is cleared, the cursor goes to the centre.
+pub unsafe fn ms_start(mx: i32, my: i32) {
     let s = st();
-    if crate::a::dialog_open() {
-        return;
+    stop_follow();
+    s.ms = 1;
+    s.ms_sx = SCROLL[0] / 16;
+    s.ms_sy = SCROLL[1] / 16;
+    s.ms_start_x = mx;
+    s.ms_start_y = my;
+    put_cursor(320, 240);
+}
+/// A step of the mouse-scroll with the frame's mouse event's position and held state (4.E.6, rule 2).
+pub unsafe fn ms_step(mx: i32, my: i32, held: i32) {
+    let s = st();
+    place((((mx - 320) / 4) + s.ms_sx) * 16, (((my - 240) / 4) + s.ms_sy) * 16);
+    s.ms_sx = SCROLL[0] / 16;
+    s.ms_sy = SCROLL[1] / 16;
+    put_cursor(320, 240);
+    if held & H_R == 0 {
+        s.ms = 0;
+        put_cursor(s.ms_start_x, s.ms_start_y);
     }
-    s.drag_next = 0;
-    // the order mode is the interface's state (#1288, spec 3), which this module does not keep: the mode is the plain one
-    let order_mode_1 = true;
-    if s.drag != 0 {
-        if (s.itype == 0 && kind == M_RUP) || (s.itype == 1 && kind == M_LUP) {
-            s.drag = 0;
-        } else {
-            centre(mx, my);
-        }
-    } else if s.ms != 0 {
-        place((((mx - 320) / 4) + s.ms_sx) * 16, (((my - 240) / 4) + s.ms_sy) * 16);
-        s.ms_sx = SCROLL[0] / 16;
-        s.ms_sy = SCROLL[1] / 16;
-        put_cursor(320, 240);
-        if held & H_R == 0 {
-            s.ms = 0;
-            put_cursor(s.ms_start_x, s.ms_start_y);
-        }
-    } else if kind == M_RDOWN {
-        if order_mode_1 && s.itype == 0 {
-            if over_minimap(mx, my) && !in_view(mx, my) && s.box_active == 0 {
-                s.drag_next = 1;
-            } else if in_view(mx, my) && held & H_CTRL != 0 {
-                stop_follow();
-                s.ms = 1;
-                s.ms_sx = SCROLL[0] / 16;
-                s.ms_sy = SCROLL[1] / 16;
-                s.ms_start_x = mx;
-                s.ms_start_y = my;
-                put_cursor(320, 240);
-            }
-        }
-    } else if kind == M_LDOWN && order_mode_1 && s.box_active == 0 && s.itype == 1 && over_minimap(mx, my) {
-        s.drag_next = 1;
-    }
-    if s.drag_next != 0 {
-        s.drag = 1;
-    }
+}
+pub unsafe fn set_box_active(b: bool) {
+    st().box_active = b as i32;
+}
+/// The frame's start: the map's size in cells.
+pub unsafe fn frame_start() {
+    map_cells();
 }
 
 /// 4.E.8: the ground under the pointer.
-unsafe fn compute_cursor(mx: i32, my: i32) {
+pub unsafe fn compute_cursor(mx: i32, my: i32) {
     let s = st();
     let v = g().view;
     if v == 0 || g().tables == 0 {
@@ -873,6 +672,7 @@ unsafe fn compute_cursor(mx: i32, my: i32) {
     }
     let mut height = hz(z);
     let mut zz = z;
+    let mut z16v = z << 16;
     if stop {
         let z2 = z + 16;
         let s2 = z2 - (hz(z2) >> 1);
@@ -882,10 +682,12 @@ unsafe fn compute_cursor(mx: i32, my: i32) {
                 z16 = z16.wrapping_add((y - s1).wrapping_mul(1048576) / (s2 - s1));
             }
             zz = whole(z16);
+            z16v = z16;
             height = crate::defs::ground(x, zz).max(sea);
         }
     }
     s.cw = [x, zz, height];
+    s.cwz = if stop { z16v } else { zz << 16 };
 }
 
 /// The world point under the pointer: `(cx, cz, ch)` of 4.E.8, made once a frame.
@@ -894,72 +696,10 @@ pub unsafe fn cursor_world() -> (i32, i32, i32) {
     (s.cw[0], s.cw[1], s.cw[2])
 }
 
-/// The frame's input (4.E.6): which frame handles an event, the taking in, the frame's mouse event and the camera's rules.
-pub unsafe fn frame_start() {
-    let gg = g();
+/// The 16.16 world point under the pointer (x, y, z): the whole x, the height and z of 4.E.8's search, as the interface part's P.
+pub unsafe fn cursor_world16() -> (i32, i32, i32) {
     let s = st();
-    map_cells();
-    // the inputs this frame handles: those the frame before listed, then its own when it handles them itself
-    let n = s.pend_n as usize;
-    s.pend_n = 0;
-    s.new_itype = -1;
-    for i in 0..n {
-        let e = s.pend[i];
-        take_in(e[0] as u32, e[1], e[2]);
-    }
-    let count = input_count();
-    let own = gg.steps == 0 || s.prev_stopped != 0;
-    for i in 0..count {
-        let e = input_at(i);
-        let (k, a, b) = (r32(e), ri32(e + 4), ri32(e + 8));
-        if own {
-            take_in(k, a, b);
-        } else if (s.pend_n as usize) < NPEND {
-            s.pend[s.pend_n as usize] = [k as i32, a, b];
-            s.pend_n += 1;
-        }
-    }
-    s.prev_stopped = (gg.view != 0 && gg.steps == 0) as i32;
-    // the frame's mouse event
-    let (kind, mx, my, held);
-    if s.qn > 0 {
-        let e = s.q[0];
-        for i in 1..s.qn as usize {
-            s.q[i - 1] = s.q[i];
-        }
-        s.qn -= 1;
-        kind = e[0];
-        mx = e[1];
-        my = e[2];
-        held = e[3];
-    } else {
-        kind = s.cur_kind;
-        mx = s.cur_x;
-        my = s.cur_y;
-        held = s.cur_held;
-    }
-    s.ptr_x = mx;
-    s.ptr_y = my;
-    if gg.tables != 0 {
-        compute_cursor(mx, my);
-        mouse_rules(kind, mx, my, held);
-        if kind == M_LDOWN && in_view(mx, my) {
-            s.box_active = 1;
-        } else if kind == M_LUP {
-            s.box_active = 0;
-        }
-    }
-    if s.new_itype >= 0 {
-        s.itype = s.new_itype;
-        s.new_itype = -1;
-    }
-    // the cursor: each mouse input listed puts it at its position
-    for i in 0..count {
-        let e = input_at(i);
-        if (4..=8).contains(&r32(e)) {
-            put_cursor(ri32(e + 4), ri32(e + 8));
-        }
-    }
+    (s.cw[0].wrapping_shl(16), s.cw[2].wrapping_shl(16), s.cwz)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -994,11 +734,6 @@ pub unsafe fn marks_set_visible() {
             mark_set(r16(u + U_ID));
         }
     }
-}
-
-/// The key queue is emptied: the unit panel has loaded a page (4.E.6, "The key queue" **[S]**).
-pub unsafe fn keys_clear() {
-    st().kn = 0;
 }
 
 unsafe fn key_n(c: u32) {
@@ -1107,10 +842,6 @@ unsafe fn is_commander_type(idx: u32) -> bool {
     false
 }
 
-pub unsafe fn is_commander_def(def: u32) -> bool {
-    is_commander_type(def)
-}
-
 unsafe fn key_ctrl_c(c: u32) {
     let v = g().view;
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -1125,48 +856,41 @@ unsafe fn key_ctrl_c(c: u32) {
     }
 }
 
-/// The key the frame takes (after its last tick step), one a frame.
-pub unsafe fn frame_keys() {
+/// The key codes of the interface part's list that this part acts on (4.E.6): `n`, `t`, `T`, the camera places (Ctrl+F5 to F8
+/// save, F5 to F8 restore) and the follow of Ctrl+C.
+pub unsafe fn handle_code(code: u32) {
     let gg = g();
-    let s = st();
-    if gg.tables != 0 && gg.view != 0 && s.kn > 0 && !crate::a::dialog_open() {
-        let k = s.keys[0];
-        for i in 1..s.kn as usize {
-            s.keys[i - 1] = s.keys[i];
-        }
-        s.kn -= 1;
-        let code = (k & 0xffff) as i32;
-        let is_char = k & 0x10000 != 0;
-        let ctrl = k & 0x20000 != 0;
-        if !crate::a::key(is_char, code as u32, ctrl) {
-            let c = r8(gg.view + V_CONTROLLER);
-            if is_char {
-                match code as u8 {
-                    b'n' => key_n(c),
-                    b't' => key_t(c, false),
-                    b'T' => key_t(c, true),
-                    _ => {}
-                }
-            } else if (0x74..=0x77).contains(&code) {
-                let slot = (code - 0x74) as usize * 2;
-                if ctrl {
-                    s.saved[slot] = SCROLL[0];
-                    s.saved[slot + 1] = SCROLL[1];
-                } else {
-                    stop_follow();
-                    place(s.saved[slot], s.saved[slot + 1]);
-                }
-            } else if code == 67 && ctrl {
-                key_ctrl_c(c);
-            }
-            if !is_char && ctrl && (65..=90).contains(&code) {
-                crate::ctrl_select(code as u32, s.held & H_SHIFT != 0);
-            }
-        }
+    if gg.view == 0 {
+        return;
     }
-    // a run that started in the menus: the current mouse event takes the cursor's position (E-U19)
-    if gg.at_menus != 0 {
-        s.cur_x = s.cursor_x;
-        s.cur_y = s.cursor_y;
+    let s = st();
+    let c = r8(gg.view + V_CONTROLLER);
+    match code {
+        110 => key_n(c),
+        116 => key_t(c, false),
+        84 => key_t(c, true),
+        210..=213 => {
+            let slot = (code - 210) as usize * 2;
+            s.saved[slot] = SCROLL[0];
+            s.saved[slot + 1] = SCROLL[1];
+        }
+        230..=233 => {
+            let slot = (code - 230) as usize * 2;
+            stop_follow();
+            place(s.saved[slot], s.saved[slot + 1]);
+        }
+        172 => key_ctrl_c(c),
+        _ => {}
+    }
+}
+
+/// A run that started in the menus: the current mouse event takes the cursor's position (E-U19), at the end of each frame.
+pub unsafe fn menus_sync() {
+    if g().at_menus != 0 {
+        // kind and held state stay as the last move left them
+        let (x, y) = cursor_pos();
+        let s = crate::ui::u();
+        s.cur[1] = x;
+        s.cur[2] = y;
     }
 }

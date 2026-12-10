@@ -15,18 +15,32 @@ mod a_msg;
 mod a_orders;
 mod b;
 mod c;
+mod cap;
+mod dlg;
 mod d;
 mod defs;
 mod e;
 mod formats;
+mod fnt;
 mod frame;
+mod gaffont;
+mod gui;
+mod gui_in;
 mod fs;
 mod math;
 mod pic;
 mod rast;
+mod send;
+mod side;
+mod site;
 mod mem;
+mod ordercur;
+mod panels;
 mod radar;
 mod tdf;
+mod ui;
+mod ui_keys;
+mod ui_mouse;
 mod view;
 
 #[panic_handler]
@@ -107,10 +121,8 @@ import_group!(dispraw, "display", {
 /// a byte below 0x21 or above 0x7e, and `%`, as `%` and two upper-case hexadecimal digits), whatever its source.
 pub mod display {
     use crate::dispraw as r;
-    pub use crate::dispraw::{
-        Circle, CircleDashed, Clear, Clip, Cursor as CursorRaw, Dither, Fade, Fill, FrameBegin, FrameEnd, Gray, Line, Outline,
-        OutlineLit, Palette, Pixel, Polygon,
-    };
+    pub use crate::dispraw::{Circle, CircleDashed, Cursor as CursorRaw, FrameBegin, FrameEnd, Palette, Pixel, Polygon};
+    use crate::cap;
     /// The spelled copy of the NUL-ended string at `p` (the string itself when it needs none).
     pub unsafe fn sp(p: i32) -> i32 {
         crate::mem::spell(p)
@@ -146,26 +158,37 @@ pub mod display {
     }
     pub unsafe fn Model(a: i32) { spell_item(a); r::Model(a) }
     pub unsafe fn Cargo(a: i32) { spell_item(a); r::Cargo(a) }
-    pub unsafe fn TargetCreate(a: i32, b: i32, c: i32) { r::TargetCreate(sp(a), b, c) }
-    pub unsafe fn TargetFree(a: i32) { r::TargetFree(sp(a)) }
-    pub unsafe fn Target(a: i32) { r::Target(sp(a)) }
+    pub unsafe fn TargetCreate(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::TCREATE, [a, b, c, 0, 0, 0, 0, 0], 1) } r::TargetCreate(sp(a), b, c) }
+    pub unsafe fn TargetFree(a: i32) { if cap::on() { return cap::rec(cap::TFREE, [a, 0, 0, 0, 0, 0, 0, 0], 1) } r::TargetFree(sp(a)) }
+    pub unsafe fn Target(a: i32) { if cap::on() { return cap::rec(cap::TARGET, [a, 0, 0, 0, 0, 0, 0, 0], 1) } r::Target(sp(a)) }
+    pub unsafe fn Clip(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::CLIP, [a, b, c, d, 0, 0, 0, 0], 0) } r::Clip(a, b, c, d) }
+    pub unsafe fn Fade(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::FADE, [a, b, c, d, e, 0, 0, 0], 0) } r::Fade(a, b, c, d, e) }
+    pub unsafe fn Gray(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::GRAY, [a, b, c, d, 0, 0, 0, 0], 0) } r::Gray(a, b, c, d) }
+    pub unsafe fn Fill(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::FILL, [a, b, c, d, e, 0, 0, 0], 0) } r::Fill(a, b, c, d, e) }
+    pub unsafe fn Dither(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::DITHER, [a, b, c, d, e, 0, 0, 0], 0) } r::Dither(a, b, c, d, e) }
+    pub unsafe fn Outline(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::OUTLINE, [a, b, c, d, e, 0, 0, 0], 0) } r::Outline(a, b, c, d, e) }
+    pub unsafe fn OutlineLit(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::OUTLINELIT, [a, b, c, d, e, 0, 0, 0], 0) } r::OutlineLit(a, b, c, d, e) }
+    pub unsafe fn Line(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::LINE, [a, b, c, d, e, 0, 0, 0], 0) } r::Line(a, b, c, d, e) }
+    pub unsafe fn Clear(a: i32) { if cap::on() { return cap::rec(cap::CLEAR, [a, 0, 0, 0, 0, 0, 0, 0], 0) } r::Clear(a) }
+    pub unsafe fn PictureFromTarget(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) { if cap::on() { return cap::rec(cap::PFT, [a, b, c, d, e, f, 0, 0], 3) } r::PictureFromTarget(sp(a), sp(b), c, d, e, f) }
     pub unsafe fn Picture(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Picture(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Cursor(a: i32, b: i32, c: i32) { r::Cursor(if a == 0 { 0 } else { sp(a) }, b, c) }
-    pub unsafe fn Sprite(a: i32, b: i32, c: i32) { r::Sprite(sp(a), b, c) }
+    pub unsafe fn Sprite(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Sprite(sp(a), b, c) }
     pub unsafe fn SpriteOpaque(a: i32, b: i32, c: i32) { r::SpriteOpaque(sp(a), b, c) }
     pub unsafe fn SpriteBlend(a: i32, b: i32, c: i32) { r::SpriteBlend(sp(a), b, c) }
     pub unsafe fn SpriteGray(a: i32, b: i32, c: i32) { r::SpriteGray(sp(a), b, c) }
     pub unsafe fn SpriteShadow(a: i32, b: i32, c: i32) { r::SpriteShadow(sp(a), b, c) }
-    pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { r::SpriteLit(sp(a), b, c, d) }
+    pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } r::SpriteLit(sp(a), b, c, d) }
     pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
     pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
     pub unsafe fn Quad(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
-    pub unsafe fn Blit(a: i32, b: i32, c: i32) { r::Blit(sp(a), b, c) }
-    pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Copy(sp(a), b, c, d, e, f, g) }
+    pub unsafe fn Blit(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::BLIT, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Blit(sp(a), b, c) }
+    pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { if cap::on() { return cap::rec(cap::COPY, [a, b, c, d, e, f, g, 0], 1) } r::Copy(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Text(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) {
+        if cap::on() { return cap::rec(cap::TEXT, [a, b, c, d, e, f, g, 0], 0x41) }
         r::Text(sp(a), b, c, d, e, f, sp(g))
     }
-    pub unsafe fn Pixels(a: i32, b: i32, c: i32) { r::Pixels(a, b, sp(c)) }
+    pub unsafe fn Pixels(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::PIXELS, [a, b, c, 0, 0, 0, 0, 0], 4) } r::Pixels(a, b, sp(c)) }
     pub unsafe fn Terrain(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Terrain(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Projectile(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) { r::Projectile(sp(a), b, c, d, e, f, g, h) }
     pub unsafe fn Debris(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) { r::Debris(sp(a), b, c, d, e, f, g, h) }
@@ -294,11 +317,11 @@ fn atoi(s: &[u8]) -> u32 {
 const MAX_SOUNDS: usize = 255;
 const NO_SOUND: u32 = 65535;
 
-static mut OPT_EFFECTS: i32 = 27;
-static mut OPT_MODE: i32 = 1;
-static mut OPT_SPEECH: i32 = 1;
-static mut OPT_CHAT: i32 = 10;
-static mut OPT_TEXT: i32 = 5;
+pub(crate) static mut OPT_EFFECTS: i32 = 27;
+pub(crate) static mut OPT_MODE: i32 = 1;
+pub(crate) static mut OPT_SPEECH: i32 = 1;
+pub(crate) static mut OPT_CHAT: i32 = 10;
+pub(crate) static mut OPT_TEXT: i32 = 5;
 
 static mut RNG: u32 = 0;
 
@@ -775,7 +798,11 @@ unsafe fn request(idx: usize, vol: i32, has_pos: i32, x: i32, y: i32, z: i32) {
         return;
     }
     let off = if (*E_LOG)[idx] != 0 { (*E_LOG)[idx] } else { (*E_FILE)[idx] };
-    sound::Play((*POOL).as_ptr().add(off as usize) as i32, vol, has_pos, x, y, z);
+    let name = (*POOL).as_ptr().add(off as usize) as i32;
+    if cap::on() {
+        return cap::rec(cap::PLAY, [name, vol, has_pos, x, y, z, 0, 0], 1);
+    }
+    sound::Play(name, vol, has_pos, x, y, z);
 }
 
 unsafe fn request_loop_named(name: &[u8], vol: i32) {
@@ -787,7 +814,27 @@ unsafe fn request_loop_named(name: &[u8], vol: i32) {
     }
 }
 
-unsafe fn request_named(name: &[u8], vol: i32) {
+/// `StopAll` (the options page, frontend spec 4.D.5), kept with the pass's other calls while a pass is captured.
+pub(crate) unsafe fn stop_all() {
+    if cap::on() {
+        return cap::rec(cap::STOPALL, [0; 8], 0);
+    }
+    sound::StopAll();
+}
+
+/// The sound page's `TEST` (frontend spec 4.D.5): `PlayFile` of the raw path `sounds\explode.wav` at -585, under the gates.
+pub(crate) unsafe fn play_test_file() {
+    if !gates() {
+        return;
+    }
+    let name = b"sounds\\explode.wav\0";
+    if cap::on() {
+        return cap::rec(cap::PLAYFILE, [name.as_ptr() as i32, -585, 0, 0, 0, 0, 0, 0], 1);
+    }
+    sound::PlayFile(name.as_ptr() as i32, -585);
+}
+
+pub(crate) unsafe fn request_named(name: &[u8], vol: i32) {
     if let Some(i) = find_logical(name) {
         request(i, vol, 0, 0, 0, 0);
     }
@@ -1155,280 +1202,46 @@ unsafe fn speech_step(tick: u32) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The interface's sounds (section 4.7): the selection, the control groups, the command characters, the build menu.
+// What the battle part reads of the interface part's state (ui.rs).
 
-const IN_KEY_DOWN: u32 = 1;
-const IN_KEY_UP: u32 = 2;
-const IN_CHAR: u32 = 3;
-
-const VK_SHIFT: u32 = 0x10;
-const VK_CTRL: u32 = 0x11;
-const VK_ALT: u32 = 0x12;
-const VK_F5: u32 = 0x74;
-
-/// A unit id is below 5016 (the view's unit table).
-const MAX_SEL: usize = 5016;
-const SEL: *mut u16 = mem::R_SEL as *mut u16;
-static mut SEL_N: usize = 0;
-/// The members of group `g`: row `g` of 5016 ids after the selection's.
-unsafe fn group_ids(g: usize) -> *mut u16 {
-    (mem::R_SEL as *mut u16).add(MAX_SEL * (g + 1))
-}
-static mut GROUP_N: [usize; 10] = [0; 10];
-static mut GROUP_STAMP: [u32; 10] = [0; 10];
-static mut GROUP_CLOCK: u32 = 0;
-
-/// The control group the interface has put a unit in (the latest made group that holds it), 0 for none: the digit of a unit is
-/// drawn in the frame whose key made the group, a tick before the view carries `ViewUnit.group` (`view-overlays` frame 21).
-pub(crate) unsafe fn group_of(id: u32) -> u32 {
-    let mut best = 0u32;
-    let mut stamp = 0;
-    for g in 1..10 {
-        if GROUP_STAMP[g] > stamp && (0..GROUP_N[g]).any(|i| *group_ids(g).add(i) as u32 == id) {
-            best = g as u32;
-            stamp = GROUP_STAMP[g];
-        }
-    }
-    best
-}
-static mut HELD_SHIFT: bool = false;
-static mut HELD_CTRL: bool = false;
-static mut HELD_ALT: bool = false;
-static mut CHAT_OPEN: bool = false;
-static mut TAB_OPEN: bool = false;
-
-/// The input events of a frame that the interface handles one frame late: the characters and the mouse.
-const MAX_PENDING: usize = 96;
-const PENDING_ADDR: usize = mem::R_G + 0xe400;
-static mut PENDING: *mut [[u32; 3]; MAX_PENDING] = PENDING_ADDR as *mut [[u32; 3]; MAX_PENDING];
-static mut PENDING_N: usize = 0;
-
-unsafe fn sel_has(id: u32) -> bool {
-    (0..SEL_N).any(|i| *SEL.add(i) as u32 == id)
-}
-
-/// Set when the interface's selection was changed by an action that adds or removes units; the frame that handles it draws the
-/// unit panel anew (`display` items before the terrain that read `screen`, which change the layers of the battle items).
-static mut SEL_TOUCHED: bool = false;
-
-/// True once in the frame that follows a selection that leaves units selected (#1288's unit panel loads its page then).
-pub(crate) unsafe fn take_panel_load() -> u8 {
-    let t = if !SEL_TOUCHED {
-        0
-    } else if SEL_N > 0 {
-        1
-    } else {
-        2
-    };
-    SEL_TOUCHED = false;
-    t
+pub(crate) unsafe fn sel_has(id: u32) -> bool {
+    ui::sel_has(id)
 }
 
 /// The commander focus's selection (4.E.7): the interface clears the selection and selects that unit alone.
 pub(crate) unsafe fn select_only(id: u32) {
-    SEL_N = 0;
-    sel_add(id);
-}
-
-unsafe fn sel_add(id: u32) {
-    SEL_TOUCHED = true;
-    if SEL_N < MAX_SEL && !sel_has(id) {
-        *SEL.add(SEL_N) = id as u16;
-        SEL_N += 1;
-    }
-}
-
-const REL_CONTROLLED: u32 = 4;
-const REL_SELECTABLE: u32 = 8;
-
-unsafe fn selectable(u: u32) -> bool {
-    rd8(u + 5) & (REL_CONTROLLED | REL_SELECTABLE) == (REL_CONTROLLED | REL_SELECTABLE) && rd32(u + 8) & UNIT_ALIVE != 0
-}
-
-/// True when the unit definition's `Category` has the word `CTRL_<letter>` (the units a Ctrl key selects; the words are separated
-/// by white space and compared ignoring case).
-unsafe fn has_category(def: u32, letter: u8) -> bool {
-    let ud = match defs::unit(def) {
-        Some(u) => u,
-        None => return false,
-    };
-    let cat = match ud.key(b"category") {
-        Some(c) => c,
-        None => return false,
-    };
-    let mut want = [b'c', b't', b'r', b'l', b'_', 0];
-    want[5] = lc(letter);
-    let mut i = 0;
-    while i < cat.len() {
-        while i < cat.len() && cat[i] <= b' ' {
-            i += 1;
-        }
-        let s = i;
-        while i < cat.len() && cat[i] > b' ' {
-            i += 1;
-        }
-        if i > s && eq_ci(&cat[s..i], &want) {
-            return true;
-        }
-    }
-    false
-}
-
-/// A Ctrl key of the interface that selects (`specs/host-display.md`, "Keys": Ctrl+A every idle unit, Ctrl+S every visible unit of
-/// the player, Ctrl+Z every unit of the types already selected, Ctrl+C the commander, another letter the units of its category,
-/// none in the stored data), at the time the key queue of 4.E.6 takes the key; Shift adds to the selection.
-pub(crate) unsafe fn ctrl_select(code: u32, add: bool) {
-    let view = mem::g().view as u32;
-    if view == 0 || code == b'D' as u32 {
-        return;
-    }
-    let n = rd32(view + VIEW_UNIT_COUNT) as usize;
-    let ids = mem::tmp_alloc(MAX_SEL * 2) as *mut u16;
-    let mut k = 0usize;
-    for i in 0..n {
-        let u = view + VIEW_UNITS + (i as u32) * UNIT_SIZE;
-        if !selectable(u) {
-            continue;
-        }
-        let id = rd16(u);
-        let def = rd16(u + 2);
-        let take = match code as u8 {
-            b'A' => true,
-            b'S' => crate::a::is_visible_now(id),
-            b'Z' => (0..SEL_N).any(|j| {
-                let su = find_unit(view, *SEL.add(j) as u32);
-                su != 0 && rd16(su + 2) == def
-            }),
-            b'C' => crate::e::is_commander_def(def) || has_category(def, code as u8),
-            _ => has_category(def, code as u8),
-        };
-        if take && k < MAX_SEL {
-            *ids.add(k) = id as u16;
-            k += 1;
-        }
-    }
-    if !add {
-        SEL_N = 0;
-        SEL_TOUCHED = true;
-    }
-    for j in 0..k {
-        sel_add(*ids.add(j) as u32);
-    }
-}
-
-/// The selected units that are alive and the viewer's in this frame's view.
-pub(crate) unsafe fn sel_live() -> usize {
-    let view = mem::g().view as u32;
-    if view == 0 {
-        return 0;
-    }
-    (0..SEL_N).filter(|&j| {
-        let u = find_unit(view, *SEL.add(j) as u32);
-        u != 0 && selectable(u)
-    }).count()
+    ui::focus_commander_select(id);
 }
 
 pub(crate) unsafe fn shift_held() -> bool {
-    HELD_SHIFT
-}
-
-/// The drag box of the interface (#1288, spec 3): the interface part's state, which this module does not keep; no box is in progress.
-pub(crate) unsafe fn drag_active() -> bool {
-    false
-}
-
-/// The corners of the box in progress (never read while `drag_active` is false).
-pub(crate) unsafe fn drag_corners() -> (i32, i32, i32, i32) {
-    (0, 0, 0, 0)
+    ui::shift_held()
 }
 
 pub(crate) unsafe fn primary_selected() -> Option<u32> {
-    if SEL_N > 0 {
-        Some(*SEL as u32)
-    } else {
-        None
-    }
+    ui::primary_selected()
 }
 
-/// The hovered unit (#1288, spec 3): the interface part's state, which this module does not keep.
 pub(crate) unsafe fn hovered_unit() -> Option<u32> {
-    None
+    ui::hover_unit()
 }
 
-/// One input event, with the state of the keys and the mouse the earlier ones left.
-unsafe fn ui_event(view: u32, kind: u32, a: i32) {
-    match kind {
-        IN_KEY_DOWN | IN_KEY_UP => {
-            let vk = a as u32;
-            let down = kind == IN_KEY_DOWN;
-            match vk {
-                VK_SHIFT => HELD_SHIFT = down,
-                VK_CTRL => HELD_CTRL = down,
-                VK_ALT => HELD_ALT = down,
-                _ => {}
-            }
-            if down || view == 0 {
-                return;
-            }
-            if (b'1' as u32..=b'9' as u32).contains(&vk) {
-                let g = (vk - b'0' as u32) as usize;
-                if HELD_CTRL {
-                    if SEL_N > 0 {
-                        GROUP_CLOCK += 1;
-                        GROUP_STAMP[g] = GROUP_CLOCK;
-                        GROUP_N[g] = SEL_N;
-                        for i in 0..GROUP_N[g] {
-                            *group_ids(g).add(i) = *SEL.add(i);
-                        }
-                        request_named(b"CreateSquad", -585);
-                    }
-                } else if HELD_ALT && GROUP_N[g] > 0 {
-                    SEL_N = 0;
-                    SEL_TOUCHED = true;
-                    for i in 0..GROUP_N[g] {
-                        let id = *group_ids(g).add(i) as u32;
-                        if find_unit(view, id) != 0 {
-                            sel_add(id);
-                        }
-                    }
-                    // the units the view says are in the group (a built unit joins its builder's group)
-                    let nu = rd32(view + VIEW_UNIT_COUNT) as usize;
-                    for k in 0..nu {
-                        let u = view + VIEW_UNITS + (k as u32) * UNIT_SIZE;
-                        if rd8(u + 6) == g as u32 && selectable(u) {
-                            sel_add(rd16(u));
-                        }
-                    }
-                    request_named(b"SelectSquad", -585);
-                }
-            } else if (VK_F5..VK_F5 + 4).contains(&vk) {
-                // "save or restore a camera place" asks for "SelectSquad" (sound spec 4.7), whether or not a place was saved
-                request_named(b"SelectSquad", -585);
-            }
-        }
-        IN_CHAR => {
-            let c = a as u8;
-            if CHAT_OPEN {
-                if c == 13 || c == 27 {
-                    CHAT_OPEN = false;
-                }
-            } else if c == 13 {
-                CHAT_OPEN = true;
-                request_named(b"SmallButton", -585);
-            } else if c == 9 {
-                TAB_OPEN = !TAB_OPEN;
-                request_named(b"SmallButton", -585);
-            } else if SEL_N > 0 && !TAB_OPEN {
-                match lc(c) {
-                    b'a' | b'p' | b'm' | b'd' | b's' => request_named(b"immediateorders", -585),
-                    _ => {}
-                }
-            }
-        }
-        _ => {}
+/// The number the group digit of a unit shows in a frame whose squad key decided it (4.9).
+pub(crate) unsafe fn group_of(id: u32) -> Option<u32> {
+    ui_keys::group_of(id)
+}
+
+/// The select speech of a unit that a click or a box selected (4.7): kind 1, with the tick counter of the pass.
+pub(crate) unsafe fn queue_select(id: u32, tick: u32) {
+    let view = mem::g().view as u32;
+    if view == 0 {
+        return;
     }
+    let u = find_unit(view, id);
+    if u == 0 || rd8(u + 4) != rd8(view + VIEW_VIEWER) || rd32(u + 8) & UNIT_ALIVE == 0 || rd32(u + 8) & 0x4000 != 0 {
+        return;
+    }
+    queue_line(id, rd16(u + 2), 1, tick, 0);
 }
-
 
 // The build queue of a factory of the controller's: a queue order that has appeared since the last frame asks for the
 // "addbuild" sound, except where a click of the build menu has asked for it already.
@@ -1649,6 +1462,8 @@ pub(crate) unsafe fn battle_load_frame() {
     e::match_start();
     radar::match_start();
     c::match_start();
+    panels::match_start();
+    ui::match_start();
     gg.in_match = 1;
 }
 
@@ -1667,31 +1482,13 @@ pub(crate) unsafe fn battle_first_view() {
     a::first_view();
 }
 
-/// The speech step and the frame's input events (the sound part's order, after the events from before the ticks).
+/// The speech step (the sound part's order, after the events from before the ticks).
 pub(crate) unsafe fn speech_and_inputs() {
     let gg = mem::g();
-    let view = gg.view as u32;
     let tick = gg.tick as u32;
     let steps = gg.steps as u32;
     BASE = tick.wrapping_sub(steps);
     speech_step(BASE);
-    // The interface handles a character or a mouse event one frame after the frame that holds it, and a key at once.
-    for i in 0..PENDING_N {
-        let e = (*PENDING)[i];
-        ui_event(view, e[0], e[1] as i32);
-    }
-    PENDING_N = 0;
-    let input_count = frame::input_count();
-    for i in 0..input_count {
-        let e = frame::input_at(i) as u32;
-        let (k, a, b) = (rd32(e), rd32(e + 4), rd32(e + 8));
-        if k == IN_KEY_DOWN || k == IN_KEY_UP {
-            ui_event(view, k, a as i32);
-        } else if k == IN_CHAR && view != 0 && PENDING_N < MAX_PENDING {
-            (*PENDING)[PENDING_N] = [k, a, b];
-            PENDING_N += 1;
-        }
-    }
 }
 
 #[no_mangle]
@@ -1721,17 +1518,9 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
         gg.interface_type = *load.add(7 + 64) as i32;
         gg.difficulty = *load.add(7 + 64 + 3) as i32;
         gg.side = *load.add(7 + 64 + 4) as i32;
+        gg.debug_keys = *load.add(7 + 64 + 5) as i32;
     }
     math::init_tables();
-    SEL_N = 0;
-    GROUP_N = [0; 10];
-    GROUP_STAMP = [0; 10];
-    GROUP_CLOCK = 0;
-    HELD_SHIFT = false;
-    HELD_CTRL = false;
-    HELD_ALT = false;
-    CHAT_OPEN = false;
-    TAB_OPEN = false;
     CACHE = [CacheEnt { cat: 0, kind: 0, n: 0, s: 0 }; CACHE_N];
     CACHE_NEXT = 0;
     // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
@@ -1743,11 +1532,14 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     POOL_N = 1;
     N_ENT = 0;
     LOADED = false;
-    PENDING_N = 0;
     SCAN_TICK = 0;
     SCAN_SEEN = false;
     CLICK_ADDS = [0; 8];
+    ui::load();
+    dlg::load();
+    side::keep_page_bits(*load.add(7 + 64 + 1) as usize, *load.add(7 + 64 + 2) as usize);
     a::load();
+    panels::load();
     d::load();
     e::load();
     build_named();
@@ -1795,8 +1587,10 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         new_build_orders(view, tick);
         save_prev_units(view);
     }
+    e::menus_sync();
     display::FrameEnd();
-    0
+    // 4.8.4: the module is done in the frame that handles the yes of the exit question
+    ui::quitting() as i32
 }
 
 #[no_mangle]

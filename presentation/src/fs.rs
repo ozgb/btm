@@ -4,10 +4,19 @@
 use crate::files;
 use crate::mem::*;
 
+/// A path as the files service takes it: the game's files are in archives, where only `\` separates names and a `/` is an
+/// ordinary character (`docs/module-abi.md`, section 17; the `lookup` vectors of `reference/files`), so every `/` becomes `\`.
+unsafe fn native(path: &[u8]) -> Sb {
+    let mut b = Sb::new();
+    for &c in path {
+        b.c(if c == b'/' { b'\\' } else { c });
+    }
+    b
+}
+
 /// The size of a file, 0 when it is missing or empty.
 pub unsafe fn length(path: &[u8]) -> usize {
-    let mut b = Sb::new();
-    b.s(path);
+    let b = native(path);
     let n = files::LengthByName(b.ptr());
     if n < 0 {
         0
@@ -22,8 +31,7 @@ pub unsafe fn exists(path: &[u8]) -> bool {
 
 /// Reads the whole file into memory from `alloc`; None when it is missing or empty.
 unsafe fn read_with(path: &[u8], perm: bool) -> Option<(usize, usize)> {
-    let mut b = Sb::new();
-    b.s(path);
+    let b = native(path);
     let h = files::OpenRead(b.ptr());
     if h == 0 {
         return None;
@@ -64,8 +72,7 @@ pub unsafe fn read_tmp(path: &[u8]) -> Option<(usize, usize)> {
 
 /// Reads `n` bytes of the file from `pos` into `dst` through a handle; the count read.
 pub unsafe fn read_range(path: &[u8], pos: usize, dst: usize, n: usize) -> usize {
-    let mut b = Sb::new();
-    b.s(path);
+    let b = native(path);
     let h = files::OpenRead(b.ptr());
     if h == 0 {
         return 0;
@@ -173,8 +180,7 @@ pub unsafe fn list_dirs(pattern: &[u8]) -> (usize, usize) {
 }
 
 unsafe fn list_sel(pattern: &[u8], dirs: bool) -> (usize, usize) {
-    let mut b = Sb::new();
-    b.s(pattern);
+    let b = native(pattern);
     let fd = tmp_alloc(288);
     zero(fd, 288);
     let h = files::FindFirst(b.ptr(), fd as i32, -1, 1);

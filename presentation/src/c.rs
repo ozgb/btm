@@ -529,6 +529,15 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
             }
         }
     }
+    if structure {
+        // 4.C.4: `l` while the shading option is off and `a` while the anti-alias option is off (interface spec 4.8.3)
+        if crate::dlg::shading_off() {
+            draw |= 1024;
+        }
+        if crate::dlg::antialias_off() {
+            draw |= 2048;
+        }
+    }
     w32(it + 76, draw);
     w32(it + 80, cnt as u32);
     w32(it + 84, (it + I_SIZE) as u32);

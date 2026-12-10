@@ -119,6 +119,8 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     a::event(ev, tick);
     d::event(ev, tick);
     e::event(ev, tick);
+    crate::panels::event(ev, tick);
+    crate::side::event(ev, tick);
     crate::b::event(ev, tick);
     // the minimap's items on its own targets trap in the gate's host (see IMPLEMENTATION-NOTES): only the load's events
     radar::event(ev, tick);
@@ -156,8 +158,8 @@ pub unsafe fn run() {
         crate::battle_first_view();
     }
 
-    // the inputs of the frame (4.A.7: the typed chat line comes before the events of step 0 and the speech line)
-    a::inputs();
+    // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
+    crate::ui::frame_begin();
 
     // 0. the events from before the frame's ticks (tick <= base), in order
     let mut i = 0;
@@ -171,6 +173,7 @@ pub unsafe fn run() {
     }
     // 1. the speech step, then the inputs
     crate::speech_and_inputs();
+    crate::ui::flush_speech();
 
     // frame input of the camera (the mouse), before the first tick step
     e::frame_start();
@@ -204,14 +207,23 @@ pub unsafe fn run() {
         i += 1;
     }
     radar::after_events();
-    e::frame_keys();
+    // steps 2 to 4 of the interface part (4.1), the side panel's refresh, the visible list
+    crate::ui::steps_2_to_4();
     a::expire_messages();
 
     // 3. the frame's own drawing
     if view != 0 {
-        a::draw_frame();
+        if !crate::ui::quitting() {
+            a::draw_frame();
+            crate::ui::after_draw();
+        } else {
+            // 4.8.4: the yes of the exit question to the desktop blanks the screen; the frame has no draw of its own
+            crate::gui::target_screen();
+            crate::display::Clear(0);
+        }
     }
     a::frame_end();
+    crate::ui::cursor_line();
     // The match's end (4.D.1): the frame that ends it is drawn like any other; the frame after it (no view) holds the events of the
     // removal of the match's units, and after those events every system of the match is dropped.
     if gg.ending != 0 && view == 0 {

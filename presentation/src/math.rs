@@ -202,3 +202,52 @@ pub fn turn3(p: (i32, i32, i32), bank: i32, heading: i32, pitch: i32) -> (i32, i
     let (x3, z3) = turn2(heading, x1, z2);
     (x3, y2, z3)
 }
+
+/// atan in double precision (range reduction, then the series).
+pub fn atan(x: f64) -> f64 {
+    let neg = x < 0.0;
+    let mut a = if neg { -x } else { x };
+    let mut add = 0.0;
+    let mut mul = 1.0;
+    if a > 1.0 {
+        a = 1.0 / a;
+        add = core::f64::consts::FRAC_PI_2;
+        mul = -1.0;
+    }
+    // atan(a) = 2 atan(a / (1 + sqrt(1 + a^2))), twice
+    let mut r = a;
+    let mut f = 1.0;
+    for _ in 0..3 {
+        r = r / (1.0 + sqrt(1.0 + r * r));
+        f *= 2.0;
+    }
+    let r2 = r * r;
+    let mut term = r;
+    let mut sum = r;
+    let mut k = 1.0;
+    for _ in 0..12 {
+        term = -term * r2;
+        k += 2.0;
+        sum += term / k;
+    }
+    let v = add + mul * (sum * f);
+    if neg { -v } else { v }
+}
+
+/// acos for |x| <= 1.
+pub fn acos(x: f64) -> f64 {
+    if x >= 1.0 {
+        return 0.0;
+    }
+    if x <= -1.0 {
+        return core::f64::consts::PI;
+    }
+    let s = sqrt(1.0 - x * x);
+    if x > 0.0 {
+        atan(s / x)
+    } else if x < 0.0 {
+        core::f64::consts::PI + atan(s / x)
+    } else {
+        core::f64::consts::FRAC_PI_2
+    }
+}

@@ -216,7 +216,6 @@ unsafe fn footprint(o: usize, pos: (i32, i32, i32), selected: bool, tick: i32) {
         return;
     }
     let (fx, fz, hh) = crate::c::bounds(def);
-    let _ = hh;
     let lo = (pos.0.wrapping_sub(fx.wrapping_mul(0x80000)), pos.1, pos.2.wrapping_sub(fz.wrapping_mul(0x80000)));
     let hi = (pos.0.wrapping_add(fx.wrapping_mul(0x80000)), pos.1.wrapping_add(hh), pos.2.wrapping_add(fz.wrapping_mul(0x80000)));
     let l = sx_of(lo.0);
@@ -350,10 +349,10 @@ pub unsafe fn draw_bars() {
             };
             display::Fill(x - 16, y + 9, x - 16 + width + 1, y + 12, col as i32);
         }
-        let mut grp = crate::group_of(r16(u + U_ID));
-        if grp == 0 {
-            grp = r8(u + U_GROUP);
-        }
+        let grp = match crate::group_of(r16(u + U_ID)) {
+            Some(n) => n,
+            None => r8(u + U_GROUP),
+        };
         if grp != 0 {
             let mut t = Sb::new();
             t.c(b'0' + grp as u8);

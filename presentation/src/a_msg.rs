@@ -231,7 +231,7 @@ pub unsafe fn draw_debug(frame: i32) {
 /// Stage 24: the pause picture and the banners.
 pub unsafe fn draw_banners() {
     let s = st();
-    if s.paused != 0 || s.dlg != 0 {
+    if s.paused != 0 {
         display::Sprite(cs(b"anims/igtitles.gaf:igpaused:0"), 384, 240);
     }
     let end = r16(view() + V_END_FLAGS);
@@ -279,12 +279,26 @@ unsafe fn signed(t: &mut Sb, v: i32) {
 /// Stage 20: the status panel (4.A.8): the slide steps once in every battle frame; while it is not 0 the panel is drawn.
 pub unsafe fn draw_status_panel() {
     let s = st();
+    // the sounds of the slide (sound spec 4.7): "Panel" when a frame moves the panel from its fully hidden or fully shown place, "Options"
+    // when it reaches the one or the other
     if s.space != 0 && s.chat_open == 0 {
         if s.slide > -31 {
+            if s.slide == 0 {
+                crate::request_named(b"Panel", -585);
+            }
             s.slide -= 1.max((s.slide + 31) / 3);
+            if s.slide <= -31 {
+                crate::request_named(b"Options", -585);
+            }
         }
     } else if s.slide < 0 {
+        if s.slide == -31 {
+            crate::request_named(b"Panel", -585);
+        }
         s.slide += 1.max((-s.slide) / 3);
+        if s.slide >= 0 {
+            crate::request_named(b"Options", -585);
+        }
     }
     if s.slide == 0 {
         return;

@@ -20,7 +20,7 @@ const outPrefix = opt('--out');
 let fromFrame = 0, toFrame = 1e9;
 if (opt('--frames')) { const m = opt('--frames').split('-'); fromFrame = +m[0]; toFrame = m.length > 1 && m[1] !== '' ? +m[1] : 1e9; }
 
-const PAGES = 6426, TABLE = 560;
+const PAGES = 6426, TABLE = +(process.env.TABLE || 560);
 const SCR = 720896, SCRATCH = 327680, VIEW = 0x14100000;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -66,7 +66,7 @@ const fontMetrics = loadJson(opt('--fonts') || path.join(here, 'fake', 'fonts.js
 // ---------------------------------------------------------------------------------------------------------------
 // Recording
 const replay = opt('--replay-list');
-let bin = null, exp = {}, bo = 4, L = [0, 640, 480, 0, 0, 0, 0], mapName = Buffer.alloc(256), interfaceType = 0, pageBitCount = 0, difficulty = 0, side = 0, pageBits = Buffer.alloc(0);
+let bin = null, exp = {}, bo = 4, L = [0, 640, 480, 0, 0, 0, 0], mapName = Buffer.alloc(256), interfaceType = 0, pageBitCount = 0, difficulty = 0, side = 0, debugKeys = 0, pageBits = Buffer.alloc(0);
 if (!replay) {
   bin = fs.readFileSync(binPath);
   if (bin.toString('latin1', 0, 3) !== 'PR2') throw new Error('not an export2 file');
@@ -74,7 +74,7 @@ if (!replay) {
   L = [];
   for (let i = 0; i < 7; i++) { L.push(bin.readInt32LE(bo)); bo += 4; }
   mapName = bin.subarray(bo, bo + 256); bo += 256;
-  [interfaceType, pageBitCount, difficulty, side] = [0, 1, 2, 3].map((i) => bin.readInt32LE(bo + 4 * i)); bo += 16;
+  [interfaceType, pageBitCount, difficulty, side, debugKeys] = [0, 1, 2, 3, 4].map((i) => bin.readInt32LE(bo + 4 * i)); bo += 20;
   pageBits = bin.subarray(bo, bo + 8 * pageBitCount); bo += 8 * pageBitCount;
 }
 const DISPLAY_W = L[1], DISPLAY_H = L[2];
@@ -100,10 +100,11 @@ let cur = null;
 const pictures = new Map(); // escaped name -> {w,h,xo,yo}
 const givenPictures = new Set();
 const pending = new Map();
+const freedNames = new Set();
 function mkTarget(raw, w, h) {
   const base = esc(raw);
   let n = 1, disp = base;
-  while (targets.some((t) => t.disp === disp)) { n++; disp = base + '#' + n; }
+  while (targets.some((t) => t.disp === disp) || freedNames.has(disp)) { n++; disp = base + '#' + n; }
   const t = { raw, disp, w, h, clip: [0, 0, w, h] };
   targets.push(t);
   return t;
@@ -122,8 +123,9 @@ function needFrame(what) { if (!inFrame) throw new Error(`${what} outside a fram
 // an item: kind, area [x0,y0,x1,y1] already cut (or null for unknown), fields text
 function item(kind, area, fields) {
   needFrame(kind);
-  if (area && (area[0] >= area[2] || area[1] >= area[3])) { stat.dropped++; return; }
+  if (area && (area[0] >= area[2] || area[1] >= area[3])) { stat.dropped++; if (process.env.SHOWDROP) console.log(`drop frame ${curFrame} ${kind} ${cur.disp} ${area.join(' ')} ${fields}`); return; }
   const t = cur;
+  t.used = true;
   if (!frameHasView) { stat.fc++; letters.push('f'); }
   else if (t.raw === 'screen' && inBattle(t.clip)) { stat.bc++; if (!area) stat.bq++; letters.push('b'); }
   else { stat.ic++; letters.push('i'); }
@@ -197,7 +199,7 @@ function textWidth(font, s) {
 const display = {
   FrameBegin: (f, t, s) => {
     if (inFrame) throw new Error(`FrameBegin inside a frame (frame ${curFrame})`);
-    inFrame = true; sawBegin = true;
+    inFrame = true; sawBegin = true; freedNames.clear(); for (const tt of targets) tt.used = false;
     // the surface of the frame, with its whole surface as clip
     const scr = targets.find((x) => x.raw === 'screen');
     if (scr) scr.clip = [0, 0, scr.w, scr.h];
@@ -207,7 +209,7 @@ const display = {
   FrameEnd: () => { needFrame('FrameEnd'); inFrame = false; sawEnd = true; },
   Palette: (p) => { lastPalette = Buffer.from(M8.subarray(p, p + 1024)); },
   TargetCreate: (n, w, h) => { mkTarget(cstr(n), w, h); },
-  TargetFree: (n) => { const t = findTarget(cstr(n), 'TargetFree'); targets.splice(targets.indexOf(t), 1); if (cur === t) cur = targets.find((x) => x.raw === 'screen'); },
+  TargetFree: (n) => { const t = findTarget(cstr(n), 'TargetFree'); if (t.used) freedNames.add(t.disp); targets.splice(targets.indexOf(t), 1); if (cur === t) cur = targets.find((x) => x.raw === 'screen'); },
   Target: (n) => { cur = findTarget(cstr(n), 'Target'); },
   Clip: (x0, y0, x1, y1) => { cur.clip = [Math.max(x0, 0), Math.max(y0, 0), Math.min(x1, cur.w), Math.min(y1, cur.h)]; },
   Picture: (n, w, h, xo, yo, tr, px) => {
@@ -238,9 +240,9 @@ const display = {
     item('quad', box([[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]),
       `${escPic(cstr(p))} ${q[0]},${q[1]} ${q[2]},${q[3]} ${q[4]},${q[5]} ${q[6]},${q[7]} ${src}`);
   },
-  Blit: (s, x, y) => { const src = findTarget(cstr(s), 'Blit'); item('blit', cut(x, y, x + src.w, y + src.h), `${src.disp} ${x} ${y}`); },
+  Blit: (s, x, y) => { const src = findTarget(cstr(s), 'Blit'); src.used = true; item('blit', cut(x, y, x + src.w, y + src.h), `${src.disp} ${x} ${y}`); },
   Copy: (s, sx0, sy0, sx1, sy1, x, y) => {
-    const src = findTarget(cstr(s), 'Copy');
+    const src = findTarget(cstr(s), 'Copy'); src.used = true;
     item('copy', cut(x, y, x + sx1 - sx0 + 1, y + sy1 - sy0 + 1), `${src.disp} ${sx0} ${sy0} ${sx1} ${sy1} ${x} ${y}`);
   },
   Clear: (c) => item('clear', [0, 0, cur.w, cur.h], `${c}`),
@@ -265,10 +267,15 @@ const display = {
     let area = null;
     if (m) {
       const a = [x + m.dx, y + m.dy, x + m.dx + m.w, y + m.dy + m.h], c = cur.clip;
-      if (a[0] < c[0] || a[1] < c[1] || a[2] > c[2] || a[3] > c[3]) { stat.dropped++; return; }
+      if (a[0] < c[0] || a[1] < c[1] || a[2] >= c[2] || a[3] >= c[3]) { stat.dropped++; return; }
       area = a;
     }
     item('text', area, `${esc(font)} ${fore} ${back} ${key} ${x} ${y} ${esc(str)}`);
+  },
+  PictureFromTarget: (n, s, sx0, sy0, sx1, sy1) => {
+    const name = cstr(n), en = escPic(name);
+    findTarget(cstr(s), 'PictureFromTarget');
+    pictures.set(en, { w: sx1 - sx0 + 1, h: sy1 - sy0 + 1, xo: 0, yo: 0, hash: '0000000000000000' });
   },
   Pixels: (x0, y0, p) => {
     const name = cstr(p), en = escPic(name);
@@ -318,6 +325,7 @@ const iface = {
   Group: (n, c, p) => put(O.ui, `${curTick} group ${n} ${unitList(c, p)}`),
   Groupsel: (n, c, p) => put(O.ui, `${curTick} groupsel ${n} ${unitList(c, p)}`),
   Speed: (n) => put(O.ui, `${curTick} speed ${n}`),
+  RestoreSpeed: (n) => {},
   Pause: (p) => put(O.cmd, `${curTick} pause ${p}`),
   Console: (p) => put(O.cmd, `${curTick} console ${cstr(p)}`),
   StartMatch: (p) => { put(O.cmd, `${curTick} startmatch ${p}`); return 1; },
@@ -343,7 +351,12 @@ const dirs = new Map();  // lower dir path ('' root) -> [{name, dir:bool, size, 
   dirs.set(rel.toLowerCase(), lst);
 })('') : null);
 const fileCache = new Map();
-function norm(p) { return p.replace(/\\/g, '/').toLowerCase().replace(/^(\.\/)+/, '').replace(/^\/+/, '').replace(/\/+/g, '/'); }
+// the game's files are all in archives (nothing is loose, as the vectors of reference/files/lookup.json say): an archive name is
+// separated by `\` only, `/` is an ordinary character, so a name with a `/`, a leading or a doubled `\` finds nothing
+function norm(p) {
+  if (p.includes('/') || p.startsWith('\\') || p.includes('\\\\') || p.endsWith('\\')) return '\0missing';
+  return p.replace(/\\/g, '/').toLowerCase();
+}
 function fileBytes(k) { let b = fileCache.get(k); if (!b) { b = fs.readFileSync(index.get(k).real); fileCache.set(k, b); } return b; }
 function wildRe(p) { p = p === '*.*' ? '*' : p; return new RegExp('^' + p.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$'); }
 function listing(pathPat) {
@@ -551,7 +564,8 @@ function fail(msg, err) {
   M8.set(mapName, SCR + 28);
   DV.setInt32(SCR + 284, interfaceType, true);
   DV.setInt32(SCR + 288, pageBitCount, true);
-  const pb = SCR + 304;
+  DV.setInt32(SCR + 304, debugKeys, true);
+  const pb = SCR + 320;
   M8.set(pageBits, pb);
   DV.setUint32(SCR + 292, pageBitCount ? pb : 0, true);
   DV.setInt32(SCR + 296, difficulty, true);
@@ -676,6 +690,34 @@ while (bo < bin.length && !ended) {
   } catch (e) {
     for (const k in saved) O[k] = saved[k];
     fail(`frame ${frame} (tick ${tick}) trapped: ${e.message}`, e);
+  }
+  if (process.env.VIEWHASH && hasView) { // the probe's hash of the view's header, players and player names (FNV-1a 64), for the table of a probe build
+    let h = 0xcbf29ce484222325n; const P = 0x100000001b3n, MK = (1n << 64n) - 1n;
+    const hb = (a, n) => { for (let i = 0; i < n; i++) h = ((h ^ BigInt(M8[a + i])) * P) & MK; };
+    hb(VIEW, 1144); hb(VIEW + 8542352, 320);
+    console.log(`vh ${frame} ${h.toString(16)}`);
+  }
+  if (process.env.INHASH) { // the probe's hash of the frame's input (FNV-1a 64 of the counts, the inputs, the events and the poses)
+    let h = 0xcbf29ce484222325n; const P = 0x100000001b3n, MK = (1n << 64n) - 1n;
+    const hw = (v) => { for (let k = 0; k < 4; k++) h = ((h ^ BigInt((v >>> (8 * k)) & 255)) * P) & MK; };
+    const hb = (a, n) => { for (let i = 0; i < n; i++) h = ((h ^ BigInt(M8[a + i])) * P) & MK; };
+    for (const v of [frame, tick, steps, nin, nev, me, nrad, nposes]) hw(v >>> 0);
+    hb(inA, 12 * nin); hb(evA, 32 * nev); hb(poA, 16 * nposes);
+    console.log(`ih ${frame} ${h.toString(16)}`);
+  }
+  if (process.env.CALLHASH) { // the probe build's category hashes of its calls on the watched layers: 7 u64 at PM + 0x7000, the count at +64
+    const a = 0x151a7000, hs = [];
+    for (let k = 0; k < 12; k++) hs.push((BigInt(u32(a + 8 * k + 4)) << 32n | BigInt(u32(a + 8 * k))).toString(16));
+    console.log(`ch ${frame} ${u32(a + 96)} ${hs.join(' ')}`);
+  }
+  if (process.env.SPMIN) { // the lowest stack pointer the instrumented build wrote (a cell at 0x18000000)
+    const v = u32(402653184); if (!global.__spmin || v < global.__spmin) { global.__spmin = v; console.log(`spmin frame ${frame} ${v}`); }
+  }
+  if (process.env.COVBASE) { // function coverage of an instrumented build: bytes at COVBASE, one for each function; print the functions first seen in this frame
+    const cb = +process.env.COVBASE; const CN = +(process.env.COVN || 4096); global.__cov = global.__cov || new Uint8Array(CN);
+    const fresh = [];
+    for (let i = 0; i < CN; i++) { if (M8[cb + i] && !global.__cov[i]) { global.__cov[i] = 1; fresh.push(i); } }
+    if (fresh.length) console.log(`cov frame ${frame}: ${fresh.join(' ')}`);
   }
   if (flag('--dbg')) { // the debug ring of a build with the `dbg` feature: count at PM+0x8000, 8 words an entry from PM+0x8004
     const pm = 0x151a0000 + 0x8000, nd = u32(pm);

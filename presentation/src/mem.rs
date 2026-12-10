@@ -16,6 +16,8 @@ pub const R_E: usize = PM + 0x2A_0000; // chapter 4.E: camera, input, minimap st
 pub const R_D: usize = PM + 0x3A_0000; // chapter 4.D: particle systems, shake; to 0x100_0000
 /// The selection and the control groups (lib.rs): 10 KiB, then 10 groups of 10 KiB; inside the tail of chapter 4.D's region
 pub const R_SEL: usize = PM + 0xF0_0000;
+/// The interface part (ui.rs and its files): 768 KiB, `R_UI + 0x1_0000 * k` for the state of each file (see `ui.rs`).
+pub const R_UI: usize = PM + 0xF4_0000;
 pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 32 MiB
 pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to the end of the memory), 16 MiB
 
@@ -44,6 +46,7 @@ pub struct G {
     pub view_seed: u32,
     pub crt_seed: u32,
     pub interface_type: i32,
+    pub debug_keys: i32,
     pub difficulty: i32,
     pub side: i32,
     pub width: i32,

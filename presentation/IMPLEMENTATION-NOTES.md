@@ -834,3 +834,234 @@ Each finding was checked against the kit (`docs/files-gate.md`, `interfaces/view
 **`view-steps` and `view-steps-pieces`.** `view-steps` is now `equal` on `sound` (the corrected stamp rule). `view-steps-pieces` still differs at frame 15, tick 36, `line 3`, as before; so I-Q2 stays open for it only (the stamp of a request in a frame of several steps still differs there). Noted as open question; no module change was made.
 
 **Unclear this session:** nothing new. Newer kit re-recordings that differ for a reason the sound spec does not cover: none beyond I-Q1 and I-Q2.
+
+# The interface part (spec `presentation-interface.md`, kit interfaces-v184 / reference-traces-v95)
+
+## What was built
+
+The interface part (files in `DESIGN.md`, "The interface part"): the widget kit (`gui.rs`, `gui_in.rs`, `gaffont.rs`: 4.3), the side panel and build menu (`side.rs`, `site.rs`: 4.4),
+the top bar, bottom panel and score panel (`panels.rs`, `fnt.rs`: 4.5), selection, cursor and keys (`ui.rs`, `ui_mouse.rs`, `ui_keys.rs`, `ordercur.rs`: 4.7),
+the dialogs (`dlg.rs`: 4.8), the commands (`send.rs`) and the captured output of the pass of step 6 (`cap.rs`: 4.1). Every rule's section is named in a comment next to it.
+Local checking: `tools/` (`run_scenario.sh`, `ifall.sh`, `cmpscopes.py`, `cmplayer.py`, `cmpcursor.py`, `cmpitems.py`) with a made-up game directory (`tools/fake`, whose
+`.GUI` groups now follow 4.3.1 and 4.4.3: group 0 for `FIREORD`, `MOVEORD`, `ONOFF`, `CLOAK`, 8 for `ORDERS`/`BUILD`, 1 for the other order buttons).
+
+## Sessions
+
+* Session 1 (usage limit before hand-over): the whole part, four gate submissions, no hand-over, no notes.
+* Session 2 (this one, spec re-pinned to interfaces-v184 / reference-traces-v95, which answers J-Q1 to J-Q7). The spec was read in full again.
+
+### Verdicts, in order
+
+1. **req1** (`all`, the branch as session 1 left it, built with the new kit): `battle` differs only in `frontend-endgame`, `frontend-skirmish` (frontend's) and
+   `view-follow-held-shot` (frame 79, tick 76: the gap #1671); `sound` only in `frontend-endgame`, `frontend-skirmish` and `view-steps-pieces` (frame 15, tick 36, line 3: the gap #1670);
+   `interface` differs in 28 scenarios (the work of this session); `display` and `frontend` differ everywhere at frame 1 (other parts). All 26 `battle` and 20 `sound` scenarios of the goal were already `equal`.
+   Handed over (bundle) after this verdict.
+2. **req2** (the first fixes): `interface` differed in 15 scenarios (the 3 frontend/gap ones included); `battle` and `sound` as in req1. Fixed since req1: the release of the order buttons sets the changed flag (4.4.7: the redraw without background
+   of the next update; `ui-keys`, `ui-left-click-orders`, `ui-build-place`, `view-overlays` 26 first), the bottom panel's tile in the frames of the options light bar (4.6: `ui-dialogs` 35, `view-*-again`), a dead hover unit draws the tile alone
+   (4.5: `ui-debug-keys` 56), the exit question's blank and `Frame` returning 1 (4.8.4: `ui-dialogs` 124), group 0 is no group (4.3.1, 4.4.3: `ARMFIREORD:2` no longer releases `ARMMOVEORD:1`; this was the first difference of
+   `ai-squads`, `los-radar-cloak`, `ui-click-select`, `ui-drag-select`, `ui-groups`, `ui-share-chat`, `view-bars-builds`).
+3. **req3**: `interface` differs in 15 (12 of the goal's scenarios + 3 frontend/gap): `ui-message-keys`, `ui-score-panel`, `ui-dialogs` 36, `ui-keys`, `ui-left-click-orders`, `ui-build-place`, `ui-view-place` and the others of req2's list are `equal`.
+   Fixed since: the page opening's `BKUPSURFACE` blit comes after the page's items (4.8.3: "after the visual page's items"), a merge lays the earlier gadgets' quick keys out again while the new gadgets still hold their file keys
+   (4.3.3 "Merging", 4.3.11: `PREV` `OK` takes `K` on the speed page), the cursor picture follows the battle's mode only when the mode changes and the line shows the position before the pass of step 6 (4.1 step 7, 4.3.13 step 6:
+   `view-fog-edges`, `ui-dialogs` 39), the main layout is opened without the no-background mode (4.4.2) and a redraw makes no layer dirty by itself (4.3.5: `view-shadow-again` 53).
+4. **req4** (submitted): the box selection clears with "Clear the selection" (4.7: closes the open page in the pass; `ai-squads` 40, `view-bars-builds` 88) and the chat opener's send-to control is `SENDTO` (4.7 "The opening": `display-chat-dither` 14, `view-overlays` 26).
+   **Verdict of req4**: `interface` differs in `ui-dialogs` 108 (tick 61), `ui-held-timers` 179 (176), `ui-share-chat` 19 (16), `view-anti-alias-off`, `view-picture-again`, `view-shading-off`, `view-shadow-again`, `view-shadows-off` (frame 31, tick 21), all `ordered`,
+   besides `frontend-endgame`, `frontend-skirmish` (the frontend's) and `view-follow-held-shot` 79 (the gap #1671). `battle` differs only in the frontend's two and `view-follow-held-shot`; `sound` only in the frontend's two and `view-steps-pieces` (#1670).
+
+## Third session of the interface part (spec revised again: 4.3.3, 4.3.6, 4.8.3, 4.8.4, 4.8.6)
+
+First step: the branch (three commits after the last bundle) was handed over (bundle) before any work.
+
+**State at the start.** req5 (session 2's last verdict) left `interface` different in eight scenarios, all `ordered` (the count equal): `ui-dialogs` 108,
+`ui-held-timers` 179, `ui-share-chat` 19, `view-anti-alias-off`, `view-picture-again`, `view-shading-off`, `view-shadow-again`, `view-shadows-off` 31, besides
+`frontend-endgame`, `frontend-skirmish` (the frontend's) and `view-follow-held-shot` (#1671, `scroll` records; the gap).
+
+### Verdicts, in order (this session)
+
+1. **req6** (`all`, the module with a label-width change, "a label with `attribs` bit 1 takes the width of its text"): the same eight scenarios, the same frames and items;
+   `battle` differs only in the frontend's two and `view-follow-held-shot` (#1671), `sound` in the frontend's two and `view-steps-pieces` (#1670). No better than req5: no hand-over.
+2. **req7** (`tier`, the same module): `ui-dialogs` 108 and `ui-share-chat` 19 `ordered` (the tier holds those two of the eight). A tier request is answered in 7 to 12 minutes.
+3. **req8**, **req9** (`tier`, probes of the values the gate hands the module: a hash of the view's header, players and player names, a hash of each frame's input
+   counts, inputs, events and poses, each against the hash the local host gives): no mismatch in any frame, so the view and the inputs the gate gives are the ones
+   the local host gives. First differences unchanged.
+4. **req10** was refused (a probe build whose stack pointer left the window: my fault, not the module's). **req11** (probe: a hash of the module's calls on the targets
+   of layers): a difference already at the first layer of each scenario (`ui-dialogs` 11, `ui-share-chat` 16), where the gate's digests are equal, so that hash is too
+   coarse (calls that make no item differ).
+5. **req13**: the same probe restricted to the calls on `YESORNO.GUI`, `SHARE.GUI` and `VISUALRT.GUI`: the marker fires at 108 and 19, the frames of the first difference.
+   **req14** (markers delayed, no information: a first difference hides a later one). **req15** to **req17** (by category of call, one bit for each scenario and run, the marker in
+   the frame itself): in frame 108 the **sequence of the calls on `YESORNO.GUI`** differs from the local run's while the names of its targets do not; in frame 19 the
+   **positions of the sprites on `SHARE.GUI`** differ while their names do not. That is, the module's own calls differ in the gate's world from what the local run makes with
+   the made-up files: the cause is something the module reads (a file) and not the host's formatting or the inputs.
+6. **req18** to **req25**: the gate stopped working (`failed`: "the game exited with code 2" for every scenario from `orders-air-repair` on in req18, then `no-run` for every
+   request, a control with the module of req7 included). Nothing is known of req18's "equal"; it is not a verdict. (Written at 23:20; see below for what came after.)
+
+### What was built or found (the tools)
+
+* `tools/hbcheck2.py` rebuilds what the gate compares, the `io` digest of the interface scope, from my output (the frame line, the interface items in the order drawn by the local
+  scope letters, the cursor line, `HB`) with the stored areas put where the local host has none, and compares it with `scopes.txt`: `ui-dialogs` equal in 120 of 121 frames
+  (frame 33 only for the `pixels FLIPSURFACE` hash the local host does not compute), frame 108 included.
+* `tools/cmpiface.py` compares every non-battle item (including those on `screen` after the battle view) of the stored list and mine; `tools/covinstr.py` instruments a build for
+  function and block coverage (`COVBASE`, `COVN` of `harness2.js`); `harness2.js` has `SHOWDROP`, `VIEWHASH`, `INHASH`, `CALLHASH` and `SPMIN` for the probes above.
+* Block coverage: frame 108 runs one function no earlier frame ran, `dlg::open_question`, and the `EXITGAME` branch of the exit menu's handler.
+* `tools/fake/gui_layers.py` now follows the facts the specs state about the files: `YESORNO.GUI` as the frontend spec's 4.G.4.1 lists it (panel `HEADER` at 112, 118, `CHOICE1`/`CHOICE2`
+  95 by 20, `TITLE` 25, 25, 350 by 20, `attribs` 2), the visual page's `RESTORE` and `UNDO` with the file key 99, the speed page's `UNITCHAT` with 79 (numbers, as the spec says), `Off|On`
+  buttons with `stages` 0; `GUIFUZZ` makes variants in fields no list shows. The stored lists are still reproduced.
+
+### Code changes
+
+A `gaffile` button's picture is named `anims/<name>_gadget.gaf` (4.3.1; it was named `anims/.gaf`). The label-width change of req6 was taken out again: the frontend spec's
+selector (4.C.7) wraps a label marked "shrinks" at its file width, so bit 1 does not make the width the text's at each draw.
+
+### Left out of the goal / open
+
+The eight scenarios above stay `ordered` and are not left out: the difference is in what the module reads of files the kit does not give. `SPEC-QUESTIONS.md` (the root file of the
+repository, section K-Q1) holds the evidence and the question. Left out for the reasons the task names: `frontend-endgame`, `frontend-skirmish` (the frontend's), `view-follow-held-shot`
+(`battle` and `interface`, #1671), `view-steps-pieces` (`sound`, #1670).
+
+## Fourth session of the interface part (spec revised: 4.3.3/4.3.9 label flash, 4.4.5 `buildDefIndex`, 4.10 followed shot; kit interfaces-v186)
+
+First step: the branch was handed over (bundle); the third session's probe files (`probe.rs`, `probe_table.rs`, the `lib.rs` edits) were deleted, none of it was committed.
+
+### Code changes
+* A label's `colorf` is 0 after layout (4.3.3, 4.3.9): its glyphs are `sprite`, never `sprite_lit` (`gui.rs`, `layout`).
+* The queued count (4.4.5) is the plain sum of `ViewOrder.count` over orders with flag 0x100 whose `buildDefIndex` is the type; the interface's own
+  queue model (`qm_*`) of the earlier sessions is gone (`side.rs`).
+* The camera's follow position follows 4.10 (`e.rs`, `camera_step`): `followHold` (rule 1), the held place of the tick before when its hold was 1 and no
+  stop-follow came since (rule 2), `followShot` (rule 3), the followed unit (rule 4). E-U3's projectile search, pinned count and the new-shot lookup are removed.
+  `V_FOLLOW_*` offsets in `view.rs` (after `effectiveGameSpeed`: 17393800 to 17393812, `sizeof(PlayerView)` 17393816).
+* The bottom panel: any hovered gadget (also one with no name, such as a slider's end button) is a "hovered button" and hides the hover unit and feature (4.5);
+  this was the difference of `ui-held-timers` frame 224 (pointer on the share dialog's slider end).
+
+### Verdicts, in order
+1. **req1** (`all`; label, queued count, followed shot): `battle` and `sound` differ only in `frontend-endgame`, `frontend-skirmish`; `interface` only in those two and
+   `ui-held-timers` 224 (tick 221, count). The eight scenarios of the earlier verdict, `view-follow-held-shot` and `view-steps-pieces` are `equal`. Handed over.
+2. **req2** (`all`; the hovered-gadget fix): `battle`, `sound` and `interface` differ only in `frontend-endgame` and `frontend-skirmish`
+   (`battle` frame 276 tick 1 `count`, `interface` frame 276 tick 1 `ordered`, `sound` frame 23 tick 0 `count`): `equal` on every other scenario, so on the whole goal.
+   (`display` and `frontend` differ at frame 1 of every scenario: other parts.) Handed over.
+
+### Left out of the goal
+`frontend-endgame` and `frontend-skirmish`, scopes `battle` (frame 276, tick 1, `count`), `interface` (frame 276, tick 1, `ordered`) and `sound` (frame 23, tick 0, `count`):
+their frames are menus drawn by the frontend part (no view), so the frontend owns them. No gap of the kit is left in the goal: `view-follow-held-shot` and `view-steps-pieces` are `equal`.
+
+### Unclear in the spec
+* 4.5 says "a hovered button" by the gadget's name; a slider's end button has none, and the spec's rule (nothing more drawn, the unit and feature hidden) applies to it as well
+  (`ui-held-timers` 224). Worth saying in the spec.
+
+## Fifth session of the interface part (code review `review.md`, ten findings)
+
+### Findings and what became of them
+1. **Layer opens leaked the arena** (`gui.rs`): fixed. `W.pool` keeps one gadget table for each layer slot, made once and zeroed on reuse; cleared at the match start,
+   where the arena is reset. A layer's table is used only while it is on the stack, so reuse by the next layer in the slot is safe.
+2. **`download/*.tdf` with a slash** (`side.rs`): fixed in `fs::list_sel`, which now passes the pattern through `native()` like every other path (ABI 17: only `\` splits
+   names in an archive).
+3. **`menus_sync` an empty stub** (`e.rs`): fixed. In a run that started in the menus the current mouse event takes the cursor's position at the end of every frame
+   (E-U19, battle spec 4.E.6), kind and held state unchanged; called from `Frame` before `FrameEnd`. Unrecorded (no stored frame reaches it).
+4. **At most 8 events a frame** (`ui.rs`): fixed. A run of moves takes one slot (only the last move of a run sets the current event; the held state of each event is
+   stored with it), and the array holds 64 events.
+5. **`CHOICE1` with the main-menu intent**: answered by a question, not a guess: `SPEC-QUESTIONS.md` section I-Q1. The spec (4.8.4) says only "the battle ends and the
+   frontend opens (Unrecorded)", and neither it nor the frontend spec gives the calls or the state changes of that frame. The module plays `EXIT` and leaves the question open.
+6. **`&& false` terms**: removed (`ui_mouse.rs`, `gui_in.rs`). The spec's selection rule (4.7, box select, Ctrl+A, groups) tests the relation bits (controlled and selectable)
+   of the viewer's own units and no alive bit; the earlier sessions' tests of the bit were switched off because they made scenarios differ. The dead conditions are deleted.
+7. **Capture overflow** (`cap.rs`): fixed. A full buffer (4096 calls or 160 KiB of strings) is made now, in order, and emptied (the calls come out of the pass early instead
+   of being dropped); `lost` is gone. The doc comment now says what `replay` does (it ends with `Target("screen")`; a clip is per target and no call restores it).
+8. **Per-frame cost**: answered. `page_state_update` touches a table of fixed size (5016 bytes) once a frame; `pick_unit` runs for the frame's one mouse event and its
+   `hull_points` reads from the file cache. Neither grows without bound and the fuel budget (2^31 a frame) is far above them; a bounding-box reject would be a rule the
+   spec does not give (4.6 picks by the hull test alone), so it is not added.
+9. **Dead code**: removed the unused `a.rs` fields and functions, `dlg::quit_pending` and `D.quit` (`ui.quit` is the one), `ui::dialog_open`, the `e.rs` constants and
+   `in_view`, the doubled `alive` of `open_share`, the dead lines of `page_state_update`, the odd size of `ui::load`'s zeroing. `ui_keys` items reached only by keys were kept.
+10. **Hand-built command, copies of the row search**: the rank compaction uses `send::header(PLAYERS_COMPACT_RANKS)`. The copies of the unit-row binary search are
+    left (each sits on its own region's data and is a dozen lines).
+
+### Verdicts, in order
+1. **req1** (`all`; the review's fixes): `battle` differs only in `frontend-endgame`, `frontend-skirmish` (frame 276, tick 1, `count`); `interface` only in those two
+   (frame 276, tick 1, `ordered`); `sound` only in those two (frame 23, tick 0, `count`). Every other scenario is `equal` in the three scopes, as after the fourth session,
+   so on the whole goal. (`display` and `frontend` differ at frame 1 of every scenario: other parts.) Handed over.
+
+### Left out of the goal
+`frontend-endgame` and `frontend-skirmish` (the three scopes above): their first differing frames are menus drawn by the frontend part (no view). Nothing else is left out.
+
+### Unclear in the spec
+* Section I-Q1 of `/work/SPEC-QUESTIONS.md`: what `Yes` on the exit question does with the main-menu intent (4.8.4).
+
+## Sixth session of the interface part (second code review `review.md`, thirteen findings; spec answers I-Q1 and the restart dialog)
+
+### The spec's new statements
+* 4.8.4, the question: `Yes` with the main-menu intent plays `EXIT`, sends nothing, the question stays, `Frame` returns 0 (what the module already did); I-Q1 of the
+  root `SPEC-QUESTIONS.md` is marked answered.
+* 4.8.4, the restart dialog: a layer of its own (`LK_RESTART`, `dlg::restart_button`), no intent and no `CHOICE1`: `CANCEL` and `RESTART` play `OPTIONS` and close;
+  `Difficulty` plays `OPTIONS` twice and stays; any other gadget plays `OPTIONS`, clears the hot gadget and stays. It no longer shares `exit_intent` (finding 5).
+
+### Findings and what became of them
+1. **Watch prompt and notice (4.8.7)**: fixed. `side::event` kinds 25 and 26 for the controller call `dlg::watch_prompt` (`YESORNO.GUI`, centred and dim, `CHOICE1`
+   Enter, `CHOICE2` Escape, `BigButton`, `CHOICE2` sends `PLAYERS_LEAVE_GAME`; owner `LK_WATCH`, so it sets no dialog flag and a pop closes it) and `dlg::watch_notice`
+   (`dlg::msgbox`: the frontend spec's 4.F.9 and 4.F.10 with wrap 500, shown, fit; the notes of the spec are followed step by step, ending with `ui::whole_update`).
+   The line step is 16 (the side's `console` font is the current FNT font in a match). Unrecorded; the labels' flash level is question I-Q3 (the module takes 0,
+   the interface spec's rule).
+2. **Ctrl+Z over 64 units** (`ui_keys.rs`): fixed. The types of the selection are a bit set over the definition indices (8 KiB, temporary arena), whatever the
+   selection's size.
+3. **Control groups over 64 units** (`ui.rs`): fixed. `squad` holds 520 entries (the selection's limit is 500).
+4. **F1** (code 226): answered by a question, not built: `UNITINFOx.GUI`'s file name, its lines and its closing are in no spec (I-Q2). The chat guard rests on the
+   same dialog. Nothing opens at F1, as before; now written in the notes and the questions.
+5. **Restart dialog sharing `exit_intent`**: fixed (see above); `exit_intent` is read only by the exit question.
+6. **Ctrl at the end of the frame's events** (`ui.rs`, `take_events`): fixed. Ctrl is the held state the frame's events leave (4.7, "Key codes"); Alt stays per event.
+7. **Capture buffer** (`cap.rs`): fixed as the review proposes. The calls and strings are in buffers of the permanent arena made once for each match (12288 calls,
+   640 KiB of strings: more than ten times the largest recorded pass, which is about 700 calls); the early flush stays only as the fallback beyond that.
+8. **A string longer than the buffer** (`cap.rs`): fixed: the copy is cut to the room left.
+9. **`open_share` arena allocation** (`dlg.rs`): fixed. The names table is a field of `D` (320 bytes), zeroed at each opening.
+10. **Event slots** (`ui.rs`): fixed. A key release and a key press that no held state turns into a code take no slot (the test: no code even with Ctrl and Alt
+    held); the array holds 128.
+11. **Dead code**: removed (`e.rs`, `ui.rs`, `ui_keys.rs`, `gui.rs`, `send.rs`, `ui_mouse.rs`, the `let _ =`), and the file-wide `allow(dead_code)` of `ui.rs`
+    and `panels.rs` and the item allows of `e.rs` and `radar.rs` are gone; `view.rs` keeps its allow (it is the table of the header's offsets). `frame.rs`'s allows
+    stay (the table of the kit's event kinds and input words).
+12. **Orphaned comments**: removed; the 4.8.7 footer is now the code it announced.
+13. **`cap::rec` scanned strings twice**: fixed (the lengths are measured once).
+
+### Verdicts, in order
+1. **req1** (`all`; the review's fixes, the watch prompt and notice, the restart dialog): `battle` differs only in `frontend-endgame`, `frontend-skirmish` (frame 276,
+   tick 1, `count`); `interface` only in those two (frame 276, tick 1, `ordered`); `sound` only in those two (frame 23, tick 0, `count`). Every other scenario is
+   `equal` in the three scopes, as after the fifth session, so on the whole goal. (`display` and `frontend` differ at frame 1 of every scenario: other parts.)
+
+### Left out of the goal
+`frontend-endgame` and `frontend-skirmish` (the three scopes above): their first differing frames are menus drawn by the frontend part (no view). Nothing else is left out.
+
+### Unclear in the spec
+* I-Q2 (F1's `UNITINFOx.GUI`: file name and contents) and I-Q3 (the message box's label flash: the interface and frontend specs differ) in the root `SPEC-QUESTIONS.md`.
+* No probe is in the module; the module handed over is the one of req1 (commit 9394c8f's source).
+
+## Seventh session of the interface part (third code review `review.md`, ten findings)
+
+### Findings and what became of them (commit f8097fb unless said)
+1. **Options panel's stale copy of the visual options**: fixed. `dlg::sync_live` reads shadows, unit shadows, feature shadows and dithered fog back from
+   the battle view's state (where the console lines `+dither`, `TShadow`, `FShadow`, `Shadow` set them) before the backup, before a page's controls are set and
+   before every selection on the panel or a page (4.8.3 "The visual page", frontend 4.D.6: dithered fog is kept by `RESTORE` in a match).
+2. **`ViewPlayer.watching`**: fixed. Section 2 ("Watch mode") says no rule of this part reads it and that watch mode is taken as clear in game type 3; the tab
+   menu's "some slot" test, the `PLYRLIST` filter and the `OK` re-check no longer read it.
+3. **`SOUND` and `MUSIC`**: built (they were Unrecorded and are in this part: 4.8.3's panel table names `SOUNDSRT.GUI`, `MUSICRT.GUI` "merged as the speed page is").
+   The sound page (`MODE`: mode := stage, `StopAll` when 0 (the `Loop` of `BGM` is for no match loaded, so never here); `FXVOL` (top 64, the opening runs its change rule),
+   `SPEECH` (speech switch := stage not 0, unit chat := 5 x stage), `TEST` (`PlayFile` of the raw path `sounds\explode.wav` at -585 under the sound gates), `VOLTEXT`/`FXVOL`/`TEST`/`SPEECH`
+   follow the mode) and the music page with no disc (`NOTRAK`, `TRACKMODE`, `MUSICVOL`, `TRACKNUM` `NO DISC`, grays by CD music and play order; the transport buttons and
+   `TRACKTYPE` only play `OPTIONS`: the spec gives them no other effect, and the categories of the 100 tracks never change, so the backup does not copy them). `UNDO`/`RESTORE` of
+   each page and `CANCEL` follow frontend 4.D.6 (the speech switch takes the backup's build effects flag: D-Q1; no `StopAll`, no `Loop`). The unit chat levels are now the sound
+   part's own options (`OPT_CHAT`, `OPT_TEXT`, which the speed page's `UNITCHAT` and `RESTORE` had not reached before). `StopAll` and `PlayFile` go through `cap` like the other calls of a pass.
+   No gadget file of these pages is in the kit: their names are the frontend spec's; the pages are Unrecorded and unjudged.
+4. **Speed page `UNDO`**: fixed: it also restores interface type, unit chat and unit chat text (frontend 4.D.6).
+5. **`LOADGAME`, `SAVEGAME`, `HELP`, `MISSION`**: answered, not built here. Interface spec 4.8.2 gives them to the frontend spec (`HELP.GUI`: 4.D.7; the briefing: 4.D.8; the game
+   settings dialog: 4.D.9), "Unrecorded in battle"; they play `OPTIONS` and open nothing in this part.
+6. **128 event slots**: the array holds 1024 slots now (a frame's input is at most the scratch area's 327680 bytes, ABI 2.1); `U` is checked to fit its 64 KiB region.
+7. **Time**: `feature_under` skips a feature whose corner is past the cell before it looks the footprint up; `a::hull_points` keeps the model box of each unit type (128 slots by
+   index, cleared at a match load) so the `.3do` is read once per type. The two `make_visible` runs and the per-unit scans stay: they are the spec's order; not measured.
+8. **`cap::match_start`**: also clears `n` and `str_n`.
+9. **`recall_group` without Shift**: the keep buffer holds 512 ids.
+10. **Dead code**: removed the unused `U` fields, `a.dlg`, `gui_in::_unused`, the `let _ =` silencers (with the parameters and variables they hid), the `sflag` round trip in `site.rs`, the
+    redundant condition in `gui_in.rs` (list of a slider's group) and the equal arms of the quick-key pop. The `tdf.rs` warnings are older code and stay.
+
+### Left out of the goal
+`frontend-endgame` and `frontend-skirmish`, as before (menus drawn by the frontend part). Nothing else.
+
+### Verdicts, in order
+1. **req1** (`all`; source of commit f8097fb, the notes commit changes no source): `battle` differs only in `frontend-endgame`, `frontend-skirmish` (frame 276, tick 1, `count`); `interface` only in
+   those two (frame 276, tick 1, `ordered`); `sound` only in those two (frame 23, tick 0, `count`). Every other scenario is `equal` in the three scopes: the goal holds. (`display` and
+   `frontend` differ at frame 1 of every scenario: other parts.) No probe is in the module; the module handed over is the one of req1.
+
+### Unclear in the spec
+Nothing new: no question was added to `/work/SPEC-QUESTIONS.md` this session.

@@ -1,0 +1,181 @@
+//! Captured output: the display and sound calls an input pass makes at the end of a frame are kept and made at the start of the
+//! next frame, where the reference's display list and sound column have them (interface spec 4.1, "Input passes": "The items the pass
+//! of step 6 draws come first in the next frame's display list, ... and the sounds it asks for are in the next frame's sound
+//! column"). Commands, records and requests that no list holds (`Send`, `Speed`, `Pause`, ...) are made at once.
+
+use crate::display;
+use crate::mem::*;
+
+// The kept calls and their strings live in the permanent arena, made once for each match (a pass of the stored runs keeps about a
+// thousand calls: the buffers hold more than ten times that, and a pass that would still fill them makes its calls early).
+const ENT_MAX: usize = 12288;
+const STR_MAX: usize = 640 * 1024;
+const HDR: usize = R_UI + 0x3_FFE0;
+
+#[repr(C)]
+struct C {
+    on: i32,
+    n: i32,
+    str_n: i32,
+    ents: u32,
+    strs: u32,
+}
+
+#[inline(always)]
+unsafe fn st() -> &'static mut C {
+    &mut *(HDR as *mut C)
+}
+
+/// The arena was reset (a match load): the buffers are made again at the next capture.
+pub unsafe fn match_start() {
+    let s = st();
+    s.ents = 0;
+    s.strs = 0;
+    s.n = 0;
+    s.str_n = 0;
+}
+
+unsafe fn ensure() {
+    let s = st();
+    if s.ents == 0 {
+        s.ents = alloc(ENT_MAX * 40) as u32;
+        s.strs = alloc(STR_MAX) as u32;
+    }
+}
+
+pub const SP: u8 = 1;
+pub const SPLIT: u8 = 2;
+pub const FADE: u8 = 3;
+pub const GRAY: u8 = 4;
+pub const FILL: u8 = 5;
+pub const BLIT: u8 = 6;
+pub const COPY: u8 = 7;
+pub const LINE: u8 = 8;
+pub const OUTLINE: u8 = 9;
+pub const OUTLINELIT: u8 = 10;
+pub const TEXT: u8 = 11;
+pub const PIXELS: u8 = 13;
+pub const PFT: u8 = 14;
+pub const TARGET: u8 = 15;
+pub const TCREATE: u8 = 16;
+pub const TFREE: u8 = 17;
+pub const CLIP: u8 = 18;
+pub const DITHER: u8 = 19;
+pub const CLEAR: u8 = 20;
+pub const PLAY: u8 = 21;
+pub const PLAYFILE: u8 = 22;
+pub const STOPALL: u8 = 23;
+
+#[inline(always)]
+pub fn on() -> bool {
+    unsafe { st().on != 0 }
+}
+
+pub unsafe fn begin() {
+    ensure();
+    let s = st();
+    s.on = 1;
+}
+
+pub unsafe fn end() {
+    st().on = 0;
+}
+
+/// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
+/// now, in order, and then emptied (not reached by any pass the interface makes).
+pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
+    let mut lens = [0usize; 8];
+    let mut need = 0usize;
+    for k in 0..8 {
+        if strmask & (1 << k) != 0 && a[k] != 0 {
+            lens[k] = cstr_at(a[k] as usize).len();
+            need += lens[k] + 1;
+        }
+    }
+    if st().n as usize >= ENT_MAX || st().str_n as usize + need > STR_MAX {
+        flush(false);
+    }
+    let s = st();
+    let e = s.ents as usize + s.n as usize * 40;
+    w32(e, op as u32);
+    for k in 0..8 {
+        let mut v = a[k];
+        if strmask & (1 << k) != 0 {
+            if v == 0 {
+                w32(e + 4 + 4 * k, 0);
+                continue;
+            }
+            // a string longer than the whole buffer is cut to it
+            let len = lens[k].min(STR_MAX - s.str_n as usize - 1);
+            let dst = s.strs as usize + s.str_n as usize;
+            copy(dst, v as usize, len);
+            w8(dst + len, 0);
+            v = s.str_n + 1;
+            s.str_n += len as i32 + 1;
+        }
+        wi32(e + 4 + 4 * k, v);
+    }
+    w32(e + 36, strmask);
+    s.n += 1;
+}
+
+/// Makes the kept calls (the capture is off), and forgets them. The target is the screen afterwards.
+pub unsafe fn replay() {
+    flush(true);
+}
+
+/// Makes the kept calls; the capture stays as it was. `to_screen` ends with the screen as the target and the capture off.
+unsafe fn flush(to_screen: bool) {
+    let s = st();
+    if to_screen {
+        s.on = 0;
+    }
+    let was_on = s.on;
+    s.on = 0;
+    let n = s.n as usize;
+    s.n = 0;
+    s.str_n = 0;
+    for i in 0..n {
+        let e = st().ents as usize + i * 40;
+        let op = r32(e) as u8;
+        let mask = r32(e + 36);
+        let mut a = [0i32; 8];
+        for k in 0..8 {
+            let v = ri32(e + 4 + 4 * k);
+            a[k] = if mask & (1 << k) != 0 {
+                if v == 0 { 0 } else { (st().strs as usize + (v as usize - 1)) as i32 }
+            } else {
+                v
+            };
+        }
+        match op {
+            SP => display::Sprite(a[0], a[1], a[2]),
+            SPLIT => display::SpriteLit(a[0], a[1], a[2], a[3]),
+            FADE => display::Fade(a[0], a[1], a[2], a[3], a[4]),
+            GRAY => display::Gray(a[0], a[1], a[2], a[3]),
+            FILL => display::Fill(a[0], a[1], a[2], a[3], a[4]),
+            BLIT => display::Blit(a[0], a[1], a[2]),
+            COPY => display::Copy(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
+            LINE => display::Line(a[0], a[1], a[2], a[3], a[4]),
+            OUTLINE => display::Outline(a[0], a[1], a[2], a[3], a[4]),
+            OUTLINELIT => display::OutlineLit(a[0], a[1], a[2], a[3], a[4]),
+            TEXT => display::Text(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
+            PIXELS => display::Pixels(a[0], a[1], a[2]),
+            PFT => display::PictureFromTarget(a[0], a[1], a[2], a[3], a[4], a[5]),
+            TARGET => display::Target(a[0]),
+            TCREATE => display::TargetCreate(a[0], a[1], a[2]),
+            TFREE => display::TargetFree(a[0]),
+            CLIP => display::Clip(a[0], a[1], a[2], a[3]),
+            DITHER => display::Dither(a[0], a[1], a[2], a[3], a[4]),
+            CLEAR => display::Clear(a[0]),
+            PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
+            PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
+            STOPALL => crate::sound::StopAll(),
+            _ => {}
+        }
+    }
+    st().on = was_on;
+    if to_screen {
+        display::Target(cs(b"screen"));
+    }
+}
