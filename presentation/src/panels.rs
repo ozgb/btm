@@ -745,7 +745,7 @@ unsafe fn bottom_panel(sd: &Sd, c: &Ctx, v: usize, viewer: u32) {
     let hb = &hb[..hb.iter().position(|&x| x == 0).unwrap_or(hb.len()).min(16)];
     // a hovered button: a unit type's name gives its cost and description; any other name gives nothing, and the unit and the
     // feature are not drawn in both cases
-    if !hb.is_empty() {
+    if crate::gui::w().hover >= 0 {
         let mut found = None;
         if !eq_ci(hb, b"CORBUILD") {
             for i in 1..=defs::unit_count() as u32 {
