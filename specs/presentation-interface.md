@@ -482,7 +482,7 @@ tick before it (`docs/presentation-gate.md`, "Sound stamps"), so a stamp of a ro
 Every stored interface sound of the scenarios of this part has the stamp and the column of its row.
 
 Within one frame's column the order is the sound spec's 4.1: the speech step's line, then the request that a row counts a frame after
-its input (a box release's `SelectMultipleUnits`, a build site's `oktobuild`), then the frame's sim events, then the request of step 4's key
+its input (a box release's `SelectMultipleUnits`; a build site's `oktobuild` is Unrecorded in this place), then the frame's sim events, then the request of step 4's key
 code, then the draw's. `ui-big-selection-b`: the box released at tick 35 is handled in step 6 of frame 38 and the pass of frame 39 (tick 36)
 counts its `35 play SelectMultipleUnits` after that frame's speech line, `35 play_file count2.WAV`.
 
@@ -1697,8 +1697,8 @@ the main layout):
    in all), at the places of `ARMLAB1.GUI`. The opening's full draw shows the six `igpatch` pictures grayed and no download
    button yet (`ui-download-pages`, frame 24, the first `ARMDL`).
 2. For each download entry whose `UNITMENU` is U's type and whose `MENU` - 1 equals `p`, in the order of section 4.4.1:
-   gadget `BUTTON` + 4 of the layer gets the name `UNITNAME`, the build button mark, no grayed mark, is shown, and has
-   `gaffile` bit 0 (its picture is then the one of its own `anims/<name>_gadget.gaf`, below). Its place, its size and its
+   gadget `BUTTON` + 4 of the layer gets the name `UNITNAME`, the build button mark, no grayed mark, and has
+   `gaffile` bit 0 set (its picture is then the one of its own `anims/<name>_gadget.gaf`, below). Its place, its size and its
    other keys (`attribs` 0x20, no text, no quick key) stay those of the file's gadget. When at least one entry was applied,
    the layer loses its targets and is laid out and drawn in full again at once, before steps 3 to 8 and in addition to
    step 8's redraw:
@@ -3743,10 +3743,10 @@ it. With another argument the event does nothing (Unrecorded). Recorded by `ui-w
 
 **The layer.** The layer's name in the items is `UNITINFOx.GUI`, with a lower case `x`; its file is `guis/Unitinfox.GUI` (a name is looked up without regard to case). Its gadgets, in file order, are the panel (325 by 190 at (203, 105), with no background name, so the tiling of section 4.3.6; `crdefault`, `escdefault` and `defaultfocus` all `DONE`), 1 `DONE` (a button at (20, 145), 96 by 20, attribs 2, text `OK`), 2 `HOTR` (a hot spot at (20, 32), 96 by 96, not clickable) and 3 `NAME` (a label at (20, 14), 257 by 12, attribs 1, text empty). It opens in the view-centred mode with no dimming, at (221, 145) (`(640 - 128 - 325) / 2 + 128` and `(480 - 190) / 2`); key commands and the layer's keyboard mode stay off (no `outline_lit` is drawn although `defaultfocus` names `DONE`). `ui-unit-info`, frame 28 (the opening comes after the minimap composition and before the `terrain`, section 4.1, step 4): `blit UNITINFOx.GUI 0 0 325 190 screen -221 -145`, `blit SAVE%20UNDER#2 0 0 325 190 UNITINFOx.GUI 0 0`, the 18 tiles of the background (`anims/commongui.gaf:BackTile`, frames 0, 1 four times, 2; 3, 4 four times, 5; 6, 7 four times, 8, at x 0, 64, 128, 192, 256, 261 and y 0, 64, 126), `DONE` (`sprite UNITINFOx.GUI 20 145 116 165 anims/commongui.gaf:BUTTONS0:12:0,0 20 145`, the glyphs of `OK` at 60 and 68 and `line UNITINFOx.GUI 60 160 68 161 60 160 67 160 2`) and the hot spot's `fill UNITINFOx.GUI 20 32 116 128 85` (it has no picture yet: section 4.3.9; 85 is `C[7]` of the stored palette): 25 items; and, as in every frame of the dialog, `blit screen 221 145 546 335 UNITINFOx.GUI 221 145` (section 4.3.5, "The layers' blits") before the cursor line.
 
-**What the opening sets after the full draw**, in this order, in the frame that handles the code:
+**What the opening also sets after the full draw**, in the frame that handles the code (their order is not observable):
 
 1. The hot spot's picture: the file `unitpics/<UnitName>.PCX` (the type's unit name as its FBI file spells it: `ARMPW`, `ARMLAB`) is decoded as the frontend spec's 4.A.5.1 says, without the picture cache and with no `pixels` item, into a picture target named `unitpics\<UnitName>.PCX` (96 by 96). A missing file is Unrecorded.
-2. Fifteen labels are added to the layer after `NAME`, each named `TEXT`, 15 high, `325 - x - 5` wide, left aligned (attribs 0x411) and with flash level 15. They are not laid out (section 4.3.3), so they keep flash level 15 and draw every glyph as `sprite_lit` with light row 15. First the eight headings, in the translated words of section 4.2: `Cost` at (130, 32), `Energy` (140, 47), `Metal` (140, 62), `Build Time` (140, 77), `Statistics` (130, 92), `Max Velocity` (140, 107), `Acceleration` (140, 122) and `Turn Rate` (140, 137). Then the seven values, each at x 240 and y `32 + 15 k`, k from 0 to 6:
+2. Sixteen labels are added to the layer after `NAME`, each named `TEXT`, 15 high, `325 - x - 5` wide, left aligned (attribs 0x411) and with flash level 15. They are not laid out (section 4.3.3), so they keep flash level 15 and draw every glyph as `sprite_lit` with light row 15. First the eight headings, in the translated words of section 4.2: `Cost` at (130, 32), `Energy` (140, 47), `Metal` (140, 62), `Build Time` (140, 77), `Statistics` (130, 92), `Max Velocity` (140, 107), `Acceleration` (140, 122) and `Turn Rate` (140, 137). Then the eight values, each at x 240 and y `32 + 15 k`, k from 0 to 7:
 
    | k | text |
    | --- | --- |
@@ -3755,7 +3755,7 @@ it. With another argument the event does nothing (Unrecorded). Recorded by `ui-w
    | 2 | its `buildcostmetal` as `%d` |
    | 3 | its `buildtime` as `%d` |
    | 4 | a line feed |
-   | 5 | when the type's `BMcode` is not 0, `%.1f %s ` (with a trailing space) of A and `m/s`; else `N/A` |
+   | 5 | when the low byte of the type's `BMcode` is not 0, `%.1f %s ` (with a trailing space) of A and `m/s`; else `N/A` |
    | 6 | `%.2f %s` of B and `m/s/s`; else `N/A` |
    | 7 | `%.0f %s` of C and `deg/s`; else `N/A` |
 
@@ -3765,7 +3765,7 @@ it. With another argument the event does nothing (Unrecorded). Recorded by `ui-w
 
 Nothing is drawn after the full draw in that frame: the redraw is the update's (section 4.3.13, step 5) in the pass of the same frame, so its items open the next frame's list. `ui-unit-info`, frame 29 holds, in this order, the 18 tiles, `DONE` (4 items), the hot spot's `fill`, the 6 glyph `sprite`s of `NAME` (`Peewee`, from (20, 14)), the 98 `sprite_lit` glyphs of the fifteen labels (65 of the headings and 33 of the values; `Cost` and `Statistics` have no value), then the picture's `blit` (below), the bottom panel's items and the final blit of the dialog. Frame 63 (the Kbot Lab, 7 glyphs of `Kbot Lab` and 85 lit glyphs) is the same.
 
-**The picture.** Each update whose top layer is this dialog draws the picture once, with one item, `blit UNITINFOx.GUI 20 32 116 128 unitpics\ARMPW.PCX 20 32`, unless the pass selected `DONE` first. It comes after the redraw's items when the pass redraws (frame 29), and it is the first item of the next frame's list when it does not (frames 30 to 39). It is not drawn while another layer is the top layer (frames 75 and 76, with the chat open); the redraw that closes the chat over the dialog (frame 77) draws the `fill` and no picture, and the next update's blit comes in frame 78.
+**The picture.** Each update whose top layer is this dialog draws the picture once, with one item, `blit UNITINFOx.GUI 20 32 116 128 unitpics\ARMPW.PCX 20 32`, unless the pass selected `DONE` first. It comes after the redraw's items when the pass redraws (frame 29), and it is the first item of the next frame's list, after the minimap's composition when the frame has one, when it does not (frames 30 to 39). It is not drawn while another layer is the top layer (frames 75 and 76, with the chat open); the redraw that closes the chat over the dialog (frame 77) draws the `fill` and no picture, and the next update's blit comes in frame 78.
 
 **`DONE`.** Section 4.3.7 as for any button: pressed in the pass of the button-down (frame 39), so frame 40's list starts with `BUTTONS0:13`, the glyphs at 61 and 69 and `line UNITINFOx.GUI 61 161 69 162 61 161 68 161 0`, then the picture's blit. A release on it selects it: it plays `SMLBUTTON` (the sound table's `smlbutton`, no position) and the layer closes. `ui-unit-info`: `37 play SMLBUTTON -585 - - -` for the release listed in frame 40 and `83 play SMLBUTTON -585 - - -` for frame 86's, each counted in the next frame. Every other gadget of the layer does nothing.
 
@@ -4365,7 +4365,7 @@ interface" (its table and its paragraph "The frame of an input's request") and i
   button-down's frame counts, and not at the release.
 - A click on a building type of a builder's build menu asks `addbuild`, which the sound spec has unrecorded: `ui-build-place` (`22`,
   `52`, `72`), `ui-view-place` (`32`), `view-overlays` (`58`) and, on a download button of a factory, `ui-download-pages` (`32`, `42`) (section 4.4.4).
-- `nextbuildmenu` is recorded in `ui-score-panel` (seven lines, section 4.4.6), not in `ui-build-menu`.
+- `nextbuildmenu` is recorded in `ui-score-panel` (seven lines, section 4.4.6) and `ui-download-pages` (`21`, the `.` of tick 20), not in `ui-build-menu`.
 - The slides' `Panel` and `Options` are recorded in `ui-score-panel`, `ui-held-timers`, `view-speed` and `view-overlays` (section
   4.5), not in `ui-dialogs` or `ui-share-chat`. The sound spec's table has no row for the options menu, the options panel and its
   pages, or the exit menu: they ask `OPTIONS`, `PANEL`, `EXIT` and `PREVIOUS` as sections 4.8.2 to 4.8.4 of this spec say. Its
