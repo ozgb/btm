@@ -15,7 +15,7 @@
   rules. The SHA-256 of all five equal the ones in the spec ("Example values").
 - `src/raster.rs`, `src/items.rs`: targets, the line, circle, polygon and quad scan conversion, every 2D kind, the
   picture kinds, text and terrain.
-- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture (lit or plain by `l`, doubled or own size by `a`), shadow,
+- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture (`s` alone: lit fills, doubled and shrunk; the letter `l` makes the fills plain, `a` keeps the own size), shadow,
   composite, build effect, cargo, texture clock).
 - `src/util.rs`: SHA-256 and inflate (no crates are used at all).
 
@@ -357,3 +357,12 @@ earlier without it keeps that picture (spec: "keeps the state it was made under"
 
 Verdict of session 26 (req1): `raster` equal (54 of 54), `raster-made` equal (26 of 26). No vector of `raster` differed.
 No new spec question; the spec and the kit were unchanged this session.
+
+
+## Session 27: answers to the code review
+
+- 1 (cargo picture never kept): fixed. The cargo's picture, after the build effect, is stored under the cargo item's key before the placement test (Q5.2); a cargo over the 2^26 limit is skipped and leaves the old picture.
+- 2 (deep trees): not changed. The spec sets no bound, the rotation steps are rounded per level so matrices cannot be composed without changing output, and the gate's models are small. Left as is on purpose.
+- 3 (GAF memory): a layered frame is now refused when its layers hold more than 2^26 cells in total. A single frame whose data runs past the file keeps the zero-fill (the spec states it); the cache is bounded by what a list names.
+- 4 (kept pictures): not bounded; the spec has no limit on keys and a picture over 2^26 cells being empty is the 26th-session reading. Unchanged.
+- 5, 6, 7 (nits): fixed (`doubled` computed first, notes line, `Piece.children`, `c_len`, `blit_plane` removed). No tests exist; none added.

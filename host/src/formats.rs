@@ -103,9 +103,16 @@ impl Gaf {
             if !top {
                 return None;
             }
+            let mut total = 0usize;
             for k in 0..subs {
                 let so = u32at(d, ptr + 4 * k)? as usize;
-                p.layers.push(self.record(so, false)?);
+                let l = self.record(so, false)?;
+                // a layered frame holds at most as many cells as one plane
+                total += l.pix.len();
+                if total > (1 << 26) {
+                    return None;
+                }
+                p.layers.push(l);
             }
             return Some(p);
         }
@@ -196,7 +203,6 @@ pub struct Piece {
     pub prims: Vec<Prim>,
     pub selection: i32,
     pub parent: Option<usize>,
-    pub children: Vec<usize>,
 }
 
 pub struct Model {
@@ -329,11 +335,8 @@ impl Model {
                 v[0] = v[0].wrapping_neg();
                 v[2] = v[2].wrapping_neg();
             }
-            let me = self.pieces.len();
-            self.pieces.push(Piece { name, offset: off, verts, vo, prims, selection, parent, children: Vec::new() });
-            if let Some(p) = parent {
-                self.pieces[p].children.push(me);
-            }
+                        let me = self.pieces.len();
+                        self.pieces.push(Piece { name, offset: off, verts, vo, prims, selection, parent });
             let child_off = i32at(d, at + 48)? as usize;
             if child_off != 0 {
                 self.chain(d, child_off, Some(me), depth + 1)?;

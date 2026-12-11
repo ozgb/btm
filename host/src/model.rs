@@ -549,15 +549,15 @@ impl Renderer {
         let w = b.2 - x0 + 2;
         let h = b.3 - y0 + 2;
         let (xo, yo) = (-x0, -y0);
+        let structure = it.has('s');
+        let lit = structure && !it.has('l');
+        let doubled = structure && !it.has('a');
         // a picture over the plane limit (a doubled picture is built four times as large) is empty
-        let scale = if it.has('s') && !it.has('a') { 4 } else { 1 };
+        let scale = if doubled { 4 } else { 1 };
         if (w.max(0) as i64) * (h.max(0) as i64) * scale > (1 << 26) {
             return Pic2::new(0, 0, 0, 0, 1);
         }
         let sel = move |p: &PI| p.visible() && (!only_kept || p.kept());
-        let structure = it.has('s');
-        let lit = structure && !it.has('l');
-        let doubled = structure && !it.has('a');
         if !lit && !doubled {
             let mut pic = Pic2::new(w, h, xo, yo, 1);
             self.draw_plain(&mut pic, m, ps, &sel, bias, it.colour, false, nodepth);
@@ -812,13 +812,13 @@ impl Renderer {
             let sy = it.y.wrapping_add(wy >> 1).wrapping_sub(g >> 1);
             if it.has('h') && !noz {
                 let k = &this.kept[&key];
-                let mut c = vec![1u8; k.c_len()];
+                let mut c = vec![1u8; k.color.len()];
                 for i in 0..k.color.len() {
                     if k.color[i] != 1 && k.depth[i] > 125 {
                         c[i] = 0;
                     }
                 }
-                blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
+                blit_plane_blend(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             } else if structure && !(noz && it.has('h')) {
                 if it.has('u') || wy >= sea {
                     if it.has('r') || this.kept[&key].shadow.is_none() {
@@ -830,7 +830,7 @@ impl Renderer {
                     }
                     let k = &this.kept[&key];
                     let sh = k.shadow.as_ref().unwrap();
-                    blit_plane(&mut t, clip, blend, &sh.color, sh.w, sh.h, sh.xo, sh.yo, sx, sy);
+                    blit_plane_blend(&mut t, clip, blend, &sh.color, sh.w, sh.h, sh.xo, sh.yo, sx, sy);
                 }
             } else if !it.has('v') {
                 let k = &this.kept[&key];
@@ -844,7 +844,7 @@ impl Renderer {
                         }
                     }
                 }
-                blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
+                blit_plane_blend(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             }
         }
         // `p`: the kept picture of the key is made again from this item, the shadow picture is kept
@@ -964,6 +964,11 @@ impl Renderer {
             let (ddx, ddy, ddz) = (whole(d[0]), whole(d[1]), whole(d[2]));
             let ex = comp.xo - cp.xo + ddx;
             let ey = comp.yo - cp.yo + (ddz - (ddy >> 1));
+            // the cargo's picture becomes the kept picture of its key, drawn or not (Q5.2)
+            this.kept.insert(
+                cg.it.key.clone(),
+                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, color: cp.c.clone(), depth: cp.d.clone(), shadow: None },
+            );
             if ex < 0 || ey < 0 {
                 continue;
             }
@@ -1271,10 +1276,6 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
     }
 }
 
-fn blit_plane(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
-    blit_plane_blend(t, clip, blend, c, w, h, xo, yo, x, y)
-}
-
 /// A plane drawn as a `sprite_blend` of key 1.
 fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
@@ -1304,8 +1305,3 @@ fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[u8], w: i32, h: i32, xo: i3
     }
 }
 
-impl Kept {
-    fn c_len(&self) -> usize {
-        self.color.len()
-    }
-}
