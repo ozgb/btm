@@ -299,3 +299,53 @@ The gate host (`/work/host`) is not changed, so the raster gate is not submitted
     cursor pixels when the display is windowed.
 16. Fixed. `Shared.cv` (and `close_signal`), `Mixer::set_sound`, `Mixer::table_len` and `SCOPE_GAME` are removed.
 17. Fixed. The two `*.bin` lines of `.gitignore` are removed (`git status` shows no stray file without them).
+
+## The third review (`/srv/inbox/review.md`): each finding
+
+All in commit `553b9fe` ("Fix: Settle the third code review"). After it: `cargo test --locked` passes (38 unit tests and the
+integration tests) and `BTM_KIT=/data host-window/smoke.sh` prints `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`,
+`smoke C: pass`, `smoke C2: pass`, exit 0. The gate host (`/work/host`) and what it builds from are not changed (`git diff` of
+the commit touches only `host-window/`), so the raster gate is not submitted again. `smoke.sh` and the CI text are unchanged.
+
+1. Fixed. `host_palette_set` forms a slice only over the entries that land on 0 to 255 (`first`..`end`, from the pointer moved
+   by `first`). Test `the_palette_is_sent_again_after_a_close_and_a_huge_palette_set_reads_only_what_it_takes` calls the slot
+   with `(250, i32::MAX)` over an 8-entry buffer.
+2. Fixed. `gpu::scoped_failure` runs the acquire with the failure slot taken and puts back what was recorded before; only the
+   acquire's own failure is dropped in the Outdated/Timeout/Validation arm. Unit test
+   `an_earlier_failure_survives_a_scope_and_the_scopes_own_is_returned`. The retry loop itself is still not driven by a real
+   lost device here (lavapipe does not lose one).
+3. Fixed. `state.rs` uses `args_os` with a lossy conversion.
+4. Fixed in part, answered in part. The next track is opened ahead by a thread (`music-ahead`, `audio.rs`) with the mixer
+   released (`Device::wants_ahead`, `put_ahead`); the mixer takes it at the boundary and opens in the lock only when none was
+   made yet. The decode of one packet (one MPEG frame, 1152 samples) stays under the mixer lock: it does no I/O, no wait on
+   the device and takes well under a millisecond, so a slot waits for that and not "for the audio" (4.7). Unit test
+   `a_file_that_is_not_music_is_not_a_track_and_nothing_is_wanted_ahead_without_a_play` covers the state rules only; the
+   boundary itself is not run here (no MP3 files in the kit).
+5. Fixed. A thread (`host-redraw`, `winsys::start_housekeeper`) runs `housekeeping()` every 50 ms once a window is open, so a
+   palette change or a write to the frame on the screen is shown within 100 ms with no pump. Not run under a test: the smoke
+   check still pumps.
+6. Fixed. `listplayer::present` asks the display for its palette (`host_palette_get`) and sends the frame's when that differs or
+   there is no display; the cache is removed. Same test as 1 (close, new mode, same palette).
+7. Answered with a change. The files layer of this crate is the gate host's `btm_raster::vfs` (`docs/files-gate.md`), which is
+   what the spec's "files layer" is for the code of `/work`; the kit has no `host_file_*` provider for this crate to call. What
+   was missing is the way in: the new slot `host_window_game_dir_set(const char*)` (in `slots.rs`, not a slot of `host.h`) mounts
+   the directory, so `host_music_open` and the sound reads work in a program that links the slots.
+8. Fixed. `Screen::new` and `resize` clamp the surface to the device's `max_texture_dimension_2d`.
+9. Fixed. `Source::open` and `Source::refill` run the decoder under `catch_unwind`; a panic ends the file as a decode error does,
+   so the play ends and `MEDIA_NOTIFY` is sent. I could not make symphonia panic (garbage input returns an error); the test
+   checks that two garbage files are not tracks.
+10. Fixed. `pressed` is `[bool; 256]`; `Default` calls `new()`; test `a_default_input_answers_key_state`.
+11. Fixed. `pos_set` is removed.
+12. Fixed. `cursor::is_single` is the one test (the line numbers of the review do not match `cursor.rs`, which has 63 lines, but
+    the two copies were at the top of `count` and `cursor_pixels`).
+13. Fixed. `host_display_close` and `host_display_mode_set` call `winsys::redraw()` (with no display lock held).
+14. Fixed. `Cargo.toml` of the window crate has the same `[profile.dev]` and `[profile.release]` `overflow-checks = false`.
+
+Smoke output:
+
+    smoke: adapter llvmpipe (LLVM 20.1.8, 256 bits) (Vulkan)
+    smoke A: pass
+    smoke B: pass
+    smoke B2: pass
+    smoke C: pass
+    smoke C2: pass
