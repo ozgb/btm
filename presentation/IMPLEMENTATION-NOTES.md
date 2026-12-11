@@ -1264,3 +1264,9 @@ The spec branch was merged (`a9a0ad8`). What was built, from its diff:
 | `ui-ctrl-window` | `interface` | 34 | 31 | `line 16` | a view scenario (the in-game interface's key window of one frame; the interface spec says it states no rule for it); also `sound` `count` at frame 35 |
 
 The `display` scope differs only where another scope does (`ui-download-pages` frame 24, `ui-unit-info` frame 28).
+
+### Fifth session (kit `interfaces-v191`, `reference-traces-v98`)
+
+Merged `spec-presentation-frontend` (spec: the pin, the host's whole surface-name rule, the pointer vector of `frontend-still-mouse`, the unit-ref sentence). No code change. The module is the one of the earlier sessions, rebuilt (`wasm-tools validate`, `wasm_fuel.py --check` pass).
+
+**req1** (`all`): `frontend` `equal` on all scenarios. `battle`, `interface`, `sound`, `display` differ only on the left-out scenarios of the other specs: `ui-unit-info` (battle `set`, frame 28, tick 25; interface `count` frame 28; sound `count` frame 41; display digest line 30), `ui-download-pages` (interface `ordered` frame 24, tick 21; sound `count` frame 36; display digest line 26), `ui-big-selection-b` (sound `line 3`, frame 38, tick 35), `ui-ctrl-window` (interface `line 16`, frame 34, tick 31; sound `count` frame 35). `frontend-still-mouse` is `equal` in every scope, including `interface` (frame 287, `line 2`): the table above for it is closed. The display scope differs only where another scope does.

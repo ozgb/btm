@@ -508,3 +508,7 @@ Kit v189. The module hands over the pointer as the spec says (the current mouse 
 5. req6, req7: the same `Send` in frame 285 (with the key's input) and, alone, in frame 287: `line 2` too.
 
 So a single `Send(398, unit 1)` at frames 285, 286 and 287 each leaves line 2 different, though `ui-debug-keys` (same kind, same payload shape, the key handled one frame after its listing) is `equal` in the same gate. What is different in `frontend-still-mouse` is that the match is the one the menus started (the host streams its recording and the module's `StartMatch` was accepted). The question: what does the host write in `commands.txt` for a `Send` in a match the menus started (its tick, or whether it is recorded at all)? The spec's 7.A.10 says what the module must hand over, which it does; no module-side rule explains the line. Left out in the notes.
+
+### F-Q9: answered (fifth session)
+
+Answered by the host's fix in `interfaces-v191` (the constant line `units 3315584 280` in the commands log), not by the module: req1 of the fifth session, with the unchanged module, is `equal` on `frontend-still-mouse` in `interface` (and in every other scope).
