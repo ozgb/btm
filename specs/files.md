@@ -39,15 +39,15 @@ interface of its own, since only values are judged. The slots the crate backs, a
 | `FindFilesRecursive` | `tree` |
 | `MatchWildcard` | `match` |
 
-`AddArchive`, `DropMissingArchives` and `ResolveShadowedFiles` are judged together, as the mount sequence of `mount`
+`AddArchive` and `ResolveShadowedFiles` are judged together, as the mount sequence of `mount`
 (`docs/files-gate.md`, "Running a loader", "The mount sequence"): the crate offers the sequence, and the slots each step
 of it stands for are not called one by one. The record that `FindFirst` and `FindNext` fill is the find record of
 `docs/module-abi.md`, section 17; the `find` call compares its name, its attributes (only the read-only and directory
 bits) and its size.
 
-No vector calls `LoadOpenFile` or `CloseArchive`: they are backed and not judged, and a difference there is not a verdict.
+No vector calls `LoadOpenFile`, `CloseArchive` or `DropMissingArchives` (the mount sequence of the gate does not name it, and no fixture can show it): they are backed and not judged, and a difference there is not a verdict.
 The four classes of this section are, then, backed and judged by a call (the table), judged together (the mount sequence),
-backed and not judged (those two), and left out (the next subsection). `IsInArchive`, `Load`, `ListDirectory` and
+backed and not judged (those three), and left out (the next subsection). `IsInArchive`, `Load`, `ListDirectory` and
 `FindFilesRecursive` are not among the calls a module may import (`docs/module-abi.md`, section 17), and the crate backs them
 all the same, for the engine and the gate.
 
@@ -104,8 +104,8 @@ byte for byte.
 
 ## 3. State
 
-The crate keeps its own mounted archives, search order and open handles for as long as it is used. It owns no field of the
-state block and reads none. The gate's loader starts each run with nothing mounted and no file open.
+The crate owns no field of the state block and reads none. The gate's loader starts each run with nothing mounted and no
+file open.
 
 ## 4. Behaviour
 
@@ -135,7 +135,8 @@ When the crate and a vector disagree the vector is right. When the spec or the k
   order of a listing of the game directory. A mount adds at most ten `.hpi` archives: an archive that is refused, or is
   already mounted, does not count toward the ten, and a later `mount` goes on with those that are left (the `mounting`
   vectors `budget` and `budget_twice`).
-- **Names:** an archive path is split at `\` only, and its components match without regard to case. A name on the disk
+- **Names:** an archive path is split at `\` only, and its components match without regard to case; so do the names of
+  the disk, a directory's included (`lookup`, vector `case`: `UNITS\ARM.FBI` loads the loose file). A name on the disk
   also accepts `/` (the `lookup` vector `separators`: `units/arm.fbi` loads the loose file, while `units/core.fbi`, which only
   an archive holds, finds nothing; and `a/b.txt` loads the archive entry whose own name holds a `/`, while `a\b.txt` finds
   nothing).
@@ -143,19 +144,36 @@ When the crate and a vector disagree the vector is right. When the spec or the k
   `HAPI` or the four after them are not `00 00 01 00`, or when its last 36 bytes are not `Copyright `, four characters of any
   kind, and ` Cavedog Entertainment`, in that case. An archive is already mounted when its full path equals one mounted, without
   regard to case. The names the sequence looks for (`rev31.gp3`, `*.ccx`, `*.ufo`, `*.hpi`) match without regard to case.
+- **Patterns:** the pattern `*.*` of a search means `*`, on the disk too (`listing`, vector `root`: `find` of `*.*` lists the
+  directories).
+- **Hidden entries:** a file entry of an archive is hidden, and left out of every listing, when a file of the same path is held
+  by the disk or by an earlier archive (a directory is never hidden). The mount sequence marks them (`docs/files-gate.md`,
+  "The mount sequence", and `docs/module-abi.md`, section 17, "What a search reads"). The comment of `interfaces/files.h` on
+  `ResolveShadowedFiles` words it the other way round (a later archive overrides); the vectors and those two pages are
+  the rule.
+- **Broken chunks:** an archived file whose chunk has a wrong checksum, a wrong chunk magic, an unknown method or a wrong
+  unpacked size opens, and answers `length` as a good file does, and its first `read` is a fatal error (the `fatal` line). A
+  file whose chunk table runs past the end of the archive answers `length` and `lengthbyname` with the size it records,
+  and gives -1 from `read` (the position stays), `[-1, null]` from `load` and `null` from `readat` (`malformed`, vectors
+  `bad_checksum`, `bad_chunk_magic`, `bad_method`, `bad_size` and `truncated`).
 - **`count` and `list`:** they search the path as `find` does with the disk first and then the archives (state -1,
   recursive 1), leave out `.` and `..`, and `list` keeps only the directories when its flag is set. `count` counts what
   `list` would list.
 - **`tree`:** it searches `path\*` with the call's state and recursive arguments and takes the entries in the order `find` gives
-  them: a file whose name matches the pattern (as `match` defines it) is added as `path\name`, and a directory is not added but
+  them, leaving `.` and `..` out: a file whose name matches the pattern (as `match` defines it) is added as `path\name`, and a directory is not added but
   searched at once, in the same way and only where it was found (a directory of the disk on the disk alone, one of an archive
   in the archive it was found in, or the first later one that holds it), with the same pattern and its own path in front. So the result is depth first, in find order.
 - **`match`:** a pattern's `?` matches one character and its `*` any run, and letters match without regard to case (A to Z),
   except in two ways. The matcher follows at most 100 positions of the pattern at once, the same position possibly more
-  than once, and drops a position it has no room for; so the `wildcards` calls 21 and 22 (a 150-character string against 60
+  than once, and ignores a further position when it is full; so the `wildcards` calls 21 and 22 (a 150-character string against 60
   `*a` pairs, and 151 characters against 120 stars and a `b`) give 0 where an unbounded matcher gives 1. Which positions
-  are dropped at the limit is not judged beyond those two calls. And a `*` of the string that meets a `*` of the pattern is
+  are dropped at the limit is not judged beyond those two calls (no vector fixes the number 100 either, so the limit and Q6 are the reference's and not
+  judged). And a `*` of the string that meets a `*` of the pattern is
   an equal character: the pattern's `*` is then used up by that one character (Q6).
+- **The order of a TDF section's fields:** by the case-insensitive comparison of the runtime's `_strcmpi` (each A to Z turned
+  into its lower case letter and nothing else, `runtime/vectors/README.md`, `strcmpi`), so `_` and `[\]^` come before the
+  letters here, unlike the disk listing's order. No fixture has a field name with such a character, and the grammar's error
+  conditions beyond the `tdf_broken` file are not judged.
 - **The numbers of a TDF field** (`docs/files-gate.md`, "The TDF reading"): the integer is C's `atoi` of the looked-up
   value (`runtime/vectors/atoi.bin`), the fixed point number is the double's value times 65536 converted as MSVC 5's
   `_ftol` does (`runtime/vectors/ftol.bin`, with the cases of a NaN, an infinity and a magnitude of 2^63 or more), and the
@@ -165,7 +183,8 @@ When the crate and a vector disagree the vector is right. When the spec or the k
 
 ## 6. Quirks
 
-Each of these is stated by `docs/files-gate.md` and judged by the vectors the page names.
+Q1 to Q5 are stated by `docs/files-gate.md` and judged by the vectors the page names. Q6 is the reference's, in no vector
+and not in the kit's pages, and is not judged.
 
 - **Q1.** A disk listing sorts with letters folded to upper case, so `_` and `[\]^` come after the letters: `armx.fbi`
   before `arm_x.fbi`.
@@ -201,10 +220,11 @@ No vector covers `LoadOpenFile` and `CloseArchive`, the reads of the `malformed`
 `docs/files-gate.md`, "Known limits", lists as not called (a read that merely asks for more bytes than an archived file
 holds is called, and gives the bytes that remain, as the `reading` vector `exact` shows). The vectors also leave open how an
 archive's chunk is checked beyond the six `malformed` fixtures (`load` or `readat` of a broken chunk, a later block failing in
-the middle of a `read`, a chunk running into the footer), the case of a directory name on the disk, a `seek` to a position
-below -1 or past the end of an archived file, a negative `read` size, a handle that isn't open, an `open` of a directory, a
+the middle of a `read`, a chunk running into the footer), a `seek` to a position
+below -1 or past the end of an archived file and which failure a `seek` reports with -1, a leading or doubled `\` on a
+loose name, a negative `read` size, a handle that isn't open, an `open` of a directory, a
 search path longer than 255 bytes, a `find` state below -1, the `mode` of `AddArchive` and how `DropMissingArchives` and
-`ResolveShadowedFiles` act apart from the mount sequence. The port follows its source for these, and the gate doesn't judge them.
+`ResolveShadowedFiles` act apart from the mount sequence. The gate doesn't judge any of these.
 
 ## 8. Kit version
 
