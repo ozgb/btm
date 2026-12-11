@@ -550,7 +550,7 @@ impl Renderer {
         let h = b.3 - y0 + 2;
         let (xo, yo) = (-x0, -y0);
         // a picture over the plane limit (a doubled picture is built four times as large) is empty
-        let scale = if it.has('s') { 4 } else { 1 };
+        let scale = if it.has('s') && !it.has('a') { 4 } else { 1 };
         if (w.max(0) as i64) * (h.max(0) as i64) * scale > (1 << 26) {
             return Pic2::new(0, 0, 0, 0, 1);
         }

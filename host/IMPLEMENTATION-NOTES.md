@@ -15,7 +15,7 @@
   rules. The SHA-256 of all five equal the ones in the spec ("Example values").
 - `src/raster.rs`, `src/items.rs`: targets, the line, circle, polygon and quad scan conversion, every 2D kind, the
   picture kinds, text and terrain.
-- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture with its lit mode, shadow,
+- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture (lit or plain by `l`, doubled or own size by `a`), shadow,
   composite, build effect, cargo, texture clock).
 - `src/util.rs`: SHA-256 and inflate (no crates are used at all).
 
@@ -154,7 +154,7 @@ capped picture's size), 7 (an archive's listing keeps the stored order; the dedu
 
 Merged `spec-host-display-wrap` (`v` stops the shadow of a structure with `h` and no `z`; Q5.7 "never reached" (superseded: the spec of this session reaches it with `a`); the separator is the
 backslash and a `/` of a name is an ordinary character). Both entries of SPEC-QUESTIONS.md are answered by it and removed.
-Local run on the made directory: all 15 `raster-made` vectors equal the stored hashes; the 20 stored `raster` frames pass `tools/fakecheck.py` as before.
+Local run on the made directory: all 15 `raster-made` vectors equal the stored hashes; the stored `raster` frames (20 at that time; the kit now holds 136 frames of 30 scenarios) pass `tools/fakecheck.py` as before.
 
 Review findings: 1 fixed (`polygon` has no x-extent test: `fill_spans_x`), 2 fixed (`dither` bounded by the linear index, not W+2),
 3 fixed by the spec (unit rule, `v` drops the shadow), 4 fixed (remaining plain arithmetic in lines, clipping, pictures,
@@ -343,3 +343,14 @@ earlier without it keeps that picture (spec: "keeps the state it was made under"
 
 ### Verdicts (session 25)
 1. req1 (commit before this note): `raster` equal on all 54 vectors (`view-anti-alias-off` and `view-shading-off` included); `raster-made` equal on all 26; other groups failed (no output), `play` not judged. No review file was present.
+
+## Session 26 (review of session 25)
+
+1. Fixed: the size limit uses scale 4 only for a doubled picture (`s` without `a`); an own-size picture counts at 1x.
+   The other limits (2^26 cells) stay: the spec states none, bounded memory is the implementer's choice.
+2. Answered: the `a`-without-`z` path follows spec 4.7 / 7.8; no list the gate runs reaches it and the kit has no
+   way to add a gate vector. No unit test added (the crate has none and needs the game directory builder).
+3. Answered: `draw_plain` is the shared path for the plain case of an item without `s`; the own-size lit/plain loop must
+   handle shaded and textured fills with the depth rules, so it is kept separate on purpose. Merging risks the 26 equal vectors.
+4. Fixed: module line updated.
+5. Fixed: counts stated once (136 frames of 30 scenarios now; the 20 frames were the older figure).
