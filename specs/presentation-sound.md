@@ -139,7 +139,7 @@ In one `Frame` the requests are made in this order:
    sim events' requests (step 2): `ui-big-selection-b` frame 39 (tick 36) holds `35 play_file count2.WAV`, the speech step's line,
    then `35 play SelectMultipleUnits`, the box release of tick 35 (the two have one stamp, so this order is recorded); `view-overlays` frame 84 (tick 81) holds `80 play OKTOBUILD`, then
    `81 play lasrfir1`, `81 play lasrhit1` and `81 play armsml2`, and frame 90 (tick 87) `86 play OKTOBUILD`, then `87 play lasrhit1` and
-   `87 play armsml2` (a build site's `oktobuild` is counted the same way, but its stamp differs from the sim events' stamps and the stored log is in stamp order, so these two columns do not record its place against the sim events: Unrecorded). The request of a game key's code (the interface spec's step 4: `CREATESQUAD`, `SELECTSQUAD`, `SMALLBUTTON`,
+   `87 play armsml2` (the gate compares the log's lines in order, and the log holds `OKTOBUILD` before the sim events' lines). The request of a game key's code (the interface spec's step 4: `CREATESQUAD`, `SELECTSQUAD`, `SMALLBUTTON`,
    `NEXTBUILDMENU`) is made in its frame after the frame's sim events: `ui-big-selection-b` frame 176 (tick 173) holds `173 play xplolrg3`,
    then `173 play SELECTSQUAD`. In each of the 80 stored columns that hold a `play_file` line and another line, the `play_file` line is first.
    The order of a gadget's request that 4.7 counts a frame after its input against the speech step's line is Unrecorded. A panel's slide sound (the rows "Panel" and

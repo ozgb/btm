@@ -285,14 +285,13 @@ Words used in this part and in section 4.7:
 - **Pending keys**: the key codes that the key and character events make (section 4.7, "Key codes") and that the
   gadgets of section 4.3 did not take, kept oldest first. A code made in step 6 waits for step 4 of the next frame. A
   code made by a pass before step 1 ("Input passes" below) is pending already in step 4 of the same frame, after the
-  codes older than it. A press's code takes its **Ctrl** from the events of the frame that lists the press as they leave the held
-  state, except when the next frame has `steps` 0: that frame lists events queued together with the press, so they count too, and the
-  code is made as that frame's events leave Ctrl (the events of a next frame with `steps` above 0 were queued after the press and do not count; an
-  `input t.f` event in such a window is Unrecorded). `ui-ctrl-window`: Ctrl goes down at tick 20 (frame 23); frame 34 (tick 31,
+  codes older than it. A press's code takes its **Ctrl** from the held state that the events of the frame that lists the press leave
+  (that frame's Ctrl events after the press included). When the next frame has `steps` 0, the code takes its Ctrl from the state that the
+  next frame's events leave instead. A next frame with `steps` above 0 does not count. The frames with `steps` 0 after the next frame (frames 36 and 37 after the press listed in frame 34, and frame 50 after the press listed in frame 48, of `ui-ctrl-window`) list no Ctrl event and leave the code as it is; the Ctrl of a character event's code, a Ctrl event in such a frame, a Ctrl event in the next frame of a press that is itself listed in a `steps` 0 frame (frame 49 lists none), and an `input t.f` event in the window, are Unrecorded. Alt is read as section 4.7 says. `ui-ctrl-window`: Ctrl goes down at tick 20 (frame 23); frame 34 (tick 31,
   `steps` 1) lists the press of `1`, and frame 35 (tick 31, `steps` 0) Ctrl's release, so the code is the plain `1` (49), which makes no
   group: the stored UI log holds `31 input key down 49`, `31 input key up 17`, `31 input key down 19` and no `group` line, and no `CREATESQUAD` or
   `AI_SET_SQUAD` is stored at 31 or 32. Frame 47 (tick 41, `steps` 1) lists Ctrl's press and frame 48 (tick 41, `steps` 0) the press of `2`:
-  its pass before step 1 makes the Ctrl code, the group is made in step 4 of frame 48 (`41 group 2 2,3`, `41 play CREATESQUAD`, and the commands
+  its pass before step 1 makes the code with Ctrl held (frame 49 lists no Ctrl event), the group is made in step 4 of frame 48 (`41 group 2 2,3`, `41 play CREATESQUAD`, and the commands
   `42 AI_SET_SQUAD unit 2 squad 2` and `unit 3 squad 2`). `ui-dialogs`: Pause goes down at tick 10 (frame 13's record) and step 4 of
   frame 14 handles its code 248, so the title of section 4.8.1 shows from frame 14; Pause goes down again at `11.5`
   (frame 19's record) and step 4 of frame 19 handles it, so frame 19 has no title (it is in frames 14 to 18) and tick 12
@@ -482,9 +481,9 @@ tick before it (`docs/presentation-gate.md`, "Sound stamps"), so a stamp of a ro
 Every stored interface sound of the scenarios of this part has the stamp and the column of its row.
 
 Within one frame's column the order is the sound spec's 4.1: the speech step's line, then the request that a row counts a frame after
-its input (a box release's `SelectMultipleUnits`; a build site's `oktobuild` is Unrecorded in this place), then the frame's sim events, then the request of step 4's key
+its input (a box release's `SelectMultipleUnits`, a build site's `oktobuild`), then the frame's sim events, then the request of step 4's key
 code, then the draw's. `ui-big-selection-b`: the box released at tick 35 is handled in step 6 of frame 38 and the pass of frame 39 (tick 36)
-counts its `35 play SelectMultipleUnits` after that frame's speech line, `35 play_file count2.WAV`.
+counts its `35 play SelectMultipleUnits` after that frame's speech line, `35 play_file count2.WAV`. The order of a gadget's request, which section 4.7 counts a frame after its input, against the speech line is Unrecorded (the sound spec's 4.1).
 
 In a frame of several steps the speech step's stamp, `tick` minus `steps` (the sound spec's 4.6 "Unit speech"), is the tick of
 the frame before, `steps` below the host's stamp. With `steps` 1 that is the tick before the frame's, which the gate accepts.
@@ -810,7 +809,7 @@ count; the line ends there, not before `Weak`. (The FNT fonts of kind 7 draw `te
 
 **Where a gadget's pictures come from.** A name is looked up, case-insensitively, in this order: the gadget's own
 GAF when `gaffile` bit 0 is set (section 4.3.1); the **panel archive** `anims/<layer name without extension>.gaf`
-(`anims/armlab1.gaf`, `anims/armopt.gaf`, `anims/talk.gaf`); the **common archive** `anims/commongui.gaf`.
+(`anims/armlab1.gaf`, `anims/armopt.gaf`, `anims/talk.gaf`); the **common archive** `anims/commongui.gaf`. A button with `gaffile` bit 0 takes only the first of these and no picture when it has none (section 4.4.5, step 2).
 
 **The colour table.** When the game sets the palette of a screen (the frontend's start, the battle's loading
 screen), the widgets make `C[0..255]`: for each entry i of `palettes/guipal.pal` (256 entries of red, green, blue and a
@@ -1474,7 +1473,7 @@ download entries (`ARMWAR`, `MENU` 3, `BUTTON` 0, from the base data; `ARMFLEA`,
 The download entries are read from the files that `FindFirst` lists for `download\*.TDF` (`state` -1, `recursive` 1: the
 disk, then the archives in search order, an entry hidden by the disk or an earlier archive not listed), in the listing's
 order, and from each file the top-level sections in file order, whatever their names (`[MENUENTRY1]` in the stored files).
-A section without `UNITMENU`, or whose `UNITMENU` names no unit type, adds nothing (Unrecorded). Where two entries of one
+They are read once, when the match's unit types are loaded, each from its file in the `download` directory (the files do not change in a run). A file name that the listing gives twice (read twice or once) is Unrecorded. A section without `UNITMENU`, or whose `UNITMENU` names no unit type, adds nothing (Unrecorded). Where two entries of one
 page name one `BUTTON`, the later one in this order is the one that stays (Unrecorded).
 
 **Page state.** When a live unit first appears in the view (a `ViewUnit.id` the module has not seen live, or one that was
@@ -1691,10 +1690,9 @@ the main layout):
    with **no extension**. The layer and its targets are therefore named `ARMDL`, `ARMDL#2`, `ARMDL#3`, never `ARMDL.GUI`.
    The file read is `guis/ARMDL.GUI`, the extension being forced, and the panel archive is `anims/ARMDL.gaf`, which the
    stock install lacks, so every picture of the file comes from the common archive. `ARMDL.GUI` and `CORDL.GUI` hold, in
-   file order: the panel, a font, `ARMPREV` and `ARMNEXT`, six `IGPATCH` buttons (grayed, 64 by 64, no build mark) at (0,27),
+   file order: the panel, then 17 gadgets: a font, `ARMPREV` and `ARMNEXT`, six `IGPATCH` buttons (grayed, 64 by 64, no build mark) at (0,27),
    (64,27), (0,91), (64,91), (0,155) and (64,155) (gadgets 4 to 9, so a download entry's `BUTTON` 0 to 5 names them in this
-   order), and `ARMORDERS`, `ARMBUILD`, `ARMMOVE`, `ARMSTOP`, `ARMPATROL`, `ARMATTACK`, `ARMDEFEND` and `ARMBLAST` (17 gadgets
-   in all), at the places of `ARMLAB1.GUI`. The opening's full draw shows the six `igpatch` pictures grayed and no download
+   order), and `ARMORDERS`, `ARMBUILD`, `ARMMOVE`, `ARMSTOP`, `ARMPATROL`, `ARMATTACK`, `ARMDEFEND` and `ARMBLAST`, at the places of `ARMLAB1.GUI`. The opening's full draw shows the six `igpatch` pictures grayed and no download
    button yet (`ui-download-pages`, frame 24, the first `ARMDL`).
 2. For each download entry whose `UNITMENU` is U's type and whose `MENU` - 1 equals `p`, in the order of section 4.4.1:
    gadget `BUTTON` + 4 of the layer gets the name `UNITNAME`, the build button mark, no grayed mark, and has
@@ -3745,15 +3743,15 @@ it. With another argument the event does nothing (Unrecorded). Recorded by `ui-w
 
 **What the opening also sets after the full draw**, in the frame that handles the code (their order is not observable):
 
-1. The hot spot's picture: the file `unitpics/<UnitName>.PCX` (the type's unit name as its FBI file spells it: `ARMPW`, `ARMLAB`) is decoded as the frontend spec's 4.A.5.1 says, without the picture cache and with no `pixels` item, into a picture target named `unitpics\<UnitName>.PCX` (96 by 96). A missing file is Unrecorded.
-2. Sixteen labels are added to the layer after `NAME`, each named `TEXT`, 15 high, `325 - x - 5` wide, left aligned (attribs 0x411) and with flash level 15. They are not laid out (section 4.3.3), so they keep flash level 15 and draw every glyph as `sprite_lit` with light row 15. First the eight headings, in the translated words of section 4.2: `Cost` at (130, 32), `Energy` (140, 47), `Metal` (140, 62), `Build Time` (140, 77), `Statistics` (130, 92), `Max Velocity` (140, 107), `Acceleration` (140, 122) and `Turn Rate` (140, 137). Then the eight values, each at x 240 and y `32 + 15 k`, k from 0 to 7:
+1. The unit's picture (the gadget `HOTR` keeps its `fill`; the picture reaches the screen only through the blit below): the file `unitpics/<UnitName>.PCX` (the type's unit name as its FBI file spells it: `ARMPW`, `ARMLAB`) is decoded as the frontend spec's 4.A.5.1 says (the file `unitpics/<UnitName>.PCX` in place of `bitmaps/<name>.PCX`, the file's own size, 96 by 96 here, and no setting of the screen's palette), without the picture cache and with no `pixels` item, into a picture target named `unitpics\<UnitName>.PCX`: the module makes the target (the file's size, 96 by 96 here, and the name above) and makes no `Pixels` call for it, as the frontend spec's C-Q1 says of its backing pictures. A missing file is Unrecorded.
+2. Sixteen labels are added to the layer after `NAME`, each named `TEXT`, 15 high, `325 - x - 5` wide, left aligned (attribs 0x411) and with flash level 15. They are not laid out (section 4.3.3), so they keep flash level 15 and draw every glyph as `sprite_lit` with light row 15. First the eight headings, translated as section 4.2 says (each heading, `m/s`, `m/s/s`, `deg/s` and `N/A` is its own English text as the key): `Cost` at (130, 32), `Energy` (140, 47), `Metal` (140, 62), `Build Time` (140, 77), `Statistics` (130, 92), `Max Velocity` (140, 107), `Acceleration` (140, 122) and `Turn Rate` (140, 137). Then the eight values, each at x 240 and y `32 + 15 k`, k from 0 to 7:
 
    | k | text |
    | --- | --- |
    | 0 | a line feed (no glyph, no item) |
-   | 1 | the type's `buildcostenergy` as `%d` |
-   | 2 | its `buildcostmetal` as `%d` |
-   | 3 | its `buildtime` as `%d` |
+   | 1 | the type's `buildcostenergy`, truncated, as `%d` |
+   | 2 | its `buildcostmetal`, truncated, as `%d` |
+   | 3 | its `buildtime`, truncated, as `%d` |
    | 4 | a line feed |
    | 5 | when the low byte of the type's `BMcode` is not 0, `%.1f %s ` (with a trailing space) of A and `m/s`; else `N/A` |
    | 6 | `%.2f %s` of B and `m/s/s`; else `N/A` |
@@ -3765,15 +3763,15 @@ it. With another argument the event does nothing (Unrecorded). Recorded by `ui-w
 
 Nothing is drawn after the full draw in that frame: the redraw is the update's (section 4.3.13, step 5) in the pass of the same frame, so its items open the next frame's list. `ui-unit-info`, frame 29 holds, in this order, the 18 tiles, `DONE` (4 items), the hot spot's `fill`, the 6 glyph `sprite`s of `NAME` (`Peewee`, from (20, 14)), the 98 `sprite_lit` glyphs of the sixteen labels (65 of the headings and 33 of the values; `Cost` and `Statistics` have no value), then the picture's `blit` (below), the minimap's composition, the bottom panel's items and the final blit of the dialog. Frame 63 (the Kbot Lab, 7 glyphs of `Kbot Lab` and 85 lit glyphs) is the same.
 
-**The picture.** Each update whose top layer is this dialog draws the picture once, with one item, `blit UNITINFOx.GUI 20 32 116 128 unitpics\ARMPW.PCX 20 32`, unless the pass selected `DONE` first. It comes after the redraw's items when the pass redraws (frame 29), and, when it does not, it is the first item of the next frame's list, after the `picture` item of `RADAR MAPPED` when the frame has one (frame 33) and before that frame's `blit RADAR%20FINAL` run (frames 30 to 39); in frames 40 and 86 (the press of `DONE`) the pressed button's items come before it. It is not drawn while another layer is the top layer (frames 75 and 76, with the chat open); the redraw that closes the chat over the dialog (frame 77) draws the `fill` and no picture, and the next update's blit comes in frame 78.
+**The picture.** Each update whose top layer is this dialog draws the picture once, with one item, `blit UNITINFOx.GUI 20 32 116 128 unitpics\ARMPW.PCX 20 32`, unless the pass selected `DONE` first. It comes after the redraw's items when the pass redraws (frame 29), and, when it does not, it is the first item of the next frame's list, after the `picture @RADAR%20MAPPED` line when the frame has one (frame 33) and before that frame's `blit RADAR%20FINAL` run (frames 30 to 39); in frames 40 and 86 (the press of `DONE`) the pressed button's items come before it. It is not drawn while another layer is the top layer (frames 75 and 76, with the chat open); the redraw that closes the chat over the dialog (frame 77) draws the `fill` and no picture, and the next update's blit comes in frame 78.
 
 **`DONE`.** Section 4.3.7 as for any button: pressed in the pass of the button-down (frame 39), so frame 40's list starts with `BUTTONS0:13`, the glyphs at 61 and 69 and `line UNITINFOx.GUI 61 161 69 162 61 161 68 161 0`, then the picture's blit. A release on it selects it: it plays `SMLBUTTON` (the sound table's `smlbutton`, no position) and the layer closes. `ui-unit-info`: `37 play SMLBUTTON -585 - - -` for the release listed in frame 40 and `83 play SMLBUTTON -585 - - -` for frame 86's, each counted in the next frame. Every other gadget of the layer does nothing.
 
 **The close** is section 4.3.4's: the picture is freed, the layer's hot gadget, focus and hover are cleared, `blit screen 221 145 546 335 SAVE%20UNDER#2 221 145` is made, and the layer below becomes the top layer and is dirty. `ui-unit-info`, frame 41: the 4 items of the released `DONE` and the close's `blit` start the list, before the minimap composition; then, with no hover unit, the bottom panel's tile alone (`sprite PANELBOT`, section 4.5); and `blit screen 0 128 128 480 ARMLAB1.GUI 0 128` before the cursor line. It has no picture's blit and no final blit of the dialog. Frame 87 is the same.
 
-**The mouse and the bottom panel while it is open.** A button event inside the dialog's rectangle ((221, 145) to (545, 334)) is taken by the dialog's update (section 4.3.13, step 2), whatever lies under it. For a press the battle view then handles the current mouse event, which is a move, so no box starts; the release is handled as itself and does nothing, since no box is held (section 4.7, "The left button"). So a click on `DONE` makes no `outline`, no command and no change of the selection (`reference/commands/ui-unit-info.txt` holds only its header). The pointer inside the rectangle shows `cursornormal` (section 4.3.13, step 6). The hovered gadget is the active gadget of the layer under the pointer (step 7, labels and `HOTR` included). The bottom panel names a unit only for a gadget whose name is a unit type, so over `DONE` it draws its tile alone (frame 39), and with the pointer on no gadget it shows the hover unit again (frame 29: `Kbot Lab`). Opening the dialog clears the hovered button that the side panel had (frame 29 has no `ARMPW` text).
+**The mouse and the bottom panel while it is open.** A button event inside the dialog's rectangle ((221, 145) to (545, 334)) is taken by the dialog's update (section 4.3.13, step 2), whatever lies under it. For a press the battle view then handles the current mouse event, which is a move, so no box starts; the release is handled as itself and does nothing, since no box is held (section 4.7, "The left button"). So a click on `DONE` makes no `outline`, no command and no change of the selection (`reference/commands/ui-unit-info.txt` holds only its header). While the dialog is the top layer (with the chat open, frames 75 to 77, the cursor is the battle's mode), each pass of the update with the pointer inside the rectangle sets `cursornormal` (section 4.3.13, step 6); only a pass that takes in a move input leaves the battle's mode instead (the battle view's handling of the move comes after the update), and a pass that takes a press, a release or nothing leaves `cursornormal`: `ui-unit-info`, the move into the rectangle at tick 35 (frame 38; the draw of a frame comes before its pass) shows `cursornormal` in frame 38, `cursormove` in frame 39 and `cursornormal` in frames 40 and 41 (the layer closes in frame 40's pass, and frame 42 shows `cursormove` again); the move at tick 80 (frame 83) gives `cursormove` in frame 84, `cursornormal` in frames 85 to 87 and `cursormove` again from frame 88. The hovered gadget is the active gadget of the layer under the pointer (step 7, labels and `HOTR` included). The bottom panel names a unit only for a gadget whose name is a unit type, so over `DONE` it draws its tile alone (frame 39), and with the pointer on no gadget it shows the hover unit again (frame 29: `Kbot Lab`). Opening the dialog clears the hovered button that the side panel had (frame 29's bottom panel is the hover unit's, `Kbot Lab`, and holds no `Peewee` text).
 
-**Keys while it is open.** The layer's keyboard mode is off, so the keys are the game keys of section 4.7. Enter opens the chat over the dialog (`SMALLBUTTON`, stamped 71 and 91): frame 74 of `ui-unit-info` holds `fade UNITINFOx.GUI 0 0 325 190 -24`, `blit TALK.GUI 0 0 512 33 screen -128 -447` and `blit SAVE%20UNDER#3 0 0 512 33 TALK.GUI 0 0` (`#2` is the dialog's). The typed `h` and `i` go to the chat, its Enter sends the line and the chat closes in frame 77: `blit screen 128 447 640 480 SAVE%20UNDER#3 128 447`, then the dialog's redraw (115 items: the 18 tiles, `DONE`'s 4, the `fill`, `NAME`'s 7 and 85 lit glyphs, no picture), then the battle items and the final blit of the dialog. Unrecorded: F1 pressed while the dialog is open, Escape, Space and the other game keys, the quick key of `DONE`, the forms with Ctrl, a missing picture file, and a hover unit the viewer does not see.
+**Keys while it is open.** The layer's keyboard mode is off, so the keys are the game keys of section 4.7. Enter opens the chat over the dialog (`SMALLBUTTON`, stamped 71; the Enter stamped 91 comes after the dialog's close and opens the chat over the page below, frame 94): frame 74 of `ui-unit-info` holds `fade UNITINFOx.GUI 0 0 325 190 -24`, `blit TALK.GUI 0 0 512 33 screen -128 -447` and `blit SAVE%20UNDER#3 0 0 512 33 TALK.GUI 0 0` (`#2` is the dialog's). The typed `h` and `i` go to the chat, its Enter sends the line and the chat closes in frame 77: `blit screen 128 447 640 480 SAVE%20UNDER#3 128 447`, then the dialog's redraw (115 items: the 18 tiles, `DONE`'s 4, the `fill`, `NAME`'s 7 and 85 lit glyphs, no picture), then the battle items and the final blit of the dialog. Unrecorded: a click outside the dialog's rectangle while it is open, F1 pressed while the dialog is open, Escape, Space and the other game keys, the quick key of `DONE`, the forms with Ctrl, a missing picture file, and a hover unit the viewer does not see.
 
 ### 4.9 What the battle view reads of this part
 
@@ -4207,7 +4205,7 @@ to 511, 512, 513 and 514 as the health grows (1 in frame 90, then 3, 6, 9 and 12
 
 `ui-share-chat`, frames 31, 32 and tick 48. `METAL` after layout: x 58, 102
 wide, 16 high; knob size 16, range 86. One step of the knob to 1. The value is trunc(1 / 85 × top), with top the controller's
-`metal` when the dialog opens, 100000.0 (`players[0].metal` is 100000.0 in every view from tick 18 to tick 50, and the transfer of tick 48 leaves 98824.0 in the view of tick 51; the energy's top is its `energy`, also 100000.0): 1 / 85 × 100000 is 1176.47,
+`metal` when the dialog opens, 100000.0 (`players[0].metal` is 100000.0 in every view from tick 18 to tick 47, and the transfer of tick 48 leaves 98824.0 in the view of tick 48 and after; the energy's top is its `energy`, also 100000.0): 1 / 85 × 100000 is 1176.47,
 which truncates to the stored readout `1176` and to `amount 1150484480` (the single 1176.0, hexadecimal 44930000). The knob
 picture moves from x 61 to 62 (knob + slider x + 3).
 
