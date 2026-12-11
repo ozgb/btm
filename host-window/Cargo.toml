@@ -26,9 +26,10 @@ lzma-rs = "0.3"
 libc = "0.2"
 font8x8 = { version = "0.3", default-features = false }
 
-# The shared rasteriser is built with the gate host's profiles (cargo takes the profiles of the root package only).
-[profile.release]
+# The shared rasteriser is built with the gate host's setting (overflow checks off, as its own profile has them); the window
+# crate's own code keeps cargo's default and does its sample and position arithmetic with explicit saturating operations.
+[profile.release.package.core]
 overflow-checks = false
 
-[profile.dev]
+[profile.dev.package.core]
 overflow-checks = false

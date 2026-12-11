@@ -128,11 +128,12 @@ impl Mixer {
 
     /// The first entry of this logical name (ignoring case), or of this file name when the entry has no logical name.
     pub fn lookup(&self, name: &str) -> Option<usize> {
-        let key: String = name.chars().take(32).collect();
+        // Names compare on their first 32 characters, ignoring case.
+        let same = |a: &str, b: &str| a.chars().take(32).map(|c| c.to_ascii_lowercase()).eq(b.chars().take(32).map(|c| c.to_ascii_lowercase()));
         self.table
             .iter()
-            .position(|e| e.logical.as_deref().map(|l| l.eq_ignore_ascii_case(&key)).unwrap_or(false))
-            .or_else(|| self.table.iter().position(|e| e.logical.is_none() && e.file.eq_ignore_ascii_case(&key)))
+            .position(|e| e.logical.as_deref().map(|l| same(l, name)).unwrap_or(false))
+            .or_else(|| self.table.iter().position(|e| e.logical.is_none() && same(&e.file, name)))
     }
 
     pub fn entry_sound(&self, entry: usize) -> Option<Arc<Sound>> {
@@ -341,8 +342,8 @@ impl Mixer {
                     let r = v.sound.sample(k, 1) as f64 * (1.0 - t) + v.sound.sample(k2, 1) as f64 * t;
                     (l, r)
                 };
-                acc[f * 2] += (l * gl).round() as i32;
-                acc[f * 2 + 1] += (r * gr).round() as i32;
+                acc[f * 2] = acc[f * 2].saturating_add((l * gl).round() as i32);
+                acc[f * 2 + 1] = acc[f * 2 + 1].saturating_add((r * gr).round() as i32);
                 v.pos += step;
             }
         };
@@ -376,6 +377,16 @@ impl Mixer {
 mod tests {
     use super::*;
     use crate::sound::decode_sound;
+
+    #[test]
+    fn names_compare_on_their_first_32_characters() {
+        let long = "a_very_long_sound_name_of_more_than_32_chars";
+        let mut m = Mixer::new(11025);
+        m.set_table(vec![TableEntry { logical: Some(long.into()), file: "f".into(), sound: None }]);
+        assert_eq!(m.lookup(long), Some(0));
+        assert_eq!(m.lookup(&long.to_uppercase()), Some(0));
+        assert_eq!(m.lookup("A_very_long_sound_name_of_more_than_32_chars_and_more"), Some(0));
+    }
 
     fn table(sound: Sound) -> Vec<TableEntry> {
         vec![TableEntry { logical: Some("BEEP".into()), file: "beep".into(), sound: Some(Arc::new(sound)) }]

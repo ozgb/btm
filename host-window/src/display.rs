@@ -107,6 +107,7 @@ impl Display {
         self.serial += 1;
         self.shown.fill(0);
         self.shown_pal = [0; 1024];
+        self.cursor.clear();
         self.back = vec![0; W * H];
         self.front = if self.kind == Some(Kind::Plain) { vec![0; W * H] } else { Vec::new() };
         if let Some(p) = palette {
@@ -369,6 +370,12 @@ mod tests {
 
     #[test]
     fn flip_swaps_and_copy_keeps() {
+        let mut d = Display::default();
+        d.mode_set(640, 480, 0, None);
+        d.set_cursor(vec![(1, 1, 5)]);
+        d.mode_set(640, 480, 0, None);
+        assert!(d.snapshot(0).frame.unwrap().cursor.is_empty());
+
         let mut d = Display::default();
         d.mode_set(640, 480, 0, None);
         d.fill(FRAME_BACK, 7);

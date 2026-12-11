@@ -114,6 +114,9 @@ pub struct Gpu {
     shade_group: wgpu::BindGroup,
     /// Whether the cursor layer holds anything.
     cursor_on: bool,
+    cursor_layer: Vec<u8>,
+    /// The rows `[from, to)` of the layer that hold the cursor last put.
+    cursor_rows: (u32, u32),
 }
 
 fn tex(device: &wgpu::Device, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -257,6 +260,8 @@ impl Gpu {
             scale: HashMap::new(),
             shade_group,
             cursor_on: false,
+            cursor_layer: Vec::new(),
+            cursor_rows: (0, 0),
         };
         g.upload_palette(&[0u8; 1024]);
         g.upload_indices(&vec![0u8; (W * H) as usize]);
@@ -345,19 +350,37 @@ impl Gpu {
             self.cursor_on = false;
             return;
         }
-        let mut layer = vec![0u8; (W * H * 4) as usize];
+        // The layer is kept between calls; only the rows that held the last cursor or hold this one are written and uploaded.
+        if self.cursor_layer.len() != (W * H * 4) as usize {
+            self.cursor_layer = vec![0u8; (W * H * 4) as usize];
+            self.cursor_rows = (0, H);
+        }
+        let (mut y0, mut y1) = if self.cursor_on { self.cursor_rows } else { (H, 0) };
+        let (old0, old1) = (y0, y1);
+        for row in old0..old1 {
+            let i = (row * W * 4) as usize;
+            self.cursor_layer[i..i + (W * 4) as usize].fill(0);
+        }
+        let (mut n0, mut n1) = (H, 0);
         for &(x, y, c) in pixels {
             if x >= 0 && y >= 0 && (x as u32) < W && (y as u32) < H {
                 let i = ((y as u32 * W + x as u32) * 4) as usize;
-                layer[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+                self.cursor_layer[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+                n0 = n0.min(y as u32);
+                n1 = n1.max(y as u32 + 1);
             }
         }
-        self.queue.write_texture(
-            self.cursor_tex.as_image_copy(),
-            &layer,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 4), rows_per_image: Some(H) },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
-        );
+        y0 = y0.min(n0);
+        y1 = y1.max(n1);
+        if y0 < y1 {
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, ..self.cursor_tex.as_image_copy() },
+                &self.cursor_layer[(y0 * W * 4) as usize..(y1 * W * 4) as usize],
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 4), rows_per_image: Some(y1 - y0) },
+                wgpu::Extent3d { width: W, height: y1 - y0, depth_or_array_layers: 1 },
+            );
+        }
+        self.cursor_rows = (n0.min(n1), n1);
         self.cursor_on = true;
     }
 

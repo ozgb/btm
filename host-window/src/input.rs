@@ -153,6 +153,7 @@ impl Input {
             self.held.clear();
             self.buttons = 0;
             self.altgr = false;
+            self.pressed = [false; 256];
         }
         self.push(HostEvent::simple(EVENT_FOCUS, gained as u32, now));
     }
@@ -163,6 +164,7 @@ impl Input {
         self.held.clear();
         self.buttons = 0;
         self.altgr = false;
+        self.pressed = [false; 256];
     }
 
     /// The pointer moved to frame position `(x, y)`.
@@ -270,6 +272,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn focus_loss_and_close_clear_the_pressed_flags() {
+        for close in [false, true] {
+            let mut i = Input::new();
+            i.set_focus(true, 0);
+            i.key(Some(KeyCode::ShiftLeft), Some(16), true, None, false, 1);
+            if close {
+                i.window_closed();
+            } else {
+                i.set_focus(false, 2);
+            }
+            assert_eq!(i.key_state(16), 0);
+        }
+    }
 
     fn kinds(i: &mut Input) -> Vec<(u32, u32)> {
         let mut v = Vec::new();

@@ -115,16 +115,21 @@ impl Source {
         let rate = track.codec_params.sample_rate?;
         let decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).ok()?;
         let mut s = Source { format, decoder, track_id, rate, buf: Vec::new(), at: 0.0, done: false };
+        // The decoder starts at a packet boundary at or before the position asked: the frames up to it are skipped.
+        let mut skip = 0.0;
         if start_ms > 0 {
             let time = Time::from(start_ms as f64 / 1000.0);
-            s.format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track_id) }).ok()?;
+            let to = s.format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track_id) }).ok()?;
             s.decoder.reset();
+            skip = to.required_ts.saturating_sub(to.actual_ts) as f64;
         }
         // A file that holds no decodable frame at all is not a track.
         s.refill();
         if s.done && s.buf.is_empty() {
             return None;
         }
+        // `next_frame` carries a position past the packet into the next ones.
+        s.at = skip;
         Some(s)
     }
 
@@ -278,7 +283,7 @@ impl Device {
             if start <= ms {
                 found = i;
             }
-            start += t.length_ms;
+            start = start.saturating_add(t.length_ms);
         }
         found
     }
@@ -427,7 +432,7 @@ impl Device {
                 return self.finish();
             };
             for c in 0..2 {
-                acc[n * 2 + c] += (f[c] as f64 * 32768.0 * gain).round().clamp(-32768.0, 32767.0) as i32;
+                acc[n * 2 + c] = acc[n * 2 + c].saturating_add((f[c] as f64 * 32768.0 * gain).round().clamp(-32768.0, 32767.0) as i32);
             }
             self.pos_ms = Some(self.pos_ms.unwrap_or(0.0) + step);
         }

@@ -151,7 +151,8 @@ fn start_housekeeper() {
     let spawned = std::thread::Builder::new().name("host-redraw".into()).spawn(|| loop {
         std::thread::sleep(Duration::from_millis(50));
         if has_window() {
-            housekeeping();
+            // The front frame is the game's to write: it is read only by the game's own pump (see `pump`).
+            housekeeping(false);
         }
     });
     if spawned.is_err() {
@@ -367,7 +368,17 @@ pub fn pump(wait: bool) -> i32 {
     take_close_signal();
     let ours = *lock(&OWNER) == Some(std::thread::current().id()) && has_window();
     if !ours {
-        return 1;
+        // Another thread than the window's: nothing to pump, but a wait still ends on a queued event, a quit or a close.
+        if wait && has_window() {
+            while !s.quit.load(Ordering::SeqCst) && lock(&s.input).queued() == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+                take_close_signal();
+            }
+        }
+        if has_window() {
+            housekeeping(true);
+        }
+        return if s.quit.swap(false, Ordering::SeqCst) { 0 } else { 1 };
     }
     let mut app = App;
     loop {
@@ -379,7 +390,7 @@ pub fn pump(wait: bool) -> i32 {
                 let _ = el.pump_app_events(Some(timeout), &mut app);
             }
         });
-        housekeeping();
+        housekeeping(true);
         take_close_signal();
         if !wait || s.quit.load(Ordering::SeqCst) || lock(&s.input).queued() > 0 || MESSAGES.load(Ordering::SeqCst) != before {
             break;
@@ -392,10 +403,13 @@ pub fn pump(wait: bool) -> i32 {
 }
 
 /// What the caller wrote into the frame on the screen and a palette that changed are shown within 100 ms.
-fn housekeeping() {
+///
+/// The front frame is written through the pointer of `host_frame_lock` with no lock held, so it is copied only by the thread
+/// that pumps (`front`), which is the thread that writes it (one writer, as for any frame of the display).
+fn housekeeping(front: bool) {
     let changed = {
         let mut d = lock(&shared().display);
-        d.refresh_front() | d.refresh_palette()
+        (front && d.refresh_front()) | d.refresh_palette()
     };
     if changed {
         redraw();
