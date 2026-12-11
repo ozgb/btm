@@ -157,7 +157,7 @@ The host opens one window when the game calls `host_window_open`; before that ca
 - **The focus at the start.** A window that opens with the keyboard focus queues `HOST_EVENT_FOCUS` with `a` 1 once the focus is known;
   a window that opens without it queues that event when the focus is granted. `host_window_has_focus` is the focus as the last such event left it.
 - **The other events' fields.** `x`, `y` and `buttons` of an event that is not a mouse event are 0, and `time_ms` is set as for every event.
-- **`host_display_screen_size`** stores 640 and 480, whatever the monitor is (a deliberate difference from the header's "the screen the window is on": the game reads it only for a list of modes the host does not offer).
+- **`host_display_screen_size`** stores 640 and 480, whatever the monitor is (a deliberate difference from the header's "the screen the window is on": the game uses it only to decide whether it lists window sizes above 1024 by 768).
 - **`host_pump_events(wait)`** takes the window system's waiting messages and makes the events of section 4.6 from them. When `wait` is nonzero
   and no event is queued and no quit is pending, it first waits until a message arrives, an event is queued (by `host_window_post` or by the
   audio thread), `host_post_quit` is called, or the program is asked to close (section 4.8). It returns 0 when `host_post_quit` was called since
@@ -219,10 +219,10 @@ entries of four bytes, all zero.
   `host_frame_unlock(HOST_FRAME_FRONT)` returns 0, and `host_frame_fill` of it does nothing and returns 0. `host_frame_unlock` of a frame that
   exists returns 1 whether or not it is locked, and 0 for a frame that does not exist. What the caller wrote into the frame on the screen is shown within 100 ms of the host's clock.
 - `host_frame_read` copies the frame last presented, 640 by 480, to `pixels` and its 256 entries to `palette`
-  (all zero before any present).
+  (all zero before any present, with a display set up).
 - `host_frame_present(1)` under `HOST_DISPLAY_WINDOWED` shows the windowed bitmap and returns `HOST_FRAME_OK`; `host_frame_present_rect` without it returns `HOST_FRAME_FAILED`. `host_frame_present_rect`
   shows the whole windowed bitmap whatever rectangle it is given (an empty or out-of-range rectangle included) and returns `HOST_FRAME_OK`.
-  `host_palette_get` before any palette was set stores 256 zero entries; `host_palette_set` takes only the entries below 256; `host_frame_fill`
+  With a display set up, `host_palette_get` before any palette was set stores 256 zero entries; `host_palette_set` takes only the entries below 256; `host_frame_fill`
   uses the low 8 bits of the colour; a `host_display_mode_set` with `HOST_DISPLAY_WINDOWED` releases the frames of the display before it.
 - With no display set up, `host_frame_fill`, `host_frame_text`, `host_frame_read`, `host_palette_create`, `host_palette_set`, `host_palette_get`
   and `host_palette_apply` return 0 and do nothing, `host_frame_lock` returns `HOST_FRAME_FAILED`, and `host_palette_system` works as always.
@@ -248,7 +248,7 @@ frame:
 
 (`f`, `ox`, `oy` of section 4.4). A pointer in the border is the nearest pixel of the frame's edge. These `x` and `y` are
 the `x` and `y` of every mouse event (`host-display.md`, section Input, "The mouse"), and the screen coordinates of
-`host_cursor_get`, which stores them (320 and 240 before the pointer has been over the window), and of `host_cursor_set(x, y)`, which queues no event (the move it makes is not reported as a `MOUSE_MOVE` either) and moves the pointer to the centre of pixel `(x, y)`
+`host_cursor_get`, which stores them (320 and 240 before the pointer has been over the window), and of `host_cursor_set(x, y)`, which queues no event (the move it makes is not reported as a `MOUSE_MOVE` either, and `host_cursor_get` called right after gives the position set) and moves the pointer to the centre of pixel `(x, y)`
 of the frame when the platform lets a program move the pointer; when it does not, `host_cursor_get` gives the position set until the pointer next moves.
 
 **Confinement.** While the window has the focus the host asks the window system to keep the pointer inside the window's inner
@@ -407,7 +407,7 @@ lines until then); `host_mixer_wave_count` is 1 and `host_mixer_cd_device` is 0.
 **The edges of the music slots.** A track's length is found when the device is opened, from the whole file. Every `host_music_*` slot but
 `host_music_open` and `host_music_close` called on a closed device gives its failure answer (0 for a play, 0 for `host_music_pause` and `host_music_stop`, 0 for `host_music_disc_serial`, NULL for `host_music_find_cd_player`, and -1 for the other queries). A second `host_music_open` on an open device returns 1 and changes nothing.
 `host_music_pause` with nothing playing returns 1 and changes nothing; `host_music_stop` with nothing playing (a paused play included) returns 1 and clears the position and track. `host_music_play_tracks(first, last)` with a nonzero `last` that is not above `first` returns 0 and starts nothing. A `from_ms` of -1 with no
-current position (nothing has played, or after a stop) is 0. The track at a position is the track whose start is the largest not above it, and the last track at or past the sum of all lengths.
+current position (nothing has played, or after a stop) is taken as position 0. The track at a position is the track whose start is the largest not above it, and the last track at or past the sum of all lengths.
 A `host_music_play_range` whose `to_ms`, once -1 is resolved to the end, is not above its `from_ms`, once -1 is resolved to
 the current position, returns 0 and starts nothing (`host_music_play_range(-1, -1)` plays from the current position to the end); a `to_ms` past the end plays to the end. After a play ends by itself `host_music_current_track` and
 `host_music_position` give the track and position of its end. A line of `host_mixer_get` or `host_mixer_set` that is neither
@@ -422,8 +422,8 @@ returns NULL; `host_sound_buffer_create` and `host_sound_buffer_duplicate` retur
 `host_sound_wav_stop` does nothing; every other `host_sound_*` slot returns 0 (or -1 where its header says -1 is the failure) and does
 nothing. This holds whether or not an audio device exists, and a sound request is played whatever `host_sound_open` returns.
 
-**The distance limits of a placed sound.** `dmin` and `dmax` (`host-display.md`, section Audio) are part of what the host is given with a placed request, through the
-interface of section 2.1: the host does not look for the map file on its own.
+**The distance limits of a placed sound.** `dmin` and `dmax` (`host-display.md`, section Audio) are worked out as `host-display.md` says (`dmax` from the header of the map file, which the host reads through the files layer). Which map
+file is the game in progress's is part of what the host is given through the interface of section 2.1, which that spec leaves open.
 
 **The stream.** The stream request plays the named file as `host-display.md` says (section Audio, "The stream"), at the gain of
 the effects master line, and ends at the end of the file.
@@ -437,7 +437,7 @@ line to its log. A device that fails while playing is treated the same way from 
 - When the player asks the window system to close the window, the host queues `HOST_EVENT_CLOSE` and keeps the window open. The
   game's own handler runs (`host-display.md`, section Input); the window closes when the game calls `host_window_close`.
 - `host_window_close` closes the window and queues `HOST_EVENT_DESTROY`. It does not make `host_pump_events` return 0.
-- `host_post_quit`, from any thread, makes the next `host_pump_events` (the one of the thread that pumps) return 0. That call consumes the request: the one after it
+- `host_post_quit`, from any thread (a deliberate difference from the header's "calling thread"), makes the next `host_pump_events` (the one of the thread that pumps) return 0. That call consumes the request: the one after it
   returns 1 again unless the request is made again.
 - The host stops all sound, ends the music, gives up the confinement of the pointer and shows the window system's own pointer when
   the program ends, by any of these.
@@ -535,7 +535,7 @@ moved there with `xdotool mousemove`, the window's top left corner being the scr
 
 At the first size it also sends the keys `Escape`, `space`, `Return`, `bracketleft` and `F10` and the character `é` (`xdotool key` and `xdotool type`), and the host must queue
 the `KEY_DOWN` and `KEY_UP` of the codes 27, 32, 13, 219 (and no key event for `é`) and the `SYS_KEY_DOWN` and `SYS_KEY_UP` of 121, with the repeat and the
-comparison rules of part C, and a `CHAR` 233 (0xE9) for `é`.
+comparison rules of part C, and a `CHAR` 233 (0xE9) for `é`; the other `CHAR` events (27, 32, 13 and the character of `[`) are not compared.
 
 **The report.** The program that runs the check writes one line for each part it ran, `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`, `smoke C: pass`, `smoke C2: pass`
 (or `smoke X: fail` followed by the first difference: the list and tick, the pixel, or the event number), and exits with status 0 when
