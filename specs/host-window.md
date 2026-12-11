@@ -59,7 +59,7 @@ Every other slot of `interfaces/host.h` is provided as its comment there says, w
 | `host_user_name` | Stores the login name of the user and returns its length with the terminator, or returns 0 when it does not fit. |
 | `host_media_version_get`, `host_image_range`, `host_clipboard_text_get` | Return 0. |
 | `host_lib_open`, `host_lib_symbol` | Return NULL; `host_lib_close` does nothing. |
-| `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. An integer setting is 4 bytes, and its get may pass a NULL `size`, which the host then does not write; a string set takes its length from the text and ignores `size`; a blob set uses `size`. A string or blob get writes at most `size` bytes (the capacity), returns 0 when the value does not fit, and stores the length in `size`. |
+| `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. An integer setting is 4 bytes, and its get may pass a NULL `size`, which the host then does not write; a string set takes its length from the text and ignores `size`; a blob set uses `size`. A string is stored and read back with its terminator: its length counts the terminator, and it fits when that length is at most the capacity. A string or blob get writes at most `size` bytes (the capacity), returns 0 when the value does not fit, and stores the length in `size`. |
 | `host_command_line` | The command line the program was started with, as one string. |
 
 The files, threads, memory, time, event-object, ini-file and network slots are provided as the rest of the host provides them; this spec does not change them.
@@ -204,7 +204,7 @@ entries of four bytes, all zero.
   `HOST_DISPLAY_PRIMARY_ONLY` (video is out of this spec's scope).
 - With `HOST_DISPLAY_WINDOWED` the back frame is an 8-bit bitmap of 640 by 480. Its rows follow each other with a pitch of exactly
   640 bytes, and its storage stays valid, at the same address, from the first `host_frame_lock` until the next `host_display_mode_set`
-  or `host_display_close`: the caller keeps drawing into it after `host_frame_unlock`, and `host_frame_present_rect` shows the rectangle
+  or `host_display_close`: the caller keeps drawing into it after `host_frame_unlock`, and `host_frame_present_rect` shows the whole
   of that storage.
 - Without it, the back frame and the frame on the screen are two frames of 640 by 480, with a pitch of at least 640.
   `host_frame_present(1)` shows the back frame and swaps the two; `host_frame_present(0)` copies the back frame to the screen and
