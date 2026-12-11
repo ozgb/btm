@@ -209,7 +209,8 @@ The kit's entry (`wasm/modules.json`, the entry named `presentation`; `docs/modu
 
 The module calls `StartMatch` with a `PresentationMatch` (4.C.7, 4.B.9). It returns 0 when the host accepts the match and 1 when it refuses it and changes nothing: a call while a
 match is loaded, a map or side the host has no data for, or fewer start positions than slots. In the stored recordings of a session that starts at the menus the host
-answers 0 to the one call whose setup, written as the setup log of `docs/scenario-format.md`, section 3.6, equals the scenario's stored one, and 1 to every other call (`docs/presentation-gate.md`, "Running a module"), and the gate compares that setup line by line in the
+answers 0 to the one call whose setup, written as the setup log of `docs/scenario-format.md`, section 3.6, equals the scenario's stored one, and 1 to every other call
+(the call of a campaign mission, game type 1, must carry the settings' map name and no player: 4.B.9, `frontend-endmission`) (`docs/presentation-gate.md`, "Running a module"), and the gate compares that setup line by line in the
 `frontend` scope. The match loads before a later frame, whose `matchEvent` is `PRESENTATION_MATCH_LOADED`; the module does not examine the result (4.A.6.1).
 
 ### Fuel
@@ -451,14 +452,18 @@ first of these points that it reaches, and ends there:
 3. in the loading, the end of each of its frames (4.A.6), the third after its last light bar;
 4. after a match, the end of each step of the end states, and the further frames that 4.F gives inside a step;
 5. in the options panel with no match loaded, the copy of the redrawn panel to `screen` that follows a selection on it,
-   before the button's effect (4.D.3);
+   before the button's effect (4.D.3), and, in the frame that finishes such a selection, the end of the handler: the frame in which the opening of the
+   panel, the opening of a page, the reopening of a page by its `UNDO` or `RESTORE`, or the close of the panel finishes holds no update after it, and the
+   next frame begins with the copy of the layers (4.D.3 to 4.D.6; frames 56, 97, 199, 215 and 257 to 258 of `frontend-menu-settings`);
 6. in the multiplayer screens, each of the two showings of the `Updating` or `Connecting` box of a refresh (4.E).
 
 Opening or closing a layer or a message box ends no frame by itself. What a handler or an opening does after such a point
 (its draws, sounds and other calls) belongs to the next `Frame` call, ahead of that call's copy of the layers and its update.
 So an item is in the frame that is open when it is drawn, and the
 items of one update can fall in two frames: the single player menu's opening is cut by its blank into frames 23 and 24, and
-the skirmish menu's, whose first act is a blank, ends frame 73 with it and makes its full draw in frame 74.
+the skirmish menu's, whose first act is a blank, ends frame 73 with it and makes its full draw in frame 74. Those two frames go on with the new screen's own first update,
+which the options panel's frames do not (point 5 above): the frame that resumes the options panel's opening (frame 56 of `frontend-menu-settings`, 167 items, 4.D.3) ends with the redraw that
+copies the backing picture and holds no `blit screen` of a layer, and the frame after it (57) begins with the copy of the layers.
 
 **The calls of a frame**, in order:
 
@@ -581,9 +586,11 @@ without the frame), `x y` the pointer as it is after the frame's events.
 
 Which picture (the one statement of the cursor modes; the other chapters point here): a handler of a control that leaves a screen sets **cursorhourglass**, and the opener of a screen sets **cursornormal** when it has finished its draws; after that, the cursor line is **cursornormal** whenever the update (interface spec 4.3.13, step 6) finds the pointer inside the top layer's rectangle; for the full-screen layers
 (640 by 480) that is always, and for `SELMAP.GUI` (494 by 420 at 84 12) in every stored frame. The cursor is **cursorhourglass** from the moment a gadget's handler sets it until an update that finds the pointer inside the top layer's rectangle; frame 23's cursor line is the hourglass: the handler of `SINGLE` sets it, the layer closes, and no update that has a layer follows in that frame. Frame 24's update finds the pointer inside `SINGLE.GUI`
-and shows the normal cursor; frames 24 and 25 are normal. The same holds at frames 73 (hourglass), 74 and 75 (normal). In frames 273 to 276 the hourglass stays: the top layer of 274 and 275 is `ARMMAIN2.GUI` (128 by 352 at 0 128) and the pointer (550 445) is outside it; frame 276 is still the hourglass and frame 277 is normal (the match's frames, the battle spec's). In `frontend-still-mouse` the pointer is moved to 385 155 in frame 275 (outside that layer too): frames 275 and 276 are the hourglass at 385 155 (4.A, "The three menu scenarios"). The handlers that set the hourglass are in the screens' sections (the main menu's: 4.A.3.4); the display list of the reference run (not in the kit; the kit holds its digests) has the hourglass in frames 23, 73 and 273 to 276 only.
+and shows the normal cursor; frames 24 and 25 are normal. The same holds at frames 73 (hourglass), 74 and 75 (normal). The handler of `Options` sets the hourglass too (4.B.2.4): in `frontend-menu-settings` frames 55 (the blank) and 56 (the panel's opening, which holds no update, 4.A.1.1) are the hourglass at the pointer (506 229), and frame 57, whose update finds the pointer inside `STARTOPT.GUI`, is normal. No button of the panel or of its pages sets the hourglass, so every later frame of the visit is normal (frames 96, 97, 199, 215 and 257 to 259). In frames 273 to 276 the hourglass stays: the top layer of 274 and 275 is `ARMMAIN2.GUI` (128 by 352 at 0 128) and the pointer (550 445) is outside it; frame 276 is still the hourglass and frame 277 is normal (the match's frames, the battle spec's). In `frontend-still-mouse` the pointer is moved to 385 155 in frame 275 (outside that layer too): frames 275 and 276 are the hourglass at 385 155 (4.A, "The three menu scenarios"). The handlers that set the hourglass are in the screens' sections (the main menu's: 4.A.3.4); the display list of the reference run (not in the kit; the kit holds its digests) has the hourglass in frames 23, 73 and 273 to 276 only.
 
 The cursor line names the entry without its frame, so the entry name per frame is all that is judged; how the hourglass animates between frames is Unrecorded. When the pointer is outside the top layer's rectangle the cursor is the one the screens last set: stored at frame 274, whose update has `ARMMAIN2.GUI` (128 by 352 at 0 128) as its top layer and the pointer at 550 445, so the cursor stays the hourglass (a dialog smaller than the screen over a menu is Unrecorded).
+
+**The stored mode and the picture shown.** The module keeps a **stored cursor mode** besides the picture it shows. A handler's request for the hourglass changes **nothing** when the stored mode already is the hourglass (the picture then stays what the last update left, `cursornormal` when that update found the pointer in the top layer); otherwise it stores the hourglass and shows it. An opener's request for the normal cursor stores the normal mode and shows it. The update (interface spec 4.3.13, step 6) shows the normal picture and does not store it. Recorded in `frontend-menu-settings`: the click on OPTIONS in frame 55 stores the hourglass (frames 55 and 56 show it, frame 57 shows `cursornormal`); the click on NEW CAMPAIGN in frame 289 requests it again with the hourglass still stored, so frame 289 shows `cursornormal` (4.B.5.3 step 1); the new game screen's opener stores the normal mode in frame 290, and then the `PrevMenu` release of frame 367, the NEW CAMPAIGN release of frame 409 and the `PrevMenu` release of frame 451 show the hourglass. In `frontend-endmission` the NEW CAMPAIGN release of frame 55 shows the hourglass (the single player menu's opener of frame 24 had stored the normal mode). The openers of the campaign screens (the new game screen, the briefing) store the normal mode; the click on the briefing's `Start` shows the hourglass in frame 159 and the hourglass stays shown to frame 163 (4.A.6.2).
 
 ##### 4.A.2.2 What the cursor adds to a frame
 
@@ -797,6 +804,8 @@ A match is started by the skirmish screens (their own chapter): when its Start b
 the redraw and the release of the screen's own layer, the layer's close (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`), then a **blank** (`clear screen 0 0 640 480 0`) as the frame's last item. `StartMatch` is called in that frame with the match the
 screens set up. The frame's palette is the game palette (4.A.1.5) and its cursor line is the hourglass. The sound of the button's release (`BIGBUTTON`) is counted in that frame.
 
+A match started by the **campaign briefing** (its `Start`, 4.B.6.4 and 4.B.9) differs in three points, and has one frame more: the release frame (frame 159 of `frontend-endmission`) holds the briefing's last redraw and the released `Start` and ends with the blank, under the briefing's palette; `StartMatch` is called in the next frame (160), which holds the layer's close and a second blank, under the game palette; the load's frame is 161, the light bars 162 and the first frame with a view 163 (4.A.6.2, "The frames of a campaign start").
+
 ##### 4.A.6.1 The result of `StartMatch`
 
 The module goes on to the loading frames below after the Start click and does not examine the result of `StartMatch` (4.C.7, "The result of `StartMatch`"). What follows a refusal in a live host is Unrecorded: the module goes on as if the match had started.
@@ -819,12 +828,15 @@ The module goes on to the loading frames below after the Start click and does no
      top layer at the update of this frame (the kit's changed flag, interface spec 4.3.13 step 5, is set in this frame and clear again
      after it);
   7. `clear screen 0 0 640 480 0`, the frame's last item.
+- **The order of items 3 and 4.** The list holds the two in the order of the host's own table of surfaces, which the module cannot read, so the order is a recorded fact of the session's history. It is `RADAR PICTURE` then `RADAR FINAL` in `frontend-skirmish` frame 274 (and in the two scenarios that share its first frames) and in `frontend-endmission` frame 161, and `RADAR FINAL` then `RADAR PICTURE` in `frontend-menu-settings` frame 832:
+  `pixels RADAR%20MAPPED`, `pixels bitmaps\loadgame2bg.PCX ...`, `pixels RADAR%20FINAL 93 0 116 16 ...`, `pixels RADAR%20PICTURE 0 0 126 71 ...`, `pixels ARMMAIN2.GUI 0 0 128 352 ...`, `sprite ARMMAIN2.GUI ...`, the blank. The module calls `Pixels` for the two in that second order when the session opened the options panel (4.D.3) before the match, and in the first order otherwise
+  (Unrecorded: any other history; the stored sessions that differ in the order differ in more than the panel: that session also opened the new game screen three times and the skirmish screen twice, and the last of them started the match).
 - **The minimap items of the load's frame** (items 1, 3 and 4; in a session that starts in a match, the load's frame is
   frame 2). The frame has no view: the interface spec's `mapWidth` and `mapHeight` are the width and the height at the head of the
   `SIM_EVENT_RADAR_MAPPED` snapshot, and GW and GH are half of each, rounded down. Nothing is selected or hovered, and the blink is off. The module makes them by the minimap rules of the battle spec (its 4.E.9 to 4.E.14, to which the interface spec's 4.6 points: the three targets, the map's
   picture, the seen picture, the composition and the load's items). What 4.E.14 says of the load's frame (frame 2 of a session that starts in a match) holds
   for the load's frame, in `frontend-skirmish` frame 274, with that frame's events and `radar` snapshots (section 2). The map
-  is the match's (in a menus session, that of the setup, 4.C.7).
+  is the match's (in a menus session, that of the setup, 4.C.7; under game type 1 the mission's, 4.B.9).
   - `RADAR MAPPED` is rewritten from the snapshot of the frame's `SIM_EVENT_RADAR_MAPPED`: with P the map picture's pixel
     and G the gray table, a cell byte 0 gives colour 0, a cell byte 1 gives P and a cell byte 2 gives G(P) (0 is a hidden cell, 1 a cell in sight now and 2 a cell mapped and out of sight, as `docs/sim-events.md` says of `SIM_EVENT_RADAR_MAPPED`).
   - `RADAR FINAL` is composed once for each `SIM_EVENT_RADAR_UNITS` of the frame, from its snapshot, in the events' order.
@@ -840,12 +852,19 @@ The module goes on to the loading frames below after the Start click and does no
   - Core: `sprite screen 129 0 640 32 anims/corint.gaf:PANELTOP:0 98 39`, `sprite screen 129 448 640 480 anims/corint.gaf:PANELBOT:0 129 448`,
     `sprite screen 0 0 129 480 anims/corint.gaf:PANELSIDE:0 58 56`.
 - **The viewer's side** (item 5 above and frame 275). In a menus session it is the `side` of `players[localPlayer]` in the module's last
-  `StartMatch` record (4.C.7, 4.B.9); in `frontend-skirmish`, in `frontend-endgame` and in `frontend-still-mouse` that is `ARM`. In a session that starts in a match
+  `StartMatch` record (4.C.7); in `frontend-skirmish`, in `frontend-endgame` and in `frontend-still-mouse` that is `ARM`. For a campaign mission (game type 1, whose record has no player, 4.B.9) it is the session side (4.B.3: 0, `ARM` in `frontend-endmission`). In a session that starts in a match
   (a scenario that starts in its match, a saved game included) it is `PresentationLoad.side`, the viewer's position in the game's side data (0 Arm, 1 Core; section 2,
   "What the frontend reads"), which `Load` gives (no input of frames 1 to 3 holds it; the view is null up to frame 3). Side 0 is the prefix `ARM` and `armint.gaf`,
   side 1 the prefix `COR` and `corint.gaf` (the interface spec's 4.4 (its list of words) and 4.5, which also say what the other sides of the side data give); the kit's recordings
   have only these two (13 start with side 1, the 10 of the frame-3 list below and `view-acid-plants`, `view-mars-burn` and `view-steps`).
 - **Frame 276**, the first frame with a view: `matchEvent` `PRESENTATION_MATCH_LOADED`, tick 1, steps 1 (the battle spec and the interface spec).
+- **The frames of a campaign start** (`frontend-endmission`, frames 159 to 163; the briefing's `Start` is released in frame 159):
+  - **Frame 159** (the release frame, 4.B.6.4): the briefing's redraw without the rules of 4.B.8, then the released `Start` button, then `clear screen 0 0 640 480 0` (`fc` 52). The frame's palette is still the **briefing picture's** (HB `1931539588da8b6f`, 4.B.6.2 step 2): it is not restored here. The cursor line is the hourglass. The sounds `BIGBUTTON` and then `StopStream` are made in it.
+  - **Frame 160**: `blit screen 0 0 640 480 SAVE%20UNDER#2 0 0` (the layer's close), `clear screen 0 0 640 480 0` (`fc` 2). The palette is the game palette (HB `28d82e7e3b99a38e`, 4.A.1.5): the module sets it in this frame, with `Palette`. `StartMatch` is called in this frame (4.B.9), and the frame holds no `pixels` item.
+  - **Frame 161**, the load's frame, as frame 274 above (items 1 to 7: `RADAR%20MAPPED`, `loadgame2bg`, `RADAR%20PICTURE`, `RADAR%20FINAL`, `ARMMAIN2.GUI`, its sprite, the blank; `fc` 7), with `StopAll()` made in it and the match's map being the mission's (4.B.9: the minimap items are made from the mission's file).
+  - **Frame 162**, the light bars, as frame 275 above (`clear` and three sprites, the viewer's side being the session side, 4.B.3).
+  - **Frame 163**, the first frame with a view: `matchEvent` `PRESENTATION_MATCH_LOADED`, tick 1, steps 1.
+  The cursor line is the hourglass from frame 159 to frame 163 (at the pointer, 547 447 in the stored run), as the hourglass stays in frames 273 to 276.
 
 The palette is the game palette in frames 273 to 276; the cursor line is the hourglass in all four (the mode set at the Start), at the pointer (550 445 in `frontend-skirmish`; in `frontend-still-mouse` 550 445 in frames 273 and 274 and 385 155 from frame 275, after the move of that frame).
 **The loading of every other recording** (the first three frames of `reference/presentation/<scenario>/scopes.txt.xz`; the kit holds a recording of every scenario, 152 directories of `reference/presentation`, 149 of them with the loading in frames 1 to 3) is the same without the menu items
@@ -869,7 +888,7 @@ The module makes no call to load the match after `StartMatch`: it draws frames 2
 ##### 4.A.6.4 The view-stream draws of a match the menus start
 
 In a match that the menus started, the module makes **two draws of the view stream** after everything that the match's
-first frame with a view draws, after its `View` call for tick 1 (frame 276 of `frontend-skirmish`). They count into the
+first frame with a view draws, after its `View` call for tick 1 (frame 276 of `frontend-skirmish`, frame 163 of `frontend-endmission`). They count into the
 `View` call of the next tick (`2 view 945` in `frontend-skirmish` and in `frontend-still-mouse`, two more than the 943 of tick 1, and `2 view 865` in `frontend-endgame`, two more than its 863; `docs/presentation-gate.md`, "The view
 stream of `frontend-skirmish`"). In 3.1c their values only choose music tracks; the interface has no music call, so the
 module only advances the stream. They are made once for each match the menus start, the session's later ones
@@ -883,8 +902,9 @@ module neither, and the module goes by a disc with audio tracks and no track fou
 #### 4.A.7 The end of a match
 
 On the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED` the match is over for the module: the next frames have a null `view` and are frontend frames, drawn in the same session (no `Load`, no `Shutdown`). The module's state outlives the match: the view stream and its count, the sound options, the interface type, the picture cache (empty since the match loaded),
-the colour table and palette of the game. The first screens after a match are the end-of-game screens (the fade, the statistics screen and the outcome pictures, with their bars and sounds; chapter 4.F), whose `MainMenu` button leads back to the main menu through 4.A.3.6 (a `BIGBUTTON` sound, the hourglass, the cursor overlay on).
+the colour table and palette of the game. The first screens after a match are the end-of-game screens (the fade, then for a won campaign mission with a glamour picture the glamour screen, then the statistics screen and the outcome pictures, with their bars and sounds; chapter 4.F), whose `MainMenu` button leads back to the main menu through 4.A.3.6 (a `BIGBUTTON` sound, the hourglass, the cursor overlay on).
 A test-mode run goes on after the frame that has `ENDED` only when its scenario has `after_end` (section 2, "After a match"): `frontend-endgame` plays 126 frames after it (frames 306 to 431: the fade, the end mission screen, the click on `Main Menu` and the main menu again; 4.F.0 lists them by frame),
+`frontend-endmission` (a campaign mission won with the console's `+iwin` at tick 30) 269 frames after it (frames 193 to 461: the fade, the glamour screen, the end mission screen, the briefing of the next mission and the way back to the end mission screen, a click on `Difficulty`, the click on `Main Menu` and the main menu again; 4.F.0 lists them by frame),
 `endgame-army` 3 and `view-victory` and `view-defeat` 11 each (the first frames of the fade, known by count and digest: 4.F.0). A run without `after_end` stops at the tick that ends the match and has no frame after it. What the module does in the `ENDED` frame and after it is chapter 4.F's (4.F.1).
 
 ### 4.B The single player menu, the campaign screens and the mission briefing
@@ -896,9 +916,9 @@ This chapter owns four screens, in the order the player meets them:
 | Screen | Layer file | Opened from | Left by | Stored scenario |
 | --- | --- | --- | --- | --- |
 | the single player menu | `SINGLE.GUI` | the main menu's SINGLE button (4.A) | SKIRMISH (4.C), NEW CAMPAIGN or the any-mission button (the new game screen), PREVIOUS MENU (the main menu, 4.A), LOAD GAME and OPTIONS (screens of other chapters, opened over it) | `frontend-skirmish`, frames 23 to 73 |
-| the new game screen | `NEWGAME.GUI` | the single player menu | START (the briefing), PREVIOUS MENU (the single player menu) | **(Unrecorded)** |
-| the mission briefing | `MSNBRIEF.GUI` | the new game screen's START | START (the match), PREVIOUS (the new game screen) | **(Unrecorded)** |
-| the campaign's start | no layer | the briefing's START | the loading screen (4.A) | **(Unrecorded)** |
+| the new game screen | `NEWGAME.GUI` | the single player menu | START (the briefing), PREVIOUS MENU (the single player menu) | `frontend-endmission`, frames 56 to 97 (START); `frontend-menu-settings`, frames 290 to 367 and 410 to 451 (side, difficulty, PREVIOUS MENU) |
+| the mission briefing | `MSNBRIEF.GUI` | the new game screen's START | START (the match), PREVIOUS (the new game screen: no recording) | `frontend-endmission`, frames 97 to 159 (and the next mission's briefing after the match, 4.F) |
+| the campaign's start | no layer | the briefing's START | the loading screen (4.A) | `frontend-endmission`, frames 159 to 163 (4.B.9, 4.A.6.2) |
 
 Words used here (the others are the widget kit's, the interface spec, section 4.3, and the display log's):
 
@@ -918,9 +938,8 @@ Words used here (the others are the widget kit's, the interface spec, section 4.
   floor(99 × (f − 1) / 100), an unsigned 32-bit integer (frame 1 has T 0, frame 2 has T 0, frame 3 has T 1, frame 101 has T 99). This is the clock of the kit's three timers
   (`docs/display-log.md`, "Three timers of the interface"), of the widgets' update in a frame with no view (interface spec 4.3.13 step 1) and of the end screens (4.F.4,
   whose fades and bars are recorded to this formula in `frontend-endgame`, frames 306 to 421). Every timed rule of the frontend that this spec states
-  reads it: the briefing's blink words, panorama and planet (4.B.7, 4.B.8), the room's and the restrictions' clocks (4.G). No stored frame of the menus before the match
-  holds a time-driven item (the sparks of the main menu step once for each update, and no button there flashes), so frames 1 to 275 of `frontend-skirmish` and of `frontend-still-mouse`
-  do not judge the formula; the recorded frames that do are the end screens'.
+  reads it: the briefing's panorama and planet (4.B.8), the flash of the side buttons (4.B.5.6), the room's and the restrictions' clocks (4.G); **not** the briefing's blink words, which read the frame's tick (4.B.7.3). No stored frame of the menus before the match
+  in `frontend-skirmish` and `frontend-still-mouse` holds a time-driven item (the sparks of the main menu step once for each update, and no button there flashes), so frames 1 to 275 of those two do not judge the formula; the recorded frames that do are the end screens' and the briefing's (`frontend-endmission`, frames 98 to 158, whose panorama scroll and planet index follow the formula: 4.B.8, example B-E9).
 - **A frame flip.** Some openers end the frame they run in by blanking the screen: they draw one `clear screen 0 0 640 480 0` item
   (target `screen`) and the frame ends there, with its cursor line; the rest of the opening is the next frame's. The
   openers of this chapter that do so are said to **blank the screen** (4.B.2.2, 4.B.5, 4.B.9). A **menu frame** that
@@ -1073,15 +1092,15 @@ The module keeps these in its own memory from `Load`, with these start values (t
 
 | Value | Start | Who changes it |
 | --- | --- | --- |
-| side | 0 (Arm) | the new game screen's side controls (4.B.5); read when the screens open |
-| difficulty | 1 (Medium) | the new game screen's DIFFICULTY button; the skirmish menu sets and reads the same value (4.C: it opens with `difficulty` := the skirmish option, and a campaign started later uses the value it left) |
+| side | 0 (Arm) | the new game screen's side controls (4.B.5.6); read when the screens open and by the briefing and the loading frames (4.A.6.2). Recorded: `frontend-menu-settings` clicks `Core` in frame 330, leaves with `PrevMenu` and opens the screen again in frame 410, which draws side 1 |
+| difficulty | 1 (Medium) | the new game screen's DIFFICULTY button; the skirmish menu sets and reads the same value (4.C: it opens with `difficulty` := the skirmish option, and a campaign started later uses the value it left). Recorded: one click in frame 349 makes it 2 (`Hard`), drawn again in frame 410; the match record's `difficulty` (4.B.9) is this value |
 | any-mission flag | 0 | the toggle of 4.B.2.6 |
 | campaign mission status | 25 entries, each 0x55, one entry of 0 after them | reset by the new game screen's START (4.B.5); read by the end-of-mission screens |
 | saved side, saved difficulty | 0, 1 | written by the new game screen's START (the "save settings" of 4.B.5), by 4.C and by every other saving of the settings; read when the skirmish menu is entered, which sets side and difficulty from them |
 
 The values are not persisted beyond the session; within a session they are the module's.
 
-**The two slots.** The campaign screens treat slot 0 as the human and slot 1 as the computer: the chosen side for slot 0, the other side for slot 1, the colours 0 and 1. These values are only read by the match setup (4.B.9), and no screen of this chapter shows the slots.
+**The two slots.** The campaign screens treat slot 0 as the human and slot 1 as the computer: the chosen side for slot 0, the other side for slot 1, the colours 0 and 1. These values are not part of the record that 4.B.9 passes (every player of that record is open: the mission's file decides the slots), and no screen of this chapter shows them; the session side is what the load's frames read (4.A.6.2).
 
 #### 4.B.4 What the campaign screens read from the game data
 
@@ -1137,14 +1156,14 @@ branch does after a failure is 4.B.5.8 step 4. (All Unrecorded.)
 
 The keys are read as TDF keys (case-insensitive, 4.3.1's reader). The rest of the file (the schemas, units, features, victory and defeat) belongs to the core's mission loader.
 
-#### 4.B.5 The new game screen (`NEWGAME.GUI`) **(Unrecorded)**
+#### 4.B.5 The new game screen (`NEWGAME.GUI`)
 
 ##### 4.B.5.1 The two variants and which is reached
 
 The screen has two **variants**: the **any-mission variant** (two lists: the campaigns and, under them, the missions of the selected campaign; the picture `bitmaps/playanygame4.PCX`) and
 the **campaign variant** (one tall campaign list; the picture `bitmaps/newcampaign4.PCX` or, when `camps` holds two files or fewer, the **simplified layout** with no list and the picture `bitmaps/newcampaign4x.PCX`).
-Both the NEW CAMPAIGN button and the any-mission button of the single player menu open the **any-mission variant** (quirk B-Q1); the campaign variant is opened only by the briefing's PREVIOUS
-control when the match being set up came from the campaign variant, which never happens. The campaign variant is specified in 4.B.5.9 for completeness and is not reachable from the stored menus.
+Both the NEW CAMPAIGN button and the any-mission button of the single player menu open the **any-mission variant** (quirk B-Q1; recorded: the click on NEW CAMPAIGN opens it in frame 56 of `frontend-endmission` and in frames 290 and 410 of `frontend-menu-settings`); the campaign variant is opened only by the briefing's PREVIOUS
+control when the match being set up came from the campaign variant, which never happens. The campaign variant is specified in 4.B.5.9 for completeness; no recording reaches it.
 
 ##### 4.B.5.2 The layer file and its gadgets
 
@@ -1174,29 +1193,29 @@ their status does nothing.
 
 ##### 4.B.5.3 Opening the screen (any-mission variant)
 
-The opener starts in the frame that holds the release on the single player menu's control (4.B.2.5), after the close item of the single player menu's layer:
+The opener starts in the frame that holds the release on the single player menu's control (4.B.2.5; frame 55 of `frontend-endmission`, frame 289 of `frontend-menu-settings`), after the close item of the single player menu's layer:
 
-1. It **blanks the screen** (4.B.1): `clear screen 0 0 640 480 0` follows the close item, and the release frame ends with it and with the hourglass cursor line.
+1. It **blanks the screen** (4.B.1): `clear screen 0 0 640 480 0` follows the close item, and the release frame ends with it. Its cursor line is the hourglass when the cursor mode that the screens last stored was not the hourglass already, and the normal cursor when it was (4.A.2.1: `frontend-endmission` frame 55 has the hourglass; `frontend-menu-settings` frame 289 has `cursornormal`, the mode stored by the options screen's click in frame 55 never having been set back).
 
 All the rest is in the next frame, in this order:
 
 2. The layer is loaded without drawing it (the deferred open mode, 4.3.3), its handler and its run with no selected gadget are the rules of 4.B.5.5 to 4.B.5.8,
    and `bitmaps/playanygame4.PCX` becomes its backing picture (the item `pixels bitmaps\playanygame4.PCX 0 0 640 480 @bitmaps\playanygame4.PCX:640x480:<HB>` when the picture is not kept, 4.A.5.1; the palette is not changed).
-3. The file's geometry is changed before the layout: `Campaign` y := 308, h := 48; `CampaignKnob` y := 308, h := 48; `Missions` h := 62.
+3. The file's geometry is changed before the layout: `Campaign` y := 308, h := 48 (the list shows three rows, at y 310, 325 and 340); `CampaignKnob` y := 308, h := 48; `Missions` h := 62, **its y staying 386** (the list is the rectangle (34, 386) to (352, 448) and shows **four** rows, at y 388, 403, 418 and 433: `copy NEWGAME.GUI 34 386 352 448 bitmaps\playanygame4.PCX 34 386 351 447 34 386` in every redraw; the 62 is not the 48 of `Campaign`).
 4. The kit's full draw of the layer (4.3.5): `blit NEWGAME.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER 0 0 640 480 NEWGAME.GUI 0 0`,
    `blit NEWGAME.GUI 0 0 640 480 bitmaps\playanygame4.PCX 0 0`, the gadgets active in the file in file order (`PrevMenu`, `Start`, `Side0`, `Side1`,
-   `SIDENAME`, `Difficulty`, `Arm`, `Core`, `TEXT`), then the selection box around the panel.
+   `SIDENAME`, `Difficulty`, `Arm`, `Core`, `TEXT`), then the selection box around **`Arm`**, not around the panel: the file has no `defaultfocus`, so the current gadget is the one that the keyboard's "next" step reaches from the panel (interface spec 4.3.3 step 6 and 4.3.10): of the eligible gadgets (active, not skipped by the keyboard: `PrevMenu` (461, 372), `Start` (486, 416), `Difficulty` (461, 327), `Arm` (209, 250), `Core` (456, 250)) the one with the least key x + 5000 y, `Arm`. The box is `outline_lit NEWGAME.GUI 208 249 306 271 208 249 305 270 31`, then the grown rectangles 207 248 307 272 (28), 206 247 308 273 (24), 205 246 309 274 (19), 204 245 310 275 (13) and 203 244 311 276 (6) (the six items of the interface spec's box around `Arm`'s rectangle after layout, 96 by 20 at (209, 250), grown by 1 to 6).
 5. The frame-0 offsets of the two side entries are set to 0 (4.B.5.2), then **the side controls from the session side** and **the difficulty** (4.B.5.4); none of this draws.
 6. `Campaign` and `CampaignKnob` are activated; `Campaign`'s change rule is "refill the missions" (4.B.5.7); the campaign list is filled for the side of slot 0
    (4.B.5.6, with the sound `smlbutton`). When the rows do not fit in `Campaign`, `CampaignKnob` is active and its slider is drawn at once (4.3.8, the knob from the list);
    when they fit, `CampaignKnob` is inactive and nothing is drawn.
 7. `Missions` and `MissionsKnob` are activated and the missions of the campaign list's row 0 are listed (4.B.5.7), with the same rule for `MissionsKnob`.
 8. `Missions` becomes the current gadget, the layer's keyboard mode is on, the layer is redrawn whole (the backing picture, every active gadget in file order with the
-   lists and the sliders and their end buttons, the selection box around `Missions`) and the cursor mode is normal.
+   lists and the sliders and their end buttons; **no selection box**: the current gadget is a list, which draws none, interface spec 4.3.10) and the cursor mode is normal.
 9. The frame goes on as a menu frame: `blit screen 0 0 640 480 NEWGAME.GUI 0 0`, then the update, whose redraw (the changed flag is still set) draws the layer
-   again; the frame ends there.
+   again; the frame ends there with the cursor line (`cursornormal` at the pointer).
 
-(All Unrecorded.)
+The opening frame (frame 56 of `frontend-endmission`, frame 290 of `frontend-menu-settings`: 527 items and the cursor line; frame 410, the second visit with the session side 1, has the same structure without the `pixels` item (the backing picture is still cached, 4.A.5.1), the states of 4.B.5.4 in its redraws, and 520 items) holds, in this order: the `pixels` item of step 2 (1); the full draw of step 4 (items 1 to 61: the three `blit`, the gadgets, the six `outline_lit`); the two sliders drawn at once by steps 6 and 7 (7 items for `CampaignKnob`, 9 for `MissionsKnob`); the redraw of step 8 (224 items, from its `blit NEWGAME.GUI 0 0 640 480 bitmaps\playanygame4.PCX 0 0` to the four `SLIDERS` end buttons); `blit screen 0 0 640 480 NEWGAME.GUI 0 0`; the redraw of step 9 (224 items). In the redraws `Side0` and `Arm` are pressed (`Side0:1`, `BUTTONS0:13`), `Difficulty` shows `Medium` (`stagebuttn3:1`) and the lists draw `copy`, the rows and the `fade` over row 0 (`fade NEWGAME.GUI 36 310 353 326 30`, `fade NEWGAME.GUI 36 388 353 404 30`); the frames that follow while the screen is open (frames 57 to 95 of `frontend-endmission`, 291 to 329 of `frontend-menu-settings`) are the steady frame: `blit screen 0 0 640 480 NEWGAME.GUI 0 0`, the redraw (224 items) and the cursor line, 225 items and the cursor line, without a selection box. A visit that finds the session side 1 or another difficulty draws those states instead (4.B.5.4).
 
 ##### 4.B.5.4 The side and difficulty controls at the opening
 
@@ -1212,6 +1231,10 @@ The handler's rules, in this order (the first that applies; "start", the final r
 | `Missions` (list selected) or `Start` | the **start** branch (4.B.5.8) | closes when the branch succeeds, else kept |
 | `PrevMenu` | sound `Previous` (`PREVIOUS`); the single player menu is opened again (4.B.2.2, from its first step); hourglass | closes |
 | `Difficulty` | sound `SmlButton` (`SMLBUTTON`); the session difficulty := (difficulty + 1) mod 3 (0 to 1 to 2 to 0; any other value does nothing); the kit has stepped the button's stage the same way | kept |
+
+Recorded (`frontend-menu-settings`): the `Difficulty` release in frame 349 (the sound `SMLBUTTON` is counted in that frame) holds the steady frame (the box around `Core`, see below) and then the stepped stage, `stagebuttn3:2` (`Hard`) with its text, as the last items before the cursor line (230 items and the cursor line); the `PrevMenu` release in frame 367 (and in frame 451) holds the steady frame with `PrevMenu` pressed (`BUTTONS0:9`), the close `blit screen 0 0 640 480 SAVE%20UNDER 0 0` and the single player menu's opening draw as 4.B.2.2 says (the sound `PREVIOUS` is counted in the frame); the cursor line of that frame is the hourglass. The session side and difficulty are kept by the clicks: the next opening (frame 410) draws the states of 4.B.5.4 for side 1 and difficulty 2 (`Hard`).
+
+**The current gadget and the box.** A release on a button or on the stage button makes that gadget current (interface spec 4.3.10), so the steady frames that follow carry the six `outline_lit` around it, and the frame of the release itself carries the box of the gadget that was current before: in `frontend-menu-settings` the box is around `Arm` in the opening frame (4.B.5.3 step 4) and in none of the redraws that follow (the current gadget is `Missions`, a list), around `Core` from frame 331 (`outline_lit NEWGAME.GUI 455 249 553 271 455 249 552 270 31` to `450 244 558 276 450 244 557 275 6`) to frame 349, and around `Difficulty` from frame 350 (`460 326 582 348 ...`); the frame 330 of the `Core` release has none, and frame 349 still has `Core`'s.
 | `Side0` or `Arm` | the **Arm rule** (4.B.5.6) | kept |
 | `Side1` or `Core` | the **Core rule** (4.B.5.6) | kept |
 | anything else (the lists' rows, the sliders) | nothing | kept |
@@ -1231,6 +1254,8 @@ session side := 1; slot 0's side := 1 and slot 1's := 0; the campaign list is re
 **The Arm rule**, in this order: the status of `Arm` and `Side0` := 1; the sound `SideSelect` (`SIDESELECT`); `Side0`'s flash level := 31; session side := 0; slot 0's side := 0 and slot 1's := 1;
 the campaign list is refilled for side 0 (**always**); `Campaign` becomes active exactly when the screen is not the simplified layout; the missions list is refilled in the any-mission variant. The selection is cleared.
 
+**What the Core click draws** (`frontend-menu-settings`, frame 330: the release on `Core` at 503 260; the button-down of frame 329 draws nothing but the steady frame, 226 items). Frame 330 holds the steady frame as before the click (`Side0:1`, `Arm` pressed `BUTTONS0:13`, `Core` released `BUTTONS0:12`, `stagebuttn3:1`: 55 items without the cursor line), then, in this order: `Arm` released (`BUTTONS0:12`, its glyphs and underline), `Core` pressed (`BUTTONS0:13`, its glyphs one pixel lower and right, the underline in C[0]), `sprite NEWGAME.GUI 177 74 337 234 anims/newgame.gaf:Side0:0 177 74` (the released `Side0`: the kit's radio release of `Side0` when `Side1` is set, interface spec 4.3.7; `Side1` itself is **not** drawn in this frame), then the two sliders that the refills draw at once (`Campaign`'s from the new list, then `Missions`'s from the new missions list), 263 items with the cursor line. The refilled lists' rows come with the redraw of frame 331: `Side0:0`, `sprite_lit NEWGAME.GUI 424 74 584 234 anims/newgame.gaf:Side1:1 424 74 31` (the flash level 31 of the rule, falling by 2 in each later frame: 29 in 332, 27 in 333), `Arm` released, `Core` pressed. The Arm rule is the mirror image (Unrecorded: no recording clicks `Arm` or `Side0`).
+
 **Refilling the campaign list for a side:** the sound `smlbutton` (`SMLBUTTON`); the campaign list of 4.B.4.1 for that side is put in `Campaign` (the rows in order, row 0 selected and first shown, the list's slider active only when the rows do not fit, 4.3.9); the changed flag is set.
 
 ##### 4.B.5.7 Refilling the missions
@@ -1248,13 +1273,15 @@ In this order:
 4. The mission index is the selected row of `Missions` in the any-mission variant, else 0. The mission of that index is loaded (4.B.4.3). **When it fails** the branch ends here: the sound has been played, the selection is cleared and the layer stays.
 5. Otherwise: the cursor mode := hourglass; slot 0's colour := 0 and slot 1's := 1; the settings are saved (saved side := side, saved difficulty := difficulty); and the briefing is entered (4.B.6.2); the layer closes. The briefing's PREVIOUS opens this screen again (4.B.5.3).
 
+Recorded (`frontend-endmission`, frame 97: the release on `Start` at 533 430, the row 0 of `Missions` (`1: A Hero Returns`) selected, the session side 0 and difficulty 1): the sound `BIGBUTTON` is counted in the frame, which holds, in this order, `blit screen 0 0 640 480 NEWGAME.GUI 0 0` and the steady redraw of the screen (224 items), the released `Start` (`BUTTONS0:24`, its glyphs and underline, 7 items), the close `blit screen 0 0 640 480 SAVE%20UNDER 0 0`, the briefing's full draw (4.B.6.2 step 1: 39 items) and `clear screen 0 0 640 480 0`, with the cursor line `cursorhourglass` at the pointer: 274 items with the cursor line.
+
 ##### 4.B.5.9 The campaign variant (not reachable, for completeness)
 
 It differs from 4.B.5.3 to 4.B.5.8 as follows. Picture: `bitmaps/newcampaign4x.PCX` and the simplified layout when `camps/*.TDF` lists two files or fewer, else `bitmaps/newcampaign4.PCX` and the full layout. The gadget geometry of 4.B.5.3 step 3 is not applied (`Campaign` keeps y 314, h 142). In the simplified layout `Campaign`, `CampaignKnob`, `Missions` and `MissionsKnob`
 stay inactive and the campaign list is not filled; in the full layout `Campaign` and `CampaignKnob` are activated and filled, `Missions` stays inactive and `Campaign` has no change rule. The current gadget is `Difficulty` in the simplified layout and `Campaign` in the full one.
 Its start branch fires on `Campaign` or `Start` (the mission index is 0) and enters the briefing as the "campaign briefing" (4.B.6), whose PREVIOUS returns to the campaign variant. The Core rule leaves the campaign list alone in the simplified layout, the Arm rule refills it (quirk B-Q4).
 
-#### 4.B.6 The mission briefing (`MSNBRIEF.GUI`) **(Unrecorded)**
+#### 4.B.6 The mission briefing (`MSNBRIEF.GUI`)
 
 ##### 4.B.6.1 The layer file and its gadgets
 
@@ -1274,16 +1301,16 @@ Its start branch fires on `Campaign` or `Start` (the mission index is 0) and ent
 | 10 | `SOLARSYSTEM` | hot spot (not clickable) | 415 | 0 | 225 | 107 | 1024 | | 0 |
 | 11 | `SHUTUP` | stage button, 2 stages | 475 | 283 | 120 | 20 | 16385 | `No Narration|Narration` | 1 |
 
-The fonts are numbered 0, 1, 2 in file order (gadgets 7, 8, 9): a gadget's font number is its `fontnumber` key; the module sets those of the labels and of `SOLARSYSTEM` to the side + 1
-(1 `armfont`, 2 `corefont`) when the mission has briefing text (4.B.7.1). The FNT file's first byte is the font's height: 11 (`smlfont`), 17 (`armfont`), 14 (`corefont`).
+The fonts are numbered 0, 1, 2 in file order (gadgets 7, 8, 9): a gadget's font number is its `fontnumber` key; the module sets those of `TextRegion` and of `SOLARSYSTEM` to the side + 1
+(1 `armfont`, 2 `corefont`) when the mission has briefing text (4.B.7.1). `MOREBAR` and `SHUTUP` keep font 0: the bar's text is drawn in `smlfont` (`text MSNBRIEF.GUI 216 437 252 448 smlfont 51 254 254 216 437 MORE...`, `frontend-endmission`, frames 98 to 159; 4.B.7.2). The FNT file's first byte is the font's height: 11 (`smlfont`), 17 (`armfont`), 14 (`corefont`).
 `PrevMenu` and `Start` take the quick keys `P` and `S`; `SHUTUP` is a stage button and takes none.
 
 ##### 4.B.6.2 Opening the screen
 
-The opener starts in the frame that holds the release on the new game screen's START (4.B.5.8), after the close item of that layer (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`): step 1 is made in that frame, the blank of step 2 ends it (the cursor line is the hourglass), and the rest is made in the next frame; it ends with the cursor mode normal. In this order:
+The opener starts in the frame that holds the release on the new game screen's START (4.B.5.8; frame 97 of `frontend-endmission`), after the close item of that layer (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`): step 1 is made in that frame, the blank of step 2 ends it (the cursor line is the hourglass), and the rest is made in the next frame (98), which goes on as a steady frame (step 9); the opening ends with the cursor mode normal. In this order:
 
 1. The layer is opened with the **no-background** mode (4.3.3) and a save-under, and given its full draw (the layer's pictures: the panel archive `anims/msnbrief.gaf` does not exist in the stock data; its pictures are found in the common archive); the buttons draw as generic
-   `BUTTONS0` and `stagebuttn2` buttons (4.3.3), the hot spots as `fill` of colour C[7] (4.3.9).
+   `BUTTONS0` and `stagebuttn1` buttons (4.3.3), the hot spots as `fill` of colour C[7] (4.3.9). The items of this draw, after the close item of the new game screen (frame 97): `blit MSNBRIEF.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER#2 0 0 640 480 MSNBRIEF.GUI 0 0` (the save-under's name is the second, the new game screen's still being taken in the frame, interface spec 4.3.5), `PrevMenu`, `Start`, `fill MSNBRIEF.GUI 0 0 224 107 85` (`PLANET`), `fill MSNBRIEF.GUI 45 130 595 253 85` (`PANORAMA`), `SHUTUP` at its stage 0 (`stagebuttn1:0`, the text `No Narration`), and the selection box around the **whole panel** (six `outline_lit MSNBRIEF.GUI 0 0 640 480 -k -k (639+k) (479+k) r` for k = 1 to 6, the light rows 31, 28, 24, 19, 13, 6: the layer has no current gadget until step 8). The frame's `blit screen` of the new game screen and its redraw precede them; the frame holds no `pixels` item (the backing picture of step 2 is drawn in the next frame).
 2. **The backing picture** `bitmaps/mbrief<prefix>.PCX` is loaded, with `<prefix>` the `nameprefix` key of the chosen side's section in `gamedata/sidedata.tdf` (`ARM` or `COR`: the item is `pixels bitmaps\mbriefARM.PCX 0 0 640 480 @bitmaps\mbriefARM.PCX:640x480:<HB>`, made as in 4.B.2.2),
    **the screen is blanked first** (`clear screen`, which ends the release frame), and **the screen's palette is set from the picture** (a `Palette` call with the file's 256 entries as red, green, blue and 0). The colour table (4.3.2) is made again from `palettes/guipal.pal`, **against the battle palette** `palettes/PALETTE.PAL`
    (the table that the battle uses), not against the picture's palette (quirk B-Q5).
@@ -1291,7 +1318,7 @@ The opener starts in the frame that holds the release on the new game screen's S
 4. `SOLARSYSTEM` is made inactive; the `SHUTUP` stage := 1 (`Narration`).
 5. **The wind.** With min and max the mission's `minwindspeed` and `maxwindspeed` (4.B.4.3, signed 32-bit): with m = max - min + 1 (32-bit arithmetic), wind := min + (d1 mod |m|), d1 a draw of the view stream (section 5; 0 to 32767); then the wind
    countdown := d2 mod 64 (the second draw). When m is 0 (max = min - 1), what 3.1c does after the draw d1 is undefined. (Unrecorded) (a choice of this spec: the module traps).
-6. **The planet.** The name is the mission's `Planet` key; when it equals `Lunar` and the session side is 1 (Core) it becomes `Lunar2`. It is matched, by exact comparison, against the first column of this table; the row's other columns are the briefing GAF file, the panorama entry and the rotating-planet entry. An unknown or empty name takes row 1 (`Green planet`).
+6. **The planet.** The name is the mission's `Planet` key (`Green planet` for mission 0 of `Arm Campaign`); when it equals `Lunar` and the session side is 1 (Core) it becomes `Lunar2`. It is matched, by exact comparison, against the first column of this table; the row's other columns are the briefing GAF file, the panorama entry and the rotating-planet entry. An unknown or empty name takes row 1 (`Green planet`).
 
    | # | Planet | GAF file `anims/<file>.gaf` | Panorama entry | Planet entry |
    | --- | --- | --- | --- | --- |
@@ -1314,23 +1341,27 @@ The opener starts in the frame that holds the release on the new game screen's S
    The file `anims/<file>.gaf` becomes the layer's **panel archive** (its entries serve `PanMask`, the panorama and the planet; entries are found without regard to case). When the file exists: `PANORAMA` takes the picture entry of the panorama column (frame index 0) and the
    per-frame draw of 4.B.8.1 as its rule when the entry exists, and `PLANET` the planet column's entry (frame index 0) and the draw of 4.B.8.2, whose animation starts at frame 0 (a GAF sequence at index 0). When the file does not exist the hot spots keep no picture (they stay the `fill` of C[7], and their per-frame rules do not exist).
 7. `SOLARSYSTEM` stays inactive; room for **15 blink words** is made (4.B.7.3); the briefing text is set up (4.B.7.1) and the narration is started (4.B.10).
-8. The layer's keyboard mode is on; the layer is redrawn with its backing picture and every gadget (4.3.5); the cursor mode is normal.
+8. The layer's keyboard mode is on and `SHUTUP` becomes the current gadget (`defaultfocus`); the layer is redrawn with its backing picture and every gadget (4.3.5); the cursor mode is normal. The redraw's items are those of 4.B.6.3 without its first item: `blit MSNBRIEF.GUI 0 0 640 480 bitmaps\mbriefARM.PCX 0 0`, `PrevMenu`, `Start`, the two hot spots, `MOREBAR`, `SHUTUP` (stage 1: `stagebuttn1:1`, the text `Narration`), the line labels, and the six `outline_lit` around `SHUTUP` ((475, 283) to (594, 302): `outline_lit MSNBRIEF.GUI 474 282 596 304 474 282 595 303 31` ... `469 277 601 309 469 277 600 308 6`).
+9. **The frame goes on as a steady frame** (4.B.6.3) with the same tick: `blit screen 0 0 640 480 MSNBRIEF.GUI 0 0`, the redraw again, and the two rules (4.B.8) with the menu tick T of that frame (frame 98: T = 96). `frontend-endmission`, frame 98: `pixels` (step 2), the step 8 redraw (43 items), the steady frame (1 + 43 items) and the rules (9 items), then the cursor line: `fc` 97.
 
 The current gadget is `SHUTUP` (`defaultfocus`), so the selection box (4.3.10) is six `outline_lit` items around (475, 283) to (594, 302) and the layer is redrawn at every update.
 
 ##### 4.B.6.3 The frame
 
 Each frame the kit's update (4.3.13) redraws the layer (the selection box sets the changed flag), and **then**, in index order, the two hot spots' rules run (4.3.13 step 7, each active gadget in turn: `PLANET`, then `PANORAMA`) and draw directly on the layer's target after the redraw.
-A frame holds, in this order: the layer's blit to the screen; the redraw (the backing picture blit; `PrevMenu`, `Start`, the two hot spots drawn by the kit (a `quad` of the current frame of their picture onto their rectangle, 4.3.9, or `fill` C[7] without one), the labels `MOREBAR` and `TextRegion`, `SHUTUP`, then the line labels of the page (4.B.7.2), which are appended after the file's gadgets;
-the selection box); then `PLANET`'s rule (4.B.8.2) and `PANORAMA`'s (4.B.8.1); then the cursor line.
+A frame holds, in this order: `blit screen 0 0 640 480 MSNBRIEF.GUI 0 0`; the redraw (`blit MSNBRIEF.GUI 0 0 640 480 bitmaps\mbriefARM.PCX 0 0` (the backing picture), `PrevMenu`, `Start`, the two hot spots drawn by the kit, `MOREBAR`, `TextRegion` (an empty label: nothing), `SHUTUP`, then the line labels of the page (4.B.7.2), which are appended after the file's gadgets;
+the selection box around `SHUTUP`); then `PLANET`'s rule (4.B.8.2) and `PANORAMA`'s (4.B.8.1); then the cursor line (`cursornormal` at the pointer). A steady frame of `frontend-endmission` (frames 99 to 157) holds 53 items and the cursor line: 1 + 43 + 9. The palette is the briefing picture's (HB `1931539588da8b6f`) from frame 97 on.
+
+**The hot spots' kit draw** (interface spec 4.3.9: a compressed picture is drawn as a `sprite` with its top left corner at the hot spot's (x, y)): the picture is the frame at the hot spot's **frame index** of the entry (the index that the hot spot's rule left in the previous frame: 0 in frame 98), the item `sprite MSNBRIEF.GUI <x> <y> <x + width> <y + height> <file>:<entry>:<index> <x + x offset> <y + y offset>` while the frame has its own offsets, and `...:<index>:0,0 <x> <y>` after a rule has set the frame's offsets to 0 (4.B.8). The stock `GreenRotate` frame 0 has the offsets (131, 71) and `GreenPan` frame 0 (320, 214), so the first draws of frame 98 (both passes) are `sprite MSNBRIEF.GUI 0 0 223 107 anims/greenbrief.gaf:GreenRotate:0 131 71` and `sprite MSNBRIEF.GUI 45 130 640 252 anims/greenbrief.gaf:GreenPan:0 365 344` (the area of the panorama frame is clipped to the layer), and from frame 99 on `GreenRotate:<i>:0,0 0 0` and `GreenPan:<j>:0,0 45 130` (the area of frame 3 of `GreenPan` is `45 130 565 252`). The frame offsets that a rule has set to 0 stay 0 until the briefing closes; the next briefing's pictures have their own offsets again (`frontend-endmission`, frame 326 draws `GreenRotate:0 131 71` as frame 98 does).
+With the pointer on `Start`, and with the button down, the kit draws as everywhere (4.3.7): the press of frame 158 adds the pressed `Start` after the selection box and before the rules (`BUTTONS0:25`, the text one pixel lower and right, the underline in C[0]: 7 items); the pointer's move (frame 157) adds nothing.
 
 ##### 4.B.6.4 The controls
 
 | Gadget | Sound (logged) | What it does | The layer |
 | --- | --- | --- | --- |
-| `Start` | `BigButton` (`BIGBUTTON`) | cursor hourglass; the narration stops (`StopStream`); the screen is blanked (`clear screen`, which ends the release frame); the campaign starts (4.B.9) | closes (its close item `blit screen 0 0 640 480 SAVE%20UNDER 0 0` is the first item of the next frame) |
+| `Start` | `BigButton` (`BIGBUTTON`), then `StopStream` (frame 159 of `frontend-endmission`) | in the release frame: the redraw with the selection box and **no rules** (4.B.6.3), the released `Start` (`BUTTONS0:24`, its glyphs and underline: the last items before the blank), the cursor line is the hourglass, the narration stops (`StopStream`), the screen is blanked (`clear screen`, which ends the release frame; the palette is still the briefing's). The next frame (160) holds the close, the blank and the game palette, and the campaign starts there (4.B.9, 4.A.6.2) | closes in that next frame: its close item `blit screen 0 0 640 480 SAVE%20UNDER#2 0 0` (the save-under's name is the second, 4.B.6.2 step 1) is the first item of frame 160 |
 | `SHUTUP` | `Options` (`OPTIONS`), then `SmallButton` (`SMALLBUTTON`) after the rule below | the kit has stepped the stage (1 to 0 to 1 ...). If the stage is now 0: `StopStream`. Otherwise (and the narration's mode is not the end-screen mode): the narration is started again (4.B.10). | kept |
-| `PrevMenu` | `Previous` (`PREVIOUS`) | `StopStream` (before the sound); the screen is blanked (`clear screen`, which ends the release frame); cursor hourglass; the new game screen is opened again (4.B.5.3: its blank is the first item of the next frame, after this layer's close item) | closes |
+| `PrevMenu` | `Previous` (`PREVIOUS`) | `StopStream` (before the sound); the screen is blanked (`clear screen`, which ends the release frame); cursor hourglass; the new game screen is opened again (4.B.5.3: its blank is the first item of the next frame, after this layer's close item) (Unrecorded: no scenario clicks it) | closes |
 | `TextRegion` or `MOREBAR` (a click on the page area or the "more" bar) | `More` (`MORE`) | **when the briefing has text**: the next page is shown (4.B.7.2) and the changed flag is set; otherwise nothing | kept |
 
 For `Start` the order of the sound and the others is as in the table (sound first). The run with no selected gadget (when the layer closes): nothing is drawn, and the blink words and the wrapped text are not kept.
@@ -1354,7 +1385,7 @@ When the mission has briefing text (`camps/briefs/<brief>.TXT`, read whole), the
 The page rule runs at the opening (page 0) and on each `More` click. With side s (0 or 1), the font number s + 1, divisor **d = (font height) + 2** (the font height of 4.B.6.1) and **n = floor(148 / d)** text lines per page (148 is `TextRegion`'s height; `armfont` d 19, n 7; `corefont` d 16, n 9):
 
 1. The **page number** goes up by one (at the first run it goes from -1 to 0). The first line of page p is the line after the (p x n)-th line feed of the wrapped, marked text (line feeds counted from 1); for p = 0 it is the start. When that does not exist the page number becomes 0.
-2. The **bar `MOREBAR`**: its text is `MORE...` when a following page exists, else (the last page) `BACK TO START` when the page number is above 0, else empty; its colour is the palette index at position s x 4 + 1 of the table `53 51 64 208 117 86 82 212` (side 0: body 53, green 51, yellow 64, red 208; side 1: 117, 86, 82, 212; palette indices drawn directly, not through C); the changed flag is set.
+2. The **bar `MOREBAR`**: its text is `MORE...` when a following page exists, else (the last page) `BACK TO START` when the page number is above 0, else empty; its colour is the palette index at position s x 4 + 1 of the table `53 51 64 208 117 86 82 212` (side 0: body 53, green 51, yellow 64, red 208; side 1: 117, 86, 82, 212; palette indices drawn directly, not through C); the changed flag is set. The bar is drawn in the kit's redraw as one `text` item in the **font of the bar's own font number, 0: `smlfont`** (the side's font is not used): `text MSNBRIEF.GUI 216 437 252 448 smlfont 51 254 254 216 437 MORE...` in `frontend-endmission`, frames 98 to 159 (the area is the string's width in `smlfont`, 36, by the font's height, 11; `fore` the colour, `back` and `key` 254). The bar is centred as a label of the kit (interface spec 4.3.9: x = 47 + floor(370 / 2) - floor(W / 2), y = 437) with W the width of the string in the **small GAF font** whatever the font it is drawn in: W = 33 for `MORE...` (7, 6, 6, 5 and three times 3), so x = 216.
 3. The gadgets added by the previous page are dropped and all blink words are cleared; the blink words use the font of `TextRegion` (4.B.7.3).
 4. For each of the n lines of the page, a label gadget named `TextRegion` is added after the layer's last gadget: x = `TextRegion`.x + 5 (53 on this screen, whose `TextRegion` is at x 48), y = `TextRegion`.y + floor(d / 2) + (line index within the page) x d (so the first is at y 285 + floor(d / 2) here), width = the layer's width - x - 5 (640 - 53 - 5 = 582 here), height 15, `attribs` 0x411 (not clickable), the font number s + 1,
    palette index s x 4 of the table above (a palette index drawn directly, not through C), and as its text the **line's bytes up to the line feed** (the `\r` is kept; control characters are not drawn, 4.3.2). While copying: a `&` outside a span, followed by a letter, **opens a span**: the two bytes are dropped,
@@ -1364,7 +1395,7 @@ The page rule runs at the opening (page 0) and on each `More` click. With side s
 ##### 4.B.7.3 Blink words
 
 A blink word has a text, a position (x, y), two colours A and B, two periods PA and PB (single-precision floats), a phase (0 or 1) and the tick of the next toggle (a single-precision float). The layer holds **15**; adding one when 15 exist does nothing.
-Adding at menu tick T: phase 0, **next toggle = float(30) x PA + float(T)**. At each frame's drawing (4.B.8.1, after the information window), for each word in the order added, at menu tick T:
+Adding at tick T: phase 0, **next toggle = float(30) x PA + float(T)**. At each frame's drawing (4.B.8.1, after the information window), for each word in the order added, at tick T. **T here is the tick of the frame, not the menu tick of 4.B.1**: it is 0 in every frame of the menus, so a word never leaves phase 0 (`frontend-endmission`, frames 98 to 159 and 326 to 343: `*PRIORITY CRITICAL*` is drawn in its colour A, 64, in every frame):
 
 1. When **next toggle < float(T)**: phase 1 gives next toggle := float(30) x PA + float(T) and phase 0; phase 0 gives next toggle := float(30) x PB + float(T) and phase 1.
 2. The word is drawn on the layer's target in the FNT font of the word list (the font number of `TextRegion`) with colour A in phase 0, B (94) in phase 1, as a `text` item at (x, y) with the string unwrapped.
@@ -1382,7 +1413,7 @@ Each frame, in this order:
 3. In the FNT font of `SOLARSYSTEM` (the side's font) and the body colour (the palette index at position s x 4 of the table of 4.B.7.2): the string `Wind Speed : <wind>` (the wind in decimal) as a `text` item (`docs/display-log.md`, "Kinds": `<font> <fore> <back> <key> <x> <y> <text>`) with font the lower-case file name of the font without directory or extension (`armfont` for side 0, `corefont` for side 1; `smlfont` when the mission has no briefing text, 4.B.7.1), `fore` the body colour, and `back` and `key` both 254 (the key colour the game sets at its start, which the stored `text` items show as `... 255 254 254 ...`), at (415 + 80, 0 + 20) with the width limit 144 (the rectangle's right edge 639 minus its left edge 415 minus 80); the string `Gravity : <g>` at (495, 40) with the same limit, where
    `g` is the mission's `gravity` x 0.008928571428571428 (a double) written with one decimal place (`%.1f`, round half to even on the exact binary value; gravity 112 gives `1.0`).
 4. The blink words are drawn (4.B.7.3).
-5. When `PANORAMA` has a picture entry (4.B.6.2 step 6): let **total** be the sum of the widths of all the entry's frames. If **the panorama's next tick < T** (a signed comparison; the first value is 0), the **scroll** (a signed 16-bit counter, 0 at the opening) goes up by 1 and returns to 0 when it reaches **total**, and the panorama's next tick := T + 2.
+5. When `PANORAMA` has a picture entry (4.B.6.2 step 6): let **total** be the sum of the widths of all the entry's frames. If **the panorama's next tick < T** (a signed comparison; the first value is 0), the **scroll** (a signed 16-bit counter, 0 when the session starts and **kept from one briefing to the next**: the briefing of frame 326 of `frontend-endmission` starts from the value that frame 158 left, 20, and draws at x = 24 after its first step) goes up by 1 and returns to 0 when it reaches **total**, and the panorama's next tick := T + 2.
    The layer is marked dirty. The window rectangle is `PANORAMA`'s: (45, 130) to (594, 252). The hot spot's frame index := (T / 3) mod (the frame count) (this only picks the frame the kit's own draw of the hot spot uses). Then: `fill MSNBRIEF.GUI 45 130 595 253 C[0]` (the colour C[`colorb`] of the file's gadget, `colorb` 0), then the entry's frames drawn **left to right and then once more the first**: for k = 0 to count (count + 1 frames), frame k mod count, with its x and y offsets taken as 0,
    as a `sprite` at x = 45 - scroll plus the sum of the widths of the frames drawn before it, y = 130. The sprites are not clipped to the window (4.B.1: 640 by 480 is the target). Last, the entry **`PanMask`** of the panel archive, its frame number **equal to the session side** (0 or 1), offsets 0, drawn as a `sprite` at (0, 0): the mask (640 by 480, transparent
    inside the window) hides what lies outside the window.
@@ -1392,36 +1423,37 @@ Each frame, in this order:
 
 Each frame at which **the planet timer** has elapsed: the timer is taken as always elapsed (the rule runs in every frame). When it runs:
 
-1. If the narration stream is not active and the `SHUTUP` stage is not 0, the stage := 0 and the changed flag is set. (The module starts no stream, 4.B.10, so the stream is never active: the stage 1 set at the opening drops to 0 on the first run of this rule, the first frame after the opening, and stays 1 only when `PLANET` has no rule, that is when there is no briefing GAF or no rotate entry. `SHUTUP` therefore shows stage 0 from the second frame on, and its first click is "start narration".)
+1. If the narration stream is not active and the `SHUTUP` stage is not 0, the stage := 0 and the changed flag is set. **The module treats the narration stream as active** from the opening of a briefing whose mission has a narration (the key `narration` is not empty, 4.B.4.3) until a click on `SHUTUP` stops it (4.B.6.4) or the briefing closes: the stage 1 set at the opening stays 1, and `SHUTUP` is drawn `stagebuttn1:1` with the text `Narration` in every frame (`frontend-endmission`, frames 98 to 159: the kit's `SHUTUP` draw holds the 8 glyphs of `Narration` after the `stagebuttn1:1` sprite). (The interface gives the module no call that starts or queries a stream, 4.B.10; the rule is the module's own model of the stored behaviour. A mission without a narration: Unrecorded: the stream is then never active and the stage drops to 0 on the first run.)
 2. When `PLANET` has a picture entry: the layer is marked dirty; the sequence is stepped once (a GAF sequence: with the frames left of the current frame starting as the first frame's duration; when the frames left < 2: the index goes up by one and returns to 0 at the count (all the stock rotate entries loop), the frames left := the new frame's duration; otherwise the frames left := the frames left - 1; the stock entries have a
    duration of 3 for every frame); the hot spot's frame index := the sequence's index; the frame is the entry's frame at that index (nothing is drawn when it does not exist). The frame's offsets are taken as 0; then `fill MSNBRIEF.GUI 0 0 224 107 C[0]`, and the frame as a `sprite` at x = 0 + floor(224 / 2) - floor(width / 2), y = 0 + floor(107 / 2) - floor(height / 2) (integer divisions: 112 - floor(w/2), 53 - floor(h/2); for the stock 223 by 107 frame: 1, 0).
    Without a picture entry the changed flag is set.
 
 #### 4.B.9 Starting the campaign's mission
 
-The briefing's `Start` (4.B.6.4) makes the module call `StartMatch` once, in the frame that holds the release, after the sound, the cursor, the stream stop and the screen blank (`clear screen`; that item ends the frame, and the call is made in the frame whose logic runs it; the frame number is not judged: the match loads before a later frame).
+The briefing's `Start` (4.B.6.4) is released in one frame (frame 159 of `frontend-endmission`), which ends with the blank. The module calls `StartMatch` once, in the **next** frame (frame 160): the frame that holds the briefing layer's close and ends with a second blank (4.A.6.2). The load's frame is the frame after that call (frame 161).
 The `PresentationMatch` it passes (`interfaces/presentation.h`; the keys of `docs/scenario-format.md`, sections 3.3 and 3.6):
 
 | Field | Value |
 | --- | --- |
 | `gameType` | `PRESENTATION_GAME_TYPE_CAMPAIGN` (1) |
-| `campaign` | the campaign's name as the campaign list shows it (the file name without extension, 4.B.4.1), the name that was loaded when the briefing was entered (4.B.5.8 step 3) |
-| `map` | the mission's name in the campaign: the `missionname` string of 4.B.4.2 of the mission index chosen at 4.B.5.8 step 4 |
+| `campaign` | the campaign's name as the campaign list shows it (the file name without extension, 4.B.4.1): the name that was loaded when the briefing was entered (4.B.5.8 step 3), `Arm Campaign` in `frontend-endmission` |
+| `map` | the **map name of the stored settings** (4.C.4), the string that a skirmish start passes as its `map` (4.C.7), **not** the mission's name in the campaign: `Canal Crossing` in `frontend-endmission`, where no skirmish screen was entered and the name is the settings' default (the first map of the unsorted map list, 4.C.4, 4.C.5). The map list is made for this call when the settings have no name yet |
 | `difficulty` | the session difficulty (0, 1 or 2) |
 | `localPlayer` | 0 |
-| `players[0]` | `controller` `PRESENTATION_CONTROLLER_HUMAN`, `side` the chosen side's name in the side data (`ARM` when the session side is 0, `CORE` when 1), `team` 5, `color` 0, `metal` and `energy` 0 |
-| `players[1]` | `PRESENTATION_CONTROLLER_AI`, the other side's name, `team` 5, `color` 1, `metal` and `energy` 0 |
-| `commanderDeath`, `mapping`, `lineOfSight`, `losType` | 1, 1, 1, 1 (the mission decides; the host does not read them under the campaign game type) |
-| `startPositions` | `PRESENTATION_START_POSITIONS_FIXED` (0) |
-| `playerSlots` | 2 (not read under the campaign game type) |
+| `players[i]`, every `i` below `PRESENTATION_MAX_PLAYERS` | all zero: `controller` `PRESENTATION_CONTROLLER_OPEN` (0), the other fields 0 and `side` null. The mission's own file decides the slots (`docs/scenario-format.md`, 3.3), and a slot that is not open adds a `player<i>.controller` line to the setup log, which the host then refuses |
+| `commanderDeath`, `mapping`, `lineOfSight`, `losType`, `startPositions`, `playerSlots` | 0 (the host does not read them under the campaign game type) |
 
-The metal and energy of the slots are the mission's (`docs/scenario-format.md` 3.3). The module proceeds with the loading frames (4.A.6) after the Start click and does not examine the result of `StartMatch`. A refusal in a live host (a mission whose data the host lacks, 4.B.4.3, U-B7) is Unrecorded: the module goes on as if the match had started.
+**The setup log.** The host writes the record as the setup log of `docs/scenario-format.md`, 3.6, and accepts the match (returns 0) only when it equals the scenario's stored log. For `frontend-endmission` (`reference/setup/frontend-endmission.txt`) that is `game_type 1`, `campaign Arm Campaign` and `map Canal Crossing`, and nothing else: `difficulty` is left out when it is 1 (the session's value in that run; any other value is written as `difficulty <n>`), `local_player` is left out at 0, and the keys that the mission decides, `player_slots` and the slots are not written under game type 1. A `map` of the mission's name in the campaign (`1: A Hero Returns`) or any non-open slot makes the log differ and the host refuses (returns 1): the match then does not load.
+
+**The match's data.** The mission that is played is the one the start branch chose (4.B.5.8: the campaign, the mission index and the difficulty); `map` does not name it. The map the match is played on and whose picture the load's minimap items show is the mission's file (the stem of the key `missionfile`, 4.B.4.2: `AC01` for mission 0 of `Arm Campaign`, `maps/AC01.TNT`; the load's `pixels RADAR%20PICTURE` of `frontend-endmission` is the picture of that file's map), whereas **every `terrain` item of the match carries the name of `map`** (`Canal%20Crossing` in frames 163 on): the name is the record's, the cells are the mission's (the battle spec's A-U4). The metal and energy of the sides are the mission's (`docs/scenario-format.md` 3.3). The viewer's side of the load's frames is the session side (4.B.3), 0 in the stored run (4.A.6.2).
+
+The module proceeds with the loading frames (4.A.6) and does not examine the result of `StartMatch`. A refusal in a live host (a mission whose data the host lacks, 4.B.4.3, U-B7) is Unrecorded: the module goes on as if the match had started.
 
 #### 4.B.10 Sound, narration and video
 
 - **Menu sounds** of this chapter are all requests of the sound table at -585 with no position (4.B.2.4, 4.B.5.5, 4.B.5.6, 4.B.6.4): `BIGBUTTON`, `SKIRMISH`, `OPTIONS`, `PREVIOUS`, `SMLBUTTON`, `SMALLBUTTON`, `SIDESELECT`, `SIDESELECT2`, `MORE`; all exist in `gamedata/allsound.tdf`.
 - **The narration** is the file `camps/briefs/<narration>.WAV` (the mission's `narration` key, 4.B.4.3), a stream that starts **60 ticks after** the call, in the briefing's opener and again when `SHUTUP` returns to stage 1, **unless the game mode is the end-screen mode**. The interface gives no call that starts a stream (the sound part's section 4.9: `StopStream` is the
-  only music request); the module therefore makes none (gap B-G1). It makes `StopStream` where 4.B.6.4 says (at the start, at PREVIOUS and when `SHUTUP` goes to stage 0), which the stored scenarios never show. The same holds for the end-of-mission glamour sound (the key `glamoursound`, the end screen's chapter).
+  only music request); the module therefore makes none (gap B-G1), and treats the stream of a briefing whose mission has a narration as active until the briefing closes or `SHUTUP` stops it (4.B.8.2 step 1: the recorded briefings show `SHUTUP` at stage 1 throughout). It makes `StopStream` where 4.B.6.4 says (at the start, at PREVIOUS and when `SHUTUP` goes to stage 0), which the stored scenarios never show. The same holds for the end-of-mission glamour sound (the key `glamoursound`, the end screen's chapter).
 - **Video.** No screen of this chapter plays a movie. Of the briefing's features, the narration (audio) and the animated planet and panorama (GAF frames, 4.B.8) are not video. The only movies of the campaign path are the end-of-campaign movies after the last mission (the key `nomovie` of the mission file
   decides) and the intro movie of the main menu's state, which belong to the end-of-mission screens and to 4.A; they are out of scope (video playback). Nothing is substituted in this chapter.
 
@@ -1778,6 +1810,7 @@ settings", `docs/scenario-format.md`, 3.5). Its entries and defaults:
 | `commanderDeath`, `mapping`, `lineOfSight`, `losType` | 1, 1, 1, 1 |
 | `fixed start locations` | 1 |
 | `difficulty` | 1 |
+| `side` (the campaign's side) | 0 |
 | map name | the first map of the unsorted map list (4.C.5), chosen when the settings are loaded and the key is absent |
 | for each slot `i`: kind | open (0) |
 | side | `i mod 2` |
@@ -1786,7 +1819,11 @@ settings", `docs/scenario-format.md`, 3.5). Its entries and defaults:
 | metal, energy | 1000, 1000 |
 
 - **Read**: when the skirmish screen is entered from the single menu (frame 73; chapter 4.B makes that call), and by the cheat. A slot is
-  read only for `i` below the stored N; the entry of a slot never stored keeps its default.
+  read only for `i` below the stored N; the entry of a slot never stored keeps its default. **A read sets the session's side and difficulty too**:
+  the session side (4.B.3, the value the new game screen shows and changes) becomes the stored `side`, and the session difficulty the stored `difficulty`, whatever the new game screen
+  left in them (the skirmish menu then sets the difficulty from the skirmish option, 4.B.3). Recorded in `frontend-menu-settings`: the new game screen opens with `Arm` and `Medium` (frame 290), the visit sets `Core` and `Hard` (frames 330 and 348 to 350), and the screen opened again after `PrevMenu` shows what the visit left (frames 410 and 411: `Core`, `Hard`); after the skirmish screen
+  has been entered once (frames 494 and 495) and left by `PrevMenu`, the new game screen opens with `Arm` and `Medium` again (frames 578 and 579: `Side0` at frame 1, `Side1` at frame 0, the difficulty button at its stage 1),
+  since no start has written the stored side (0) or the stored difficulty (1). The side of that opening is the value to set at the skirmish entry: a module that leaves the session side as the new game screen left it shows `Core` there.
 - **Written**: by the successful `Start` (before the screen closes) and by the cheat (first thing); every entry above, the slots
   only for `i` below the current N, N itself, and also the `difficulty` entry (the campaign's). `PrevMenu` writes
   nothing, so edits left with `PrevMenu` are lost when the screen is entered again.
@@ -2029,6 +2066,8 @@ slot with a `controller` key, so 2; 4 is not 2, so the key is written; it makes 
 
 The module goes on to the loading frames of 4.A.6 after the Start click and does not examine the result of `StartMatch`: the layer closes as the table above says. The gate's host answers 0 to the one `StartMatch` of `frontend-skirmish` when the setup log it writes from the record equals the scenario's, and 1 otherwise; the log is compared in the `frontend` scope (`docs/presentation-gate.md`, "The match the menus start"). What follows a refusal in a live host is Unrecorded: the module goes on as if the match had started. The stored settings are written before `StartMatch` is called.
 
+**What a campaign start shares with it** (4.B.9). The record of a campaign mission has the `map` of the same stored settings entry (4.C.4: the options' map name, the one the skirmish screen last wrote at a successful Start, or the first map of the unsorted list while none was written: `Canal Crossing` in `frontend-endmission`, whose menus never enter the skirmish screen), passes no player (every `players[i]` open, so the setup log has no slot line) and is judged by the same comparison of the setup log with the scenario's stored one. It differs in the game type (1), the `campaign` string and the frames that follow the call (4.A.6.2, "The frames of a campaign start"). A skirmish start that follows a campaign start in one session reads the settings as the campaign left them: the campaign start writes no map and no slot (it writes only the side and the difficulty, 4.B.5.8 step 5).
+
 ### 4.D The options screens, the settings and the help, briefing and game settings dialogs
 
 #### 4.D.1 The screens of this chapter
@@ -2042,7 +2081,7 @@ Two kinds of frames show them.
 - **Frames with a view** (scope `interface`): the dialogs the in-game options menu opens: help, the mission briefing, the
   game settings and the restart dialog (4.D.7 to 4.D.10), over the battle. The in-game options panel with its four pages and the restart dialog are recorded
   by `ui-restart-dialog`, `ui-options-speed-undo`, `ui-options-visual-restore`, `ui-options-sound-pages` and `ui-options-music-page` (kit v187), and the rules below
-  cite their frames; the frontend's own panel and pages, the help, the briefing and the game settings dialogs stay Unrecorded.
+  cite their frames. The frontend's own panel and its music page are recorded by `frontend-menu-settings` (kit v195, frames 55 to 258: the panel's opening, the music page, `UNDO`, `RESTORE` and `CANCEL`; 4.D.3, 4.D.5, 4.D.6); the other pages of the frontend's panel, the help, the briefing and the game settings dialogs stay Unrecorded.
 
 Unreachable in the stored data and by the module's inputs: the standalone video mode dialog `SELVMODE.GUI` (no caller opens
 it), and the window's close request (which would open the question of 4.8.4 with the desktop intent).
@@ -2091,7 +2130,9 @@ outlive every match and every screen, and are the same values the other chapters
 | shading | off, on | on | the battle spec (the kept pictures) |
 | dithered fog | off, on | off | the battle spec, option `B-Opt-2` |
 | display size | 640 by 480 and the list of 4.D.5 | 640 by 480 | nothing |
-| the track category of each track | 0 to 4 (Building, Battle, Victory, Defeat, Unused), 100 tracks | track 0: 1 (Battle: `ui-options-music-page`, frame 14, `TRACKTYPE` at stage 1); track 1: 0 (Building: frame 53); the other tracks: Unrecorded (no stored run has a disc) | nothing |
+| the track category of each track | 0 to 4 (Building, Battle, Victory, Defeat, Unused), 100 tracks (0 to 99) | track 0: 1 (Battle: `ui-options-music-page`, frame 14, `TRACKTYPE` at stage 1; `frontend-menu-settings`, frames 97 and 98); tracks 1 to 16: 0 (Building: `ui-options-music-page`, frame 53; `frontend-menu-settings`, frame 99 for track 1); tracks 17 to 99: no page shows them | nothing |
+
+**The music player's tracks.** The music page (4.D.5) reads two numbers the module does not choose: the player's number of tracks and its current track. Before the first match of a session, in the menus, the player has 16 tracks and its current track is 1, and nothing in the frontend changes either (the page's disc buttons change nothing, 4.D.5; `frontend-menu-settings`, frames 98 and 99); in a match it has no tracks and no current track, which is the number 0 (`ui-options-music-page`: `NO DISC` from frame 14 on). What the menus after a match show is Unrecorded.
 
 The first values are those of a machine with no saved settings, which is the state of every kit run
 (`docs/scenario-format.md`, section on the menus). The sound spec section 3 gives the same four sound defaults. The effects
@@ -2136,34 +2177,36 @@ below is not drawn again until it is the top layer again (below, "Closing").
 
 ##### Opening
 
-When no match is loaded, in this order:
+When no match is loaded, in this order (recorded: `frontend-menu-settings`, frames 55 to 58):
 
-1. The whole `screen` is cleared to colour 0: `clear screen 0 0 640 480 0`. This blank ends the frame of the release (4.A.1.1).
+1. In the frame of the release (55) the handler of `Options` plays `OPTIONS` and sets the hourglass (4.B.2.4), then the whole `screen` is cleared to colour 0: `clear screen 0 0 640 480 0`. This blank ends the frame (4.A.1.1), whose cursor line is `cursorhourglass 506 229`.
 
-Steps 2 to 7 are made in the next frame:
+Steps 2 to 7 are made in the next frame (56), which ends with them: it holds no update, no copy of the layers and no sound, and its cursor line is the hourglass again (4.A.1.1, point 5; 4.A.2.1):
 
 2. A target `FLIPSURFACE` is made with the size of the layer below the panel (the menu's layer: its panel's width and height, `w` by `h`) and given that layer's
    pixels as the layer's target stands at that moment, by `PictureFromTarget`, as the interface spec 4.8.3, step 1, does at 128 by 352 for the options menu's panel: the picture `FLIPSURFACE` is made from the
    rectangle 0 0 to `w - 1` `h - 1`, both corners included, of the target of the layer below, as every item drawn on it so far has left it (offsets 0 0, transparent index 0; `docs/presentation-interface.md`, "`PictureFromTarget`"),
-   and `Pixels` draws that picture at 0 0 on `FLIPSURFACE`: `pixels FLIPSURFACE 0 0 <w> <h> @FLIPSURFACE:<w>x<h>:<HB>` (the `picture` line before it holds the bytes, `docs/display-log.md`, "The display list"). The module draws no item of its own to find these pixels (`docs/presentation-interface.md`, "`PictureFromTarget`"). The frontend's panel is Unrecorded; the interface spec's recorded case is the one of `ui-dialogs`, frame 33.
-3. A target `BKUPSURFACE` of 300 by 480 takes the screen: `blit BKUPSURFACE 0 0 300 480 screen 0 0`. The screen is the cleared one.
+   and `Pixels` draws that picture at 0 0 on `FLIPSURFACE`: `pixels FLIPSURFACE 0 0 <w> <h> @FLIPSURFACE:<w>x<h>:<HB>` (the `picture` line before it holds the bytes, `docs/display-log.md`, "The display list"). The module draws no item of its own to find these pixels (`docs/presentation-interface.md`, "`PictureFromTarget`"). The frontend's recorded case is frame 56: `pixels FLIPSURFACE 0 0 640 480 @FLIPSURFACE:640x480:2d46e0b5f734796b`, the first item of the frame, the picture of `SINGLE.GUI` as frame 55's items left it; the interface spec's recorded case is the one of `ui-dialogs`, frame 33.
+3. A target `BKUPSURFACE` of 300 by 480 takes the screen: `blit BKUPSURFACE 0 0 300 480 screen 0 0` (the second item). The screen is the cleared one.
 4. `STARTOPT.GUI` opens with the no-background mode, key commands turn on, and the layer is drawn in full
-   (interface spec 4.3.3). Its backing picture is `bitmaps\options4x.PCX` (640 by 480, found through the files service); the
-   opener sets it after the full draw, and asks for a redraw that copies it (interface spec 4.3.5, "A redraw", step 1). The panel's
+   (interface spec 4.3.3): `blit STARTOPT.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER 0 0 640 480 STARTOPT.GUI 0 0` (the panel's save-under is `SAVE%20UNDER` in the list; the single player menu's, made in frame 23, is `SAVE%20UNDER#2`, 4.A.1.1, point 5), then the 81 items of the full draw: the eight buttons in the file's order (`SOUND`, `SPEEDS`, `VISUALS`, `PREV`, `CANCEL`, `MUSIC`, `RESTORE`, `UNDO`), each a `sprite` of `anims/commongui.gaf:BUTTONS0:8` at its position (120 by 20)
+   followed by the glyphs of its caption (a `line` under the quick key's letter), (75 items), and last the selection box with no current gadget yet: six `outline_lit` rings around the whole layer, the first `outline_lit STARTOPT.GUI 0 0 640 480 -1 -1 640 480 31` (the list's `x 6` form). There is no `BackTile` tiling (no background). Its backing picture is `bitmaps\options4x.PCX` (640 by 480, found through the files service); the
+   opener sets it after the full draw, and asks for a redraw that copies it (interface spec 4.3.5, "A redraw", step 1): `blit STARTOPT.GUI 0 0 640 480 bitmaps\options4x.PCX 0 0` and the same 75 items of the buttons, then the six rings of the selection box on `PREV`, the first `outline_lit STARTOPT.GUI 477 284 599 306 477 284 598 305 31` (82 items). The module makes no `pixels` item for the backing picture. The panel's
    file position is (0, 0), its size 640 by 480, its `defaultfocus` gadget is `PREV`, which therefore is the current gadget
    and wears the selection box (key commands on); the Enter gadget is none (no button of the file begins with `OK` or `NEXT`), and the
    Escape gadget is `PREV` (`escdefault` is empty, and `PREV` is the first button whose name begins with `PREV` or `Cancel`).
 5. The layer's handler is the panel's (below), the keyboard mode is on.
 6. The backup is taken (4.D.2).
 7. `MUSIC` is grayed when the machine has no music device, a fact the kit does not give. The in-game panel follows the same rule, and the interface spec 4.8.3 takes the
-   device as present: every stored panel draws `MUSIC` as the other buttons, with no `gray` item (`ui-options-music-page`, frames 11 and 12). **`MUSIC` is not grayed**
-   (the device is taken as present; recorded in a match only).
+   device as present: every stored panel draws `MUSIC` as the other buttons, with no `gray` item (`ui-options-music-page`, frames 11 and 12; `frontend-menu-settings`, frame 56). **`MUSIC` is not grayed**
+   (the device is taken as present).
 
-No light bar runs in the frontend, and the panel plays no sound when it opens (the menu's own button played one). The frames
+Frame 56 holds 167 items: the `pixels` item, the backup's blit, the opener's `blit` to `screen`, the save-under blit with the 81 items of the full draw (82), and the backing picture's blit with the 81 items of the redraw (82). It ends there: the copy of the layers comes in the next frame.
+
+No light bar runs in the frontend, and the panel plays no sound when it opens (the menu's own button played one, in frame 55). The frames
 that follow have the cursor line of the layer below the cursor's rule (interface spec 4.3.13, step 6: inside the panel's
-rectangle the cursor is `cursornormal`).
-
-The items these steps make, and their order, follow the kit's rules. (Unrecorded.)
+rectangle the cursor is `cursornormal`): frame 57, the first update, is normal. **The frames while the panel is open.** Frame 57 begins with the copy of the layers: `blit screen 0 0 640 480 SINGLE.GUI 0 0` (the layer below, dirty since the opening) and `blit screen 0 0 640 480 STARTOPT.GUI 0 0`,
+then the redraw of the panel (the 82 items of the opening's redraw): 84 items. Each later update does the same with the panel alone, since the selection box sets the changed flag at every update (interface spec 4.3.13, step 5; quirk A-Q4 is the main menu's case): `blit screen 0 0 640 480 STARTOPT.GUI 0 0` and the 82 items, 83 items in each of frames 58 to 95.
 
 **The panel's gadgets** (`STARTOPT.GUI`, all active; positions in the layer's pixels):
 
@@ -2194,7 +2237,10 @@ files and give the keys of interface spec 4.8.3. Recorded there, by the underlin
 Every selection of a gadget of the panel, whatever it is, first sets the gadget's state to pressed (peers of its group released
 and drawn), and then, with no match loaded, the whole panel is redrawn at once (interface spec 4.3.5, "A redraw", with its
 background picture and the selection box) and the layers are blitted to the screen (the panel is dirty: `blit screen 0 0 640 480 STARTOPT.GUI 0 0`).
-That ends the frame (4.A.1.1). The rest of the handler, the button's sound first and then its effect, is made in the next frame:
+That ends the frame (4.A.1.1). Recorded, the click on `MUSIC` (`frontend-menu-settings`, frame 96, 173 items, cursor `cursornormal 128 142`): the copy of the layers `blit screen 0 0 640 480 STARTOPT.GUI 0 0`;
+the update's redraw of the panel, 82 items with the box on `PREV`, followed by the 7 items of the pressed `MUSIC` (a `sprite` of `BUTTONS0:9` at 68 132 and the glyphs of its caption, drawn at once on the press, one pixel lower and right than the released button's); then the selection's redraw: the backing picture's
+`blit STARTOPT.GUI 0 0 640 480 bitmaps\options4x.PCX 0 0` and the 81 items with `MUSIC` pressed (`BUTTONS0:9`) and the six rings of the selection box on it (the first `outline_lit STARTOPT.GUI 67 131 189 153 67 131 188 152 31`), 82 items; and last the copy `blit screen 0 0 640 480 STARTOPT.GUI 0 0`.
+The rest of the handler, the button's sound first and then its effect, is made in the next frame (97), which ends where the handler does and holds no update (4.A.1.1, point 5):
 
 | Gadget | Plays | Effect |
 | --- | --- | --- |
@@ -2206,14 +2252,22 @@ That ends the frame (4.A.1.1). The rest of the handler, the button's sound first
 | `CANCEL` | `PREVIOUS` | every option goes back to the backup (4.D.6, "Cancel"); the panel closes |
 | `RESTORE`, `UNDO` | none | nothing: the button stays pressed (D-Q5) |
 
-When a page opens, the page's items come first (its layer load, full draw and picture); after them, in the same frame, `blit screen 0 0 300 480 BKUPSURFACE 0 0` puts the saved screen
-back (the cleared screen) and both targets (`BKUPSURFACE`, `FLIPSURFACE`) are freed (interface spec 4.8.3 gives the same
-sequence in a match; this is done once, in the frame of the first page that opens, and not again). Selecting a panel button while a page is open is the pages' rule
-(4.D.4): the page closes, then the panel's rule applies to the button.
+**A page's opening**, the frame that follows the selection (`MUSIC`: frame 97, 439 items), in this order. The layer's names in the list follow 4.A.1.1, point 5.
+1. The panel is opened again over itself, with the no-background mode, as in step 4 of the opening: `blit STARTOPT.GUI#2 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER#3 0 0 640 480 STARTOPT.GUI#2 0 0` and the 81 items of its full draw (the selection box with no current gadget, as in frame 56), 83 items.
+2. The page merges into it (interface spec 4.3.3, "Merging"): the layer loses its save-under, `blit screen 0 0 640 480 SAVE%20UNDER#3 0 0`, takes the page's name (`MUSIC` for `MUSIC.GUI`: the layer's name is the string the page was opened with, without the file's `.GUI`; the speed page `SPEEDS.GUI` and the visual page `VISUALS.GUI` keep the file's whole name and the sound page is `SOUNDS`; only `MUSIC` is recorded)
+   and gets new targets: `blit MUSIC 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER#4 0 0 640 480 MUSIC 0 0`, then its full draw, in which the layer's no-background mode is gone: the 80 tiles of the background first (`sprite MUSIC <x> <y> <x+64> <y+64> anims/commongui.gaf:BackTile:<f>:0,0 <x> <y>`, row by row, x from 0 to 576 in steps of 64, y = 0 for the first row, 64 to 384 for the six rows after it and 416 for the last (flush with the bottom of the layer; 4.3.6 of the interface spec),
+   `f` = 0, then 1 eight times, then 2 in the first row; 3, 4 eight times, 5 in each of the six rows after it; 6, 7 eight times, 8 in the last row), then the gadgets of the merged layer in the order of the layer, the panel's eight buttons and the page's (4.D.5), as the file leaves them before the opening has given them their values (every stage button at its first stage, the knob of `MUSICVOL` at 292, `MUSIC` released), and the selection box on `PREV` (`outline_lit ... MUSIC 477 284 599 306 477 284 598 305 31`): 216 items with the save-under's blit.
+3. The page's values are set (4.D.5), its radio button on the panel is pressed (`MUSIC`: `BUTTONS0:9`), the page's backing picture (`bitmaps\optmusic4x.PCX` for `MUSIC`) is set and the layer redrawn once over it: `blit MUSIC 0 0 640 480 bitmaps\optmusic4x.PCX 0 0` and the 136 items of the redraw (no tile: the picture covers them), 137 items.
+4. The saved screen goes back and both targets are freed (the interface spec 4.8.3 gives the same sequence in a match; this is done once, in the frame of the first page that opens, and not again): `blit screen 0 0 300 480 BKUPSURFACE 0 0` (the cleared screen), the last item. The cursor line is `cursornormal`.
+
+The next update (frame 98) is the copy `blit screen 0 0 640 480 MUSIC 0 0` and the redraw (137 items), and so on at every update: the page's layer is dirty at every update for the same reason as the panel's. Selecting a panel button while a page is open is the pages' rule
+(4.D.4): the page closes, then the panel's rule applies to the button: the frame that handles the selection holds the update's copy of the layers and redraw of the page, the page's close (`blit screen 0 0 640 480 SAVE%20UNDER#4 0 0`, the page's save-under), then the panel's pressed redraw and its copy as above, and ends there.
+Recorded, `CANCEL` (`frontend-menu-settings`, frame 257, 228 items): `blit screen 0 0 640 480 MUSIC 0 0`, the page's redraw (143 items), `blit screen 0 0 640 480 SAVE%20UNDER#4 0 0`, the redraw of the panel layer below (82 items: `CANCEL` and `MUSIC` pressed, the selection box still on `MUSIC`), `blit screen 0 0 640 480 STARTOPT.GUI 0 0`; the sound and the effect come in frame 258.
 
 **Closing** (`PREV`, `CANCEL`, Escape): the layer closes by the kit (interface spec 4.3.4): the cleanup above if no page opened
 before (the blit of the backup, the two targets freed), `blit screen 0 0 640 480 SAVE%20UNDER 0 0` from the layer's save-under, the layer freed, and
-the menu's layer, now the top, is dirty and blitted in full at the next copy of the layers. The options flag of the interface spec 4.8 is not involved in
+the menu's layer, now the top, is dirty and blitted in full at the next copy of the layers. The close ends its frame (4.A.1.1, point 5): with a page opened before, frame 258 of `frontend-menu-settings` (after `CANCEL`) holds that one item and the cursor line; the next frame (259) begins
+with `blit screen 0 0 640 480 SINGLE.GUI 0 0` and the menu's redraw (63 items after the backdrop's blit) as its update. The options flag of the interface spec 4.8 is not involved in
 the frontend (no battle).
 
 #### 4.D.4 The speed page
@@ -2309,17 +2363,33 @@ the same, then plays `OPTIONS`. Neither plays through `MODE`'s rule: they make n
 
 ##### The music page
 
-The page opens from `MUSIC`, which is not grayed (4.D.3 step 7; recorded in a match by `ui-options-music-page`, frame 14). What follows is the page with a music device present and no disc (the test mode's own state: no track). The module has no music call
-(`docs/presentation-interface.md`, section 5); a stage button here changes only the options of 4.D.2.
+The page opens from `MUSIC`, which is not grayed (4.D.3 step 7). Two states of the music player are recorded (4.D.2, "The music player's tracks"): in a match no track (`ui-options-music-page`), and in the menus before the first match 16 tracks with the current track 1 (`frontend-menu-settings`). The module has no music call
+(`docs/presentation-interface.md`, section 5); a stage button here changes only the options of 4.D.2 and the page's own values.
 
 Page file `MUSIC.GUI` (frontend, picture `bitmaps\optmusic4x.PCX`; in a match `MUSICRT.GUI`, merged with the no-background mode as well). Gadgets: `NOTRAK` (stage button `Off|On`),
-`MUSICVOL` (slider, top 64, 121 by 16), `TRACKMODE` (`Play All|Random|Repeat|Custom`), `CDPREV`, `CDSTOP`, `CDPLAY`, `CDNEXT` (16 by 16 buttons with the pictures of the
+`MUSICVOL` (slider, top 64, 121 by 16), `TRACKMODE` (`Play All|Random|Repeat|Custom`), `CDPREV`, `CDSTOP`, `CDPLAY`, `CDNEXT` (30 by 15 buttons with the pictures of the
 page archive `anims/music.gaf`, `anims/musicrt.gaf`), `TRACKNUM` (label, text `#`), `TRACKTYPE` (`Building|Battle|Victory|Defeat|Unused`), labels `CD Music`, `Music Volume`.
+In the frontend, in the layer's pixels (recorded, `frontend-menu-settings`, frame 98): `NOTRAK` (280, 103) 120 by 20 at `On` (`stagebuttn1:1`, its text `On CD Music` at 283, 106); the bar of `MUSICVOL` from 289 to 392 with its end buttons at 280 and 392 and the knob at 336 (`SLIDERS:13`: the knob 44 for the volume 32),
+the label `Music Volume` at (304, 153); `TRACKMODE` (281, 215) at `Custom` (`stagebuttn4:3`); `CDPREV`, `CDSTOP`, `CDPLAY` and `CDNEXT` at (281, 262), (311, 262), (341, 262) and (371, 262), 30 by 15 (`anims/music.gaf:CDPREV:0` and the others, frame 0, items of the form `sprite MUSIC 281 262 311 277 anims/music.gaf:CDPREV:0 562 413`);
+`TRACKNUM` a text in the small font from x 319 at y 284 (`NO DISC`); `TRACKTYPE` (280, 313) (`stagebuttn4`, stage 1 `Battle`); the panel's eight buttons as 4.D.3, `MUSIC` pressed (`BUTTONS0:9`); the selection box on `PREV`.
+The page's `RESTORE` and `UNDO` gadgets of a match are not in this file: the panel's buttons of the same names act (4.D.6).
 With no tracks: the selected track stays 0, `TRACKNUM` reads `NO DISC`, `TRACKTYPE` shows the category of track 0 and is grayed unless CD music is on and the play
 order is 4, the transport buttons, `TRACKMODE` and the slider are grayed while CD music is off; `TRACKNUM` draws as it does with CD music on (no `gray` item: `ui-options-music-page`, frames 20 to 35). Every control plays `OPTIONS` and
-keeps the page open; `NOTRAK` sets CD music from its stage, `TRACKMODE` sets the play order to its stage plus 1, `MUSICVOL` sets the music volume; `UNDO` and `RESTORE` as 4.D.6.
-**The selected track and the page's check.** The page shows a *selected track*, a number the module keeps from one visit to the next: 0 at the start of the run (no disc). The page writes it to the two gadgets by one rule: `TRACKTYPE`'s stage := the category of the selected track, `TRACKNUM` := `NO DISC` for 0 and else the number, and the changed flag is set (the check below and a click on `TRACKMODE` make the write). In each update of the page, after the help text and before the handling of a selected gadget (the interface spec's 4.3.13, steps 8 and 9), a **check** runs: the number `TRACKNUM` reads (the digits of its text, 0 for `NO DISC`) is compared with the music player's current track (0 with no disc); when they differ, the selected track := the current track and the write runs. A click on `TRACKMODE` sets the play order, clears its selection and runs the write; when the new play order is 3 (`Repeat`) it first sets the selected track := the locked track (1 at the start of the run; section 4.D.6 has it restored by `UNDO`, which stores the backup only when it is not above the number of tracks, so with no disc a backup of 1 changes nothing), and when it is 4 (`Custom`) `TRACKTYPE`'s stage := the category of the selected track first, and that category := the stage. So with no disc, the click that makes `Repeat` (the update of frame 52 of `ui-options-music-page`) leaves the selected track 1: the redraw of the next update (frame 53) shows `TRACKNUM` as `1` (font 11, from x 198) and `TRACKTYPE` at the category of track 1 (`Building`, stage 0, in the stored run: the categories of the other tracks are Unrecorded), and the check of that update (the text reads 1, the current track is 0) writes `NO DISC` and `Battle`, so frame 54 shows `NO DISC` and `Battle` as frame 52 does. With the play order 3 the write also sets the locked track := the selected track when that number is not above the number of tracks (0 here): the write of frame 53's check sets it to 0, so a later click that makes `Repeat` selects 0 and shows nothing different (Unrecorded). The other stages leave the selected track 0, so their writes change nothing the page shows. The page's opening writes the same way (with the play order 3 it too sets the selected track := the locked track first; Unrecorded: no stored visit opens at `Repeat`).
+keeps the page open, except that a grayed control plays nothing; `NOTRAK` sets CD music from its stage, `TRACKMODE` sets the play order to its stage plus 1, `MUSICVOL` sets the music volume; `UNDO` and `RESTORE` as 4.D.6.
+In the frontend `TRACKTYPE` is grayed by the same rule, with the two items `gray 280 313 400 333` and `fade 280 313 400 333 -20` after the page's items (frames 142 to 199 and from 232 on, the play order being 1, 2 or 3; frames 142 and 232 are the first updates after `TRACKMODE` made it so).
+
+**The selected track and the page's check.** The page shows a *selected track*, a number the module keeps from one visit to the next: 0 at the start of the run. The page writes it to the two gadgets by one rule, **the write**: `TRACKTYPE`'s stage := the category of the selected track, `TRACKNUM` := `NO DISC` for 0 and else the number, and the changed flag is set; with the play order 3 the write also sets the locked track := the selected track when that number is not above the number of tracks. In each update of the page, after the help text and before the handling of a selected gadget (the interface spec's 4.3.13, steps 8 and 9), a **check** runs: the number `TRACKNUM` reads (the digits of its text, 0 for `NO DISC`) is compared with the music player's current track (4.D.2: 0 in a match, 1 in the menus); when they differ, the selected track := the current track and the write runs. The redraw the check's flag asks for is made by the next update. The other rules:
+- **The opening** (the page's values are set after its full draw, 4.D.3): `NOTRAK` takes CD music, `MUSICVOL`'s knob the music volume, `TRACKMODE` the play order minus 1; with the play order 3 the selected track := the locked track first; the write runs; with the play order 4 the category of the selected track := `TRACKTYPE`'s stage.
+- **A click on `TRACKMODE`** sets the play order, clears its selection and runs the write; when the new play order is 3 (`Repeat`) it first sets the selected track := the locked track (1 at the start of the run; 4.D.6 has it restored by `UNDO`, which stores the backup only when it is not above the number of tracks, so with no disc a backup of 1 changes nothing), and when it is 4 (`Custom`) `TRACKTYPE`'s stage := the category of the selected track first, and that category := the stage.
+- **A click on `TRACKTYPE`**, when CD music is on and the play order is 4 (otherwise nothing, and no sound), steps its stage by one modulo 5, the category of the selected track := the stage, and the write runs.
+- The other stages leave the selected track as it is, so their writes change nothing the page shows.
+
+With no tracks, the click that makes `Repeat` (the update of frame 52 of `ui-options-music-page`) leaves the selected track 1: the redraw of the next update (frame 53) shows `TRACKNUM` as `1` (font 11, from x 198) and `TRACKTYPE` at the category of track 1 (`Building`, stage 0), and the check of that update (the text reads 1, the current track is 0) writes `NO DISC` and `Battle`, so frame 54 shows `NO DISC` and `Battle` as frame 52 does. With the play order 3 the write of frame 53's check sets the locked track := 0, so a later click that makes `Repeat` selects 0 and shows nothing different (Unrecorded).
+In the menus the current track is 1: the page opens (frame 97) with the selected track 0 and shows `NO DISC` and `Battle` (track 0's category) in frames 97 and 98; the first check (frame 98's update) reads `NO DISC`, differs from 1 and selects track 1, so frame 99 shows `1` (from x 337) and `Building`, the category of track 1. `Repeat` then selects the locked track, 1, and the check finds the two equal, so the page shows no flicker (quirk D-Q11).
 Closing the page in a match asks the music player for the next track; in the frontend it stops the CD audio: neither is a call of the module.
+
+Recorded in the frontend (`frontend-menu-settings`; the values of `TRACKTYPE`, `TRACKNUM` and `TRACKMODE` in the frames of the page, example 7.D.3): `TRACKTYPE` steps from `Building` to `Battle` at the click of frames 126 to 128 (shown from frame 129), `TRACKMODE` from `Custom` through `Play All` (shown from frame 141), `Random` (153) and `Repeat` (165), a click on the grayed `TRACKTYPE` (frames 184 to 186) changes nothing and plays nothing, `UNDO` (frame 199) and `RESTORE` (frame 215) show `Custom` again with the values of 4.D.6, and a last click on `TRACKMODE` gives `Play All` (frame 231).
+The nine `OPTIONS` of the scenario's sound log, after the main menu's `BIGBUTTON`, are those of the clicks on `Options`, `MUSIC`, `TRACKTYPE` (once), `TRACKMODE` (three times), `UNDO`, `RESTORE` and `TRACKMODE` (once).
 
 Recorded in a match (`ui-options-music-page`, four visits; frame 15 shows the first values), in the layer's pixels: `NOTRAK` (142, 25) at `On`; the bar of `MUSICVOL` from 149 to 252 with its end buttons at 140 and 252 and the knob at 196; `TRACKMODE` (142, 109) at `Custom` (stage 3);
 `CDPREV`, `CDSTOP`, `CDPLAY` and `CDNEXT` at (141, 152), (172, 152), (202, 152) and (232, 152), 30 by 15; `TRACKNUM` reading `NO DISC` (text from x 180, y 180); `TRACKTYPE` (141, 203) at `Battle` (stage 1); `RESTORE` (141, 270) and `UNDO` (141, 305). With `NOTRAK` at `Off`
@@ -2368,7 +2438,12 @@ Values, by control; "backup" is 4.D.2. Sounds are `OPTIONS` for the page buttons
 | visual page `UNDO` | anti-alias, shadows, unit shadows, feature shadows, shading, dithered fog := backup; gamma := backup; display size := backup when no match is loaded; reopened |
 | visual page `RESTORE` | anti-alias, shadows, unit shadows, feature shadows, shading on; gamma 12; when no match is loaded: display size 640 by 480 and dithered fog off (in a match dithered fog is kept: D-Q6); reopened |
 
-**Recorded in a match** (the in-game pages share these rules with the frontend's, which stay Unrecorded). The speed page's `UNDO`: `ui-options-speed-undo`, frames 33 to 35 (4.D.4); after the panel closes
+**In the frontend, the frames of a page's `UNDO` and `RESTORE`** (recorded for the music page, `frontend-menu-settings`, frames 199 and 215). The page handles the selection in the frame of the release, with no pressed redraw of the panel and no copy of it (that rule, 4.D.3, is the panel's buttons' own), and the frame does not end before the page is open again: the copy of the layers `blit screen 0 0 640 480 MUSIC 0 0`, the update's redraw of the page with the pressed button
+(148 items in frame 215, 147 in frame 199, the items of the page as the last update left it), then the page's close (`blit screen 0 0 640 480 SAVE%20UNDER#4 0 0` in frame 199, `#5` in frame 215: the list's names, 4.A.1.1 point 5), the values of the table, the page's opening again as 4.D.3 ("A page's opening") has it, items 1 to 3 (the panel opened over itself, the merge, the full draw with the 80 tiles, the backing picture and the redraw), but not item 4 (the saved screen is not blitted again, the targets being freed already),
+and the sound `OPTIONS`, after the reopening; the frame ends there with the cursor line. In frame 199 the reopened layers are `STARTOPT.GUI#2`, `MUSIC#2` and the save-unders `SAVE%20UNDER#3` and `#5` (the earlier `MUSIC` was freed in that frame, so its name is taken); in frame 215 they are `STARTOPT.GUI#2`, `MUSIC`, `SAVE%20UNDER#3` and `#4`. The totals are 582 and 583 items. The next frame begins with the copies of both layers, the panel's
+`blit screen 0 0 640 480 STARTOPT.GUI 0 0` (the layer below the page, dirty since the page closed) and the page's, then the page's redraw (frame 200: 134 items; frame 216: 134 items), and the page redraws at every update after that. The music page's values after them are in 4.D.5 and example 7.D.3.
+
+**Recorded in a match** (the in-game pages share these rules with the frontend's, whose other pages stay Unrecorded). The speed page's `UNDO`: `ui-options-speed-undo`, frames 33 to 35 (4.D.4); after the panel closes
 the right click of tick 21 gives no order and the left-click move gives the one `ORDERS_GROUP_COMMAND` (stamped 32), as with interface type 0. The sound page's `UNDO` and `RESTORE`: `ui-options-sound-pages`, frames 57 and 98 (`UNDO`) and 102 (`RESTORE`; 4.D.5). The music page's `UNDO` (`ui-options-music-page`, frames 80
 and 115: the knob, `TRACKMODE` and `NOTRAK` of the visit's opening again) and `RESTORE` (frame 119: the knob at 196, `Custom`, `On`; `TRACKTYPE` stays as it was). The visual page, `ui-options-visual-restore`: `UNDO` (frames 60 and 119), `RESTORE` (frames 68 and 165) and the
 panel's `CANCEL` (frame 127) give back, or set, the three shadow options and the dithered fog as the table says, and `UNDO` and `CANCEL` give back the values the game held when the panel opened, not values of an earlier visit: at the visit of frame 51 the unit shadows were off and stay off after `UNDO` (frame 60: `n` ends the units' `draw`); `RESTORE` turns all three
@@ -2890,10 +2965,36 @@ records the end of a skirmish won by the viewer, from the ENDED frame to the mai
 | 425 to 431 | the main menu's idle frames | 4.A.3 |
 
 `Frame` returns 0 in every one of them. The recording stops on its frame budget, in the main menu, before the bars of end state 7 are complete:
-end state 8, the keys and the other branches stay **(Unrecorded)**. `view-victory` and `view-defeat` (runs that begin in a match, ended at tick 30, with 11 frames after the ENDED frame) and `endgame-army` (3 frames after it)
+end state 8, the skip by a third key code, a defeat and branch A of end state 5 stay **(Unrecorded)**. `view-victory` and `view-defeat` (runs that begin in a match, ended at tick 30, with 11 frames after the ENDED frame) and `endgame-army` (3 frames after it)
 record the same first frames after the ENDED frame (frame 33 in all three): no item in the first three, then a `fade` item (`fc` 1) in every second frame
 (`view-victory` and `view-defeat`: frames 37, 39, 41, 43); they confirm 4.F.4 and 4.F.5 for a session that never had menus (their items are known by count
 and digest only).
+
+`frontend-endmission` (the menus of `frontend-skirmish` to the first mission of the Arm campaign through `New Campaign` and `Start`, ended by `+iwin` at tick 30,
+`after_end 270`: 269 frames after the ENDED frame, game type 1, a win) records the campaign path: the glamour screen, the end mission screen with its mission list, `Start` and the briefing of the next mission,
+the briefing's `Previous` and the end mission screen opened again, a click on `Difficulty` and the click on `Main Menu`. The match's own frames are 163 to 192 (one frame to a tick); the ENDED frame is 192. The inputs `input 30.N` of its scenario
+file are made in frame 192 + N (the frame of the cursor line that shows the pointer's move; so `30.5` is frame 197). Its frames, each by the rule that makes it:
+
+| Frames | What they hold | Rule |
+| --- | --- | --- |
+| 192 | the ENDED frame: a battle frame (`fc` 0), no sound request | 4.F.1 |
+| 193 to 195 | end states 0, 2 and 3 (no fade yet): no item | 4.F.4, 4.F.5 |
+| 196, 198, 200, 203, 205, 207, 209, 211, 213, 215 | the ten `fade` items, levels −19 to −28, each alone in its frame (frame 202 repeats the end clock of 201, so the fade has no step there) | 4.F.5 |
+| 216, 217 | end states 3 (done) and 4: no item | 4.F.4 |
+| 218 | end state 5, branch B: `pixels` of the glamour picture, its `blit` to the screen, the palette set to all zero | 4.F.6 |
+| 219 to 226 | the palette fade: eight steps, no item, the frame line's palette hash moves at each | 4.F.6 |
+| 227 to 256 | end state 6 waits (the key pressed in frame 197 is in the queue): no item | 4.F.6 |
+| 257 | the key is taken: `StopStream`, the opening of `ENDMSN.GUI` begins: frame a, `clear` | 4.F.6, 4.F.7 |
+| 258 to 261 | the opening: frames b, c, d and the first run of end state 7 (`ENDGAMESTATBAR`) | 4.F.7 |
+| 262 to 321 | end state 7: the bars appear and grow; columns start in frames 272, 283, 294, 306 and 317; a key press in frame 292 | 4.F.7 |
+| 322 to 325 | the pointer moves onto `Start` (322), is pressed (323) and released (324, `BIGBUTTON`); the briefing of mission 2 opens (325) | 4.F.7, 4.B.6 |
+| 326 to 342 | the briefing | 4.B.6 to 4.B.8 |
+| 343 to 349 | the pointer is pressed (343) and released (344) on `Previous`; the screen is blanked (345 to 347); the end mission screen opens again (348, 349) | 4.F.7 ("Coming back to the screen") |
+| 350 to 391 | end state 7 on the reopened screen: columns start in frames 349 (above), 360, 371, 382 and 393; the pointer moves onto `Difficulty` (377), is pressed (378) and released (379, `SKIRMISH`) | 4.F.7 |
+| 392 to 396 | the pointer moves onto `Main Menu` (392), is pressed (393) and released (394, `BIGBUTTON`); the screen closes (394, 395); the main menu opens (396) | 4.F.7 |
+| 397 to 461 | the main menu's frame 3 with `Loop BGM` (397), then its idle frames | 4.A.3 |
+
+`Frame` returns 0 in every one of them. Neither visit to the end mission screen reaches the score column or end state 8 (the click on `Start` and the click on `Main Menu` come first), so the score bars are never drawn.
 
 #### 4.F.1 How a match ends, from the module's side
 
@@ -2905,7 +3006,7 @@ alone). `PRESENTATION_MATCH_ENDED` is on the frame whose ticks set mask 0x4 (`do
 section 4, "The match").
 
 **The ENDED frame** (frame 305 of `frontend-endgame`, tick 30, `steps` 1). It has a view (the one of its last tick), and the module draws it as every
-frame with a view (the battle spec and the interface spec: 124 items, its `fc` 0). It carries one `MessageArrived` request (recorded, frame 305) and the match's removal events are not in it (they come in frame 306). Besides drawing, in that frame:
+frame with a view (the battle spec and the interface spec: 124 items, its `fc` 0). It carries one `MessageArrived` request (recorded, frame 305) and the match's removal events are not in it (they come in frame 306). (`frontend-endmission`, frame 192: a game type 1 match won by `+iwin` at tick 30; its ENDED frame carries no sound request, and nor does frame 193: the first request after the match is frame 257's `StopStream`.) Besides drawing, in that frame:
 
 1. The module keeps a copy of everything the end screens read (4.F.2 lists it) from this frame's view: the statistics
    rows, the maxima, the result, the mission index (game type 1 only), the controller's `watching` flag and the tick, and the end values of section 3 F (the match's game type,
@@ -2922,7 +3023,7 @@ frame with a view (the battle spec and the interface spec: 124 items, its `fc` 0
 **The frames after the ENDED frame** have `view` null, `matchEvent` NONE and `steps` 0, and the tick of the ENDED frame (30). The module is in its menus again,
 in the same session (no `Load`, no `Shutdown`); `Frame` returns 0 in each of them: the frontend asks to end the session only at the main menu's `EXIT`
 (4.A.1.6), and the end screens' own buttons lead back to the main menu (4.F.7). The first of them (frame 306) draws no item (end state 0, 4.F.4) and has the
-cursor line `cursornormal` at the pointer where the match left it (550 445) and the palette of the ENDED frame (the frame line's hash is unchanged until
+cursor line `cursornormal` at the pointer where the match left it (550 445; 547 447 in `frontend-endmission`, where the click on `Start` that began the match was made) and the palette of the ENDED frame (the frame line's hash is unchanged until
 the end mission screen sets its picture's palette, frame 333). It holds the events of the removal of the match's units
 (`docs/presentation-interface.md`, section 2, "The match's end"; three in `frontend-endgame`: `SIM_EVENT_REMOVE_UNIT_SPEECH`,
 the viewer's `SIM_EVENT_FORCES_DESTROYED` and `SIM_EVENT_POP_TO_GAME_LAYOUT`). The module takes them as the battle spec says (4.D.1, the removal of the match's units): a
@@ -2933,7 +3034,7 @@ line and no particle shows, and the `SIM_EVENT_POP_TO_GAME_LAYOUT` pops nothing 
 **What the module sends and calls.** The end screens make no command (`Send`), no `Console`, no `Pause` and no `View`,
 `Scroll`, `Select`, `Group` or `Groupsel` call (recorded: the interface log of `frontend-endgame` holds nothing after the
 ENDED frame's own records but the three `input` lines of the click, and its command log nothing after tick 30). They call `StartMatch` never: the next
-campaign mission is started by the frontend's own screens (4.F.7). They play the sounds named in 4.F.7 with `Play`, and `StopStream` once (4.F.6, the glamour screen only).
+campaign mission is started by the frontend's own screens (4.F.7). They play the sounds named in 4.F.7 with `Play`, and call `StopStream` when the glamour screen takes its key (4.F.6; recorded, frame 257 of `frontend-endmission`) and when the briefing's `Previous` returns to the end mission screen (4.B.6.4; frame 344).
 
 **The sounds of the frames after the match** (`reference/sounds/frontend-endgame.txt`, all stamped 30, volume −585, no position; the frame is the one that
 asks, as `scopes.txt` counts it): `MessageArrived` in frames 305 and 306 (above); `ENDGAMESTATBAR` in frames 334, 345, 356, 367, 378 and 389; `ENDGAMESCORE` in frame 400;
@@ -2941,6 +3042,13 @@ asks, as `scopes.txt` counts it): `MessageArrived` in frames 305 and 306 (above)
 no `StopAll` and no other music request: the module asks for no music while the end screens show, and leaving the screen asks for none (the change of
 the music category at the close, 4.F.7, has no call in the interface). The names are the sound table's logical names as the log spells them (the lookup of
 the sound spec, 4.3, ignores the case: the frontend's own spellings are `EndGameStatBar`, `EndGameScore`, `BigButton`).
+
+`frontend-endmission` (`reference/sounds/frontend-endmission.txt`, the lines stamped 30, volume −585, no position; the frame is the one that asks): `StopStream` in frame 257 (the glamour screen's key);
+`ENDGAMESTATBAR` in frames 261, 272, 283, 294, 306 and 317 (the six columns of the first visit; the score column is never reached); `BIGBUTTON` in frame 324 (the click on `Start`);
+in frame 344, `StopStream` and then `PREVIOUS` (the briefing's `Previous`, 4.B.6.4); `ENDGAMESTATBAR` in frames 349, 360, 371, 382 and 393 (the first five columns of the reopened screen);
+`SKIRMISH` in frame 379 (the click on `Difficulty`); `BIGBUTTON` in frame 394 (the click on `Main Menu`); `Loop BGM` in frame 397 (the main menu's own). No frame between 193 and 256 asks for a sound: the glamour screen
+makes none (its sound has no call, 4.F.6), and the fades none. The interface log of the scenario holds, after the ENDED frame's own records, the fourteen `input` lines of the two key presses (`input char 13`) and the four clicks (a move, a press and a release each),
+no `Send` and no `Console` call after the ENDED frame.
 
 **Leaving a match early.** The exit menu's "Yes" (interface spec 4.8.4): with the desktop intent it sends
 `PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent the match is left at once and **no** end
@@ -3003,6 +3111,11 @@ kills 0 and 0; losses 0 and 1; energy produced 25 and 17; metal produced 1 and 0
 dropped); score 0 and 0 (tick 30 gives t = 0 and no player has a kill); every maximum at its start value (kills and losses 10, the other five 100). The result is 1.
 The score's arithmetic with a non-zero t or k, and the clamp at 0, are not exercised **(Unrecorded)**.
 
+**Recorded** (`frontend-endmission`, the view of frame 192, shown in frames 261 to 394 and read from the bars' texts: frame 318 draws every value but the score's): two rows again, slot 0 named `Player` (row y 93, colour 0) and slot 1 named `Core` (row y 113, colour 1);
+kills 0 and 0; losses 0 and 19; energy produced 5 and 4; metal produced 0 and 0; energy wasted 5 and 4; metal wasted 0 and 0; score 0 and 0 (the first mission's file has `killmul` 50 and `timemul` 0, tick 30 gives t = 0, no player has a kill).
+The maxima: kills 10 (its start value), losses 19 (above its start 10), the other five at their start values (100); so the losses bar of the second row is full (width 63 at its target 19) and the other bars of nonzero value are short: the first row's energy produced 5 against 100 has w = 3, the second row's 4 has w = 2 (`fill screen 262 95 266 110 213` and `fill screen 262 115 265 130 213`).
+The score column is never drawn by this scenario. The result is 1, and the mission index is 0 (the first mission of the campaign, the list's row 0), whose status byte becomes `W`.
+
 #### 4.F.4 The end-of-game state machine
 
 The module keeps one number, the **end state**, 0 to 8, (the values are the states listed below). It runs on every frame with `view`
@@ -3046,6 +3159,11 @@ the one run of the step, each ended by a flip); 334 the first run of end state 7
 in frame 402). `view-victory`, `view-defeat` and `endgame-army` agree with frames 306 to 309 shifted to
 frames 34 to 37 (their ENDED frame is 33): end state 0 in 34, end state 2 in 35, no fade in 36, the first fade in 37, then 39, 41 and 43.
 
+**Recorded** (`frontend-endmission`, ENDED frame 192; T(f) as above): frame 193 runs end state 0 (T 190); 194 end state 2 (T 191, the next fade time becomes 192); 195 end state 3 with no fade (T 192 is not above 192); 196 the first fade (T 193);
+then one in every second frame, except where the clock repeats a value: frames 201 and 202 both have T 198, so the fade of frame 200 (T 197, which set the next fade time to 198) is followed by two frames with no fade
+and the next fade is in frame 203 (T 199). The ten fades are in frames 196, 198, 200, 203, 205, 207, 209, 211, 213 and 215 (T 211, the tenth, the fade done); frame 216 (T 212) is end state 3 again, which forces 640 by 480 and sets end state 4; frame 217
+(T 213) is end state 4, which sets end state 5; frame 218 (T 214) is end state 5, branch B (4.F.6). Every frame from 193 to 217 has the cursor line `cursornormal 547 447` and the palette hash `28d82e7e3b99a38e` of the ENDED frame.
+
 #### 4.F.5 The screen fade (end state 3)
 
 End state 3 runs once per frame until the fade is done. The fade has 10 steps; **n** is the number of steps left (10 at the
@@ -3068,6 +3186,7 @@ frame, with a longer gap whenever the clock repeats a value (about once in a hun
 `-21`, `-22`, `-23`, `-24`, `-25`, `-26`, `-27` and `-28` in frame 327, each the only item of its frame, on the target `screen`, with the
 cursor line `cursornormal` at the pointer (550 445) and the frame's palette unchanged. Frame 328 (the fade done) and 329 hold no item. The fade does not
 change the palette: the `fade` item is the whole effect.
+`frontend-endmission` records the same ten items (`fade screen 0 0 640 480 -19` in frame 196 to `-28` in frame 215, each alone in its frame, the cursor line `cursornormal 547 447`), with the gap of frame 202 where the clock repeats (4.F.4).
 
 **The palette fade** (end state 6, 4.F.6) is the other fade. It changes only the frame's palette, so its observable effect is the
 frame line's palette hash: see 4.F.6.
@@ -3086,7 +3205,7 @@ glamour picture. (The mission-file key may carry a language directory first: cha
 game type 1 and `bitmaps/Outcome0.pcx` otherwise (the capitalised names), through the picture cache (4.A.5.1) with no blank, no palette and no
 backdrop: the picture is only decoded and kept. The decode makes its `pixels` item, and it is the **first item of that frame**: frame 330 of `frontend-endgame` begins with
 `pixels bitmaps\Outcome0.PCX 0 0 640 480 @bitmaps\Outcome0.PCX:640x480:d66d6cfba2c99de6` (recorded; the `picture` line before it gives the 640 by 480
-pixels of the file). In the glamour case the module does not read them. The screen opened by branch C requests the lower-case names `outcome1` and `outcome0`
+pixels of the file). In the glamour case the module does not read them (recorded: frame 257 of `frontend-endmission`, the first frame of the opening, has no `pixels` item). The screen opened by branch C requests the lower-case names `outcome1` and `outcome0`
 (4.F.7), which are other entries of the cache (the cache compares names with their case): the screen's backdrop target is named `bitmaps\outcome1.PCX` or
 `bitmaps\outcome0.PCX` (F-Q6) and is decoded again, with its own `pixels` item (hash `d66d6cfba2c99de6` for both spellings of `Outcome0`: the same file). The brightness
 setting of the options is held at 1.0 while any end screen shows, and the setting comes back when the screen is left (4.F.7); it changes the palette
@@ -3099,24 +3218,31 @@ movie is played (the Arm side's movie when the first player slot's side is 0, an
 video (`docs/presentation-interface.md`, section 5): the module takes the main-menu branch (chapter 4.A)
 and draws no end screen. **Gap.**
 
-Branch **B**, the glamour screen: game type 1, `won` is 1, a glamour picture exists (and branch A did not apply). On this
-frame the module:
+Branch **B**, the glamour screen: game type 1, `won` is 1, a glamour picture exists (and branch A did not apply). Recorded by `frontend-endmission` (frames 218 to 257). On this
+frame (218, T 214) the module:
 
-1. calls `Palette` with all 256 entries zero (the fade starts from black) and stores the picture's palette as the fade's goal;
+1. calls `Palette` with all 256 entries zero (the fade starts from black; the frame line's palette hash is then `8421ae126c7ced25`, the hash of 1024 zero bytes, against `28d82e7e3b99a38e` of the frames before) and stores the picture's palette as the fade's goal;
 2. draws the picture onto `screen`: `pixels` for the picture's first use, then `blit screen 0 0 640 480 <the picture's
    target> 0 0` (the picture's target is named by its path as the frontend's other backgrounds are:
    `bitmaps\glamour\<glamour>.PCX`, the same rule as `bitmaps\singlebg.PCX` of frame 24 of `frontend-skirmish`);
 3. sets the next fade time to T + 1; end state 6.
 
-The **palette fade**: the fade's goal G is the picture's palette (1024 bytes), the current palette C starts all 0, and the
-**delta** of byte k (k from 0 to 1023, all four bytes of an entry) is, as a signed byte: G − C when G − C is not 0, taken by
-an integer division by **5**, toward zero, and then at least 1 for a positive difference (at most −1 for a negative one);
-0 when equal. Each step, when the next fade time is **at or below** T: every byte moves by its delta and stops at G (never
-past it); when C equals G the fade is done; the module calls `Palette` with C (times the brightness) and sets the next fade time
-to T + 1. While not done, each frame of end state 6 does that step and also sets the **deadline** to T + 30 (the tick rate) and clears
-"the glamour sound has started". Items of these frames: none (the picture stays); only the palette hash moves.
+Recorded: the first mission of the Arm campaign has `glamour=arm01` (and no `glamoursound`, no `nomovie`), so the file is `bitmaps/glamour/arm01.pcx` and the target is named `bitmaps\glamour\arm01.PCX` (the key as the file spells it, with the extension `.PCX`).
+The frame's two items, in this order, with nothing before them (the fade is over) and the cursor line `cursornormal 547 447`:
+`pixels bitmaps\glamour\arm01.PCX 0 0 640 480 @bitmaps\glamour\arm01.PCX:640x480:6a13827bafd9008d`, then `blit screen 0 0 640 480 bitmaps\glamour\arm01.PCX 0 0`. The picture is not decoded again afterwards (frames 219 to 256 have no item).
 
-When done, each frame of end state 6 does, in order:
+The **palette fade**: the fade's goal G is the picture's palette (1024 bytes: four bytes for each of the 256 entries, red, green, blue, 0), the current palette C starts all 0, and the
+**delta** of byte k (k from 0 to 1023, all four bytes of an entry) is fixed when the fade starts, from C = 0: G divided by **5** (an integer division, toward zero) and then at least 1 when G is not 0; 0 when G is 0. (A byte never has
+a negative delta in this fade, which only rises from black.) The delta does not change while the fade runs. Each step, when the next fade time is **at or below** T: every byte moves by its delta and stops at G (never
+past it); the module calls `Palette` with the new C (times the brightness) and sets the next fade time
+to T + 1. A frame of end state 6 whose C is not equal to G **when the frame begins** does that step and also sets the **deadline** to T + 30 (the tick rate) and clears
+"the glamour sound has started"; this includes the frame whose step brings C to G. A frame whose C equals G when it begins is **done**. Items of these frames: none (the picture stays); only the palette hash moves.
+The number of steps is the largest, over the bytes, of the steps a byte needs (G divided, rounding up, by its delta).
+**Recorded** (`frontend-endmission`): the steps are in frames 219 (T 215) to 226 (T 222), one in each frame (the end clock moves in each of them); the frame line's palette hashes are `13833ea870339d5f`, `47074caf4d92aead`, `dbbc84abaaf5ad37`, `a8863c290509743d`,
+`6200d933d9de1107`, `95bff8fffaf86e5c`, `6fcd823b86028b94` and, in frame 226, `7e811aea440cf8d0`, the hash of the picture's palette itself (G), which the frames after keep. Eight steps: the smallest nonzero component of this picture's palette is 8, which has the delta 1 and needs eight
+steps (the others need fewer: a component of 255 has the delta 51 and needs five). Frame 226 (T 222) sets the deadline 252.
+
+When done (frames 227 on), each frame of end state 6 does, in order:
 
 1. if the glamour sound has not started: it starts (a stream of the file named by the mission's `glamoursound` key in the
    `camps/briefs` directory, delayed by 60 ticks: the interface has no call that starts a stream, so the module does nothing;
@@ -3134,10 +3260,14 @@ When done, each frame of end state 6 does, in order:
    on every frame of end state 6 after the 5 seconds, including the frame that opens the end mission screen. (Unrecorded;
    `<back>` follows what the display holds.)
 
+**Recorded: the key.** The scenario presses Enter (`input char 13`) in frame 197, during the screen fade, before the glamour screen exists. No frame of 193 to 256 takes it: the queue is emptied by the ENDED frame (4.F.1) and by nothing in the end states 0 to 6 before the
+deadline, so the key waits in the queue. Frames 227 to 256 are done frames with the deadline 252 not below T (T 223 to 252): no item, no sound, the palette hash `7e811aea440cf8d0` and the cursor line `cursornormal 547 447`.
+Frame 257 (T 253, the first with the deadline below T) takes the key: `StopStream` is asked for in that frame, and the end mission screen's opening begins in it (4.F.7, frame a). The text of step 3 is never reached (the deadline + 150 is T 402). By the rule above, a key pressed in the done frames before T 253 waits in the same way.
+
 Branch **C**, the end mission screen: every other case (game type 2 or 3, a defeat, a victory with a next mission, a
-victory of the last mission with `nomovie` 1, a victory with no glamour file). 4.F.7. **Recorded** by `frontend-endgame` (game type 2, won): frames 330 to 333;
-branches A and B are not reached by any stored scenario **(Unrecorded)**. In the frame of the request (frame 330) the step goes on at once
-with 4.F.7's opening: end state 5 does not wait for a later frame.
+victory of the last mission with `nomovie` 1, a victory with no glamour file). 4.F.7. **Recorded** by `frontend-endgame` (game type 2, won): frames 330 to 333, and, through the glamour screen's key, by `frontend-endmission` (game type 1, won, a next mission): frames 257 to 260;
+branch A is not reached by any stored scenario **(Unrecorded)**. In the frame of the request (frame 330) the step goes on at once
+with 4.F.7's opening: end state 5 does not wait for a later frame (the opening from the glamour screen begins in the frame that takes the key, frame 257).
 
 #### 4.F.7 The end mission screen (`ENDMSN.GUI`)
 
@@ -3155,6 +3285,19 @@ Frame c's last item, the `clear`, is the blank of the request for the screen's o
 backdrop and the palette) blanks and flips first, and the decode comes after. Frame d is therefore the first frame that holds the picture's `pixels`
 item and the first with its palette. Frame a's `clear` and frame b's are the opening's own two blanks. (When the screen is reopened from the briefing,
 below, one `clear` frame comes before frame a's.)
+
+**Opening from the glamour screen** (recorded: `frontend-endmission`, game type 1, `won` 1, `next` true, frames 257 to 261; the cursor line of each is `cursornormal 547 447`). The screen opens in the frame that takes the glamour screen's key (4.F.6) with the
+same steps, and end state 5 had asked for no `Outcome` picture, so frame a has no `pixels` item:
+
+| Frame | Items, in order | Palette hash of the frame line |
+| --- | --- | --- |
+| a (257) | `clear` (and the request `StopStream`, 4.F.1) | `7e811aea440cf8d0`, the glamour picture's |
+| b (258) | `clear` | the same |
+| c (259) | `blit ENDMSN.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER 0 0 640 480 ENDMSN.GUI 0 0`, `clear screen 0 0 640 480 0` | the same |
+| d (260) | `pixels bitmaps\outcome1.PCX 0 0 640 480 @bitmaps\outcome1.PCX:640x480:51fbd5626e5c3bd5`, `sprite bitmaps\outcome1.PCX 261 13 390 42 anims/igtitles.gaf:igvictory:0 320 28`, `blit ENDMSN.GUI 0 0 640 480 bitmaps\outcome1.PCX 0 0` | `1931539588da8b6f` |
+| first run (261) | the redraw below, the copy of the layers, the request `ENDGAMESTATBAR` | `1931539588da8b6f` |
+
+The picture is `outcome1` (`next` is true), whose palette is the same as `outcome0`'s (the hash `1931539588da8b6f` of frame 333 of `frontend-endgame`); the banner is `igvictory`, as for `outcome0`. Frame d ends with the filling and enabling below, as in the table's other recorded run.
 
 The picture is named **`outcome1`** when `next` (4.F.6) is true and **`outcome0`** otherwise; it is read from
 `bitmaps/<name>.pcx` with its palette, through the picture cache (4.A.5.1, the lower-case name being an entry of its own). In frame d's first item the picture
@@ -3187,6 +3330,26 @@ The module's mission list text: for each of the campaign's missions i (0 to coun
 translated, of mission i), the row is: when the status byte of mission i is `L` the two bytes 255 and 32, when `W` 254 and 32, when
 `U` 253 and 32 (the glyphs 255, 254 and 253 of the large font are 11 pixels wide and 14 to 15 high: a loss, a win and an unplayed
 mark), then the name.
+
+**Recorded** (`frontend-endmission`, the first mission of the Arm campaign won): the rows are `1: A Hero Returns` with the mark 254, then `2: CORE Kbot Base, Destroy It!`, `3: Spider Technology` and `4: CORE Contamination Spreads...` with the mark 253 (the game's
+mission names, 4.B.4.3, written with the mission's number), the first four of the list's rows (the list shows 4 rows: its height 73 cut to a multiple of 15, 4.3.5); the difficulty button shows `Medium` (stage 1, the game's default) and its label `Adjust Difficulty`; the list's selected row is 1
+(the mission index 0, plus 1 for the win) and the knob is at 0.
+
+**The redraw with `next` true** (recorded in frame 261, 176 items on the target `ENDMSN.GUI`, then the copy `blit screen 0 0 640 480 ENDMSN.GUI 0 0`; the layers' general rules are the interface spec's, 4.3.5 and 4.3.7 to 4.3.9). The items are in the gadget order of the layer, with the counts of the recorded frame:
+
+| Gadget | Items | Count |
+| --- | --- | --- |
+| the background | `blit ENDMSN.GUI 0 0 640 480 bitmaps\outcome1.PCX 0 0` | 1 |
+| `Start`, `LoadGame`, `SaveGame`, `MainMenu` (460 by 315, 341, 368 and 395, frame `BUTTONS0:8`) | the button's `sprite`, then the large font's glyphs of its text, one `sprite` for each letter (the file's text `Load Game` has a space: no item for it), with the quick key's underline `line` (colour 2) after the key's glyph (4.3.7) | 7, 10, 10 and 10 |
+| `KNOB` | the track: `SLIDERS:0` at (347, 394), `SLIDERS:1` at 410 and 426, `SLIDERS:2` at 434; the knob (size 10, at the top): `SLIDERS:3` at (350, 397), `SLIDERS:4` at 398, 401 and 403, `SLIDERS:5` at 406 (4.3.8, "A vertical bar"; the slider's top is moved down by the end button's height 10 and its height is 56) | 9 |
+| `Missions` | `copy ENDMSN.GUI 16 385 331 458 bitmaps\outcome1.PCX 16 385 330 457 16 385`, the glyphs of the four rows' texts (large font, origin x 18, the rows' origin y 387, 402, 417 and 432), and, after the selected row's glyphs and before the next row's, `fade ENDMSN.GUI 18 402 332 418 30` | 92 |
+| `Difficulty` | the stage button `sprite ... anims/commongui.gaf:stagebuttn3:1:0,0 460 442` and the glyphs of `Medium` (origin 463, 445) | 7 |
+| `AdjustDiff` | the glyphs of `Adjust Difficulty` in the small font, one plain `sprite` each, from x 475 (the label is centred in its 120 pixels), origin y 423 | 16 |
+| the knob's end buttons | `SLIDERS:6` at (347, 384) and `SLIDERS:8` at (347, 450) | 2 |
+| the first row's hot spot and name | the `quad` of the colour logo (`textures/logos.gaf:32xlogos`, frame = the colour) and the six `sprite_lit` glyphs of `Player`, then (when the bars are active) the seven bars | 7 |
+| the second row's hot spot and name | the `quad`, the four `sprite_lit` glyphs of `Core`, then its bars | 5 |
+
+(1 + 37 + 9 + 92 + 7 + 16 + 2 + 7 + 5 = 176.) With `next` false the gadgets from `Start` to the end buttons are not active and draw nothing but `MainMenu` (4.F.7, "Filling and enabling"). The underlined letters are `S` of `Start`, `L` of `LoadGame`, `a` of `SaveGame` and `M` of `MainMenu`: the recorded frame's four `line` items.
 
 **Filling and enabling** (still in frame d, after the redraw): for each slot i in ascending order whose row is shown
 (4.F.3), the module adds nine gadgets (a hot spot, a name label and the seven bars) to the layer after the file's gadgets, in this order (the kit's gadget list:
@@ -3277,11 +3440,21 @@ for in frame 334; then the columns follow every 11 frames (the clock moves 1 tic
 (each `ENDGAMESTATBAR`), and score in frame 400 (T 395; `ENDGAMESCORE`). At step 7 (frame 412, T 406) the step has nothing to start and plays nothing; it still moves the deadline to T + 10. Each bar made active sets the layer's changed flag (setting a bar active sets it), so a column's start at step 0 to 6 sets it and the next frame's first update redraws the whole layer (frames 335, 346, 357, 368, 379, 390, 401 hold the redraw, with the bars active so far: 2, 4, 6, 8, 10, 12 and 14 bars, all drawn at their current value; a bar of target 0 is complete from its first draw), and the step of frame 412 (step 7), which makes no bar active, sets no flag: frame 412 and every later frame to 418 hold only the growth draws (26 items: the first row's energy wasted bar, drawn twice at 13 items, and no copy), with no redraw. A key press never
 reaches the step in the stored run.
 
+**Recorded** (`frontend-endmission`, the first visit; the deadline is below T 257 whether the opening kept the 252 that the glamour screen left or reset it to 0: the stored run does not tell which): the first run of end state 7 is frame 261 (step 0, `ENDGAMESTATBAR`); the columns start in frames 272 (T 268), 283 (T 279), 294 (T 290), 306 (T 301: frame 305 has T 300, which
+is not above the deadline 300 that frame 294 left) and 317 (T 312): the kills, losses, energy produced, metal produced, energy wasted and metal wasted columns, each with `ENDGAMESTATBAR`. The score column would start in frame 328 (T 323) and does not:
+the click on `Start` ends the screen in frame 324. (The deadline after a start is T + 10 by the rule above: 267, 278, 289, 300 and 311 after the starts of frames 261, 272, 283, 294 and 306, 322 after frame 317.) The redraws of the changed flag are in frames 262, 273, 284, 295, 307 and 318 (the frame after each start), with 2, 4, 6, 8, 10 and 12 bars active (frame 262: 201 items, the 177 of frame 261 and the two kills bars at value 0 with 12 items each; frame 318: 322 items).
+Frames 263 to 272 hold no item: the kills bars have the target 0 and are complete from their first draw.
+The growth: the second row's losses bar (target 19, the column's maximum 19; the step is 19 × 0.06666667 = 1.2666667, so 1 is added) has the value 1 in frame 273, then 2, 3, ... 15 in the frames 275, 277, ..., 301 (every second frame), 16 in frame 304 (frame 302 repeats the end clock 297 of frame 301, and frame 303's 298 is not above the bar's next time 298), 17 in 306, 18 in 308 and 19 in 310 (drawn once: the first update brings it to its target). The energy produced bars (targets 5 and 4, step 1.0) take the values 1 to 5 of the first row in frames 284, 286, 288, 290 and 292 and 1 to 4 of the second row in 284, 286, 288 and 290;
+the energy wasted bars (targets 5 and 4) the same way in frames 307 to 315 and 307 to 313. The metal columns have the target 0 in both rows: no growth.
+*The key of frame 292* (`input 30.100`, `char 13`): one key code, so no skip. An update of frame 292 takes it and, key commands being off, it does nothing: frames 291 to 293 hold only the growth draws their bars give (50, 38 and 26 items) and no sound.
+*The reopened screen* (frames 349 to 394, "Coming back to the screen" below): its columns start in frames 349, 360, 371, 382 and 393 (T 344, 355, 366, 377, 388): the first start is at once, the deadline (322 if the reopening keeps what the first visit left) being below T 344, and the step number is 0 again (the first sound of the reopened screen is `ENDGAMESTATBAR`, not `ENDGAMESCORE`).
+Whether the deadline is reset at the reopening is not shown (322 and 0 both start in frame 349), but the step number is. Its redraws are in frames 350, 361, 372, 383 and 394, and its bars begin again at value 0 and grow as above from their column's start.
+
 *A bar's growth* (during each update, for each active bar whose `value` is below its target and whose gadget is active, in the order of the layer's gadgets: the first row's seven bars, then the second row's):
 when T is **above** the bar's next time (0 when the bar is added; a forced full draw of the layer sets the next time of each active bar to the clock plus the bar's interval, 1; a plain redraw and setting a bar active leave it; so the first update after a bar is set active steps at once, T being above 0): `value` grows by the whole part of the step
 (toward zero), a value above the target becomes the target and the bar stops, the next time becomes T + 1; and in any case the bar is drawn as above
 on the layer's target (so a bar that is active and short of its target draws at each update, besides what a redraw of the layer
-draws). A bar whose target is 0 is already complete, so it is never drawn by this path (F-Q7).
+draws). A bar whose target is 0 is already complete, so it is never drawn by this path (F-Q7). The bars come after the file's gadgets in the layer's order, and an update's pass ends at the first selected gadget (the interface spec 4.3.13, step 7), so an update that selects a button (`Difficulty`, `Start`, `MainMenu`) neither grows nor draws any bar: recorded in frame 379 (one draw each for the bars of the second update only) and, with the layer closed, in frames 394 and 421 (the redraw of a set changed flag, in 394, comes before the gadgets: 4.3.13, step 5).
 **Recorded**: a growing bar is drawn once in each of the frame's two updates, so twice in a frame (frames 346 to 420), but once in the frame whose first update brings the value to the target. The targets of the growing bars are 1 (the losses of the second row, and the metal produced and the metal wasted of the first row: one growth draw each, in frames 346, 368 and 390, after the redraw), 25 and 17 (energy produced),
 25 and 16 (energy wasted); their steps (1.0 for the targets of 1, then 1.6666667, 1.1333334, 1.0666667) all add 1 to the value (the whole part), and a bar grows in every second frame (the second frame's T is not above the next time T + 1):
 the energy produced of the first row has value 1 in frame 357 and 25 in frame 406. The first update of a frame draws a growing bar after the
@@ -3295,6 +3468,8 @@ that redraw, the redraw's last item (`blit screen 0 0 640 480 screen 0 0`, the c
 target is `screen`: frames 334 and before name `ENDMSN.GUI`, frames 335 to 421 `screen`. The redraw of frame 346 is therefore all of one target; its 84 items are the background `blit`, `Main Menu` (10 items),
 the first row's hot spot and name (7 items), its two active bars (24 items), the second row's hot spot and name (5 items), its two bars (24 items), the one growth draw of the losses bar of the second row (12
 items, `1`) and the copy `blit screen 0 0 640 480 screen 0 0`. (Frame 346's 84 = 1 + 10 + 1 + 6 + 24 + 1 + 4 + 24 + 12 + 1.)
+`frontend-endmission` agrees on both visits: the first visit names `ENDMSN.GUI` in frames 259 to 261 (frame 261's redraw and its copy included) and `screen` from the first bar's draw inside frame 262 to frame 323, including the pressed button of frame 323; the reopened screen starts on
+`ENDMSN.GUI` again: every item of frame 349 (the redraw of its first update included, and the copy `blit screen 0 0 640 480 ENDMSN.GUI 0 0` that ends it) names `ENDMSN.GUI`, and frame 350 is as frame 262 (the background `blit` and the first items on `ENDMSN.GUI`, the first bar's items and all after them on `screen`).
 
 **End state 8**: each run of its step makes two frames.
 
@@ -3326,10 +3501,10 @@ Which update took the selection decides what of the end state's step still runs;
 | the changed flag | the step sets none | set only by a bar made active on a layer on top, so not set when no layer is on top |
 | the frames the end state's step makes | none: the frames are the frontend's (frames 421 and 422 of `frontend-endgame`, for `MainMenu`) | end state 7: one frame after the close's blank, holding the close's `blit screen 0 0 640 480 SAVE%20UNDER 0 0` (the save-under put back, "The close"), the sounds of step 5 and no other item; end state 8: the same frame, ending at the step's first flip, then one more frame with no item (the copy of no layer) |
 
-(Unrecorded, but for the first update's column of `MainMenu`: the stored click's release is taken by the first update (frame 421 holds the button's draws and the close's `clear`, no growth draw, and no frame of the end state's step follows it; frame 422 holds the save-under's `blit` and the frontend's `clear`). All of 4.F.7's input rules for the second update's column and for `Start` are Unrecorded.)
+(Recorded for the first update's column: `MainMenu` (frame 421 of `frontend-endgame` holds the button's draws and the close's `clear`, no growth draw, and no frame of the end state's step follows it; frame 422 holds the save-under's `blit` and the frontend's `clear`; frame 394 of `frontend-endmission` is the same after the redraw its set changed flag asks for first) and `Start` (frame 324 ends with the close's `clear`; frame 325 begins with the save-under's `blit` and goes on with the briefing's opening); and, for a selection that does not leave the screen, `Difficulty` (frame 379: the first update's pass ends at the selected gadget, so its bars do not grow or draw; the second update runs whole and the layers are copied). The second update's column is Unrecorded.)
 
 **Key commands.** The module enters the end screens with key commands as the match left them: **off** (the battle's state, the interface spec 4.3; recorded: no
-selection box in frames 332 to 421, and none of the six `outline_lit` items in frame 332). End state 7 step 2 turns them on (Unrecorded). The frontend's return to the
+selection box in frames 332 to 421, and none of the six `outline_lit` items in frame 332; the same in frames 259 to 394 of `frontend-endmission`, whose layer has `Missions` as its current gadget with `next` true: no selection box). End state 7 step 2 turns them on (Unrecorded). The frontend's return to the
 main menu turns them on (recorded: frame 423 has the six `outline_lit` items of the main menu's opening, 4.A.3.6). While they are off
 the layer is redrawn only when something sets the changed flag (a column's start does, 4.F.7 above; a bar's growth does not), and a bar's growth shows on the screen
 because it is drawn on `screen` itself (F-Q7, F-Q11): the frames 358 to 367 hold growth draws only, with no copy.
@@ -3340,9 +3515,9 @@ because it is drawn on `screen` itself (F-Q7, F-Q11): the frames 358 to 367 hold
 | --- | --- | --- |
 | `LoadGame` | `BigButton` | opens the load screen of chapter 4.G; the selection is cleared (the layer stays) |
 | `SaveGame` | `BigButton` | opens the save screen; the selection is cleared |
-| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next step is the one that follows a mission choice; the cursor overlay turns on and the cursor mode is 20 (hourglass). Then the list's selected row is taken as a mission index: when chapter 4.B's selection of that mission succeeds (the loaded mission becomes it): the frontend goes to the main menu as a base (the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the **end values** (section 3 F) become game type 1 (campaign), result 0 and "match over" flag clear, and the frontend enters the briefing screen (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. The statistics copy is not written (its result, mission index and rows stay as the ENDED frame made them: "What is written where", below). The game type is already 1 when `Start` can be selected (`next`, 4.F.13), so only the result and the flag can change. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 stays) |
+| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next step is the one that follows a mission choice; the cursor overlay turns on and the cursor mode is 20 (hourglass). Then the list's selected row is taken as a mission index: when chapter 4.B's selection of that mission succeeds (the loaded mission becomes it): the frontend goes to the main menu as a base (the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the **end values** (section 3 F) become game type 1 (campaign), result 0 and "match over" flag clear, and the frontend enters the briefing screen (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. The statistics copy is not written (its result, mission index and rows stay as the ENDED frame made them: "What is written where", below). The game type is already 1 when `Start` can be selected (`next`, 4.F.13), so only the result and the flag can change. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 stays). Recorded when it succeeds (`frontend-endmission`, a click on `Start` with the row of mission 2 selected): the cursor line is `cursorhourglass` from the frame of the release (324), and the briefing of the row's mission opens in the next frame (4.F.7, "The click on `Start`" below) |
 | `MainMenu` | `BigButton` | the frontend goes to the main menu (chapter 4.A) with screen mode 1; cursor overlay on; the cursor mode 20; the layer closes; the end values become game type 0, result 0 and flag clear when the frontend's step runs (Unrecorded) |
-| `Difficulty` | `SKirmish` | the difficulty becomes (difficulty + 1) mod 3 (0 `Easy`, 1 `Medium`, 2 `Hard`) in the module's state and in the saved options; the selection is cleared |
+| `Difficulty` | `SKirmish` | the difficulty becomes (difficulty + 1) mod 3 (0 `Easy`, 1 `Medium`, 2 `Hard`) in the module's state and in the saved options; the selection is cleared. Recorded (frames 378 and 379 of `frontend-endmission`, below): `Medium` becomes `Hard`, and the button is drawn again with its new stage in the frame of the release |
 | any other (a bar, the hot spots) | none | the selection is cleared |
 
 **Recorded: the click on `Main Menu`** (`frontend-endgame`, input 30.114 to 30.116 at (520, 426), frames 419 to 421; `MainMenu` is at 460 416, 120 by 20):
@@ -3358,6 +3533,34 @@ because it is drawn on `screen` itself (F-Q7, F-Q11): the frames 358 to 367 hold
 
 Frames 425 to 431 are the main menu's idle frames of 41 items. The end screen asks for no `Play` at its close.
 
+**Recorded: the click on `Start`** (`frontend-endmission`, input 30.130 to 30.132 at (520, 325), frames 322 to 325; `Start` is at 460 315, 120 by 20; the mission list's selected row is 1; every bar of the six columns started is complete):
+
+| Frame | Input | Items, in order | Cursor line |
+| --- | --- | --- | --- |
+| 322 | mouse move to (520, 325) | none (every bar is complete: no growth draw) | `cursornormal 520 325` |
+| 323 | left down | the button pressed: `sprite screen 460 315 580 335 anims/commongui.gaf:BUTTONS0:9:0,0 460 315`, its glyphs one pixel right and down (the first glyph's area starts at 503 319; the underline in colour 0: `line screen 503 331 511 332 503 331 510 331 0`), and the copy `blit screen 0 0 640 480 screen 0 0` | `cursornormal 520 325` |
+| 324 | left up | the button released (`BUTTONS0:8`, the first glyph's area at 502 318, `line screen 502 330 510 331 502 330 509 330 2`), then `clear` (the close's blank): `BIGBUTTON` is asked for | `cursorhourglass 520 325` |
+| 325 | none | `blit screen 0 0 640 480 SAVE%20UNDER 0 0` (the end screen's save-under put back), then, in the same frame, the opening of the briefing of mission 2 (chapter 4.B.6.2: `blit MSNBRIEF.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER#2 0 0 640 480 MSNBRIEF.GUI 0 0`, the layer's gadgets, ..., and `clear` last): 35 items | `cursorhourglass 520 325` |
+
+Frame 326 is the briefing's second frame (chapter 4.B.6, its first with the picture) with the cursor line `cursornormal 520 325`. The click's frames differ from the `Main Menu` click's in the frame after the release: the frontend's next step is the briefing's opening, made in the frame that puts the save-under back (the main menu's opening
+follows one frame later, after a `clear` that ends frame 422 of `frontend-endgame`). The end screen plays nothing but `BIGBUTTON` for it, and frames 325 and 326 ask for no sound, `StopStream` included.
+
+**Recorded: the click on `Difficulty`** (input 30.185 to 30.187 at (520, 452), frames 377 to 379; the second visit; `Difficulty` is at 460 442, 120 by 20, shows `Medium`):
+
+| Frame | Input | Items, in order | Cursor line |
+| --- | --- | --- | --- |
+| 377 | mouse move to (520, 452) | the growth draws of the frame's two updates (three bars below their targets, each drawn in each update; no draw for the pointer on the button) | `cursornormal 520 452` |
+| 378 | left down | the button pressed: `sprite screen 460 442 580 462 anims/commongui.gaf:stagebuttn3:4:0,0 460 442` (the stage's frame 1 plus 3) and the glyphs of `Medium` one pixel right and down (the first glyph's area at 464 446), then the growth draws of the first update (the bars after the button in the layer's order), those of the second update, and the copy `blit screen 0 0 640 480 screen 0 0` | `cursornormal 520 452` |
+| 379 | left up | the button drawn again at its new stage (`stagebuttn3:2:0,0`, the glyphs of `Hard`, the first glyph's area at 463 445), then the growth draws of the **second** update only (one draw for each bar that is below its target, not two) and the copy; `SKIRMISH` is asked for | `cursornormal 520 452` |
+
+The first update's pass ended at the selected gadget: the bars come after `Difficulty` in the layer's order, so they were not reached in that update (4.3.13, step 7; in frame 378, with only a press, the pass went on to them). The layer stays and is not redrawn: the changed flag is not set (no whole redraw in frame 380, which holds growth draws only).
+Every later redraw shows `Hard` (frame 383: `stagebuttn3:2`), and the closing `Main Menu` click's redraw (frame 394) too.
+
+**Recorded: the second click on `Main Menu`** (input 30.200 to 30.202 at (520, 405), frames 392 to 394): as the first, with one difference: a column starts in the frame of the press (frame 393, the energy wasted column, `ENDGAMESTATBAR`), which sets the changed flag, so frame 394's first update redraws the whole layer **before** it
+takes the release: 295 items (the layer as in 4.F.7 with the ten bars active at their values, the `Main Menu` button still in its pressed look, `BUTTONS0:9` at 460 395), then the button released (`sprite screen 460 395 580 415 anims/commongui.gaf:BUTTONS0:8:0,0 460 395`, its glyphs, the underline `line screen 485 410 496 411 485 410 495 410 2`; 10 items) and `clear`:
+306 items; no copy of the layers, and no growth draw. Frame 393 holds the press (the pressed button, then the first and second updates' growth draws of the second row's losses bar, then the copy: 37 items), and the frames 395 to 397 are as 422 to 424 of `frontend-endgame`
+(395: the save-under put back and `clear`; 396 the main menu's opening, 38 items; 397 its frame 3, 78 items, with `Loop BGM`; the cursor lines `cursorhourglass 520 405` in 394 to 396 and `cursornormal 520 405` from 397; the frame line's palette is the outcome picture's until frame 396 and the main menu's `dfd25ad73b99a38e` from 397).
+
 **The close** (handler called with no gadget, by the kit's close, 4.3.4): one frame `clear` (the screen is blanked and flipped: frame 421's last item);
 the music track category becomes 4 (the interface has no call for it: a gap); a network session is left (the host's: no
 module call); `StopStream` is not called; the brightness setting comes back. Then the kit's close restores the save-under
@@ -3370,7 +3573,24 @@ statistics* (rows, maxima, the result, the mission index, the controller's `watc
 enabling, the end state 7, and **no** fade, glamour or new copy. The reopened screen takes its game type from the end values and its result and mission index from the statistics copy (section 3 F: the `next` test of 4.F.13, the banner, the list's selected rows). The frames: one more `clear` frame first (the screen is
 blanked once before the open's own blanking), then the open's frames a to d. On this path frame d does not end after the
 enabling: it goes on with the frontend's copy of the layers (`blit screen 0 0 640 480 ENDMSN.GUI 0 0`) and then the first
-run of end state 7, its first update included, and ends where that run's frame ends. (Unrecorded.) The module keeps the copy until the next match ends.
+run of end state 7, its first update included, and ends where that run's frame ends. The module keeps the copy until the next match ends.
+
+**Recorded** (`frontend-endmission`, input 30.150 to 30.152 at (535, 404), frames 342 to 349; the briefing's `Previous` is at 475 394, 120 by 20; the briefing's own items are chapter 4.B.6's):
+
+| Frame | Input | What it holds | Cursor line |
+| --- | --- | --- | --- |
+| 342 | mouse move to (535, 404) | the briefing's steady frame | `cursornormal 535 404` |
+| 343 | left down | the briefing with `Previous` pressed (`BUTTONS0:9`) | `cursornormal 535 404` |
+| 344 | left up | the briefing with `Previous` released, then `clear` (the briefing's close); `StopStream`, then `PREVIOUS` are asked for | `cursornormal 535 404` |
+| 345 | none | `blit screen 0 0 640 480 SAVE%20UNDER#2 0 0` (the briefing's save-under put back), then `clear`: the one more `clear` frame | `cursorhourglass 535 404` |
+| 346 | none | `clear` (frame a: no `pixels`, the `outcome1` picture is cached) | `cursorhourglass 535 404` |
+| 347 | none | `clear` (frame b) | `cursorhourglass 535 404` |
+| 348 | none | the open (frame c): `blit ENDMSN.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER 0 0 640 480 ENDMSN.GUI 0 0`, `clear` | `cursorhourglass 535 404` |
+| 349 | none | frame d and the first run (180 items): the banner again on the cached picture (`sprite bitmaps\outcome1.PCX 261 13 390 42 anims/igtitles.gaf:igvictory:0 320 28`), `blit ENDMSN.GUI 0 0 640 480 bitmaps\outcome1.PCX 0 0`, the frontend's copy `blit screen 0 0 640 480 ENDMSN.GUI 0 0`, the first update's redraw of the 176 items of "The redraw with `next` true" (no bar is active), the copy of the layers `blit screen 0 0 640 480 ENDMSN.GUI 0 0`; `ENDGAMESTATBAR` (the column step 0) | `cursornormal 535 404` |
+| 350 | none | as frame 262: the redraw with the two kills bars (201 items) | `cursornormal 535 404` |
+
+The frame line's palette hash is the outcome picture's, `1931539588da8b6f`, throughout 345 to 350 (the briefing sets none of its own). The mission list's selected row of the reopened screen is 1 again (the mission index 0 of the copy, plus 1 for the win), the difficulty `Medium`, the knob 0, and the bars begin at 0: the screen is exactly the one of frame 261, as the statistics copy
+makes it. The briefing of mission 2 was for the row that was selected (4.B); the end screen does not read it back.
 
 **What is written where** (section 3 F; the two items are different, and only the end values are written by `Start`):
 
@@ -3525,7 +3745,8 @@ Taking the statistics (4.F.3) in a **campaign** (game type 1) sets the byte of t
 **The flow after a campaign match.**
 
 - Result 1 (won) and a next mission exists: glamour screen when the mission has one (4.F.6 branch B), then the end mission screen
-  with `Start` current; the list's selected row is the next mission; `Start` or a double click starts that mission's briefing (4.F.7).
+  with `Start` current; the list's selected row is the next mission; `Start` or a double click starts that mission's briefing (4.F.7). Recorded by `frontend-endmission` (the first mission of the Arm campaign won at tick 30): the glamour screen
+  (frames 218 to 257), the end mission screen with the first mission marked won (glyph 254) and the three listed after it unplayed (253), the selected row 1, `Start` opening the briefing of mission 2 (frame 325) and the briefing's `Previous` bringing the screen back with the same marks and selected row (frame 349).
 - Result 1 and no next mission: the movie and the main menu (branch A) unless `nomovie`, then the end mission screen with only `MainMenu`.
 - Result 0 (lost or left): the end mission screen with the lost banner; `next` is true (the campaign goes on from the same mission:
   the "mission exists" test is not asked), so the list is shown with the lost mission selected (row = the mission index), and `Start` plays the
@@ -4462,6 +4683,13 @@ viewer opener, the copy of the save-name field, the swap of two slots and the te
 - **List rows:** a row is a NUL-terminated string; the sorted names, the campaign list and the mission names are lists of such strings; `Campaign`'s selected row text is the name used (4.B.5.8).
 - **Panel and list geometry of the any-mission variant** in 4.B.5.3 step 3 are set before the layout; with the common archive's `SLIDERS` entry the two vertical sliders of 15 by 48 and 15 by 74 take the width of frame 0 and are shortened by 2 x the height of frame 6 (4.3.8); that is the kit's rule, not this chapter's.
 - **The Core rule's unconditional parts** and the Arm rule's differ only in the campaign list refill of the simplified layout (4.B.5.6), which no reachable path hits.
+- **The current gadget at the opening of the new game screen** (4.B.5.3 step 4): the keyboard's "next" step from the panel (key 0) takes the eligible gadget with the least key x + 5000 y in 32-bit integers: `Arm` 209 + 5000 x 250 = 1,250,209, then `Core` 1,250,456, `Difficulty` 1,635,461, `PrevMenu` 1,860,461, `Start` 2,080,486; the box's rectangle is the gadget's after layout, 209 to 304 by 250 to 269 (the picture of `BUTTONS0:12` is 96 by 20), grown by k = 1 to 6 on each side: the item's area runs from (209 - k, 250 - k) to (305 + k, 270 + k) and its rectangle to (304 + k, 269 + k).
+- **The lists of the any-mission variant** (4.B.5.3 step 3): `Campaign` (34, 308), 318 by 48, three rows at y 310 + 15 i; `Missions` (34, 386), 318 by 62 (**not** 48), four rows at y 388 + 15 i; a row is drawn when its glyph rows end inside the rectangle (row 3 ends at 446 below 448).
+- **MOREBAR** (4.B.7.2): x = 47 + floor(370 / 2) - floor(W / 2) in signed integers with W the width of the string in the small GAF font (hattfont11: `M` 7, `O` 6, `R` 6, `E` 5, `.` 3), y = 437; the `text` item's area is (x, 437) to (x + w, 437 + 11) with w the width of the string in `smlfont` (36 for `MORE...`).
+- **The two rules of the briefing** (4.B.8, menu tick T = floor(99 (frame - 1) / 100)): the planet's sequence has the frames-left counter 3 at the opening (every stock `...Rotate` frame lasts 3) and steps once per frame (`left < 2`: next index, `left := 3`; else `left := left - 1`); the panorama's scroll goes up when `next < T` and then `next := T + 2`, so by 1 every 3 ticks; its frame index (T div 3) mod 4 and the planet's index reach the kit's draw **one frame later**. The hot spots' frame offsets are set to 0 by the rules (persistent for the layer's life), the scroll and `next` are the session's (4.B.8.1). All of these were recomputed over frames 98 to 158 of `frontend-endmission` and equal the stored list.
+- **The wind countdown** (4.B.6.2 step 5, 4.B.8.1 step 1): the opening's `d2 mod 64` is 60 in `frontend-endmission`: the rule of frame 98 makes it 59, that of frame 98 + k - 1 makes it 60 - k, so it reaches 0 at the rule of frame 157, which changes the wind (1997 to 1998, `d1 mod 5` being 3) and draws the next two numbers of the view stream.
+- **Blink words** (4.B.7.3): `next = float(30) x PA + float(T)` with T the frame's tick, 0 in every frame of the menus: 30 is never below 0, so no word leaves phase 0.
+- **Item counts** of the frames recorded in `frontend-endmission` (without the cursor line): frame 56, 527 (1 + 61 + 16 + 224 + 1 + 224); frames 57 to 95, 225; frame 96, 232 (the pressed `Start`: 7 items more); frame 97, 273; frame 98, 97 (1 + 43 + 1 + 43 + 9); frames 99 to 157, 53; frame 158, 60; frame 159, 52; frame 160, 2; frame 161, 7; frame 162, 4.
 
 ### C The skirmish screen, the map selector and the match setup
 
@@ -4495,6 +4723,9 @@ viewer opener, the copy of the save-name field, the swap of two slots and the te
 - **View-centred panel** (the interface spec's table): x = (640 - 128 - w) / 2 + 128 and y = (480 - h) / 2, integer halves. `EXITMENU` 150 by 155 gives (309, 162), `HELP` (138, 30), `GAMEOPTIONS` (249, 64), `RESTART` (258, 129).
 - **Float widths.** All the arithmetic above is on singles; the module has no double in this chapter.
 - **Sound gates.** Every `Play`, `Loop` and `PlayFile` here goes through the sound spec's gates (effects volume above 0 and sound mode above 0), so a sound made while the mode is 0 is not asked for; `StopAll` is not gated.
+- **The tiling of a merged page's full draw** (4.D.3, "A page's opening"): 80 `BackTile` sprites of 64 by 64, row by row; column `c` (0 to 9) at x = 64 c, row `r` (0 to 7) at y = 64 r for r below 7 and 416 for r = 7 (a tile past the bottom edge is moved up to end on it); the frame is `b + k`, with `b` = 0, 3, 6 for the first, the middle and the last row and `k` = 0, 1, 2 for the first, the middle and the last column. The sprite's box is the tile's rectangle cut to the layer.
+- **The music page's values** (4.D.5): the write, the check and the clicks are exact integer rules over the selected track, the current track, the locked track, the play order and the 100 categories; example 7.D.3 recomputes every frame of `frontend-menu-settings` from them. `TRACKTYPE`'s stage is the category modulo 5 after a click, the stage buttons' text is by stage, and a category is not changed by any other rule than the click and the restore of 4.D.6 (shifted by one track, D-Q4).
+- **The panel's frames** (4.D.3): the item counts of 7.D.4 are sums of the parts named there: the opener's blits, 81 items for a full draw of the panel (75 of the eight buttons and 6 rings of the selection box), 82 for its redraw and for the save-under's blit with its full draw, 216 for the merged music page's save-under blit with its full draw (the 80 tiles included) and 137 or 132 for its redraw with the backing picture's blit.
 
 ### E The multiplayer menus: connecting, choosing and creating a game
 
@@ -4568,7 +4799,7 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
   the sum a 32-bit signed integer, below 0 → 0. `kills` is the 16-bit signed value.
 - The energy and metal totals: double to 32-bit signed, truncated toward zero.
 - A bar grows at most once for each value of T: the second update of a frame grows no bar that the first grew (recorded: a growing bar steps in every second frame, 4.F.7).
-- A column of bars starts when the deadline is **below** T; the deadline is set to T + 10 at each start, so two starts are at least 11 ticks apart (recorded: frames 334, 345, ..., 400).
+- A column of bars starts when the deadline is **below** T; the deadline is set to T + 10 at each start, so two starts are at least 11 ticks apart (recorded: frames 334, 345, ..., 400 of `frontend-endgame`; 261, 272, 283, 294, 306 and 317, then 349, 360, 371, 382 and 393 of `frontend-endmission`, where the end clock's repeat at frame 302 puts 306 and not 305 after 294).
 - The comparisons with T are all strict except one: a screen fade step is made when the next fade time is **below** T, a bar steps when T is **above** its next time, a column starts when the deadline is **below** T, the glamour screen accepts a key when its deadline is **below** T; a palette-fade step is made when the next fade time is **at or below** T.
 - The progress bar's 12 or more items, the layer's target name (`ENDMSN.GUI`, then `screen`) and the gadget order of the layer decide the order of a frame's items (4.F.7).
 - The bar's step: the single 0.06666667 times the target (as a single), the product rounded to single, at least 1.0f; the growth adds
@@ -4576,7 +4807,10 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
 - The bar's width: trunc(value / total × 63) in double precision (the interface spec 4.3.9 rule), at most 63 for value at most total.
 - Divisions in the layout are integer divisions toward zero; the panel position and size are stored as 16-bit signed values.
 - The fade level: n − 29 (a 32-bit signed integer), for n from 10 down to 1.
-- The palette fade's delta is a signed 8-bit value: (G − C) / 5 with G, C unsigned bytes, the division toward zero, then at least 1 (at most −1).
+- The palette fade's delta is fixed when the fade starts: G / 5 with G the goal's unsigned byte and C = 0, the division toward zero, then at least 1 for a nonzero G; each step adds the delta and stops at G. The hashes of the steps (4.F.6) are the display log's `HB` of the 1024 bytes
+  (red, green, blue, 0 for each entry); the step count is the largest ceil(G / delta) over the bytes (eight for the picture of `frontend-endmission`, whose smallest nonzero byte is 8).
+- A palette-fade frame whose current palette is not the goal at its start sets the deadline T + 30, the frame that reaches the goal included (frame 226, T 222: the deadline 252; the first frame with it below T is frame 257, T 253).
+- The frame an `input <tick>.<n>` of a run with `after_end` is made in is the ENDED frame's number plus n (frame 197 for `30.5`, frame 322 for `30.130` of `frontend-endmission`, whose ENDED frame is 192).
 
 ### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
 
@@ -4617,6 +4851,13 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
 - **B-Q8: a mission without a planet name shows the Green planet;** a planet name is matched exactly (case-sensitive).
 - **B-Q9: the sound of a side click is followed by `SMLBUTTON`** when the campaign list is refilled (every Arm click, every Core click outside the simplified layout): two sounds are asked for.
 - **B-Q10: the `DRDEATH` cheat is read from the last seven untaken keys of the layer**; other keys may precede it.
+- **B-Q11: a campaign match is started under the settings' map name.** `StartMatch` carries the map of the skirmish settings (`Canal Crossing` after a fresh start), not the mission's name, and no player; the `terrain` items of the match carry that name too while the cells are the mission's file's (4.B.9).
+- **B-Q12: the new game screen's first draw puts the box on `Arm`**, the radio button first in the keyboard's order, and no box follows while `Missions` is current (4.B.5.3 step 4).
+- **B-Q13: `MOREBAR` is centred by the width of the small GAF font** though its text is drawn in `smlfont` (4.B.7.2).
+- **B-Q14: the briefing's blink words never blink** in the menus (their clock is the frame's tick, 0), and the narration stage button never drops to stage 0 by itself in a recorded briefing (4.B.8.2 step 1).
+- **B-Q15: the Core click draws the released `Side0` at once and `Side1` only in the next frame** (lit, 4.B.5.6).
+- **B-Q16: the panorama's scroll and next tick belong to the session**, not to the briefing: a later briefing continues the scroll (4.B.8.1); the hot spots' zeroed frame offsets do not.
+- **B-Q17: a hourglass request is a no-op when the hourglass is already the stored mode** (4.A.2.1): the NEW CAMPAIGN release of frame 289 of `frontend-menu-settings` shows the normal cursor.
 
 ### C The skirmish screen, the map selector and the match setup
 
@@ -4641,14 +4882,17 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
 - **D-Q2. The page's stage buttons run before the page's handler.** The stage of `MODE`, `SPEECH`, `UNITCHAT` and `LEFTCLICK` has already advanced when the handler reads it (the kit, interface spec 4.3.7), so the handler uses the new stage.
 - **D-Q3. The counters have no gadget.** The writes to `MAXLINESTEXT`, `TEXTSCROLLTEXT` (and `GAMETEXT`) find no gadget in any `.GUI` file of the install: nothing is drawn (this corrects the interface spec 4.8.3's table for `MAXLINES` and `TXTSCROL`, whose
   effect on the option stands).
-- **D-Q4. The track categories are restored one place off.** The backup copies 100 categories from track 0; the restore writes them from track 1, so track 0's category is never restored. Observable with no disc: `ui-options-music-page`, frames 60 and 80 (`TRACKTYPE` stepped from `Battle` to `Victory` stays `Victory` after `UNDO`; frame 81 as well). The effect on the other tracks is Unrecorded.
+- **D-Q4. The track categories are restored one place off.** The backup copies 100 categories from track 0; the restore writes them from track 1, so track 0's category is never restored. Observable with no disc: `ui-options-music-page`, frames 60 and 80 (`TRACKTYPE` stepped from `Battle` to `Victory` stays `Victory` after `UNDO`; frame 81 as well). The effect on the other tracks is recorded in the frontend: `frontend-menu-settings`, track 1 is stepped to `Battle` (frame 129, it held `Building` at the panel's opening), and the page's `UNDO` (frame 199) shows `Battle` for track 1, the backup's category of track 0, where a faithful restore would show `Building`.
 - **D-Q5. `RESTORE` and `UNDO` of the frontend's panel with no page open do nothing but stay pressed.** The panel's rule has no case for them (only the pages handle them), and plays no sound; the button's pressed state remains until another button of its group is pressed.
 - **D-Q6. Restore of the visual page keeps the dithered fog in a match** but turns it off in the frontend; Undo and Cancel restore it in both. Recorded in a match: `ui-options-visual-restore`, frames 68 and 165 (the dithered fog is on before and after `RESTORE`); the frontend's half is Unrecorded.
 - **D-Q7. Every selection redraws the frontend panel at once.** The pressed state, a full redraw and the blit of the layers end the frame of the selection; the button's sound and effect come in the next frame.
 - **D-Q8. The restart dialog's `Difficulty` button plays `OPTIONS` twice**: `OPTIONS` plays twice for `Difficulty` and once for every other gadget of the dialog.
 - **D-Q9. The sound page's `MODE` plays `OPTIONS` last**, after the `StopAll` and the `Loop`: with the mode set to 1 the `BGM` loop precedes the click sound.
 - **D-Q10. The settings dialog shows the skirmish menu's slot values.** The starting metal and energy are those of the local slot of the match set-up, not what the players hold now.
-- **D-Q11. The music page shows track 1 for one frame after `Repeat`.** `Repeat` selects the locked track, 1, and the page's check puts the current track, 0, back one update later (4.D.5, "The selected track and the page's check").
+- **D-Q11. In a match the music page shows track 1 for one frame after `Repeat`; in the menus it shows `NO DISC` for one frame at the opening.** In a match `Repeat` selects the locked track, 1, and the page's check puts the current track, 0, back one update later. In the menus, where the current track is 1 (4.D.2), the page opens with the selected track 0 and the check puts track 1 in one update later: frames 97 and 98 of `frontend-menu-settings` show `NO DISC` and `Battle`, frame 99 shows `1` and `Building`; `Repeat` then shows no change (4.D.5, "The selected track and the page's check").
+- **D-Q12. A page's `UNDO` and `RESTORE` make no pressed redraw and no copy of the panel** (unlike D-Q7): the page closes and opens again in the frame of the release and the frame ends after the reopening; the sound `OPTIONS` is that frame's (`frontend-menu-settings`, frames 199 and 215).
+- **D-Q13. The panel's `CANCEL` with a page open redraws the panel under the page.** The page closes, then the panel layer below it is redrawn with `CANCEL` pressed while `MUSIC` stays pressed and the selection box stays on `MUSIC` (frame 257); the sound `PREVIOUS` and the close come in the next frame, which holds nothing else (frame 258).
+- **D-Q14. The opening of the options panel ends its frame with no update, and the hourglass stays for that frame** (frames 55 and 56 of `frontend-menu-settings`); the first update is the next frame's.
 
 ### E The multiplayer menus: connecting, choosing and creating a game
 
@@ -4704,7 +4948,7 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
   take removes it (4.A.1.2).
 - **F-Q6** The `Outcome` picture is read by its capitalised name first (its decode makes a `pixels` item, frame 330, and nothing else is drawn from it), and then by its lower-case name
   (a second decode of the same file, with its own `pixels` item, frame 333); the
-  victory or defeat banner is drawn into the cached background picture itself, so it stays in that picture. Recorded.
+  victory or defeat banner is drawn into the cached background picture itself, so it stays in that picture: the reopened end mission screen of `frontend-endmission` (frame 349) draws the banner again, as an item, on the picture it keeps, with no `pixels` item. Recorded. After the glamour screen there is no capitalised read: the first decode is the lower-case `outcome1`'s (frame 260).
 - **F-Q7** A bar with target 0 is never drawn by its own growth; a bar's growth is not marked as a change of the layer, and it draws on `screen` itself (F-Q11), so it shows with key
   commands off without a copy of the layers (frames 358 to 367 hold growth draws and no copy). The module computes the bar's width in double precision, as the interface spec does. Recorded.
 - **F-Q8** Leaving a campaign match from the exit menu marks the mission `L` (4.F.1).
@@ -4713,9 +4957,14 @@ The `j`-th added service button has `y = y0 + j * (h + 1)` with `y0` and `h` rea
 - **F-Q10** A name of 30 bytes or more has no end byte in the row, so the name label reads into the row's numbers; the stored names are shorter.
 - **F-Q11** The items of the end mission screen name the target `ENDMSN.GUI` until the first progress bar's first item and `screen` from that item on, the background `blit` of the redraws from frame 346 and the
   copy of the layers included (`blit screen 0 0 640 480 screen 0 0`): frames 332 to 334 and the first 18 items of frame 335 against the rest of frame 335 and frames 336 to 421 of `frontend-endgame`. The copy of the layers onto
-  itself is an item of the list. Whether a layer opened again (the briefing's back button) starts on `ENDMSN.GUI` again is **(Unrecorded)**.
+  itself is an item of the list. A layer opened again (the briefing's back button) starts on `ENDMSN.GUI` again and moves to `screen` at its first bar draw, as the first one did (frames 349 and 350 of `frontend-endmission`). Recorded.
 - **F-Q12** A column of bars starts 11 ticks after the last one, not 10: the deadline is set to T + 10 and the step needs it below T. The last column's start (`Score`, `ENDGAMESCORE`) is followed by a step that starts nothing and
   plays nothing, 11 ticks later (frame 412, T 406).
+- **F-Q13** The glamour screen takes its key 31 ticks after the last step of its palette fade (frame 226, T 222, whose step still moves the deadline to T + 30; the key is taken in frame 257, T 253), and a key pressed before (frame 197, during the screen fade) waits in the queue and is not lost.
+  Recorded by `frontend-endmission`.
+- **F-Q14** The end mission screen opened again from the briefing starts its columns again from the first (step 0: its first sound is `ENDGAMESTATBAR`, and its bars begin at value 0), and the first column starts in the opening's first run (frame 349). Recorded.
+- **F-Q15** An update's pass ends at the first gadget it selects, and the progress bars come after the file's gadgets, so the update that takes the release of `Difficulty` neither grows nor draws a bar (the second update does: one draw each, frame 379), and the one that takes the release of `Main Menu` draws none. Recorded.
+- **F-Q16** A redraw that the changed flag asks for comes before the gadgets of the same update, so the layer is redrawn with the button still pressed and the release's draws follow it (frame 394, after the column's start in frame 393). Recorded.
 
 ### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
 
@@ -4823,6 +5072,14 @@ and `sprite SINGLE.GUI 576 416 640 480 ...BackTile:8:0,0 576 416` (the row at y 
 **B-E5: the click on SKIRMISH, frames 72 and 73.** The pressed button at x_t = 478 + 1, y_t = 180 + 1 (4.3.7): `sprite SINGLE.GUI 447 178 567 198 anims/commongui.gaf:BUTTONS0:9:0,0 447 178`, `line SINGLE.GUI 479 194 487 195 479 194 486 194 0`. Frame 72 holds `fc` 74 items: the 64 of a steady frame and the 10 of the pressed button (the sprite, 8 glyphs, the underline). Frame 73 holds `fc` 76 items (the steady frame's 64 with `Skirmish` drawn pressed in its place, the 10 of the released button, the close and the blank) and ends with `sprite SINGLE.GUI 447 178 567 198 anims/commongui.gaf:BUTTONS0:8:0,0 447 178`, its glyphs, `line SINGLE.GUI 478 193 486 194 478 193 485 193 2`,
 `blit screen 0 0 640 480 SAVE%20UNDER#2 0 0`, `clear screen 0 0 640 480 0` and `cursor anims/cursors.gaf:cursorhourglass 506 187`; the sound log line `0 play SKIRMISH -585 - - -` belongs to frame 73.
 
+**B-E6: the campaign start's record and log (4.B.9), `frontend-endmission` frame 160.** The record: `gameType` 1, `campaign` `Arm Campaign`, `map` `Canal Crossing` (the settings' default: the first map of the unsorted list), `difficulty` 1, `localPlayer` 0, every player open. The log of `docs/scenario-format.md`, 3.6: `# bt-setup 1`; `game_type 1` (not the default 2); `campaign Arm Campaign`; `map Canal Crossing`; no `difficulty` (1 is the default), no `local_player` (0), no `player_slots`, no slot. That is the stored `reference/setup/frontend-endmission.txt`, so the host answers 0. With `map` `1: A Hero Returns` or with `players[0]` human the log differs and the host answers 1.
+
+**B-E7: `MOREBAR` (4.B.7.2), frames 98 to 159.** W = 7 + 6 + 6 + 5 + 3 + 3 + 3 = 33, x = 47 + 185 - 16 = 216, y = 437: `text MSNBRIEF.GUI 216 437 252 448 smlfont 51 254 254 216 437 MORE...` (the width in `smlfont` is 36, the height 11).
+
+**B-E8: the box of the opening (4.B.5.3 step 4), frame 56.** The keys: `Arm` 209 + 5000 x 250 = 1,250,209 is the least above the panel's 0. The first item: area (209 - 1, 250 - 1) to (305 + 1, 270 + 1) = 208 249 306 271 with the rectangle 208 249 305 270 and the light row 31; the sixth: 203 244 311 276 203 244 310 275 6. Frame 56's items: 1 `pixels`, 61 of the full draw (the 3 `blit` at 1 to 3, the gadgets, the box at 56 to 61), 16 of the two sliders, 224 + 1 + 224, and the cursor line `cursornormal 506 145`.
+
+**B-E9: the rules over frames 98 to 101 (4.B.8).** Frame 98: T = floor(99 x 97 / 100) = 96; the planet's counter 3 becomes 2 (index 0, `GreenRotate:0:0,0 1 0`); `next` 0 < 96: scroll 1, `next` 98, `GreenPan:0:0,0 44 130`; the panorama frame index (96 div 3) mod 4 = 0. Frame 99 (T 97): counter 1; `next` 98 < 97 is false. Frame 100 (T 98): the counter 1 is below 2: index 1, counter 3 (`GreenRotate:1:0,0 1 0`). Frame 101 (T 99): `next` 98 < 99: scroll 2, x 43, `next` 101; the kit's draw of frame 101 is `GreenRotate:1:0,0 0 0` (the index of frame 100), and that of frame 102 is `GreenPan:1:0,0 45 130` ((99 div 3) mod 4 = 1, of frame 101).
+
 ### C The skirmish screen, the map selector and the match setup
 
 1. **Frame 75, the `Start` button.** G = (502, 430), 96 by 31, text `Start`, quick key `S`. Items (contiguous in the frame):
@@ -4845,6 +5102,7 @@ and `sprite SINGLE.GUI 576 416 640 480 ...BackTile:8:0,0 576 416` (the row at y 
 9. **Frames 222 and 224, the help texts.** (42, 330), small font: `Terrain elevations affect a unit's view.` while hovering `True`; after the release `Terrain elevations do not affect a unit's view.` with the stage `Circular` (`stagebuttn3:2`).
 10. **The match of `frontend-skirmish`.** The record of 4.C.7 gives, by `docs/scenario-format.md` 3.6, exactly the lines of `reference/setup/frontend-skirmish.txt`.
 11. **Frames 122 and 123, `Select Map`.** Frame 122 ends with the pressed button `BUTTONS0:9` and the text shifted; frame 123 holds the released button and then `fade SKIRMISH.GUI 0 0 640 480 -24`.
+12. **Frames 291 and 579, the new game screen after the skirmish screen.** The session side and difficulty are read again at the skirmish screen's entry (4.C.4): the list of frame 579 (225 items: `Side0` at frame 1, `Side1` at frame 0, `Medium`) is the list of frame 291, the first visit's, item for item, and so are the frames 292 to 329 and 580 to 617 pairwise. The second visit, which `PrevMenu` left after `Core` and `Hard` (frames 410 and 411), shows them again.
 
 ### D The options screens, the settings and the help, briefing and game settings dialogs
 
@@ -4864,13 +5122,30 @@ The four knob x positions equal those of the second pass of frame 36 (195, 196, 
 **D.2 View-centred positions.** The view-centred rule of Exactness applied to the panel sizes of the files gives the stored `EXITMENU.GUI` at (309, 162) and `YESORNO.GUI` at (184, 190) (`blit EXITMENU.GUI 0 0 150 155 screen -309 -162`, `blit YESORNO.GUI 0 0 400 100 screen -184 -190`
 in frame 96 and frame 108 of `ui-dialogs`) and `RESTART.GUI` at (258, 129) (`blit RESTART.GUI 0 0 252 221 screen -258 -129`, frame 32 of `ui-restart-dialog`), and gives `HELP.GUI` (138, 30) and `GAMEOPTIONS.GUI` (249, 64), which no scenario shows.
 
+
+**D.3 The music page of the frontend, frame by frame** (`frontend-menu-settings`; rules 4.D.5, 4.D.6, 4.D.2). The state at the panel's opening: the selected track 0, the current track 1, the locked track 1, the play order 4, CD music on, the categories 1 (Battle) for track 0 and 0 (Building) for tracks 1 to 16. The values the list shows (`TRACKTYPE` stage text, `TRACKNUM`, `TRACKMODE`) and their cause:
+
+| Frames | `TRACKTYPE` | `TRACKNUM` | `TRACKMODE` | Cause |
+| --- | --- | --- | --- | --- |
+| 97, 98 | `Battle` | `NO DISC` | `Custom` | the opening's write for the selected track 0; with the order 4 it stores its category (1) back |
+| 99 to 128 | `Building` | `1` | `Custom` | the check of frame 98's update: `NO DISC` reads 0, the current track is 1, so the selected track is 1 and the write shows `1` and track 1's category 0 |
+| 129 to 140 | `Battle` | `1` | `Custom` | the click on `TRACKTYPE` (order 4, CD music on): stage 1, the category of track 1 := 1 |
+| 141 to 152 | `Battle` | `1` | `Play All` | the click on `TRACKMODE`: order 1; `TRACKTYPE` grayed from frame 142 |
+| 153 to 164 | `Battle` | `1` | `Random` | order 2 |
+| 165 to 198 | `Battle` | `1` | `Repeat` | order 3: the selected track := the locked track 1; the write gives `Battle` and `1`, the check finds 1 equal to 1; the click of frames 184 to 186 on the grayed `TRACKTYPE` changes nothing |
+| 199 to 230 | `Battle` | `1` | `Custom` | `UNDO` (frame 199) puts the order back to 4 and gives track 1 the category the backup holds for track 0 (1, D-Q4); the reopened page's opening writes track 1; `RESTORE` (frame 215) sets the order 4 again and leaves the categories |
+| 231 to 256 | `Battle` | `1` | `Play All` | the click on `TRACKMODE` of frames 228 to 230 |
+
+**D.4 The item counts of the options panel's frames** (`frontend-menu-settings`; 4.D.3, 4.D.5, 4.D.6). The eight buttons are 75 items, the selection box 6, so a full draw of the panel is 81 items, and a redraw with the backing picture is 82 and so is the save-under blit with a full draw. Frame 56: 1 (`pixels FLIPSURFACE`) + 1 (the backup's blit) + 1 (the layer's blit to `screen`) + 82 + 82 = 167. Frame 57: 2 copies + 82 = 84; frames 58 to 95: 1 + 82 = 83.
+Frame 96: 1 + (82 + 7, the pressed `MUSIC`) + 82 + 1 = 173. Frame 97: (1 + 82) + 1 (the merge's restore of the screen) + 1 + 216 (the page's save-under blit and its full draw, the 80 tiles among them) + 137 + 1 (the backup's blit) = 439. Frame 98: 1 + 137 = 138. Frame 199: 1 + 147 + 1 (the close) + (1 + 82) + 1 + 1 + 216 + 132 = 582, and frame 215 with a redraw of 148, 583. Frame 257: 1 + 143 + 1 + 82 + 1 = 228; frame 258: 1.
+
 ### E The multiplayer menus: connecting, choosing and creating a game
 
 None (Unrecorded): no stored scenario enters the multiplayer menus. 
 
 ### F The end of a game, and the generic dialogs of the frontend
 
-The frames of this section are frames of `frontend-endgame` (the examples of the other chapters are `frontend-skirmish`'s); the glamour screen is not shown by any stored scenario, and the message box (4.F.9) only by `ui-watch-notice` (4.G.4.2).
+The frames of this section are frames of `frontend-endgame` (the examples of the other chapters are `frontend-skirmish`'s) except where `frontend-endmission` is named (the glamour screen, the campaign's end mission screen with its list, `Start`, `Previous`, `Difficulty`); the message box (4.F.9) is shown only by `ui-watch-notice` (4.G.4.2).
 
 - **Frame 305** (the ENDED frame): 124 items, a battle frame (`fc` 0); its `cursor` line `cursornormal 550 445`; one request, `MessageArrived`.
 - **Frames 306 to 308**: no item (`frame 306 30 0 28d82e7e3b99a38e`, then `cursor anims/cursors.gaf:cursornormal 550 445`); 306 asks for `MessageArrived` once.
@@ -4892,6 +5167,23 @@ The frames of this section are frames of `frontend-endgame` (the examples of the
 - **Frame 420** (37 items): the pressed button (with the underline in colour 0), the two growth draws of the first row's energy wasted bar (value 21), `blit screen 0 0 640 480 screen 0 0`.
 - **Frame 421**: the released button, `clear screen 0 0 640 480 0`; cursor `cursorhourglass 520 426`; `BIGBUTTON` asked for.
 - **Frame 422**: `blit screen 0 0 640 480 SAVE%20UNDER 0 0`, `clear screen 0 0 640 480 0`; cursor `cursorhourglass 520 426`.
+
+The frames of `frontend-endmission` (the cursor line is `cursor anims/cursors.gaf:cursornormal 547 447` from frame 193 to 321):
+
+- **Frame 196** (`frame 196 30 0 28d82e7e3b99a38e`): `fade screen 0 0 640 480 -19`; frames 197 none; 198 `-20`; 200 `-21`; 201 and 202 none; 203 `-22`; 205 to 215 `-23` to `-28` in every second frame; frames 216 and 217 none.
+- **Frame 218** (`frame 218 30 0 8421ae126c7ced25`, the palette all zero): `pixels bitmaps\glamour\arm01.PCX 0 0 640 480 @bitmaps\glamour\arm01.PCX:640x480:6a13827bafd9008d`, `blit screen 0 0 640 480 bitmaps\glamour\arm01.PCX 0 0`.
+- **Frames 219 to 226**: no item; the frame line's palette `13833ea870339d5f` (219), `47074caf4d92aead`, `dbbc84abaaf5ad37`, `a8863c290509743d`, `6200d933d9de1107`, `95bff8fffaf86e5c`, `6fcd823b86028b94` (225), `7e811aea440cf8d0` (226 and every frame to 259). Frames 227 to 256: no item.
+- **Frame 257** (`frame 257 30 0 7e811aea440cf8d0`): `clear screen 0 0 640 480 0` and the request `StopStream`; frame 258 `clear`; frame 259 `blit ENDMSN.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER 0 0 640 480 ENDMSN.GUI 0 0`, `clear`.
+- **Frame 260** (`frame 260 30 0 1931539588da8b6f`): `pixels bitmaps\outcome1.PCX 0 0 640 480 @bitmaps\outcome1.PCX:640x480:51fbd5626e5c3bd5`, `sprite bitmaps\outcome1.PCX 261 13 390 42 anims/igtitles.gaf:igvictory:0 320 28`, `blit ENDMSN.GUI 0 0 640 480 bitmaps\outcome1.PCX 0 0`.
+- **Frame 261** (177 items, all on `ENDMSN.GUI` but the last): the redraw of "The redraw with `next` true" (176 items: the background `blit`, the four buttons, the knob's 9 items, the list with `copy ENDMSN.GUI 16 385 331 458 bitmaps\outcome1.PCX 16 385 330 457 16 385` and `fade ENDMSN.GUI 18 402 332 418 30`, `Medium`, `Adjust Difficulty`,
+  `sprite ENDMSN.GUI 347 384 363 394 anims/commongui.gaf:SLIDERS:6:0,0 347 384` and `SLIDERS:8` at 347 450, the two rows' hot spots and names), then `blit screen 0 0 640 480 ENDMSN.GUI 0 0`; the request `ENDGAMESTATBAR`.
+- **Frame 262** (201 items): the redraw of 261 with the two kills bars at value 0 (the first row's `fill screen 112 93 180 112 84` ..., `fill screen 114 95 115 110 213`, `sprite screen 142 97 148 107 anims/hattfont11.gaf:Haettenschweiler%20(120):48:0,-1 142 96`, all on `screen`), and `blit screen 0 0 640 480 screen 0 0` last. Frames 263 to 272: no item.
+- **Frame 273** (249 items): the redraw with four bars, then two growth draws of the second row's losses bar at value 1 (`fill screen 188 115 192 130 213`, the text `1` at 217 117), then the copy. **Frame 274**: the two growth draws only (24 items), the same value. **Frame 310**: the draw of that bar at 19, in the first update only (`fill screen 188 115 252 130 213`).
+- **Frame 318** (322 items): the redraw with twelve bars (kills 0 and 0, losses 0 and 19, energy produced 5 and 4, metal produced 0 and 0, energy wasted 5 and 4, metal wasted 0 and 0), then the copy; frames 319 to 322 no item.
+- **Frames 323, 324, 325**: the click on `Start` (4.F.7: 8 items; 8 items ending with `clear`, `cursorhourglass 520 325` and `BIGBUTTON`; the save-under's `blit` and the briefing's opening, 35 items).
+- **Frames 345 to 349**: `blit screen 0 0 640 480 SAVE%20UNDER#2 0 0` and `clear` (345), `clear` (346), `clear` (347), the open of `ENDMSN.GUI` (348), the first run of the reopened screen, 180 items, with `ENDGAMESTATBAR` (349).
+- **Frame 378, 379**: the click on `Difficulty`: `sprite screen 460 442 580 462 anims/commongui.gaf:stagebuttn3:4:0,0 460 442` (378), `...stagebuttn3:2:0,0 460 442` (379, `Hard`; `SKIRMISH`).
+- **Frame 394** (306 items, the last `clear screen 0 0 640 480 0`; `BIGBUTTON`), **395** (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`, `clear`), **396** (the main menu's opening, 38 items), **397** (`frame 397 30 0 dfd25ad73b99a38e`, 78 items, `Loop BGM`).
 
 ### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
 
