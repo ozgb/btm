@@ -445,7 +445,7 @@ controller's, the list holds neither **[V]**.
   `y2 = my1H + uy`, `y1 = my0 + uy`.
 - When `ViewUnit.ground` is 0, `y1` is cut to at most
   the height byte of the map cell `(ux >> 4, uz >> 4)` (cell heights are byte 0 of the 4-byte records of the map's `.tnt`
-  attribute table, `MW * MH` records row by row; the map is the one `Terrain` names; a cell outside the map changes nothing).
+  attribute table, `MW * MH` records row by row; the map is the one `Terrain` names, except that for a campaign match the menus started it is the mission's file, 4.B.2; a cell outside the map changes nothing).
 - `left = x1 + 128` and `right = x2 + 128`; `top` is `z1 + 32` less half of `y2` (`y2 >> 1`), and `bottom` is `z2 + 32` less half of `y1`.
 - The unit is in the list when `left <= 639`, `right >= 128`, `top <= 447` and `bottom >= 32`.
 
@@ -1445,7 +1445,7 @@ The shadow switch of 4.B.4 does not apply to a model feature. 18 of the 110 reco
 
 ### 4.B.9 The map's height grid
 
-The module reads the cell heights from the map file: `maps/<map name>.tnt`, with the match's map name of 4.B.2 (the name the `Terrain` item carries, ignoring case). Its first 32-bit word is the version. For version 0x2000, the 32-bit word at byte 16 is the offset of the attribute table, 4 bytes for each cell of the map, row by row, `mapWidth * mapHeight` of them, in each: byte 0 the cell's height (`H`), bytes 1 and 2 the feature the map places there (`0xffff` none, a number below the file's feature count the index of its name list), byte 3 unused. For version 0x1020 the offset is at the same word and an entry is 8 bytes with the height in byte 0. The word at byte 28 is the number of feature names and the word at byte 32 the offset of the name list, each 132 bytes with the name at byte 4 (a name of at most 127 characters ended by 0). Only version 0x2000 is checked (every map of the suite).
+The module reads the cell heights from the map file: `maps/<map name>.tnt`, with the match's map name of 4.B.2 (the name the `Terrain` item carries, ignoring case; for a campaign match the menus started, the mission's file of 4.B.2 in its place). Its first 32-bit word is the version. For version 0x2000, the 32-bit word at byte 16 is the offset of the attribute table, 4 bytes for each cell of the map, row by row, `mapWidth * mapHeight` of them, in each: byte 0 the cell's height (`H`), bytes 1 and 2 the feature the map places there (`0xffff` none, a number below the file's feature count the index of its name list), byte 3 unused. For version 0x1020 the offset is at the same word and an entry is 8 bytes with the height in byte 0. The word at byte 28 is the number of feature names and the word at byte 32 the offset of the name list, each 132 bytes with the name at byte 4 (a name of at most 127 characters ended by 0). Only version 0x2000 is checked (every map of the suite).
 
 The heights never change during a match. The map file's height of a cell is the `H` of 4.B.4.
 
