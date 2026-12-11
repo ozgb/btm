@@ -59,7 +59,7 @@ Every other slot of `interfaces/host.h` is provided as its comment there says, w
 | `host_user_name` | Stores the login name of the user and returns its length with the terminator, or returns 0 when it does not fit. |
 | `host_media_version_get`, `host_image_range`, `host_clipboard_text_get` | Return 0. |
 | `host_lib_open`, `host_lib_symbol` | Return NULL; `host_lib_close` does nothing. |
-| `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. An integer setting is 4 bytes, and its get may pass a NULL `size`, which the host then does not write; a string set takes its length from the text and ignores `size`; a blob set uses `size`. |
+| `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. An integer setting is 4 bytes, and its get may pass a NULL `size`, which the host then does not write; a string set takes its length from the text and ignores `size`; a blob set uses `size`. A string or blob get writes at most `size` bytes (the capacity), returns 0 when the value does not fit, and stores the length in `size`. |
 | `host_command_line` | The command line the program was started with, as one string. |
 
 The files, threads, memory, time, event-object, ini-file and network slots are provided as the rest of the host provides them; this spec does not change them.
@@ -209,8 +209,9 @@ entries of four bytes, all zero.
 - Without it, the back frame and the frame on the screen are two frames of 640 by 480, with a pitch of at least 640.
   `host_frame_present(1)` shows the back frame and swaps the two; `host_frame_present(0)` copies the back frame to the screen and
   keeps it. `host_frame_lock(HOST_FRAME_FRONT)` locks the frame on the screen, which holds what was last shown.
-- `host_frame_present` and `host_frame_present_rect` return `HOST_FRAME_OK` whenever a display is set up and `HOST_FRAME_FAILED` when
-  none is. `host_frame_is_lost` is 0 and `host_frame_restore` returns 1 and changes nothing.
+- `host_frame_present` (with either argument) returns `HOST_FRAME_OK` whenever a display is set up, and under `HOST_DISPLAY_WINDOWED` shows the
+  windowed bitmap; `host_frame_present_rect` returns `HOST_FRAME_OK` under `HOST_DISPLAY_WINDOWED` and `HOST_FRAME_FAILED` without it; both return
+  `HOST_FRAME_FAILED` when no display is set up. `host_frame_is_lost` is 0 and `host_frame_restore` returns 1 and changes nothing.
 - `host_display_is_open` is 1 while a display other than the frame of `HOST_DISPLAY_WINDOWED` is set up, and 0 otherwise.
   `host_display_has_back_buffer` is 1 while a display has a back frame of either kind. Both are 0 before a mode set and after `host_display_close`.
 - Under `HOST_DISPLAY_WINDOWED` there is no frame on the screen: `host_frame_lock(HOST_FRAME_FRONT)` returns `HOST_FRAME_FAILED`,
@@ -392,8 +393,8 @@ and `b` 0. Music plays at the gain of the music master line (`value / 65535`). `
 lines until then); `host_mixer_wave_count` is 1 and `host_mixer_cd_device` is 0.
 
 **The edges of the music slots.** A track's length is found when the device is opened, from the whole file. Every `host_music_*` slot but
-`host_music_open` and `host_music_close` called on a closed device gives its failure answer (0 for a play, 0 for `host_music_pause` and `host_music_stop`, 0 for `host_music_disc_serial`, and -1 for the other queries). A second `host_music_open` on an open device returns 1 and changes nothing. `host_music_pause` and
-`host_music_stop` with nothing playing return 1 and change nothing (the position and track are cleared by a stop, kept by a pause). A `host_music_play_range` whose `to_ms`, once -1 is resolved to the end, is not above its `from_ms`, once -1 is resolved to
+`host_music_open` and `host_music_close` called on a closed device gives its failure answer (0 for a play, 0 for `host_music_pause` and `host_music_stop`, 0 for `host_music_disc_serial`, NULL for `host_music_find_cd_player`, and -1 for the other queries). A second `host_music_open` on an open device returns 1 and changes nothing.
+`host_music_pause` with nothing playing returns 1 and changes nothing; `host_music_stop` with nothing playing (a paused play included) returns 1 and clears the position and track. A `host_music_play_range` whose `to_ms`, once -1 is resolved to the end, is not above its `from_ms`, once -1 is resolved to
 the current position, returns 0 and starts nothing (`host_music_play_range(-1, -1)` plays from the current position to the end); a `to_ms` past the end plays to the end. After a play ends by itself `host_music_current_track` and
 `host_music_position` give the track and position of its end. A line of `host_mixer_get` or `host_mixer_set` that is neither
 `HOST_MIXER_WAVE` nor `HOST_MIXER_CD` returns 0 and changes nothing; the gain of a line is its low 16 bits over 65535. These answers
