@@ -43,7 +43,7 @@ The host provides these slots of `interfaces/host.h`, as section 4 says for each
 `host_window_post`, `host_window_client_origin`, `host_pump_events`, `host_post_quit`, `host_event_next`,
 `host_key_state`, `host_cursor_get`, `host_cursor_set`, `host_display_mode_set`, `host_display_close`,
 `host_display_is_open`, `host_display_has_back_buffer`, `host_display_mode_list`, `host_display_screen_size`,
-`host_frame_lock`, `host_frame_unlock`, `host_frame_present`, `host_frame_present_rect`, `host_frame_is_lost`,
+`host_frame_text`, `host_frame_lock`, `host_frame_unlock`, `host_frame_present`, `host_frame_present_rect`, `host_frame_is_lost`,
 `host_frame_restore`, `host_frame_fill`, `host_frame_pixel_format`, `host_frame_read`, `host_palette_create`,
 `host_palette_set`, `host_palette_get`, `host_palette_system`, `host_palette_apply`, the `host_sound_*` slots, the
 `host_mixer_*` slots and the `host_music_*` slots. `host_inject_event` does nothing (it is for a headless host).
@@ -132,8 +132,10 @@ The host opens one window when the game calls `host_window_open`; before that ca
 - **`host_window_close`** destroys the window, and queues `HOST_EVENT_DESTROY`.
 - **`host_window_post(type)`** queues an event of that type with `a` and `b` 0 after the events already queued.
 - **`host_display_screen_size`** stores 640 and 480.
-- **`host_pump_events(wait)`** takes the window system's waiting messages, first waiting for one when `wait` is nonzero,
-  makes the events of section 4.6 from them, and returns 0 when `host_post_quit` was called since its last return of 0 (section 4.8) and 1 otherwise.
+- **`host_pump_events(wait)`** takes the window system's waiting messages and makes the events of section 4.6 from them. When `wait` is nonzero
+  and no event is queued and no quit is pending, it first waits until a message arrives, an event is queued (by `host_window_post` or by the
+  audio thread), `host_post_quit` is called, or the program is asked to close (section 4.8). It returns 0 when `host_post_quit` was called since
+  its last return of 0 (section 4.8), at once and without waiting, and 1 otherwise.
 - **The redraw.** The window shows the last frame again, with the cursor, whenever the window system asks it to be drawn (it
   is exposed, resized, or un-minimised), and when the palette changes (section 4.4), without a new frame.
 
@@ -184,9 +186,11 @@ entries of four bytes, all zero.
   keeps it. `host_frame_lock(HOST_FRAME_FRONT)` locks the frame on the screen, which holds what was last shown.
 - `host_frame_present` and `host_frame_present_rect` return `HOST_FRAME_OK` whenever a display is set up and `HOST_FRAME_FAILED` when
   none is. `host_frame_is_lost` is 0 and `host_frame_restore` returns 1 and changes nothing.
-- `host_display_is_open` and `host_display_has_back_buffer` are 1 after a successful `host_display_mode_set` and 0 before it and after
-  `host_display_close`. `host_frame_lock` of a frame that does not exist returns `HOST_FRAME_FAILED`, and `host_frame_unlock` returns 1 for a locked
-  frame and 0 for any other. What the caller wrote into the frame on the screen is shown at the next redraw, within 100 ms of the host's clock.
+- `host_display_is_open` is 1 while a display other than the frame of `HOST_DISPLAY_WINDOWED` is set up, and 0 otherwise.
+  `host_display_has_back_buffer` is 1 while a display has a back frame of either kind. Both are 0 before a mode set and after `host_display_close`.
+- Under `HOST_DISPLAY_WINDOWED` there is no frame on the screen: `host_frame_lock(HOST_FRAME_FRONT)` returns `HOST_FRAME_FAILED`,
+  `host_frame_unlock(HOST_FRAME_FRONT)` returns 0, and `host_frame_fill` of it does nothing and returns 0. `host_frame_unlock` of a frame that
+  exists returns 1 whether or not it is locked, and 0 for a frame that does not exist. What the caller wrote into the frame on the screen is shown at the next redraw, within 100 ms of the host's clock.
 - `host_frame_read` copies the frame last presented, 640 by 480, to `pixels` and its 256 entries to `palette`.
 - `host_frame_pixel_format` gives 8 bits and the masks 0. `host_display_mode_list` stores one mode, 640 by 480 at 8 bits with refresh 0,
   and gives a count of 1. `host_frame_fill` fills a frame with the index.
@@ -228,7 +232,7 @@ the request is the host's only report of whether it holds on a given desktop; th
 The host makes the events of `host-display.md`, section Input, "The events", from the window system's, and puts them in one
 queue in the order they happened, for `host_event_next` to take. `host_event_next` takes the oldest and returns 1, or returns 0
 when the queue is empty. The queue holds at least 1024 events: an event that arrives at a full queue is dropped, except a
-`HOST_EVENT_CLOSE`, `HOST_EVENT_DESTROY` and `HOST_EVENT_FOCUS`, which are never dropped.
+`HOST_EVENT_CLOSE`, `HOST_EVENT_DESTROY`, `HOST_EVENT_FOCUS` and `HOST_EVENT_MEDIA_NOTIFY`, which are never dropped.
 
 **Time.** `time_ms` of each event is `host_time_ms()` when the host received the event.
 
@@ -253,7 +257,7 @@ press (`host-display.md`, section Input, "Double click").
 **Keys.**
 
 - A key goes down: `HOST_EVENT_KEY_DOWN`, or `HOST_EVENT_SYS_KEY_DOWN` when an Alt key is held at that moment (the Alt key's own press
-  included) or the key is F10. A key goes up: `HOST_EVENT_KEY_UP`, or `HOST_EVENT_SYS_KEY_UP` by the same rule. `a` is the key's
+  included) or the key is F10. A key goes up: `HOST_EVENT_KEY_UP`, or `HOST_EVENT_SYS_KEY_UP` by the same rule (Alt's own release included). `a` is the key's
   virtual-key code (below). A key held down repeats as the window system repeats it: each repeat is another `KEY_DOWN`
   (`SYS_KEY_DOWN`) and, for a key that makes text, another `CHAR`.
 - **The virtual-key code.** For a key whose layout character, with no modifier, is a letter `A` to `Z` or a digit `0` to `9`
@@ -287,7 +291,8 @@ press (`host-display.md`, section Input, "Double click").
   the text, in order, with `a` the character's code in the single-byte set of "The code of a character" below. A press makes no `CHAR` while an
   Alt key is held, unless the layout composes the text with the Alt Gr key (the right Alt key where the layout names it so). A control
   character makes a `CHAR` only when it is 8 (Backspace), 9 (Tab), 13 (Enter), 27 (Escape), or a 1 to 26 that a letter makes with
-  Ctrl held. A character with no code in the set makes none.
+  Ctrl held. While a Ctrl key is held a press makes no `CHAR` other than 8, 9, 13 and 27, and the letters `A` to `Z` (whatever text the window system reports for them) make
+  the `CHAR` of the letter's code and 0x1F (1 to 26). A character with no code in the set makes none.
 - **The code of a character.** U+0001 to U+007E and U+00A0 to U+00FF are their own code; U+0080 to U+009F make none; the 27 other characters
   of the Windows 1252 set map to their codes 0x80 to 0x9F (U+20AC 0x80, U+201A 0x82, U+0192 0x83, U+201E 0x84, U+2026 0x85,
   U+2020 0x86, U+2021 0x87, U+02C6 0x88, U+2030 0x89, U+0160 0x8A, U+2039 0x8B, U+0152 0x8C, U+017D 0x8E, U+2018 0x91, U+2019 0x92,
@@ -427,7 +432,7 @@ that frame dump.
 factors 1 and 3 (inner sizes 640 by 480 and 1920 by 1440) and read back: every pixel of a block of `f` by `f` equals the
 texture's pixel of the block, byte for byte (alpha 255).
 
-**C. The input.** The check starts the window host under `Xvfb` with the window's inner size 1500 by 1000 (so `f` is 2, `ox` is 110 and
+**C. The input.** The check starts the window host under `Xvfb` with the window's inner size set to 1500 by 1000 after it opens (`xdotool windowsize`; so `f` is 2, `ox` is 110 and
 `oy` is 20), gives it the focus (`xdotool windowfocus`, or a window manager), and sends the `input` lines of the scenario files of
 `ui-debug-keys`, `ui-scroll-groups` and `load-input` (`reference/scenarios/`) as X events by `xdotool` (each `mouse` position `x y`
 of a line is sent as the window position `(110 + 2x + 1, 20 + 2y + 1)`; `key down` and `key up` of a key name as a key press and
@@ -483,5 +488,4 @@ device other than that the host starts without sound). These are for the player'
 
 ## 8. Kit version
 
-PLACEHOLDER: the `interfaces-v*` and `reference-traces-v*` pair of the newest pin, `interfaces-v192` with `reference-traces-v99` at the time of
-writing, `interfaces/host.h` version 3.2.
+The kit this spec was written against is the pair `interfaces-v192` with `reference-traces-v99`, `interfaces/host.h` version 3.2.
