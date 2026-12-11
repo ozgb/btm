@@ -1362,3 +1362,63 @@ Unclear in the spec or kit: nothing new. Unrecorded points: F1 while the dialog 
 ### Verdicts (eighth session)
 
 1. **req1** (`all`, code commit `36acd31`'s source): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. Nothing left out, no probe submitted.
+
+## Ninth session: the amended frontend spec (kit `interfaces-v197`, `reference-traces-v101`; merged `spec-presentation-frontend-1710`)
+
+Goal: `frontend-menu-settings` and `frontend-endmission` `equal` in every scope (battle, interface, frontend, sound, display), every scenario that was
+`equal` stays so. The spec's diff (`git diff main..spec-presentation-frontend-1710 -- specs/`) was read whole; what changed, by spec section:
+
+- **4.A.1.1 frame-end point 5, 4.D.3 (`frontend-menu-settings`, frames 55 to 258)** (`fe_opt.rs`). The opening of the options panel (`open_full`) and the
+  frame that finishes a selection of a panel button (`act_frame`) end where the button's effect ends: no update and no copy of the layers (frame 56 has
+  167 items, frame 97 has 439); the next frame begins with the copies. A page's opening (`open_page`): the page is merged into a second `STARTOPT.GUI`
+  layer **with the background tiled** (the frontend's music page no longer merges with the no-background mode: the match's does, `dlg.rs`), and the
+  merged layer's name is the string the page was opened with (`MUSIC`, `SOUNDS`; `SPEEDS.GUI` and `VISUALS.GUI` keep the file's name: `gui.rs` `merge`).
+  A panel button selected while a page is open (D-Q13): the update's copy and redraw of the page, then the page's close, then the panel layer's pressed
+  redraw and its copy (`pend` `P_PRESS`, `press_below`); the sound and the effect come in the next frame. A page's `UNDO` and `RESTORE` (D-Q12): the page
+  closes, the values are set, the page opens again and `OPTIONS` is played, all in the frame of the release (`pend` `P_UNDO`/`P_RESTORE`).
+- **4.D.2, 4.D.5, D.3 (the music player)** (`dlg.rs` `music_player`, `music_check`, `music_write`, `music_type`). The player has 16 tracks and the current
+  track 1 in a run that starts in the menus (the whole run), 0 and 0 in a run that starts in a match (`g().at_menus`). The page's comparison reads the
+  current track (not 0), the write sets the locked track under play order 3 when the selected track is not above the number of tracks, a click on
+  `TRACKTYPE` (CD music on, play order 4) sets the category of the selected track and shows it; `UNDO`/`CANCEL` restore the locked track when the backup is
+  not above the number of tracks. `ui-options-music-page` (0 tracks) is unchanged.
+- **4.A.2.1 the cursor line** (`fe.rs` `release_cursor`, `opening_done`, field `opened`). The old per-handler mode became the spec's ordered clauses: the
+  cursor picture of the last frame is kept by a frame no clause decides (clause 5); an update inside the top layer shows normal (clause 2: `hook_cursor`);
+  a release of the spec's table shows the hourglass only when a screen of the list has finished opening since the previous release or it is the first
+  (`release_cursor`; the fact `opened` is "no" after it); the finish of a screen of the list shows normal and sets the fact (`opening_done`: the single
+  player menu, the new game screen, the briefing, the skirmish screen, the map selector in the release's own frame, the end mission screen); the return to
+  the main menu sets the fact "no" (Unrecorded). The briefing's `PrevMenu` leaves in the **next** frame (`ST_BACK_END`, `ST_NG_BLANK`). The releases that
+  no table row names (`LoadGame`, `AnyMsn`, the single menu's `PrevMenu`, the main menu's `MULTI`, `EXIT`) keep the hourglass (Unrecorded).
+  The hourglass frames of the four old and two new menus runs equal the spec's lists (checked with the local host).
+- **4.A.6.2 the order of the two minimap pictures** (`radar.rs` `after_events`, `fe::panel_opened`). The spec's own fit: `RADAR FINAL` before `RADAR PICTURE`
+  when the session opened the frontend's options panel before the match, else the map's picture first. Not derived: written as the spec words it.
+- **4.A.6.2 the frames of a campaign start, 4.B.9** (`fe_camp.rs` `start_campaign`, `ST_BR_START`). The briefing's `Start` is released in one frame (blank, the
+  briefing's palette kept); `StartMatch` is called in the **next** frame, which holds the layer's close, the game palette and a second blank. The record
+  has game type 1, the campaign, **the settings' map name** (`fe_skirm::settings_map`: the stored name, else the first map of the unsorted list), the
+  session difficulty, every player open, every other field 0; the viewer's side is the session side. The mission's file stem is kept in `g().map_file`
+  (new field): every read of `maps/<stem>.tnt` / `.ota` (feature table, heights, start position, minimap picture, the end screens' multipliers, the
+  briefing dialog's text) reads it, while the `Terrain` items keep the record's `map` (`g().map`).
+- **4.B.5 the new game screen** (`fe_camp.rs` `ng_full`, `ng_geometry`, `core_rule`/`arm_rule`, `gui_in.rs` `set_status_release`). The first full draw's box goes round
+  `Arm` (the first gadget of the keyboard's order: `after_open` before `full_draw`); the lists' heights 48 and 62 are set after the full draw's cut (the cut to
+  a multiple of LH + 2 would make `Missions` 48 high; the stored rectangle is 62 and shows four rows); the Core/Arm rule releases and draws the other side's
+  radio button (`Side0:0` in frame 330); the session side and difficulty come back from the stored settings at the skirmish screen's entry (`Settings.side`,
+  `fe_skirm::enter`, `save_session`); the options panel's `PREV` writes every entry (`store_all`, Unrecorded).
+- **4.B.6 the briefing** (`fe_camp.rs`, `gui.rs`). The `MOREBAR` and the page's line labels are labels with an FNT font number: the kit draws them as one
+  `text` item each in the redraw (`gui.rs` `draw_label`, `fnt_of`; the font gadgets keep their `filename`), `MOREBAR` in `smlfont` at x = 47 + 185 − W/2 with W the
+  width in the small GAF font; `SHUTUP` stays at stage 1 while the mission has a narration; the opening frame goes on as a steady frame (copy, redraw, rules);
+  the blink words' clock is the frame's tick; the panorama's scroll and next tick are the session's; a briefing opened from the end screen leaves key
+  commands as it finds them (off: no ring, no redraw in the steady frames). The lists' rows of the campaign screens are 64 bytes (`maxchars` 64 on the list:
+  `gui.rs` `row_text`), since `4: CORE Contamination Spreads...` with its mark does not fit in 31.
+- **4.F.6, 4.F.7 the glamour screen and the campaign's end** (`fe_camp.rs` `end_state6`, `fade_step`, `fe_end.rs`). The palette fade rises by the same amount at
+  every step (the goal byte / 5, at least 1); the frame whose palette is not the goal at its start sets the deadline T + 30 (the step that reaches the
+  goal included); the events of every frame of the end states 0 to 6 enter the queues, so the key pressed in the screen fade waits for the deadline; the
+  key opens the end mission screen with frame a a blank (no `Outcome` read), the layer opening in frame c; the screen opened again from the briefing reads no
+  `Outcome` picture either.
+- **4.D.8, 4.D.10** (`fe_opt.rs`): for a campaign match the module started the restart dialog shows the loaded mission's `missionname`
+  (`fe_camp::mission_name`) and the briefing dialog reads the kept mission file (the record's `map` is the settings' name).
+
+Local checks (`tools/chk.sh SCENARIO` runs the local host over the made-up game and prints the frames whose item counts (`bc ic fc`) or sound counts differ
+from the stored `scopes.txt`; `tools/fcdiff.py` is its comparer, `tools/oldnew.sh` compares two modules' outputs): `frontend-menu-settings` and
+`frontend-endmission` have every frontend count and every sound count equal to the stored ones (the battle counts of the match frames differ in the made-up
+game as for `frontend-skirmish`); the hourglass frames equal the spec's lists; the old and the new module give the same display, sound, UI and commands
+text on 25 other scenarios (the module's `StartMatch` record address moved). The made-up files were changed to the spec's numbers
+(`tools/fake/gui_opt.py`, `gui_camp.py`: the music page's places, the campaign and mission names, the compressed briefing pictures, the missions' maps).
