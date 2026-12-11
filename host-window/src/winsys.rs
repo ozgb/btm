@@ -1,0 +1,451 @@
+//! The window: opening it, pumping the window system's messages into events, and showing the last frame.
+
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::ThreadId;
+use std::time::{Duration, Instant};
+
+use winit::application::ApplicationHandler;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+use winit::platform::pump_events::EventLoopExtPumpEvents;
+use winit::window::{CursorGrabMode, Window, WindowId};
+
+use crate::display::Snapshot;
+use crate::gpu::{Gpu, Screen, Shown};
+use crate::input::{MouseKey, EVENT_DESTROY};
+use crate::keys;
+use crate::state::{log_line, lock, now_ms, push_simple, shared};
+
+/// What the window holds. The surface goes before the window in the drop order.
+pub struct Win {
+    pub screen: Screen,
+    pub gpu: Gpu,
+    pub window: Arc<Window>,
+    cursor_visible: bool,
+    /// The serial of the display state that the textures hold.
+    shown_serial: u64,
+    grab_refused_logged: bool,
+    /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
+    suppress: Option<((i32, i32), Instant)>,
+}
+
+static WIN: Mutex<Option<Win>> = Mutex::new(None);
+static MESSAGES: AtomicU64 = AtomicU64::new(0);
+/// Set by the signal handler, which may not allocate: `pump` turns it into the close event.
+static CLOSE_SIGNAL: AtomicBool = AtomicBool::new(false);
+static SIGNALS_SET: AtomicBool = AtomicBool::new(false);
+static OWNER: Mutex<Option<ThreadId>> = Mutex::new(None);
+
+thread_local! {
+    static LOOP: RefCell<Option<EventLoop<()>>> = const { RefCell::new(None) };
+}
+
+/// The event loop, which the thread that opens the window pumps: any thread, not only the main one (section 4.3, "Threads").
+fn new_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+    use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
+    let mut b = EventLoop::builder();
+    EventLoopBuilderExtX11::with_any_thread(&mut b, true);
+    EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
+    b.build()
+}
+
+pub fn win() -> MutexGuard<'static, Option<Win>> {
+    lock(&WIN)
+}
+
+extern "C" fn on_signal(_: libc::c_int) {
+    CLOSE_SIGNAL.store(true, Ordering::SeqCst);
+}
+
+/// `SIGINT` and `SIGTERM` are the player's close request.
+pub fn install_signals() {
+    if SIGNALS_SET.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    unsafe {
+        libc::signal(libc::SIGINT, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+    }
+}
+
+pub fn has_window() -> bool {
+    win().is_some()
+}
+
+/// The inner size of the window in physical pixels.
+pub fn inner_size() -> Option<(u32, u32)> {
+    win().as_ref().map(|w| {
+        let s = w.window.inner_size();
+        (s.width, s.height)
+    })
+}
+
+/// Fail as section 4.9 says: log, write to standard error and end the program with status 1.
+fn die(cause: &str) -> ! {
+    log_line(cause);
+    eprintln!("{cause}");
+    crate::slots::end_program(1)
+}
+
+/// `host_window_open`. Returns false when a window is open already.
+pub fn open(title: &str) -> bool {
+    install_signals();
+    if win().is_some() {
+        return false;
+    }
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        die("no display server: neither DISPLAY nor WAYLAND_DISPLAY is set");
+    }
+    let created = LOOP.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.is_none() {
+            match new_event_loop() {
+                Ok(e) => *l = Some(e),
+                Err(e) => die(&format!("no display server: {e}")),
+            }
+        }
+        let el = l.as_ref().unwrap();
+        let attrs = Window::default_attributes()
+            .with_title(title)
+            .with_inner_size(PhysicalSize::new(640, 480))
+            .with_min_inner_size(PhysicalSize::new(640, 480))
+            .with_resizable(true);
+        #[allow(deprecated)]
+        el.create_window(attrs)
+    });
+    let window = match created {
+        Ok(w) => Arc::new(w),
+        Err(e) => die(&format!("the window could not be opened: {e}")),
+    };
+    // The largest whole multiple of 640 by 480 that fits the monitor, and at least that size.
+    if let Some(m) = window.current_monitor().or_else(|| window.primary_monitor()) {
+        let f = keys::factor(m.size().width, m.size().height);
+        let _ = window.request_inner_size(PhysicalSize::new(640 * f, 480 * f));
+    }
+    let size = window.inner_size();
+    let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
+        Ok(x) => x,
+        Err(e) => die(&e.to_string()),
+    };
+    *lock(&OWNER) = Some(std::thread::current().id());
+    *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None });
+    // The first frame shown is the one that was last presented (black before any).
+    redraw();
+    start_housekeeper();
+    true
+}
+
+static HOUSEKEEPER: AtomicBool = AtomicBool::new(false);
+
+/// A thread that shows a changed palette or a written frame on the screen every 50 ms (section 4.4: within 100 ms), whether
+/// or not the game pumps the events.
+fn start_housekeeper() {
+    if HOUSEKEEPER.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("host-redraw".into()).spawn(|| loop {
+        std::thread::sleep(Duration::from_millis(50));
+        if has_window() {
+            // The front frame is the game's to write: it is read only by the game's own pump (see `pump`).
+            housekeeping(false);
+        }
+    });
+    if spawned.is_err() {
+        HOUSEKEEPER.store(false, Ordering::SeqCst);
+    }
+}
+
+/// `host_window_close`.
+pub fn close() {
+    let had = win().take().is_some();
+    if had {
+        lock(&shared().input).window_closed();
+        push_simple(EVENT_DESTROY, 0);
+    }
+}
+
+/// Drop the window with no event (the program is ending).
+pub fn close_silently() {
+    // The program may be ending from inside a redraw, which holds the window.
+    if let Ok(mut g) = WIN.try_lock() {
+        g.take();
+    }
+}
+
+/// Show the last frame again, with the cursor. The display's state is copied out, so that the display lock is not held while
+/// the frame is drawn and presented (a present on a vertical-sync surface can wait).
+pub fn redraw() {
+    // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
+    let mut guard = win();
+    let Some(w) = guard.as_mut() else { return };
+    let snap = lock(&shared().display).snapshot(w.shown_serial);
+    show(w, snap);
+}
+
+fn show(w: &mut Win, snap: Snapshot) {
+    if w.cursor_visible != snap.windowed {
+        w.window.set_cursor_visible(snap.windowed);
+        w.cursor_visible = snap.windowed;
+    }
+    if let Some(f) = snap.frame {
+        w.gpu.upload_indices(&f.pixels);
+        w.gpu.upload_palette(&f.palette);
+        w.gpu.convert_frame();
+        let cursor: Vec<(i32, i32, [u8; 3])> = f
+            .cursor
+            .iter()
+            .map(|&(x, y, i)| {
+                let e = &f.palette[i as usize * 4..i as usize * 4 + 3];
+                (x, y, [e[0], e[1], e[2]])
+            })
+            .collect();
+        w.gpu.set_cursor(&cursor);
+        w.shown_serial = snap.serial;
+    }
+    for _ in 0..3 {
+        match w.screen.show(&mut w.gpu, true) {
+            Shown::Again => continue,
+            Shown::Dead(why) => die(&format!("the graphics adapter is lost: {why}")),
+            Shown::Done | Shown::Skipped => break,
+        }
+    }
+    if let Some(why) = crate::gpu::take_failure() {
+        die(&format!("the graphics adapter is lost: {why}"));
+    }
+}
+
+fn grab(w: &mut Win) {
+    if let Err(e) = w.window.set_cursor_grab(CursorGrabMode::Confined) {
+        if !w.grab_refused_logged {
+            w.grab_refused_logged = true;
+            log_line(&format!("the pointer cannot be confined to the window: {e}"));
+        }
+    }
+}
+
+fn ungrab(w: &mut Win) {
+    let _ = w.window.set_cursor_grab(CursorGrabMode::None);
+}
+
+/// `host_cursor_set`: move the pointer to the centre of frame pixel `(x, y)` when the platform lets a program do it.
+pub fn warp_pointer(x: i32, y: i32) {
+    let mut g = win();
+    let Some(w) = g.as_mut() else { return };
+    let s = w.window.inner_size();
+    let (px, py) = keys::frame_to_pointer(x, y, s.width, s.height);
+    w.suppress = Some((keys::clamp_to_frame(x, y), Instant::now() + Duration::from_millis(200)));
+    if w.window.set_cursor_position(PhysicalPosition::new(px, py)).is_err() {
+        w.suppress = None;
+    }
+}
+
+pub fn has_focus() -> bool {
+    lock(&shared().input).focus()
+}
+
+struct App;
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, _: &ActiveEventLoop) {}
+
+    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        MESSAGES.fetch_add(1, Ordering::SeqCst);
+        handle(event);
+    }
+}
+
+fn handle(event: WindowEvent) {
+    let s = shared();
+    match event {
+        WindowEvent::CloseRequested => crate::state::ask_close(),
+        WindowEvent::Focused(gained) => {
+            lock(&s.input).set_focus(gained, now_ms());
+            let mut g = win();
+            if let Some(w) = g.as_mut() {
+                if gained {
+                    grab(w);
+                } else {
+                    ungrab(w);
+                }
+            }
+        }
+        WindowEvent::Occluded(false) => {
+            {
+                let mut g = win();
+                if let Some(w) = g.as_mut() {
+                    if lock(&s.input).focus() {
+                        grab(w);
+                    }
+                }
+            }
+            redraw();
+        }
+        WindowEvent::Resized(size) => {
+            {
+                let mut g = win();
+                if let Some(w) = g.as_mut() {
+                    w.screen.resize(&w.gpu, size.width, size.height);
+                }
+            }
+            redraw();
+        }
+        WindowEvent::RedrawRequested => redraw(),
+        WindowEvent::CursorMoved { position, .. } => {
+            let (x, y, swallow) = {
+                let mut g = win();
+                let Some(w) = g.as_mut() else { return };
+                let size = w.window.inner_size();
+                let (x, y) = keys::pointer_to_frame(position.x, position.y, size.width, size.height);
+                let swallow = match w.suppress.take() {
+                    Some((p, until)) if p == (x, y) && Instant::now() < until => true,
+                    Some((p, until)) if Instant::now() < until => {
+                        w.suppress = Some((p, until));
+                        false
+                    }
+                    _ => false,
+                };
+                (x, y, swallow)
+            };
+            if swallow {
+                lock(&s.input).set_position(x, y);
+            } else {
+                lock(&s.input).mouse_move(x, y, now_ms());
+            }
+        }
+        WindowEvent::MouseInput { state, button, .. } => {
+            let key = match button {
+                MouseButton::Left => MouseKey::Left,
+                MouseButton::Right => MouseKey::Right,
+                MouseButton::Middle => MouseKey::Middle,
+                _ => return,
+            };
+            lock(&s.input).mouse_button(key, state == ElementState::Pressed, now_ms());
+        }
+        WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+            // The events the window system makes for the keys held when the focus goes and comes are dropped.
+            if is_synthetic {
+                return;
+            }
+            key(&event);
+        }
+        _ => {}
+    }
+}
+
+fn key(ev: &KeyEvent) {
+    let code = match ev.physical_key {
+        PhysicalKey::Code(c) => Some(c),
+        PhysicalKey::Unidentified(_) => None,
+    };
+    let base = match ev.key_without_modifiers() {
+        Key::Character(s) if s.chars().count() == 1 => s.chars().next(),
+        _ => None,
+    };
+    let vk = keys::virtual_key(code, base);
+    let altgr = code == Some(KeyCode::AltRight) && ev.logical_key == Key::Named(NamedKey::AltGraph);
+    let text = ev.text.as_ref().map(|t| t.as_str());
+    lock(&shared().input).key(code, vk, ev.state == ElementState::Pressed, text, altgr, now_ms());
+}
+
+fn take_close_signal() {
+    if CLOSE_SIGNAL.swap(false, Ordering::SeqCst) {
+        crate::state::ask_close();
+    }
+}
+
+/// `host_pump_events`.
+pub fn pump(wait: bool) -> i32 {
+    install_signals();
+    let s = shared();
+    if s.quit.swap(false, Ordering::SeqCst) {
+        return 0;
+    }
+    take_close_signal();
+    let ours = *lock(&OWNER) == Some(std::thread::current().id()) && has_window();
+    if !ours {
+        // Another thread than the window's: nothing to pump, but a wait still ends on a queued event, a quit or a close.
+        if wait && has_window() {
+            while !s.quit.load(Ordering::SeqCst) && lock(&s.input).queued() == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+                take_close_signal();
+            }
+        }
+        if has_window() {
+            housekeeping(true);
+        }
+        return if s.quit.swap(false, Ordering::SeqCst) { 0 } else { 1 };
+    }
+    let mut app = App;
+    loop {
+        let before = MESSAGES.load(Ordering::SeqCst);
+        let idle = wait && !s.quit.load(Ordering::SeqCst) && lock(&s.input).queued() == 0;
+        let timeout = if idle { Duration::from_millis(5) } else { Duration::ZERO };
+        LOOP.with(|l| {
+            if let Some(el) = l.borrow_mut().as_mut() {
+                let _ = el.pump_app_events(Some(timeout), &mut app);
+            }
+        });
+        housekeeping(true);
+        take_close_signal();
+        if !wait || s.quit.load(Ordering::SeqCst) || lock(&s.input).queued() > 0 || MESSAGES.load(Ordering::SeqCst) != before {
+            break;
+        }
+    }
+    if s.quit.swap(false, Ordering::SeqCst) {
+        return 0;
+    }
+    1
+}
+
+/// What the caller wrote into the frame on the screen and a palette that changed are shown within 100 ms.
+///
+/// The front frame is written through the pointer of `host_frame_lock` with no lock held, so it is copied only by the thread
+/// that pumps (`front`), which is the thread that writes it (one writer, as for any frame of the display).
+fn housekeeping(front: bool) {
+    let changed = {
+        let mut d = lock(&shared().display);
+        (front && d.refresh_front()) | d.refresh_palette()
+    };
+    if changed {
+        redraw();
+    }
+}
+
+/// Native window and frame hooks for the smoke check.
+pub mod hooks {
+    use super::*;
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    /// The frame texture as 4 bytes a pixel, before the cursor and before scaling.
+    pub fn read_frame_texture() -> Option<Vec<u8>> {
+        win().as_ref().map(|w| w.gpu.read_frame_texture())
+    }
+
+    /// The frame texture drawn through the scaling pass at factor `f` into an off-screen target, read back.
+    pub fn scaled_frame(f: u32) -> Option<Vec<u8>> {
+        win().as_mut().map(|w| w.gpu.scaled_frame(f))
+    }
+
+    /// The X window id of the window.
+    pub fn native_window_id() -> Option<u64> {
+        let g = win();
+        let w = g.as_ref()?;
+        match w.window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Xlib(h) => Some(h.window as u64),
+            RawWindowHandle::Xcb(h) => Some(h.window.get() as u64),
+            _ => None,
+        }
+    }
+
+    pub fn adapter_name() -> Option<String> {
+        win().as_ref().map(|w| {
+            let i = w.gpu.adapter.get_info();
+            format!("{} ({:?})", i.name, i.backend)
+        })
+    }
+}

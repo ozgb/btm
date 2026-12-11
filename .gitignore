@@ -5,3 +5,8 @@ target/
 /core/target/
 core/core
 *.bundle
+/host/target/
+/host-window/target/
+*.xwd
+/host-window/out/
+/host-window/made/
