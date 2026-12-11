@@ -377,3 +377,4 @@ No new spec question; the spec and the kit were unchanged this session.
 - 5 (own-size lit path): not merged (the lit loop needs depth rules `draw_plain` lacks); no list reaches it and the kit cannot add one. Unchanged on purpose.
 - 6, 7, 8 (nits): fixed (rustfmt indentation; cargo planes moved, not cloned; negative 3DO offsets are read as far past the end, so refused as out of range).
 - Local: 26 of 26 `raster-made` equal. Verdict: see below.
+- Verdict of session 28 (req1): `raster` equal (54), `raster-made` equal (26). Spec/kit unclear: only the size caps (SPEC-QUESTIONS.md).
