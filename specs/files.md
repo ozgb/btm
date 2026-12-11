@@ -10,7 +10,7 @@ says which slots of `interfaces/files.h` the crate backs, which it leaves to oth
 The files service reads the game's data: the archives of a game directory and the loose files beside them, behind one
 namespace, with 3.1c's mount order, listing order and case-insensitive names. The crate `btm-files` is that service for
 btm, with the parsers a module uses to read what the files hold: the TDF and FBI text files, COB scripts, GAF images and
-3DO models, which the files gate judges, and the map and presentation formats, which it does not (section 2).
+3DO models, which the files gate judges (section 2).
 
 The crate reads and never writes game data. The account files of saved games, the packer, writing a loose file and the
 current directory and drive of the process are not its business (section 2, "What the crate leaves out").
@@ -61,8 +61,8 @@ No vector calls `LoadOpenFile` or `CloseArchive`. The crate may back them, and a
 
 ### The parsers
 
-The crate reads five formats that the files gate judges, each from a byte buffer, with no operating-system call, so that a
-module (which is WebAssembly, `docs/module-abi.md`) can link them:
+The crate has four readings that the files gate judges, of five formats (TDF and FBI are one). Each is made from a byte
+buffer, with no operating-system call, so that a module (which is WebAssembly, `docs/module-abi.md`) can link them:
 
 | Format | The reading the gate compares | Group |
 | --- | --- | --- |
@@ -75,9 +75,7 @@ The gate's calls reach a parser through `Load`: the file's bytes are what the pa
 `null` (`docs/files-gate.md`, "Running a loader"). Where the game stops with an error on a file it can't parse, the
 loader writes the `fatal` line the gate describes.
 
-Seven more formats are read by the crate and judged by nothing here: the terrain format (TNT) and the map description (OTA),
-which the map module's gate judges, and the image (PCX), palette (PAL), font (FNT), interface panel (GUI) and sample (WAV)
-formats, which the presentation module's gate judges. Their parsers take bytes and touch no file system as the five above do.
+The files gate judges these readings and no other: a format it doesn't name has no vector here.
 
 ### The manifest entry
 
@@ -130,7 +128,7 @@ When the crate and a vector disagree the vector is right. When the spec or the k
 - **The numbers of a TDF field** (`docs/files-gate.md`, "The TDF reading"): the integer is C's `atoi` of the looked-up
   value (`runtime/vectors/atoi.bin`), the fixed point number is the double's value times 65536 converted as MSVC 5's
   `_ftol` does (`runtime/vectors/ftol.bin`, with the cases of a NaN, an infinity and a magnitude of 2^63 or more), and the
-  double is the one MSVC 5's `atof` gives (`runtime/vectors/double_text.bin`), reported as its 64 bits in hex.
+  double is the one MSVC 5's `atof` gives (`runtime/vectors/double_text.bin`), reported as its 64 bits, 16 lower-case hex digits, most significant first.
   `runtime/vectors/README.md` describes the vectors.
 - **Hashes:** a `read`, `readat` and `load` value is the lower-case hex SHA-256 of the bytes, as the gate defines it.
 
@@ -141,7 +139,8 @@ Each of these is stated by `docs/files-gate.md` and judged by the vectors the pa
 - **Q1.** A disk listing sorts with letters folded to upper case, so `_` and `[\]^` come after the letters: `armx.fbi`
   before `arm_x.fbi`.
 - **Q2.** The fields of a TDF section keep a placement rule that depends on case: a name that differs only in case from
-  earlier ones goes before all of them, and a lookup returns the first (`docs/files-gate.md`, "The TDF reading").
+  earlier ones goes before all of them, a name equal to the first kept field of its run, case included, replaces that
+  field's value, and a lookup returns the first (`docs/files-gate.md`, "The TDF reading").
 - **Q3.** A GAF file's entry count is its low 16 bits as a signed number.
 - **Q4.** A compressed GAF row whose commands fall short of the width reads on into the bytes that follow it, and a row
   with a byte count of 0 stays transparent (`docs/files-gate.md`, "COB, GAF and 3DO").
@@ -153,7 +152,8 @@ The vectors are `reference/files/<group>.json`; each example below is one of the
 
 - `mounting`, vector `base`, `mount`: the fixture holds `rev31.gp3`, `a.ccx`, `b.ccx`, `z.ufo`, and the archives `c.hpi`,
   `D.HPI`, `ex.hpi` and `e_x.hpi`. The `.hpi` group sorts as `C.HPI`, `D.HPI`, `EX.HPI`, `E_X.HPI` (Q1), and the value is
-  `["rev31.gp3", "a.ccx", "b.ccx", "z.ufo", "c.hpi", "D.HPI", "ex.hpi", "e_x.hpi"]`.
+  `["rev31.gp3", "a.ccx", "b.ccx", "z.ufo", "c.hpi", "D.HPI", "ex.hpi", "e_x.hpi"]`. The fixture's `rev32.gp3`, a valid archive
+  that the game does not mount, and `x.hpi`, which is not an archive, are not in it (vector `not_mounted`).
 - `mounting`, vector `budget_twice`: the fixture holds twelve valid archives `h01.hpi` to `h12.hpi`, and `h05bad.hpi`,
   which is not an archive and sorts between `h05.hpi` and `h06.hpi`. The first `mount` adds ten archives, skipping
   `h05bad.hpi` without counting it, and gives `h01.hpi` to `h10.hpi`. The second skips the ten already mounted without
