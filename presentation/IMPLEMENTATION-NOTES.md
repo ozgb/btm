@@ -1305,3 +1305,18 @@ Goal: `ui-unit-info`, `ui-download-pages`, `ui-big-selection-b`, `ui-ctrl-window
 Local checks: `tools/run_scenario.sh` with made-up files: `ui-ctrl-window` equal in sound, UI and commands; `ui-unit-info` equal but for the made-up font's glyph widths
 (`Velocity`, 5 frames), sound/UI/commands equal; `ui-download-pages` equal in structure (names `ARMDL`, `ARMDL#2`, `ARMDL#3`, the gadget sprites) with made-up download files;
 the module's output of every other scenario was compared with the module of `main` (old against new) for the sound, display, UI and commands text.
+
+### Verdicts, in order (sixth session)
+
+1. **req1** (`all`, commit `f5bb193`): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. The four scenarios (`ui-unit-info`, `ui-download-pages`,
+   `ui-big-selection-b`, `ui-ctrl-window`) and every scenario that was `equal` (`frontend-still-mouse`, `ui-debug-keys`, `frontend-skirmish`, `frontend-endgame` among them) are `equal`.
+
+### Left out of the goal (sixth session)
+
+Nothing: no scenario or scope is left out. No probe was submitted.
+
+### Unclear in the spec or the kit (sixth session)
+
+- Nothing blocked. Unrecorded points implemented as the spec states and no more: the take-over of the cursor position at the end of every frame of a run that started in the menus
+  (`e::menus_sync`), F1 while the dialog is open (opens a second one over it: the spec states nothing), a missing unit picture (no picture, no blit), a download entry whose `BUTTON` is above 5
+  or that names no type (applied or grayed as the generic rule says), the `input t.f` event in the Ctrl window (not special), the place of a build site's `oktobuild` against the sim events.
