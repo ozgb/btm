@@ -48,6 +48,8 @@ pub const LK_SHARE: i32 = 9;
 pub const LK_TALK: i32 = 10;
 pub const LK_MSGBOX: i32 = 11;
 pub const LK_WATCH: i32 = 13;
+/// The unit information dialog (uinfo.rs).
+pub const LK_UINFO: i32 = 15;
 /// A layer of the frontend (fe.rs): its gadgets are handled by `fe::selected`.
 pub const LK_FE: i32 = 14;
 
@@ -963,6 +965,7 @@ unsafe fn layout_button(l: &mut Layer, i: usize) {
             g.pic_ent = e;
             g.nframes = e.frames as i32;
             g.frame_base = 0;
+            g.zero_off = 0;
             let en = e.name();
             g.ent_name[..en.len().min(31)].copy_from_slice(&en[..en.len().min(31)]);
         }

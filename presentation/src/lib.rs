@@ -50,6 +50,7 @@ mod tdf;
 mod ui;
 mod ui_keys;
 mod ui_mouse;
+mod uinfo;
 mod view;
 
 #[panic_handler]

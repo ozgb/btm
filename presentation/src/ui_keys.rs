@@ -273,8 +273,12 @@ pub unsafe fn handle_code(code: u32) {
         44 | 46 => side::page_key(code),
         248 => dlg::key_pause(),
         226 | 227 => {
-            if s.shift == 0 && code == 227 {
-                dlg::open_options();
+            if s.shift == 0 {
+                if code == 227 {
+                    dlg::open_options();
+                } else {
+                    crate::uinfo::key();
+                }
             }
         }
         9 => {

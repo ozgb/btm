@@ -1270,3 +1270,38 @@ The `display` scope differs only where another scope does (`ui-download-pages` f
 Merged `spec-presentation-frontend` (spec: the pin, the host's whole surface-name rule, the pointer vector of `frontend-still-mouse`, the unit-ref sentence). No code change. The module is the one of the earlier sessions, rebuilt (`wasm-tools validate`, `wasm_fuel.py --check` pass).
 
 **req1** (`all`): `frontend` `equal` on all scenarios. `battle`, `interface`, `sound`, `display` differ only on the left-out scenarios of the other specs: `ui-unit-info` (battle `set`, frame 28, tick 25; interface `count` frame 28; sound `count` frame 41; display digest line 30), `ui-download-pages` (interface `ordered` frame 24, tick 21; sound `count` frame 36; display digest line 26), `ui-big-selection-b` (sound `line 3`, frame 38, tick 35), `ui-ctrl-window` (interface `line 16`, frame 34, tick 31; sound `count` frame 35). `frontend-still-mouse` is `equal` in every scope, including `interface` (frame 287, `line 2`): the table above for it is closed. The display scope differs only where another scope does.
+
+## Sixth session: the amended interface, battle and sound specs (merged `spec-presentation-amend`)
+
+Goal: `ui-unit-info`, `ui-download-pages`, `ui-big-selection-b`, `ui-ctrl-window` `equal` in every scope, and every scenario that was `equal` stays so
+(`frontend`, `frontend-still-mouse`, `ui-debug-keys`, `frontend-skirmish`, `frontend-endgame` among them). What changed, by spec section:
+
+- **Interface 4.1 "Pending keys" (`ui-ctrl-window`)** (`ui.rs`: `DEFERRED`, `resolve_deferred`, `take_events`). A key press taken by the pass at the end of a frame
+  (steps above 0) whose code depends on Ctrl is queued as a placeholder; at the start of the next frame its code is made with the Ctrl that the
+  next frame's events leave when that frame has `steps` 0, else with the Ctrl the frame of the press left. A press taken by a pass before step 1
+  is made at once, as before (that pass sees the events of its own frame). The `input t.f` event in such a window is Unrecorded: not handled specially.
+- **Sound 4.1 and interface 4.7 order (`ui-big-selection-b`)** (`cap.rs` `replay_sound`, `frame.rs`). The sound calls that the pass at the end of a frame
+  kept (the request a row counts a frame after its input) are no longer made at the start of the frame with the display calls: they are made after the
+  speech step (and its select speech) and before the frame's tick events. A game key's request (step 4) comes after the tick events, as it did.
+  Unrecorded, so not done specially: the place of a build site's `oktobuild` against the sim events, and a gadget's request against the speech line.
+- **Interface 4.4.5, 4.4.1 (`ui-download-pages`)** (`side.rs` `open_build_page`, `gui.rs` `layout_button`). The fallback page is named `<Q>DL` without an extension
+  (`ARMDL`, `ARMDL#2`, `ARMDL#3`; the file read is `guis/<Q>DL.GUI`), so step 3 of the refresh never finds the page open and closes and opens it again
+  each time; a download entry's gadget gets `gaffile` bit 0 (its picture is `anims/<name>_gadget.gaf`, entry `<name>`, offsets as the file's, no quick key,
+  no generic entry). The download listing (`FindFirst download\*.TDF`, state -1, recursive 1, listing order, top-level sections in file order, a later
+  entry of one `BUTTON` stays), the page count raise to 3, the ungraying of step 7 and the count texts were there already. `ui-download-pages`' sounds
+  (`addbuild`, `nextbuildmenu`) come from the same rows as for `ARMLAB1.GUI`.
+- **Interface 4.8.8, 4.7 code 226 (`ui-unit-info`)** (`uinfo.rs`, new; hooks in `ui_keys.rs`, `gui_in.rs` update, `dlg.rs`, `gui.rs` `LK_UINFO`). F1 without Shift opens
+  `UNITINFOx.GUI` (view-centred, no dimming) for the hovered button's unit type (nothing opens when the name is no type; the hover unit is not tried), else the
+  hover unit's type. After the full draw: the picture `unitpics/<UnitName>.PCX` decoded (`fe::pcx_read`) into the target `unitpics\<UnitName>.PCX` (`TargetCreate`,
+  `Picture`, no `Target`/`Pixels`); sixteen `TEXT` labels (15 high, attribs 0x411, light row 15, not laid out) with the headings and the values of 4.8.8 (`%d`, `%.1f %s `,
+  `%.2f %s`, `%.0f %s` with the exact round-half-even `fixed()`; `N/A` when the low byte of `BMcode` is 0); `NAME`'s text; the changed flag. The update draws the picture's `blit`
+  once per update after the gadgets (step 7), unless the pass selected a gadget (`DONE`). `DONE` asks `smlbutton` (counted in the next frame by the capture) and closes;
+  the close frees the picture target. The hovered button is not cleared by the opening: the update of the pass at the end of the frame clears it (frame 28 of
+  `ui-unit-info` redraws no bottom panel; frame 29 shows the hover unit again). Chat over the dialog, the pointer rules and the battle view's event were generic.
+- **Interface 7.13 (share dialog's metal)**: already so: the slider's top is the controller's `metal` when the dialog opens (`dlg.rs` `open_share`); no change. 7.14 to 7.16: unchanged text.
+- **Battle E-U19 / 4.E.6 (`frontend-still-mouse`)**: already so (`e::menus_sync`, the match load does not set the current event; the menus' last move is the match's start
+  value). The take-over of the cursor position at the end of every frame and the read-back of `C` by a mouse-scroll are Unrecorded and are implemented as the spec says.
+
+Local checks: `tools/run_scenario.sh` with made-up files: `ui-ctrl-window` equal in sound, UI and commands; `ui-unit-info` equal but for the made-up font's glyph widths
+(`Velocity`, 5 frames), sound/UI/commands equal; `ui-download-pages` equal in structure (names `ARMDL`, `ARMDL#2`, `ARMDL#3`, the gadget sprites) with made-up download files;
+the module's output of every other scenario was compared with the module of `main` (old against new) for the sound, display, UI and commands text.

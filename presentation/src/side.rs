@@ -141,7 +141,7 @@ pub unsafe fn controller() -> usize {
 
 // ---------------------------------------------------------------------------------------------------------------------
 /// The unit type's `UnitName` as the FBI writes it (the page files are named by it).
-unsafe fn type_name(d: &defs::UnitDef) -> &'static [u8] {
+pub unsafe fn type_name(d: &defs::UnitDef) -> &'static [u8] {
     match d.key(b"unitname") {
         Some(n) => n,
         None => d.name(),
@@ -694,7 +694,8 @@ unsafe fn open_build_page(p: i32, ur: usize) {
         gui::open(nb.bytes(), 0, LK_BUILD)
     } else {
         let mut db = Sb::new();
-        db.s(prefix_of(controller())).s(b"DL.GUI");
+        // 4.4.5, step 1: the name has no extension (`ARMDL`, `ARMDL#2`), the file read is `guis/ARMDL.GUI`
+        db.s(prefix_of(controller())).s(b"DL");
         gui::open(db.bytes(), 0, LK_BUILD)
     };
     if !opened {
@@ -716,6 +717,7 @@ unsafe fn open_build_page(p: i32, ur: usize) {
                 let g = gui::gad(l, gi);
                 g.set_name(cstr_at(e + 24));
                 g.cattribs |= 4;
+                g.gaffile |= 1;
                 g.grayed = 0;
                 g.active = 1;
                 g.laid = 0;

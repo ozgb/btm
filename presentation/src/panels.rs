@@ -412,7 +412,7 @@ unsafe fn put_f(sb: &mut Sb, bits: u32, dec: u32) {
 }
 
 /// A decimal text read as the nearest double (a sign, digits, a fraction); 0 for no number.
-fn parse_f64(s: &[u8]) -> f64 {
+pub(crate) fn parse_f64(s: &[u8]) -> f64 {
     let mut i = 0;
     while i < s.len() && (s[i] == b' ' || (9..=13).contains(&s[i])) {
         i += 1;
