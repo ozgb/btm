@@ -340,3 +340,6 @@ probe (deleted). In `SPEC-QUESTIONS.md` the two entries that were answered (the 
 
 Spec unclear places this session: none found. One point read, not stated: a `k` item with `s` and `a` whose picture was made
 earlier without it keeps that picture (spec: "keeps the state it was made under").
+
+### Verdicts (session 25)
+1. req1 (commit before this note): `raster` equal on all 54 vectors (`view-anti-alias-off` and `view-shading-off` included); `raster-made` equal on all 26; other groups failed (no output), `play` not judged. No review file was present.
