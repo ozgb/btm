@@ -347,7 +347,9 @@ const dirs = new Map();  // lower dir path ('' root) -> [{name, dir:bool, size, 
     if (e.isDirectory()) { lst.push({ name: e.name, dir: true, size: 0, key: k.toLowerCase() }); scan(k); }
     else { const st = fs.statSync(path.join(full, e.name)); lst.push({ name: e.name, dir: false, size: st.size, key: k.toLowerCase() }); index.set(k.toLowerCase(), { real: path.join(full, e.name), size: st.size }); }
   }
-  lst.sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0));
+  // the frontend's made-up maps: `Canal Crossing.ota` first (the install's listing order puts it first, frontend spec 4.C.5)
+  const key = (n) => (n.toLowerCase().startsWith('canal crossing') ? '\u0000' : n.toLowerCase());
+  lst.sort((a, b) => (key(a.name) < key(b.name) ? -1 : key(a.name) > key(b.name) ? 1 : 0));
   dirs.set(rel.toLowerCase(), lst);
 })('') : null);
 const fileCache = new Map();

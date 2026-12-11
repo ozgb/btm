@@ -1065,3 +1065,208 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
 
 ### Unclear in the spec
 Nothing new: no question was added to `/work/SPEC-QUESTIONS.md` this session.
+
+---
+
+# The frontend part (the frames with no view)
+
+## What was built
+
+Everything the frontend spec (`specs/presentation-frontend.md`) gives to a frame with no view. `FRONTEND.md` is the design; each chapter's own notes are in `notes/fe_*.md`.
+
+- `fe.rs`: the state (`Fe`, in the frontend's region `R_FE`, which outlives a match load), the frame (a stage machine: one `Frame` call is one list frame; a blank ends it), the picture cache
+  (`pic_request`, PCX decode), palette and cursor, the loading frames, the dispatch of the kit's hooks to the screens.
+- `fe_main.rs`: main menu and sparks (4.A.3, 4.A.4), single player menu (4.B.2). `fe_skirm.rs`: skirmish screen, map list and selector, minimap pictures, match setup (4.C).
+  `fe_end.rs`: end of game, `ENDMSN.GUI` and its bars (4.F). `fe_msg.rs`: the message box. `fe_camp.rs` (4.B.3 on), `fe_opt.rs` (4.D), `fe_mp.rs` (4.E, 4.F.8),
+  `fe_save.rs` (4.G: room, restrictions, saved games): written by helper agents on `sonnet` and integrated; no recording reaches them.
+- Kit changes (`gui.rs`, `gui_in.rs`, `ui.rs`): the layer's backdrop, the frontend layer kind `LK_FE` with its hooks, the 12-item progress bar and its growth, the hot spot's named pictures, the colour table
+  helpers, the layer's record of typed keys, `draw_wrapped` as interface 4.3.2 now states it (the width at a break byte leaves that byte out).
+- Text is written with `text!` (immediate stores, no data window). Stack worst case 3040 of 3584 (`tools/stack_depth.py`); `__stack_pointer` 717392 (limit 720896).
+- Tools: `tools/README.md`, "The frontend's tools" (made-up game files, synthetic menu recordings, the digest oracle that rebuilds a frame's display digest from the module's output).
+
+## Verdicts, in order
+
+1. **req1** (`all`; first frontend build): `battle`, `interface`, `sound` equal everywhere; `frontend` and `display` differed only at frame 123 of `frontend-skirmish` and `frontend-endgame`
+   (a wrapped label broke before a word whose following space overflowed). Fixed (`06aab19`).
+2. **req2** (`all`; commit `154ae9e`, with the four helper chapters): `battle`, `interface`, `sound`, `frontend` and `display` all `equal`; verdict `equal`.
+3. **req3** (`all`; the module of commit `Fix: Wrap labels by the aligned spec's rule`, after merging the spec branch; the notes commits change no source): all five scopes `equal`, verdict `equal`. The module handed over is this one. No probe is in it.
+
+## Left-out scenarios
+
+None. (No scenario's first difference is an (Unrecorded) or (Gap) rule.) `display` was equal wherever `frontend` was.
+
+## After req2: the spec branch moved
+
+`spec-presentation-frontend` had new commits after the start (merged). They answer F-Q1 to F-Q7 of `SPEC-QUESTIONS.md` and agree with the module as built, except two rules the module changed after req2:
+the wrapped text of interface 4.3.2 (an empty first line when a word alone is too wide, spaces stay in a line) and the layer's record of typed keys (every untaken key, not only printable ones, enters it).
+The second take (4.A.1.2) was already only after a frame's first update.
+
+## Unrecorded points implemented as written
+
+The chapters no recording reaches (4.B.3 on, 4.D, 4.E, 4.G, the multiplayer end states, the game version check's message, the multiplayer CD message) follow the spec's text and nothing more; each chapter's notes list its rules.
+The window-mode message for `INTRO`/`Credits` (4.A.3.4) is the windowed host's rule: the module has no video call.
+
+## Where the spec or the kit was unclear
+
+- `SPEC-QUESTIONS.md`, "Questions on the frontend part", F-Q1 to F-Q7 (all since answered by the spec).
+- Gaps of the kit, with no call to make: music requests (the module uses `Loop` of `BGM` where the spec says so), video, writing saved games and settings files beyond the files service's calls.
+- Not applied from the helper chapters' `notes/needs_fe_*.md`: the 31-character list rows, the FNT label drawing in `draw_label`, and carrying the selection into `hook_before_select`: the spec's text for them is Unrecorded.
+- The record of typed keys is kept once for the frontend (`Fe.keyrec`), not per layer; it is cleared where a screen opens (`key_clear`), which is the spec's "0 when the layer opens" for the one layer open at a time.
+
+## Second session of the frontend part (code review `review.md`, 33 findings; the spec's completeness answers)
+
+### The spec's new statements (merged `spec-presentation-frontend`)
+
+The renames (E-G1 to E-G9, the surface names), the `frontend-endgame` view numbers (863 and 865), frame 3's order and the label's x were already what the module did (req3 `equal`). Changed by the merge:
+the bar's next time is 0 when the bar is added and a forced full draw (`gui::full_draw`) sets it to the clock plus 1 (4.F.7; before: the open clock plus 1 at the add), and the end screen's step counter and
+deadline are 0 at the layer's open (4.F.7, 3.F), not at `Load`.
+
+### Findings and what became of them
+
+Fixed in `4c09190` (numbers are the review's):
+1. `fe_end.rs`: step and deadline are zeroed where `ENDMSN.GUI` opens. 2. `state7` runs the key take and step counters when the second update closed the layer (4.F.7, "A selection in end states 7 and 8").
+3. `mm_pic` blits and sets the backdrop only when the picture was made; a layer file that does not open sends the menus back to the main menu (`recover_if_empty`; no spec rule covers a missing game file).
+4. `schema()` of the three chapters no longer looks at a top-level `Schema <k>` (4.C.5). 5. `map_picture` clears the hot spot's picture first (4.C.6 item 3). 6. map names up to 255 bytes, 1024 maps, in a block of
+`R_FE`; a name longer than the table is not listed (a cut name would name no file). 7. `fe_opt::record` reads the record `start_match` kept (the last `StartMatch`). 8. the room's local slot takes the display size of `fe_opt`.
+9. the save list is sorted before it is cut (limit 1000, names up to 255); map and row limits are 1024 and 2048. 10. the briefing's opening frame ends at 4.B.6.2 step 8 (no `body()`). 12. the PCX size is tested in 64 bits and the
+decode buffer zeroed. 13. `ng_full`, `brief_open`, `sk_full`, `single_open` and the room go back to the main menu when their layer does not open. 14. the record of typed keys is the layer's own (`Layer.keyrec`), a key above 255 enters as 0.
+15. `left_key` is set only with key commands on and a key code that is not 0, and the text rules run (`hook_keys`) before the gadgets see the key. 16. `new_gadget` stops at `MAX_GAD`. 17. `end_start` leaves the statistics copy as it is;
+`start_campaign` files the mission index. 18. GAF frame accesses of the new game screen and the planet are checked (`duration_in`). 19. campaign names must fit their table (63), `NC` 512; the marked buffer of `mark_spans` already stops
+before it can overflow (every write is guarded by `o + 5 < cap`: the claimed overflow cannot happen). 20. the `want` of `has_schema` is copied out of the ring. 21. `set_local_name` is called when the room opens. 22. the first map of the room is the first of the
+sorted list (4.G.3.1). 23. the TNT header sizes are bounded (`cw`, `ch` at most 4000), the limit list's pair count is bounded by the rows. 24. the selector's rows are a block of the module's own. 25. `fe_msg::open` opens a waiting box before queueing the next;
+`leave_room` closes only the room. 26. a failed refresh waits for its message box before the provider stage opens (`fe_mp::resume`). 27. help rows sit at `50 + 18 n` of the key's index (4.D.7); the restart difficulty is clamped.
+29. dead code removed (the 4.B.11 helpers nobody calls, `copy_group`, `rebase` and the fields it wrote, `lobby_started`, `model`, `host_game`, `allies_open`, `chat_push`, `LK_RESTART`, `init`, `help_page`, `br_n`, `brightness_hold`, `_unused`); the stale `allow(dead_code)` are gone.
+31. `make_ctab` forgets an earlier table when `PALETTE.PAL` is missing.
+
+Answered, not changed:
+- 11. 4.A.6.1: "the module does not examine the result" of `StartMatch`; a refused start goes on to the loading frames by the spec. 4.C.5 gives `c + 1 > P` as the check; slots from `n` up are not part of the setting, hence `0..n`.
+- 22 (the rest). A map of the list needs only a `Network` schema (4.G.3.1 step 2) while loading it needs a start position (4.C.5, "Loading a map": "fail when none"): a listed map can fail to load, and the spec then keeps the current map, which is what `sel_selected` does.
+- 8 (`saved_max_units`). No setting of the module holds it: 200 is the value of a machine with no saved settings (4.D.2).
+- 19, 31 (limits). The spec gives no limit for the campaign names (63), the missions (64), the briefing text (12 KiB) or the help text (63): tables of the module, larger than any stored file; `set_text` keeps 127 (interface spec, gadget table: "up to 127 characters").
+- 27 (briefing dialog). 4.D.8 sends to "the briefing text rules of the mission briefing screen"; 4.B.7.2 gives x 53 and width 582 as constants, so the dialog uses them (a spec question below). Metal and energy for `gameType` 3: the record's value is printed; the spec says "the host's value times 100", which the module cannot know (Unrecorded).
+  The restart name keeps the `\r` of the wrap: "split at its first line feed" (4.D.10) and the kit does not draw control characters (4.3.2).
+- 28. 4.G.6.6 "the portraits are freed": the interface has no call that frees a named picture, so the rows are dropped only. The compaction keeps the number L (4.G.? "does not change the number L"), so `local` is not renumbered.
+- 29/30. `S.variant` (4.B.5.9, the campaign variant "for completeness") stays: it is reachable by a mod only. The duplicated `sides_count`, slider arithmetic and row scrolling are per chapter on purpose (their rules differ at `n.max(1)` and `top <= 0`).
+- 32. Only unrecorded places: 4.B.6.3's order of the page lines against the selection box, 4.F.6 branch B's palette call, the over-wide word of 4.F.10, are implemented as the spec's words read. `main_layer_pixels` takes the temporary arena for one picture, released at once.
+- 33. Cut at 16000 bytes (briefing) and `color` 255 as -1 are table limits of the frontend's own memory, unrecorded; the English map column is not translated (4.E: translation only when the language is not English).
+
+### Verdicts, in order
+
+1. **req1** (`all`; the module of commit `4c09190`, the review's fixes on the merged spec; the later commits change notes only): `battle`, `interface`, `sound`, `frontend` and `display` all `equal`; verdict `equal`. No probe is in the module. Left-out scenarios: none.
+
+### Unclear in the spec
+
+- 4.D.8: whether the briefing dialog's line labels take `TextRegion`'s own x and width (24, 360) or the constants of 4.B.7.2 (53, 582).
+- 4.D.7: "a key that is absent makes none and does not move the next row" read as the key's index fixing the row.
+- 4.E.7 step 6: a modal message box followed by the provider stage; the module's box is a layer, so the stage waits for it to close.
+
+## Third session of the frontend part (kit interfaces-v187 / reference-traces-v97; second code review; spec merged)
+
+### The spec's new statements (merged `spec-presentation-frontend`, read in full)
+
+- 4.F.7 (the two rules stated exactly): the table "A selection in end states 7 and 8": a first update that leaves the end screens hands the frame to the frontend and **nothing** of the end state's
+  step runs (`state7` returns at once, `fe_end.rs`); a second update that leaves lets the step go on on what is on top. "What is written where" and section 3 F: the **end values** (game type,
+  result byte, "match over" flag) are not the statistics copy (rows, result "won", mission index, `watching`, tick): `Start` writes the game type 1 of the end values and leaves the copy alone (`fe_camp::end_start`),
+  the ENDED frame takes the mission index only when the game type is 1 (`fe_camp::take_mission`), the main menu's return sets the end game type 0 (Unrecorded).
+- 4.C.5: the schema choice looks at all ten slots (`start_positions(name, hi)` with `hi` over `0..10`); "Listed and loadable": a listed map without a `StartPos` section does not load (`load_map`), a failed
+  load shows nothing in the skirmish selector and the `Start` says `The terrain for the selected map does not exist.`; in the lobby a failed load keeps the asked name and the new header texts (`map_load`),
+  `Select Map` writes the selected row's name whatever the result, the room's first map is the first **listed** map of the unsorted list (`maps_build(true)`), the room goes on when it fails to load.
+- 4.D.2 (the three shadow options, track 0's category 1, `MUSIC` not grayed, `TRACKNUM` never grayed), 4.D.5 (the music page merges with the no-background mode as well: `gui::merge` keeps the mode for the full draw alone,
+  `dlg.rs` and `fe_opt.rs` open the page so), 4.D.6 (D-Q4: track 0's category is not restored; the category is kept in `dlg::D.cat` for the in-game page and the frontend's), 4.D.7 (help rows are numbered by the keys present),
+  4.D.8 and 4.B.7.2 (the line labels are at the text region's x + 5 and as wide as the layer allows: `fe_opt::add_line`, `fe_camp::add_line`).
+- 4.E.7 step 6 (the failed refresh): the provider stage does not wait for the box: one frame with no item (`S_BRIDGE`), then `SELPROV.GUI` opens over the box; `fe_mp::resume` is gone.
+- 4.G.2.1: the room's name is the nickname at `Join` (10 characters), a computer slot is `AI:` and the name (16 in all).
+- 4.G.4.2 (the control dialog over a battle) rests on the lobby model made from the view: `fe_save::model_from_view` (the slots are the view's players, L is the controller; team 5, `alliedBy` 0 and a human
+  for the view's type 3 are the lobby's defaults for what the view lacks, G-Gap 7).
+
+### Code review (second round, nine findings)
+
+1. Fixed: `state7` returns when the first update left (4.F.7's table). 2. Fixed: `Start` sets the end game type 1, the result and the flag are read by no rule (4.F.7, "What is written where"); the
+   conflict the review saw between "Coming back to the screen" and the `Start` row is settled by the spec's new table. 3. Fixed: `new_gadget` returns `Option` and every caller skips. 4. Fixed: `leave_room` closes every layer from the
+   room upward. 5. Answered: the reject paths are dead on purpose; the spec says so (4.F, "Not settled by the stored data": "The reject reason's paths are dead in the module", written for the rules of the game), so
+   they stay as the rules state them. 6. Fixed: `mem::sort_rows` (a stable merge sort of an index array, the rows put in place by cycles). 7. Fixed (the scratch row is gone with the sort). 8. Fixed: `sk_open` no
+   longer clears the previous layer's key record (the other `key_clear` calls run with their own layer on top). 9. `tools/rastcheck.patch` is removed; `tools/fake` is test infrastructure (the made-up files of the
+   local host; no module code reads it); the duplicate radar-picture code of `fe_save.rs` stays: the lobby's picture differs in its state (`radar_live` of the lobby, its own names) and a shared function would touch the recorded skirmish code.
+
+### Interface-part changes this session (what the new recordings of the in-game panel and the control dialog showed)
+
+- `cap.rs`/`lib.rs`: `display::Quad` is a captured call (three kept calls, put together when the frame starts): a hot spot's logo drawn by a dialog opened in a pass belongs to the next frame.
+- `gui::set_locked`: a locked slider covers its two end buttons with `gray` and `fade` as well (`ui-options-sound-pages`, frame 25; 4.D.5 "the bar of `FXVOL` with its two end buttons").
+
+### More interface-part changes found by the new recordings (all in the in-game dialogs the frontend spec describes)
+
+- `dlg.rs`/`gui.rs`: the music page is merged with the no-background mode as well (4.D.5): the merge keeps that mode for its full draw alone (`ui-options-music-page`, frame 14: no tile in the full draw, the tiles in the redraw).
+- `dlg.rs`: the page's `TRACKTYPE` shows and sets the category of track 0 (default 1, `Battle`), `TRACKNUM` is not grayed, the categories are backed up and restored one place off (D-Q4); `MUSIC` is not grayed.
+- `fe_save.rs`: the control and allies dialogs opened over a battle read the lobby model from the view (`model_from_view`) and draw on their own target (`ui::target_layer`) like the interface's dialogs.
+- `dlg.rs`: the question after a defeat leaves the changed flag set (the pass of the frame redraws it once more: `ui-watch-prompt`, frame 364); the tab menu's keyboard mode is off, so a key stays in the queue for the game keys
+  (`h` opens the share dialog with the menu open: `ui-share-flag`, frame 34).
+
+### Verdicts, in order (third session; every request `all`)
+
+1. **req1** (commit `0af0168`: the review's fixes and the merged spec): `frontend` `equal` on all 151 recordings. Differences in the other scopes: the options pages' music page (frame 14: the tile in its full draw) and sound page
+   (frame 25: the slider's end buttons not covered), the control dialog (frame 14: no player list, its logos drawn on `screen`), and the scenarios listed below as not the frontend's.
+2. **req2** (`a7160aa`: the dialogs' slots from the view, `Quad` captured, `set_locked`): the sound page, `ui-share-flag` frame 14 and `ui-watch-prompt` frame 14 are fixed; `ui-watch-prompt` differed at frame 364 (the redraw), `ui-share-flag` at frame 34 (the share dialog did not open under the tab menu).
+3. **req3** (`36bf1d1`, the module handed over; the commits after it change notes only): `frontend` `equal`; the differences left are the ones listed below.
+
+### Left out of the goal, and what stays different
+
+`frontend` is `equal` on the 151 recordings (the three loading frames of each, the 275 menu frames of `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse`, the 126 end-of-game frames), and `battle`, `interface`, `sound` and
+`display` are `equal` on `frontend-skirmish` and `frontend-endgame` and on every scenario that was `equal` before (no scenario of the 137 of the earlier kit differs in any scope). The display scope differs only on frames where another scope differs.
+
+**Spec question (my chapter 4.D, not a rule of the spec):**
+
+| scenario | scope | frame | tick | item | reason |
+| --- | --- | --- | --- | --- | --- |
+| `ui-options-music-page` | `interface` (and `display`, digest line 55) | 53 | 4 | `count` | one frame after `TRACKMODE` becomes `Repeat` the page shows `TRACKNUM` `1` and `TRACKTYPE` `Building`; no rule of 4.D.5 gives it (SPEC-QUESTIONS F-Q8) |
+
+**New scenarios: not the frontend's** (a first difference in a rule of the in-game interface, battle or sound spec, which was written for the 137 earlier recordings; none of the three is named in the frontend spec):
+
+| scenario | scope | frame | tick | item | rule |
+| --- | --- | --- | --- | --- | --- |
+| `ui-unit-info` | `battle` | 28 | 25 | `set` | the unit info dialog opened by F1 (interface spec, no section for it); also `interface` `count` at frame 28, `sound` `count` at frame 41 (tick 38: the stored `SMLBUTTON`), `display` digest line 30 |
+| `ui-download-pages` | `interface` | 24 | 21 | `ordered` | the build menu's second page with download entries (interface 4.4.5); also `display` digest line 26 at frame 24, `sound` `count` at frame 36 (tick 33, the stored `ADDBUILD`) |
+| `ui-big-selection-b` | `sound` | 38 | 35 | `line 3` | selections made in the tick of a death (the sound and interface specs' selection speech) |
+| `frontend-still-mouse` | `interface` | 287 | 12 | `line 2` | the commands log: the debug key `]` with the pointer left on the commander by the menus (interface spec 4.7 "The debug keys"; its 275 menu frames and the cursor lines of the match are `equal`) |
+
+I could not find the cause of the last one from here (the local host with made-up files gives the stored command and sound lines); it is first seen at tick 12, the tick of the `]` command, in a battle frame, so it is not one of the frontend's frames.
+
+### Unclear in the spec or the kit (this session)
+
+- 4.D.5: the one frame after `Repeat` (F-Q8 above).
+- 4.G.4.2: the control dialog's list is made from "the lobby model", which a match has only through `ViewPlayer`; the spec says so for `type` (4.G, Words) and not for the team, `alliedBy` and the kind of a remote player: the module takes team 5, `alliedBy` 0 and a human (G-Gap 7).
+- 4.D.9 `gameType` 3: the lobby host's starting metal times 100 is not readable from a match (Unrecorded): the record's value is printed.
+- The local host and its made-up files cannot judge a rule that rests on a real file's contents (the control dialog's quick keys: `tools/fake/gui_save.py` gives the nine player buttons a key each, which the stored full draw does not show for the fifth; the gate's real file gave `equal`).
+
+
+## Fourth session (kit v189: interfaces-v189, reference-traces-v98, presentation 1.14)
+
+The spec branch was merged (`a9a0ad8`). What was built, from its diff:
+
+- **4.G.4.2, the control dialog's `WATCHING` button over a battle** (`fe_save.rs` `control_selected`, `send.rs` `set_watching`): in game type 3 with a view the button sends `PLAYERS_SET_WATCHING` (206, `PlayersSetWatching`, 16 bytes: the view's `controller`, `watching` 1 when the controller's `ViewPlayer.watching` is 0 and else 0) and shows the value sent in the frame of the click. `ui-share-flag` and `ui-watch-prompt` are `equal` in every scope.
+- **4.D.5, the music page's selected track and check** (`dlg.rs` `music_write`, `music_open`, `music_mode`, `music_check`; `gui_in.rs` update, after the help text and before a selected gadget; `fe_opt.rs` uses the same functions; `D.sel_track`): the locked track starts at 1, category of track 1 is 0 (Building), the write sets `TRACKTYPE`/`TRACKNUM` (and the locked track with play order 3), `TRACKMODE` selects the locked track at `Repeat`, the check puts the current track (0) back one update later; `UNDO`/Cancel restore the locked track only when the backup is not above the number of tracks (0 here), `RESTORE` leaves it and the categories. `ui-options-music-page` (F-Q8, D-Q11) is `equal` now.
+- **7.A.10, the pointer handed to the match**: already so (`e::menus_sync` puts the cursor in the current mouse event at the end of each frame; the match load does not set it). See the left-out table.
+- **4.A.1.1 item 5**: the module spells no `#` suffix (checked: none in the sources).
+- The spec's other changes (the interface spec's restart dialog, watch notice, music/sound page recordings) needed no change: the scenarios are `equal`.
+
+### Verdicts, in order (fourth session)
+
+1. **req1** (`754a239`, the module handed over): `frontend` `equal` on all 152 recordings; `battle`, `interface`, `sound`, `display` `equal` on `frontend-skirmish`, `frontend-endgame`, `ui-share-flag`, `ui-watch-prompt`, `ui-options-music-page`, `ui-restart-dialog`, `ui-watch-notice` and every scenario that was `equal`. The differences left are the ones in the table below.
+2. **req2 to req7**: probes on `frontend-still-mouse` only (not in the branch, the sources of the branch are the req1 module's); see SPEC-QUESTIONS F-Q9. They changed nothing in the other scenarios' results.
+
+### Left out of the goal (fourth session)
+
+| scenario | scope | frame | tick | item | reason |
+| --- | --- | --- | --- | --- | --- |
+| `frontend-still-mouse` | `interface` | 287 | 12 | `line 2` | the commands log: the stored `12 UNITS_FORGET_ATTACKER unit 1`. The module has the pointer (385 155), the hover unit 1, debug mode and sends the command in frame 286; the local host gives the stored line; seven gate runs (req1, req2 to req7) found no module-side cause (F-Q9). A spec question, not an `(Unrecorded)` rule. |
+| `ui-unit-info` | `battle` | 28 | 25 | `set` | not the frontend's (the spec says it states no rule for it); also `interface` `count` at frame 28, `sound` `count` at frame 41, `display` digest line 30 |
+| `ui-download-pages` | `interface` | 24 | 21 | `ordered` | not the frontend's; also `display` digest line 26 at frame 24, `sound` `count` at frame 36 |
+| `ui-big-selection-b` | `sound` | 38 | 35 | `line 3` | not the frontend's |
+| `ui-ctrl-window` | `interface` | 34 | 31 | `line 16` | a view scenario (the in-game interface's key window of one frame; the interface spec says it states no rule for it); also `sound` `count` at frame 35 |
+
+The `display` scope differs only where another scope does (`ui-download-pages` frame 24, `ui-unit-info` frame 28).
+
+### Fifth session (kit `interfaces-v191`, `reference-traces-v98`)
+
+Merged `spec-presentation-frontend` (spec: the pin, the host's whole surface-name rule, the pointer vector of `frontend-still-mouse`, the unit-ref sentence). No code change. The module is the one of the earlier sessions, rebuilt (`wasm-tools validate`, `wasm_fuel.py --check` pass).
+
+**req1** (`all`): `frontend` `equal` on all scenarios. `battle`, `interface`, `sound`, `display` differ only on the left-out scenarios of the other specs: `ui-unit-info` (battle `set`, frame 28, tick 25; interface `count` frame 28; sound `count` frame 41; display digest line 30), `ui-download-pages` (interface `ordered` frame 24, tick 21; sound `count` frame 36; display digest line 26), `ui-big-selection-b` (sound `line 3`, frame 38, tick 35), `ui-ctrl-window` (interface `line 16`, frame 34, tick 31; sound `count` frame 35). `frontend-still-mouse` is `equal` in every scope, including `interface` (frame 287, `line 2`): the table above for it is closed. The display scope differs only where another scope does.

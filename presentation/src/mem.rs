@@ -18,7 +18,9 @@ pub const R_D: usize = PM + 0x3A_0000; // chapter 4.D: particle systems, shake; 
 pub const R_SEL: usize = PM + 0xF0_0000;
 /// The interface part (ui.rs and its files): 768 KiB, `R_UI + 0x1_0000 * k` for the state of each file (see `ui.rs`).
 pub const R_UI: usize = PM + 0xF4_0000;
-pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 32 MiB
+pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 28 MiB
+/// The frontend's own state (fe.rs and its files), which outlives the match load's reset of the arena: 4 MiB.
+pub const R_FE: usize = PM + 0x2C0_0000;
 pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to the end of the memory), 16 MiB
 
 pub const NAME_RING: usize = 64;
@@ -158,7 +160,7 @@ pub unsafe fn alloc(n: usize) -> usize {
     }
     let a = (gg.arena_top + 7) & !7;
     gg.arena_top = a + n;
-    if gg.arena_top > R_TMP {
+    if gg.arena_top > R_FE {
         core::arch::wasm32::unreachable();
     }
     zero(a, n);
@@ -191,6 +193,68 @@ pub unsafe fn tmp_mark() -> usize {
 }
 pub unsafe fn tmp_release(m: usize) {
     g().tmp_top = m;
+}
+
+/// A stable sort of `n` rows of `size` bytes at `base` (n below 65536): a merge sort of an index array, then the rows are put in place
+/// cycle by cycle through one spare row. `after(a, b)` is true when the row at `a` must come after the row at `b`.
+pub unsafe fn sort_rows(base: usize, size: usize, n: usize, after: unsafe fn(usize, usize) -> bool) {
+    if n < 2 {
+        return;
+    }
+    let m = tmp_mark();
+    let (mut a, mut b) = (tmp_alloc(n * 2), tmp_alloc(n * 2));
+    for i in 0..n {
+        w16(a + i * 2, i as u32);
+    }
+    let mut w = 1;
+    while w < n {
+        let mut s = 0;
+        while s < n {
+            let (mid, end) = ((s + w).min(n), (s + 2 * w).min(n));
+            let (mut i, mut j, mut o) = (s, mid, s);
+            while i < mid || j < end {
+                let take_right = if i >= mid {
+                    true
+                } else if j >= end {
+                    false
+                } else {
+                    after(base + r16(a + i * 2) as usize * size, base + r16(a + j * 2) as usize * size)
+                };
+                if take_right {
+                    w16(b + o * 2, r16(a + j * 2));
+                    j += 1;
+                } else {
+                    w16(b + o * 2, r16(a + i * 2));
+                    i += 1;
+                }
+                o += 1;
+            }
+            s += 2 * w;
+        }
+        core::mem::swap(&mut a, &mut b);
+        w *= 2;
+    }
+    // position i takes the row a[i]; a[i] is set to n once the position is done
+    let spare = tmp_alloc(size);
+    for i in 0..n {
+        let mut src = r16(a + i * 2) as usize;
+        if src == i || src == n {
+            continue;
+        }
+        copy(spare, base + i * size, size);
+        let mut pos = i;
+        loop {
+            w16(a + pos * 2, n as u32);
+            if src == i {
+                copy(base + pos * size, spare, size);
+                break;
+            }
+            copy(base + pos * size, base + src * size, size);
+            pos = src;
+            src = r16(a + pos * 2) as usize;
+        }
+    }
+    tmp_release(m);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -428,4 +492,48 @@ pub unsafe fn spell(p: i32) -> i32 {
         q += 1;
     }
     b.ptr()
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Texts in code: the window holds the module's data, and it is small. A text written with `text!` is not data: its bytes are the
+// immediates of the stores that write it into a string buffer (a slot of the ring), 8 at a time.
+
+/// The `i`th group of 8 bytes of `s` (little endian, zero padded after its end).
+pub const fn chunk8(s: &[u8], i: usize) -> u64 {
+    let mut v = 0u64;
+    let mut k = 0;
+    while k < 8 {
+        let at = i * 8 + k;
+        if at < s.len() {
+            v |= (s[at] as u64) << (8 * k);
+        }
+        k += 1;
+    }
+    v
+}
+
+/// Writes the groups of 8 bytes of the text `$s` (and its NUL) at `$dst`, as stores of constants, for the group numbers `$k`.
+#[macro_export]
+macro_rules! emit_chunks {
+    ($dst:expr, $s:literal; $($k:literal)*) => {
+        $(
+            if $k * 8 <= $s.len() {
+                const V: u64 = $crate::mem::chunk8($s.as_bytes(), $k);
+                core::ptr::write_volatile(($dst + $k * 8) as *mut u64, V);
+            }
+        )*
+    };
+}
+
+/// A text of the module's code as a byte string in a buffer of the ring (valid for the next 64 buffers made). At most 319 bytes.
+#[macro_export]
+macro_rules! text {
+    ($s:literal) => {{
+        const _: () = assert!($s.len() < 320);
+        let mut sb = $crate::mem::Sb::new();
+        let dst = sb.ptr() as usize;
+        $crate::emit_chunks!(dst, $s; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39);
+        sb.n = $s.len();
+        sb.bytes()
+    }};
 }

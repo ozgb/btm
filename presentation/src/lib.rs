@@ -21,6 +21,15 @@ mod d;
 mod defs;
 mod e;
 mod formats;
+mod fe;
+mod fe_camp;
+mod fe_end;
+mod fe_main;
+mod fe_mp;
+mod fe_msg;
+mod fe_opt;
+mod fe_save;
+mod fe_skirm;
 mod fnt;
 mod frame;
 mod gaffont;
@@ -181,7 +190,17 @@ pub mod display {
     pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } r::SpriteLit(sp(a), b, c, d) }
     pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
     pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
-    pub unsafe fn Quad(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
+    pub unsafe fn Quad(a: i32, b: i32, c: i32) {
+        if cap::on() {
+            // 16 numbers and a name: three kept calls, put together again when they are made (cap.rs)
+            let d = |k: usize| crate::mem::ri32(b as usize + 4 * k);
+            let e = |k: usize| crate::mem::ri32(c as usize + 4 * k);
+            cap::rec(cap::QUADA, [a, d(0), d(1), d(2), d(3), d(4), d(5), d(6)], 1);
+            cap::rec(cap::QUADB, [d(7), e(0), e(1), e(2), e(3), e(4), e(5), e(6)], 0);
+            return cap::rec(cap::QUADC, [e(7), 0, 0, 0, 0, 0, 0, 0], 0);
+        }
+        r::Quad(sp(a), b, c)
+    }
     pub unsafe fn Blit(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::BLIT, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Blit(sp(a), b, c) }
     pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { if cap::on() { return cap::rec(cap::COPY, [a, b, c, d, e, f, g, 0], 1) } r::Copy(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Text(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) {
@@ -805,7 +824,7 @@ unsafe fn request(idx: usize, vol: i32, has_pos: i32, x: i32, y: i32, z: i32) {
     sound::Play(name, vol, has_pos, x, y, z);
 }
 
-unsafe fn request_loop_named(name: &[u8], vol: i32) {
+pub(crate) unsafe fn request_loop_named(name: &[u8], vol: i32) {
     if let Some(i) = find_logical(name) {
         if i < N_ENT && gates() {
             let off = if (*E_LOG)[i] != 0 { (*E_LOG)[i] } else { (*E_FILE)[i] };
@@ -1389,6 +1408,12 @@ unsafe fn sound_at_name(name: &[u8], args: u32) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The match, the camera and the entries.
 
+/// The load of a match the menus started (frontend spec 4.A.6.2): the stop of all sounds is counted in the load's frame.
+pub(crate) unsafe fn match_load_menus() {
+    LOADED = false;
+    match_load();
+}
+
 unsafe fn match_load() {
     if LOADED {
         return;
@@ -1536,6 +1561,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     SCAN_SEEN = false;
     CLICK_ADDS = [0; 8];
     ui::load();
+    gui::w().drop_keys = AT_MENUS as i32;
     dlg::load();
     side::keep_page_bits(*load.add(7 + 64 + 1) as usize, *load.add(7 + 64 + 2) as usize);
     a::load();
@@ -1543,6 +1569,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     d::load();
     e::load();
     build_named();
+    fe::load();
     0
 }
 
@@ -1578,11 +1605,10 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     if ((frame == 2 && !AT_MENUS) || match_event == 1) && !LOADED {
         match_load();
     }
-    // A session that starts at the menus (an empty `map` in its load record) starts their music at frame 3 (section 4.8).
-    if frame == 3 && AT_MENUS {
-        request_loop_named(b"BGM", -585);
-    }
     frame::run();
+    if match_event == 1 {
+        fe::first_view_draws();
+    }
     if view != 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
@@ -1590,7 +1616,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     e::menus_sync();
     display::FrameEnd();
     // 4.8.4: the module is done in the frame that handles the yes of the exit question
-    ui::quitting() as i32
+    (ui::quitting() || fe::quitting()) as i32
 }
 
 #[no_mangle]

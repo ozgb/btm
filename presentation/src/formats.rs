@@ -44,6 +44,14 @@ impl GafEntry {
     pub unsafe fn duration(&self, i: usize) -> u32 {
         r16(self.rec + 40 + i * 8 + 4)
     }
+    /// The duration of frame `i`, 0 when the entry has no such frame or its table is not inside the file.
+    pub unsafe fn duration_in(&self, g: &Gaf, i: usize) -> u32 {
+        let table = (self.rec + 40).wrapping_sub(g.buf);
+        if i >= self.frames || !fits(table, (i + 1) * 8, g.len) {
+            return 0;
+        }
+        self.duration(i)
+    }
     /// The frame record `i`: (width, height, x offset, y offset).
     pub unsafe fn frame(&self, g: &Gaf, i: usize) -> Option<(i32, i32, i32, i32)> {
         // the frame table lies in the file, and `i` is one of the entry's frames
@@ -57,6 +65,84 @@ impl GafEntry {
         }
         let f = g.buf + off;
         Some((r16(f) as i32, r16(f + 2) as i32, ri16(f + 4), ri16(f + 6)))
+    }
+}
+
+impl GafEntry {
+    /// Whether frame `i` is stored compressed (its `compressed` byte is not 0).
+    pub unsafe fn compressed(&self, g: &Gaf, i: usize) -> bool {
+        let table = (self.rec + 40).wrapping_sub(g.buf);
+        if i >= self.frames || !fits(table, (i + 1) * 8, g.len) {
+            return false;
+        }
+        let off = r32(self.rec + 40 + i * 8) as usize;
+        if !fits(off, 24, g.len) {
+            return false;
+        }
+        r8(g.buf + off + 9) != 0
+    }
+    /// Decodes frame `i` (`docs/files-gate.md`, "GAF") into `dst` (width x height bytes): a pixel the frame leaves transparent
+    /// keeps the byte that was there. Subframes are not drawn. False when the frame is missing.
+    pub unsafe fn decode(&self, g: &Gaf, i: usize, dst: usize) -> bool {
+        let (w, h) = match self.frame(g, i) {
+            Some(f) => (f.0 as usize, f.1 as usize),
+            None => return false,
+        };
+        let off = r32(self.rec + 40 + i * 8) as usize;
+        let f = g.buf + off;
+        let data = r32(f + 16) as usize;
+        let compressed = r8(f + 9) != 0;
+        let subs = r8(f + 10);
+        if subs != 0 {
+            return false;
+        }
+        if !compressed {
+            if !fits(data, w * h, g.len) {
+                return false;
+            }
+            copy(dst, g.buf + data, w * h);
+            return true;
+        }
+        let mut p = data;
+        for row in 0..h {
+            if !fits(p, 2, g.len) {
+                return true;
+            }
+            let cnt = r16(g.buf + p) as usize;
+            if cnt == 0 {
+                p += 2;
+                continue;
+            }
+            let mut q = p + 2;
+            let end = q + cnt;
+            let mut x = 0usize;
+            while x < w && fits(q, 1, g.len) {
+                let b = r8(g.buf + q) as usize;
+                q += 1;
+                if b & 1 != 0 {
+                    x += b >> 1;
+                } else if b & 2 != 0 {
+                    let n = (b >> 2) + 1;
+                    let v = if fits(q, 1, g.len) { r8(g.buf + q) } else { 0 };
+                    q += 1;
+                    for k in 0..n.min(w - x) {
+                        w8(dst + row * w + x + k, v);
+                    }
+                    x += n;
+                } else {
+                    let n = (b >> 2) + 1;
+                    for k in 0..n.min(w - x) {
+                        if fits(q + k, 1, g.len) {
+                            w8(dst + row * w + x + k, r8(g.buf + q + k));
+                        }
+                    }
+                    q += n;
+                    x += n;
+                }
+            }
+            p = if x >= w { end } else { q };
+        }
+        true
     }
 }
 

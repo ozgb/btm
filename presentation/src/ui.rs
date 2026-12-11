@@ -214,7 +214,7 @@ pub unsafe fn order_mode() -> i32 {
 }
 pub unsafe fn target_layer(l: &Layer) {
     if l.has_tgt != 0 {
-        crate::display::Target(cs(l.name()));
+        crate::display::Target(gui::tname(l));
     }
 }
 
@@ -458,7 +458,7 @@ unsafe fn cur_event() -> MouseEv {
 }
 
 /// Appends the events of the frame to the mouse queue and makes the key codes; once for each frame (the first pass that has events).
-unsafe fn take_events() {
+pub unsafe fn take_events() {
     let s = u();
     for i in 0..s.ev_n as usize {
         let e = s.ev[i];
@@ -536,6 +536,8 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
         }
     };
     crate::ui_mouse::battle_event(ev);
+    // a message box that a layer of this pass asked for (the frontend's, 4.F.9) opens after the pass
+    crate::fe_msg::flush();
 }
 
 /// One whole update of the top layer (4.3.13) outside a pass: the mouse of the queue and the current event as the passes left them.
@@ -546,6 +548,47 @@ pub unsafe fn whole_update() {
     if out.took {
         pop_mouse();
     }
+}
+
+/// One update (4.3.13) of the top layer in a frame with no view (frontend spec 4.A.1.2): the frame's events join the queues the
+/// first time, the widgets take at most one button event. `clock` is the menu tick of the frame.
+pub unsafe fn fe_update(clock: i32) -> crate::gui_in::Out {
+    let s = u();
+    if s.ev_n > 0 {
+        take_events();
+    }
+    let head = if s.mq_n > 0 { Some(MouseEv { kind: s.mq[0][0], x: s.mq[0][1], y: s.mq[0][2], held: s.mq[0][3] }) } else { None };
+    let out = crate::gui_in::update(clock, head, cur_event());
+    if out.took {
+        pop_mouse();
+    }
+    out
+}
+
+/// The kind of the oldest waiting button event (2 left down, 3 left up, 4 right down, 5 right up), -1 when none waits.
+pub unsafe fn mq_head_kind() -> i32 {
+    let s = u();
+    if s.mq_n > 0 {
+        s.mq[0][0]
+    } else {
+        -1
+    }
+}
+
+/// The second take (frontend spec 4.A.1.2): when the oldest waiting button event is of the kind the oldest one was before the
+/// update, it is discarded.
+pub unsafe fn fe_second_take(kind_before: i32) {
+    let s = u();
+    if kind_before >= 0 && s.mq_n > 0 && s.mq[0][0] == kind_before {
+        pop_mouse();
+    }
+}
+
+/// The waiting button events and key codes are forgotten (a layer closed with a frame's events left).
+pub unsafe fn fe_clear_input() {
+    let s = u();
+    s.mq_n = 0;
+    s.kn = 0;
 }
 
 unsafe fn pop_mouse() {
@@ -563,11 +606,16 @@ unsafe fn pop_mouse() {
 // What the widget kit calls.
 
 pub unsafe fn on_close(layer: usize) {
+    if gui::layer(layer).owner == gui::LK_FE {
+        crate::fe::on_close(gui::layer(layer));
+        return;
+    }
     crate::dlg::on_close(layer);
 }
 pub unsafe fn selected(layer: usize, gadget: usize, btn: i32) -> bool {
     let l = gui::layer(layer);
     match l.owner {
+        gui::LK_FE => crate::fe::selected(l, gadget, btn),
         gui::LK_ORDERS | gui::LK_BUILD => side::selected(l, gadget, btn),
         gui::LK_MAIN => {
             // a selected gadget of the main layout does nothing but clear the hot gadget
@@ -578,6 +626,10 @@ pub unsafe fn selected(layer: usize, gadget: usize, btn: i32) -> bool {
     }
 }
 pub unsafe fn slider_changed(l: &Layer, i: usize) {
+    if l.owner == gui::LK_FE {
+        crate::fe::slider_changed(gui::layer(gui::w().n.max(1) as usize - 1), i);
+        return;
+    }
     crate::dlg::slider_changed(l, i);
 }
 
@@ -758,9 +810,7 @@ pub unsafe fn cursor_line() {
     let gg = g();
     let s = u();
     if gg.view == 0 {
-        if gg.at_menus == 0 {
-            crate::display::Cursor(cs(b"anims/cursors.gaf:cursorhourglass"), 320, 240);
-        }
+        // the frames with no view draw their own cursor line (the frontend's, fe.rs)
         s.prev_view = 0;
         s.prev_steps = gg.steps;
         return;

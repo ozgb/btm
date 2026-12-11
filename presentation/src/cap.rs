@@ -65,6 +65,9 @@ pub const CLEAR: u8 = 20;
 pub const PLAY: u8 = 21;
 pub const PLAYFILE: u8 = 22;
 pub const STOPALL: u8 = 23;
+pub const QUADA: u8 = 24;
+pub const QUADB: u8 = 25;
+pub const QUADC: u8 = 26;
 
 #[inline(always)]
 pub fn on() -> bool {
@@ -135,6 +138,8 @@ unsafe fn flush(to_screen: bool) {
     let n = s.n as usize;
     s.n = 0;
     s.str_n = 0;
+    let mut quad = [0i32; 16];
+    let mut quad_name = 0i32;
     for i in 0..n {
         let e = st().ents as usize + i * 40;
         let op = r32(e) as u8;
@@ -171,6 +176,20 @@ unsafe fn flush(to_screen: bool) {
             PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
             PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
             STOPALL => crate::sound::StopAll(),
+            // a quad: the name and the first seven destination numbers, then the last one and seven source numbers, then the last
+            QUADA => {
+                quad[0..7].copy_from_slice(&a[1..8]);
+                quad_name = a[0];
+            }
+            QUADB => {
+                quad[7] = a[0];
+                quad[8..15].copy_from_slice(&a[1..8]);
+            }
+            QUADC => {
+                quad[15] = a[0];
+                let p = alloc_tmp_quad(&quad);
+                display::Quad(quad_name, p as i32, (p + 32) as i32);
+            }
             _ => {}
         }
     }
@@ -178,4 +197,13 @@ unsafe fn flush(to_screen: bool) {
     if to_screen {
         display::Target(cs(b"screen"));
     }
+}
+
+/// The quad's numbers in the temporary arena, for the call (the kept calls are made at the start of a frame).
+unsafe fn alloc_tmp_quad(q: &[i32; 16]) -> usize {
+    let p = tmp_alloc(64);
+    for k in 0..16 {
+        wi32(p + 4 * k, q[k]);
+    }
+    p
 }

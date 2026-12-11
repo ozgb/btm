@@ -141,7 +141,7 @@ pub unsafe fn run() {
         gg.in_match = 0;
     }
     // The load's frame: the events of tick 0 of a match come with a frame that has no view; the battle state is made then.
-    if view == 0 && gg.in_match == 0 {
+    if view == 0 && (gg.in_match == 0 || crate::fe::load_frame_of_menus()) {
         let mut load_events = false;
         for i in 0..nev {
             if ev_tick(event_at(i)) == 0 {
@@ -149,7 +149,7 @@ pub unsafe fn run() {
                 break;
             }
         }
-        if load_events && gg.tables == 0 {
+        if load_events && (gg.tables == 0 || crate::fe::load_frame_of_menus()) {
             crate::battle_load_frame();
         }
     }
@@ -212,6 +212,9 @@ pub unsafe fn run() {
     a::expire_messages();
 
     // 3. the frame's own drawing
+    if view == 0 {
+        crate::fe::frame();
+    }
     if view != 0 {
         if !crate::ui::quitting() {
             a::draw_frame();
@@ -233,5 +236,9 @@ pub unsafe fn run() {
     }
     if gg.match_event == 2 {
         gg.ending = 1;
+        crate::fe_end::ended();
+    }
+    if view != 0 {
+        crate::fe::match_frame();
     }
 }

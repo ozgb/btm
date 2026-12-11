@@ -93,6 +93,10 @@ def build(ctx):
     # SPEEDSRT and VISUALSRT: the item's area is 128 1 277 354: 149 wide; the height only has to reach the target's bottom  # choice
     E(ctx, CG, 'SPEEDSRT', [(149, 354, 320, 240)])
     E(ctx, CG, 'VISUALSRT', [(149, 354, 320, 240)])
+    E(ctx, CG, 'SOUNDSRT', [(149, 354, 320, 240)])
+    E(ctx, CG, 'MUSICRT', [(149, 354, 320, 240)])
+    for nm, xo, yo in (('CDPREV', 281, 151), ('CDSTOP', 279, 150), ('CDPLAY', 279, 152), ('CDNEXT', 282, 148)):
+        E(ctx, 'anims/musicrt.gaf', nm, times((30, 15, xo, yo), 3))
     # --- generic entries (4.3.3): offsets set to 0 by the module -----------------------------------------------------------------
     E(ctx, CG, 'BackTile', times((64, 64, 32, 32), 9))
     E(ctx, CG, 'LISTBOX', times((16, 16, 8, 8), 9))

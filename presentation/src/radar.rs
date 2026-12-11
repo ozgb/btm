@@ -560,6 +560,8 @@ pub unsafe fn after_events() {
     }
     s.pending = 0;
     pictured(N_MAP, s.base + O_MAP);
+    // the loading screen's backdrop comes between the first and the other minimap items (frontend spec 4.A.6.2)
+    crate::fe::load_backdrop();
     pictured(N_PIC, s.base + O_PIC);
     pictured(N_FIN, s.base + O_FIN);
 }

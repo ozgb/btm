@@ -47,8 +47,9 @@ pub const LK_TAB: i32 = 8;
 pub const LK_SHARE: i32 = 9;
 pub const LK_TALK: i32 = 10;
 pub const LK_MSGBOX: i32 = 11;
-pub const LK_RESTART: i32 = 12;
 pub const LK_WATCH: i32 = 13;
+/// A layer of the frontend (fe.rs): its gadgets are handled by `fe::selected`.
+pub const LK_FE: i32 = 14;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -104,14 +105,21 @@ pub struct Gadget {
     pub pic_gaf: Gaf,
     pub pic_ent: GafEntry,
     pub ent_name: [u8; 32],
+    /// A hot spot's picture: `hotspot_pic` 1 is a GAF frame (the path of the file here, NUL ended; its entry is `ent_name`, its frame
+    /// `frame_base`); 2 is a picture the module made, named here (`w` by `h` pixels).
+    pub pic_path: [u8; 48],
     pub name: [u8; 20],
     pub link: [u8; 20],
+    /// The `help` text (4.3.13, "Help text"), NUL ended.
+    pub help: [u8; 64],
     pub tlen: i32,
     pub text: [u8; 128],
 }
 
 #[repr(C)]
 pub struct Layer {
+    /// The last 15 keys the layer's commands did not take (4.B.2.6, 4.C.3), upper case, 0 at the layer's open.
+    pub keyrec: [u8; 16],
     pub name: [u8; 20],
     pub nlen: i32,
     pub owner: i32,
@@ -141,6 +149,11 @@ pub struct Layer {
     pub crdef: [u8; 20],
     pub escdef: [u8; 20],
     pub deffocus: [u8; 20],
+    /// The backing picture (frontend spec 4.A.5.2): the name of its picture target, NUL ended; `has_bd` is 1 when it is set.
+    pub backdrop: [u8; 48],
+    pub has_bd: i32,
+    /// 1 when the layer's draws name `screen` for its target (frontend spec 4.F.7, F-Q11).
+    pub alias: i32,
 }
 
 #[repr(C)]
@@ -178,6 +191,12 @@ pub struct W {
     pub selected: i32,
     /// The generic frame numbering of targets freed: the number of the layers' targets made in this frame (not used by the host's names).
     pub cursor_set: i32,
+    /// 1 while the frontend runs an update (its hooks are called).
+    pub fe: i32,
+    /// 1 in a menus session before its first match: a full draw first drops the quick key of every button (frontend spec 4.A.1.2).
+    pub drop_keys: i32,
+    /// The key an update left (a key no command or quick key took), -1 when none.
+    pub left_key: i32,
 }
 
 pub const W_ADDR: usize = R_UI + 0x2_0000;
@@ -216,6 +235,10 @@ impl Layer {
 }
 
 impl Gadget {
+    /// The help text (empty without one).
+    pub unsafe fn help_text(&self) -> &'static [u8] {
+        cstr_at(self.help.as_ptr() as usize)
+    }
     pub fn name(&self) -> &'static [u8] {
         let mut n = 0;
         while n < 16 && self.name[n] != 0 {
@@ -254,13 +277,24 @@ impl Gadget {
 
 /// Makes C[0..255] from `palettes/guipal.pal` and `palettes/PALETTE.PAL` (1024 bytes of red, green, blue and 0 each).
 pub unsafe fn make_ctab() {
+    let m = tmp_mark();
+    // a palette that cannot be read leaves no table (not the one of an earlier call)
+    w().ctab_ok = 0;
+    if let Some((bp, bn)) = crate::fs::read_tmp(b"palettes/PALETTE.PAL") {
+        if bn >= 1024 {
+            make_ctab_with(bp);
+        }
+    }
+    tmp_release(m);
+}
+
+/// Makes C[0..255] against the palette at `bp` (1024 bytes).
+pub unsafe fn make_ctab_with(bp: usize) {
     let ww = w();
     ww.ctab_ok = 0;
     let m = tmp_mark();
-    let a = crate::fs::read_tmp(b"palettes/guipal.pal");
-    let b = crate::fs::read_tmp(b"palettes/PALETTE.PAL");
-    if let (Some((ap, an)), Some((bp, bn))) = (a, b) {
-        if an >= 1024 && bn >= 1024 {
+    if let Some((ap, an)) = crate::fs::read_tmp(b"palettes/guipal.pal") {
+        if an >= 1024 {
             for i in 0..256usize {
                 let (r, g, bl) = (r8(ap + i * 4) as i32, r8(ap + i * 4 + 1) as i32, r8(ap + i * 4 + 2) as i32);
                 let mut best = i32::MAX;
@@ -278,6 +312,13 @@ pub unsafe fn make_ctab() {
         }
     }
     tmp_release(m);
+}
+
+/// The table before it is first made: every colour 0 (frontend spec 4.A.1.5).
+pub unsafe fn ctab_zero() {
+    let ww = w();
+    ww.ctab = [0; 256];
+    ww.ctab_ok = 1;
 }
 
 /// Colour `n` of the colour table (`C[n]`); the battle part's interface colours before the table is made.
@@ -429,6 +470,10 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
     g.active = ci(b"active") & 0xff; // an integer cut to 8 bits (4.3.1)
     g.cattribs = ci(b"commonattribs");
     g.gaffile = ci(b"gaffile");
+    // a hot spot is clickable when bit 0 of `hotornot` says so (4.3.1)
+    if g.kind == K_HOT {
+        g.attribs = (g.attribs & !1) | (key_int(t, sec, b"hotornot") & 1);
+    }
     g.status = key_int(t, sec, b"status");
     g.stages = key_int(t, sec, b"stages");
     g.grayed = key_int(t, sec, b"grayedout") & 1;
@@ -453,6 +498,10 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
     if let Some(l) = t.get(sec, b"link") {
         let n = l.len().min(16);
         g.link[..n].copy_from_slice(&l[..n]);
+    }
+    if let Some(h) = ck(b"help") {
+        let n = h.len().min(63);
+        g.help[..n].copy_from_slice(&h[..n]);
     }
     if let Some(tx) = t.get(sec, b"text") {
         let n = tx.len().min(127);
@@ -519,8 +568,17 @@ unsafe fn read_file(l: &mut Layer, file: &[u8], at: usize) -> Option<usize> {
 // ---------------------------------------------------------------------------------------------------------------------
 // Names and targets.
 
+/// The name the layer's draws give for its target.
+pub unsafe fn tname(l: &Layer) -> i32 {
+    if l.alias != 0 {
+        cs(b"screen")
+    } else {
+        cs(l.name())
+    }
+}
+
 unsafe fn target_of(l: &Layer) {
-    display::Target(cs(l.name()));
+    display::Target(tname(l));
 }
 
 pub unsafe fn target_screen() {
@@ -559,6 +617,7 @@ pub unsafe fn match_start() {
     ww.drag = 0;
     ww.hold_n = 0;
     ww.hold_valid = 0;
+    ww.drop_keys = 0;
     make_ctab();
 }
 
@@ -980,6 +1039,20 @@ unsafe fn layout_button(l: &mut Layer, i: usize) {
         // a stage button ends with no quick key (the frontend spec's 4.A.1.2), whichever rule made it one
         if !keep {
             g.quick = 0;
+        }
+    }
+}
+
+/// Locks (or unlocks) a slider by its layer: the bar is covered by `gray` and `fade` and so are its two end buttons, which are
+/// buttons of the slider's group made with it (`ui-options-sound-pages`, frame 25: the bar's cover, then each end's after its sprite).
+pub unsafe fn set_locked(l: &Layer, i: usize, on: i32) {
+    let g = gad(l, i);
+    g.locked = on;
+    let assoc = g.assoc;
+    for j in (i + 1)..l.ngad as usize {
+        let b = gad(l, j);
+        if b.kind == K_BUTTON && b.assoc == assoc && b.attribs & 0x1800 != 0 && b.attribs & 0x400 != 0 {
+            b.grayed = on;
         }
     }
 }
@@ -1435,43 +1508,52 @@ pub unsafe fn draw_button(l: &mut Layer, i: usize) {
 
 /// The wrapped text of a label or a tall list row: breaks at spaces and carriage returns, lines LH + 2 apart.
 pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text: &[u8], row: i32) {
+    // interface spec 4.3.2, "Wrapped text": a break byte is a space or a carriage return (the end of the string is one too); the width
+    // tried at a break byte leaves that byte out
     let lh = font.lh();
     let mut line_y = y;
+    let mut left = ht;
     let mut pos = 0usize;
-    while pos < text.len() && line_y < y + ht {
-        // the end of the line: the last break before the word that makes it wider than wd
-        let mut end = pos;
-        let mut last_break = None;
-        let mut width = 0;
-        let mut i = pos;
-        let mut forced = false;
-        while i < text.len() {
-            let ch = text[i];
-            if ch == b'\r' || ch == b'\n' {
-                end = i;
-                forced = true;
+    let mut first = true;
+    while pos < text.len() && (first || left > 0) {
+        first = false;
+        let mut last: Option<usize> = None;
+        let mut e = pos;
+        let end;
+        let next;
+        loop {
+            while e < text.len() && text[e] != b' ' && text[e] != b'\r' {
+                e += 1;
+            }
+            let mut width = 0;
+            for k in pos..e {
+                width += font.glyph_width(text[k]);
+            }
+            if width > wd {
+                match last {
+                    Some(b) => {
+                        end = b;
+                        next = b + 1;
+                    }
+                    None => {
+                        end = pos;
+                        next = pos + 1;
+                    }
+                }
                 break;
             }
-            width += font.glyph_width(ch);
-            if width > wd && last_break.is_some() {
-                end = last_break.unwrap();
+            if e >= text.len() || text[e] == b'\r' {
+                end = e;
+                next = e + 1;
                 break;
             }
-            if ch == b' ' {
-                last_break = Some(i);
-            }
-            i += 1;
-            end = i;
+            last = Some(e);
+            e += 1;
         }
         font.draw(x, line_y, &text[pos..end], Some(wd), row);
-        pos = end;
-        if forced {
-            pos += 1;
-        }
-        while pos < text.len() && (text[pos] == b' ') {
-            pos += 1;
-        }
+        pos = next;
         line_y += lh + 2;
+        left -= lh + 2;
     }
 }
 
@@ -1533,21 +1615,75 @@ unsafe fn draw_picture_gadget(l: &mut Layer, i: usize) {
 
 unsafe fn draw_hotspot(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
+    if g.hotspot_pic == 2 {
+        let a = tmp_alloc(64);
+        let (pw, ph) = (g.nframes, g.itemh);
+        let cv = [g.x, g.y, g.right(), g.y, g.right(), g.bottom(), g.x, g.bottom()];
+        let sv = [1, 1, pw - 1, 1, pw - 1, ph - 1, 1, ph - 1];
+        for k in 0..8 {
+            wi32(a + k * 4, cv[k]);
+            wi32(a + 32 + k * 4, sv[k]);
+        }
+        display::Quad(cs(cstr_at(g.pic_path.as_ptr() as usize)), a as i32, (a + 32) as i32);
+        return;
+    }
+    if g.hotspot_pic != 0 {
+        if let Some(gf) = Gaf::open(cstr_at(g.pic_path.as_ptr() as usize)) {
+            if let Some(e) = gf.entry(cstr_at(g.ent_name.as_ptr() as usize)) {
+                let f = g.frame_base.max(0) as usize;
+                if let Some((pw, ph, xo, yo)) = e.frame(&gf, f) {
+                    let mut nb = Sb::new();
+                    nb.s(cstr_at(g.pic_path.as_ptr() as usize)).c(b':').s(e.name()).c(b':').i(f as i32);
+                    // C-Q5: frame 0 of a picture whose offsets the screen zeroed is drawn with its corner as its origin
+                    let zero = g.zero_off != 0 && f == 0;
+                    if zero && (xo != 0 || yo != 0) {
+                        nb.s(b":0,0");
+                    }
+                    let (xo, yo) = if zero { (0, 0) } else { (xo, yo) };
+                    if e.compressed(&gf, f) {
+                        display::Sprite(nb.ptr(), g.x + xo, g.y + yo);
+                    } else {
+                        let a = tmp_alloc(64);
+                        let cv = [g.x, g.y, g.right(), g.y, g.right(), g.bottom(), g.x, g.bottom()];
+                        let sv = [1, 1, pw - 1, 1, pw - 1, ph - 1, 1, ph - 1];
+                        for k in 0..8 {
+                            wi32(a + k * 4, cv[k]);
+                            wi32(a + 32 + k * 4, sv[k]);
+                        }
+                        display::Quad(nb.ptr(), a as i32, (a + 32) as i32);
+                    }
+                    return;
+                }
+            }
+        }
+    }
     display::Fill(g.x, g.y, g.x + g.w, g.y + g.h, c(7));
     // no dirty
 }
 
-unsafe fn draw_progress(l: &mut Layer, i: usize) {
+/// A progress bar (frontend spec 4.F.7): the value is `knob`, the total `top`, `sel` says that the value is shown as text.
+pub unsafe fn draw_progress(l: &mut Layer, i: usize) {
+    // F-Q11: the first bar's draw makes the layer's draws name `screen`
+    if l.alias == 0 && l.owner == LK_FE {
+        l.alias = 1;
+        display::Target(cs(b"screen"));
+    }
     let g = &*gad(l, i);
-    // a filled bevel box, its inside filled with colorb, then the bar in colorf (Unrecorded: the value is the handler's)
-    display::Fill(g.x, g.y, g.x + g.w + 1, g.y + g.h + 1, c(g.colorb as usize));
+    display::Fill(g.x, g.y, g.x + g.w + 1, g.y + g.h + 1, c(20));
     bevel(g.x, g.y, g.x + g.w, g.y + g.h, c(0), c(17), false);
+    display::Fill(g.x + 2, g.y + 2, g.x + g.w - 1, g.y + g.h - 1, c(g.colorb as usize));
     let tot = g.top.max(1) as f64;
     let wbar = (g.knob as f64 / tot * (g.w - 4) as f64) as i32;
-    if wbar > 0 {
-        display::Fill(g.x + 2, g.y + 2, g.x + 2 + wbar + 1, g.y + g.h - 1, c(g.colorf as usize));
+    display::Fill(g.x + 2, g.y + 2, g.x + 3 + wbar, g.y + g.h - 1, c(g.colorf as usize));
+    if g.sel != 0 {
+        if let Some(f) = font(true) {
+            let mut sb = Sb::new();
+            sb.i(g.knob);
+            let t = sb.bytes();
+            let wd = f.width(t);
+            f.draw(g.x + g.w / 2 - wd / 2, g.y + g.h / 2 - 6, t, None, 0);
+        }
     }
-    // no dirty
 }
 
 unsafe fn draw_line(l: &mut Layer, i: usize) {
@@ -1571,6 +1707,8 @@ unsafe fn draw_input(l: &mut Layer, i: usize) {
     let lh = font.lh();
     if g.attribs & 1 != 0 {
         display::Fill(g.x, g.y, g.x + g.w, g.y + g.h, c(0));
+    } else if l.has_bd != 0 {
+        display::Copy(cs(cstr_at(l.backdrop.as_ptr() as usize)), g.x, g.y, g.x + g.w - 1, g.y + g.h - 1, g.x, g.y);
     } else if let Some((ge, e)) = find_entry(b"anims/commongui.gaf", b"LISTBOX") {
         tile(l, 2, &ge, &e, true, g.x - 3, g.y - 3, g.w + 6, g.h + 6);
     }
@@ -1608,7 +1746,10 @@ unsafe fn size_bar(l: &mut Layer, li: usize, lh: i32) {
     {
         let b = gad(l, j);
         if rows <= 0 {
-            b.knobsize = 10;
+            // the in-game lists size an empty list's bar to 10; the frontend's keep the file's knob (frontend spec 4.C.5: 175 at 0)
+            if l.owner != LK_FE {
+                b.knobsize = 10;
+            }
             on = None;
         } else if rows <= vis {
             b.range = 0;
@@ -1655,7 +1796,10 @@ unsafe fn draw_list(l: &mut Layer, i: usize) {
     };
     let lh = font.lh();
     size_bar(l, i, lh);
-    if l.modes & M_NOBG == 0 {
+    if l.has_bd != 0 {
+        // 4.C.5: the list's rectangle is copied from the backing picture
+        display::Copy(cs(cstr_at(l.backdrop.as_ptr() as usize)), g.x, g.y, g.x + g.w - 1, g.y + g.h - 1, g.x, g.y);
+    } else if l.modes & M_NOBG == 0 {
         if let Some((ge, e)) = find_entry(b"anims/commongui.gaf", b"LISTBOX") {
             tile(l, 2, &ge, &e, true, g.x - 3, g.y - 3, g.w + 6, g.h + 6);
         }
@@ -1828,7 +1972,10 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
         return;
     }
     target_of(l);
-    if bg {
+    if l.has_bd != 0 {
+        // 4.A.5.2: a layer with a backing picture starts every redraw with its blit, whatever the open mode
+        display::Blit(cs(cstr_at(l.backdrop.as_ptr() as usize)), 0, 0);
+    } else if bg {
         draw_background(l, None);
     }
     for i in 1..l.ngad as usize {
@@ -1840,6 +1987,14 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
 /// The full draw of a layer on opening (4.3.5): the targets, then a redraw.
 pub unsafe fn full_draw(l: &mut Layer) {
     crate::ui::keys_clear();
+    if w().drop_keys != 0 {
+        for i in 1..l.ngad as usize {
+            let g = gad(l, i);
+            if g.kind == K_BUTTON && g.laid == 0 {
+                g.quick = 0;
+            }
+        }
+    }
     layout(l);
     let clock = w().clock;
     for i in 0..l.ngad as usize {
@@ -1851,6 +2006,9 @@ pub unsafe fn full_draw(l: &mut Layer) {
             g.mark = clock;
             let st = lh + 2;
             g.h -= g.h % st;
+        } else if g.kind == K_PROGRESS && g.active != 0 {
+            // 4.F.7: a forced full draw sets the next time of each active bar to the clock plus its interval
+            g.mark = clock + 1;
         } else if g.kind == K_SLIDER {
             g.knob = 0;
         } else if g.kind == K_INPUT {
@@ -1940,8 +2098,11 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
     }
     l.ngad = (at + added) as i32;
     set_names(l, file);
-    l.modes = modes & M_DIM;
+    // the layer keeps only the dim mode of the merging call; a no-background mode of the call (the music page's: `ui-options-music-page`,
+    // frame 14) leaves the background out of this full draw alone
+    l.modes = modes & (M_DIM | M_NOBG);
     if modes & M_DEFERRED != 0 {
+        l.modes &= !M_NOBG;
         return true;
     }
     // the whole layer is laid out again in index order (4.3.3, "Merging"): the keys of the earlier gadgets are chosen anew while
@@ -1953,6 +2114,7 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
         }
     }
     full_draw(l);
+    l.modes &= !M_NOBG;
     after_merge(l);
     true
 }
@@ -2016,9 +2178,27 @@ pub unsafe fn blit_layers() {
                 target_screen();
                 any = true;
             }
-            display::Blit(cs(l.name()), l.x, l.y);
+            display::Blit(tname(l), l.x, l.y);
             l.dirty = 0;
         }
+    }
+}
+
+/// The frontend's blit of the layers (interface spec 4.3.5): each layer from the bottom that is dirty.
+pub unsafe fn blit_layers_dirty() {
+    let ww = w();
+    let mut any = false;
+    for i in 0..ww.n as usize {
+        let l = &mut ww.layers[i];
+        if l.has_tgt == 0 || l.dirty == 0 {
+            continue;
+        }
+        if !any {
+            target_screen();
+            any = true;
+        }
+        display::Blit(tname(l), l.x, l.y);
+        l.dirty = 0;
     }
 }
 
