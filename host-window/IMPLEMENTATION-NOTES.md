@@ -76,7 +76,8 @@ By hand, in a machine with `xvfb-run`, `xdotool`, `python3`, mesa's software Vul
 `smoke` takes `--kit` (default `/data`), `--made`, `--fbdir` (the directory `Xvfb -fbdir` writes `Xvfb_screen0` in),
 `--out` (the events it saw, one line each, in `events-C.txt` and `events-C2.txt`), `--retail DIR` (a retail game directory:
 part A also draws the stored lists of `ui-debug-keys`, `ui-scroll-groups` and `load-input`; not run in this machine, which has
-none) and `--parts` (default `A,B,B2,C,C2`; `cursor` and `window` are two extra parts of my own, below). It writes
+none), `--main-thread` (the check runs on a thread of its own by default, so that the window is opened and pumped off the
+main thread; this flag runs it on the main one) and `--parts` (default `A,B,B2,C,C2`; `cursor` and `window` are two extra parts of my own, below). It writes
 `smoke X: pass` or `smoke X: fail <first difference>` and exits 0 when every part passed. The window opens through
 `host_window_open` and the display, frame and palette slots, as the game does.
 
@@ -116,7 +117,8 @@ What each part does here:
 - `window` (extra, last: it closes the window): a second open returns the same window; the pointer cannot leave the window;
   `host_cursor_set` moves the pointer to the pixel's centre with no `MOUSE_MOVE`; a waiting `host_pump_events(1)` ends when another
   thread posts an event; `host_post_quit` makes one pump return 0; `SIGTERM` queues `CLOSE`; a palette change shows within 150 ms with
-  no new frame; `host_window_close` queues `DESTROY`; the slots work with no window; a new window opens.
+  no new frame; twenty `host_pump_events(1)` with an event queued take under 60 ms (no wait); `host_window_close` queues `DESTROY`
+  and `host_window_has_focus` is 0 after it; the slots work with no window; a new window opens.
 
 Mutations tried to see that the parts judge something: red and blue swapped in the conversion fails A, B and B2; the frame
 offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
@@ -259,3 +261,41 @@ rewritten so that no commit holds anything under `.github/`.
 `SPEC-QUESTIONS.md` has them: Q1 (the lists carry `a` and `l`; the spec says they do not; the gate judges the two vectors), Q2 (where the
 kit is in CI; settled: the workflow reads it from `BTM_KIT`, the variable, and the kit has to be put on the runner), Q3 (which slots are "the rest of the host's"), Q4 (the 100 ms of a write to the frame on the screen), Q5 (`xdotool type`
 and the keymap race), Q6 (the monitor before the window exists), Q7 (part A with a retail directory could not be run), Q8 (the Alt Gr).
+
+## The second review (`/srv/inbox/review.md`): each finding
+
+All in commit `18bc236` ("Fix: Settle the second code review") unless said. After it: `cargo test --locked` passes (new unit tests
+named below) and the smoke check prints `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`, `smoke C: pass`, `smoke C2: pass`, exit 0
+(also with `--main-thread`, and the extra parts `cursor,window` pass). The check now runs off the main thread by default.
+The gate host (`/work/host`) is not changed, so the raster gate is not submitted again.
+
+1. Fixed. `Input::window_closed` (called by `close`) clears the focus, the held keys and the buttons with no event; unit test
+   `a_closed_window_forgets_the_focus_and_the_held_keys`; the `window` part checks `host_window_has_focus` is 0 after a close.
+2. Fixed. `C::Lost` makes the surface again from the window and the instance (`Screen` keeps the window) and shows again. Only a
+   failure of the device ends the program (finding 6). Not reproducible here (lavapipe does not lose a surface): by reading only.
+3. Fixed. `decode_sound` returns `None` for a rate of 0 (DIGI header or `fmt ` chunk), so it is an unreadable file like any other;
+   unit test `a_rate_of_zero_is_not_a_sound`.
+4. Fixed. `pass_frames`: a pass renders at most a quarter of a second of frames, and the rest of a stall is dropped; unit test
+   `a_long_stall_is_not_rendered_whole`.
+5. Fixed. The event loop is built with `with_any_thread(true)` for X11 and Wayland. The smoke check now runs wholly on a spawned
+   thread, which is the path that finding says it never took (the check printed `EventLoop can't be recreated` when I first opened
+   a second loop from another thread: winit makes one loop a process, so the loop stays with the thread that first opened a
+   window, and that thread is the one that pumps, as 4.3 "Threads" says).
+6. Fixed. `Gpu` sets `on_uncaptured_error` and a device-lost callback that record the failure (`gpu::fail`); `winsys::show` takes it
+   after each show and ends the program through `die` (log, standard error, status 1). A validation error of the surface acquire
+   is not taken as a loss. The failure path is not exercised by the check (no way to make lavapipe fail): by reading only.
+7. Fixed. The first pass waits only when no event is queued and no quit is pending; the `window` part times twenty such pumps.
+8. Fixed. `redraw` locks the window first and takes the snapshot under it (the window lock then the display lock; no code takes them
+   the other way round: `shown` in `slots.rs` drops the display before it redraws).
+9. Fixed. `smoke.sh` builds with `cd "$here"`; I ran it from `/work` and from `/work/host-window`. The CI command is unchanged.
+10. Partly answered. Nothing in the host's slots calls the request functions because the spec leaves that interface open
+    (host-display 2.1, host-window 2.1): the slots of `host.h` have no sound request, so the library function is the interface that the
+    presentation module is given. The 255-entry cap of Q6.9 is fixed in `set_sound_table` (test in `tests/sounds.rs`).
+11. Fixed. `mode_set` and `close` zero `shown` and its palette; unit test `a_new_display_shows_zeros_and_a_huge_palette_count_is_cheap`.
+12. Fixed. The suppression key is `keys::clamp_to_frame(x, y)`; unit test `a_warp_outside_the_frame_is_matched_at_the_edge`.
+13. Fixed. The handler stores into a plain static `AtomicBool` (`CLOSE_SIGNAL`); `pump` turns it into the `CLOSE` event.
+14. Fixed. `palette_set` visits only the indices that land on 0 to 255 (same test as 11).
+15. Fixed. `cursor_pixels` runs the item under `catch_unwind` and always removes the scratch target; `ListPlayer` does not make the
+    cursor pixels when the display is windowed.
+16. Fixed. `Shared.cv` (and `close_signal`), `Mixer::set_sound`, `Mixer::table_len` and `SCOPE_GAME` are removed.
+17. Fixed. The two `*.bin` lines of `.gitignore` are removed (`git status` shows no stray file without them).
