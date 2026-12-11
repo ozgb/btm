@@ -500,8 +500,7 @@ Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 64
   (`PresentationLoad.fromSave` 1) included, and for a match the module started with `StartMatch`, the `map` of that call's
   `PresentationMatch`. It is the same for every frame of the match (`PresentationLoad.map` is empty for a run that starts at
   the menus).
-  The name for a campaign match started with `StartMatch` (the game type with a campaign: `PresentationMatch.map` is then the
-  mission's name in the campaign) is Unrecorded A-U4.
+  The name for a campaign match started with `StartMatch` (game type 1) is the same: the record's `map`, which the menus fill with the stored settings' map name, **not** the mission's name in the campaign (the frontend spec's 4.B.9; recorded in `frontend-endmission`, whose `Terrain` items carry `Canal%20Crossing` while the match's cells, features and start position are those of the mission's file, 4.B.2). Which other settings' names occur is Unrecorded A-U4.
 - `scrollX`, `scrollY` are E's camera of this frame (`terrain screen 128 32 640 448 The%20Pass 304 32` in every frame of
   `ui-scroll-groups` that has not scrolled).
 - The rectangle is always the view rectangle: `x0 = 128`, `y0 = 32`, `x1 = 128 + 512`, `y1 = 32 + 416` (the display is always
@@ -1229,7 +1228,7 @@ The display is 640 by 480 in every scenario. The view of the map is 512 by 416 p
 
 ### 4.B.2 The feature table: from `featureIndex` to a definition
 
-`ViewFeature.featureIndex` is an index of the **feature table**. The module builds the table on the frame that loads the match (`PRESENTATION_MATCH_LOADED`, the first frame with a view: it reads that view's `gameType` and `players`), from the game's files, and it is the same for the whole match. The match's **map name** is `PresentationLoad.map` for a run that begins in a match, and the map the module started the match on otherwise (its `PresentationMatch.map`). The map file is `maps/<map name>.tnt` and the mission file `maps/<map name>.ota`, names ignoring case.
+`ViewFeature.featureIndex` is an index of the **feature table**. The module builds the table on the frame that loads the match (`PRESENTATION_MATCH_LOADED`, the first frame with a view: it reads that view's `gameType` and `players`), from the game's files, and it is the same for the whole match. The match's **map name** is `PresentationLoad.map` for a run that begins in a match, and the map the module started the match on otherwise (its `PresentationMatch.map`). The map file is `maps/<map name>.tnt` and the mission file `maps/<map name>.ota`, names ignoring case. **In game type 1, for a match the module started with `StartMatch`, the two files are the chosen mission's instead**: `maps/<stem>.tnt` and `maps/<stem>.ota`, `<stem>` being the file name, without its extension, that the campaign's mission list gives the mission (the key `missionfile`; `AC01` for mission 0 of `Arm Campaign`; the frontend spec's 4.B.4.2, 4.B.9), which the module keeps from the menus' start branch; the name that the `Terrain` items carry is still the record's `map` (4.B.2 of this spec, Terrain stage above, A-U4). Wherever this spec reads `<map name>.tnt` or `<map name>.ota`, a campaign match of this kind reads the mission's file.
 
 1. The names the map file lists (4.B.9), in the file's order. They take the indices 0 up.
 2. The features the mission file places, in its order, each appended when no feature of that name (ignoring case) is in the table yet. Nothing is appended for a saved game (`PresentationLoad.fromSave` 1) or for a map file of a version other than 0x2000 (4.B.9). The mission file is a TDF file: its record `GlobalHeader` holds the records `Schema 0`, `Schema 1`, ... (numbered from 0; the first missing number ends them), and the mission's features are those of one schema, its record `features`, whose records in order have the keys `Featurename`, `XPos` and `ZPos` (an absent integer key is -1). A record with an empty `Featurename`, or with `XPos` or `ZPos` below 0, places nothing and appends nothing. **The schema** is chosen by its key `type` (compared ignoring case):
@@ -2831,7 +2830,7 @@ that view is of tick 3, in frame 4, its commander has not moved, and the first `
 | 1 (campaign mission) | the map's start position 0 (below), which is the viewer's whatever the slot. |
 | 3 (multiplayer rules) | when the viewer's `ViewPlayer.unitsCreated` is 0 in the first view (the viewer only watches: such a player is given no commander): `scroll = (HX, HY)`, the target equal to it. Otherwise the position of the player `s`, the **last** slot (highest slot number) with `ViewPlayer.active` 1, `ViewPlayer.type` 1 and `unitsCreated` not 0: `(whole(x), whole(z))` of the unit of owner `s` with the lowest `id` in the first view when the view holds a unit of `s`, else the map's start position with number `s` (below). `ViewPlayer.watching`, the lobby's watch setting, is not read. With one human on this machine `s` is the viewer's own slot; **with several** (every human of a test-mode run is type 1) it is the last of them, not the viewer's (E-Q3). The view does not hold the start number the lobby gave a slot; it is `s` in every stored match (E-U18). |
 
-The map's start positions are in the mission file `maps/<map name>.ota` (the map name and the file of 4.B.2), a TDF whose
+The map's start positions are in the mission file `maps/<map name>.ota` (the map name and the file of 4.B.2: the mission's own file for a campaign match the menus started, whose start position 0 is the one `scroll 973 2224` of `frontend-endmission` comes from), a TDF whose
 record `GlobalHeader` holds the `[Schema <k>]` sections of 4.B.2, each with a `[specials]` list of `[special<j>]` records with `specialwhat`, `XPos`, `ZPos`. A record
 whose `specialwhat` begins with `StartPos` (any case) is a start position with `(XPos, ZPos)` in pixels; its number is the
 integer after `StartPos` minus 1, or, when no digit follows, 1, 2, ... in order of appearance among such bare records (counted
@@ -3241,7 +3240,7 @@ spelled string (section 2). The module also keeps, in its own memory, the three 
 
 Made once when the match's first radar event comes, `rw x rh` bytes of palette indices, never changed after. It comes from the map's minimap picture:
 the `.tnt` file of the map (`maps/<map name>.tnt` in lower case, `<map name>` being `PresentationLoad.map`; for a match started from the menus, the
-map the module's `StartMatch` names; little-endian). Its header is 16 32-bit words; word 0 is the version, word 10 the
+map the module's `StartMatch` names, but for game type 1 the mission's file, 4.B.2; little-endian). Its header is 16 32-bit words; word 0 is the version, word 10 the
 offset of the minimap block, word 11 the minimap flag. Every map of the stored scenarios has version `0x2000`, flag 1 and a minimap
 block of `W` and `H` (32-bit words, `W = 252`, `H` 252 or, for `lava run`, 256) followed by `W * H` palette indices, row by row. For
 row `r` from 0 to `rh - 1` and column `c` from 0 to `rw - 1`, with the block's pixels `m` and `ALP` the 65536 bytes of
@@ -4026,8 +4025,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U2** a unit whose definition has no script (4.C.2's file test fails): every one of the 278 definitions of the stock data has a non-empty script file.
 - **A-U3** unit rows of more than 44 (4.A.2.1): a shared slot that the next row's own unit wins, a unit drawn twice with a
   cargo or a selection box, two rows over 44 in one frame, a row of more than 57 units, and a row 57 over 44 (not specified, 4.A.2.1).
-- **A-U4** the terrain's map name of a campaign match the module starts with `StartMatch` (`PresentationMatch.map` is the mission's
-  name there, 4.A.3). The two stored runs that call `StartMatch` (`frontend-skirmish`, `frontend-endgame`) start skirmishes on
+- **A-U4** the terrain's map name of a campaign match the module starts with `StartMatch`, other than the stored case: the record's `map` is the settings' map name, whatever the mission (the frontend spec's 4.B.9), and `frontend-endmission` stores one such match (`Canal%20Crossing`, with the mission's file read for the cells). The two other stored runs that call `StartMatch` (`frontend-skirmish`, `frontend-endgame`) start skirmishes on
   `Coast To Coast`; they have no display list, only the counts and digests of `scopes.txt`.
 - **A-U5** whether the debug keys are enabled (cheat code, `debug_keys`); the module assumes yes.
 - **A-U6** the map overlay modes (4.A.4):
