@@ -131,7 +131,7 @@ The host opens one window when the game calls `host_window_open`; before that ca
 - **`host_window_client_origin`** stores 0 and 0: the host's screen coordinates are frame coordinates (section 4.5).
 - **`host_window_close`** destroys the window, and queues `HOST_EVENT_DESTROY`.
 - **`host_window_post(type)`** queues an event of that type with `a` and `b` 0 after the events already queued.
-- **`host_display_screen_size`** stores 640 and 480.
+- **`host_display_screen_size`** stores 640 and 480, whatever the monitor is.
 - **`host_pump_events(wait)`** takes the window system's waiting messages and makes the events of section 4.6 from them. When `wait` is nonzero
   and no event is queued and no quit is pending, it first waits until a message arrives, an event is queued (by `host_window_post` or by the
   audio thread), `host_post_quit` is called, or the program is asked to close (section 4.8). It returns 0 when `host_post_quit` was called since
@@ -262,7 +262,7 @@ press (`host-display.md`, section Input, "Double click").
   (`SYS_KEY_DOWN`) and, for a key that makes text, another `CHAR`.
 - **The virtual-key code.** For a key whose layout character, with no modifier, is a letter `A` to `Z` or a digit `0` to `9`
   (so for the key the player's layout calls that letter or digit, wherever it is on the keyboard), the code is that
-  character's code (65 to 90, 48 to 57). For any other key it is the code of this table, by the key's position
+  character's code (65 to 90, 48 to 57); the numpad keys are not among them. For any other key it is the code of this table, by the key's position
   (`winit`'s `KeyCode`):
 
   | Key | Code | Key | Code |
@@ -432,7 +432,8 @@ that frame dump.
 factors 1 and 3 (inner sizes 640 by 480 and 1920 by 1440) and read back: every pixel of a block of `f` by `f` equals the
 texture's pixel of the block, byte for byte (alpha 255).
 
-**C. The input.** The check starts the window host under `Xvfb` with the window's inner size set to 1500 by 1000 after it opens (`xdotool windowsize`; so `f` is 2, `ox` is 110 and
+**C. The input.** The check starts the window host under `Xvfb` with a screen of at least 1600 by 1200 (for example `-screen 0 1600x1200x24`), moves the window to
+the screen's origin and sets its inner size to 1500 by 1000 after it opens (`xdotool windowmove` and `windowsize`; so `f` is 2, `ox` is 110 and
 `oy` is 20), gives it the focus (`xdotool windowfocus`, or a window manager), and sends the `input` lines of the scenario files of
 `ui-debug-keys`, `ui-scroll-groups` and `load-input` (`reference/scenarios/`) as X events by `xdotool` (each `mouse` position `x y`
 of a line is sent as the window position `(110 + 2x + 1, 20 + 2y + 1)`; `key down` and `key up` of a key name as a key press and
