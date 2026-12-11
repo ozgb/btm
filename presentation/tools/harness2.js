@@ -159,6 +159,8 @@ function sprite(kind, p, x, y, extra) {
     const c = cur.clip;
     // a fog tile's picture (32 by 32 at most, offsets 0 or negative) lies right of and below its origin
     const m = name.startsWith('anims/fog.gaf') ? 8 : 400, l = name.startsWith('anims/fog.gaf') ? 40 : 400;
+    // a frame whose offsets are 0 (`:0,0`) lies right of and below its origin: from the clip's right or bottom edge on, its area is empty
+    if (name.endsWith(':0,0') && (x >= c[2] || y >= c[3])) { stat.dropped++; return; }
     if (x < c[0] - l || x > c[2] + m || y < c[1] - l || y > c[3] + m) { stat.dropped++; return; }
   }
   item(kind, area, `${en} ${x} ${y}${extra === undefined ? '' : ' ' + extra}`);

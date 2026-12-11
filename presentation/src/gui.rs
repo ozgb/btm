@@ -21,6 +21,9 @@ pub const K_INPUT: i32 = 3;
 pub const K_SLIDER: i32 = 4;
 pub const K_LABEL: i32 = 5;
 pub const K_HOT: i32 = 6;
+/// A font gadget (`filename` of an FNT file, kept lower case without directory or extension in `text`): the layers whose labels draw
+/// FNT text (frontend spec 4.B.6.1) hold some; a label's `fontnumber` names the one at that place among them.
+pub const K_FONTG: i32 = 7;
 pub const K_LINE: i32 = 10;
 pub const K_SUBPANEL: i32 = 11;
 pub const K_PICTURE: i32 = 12;
@@ -509,6 +512,27 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
         let n = tx.len().min(127);
         g.text[..n].copy_from_slice(&tx[..n]);
         g.tlen = n as i32;
+    }
+    if g.kind == K_FONTG {
+        if let Some(f) = t.get(sec, b"filename") {
+            let mut a = 0;
+            let mut e = f.len();
+            for (i, &ch) in f.iter().enumerate() {
+                if ch == b'/' || ch == b'\\' {
+                    a = i + 1;
+                } else if ch == b'.' {
+                    e = i;
+                }
+            }
+            let mut n = 0;
+            for &ch in &f[a..e.max(a)] {
+                if n < 15 {
+                    g.text[n] = lc(ch);
+                    n += 1;
+                }
+            }
+            g.tlen = n as i32;
+        }
     }
 }
 
@@ -1568,7 +1592,39 @@ pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text:
     }
 }
 
+/// The FNT font of a label (frontend spec 4.B.6.1): the `fontnumber`-th of the layer's font gadgets, when the layer has some.
+unsafe fn fnt_of(l: &Layer, num: i32) -> Option<&'static [u8]> {
+    let mut k = 0;
+    for j in 1..l.ngad as usize {
+        let f = gad(l, j);
+        if f.kind == K_FONTG {
+            if k == num {
+                return Some(f.text());
+            }
+            k += 1;
+        }
+    }
+    None
+}
+
 unsafe fn draw_label(l: &mut Layer, i: usize) {
+    if let Some(fnt) = fnt_of(l, gad(l, i).fontnum) {
+        // a label with an FNT font is one `text` item at the label's place: centred or right aligned by the width of its string in the
+        // small GAF font whatever the font it is drawn in (4.B.7.2), the palette index in `colorf` drawn directly
+        let g = &*gad(l, i);
+        if g.tlen > 0 {
+            let wd = font(true).map(|f| f.width(g.text())).unwrap_or(0);
+            let x = if g.attribs & 4 != 0 {
+                g.x + g.w - wd
+            } else if g.attribs & 2 != 0 {
+                g.x + g.w / 2 - wd / 2
+            } else {
+                g.x
+            };
+            display::Text(cs(fnt), g.colorf, 254, 254, x, g.y, cs(g.text()));
+        }
+        return;
+    }
     let g = gad(l, i);
     let font = match font(true) {
         Some(f) => f,
@@ -1861,9 +1917,12 @@ pub unsafe fn row_text(g: &Gadget, r: usize) -> &'static [u8] {
     if g.rows == 0 || r >= g.nrows as usize {
         return b"";
     }
-    let p = g.rows as usize + r * 32;
+    // a row is 32 bytes; the campaign screens' lists (`maxchars` 64 on a list) hold rows of 64: their mission names with the number and
+    // the mark are longer than 31 bytes (`4: CORE Contamination Spreads...`, frontend spec 4.F.7, "Recorded")
+    let st = if g.maxchars >= 64 { 64 } else { 32 };
+    let p = g.rows as usize + r * st;
     let mut n = 0;
-    while n < 31 && r8(p + n) != 0 {
+    while n < st - 1 && r8(p + n) != 0 {
         n += 1;
     }
     bytes(p, n)

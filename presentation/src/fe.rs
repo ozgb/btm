@@ -543,6 +543,8 @@ pub unsafe fn after_update() {
 /// The main menu opens again (4.A.3.6): the frame ends with a blank and the layers' opening follows in the next frames.
 pub unsafe fn open_main_menu() {
     let f = fe();
+    // the main menu's opening is not the finish of a screen of 4.A.2.1's list: the fact is "no" (Unrecorded)
+    f.opened = 0;
     f.mode = MODE_MENUS;
     f.stage = ST_MM_FULL;
     blank();
