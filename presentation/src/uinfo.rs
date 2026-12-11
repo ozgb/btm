@@ -11,6 +11,10 @@ use crate::{defs, display, side, text};
 #[inline(never)]
 pub unsafe fn key() {
     let ww = gui::w();
+    // F1 while the dialog is open is Unrecorded (4.8.8): it does nothing, so that one picture target and one name are open at a time
+    if (0..gui::count()).any(|i| gui::layer(i).owner == LK_UINFO) {
+        return;
+    }
     let def = if ww.hover >= 0 {
         let hb = ui::hover_button();
         match side::find_type(hb) {
@@ -67,12 +71,17 @@ unsafe fn make_picture(ud: &defs::UnitDef) {
     p.s(text!("unitpics/")).s(un).s(text!(".PCX"));
     let m = tmp_mark();
     let buf = tmp_alloc(crate::fe::PIX);
+    let mut tn = Sb::new();
+    tn.s(text!("unitpics\\")).s(un).s(text!(".PCX"));
+    // a name that the dialog cannot keep would be a target that is never freed: no picture then
+    if tn.n >= t.uinfo_pic.len() {
+        tmp_release(m);
+        return;
+    }
     if let Some((w, h)) = crate::fe::pcx_read(p.bytes(), buf, crate::fe::PIX, 0) {
-        let mut tn = Sb::new();
-        tn.s(text!("unitpics\\")).s(un).s(text!(".PCX"));
         display::TargetCreate(tn.ptr(), w, h);
         display::Picture(tn.ptr(), w, h, 0, 0, 0, buf as i32);
-        let n = tn.n.min(47);
+        let n = tn.n;
         t.uinfo_pic[..n].copy_from_slice(&tn.bytes()[..n]);
         t.uinfo_pic[n] = 0;
     }
@@ -164,10 +173,14 @@ unsafe fn value(ud: &defs::UnitDef, k: i32, sb: &mut Sb) {
     }
 }
 
-/// `%.<dec>f` of a non-negative double: the exact binary value, rounded half to even.
+/// `%.<dec>f` of a double (4.8.8: the C library's): the sign, then the exact binary value, rounded half to even. The values are small
+/// (below 2^20 before the scale), so only a tiny one needs the guard of the shift.
 #[inline(never)]
 unsafe fn fixed(v: f64, dec: u32, b: &mut Sb) {
     let bits = v.to_bits();
+    if bits >> 63 != 0 {
+        b.c(b'-');
+    }
     let e = ((bits >> 52) & 0x7ff) as i32;
     let m = bits & ((1u64 << 52) - 1);
     let (mant, ex) = if e == 0 { (m, -1074) } else { (m | (1u64 << 52), e - 1075) };
@@ -177,7 +190,7 @@ unsafe fn fixed(v: f64, dec: u32, b: &mut Sb) {
     }
     let n = mant as u128 * scale;
     let q: u128 = if ex >= 0 {
-        n << (ex as u32).min(40)
+        n << ex as u32
     } else {
         let sh = (-ex) as u32;
         if sh >= 120 {
@@ -192,7 +205,7 @@ unsafe fn fixed(v: f64, dec: u32, b: &mut Sb) {
             q
         }
     };
-    let q = q.min(0xffff_ffff_ffff) as u64;
+    let q = q as u64;
     b.i((q / scale as u64) as i32);
     if dec > 0 {
         b.c(b'.');

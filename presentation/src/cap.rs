@@ -23,7 +23,7 @@ struct C {
     snd: u32,
     sn: i32,
 }
-const SND_MAX: usize = 64;
+const SND_MAX: usize = 512;
 
 #[inline(always)]
 unsafe fn st() -> &'static mut C {
@@ -94,18 +94,20 @@ pub unsafe fn end() {
 }
 
 /// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
-/// now, in order, and then emptied (not reached by any pass the interface makes).
+/// now, in order, and then emptied (the sound calls too).
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     if matches!(op, PLAY | PLAYFILE | STOPALL) {
         // the names are those of the sound table or literals of the module, which stay
-        if (st().sn as usize) < SND_MAX {
-            let e = st().snd as usize + st().sn as usize * 32;
-            w32(e, op as u32);
-            for k in 0..6 {
-                wi32(e + 4 + 4 * k, a[k]);
-            }
-            st().sn += 1;
+        if st().sn as usize >= SND_MAX {
+            // a full buffer is made now, in order
+            replay_sound();
         }
+        let e = st().snd as usize + st().sn as usize * 32;
+        w32(e, op as u32);
+        for k in 0..6 {
+            wi32(e + 4 + 4 * k, a[k]);
+        }
+        st().sn += 1;
         return;
     }
     let mut lens = [0usize; 8];
@@ -209,9 +211,6 @@ unsafe fn flush(to_screen: bool) {
             CLIP => display::Clip(a[0], a[1], a[2], a[3]),
             DITHER => display::Dither(a[0], a[1], a[2], a[3], a[4]),
             CLEAR => display::Clear(a[0]),
-            PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
-            PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
-            STOPALL => crate::sound::StopAll(),
             // a quad: the name and the first seven destination numbers, then the last one and seven source numbers, then the last
             QUADA => {
                 quad[0..7].copy_from_slice(&a[1..8]);

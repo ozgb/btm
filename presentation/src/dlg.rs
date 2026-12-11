@@ -69,7 +69,7 @@ pub struct D {
     pub share_rows: [u8; 320],
     pub init: i32,
     /// The unit information dialog's picture target (NUL ended, empty for none).
-    pub uinfo_pic: [u8; 48],
+    pub uinfo_pic: [u8; 160],
 }
 
 #[inline(always)]

@@ -305,7 +305,8 @@ pub unsafe fn keys_clear() {
 }
 pub unsafe fn key_head() -> Option<u32> {
     let s = u();
-    if s.kn > 0 {
+    // a code still waiting for step 4 of the next frame (4.1, "Pending keys") is no key to a reader of the pass, and holds the later ones back
+    if s.kn > 0 && s.keys[0] & DEFERRED == 0 {
         Some(s.keys[0])
     } else {
         None
@@ -313,7 +314,7 @@ pub unsafe fn key_head() -> Option<u32> {
 }
 pub unsafe fn key_pop() -> Option<u32> {
     let s = u();
-    if s.kn <= 0 {
+    if s.kn <= 0 || s.keys[0] & DEFERRED != 0 {
         return None;
     }
     let k = s.keys[0];
