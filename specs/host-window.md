@@ -59,7 +59,7 @@ Every other slot of `interfaces/host.h` is provided as its comment there says, w
 | `host_user_name` | Stores the login name of the user and returns its length with the terminator, or returns 0 when it does not fit. |
 | `host_media_version_get`, `host_image_range`, `host_clipboard_text_get` | Return 0. |
 | `host_lib_open`, `host_lib_symbol` | Return NULL; `host_lib_close` does nothing. |
-| `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. |
+| `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. An integer setting is 4 bytes, and its get may pass a NULL `size`, which the host then does not write; a string set takes its length from the text and ignores `size`; a blob set uses `size`. |
 | `host_command_line` | The command line the program was started with, as one string. |
 
 The files, threads, memory, time, event-object, ini-file and network slots are provided as the rest of the host provides them; this spec does not change them.
@@ -218,7 +218,7 @@ entries of four bytes, all zero.
   exists returns 1 whether or not it is locked, and 0 for a frame that does not exist. What the caller wrote into the frame on the screen is shown within 100 ms of the host's clock.
 - `host_frame_read` copies the frame last presented, 640 by 480, to `pixels` and its 256 entries to `palette`
   (all zero before any present).
-- `host_frame_present(1)` under `HOST_DISPLAY_WINDOWED`, and `host_frame_present_rect` without it, return `HOST_FRAME_FAILED`. `host_frame_present_rect`
+- `host_frame_present(1)` under `HOST_DISPLAY_WINDOWED` shows the windowed bitmap and returns `HOST_FRAME_OK`; `host_frame_present_rect` without it returns `HOST_FRAME_FAILED`. `host_frame_present_rect`
   shows the whole windowed bitmap whatever rectangle it is given (an empty or out-of-range rectangle included) and returns `HOST_FRAME_OK`.
   `host_palette_get` before any palette was set stores 256 zero entries; `host_palette_set` takes only the entries below 256; `host_frame_fill`
   uses the low 8 bits of the colour; a `host_display_mode_set` with `HOST_DISPLAY_WINDOWED` releases the frames of the display before it.
@@ -392,10 +392,9 @@ and `b` 0. Music plays at the gain of the music master line (`value / 65535`). `
 lines until then); `host_mixer_wave_count` is 1 and `host_mixer_cd_device` is 0.
 
 **The edges of the music slots.** A track's length is found when the device is opened, from the whole file. Every `host_music_*` slot but
-`host_music_open` and `host_music_close` called on a closed device gives its failure answer (0 for a play, -1 for a query, and
-`host_music_pause` and `host_music_stop` 0). A second `host_music_open` on an open device returns 1 and changes nothing. `host_music_pause` and
-`host_music_stop` with nothing playing return 1 and change nothing. A `host_music_play_range` whose `to_ms` is not above `from_ms`
-returns 0 and starts nothing; a `to_ms` past the end plays to the end. After a play ends by itself `host_music_current_track` and
+`host_music_open` and `host_music_close` called on a closed device gives its failure answer (0 for a play, 0 for `host_music_pause` and `host_music_stop`, 0 for `host_music_disc_serial`, and -1 for the other queries). A second `host_music_open` on an open device returns 1 and changes nothing. `host_music_pause` and
+`host_music_stop` with nothing playing return 1 and change nothing (the position and track are cleared by a stop, kept by a pause). A `host_music_play_range` whose `to_ms`, once -1 is resolved to the end, is not above its `from_ms`, once -1 is resolved to
+the current position, returns 0 and starts nothing (`host_music_play_range(-1, -1)` plays from the current position to the end); a `to_ms` past the end plays to the end. After a play ends by itself `host_music_current_track` and
 `host_music_position` give the track and position of its end. A line of `host_mixer_get` or `host_mixer_set` that is neither
 `HOST_MIXER_WAVE` nor `HOST_MIXER_CD` returns 0 and changes nothing; the gain of a line is its low 16 bits over 65535. These answers
 (every file a track, every track audio) are those of a machine with the music files; the stored runs of
