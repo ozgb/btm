@@ -223,7 +223,6 @@ fn handle(event: WindowEvent) {
     match event {
         WindowEvent::CloseRequested => crate::state::ask_close(),
         WindowEvent::Focused(gained) => {
-            let changed = lock(&s.input).focus() != gained;
             lock(&s.input).set_focus(gained, now_ms());
             s.cv.notify_all();
             let mut g = win();
@@ -234,7 +233,6 @@ fn handle(event: WindowEvent) {
                     ungrab(w);
                 }
             }
-            let _ = changed;
         }
         WindowEvent::Occluded(false) => {
             {

@@ -6,7 +6,11 @@
 # Needs xvfb-run, Xvfb, xdotool, python3, mesa's software Vulkan driver (lavapipe) and the alsa library.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-kit=${BTM_KIT:-/data}
+# The kit: the data kit of the machine (/data) or the repository's own copy of it.
+if [ -z "${BTM_KIT:-}" ]; then
+    if [ -d /data/reference ]; then BTM_KIT=/data; else BTM_KIT=$(cd "$here/.." && pwd); fi
+fi
+kit=$BTM_KIT
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

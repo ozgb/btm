@@ -688,7 +688,11 @@ fn part_c2(c: &Ctx) -> Res {
         for &(px, py, ex, ey) in points {
             let _ = settle(15, 200);
             xdotool(&["mousemove", &px.to_string(), &py.to_string()])?;
-            let events = settle(25, 500);
+            let mut events = settle(25, 500);
+            if !events.iter().any(|e| e.kind == EVENT_MOUSE_MOVE) {
+                // A slow machine: the move has not come yet.
+                events.extend(settle(25, 2000));
+            }
             for e in &events {
                 log.push_str(&format!("{w}x{h} {}\n", line(e)));
             }
