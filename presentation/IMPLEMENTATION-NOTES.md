@@ -1383,3 +1383,25 @@ Verdicts, in order (both `all`):
 So the refusal is the unmodified module's and has its own cause: the scenario `frontend-endmission` was recorded after the module's last gate, and its rules are the task of another issue (the frontend spec amendment). It does not depend on the toolchain or on the stack change and is not a question of this task. Not handed over in that session: the verdict did not reach `equal`. See SPEC-QUESTIONS.md, "Stack depth session".
 
 Spec/kit: nothing unclear for the stack; tools/stack_depth.py only prints the depth (a chain printer was used from /tmp).
+
+## Stack depth fix, second session (rustc 1.99.1 frames)
+
+The first fix passed only with rustc 1.87.0; with 1.99.1 (inlines the arms of the dispatchers) the chain below was left (4832, the frame size of each function in bytes): frame::run 944, fe::menus_frame 368, fe_opt::open_full 176, fe::body 0, fe::after_update 336, fe_mp::room_stage 16, fe_save::open_room 400, fe_save::msg 0, fe_msg::open 16, fe_msg::flush 0, dlg::msgbox 224, fe::update_plain 0, ui::fe_update 32, gui_in::update 336, fe::selected 1008, fe_save::room_selected 32, named_click 80, open_restrictions 176, gui::open 32, full_draw 32, redraw 32, draw_gadget 224, draw_button 0, button_text 96, GFont::draw 48, SpriteLit 32, cap::rec 48, cap::flush 96, display::Pixels 32, mem::spell 16.
+
+Cause found here: the call graph had two cycles (27 and 22 functions: a message box's own update inside `fe_msg::open`, and `cap::flush` calling the display wrappers that call `cap::rec`), which the check cuts, and the dispatchers' frames. Changes (behaviour the same):
+- `frame::run` is a list of `#[inline(never)]` stages (`load_stage`, `events_before`, `inputs_stage`, `ticks_stage`, `events_left`, `steps_stage`, `draw_stage`, `end_stage`), each with its own locals; the order of calls is the old one.
+- `fe_msg::open` only queues the request (up to four, oldest first); `flush` opens them in order. Before, a request made while a box waited opened that box at once, inside the handler. No handler calls the update of a box now, so the call graph has no cycle (the check's number is the real one). In the 156 recordings (and with a trap in `open` for a second waiting box, on the 45 frontend scenarios) a second request never waits for a box, so the stored runs cannot show a difference.
+- `cap::flush` makes its calls with `display::*_now` (the wrappers' second half, no capture test); the wrappers call them.
+- `#[inline(never)]` on every function of the frontend files, `dlg`, `gui`, `gui_in`, `ui*`, and of the battle drawing files that has four or more lines (eight or more for the battle files), so that the dispatchers (`fe::selected`, `after_update`, `menus_frame`, the `stage`/`pend`/`selected`/`on_close` of the five frontend parts) hold no arm's locals.
+- `tools/stack_depth.py` takes the frame as the largest `global.get $__stack_pointer; i32.const N; i32.sub` of a function (no 25-line limit), and with `-v` (or `-v NAME`) prints the deepest chain with its frame sizes to stderr. It counts the same paths as before.
+
+Proxy for 1.99.1 (not the same compiler): the module built with `-C llvm-args=-no-stack-coloring -C llvm-args=-inline-threshold=100` gave `frame::run` 944 on the old source, as in 1.99.1's list, and `main` 4880 here; with the change it gives 1280; with `-inline-threshold=1000` (far more inlining than 1.99.1) 2944, below 3584 too.
+
+Chain after, rustc 1.87.0 (1104): frame::run 0, draw_stage 0, fe::frame 0, menus_frame 0, fe_mp::stage 0, new_open 64, fe::body 0, after_update 0, fe_msg::flush 0, open_one 0, dlg::msgbox 208, ui::whole_update 32, gui_in::update 64, ui::selected 0, fe::selected 0, fe_save::selected 16, sel_selected 304, map_load 64, tdf::load_tmp 32, parse 32, tdf::run 288. Every dispatcher is 0 to 64, the largest frame of a function on a chain is 304 (the largest of the module: `b::take_anew` 640, not on a UI chain).
+
+Local check: the local host (`tools/harness2.js`) ran the 156 recordings with the module of 40ff38f and with the final module: all 1092 output files (display, scopes, sound, UI log, commands) are byte-identical.
+
+Exit status of `presentation/build.sh` on the last commit: 0, last line `worst stack depth 1104` (rustc 1.87.0).
+
+Verdicts, in order (this session; the file `presentation` holds `tier`):
+1. **req1** (commit 3cb7df2's module): `equal` in battle, display, frontend, interface and sound (`tier`).
