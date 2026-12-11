@@ -496,3 +496,15 @@ for the page with no disc only "`TRACKNUM` reads `NO DISC`, `TRACKTYPE` shows th
 making the page read a track number (`1`, the category of track 1, which is `Building` because track 0's is the one the page changed: D-Q4) for one frame. The module draws the rule as the spec states it and so
 differs in `ui-options-music-page`, frame 53, tick 4 (`interface` count, `display` digest line 55). Asked: the rule that gives that frame (what the page does when the play order is Repeat: which values it writes, in
 which frame it writes them and which frame resets them), or a statement that it is a kit fact the module does not reproduce.
+
+## F-Q9. `frontend-still-mouse`: the commands log's line 2 (`UNITS_FORGET_ATTACKER unit 1`, stamped 12) differs in the gate whatever the module sends (4.A "Frame 276 and after", 7.A.10; interface spec 4.7 "The debug keys")
+
+Kit v189. The module hands over the pointer as the spec says (the current mouse event is the last move the menus took, 385 155) and the key `]` of tick 10 handles in frame 286 with the commander as the hover unit and debug mode on. `interface` still differs first at frame 287, tick 12, `line 2`, and the local host (made-up files) gives the stored line. Probes (each a full request, none of them in the branch) show where it is not:
+
+1. req2: `]` handled in frame 286 with debug mode on (an extra sound there showed it); the command sent as before: `line 2`.
+2. req3: the hover unit is unit 1 at that moment (the extra sound played for `hover == Some(1)`).
+3. req4: `row(1)` finds the unit, and the command sent unconditionally for unit 1 in that pass: `line 2`.
+4. req5: no other command was attempted before it (a probe that dropped every other `Send` saw none dropped), and that one `Send` of `UNITS_FORGET_ATTACKER` for unit 1 in frame 286 (stamp 12 by the rule of `docs/commands.md`, section 1): `line 2`.
+5. req6, req7: the same `Send` in frame 285 (with the key's input) and, alone, in frame 287: `line 2` too.
+
+So a single `Send(398, unit 1)` at frames 285, 286 and 287 each leaves line 2 different, though `ui-debug-keys` (same kind, same payload shape, the key handled one frame after its listing) is `equal` in the same gate. What is different in `frontend-still-mouse` is that the match is the one the menus started (the host streams its recording and the module's `StartMatch` was accepted). The question: what does the host write in `commands.txt` for a `Send` in a match the menus started (its tick, or whether it is recorded at all)? The spec's 7.A.10 says what the module must hand over, which it does; no module-side rule explains the line. Left out in the notes.

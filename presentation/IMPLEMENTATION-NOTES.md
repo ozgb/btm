@@ -1236,3 +1236,31 @@ I could not find the cause of the last one from here (the local host with made-u
 - 4.G.4.2: the control dialog's list is made from "the lobby model", which a match has only through `ViewPlayer`; the spec says so for `type` (4.G, Words) and not for the team, `alliedBy` and the kind of a remote player: the module takes team 5, `alliedBy` 0 and a human (G-Gap 7).
 - 4.D.9 `gameType` 3: the lobby host's starting metal times 100 is not readable from a match (Unrecorded): the record's value is printed.
 - The local host and its made-up files cannot judge a rule that rests on a real file's contents (the control dialog's quick keys: `tools/fake/gui_save.py` gives the nine player buttons a key each, which the stored full draw does not show for the fifth; the gate's real file gave `equal`).
+
+
+## Fourth session (kit v189: interfaces-v189, reference-traces-v98, presentation 1.14)
+
+The spec branch was merged (`a9a0ad8`). What was built, from its diff:
+
+- **4.G.4.2, the control dialog's `WATCHING` button over a battle** (`fe_save.rs` `control_selected`, `send.rs` `set_watching`): in game type 3 with a view the button sends `PLAYERS_SET_WATCHING` (206, `PlayersSetWatching`, 16 bytes: the view's `controller`, `watching` 1 when the controller's `ViewPlayer.watching` is 0 and else 0) and shows the value sent in the frame of the click. `ui-share-flag` and `ui-watch-prompt` are `equal` in every scope.
+- **4.D.5, the music page's selected track and check** (`dlg.rs` `music_write`, `music_open`, `music_mode`, `music_check`; `gui_in.rs` update, after the help text and before a selected gadget; `fe_opt.rs` uses the same functions; `D.sel_track`): the locked track starts at 1, category of track 1 is 0 (Building), the write sets `TRACKTYPE`/`TRACKNUM` (and the locked track with play order 3), `TRACKMODE` selects the locked track at `Repeat`, the check puts the current track (0) back one update later; `UNDO`/Cancel restore the locked track only when the backup is not above the number of tracks (0 here), `RESTORE` leaves it and the categories. `ui-options-music-page` (F-Q8, D-Q11) is `equal` now.
+- **7.A.10, the pointer handed to the match**: already so (`e::menus_sync` puts the cursor in the current mouse event at the end of each frame; the match load does not set it). See the left-out table.
+- **4.A.1.1 item 5**: the module spells no `#` suffix (checked: none in the sources).
+- The spec's other changes (the interface spec's restart dialog, watch notice, music/sound page recordings) needed no change: the scenarios are `equal`.
+
+### Verdicts, in order (fourth session)
+
+1. **req1** (`754a239`, the module handed over): `frontend` `equal` on all 152 recordings; `battle`, `interface`, `sound`, `display` `equal` on `frontend-skirmish`, `frontend-endgame`, `ui-share-flag`, `ui-watch-prompt`, `ui-options-music-page`, `ui-restart-dialog`, `ui-watch-notice` and every scenario that was `equal`. The differences left are the ones in the table below.
+2. **req2 to req7**: probes on `frontend-still-mouse` only (not in the branch, the sources of the branch are the req1 module's); see SPEC-QUESTIONS F-Q9. They changed nothing in the other scenarios' results.
+
+### Left out of the goal (fourth session)
+
+| scenario | scope | frame | tick | item | reason |
+| --- | --- | --- | --- | --- | --- |
+| `frontend-still-mouse` | `interface` | 287 | 12 | `line 2` | the commands log: the stored `12 UNITS_FORGET_ATTACKER unit 1`. The module has the pointer (385 155), the hover unit 1, debug mode and sends the command in frame 286; the local host gives the stored line; seven gate runs (req1, req2 to req7) found no module-side cause (F-Q9). A spec question, not an `(Unrecorded)` rule. |
+| `ui-unit-info` | `battle` | 28 | 25 | `set` | not the frontend's (the spec says it states no rule for it); also `interface` `count` at frame 28, `sound` `count` at frame 41, `display` digest line 30 |
+| `ui-download-pages` | `interface` | 24 | 21 | `ordered` | not the frontend's; also `display` digest line 26 at frame 24, `sound` `count` at frame 36 |
+| `ui-big-selection-b` | `sound` | 38 | 35 | `line 3` | not the frontend's |
+| `ui-ctrl-window` | `interface` | 34 | 31 | `line 16` | a view scenario (the in-game interface's key window of one frame; the interface spec says it states no rule for it); also `sound` `count` at frame 35 |
+
+The `display` scope differs only where another scope does (`ui-download-pages` frame 24, `ui-unit-info` frame 28).
