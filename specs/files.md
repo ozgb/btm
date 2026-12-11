@@ -139,8 +139,8 @@ Each of these is stated by `docs/files-gate.md` and judged by the vectors the pa
 - **Q1.** A disk listing sorts with letters folded to upper case, so `_` and `[\]^` come after the letters: `armx.fbi`
   before `arm_x.fbi`.
 - **Q2.** The fields of a TDF section keep a placement rule that depends on case: a name that differs only in case from
-  earlier ones goes before all of them, a name equal to the first kept field of its run, case included, replaces that
-  field's value, and a lookup returns the first (`docs/files-gate.md`, "The TDF reading").
+  earlier ones goes before all of them, a name equal, case included, to the first kept field whose name matches without regard to
+  case replaces that field's value, and a lookup returns the first (`docs/files-gate.md`, "The TDF reading").
 - **Q3.** A GAF file's entry count is its low 16 bits as a signed number.
 - **Q4.** A compressed GAF row whose commands fall short of the width reads on into the bytes that follow it, and a row
   with a byte count of 0 stays transparent (`docs/files-gate.md`, "COB, GAF and 3DO").
