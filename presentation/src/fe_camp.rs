@@ -22,6 +22,8 @@ const ST_BR_OPEN: i32 = ST_CAMP + 2;
 const ST_BR_PIC: i32 = ST_CAMP + 3;
 /// A blank, then the end mission screen opens again (4.F.7, "Coming back to the screen from the frontend").
 const ST_BACK_END: i32 = ST_CAMP + 4;
+/// The frame after the briefing's `Start`: the layer's close, `StartMatch`, a second blank (4.B.9, 4.A.6.2).
+const ST_BR_START: i32 = ST_CAMP + 5;
 const P_BRIEF_NOW: i32 = P_CAMP;
 const P_MATCH: i32 = P_CAMP + 1;
 
@@ -134,6 +136,7 @@ struct S {
     ml: i32,
     nblink: i32,
     blink: [Blink; NB],
+    cmap: [u8; 128],
     lines: [[u8; 128]; NL],
     more: [u8; 16],
     more_col: i32,
@@ -640,9 +643,11 @@ fn ng_picture_name(variant: i32, simple: i32) -> &'static [u8] {
     }
 }
 
-/// The geometry of the any-mission variant, changed before the layout (4.B.5.3 step 3).
+/// The geometry of the any-mission variant (4.B.5.3 step 3): the places and the sliders' heights before the layout; the lists' heights
+/// after the full draw's cut (`lists`): the stored `Missions` rectangle is 62 high and shows four rows, which the cut to a multiple of
+/// LH + 2 of the full draw would make 48.
 #[inline(never)]
-unsafe fn ng_geometry(l: &Layer) {
+unsafe fn ng_geometry(l: &Layer, lists: bool) {
     let s = st();
     if s.variant != 0 {
         return;
@@ -651,10 +656,18 @@ unsafe fn ng_geometry(l: &Layer) {
         let i = el!(s.ni, k);
         if i > 0 {
             let g = gad(l, i as usize);
-            if y >= 0 {
-                g.y = y;
+            if lists {
+                if g.kind == gui::K_LIST {
+                    g.h = h;
+                }
+            } else {
+                if y >= 0 {
+                    g.y = y;
+                }
+                if g.kind != gui::K_LIST {
+                    g.h = h;
+                }
             }
-            g.h = h;
         }
     }
 }
@@ -751,10 +764,11 @@ unsafe fn ng_full() {
         set_backdrop(l, pic);
     }
     ng_names(l);
-    ng_geometry(l);
-    l.cur = 0;
-    gui::full_draw(l);
+    ng_geometry(l, false);
+    // the current gadget is the first of the keyboard's order, `Arm` (no `defaultfocus`: 4.B.5.3 step 4), when the full draws its box
     gui::after_open(l);
+    gui::full_draw(l);
+    ng_geometry(l, true);
     ng_side_offsets();
     side_controls(l, fe().side);
     difficulty_stage(l);
@@ -771,7 +785,7 @@ unsafe fn ng_full() {
     }
     l.kbmode = 1;
     gui::redraw(l, true, false);
-    set_cursor(19);
+    opening_done();
 }
 
 /// The handlers of the new game screen's gadgets (4.B.5.5); true when the layer stays.
@@ -786,7 +800,7 @@ unsafe fn ng_selected(l: &mut Layer, gi: usize) -> bool {
     }
     if g == s.ni[N_PREV] {
         play(text!("PREVIOUS"));
-        set_cursor(20);
+        release_cursor();
         fe().pend = P_OPEN_SINGLE;
         return false;
     }
@@ -814,7 +828,7 @@ unsafe fn arm_rule(l: &mut Layer) {
         gui::set_status(l, s.ni[N_ARM] as usize, 1);
     }
     if s.ni[N_SIDE0] > 0 {
-        gui::set_status(l, s.ni[N_SIDE0] as usize, 1);
+        crate::gui_in::set_status_release(l, s.ni[N_SIDE0] as usize, 1);
     }
     play(text!("SIDESELECT"));
     if s.ni[N_SIDE0] > 0 {
@@ -839,7 +853,7 @@ unsafe fn core_rule(l: &mut Layer) {
         gui::set_status(l, s.ni[N_CORE] as usize, 1);
     }
     if s.ni[N_SIDE1] > 0 {
-        gui::set_status(l, s.ni[N_SIDE1] as usize, 1);
+        crate::gui_in::set_status_release(l, s.ni[N_SIDE1] as usize, 1);
     }
     play(text!("SIDESELECT2"));
     if s.ni[N_SIDE1] > 0 {
@@ -878,11 +892,10 @@ unsafe fn ng_start(l: &mut Layer) -> bool {
     if !load_mission(idx) {
         return false;
     }
-    set_cursor(20);
+    release_cursor();
     s.slot_color = [0, 1];
     let f = fe();
-    f.saved_side = f.side;
-    f.saved_difficulty = f.difficulty;
+    crate::fe_skirm::save_session();
     en().mission = idx;
     s.origin = 0;
     f.pend = P_BRIEF_NOW;
@@ -1621,9 +1634,8 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
     s.sel_key = !matches!(ww.point_msg, 2 | 3 | 4 | 5) as i32;
     if g == s.bi[B_START] {
         play(text!("BIGBUTTON"));
-        set_cursor(20);
+        release_cursor();
         sound::StopStream();
-        set_game_palette();
         blank();
         cap::begin();
         fe().pend = P_MATCH;
@@ -1656,46 +1668,41 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
     true
 }
 
-/// `StartMatch` for the campaign's mission (4.B.9), in the frame of the release of `Start`, after its blank.
+/// The `missionname` of the mission loaded (4.B.4.2), with its number as the campaign file spells it: `1: A Hero Returns`.
+#[inline(never)]
+pub unsafe fn mission_name() -> &'static [u8] {
+    let s = st();
+    sref(&el!(s.mname, (s.mission.max(0) as usize).min(NM - 1)))
+}
+
+/// `StartMatch` for the campaign's mission (4.B.9), in the frame after the release of `Start` (the frame that holds the briefing's close and
+/// a second blank): game type 1, the campaign, the settings' map name (not the mission's name), the session difficulty, no player (every
+/// slot open: the mission's file decides them), the other fields 0.
 #[inline(never)]
 unsafe fn start_campaign() {
     let s = st();
-    let side = fe().side & 1;
     let rec = s.rec.as_mut_ptr() as usize;
     zero(rec, 320);
-    for k in 0..2 {
-        let sd = if k == 0 { side } else { 1 - side };
-        side_key(sd, text!("name"), &mut s.side_names[k]);
-    }
     wi32(rec, 1);
     wi32(rec + 4, s.cname.as_ptr() as i32);
-    let mi = (s.mission.max(0) as usize).min(NM - 1);
-    wi32(rec + 8, el!(s.mname, mi).as_ptr() as i32);
+    s.cmap = [0; 128];
+    strcopy(&mut s.cmap, crate::fe_skirm::settings_map());
+    wi32(rec + 8, s.cmap.as_ptr() as i32);
     wi32(rec + 12, fe().difficulty);
-    wi32(rec + 16, 1);
-    wi32(rec + 20, 1);
-    wi32(rec + 24, 1);
-    wi32(rec + 28, 1);
-    wi32(rec + 32, 0);
-    wi32(rec + 36, 2);
-    wi32(rec + 40, 0);
-    for k in 0..2 {
-        let p = rec + 44 + k * 24;
-        wi32(p, if k == 0 { 2 } else { 1 });
-        wi32(p + 4, s.side_names[k].as_ptr() as i32);
-        wi32(p + 8, 5);
-        wi32(p + 12, s.slot_color[k]);
-        wi32(p + 16, 0);
-        wi32(p + 20, 0);
-    }
-    // the viewer's side, the difficulty, and the mission's file (the map the view reads: 4.F.2, gap 2)
+    // the viewer's side of the load's frames is the session side (4.A.6.2), the files of the match the mission's (4.B.9)
     let gg = g();
-    gg.side = side;
+    gg.side = fe().side & 1;
     gg.difficulty = fe().difficulty;
     gg.map = [0; 256];
+    let n = cz(&s.cmap).len();
+    copy(gg.map.as_mut_ptr() as usize, s.cmap.as_ptr() as usize, n);
+    gg.map_file = [0; 256];
+    let mi = (s.mission.max(0) as usize).min(NM - 1);
     let b = base_name(cz(&el!(s.mfile, mi)));
-    copy(gg.map.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+    copy(gg.map_file.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+    set_game_palette();
     start_match(rec);
+    blank();
     begin_loading(true);
 }
 
@@ -1738,6 +1745,7 @@ pub unsafe fn stage(stg: i32) -> bool {
             brief_pic();
             fe().stage = ST_RUN;
         }
+        ST_BR_START => start_campaign(),
         ST_BACK_END => {
             blank();
             let f = fe();
@@ -1784,7 +1792,8 @@ pub unsafe fn pend(p: i32) -> bool {
             true
         }
         P_MATCH => {
-            start_campaign();
+            // the frame of the release ends with its blank; the call is made in the next frame, after the briefing's close
+            fe().stage = ST_BR_START;
             true
         }
         _ => false,

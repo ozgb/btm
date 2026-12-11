@@ -373,7 +373,7 @@ pub unsafe fn ota() -> Option<Tdf> {
     if dd.ota_ok == 0 {
         dd.ota_ok = 2;
         let mut b = Sb::new();
-        b.s(b"maps\\").s(cstr_at(g().map.as_ptr() as usize)).s(b".ota");
+        b.s(b"maps\\").s(cstr_at(g().map_file.as_ptr() as usize)).s(b".ota");
         if let Some(t) = load_perm(b.bytes()) {
             dd.ota = t;
             dd.ota_ok = 1;
@@ -587,7 +587,7 @@ pub unsafe fn load_map(mw: usize, mh: usize) {
         w16(dd.fids as usize + i * 2, 0xffff);
     }
     let mut b = Sb::new();
-    b.s(b"maps\\").s(cstr_at(g().map.as_ptr() as usize)).s(b".tnt");
+    b.s(b"maps\\").s(cstr_at(g().map_file.as_ptr() as usize)).s(b".tnt");
     let path = b.bytes();
     let tm = tmp_mark();
     let hdr = tmp_alloc(64);

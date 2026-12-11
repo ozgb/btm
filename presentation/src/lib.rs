@@ -1539,6 +1539,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
         let mut n = 0;
         while n < 255 && *map.add(n) != 0 {
             gg.map[n] = *map.add(n);
+            gg.map_file[n] = *map.add(n);
             n += 1;
         }
         gg.interface_type = *load.add(7 + 64) as i32;

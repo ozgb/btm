@@ -70,7 +70,7 @@ unsafe fn multipliers() -> (f32, f32) {
     let mut km = 0f32;
     let mut tm = 0f32;
     let mut p = Sb::new();
-    p.s(b"maps/").s(cstr_at(g().map.as_ptr() as usize)).s(b".ota");
+    p.s(b"maps/").s(cstr_at(g().map_file.as_ptr() as usize)).s(b".ota");
     if let Some(t) = crate::tdf::load_tmp(p.bytes()) {
         let gh = t.sec(0, b"GlobalHeader");
         if gh != 0 {

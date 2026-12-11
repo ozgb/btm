@@ -427,6 +427,10 @@ unsafe fn difficulty() -> i32 {
 
 /// The match's map (4.D.9, `Map:`; 4.D.10, the mission's name): the record's, for a match the module did not start `PresentationLoad.map`.
 unsafe fn map_name() -> &'static [u8] {
+    if record().map_or(false, |r| r32(r) == 1) {
+        // a campaign match the module started: the loaded mission's `missionname` (the record's `map` is the settings' name, 4.B.9)
+        return crate::fe_camp::mission_name();
+    }
     let m = rec_str(8);
     if !m.is_empty() {
         return m;
@@ -701,8 +705,10 @@ unsafe fn act_effect(n: &[u8]) {
         open_page(k);
     } else if n == text!("PREV") || n == text!("CANCEL") {
         if n == text!("PREV") {
-            // the values are saved as the player's settings: no effect (4.D.2)
+            // the values are saved as the player's settings: no call (4.D.2), but the stored settings of 4.C.4 take every entry from the
+            // session's current values (Unrecorded)
             play_opt();
+            crate::fe_skirm::store_all();
         } else {
             fe::play(text!("PREVIOUS"));
             cancel_values();
@@ -1465,7 +1471,8 @@ pub unsafe fn open_briefing() {
 unsafe fn brief_text(l: &mut Layer) -> bool {
     let campaign = rec_str(4);
     let mission = rec_str(8);
-    if campaign.is_empty() || mission.is_empty() {
+    let camp = record().map_or(false, |r| r32(r) == 1);
+    if campaign.is_empty() || (mission.is_empty() && !camp) {
         return false;
     }
     let m = tmp_mark();
@@ -1476,27 +1483,32 @@ unsafe fn brief_text(l: &mut Layer) -> bool {
 
 #[inline(never)]
 unsafe fn brief_text_inner(l: &mut Layer, campaign: &[u8], mission: &[u8]) -> bool {
-    let mut pth = Sb::new();
-    pth.s(text!("camps/")).s(campaign).s(text!(".tdf"));
-    let ct = match crate::tdf::load_tmp(pth.bytes()) {
-        Some(t) => t,
-        None => return false,
-    };
-    // the mission of that name among MISSION0, MISSION1, ... (counted up from 0 until a section is missing)
     let mut file: &[u8] = b"";
-    let mut n = 0;
-    loop {
-        let mut nb = Sb::new();
-        nb.s(text!("MISSION")).i(n);
-        let sec = ct.sec(0, nb.bytes());
-        if sec == 0 {
-            break;
+    if record().map_or(false, |r| r32(r) == 1) {
+        // a campaign match the module started: the mission's file the start branch kept (4.B.9; the record's `map` is the settings')
+        file = cstr_at(g().map_file.as_ptr() as usize);
+    } else {
+        let mut pth = Sb::new();
+        pth.s(text!("camps/")).s(campaign).s(text!(".tdf"));
+        let ct = match crate::tdf::load_tmp(pth.bytes()) {
+            Some(t) => t,
+            None => return false,
+        };
+        // the mission of that name among MISSION0, MISSION1, ... (counted up from 0 until a section is missing)
+        let mut n = 0;
+        loop {
+            let mut nb = Sb::new();
+            nb.s(text!("MISSION")).i(n);
+            let sec = ct.sec(0, nb.bytes());
+            if sec == 0 {
+                break;
+            }
+            if ct.get(sec, text!("missionname")) == Some(mission) {
+                file = ct.get(sec, text!("missionfile")).unwrap_or(b"");
+                break;
+            }
+            n += 1;
         }
-        if ct.get(sec, text!("missionname")) == Some(mission) {
-            file = ct.get(sec, text!("missionfile")).unwrap_or(b"");
-            break;
-        }
-        n += 1;
     }
     if file.is_empty() {
         return false;

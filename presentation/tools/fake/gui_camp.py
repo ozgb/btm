@@ -51,27 +51,31 @@ BRIEFS = {
 }
 
 MISSIONS = [  # file, brief, planet, wind min, max, gravity, schema ok, extra
-    ('M1', 'ac01', 'Green planet', 5, 25, 112, True),
-    ('M2', 'ac02', 'Lunar', 0, 4, 40, True),
-    ('M3', 'ac03', 'Lava', 10, 10, 160, True),     # no brief file; the planet has no briefing GAF
-    ('M4', 'ac04', 'Mystery', -5, 9, 90, True),    # a planet the table does not have
+    ('AC01', 'ac01', 'Green planet', 1000, 3000, 112, True),
+    ('AC02', 'ac02', 'Lunar', 0, 4, 40, True),
+    ('AC03', 'ac03', 'Lava', 10, 10, 160, True),     # no brief file; the planet has no briefing GAF
+    ('AC04', 'ac04', 'Mystery', -5, 9, 90, True),    # a planet the table does not have
     ('M5', '', 'Green planet', 3, 8, 112, True),   # no briefing text
     ('M6', 'ac02', 'Green planet', 1, 3, 112, False),  # no schema of any difficulty
 ]
 
 CAMPAIGNS = [  # file name (without .tdf), campaignside, missions: (name, file)
-    ('Arm Campaign', 'Arm', [('1: A Hero Returns', 'M1'), ('2: Lunar Landing', 'M2'), ('3: Lava Flow', 'M3'), ('4: Unknown Ground', 'M4'),
-                             ('5: Silence', 'M5'), ('6: Broken Mission', 'M6'), ('7: Missing File', 'M7')]),
-    ('Arm Campaign - Core Contingency ', 'Arm', [('Contingency 1', 'M1'), ('Contingency 2', 'M2')]),
-    ('Battle Tactics - Arm Long', 'Arm', [('Long 1', 'M1'), ('Long 2', 'M2'), ('Long 3', 'M3')]),
-    ('Battle Tactics - Arm Medium', 'Arm', [('Medium 1', 'M1')]),
-    ('Battle Tactics - Arm Short', 'Arm', [('Short 1', 'M2')]),
-    ('Battle Tactics - Arm Very Short', 'Arm', [('Very Short 1', 'M1')]),
-    ('Battle Tactics - Core Long', 'Core', [('Core Long 1', 'M2'), ('Core Long 2', 'M1')]),
-    ('Core Campaign', 'Core', [('1: The Core Rises', 'M2'), ('2: Core Two', 'M1'), ('3: Core Three', 'M3')]),
-    ('EXAMPLE', 'ALL', [('Example Mission', 'M1')]),
-    ('Krogoth Encounter', 'Arm', [('Krogoth One', 'M1'), ('Krogoth Two', 'M4')]),
-    ('NoHeader', None, [('Nothing', 'M1')]),       # no section HEADER: skipped, the scan goes on
+    ('Arm Campaign', 'Arm', [('1: A Hero Returns', 'AC01'), ('2: CORE Kbot Base, Destroy It!', 'AC02'), ('3: Spider Technology', 'AC03'),
+                             ('4: CORE Contamination Spreads...', 'AC04'), ('5: Silence', 'M5'), ('6: Broken Mission', 'M6'),
+                             ('7: Missing File', 'M7')] + [('%d: Filler %d' % (n, n), 'AC02') for n in range(8, 26)]),
+    ('Arm Campaign - Core Contingency XY ', 'Arm', [('Contingency 1', 'AC01'), ('Contingency 2', 'AC02')]),
+    ('Battle Tactics - Arm Longg', 'Arm', [('Long 1', 'AC01'), ('Long 2', 'AC02'), ('Long 3', 'AC03')]),
+    ('Battle Tactics - Arm Medium', 'Arm', [('Medium 1', 'AC01')]),
+    ('Battle Tactics - Arm Short', 'Arm', [('Short 1', 'AC02')]),
+    ('Battle Tactics - Arm Very Short', 'Arm', [('Very Short 1', 'AC01')]),
+    ('Battle Tactics - Core Long', 'Core', [('1: Corealpha one', 'AC02'), ('2: Corealpha twoo', 'AC01'), ('3: Corealpha three', 'AC03'),
+                                            ('4: Corealpha fourr', 'AC02'), ('5: Corealpha five', 'AC01'), ('6: Corealpha six', 'AC03')]),
+    ('Battle Tactics - Core Medium', 'Core', [('Core Medium 1', 'AC01')]),
+    ('Battle Tactics - Core Short', 'Core', [('Core Short 1', 'AC02')]),
+    ('Core Campaign', 'Core', [('1: The Core Rises', 'AC02'), ('2: Core Two', 'AC01'), ('3: Core Three', 'AC03')]),
+    ('EXAMPLE', 'ALL', [('Example Mission', 'AC01')]),
+    ('Krogoth Encounter', 'Arm', [('Krogoth One', 'AC01'), ('Krogoth Two', 'AC04')]),
+    ('NoHeader', None, [('Nothing', 'AC01')]),       # no section HEADER: skipped, the scan goes on
 ]
 
 
@@ -143,7 +147,7 @@ def build(ctx):
                   [('Schema 0', [('type', 'Solo')])]
         keys = [('missiondescription', 'A made-up mission'), ('brief', brief), ('narration', brief + 'n' if brief else ''),
                 ('glamoursound', brief + 'g' if brief else ''), ('Planet', planet), ('minwindspeed', wmin), ('maxwindspeed', wmax),
-                ('gravity', grav), ('killmul', 10), ('timemul', 5), ('nomovie', 0), ('glamour', 'Arm01' if mfile == 'M1' else ''),
+                ('gravity', grav), ('killmul', 50), ('timemul', 0), ('nomovie', 0), ('glamour', 'arm01' if mfile == 'AC01' else ''),
                 ('numplayers', 2), ('memory', '16 mb')]
         ctx.write('maps/%s.ota' % mfile, ctx.tdf([('GlobalHeader', keys + schemas)]), overwrite=True)
     for name, text in BRIEFS.items():

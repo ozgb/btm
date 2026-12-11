@@ -166,6 +166,11 @@ pub unsafe fn set_cursor(c: i32) {
     fe().cursor = c;
 }
 
+/// True when the session has opened the frontend's options panel (4.D.3).
+pub unsafe fn panel_opened() -> bool {
+    fe().panel_seen != 0
+}
+
 /// A release of 4.A.2.1's table (clause 3): its frame shows the hourglass when a screen of the list has finished opening since the
 /// previous release (or when it is the session's first); the fact is "no" after it.
 pub unsafe fn release_cursor() {
