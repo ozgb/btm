@@ -5171,7 +5171,7 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v190` and `reference-traces-v98`:
+The gate judges this part against `interfaces-v191` and `reference-traces-v98`:
 `interfaces/presentation.h`, version 1.14 (the interface of the module is `presentation` 1); `interfaces/view.h`, version 3.2 (`docs/view.md`), which the manifest asks for as `view` 3;
 `interfaces/files.h`, version 3.0 (`files` 3); `interfaces/host.h`, version 3.2, for the scope name of 4.D.2; and `interfaces/sim_events.h`, version 1.0, for the kinds of sim event named in section 2. The frontend sends one
 command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload struct `PlayersSetWatching` is in `interfaces/players.h`, version 5.5.
@@ -5187,6 +5187,6 @@ command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload st
 
 Chapters 4.E and 4.G, and the screens of 4.B and 4.D that these scenarios do not open, are Unrecorded. No recording opens a layer of the saved-game screens (4.G.8).
 
-**The other specs of the module** this spec cites by file name: `specs/presentation-interface.md` (ozgb/btm main, pinned `interfaces-v190` and `reference-traces-v98`) for the widget kit
+**The other specs of the module** this spec cites by file name: `specs/presentation-interface.md` (ozgb/btm main, pinned `interfaces-v191` and `reference-traces-v98`) for the widget kit
 and the in-game dialogs, `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the view stream and the minimap,
 and `specs/presentation-sound.md` (ozgb/btm main, pinned `interfaces-v148` and `reference-traces-v76`, `presentation.h` version 1.4) for the sound table, its gates and the sounds of the match load.
