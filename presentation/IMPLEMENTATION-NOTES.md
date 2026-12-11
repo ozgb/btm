@@ -1320,3 +1320,22 @@ Nothing: no scenario or scope is left out. No probe was submitted.
 - Nothing blocked. Unrecorded points implemented as the spec states and no more: the take-over of the cursor position at the end of every frame of a run that started in the menus
   (`e::menus_sync`), F1 while the dialog is open (opens a second one over it: the spec states nothing), a missing unit picture (no picture, no blit), a download entry whose `BUTTON` is above 5
   or that names no type (applied or grayed as the generic rule says), the `input t.f` event in the Ctrl window (not special), the place of a build site's `oktobuild` against the sim events.
+
+## Seventh session: the later commits of `spec-presentation-amend` and the code review
+
+Merged `spec-presentation-amend` (specs kept as the branch's). Diff of the specs since `4f3a1f6` checked rule by rule against the code:
+
+- Ctrl window (interface 4.1), the oktobuild order (sound 4.1 / interface 4.7), 7.13's ticks, E-U19 for a run whose menus made no move, the download entries' reading
+  (once, `gaffile` bit 0 takes only the panel archive and no picture when it has none), the unit dialog's cursor and keys, the picture's target and `%d` truncation (`atoi`):
+  already what the code does; no change. The `Watching` button's player is now bounded to 0..9 (frontend 4.G.4.2), for the value read and the one sent.
+
+Answers to /srv/inbox/review.md:
+
+1. (bug) fixed: the picture's `blit` is skipped only when the selected gadget is `DONE` (`gui_in.rs`).
+2. (risk) fixed: F1 while a unit information dialog is on the stack does nothing (4.8.8 lists it as Unrecorded; I chose this so one picture target is open at a time).
+3. (risk) fixed: `fixed()` prints the sign (`-` for a negative double, `-0.0` as C does).
+4. (risk) fixed: `uinfo_pic` holds 160 bytes; a name that does not fit makes no target (no picture), so no target is made that is never freed.
+5. (risk) fixed: the sound buffer holds 512 calls and, when full, is made at once in order (`replay_sound`), like display calls.
+6. (risk) fixed: a code waiting for step 4 of the next frame stays in the queue but `key_head`/`key_pop` do not show it (it holds later codes back), so in-pass readers never see the placeholder.
+7. (nit) fixed: dead `PLAY`/`PLAYFILE`/`STOPALL` arms of `flush` removed.
+8. (nit) fixed: unreachable clamps of `fixed()` removed; the guard of a shift of 120 or more stays (a tiny value, reached by a subnormal or a small `maxvelocity`) and says so.
