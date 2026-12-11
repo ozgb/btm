@@ -163,6 +163,7 @@ Not changed, with the reason:
    So the library change moved nothing, and the two differences are older than this branch. They come from a contradiction between
    the spec and the kit (the `a` and `l` letters of the lists), recorded in `SPEC-QUESTIONS.md` Q1. The gate host was not changed
    to answer them: the spec says the host draws with both options on.
+3. req3 (the gate host at the last commit, the same executable as req1, sha256 `c4257203...`): the same answer as req1 and req2.
 
 ## Where the spec or the kit was unclear
 
