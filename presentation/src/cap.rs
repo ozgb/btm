@@ -19,7 +19,11 @@ struct C {
     str_n: i32,
     ents: u32,
     strs: u32,
+    // the sound calls of the pass: they are made after the speech step of the next frame (sound spec 4.1, step 3)
+    snd: u32,
+    sn: i32,
 }
+const SND_MAX: usize = 512;
 
 #[inline(always)]
 unsafe fn st() -> &'static mut C {
@@ -31,6 +35,8 @@ pub unsafe fn match_start() {
     let s = st();
     s.ents = 0;
     s.strs = 0;
+    s.snd = 0;
+    s.sn = 0;
     s.n = 0;
     s.str_n = 0;
 }
@@ -40,6 +46,9 @@ unsafe fn ensure() {
     if s.ents == 0 {
         s.ents = alloc(ENT_MAX * 40) as u32;
         s.strs = alloc(STR_MAX) as u32;
+    }
+    if s.snd == 0 {
+        s.snd = alloc(SND_MAX * 32) as u32;
     }
 }
 
@@ -85,8 +94,22 @@ pub unsafe fn end() {
 }
 
 /// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
-/// now, in order, and then emptied (not reached by any pass the interface makes).
+/// now, in order, and then emptied (the sound calls too, which then fall into the frame that is being made, not the next one: unreachable below 512 sounds in a pass).
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
+    if matches!(op, PLAY | PLAYFILE | STOPALL) {
+        // the names are those of the sound table or literals of the module, which stay
+        if st().sn as usize >= SND_MAX {
+            // a full buffer is made now, in order
+            replay_sound();
+        }
+        let e = st().snd as usize + st().sn as usize * 32;
+        w32(e, op as u32);
+        for k in 0..6 {
+            wi32(e + 4 + 4 * k, a[k]);
+        }
+        st().sn += 1;
+        return;
+    }
     let mut lens = [0usize; 8];
     let mut need = 0usize;
     for k in 0..8 {
@@ -125,6 +148,21 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
 /// Makes the kept calls (the capture is off), and forgets them. The target is the screen afterwards.
 pub unsafe fn replay() {
     flush(true);
+}
+
+/// Makes the sound calls that the pass kept, in order.
+pub unsafe fn replay_sound() {
+    let n = st().sn as usize;
+    st().sn = 0;
+    for i in 0..n {
+        let e = st().snd as usize + i * 32;
+        let a = [ri32(e + 4), ri32(e + 8), ri32(e + 12), ri32(e + 16), ri32(e + 20), ri32(e + 24)];
+        match r32(e) as u8 {
+            PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
+            PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
+            _ => crate::sound::StopAll(),
+        }
+    }
 }
 
 /// Makes the kept calls; the capture stays as it was. `to_screen` ends with the screen as the target and the capture off.
@@ -173,9 +211,6 @@ unsafe fn flush(to_screen: bool) {
             CLIP => display::Clip(a[0], a[1], a[2], a[3]),
             DITHER => display::Dither(a[0], a[1], a[2], a[3], a[4]),
             CLEAR => display::Clear(a[0]),
-            PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
-            PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
-            STOPALL => crate::sound::StopAll(),
             // a quad: the name and the first seven destination numbers, then the last one and seven source numbers, then the last
             QUADA => {
                 quad[0..7].copy_from_slice(&a[1..8]);

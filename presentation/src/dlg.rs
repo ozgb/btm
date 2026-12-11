@@ -68,6 +68,8 @@ pub struct D {
     /// The names of the share dialog's list: ten rows of 32 bytes, made again at each opening.
     pub share_rows: [u8; 320],
     pub init: i32,
+    /// The unit information dialog's picture target (NUL ended, empty for none).
+    pub uinfo_pic: [u8; 160],
 }
 
 #[inline(always)]
@@ -227,6 +229,7 @@ pub unsafe fn on_close(idx: usize) {
         LK_TALK => {
             u().chat_open = 0;
         }
+        gui::LK_UINFO => crate::uinfo::on_close(),
         _ => {}
     }
 }
@@ -783,6 +786,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         LK_SHARE => share_button(l, gi, name),
         LK_TALK => talk_button(l, gi),
         gui::LK_MSGBOX => false,
+        gui::LK_UINFO => crate::uinfo::selected(name),
         _ => true,
     }
 }

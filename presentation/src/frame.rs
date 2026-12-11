@@ -174,6 +174,8 @@ pub unsafe fn run() {
     // 1. the speech step, then the inputs
     crate::speech_and_inputs();
     crate::ui::flush_speech();
+    // the sounds that the pass at the end of the frame before asked for: after the speech step, before the frame's sim events
+    crate::cap::replay_sound();
 
     // frame input of the camera (the mouse), before the first tick step
     e::frame_start();

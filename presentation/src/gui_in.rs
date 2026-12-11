@@ -1067,6 +1067,10 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     if ww.fe != 0 {
         crate::fe::hook_before_select(lidx);
     }
+    // the unit information dialog's picture (4.8.8), unless the pass selected `DONE` first
+    if l.owner == crate::gui::LK_UINFO && !selected.map_or(false, |s| gad(l, s).name() == crate::text!("DONE")) {
+        crate::uinfo::draw_picture(l);
+    }
     // 9. a selected gadget
     if let Some(s) = selected {
         ww.hot = s as i32;

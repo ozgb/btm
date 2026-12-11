@@ -48,6 +48,8 @@ pub const LK_SHARE: i32 = 9;
 pub const LK_TALK: i32 = 10;
 pub const LK_MSGBOX: i32 = 11;
 pub const LK_WATCH: i32 = 13;
+/// The unit information dialog (uinfo.rs).
+pub const LK_UINFO: i32 = 15;
 /// A layer of the frontend (fe.rs): its gadgets are handled by `fe::selected`.
 pub const LK_FE: i32 = 14;
 
@@ -600,6 +602,10 @@ pub unsafe fn load() {
 /// A match is set up: the stack is empty, the colour table is made.
 pub unsafe fn match_start() {
     let ww = w();
+    // a unit info dialog open at the change is closed with the stack: its picture is freed (4.3.4)
+    if (0..count()).any(|i| layer(i).owner == LK_UINFO) {
+        crate::uinfo::on_close();
+    }
     ww.n = 0;
     ww.pool = [0; MAX_LAYERS];
     ww.key_commands = 0;
@@ -963,8 +969,13 @@ unsafe fn layout_button(l: &mut Layer, i: usize) {
             g.pic_ent = e;
             g.nframes = e.frames as i32;
             g.frame_base = 0;
+            g.zero_off = 0;
             let en = e.name();
             g.ent_name[..en.len().min(31)].copy_from_slice(&en[..en.len().min(31)]);
+        } else {
+            // 4.4.5 step 2: no such entry, no picture
+            g.pic_src = 0;
+            g.nframes = 0;
         }
         return;
     }

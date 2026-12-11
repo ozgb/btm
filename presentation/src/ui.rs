@@ -104,6 +104,10 @@ pub struct U {
     pub line_x: i32,
     pub line_y: i32,
     pub line_set: i32,
+    // key presses of an end-of-frame pass whose code waits for the Ctrl of the next frame (4.1, "Pending keys")
+    pub defer_ctrl: i32,
+    pub dk_n: i32,
+    pub dk: [[i32; 3]; 16],
 }
 
 const _: () = assert!(core::mem::size_of::<U>() < 0x1_0000);
@@ -301,19 +305,14 @@ pub unsafe fn keys_clear() {
 }
 pub unsafe fn key_head() -> Option<u32> {
     let s = u();
-    if s.kn > 0 {
-        Some(s.keys[0])
-    } else {
-        None
-    }
+    // a code still waiting for step 4 of the next frame (4.1, "Pending keys") is no key to a reader of the pass; the codes behind it stay visible
+    (0..s.kn as usize).map(|i| s.keys[i]).find(|k| k & DEFERRED == 0)
 }
 pub unsafe fn key_pop() -> Option<u32> {
     let s = u();
-    if s.kn <= 0 {
-        return None;
-    }
-    let k = s.keys[0];
-    for i in 1..s.kn as usize {
+    let at = (0..s.kn as usize).find(|&i| s.keys[i] & DEFERRED == 0)?;
+    let k = s.keys[at];
+    for i in at + 1..s.kn as usize {
         s.keys[i - 1] = s.keys[i];
     }
     s.kn -= 1;
@@ -325,6 +324,38 @@ pub unsafe fn key_push(code: u32) {
         s.keys[s.kn as usize] = code;
         s.kn += 1;
     }
+}
+
+const DEFERRED: u32 = 0x4000_0000;
+
+/// The start of a frame: the codes that the pass at the end of the frame before left open take Ctrl as the frame's events leave it
+/// when the frame has `steps` 0, else as the frame before left it (4.1, "Pending keys").
+unsafe fn resolve_deferred() {
+    let s = u();
+    if s.dk_n == 0 {
+        return;
+    }
+    let steps0 = g().steps == 0;
+    let mut out = 0usize;
+    for i in 0..s.kn as usize {
+        let k = s.keys[i];
+        if k & DEFERRED != 0 {
+            let d = s.dk[(k & 0xff) as usize];
+            let ctrl = if steps0 { s.ctrl != 0 } else { d[2] != 0 };
+            match code_of(1, d[0], ctrl, d[1] != 0) {
+                Some(c) => {
+                    s.keys[out] = c;
+                    out += 1;
+                }
+                None => {}
+            }
+        } else {
+            s.keys[out] = k;
+            out += 1;
+        }
+    }
+    s.kn = out as i32;
+    s.dk_n = 0;
 }
 
 /// The key code of an input event (4.7): a character gives its code; a key press by the rules of "Key codes".
@@ -475,7 +506,15 @@ pub unsafe fn take_events() {
                 }
             }
             1 | 3 => {
-                if let Some(c) = code_of(k, a, s.ctrl != 0, e[4] != 0) {
+                let alt = e[4] != 0;
+                if k == 1 && s.defer_ctrl != 0 && code_of(1, a, true, alt) != code_of(1, a, false, alt) && (s.dk_n as usize) < s.dk.len() {
+                    // the code is made as the next frame's events leave Ctrl when that frame has `steps` 0
+                    if (s.kn as usize) < NK {
+                        s.dk[s.dk_n as usize] = [a, alt as i32, s.ctrl];
+                        key_push(DEFERRED | s.dk_n as u32);
+                        s.dk_n += 1;
+                    }
+                } else if let Some(c) = code_of(k, a, s.ctrl != 0, alt) {
                     key_push(c);
                 }
             }
@@ -681,6 +720,7 @@ pub unsafe fn frame_begin() {
         game_palette();
     }
     intake();
+    resolve_deferred();
     cap::replay();
     u().lb_start = crate::dlg::d().lb_on;
     if gg.view == 0 || gg.tables == 0 {
@@ -797,7 +837,9 @@ pub unsafe fn after_draw() {
         // the first frame of a run after a stall has no events left: the pass before step 1 took them
         let events = !(pv && ps == 0);
         cap::begin();
+        s.defer_ctrl = 1;
         pass(events, gg.frame, gg.tick);
+        s.defer_ctrl = 0;
         cap::end();
         sync_battle_state();
     }
