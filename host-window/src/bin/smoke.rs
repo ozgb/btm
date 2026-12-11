@@ -1,0 +1,990 @@
+//! The windowed smoke check of `specs/host-window.md`, section 7.1.
+//!
+//!     smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2]
+//!
+//! It runs under a virtual X server with a software adapter (see `smoke.sh`), opens the window through the slots of
+//! `interfaces/host.h`, and writes `smoke X: pass` (or `smoke X: fail <first difference>`) for each part it ran.
+
+use std::collections::HashSet;
+use std::ffi::CString;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use host_window::hooks;
+use host_window::input::*;
+use host_window::listplayer::ListPlayer;
+use host_window::slots::*;
+
+const MADE_LISTS: [&str; 5] = ["wrap-polygon", "dither-wide", "polygon-side-turns-back", "shard-flat", "model-noz-unit"];
+const RETAIL_SCENARIOS: [&str; 3] = ["ui-debug-keys", "ui-scroll-groups", "load-input"];
+
+struct Ctx {
+    kit: PathBuf,
+    made: PathBuf,
+    retail: Option<PathBuf>,
+    fbdir: Option<PathBuf>,
+    out: Option<PathBuf>,
+    tmp: PathBuf,
+}
+
+type Res = Result<(), String>;
+
+// ---- helpers
+
+fn read_xz(path: &Path) -> Result<Vec<u8>, String> {
+    let f = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out = Vec::new();
+    lzma_rs::xz_decompress(&mut Cursor::new(f), &mut out).map_err(|e| format!("{}: {e:?}", path.display()))?;
+    Ok(out)
+}
+
+fn palette_rgba(palette: &[u8], pixels: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(pixels.len() * 4);
+    for &i in pixels {
+        let e = &palette[i as usize * 4..i as usize * 4 + 3];
+        v.extend_from_slice(&[e[0], e[1], e[2], 255]);
+    }
+    v
+}
+
+/// The first pixel where two RGBA images of width `w` differ.
+fn first_diff(a: &[u8], b: &[u8], w: usize) -> Option<String> {
+    if a.len() != b.len() {
+        return Some(format!("sizes differ: {} and {} bytes", a.len(), b.len()));
+    }
+    (0..a.len() / 4).find(|&i| a[i * 4..i * 4 + 4] != b[i * 4..i * 4 + 4]).map(|i| {
+        format!("pixel ({}, {}): got {:?}, want {:?}", i % w, i / w, &a[i * 4..i * 4 + 4], &b[i * 4..i * 4 + 4])
+    })
+}
+
+fn pump_for(ms: u64) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
+        host_pump_events(0);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn drain() -> Vec<HostEvent> {
+    let mut v = Vec::new();
+    let mut e = HostEvent::default();
+    while unsafe { host_event_next(&mut e) } == 1 {
+        v.push(e);
+    }
+    v
+}
+
+/// Pump until no event has come for `quiet` ms (at most `max` ms) and take every event that came.
+fn settle(quiet: u64, max: u64) -> Vec<HostEvent> {
+    let mut all: Vec<HostEvent> = std::mem::take(&mut *PENDING.lock().unwrap());
+    let start = Instant::now();
+    let mut last = Instant::now();
+    while start.elapsed() < Duration::from_millis(max) && last.elapsed() < Duration::from_millis(quiet) {
+        host_pump_events(0);
+        let got = drain();
+        if !got.is_empty() {
+            last = Instant::now();
+            all.extend(got);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    all
+}
+
+fn wait_until(ms: u64, mut f: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
+        host_pump_events(0);
+        if f() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    false
+}
+
+/// Run xdotool while the host goes on pumping, as a player's session would: the keymap that a typed character is made
+/// from (xdotool binds a spare key for a character the layout lacks) lasts only a few milliseconds.
+fn xdotool(args: &[&str]) -> Res {
+    let mut child = Command::new("xdotool").args(args).spawn().map_err(|e| format!("xdotool: {e}"))?;
+    let events = &PENDING;
+    loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(s) if s.success() => return Ok(()),
+            Some(s) => return Err(format!("xdotool {args:?} failed: {s}")),
+            None => {
+                host_pump_events(0);
+                let got = drain();
+                if !got.is_empty() {
+                    events.lock().unwrap().extend(got);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+}
+
+/// Events that came while a command ran: the next `settle` hands them over first.
+static PENDING: std::sync::Mutex<Vec<HostEvent>> = std::sync::Mutex::new(Vec::new());
+
+fn type_name(t: u32) -> &'static str {
+    match t {
+        EVENT_DESTROY => "DESTROY",
+        EVENT_FOCUS => "FOCUS",
+        EVENT_CLOSE => "CLOSE",
+        EVENT_KEY_DOWN => "KEY_DOWN",
+        EVENT_KEY_UP => "KEY_UP",
+        EVENT_CHAR => "CHAR",
+        EVENT_SYS_KEY_DOWN => "SYS_KEY_DOWN",
+        EVENT_SYS_KEY_UP => "SYS_KEY_UP",
+        EVENT_MOUSE_MOVE => "MOUSE_MOVE",
+        EVENT_LBUTTON_DOWN => "LBUTTON_DOWN",
+        EVENT_LBUTTON_UP => "LBUTTON_UP",
+        EVENT_RBUTTON_DOWN => "RBUTTON_DOWN",
+        EVENT_RBUTTON_UP => "RBUTTON_UP",
+        EVENT_MEDIA_NOTIFY => "MEDIA_NOTIFY",
+        _ => "OTHER",
+    }
+}
+
+fn line(e: &HostEvent) -> String {
+    format!("{} {} {} {} {} {} {}", type_name(e.kind), e.a, e.b, e.x, e.y, e.buttons, e.time_ms)
+}
+
+// ---- part A: the frames
+
+/// The first frame line of each wanted tick is compared; the list is played in order from blank targets.
+fn play_and_compare(name: &str, game: &Path, list: &Path, ticks: &[i32], expected: &dyn Fn(i32) -> Result<(Vec<u8>, Vec<u8>), String>) -> Res {
+    let mut p = ListPlayer::new(game, list).ok_or_else(|| format!("{name}: the game directory has no palette"))?;
+    let mut seen: HashSet<i32> = HashSet::new();
+    let last = ticks.iter().copied().max().unwrap_or(0);
+    while let Some(played) = p.play_next() {
+        if ticks.contains(&played.tick) && seen.insert(played.tick) {
+            let tex = hooks::read_frame_texture().ok_or("no window")?;
+            let (pal, pix) = expected(played.tick)?;
+            if let Some(d) = first_diff(&tex, &palette_rgba(&pal, &pix), 640) {
+                return Err(format!("{name} tick {}: {d}", played.tick));
+            }
+            // The frame the host keeps for `host_frame_read` is the one made.
+            let mut px = vec![0u8; 640 * 480];
+            let mut pa = vec![0u8; 1024];
+            if unsafe { host_frame_read(px.as_mut_ptr(), 640, pa.as_mut_ptr()) } != 1 || px != played.pixels || pa != played.palette {
+                return Err(format!("{name} tick {}: host_frame_read differs from the frame presented", played.tick));
+            }
+        }
+        if played.tick >= last && ticks.iter().all(|t| seen.contains(t)) {
+            break;
+        }
+    }
+    match ticks.iter().find(|t| !seen.contains(t)) {
+        Some(t) => Err(format!("{name}: the list has no frame of tick {t}")),
+        None => Ok(()),
+    }
+}
+
+/// The frame file of `docs/frame-dump.md`: its palette and pixels.
+fn split_frame_file(b: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    if b.len() != 16 + 1024 + 640 * 480 || &b[0..4] != b"BTFR" {
+        return Err("not a frame file".into());
+    }
+    Ok((b[16..1040].to_vec(), b[1040..].to_vec()))
+}
+
+fn part_a(c: &Ctx) -> Res {
+    for name in MADE_LISTS {
+        let list = c.kit.join("reference/core/raster-made").join(format!("{name}.txt"));
+        let stored = c.kit.join("reference/rastermade/frames").join(name).join("20.bin.xz");
+        let expected = |_tick: i32| -> Result<(Vec<u8>, Vec<u8>), String> { split_frame_file(&read_xz(&stored)?) };
+        play_and_compare(name, &c.made, &list, &[20], &expected)?;
+        // The frame dump of the gate host's own code, from blank targets, must say the same.
+        gate_frame(&c.made, &list, 20).and_then(|g| {
+            let s = split_frame_file(&read_xz(&stored)?)?;
+            if g == s {
+                Ok(())
+            } else {
+                Err(format!("{name}: the gate host's rasteriser differs from the stored frame"))
+            }
+        })?;
+    }
+    if let Some(retail) = &c.retail {
+        for sc in RETAIL_SCENARIOS {
+            let text = std::fs::read_to_string(c.kit.join("reference/scenarios").join(format!("{sc}.txt"))).map_err(|e| e.to_string())?;
+            let ticks: Vec<i32> = text
+                .lines()
+                .find(|l| l.starts_with("frames "))
+                .map(|l| l.split_whitespace().skip(1).filter_map(|t| t.parse().ok()).collect())
+                .unwrap_or_default();
+            let list = c.tmp.join(format!("{sc}.txt"));
+            std::fs::write(&list, read_xz(&c.kit.join("reference/displaylists").join(format!("{sc}.txt.xz")))?).map_err(|e| e.to_string())?;
+            let expected = |t: i32| gate_frame(retail, &list, t);
+            play_and_compare(sc, retail, &list, &ticks, &expected)?;
+        }
+    }
+    Ok(())
+}
+
+/// The palette and pixels of the gate host's `frame-dump` of a list at a tick, from the rasteriser's own code.
+fn gate_frame(game: &Path, list: &Path, tick: i32) -> Result<(Vec<u8>, Vec<u8>), String> {
+    use btm_raster::run::{advance, make_renderer, Run};
+    let r = make_renderer(game.to_str().unwrap()).ok_or("no palette in the game directory")?;
+    let text: String = std::fs::read(list).map_err(|e| e.to_string())?.iter().map(|&c| c as char).collect();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut run = Run { r, pos: 0, done: Default::default(), trace: -1 };
+    advance(&mut run, &lines, tick);
+    Ok((run.r.tab.pal.to_vec(), run.r.targets["screen"].pix.clone()))
+}
+
+// ---- part B: the conversion and the scaling
+
+fn part_b() -> Res {
+    // A frame that holds every index, through a palette whose entries are all different and whose fourth byte is not 255.
+    let pixels: Vec<u8> = (0..640 * 480).map(|i| ((i % 640) + (i / 640) * 7) as u8).collect();
+    let palette: Vec<u8> = (0..256u32).flat_map(|i| [(i * 37 + 11) as u8, (i * 91 + 5) as u8, (i * 13 + 200) as u8, (i * 3) as u8]).collect();
+    let mut last = Vec::new();
+    host_window::listplayer::present(&pixels, &palette, &mut last, Vec::new());
+    let tex = hooks::read_frame_texture().ok_or("no window")?;
+    if let Some(d) = first_diff(&tex, &palette_rgba(&palette, &pixels), 640) {
+        return Err(format!("conversion: {d}"));
+    }
+    for f in [1usize, 3] {
+        let scaled = hooks::scaled_frame(f as u32).ok_or("no window")?;
+        let w = 640 * f;
+        if scaled.len() != w * 480 * f * 4 {
+            return Err(format!("factor {f}: the target holds {} bytes", scaled.len()));
+        }
+        for y in 0..480 * f {
+            for x in 0..w {
+                let s = (y * w + x) * 4;
+                let t = ((y / f) * 640 + x / f) * 4;
+                if scaled[s..s + 4] != tex[t..t + 4] {
+                    return Err(format!("factor {f}: pixel ({x}, {y}) is {:?}, the texture's pixel ({}, {}) is {:?}", &scaled[s..s + 4], x / f, y / f, &tex[t..t + 4]));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---- part B2: the window's surface
+
+/// The XWD file that `Xvfb -fbdir` keeps: width, height and the pixel at each place as `0xRRGGBB`.
+struct Screen {
+    w: usize,
+    h: usize,
+    pix: Vec<u32>,
+}
+
+fn read_screen(fbdir: &Path) -> Result<Screen, String> {
+    let b = std::fs::read(fbdir.join("Xvfb_screen0")).map_err(|e| format!("the framebuffer file: {e}"))?;
+    let word = |i: usize| -> Result<u32, String> {
+        b.get(i * 4..i * 4 + 4).map(|x| u32::from_be_bytes(x.try_into().unwrap())).ok_or_else(|| "short XWD header".to_string())
+    };
+    let header = word(0)? as usize;
+    let (w, h) = (word(4)? as usize, word(5)? as usize);
+    let byte_order = word(7)?;
+    let bpp = word(11)? as usize;
+    let bpl = word(12)? as usize;
+    let (rm, gm, bm) = (word(14)?, word(15)?, word(16)?);
+    let ncolors = word(19)? as usize;
+    let data = header + ncolors * 12;
+    if bpp != 32 {
+        return Err(format!("the screen has {bpp} bits a pixel, 32 are read"));
+    }
+    let shift = |m: u32| m.trailing_zeros();
+    let mut pix = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let o = data + y * bpl + x * 4;
+            let q: [u8; 4] = b.get(o..o + 4).ok_or("short XWD data")?.try_into().unwrap();
+            let v = if byte_order == 0 { u32::from_le_bytes(q) } else { u32::from_be_bytes(q) };
+            let (r, g, bl) = ((v & rm) >> shift(rm), (v & gm) >> shift(gm), (v & bm) >> shift(bm));
+            pix.push(r << 16 | g << 8 | bl);
+        }
+    }
+    Ok(Screen { w, h, pix })
+}
+
+fn window_id() -> Result<String, String> {
+    hooks::native_window_id().map(|i| i.to_string()).ok_or_else(|| "the window has no X id".to_string())
+}
+
+/// Put the window at the origin with the inner size `w` by `h` and wait until the host has seen the size.
+fn place_window(id: &str, w: u32, h: u32) -> Res {
+    xdotool(&["windowmove", id, "0", "0", "windowsize", id, &w.to_string(), &h.to_string()])?;
+    if wait_until(5000, || hooks_inner() == Some((w, h))) {
+        Ok(())
+    } else {
+        Err(format!("the window did not take the inner size {w} by {h} (it has {:?})", hooks_inner()))
+    }
+}
+
+fn hooks_inner() -> Option<(u32, u32)> {
+    host_window::winsys::inner_size()
+}
+
+fn part_b2(c: &Ctx) -> Res {
+    let fbdir = c.fbdir.as_ref().ok_or("no --fbdir: start the X server with -fbdir")?;
+    let id = window_id()?;
+    place_window(&id, 1500, 1000)?;
+    let list = c.kit.join("reference/core/raster-made/wrap-polygon.txt");
+    let mut p = ListPlayer::new(&c.made, &list).ok_or("no palette in the made game directory")?;
+    let played = p.play_next().ok_or("the list has no frame")?;
+    let want = palette_rgba(&played.palette, &played.pixels);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut last_err;
+    loop {
+        pump_for(100);
+        last_err = check_screen(&read_screen(fbdir)?, &want).err();
+        if last_err.is_none() || Instant::now() > deadline {
+            break;
+        }
+    }
+    match last_err {
+        None => Ok(()),
+        Some(e) => Err(e),
+    }
+}
+
+fn check_screen(s: &Screen, frame_rgba: &[u8]) -> Res {
+    if s.w < 1500 || s.h < 1000 {
+        return Err(format!("the screen is {} by {}, 2000 by 1500 is needed", s.w, s.h));
+    }
+    let (f, ox, oy) = (2usize, 110usize, 20usize);
+    let mut border: Option<u32> = None;
+    for y in 0..1000 {
+        for x in 0..1500 {
+            let got = s.pix[y * s.w + x];
+            let inside = x >= ox && x < ox + 640 * f && y >= oy && y < oy + 480 * f;
+            if inside {
+                let i = (((y - oy) / f) * 640 + (x - ox) / f) * 4;
+                let want = (frame_rgba[i] as u32) << 16 | (frame_rgba[i + 1] as u32) << 8 | frame_rgba[i + 2] as u32;
+                if got != want {
+                    return Err(format!("screen pixel ({x}, {y}) is {got:06x}, the frame's colour is {want:06x}"));
+                }
+            } else {
+                match border {
+                    None => border = Some(got),
+                    Some(b) if b != got => return Err(format!("border pixel ({x}, {y}) is {got:06x}, the border is {b:06x}")),
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---- part C: the input
+
+fn vk_of_key(name: &str) -> Option<u32> {
+    if let Some(h) = name.strip_prefix("0x") {
+        return u32::from_str_radix(h, 16).ok();
+    }
+    if let Ok(n) = name.parse::<u32>() {
+        // A digit is the key of that digit, as in a scenario; a longer number is a code.
+        return Some(if name.len() == 1 { 48 + n } else { n });
+    }
+    match name {
+        "shift" => return Some(16),
+        "ctrl" => return Some(17),
+        "alt" => return Some(18),
+        "esc" => return Some(27),
+        _ => {}
+    }
+    if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()) {
+        if (1..=12).contains(&n) {
+            return Some(111 + n);
+        }
+    }
+    let mut cs = name.chars();
+    match (cs.next(), cs.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_uppercase() as u32),
+        _ => None,
+    }
+}
+
+fn keysym(vk: u32) -> Option<String> {
+    Some(match vk {
+        8 => "BackSpace".into(),
+        9 => "Tab".into(),
+        13 => "Return".into(),
+        16 => "Shift_L".into(),
+        17 => "Control_L".into(),
+        18 => "Alt_L".into(),
+        19 => "Pause".into(),
+        20 => "Caps_Lock".into(),
+        27 => "Escape".into(),
+        32 => "space".into(),
+        33 => "Prior".into(),
+        34 => "Next".into(),
+        35 => "End".into(),
+        36 => "Home".into(),
+        37 => "Left".into(),
+        38 => "Up".into(),
+        39 => "Right".into(),
+        40 => "Down".into(),
+        45 => "Insert".into(),
+        46 => "Delete".into(),
+        48..=57 => ((vk as u8) as char).to_string(),
+        65..=90 => ((vk as u8 + 32) as char).to_string(),
+        96..=105 => format!("KP_{}", vk - 96),
+        112..=123 => format!("F{}", vk - 111),
+        _ => return None,
+    })
+}
+
+#[derive(Debug, Clone)]
+enum Step {
+    Key { down: bool, vk: u32 },
+    Char(u8),
+    Move(i32, i32),
+    Button { right: bool, down: bool, x: i32, y: i32 },
+}
+
+fn parse_input(text: &str) -> Result<Vec<Step>, String> {
+    let mut lines: Vec<(u32, u32, usize, Step)> = Vec::new();
+    for (n, l) in text.lines().enumerate() {
+        let Some(rest) = l.strip_prefix("input ") else { continue };
+        let mut t = rest.split_whitespace();
+        let when = t.next().ok_or("input line without a tick")?;
+        let (tick, frame) = match when.split_once('.') {
+            Some((a, b)) => (a.parse::<u32>().map_err(|e| e.to_string())?, b.parse::<u32>().map_err(|e| e.to_string())?),
+            None => (when.parse::<u32>().map_err(|e| e.to_string())?, 0),
+        };
+        let rest: Vec<&str> = t.collect();
+        let num = |s: &str| s.parse::<i32>().map_err(|e| format!("{l}: {e}"));
+        let step = match rest.as_slice() {
+            ["key", d @ ("down" | "up"), k] => Step::Key { down: *d == "down", vk: vk_of_key(k).ok_or(format!("{l}: unknown key"))? },
+            ["char", c] => {
+                let code = if let Some(h) = c.strip_prefix("0x") {
+                    u32::from_str_radix(h, 16).map_err(|e| e.to_string())?
+                } else if c.chars().count() == 1 {
+                    c.chars().next().unwrap() as u32
+                } else {
+                    c.parse::<u32>().map_err(|e| e.to_string())?
+                };
+                Step::Char(code as u8)
+            }
+            ["mouse", "move", x, y] => Step::Move(num(x)?, num(y)?),
+            ["mouse", b @ ("left" | "right"), d @ ("down" | "up"), x, y] => {
+                Step::Button { right: *b == "right", down: *d == "down", x: num(x)?, y: num(y)? }
+            }
+            other => return Err(format!("{l}: not an input event ({other:?})")),
+        };
+        lines.push((tick, frame, n, step));
+    }
+    lines.sort_by_key(|(t, f, n, _)| (*t, *f, *n));
+    Ok(lines.into_iter().map(|l| l.3).collect())
+}
+
+/// The window position that the frame position `(x, y)` is sent as (`f` 2, offset (110, 20)).
+fn window_pos(x: i32, y: i32) -> (i32, i32) {
+    (110 + 2 * x + 1, 20 + 2 * y + 1)
+}
+
+fn send(step: &Step) -> Res {
+    match step {
+        Step::Key { down, vk } => {
+            let sym = keysym(*vk).ok_or(format!("no key sends the code {vk}"))?;
+            xdotool(&[if *down { "keydown" } else { "keyup" }, &sym])
+        }
+        Step::Char(c) => xdotool(&["type", "--delay", "0", "--", &(*c as char).to_string()]),
+        Step::Move(x, y) => {
+            let (px, py) = window_pos(*x, *y);
+            xdotool(&["mousemove", &px.to_string(), &py.to_string()])
+        }
+        Step::Button { right, down, x, y } => {
+            let (px, py) = window_pos(*x, *y);
+            xdotool(&["mousemove", &px.to_string(), &py.to_string(), if *down { "mousedown" } else { "mouseup" }, if *right { "3" } else { "1" }])
+        }
+    }
+}
+
+/// What the script says the events are, in the three groups: mouse, named keys, characters.
+struct Expected {
+    mouse: Vec<(u32, i32, i32, u32)>,
+    keys: Vec<(u32, u32)>,
+    chars: Vec<u32>,
+    named: HashSet<u32>,
+}
+
+fn expected_events(steps: &[Step]) -> Expected {
+    let named: HashSet<u32> = steps.iter().filter_map(|s| if let Step::Key { vk, .. } = s { Some(*vk) } else { None }).collect();
+    let mut e = Expected { mouse: Vec::new(), keys: Vec::new(), chars: Vec::new(), named };
+    let (mut shift, mut ctrl, mut alt) = (false, false, false);
+    let (mut left, mut right) = (false, false);
+    let mods = |shift: bool, ctrl: bool| (if shift { BUTTON_SHIFT } else { 0 }) | (if ctrl { BUTTON_CONTROL } else { 0 });
+    let mut pointer: Option<(i32, i32)> = None;
+    for s in steps {
+        match s {
+            Step::Key { down, vk } => {
+                let before = alt;
+                match vk {
+                    16 => shift = *down,
+                    17 => ctrl = *down,
+                    18 => alt = *down,
+                    _ => {}
+                }
+                let sys = if *down { alt || *vk == 121 } else { before || *vk == 121 };
+                let kind = match (down, sys) {
+                    (true, false) => EVENT_KEY_DOWN,
+                    (true, true) => EVENT_SYS_KEY_DOWN,
+                    (false, false) => EVENT_KEY_UP,
+                    (false, true) => EVENT_SYS_KEY_UP,
+                };
+                e.keys.push((kind, *vk));
+            }
+            Step::Char(c) => e.chars.push(*c as u32),
+            Step::Move(x, y) => {
+                // A move to the place the pointer is at makes no event on the X server.
+                if pointer != Some((*x, *y)) {
+                    let b = (left as u32) | (if right { BUTTON_RIGHT } else { 0 }) | mods(shift, ctrl);
+                    e.mouse.push((EVENT_MOUSE_MOVE, *x, *y, b));
+                }
+                pointer = Some((*x, *y));
+            }
+            Step::Button { right: r, down, x, y } => {
+                if pointer != Some((*x, *y)) {
+                    let b = (left as u32) | (if right { BUTTON_RIGHT } else { 0 }) | mods(shift, ctrl);
+                    e.mouse.push((EVENT_MOUSE_MOVE, *x, *y, b));
+                }
+                pointer = Some((*x, *y));
+                if *r {
+                    right = *down;
+                } else {
+                    left = *down;
+                }
+                let kind = match (r, down) {
+                    (false, true) => EVENT_LBUTTON_DOWN,
+                    (false, false) => EVENT_LBUTTON_UP,
+                    (true, true) => EVENT_RBUTTON_DOWN,
+                    (true, false) => EVENT_RBUTTON_UP,
+                };
+                let b = (left as u32) | (if right { BUTTON_RIGHT } else { 0 }) | mods(shift, ctrl);
+                e.mouse.push((kind, *x, *y, b));
+            }
+        }
+    }
+    e.mouse = collapse_moves(e.mouse);
+    e
+}
+
+/// A run of `MOUSE_MOVE` events is collapsed to its last.
+fn collapse_moves(v: Vec<(u32, i32, i32, u32)>) -> Vec<(u32, i32, i32, u32)> {
+    let mut out: Vec<(u32, i32, i32, u32)> = Vec::new();
+    for e in v {
+        if e.0 == EVENT_MOUSE_MOVE && out.last().map(|l| l.0 == EVENT_MOUSE_MOVE).unwrap_or(false) {
+            *out.last_mut().unwrap() = e;
+        } else {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// The same three groups taken from the events the host gave.
+fn actual_events(events: &[HostEvent], named: &HashSet<u32>) -> Expected {
+    let mut a = Expected { mouse: Vec::new(), keys: Vec::new(), chars: Vec::new(), named: named.clone() };
+    let mut down: HashSet<u32> = HashSet::new();
+    for e in events {
+        match e.kind {
+            EVENT_MOUSE_MOVE | EVENT_LBUTTON_DOWN | EVENT_LBUTTON_UP | EVENT_RBUTTON_DOWN | EVENT_RBUTTON_UP => {
+                a.mouse.push((e.kind, e.x, e.y, e.buttons));
+            }
+            EVENT_KEY_DOWN | EVENT_SYS_KEY_DOWN if named.contains(&e.a) => {
+                // A key that repeats a key already down, with no up between, is dropped.
+                if down.insert(e.a) {
+                    a.keys.push((e.kind, e.a));
+                }
+            }
+            EVENT_KEY_UP | EVENT_SYS_KEY_UP if named.contains(&e.a) => {
+                down.remove(&e.a);
+                a.keys.push((e.kind, e.a));
+            }
+            EVENT_CHAR => {
+                if down.is_empty() {
+                    a.chars.push(e.a);
+                }
+            }
+            _ => {}
+        }
+    }
+    a.mouse = collapse_moves(a.mouse);
+    a
+}
+
+fn compare_groups(want: &Expected, got: &Expected) -> Res {
+    if want.mouse != got.mouse {
+        let n = (0..want.mouse.len().max(got.mouse.len())).find(|&i| want.mouse.get(i) != got.mouse.get(i)).unwrap();
+        return Err(format!("mouse event {n}: got {:?}, the script says {:?}", got.mouse.get(n), want.mouse.get(n)));
+    }
+    if want.keys != got.keys {
+        let n = (0..want.keys.len().max(got.keys.len())).find(|&i| want.keys.get(i) != got.keys.get(i)).unwrap();
+        return Err(format!("key event {n}: got {:?}, the script says {:?}", got.keys.get(n), want.keys.get(n)));
+    }
+    if want.chars != got.chars {
+        let n = (0..want.chars.len().max(got.chars.len())).find(|&i| want.chars.get(i) != got.chars.get(i)).unwrap();
+        return Err(format!("character {n}: got {:?}, the script says {:?}", got.chars.get(n), want.chars.get(n)));
+    }
+    Ok(())
+}
+
+fn part_c(c: &Ctx) -> Res {
+    let id = window_id()?;
+    place_window(&id, 1500, 1000)?;
+    xdotool(&["windowfocus", &id])?;
+    if !wait_until(3000, || host_window_has_focus() == 1) {
+        return Err("the window did not get the keyboard focus".into());
+    }
+    let mut log = String::new();
+    for sc in RETAIL_SCENARIOS {
+        let text = std::fs::read_to_string(c.kit.join("reference/scenarios").join(format!("{sc}.txt"))).map_err(|e| e.to_string())?;
+        let steps = parse_input(&text)?;
+        let _ = settle(30, 300);
+        let mut events = Vec::new();
+        for s in &steps {
+            send(s)?;
+            events.extend(settle(15, 400));
+        }
+        events.extend(settle(40, 400));
+        for e in &events {
+            log.push_str(&format!("{sc} {}\n", line(e)));
+        }
+        let want = expected_events(&steps);
+        let got = actual_events(&events, &want.named);
+        compare_groups(&want, &got).map_err(|e| format!("{sc}: {e}"))?;
+        // A button the script left down would carry into the next script.
+        xdotool(&["mouseup", "1"])?;
+        xdotool(&["mouseup", "3"])?;
+        for k in ["Shift_L", "Control_L", "Alt_L"] {
+            xdotool(&["keyup", k])?;
+        }
+    }
+    if let Some(out) = &c.out {
+        let _ = std::fs::write(out.join("events-C.txt"), log);
+    }
+    Ok(())
+}
+
+// ---- part C2: other sizes and keys
+
+fn part_c2(c: &Ctx) -> Res {
+    let id = window_id()?;
+    xdotool(&["windowfocus", &id])?;
+    let sizes: [((u32, u32), [(i32, i32, i32, i32); 3]); 4] = [
+        ((640, 480), [(0, 0, 0, 0), (639, 479, 639, 479), (320, 240, 320, 240)]),
+        ((1000, 1000), [(100, 100, 0, 0), (500, 500, 320, 240), (999, 999, 639, 479)]),
+        ((1501, 1001), [(109, 19, 0, 0), (111, 21, 0, 0), (1500, 1000, 639, 479)]),
+        ((1921, 1441), [(0, 0, 0, 0), (1000, 700, 333, 233), (1920, 1440, 639, 479)]),
+    ];
+    let mut log = String::new();
+    for (n, ((w, h), points)) in sizes.iter().enumerate() {
+        place_window(&id, *w, *h)?;
+        let _ = settle(30, 300);
+        if n == 0 {
+            c2_keys(&mut log)?;
+        }
+        for &(px, py, ex, ey) in points {
+            let _ = settle(15, 200);
+            xdotool(&["mousemove", &px.to_string(), &py.to_string()])?;
+            let events = settle(25, 500);
+            for e in &events {
+                log.push_str(&format!("{w}x{h} {}\n", line(e)));
+            }
+            let moves: Vec<&HostEvent> = events.iter().filter(|e| e.kind == EVENT_MOUSE_MOVE).collect();
+            match moves.last() {
+                Some(m) if (m.x, m.y) == (ex, ey) => {}
+                other => return Err(format!("size {w} by {h}, pointer ({px}, {py}): got {:?}, want a MOUSE_MOVE at ({ex}, {ey})", other.map(|m| (m.x, m.y)))),
+            }
+        }
+    }
+    if let Some(out) = &c.out {
+        let _ = std::fs::write(out.join("events-C2.txt"), log);
+    }
+    Ok(())
+}
+
+fn c2_keys(log: &mut String) -> Res {
+    let _ = settle(30, 300);
+    let mut events = Vec::new();
+    for k in ["Escape", "space", "Return", "bracketleft", "F10"] {
+        xdotool(&["key", k])?;
+        events.extend(settle(15, 300));
+    }
+    let named: HashSet<u32> = [27, 32, 13, 219, 121].into_iter().collect();
+    let got = actual_events(&events, &named);
+    let want: Vec<(u32, u32)> = vec![
+        (EVENT_KEY_DOWN, 27),
+        (EVENT_KEY_UP, 27),
+        (EVENT_KEY_DOWN, 32),
+        (EVENT_KEY_UP, 32),
+        (EVENT_KEY_DOWN, 13),
+        (EVENT_KEY_UP, 13),
+        (EVENT_KEY_DOWN, 219),
+        (EVENT_KEY_UP, 219),
+        (EVENT_SYS_KEY_DOWN, 121),
+        (EVENT_SYS_KEY_UP, 121),
+    ];
+    for e in &events {
+        log.push_str(&format!("keys {}\n", line(e)));
+    }
+    if got.keys != want {
+        return Err(format!("keys: got {:?}, want {:?}", got.keys, want));
+    }
+    // The text of a key that makes the character é: a CHAR 233 and no key event.
+    xdotool(&["type", "--", "é"])?;
+    let typed = settle(30, 500);
+    for e in &typed {
+        log.push_str(&format!("type {}\n", line(e)));
+    }
+    if let Some(e) = typed.iter().find(|e| matches!(e.kind, EVENT_KEY_DOWN | EVENT_KEY_UP | EVENT_SYS_KEY_DOWN | EVENT_SYS_KEY_UP)) {
+        return Err(format!("a key event for é: {}", line(e)));
+    }
+    let chars: Vec<u32> = typed.iter().filter(|e| e.kind == EVENT_CHAR).map(|e| e.a).collect();
+    if chars != vec![0xE9] {
+        return Err(format!("é made the characters {chars:?}, want [233]; events: {:?}", typed.iter().map(line).collect::<Vec<_>>()));
+    }
+    Ok(())
+}
+
+// ---- an extra part, `--parts cursor`: the cursor line is drawn over the picture shown only
+
+fn part_cursor(c: &Ctx) -> Res {
+    let fbdir = c.fbdir.as_ref().ok_or("no --fbdir")?;
+    let id = window_id()?;
+    place_window(&id, 1500, 1000)?;
+    let list = c.tmp.join("cursor.txt");
+    std::fs::write(&list, "bt-display 1.2\nframe 1 20 20 0\nclear screen 0 0 640 480 3\ncursor textures/madetex.gaf:madeanim 100 80\n").map_err(|e| e.to_string())?;
+    let mut p = ListPlayer::new(&c.made, &list).ok_or("no palette in the made game directory")?;
+    let played = p.play_next().ok_or("no frame")?;
+    pump_for(300);
+    // The texture, `host_frame_read` and the frame have no cursor in them.
+    let tex = hooks::read_frame_texture().ok_or("no window")?;
+    if let Some(d) = first_diff(&tex, &palette_rgba(&played.palette, &played.pixels), 640) {
+        return Err(format!("the frame texture has the cursor in it: {d}"));
+    }
+    // The cursor is one frame of the entry, drawn as a sprite with its origin at the line's position.
+    let mut r = btm_raster::run::make_renderer(c.made.to_str().unwrap()).ok_or("no palette")?;
+    let candidates: Vec<Vec<(i32, i32, u8)>> =
+        (0..3).map(|k| host_window::cursor::cursor_pixels(&mut r, "textures/madetex.gaf:madeanim", 100, 80, k * 33)).collect();
+    if candidates.iter().any(|v| v.is_empty()) {
+        return Err("a frame of the cursor entry drew nothing".into());
+    }
+    let screen = read_screen(fbdir)?;
+    let mut shown = vec![false; 3];
+    for (k, cand) in candidates.iter().enumerate() {
+        let mut want = palette_rgba(&played.palette, &played.pixels);
+        for &(x, y, i) in cand {
+            let e = &played.palette[i as usize * 4..i as usize * 4 + 3];
+            want[(y as usize * 640 + x as usize) * 4..][..3].copy_from_slice(e);
+        }
+        shown[k] = (0..480usize).all(|y| (0..640usize).all(|x| {
+            let w = &want[(y * 640 + x) * 4..][..3];
+            let g = screen.pix[(20 + 2 * y) * screen.w + 110 + 2 * x];
+            let g1 = screen.pix[(20 + 2 * y + 1) * screen.w + 110 + 2 * x + 1];
+            let v = (w[0] as u32) << 16 | (w[1] as u32) << 8 | w[2] as u32;
+            g == v && g1 == v
+        }));
+    }
+    if shown.iter().any(|&b| b) {
+        Ok(())
+    } else {
+        Err("the screen shows none of the three frames of the cursor over the frame".into())
+    }
+}
+
+// ---- an extra part, `--parts window` (it closes the window, so it goes last): the window slots
+
+fn xdotool_output(args: &[&str]) -> Result<String, String> {
+    let o = Command::new("xdotool").args(args).output().map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+fn pointer_location() -> Result<(i32, i32), String> {
+    let out = xdotool_output(&["getmouselocation"])?;
+    let get = |key: &str| out.split_whitespace().find_map(|w| w.strip_prefix(key)).and_then(|v| v.parse::<i32>().ok());
+    get("x:").zip(get("y:")).ok_or_else(|| format!("no pointer location in {out:?}"))
+}
+
+fn part_window(c: &Ctx) -> Res {
+    let id = window_id()?;
+    place_window(&id, 1500, 1000)?;
+    xdotool(&["windowfocus", &id])?;
+    if !wait_until(3000, || host_window_has_focus() == 1) {
+        return Err("no keyboard focus".into());
+    }
+    let _ = settle(30, 300);
+    // A second open while the window is open returns the same value and changes nothing.
+    let title = CString::new("again").unwrap();
+    let again = unsafe { host_window_open(title.as_ptr(), 640, 480, 0) };
+    if again.is_null() || hooks::native_window_id().map(|i| i.to_string()).as_deref() != Some(&id) {
+        return Err("a second host_window_open changed the window".into());
+    }
+    // The pointer is confined to the window while it has the focus.
+    xdotool(&["mousemove", "1900", "1400"])?;
+    let (px, py) = pointer_location()?;
+    if px >= 1500 || py >= 1000 {
+        return Err(format!("the pointer left the window: ({px}, {py})"));
+    }
+    if host_window::log_lines().iter().any(|l| l.contains("cannot be confined")) {
+        return Err("the confinement was refused".into());
+    }
+    // host_cursor_set moves the pointer to the centre of the pixel and reports no move.
+    let _ = settle(30, 300);
+    host_cursor_set(100, 50);
+    let events = settle(60, 500);
+    if events.iter().any(|e| e.kind == EVENT_MOUSE_MOVE) {
+        return Err("host_cursor_set queued a MOUSE_MOVE".into());
+    }
+    let (mut x, mut y) = (0, 0);
+    unsafe { host_cursor_get(&mut x, &mut y) };
+    if (x, y) != (100, 50) {
+        return Err(format!("host_cursor_get gives ({x}, {y}) after host_cursor_set(100, 50)"));
+    }
+    let (px, py) = pointer_location()?;
+    if (px, py) != (311, 121) {
+        return Err(format!("the pointer is at ({px}, {py}), the centre of frame pixel (100, 50) is (311, 121)"));
+    }
+    // A wait ends when another thread queues an event.
+    let t0 = Instant::now();
+    let poster = std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(150));
+        host_window_post(0x4321);
+    });
+    let r = host_pump_events(1);
+    let waited = t0.elapsed();
+    poster.join().unwrap();
+    let got = drain();
+    if r != 1 || !got.iter().any(|e| e.kind == 0x4321) || waited < Duration::from_millis(100) || waited > Duration::from_secs(2) {
+        return Err(format!("host_pump_events(1) returned {r} after {waited:?} with events {:?}", got.iter().map(line).collect::<Vec<_>>()));
+    }
+    // host_post_quit makes the next pump return 0, and only that one.
+    host_post_quit();
+    if host_pump_events(1) != 0 || host_pump_events(0) != 1 {
+        return Err("host_post_quit".into());
+    }
+    // SIGTERM is the player's close request: CLOSE is queued and the window stays open.
+    unsafe { libc_kill_self() };
+    let ev = settle(30, 500);
+    if !ev.iter().any(|e| e.kind == EVENT_CLOSE) || !host_window::winsys::has_window() {
+        return Err("SIGTERM did not queue CLOSE, or closed the window".into());
+    }
+    // The palette and the frame redraw without a new frame: a palette change shows within 100 ms.
+    let list = c.kit.join("reference/core/raster-made/wrap-polygon.txt");
+    let mut p = ListPlayer::new(&c.made, &list).ok_or("no palette")?;
+    let played = p.play_next().ok_or("no frame")?;
+    let mut pal = played.palette.clone();
+    for e in pal.chunks_mut(4) {
+        e.swap(0, 2);
+    }
+    unsafe { host_palette_create(pal.as_ptr()) };
+    pump_for(150);
+    let tex = hooks::read_frame_texture().ok_or("no window")?;
+    if let Some(d) = first_diff(&tex, &palette_rgba(&pal, &played.pixels), 640) {
+        return Err(format!("the palette change was not shown: {d}"));
+    }
+    // host_window_close queues DESTROY; the slots go on working with no window, and a new window can be opened.
+    host_window_close();
+    let ev = drain();
+    if !ev.iter().any(|e| e.kind == EVENT_DESTROY) || host_window::winsys::has_window() {
+        return Err("host_window_close".into());
+    }
+    if host_pump_events(1) != 1 || unsafe { host_palette_create(pal.as_ptr()) } != 1 {
+        return Err("a pump or a palette with no window".into());
+    }
+    let again = unsafe { host_window_open(title.as_ptr(), 640, 480, 0) };
+    if again.is_null() || !host_window::winsys::has_window() {
+        return Err("a window did not open after a close".into());
+    }
+    pump_for(200);
+    let mut last = Vec::new();
+    host_window::listplayer::present(&played.pixels, &played.palette, &mut last, Vec::new());
+    let tex = hooks::read_frame_texture().ok_or("no window")?;
+    match first_diff(&tex, &palette_rgba(&played.palette, &played.pixels), 640) {
+        Some(d) => Err(format!("the new window shows another frame: {d}")),
+        None => Ok(()),
+    }
+}
+
+unsafe fn libc_kill_self() {
+    extern "C" {
+        fn getpid() -> i32;
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    kill(getpid(), 15);
+}
+
+// ---- the program
+
+fn main() {
+    let mut kit = PathBuf::from("/data");
+    let (mut made, mut retail, mut fbdir, mut out) = (None, None, None, None);
+    let mut parts: Vec<String> = ["A", "B", "B2", "C", "C2"].iter().map(|s| s.to_string()).collect();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut next = || args.next().unwrap_or_else(|| usage());
+        match a.as_str() {
+            "--kit" => kit = PathBuf::from(next()),
+            "--made" => made = Some(PathBuf::from(next())),
+            "--retail" => retail = Some(PathBuf::from(next())),
+            "--fbdir" => fbdir = Some(PathBuf::from(next())),
+            "--out" => out = Some(PathBuf::from(next())),
+            "--parts" => parts = next().split(',').map(|s| s.to_string()).collect(),
+            _ => usage(),
+        }
+    }
+    let Some(made) = made else { usage() };
+    let tmp = std::env::temp_dir().join(format!("btm-smoke-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("temporary directory");
+    if let Some(o) = &out {
+        std::fs::create_dir_all(o).expect("output directory");
+    }
+    let ctx = Ctx { kit, made: made.clone(), retail, fbdir, out, tmp: tmp.clone() };
+    // The sound table and the music come from the game directory the files layer is given.
+    host_window::requests::set_game_dir(&made);
+
+    let title = CString::new("btm smoke").unwrap();
+    let handle = unsafe { host_window_open(title.as_ptr(), 640, 480, 0) };
+    if handle.is_null() {
+        eprintln!("smoke: the window did not open");
+        std::process::exit(1);
+    }
+    eprintln!("smoke: adapter {}", hooks::adapter_name().unwrap_or_default());
+    pump_for(200);
+    let _ = drain();
+    // The game sets up its display once, before it presents a frame.
+    if unsafe { host_display_mode_set(640, 480, 0, std::ptr::null()) } != 1 {
+        eprintln!("smoke: host_display_mode_set refused 640 by 480");
+        std::process::exit(1);
+    }
+
+    let mut failed = false;
+    for part in &parts {
+        let r = match part.as_str() {
+            "A" => part_a(&ctx),
+            "B" => part_b(),
+            "B2" => part_b2(&ctx),
+            "C" => part_c(&ctx),
+            "C2" => part_c2(&ctx),
+            "cursor" => part_cursor(&ctx),
+            "window" => part_window(&ctx),
+            other => Err(format!("no such part {other}")),
+        };
+        match r {
+            Ok(()) => println!("smoke {part}: pass"),
+            Err(e) => {
+                failed = true;
+                println!("smoke {part}: fail {e}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    host_window_close();
+    std::process::exit(if failed { 1 } else { 0 });
+}
+
+fn usage() -> ! {
+    eprintln!("usage: smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2]");
+    std::process::exit(2);
+}

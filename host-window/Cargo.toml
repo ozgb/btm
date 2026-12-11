@@ -1,0 +1,27 @@
+[package]
+name = "btm-host-window"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+resolver = "3"
+description = "The windowed Linux host: window, GPU path, input and audio"
+publish = false
+
+[lib]
+name = "host_window"
+path = "src/lib.rs"
+
+[[bin]]
+name = "smoke"
+path = "src/bin/smoke.rs"
+
+[dependencies]
+btm_raster = { package = "core", path = "../host" }
+wgpu = "31"
+winit = "0.30"
+cpal = "0.18"
+symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
+pollster = "0.4"
+lzma-rs = "0.3"
+libc = "0.2"
+font8x8 = { version = "0.3", default-features = false }
