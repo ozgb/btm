@@ -542,32 +542,36 @@ impl Renderer {
         rows
     }
 
-    /// The kept picture of an item (plain or lit mode).
+    /// The kept picture of an item: lit or plain fills (`l`), doubled and shrunk or at its own size (`a`).
     fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool, nodepth: bool) -> Pic2 {
         let b = bounds(ps, |p| p.visible(), |px, py, pz| (px, pz - (py >> 1)));
         let (x0, y0) = (b.0 - 2, b.1 - 2);
         let w = b.2 - x0 + 2;
         let h = b.3 - y0 + 2;
         let (xo, yo) = (-x0, -y0);
-        // a picture over the plane limit (the lit mode builds a doubled one) is empty
+        // a picture over the plane limit (a doubled picture is built four times as large) is empty
         let scale = if it.has('s') { 4 } else { 1 };
         if (w.max(0) as i64) * (h.max(0) as i64) * scale > (1 << 26) {
             return Pic2::new(0, 0, 0, 0, 1);
         }
         let sel = move |p: &PI| p.visible() && (!only_kept || p.kept());
-        if !it.has('s') {
+        let structure = it.has('s');
+        let lit = structure && !it.has('l');
+        let doubled = structure && !it.has('a');
+        if !lit && !doubled {
             let mut pic = Pic2::new(w, h, xo, yo, 1);
             self.draw_plain(&mut pic, m, ps, &sel, bias, it.colour, false, nodepth);
             return pic;
         }
-        // lit mode: twice the size, shrunk
-        let mut big = Pic2::new(2 * w, 2 * h, 2 * xo, 2 * yo, 1);
+        // the fills are lit or plain (`l`), the picture is built at twice the size and shrunk or at its own size (`a`)
+        let f = if doubled { 2 } else { 1 };
+        let mut big = Pic2::new(f * w, f * h, f * xo, f * yo, 1);
         for pi in ps.order.iter() {
             if !sel(pi) {
                 continue;
             }
             let piece = &m.pieces[pi.mi];
-            let rows = self.shade_rows(m, ps, pi, it.light);
+            let rows = if lit { self.shade_rows(m, ps, pi, it.light) } else { Vec::new() };
             let start = if piece.selection != -1 { 1 } else { 0 };
             let pv = &ps.verts[pi.mi];
             for prim in piece.prims.iter().skip(start) {
@@ -587,19 +591,23 @@ impl Renderer {
                     let (px, py, pz) = proj(v);
                     let s = rows.get(i as usize).copied().unwrap_or(15) as i32;
                     fv.push(FV {
-                        x: 2 * px + 2 * xo,
-                        y: 2 * pz - ((2 * py) >> 1) + 2 * yo,
+                        x: f * px + f * xo,
+                        y: f * pz - ((f * py) >> 1) + f * yo,
                         z: py + bias,
                         s,
                     });
                 }
                 let mode = match mode {
-                    Mode::Flat(c) => Mode::Shaded(c),
-                    Mode::Tex(t) => Mode::LitTex(t),
+                    Mode::Flat(c) if lit => Mode::Shaded(c),
+                    Mode::Tex(t) if lit => Mode::LitTex(t),
                     o => o,
                 };
-                fill_face(&mut big, &fv, &mode, &self.tab.shade, false);
+                // an own-size picture without a depth plane is filled with no depth test
+                fill_face(&mut big, &fv, &mode, &self.tab.shade, nodepth && !doubled);
             }
+        }
+        if !doubled {
+            return big;
         }
         let mut pic = Pic2::new(w, h, xo, yo, 1);
         let bw = big.w;
