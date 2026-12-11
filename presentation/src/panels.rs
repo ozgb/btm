@@ -136,6 +136,7 @@ fn st() -> &'static mut S {
     unsafe { &mut *((R_UI + 0x1_0000 * K_PANELS) as *mut S) }
 }
 
+#[inline(never)]
 fn scr_w() -> i32 {
     let w = g().width;
     if w > 0 {
@@ -144,6 +145,7 @@ fn scr_w() -> i32 {
         640
     }
 }
+#[inline(never)]
 fn scr_h() -> i32 {
     let h = g().height;
     if h > 0 {
@@ -154,6 +156,7 @@ fn scr_h() -> i32 {
 }
 
 /// `Load`: the session's start (the top bar's readout marks start at 0xFFFFFFFF, the shown record at 0).
+#[inline(never)]
 pub unsafe fn load() {
     let s = st();
     zero(s as *mut S as usize, core::mem::size_of::<S>());
@@ -162,6 +165,7 @@ pub unsafe fn load() {
 
 /// The match load (4.5, "State"): the shown energy, metal and capacities, the slide, the flashes and the panel ranks reset; the
 /// owner, the incomes and uses, the marks, the snapshot and the flash mark stay. The side data is read again (the arena resets).
+#[inline(never)]
 pub unsafe fn match_start() {
     let s = st();
     s.shown[1] = 0;
@@ -177,6 +181,7 @@ pub unsafe fn match_start() {
 }
 
 /// A sim event of the frame (`SIM_EVENT_SCORE_FLASH` while the score option is on).
+#[inline(never)]
 pub unsafe fn event(ev: usize, _tick: i32) {
     if crate::frame::ev_kind(ev) != EV_SCORE_FLASH || !ui::score_option() {
         return;
@@ -196,6 +201,7 @@ pub unsafe fn event(ev: usize, _tick: i32) {
 // Side data.
 
 /// The side data of the viewer's side, read when first needed after a load; None when it cannot be had.
+#[inline(never)]
 unsafe fn side_data(side: u32) -> Option<&'static Sd> {
     let s = st();
     if s.sd_state == 0 {
@@ -261,6 +267,7 @@ impl Sd {
 }
 
 /// Frame 0 of the entry of the side's panel GAF, drawn at (x, y) plus the frame's offsets; its width (0 when it cannot be drawn).
+#[inline(never)]
 unsafe fn panel_sprite(sd: &Sd, entry: &[u8], x: i32, y: i32) -> i32 {
     let mut p = Sb::new();
     p.s(b"anims/").lower(sd.gaf()).s(b".gaf");
@@ -282,6 +289,7 @@ unsafe fn panel_sprite(sd: &Sd, entry: &[u8], x: i32, y: i32) -> i32 {
 }
 
 /// The tiles of a bar: x from 129 growing by the frame's width while below W; `top` makes the first one `PANELTOP`.
+#[inline(never)]
 unsafe fn tiles(sd: &Sd, top: bool, y: i32) {
     let w = scr_w();
     let mut x = 129;
@@ -300,6 +308,7 @@ unsafe fn tiles(sd: &Sd, top: bool, y: i32) {
 
 /// The logo of colour `c` as a quad onto the corners (x1, y1) (x2, y2) (as the corners of the quad, both included); `inset`
 /// takes the picture from (1, 1) to (w - 1, h - 1) (the score panel), else the whole frame.
+#[inline(never)]
 unsafe fn logo(c: i32, x1: i32, y1: i32, x2: i32, y2: i32, inset: bool) {
     let mut nb = Sb::new();
     nb.s(b"textures/logos.gaf:32xlogos:").i(c);
@@ -333,6 +342,7 @@ const LOW17: [u32; 22] = [
 ];
 
 /// Appends a `u128` in decimal.
+#[inline(never)]
 unsafe fn put_u128(sb: &mut Sb, mut v: u128) {
     let mut t = [0u8; 40];
     let mut n = 0;
@@ -353,6 +363,7 @@ unsafe fn put_u128(sb: &mut Sb, mut v: u128) {
 
 /// `%.<dec>f` (dec 0 or 1) of the single with these bits, converted to double (5, "Exactness"): the value rounded to nearest with
 /// an exact tie away from zero, the sign printed apart; 17 significant digits and zeros from 10^17.
+#[inline(never)]
 unsafe fn put_f(sb: &mut Sb, bits: u32, dec: u32) {
     if bits >> 31 != 0 {
         sb.c(b'-');
@@ -412,6 +423,7 @@ unsafe fn put_f(sb: &mut Sb, bits: u32, dec: u32) {
 }
 
 /// A decimal text read as the nearest double (a sign, digits, a fraction); 0 for no number.
+#[inline(never)]
 pub(crate) fn parse_f64(s: &[u8]) -> f64 {
     let mut i = 0;
     while i < s.len() && (s[i] == b' ' || (9..=13).contains(&s[i])) {
@@ -470,6 +482,7 @@ struct Ctx {
     yo: i32,
 }
 
+#[inline(never)]
 unsafe fn text(c: &Ctx, colour: i32, x: i32, y: i32, s: &[u8]) {
     let mut t = Sb::new();
     t.s(s);
@@ -489,6 +502,7 @@ unsafe fn centred(c: &Ctx, colour: i32, x: i32, y: i32, s: &[u8]) {
 // The top bar.
 
 /// The approach from `c` to `t` (4.5, "The top bar", step 2): whole numbers, a step of an eighth of the difference, at least one.
+#[inline(never)]
 fn approach(c: f32, t: f32) -> f32 {
     let ci = c as i32 as i64;
     let ti = t as i32 as i64;
@@ -511,6 +525,7 @@ fn fl(b: u32) -> f32 {
 }
 
 /// The bar of a store: `r = trunc((x2 - x1) * shown / capacity + x1)`, the fill and the share mark.
+#[inline(never)]
 unsafe fn store_bar(sd: &Sd, k: usize, col: i32, shown: f32, cap: f32, share: f32, have: f32) {
     if !(cap > 0.0) {
         return;
@@ -525,6 +540,7 @@ unsafe fn store_bar(sd: &Sd, k: usize, col: i32, shown: f32, cap: f32, share: f3
     }
 }
 
+#[inline(never)]
 unsafe fn top_bar(sd: &Sd, c: &Ctx, n: &[u32; 9], p: usize) {
     tiles(sd, true, 0);
     logo(rd_color(p), sd.r[LOGO][0], sd.r[LOGO][1], sd.r[LOGO][2], sd.r[LOGO][3], false);
@@ -563,6 +579,7 @@ unsafe fn top_bar(sd: &Sd, c: &Ctx, n: &[u32; 9], p: usize) {
 }
 
 /// The capacity's text, its right edge at the subsection's x1.
+#[inline(never)]
 unsafe fn max_text(c: &Ctx, r: [i32; 4], v: i32) {
     let mut t = Sb::new();
     t.i(v);
@@ -594,6 +611,7 @@ fn order_idx(kind: u32) -> u32 {
     ORDER_KIND.get(kind as usize).map_or(255, |&i| i as u32)
 }
 
+#[inline(never)]
 fn order_name(idx: u32) -> &'static [u8] {
     let mut k = 0;
     for part in ORDER_NAMES.split(|&c| c == 0) {
@@ -606,6 +624,7 @@ fn order_name(idx: u32) -> &'static [u8] {
 }
 
 /// The row of unit `id` in the view's units.
+#[inline(never)]
 unsafe fn find_unit(v: usize, id: u32) -> Option<usize> {
     let n = (r32(v + V_UNIT_COUNT) as usize).min((V_PIECES - V_UNITS) / U_SIZE);
     for i in 0..n {
@@ -616,6 +635,7 @@ unsafe fn find_unit(v: usize, id: u32) -> Option<usize> {
     None
 }
 
+#[inline(never)]
 unsafe fn find_blip(v: usize, id: u32) -> Option<usize> {
     let n = (r32(v + V_BLIP_COUNT) as usize).min((V_FEATURES - V_BLIPS) / B_SIZE);
     for i in 0..n {
@@ -628,6 +648,7 @@ unsafe fn find_blip(v: usize, id: u32) -> Option<usize> {
 
 /// The reload timer of weapon slot `k` of the unit in row `row` for the snapshot: -1 unless the slot's weapon reloads in more than
 /// 30 ticks and bit 0x2 of the slot's flags is set.
+#[inline(never)]
 unsafe fn slot_reload(v: usize, row: usize, def: Option<&defs::UnitDef>, k: usize) -> i32 {
     let w = v + V_UNITS_MORE + row * UM_SIZE + UM_WEAPONS + k * 8;
     if r8(w + 4) & 2 == 0 {
@@ -648,6 +669,7 @@ unsafe fn slot_reload(v: usize, row: usize, def: Option<&defs::UnitDef>, k: usiz
     -1
 }
 
+#[inline(never)]
 unsafe fn snapshot(v: usize, viewer: u32) -> Snap {
     let mut s = Snap {
         button: [0; 16],
@@ -701,6 +723,7 @@ unsafe fn snap_bytes(s: &Snap) -> &[u8] {
 }
 
 /// The bar of a rectangle for `v` out of `m` (4.5, "The bar").
+#[inline(never)]
 unsafe fn unit_bar(sd: &Sd, c: &Ctx, k: usize, v: i32, m: i32) {
     let [x1, y1, x2, y2] = sd.r[k];
     let v = v.max(0).min(m.max(0));
@@ -713,6 +736,7 @@ unsafe fn unit_bar(sd: &Sd, c: &Ctx, k: usize, v: i32, m: i32) {
 }
 
 /// A unit definition's text key.
+#[inline(never)]
 unsafe fn dkey(d: Option<&defs::UnitDef>, k: &[u8]) -> &'static [u8] {
     match d.and_then(|d| d.key(k)) {
         Some(v) => v,
@@ -720,6 +744,7 @@ unsafe fn dkey(d: Option<&defs::UnitDef>, k: &[u8]) -> &'static [u8] {
     }
 }
 
+#[inline(never)]
 unsafe fn dint(d: Option<&defs::UnitDef>, k: &[u8]) -> i32 {
     match d {
         Some(d) => d.int(k),
@@ -728,6 +753,7 @@ unsafe fn dint(d: Option<&defs::UnitDef>, k: &[u8]) -> i32 {
 }
 
 /// `+`/`-` and a value that is not above 0 as 0.
+#[inline(never)]
 unsafe fn make_use(c: &Ctx, sd: &Sd, k: usize, colour: i32, sign: u8, bits: u32, dec: u32) {
     let v = fl(bits);
     let b = if v > 0.0 { bits } else { 0 };
@@ -737,6 +763,7 @@ unsafe fn make_use(c: &Ctx, sd: &Sd, k: usize, colour: i32, sign: u8, bits: u32,
     text_sb(c, colour, sd.r[k][0], sd.r[k][1].wrapping_add(c.yo), &t);
 }
 
+#[inline(never)]
 unsafe fn bottom_panel(sd: &Sd, c: &Ctx, v: usize, viewer: u32) {
     let h = scr_h();
     tiles(sd, false, h - 32);
@@ -800,6 +827,7 @@ unsafe fn bottom_panel(sd: &Sd, c: &Ctx, v: usize, viewer: u32) {
     }
 }
 
+#[inline(never)]
 unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
     let row = find_unit(v, id);
     // a hover unit that is not in `units` is dead: the panel is its tile alone (4.5)
@@ -890,6 +918,7 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
 }
 
 /// The debug panel (4.5, "The debug panel"): the tiles and eight texts in `comix`.
+#[inline(never)]
 unsafe fn debug_panel(sd: &Sd, v: usize) {
     let h = scr_h();
     tiles(sd, false, h - 32);
@@ -947,6 +976,7 @@ unsafe fn debug_panel(sd: &Sd, v: usize) {
 }
 
 /// Stage 4 of the battle frame: the top bar and the bottom panel (4.5), each with its own change test.
+#[inline(never)]
 pub unsafe fn draw_bars() {
     let v = view();
     if v == 0 {
@@ -1019,6 +1049,7 @@ pub unsafe fn draw_bars() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The score panel.
 
+#[inline(never)]
 unsafe fn counted(r: usize) -> bool {
     r8(r + P_ACTIVE) != 0
         && (1..=3).contains(&r8(r + P_TYPE))
@@ -1026,12 +1057,14 @@ unsafe fn counted(r: usize) -> bool {
 }
 
 /// A string of the panel in the large GAF font with the width limit 119.
+#[inline(never)]
 unsafe fn gtext(f: &Option<crate::gaffont::GFont>, x: i32, y: i32, s: &[u8], row: i32) {
     if let Some(f) = f {
         f.draw(x, y, s, Some(119), row);
     }
 }
 
+#[inline(never)]
 unsafe fn gwidth(f: &Option<crate::gaffont::GFont>, s: &[u8]) -> i32 {
     match f {
         Some(f) => f.width(s),
@@ -1040,6 +1073,7 @@ unsafe fn gwidth(f: &Option<crate::gaffont::GFont>, s: &[u8]) -> i32 {
 }
 
 /// Stage 19: the score panel (4.5, "The score panel"): the decay step, the slide with its sounds, the rows and the rank command.
+#[inline(never)]
 pub unsafe fn draw_score_panel() {
     let v = view();
     let gg = g();

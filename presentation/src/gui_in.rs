@@ -48,6 +48,7 @@ unsafe fn inside_layer(l: &Layer, x: i32, y: i32) -> bool {
 }
 
 /// Releases the other pressed buttons of the group of gadget `i` (drawn).
+#[inline(never)]
 unsafe fn release_group(l: &mut Layer, i: usize) {
     let grp = gad(l, i).assoc;
     if grp == 0 {
@@ -66,6 +67,7 @@ unsafe fn release_group(l: &mut Layer, i: usize) {
 }
 
 /// Releases every pressed button of the group of the gadget found by `STOP` (4.4.7, "Releasing the order buttons").
+#[inline(never)]
 pub unsafe fn release_order_buttons() {
     let l = match top() {
         Some(t) => t,
@@ -91,6 +93,7 @@ pub unsafe fn release_order_buttons() {
 }
 
 /// The knob of a slider is set (kept within 0 to range - 1); true when it changed.
+#[inline(never)]
 unsafe fn set_knob(l: &mut Layer, i: usize, k: i32) -> bool {
     let g = gad(l, i);
     let hi = (g.range - 1).max(0);
@@ -103,6 +106,7 @@ unsafe fn set_knob(l: &mut Layer, i: usize, k: i32) -> bool {
 }
 
 /// A slider's knob moved: the bar is redrawn, its linked list's first row follows, and the owner's change rule runs.
+#[inline(never)]
 unsafe fn slider_moved(l: &mut Layer, i: usize) {
     ui::target_layer(l);
     draw_gadget(l, i, false);
@@ -129,6 +133,7 @@ unsafe fn slider_moved(l: &mut Layer, i: usize) {
 }
 
 /// The first row of a list changed: the linked bar's knob becomes trunc(range * first / last first row), redrawn when it changes.
+#[inline(never)]
 unsafe fn list_to_bar(l: &mut Layer, li: usize) {
     let (assoc, first, nrows, step, hh) = {
         let t = gad(l, li);
@@ -151,6 +156,7 @@ unsafe fn list_to_bar(l: &mut Layer, li: usize) {
 }
 
 /// The text input takes one key (4.3.9); false when it cannot take it. Sets `*last` to the key taken.
+#[inline(never)]
 unsafe fn input_key(l: &mut Layer, i: usize, key: u32) {
     let g = gad(l, i);
     let t = g.text;
@@ -215,6 +221,7 @@ unsafe fn input_key(l: &mut Layer, i: usize, key: u32) {
 }
 
 /// The keys the focused text input takes in this update; returns the last key it took (0 none).
+#[inline(never)]
 unsafe fn input_keys(l: &mut Layer, i: usize, first: Option<u32>) -> u32 {
     let mut last = 0u32;
     let alt = ui::alt_held();
@@ -255,6 +262,7 @@ unsafe fn is_end(g: &Gadget) -> bool {
 }
 
 /// The press on a slider end button and each counting pass: one step of its slider.
+#[inline(never)]
 unsafe fn end_step(l: &mut Layer, i: usize) {
     let (assoc, more) = {
         let g = gad(l, i);
@@ -278,6 +286,7 @@ enum Act {
     Selected,
 }
 
+#[inline(never)]
 unsafe fn press_kind(g: &Gadget) -> u8 {
     if g.attribs & 0x10 != 0 {
         1 // radio
@@ -293,6 +302,7 @@ unsafe fn press_kind(g: &Gadget) -> u8 {
 }
 
 /// A button's action in a pass (4.3.7).
+#[inline(never)]
 unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<u32>) -> Act {
     let ww = w();
     let g = &*gad(l, i);
@@ -451,6 +461,7 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
 }
 
 /// The knob's hit rectangle (4.3.8): (x0, y0, x1, y1).
+#[inline(never)]
 unsafe fn knob_rect(g: &Gadget) -> (i32, i32, i32, i32) {
     if g.attribs & 1 != 0 {
         (g.x + g.knob + 1, g.y + 1, g.x + g.knob + 1 + g.knobsize, g.y + g.h - 1)
@@ -459,6 +470,7 @@ unsafe fn knob_rect(g: &Gadget) -> (i32, i32, i32, i32) {
     }
 }
 
+#[inline(never)]
 unsafe fn slider_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
     let ww = w();
     let g = &*gad(l, i);
@@ -525,6 +537,7 @@ unsafe fn list_hit(g: &Gadget, px: i32, py: i32) -> bool {
     px >= g.x && px <= g.right() && py >= g.y + 2 && py <= g.bottom() + 3
 }
 
+#[inline(never)]
 unsafe fn list_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
     let ww = w();
     let g = &*gad(l, i);
@@ -616,6 +629,7 @@ unsafe fn list_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
 }
 
 /// After a scroll in either direction, when the row now selected begins with `&G`, the selection goes back to what it was.
+#[inline(never)]
 unsafe fn list_scrolled(l: &mut Layer, i: usize, was: i32) {
     let g = gad(l, i);
     if g.sel >= 0 && row_text(g, g.sel as usize).starts_with(b"&G") {
@@ -623,6 +637,7 @@ unsafe fn list_scrolled(l: &mut Layer, i: usize, was: i32) {
     }
 }
 
+#[inline(never)]
 unsafe fn input_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<u32>) -> Act {
     let ww = w();
     let g = &*gad(l, i);
@@ -673,6 +688,7 @@ unsafe fn draw_input_alone(l: &mut Layer, i: usize) {
     draw_gadget(l, i, false);
 }
 
+#[inline(never)]
 unsafe fn label_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<u32>) -> Act {
     let ww = w();
     let g = &*gad(l, i);
@@ -744,6 +760,7 @@ unsafe fn label_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option<
 
 /// A progress bar grows (frontend spec 4.F.7, "A bar's growth"): each active bar below its target steps when the clock is above its
 /// next time, and is drawn in any case; a bar at its target is not drawn by this path.
+#[inline(never)]
 unsafe fn progress_act(l: &mut Layer, i: usize) {
     let ww = w();
     let g = &*gad(l, i);
@@ -763,6 +780,7 @@ unsafe fn progress_act(l: &mut Layer, i: usize) {
     draw_progress(l, i);
 }
 
+#[inline(never)]
 unsafe fn hot_act(l: &mut Layer, i: usize) -> Act {
     let ww = w();
     let g = &*gad(l, i);
@@ -783,6 +801,7 @@ unsafe fn hot_act(l: &mut Layer, i: usize) -> Act {
 }
 
 /// The keyboard commands of step 4 (4.3.10); the key is taken or not. Returns the gadget selected, if any.
+#[inline(never)]
 unsafe fn keyboard(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
     let ww = w();
     let k = (*key)?;
@@ -880,6 +899,7 @@ unsafe fn keyboard(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
     None
 }
 
+#[inline(never)]
 unsafe fn move_to(l: &mut Layer, n: i32) {
     let ww = w();
     if n < 0 {
@@ -894,6 +914,7 @@ unsafe fn move_to(l: &mut Layer, n: i32) {
     }
 }
 
+#[inline(never)]
 unsafe fn space(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
     let cur = l.cur;
     if cur <= 0 {
@@ -929,6 +950,7 @@ unsafe fn space(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
 /// One update (4.3.13) of the top layer, in an input pass. `clock` is the pass's menu time, `head` the button event at the head of
 /// the mouse queue and `cur` the current mouse event. Returns what the widgets took, and the gadget selected (the owner's rule
 /// runs through `ui::selected`; the layer closes unless the owner says it stays).
+#[inline(never)]
 pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     let ww = w();
     ww.selected = -1;

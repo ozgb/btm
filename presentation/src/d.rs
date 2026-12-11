@@ -160,9 +160,11 @@ const FX_DEFAULT_FRAMES: [u32; FX_N] = [12, 16, 20, 1, 1, 1, 1, 1, 1, 1, 20, 1, 
 // The hooks.
 
 /// `Load`: the session's start.
+#[inline(never)]
 pub unsafe fn load() {}
 
 /// A match is set up: empty lists, the explosion shadow pictures.
+#[inline(never)]
 pub unsafe fn match_start() {
     let s = st();
     s.alive = 0;
@@ -190,6 +192,7 @@ pub unsafe fn match_end() {
 
 /// The draw of an announcement event (kind 13 or 22) with its first argument; made by `event`, and by the frame after a match's
 /// end for the players left (4.D.1). Calls `a::announce` with the drawn value.
+#[inline(never)]
 pub unsafe fn announce_draw(kind: u32, a0: i32) {
     if kind == frame::EV_PLAYER_LEFT {
         let view = latest_view();
@@ -203,6 +206,7 @@ pub unsafe fn announce_draw(kind: u32, a0: i32) {
 }
 
 /// A sim event (the kinds of 4.D.3 that this part acts on) at `tick`; `ev` is the address of its `PresentationEvent`.
+#[inline(never)]
 pub unsafe fn event(ev: usize, tick: i32) {
     let kind = frame::ev_kind(ev);
     let a = |i: usize| frame::ev_arg(ev, i);
@@ -267,6 +271,7 @@ fn tick_count(len: i64, div: i64) -> i32 {
 
 /// Makes room for a system in `list` (dropping the list's first one when it holds more than 400) and returns its slot, or None
 /// at the cap of 1000 (no system, none of the draws).
+#[inline(never)]
 unsafe fn new_system(list: i32, kind: i32, deadline: i32) -> Option<usize> {
     if !(0..LISTS as i32).contains(&list) {
         return None;
@@ -309,6 +314,7 @@ unsafe fn new_system(list: i32, kind: i32, deadline: i32) -> Option<usize> {
 }
 
 /// Adds a record to a system (a full system drops the record: its draws were made all the same).
+#[inline(never)]
 unsafe fn add_rec(slot: usize, r: Rec) -> bool {
     let s = sys_of(slot);
     if s.n as usize >= REC_CAP {
@@ -324,6 +330,7 @@ type V3 = (i32, i32, i32);
 const REC0: Rec = Rec { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, end: 0, val: 0, frame: 0, timer: 0, lim: 0, cnt: 0 };
 
 /// Removes the records for which `keep` says false, in place, keeping the order.
+#[inline(never)]
 unsafe fn compact(slot: usize, keep: &mut dyn FnMut(&mut Rec) -> bool) {
     let n = sys_of(slot).n as usize;
     let mut w = 0usize;
@@ -346,6 +353,7 @@ fn fx_frames_of(anim: i32) -> i32 {
 }
 
 /// A smoke system (4.D.4.3): `L`, `E`, `h` and `Lt` as 4.D.3 names them.
+#[inline(never)]
 unsafe fn smoke_new(list: i32, p: (i32, i32, i32), l: i32, e: i32, h: i32, lt: i32, anim: i32, t: i32) {
     let slot = match new_system(list, K_SMOKE, t.wrapping_add(lt)) {
         Some(s) => s,
@@ -367,6 +375,7 @@ unsafe fn smoke_new(list: i32, p: (i32, i32, i32), l: i32, e: i32, h: i32, lt: i
 }
 
 /// A timed plume (4.D.4.4).
+#[inline(never)]
 unsafe fn plume_new(list: i32, p: (i32, i32, i32), t: i32) {
     let slot = match new_system(list, K_PLUME, t) {
         Some(s) => s,
@@ -402,6 +411,7 @@ unsafe fn nano_new(list: i32, a1: V3, b1: V3, a2: V3, b2: V3, t: i32) {
 }
 
 /// The segments of 4.D.4.5: for each end, `start = a + d * 4 / 11` and `extent = (a + d * 7 / 11) - start`.
+#[inline(never)]
 unsafe fn nano_boxes(slot: usize, a1: (i32, i32, i32), b1: (i32, i32, i32), a2: (i32, i32, i32), b2: (i32, i32, i32)) {
     let s = sys_of(slot);
     let ends = [(a1, b1), (a2, b2)];
@@ -419,6 +429,7 @@ unsafe fn nano_boxes(slot: usize, a1: (i32, i32, i32), b1: (i32, i32, i32), a2: 
     }
 }
 
+#[inline(never)]
 unsafe fn nano_emit(slot: usize, t: i32) {
     let aux = sys_of(slot).aux;
     for i in 0..5i32 {
@@ -454,6 +465,7 @@ unsafe fn nano_emit(slot: usize, t: i32) {
     sys_of(slot).time = t.wrapping_add(1);
 }
 
+#[inline(never)]
 unsafe fn teleport_new(list: i32, a: (i32, i32, i32), b: (i32, i32, i32), life: i32, t: i32) {
     let dir = (b.0.wrapping_sub(a.0), b.1.wrapping_sub(a.1), b.2.wrapping_sub(a.2));
     let dist = len_single(dir.0, dir.1, dir.2);
@@ -484,6 +496,7 @@ unsafe fn teleport_emit(slot: usize, t: i32) {
     sys_of(slot).time = t.wrapping_add(10);
 }
 
+#[inline(never)]
 unsafe fn thrust_new(list: i32, a: (i32, i32, i32), b: (i32, i32, i32), period: i32, life: i32, t: i32) {
     if life <= 0 {
         return;
@@ -496,6 +509,7 @@ unsafe fn thrust_new(list: i32, a: (i32, i32, i32), b: (i32, i32, i32), period: 
 }
 
 /// Fills a thrust system whose slot is made (4.D.4.7) and makes its first emission.
+#[inline(never)]
 unsafe fn thrust_init(slot: usize, a: (i32, i32, i32), b: (i32, i32, i32), period: i32, life: i32, t: i32) {
     let g = (1i64 << 32) / (life as i64 * 65536);
     let s = sys_of(slot);
@@ -516,6 +530,7 @@ unsafe fn thrust_emit(slot: usize, t: i32) {
     sys_of(slot).time = t.wrapping_add(1);
 }
 
+#[inline(never)]
 unsafe fn wake_new(list: i32, a: (i32, i32, i32), b: (i32, i32, i32), period: i32, cstep: i32, t: i32) {
     let dir = (b.0.wrapping_sub(a.0), b.1.wrapping_sub(a.1), b.2.wrapping_sub(a.2));
     let len = len_double(dir.0, dir.1, dir.2);
@@ -540,6 +555,7 @@ unsafe fn wake_new(list: i32, a: (i32, i32, i32), b: (i32, i32, i32), period: i3
     wake_emit(slot, t);
 }
 
+#[inline(never)]
 unsafe fn wake_emit(slot: usize, t: i32) {
     let s = sys_of(slot);
     let dx = scale(7) - 3;
@@ -561,6 +577,7 @@ unsafe fn wake_emit(slot: usize, t: i32) {
 // The step (4.D.4.2).
 
 /// The particle step of one tick (4.D.4.2).
+#[inline(never)]
 pub unsafe fn step(tick: i32) {
     let view = g().view;
     let (wx, wz, gr, sea) = if view != 0 {
@@ -595,6 +612,7 @@ unsafe fn finished(slot: usize, t: i32) -> bool {
     }
 }
 
+#[inline(never)]
 unsafe fn update(slot: usize, t: i32, wx: i32, wz: i32, gr: i32, sea: i32) {
     let kind = sys_of(slot).kind;
     match kind {
@@ -698,6 +716,7 @@ unsafe fn update(slot: usize, t: i32, wx: i32, wz: i32, gr: i32, sea: i32) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The names of the entries of `anims/fx.gaf`.
 
+#[inline(never)]
 unsafe fn fx_init() {
     let s = st();
     let gaf = Gaf::open(b"anims\\fx.gaf");
@@ -738,6 +757,7 @@ unsafe fn fx_pic(i: usize, frame: i32) -> i32 {
 // The drawing of the lists (4.D.4.3 to 4.D.4.9).
 
 /// Draws particle layer `n` (0 to 9).
+#[inline(never)]
 pub unsafe fn draw_layer(n: u32) {
     if n as usize >= LISTS {
         return;
@@ -787,6 +807,7 @@ pub unsafe fn draw_layer(n: u32) {
 // The exploded pieces' creations (4.D.6.3, steps 1 and 2).
 
 /// The draws a frame's own drawing makes before it draws the lists (4.D.6.3: the creations for the exploded pieces).
+#[inline(never)]
 pub unsafe fn frame_creations() {
     let view = g().view;
     if view == 0 {
@@ -818,6 +839,7 @@ pub unsafe fn frame_creations() {
 // The projectiles (4.D.5).
 
 /// The colour table of area A taken over 256 entries: the palette index nearest to entry `n` of `palettes/guipal.pal`.
+#[inline(never)]
 unsafe fn ui_colour(n: u32) -> i32 {
     let s = st();
     if s.uic_ok == 0 {
@@ -854,6 +876,7 @@ unsafe fn piece_name(model: &[u8], piece: &[u8]) -> i32 {
 }
 
 /// The projectiles (stage 11).
+#[inline(never)]
 pub unsafe fn draw_projectiles() {
     let view = g().view;
     if view == 0 {
@@ -869,6 +892,7 @@ pub unsafe fn draw_projectiles() {
 }
 
 /// One row; false when no further row of the frame is drawn (a lens out of the view).
+#[inline(never)]
 unsafe fn draw_projectile(p: usize) -> bool {
     let wid = r16(p + PJ_WEAPON_INDEX) as i32;
     let (tdf, node) = match defs::weapon(wid) {
@@ -993,6 +1017,7 @@ unsafe fn draw_projectile(p: usize) -> bool {
 }
 
 /// Shot kind 7 (4.D.5, "Lightning").
+#[inline(never)]
 unsafe fn lightning(p: usize, color: i32) {
     let c = ui_colour(color as u32);
     let st_ = (ri32(p + PJ_START_X), ri32(p + PJ_START_Y), ri32(p + PJ_START_Z));
@@ -1042,6 +1067,7 @@ unsafe fn in_view(x: i32, y: i32) -> bool {
 }
 
 /// The picture of the explosion catalogue (4.D.6.1) as a NUL ended name, or 0.
+#[inline(never)]
 unsafe fn explosion_pic(idx: u32, frame: i32) -> i32 {
     if idx <= 8 {
         return fx_pic(CATALOG[idx as usize], frame);
@@ -1095,6 +1121,7 @@ unsafe fn explosion_pic(idx: u32, frame: i32) -> i32 {
 }
 
 /// The explosions: exploded pieces, debris shadows, shards and sprites (stage 11).
+#[inline(never)]
 pub unsafe fn draw_explosions() {
     let view = g().view;
     if view == 0 {
@@ -1178,6 +1205,7 @@ unsafe fn debris_xy(p: usize, scx: i32, scy: i32) -> (i32, i32) {
 }
 
 /// The face field of a shard (4.D.6.2): (picture address or 0, colour), or None.
+#[inline(never)]
 unsafe fn shard_face(p: usize) -> Option<(i32, i32)> {
     let view = g().view;
     let first = r32(p + D_FIRST_FACE) as usize;
@@ -1219,6 +1247,7 @@ unsafe fn cstr_n(a: usize, max: usize) -> &'static [u8] {
     bytes(a, n)
 }
 
+#[inline(never)]
 unsafe fn draw_shard(p: usize, scx: i32, scy: i32) {
     let (picture, colour) = match shard_face(p) {
         Some(x) => x,
@@ -1239,6 +1268,7 @@ unsafe fn draw_shard(p: usize, scx: i32, scy: i32) {
 // The textures of the shards (4.D.6.2): the GAF file that holds a texture's entry.
 
 /// Reads the directory of every texture file once: `textures/*.gaf` in the listing's order, `logos.gaf` last.
+#[inline(never)]
 unsafe fn tex_build() {
     let s = st();
     s.tex_state = 1;
@@ -1277,6 +1307,7 @@ unsafe fn tex_build() {
     tmp_release(tm);
 }
 
+#[inline(never)]
 unsafe fn tex_scan(fname: &[u8]) {
     let s = st();
     if s.tex_nfiles >= 64 || fname.len() > 40 {
@@ -1326,6 +1357,7 @@ unsafe fn tex_scan(fname: &[u8]) {
 }
 
 /// The path (`textures/<file>.gaf`) of the first texture file that holds the entry `name`.
+#[inline(never)]
 unsafe fn tex_file(name: &[u8]) -> Option<&'static [u8]> {
     let s = st();
     // the cache
@@ -1379,6 +1411,7 @@ unsafe fn tex_file(name: &[u8]) -> Option<&'static [u8]> {
 const ANIMS: [(usize, i32, i32); 3] = [(12, 64, 4), (15, 128, 7), (15, 200, 11)];
 
 /// The 42 pictures, made from the load stream seeded with `crtSeed`.
+#[inline(never)]
 unsafe fn make_shadows() {
     // the table of sqrt(1.33 * a^2 + b^2) for a, b in 0 ..= 100 (the same for every frame)
     let tm = tmp_mark();
@@ -1426,6 +1459,7 @@ unsafe fn make_shadows() {
 }
 
 /// The name of shadow picture (`anim`, `frame`), defined to the host at its first use; None for a number out of range.
+#[inline(never)]
 unsafe fn shadow_name(anim: usize, frame: usize) -> Option<i32> {
     if anim >= 3 || frame >= ANIMS[anim].0 {
         return None;

@@ -21,6 +21,7 @@ pub struct Msg {
 }
 
 /// An added message (4.A.7): `key` is the kind bits, `last` the player slot of the logo (10 for none).
+#[inline(never)]
 pub unsafe fn add(text: &[u8], key: u32, unit: i32, last: i32, time: i32) {
     let s = st();
     if text.is_empty() || s.text_lines <= 0 {
@@ -41,6 +42,7 @@ pub unsafe fn add(text: &[u8], key: u32, unit: i32, last: i32, time: i32) {
 }
 
 /// The key F12 (4.E.6): the log is emptied, the marks stay.
+#[inline(never)]
 pub unsafe fn clear_log() {
     let s = st();
     s.head = 0;
@@ -50,6 +52,7 @@ pub unsafe fn clear_log() {
 /// The message key F3 (4.E.6, "The message key"): the first entry from the oldest that names a unit whose slot has no mark and
 /// whose unit the frame's view has a row of is marked and centred on; when none is taken the marks are cleared and the log is
 /// gone through once more.
+#[inline(never)]
 pub unsafe fn message_key() {
     for pass in 0..2 {
         let s = st();
@@ -75,6 +78,7 @@ pub unsafe fn message_key() {
 }
 
 /// The speed line of a speed `sp` (4.A.8): `Game Speed Normal`, or `Game Speed`, two spaces, the sign and the difference.
+#[inline(never)]
 pub unsafe fn speed_line(sp: i32, time: i32) {
     let mut t = Sb::new();
     if sp == 10 {
@@ -93,6 +97,7 @@ pub unsafe fn speed_line(sp: i32, time: i32) {
 }
 
 /// The expiry of one frame that has ticks (after its ticks).
+#[inline(never)]
 pub unsafe fn expire(tick: i32) {
     let s = st();
     if s.tail != s.head {
@@ -104,6 +109,7 @@ pub unsafe fn expire(tick: i32) {
 }
 
 /// `GlyphText`: the text in the font `anims/hattfont12.gaf`, entry `Haettenschweiler (120)`, from (x, y).
+#[inline(never)]
 pub unsafe fn glyph_text(x0: i32, y: i32, text: &[u8]) {
     // No width limit is applied: `view-bars-builds` frame 253 lacks the period of speech text 43, which a limit of 361 to 365 pixels
     // would also explain (host-display.md 4.5, "Text drawn from pictures"); the text table has no period instead (SPEC-QUESTIONS B-Q1).
@@ -118,6 +124,7 @@ pub unsafe fn glyph_text_in(font: &[u8], x0: i32, y: i32, text: &[u8]) {
     glyph_text_lim(font, x0, y, text, false)
 }
 
+#[inline(never)]
 pub unsafe fn glyph_text_lim(font: &[u8], x0: i32, y: i32, text: &[u8], limit: bool) {
     let mut fp = Sb::new();
     fp.s(b"anims\\").s(font).s(b".gaf");
@@ -155,6 +162,7 @@ pub unsafe fn glyph_text_lim(font: &[u8], x0: i32, y: i32, text: &[u8], limit: b
 }
 
 /// Stage 22: the message log.
+#[inline(never)]
 pub unsafe fn draw_log() {
     let s = st();
     let n = s.text_lines;
@@ -204,6 +212,7 @@ pub unsafe fn draw_log() {
 }
 
 /// Stage 23: the debug text (debug mode on). `frame` is the frame's number.
+#[inline(never)]
 pub unsafe fn draw_debug(frame: i32) {
     let s = st();
     // the frame rate: counted in frames of 33 ms, read when the text is drawn
@@ -229,6 +238,7 @@ pub unsafe fn draw_debug(frame: i32) {
 }
 
 /// Stage 24: the pause picture and the banners.
+#[inline(never)]
 pub unsafe fn draw_banners() {
     let s = st();
     if s.paused != 0 {
@@ -244,6 +254,7 @@ pub unsafe fn draw_banners() {
 }
 
 /// The game clock (stage 24, the option "clock" on): `Game Time : HH:MM:SS` of the view's tick.
+#[inline(never)]
 pub unsafe fn draw_clock() {
     if st().clock == 0 {
         return;
@@ -256,6 +267,7 @@ pub unsafe fn draw_clock() {
 }
 
 /// `HH:MM:SS` of a tick (30 ticks to the second).
+#[inline(never)]
 pub unsafe fn clock_digits(t: &mut Sb, tick: i32) {
     let hh = tick / 108000;
     let mm = (tick % 108000) / 1800;
@@ -269,6 +281,7 @@ pub unsafe fn clock_digits(t: &mut Sb, tick: i32) {
 }
 
 /// `%+d`.
+#[inline(never)]
 unsafe fn signed(t: &mut Sb, v: i32) {
     if v >= 0 {
         t.c(b'+');
@@ -277,6 +290,7 @@ unsafe fn signed(t: &mut Sb, v: i32) {
 }
 
 /// Stage 20: the status panel (4.A.8): the slide steps once in every battle frame; while it is not 0 the panel is drawn.
+#[inline(never)]
 pub unsafe fn draw_status_panel() {
     let s = st();
     // the sounds of the slide (sound spec 4.7): "Panel" when a frame moves the panel from its fully hidden or fully shown place, "Options"

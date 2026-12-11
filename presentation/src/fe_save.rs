@@ -217,6 +217,7 @@ unsafe fn row(i: usize) -> &'static mut Row {
 }
 
 /// Makes the module's state at `Load` (FRONTEND.md): the lobby holds the local human alone, the settings their first values.
+#[inline(never)]
 pub unsafe fn load() {
     zero(BASE, 0x4_0000);
     let s = st();
@@ -242,6 +243,7 @@ pub unsafe fn load() {
 }
 
 /// The local slot's name is the player's nickname (4.E, the settings): the multiplayer menus give it here.
+#[inline(never)]
 pub unsafe fn set_local_name(name: &[u8]) {
     let s = st();
     let n = name.len().min(30);
@@ -300,6 +302,7 @@ unsafe fn counted(n: usize) -> bool {
 }
 
 /// teamSize(a): 0 for a = 5, else the slots of team a that are playing and, when the match is running, counted.
+#[inline(never)]
 unsafe fn team_size(a: i32, running: bool) -> i32 {
     if a == 5 {
         return 0;
@@ -322,6 +325,7 @@ unsafe fn lloc() -> usize {
 }
 
 /// The host's slot: the slot with the `host` flag; none: the local slot stands for it (4.G.2.1).
+#[inline(never)]
 unsafe fn host_slot() -> usize {
     for n in 0..10 {
         if sl(n).host != 0 {
@@ -340,6 +344,7 @@ unsafe fn is_host() -> bool {
 }
 
 /// The host's slot's record of the game's fields (4.G.2.1): L's own record when L is the host or no slot is.
+#[inline(never)]
 unsafe fn hg() -> &'static mut Game {
     let s = st();
     if host_exists() && host_slot() != lloc() {
@@ -358,12 +363,14 @@ unsafe fn tick() -> i32 {
 // Strings and gadgets.
 
 /// The string builder's text as a slice that outlives the builder (a slot of the ring).
+#[inline(never)]
 unsafe fn dec(v: i32) -> &'static [u8] {
     let mut b = Sb::new();
     b.i(v);
     b.bytes()
 }
 
+#[inline(never)]
 fn cstr(b: &[u8]) -> &[u8] {
     let mut n = 0;
     while n < b.len() && b[n] != 0 {
@@ -379,6 +386,7 @@ fn put(dst: &mut [u8], s: &[u8]) {
 
 /// Fit (4.G Words): while the text's width in the gadget's font is more than w - 6, its last character goes. The small font is the
 /// label's and the button's with `attribs` 0x8000, else the large one.
+#[inline(never)]
 unsafe fn fit_len(text: &[u8], w: i32, small: bool) -> usize {
     let f = match gui::font(small) {
         Some(f) => f,
@@ -396,6 +404,7 @@ unsafe fn is_small(g: &Gadget) -> bool {
 }
 
 /// A gadget by its name (the first 16 characters compared); the by-name operations do nothing when it is missing (4.G Words).
+#[inline(never)]
 unsafe fn by(l: &Layer, name: &[u8]) -> Option<&'static mut Gadget> {
     match gui::find_exact(l, name) {
         Some(i) => Some(gad(l, i)),
@@ -403,12 +412,14 @@ unsafe fn by(l: &Layer, name: &[u8]) -> Option<&'static mut Gadget> {
     }
 }
 
+#[inline(never)]
 unsafe fn set_txt(l: &Layer, name: &[u8], text: &[u8]) {
     if let Some(i) = gui::find_exact(l, name) {
         gui::set_text(l, i, text, true);
     }
 }
 
+#[inline(never)]
 unsafe fn set_active(l: &Layer, name: &[u8], on: bool) {
     if let Some(g) = by(l, name) {
         g.active = on as i32;
@@ -417,6 +428,7 @@ unsafe fn set_active(l: &Layer, name: &[u8], on: bool) {
 
 /// Grayed on a slider locks it and grays its two end buttons; on a list it adds the grayed bit; on the rest it is the kit's state
 /// (4.G Words).
+#[inline(never)]
 unsafe fn gray_idx(l: &Layer, i: usize, on: bool) {
     let g = gad(l, i);
     g.grayed = on as i32;
@@ -438,12 +450,14 @@ unsafe fn gray_idx(l: &Layer, i: usize, on: bool) {
     }
 }
 
+#[inline(never)]
 unsafe fn gray(l: &Layer, name: &[u8], on: bool) {
     if let Some(i) = gui::find_exact(l, name) {
         gray_idx(l, i, on);
     }
 }
 
+#[inline(never)]
 unsafe fn set_stage(l: &Layer, name: &[u8], stage: i32) {
     if let Some(g) = by(l, name) {
         g.stage = stage;
@@ -451,6 +465,7 @@ unsafe fn set_stage(l: &Layer, name: &[u8], stage: i32) {
 }
 
 /// A slider's value (4.8.6): trunc(knob / (range - 1) x top) in single precision, 0 when range <= 1.
+#[inline(never)]
 unsafe fn sl_value(g: &Gadget) -> i32 {
     if g.range <= 1 {
         return 0;
@@ -461,6 +476,7 @@ unsafe fn sl_value(g: &Gadget) -> i32 {
 
 /// Sets a slider's knob from a value (4.8.6, G-Q7): v limited to the top, f = v x (range - 1) x (1 / top) in single precision, the
 /// knob f truncated, plus 1 when f is not whole. The knob is not limited to range - 1.
+#[inline(never)]
 unsafe fn sl_set(g: &mut Gadget, v: i32, top: i32) {
     g.top = top;
     if top <= 0 {
@@ -484,6 +500,7 @@ unsafe fn sl_set(g: &mut Gadget, v: i32, top: i32) {
 use crate::tdf::{self, Tdf};
 
 /// The section `Schema <k>` of a map file (a sub-section of `GlobalHeader`; a top-level one is never looked at, 4.C.5).
+#[inline(never)]
 unsafe fn schema(tf: &Tdf, k: i32) -> u32 {
     let mut nb = Sb::new();
     nb.s(t!("Schema ")).i(k);
@@ -498,6 +515,7 @@ unsafe fn schema(tf: &Tdf, k: i32) -> u32 {
 }
 
 /// Whether the section is a multiplayer schema: its `type` is `Network 1` to `Network 4` (4.G.3.1).
+#[inline(never)]
 unsafe fn is_net(tf: &Tdf, sc: u32) -> bool {
     match tf.get(sc, t!("type")) {
         Some(ty) => eq_ci(ty, t!("Network 1")) || eq_ci(ty, t!("Network 2")) || eq_ci(ty, t!("Network 3")) || eq_ci(ty, t!("Network 4")),
@@ -506,6 +524,7 @@ unsafe fn is_net(tf: &Tdf, sc: u32) -> bool {
 }
 
 /// Whether the map file `maps/<base>.OTA` makes an entry of the list (4.G.3.1, step 2).
+#[inline(never)]
 unsafe fn map_listed(base: &[u8]) -> bool {
     let m = tmp_mark();
     let mut ok = false;
@@ -531,6 +550,7 @@ unsafe fn map_listed(base: &[u8]) -> bool {
 }
 
 /// The number of `StartPos` sub-sections of a schema's `specials` (4.C.5, the count of a candidate).
+#[inline(never)]
 unsafe fn start_count(tf: &Tdf, sc: u32) -> i32 {
     let sp = tf.sec(sc, t!("specials"));
     let mut c = 0;
@@ -550,6 +570,7 @@ unsafe fn start_count(tf: &Tdf, sc: u32) -> i32 {
     c
 }
 
+#[inline(never)]
 fn base_of(name: &[u8]) -> &[u8] {
     let mut end = name.len();
     for (i, &c) in name.iter().enumerate() {
@@ -638,6 +659,7 @@ impl Chk {
 }
 
 /// The checksum of `size` bytes of the file from `pos`, read with `ReadAt` in pieces.
+#[inline(never)]
 unsafe fn chk_range(path: &[u8], pos: usize, size: usize) -> u32 {
     let m = tmp_mark();
     let buf = tmp_alloc(4096);
@@ -664,6 +686,7 @@ unsafe fn chk_range(path: &[u8], pos: usize, size: usize) -> u32 {
 }
 
 /// The checksum of a whole file (a unit's `.fbi`, 4.G.7.3) from its bytes.
+#[inline(never)]
 fn chk_bytes(d: &[u8]) -> u32 {
     let mut ck = Chk::new();
     ck.feed(d);
@@ -701,6 +724,7 @@ unsafe fn map_checksum(name: &[u8]) -> u32 {
 }
 
 /// The map's memory tier (4.G.2.6) from the size of its TNT file.
+#[inline(never)]
 unsafe fn map_tier() -> i32 {
     let n = st().tnt_len as u32;
     if n < 0x3e6666 {
@@ -775,6 +799,7 @@ unsafe fn cur_name() -> &'static [u8] {
 }
 
 /// The map's picture (4.G.3.2, 4.C.6): made from the TNT's minimap into the 125 by 125 picture of the hot spot `MAPPIC`.
+#[inline(never)]
 unsafe fn map_picture(l: &Layer, name: &[u8]) {
     let m = tmp_mark();
     map_picture_in(l, name);
@@ -901,6 +926,7 @@ unsafe fn map_texts(l: &Layer) {
 
 /// The map's change rule (4.G.3.1): the map of a row is loaded; when that fails `MAPPIC` is inactive, else active and its texts are
 /// shown.
+#[inline(never)]
 unsafe fn map_rule(l: &Layer, name: &[u8]) {
     if map_load(name) {
         set_active(l, t!("MAPPIC"), true);
@@ -911,6 +937,7 @@ unsafe fn map_rule(l: &Layer, name: &[u8]) {
 }
 
 /// Frees what the map's picture holds (the cleanup of the selector and the viewer).
+#[inline(never)]
 unsafe fn map_free() {
     let s = st();
     if s.radar_live != 0 {
@@ -929,6 +956,7 @@ unsafe fn open_done(l: &mut Layer) {
 }
 
 /// A hot spot that shows frame `color` of the entry `32xlogos` of `textures/logos.gaf` (4.G.2.3, 4.G.4.2, 4.G.5.2).
+#[inline(never)]
 unsafe fn set_logo(g: &mut Gadget, color: i32) {
     g.hotspot_pic = 1;
     put(&mut g.pic_path, t!("textures/logos.gaf"));
@@ -936,6 +964,7 @@ unsafe fn set_logo(g: &mut Gadget, color: i32) {
     g.frame_base = color;
 }
 
+#[inline(never)]
 unsafe fn name_n(base: &[u8], n: usize) -> Sb {
     let mut b = Sb::new();
     b.s(base).i(n as i32);
@@ -1362,6 +1391,7 @@ pub unsafe fn open_allies() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The multiplayer battle room (4.G.2): opening, the slot gadgets, the rows, the frame.
 
+#[inline(never)]
 unsafe fn room_layer() -> Option<&'static mut Layer> {
     match gui::find_layer(t!("LOUNGE2.GUI")) {
         Some(i) => Some(gui::layer(i)),
@@ -1374,6 +1404,7 @@ unsafe fn all_ready() -> bool {
 }
 
 /// Whether the map's checksum matches the host's (4.G.2.6).
+#[inline(never)]
 unsafe fn crc_match() -> bool {
     let s = st();
     if s.cur_ok == 0 || s.tnt_len == 0 {
@@ -1398,6 +1429,7 @@ unsafe fn sg(l: &Layer, k: usize, p: usize) -> &'static mut Gadget {
     gad(l, st().base as usize + p * 10 + k)
 }
 
+#[inline(never)]
 unsafe fn template_name(k: usize) -> &'static [u8] {
     match k {
         0 => t!("PLAYERx"),
@@ -1414,6 +1446,7 @@ unsafe fn template_name(k: usize) -> &'static [u8] {
 }
 
 /// A button becomes a label (4.G.2.3): its text fitted, its y + 2, `attribs` 0x10.
+#[inline(never)]
 unsafe fn to_label(g: &mut Gadget) {
     let n = fit_len(g.text(), g.w, true);
     g.tlen = n as i32;
@@ -1427,6 +1460,7 @@ unsafe fn to_label(g: &mut Gadget) {
 }
 
 /// The change of the copy of template `k` for slot `p` (4.G.2.3, the table).
+#[inline(never)]
 unsafe fn slot_rules(g: &mut Gadget, k: usize, p: usize, idx: usize) {
     let loc = lloc();
     let x = lc_i(p);
@@ -1539,6 +1573,7 @@ unsafe fn r1_chat(l: &Layer) {
 }
 
 /// R2: the seven option buttons' stages from the host's slot (4.G.2.4).
+#[inline(never)]
 unsafe fn r2_options(l: &Layer) {
     let g = &*hg();
     set_stage(l, t!("COMMANDER"), g.commander);
@@ -1594,6 +1629,7 @@ unsafe fn r3_map(l: &Layer) {
 }
 
 /// The text for slot `n`'s `PLAYER` gadget, cut to 30 characters and fitted (4.G.2.4 R7).
+#[inline(never)]
 unsafe fn player_text(l: &Layer, n: usize, text: &[u8]) {
     let g = sg(l, K_PLAYER, n);
     let c = text.len().min(30);
@@ -1775,6 +1811,7 @@ unsafe fn room_slider_rule(l: &Layer, gi: usize) {
 }
 
 /// "Bound": the slider's top and knob are set from the value and the change rule runs once.
+#[inline(never)]
 unsafe fn bind(l: &Layer, name: &[u8], top: i32, value: i32) {
     if let Some(i) = gui::find_exact(l, name) {
         sl_set(gad(l, i), value, top);
@@ -1783,6 +1820,7 @@ unsafe fn bind(l: &Layer, name: &[u8], top: i32, value: i32) {
 }
 
 /// The three sliders get the host's values (4.G.2.5 step 4c) or the defaults of the opening (step 12).
+#[inline(never)]
 unsafe fn bind_sliders(l: &Layer, metal: i32, energy: i32, max_units: i32) {
     bind(l, t!("METAL"), 10001, metal);
     bind(l, t!("MAXUNITS"), max_units - 20, max_units - 20);
@@ -1790,6 +1828,7 @@ unsafe fn bind_sliders(l: &Layer, metal: i32, energy: i32, max_units: i32) {
 }
 
 /// The backing picture `battleroom` and the screen palette set from the picture's own colours (4.G.1).
+#[inline(never)]
 unsafe fn room_backdrop(l: &mut Layer) {
     if let Some(i) = pic_request(t!("battleroom"), false) {
         set_backdrop(l, t!("battleroom"));
@@ -2133,6 +2172,7 @@ unsafe fn room_tail() {
 }
 
 /// The frame of a stage of this module.
+#[inline(never)]
 pub unsafe fn stage(st_: i32) -> bool {
     if st_ == ST_ROOM {
         body();
@@ -2147,6 +2187,7 @@ pub unsafe fn stage(st_: i32) -> bool {
 }
 
 /// The room's `PREVMENU` and the host's rejection (4.G.2.8, 4.G.2.5 step 2): the frontend goes to the connection screens.
+#[inline(never)]
 unsafe fn leave_room() {
     // every local slot leaves the game (network: out of scope)
     st().reject = 0;
@@ -2167,6 +2208,7 @@ unsafe fn left_game() {
 }
 
 /// The start's checks (4.G.2.9): the message box that stops it, or None.
+#[inline(never)]
 unsafe fn start_check() -> Option<&'static [u8]> {
     let (mut humans, mut cds) = (0, 0);
     for n in 0..10 {
@@ -2291,6 +2333,7 @@ unsafe fn start_frame_room() {
 // The room's controls (4.G.2.8).
 
 /// The lowest colour 0 to 9 that no playing slot has (colours 9 and above count as 9); 0 when none is free (4.G.2.8, `PLAYER<i>`).
+#[inline(never)]
 unsafe fn lowest_color() -> i32 {
     let mut used = [false; 10];
     for n in 0..10 {
@@ -2382,6 +2425,7 @@ unsafe fn click_side(l: &mut Layer, i: usize, gi: usize) {
 }
 
 /// The number of sides of `gamedata/sidedata.tdf`.
+#[inline(never)]
 unsafe fn sides_count() -> i32 {
     let m = tmp_mark();
     let mut n = 0;
@@ -2918,6 +2962,7 @@ unsafe fn restrict_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The cleanup of the restrictions (4.G.6.6): the portraits, the rows and the lists are freed.
+#[inline(never)]
 unsafe fn restrict_closed() {
     let s = st();
     s.rs_open = 0;
@@ -3221,6 +3266,7 @@ unsafe fn game_selected(l: &mut Layer, gi: usize) -> bool {
 // The dialogs' controls and the hooks.
 
 /// The number after a prefix in a gadget's name (`LIVEPLYR3`): the slot.
+#[inline(never)]
 fn after(name: &[u8], prefix: &[u8]) -> Option<usize> {
     if name.len() == prefix.len() + 1 && &name[..prefix.len()] == prefix && name[prefix.len()].is_ascii_digit() {
         Some((name[prefix.len()] - b'0') as usize)
@@ -3293,6 +3339,7 @@ pub unsafe fn mp_selector() -> bool {
 }
 
 /// A gadget of a layer of this module was selected (fe.rs, `selected`): `Some(true)` when the layer stays, `Some(false)` when it closes.
+#[inline(never)]
 pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
     if l.is(t!("LOUNGE2.GUI")) {
         return Some(room_selected(l, gi));
@@ -3342,6 +3389,7 @@ pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
 }
 
 /// The room's cleanup (4.G.2.8, `PREVMENU`): the slot-built state is cleared and the mutual alliances are synced.
+#[inline(never)]
 unsafe fn room_closed() {
     let s = st();
     s.built = 0;
@@ -3351,6 +3399,7 @@ unsafe fn room_closed() {
 }
 
 /// The owner's close rule of a layer of this module; true when the layer is this module's.
+#[inline(never)]
 pub unsafe fn on_close(l: &mut Layer) -> bool {
     let mine = l.is(t!("LOUNGE2.GUI"))
         || l.is(t!("SELMAP.GUI")) && st().mp_sel != 0
@@ -3383,6 +3432,7 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
 }
 
 /// Before a selected gadget of the top layer is handled (the update's step 9): a key may have changed the selected row of a list.
+#[inline(never)]
 pub unsafe fn hook_select(l: &mut Layer) {
     if l.is(t!("SELMAP.GUI")) {
         sel_check(l);
@@ -3392,6 +3442,7 @@ pub unsafe fn hook_select(l: &mut Layer) {
 }
 
 /// The selected row of `GAMES` changed (4.G.7.1): the change rule.
+#[inline(never)]
 unsafe fn list_check(l: &Layer) {
     let sel = by(l, t!("GAMES")).map(|g| g.sel).unwrap_or(-1);
     if sel != st().list_seen {
@@ -3405,6 +3456,7 @@ pub unsafe fn list_changed(l: &mut Layer, _gi: usize) {
 }
 
 /// A slider's knob moved (a drag, a step, an end button): the change rules of the sliders (4.G.2.2 step 12, 4.G.6.3, 4.G.6.4).
+#[inline(never)]
 pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
     let name = gad(l, gi).name();
     if l.is(t!("LOUNGE2.GUI")) {
@@ -3426,6 +3478,7 @@ pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
 }
 
 /// An action that a handler asked for runs after the update (`fe.pend`); true when the action is this module's.
+#[inline(never)]
 pub unsafe fn pend(p: i32) -> bool {
     if p == P_LEAVE {
         left_game();

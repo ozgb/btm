@@ -102,6 +102,7 @@ pub fn scroll_y() -> i32 {
 // Hooks of the frame (frame.rs).
 
 /// `Load`: the session's start: nothing held, no mouse event, the cursor at the window's centre.
+#[inline(never)]
 pub unsafe fn load() {
     zero(R_E, core::mem::size_of::<E>());
     let s = st();
@@ -114,6 +115,7 @@ pub unsafe fn load() {
 
 /// The match is set up (the load's frame): the camera, shake, saved places, drag and scroll flags, the key queue and the
 /// visit marks are reset. The mouse state (current event, button queue, held keys) belongs to the run, not to the match.
+#[inline(never)]
 pub unsafe fn match_start() {
     let s = st();
     s.tx = 0;
@@ -144,6 +146,7 @@ pub unsafe fn match_start() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The geometry: 4.E.1, 4.E.2, 4.E.9.
 
+#[inline(never)]
 unsafe fn map_cells() -> (i32, i32) {
     let s = st();
     let v = g().view;
@@ -155,6 +158,7 @@ unsafe fn map_cells() -> (i32, i32) {
 }
 
 /// `MapW`, `MapH`: the camera's world in pixels.
+#[inline(never)]
 pub unsafe fn map_size() -> (i32, i32) {
     let (mw, mh) = map_cells();
     let v = g().view;
@@ -177,6 +181,7 @@ pub unsafe fn set_map_cells(mw: i32, mh: i32) {
 }
 
 /// `Clamp(x, y)` (4.E.2).
+#[inline(never)]
 pub unsafe fn clamp(x: i32, y: i32) -> (i32, i32) {
     let (w, h) = map_size();
     let (lx, ly) = (w - 512, h - 416);
@@ -198,6 +203,7 @@ pub unsafe fn clamp(x: i32, y: i32) -> (i32, i32) {
 }
 
 /// The minimap's picture: `(posX, posY, rw, rh)` of 4.E.9, from the map's size.
+#[inline(never)]
 pub unsafe fn minimap_rect() -> (i32, i32, i32, i32) {
     let (px, py, rw, rh, _, _) = crate::radar::geometry();
     if rw > 0 {
@@ -288,6 +294,7 @@ pub unsafe fn set_shake(on: bool) {
 // The first view: the start camera (4.E.3).
 
 /// The start position `n` of a schema of the mission file, in pixels.
+#[inline(never)]
 pub(crate) unsafe fn start_pos(n: i32) -> Option<(i32, i32)> {
     let t = crate::defs::ota()?;
     let schema = crate::defs::d().schema;
@@ -323,6 +330,7 @@ pub(crate) unsafe fn start_pos(n: i32) -> Option<(i32, i32)> {
 }
 
 /// The row of the unit of owner `p` with the lowest id (view rows are in ascending id).
+#[inline(never)]
 unsafe fn first_unit_of(v: usize, p: u32) -> Option<usize> {
     let n = r32(v + V_UNIT_COUNT) as usize;
     let mut best: Option<usize> = None;
@@ -343,6 +351,7 @@ unsafe fn unit_pos_whole(u: usize) -> (i32, i32) {
 }
 
 /// The first frame with a view: the start camera.
+#[inline(never)]
 pub unsafe fn first_view() {
     let gg = g();
     let v = gg.view;
@@ -391,6 +400,7 @@ pub unsafe fn first_view() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The shake (4.E.5) and the events.
 
+#[inline(never)]
 unsafe fn shake_request(ax: i32, ay: i32, av: i32) {
     let s = st();
     if s.shake_off != 0 {
@@ -410,6 +420,7 @@ unsafe fn shake_request(ax: i32, ay: i32, av: i32) {
 }
 
 /// The commander of the viewer's side (the key `commander` of `[SIDE<n>]` of `sidedata.tdf`) names the unit to focus on.
+#[inline(never)]
 unsafe fn commander_focus(arg0: i32) {
     let v = g().view;
     if v == 0 {
@@ -464,6 +475,7 @@ pub unsafe fn event(ev: usize, _tick: i32) {
 // The camera's step (4.E.4).
 
 /// The row of the unit with this id in the current view, or 0.
+#[inline(never)]
 unsafe fn find_row(id: u32) -> usize {
     let v = g().view;
     if v == 0 {
@@ -486,6 +498,7 @@ unsafe fn find_row(id: u32) -> usize {
     0
 }
 
+#[inline(never)]
 fn approach(sc: i32, t: i32) -> i32 {
     let d = sc - t;
     if d > 320 {
@@ -498,6 +511,7 @@ fn approach(sc: i32, t: i32) -> i32 {
 }
 
 /// The camera's step of one tick: follow, approach, shake (two draws), clamp; then the `Scroll` record.
+#[inline(never)]
 pub unsafe fn camera_step(tick: i32) {
     let s = st();
     // 1. the follow position (4.10: the view says whether a shot is followed or held)
@@ -601,6 +615,7 @@ pub unsafe fn ms_on() -> bool {
     st().ms != 0
 }
 /// Starts the mouse-scroll (4.E.6, rule 3): the follow state is cleared, the cursor goes to the centre.
+#[inline(never)]
 pub unsafe fn ms_start(mx: i32, my: i32) {
     let s = st();
     stop_follow();
@@ -612,6 +627,7 @@ pub unsafe fn ms_start(mx: i32, my: i32) {
     put_cursor(320, 240);
 }
 /// A step of the mouse-scroll with the frame's mouse event's position and held state (4.E.6, rule 2).
+#[inline(never)]
 pub unsafe fn ms_step(mx: i32, my: i32, held: i32) {
     let s = st();
     place((((mx - 320) / 4) + s.ms_sx) * 16, (((my - 240) / 4) + s.ms_sy) * 16);
@@ -632,6 +648,7 @@ pub unsafe fn frame_start() {
 }
 
 /// 4.E.8: the ground under the pointer.
+#[inline(never)]
 pub unsafe fn compute_cursor(mx: i32, my: i32) {
     let s = st();
     let v = g().view;
@@ -721,6 +738,7 @@ pub unsafe fn marks_clear() {
 }
 
 /// Sets the mark of every unit of the controller in the visible list of the latest frame (4.A.2.1).
+#[inline(never)]
 pub unsafe fn marks_set_visible() {
     let v = g().view;
     if v == 0 {
@@ -736,6 +754,7 @@ pub unsafe fn marks_set_visible() {
     }
 }
 
+#[inline(never)]
 unsafe fn key_n(c: u32) {
     let v = g().view;
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -766,6 +785,7 @@ unsafe fn key_n(c: u32) {
     mark_set(r16(pick + U_ID));
 }
 
+#[inline(never)]
 unsafe fn key_t(c: u32, up: bool) {
     let v = g().view;
     let p = v + V_PLAYERS + c as usize * P_SIZE;
@@ -816,6 +836,7 @@ unsafe fn key_t(c: u32, up: bool) {
 }
 
 /// True when the word `commander` is among the first 99 characters of the `Category` value.
+#[inline(never)]
 unsafe fn is_commander_type(idx: u32) -> bool {
     let d = match crate::defs::unit(idx) {
         Some(d) => d,
@@ -842,6 +863,7 @@ unsafe fn is_commander_type(idx: u32) -> bool {
     false
 }
 
+#[inline(never)]
 unsafe fn key_ctrl_c(c: u32) {
     let v = g().view;
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -858,6 +880,7 @@ unsafe fn key_ctrl_c(c: u32) {
 
 /// The key codes of the interface part's list that this part acts on (4.E.6): `n`, `t`, `T`, the camera places (Ctrl+F5 to F8
 /// save, F5 to F8 restore) and the follow of Ctrl+C.
+#[inline(never)]
 pub unsafe fn handle_code(code: u32) {
     let gg = g();
     if gg.view == 0 {
@@ -885,6 +908,7 @@ pub unsafe fn handle_code(code: u32) {
 }
 
 /// A run that started in the menus: the current mouse event takes the cursor's position (E-U19), at the end of each frame.
+#[inline(never)]
 pub unsafe fn menus_sync() {
     if g().at_menus != 0 {
         // kind and held state stay as the last move left them

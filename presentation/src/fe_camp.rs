@@ -1796,6 +1796,7 @@ pub unsafe fn pend(p: i32) -> bool {
 
 /// True once after the end mission screen was opened again from the briefing (4.F.7, "Coming back to the screen from the frontend"):
 /// its frame d then goes on with the copy of the layers and the first run of end state 7 (see `notes/needs_fe_camp.md`).
+#[inline(never)]
 pub unsafe fn take_reopened() -> bool {
     let s = st();
     let r = s.reopen_d != 0;

@@ -109,6 +109,7 @@ unsafe fn add_labels(l: &mut Layer, ud: &defs::UnitDef) {
     }
 }
 
+#[inline(never)]
 unsafe fn add_label(l: &mut Layer, x: i32, y: i32, txt: &[u8]) {
     let i = match crate::fe::new_gadget(l) {
         Some(i) => i,

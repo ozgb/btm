@@ -214,6 +214,7 @@ pub unsafe fn gad(l: &Layer, i: usize) -> &'static mut Gadget {
 }
 
 /// The top layer.
+#[inline(never)]
 pub unsafe fn top() -> Option<&'static mut Layer> {
     let ww = w();
     if ww.n <= 0 {
@@ -278,6 +279,7 @@ impl Gadget {
 // The colour table (4.3.2).
 
 /// Makes C[0..255] from `palettes/guipal.pal` and `palettes/PALETTE.PAL` (1024 bytes of red, green, blue and 0 each).
+#[inline(never)]
 pub unsafe fn make_ctab() {
     let m = tmp_mark();
     // a palette that cannot be read leaves no table (not the one of an earlier call)
@@ -291,6 +293,7 @@ pub unsafe fn make_ctab() {
 }
 
 /// Makes C[0..255] against the palette at `bp` (1024 bytes).
+#[inline(never)]
 pub unsafe fn make_ctab_with(bp: usize) {
     let ww = w();
     ww.ctab_ok = 0;
@@ -317,6 +320,7 @@ pub unsafe fn make_ctab_with(bp: usize) {
 }
 
 /// The table before it is first made: every colour 0 (frontend spec 4.A.1.5).
+#[inline(never)]
 pub unsafe fn ctab_zero() {
     let ww = w();
     ww.ctab = [0; 256];
@@ -324,6 +328,7 @@ pub unsafe fn ctab_zero() {
 }
 
 /// Colour `n` of the colour table (`C[n]`); the battle part's interface colours before the table is made.
+#[inline(never)]
 pub fn c(n: usize) -> i32 {
     let ww = w();
     if ww.ctab_ok != 0 {
@@ -339,12 +344,14 @@ pub fn c(n: usize) -> i32 {
 // Pictures: the entries a gadget draws.
 
 /// Looks `name` up in the GAF file `path`; the GAF and its entry.
+#[inline(never)]
 unsafe fn find_entry(path: &[u8], name: &[u8]) -> Option<(Gaf, GafEntry)> {
     let g = Gaf::open(path)?;
     let e = g.entry(name)?;
     Some((g, e))
 }
 
+#[inline(never)]
 unsafe fn panel_path(stem: &[u8]) -> Sb {
     let mut b = Sb::new();
     b.s(b"anims/").lower(stem).s(b".gaf");
@@ -352,6 +359,7 @@ unsafe fn panel_path(stem: &[u8]) -> Sb {
 }
 
 /// An entry by its name: the layer's panel archive first, then the common archive. (source 1 or 2, the file, the entry).
+#[inline(never)]
 pub unsafe fn lookup(stem: &[u8], name: &[u8]) -> Option<(i32, Gaf, GafEntry)> {
     if name.is_empty() {
         return None;
@@ -366,6 +374,7 @@ pub unsafe fn lookup(stem: &[u8], name: &[u8]) -> Option<(i32, Gaf, GafEntry)> {
 
 /// The picture name of frame `f` of an entry: `anims/<file>.gaf:<entry>:<f>`, with `:0,0` when the offsets are drawn as 0 and the
 /// file's differ (docs/display-log.md, "Names").
+#[inline(never)]
 pub unsafe fn pic_name(src: i32, stem: &[u8], gaf: &Gaf, ent: &GafEntry, f: usize, zero: bool) -> Sb {
     let mut b = Sb::new();
     match src {
@@ -392,6 +401,7 @@ pub unsafe fn pic_name(src: i32, stem: &[u8], gaf: &Gaf, ent: &GafEntry, f: usiz
 }
 
 /// The size and offsets of frame `f` of a gadget's picture, the offsets as they are drawn.
+#[inline(never)]
 pub unsafe fn frame_of(g: &Gadget, f: usize) -> Option<(i32, i32, i32, i32)> {
     let fr = g.pic_ent.frame(&g.pic_gaf, f)?;
     if g.zero_off != 0 {
@@ -403,6 +413,7 @@ pub unsafe fn frame_of(g: &Gadget, f: usize) -> Option<(i32, i32, i32, i32)> {
 
 /// Draws frame `f` of the gadget's entry as a `sprite` with the frame's top left corner at (x, y) (4.3.7: "whatever the frame's
 /// offsets": the item's origin is (x + x offset, y + y offset)); `row` > 0 draws `sprite_lit`.
+#[inline(never)]
 pub unsafe fn draw_pic(l: &Layer, g: &Gadget, f: usize, x: i32, y: i32, row: i32) {
     if let Some((_, _, xo, yo)) = frame_of(g, f) {
         let nm = pic_name(g.pic_src, &l.stem[..stem_len(l)], &g.pic_gaf, &g.pic_ent, f, g.zero_off != 0);
@@ -414,6 +425,7 @@ pub unsafe fn draw_pic(l: &Layer, g: &Gadget, f: usize, x: i32, y: i32, row: i32
     }
 }
 
+#[inline(never)]
 pub fn stem_len(l: &Layer) -> usize {
     let mut n = 0;
     while n < 16 && l.stem[n] != 0 {
@@ -442,6 +454,7 @@ fn s16(v: i32) -> i32 {
 }
 
 /// The text keys (`help`, `text`) go through the translation lookup (4.2): the stored runs have no language column, so the key itself.
+#[inline(never)]
 unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
     *g = core::mem::zeroed();
     // the common keys are below `[COMMON]` (4.3.1); the kind's own keys are in the section itself
@@ -513,6 +526,7 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
 }
 
 /// The `guis/<name>.GUI` file (the extension forced to GUI).
+#[inline(never)]
 unsafe fn gui_path(file: &[u8]) -> Sb {
     let mut b = Sb::new();
     b.s(b"guis/");
@@ -540,6 +554,7 @@ pub unsafe fn gui_exists(file: &[u8]) -> bool {
 }
 
 /// Reads the gadgets of a file into the layer from index `at` (the panel first when `at` is 0); the count read, 0 when missing.
+#[inline(never)]
 unsafe fn read_file(l: &mut Layer, file: &[u8], at: usize) -> Option<usize> {
     let p = gui_path(file);
     let m = tmp_mark();
@@ -571,6 +586,7 @@ unsafe fn read_file(l: &mut Layer, file: &[u8], at: usize) -> Option<usize> {
 // Names and targets.
 
 /// The name the layer's draws give for its target.
+#[inline(never)]
 pub unsafe fn tname(l: &Layer) -> i32 {
     if l.alias != 0 {
         cs(b"screen")
@@ -591,6 +607,7 @@ pub unsafe fn target_screen() {
 // ---------------------------------------------------------------------------------------------------------------------
 // Opening (4.3.3).
 
+#[inline(never)]
 pub unsafe fn load() {
     zero(W_ADDR, core::mem::size_of::<W>());
     let ww = w();
@@ -600,6 +617,7 @@ pub unsafe fn load() {
 }
 
 /// A match is set up: the stack is empty, the colour table is made.
+#[inline(never)]
 pub unsafe fn match_start() {
     let ww = w();
     // a unit info dialog open at the change is closed with the stack: its picture is freed (4.3.4)
@@ -632,6 +650,7 @@ fn screen_size() -> (i32, i32) {
     (if gg.width > 0 { gg.width } else { 640 }, if gg.height > 0 { gg.height } else { 480 })
 }
 
+#[inline(never)]
 unsafe fn alloc_gads(idx: usize) -> u32 {
     let ww = w();
     let size = MAX_GAD * core::mem::size_of::<Gadget>();
@@ -643,6 +662,7 @@ unsafe fn alloc_gads(idx: usize) -> u32 {
     ww.pool[idx]
 }
 
+#[inline(never)]
 unsafe fn set_names(l: &mut Layer, file: &[u8]) {
     let mut start = 0;
     for (i, &c) in file.iter().enumerate() {
@@ -668,6 +688,7 @@ unsafe fn set_names(l: &mut Layer, file: &[u8]) {
 }
 
 /// The panel's position (4.3.3, "Position").
+#[inline(never)]
 unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
     let (sw, sh) = screen_size();
     let (pw, ph) = (l.w, l.h);
@@ -695,6 +716,7 @@ unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
 
 /// Opens a layer from `guis/<file>` (4.3.3) with the open modes and the owner that handles its gadgets; false when the file is
 /// missing or the stack is full. The layer is laid out and given its first full draw unless deferred.
+#[inline(never)]
 pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
     let ww = w();
     if modes & M_MERGE != 0 {
@@ -760,6 +782,7 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
 
 /// The side's main layout (4.4.2): laid out with its target made and nothing drawn (the loading frames draw it; they belong to the
 /// frontend part), dirty so that the first frame blits it.
+#[inline(never)]
 pub unsafe fn open_main(file: &[u8]) -> bool {
     let ww = w();
     if ww.n as usize >= MAX_LAYERS || !gui_exists(file) {
@@ -796,6 +819,7 @@ pub unsafe fn open_main(file: &[u8]) -> bool {
 }
 
 /// Steps 5 to 7 of the opening.
+#[inline(never)]
 pub unsafe fn after_open(l: &mut Layer) {
     // 5. the Enter and the Escape gadgets
     l.enter_g = find_default(l, true);
@@ -825,6 +849,7 @@ pub unsafe fn after_open(l: &mut Layer) {
     }
 }
 
+#[inline(never)]
 unsafe fn find_default(l: &Layer, enter: bool) -> i32 {
     let key = if enter { cstr_at(l.crdef.as_ptr() as usize) } else { cstr_at(l.escdef.as_ptr() as usize) };
     if !key.is_empty() {
@@ -846,6 +871,7 @@ unsafe fn find_default(l: &Layer, enter: bool) -> i32 {
 }
 
 /// The panel's own keys that are names (`crdefault`, `escdefault`, `defaultfocus`) and its background entry.
+#[inline(never)]
 unsafe fn read_panel_keys(l: &mut Layer, file: &[u8]) {
     let p = gui_path(file);
     let m = tmp_mark();
@@ -873,6 +899,7 @@ unsafe fn read_panel_keys(l: &mut Layer, file: &[u8]) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Layout (4.3.3).
 
+#[inline(never)]
 unsafe fn lookup_bg(l: &mut Layer) {
     let stem = l.stem;
     let sl = stem_len(l);
@@ -895,6 +922,7 @@ unsafe fn lookup_bg(l: &mut Layer) {
 
 /// The key a gadget's quick key or hot key could take: the first character of its text, spaces skipped, that no button's quick key
 /// and no label's hot key of the layer equals (4.3.11).
+#[inline(never)]
 unsafe fn choose_key(l: &Layer, i: usize) -> i32 {
     let g = gad(l, i);
     let t = g.text();
@@ -922,6 +950,7 @@ unsafe fn choose_key(l: &Layer, i: usize) -> i32 {
 }
 
 /// Chooses the quick key of button `i` or the hot key of label `i` (4.3.11); the gadget's own key is cleared first.
+#[inline(never)]
 pub unsafe fn choose_quick(l: &Layer, i: usize) {
     let g = gad(l, i);
     if g.kind == K_BUTTON {
@@ -952,6 +981,7 @@ unsafe fn entry_frame_size(g: &Gadget, f: usize) -> Option<(i32, i32)> {
     Some((fr.0, fr.1))
 }
 
+#[inline(never)]
 unsafe fn layout_button(l: &mut Layer, i: usize) {
     let sl = stem_len(l);
     let stem = l.stem;
@@ -1056,6 +1086,7 @@ unsafe fn layout_button(l: &mut Layer, i: usize) {
 
 /// Locks (or unlocks) a slider by its layer: the bar is covered by `gray` and `fade` and so are its two end buttons, which are
 /// buttons of the slider's group made with it (`ui-options-sound-pages`, frame 25: the bar's cover, then each end's after its sprite).
+#[inline(never)]
 pub unsafe fn set_locked(l: &Layer, i: usize, on: i32) {
     let g = gad(l, i);
     g.locked = on;
@@ -1068,6 +1099,7 @@ pub unsafe fn set_locked(l: &Layer, i: usize, on: i32) {
     }
 }
 
+#[inline(never)]
 unsafe fn layout_slider(l: &mut Layer, i: usize) {
     let sl = stem_len(l);
     let stem = l.stem;
@@ -1148,6 +1180,7 @@ unsafe fn layout_slider(l: &mut Layer, i: usize) {
 }
 
 /// Lays out every gadget not laid out yet, in index order (4.3.3).
+#[inline(never)]
 pub unsafe fn layout(l: &mut Layer) {
     lookup_bg(l);
     let font = font(false);
@@ -1223,6 +1256,7 @@ pub unsafe fn layout(l: &mut Layer) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Keyboard navigation (4.3.10).
 
+#[inline(never)]
 unsafe fn eligible(l: &Layer, i: usize) -> bool {
     let g = gad(l, i);
     if g.active == 0 || g.attribs & 0x400 != 0 {
@@ -1238,6 +1272,7 @@ unsafe fn eligible(l: &Layer, i: usize) -> bool {
 }
 
 /// The gadget a navigation key reaches from `cur` (-1 none): dir 0 next (row-major, above), 1 previous, 2 down (column-major), 3 up.
+#[inline(never)]
 pub unsafe fn nav(l: &Layer, cur: usize, dir: i32) -> i32 {
     let n = l.ngad as usize;
     let m = tmp_mark();
@@ -1308,6 +1343,7 @@ pub unsafe fn nav_next(l: &Layer, cur: usize, _prev: bool) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------------
 // Drawing (4.3.5 to 4.3.12). Every function draws on the layer's target, which the caller has made current.
 
+#[inline(never)]
 unsafe fn sprite_at(l: &Layer, g: &Gadget, f: usize, px: i32, py: i32) {
     let sl = stem_len(l);
     let nm = pic_name(g.pic_src, &l.stem[..sl], &g.pic_gaf, &g.pic_ent, f, g.zero_off != 0);
@@ -1322,6 +1358,7 @@ unsafe fn fh(g: &Gadget, f: usize) -> i32 {
 }
 
 /// The nine-part tiling of 4.3.6 of the entry `ent` over the rectangle with corner (cx, cy) and size (rw, rh).
+#[inline(never)]
 unsafe fn tile(l: &Layer, src: i32, gaf: &Gaf, ent: &GafEntry, zero: bool, cx: i32, cy: i32, rw: i32, rh: i32) {
     let (tw, th) = match ent.frame(gaf, 0) {
         Some(f) => (f.0, f.1),
@@ -1354,6 +1391,7 @@ unsafe fn tile(l: &Layer, src: i32, gaf: &Gaf, ent: &GafEntry, zero: bool, cx: i
 }
 
 /// The background of the panel (the layer's rectangle) or of a sub-panel (4.3.6).
+#[inline(never)]
 pub unsafe fn draw_background(l: &Layer, sub: Option<usize>) {
     if l.bg_src == 0 {
         // no entry: the common archive's `Listbox` over the rectangle grown by 3 (Unrecorded)
@@ -1391,6 +1429,7 @@ pub unsafe fn draw_background(l: &Layer, sub: Option<usize>) {
 }
 
 /// Eight `line` items of a bevel border (4.3.12).
+#[inline(never)]
 unsafe fn bevel(left: i32, top: i32, right: i32, bottom: i32, light: i32, dark: i32, dark_first: bool) {
     let (a, b) = if dark_first { (dark, light) } else { (light, dark) };
     display::Line(left, top, right, top, a);
@@ -1403,6 +1442,7 @@ unsafe fn bevel(left: i32, top: i32, right: i32, bottom: i32, light: i32, dark: 
     display::Line(left + 2, bottom - 1, right, bottom - 1, b);
 }
 
+#[inline(never)]
 fn nth_stage(t: &[u8], k: usize) -> &[u8] {
     let mut i = 0;
     let mut from = 0;
@@ -1419,6 +1459,7 @@ fn nth_stage(t: &[u8], k: usize) -> &[u8] {
 }
 
 /// The text of a button (4.3.7, "The text").
+#[inline(never)]
 unsafe fn button_text(g: &Gadget) {
     let a = g.attribs;
     if a & (1 | 2 | 4 | 0x20) == 0 {
@@ -1472,6 +1513,7 @@ unsafe fn button_text(g: &Gadget) {
 }
 
 /// Draws a button: its picture, its text and the gray border (4.3.7).
+#[inline(never)]
 pub unsafe fn draw_button(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     if l.has_tgt == 0 {
@@ -1518,6 +1560,7 @@ pub unsafe fn draw_button(l: &mut Layer, i: usize) {
 }
 
 /// The wrapped text of a label or a tall list row: breaks at spaces and carriage returns, lines LH + 2 apart.
+#[inline(never)]
 pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text: &[u8], row: i32) {
     // interface spec 4.3.2, "Wrapped text": a break byte is a space or a carriage return (the end of the string is one too); the width
     // tried at a break byte leaves that byte out
@@ -1568,6 +1611,7 @@ pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text:
     }
 }
 
+#[inline(never)]
 unsafe fn draw_label(l: &mut Layer, i: usize) {
     let g = gad(l, i);
     let font = match font(true) {
@@ -1612,6 +1656,7 @@ unsafe fn draw_label(l: &mut Layer, i: usize) {
     // 4.3.5: a label makes no layer dirty
 }
 
+#[inline(never)]
 unsafe fn draw_picture_gadget(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     if g.pic_src == 0 || g.nframes == 0 {
@@ -1624,6 +1669,7 @@ unsafe fn draw_picture_gadget(l: &mut Layer, i: usize) {
     l.dirty = 1;
 }
 
+#[inline(never)]
 unsafe fn draw_hotspot(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     if g.hotspot_pic == 2 {
@@ -1673,6 +1719,7 @@ unsafe fn draw_hotspot(l: &mut Layer, i: usize) {
 }
 
 /// A progress bar (frontend spec 4.F.7): the value is `knob`, the total `top`, `sel` says that the value is shown as text.
+#[inline(never)]
 pub unsafe fn draw_progress(l: &mut Layer, i: usize) {
     // F-Q11: the first bar's draw makes the layer's draws name `screen`
     if l.alias == 0 && l.owner == LK_FE {
@@ -1697,6 +1744,7 @@ pub unsafe fn draw_progress(l: &mut Layer, i: usize) {
     }
 }
 
+#[inline(never)]
 unsafe fn draw_line(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     let col = c(g.colorf as usize);
@@ -1709,6 +1757,7 @@ unsafe fn draw_line(l: &mut Layer, i: usize) {
     }
 }
 
+#[inline(never)]
 unsafe fn draw_input(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     let font = match font(false) {
@@ -1735,6 +1784,7 @@ unsafe fn draw_input(l: &mut Layer, i: usize) {
 /// The bar of a list's group is sized from the list (4.3.8, "Knob size from the list"): for V = floor((list h - 2) / max(row step, LH + 1))
 /// visible rows of `rows`, the knob is trunc(V / rows * (h - 3)), at least 10, and the range h - knob - 3; with no row the knob is 10,
 /// and a list that has rows and no more than fit has its bar and its two end buttons inactive.
+#[inline(never)]
 unsafe fn size_bar(l: &mut Layer, li: usize, lh: i32) {
     let (assoc, lh_list, step, rows) = {
         let t = &*gad(l, li);
@@ -1786,6 +1836,7 @@ unsafe fn size_bar(l: &mut Layer, li: usize, lh: i32) {
 
 /// A list was given its rows: its bar is sized from them and drawn alone (`ui-held-timers`, frame 179: the bar with the knob of the 9 rows
 /// between the full draw with the list empty and the redraw), unless the rows all fit and the bar is inactive.
+#[inline(never)]
 pub unsafe fn bar_from_list(l: &mut Layer, li: usize) {
     let lh = font(false).map(|f| f.lh()).unwrap_or(14);
     size_bar(l, li, lh);
@@ -1799,6 +1850,7 @@ pub unsafe fn bar_from_list(l: &mut Layer, li: usize) {
     }
 }
 
+#[inline(never)]
 unsafe fn draw_list(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     let font = match font(false) {
@@ -1857,6 +1909,7 @@ unsafe fn draw_list(l: &mut Layer, i: usize) {
 }
 
 /// The text of row `r` of a list: 32 bytes each.
+#[inline(never)]
 pub unsafe fn row_text(g: &Gadget, r: usize) -> &'static [u8] {
     if g.rows == 0 || r >= g.nrows as usize {
         return b"";
@@ -1869,6 +1922,7 @@ pub unsafe fn row_text(g: &Gadget, r: usize) -> &'static [u8] {
     bytes(p, n)
 }
 
+#[inline(never)]
 unsafe fn draw_slider(l: &mut Layer, i: usize) {
     let g = &*gad(l, i);
     if g.pic_src == 0 {
@@ -1919,6 +1973,7 @@ unsafe fn draw_slider(l: &mut Layer, i: usize) {
 }
 
 /// Draws one gadget of the layer as its kind's rule says; `full` is a full draw (lines are drawn only then).
+#[inline(never)]
 pub unsafe fn draw_gadget(l: &mut Layer, i: usize, full: bool) {
     let g = gad(l, i);
     if g.active == 0 || l.has_tgt == 0 {
@@ -1945,6 +2000,7 @@ pub unsafe fn draw_gadget(l: &mut Layer, i: usize, full: bool) {
 }
 
 /// The selection box (4.3.10): six `outline_lit` rectangles around the current gadget.
+#[inline(never)]
 unsafe fn selection_box(l: &mut Layer) {
     let ww = w();
     if l.cur < 0 || ww.key_commands == 0 {
@@ -1978,6 +2034,7 @@ unsafe fn selection_box(l: &mut Layer) {
 }
 
 /// A redraw on the existing target (4.3.5): the background (when `bg`), every active gadget, the selection box.
+#[inline(never)]
 pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
     if l.has_tgt == 0 {
         return;
@@ -1996,6 +2053,7 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
 }
 
 /// The full draw of a layer on opening (4.3.5): the targets, then a redraw.
+#[inline(never)]
 pub unsafe fn full_draw(l: &mut Layer) {
     crate::ui::keys_clear();
     if w().drop_keys != 0 {
@@ -2031,6 +2089,7 @@ pub unsafe fn full_draw(l: &mut Layer) {
 }
 
 /// 3. and 4.: the layer's target with the screen's pixels under it, then the save-under copy.
+#[inline(never)]
 pub unsafe fn make_targets(l: &mut Layer) {
     display::TargetCreate(cs(l.name()), l.w, l.h);
     display::Target(cs(l.name()));
@@ -2046,6 +2105,7 @@ pub unsafe fn make_targets(l: &mut Layer) {
 
 /// A layer loses its targets (4.8.3, "The speed page"): the screen under it is put back from the save-under, then the save-under
 /// and the layer's target are freed.
+#[inline(never)]
 pub unsafe fn lose_targets(l: &mut Layer) {
     if l.has_tgt != 0 {
         if l.has_save != 0 {
@@ -2067,6 +2127,7 @@ pub unsafe fn relayout_full_draw(l: &mut Layer) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Merging, closing, the stack's blits.
 
+#[inline(never)]
 unsafe fn merge(file: &[u8], modes: i32) -> bool {
     let ww = w();
     if ww.n == 0 || !gui_exists(file) {
@@ -2130,9 +2191,11 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
     true
 }
 
+#[inline(never)]
 unsafe fn after_merge(_l: &mut Layer) {}
 
 /// Closes the top layer (4.3.4); the owner's close rule runs first.
+#[inline(never)]
 pub unsafe fn close_top() {
     let ww = w();
     if ww.n <= 0 {
@@ -2165,6 +2228,7 @@ pub unsafe fn close_top() {
 }
 
 /// "Popping to the main layout" (4.3.4): closes layers from the top until the top layer is the side's main layout or the stack is empty.
+#[inline(never)]
 pub unsafe fn pop_to_main() {
     loop {
         match top() {
@@ -2175,6 +2239,7 @@ pub unsafe fn pop_to_main() {
 }
 
 /// Stage 25 of the battle frame: each layer from the bottom that is dirty or overlaps the battle view is blitted to the screen.
+#[inline(never)]
 pub unsafe fn blit_layers() {
     let ww = w();
     let mut any = false;
@@ -2196,6 +2261,7 @@ pub unsafe fn blit_layers() {
 }
 
 /// The frontend's blit of the layers (interface spec 4.3.5): each layer from the bottom that is dirty.
+#[inline(never)]
 pub unsafe fn blit_layers_dirty() {
     let ww = w();
     let mut any = false;
@@ -2217,6 +2283,7 @@ pub unsafe fn blit_layers_dirty() {
 // What the owners use.
 
 /// The first gadget of the layer, in index order, whose name contains `s` (case-sensitive), as an index.
+#[inline(never)]
 pub unsafe fn find(l: &Layer, s: &[u8]) -> Option<usize> {
     for i in 1..l.ngad as usize {
         let n = gad(l, i).name();
@@ -2228,6 +2295,7 @@ pub unsafe fn find(l: &Layer, s: &[u8]) -> Option<usize> {
 }
 
 /// The first gadget whose name is exactly `s`.
+#[inline(never)]
 pub unsafe fn find_exact(l: &Layer, s: &[u8]) -> Option<usize> {
     for i in 1..l.ngad as usize {
         if gad(l, i).name() == s {
@@ -2237,6 +2305,7 @@ pub unsafe fn find_exact(l: &Layer, s: &[u8]) -> Option<usize> {
     None
 }
 
+#[inline(never)]
 pub fn contains(h: &[u8], n: &[u8]) -> bool {
     if n.is_empty() {
         return true;
@@ -2248,6 +2317,7 @@ pub fn contains(h: &[u8], n: &[u8]) -> bool {
 }
 
 /// Sets a gadget's text (127 characters at most). `pick` runs the choice of a quick key or hot key (4.3.11).
+#[inline(never)]
 pub unsafe fn set_text(l: &Layer, i: usize, t: &[u8], pick: bool) {
     let g = gad(l, i);
     let n = t.len().min(127);
@@ -2260,6 +2330,7 @@ pub unsafe fn set_text(l: &Layer, i: usize, t: &[u8], pick: bool) {
 }
 
 /// Sets a button's status; the other pressed buttons of its group are released (without a draw).
+#[inline(never)]
 pub unsafe fn set_status(l: &Layer, i: usize, v: i32) {
     let g = gad(l, i);
     g.status = v;
@@ -2286,6 +2357,7 @@ pub unsafe fn set_active(l: &Layer, i: usize, a: bool) {
 }
 
 /// Index of the layer named `n` (case-insensitively), from the top.
+#[inline(never)]
 pub unsafe fn find_layer(n: &[u8]) -> Option<usize> {
     let ww = w();
     for i in (0..ww.n as usize).rev() {
@@ -2297,6 +2369,7 @@ pub unsafe fn find_layer(n: &[u8]) -> Option<usize> {
 }
 
 /// True when the top layer is named `n`.
+#[inline(never)]
 pub unsafe fn top_is(n: &[u8]) -> bool {
     match top() {
         Some(t) => t.is(n),

@@ -12,19 +12,14 @@ for line in txt.split('\n'):
     m=re.search(r'call (\$\S+)',line)
     if m and 'call_indirect' not in line: funcs[cur]['calls'].add(m.group(1))
     if 'call_indirect' in line: funcs[cur]['ind']=True
-# frame: first i32.const after global.get sp then i32.sub
-body={}
+# frame: global.get sp; i32.const N; i32.sub (the largest in the function, wherever it is)
 cur=None;lines=txt.split('\n')
 for i,line in enumerate(lines):
     m=re.match(r'\s*\(func (\$[^\s)]+)',line)
-    if m and cur!=m.group(1) and m.group(1) in funcs:
-        cur=m.group(1)
-        for j in range(i,min(i+25,len(lines))):
-            if 'global.get $__stack_pointer' in lines[j]:
-                k=lines[j+1]; 
-                mm=re.search(r'i32.const (\d+)',k)
-                if mm and 'i32.sub' in lines[j+2]: funcs[cur]['fr']=int(mm.group(1))
-                break
+    if m and m.group(1) in funcs: cur=m.group(1); continue
+    if cur and 'global.get $__stack_pointer' in line:
+        mm=re.search(r'i32.const (\d+)',lines[i+1])
+        if mm and 'i32.sub' in lines[i+2]: funcs[cur]['fr']=max(funcs[cur]['fr'],int(mm.group(1)))
 memo={}
 cut=[False]
 def depth(f,path=()):
@@ -44,6 +39,14 @@ def depth(f,path=()):
 res=sorted(((depth(f)[0],f) for f in funcs),reverse=True)[:5]
 pass
 worst=res[0][0]
+roots=[a for a in sys.argv[3:] if a!='-v']
+if roots:
+    cand=[f for f in funcs if roots[0] in f]
+    print('chain of',roots[0],max(depth(f)[0] for f in cand),file=sys.stderr)
+    chain=max((depth(f) for f in cand),key=lambda d:d[0])[1]
+else: chain=depth(res[0][1])[1]
+if '-v' in sys.argv:
+    for f in chain: print("%5d %s"%(funcs[f]['fr'] if f in funcs else 0,f),file=sys.stderr)
 print("worst stack depth",worst)
 if len(sys.argv)>2 and worst>int(sys.argv[2]):
     sys.exit("stack deeper than %s"%sys.argv[2])

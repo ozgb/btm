@@ -120,6 +120,7 @@ pub fn u() -> &'static mut U {
 // ---------------------------------------------------------------------------------------------------------------------
 // The hooks of the session.
 
+#[inline(never)]
 pub unsafe fn load() {
     zero(R_UI, 0x2_0000);
     let s = u();
@@ -138,6 +139,7 @@ pub unsafe fn load() {
 }
 
 /// The match load (the frame with the load's events).
+#[inline(never)]
 pub unsafe fn match_start() {
     let s = u();
     s.mq_n = 0;
@@ -169,6 +171,7 @@ pub unsafe fn match_start() {
 // ---------------------------------------------------------------------------------------------------------------------
 // Accessors for the other parts.
 
+#[inline(never)]
 pub unsafe fn hover_button() -> &'static [u8] {
     let ww = gui::w();
     let mut n = 0;
@@ -177,6 +180,7 @@ pub unsafe fn hover_button() -> &'static [u8] {
     }
     bytes(ww.hover_name.as_ptr() as usize, n)
 }
+#[inline(never)]
 pub unsafe fn hover_unit() -> Option<u32> {
     let h = u().hover_unit;
     if h < 0 {
@@ -200,6 +204,7 @@ pub unsafe fn score_option() -> bool {
 pub unsafe fn space_held() -> bool {
     u().space != 0
 }
+#[inline(never)]
 pub unsafe fn text_focus() -> bool {
     let ww = gui::w();
     match gui::top() {
@@ -216,6 +221,7 @@ pub unsafe fn shift_held() -> bool {
 pub unsafe fn order_mode() -> i32 {
     u().omode
 }
+#[inline(never)]
 pub unsafe fn target_layer(l: &Layer) {
     if l.has_tgt != 0 {
         crate::display::Target(gui::tname(l));
@@ -228,6 +234,7 @@ pub unsafe fn target_layer(l: &Layer) {
 pub unsafe fn sel_count() -> usize {
     u().sel_n as usize
 }
+#[inline(never)]
 pub unsafe fn sel_at(i: usize) -> u32 {
     if i < u().sel_n as usize {
         r16(SEL + i * 2)
@@ -239,6 +246,7 @@ pub unsafe fn sel_has(id: u32) -> bool {
     let n = u().sel_n as usize;
     (0..n).any(|i| r16(SEL + i * 2) == id)
 }
+#[inline(never)]
 pub unsafe fn sel_add(id: u32) {
     let s = u();
     if (s.sel_n as usize) < MAX_SEL && !sel_has(id) {
@@ -246,6 +254,7 @@ pub unsafe fn sel_add(id: u32) {
         s.sel_n += 1;
     }
 }
+#[inline(never)]
 pub unsafe fn sel_remove(id: u32) {
     let s = u();
     let n = s.sel_n as usize;
@@ -262,6 +271,7 @@ pub unsafe fn sel_remove(id: u32) {
 pub unsafe fn sel_clear() {
     u().sel_n = 0;
 }
+#[inline(never)]
 pub unsafe fn primary_selected() -> Option<u32> {
     if u().sel_n > 0 {
         Some(r16(SEL))
@@ -271,6 +281,7 @@ pub unsafe fn primary_selected() -> Option<u32> {
 }
 /// The screen corners of the box (4.A.5): the start and the end points (bx, bz, bh) with this frame's scroll, swapped so that
 /// sx <= ex and sy <= ey.
+#[inline(never)]
 pub unsafe fn box_corners() -> (i32, i32, i32, i32) {
     let s = u();
     let (sx, sz) = (e::scroll_x(), e::scroll_y());
@@ -284,6 +295,7 @@ pub unsafe fn drag_active() -> bool {
 }
 /// The placement box: its colour is 233 when the site is valid and 213 when not; drawn in order mode 14 when the pointer of the
 /// frame is in the battle view or a box is dragged.
+#[inline(never)]
 pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
     let s = u();
     if s.omode != 14 {
@@ -303,11 +315,13 @@ pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
 pub unsafe fn keys_clear() {
     u().kn = 0;
 }
+#[inline(never)]
 pub unsafe fn key_head() -> Option<u32> {
     let s = u();
     // a code still waiting for step 4 of the next frame (4.1, "Pending keys") is no key to a reader of the pass; the codes behind it stay visible
     (0..s.kn as usize).map(|i| s.keys[i]).find(|k| k & DEFERRED == 0)
 }
+#[inline(never)]
 pub unsafe fn key_pop() -> Option<u32> {
     let s = u();
     let at = (0..s.kn as usize).find(|&i| s.keys[i] & DEFERRED == 0)?;
@@ -318,6 +332,7 @@ pub unsafe fn key_pop() -> Option<u32> {
     s.kn -= 1;
     Some(k)
 }
+#[inline(never)]
 pub unsafe fn key_push(code: u32) {
     let s = u();
     if (s.kn as usize) < NK {
@@ -330,6 +345,7 @@ const DEFERRED: u32 = 0x4000_0000;
 
 /// The start of a frame: the codes that the pass at the end of the frame before left open take Ctrl as the frame's events leave it
 /// when the frame has `steps` 0, else as the frame before left it (4.1, "Pending keys").
+#[inline(never)]
 unsafe fn resolve_deferred() {
     let s = u();
     if s.dk_n == 0 {
@@ -359,6 +375,7 @@ unsafe fn resolve_deferred() {
 }
 
 /// The key code of an input event (4.7): a character gives its code; a key press by the rules of "Key codes".
+#[inline(never)]
 fn code_of(kind: i32, a: i32, ctrl: bool, alt: bool) -> Option<u32> {
     if kind == 3 {
         return Some(a as u32);
@@ -419,6 +436,7 @@ fn code_of(kind: i32, a: i32, ctrl: bool, alt: bool) -> Option<u32> {
 // ---------------------------------------------------------------------------------------------------------------------
 // The frame's input taken in (4.1, "Held keys": the held states take every event of a frame before step 1).
 
+#[inline(never)]
 unsafe fn intake() {
     let s = u();
     s.ev_n = 0;
@@ -489,6 +507,7 @@ unsafe fn cur_event() -> MouseEv {
 }
 
 /// Appends the events of the frame to the mouse queue and makes the key codes; once for each frame (the first pass that has events).
+#[inline(never)]
 pub unsafe fn take_events() {
     let s = u();
     for i in 0..s.ev_n as usize {
@@ -525,6 +544,7 @@ pub unsafe fn take_events() {
 }
 
 /// An input pass (4.1, "Input passes") with the view and scroll as they stand. `events` says whether the frame's events are handled.
+#[inline(never)]
 pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
     let s = u();
     if events {
@@ -580,6 +600,7 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
 }
 
 /// One whole update of the top layer (4.3.13) outside a pass: the mouse of the queue and the current event as the passes left them.
+#[inline(never)]
 pub unsafe fn whole_update() {
     let s = u();
     let head = if s.mq_n > 0 { Some(MouseEv { kind: s.mq[0][0], x: s.mq[0][1], y: s.mq[0][2], held: s.mq[0][3] }) } else { None };
@@ -591,6 +612,7 @@ pub unsafe fn whole_update() {
 
 /// One update (4.3.13) of the top layer in a frame with no view (frontend spec 4.A.1.2): the frame's events join the queues the
 /// first time, the widgets take at most one button event. `clock` is the menu tick of the frame.
+#[inline(never)]
 pub unsafe fn fe_update(clock: i32) -> crate::gui_in::Out {
     let s = u();
     if s.ev_n > 0 {
@@ -605,6 +627,7 @@ pub unsafe fn fe_update(clock: i32) -> crate::gui_in::Out {
 }
 
 /// The kind of the oldest waiting button event (2 left down, 3 left up, 4 right down, 5 right up), -1 when none waits.
+#[inline(never)]
 pub unsafe fn mq_head_kind() -> i32 {
     let s = u();
     if s.mq_n > 0 {
@@ -616,6 +639,7 @@ pub unsafe fn mq_head_kind() -> i32 {
 
 /// The second take (frontend spec 4.A.1.2): when the oldest waiting button event is of the kind the oldest one was before the
 /// update, it is discarded.
+#[inline(never)]
 pub unsafe fn fe_second_take(kind_before: i32) {
     let s = u();
     if kind_before >= 0 && s.mq_n > 0 && s.mq[0][0] == kind_before {
@@ -624,12 +648,14 @@ pub unsafe fn fe_second_take(kind_before: i32) {
 }
 
 /// The waiting button events and key codes are forgotten (a layer closed with a frame's events left).
+#[inline(never)]
 pub unsafe fn fe_clear_input() {
     let s = u();
     s.mq_n = 0;
     s.kn = 0;
 }
 
+#[inline(never)]
 unsafe fn pop_mouse() {
     let s = u();
     if s.mq_n <= 0 {
@@ -644,6 +670,7 @@ unsafe fn pop_mouse() {
 // ---------------------------------------------------------------------------------------------------------------------
 // What the widget kit calls.
 
+#[inline(never)]
 pub unsafe fn on_close(layer: usize) {
     if gui::layer(layer).owner == gui::LK_FE {
         crate::fe::on_close(gui::layer(layer));
@@ -651,6 +678,7 @@ pub unsafe fn on_close(layer: usize) {
     }
     crate::dlg::on_close(layer);
 }
+#[inline(never)]
 pub unsafe fn selected(layer: usize, gadget: usize, btn: i32) -> bool {
     let l = gui::layer(layer);
     match l.owner {
@@ -664,6 +692,7 @@ pub unsafe fn selected(layer: usize, gadget: usize, btn: i32) -> bool {
         _ => crate::dlg::selected(l, gadget, btn),
     }
 }
+#[inline(never)]
 pub unsafe fn slider_changed(l: &Layer, i: usize) {
     if l.owner == gui::LK_FE {
         crate::fe::slider_changed(gui::layer(gui::w().n.max(1) as usize - 1), i);
@@ -677,6 +706,7 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
 
 /// `SIM_EVENT_FOCUS_COMMANDER` that finds the commander (4.7, "What deselects"): back to default; every unit leaves the selection and
 /// loses its visit mark; back to the main layout; that unit alone is selected; the refresh is set; no select speech.
+#[inline(never)]
 pub unsafe fn focus_commander_select(id: u32) {
     crate::ui_mouse::back_to_default();
     sel_clear();
@@ -692,6 +722,7 @@ pub unsafe fn quitting() -> bool {
     u().quit != 0 && u().quit_frame == g().frame
 }
 
+#[inline(never)]
 unsafe fn sync_battle_state() {
     let s = u();
     let a = crate::a::st();
@@ -702,6 +733,7 @@ unsafe fn sync_battle_state() {
 
 /// A session that starts in a match gives the game palette in frame 1 (frontend spec 4.A.1.5, "The frame line"): the 1024 bytes of
 /// `palettes/PALETTE.PAL`, which the frame lines of the frames after it carry (a session that starts at the menus is the frontend's).
+#[inline(never)]
 unsafe fn game_palette() {
     let m = tmp_mark();
     let buf = tmp_alloc(1024);
@@ -714,6 +746,7 @@ unsafe fn game_palette() {
 }
 
 /// The start of a frame: the input is taken in, the pass of the frame before at its end gives its output, and the pass before step 1.
+#[inline(never)]
 pub unsafe fn frame_begin() {
     let gg = g();
     if gg.frame == 1 && gg.map[0] != 0 {
@@ -754,6 +787,7 @@ pub unsafe fn frame_begin() {
 }
 
 /// Steps 2 to 4, the refresh and the visible list (4.1).
+#[inline(never)]
 pub unsafe fn steps_2_to_4() {
     let gg = g();
     let s = u();
@@ -815,6 +849,7 @@ pub unsafe fn steps_2_to_4() {
 }
 
 /// After the frame's drawing: the focus unit that died, then the pass of step 6 (its output kept for the next frame).
+#[inline(never)]
 pub unsafe fn after_draw() {
     let gg = g();
     let s = u();
@@ -848,6 +883,7 @@ pub unsafe fn after_draw() {
 }
 
 /// The cursor line (4.1, step 7).
+#[inline(never)]
 pub unsafe fn cursor_line() {
     let gg = g();
     let s = u();
@@ -874,6 +910,7 @@ pub unsafe fn cursor_line() {
 }
 
 /// A select speech asked by a pass: queued after the speech step of the frame that makes the output of the pass (4.1).
+#[inline(never)]
 pub unsafe fn defer_speech(id: u32, tick: u32) {
     let s = u();
     if (s.sq_n as usize) < s.sq.len() {
@@ -882,6 +919,7 @@ pub unsafe fn defer_speech(id: u32, tick: u32) {
     }
 }
 
+#[inline(never)]
 pub unsafe fn flush_speech() {
     let s = u();
     let n = s.sq_n as usize;

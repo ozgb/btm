@@ -87,6 +87,7 @@ unsafe fn set_mask(rec: usize, pm: &crate::pic::Posed) {
     w32(rec + R_MASK, crate::pic::kept_mask(pm) as u32);
 }
 
+#[inline(never)]
 unsafe fn clear_rec(rec: usize) {
     crate::pic::release_mask(r32(rec + R_MASK) as usize);
     crate::pic::free(rec, false);
@@ -100,6 +101,7 @@ unsafe fn clear_rec(rec: usize) {
 
 /// Applies the frame's poses and `SIM_EVENT_REMOVE_UNIT_SPEECH` events in tick order (4.C.5, State 3.C); called once, before
 /// the frame's first item, when the frame has a view. Also keeps the model feature spots (3.C).
+#[inline(never)]
 pub unsafe fn apply_poses() {
     let ne = frame::event_count();
     let np = frame::pose_count();
@@ -156,6 +158,7 @@ pub unsafe fn remove_unit(id: u32) {
 /// The model feature spots of the frame's view (3.C): a spot's memory is made by the first frame whose view has a model row with its
 /// number, and dropped when a model row with that number has another `featureIndex`, `cellX` or `cellZ` (the same frame makes it
 /// anew), or when no model row has the number and no row with `drawn` 0 stands on the memory's cell with its `featureIndex`.
+#[inline(never)]
 unsafe fn sync_feature_spots() {
     let stamp = r32(HDR + H_STAMP).wrapping_add(1);
     w32(HDR + H_STAMP, stamp);
@@ -221,6 +224,7 @@ unsafe fn drop_feature_memory(rec: usize) {
 }
 
 /// The picture of memory record `idx` (units first, then the feature spots) is lost to a later one (4.C.6a).
+#[inline(never)]
 pub unsafe fn pic_lost(idx: u32, shadow: bool) {
     let rec = UREC + idx as usize * REC;
     if shadow {
@@ -233,6 +237,7 @@ pub unsafe fn pic_lost(idx: u32, shadow: bool) {
 
 /// Every kept picture is dropped (the console lines `Shading`, `AntiAlias`, `Shadow`, `RCache`, `light` and the options
 /// switches of those names: 4.C.9).
+#[inline(never)]
 pub unsafe fn drop_pictures() {
     for k in 0..UCAP + FCAP {
         let rec = UREC + k * REC;
@@ -275,6 +280,7 @@ unsafe fn player_colour(owner: u32) -> u32 {
 }
 
 /// The pose-angle step (4.C.5, the draw): true when the unit is turned in this frame.
+#[inline(never)]
 unsafe fn step_angles(rec: usize, bank: i32, heading: i32, pitch: i32) -> bool {
     let pb = ri16(rec + R_BANK);
     let ph = ri16(rec + R_HEADING);
@@ -291,6 +297,7 @@ unsafe fn step_angles(rec: usize, bank: i32, heading: i32, pitch: i32) -> bool {
 }
 
 /// The number of the unit's view rows that belong to its pose list.
+#[inline(never)]
 unsafe fn row_count(u: usize, model: Option<&'static defs::Model>) -> usize {
     let cnt = match model {
         Some(m) => m.n as usize,
@@ -303,6 +310,7 @@ unsafe fn row_count(u: usize, model: Option<&'static defs::Model>) -> usize {
 }
 
 /// Steps 1 and 2 of 4.C.6 (with the pose-angle step) for the unit whose row is `u`.
+#[inline(never)]
 unsafe fn prep(u: usize, rec: usize, model: Option<&'static defs::Model>) {
     let turned = step_angles(rec, ri16(u + U_BANK), ri16(u + U_HEADING), ri16(u + U_PITCH));
     let n = row_count(u, model);
@@ -352,6 +360,7 @@ unsafe fn prep(u: usize, rec: usize, model: Option<&'static defs::Model>) {
 }
 
 /// Step 3 of 4.C.6: 1 (`n`), 2 (`k`) or 0 (`-`).
+#[inline(never)]
 unsafe fn cache_letter(rec: usize, structure: bool, zbuf: bool, build_nz: bool, uflags: u32) -> u32 {
     let f = flags_of(rec);
     let pic = f & F_PIC != 0;
@@ -405,6 +414,7 @@ unsafe fn set_i(it: usize, off: usize, v: i32) {
 }
 
 /// The common fields of an item: positions, colour, build, cloak, light, key.
+#[inline(never)]
 unsafe fn fill_common(it: usize, ux: i32, uy: i32, uz: i32, key_kind: u32, key: u32, cloak: bool, colour: u32, build: u32) {
     let sx = e::scroll_x();
     let sy = e::scroll_y();
@@ -424,6 +434,7 @@ unsafe fn fill_common(it: usize, ux: i32, uy: i32, uz: i32, key_kind: u32, key: 
 }
 
 /// Writes piece `q` of the item from the model's piece `p`; `row` is the view row (0 for none).
+#[inline(never)]
 unsafe fn fill_piece(dst: usize, p: crate::formats::Piece, row: usize) {
     zero(dst, PC);
     let nm = p.name();
@@ -445,6 +456,7 @@ unsafe fn fill_piece(dst: usize, p: crate::formats::Piece, row: usize) {
 }
 
 /// Makes the `model` (or `cargo`) item of a unit and calls the display; returns the cache letter.
+#[inline(never)]
 unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     let ud = match defs::unit(def) {
         Some(d) => d,
@@ -560,6 +572,7 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
 
 /// The cargo of the carrier `u` in the chain's order: the row indices are written to `out`; returns their count. `scratch`
 /// holds `2 * unit count` words.
+#[inline(never)]
 unsafe fn cargo_chain(u: usize, scratch: usize, out: usize) -> usize {
     let v = view();
     let nu = r32(v + V_UNIT_COUNT) as usize;
@@ -624,6 +637,7 @@ unsafe fn cargo_chain(u: usize, scratch: usize, out: usize) -> usize {
 
 /// Draws the unit whose `ViewUnit` row is at `u`: its `model` item and its `cargo` items (4.C.2 to 4.C.7); the selection box
 /// is made by the caller.
+#[inline(never)]
 pub unsafe fn draw_unit(u: usize) {
     if r16(u + U_CARRIER) != 0 {
         return;
@@ -720,6 +734,7 @@ pub unsafe fn draw_unit(u: usize) {
 }
 
 /// Draws the feature row at `f` as a model (4.C.8, 4.B.8).
+#[inline(never)]
 pub unsafe fn draw_feature_model(f: usize) {
     let (name, obj) = match crate::b::feature_def_names(r16(f + F_FEATURE_INDEX)) {
         Some(x) => x,
@@ -826,6 +841,7 @@ pub unsafe fn draw_feature_model(f: usize) {
 }
 
 /// The footprint (fx, fz) in cells and the model height `H` (16.16) of a unit definition (4.C.3).
+#[inline(never)]
 pub unsafe fn bounds(def: u32) -> (i32, i32, i32) {
     let (fx, fz) = match defs::unit(def) {
         Some(u) => (u.fx as i32, u.fz as i32),

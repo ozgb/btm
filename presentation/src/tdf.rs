@@ -59,6 +59,7 @@ impl Cur {
 }
 
 /// Takes the comments out of the text, in place: `//` to the end of the line and `/* */` (a space in its place).
+#[inline(never)]
 unsafe fn strip(p: usize, len: usize) -> usize {
     let mut r = 0usize;
     let mut w = 0usize;
@@ -99,6 +100,7 @@ unsafe fn strip(p: usize, len: usize) -> usize {
     w
 }
 
+#[inline(never)]
 unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
     let mut count = 1usize; // the root
     let mut stack = [0u32; 64];
@@ -223,6 +225,7 @@ unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
 
 /// Parses the text at `p` (`len` bytes, writable: the comments are taken out in place). The nodes come from the permanent
 /// arena when `perm`, else from the temporary one.
+#[inline(never)]
 pub unsafe fn parse(p: usize, len: usize, perm: bool) -> Tdf {
     let len = strip(p, len);
     let mut cur = Cur { p, len, pos: 0 };
