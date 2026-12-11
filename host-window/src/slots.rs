@@ -353,12 +353,16 @@ pub struct HostDisplayMode {
 #[no_mangle]
 pub unsafe extern "C" fn host_display_mode_set(width: c_int, height: c_int, flags: c_int, palette: *const u8) -> c_int {
     let pal = if palette.is_null() { None } else { Some(std::slice::from_raw_parts(palette, 1024)) };
-    lock(&shared().display).mode_set(width, height, flags, pal)
+    let r = lock(&shared().display).mode_set(width, height, flags, pal);
+    crate::winsys::redraw();
+    r
 }
 
 #[no_mangle]
 pub extern "C" fn host_display_close() {
     lock(&shared().display).close();
+    // What the window shows is blank now, as `host_frame_read` answers.
+    crate::winsys::redraw();
 }
 
 #[no_mangle]
@@ -504,7 +508,11 @@ pub unsafe extern "C" fn host_palette_set(start: c_int, count: c_int, entries: *
     if entries.is_null() || count < 0 {
         return 0;
     }
-    lock(&shared().display).palette_set(start, count, std::slice::from_raw_parts(entries, count as usize * 4))
+    // Only the entries that land on 0 to 255 are read, so only those are formed into a slice (spec 4.4).
+    let first = (-(start as i64)).clamp(0, count as i64);
+    let end = (count as i64).min(256 - start as i64).max(first);
+    let taken = std::slice::from_raw_parts(entries.add(first as usize * 4), (end - first) as usize * 4);
+    lock(&shared().display).palette_set((start as i64 + first) as i32, (end - first) as i32, taken)
 }
 
 #[no_mangle]
@@ -773,3 +781,15 @@ pub extern "C" fn host_music_find_cd_player() -> *mut c_void {
 
 #[no_mangle]
 pub extern "C" fn host_music_close_cd_player(_window: *mut c_void) {}
+
+/// Not a slot of `interfaces/host.h`: the engine tells the host the game directory once, before it opens the music device or
+/// makes a sound request, so that the host reads the sound and music files through the files layer (spec 2.1).
+#[no_mangle]
+pub unsafe extern "C" fn host_window_game_dir_set(path: *const std::os::raw::c_char) -> c_int {
+    if path.is_null() {
+        return 0;
+    }
+    let p = std::ffi::CStr::from_ptr(path).to_string_lossy().into_owned();
+    crate::requests::set_game_dir(std::path::Path::new(&p));
+    1
+}

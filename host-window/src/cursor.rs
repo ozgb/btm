@@ -5,13 +5,18 @@ use std::collections::HashMap;
 use btm_raster::raster::{Renderer, Target};
 
 /// The number of frames of each cursor picture seen, so that an entry is counted once.
+/// A made, unknown or target picture: one frame, named as it is.
+fn is_single(picture: &str) -> bool {
+    picture.starts_with('@') || picture.starts_with('?') || picture.starts_with("target:")
+}
+
 #[derive(Default)]
 pub struct FrameCounts(HashMap<String, usize>);
 
 impl FrameCounts {
     /// The frames of a cursor picture: one for a made, unknown or target picture, and for a GAF entry the frames it holds.
     fn count(&mut self, r: &mut Renderer, picture: &str) -> usize {
-        if picture.starts_with('@') || picture.starts_with('?') || picture.starts_with("target:") {
+        if is_single(picture) {
             return 1;
         }
         *self.0.entry(picture.to_string()).or_insert_with(|| (0..1024).take_while(|k| r.picture(&format!("{picture}:{k}")).is_some()).count())
@@ -31,7 +36,7 @@ pub fn cursor_pixels(r: &mut Renderer, counts: &mut FrameCounts, picture: &str, 
     if n == 0 {
         return Vec::new();
     }
-    let pic = if picture.starts_with('@') || picture.starts_with('?') || picture.starts_with("target:") {
+    let pic = if is_single(picture) {
         picture.to_string()
     } else {
         format!("{picture}:{}", (t_ms / 33) as usize % n)

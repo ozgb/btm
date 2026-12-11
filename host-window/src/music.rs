@@ -99,8 +99,12 @@ pub struct Source {
 }
 
 impl Source {
-    /// Open `data` and move to `start_ms` of it.
+    /// Open `data` and move to `start_ms` of it. A file that makes the decoder panic is not a track.
     pub fn open(data: Arc<Vec<u8>>, start_ms: i64) -> Option<Source> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Source::open_inner(data, start_ms))).ok().flatten()
+    }
+
+    fn open_inner(data: Arc<Vec<u8>>, start_ms: i64) -> Option<Source> {
         let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(data))), Default::default());
         let probed = symphonia::default::get_probe()
             .format(&Hint::new(), mss, &FormatOptions::default(), &MetadataOptions::default())
@@ -124,7 +128,16 @@ impl Source {
         Some(s)
     }
 
+    /// Decode the next packet. A panic of the decoder on a malformed file ends the file, as an error of it does: the thread that
+    /// mixes (and the music's end notification) must outlive a bad file.
     fn refill(&mut self) {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.refill_inner())).is_err() {
+            self.done = true;
+            self.buf.clear();
+        }
+    }
+
+    fn refill_inner(&mut self) {
         loop {
             let packet = match self.format.next_packet() {
                 Ok(p) => p,
@@ -201,13 +214,16 @@ pub struct Device {
     to_ms: i64,
     /// The track being decoded and its index.
     src: Option<(usize, Source)>,
+    /// The track after `src`, opened ahead (by the thread that does it, with the device released) so that the mixer does not
+    /// open a file at the boundary; `None` inside is a file that cannot be opened. Cleared with `src`.
+    ahead: Option<(usize, Option<Source>)>,
     /// Changes when the device is opened or closed, so that a play prepared before is not started after.
     epoch: u64,
 }
 
 impl Default for Device {
     fn default() -> Self {
-        Device { open: false, tracks: Vec::new(), state: State::Stopped, pos_ms: None, to_ms: 0, src: None, epoch: 0 }
+        Device { open: false, tracks: Vec::new(), state: State::Stopped, pos_ms: None, to_ms: 0, src: None, ahead: None, epoch: 0 }
     }
 }
 
@@ -220,6 +236,7 @@ impl Device {
         self.state = State::Stopped;
         self.pos_ms = None;
         self.src = None;
+        self.ahead = None;
     }
 
     pub fn close(&mut self) {
@@ -305,6 +322,7 @@ impl Device {
         self.state = State::Stopped;
         self.pos_ms = None;
         self.src = None;
+        self.ahead = None;
         1
     }
 
@@ -347,10 +365,26 @@ impl Device {
             return false;
         }
         self.src = Some((k, src));
+        self.ahead = None;
         self.pos_ms = Some(from as f64);
         self.to_ms = to;
         self.state = State::Playing;
         true
+    }
+
+    /// The next track to open ahead while a play is in progress: its number from 0, its file and the epoch to give back.
+    pub fn wants_ahead(&self) -> Option<(usize, Arc<Vec<u8>>, u64)> {
+        let (k, _) = self.src.as_ref()?;
+        let next = k + 1;
+        (self.state == State::Playing && self.ahead.is_none() && next < self.tracks.len())
+            .then(|| (next, self.tracks[next].data.clone(), self.epoch))
+    }
+
+    /// The file opened for `wants_ahead` (`None` when it cannot be opened). Dropped when the play changed meanwhile.
+    pub fn put_ahead(&mut self, k: usize, src: Option<Source>, epoch: u64) {
+        if self.open && self.epoch == epoch && self.src.as_ref().is_some_and(|(cur, _)| cur + 1 == k) && self.ahead.is_none() {
+            self.ahead = Some((k, src));
+        }
     }
 
     /// Mix up to `frames` frames of music at `rate` into `acc` (interleaved stereo, scaled by `gain`); returns true when
@@ -375,7 +409,13 @@ impl Device {
                         if next >= self.tracks.len() {
                             self.src = None;
                         } else {
-                            self.src = Source::open(self.tracks[next].data.clone(), 0).map(|s| (next, s));
+                            // The file opened ahead; when none was (the play is short, or the mixer is quicker than the
+                            // thread that opens it) it is opened here, once.
+                            let opened = match self.ahead.take() {
+                                Some((k, s)) if k == next => s,
+                                _ => Source::open(self.tracks[next].data.clone(), 0),
+                            };
+                            self.src = opened.map(|s| (next, s));
                             if self.src.is_some() {
                                 self.pos_ms = Some(self.track_start(next as i32 + 1) as f64);
                             }
@@ -412,6 +452,16 @@ mod tests {
         let mut d = Device::default();
         d.open(lengths.iter().map(|&l| Track { data: Arc::new(Vec::new()), length_ms: l }).collect());
         d
+    }
+
+    #[test]
+    fn a_file_that_is_not_music_is_not_a_track_and_nothing_is_wanted_ahead_without_a_play() {
+        assert!(Source::open(Arc::new(vec![0xFF, 0xFB, 0x90, 0x64, 1, 2, 3]), 0).is_none());
+        assert!(Source::open(Arc::new((0..5000u32).map(|i| (i * 7) as u8).collect()), 500).is_none());
+        let mut d = silent_device(&[1000, 2000]);
+        assert!(d.wants_ahead().is_none());
+        d.put_ahead(1, None, d.epoch);
+        assert!(d.ahead.is_none());
     }
 
     #[test]

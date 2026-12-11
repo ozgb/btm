@@ -85,6 +85,17 @@ pub fn take_failure() -> Option<String> {
     FAILURE.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
+/// Run `f` and return what it did to the failure slot apart from what was recorded before: the earlier failure stays recorded.
+pub fn scoped_failure<T>(f: impl FnOnce() -> T) -> (T, Option<String>) {
+    let earlier = take_failure();
+    let out = f();
+    let mine = take_failure();
+    if let Some(e) = earlier {
+        fail(e);
+    }
+    (out, mine)
+}
+
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -476,8 +487,8 @@ impl Screen {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             color_space: Default::default(),
-            width: size.0.max(1),
-            height: size.1.max(1),
+            width: size.0.clamp(1, gpu.device.limits().max_texture_dimension_2d),
+            height: size.1.clamp(1, gpu.device.limits().max_texture_dimension_2d),
             present_mode,
             desired_maximum_frame_latency: 2,
             alpha_mode,
@@ -488,8 +499,9 @@ impl Screen {
     }
 
     pub fn resize(&mut self, gpu: &Gpu, w: u32, h: u32) {
-        self.config.width = w.max(1);
-        self.config.height = h.max(1);
+        let limit = gpu.device.limits().max_texture_dimension_2d;
+        self.config.width = w.clamp(1, limit);
+        self.config.height = h.clamp(1, limit);
         self.surface.configure(&gpu.device, &self.config);
     }
 }
@@ -509,16 +521,24 @@ impl Screen {
     /// Draw the frame texture on the surface and present it.
     pub fn show(&mut self, gpu: &mut Gpu, cursor: bool) -> Shown {
         use wgpu::CurrentSurfaceTexture as C;
-        let st = match self.surface.get_current_texture() {
-            C::Success(t) | C::Suboptimal(t) => t,
+        let (got, made) = scoped_failure(|| self.surface.get_current_texture());
+        let st = match got {
+            C::Success(t) | C::Suboptimal(t) => {
+                made.into_iter().for_each(fail);
+                t
+            }
             C::Outdated | C::Timeout | C::Validation => {
-                // A validation error of the acquire was reported to the handler too: it is not a loss of the adapter.
-                let _ = take_failure();
+                // A validation error of the acquire was reported to the handler too: it is not a loss of the adapter, and a
+                // loss recorded before it stays recorded.
                 self.surface.configure(&gpu.device, &self.config);
                 return Shown::Again;
             }
-            C::Occluded => return Shown::Skipped,
+            C::Occluded => {
+                made.into_iter().for_each(fail);
+                return Shown::Skipped;
+            }
             C::Lost => {
+                made.into_iter().for_each(fail);
                 // Only the surface is lost: make it again from the window and configure it.
                 return match gpu.instance.create_surface(self.window.clone()) {
                     Ok(s) => {
@@ -537,5 +557,24 @@ impl Screen {
         gpu.scale_into(&view, self.format, f, ox, oy, cursor);
         gpu.queue.present(st);
         Shown::Done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_earlier_failure_survives_a_scope_and_the_scopes_own_is_returned() {
+        let _ = take_failure();
+        fail("device lost".into());
+        let (v, mine) = scoped_failure(|| {
+            fail("acquire".into());
+            7
+        });
+        assert_eq!((v, mine.as_deref()), (7, Some("acquire")));
+        assert_eq!(take_failure().as_deref(), Some("device lost"));
+        let (_, mine) = scoped_failure(|| ());
+        assert!(mine.is_none() && take_failure().is_none());
     }
 }

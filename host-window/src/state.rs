@@ -34,7 +34,7 @@ pub fn shared() -> &'static Shared {
         display: Mutex::new(Display::default()),
         settings: Mutex::new(Settings::default()),
         vfs: Mutex::new(None),
-        command_line: Mutex::new(std::env::args().collect::<Vec<_>>().join(" ")),
+        command_line: Mutex::new(std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")),
         log: Mutex::new(VecDeque::new()),
         audio: OnceLock::new(),
     })

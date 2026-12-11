@@ -152,6 +152,7 @@ fn pass_frames(due: u64, rate: u32) -> usize {
 fn audio_thread(tx: mpsc::Sender<Arc<Mutex<Mixer>>>, stop: Arc<AtomicBool>, on_end: OnMusicEnd) {
     let mixer = Arc::new(Mutex::new(Mixer::new(SILENT_RATE)));
     let _ = tx.send(mixer.clone());
+    spawn_ahead(mixer.clone(), stop.clone());
     let device = match open_device(&mixer, &on_end) {
         Ok(d) => Some(d),
         Err(e) => {
@@ -200,4 +201,18 @@ mod tests {
         assert_eq!(pass_frames(0, 44100), 0);
         assert_eq!(pass_frames(u64::MAX / 2, 44100), 11025);
     }
+}
+
+/// Opens the next track of a music play before the mixer reaches it, with the mixer released while it opens.
+fn spawn_ahead(mixer: Arc<Mutex<Mixer>>, stop: Arc<AtomicBool>) {
+    let _ = std::thread::Builder::new().name("music-ahead".into()).spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(20));
+            let want = mixer.lock().unwrap_or_else(|e| e.into_inner()).music.wants_ahead();
+            if let Some((k, data, epoch)) = want {
+                let src = crate::music::Source::open(data, 0);
+                mixer.lock().unwrap_or_else(|e| e.into_inner()).music.put_ahead(k, src, epoch);
+            }
+        }
+    });
 }

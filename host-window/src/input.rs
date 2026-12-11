@@ -57,24 +57,28 @@ fn is_kept(kind: u32) -> bool {
 /// The vk codes `host_key_state` answers for.
 const POLLED: [u32; 8] = [16, 17, 18, 32, 37, 38, 39, 40];
 
-#[derive(Default)]
 pub struct Input {
     queue: VecDeque<HostEvent>,
     /// The keys held, by position, each with its virtual-key code when it has one.
     held: HashMap<KeyCode, Option<u32>>,
     /// For each polled vk, whether it was pressed since the last `host_key_state` of it.
-    pressed: Vec<bool>,
+    pressed: [bool; 256],
     buttons: u32,
     pos: (i32, i32),
-    pos_set: bool,
     focus: bool,
     /// An Alt Gr is held (the right Alt key where the layout names it so).
     altgr: bool,
 }
 
+impl Default for Input {
+    fn default() -> Input {
+        Input::new()
+    }
+}
+
 impl Input {
     pub fn new() -> Input {
-        Input { pos: (320, 240), pressed: vec![false; 256], ..Input::default() }
+        Input { queue: VecDeque::new(), held: HashMap::new(), pressed: [false; 256], buttons: 0, pos: (320, 240), focus: false, altgr: false }
     }
 
     /// Queue an event: dropped at a full queue unless it is a kept kind. A move that follows a move replaces it.
@@ -133,7 +137,6 @@ impl Input {
     /// The pointer's position changes with no event (`host_cursor_set`).
     pub fn set_position(&mut self, x: i32, y: i32) {
         self.pos = (x, y);
-        self.pos_set = true;
     }
 
     pub fn focus(&self) -> bool {
@@ -261,6 +264,11 @@ pub enum MouseKey {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_default_input_answers_key_state() {
+        assert_eq!(super::Input::default().key_state(16), 0);
+    }
+
     use super::*;
 
     fn kinds(i: &mut Input) -> Vec<(u32, u32)> {

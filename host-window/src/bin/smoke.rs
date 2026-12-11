@@ -247,8 +247,7 @@ fn part_b() -> Res {
     // A frame that holds every index, through a palette whose entries are all different and whose fourth byte is not 255.
     let pixels: Vec<u8> = (0..640 * 480).map(|i| ((i % 640) + (i / 640) * 7) as u8).collect();
     let palette: Vec<u8> = (0..256u32).flat_map(|i| [(i * 37 + 11) as u8, (i * 91 + 5) as u8, (i * 13 + 200) as u8, (i * 3) as u8]).collect();
-    let mut last = Vec::new();
-    host_window::listplayer::present(&pixels, &palette, &mut last, Vec::new());
+    host_window::listplayer::present(&pixels, &palette, Vec::new());
     let tex = hooks::read_frame_texture().ok_or("no window")?;
     if let Some(d) = first_diff(&tex, &palette_rgba(&palette, &pixels), 640) {
         return Err(format!("conversion: {d}"));
@@ -926,8 +925,7 @@ fn part_window(c: &Ctx) -> Res {
         return Err("a window did not open after a close".into());
     }
     pump_for(200);
-    let mut last = Vec::new();
-    host_window::listplayer::present(&played.pixels, &played.palette, &mut last, Vec::new());
+    host_window::listplayer::present(&played.pixels, &played.palette, Vec::new());
     let tex = hooks::read_frame_texture().ok_or("no window")?;
     match first_diff(&tex, &palette_rgba(&played.palette, &played.pixels), 640) {
         Some(d) => Err(format!("the new window shows another frame: {d}")),

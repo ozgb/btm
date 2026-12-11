@@ -8,13 +8,12 @@ use std::path::Path;
 use btm_raster::run::{make_renderer, next_frame, Run};
 
 use crate::cursor::{cursor_pixels, FrameCounts};
-use crate::slots::{host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock, host_palette_create, HostFrame};
+use crate::slots::{host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock, host_palette_create, host_palette_get, HostFrame};
 use crate::state::{lock, now_ms, shared};
 
 pub struct ListPlayer {
     run: Run,
     text: String,
-    last_palette: Vec<u8>,
     counts: FrameCounts,
 }
 
@@ -31,7 +30,7 @@ impl ListPlayer {
     pub fn new(game_dir: &Path, list: &Path) -> Option<ListPlayer> {
         let r = make_renderer(game_dir.to_str()?)?;
         let text: String = std::fs::read(list).ok()?.iter().map(|&c| c as char).collect();
-        Some(ListPlayer { run: Run { r, pos: 0, done: Default::default(), trace: -1 }, text, last_palette: Vec::new(), counts: FrameCounts::default() })
+        Some(ListPlayer { run: Run { r, pos: 0, done: Default::default(), trace: -1 }, text, counts: FrameCounts::default() })
     }
 
     /// Draw the next frame line of the list and present it. `None` at the end of the list.
@@ -49,17 +48,19 @@ impl ListPlayer {
             }
             _ => Vec::new(),
         };
-        present(&pixels, &palette, &mut self.last_palette, overlay);
+        present(&pixels, &palette, overlay);
         Some(Played { tick, pixels, palette })
     }
 }
 
 /// Copy a finished frame into the back frame through the slots and present it with its cursor.
-pub fn present(pixels: &[u8], palette: &[u8], last_palette: &mut Vec<u8>, cursor: Vec<(i32, i32, u8)>) {
+pub fn present(pixels: &[u8], palette: &[u8], cursor: Vec<(i32, i32, u8)>) {
     unsafe {
-        if last_palette.as_slice() != palette {
+        // The palette is sent when the display's own differs (or there is no display to ask yet): a display closed and set
+        // up again starts with a zero palette, whatever was sent before.
+        let mut now = [0u8; 1024];
+        if host_palette_get(now.as_mut_ptr()) == 0 || now.as_slice() != palette {
             host_palette_create(palette.as_ptr());
-            *last_palette = palette.to_vec();
         }
         let mut f = HostFrame { pixels: std::ptr::null_mut(), pitch: 0, width: 0, height: 0 };
         if host_frame_lock(0, &mut f) == 0 {
@@ -78,5 +79,36 @@ pub fn present(pixels: &[u8], palette: &[u8], last_palette: &mut Vec<u8>, cursor
         host_frame_present_rect(0, 0, 640, 480);
     } else {
         host_frame_present(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slots::{host_display_close, host_display_mode_set, host_palette_set};
+
+    /// The one test that uses the shared display: it runs the slot paths that no other check takes.
+    #[test]
+    fn the_palette_is_sent_again_after_a_close_and_a_huge_palette_set_reads_only_what_it_takes() {
+        let pal: Vec<u8> = (0..1024).map(|i| (i % 251) as u8 + 1).collect();
+        let px = vec![3u8; 640 * 480];
+        // No display yet: the palette is not taken, and is sent once there is one.
+        present(&px, &pal, Vec::new());
+        unsafe { host_display_mode_set(640, 480, 0, std::ptr::null()) };
+        present(&px, &pal, Vec::new());
+        let mut got = [0u8; 1024];
+        assert_eq!(unsafe { host_palette_get(got.as_mut_ptr()) }, 1);
+        assert_eq!(got.as_slice(), pal.as_slice());
+        host_display_close();
+        unsafe { host_display_mode_set(640, 480, 0, std::ptr::null()) };
+        present(&px, &pal, Vec::new());
+        assert_eq!(unsafe { host_palette_get(got.as_mut_ptr()) }, 1);
+        assert_eq!(got.as_slice(), pal.as_slice());
+        // A count of i32::MAX over a buffer of 8 entries: only entries 250 to 255 are read, the buffer holds more than that.
+        let buf = [9u8; 4 * 8];
+        assert_eq!(unsafe { host_palette_set(250, i32::MAX, buf.as_ptr()) }, 1);
+        assert_eq!(unsafe { host_palette_get(got.as_mut_ptr()) }, 1);
+        assert_eq!(&got[250 * 4..], &[9u8; 24][..]);
+        host_display_close();
     }
 }

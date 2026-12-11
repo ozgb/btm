@@ -25,3 +25,10 @@ pollster = "0.4"
 lzma-rs = "0.3"
 libc = "0.2"
 font8x8 = { version = "0.3", default-features = false }
+
+# The shared rasteriser is built with the gate host's profiles (cargo takes the profiles of the root package only).
+[profile.release]
+overflow-checks = false
+
+[profile.dev]
+overflow-checks = false

@@ -136,7 +136,27 @@ pub fn open(title: &str) -> bool {
     *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None });
     // The first frame shown is the one that was last presented (black before any).
     redraw();
+    start_housekeeper();
     true
+}
+
+static HOUSEKEEPER: AtomicBool = AtomicBool::new(false);
+
+/// A thread that shows a changed palette or a written frame on the screen every 50 ms (section 4.4: within 100 ms), whether
+/// or not the game pumps the events.
+fn start_housekeeper() {
+    if HOUSEKEEPER.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("host-redraw".into()).spawn(|| loop {
+        std::thread::sleep(Duration::from_millis(50));
+        if has_window() {
+            housekeeping();
+        }
+    });
+    if spawned.is_err() {
+        HOUSEKEEPER.store(false, Ordering::SeqCst);
+    }
 }
 
 /// `host_window_close`.
