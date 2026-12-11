@@ -512,3 +512,24 @@ So a single `Send(398, unit 1)` at frames 285, 286 and 287 each leaves line 2 di
 ### F-Q9: answered (fifth session)
 
 Answered by the host's fix in `interfaces-v191` (the constant line `units 3315584 280` in the commands log), not by the module: req1 of the fifth session, with the unchanged module, is `equal` on `frontend-still-mouse` in `interface` (and in every other scope).
+
+## Ninth session: the amended frontend spec (`interfaces-v197`, `reference-traces-v101`)
+
+Points where the amended spec is silent or its numbers do not follow from its own rules (none blocks the work; each was settled by the counts the spec itself
+gives, with the made-up files of `tools/fake`, and each is a thing the gate's verdict will confirm or not):
+
+- **F-Q17. The row length of the campaign screens' lists.** 4.F.7 ("Recorded") lists `4: CORE Contamination Spreads...` and `2: CORE Kbot Base, Destroy It!`
+  as rows of the mission list, with a mark byte and a space before them: 34 bytes, more than the 31 that a 32-byte row of the kit holds (the module's rows were
+  32 bytes since 4.B.5 said the kit's row). The stored 92 items of the list's rows and the 224-item steady redraw of the new game screen only add up with the
+  full names. The module's lists of the campaign screens now hold 64-byte rows. No spec section states a row length.
+- **F-Q18. The `Missions` list's height.** 4.B.5.3 step 3 says the geometry (`Missions` h := 62) is changed before the layout and the full draw of step 4 cuts a
+  list's height to a multiple of LH + 2 (4.3.5: 62 would become 48 with LH 14), yet the stored copy rectangle is 62 high (`copy NEWGAME.GUI 34 386 352 448 ...`)
+  with four rows. The module sets the two lists' heights after the full draw's cut (the sliders' before the layout, as 4.B.5.3 says).
+- **F-Q19. `SHUTUP`'s caption.** 4.B.8.2 step 1 and 4.B.6.3 say the stage-1 button is drawn with "the 8 glyphs of `Narration`"; the word has 9 letters. The module draws
+  every glyph (9). If the stored frames hold 8 the redraw of frames 98 to 158 would be one item short; the redraw's 43 items add up with 9 glyphs and six
+  non-empty text lines, or with 8 glyphs and seven.
+- **F-Q20. How a key waits.** 4.F.6 ("Recorded: the key") says a key pressed in the screen fade waits in the queue for the glamour screen's deadline, while 4.F.4 says
+  the end states 0 to 6 run with no layer, so no update takes the frame's events. The module takes every frame's events into the key and mouse queues in those
+  end states (`ui::take_events`). Nothing says how many mouse events such a wait may hold; the stored run has none.
+- **F-Q21. Frame 98's selection box and the empty line labels.** A label whose text holds only control characters (a blank line, `\r`): whether the kit's FNT draw makes a
+  `text` item for it is not stated (4.3.2 says control characters are not drawn). The module makes one item for each non-empty string, `\r` included.
