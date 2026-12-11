@@ -1339,3 +1339,9 @@ Answers to /srv/inbox/review.md:
 6. (risk) fixed: a code waiting for step 4 of the next frame stays in the queue but `key_head`/`key_pop` do not show it (it holds later codes back), so in-pass readers never see the placeholder.
 7. (nit) fixed: dead `PLAY`/`PLAYFILE`/`STOPALL` arms of `flush` removed.
 8. (nit) fixed: unreachable clamps of `fixed()` removed; the guard of a shift of 120 or more stays (a tiny value, reached by a subnormal or a small `maxvelocity`) and says so.
+
+### Verdicts, in order (seventh session)
+
+1. **req1** (`all`, code commit `6654d92`): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. Nothing left out; no probe submitted.
+
+Unclear in the spec or kit: nothing new. Unrecorded points: F1 while the dialog is open (ignored, by my choice above), a picture name too long to keep (no picture), a sound backlog above 512 calls (made at once in order).
