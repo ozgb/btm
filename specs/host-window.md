@@ -62,7 +62,9 @@ Every other slot of `interfaces/host.h` is provided as its comment there says, w
 | `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. An integer setting is 4 bytes, and its get may pass a NULL `size`, which the host then does not write; a string set takes its length from the text and ignores `size`; a blob set uses `size`. A string is stored and read back with its terminator: its length counts the terminator, and it fits when that length is at most the capacity. A string or blob get writes at most `size` bytes (the capacity), returns 0 when the value does not fit, and stores the length in `size`. |
 | `host_command_line` | The command line the program was started with, as one string. |
 
-The files, threads, memory, time, event-object, ini-file and network slots are provided as the rest of the host provides them; this spec does not change them.
+The window crate provides, besides the slots above, the time slots (`host_time_ms`, `host_time_counter`, `host_wall_seconds`, `host_sleep_ms`), `host_log` and `host_exit`, which
+the events, the music clock and the log need. The files, threads, memory, event-object, ini-file and network slots are not part of the window crate: nothing in it calls them, and a program
+that links the crate with the rest of the host gets them from there.
 
 ### 2.2 Kept apart from the gate host
 
@@ -135,7 +137,7 @@ The host opens one window when the game calls `host_window_open`; before that ca
 
 - **Size.** `host_window_open` (given a title, a width, a height and a fullscreen flag) opens a window whose inner size is a whole multiple of 640 by
   480, the largest multiple that fits the monitor the window is on, and at least 640 by 480: a 1280 by 960 inner area on a
-  monitor of 1920 by 1080, and 640 by 480 where nothing larger fits. The window can be resized by the player, and cannot be
+  monitor of 1920 by 1080, and 640 by 480 where nothing larger fits. (The host may open the window at 640 by 480 and set that size once the window system has said which monitor it is on, before the first `host_pump_events` returns 1.) The window can be resized by the player, and cannot be
   made smaller than 640 by 480 inner pixels. `title` is the window's title. `fullscreen` nonzero may be ignored. The
   arguments `width` and `height` are the size of the frame, always 640 and 480 in the game, and do not change what is shown
   (section 4.4).
@@ -217,7 +219,7 @@ entries of four bytes, all zero.
   `host_display_has_back_buffer` is 1 while a display has a back frame of either kind. Both are 0 before a mode set and after `host_display_close`.
 - Under `HOST_DISPLAY_WINDOWED` there is no frame on the screen: `host_frame_lock(HOST_FRAME_FRONT)` returns `HOST_FRAME_FAILED`,
   `host_frame_unlock(HOST_FRAME_FRONT)` returns 0, and `host_frame_fill` of it does nothing and returns 0. `host_frame_unlock` of a frame that
-  exists returns 1 whether or not it is locked, and 0 for a frame that does not exist. What the caller wrote into the frame on the screen is shown within 100 ms of the host's clock.
+  exists returns 1 whether or not it is locked, and 0 for a frame that does not exist. What the caller wrote into the frame on the screen is shown at the next `host_pump_events` or the next present, and in any case within 100 ms of the host's clock while the program pumps.
 - `host_frame_read` copies the frame last presented, 640 by 480, to `pixels` and its 256 entries to `palette`
   (all zero before any present, with a display set up).
 - `host_frame_present(1)` under `HOST_DISPLAY_WINDOWED` shows the windowed bitmap and returns `HOST_FRAME_OK`; `host_frame_present_rect` without it returns `HOST_FRAME_FAILED`. `host_frame_present_rect`
@@ -483,7 +485,7 @@ hooks of its own that the window crate keeps for the check.
 **A. The frames.** For each of these lists of the kit, `reference/core/raster-made/<name>.txt`, with the made game directory
 that `tools/rastermade.py` makes (no retail file is needed): `wrap-polygon`, `dither-wide`, `polygon-side-turns-back`,
 `shard-flat`, `model-noz-unit`; and, when a retail game directory is given, the lists of `reference/displaylists/` of the scenarios
-`ui-debug-keys`, `ui-scroll-groups` and `load-input` up to the last tick of their `frames` line. The window host draws every frame line of
+`ui-debug-keys`, `ui-scroll-groups` and `load-input` up to the last tick of their `frames` line (their expected frames are the stored ones, `reference/frames/<scenario>/<tick>.bin`, the frame files of `docs/frame-dump.md`). The window host draws every frame line of
 the list in order from blank targets (a target keeps what it holds from one frame to the next, as the gate host's does), presents each frame, and reads back the 640 by 480 texture that it made from the frame, before the cursor and before
 scaling, as 4 bytes a pixel. For each tick that `frame-dump` is asked for, the texture of the first frame of the list with that tick (later frames of the same tick are redraws) must equal, byte for byte, the frame that the
 gate host's `frame-dump` call makes for the same list and tick (`docs/frame-dump.md`), converted to red, green, blue and 255 through the
@@ -533,7 +535,7 @@ moved there with `xdotool mousemove`, the window's top left corner being the scr
 | 1501 by 1001 | 2, 110, 20 | (109, 19) gives (0, 0); (111, 21) gives (0, 0); (1500, 1000) gives (639, 479) |
 | 1921 by 1441 | 3, 0, 0 | (0, 0) gives (0, 0); (1000, 700) gives (333, 233); (1920, 1440) gives (639, 479) |
 
-At the first size it also sends the keys `Escape`, `space`, `Return`, `bracketleft` and `F10` and the character `é` (`xdotool key` and `xdotool type`), and the host must queue
+The check runs the host, pumping events, while `xdotool` runs (a key that `xdotool type` binds for a few milliseconds is read while it is bound). At the first size it also sends the keys `Escape`, `space`, `Return`, `bracketleft` and `F10` and the character `é` (`xdotool key` and `xdotool type`), and the host must queue
 the `KEY_DOWN` and `KEY_UP` of the codes 27, 32, 13, 219 (and no key event for `é`) and the `SYS_KEY_DOWN` and `SYS_KEY_UP` of 121, with the repeat and the
 comparison rules of part C, and a `CHAR` 233 (0xE9) for `é`; the other `CHAR` events (27, 32, 13 and the character of `[`) are not compared.
 
