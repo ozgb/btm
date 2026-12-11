@@ -5474,7 +5474,7 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v196` and `reference-traces-v101`:
+The gate judges this part against `interfaces-v197` and `reference-traces-v101`:
 `interfaces/presentation.h`, version 1.14 (the interface of the module is `presentation` 1); `interfaces/view.h`, version 3.2 (`docs/view.md`), which the manifest asks for as `view` 3;
 `interfaces/files.h`, version 3.0 (`files` 3); `interfaces/host.h`, version 3.2, for the scope name of 4.D.2; and `interfaces/sim_events.h`, version 1.0, for the kinds of sim event named in section 2. The frontend sends one
 command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload struct `PlayersSetWatching` is in `interfaces/players.h`, version 5.5.
@@ -5486,7 +5486,7 @@ command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload st
 - `frontend-still-mouse`, frames 1 to 275: the same menus with the same input but one move, whose frame 275 has the pointer at 385 155 (4.A, "The three menu scenarios"); its frames 276 to 304 are a battle of 30 ticks (the battle spec's and the interface spec's), and the run stops there;
 - `frontend-endgame`, frames 1 to 275 (the same menus, to a skirmish of two players that `iwin` ends at tick 30), the battle's frames 276 to 305 (the battle spec's and the interface spec's), and frames 306 to 431, the end of the game: the fade,
   the statistics screen, a click on `Main Menu` and the main menu (chapter 4.F);
-- `frontend-menu-settings`, frames 1 to 862: the single player menu's options panel and its music page (frames 55 to 258, chapter 4.D), the new game screen opened three times, with clicks on its side and difficulty buttons and `Previous Menu` (frames 290 to 367 and 410 to 451, 4.B.3, 4.B.5), its third visit (frames 578 to 619), which opens with `Arm` and `Medium` again after the skirmish screen was entered (4.C.4), the skirmish screen itself (frames 494 to 535 and 662 to 767), the load of the match after the options panel was opened (frame 832, 4.A.6.2) and the match's first 30 frames (the battle spec's and the interface spec's);
+- `frontend-menu-settings`, frames 1 to 862: the single player menu's options panel and its music page (frames 55 to 258, chapter 4.D), the new game screen opened three times, with clicks on its side and difficulty buttons and `Previous Menu` (frames 290 to 367 and 410 to 451, 4.B.3, 4.B.5), its third visit (frames 578 to 619), which opens with `Arm` and `Medium` again after the skirmish screen was entered (4.C.4), the skirmish screen itself (frames 494 to 535, 662 to 704 and 767 to 831; the map selector is open in between), the load of the match after the options panel was opened (frame 832, 4.A.6.2) and the match's first 30 frames (the battle spec's and the interface spec's);
 - `frontend-endmission`, frames 1 to 192: the menus to the first mission of `Arm Campaign`, the new game screen, the briefing, the campaign start (4.B.3 to 4.B.10, 4.A.6) and its 30-tick battle (the battle spec's and the interface spec's), then frames 193 to 461, the end of the mission: the fade, the glamour screen, the end mission screen with the briefing of the next mission, `Difficulty` and `Main Menu` (chapter 4.F, 4.A.7);
 - the frames after the end of `endgame-army`, `view-victory` and `view-defeat`, matches that start with no menus (chapter 4.F).
 
