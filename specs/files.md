@@ -147,7 +147,8 @@ When the crate and a vector disagree the vector is right. When the spec or the k
 - **Patterns:** the pattern `*.*` of a search means `*`, on the disk too (`listing`, vector `root`: `find` of `*.*` lists the
   directories).
 - **Hidden entries:** a file entry of an archive is hidden, and left out of every listing, when a file of the same path is held
-  by the disk or by an earlier archive (a directory is never hidden). The mount sequence marks them (`docs/files-gate.md`,
+  by the disk or by an earlier archive, and only the entry a lookup of the path reaches there is marked (a directory is never
+  hidden, and an earlier duplicate in the same archive stays listed). The mount sequence marks them (`docs/files-gate.md`,
   "The mount sequence", and `docs/module-abi.md`, section 17, "What a search reads"). The comment of `interfaces/files.h` on
   `ResolveShadowedFiles` words it the other way round (a later archive overrides); the vectors and those two pages are
   the rule.
@@ -216,15 +217,14 @@ The vectors are `reference/files/<group>.json`; each example below is one of the
 - `reading`, vector `empty`: for a stored file of 0 bytes, `length` is 0, `read` of 10 gives `[0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]`, `lengthbyname` is 0, and `load` gives `[-1, null]` and `readat` gives `null`.
 - `listing`, vector `wildcards`: `match` of `abc` against `*?` gives 1, of `a` against `*a*a` gives 0, and of `aaaa` against `*a*a` gives 1.
 
-No vector covers `LoadOpenFile` and `CloseArchive`, the reads of the `malformed` COB, GAF and 3DO files, or the reads that
+No vector covers `LoadOpenFile`, `CloseArchive` and `DropMissingArchives`, the reads of the `malformed` COB, GAF and 3DO files, or the reads that
 `docs/files-gate.md`, "Known limits", lists as not called (a read that merely asks for more bytes than an archived file
 holds is called, and gives the bytes that remain, as the `reading` vector `exact` shows). The vectors also leave open how an
 archive's chunk is checked beyond the six `malformed` fixtures (`load` or `readat` of a broken chunk, a later block failing in
 the middle of a `read`, a chunk running into the footer), a `seek` to a position
 below -1 or past the end of an archived file and which failure a `seek` reports with -1, a leading or doubled `\` on a
 loose name, a negative `read` size, a handle that isn't open, an `open` of a directory, a
-search path longer than 255 bytes, a `find` state below -1, the `mode` of `AddArchive` and how `DropMissingArchives` and
-`ResolveShadowedFiles` act apart from the mount sequence. The gate doesn't judge any of these.
+search path longer than 255 bytes, a `find` state below -1, the `mode` of `AddArchive` and how `ResolveShadowedFiles` acts apart from the mount sequence. The gate doesn't judge any of these.
 
 ## 8. Kit version
 
