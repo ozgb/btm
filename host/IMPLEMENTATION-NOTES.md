@@ -354,3 +354,6 @@ earlier without it keeps that picture (spec: "keeps the state it was made under"
    handle shaded and textured fills with the depth rules, so it is kept separate on purpose. Merging risks the 26 equal vectors.
 4. Fixed: module line updated.
 5. Fixed: counts stated once (136 frames of 30 scenarios now; the 20 frames were the older figure).
+
+Verdict of session 26 (req1): `raster` equal (54 of 54), `raster-made` equal (26 of 26). No vector of `raster` differed.
+No new spec question; the spec and the kit were unchanged this session.
