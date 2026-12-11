@@ -39,6 +39,9 @@ pub fn decode_sound(b: &[u8]) -> Option<Sound> {
         if rate == 11000 {
             rate = 11025;
         }
+        if rate == 0 {
+            return None;
+        }
         let body = b.get(40..).unwrap_or(&[]);
         return Some(Sound { rate, channels: 1, data: unsigned8(body) });
     }
@@ -70,6 +73,9 @@ fn decode_wave(b: &[u8]) -> Option<Sound> {
     }
     let channels = u16at(b, f + 2)? as usize;
     let rate = u32at(b, f + 4)?;
+    if rate == 0 {
+        return None;
+    }
     let bits = u16at(b, f + 14)?;
     let (d, dsize) = find_chunk(b, limit, b"data")?;
     if (dsize as i32) <= 0 {
@@ -108,6 +114,26 @@ mod tests {
         let total = size_field.unwrap_or(v.len() as u32 - 8);
         v[4..8].copy_from_slice(&total.to_le_bytes());
         v
+    }
+
+    #[test]
+    fn a_rate_of_zero_is_not_a_sound() {
+        let mut v = b"RIFF".to_vec();
+        v.extend_from_slice(&[0; 4]);
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&[1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 8, 0]);
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&2u32.to_le_bytes());
+        v.extend_from_slice(&[1, 2]);
+        let n = v.len() as u32 - 8;
+        v[4..8].copy_from_slice(&n.to_le_bytes());
+        assert!(decode_sound(&v).is_none());
+        let mut d = vec![0u8; 42];
+        d[0..4].copy_from_slice(b"DIGI");
+        d[8..12].copy_from_slice(b"HSHD");
+        d[32..36].copy_from_slice(b"SDAT");
+        assert!(decode_sound(&d).is_none());
     }
 
     #[test]

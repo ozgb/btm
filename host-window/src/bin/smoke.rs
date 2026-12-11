@@ -1,6 +1,6 @@
 //! The windowed smoke check of `specs/host-window.md`, section 7.1.
 //!
-//!     smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2]
+//!     smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2] [--main-thread]
 //!
 //! It runs under a virtual X server with a software adapter (see `smoke.sh`), opens the window through the slots of
 //! `interfaces/host.h`, and writes `smoke X: pass` (or `smoke X: fail <first difference>`) for each part it ran.
@@ -874,6 +874,19 @@ fn part_window(c: &Ctx) -> Res {
     if host_pump_events(1) != 0 || host_pump_events(0) != 1 {
         return Err("host_post_quit".into());
     }
+    // A wait with an event already queued does not wait: twenty such pumps take far less than the 5 ms a wait would cost each.
+    let t0 = Instant::now();
+    for _ in 0..20 {
+        host_window_post(0x4322);
+        if host_pump_events(1) != 1 {
+            return Err("host_pump_events with a queued event".into());
+        }
+    }
+    let spent = t0.elapsed();
+    let _ = drain();
+    if spent > Duration::from_millis(60) {
+        return Err(format!("twenty pumps with a queued event took {spent:?}"));
+    }
     // SIGTERM is the player's close request: CLOSE is queued and the window stays open.
     unsafe { libc_kill_self() };
     let ev = settle(30, 500);
@@ -903,6 +916,11 @@ fn part_window(c: &Ctx) -> Res {
     if host_pump_events(1) != 1 || unsafe { host_palette_create(pal.as_ptr()) } != 1 {
         return Err("a pump or a palette with no window".into());
     }
+    // The focus and the held keys do not outlast the window (section 4.6, "Focus").
+    if host_window_has_focus() != 0 {
+        return Err("the focus is still set after the window was closed".into());
+    }
+    let _ = drain();
     let again = unsafe { host_window_open(title.as_ptr(), 640, 480, 0) };
     if again.is_null() || !host_window::winsys::has_window() {
         return Err("a window did not open after a close".into());
@@ -927,7 +945,21 @@ unsafe fn libc_kill_self() {
 
 // ---- the program
 
+/// The check runs on a thread of its own, not the main one: the window is opened and pumped by whatever thread the game
+/// uses (section 4.3, "Threads"). `--main-thread` runs it on the main thread.
 fn main() {
+    if std::env::args().any(|a| a == "--main-thread") {
+        run();
+    } else {
+        let t = std::thread::Builder::new().name("smoke".into()).spawn(run).expect("smoke thread");
+        if t.join().is_err() {
+            eprintln!("smoke: the check panicked");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run() {
     let mut kit = PathBuf::from("/data");
     let (mut made, mut retail, mut fbdir, mut out) = (None, None, None, None);
     let mut parts: Vec<String> = ["A", "B", "B2", "C", "C2"].iter().map(|s| s.to_string()).collect();
@@ -940,6 +972,7 @@ fn main() {
             "--retail" => retail = Some(PathBuf::from(next())),
             "--fbdir" => fbdir = Some(PathBuf::from(next())),
             "--out" => out = Some(PathBuf::from(next())),
+            "--main-thread" => {}
             "--parts" => parts = next().split(',').map(|s| s.to_string()).collect(),
             _ => usage(),
         }
@@ -995,6 +1028,6 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2]");
+    eprintln!("usage: smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2] [--main-thread]");
     std::process::exit(2);
 }

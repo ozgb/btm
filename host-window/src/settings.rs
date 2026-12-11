@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-pub const SCOPE_GAME: i32 = 0;
 pub const TYPE_INT: i32 = 1;
 pub const TYPE_STRING: i32 = 2;
 pub const TYPE_BLOB: i32 = 3;

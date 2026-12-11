@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
 use btm_raster::vfs::Vfs;
@@ -15,10 +15,7 @@ use crate::settings::Settings;
 pub struct Shared {
     pub epoch: Instant,
     pub input: Mutex<Input>,
-    /// Signalled when an event is queued, so that a waiting `host_pump_events` looks again.
-    pub cv: Condvar,
     pub quit: AtomicBool,
-    pub close_signal: AtomicBool,
     pub display: Mutex<Display>,
     pub settings: Mutex<Settings>,
     pub vfs: Mutex<Option<Vfs>>,
@@ -33,9 +30,7 @@ pub fn shared() -> &'static Shared {
     SHARED.get_or_init(|| Shared {
         epoch: Instant::now(),
         input: Mutex::new(Input::new()),
-        cv: Condvar::new(),
         quit: AtomicBool::new(false),
-        close_signal: AtomicBool::new(false),
         display: Mutex::new(Display::default()),
         settings: Mutex::new(Settings::default()),
         vfs: Mutex::new(None),
@@ -78,11 +73,10 @@ pub fn log_lines() -> Vec<String> {
     lock(&shared().log).iter().cloned().collect()
 }
 
-/// Queue an event from any thread and wake a waiting pump.
+/// Queue an event from any thread (a waiting pump looks again within 5 ms).
 pub fn push_event(ev: HostEvent) {
     let s = shared();
     lock(&s.input).push(ev);
-    s.cv.notify_all();
 }
 
 pub fn push_simple(kind: u32, a: u32) {

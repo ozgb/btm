@@ -207,6 +207,11 @@ pub fn pointer_to_frame(px: f64, py: f64, w: u32, h: u32) -> (i32, i32) {
     (x as i32, y as i32)
 }
 
+/// The frame position a pointer move to `(x, y)` is reported at: the pointer cannot leave the frame.
+pub fn clamp_to_frame(x: i32, y: i32) -> (i32, i32) {
+    (x.clamp(0, 639), y.clamp(0, 479))
+}
+
 /// The physical position of the centre of frame pixel `(x, y)`.
 pub fn frame_to_pointer(x: i32, y: i32, w: u32, h: u32) -> (f64, f64) {
     let f = factor(w, h) as f64;
@@ -217,6 +222,12 @@ pub fn frame_to_pointer(x: i32, y: i32, w: u32, h: u32) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_warp_outside_the_frame_is_matched_at_the_edge() {
+        assert_eq!(clamp_to_frame(-5, 9999), (0, 479));
+        assert_eq!(clamp_to_frame(320, 240), (320, 240));
+    }
 
     #[test]
     fn pointer_examples_of_the_spec() {

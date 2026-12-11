@@ -154,6 +154,14 @@ impl Input {
         self.push(HostEvent::simple(EVENT_FOCUS, gained as u32, now));
     }
 
+    /// The window is gone: no focus, no key and no button held, with no event for it.
+    pub fn window_closed(&mut self) {
+        self.focus = false;
+        self.held.clear();
+        self.buttons = 0;
+        self.altgr = false;
+    }
+
     /// The pointer moved to frame position `(x, y)`.
     pub fn mouse_move(&mut self, x: i32, y: i32, now: u32) {
         self.pos = (x, y);
@@ -261,6 +269,20 @@ mod tests {
             v.push((e.kind, e.a));
         }
         v
+    }
+
+    #[test]
+    fn a_closed_window_forgets_the_focus_and_the_held_keys() {
+        let mut i = Input::new();
+        i.set_focus(true, 0);
+        i.mouse_button(MouseKey::Left, true, 1);
+        i.window_closed();
+        assert!(!i.focus());
+        assert_eq!(i.buttons() & BUTTON_LEFT, 0);
+        kinds(&mut i);
+        // The next window's focus is news again.
+        i.set_focus(true, 2);
+        assert_eq!(kinds(&mut i), vec![(EVENT_FOCUS, 1)]);
     }
 
     #[test]

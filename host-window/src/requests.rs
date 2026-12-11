@@ -44,8 +44,10 @@ fn sound_file(file: &str, language: &str) -> Option<Arc<Sound>> {
 
 /// The host's copy of the sound table, as `(logical name, file name)` for each entry in order. The files are read now.
 pub fn set_sound_table(entries: &[(Option<String>, String)], language: &str) {
+    // The table holds at most 255 entries (host-display Q6.9).
     let table = entries
         .iter()
+        .take(255)
         .map(|(logical, file)| TableEntry { logical: logical.clone(), file: file.clone(), sound: sound_file(file, language) })
         .collect();
     lock(&audio().mixer).set_table(table);

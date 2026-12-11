@@ -281,7 +281,6 @@ pub extern "C" fn host_pump_events(wait: c_int) -> c_int {
 pub extern "C" fn host_post_quit() {
     let s = shared();
     s.quit.store(true, Ordering::SeqCst);
-    s.cv.notify_all();
 }
 
 #[no_mangle]

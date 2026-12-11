@@ -120,10 +120,6 @@ impl Mixer {
         self.table = table;
     }
 
-    pub fn table_len(&self) -> usize {
-        self.table.len()
-    }
-
     /// The distance limits of a placed sound: `dmin` from the main view and `dmax` from the map's size in cells.
     pub fn set_limits(&mut self, map_w: i32, map_h: i32) {
         self.dmin = 464.0;
@@ -137,13 +133,6 @@ impl Mixer {
             .iter()
             .position(|e| e.logical.as_deref().map(|l| l.eq_ignore_ascii_case(&key)).unwrap_or(false))
             .or_else(|| self.table.iter().position(|e| e.logical.is_none() && e.file.eq_ignore_ascii_case(&key)))
-    }
-
-    /// Replace the sound of an entry (the file was read late).
-    pub fn set_sound(&mut self, entry: usize, sound: Option<Arc<Sound>>) {
-        if let Some(e) = self.table.get_mut(entry) {
-            e.sound = sound;
-        }
     }
 
     pub fn entry_sound(&self, entry: usize) -> Option<Arc<Sound>> {

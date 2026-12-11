@@ -8,7 +8,5 @@ core/core
 /host/target/
 /host-window/target/
 *.xwd
-*.bin
-*.bin.xz
 /host-window/out/
 /host-window/made/

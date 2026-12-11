@@ -143,6 +143,12 @@ impl MixMono for i16 {
     }
 }
 
+/// The frames the clock renders in a pass when `due` are owed: after a stall it does not catch up, and a quarter of a second at
+/// most is rendered (the rest of the stall is dropped).
+fn pass_frames(due: u64, rate: u32) -> usize {
+    due.min((rate as u64 / 4).max(1)) as usize
+}
+
 fn audio_thread(tx: mpsc::Sender<Arc<Mutex<Mixer>>>, stop: Arc<AtomicBool>, on_end: OnMusicEnd) {
     let mixer = Arc::new(Mutex::new(Mixer::new(SILENT_RATE)));
     let _ = tx.send(mixer.clone());
@@ -174,12 +180,24 @@ fn audio_thread(tx: mpsc::Sender<Arc<Mutex<Mixer>>>, stop: Arc<AtomicBool>, on_e
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(10));
         let due = (started.elapsed().as_secs_f64() * rate as f64) as u64;
-        let frames = (due - done) as usize;
+        let frames = pass_frames(due - done, rate);
         if frames == 0 {
             continue;
         }
         done = due;
         scratch.resize(frames * 2, 0);
         render_into(&mixer, &mut scratch, &on_end);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_stall_is_not_rendered_whole() {
+        assert_eq!(pass_frames(441, 44100), 441);
+        assert_eq!(pass_frames(0, 44100), 0);
+        assert_eq!(pass_frames(u64::MAX / 2, 44100), 11025);
     }
 }

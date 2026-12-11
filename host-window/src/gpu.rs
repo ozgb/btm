@@ -70,6 +70,21 @@ impl std::fmt::Display for GpuError {
     }
 }
 
+static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Record the first failure of the device.
+pub fn fail(why: String) {
+    let mut f = FAILURE.lock().unwrap_or_else(|e| e.into_inner());
+    if f.is_none() {
+        *f = Some(why);
+    }
+}
+
+/// The failure of the device that was recorded, if any (it is taken).
+pub fn take_failure() -> Option<String> {
+    FAILURE.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -124,6 +139,14 @@ impl Gpu {
 
     fn with_device(instance: wgpu::Instance, adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Gpu {
         use wgpu::TextureFormat as F;
+        // An error that no scope takes and a lost device are kept for the window code to end the program (section 4.9): the
+        // default handler would panic, and the callbacks may run on any thread.
+        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| fail(format!("the graphics adapter reported an error: {e}"))));
+        device.set_device_lost_callback(|reason, why| {
+            if reason != wgpu::DeviceLostReason::Destroyed {
+                fail(format!("the graphics device is lost: {why}"));
+            }
+        });
         use wgpu::TextureUsages as U;
         let index_tex = tex(&device, "index", W, H, F::R8Uint, U::TEXTURE_BINDING | U::COPY_DST);
         let palette_tex = tex(&device, "palette", 256, 1, F::Rgba8Uint, U::TEXTURE_BINDING | U::COPY_DST);
@@ -428,6 +451,7 @@ impl Gpu {
 
 /// A surface the frame is shown on, with its configuration.
 pub struct Screen {
+    window: Arc<winit::window::Window>,
     pub surface: wgpu::Surface<'static>,
     pub format: wgpu::TextureFormat,
     pub config: wgpu::SurfaceConfiguration,
@@ -437,7 +461,7 @@ impl Screen {
     /// Make the surface for `window` and the GPU that can show it.
     pub fn new(window: Arc<winit::window::Window>, size: (u32, u32)) -> Result<(Gpu, Screen), GpuError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = instance.create_surface(window).map_err(|e| GpuError(format!("no surface for the window: {e}")))?;
+        let surface = instance.create_surface(window.clone()).map_err(|e| GpuError(format!("no surface for the window: {e}")))?;
         let gpu = Gpu::new(instance, Some(&surface))?;
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = caps
@@ -460,7 +484,7 @@ impl Screen {
             view_formats: vec![],
         };
         surface.configure(&gpu.device, &config);
-        Ok((gpu, Screen { surface, format, config }))
+        Ok((gpu, Screen { window, surface, format, config }))
     }
 
     pub fn resize(&mut self, gpu: &Gpu, w: u32, h: u32) {
@@ -488,11 +512,23 @@ impl Screen {
         let st = match self.surface.get_current_texture() {
             C::Success(t) | C::Suboptimal(t) => t,
             C::Outdated | C::Timeout | C::Validation => {
+                // A validation error of the acquire was reported to the handler too: it is not a loss of the adapter.
+                let _ = take_failure();
                 self.surface.configure(&gpu.device, &self.config);
                 return Shown::Again;
             }
             C::Occluded => return Shown::Skipped,
-            C::Lost => return Shown::Dead("the surface is lost".into()),
+            C::Lost => {
+                // Only the surface is lost: make it again from the window and configure it.
+                return match gpu.instance.create_surface(self.window.clone()) {
+                    Ok(s) => {
+                        s.configure(&gpu.device, &self.config);
+                        self.surface = s;
+                        Shown::Again
+                    }
+                    Err(e) => Shown::Dead(format!("the surface cannot be made again: {e}")),
+                };
+            }
         };
         let (w, h) = (self.config.width, self.config.height);
         let f = crate::keys::factor(w, h);

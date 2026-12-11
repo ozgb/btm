@@ -41,8 +41,10 @@ impl ListPlayer {
         let pixels = self.run.r.targets.get("screen").map(|t| t.pix.clone()).unwrap_or_else(|| vec![0; 640 * 480]);
         let palette = self.run.r.tab.pal.to_vec();
         // The cursor line closes the frame: `cursor <picture> <x> <y>`, or `cursor - - -`.
+        // Under `HOST_DISPLAY_WINDOWED` the system's pointer is shown and the cursor sprite is not drawn, so it is not made.
+        let windowed = lock(&shared().display).kind() == Some(crate::display::Kind::Windowed);
         let overlay = match (cursor.get(1), cursor.get(2), cursor.get(3)) {
-            (Some(&p), Some(x), Some(y)) if p != "-" => {
+            (Some(&p), Some(x), Some(y)) if p != "-" && !windowed => {
                 cursor_pixels(&mut self.run.r, &mut self.counts, p, btm_raster::raster::pnum(x), btm_raster::raster::pnum(y), now_ms())
             }
             _ => Vec::new(),

@@ -62,5 +62,10 @@ fn requests_reach_the_mixer() {
     assert!(lock(&audio().mixer).stream_playing());
     sound_request("stop_stream", "-", 0, None, "");
     assert!(!lock(&audio().mixer).stream_playing());
+    // The table holds 255 entries at most (host-display Q6.9).
+    let many: Vec<(Option<String>, String)> = (0..300).map(|i| (Some(format!("n{i}")), "beep.wav".to_string())).collect();
+    set_sound_table(&many, "");
+    assert!(lock(&audio().mixer).lookup("n254").is_some());
+    assert!(lock(&audio().mixer).lookup("n255").is_none());
     std::fs::remove_dir_all(&dir).ok();
 }

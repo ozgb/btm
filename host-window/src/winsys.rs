@@ -36,6 +36,8 @@ pub struct Win {
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
+/// Set by the signal handler, which may not allocate: `pump` turns it into the close event.
+static CLOSE_SIGNAL: AtomicBool = AtomicBool::new(false);
 static SIGNALS_SET: AtomicBool = AtomicBool::new(false);
 static OWNER: Mutex<Option<ThreadId>> = Mutex::new(None);
 
@@ -43,12 +45,21 @@ thread_local! {
     static LOOP: RefCell<Option<EventLoop<()>>> = const { RefCell::new(None) };
 }
 
+/// The event loop, which the thread that opens the window pumps: any thread, not only the main one (section 4.3, "Threads").
+fn new_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+    use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
+    let mut b = EventLoop::builder();
+    EventLoopBuilderExtX11::with_any_thread(&mut b, true);
+    EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
+    b.build()
+}
+
 pub fn win() -> MutexGuard<'static, Option<Win>> {
     lock(&WIN)
 }
 
 extern "C" fn on_signal(_: libc::c_int) {
-    shared().close_signal.store(true, Ordering::SeqCst);
+    CLOSE_SIGNAL.store(true, Ordering::SeqCst);
 }
 
 /// `SIGINT` and `SIGTERM` are the player's close request.
@@ -93,7 +104,7 @@ pub fn open(title: &str) -> bool {
     let created = LOOP.with(|l| {
         let mut l = l.borrow_mut();
         if l.is_none() {
-            match EventLoop::new() {
+            match new_event_loop() {
                 Ok(e) => *l = Some(e),
                 Err(e) => die(&format!("no display server: {e}")),
             }
@@ -132,6 +143,7 @@ pub fn open(title: &str) -> bool {
 pub fn close() {
     let had = win().take().is_some();
     if had {
+        lock(&shared().input).window_closed();
         push_simple(EVENT_DESTROY, 0);
     }
 }
@@ -144,13 +156,13 @@ pub fn close_silently() {
     }
 }
 
-/// Show the last frame again, with the cursor. The display's state is copied out first, so that no lock is held while the
-/// frame is drawn and presented (a present on a vertical-sync surface can wait).
+/// Show the last frame again, with the cursor. The display's state is copied out, so that the display lock is not held while
+/// the frame is drawn and presented (a present on a vertical-sync surface can wait).
 pub fn redraw() {
-    let Some(have) = win().as_ref().map(|w| w.shown_serial) else { return };
-    let snap = lock(&shared().display).snapshot(have);
+    // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
+    let snap = lock(&shared().display).snapshot(w.shown_serial);
     show(w, snap);
 }
 
@@ -181,6 +193,9 @@ fn show(w: &mut Win, snap: Snapshot) {
             Shown::Done | Shown::Skipped => break,
         }
     }
+    if let Some(why) = crate::gpu::take_failure() {
+        die(&format!("the graphics adapter is lost: {why}"));
+    }
 }
 
 fn grab(w: &mut Win) {
@@ -202,7 +217,7 @@ pub fn warp_pointer(x: i32, y: i32) {
     let Some(w) = g.as_mut() else { return };
     let s = w.window.inner_size();
     let (px, py) = keys::frame_to_pointer(x, y, s.width, s.height);
-    w.suppress = Some(((x, y), Instant::now() + Duration::from_millis(200)));
+    w.suppress = Some((keys::clamp_to_frame(x, y), Instant::now() + Duration::from_millis(200)));
     if w.window.set_cursor_position(PhysicalPosition::new(px, py)).is_err() {
         w.suppress = None;
     }
@@ -229,7 +244,6 @@ fn handle(event: WindowEvent) {
         WindowEvent::CloseRequested => crate::state::ask_close(),
         WindowEvent::Focused(gained) => {
             lock(&s.input).set_focus(gained, now_ms());
-            s.cv.notify_all();
             let mut g = win();
             if let Some(w) = g.as_mut() {
                 if gained {
@@ -280,7 +294,6 @@ fn handle(event: WindowEvent) {
                 lock(&s.input).set_position(x, y);
             } else {
                 lock(&s.input).mouse_move(x, y, now_ms());
-                s.cv.notify_all();
             }
         }
         WindowEvent::MouseInput { state, button, .. } => {
@@ -291,7 +304,6 @@ fn handle(event: WindowEvent) {
                 _ => return,
             };
             lock(&s.input).mouse_button(key, state == ElementState::Pressed, now_ms());
-            s.cv.notify_all();
         }
         WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
             // The events the window system makes for the keys held when the focus goes and comes are dropped.
@@ -299,7 +311,6 @@ fn handle(event: WindowEvent) {
                 return;
             }
             key(&event);
-            s.cv.notify_all();
         }
         _ => {}
     }
@@ -320,6 +331,12 @@ fn key(ev: &KeyEvent) {
     lock(&shared().input).key(code, vk, ev.state == ElementState::Pressed, text, altgr, now_ms());
 }
 
+fn take_close_signal() {
+    if CLOSE_SIGNAL.swap(false, Ordering::SeqCst) {
+        crate::state::ask_close();
+    }
+}
+
 /// `host_pump_events`.
 pub fn pump(wait: bool) -> i32 {
     install_signals();
@@ -327,9 +344,7 @@ pub fn pump(wait: bool) -> i32 {
     if s.quit.swap(false, Ordering::SeqCst) {
         return 0;
     }
-    if s.close_signal.swap(false, Ordering::SeqCst) {
-        crate::state::ask_close();
-    }
+    take_close_signal();
     let ours = *lock(&OWNER) == Some(std::thread::current().id()) && has_window();
     if !ours {
         return 1;
@@ -337,16 +352,15 @@ pub fn pump(wait: bool) -> i32 {
     let mut app = App;
     loop {
         let before = MESSAGES.load(Ordering::SeqCst);
-        let timeout = if wait { Duration::from_millis(5) } else { Duration::ZERO };
+        let idle = wait && !s.quit.load(Ordering::SeqCst) && lock(&s.input).queued() == 0;
+        let timeout = if idle { Duration::from_millis(5) } else { Duration::ZERO };
         LOOP.with(|l| {
             if let Some(el) = l.borrow_mut().as_mut() {
                 let _ = el.pump_app_events(Some(timeout), &mut app);
             }
         });
         housekeeping();
-        if s.close_signal.swap(false, Ordering::SeqCst) {
-            crate::state::ask_close();
-        }
+        take_close_signal();
         if !wait || s.quit.load(Ordering::SeqCst) || lock(&s.input).queued() > 0 || MESSAGES.load(Ordering::SeqCst) != before {
             break;
         }

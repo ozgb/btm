@@ -105,6 +105,8 @@ impl Display {
         }
         self.kind = Some(if flags & DISPLAY_WINDOWED != 0 { Kind::Windowed } else { Kind::Plain });
         self.serial += 1;
+        self.shown.fill(0);
+        self.shown_pal = [0; 1024];
         self.back = vec![0; W * H];
         self.front = if self.kind == Some(Kind::Plain) { vec![0; W * H] } else { Vec::new() };
         if let Some(p) = palette {
@@ -121,6 +123,8 @@ impl Display {
         self.front = Vec::new();
         self.pal = [0; 1024];
         self.cursor.clear();
+        self.shown.fill(0);
+        self.shown_pal = [0; 1024];
         self.front_touched = false;
         self.serial += 1;
     }
@@ -252,11 +256,11 @@ impl Display {
         if !self.is_set_up() {
             return 0;
         }
-        for i in 0..count.max(0) {
-            let at = start as i64 + i as i64;
-            if !(0..256).contains(&at) {
-                continue;
-            }
+        // Only the indices that land on entries 0 to 255 are visited, whatever `count` is.
+        let first = (-(start as i64)).max(0);
+        let end = (count as i64).min(256 - start as i64);
+        for i in first..end.max(first) {
+            let at = start as i64 + i;
             let (d, s) = (at as usize * 4, i as usize * 4);
             self.pal[d..d + 4].copy_from_slice(&entries[s..s + 4]);
         }
@@ -321,6 +325,25 @@ impl Display {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_display_shows_zeros_and_a_huge_palette_count_is_cheap() {
+        let mut d = Display::default();
+        d.mode_set(640, 480, 0, None);
+        d.back.fill(7);
+        d.present(false).unwrap();
+        assert!(d.shown.iter().all(|&p| p == 7));
+        d.close();
+        d.mode_set(640, 480, 0, None);
+        assert!(d.shown.iter().all(|&p| p == 0));
+        // Entries 250 to 255 are taken from a start of 250, and a negative start skips the entries below 0.
+        let entries = vec![9u8; 4 * 8];
+        assert_eq!(d.palette_set(250, i32::MAX, &entries), 1);
+        assert_eq!(d.pal[250 * 4], 9);
+        assert_eq!(d.pal[255 * 4 + 3], 9);
+        assert_eq!(d.palette_set(-4, 6, &vec![5u8; 24]), 1);
+        assert_eq!((d.pal[0], d.pal[4], d.pal[8]), (5, 5, 0));
+    }
 
     #[test]
     fn modes() {

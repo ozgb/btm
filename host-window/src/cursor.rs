@@ -43,8 +43,13 @@ pub fn cursor_pixels(r: &mut Renderer, counts: &mut FrameCounts, picture: &str, 
         let mut t = Target::new(640, 480);
         t.pix.fill(fill);
         r.targets.insert(SCRATCH.to_string(), t);
-        r.item(&["sprite", SCRATCH, "0", "0", "640", "480", &pic, &xs, &ys]);
-        runs.push(r.targets.remove(SCRATCH).map(|t| t.pix).unwrap_or_default());
+        // A panic inside the item loses the cursor, as it loses an item of a frame; the scratch target does not stay behind.
+        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.item(&["sprite", SCRATCH, "0", "0", "640", "480", &pic, &xs, &ys])));
+        let pix = r.targets.remove(SCRATCH).map(|t| t.pix).unwrap_or_default();
+        if drawn.is_err() {
+            return Vec::new();
+        }
+        runs.push(pix);
     }
     let mut out = Vec::new();
     if runs.iter().all(|p| p.len() == 640 * 480) {
