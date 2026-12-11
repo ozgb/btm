@@ -126,7 +126,9 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     radar::event(ev, tick);
 }
 
-/// Handles the frame: everything of `Frame` but the call of `FrameBegin` and `FrameEnd`.
+/// Handles the frame: everything of `Frame` but the call of `FrameBegin` and `FrameEnd`. Each stage is its own function, so that
+/// the frame of `run` holds no locals of the stages (and no stage's frame is added to a deeper one's).
+#[inline(never)]
 pub unsafe fn run() {
     let gg = g();
     let view = gg.view;
@@ -135,6 +137,23 @@ pub unsafe fn run() {
     let base = gg.base;
     let nev = event_count();
 
+    load_stage(view, nev);
+
+    // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
+    crate::ui::frame_begin();
+
+    let i = events_before(nev, base);
+    inputs_stage(view);
+    let i = ticks_stage(i, nev, base, tick, steps);
+    events_left(i, nev);
+    steps_stage();
+    draw_stage(view);
+    end_stage(view);
+}
+
+#[inline(never)]
+unsafe fn load_stage(view: usize, nev: usize) {
+    let gg = g();
     // A later match (4.D.1): its load frame makes the battle state again.
     if gg.match_event == 1 && gg.tables != 0 {
         gg.tables = 0;
@@ -157,11 +176,11 @@ pub unsafe fn run() {
     if view != 0 && gg.tables == 0 {
         crate::battle_first_view();
     }
+}
 
-    // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
-    crate::ui::frame_begin();
-
-    // 0. the events from before the frame's ticks (tick <= base), in order
+/// 0. the events from before the frame's ticks (tick <= base), in order; returns the index of the first one left.
+#[inline(never)]
+unsafe fn events_before(nev: usize, base: i32) -> usize {
     let mut i = 0;
     while i < nev {
         let ev = event_at(i);
@@ -171,7 +190,12 @@ pub unsafe fn run() {
         dispatch(ev, ev_tick(ev));
         i += 1;
     }
-    // 1. the speech step, then the inputs
+    i
+}
+
+/// 1. the speech step, then the inputs
+#[inline(never)]
+unsafe fn inputs_stage(view: usize) {
     crate::speech_and_inputs();
     crate::ui::flush_speech();
     // the sounds that the pass at the end of the frame before asked for: after the speech step, before the frame's sim events
@@ -183,8 +207,11 @@ pub unsafe fn run() {
     if view != 0 {
         c::apply_poses();
     }
+}
 
-    // 2. each tick
+/// 2. each tick; returns the index of the first event left.
+#[inline(never)]
+unsafe fn ticks_stage(mut i: usize, nev: usize, base: i32, tick: i32, steps: i32) -> usize {
     let mut t = base + 1;
     while t <= tick && steps > 0 {
         while i < nev && ev_tick(event_at(i)) <= t {
@@ -202,18 +229,30 @@ pub unsafe fn run() {
         }
         t += 1;
     }
-    // events left over (a tick beyond the frame's own): act on them at the frame's tick
+    i
+}
+
+/// events left over (a tick beyond the frame's own): act on them at the frame's tick
+#[inline(never)]
+unsafe fn events_left(mut i: usize, nev: usize) {
     while i < nev {
         let ev = event_at(i);
         dispatch(ev, ev_tick(ev));
         i += 1;
     }
+}
+
+/// steps 2 to 4 of the interface part (4.1), the side panel's refresh, the visible list
+#[inline(never)]
+unsafe fn steps_stage() {
     radar::after_events();
-    // steps 2 to 4 of the interface part (4.1), the side panel's refresh, the visible list
     crate::ui::steps_2_to_4();
     a::expire_messages();
+}
 
-    // 3. the frame's own drawing
+/// 3. the frame's own drawing
+#[inline(never)]
+unsafe fn draw_stage(view: usize) {
     if view == 0 {
         crate::fe::frame();
     }
@@ -227,6 +266,11 @@ pub unsafe fn run() {
             crate::display::Clear(0);
         }
     }
+}
+
+#[inline(never)]
+unsafe fn end_stage(view: usize) {
+    let gg = g();
     a::frame_end();
     crate::ui::cursor_line();
     // The match's end (4.D.1): the frame that ends it is drawn like any other; the frame after it (no view) holds the events of the
