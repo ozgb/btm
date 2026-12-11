@@ -1362,3 +1362,17 @@ Unclear in the spec or kit: nothing new. Unrecorded points: F1 while the dialog 
 ### Verdicts (eighth session)
 
 1. **req1** (`all`, code commit `36acd31`'s source): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. Nothing left out, no probe submitted.
+
+## Stack depth fix (impl/presentation-stack)
+
+Measured here with rustc 1.87.0: the baseline built and printed 3440 (the reported 5072 is for rustc 1.99.1), so the chain was cut by structure rather than by the optimiser.
+
+Deepest chain before (3440): frame::run 800, fe::menus_frame 176, fe_opt::open_full 112, fe::after_update 272, fe_save::open_room 128, fe_msg/dlg::msgbox 224, ui::fe_update 32, gui_in::update 304, fe::selected 240, fe_skirm::sk_selected 160, fe_skirm::start_rules 464, load_map 48, start_positions 96, tdf::load_tmp/parse 32+32, tdf::run 288.
+
+Changes:
+- `fe_skirm::start_rules` no longer copies the 256-byte map name (it reads `s.op.map` in place) and no longer holds the 192-byte `Header`; a new `#[inline(never)] map_loads` only asks whether the map loads (the header texts were never read there), so no buffers sit in its frame. Same checks, same order, same messages.
+- `fe_save` (the PREVMENU click and `selector_closed`) pass `old_map` to `map_load` directly instead of a 256-byte copy (`map_load` never writes `old_map`).
+
+After (3072): chain frame::run 800 -> menus_frame 176 -> ... -> fe_save::selector_closed 272 -> map_load 80 -> tdf. `presentation/build.sh` exits 0 and prints `worst stack depth 3072`.
+
+Verdicts: see the last section below once received. Spec/kit: nothing unclear; note tools/stack_depth.py only prints the depth, a chain printer was used from /tmp.
