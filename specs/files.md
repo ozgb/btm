@@ -149,7 +149,7 @@ When the crate and a vector disagree the vector is right. When the spec or the k
 - **`tree`:** it searches `path\*` with the call's state and recursive arguments and takes the entries in the order `find` gives
   them: a file whose name matches the pattern (as `match` defines it) is added as `path\name`, and a directory is not added but
   searched at once, in the same way and only where it was found (a directory of the disk on the disk alone, one of an archive
-  in the first archive that holds it from the archive it was found in on), with the same pattern and its own path in front. So the result is depth first, in find order.
+  in the archive it was found in, or the first later one that holds it), with the same pattern and its own path in front. So the result is depth first, in find order.
 - **`match`:** a pattern's `?` matches one character and its `*` any run, and letters match without regard to case (A to Z),
   except in two ways. The matcher follows at most 100 positions of the pattern at once, the same position possibly more
   than once, and drops a position it has no room for; so the `wildcards` calls 21 and 22 (a 150-character string against 60
@@ -177,7 +177,7 @@ Each of these is stated by `docs/files-gate.md` and judged by the vectors the pa
   with a byte count of 0 stays transparent (`docs/files-gate.md`, "COB, GAF and 3DO").
 - **Q5.** A 3DO piece's primitives are reordered as the page says before the reading is made.
 - **Q6.** In `match`, a `*` of the string that meets a `*` of the pattern is taken as an equal character, so the
-  pattern's `*` matches that one character only: `*a` against `*ba` gives 0.
+  pattern's `*` matches that one character only: `match` of the string `*ba` against the pattern `*a` gives 0.
 
 ## 7. Examples
 
