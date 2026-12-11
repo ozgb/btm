@@ -1033,8 +1033,8 @@ pieces). A face whose texture or frame is missing draws nothing.
   written (a shaded flat fill still takes its shade row from the table), a textured fill of a texture 128 wide draws each span twice (Q5.6) and a lit textured fill writes each texel as it is (Q5.7).
 - **The four ways of a structure.** A structure (`s`) with neither `l` nor `a` is lit and doubled (every stored structure, but the items of the two lists named in section 2.2 in their frames 36 to 58); with `l` it is plain and doubled; with `a` it is lit and
   at its own size; with both it is plain and at its own size, the same pixels as the picture of a model without `s` in the same pose. The live pieces of a structure and the pictures of its cargo are plain and at their own
-  size whatever the letters say (Q5.3). The size of the picture (the rule "Size" above), the shadow picture, the composite, the build effect and the water read the kept picture as it is, and are the same in the four ways:
-  only the pixels of the picture, and its depth plane, differ.
+  size whatever the letters say (Q5.3). The size of the picture (the rule "Size" above), the shadow picture, the composite, the build effect and the water read the kept picture as it is: their rules are the same in the four ways, and their results follow its pixels (the footprint of the picture,
+  which the shadow, the silhouette and the composite follow, differs between a doubled and an own-size picture).
 - **The doubled picture.** The big picture is `2 * width` by `2 * height` with its origin `(2 * xo, 2 * yo)`, key 1, colour plane all 1, depth plane all 0.
   Its vertices are `x = 2 * px + 2 * xo`, `y = 2 * pz - (2 * py >> 1) + 2 * yo`, `z = py + bias`. Each face is drawn with the fills of the picture's choice above (plain or lit), and the big picture is then shrunk (the last bullet).
 - **The shade rows of a lit picture** (at either size). A piece whose flag bit 2 is
@@ -1068,7 +1068,7 @@ pieces). A face whose texture or frame is missing draws nothing.
 - **The shrink of a doubled picture.** The big picture is shrunk to the picture's size: each pixel `(x, y)` is
   `blend[256*p1 + p2]` where `p1 = blend[256*a + b]`, `p2 = blend[256*c + d]` and `a b` are the big picture's
   pixels `(2x, 2y)`, `(2x+1, 2y)` and `c d` those of `(2x, 2y+1)`, `(2x+1, 2y+1)`, keys included (a pixel of the edge,
-  half the key, takes a mixed colour), and each pixel of the depth plane is the big picture's depth at `(2x, 2y)`.
+  half the key, takes a mixed colour), and, when the big picture has a depth plane, each pixel of the picture's depth plane is the big picture's depth at `(2x, 2y)`.
 
 *What is kept.* The item's key field names the kept picture (two keys are the same when their field texts are equal; the item's `id` is the decimal number of the text, or 0 when it starts with `f`, a feature): the two planes, `xo`, `yo`, and the shadow (below) if one has
 been made. A `model` item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key field's picture is replaced only by a `cache` `n` item with that key field, by an item with that key field whose `draw` has `p`, or by a `cargo` item with that key field behind a model drawn as section "Drawing a `model` item" says (its step 5); nothing else ends it (no other item with that key replaces the picture; the shadow of a structure, made by the first item that needs it or made again by an item with `r`, is kept with the picture, below):** no frame, tick, target or end of a list does, and an item of another model or a reused unit number under the key does not, unless its `cache` is `n`, its `draw` has `p`, or it is a `cargo` item as above. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item, one with `r` or `p` included, is not judged. An item whose `cache`
@@ -1790,8 +1790,8 @@ There are none for the terrain: the arithmetic above is plain.
 - **Q5.4** A negative lit shade row wraps: `byte5(-1)` is 31. The stored lit structures reach negative rows (for example in
   the `base` of the `armlab` of `ui-build-menu`, line 4843).
 - **Q5.5** The water cut and tint compare with `byte(d + bias)`, so a sum above 255 wraps (unreached).
-- **Q5.6** A textured fill of a texture 128 wide into a picture with no depth plane draws every span twice, the second
-  time as if the width were 64 (no stored frame shows it: the only stored pictures without a depth plane are those of the 131 `corfav` items of `ui-held-timers`, which no stored frame holds; a `raster-made` list reaches it).
+- **Q5.6** A textured fill of a texture 128 wide into a picture with no depth plane draws every span twice over the same pixels, with the same start values: the second
+  time as if the width were 64, so the texture is indexed as 64 wide (no stored frame shows it: the only stored pictures without a depth plane are those of the 131 `corfav` items of `ui-held-timers`, which no stored frame holds; a `raster-made` list reaches it).
 - **Q5.7** A lit textured fill into a picture with no depth plane writes each texel as it is, with no shade row, and a texture 128 wide draws each span twice as Q5.6 says (the picture of a structure with `a`, no `z` and `build` `00000000` is such a picture; no stored or made list has one: every lit fill of the lists is made on a picture with a depth plane, the big picture of a doubled one included).
 - **Q5.8** An edge's column is its fixed-point `x` rounded up to a whole pixel (a whole `x` stays), so a pixel is covered from the first whole column at or after the edge's position (an edge at 10.3 starts at column 11) (the start `+ 0xFFFF` of
   the edge rule in "The picture rasterisers"); and the last column and the last row of a picture or clip are left out (above).
@@ -2047,7 +2047,7 @@ after `xz -d`.
   doubled and shrunk picture would make it 68, an edge pixel mixed with the key); (423, 228) is 67 (66 doubled); (424, 228) is 90; (425, 228) and (426, 228) are 92. The `armsolar` of line 7004 (key 3, `n`, 79 wide and 82 high with its
   origin at (40, 44), 2519 pixels of its composite that are not the key) agrees with the frame in all of them.
 - **A structure with `l`.** `reference/displaylists/view-shading-off.txt.xz` line 4026 (frame 36) and 6997 (frame 58, tick 28) are the same two items with `smtzul`: the picture is plain and doubled, 46 by 82 with its origin at (23, 61), and the composite
-  of line 6997 is 46 by 86 with 1284 pixels that are not the key (the footprint of a doubled picture, which the light does not change, so the same number as with both options on); its flat and textured faces are drawn with no shade row (the stored frame of tick 28 is held out and the
+  of line 6997 is 46 by 86 with 1284 pixels that are not the key (the footprint of a doubled picture; for this picture the light leaves it as it is, so it is the same number as with both options on, though in general a lit pixel whose shaded colour is the key would leave the footprint); its flat and textured faces are drawn with no shade row (the stored frame of tick 28 is held out and the
   kit has no pixel of it, so no pixel is given here; the gate judges it).
 - **A debris.** `reference/displaylists/combat-deaths.txt.xz` line 207512 (tick 900) is `debris screen 128 32 640 448
   armsolar:dish1 0 ...`: pixel (446, 296) of `reference/frames/combat-deaths/900.bin` is index 90 and pixel (447, 296) 92.
