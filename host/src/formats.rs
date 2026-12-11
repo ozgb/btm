@@ -35,6 +35,10 @@ fn i16at(d: &[u8], at: usize) -> Option<i16> {
 fn i32at(d: &[u8], at: usize) -> Option<i32> {
     d.get(at..at + 4).map(|s| i32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
+/// A file offset read as `i32`: a negative one lies outside every file, so it is moved far past the end.
+fn offat(d: &[u8], at: usize) -> Option<usize> {
+    i32at(d, at).map(|v| if v < 0 { usize::MAX >> 2 } else { v as usize })
+}
 fn u32at(d: &[u8], at: usize) -> Option<u32> {
     i32at(d, at).map(|v| v as u32)
 }
@@ -103,9 +107,16 @@ impl Gaf {
             if !top {
                 return None;
             }
+            let mut total = 0usize;
             for k in 0..subs {
                 let so = u32at(d, ptr + 4 * k)? as usize;
-                p.layers.push(self.record(so, false)?);
+                let l = self.record(so, false)?;
+                // a layered frame holds at most as many cells as one plane
+                total += l.pix.len();
+                if total > (1 << 26) {
+                    return None;
+                }
+                p.layers.push(l);
             }
             return Some(p);
         }
@@ -127,7 +138,12 @@ impl Gaf {
             p.pix = vec![0u8; wu * hu];
             p.mask = vec![0u8; wu * hu];
             let mut pos = ptr;
+            // commands that advance nothing make a row scan to the end of the file: bound the work of the picture
+            let mut work = 0usize;
             for row in 0..hu {
+                if work > (1 << 28) {
+                    break;
+                }
                 let cnt = match u16at(d, pos) {
                     Some(c) => c as usize,
                     None => break,
@@ -143,6 +159,7 @@ impl Gaf {
                             None => break,
                         };
                         q += 1;
+                        work += 1;
                         if b & 1 != 0 {
                             px += (b >> 1) as usize;
                         } else if b & 2 != 0 {
@@ -196,7 +213,6 @@ pub struct Piece {
     pub prims: Vec<Prim>,
     pub selection: i32,
     pub parent: Option<usize>,
-    pub children: Vec<usize>,
 }
 
 pub struct Model {
@@ -255,9 +271,9 @@ impl Model {
             let np = i32at(d, at + 8)?;
             let sel = i32at(d, at + 12)?;
             let off = [i32at(d, at + 16)?, i32at(d, at + 20)?, i32at(d, at + 24)?];
-            let name_off = i32at(d, at + 28)? as usize;
-            let vo = i32at(d, at + 36)? as usize;
-            let po = i32at(d, at + 40)? as usize;
+            let name_off = offat(d, at + 28)?;
+            let vo = offat(d, at + 36)?;
+            let po = offat(d, at + 40)?;
             let name = if name_off == 0 {
                 String::new()
             } else {
@@ -280,8 +296,8 @@ impl Model {
                 }
                 let colour = i32at(d, b)?;
                 let n = i32at(d, b + 4)?.max(0) as usize;
-                let io = i32at(d, b + 12)? as usize;
-                let to = i32at(d, b + 16)? as usize;
+                let io = offat(d, b + 12)?;
+                let to = offat(d, b + 16)?;
                 let mut idx = Vec::new();
                 for k in 0..n {
                     self.cells += 1;
@@ -330,15 +346,12 @@ impl Model {
                 v[2] = v[2].wrapping_neg();
             }
             let me = self.pieces.len();
-            self.pieces.push(Piece { name, offset: off, verts, vo, prims, selection, parent, children: Vec::new() });
-            if let Some(p) = parent {
-                self.pieces[p].children.push(me);
-            }
-            let child_off = i32at(d, at + 48)? as usize;
+            self.pieces.push(Piece { name, offset: off, verts, vo, prims, selection, parent });
+            let child_off = offat(d, at + 48)?;
             if child_off != 0 {
                 self.chain(d, child_off, Some(me), depth + 1)?;
             }
-            let sib = i32at(d, at + 44)? as usize;
+            let sib = offat(d, at + 44)?;
             if sib == 0 {
                 break;
             }

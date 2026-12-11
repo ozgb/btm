@@ -542,32 +542,36 @@ impl Renderer {
         rows
     }
 
-    /// The kept picture of an item (plain or lit mode).
+    /// The kept picture of an item: lit or plain fills (`l`), doubled and shrunk or at its own size (`a`).
     fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool, nodepth: bool) -> Pic2 {
         let b = bounds(ps, |p| p.visible(), |px, py, pz| (px, pz - (py >> 1)));
         let (x0, y0) = (b.0 - 2, b.1 - 2);
         let w = b.2 - x0 + 2;
         let h = b.3 - y0 + 2;
         let (xo, yo) = (-x0, -y0);
-        // a picture over the plane limit (the lit mode builds a doubled one) is empty
-        let scale = if it.has('s') { 4 } else { 1 };
+        let structure = it.has('s');
+        let lit = structure && !it.has('l');
+        let doubled = structure && !it.has('a');
+        // a picture over the plane limit (a doubled picture is built four times as large) is empty
+        let scale = if doubled { 4 } else { 1 };
         if (w.max(0) as i64) * (h.max(0) as i64) * scale > (1 << 26) {
             return Pic2::new(0, 0, 0, 0, 1);
         }
         let sel = move |p: &PI| p.visible() && (!only_kept || p.kept());
-        if !it.has('s') {
+        if !lit && !doubled {
             let mut pic = Pic2::new(w, h, xo, yo, 1);
             self.draw_plain(&mut pic, m, ps, &sel, bias, it.colour, false, nodepth);
             return pic;
         }
-        // lit mode: twice the size, shrunk
-        let mut big = Pic2::new(2 * w, 2 * h, 2 * xo, 2 * yo, 1);
+        // the fills are lit or plain (`l`), the picture is built at twice the size and shrunk or at its own size (`a`)
+        let f = if doubled { 2 } else { 1 };
+        let mut big = Pic2::new(f * w, f * h, f * xo, f * yo, 1);
         for pi in ps.order.iter() {
             if !sel(pi) {
                 continue;
             }
             let piece = &m.pieces[pi.mi];
-            let rows = self.shade_rows(m, ps, pi, it.light);
+            let rows = if lit { self.shade_rows(m, ps, pi, it.light) } else { Vec::new() };
             let start = if piece.selection != -1 { 1 } else { 0 };
             let pv = &ps.verts[pi.mi];
             for prim in piece.prims.iter().skip(start) {
@@ -587,19 +591,23 @@ impl Renderer {
                     let (px, py, pz) = proj(v);
                     let s = rows.get(i as usize).copied().unwrap_or(15) as i32;
                     fv.push(FV {
-                        x: 2 * px + 2 * xo,
-                        y: 2 * pz - ((2 * py) >> 1) + 2 * yo,
+                        x: f * px + f * xo,
+                        y: f * pz - ((f * py) >> 1) + f * yo,
                         z: py + bias,
                         s,
                     });
                 }
                 let mode = match mode {
-                    Mode::Flat(c) => Mode::Shaded(c),
-                    Mode::Tex(t) => Mode::LitTex(t),
+                    Mode::Flat(c) if lit => Mode::Shaded(c),
+                    Mode::Tex(t) if lit => Mode::LitTex(t),
                     o => o,
                 };
-                fill_face(&mut big, &fv, &mode, &self.tab.shade, false);
+                // an own-size picture without a depth plane is filled with no depth test
+                fill_face(&mut big, &fv, &mode, &self.tab.shade, nodepth && !doubled);
             }
+        }
+        if !doubled {
+            return big;
         }
         let mut pic = Pic2::new(w, h, xo, yo, 1);
         let bw = big.w;
@@ -773,13 +781,18 @@ impl Renderer {
         let build = it.build.to_bits() != 0;
         // `cache` `-` with neither `s` nor `z`: no picture, so no shadow, and every visible piece of the item is drawn live
         let nokept = it.cache == b'-' && !structure && !it.has('z');
-        let noz = (!it.has('z') && !build) || nokept;
+        let own_noz = (!it.has('z') && !build) || nokept;
+        // a `k` item, or one with `p`, takes the path of the picture the key holds before it
+        let noz = match self.kept.get(&it.key) {
+            Some(k) if !nokept && it.cache != b'n' && it.cache != b'-' => !k.has_depth,
+            _ => own_noz,
+        };
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
         if !nokept && (it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key)) {
             let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
             self.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow: None },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, has_depth: !noz, shadow: None },
             );
         }
         let wy = whole(it.w[1]);
@@ -804,13 +817,13 @@ impl Renderer {
             let sy = it.y.wrapping_add(wy >> 1).wrapping_sub(g >> 1);
             if it.has('h') && !noz {
                 let k = &this.kept[&key];
-                let mut c = vec![1u8; k.c_len()];
+                let mut c = vec![1u8; k.color.len()];
                 for i in 0..k.color.len() {
                     if k.color[i] != 1 && k.depth[i] > 125 {
                         c[i] = 0;
                     }
                 }
-                blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
+                blit_plane_blend(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             } else if structure && !(noz && it.has('h')) {
                 if it.has('u') || wy >= sea {
                     if it.has('r') || this.kept[&key].shadow.is_none() {
@@ -822,7 +835,7 @@ impl Renderer {
                     }
                     let k = &this.kept[&key];
                     let sh = k.shadow.as_ref().unwrap();
-                    blit_plane(&mut t, clip, blend, &sh.color, sh.w, sh.h, sh.xo, sh.yo, sx, sy);
+                    blit_plane_blend(&mut t, clip, blend, &sh.color, sh.w, sh.h, sh.xo, sh.yo, sx, sy);
                 }
             } else if !it.has('v') {
                 let k = &this.kept[&key];
@@ -836,7 +849,7 @@ impl Renderer {
                         }
                     }
                 }
-                blit_plane(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
+                blit_plane_blend(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
             }
         }
         // `p`: the kept picture of the key is made again from this item, the shadow picture is kept
@@ -845,7 +858,7 @@ impl Renderer {
             let shadow = this.kept.get_mut(&key).and_then(|k| k.shadow.take());
             this.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, has_depth: !noz, shadow },
             );
         }
         // cargo items
@@ -943,6 +956,12 @@ impl Renderer {
             let (x0, y0) = (cb.0 - 2, cb.1 - 2);
             let (w, h) = (cb.2 - x0 + 2, cb.3 - y0 + 2);
             if (w.max(0) as i64) * (h.max(0) as i64) > (1 << 26) {
+                // over the plane limit the picture is empty, and still replaces the one of its key (Q5.2)
+                let e = Pic2::new(0, 0, 0, 0, 1);
+                this.kept.insert(
+                    cg.it.key.clone(),
+                    Kept { w: 0, h: 0, xo: 0, yo: 0, color: e.c, depth: e.d, has_depth: true, shadow: None },
+                );
                 continue;
             }
             let mut cp = Pic2::new(w, h, -x0, -y0, 1);
@@ -956,10 +975,8 @@ impl Renderer {
             let (ddx, ddy, ddz) = (whole(d[0]), whole(d[1]), whole(d[2]));
             let ex = comp.xo - cp.xo + ddx;
             let ey = comp.yo - cp.yo + (ddz - (ddy >> 1));
-            if ex < 0 || ey < 0 {
-                continue;
-            }
-            for j in 0..cp.h {
+            let skip = ex < 0 || ey < 0;
+            for j in 0..if skip { 0 } else { cp.h } {
                 for i in 0..cp.w {
                     let si = (j * cp.w + i) as usize;
                     if cp.c[si] == 1 {
@@ -977,6 +994,11 @@ impl Renderer {
                     }
                 }
             }
+            // the cargo's picture becomes the kept picture of its key, drawn or not (Q5.2)
+            this.kept.insert(
+                cg.it.key.clone(),
+                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, color: cp.c, depth: cp.d, has_depth: true, shadow: None },
+            );
         }
         // 6. the water
         let d = sea - wy;
@@ -1263,10 +1285,6 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
     }
 }
 
-fn blit_plane(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
-    blit_plane_blend(t, clip, blend, c, w, h, xo, yo, x, y)
-}
-
 /// A plane drawn as a `sprite_blend` of key 1.
 fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
@@ -1296,8 +1314,3 @@ fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[u8], w: i32, h: i32, xo: i3
     }
 }
 
-impl Kept {
-    fn c_len(&self) -> usize {
-        self.color.len()
-    }
-}

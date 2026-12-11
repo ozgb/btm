@@ -318,6 +318,8 @@ pub struct Kept {
     pub yo: i32,
     pub color: Vec<u8>,
     pub depth: Vec<u8>,
+    /// The picture was made on the depth-plane path (a `cargo` picture always was).
+    pub has_depth: bool,
     pub shadow: Option<Shadow>,
 }
 

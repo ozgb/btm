@@ -2,7 +2,7 @@
 
 ## What was built
 
-`/work/host` is a static (musl) x86_64 Rust executable that answers `CORE raster --game DIR CALLS OUT`
+`/work/host` is a static (musl) x86_64 Rust executable that answers `CORE raster --game DIR CALLS OUT` and `CORE raster-made --game DIR CALLS OUT`
 (`draw` and `frame-dump`, one run per vector). Any other group exits with status 0 and writes nothing.
 
 - `src/vfs.rs`: the game directory (loose files first, then the archives of the mount sequence: `rev31.gp3`, `*.ccx`,
@@ -15,7 +15,7 @@
   rules. The SHA-256 of all five equal the ones in the spec ("Example values").
 - `src/raster.rs`, `src/items.rs`: targets, the line, circle, polygon and quad scan conversion, every 2D kind, the
   picture kinds, text and terrain.
-- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture with its lit mode, shadow,
+- `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture (`s` alone: lit fills, doubled and shrunk; the letter `l` makes the fills plain, `a` keeps the own size), shadow,
   composite, build effect, cargo, texture clock).
 - `src/util.rs`: SHA-256 and inflate (no crates are used at all).
 
@@ -25,10 +25,10 @@ No crates from crates.io: SHA-256, inflate and the archive reader are small and 
 
 The kit holds no game file, so the stored frames were checked with the pixels of unknown items masked out
 (`tools/fakecheck.py`): every item that needs a game file draws random bytes (`RASTER_FAKE=<seed>`), the frame is made
-with 8 seeds, and a pixel that is the same in all of them must equal the stored frame. For the 20 stored frames this gave 0
+with 8 seeds, and a pixel that is the same in all of them must equal the stored frame. For the stored frames of the kit (136 frames of 30 scenarios) it gave 0
 wrong pixels apart from 4 pixels of `combat-deaths` 870 that a debris draws (a debris is skipped in that mode).
-`RASTER_PAL=<frame.bin>` gives the palette in that mode. These hooks, `RASTER_FAKE`, `RASTER_PAL` and the `cat`/`tables` subcommands, exist only in a build with `--features testhooks`; the submitted executable is built without it. The 3D items, the fonts, the GAF pictures and the terrain could
-not be tested here at all; they are written from the spec alone.
+`RASTER_PAL=<frame.bin>` gives the palette in that mode. These hooks, `RASTER_FAKE`, `RASTER_PAL` and the `cat`/`tables` subcommands, exist only in a build with `--features testhooks`; the submitted executable is built without it. The 3D items, the fonts, the GAF pictures and the terrain need game files this machine lacks, so the `raster` group is judged by the gate only;
+the 3D items are also exercised locally by the 26 `raster-made` lists (`tools/madecheck.py`, `tools/cmpmade.py`).
 
 ## Verdicts
 
@@ -108,8 +108,8 @@ The program now also answers `CORE raster-made --game DIR CALLS OUT` (same calls
 - The 32-bit wrap: the code already used wrapping arithmetic; `wrap-polygon`, `wrap-line`, `wrap-circle` are equal in the debug
   and the release profile (checked with `tools/madecheck.py`).
 
-`tools/madecheck.py CORE DIR` runs all 15 vectors against `reference/core/raster-made.json`; `tools/madediff.py` and
-`tools/madeshow.py` compare a frame with the stored one. Local result: 15 of 15 equal, release and debug.
+`tools/madecheck.py CORE DIR` runs every vector (26 now) against `reference/core/raster-made.json`; `tools/madediff.py` and
+`tools/madeshow.py` compare a frame with the stored one. Local result then: 15 of 15 equal, release and debug.
 
 Unclear places: the shadow origin without a terrain item, `cache` `-`, and "ignores the shade row" (all in SPEC-QUESTIONS.md);
 the order of archive entries in a listing is not kept (sorted by name), which no list of the kit reaches.
@@ -121,8 +121,8 @@ the order of archive entries in a listing is not kept (sorted by name), which no
 
 Merged the spec change. `cache` `-` on a structure (`s`) is now drawn as an `n` item (kept picture and shadow); only a non-structure
 `-` item has no picture and no shadow. The ground under a frame with no `terrain` item is 0 (as the program already did). Q5.7 now
-says "each texel as it is", but that makes `model-noz-lit-textured` differ at 15 pixels from the stored frame; the program keeps
-the neutral row 15, which equals the stored frame (SPEC-QUESTIONS.md).
+says "each texel as it is", but that makes `model-noz-lit-textured` differ at 15 pixels from the stored frame; the program kept
+the neutral row 15 (superseded: see the sixth session and the last section).
 
 ### Verdicts (fifth session)
 1. req1 (after the merge): `raster` equal on all 14 vectors; `raster-made` equal on all 15 vectors (same names as the fourth session). Other groups `failed` (no output), as expected.
@@ -152,9 +152,9 @@ capped picture's size), 7 (an archive's listing keeps the stored order; the dedu
 
 ## Eighth session (raster-made, review of the seventh)
 
-Merged `spec-host-display-wrap` (`v` stops the shadow of a structure with `h` and no `z`; Q5.7 never reached; the separator is the
+Merged `spec-host-display-wrap` (`v` stops the shadow of a structure with `h` and no `z`; Q5.7 "never reached" (superseded: the spec of this session reaches it with `a`); the separator is the
 backslash and a `/` of a name is an ordinary character). Both entries of SPEC-QUESTIONS.md are answered by it and removed.
-Local run on the made directory: all 15 `raster-made` vectors equal the stored hashes; the 20 stored `raster` frames pass `tools/fakecheck.py` as before.
+Local run on the made directory: all 15 `raster-made` vectors equal the stored hashes; the stored `raster` frames (20 at that time; the kit now holds 136 frames of 30 scenarios) pass `tools/fakecheck.py` as before.
 
 Review findings: 1 fixed (`polygon` has no x-extent test: `fill_spans_x`), 2 fixed (`dither` bounded by the linear index, not W+2),
 3 fixed by the spec (unit rule, `v` drops the shadow), 4 fixed (remaining plain arithmetic in lines, clipping, pictures,
@@ -284,7 +284,6 @@ Verdicts: req1 and req2 both `refused`: "the sandbox could not start ... boot vo
 
 ## Session 20
 Reached `equal` on all 26 `raster-made` lists and 36 of 37 `raster` lists; `raster/view-picture-again` differed at pixel (242,32) of ticks 20 and 25.
-An uncommitted `probe` experiment (copying a stored frame into the output) was dropped.
 
 ## Session 21 (spec merge: normal of a face with under 3 vertices)
 Merged `spec-host-display-v168`. A lit face with n < 3 now takes its missing indices from the 16-bit words after its own index list in the
@@ -317,3 +316,65 @@ Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed
   a face has under 3 indices; cost is bounded by file size plus the vertex cells.
 - 3 fixed: `face_normal` binds the three indices directly.
 - Verdict req1: `raster` equal (37), `raster-made` equal (26); other groups failed (no output), not judged. No spec question.
+
+## Session 25 (spec: letters `l` and `a`; leftovers of issue #87)
+
+Merged `spec-host-display-lit-aa`. `build_kept` (`model.rs`) now chooses the fills and the size of a structure's picture on two
+independent letters of the item that makes it: `l` -> plain fills (no normal, no shade row), `a` -> own size (no doubling, no shrink);
+a structure with neither is lit and doubled as before; an item without `s` is plain at its own size. The live pieces, the cargo, the
+shadow, the composite and the build effect are unchanged (they read the kept picture; they never read `l` or `a`). A `k` item keeps the
+picture it was made with, as before (only an `n` item or `p` builds). Local: 26 of 26 `raster-made` equal. The two lists
+`view-anti-alias-off` and `view-shading-off` cannot be run here (no retail files; the model items need them), so the gate judges them.
+
+Leftover 1 (Q5.7): **kept**. The revised spec reaches it: a structure with `a`, no `z` and `build` `00000000` has an own-size picture
+with no depth plane, whose lit fills are drawn with no depth test (`fill_face(.., nodepth)`: a shaded flat fill takes its shade row, a
+lit textured fill writes the texel as it is, a texture 128 wide is drawn twice, Q5.6). Its code is the `nodepth` branch of
+`fill_face`; it is now live through `build_kept` (`nodepth && !doubled`; a doubled picture is built on the big picture, which has a
+depth). No stored or made list reaches it, and this crate holds no unit tests at all, so no test of it was removed or exists: the
+`raster-made` list `model-noz-lit-textured` (a unit, plain `Tex`) covers Q5.6 only.
+
+Leftover 2 (stale notes), corrected: the opening paragraph (the program answers `raster-made` too), the frame count of the fake-content
+check, the sentence that the 3D items could not be tested, the vector count of `madecheck.py`, the fifth-session line on the
+neutral row 15 and the eighth-session line "Q5.7 never reached" (both marked superseded), the session 20 line on an uncommitted
+probe (deleted). In `SPEC-QUESTIONS.md` the two entries that were answered (the bow-tie side walk, the `module.wasm` error) are deleted.
+
+Spec unclear places this session: none found. One point read, not stated: a `k` item with `s` and `a` whose picture was made
+earlier without it keeps that picture (spec: "keeps the state it was made under").
+
+### Verdicts (session 25)
+1. req1 (commit before this note): `raster` equal on all 54 vectors (`view-anti-alias-off` and `view-shading-off` included); `raster-made` equal on all 26; other groups failed (no output), `play` not judged. No review file was present.
+
+## Session 26 (review of session 25)
+
+1. Fixed: the size limit uses scale 4 only for a doubled picture (`s` without `a`); an own-size picture counts at 1x.
+   The other limits (2^26 cells) stay: the spec states none, bounded memory is the implementer's choice.
+2. Answered: the `a`-without-`z` path follows spec 4.7 / 7.8; no list the gate runs reaches it and the kit has no
+   way to add a gate vector. No unit test added (the crate has none and needs the game directory builder).
+3. Answered: `draw_plain` is the shared path for the plain case of an item without `s`; the own-size lit/plain loop must
+   handle shaded and textured fills with the depth rules, so it is kept separate on purpose. Merging risks the 26 equal vectors.
+4. Fixed: module line updated.
+5. Fixed: counts stated once (136 frames of 30 scenarios now; the 20 frames were the older figure).
+
+Verdict of session 26 (req1): `raster` equal (54 of 54), `raster-made` equal (26 of 26). No vector of `raster` differed.
+No new spec question; the spec and the kit were unchanged this session.
+
+
+## Session 27: answers to the code review
+
+- 1 (cargo picture never kept): fixed. The cargo's picture, after the build effect, is stored under the cargo item's key before the placement test (Q5.2); a cargo over the 2^26 limit is skipped and leaves the old picture.
+- 2 (deep trees): not changed. The spec sets no bound, the rotation steps are rounded per level so matrices cannot be composed without changing output, and the gate's models are small. Left as is on purpose.
+- 3 (GAF memory): a layered frame is now refused when its layers hold more than 2^26 cells in total. A single frame whose data runs past the file keeps the zero-fill (the spec states it); the cache is bounded by what a list names.
+- 4 (kept pictures): not bounded; the spec has no limit on keys and a picture over 2^26 cells being empty is the 26th-session reading. Unchanged.
+- 5, 6, 7 (nits): fixed (`doubled` computed first, notes line, `Piece.children`, `c_len`, `blit_plane` removed). No tests exist; none added.
+- Verdict of session 27 (req1): `raster` equal (54), `raster-made` equal (26). Spec/kit unclear: nothing new.
+
+## Session 28: answers to the code review
+
+- 1 (path of a `k`/`p` item): fixed. `Kept` has `has_depth`; an item that is not `n`/`-` and finds its key already kept takes the path of that picture (`p` the path of the one it replaces); a cargo picture has a depth plane.
+- 2 (GAF row decoder): fixed with a work budget of 2^28 commands per picture; past it the remaining rows stay transparent. Spec gives no bound; only malformed files reach it.
+- 3 (cargo over the limit): fixed, the cargo stores an empty picture under its key like `build_kept`.
+- 4 (2^26 caps): the caps are the implementer's memory bound, not stated by the spec; recorded in SPEC-QUESTIONS.md as an open point (not an answer from the spec).
+- 5 (own-size lit path): not merged (the lit loop needs depth rules `draw_plain` lacks); no list reaches it and the kit cannot add one. Unchanged on purpose.
+- 6, 7, 8 (nits): fixed (rustfmt indentation; cargo planes moved, not cloned; negative 3DO offsets are read as far past the end, so refused as out of range).
+- Local: 26 of 26 `raster-made` equal. Verdict: see below.
+- Verdict of session 28 (req1): `raster` equal (54), `raster-made` equal (26). Spec/kit unclear: only the size caps (SPEC-QUESTIONS.md).
