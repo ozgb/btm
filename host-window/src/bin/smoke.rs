@@ -218,7 +218,12 @@ fn part_a(c: &Ctx) -> Res {
                 .unwrap_or_default();
             let list = c.tmp.join(format!("{sc}.txt"));
             std::fs::write(&list, read_xz(&c.kit.join("reference/displaylists").join(format!("{sc}.txt.xz")))?).map_err(|e| e.to_string())?;
-            let expected = |t: i32| gate_frame(retail, &list, t);
+            // The expected frames are the stored ones of the kit (`reference/frames/<scenario>/<tick>.bin`).
+            let frames = c.kit.join("reference/frames").join(sc);
+            let expected = |t: i32| {
+                let f = std::fs::read(frames.join(format!("{t}.bin"))).map_err(|e| format!("{sc}: frame of tick {t}: {e}"))?;
+                split_frame_file(&f)
+            };
             play_and_compare(sc, retail, &list, &ticks, &expected)?;
         }
     }

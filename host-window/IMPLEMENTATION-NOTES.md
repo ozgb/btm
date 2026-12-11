@@ -89,9 +89,8 @@ Output of the last run in this machine (Xvfb, llvmpipe through Vulkan, no sound 
     smoke C: pass
     smoke C2: pass
 
-It ran several times in this machine with the same result, once with four busy loops on the four cores. The CI workflow is
-`.github/workflows/host-window.yml` (on every push and pull request: installs `xvfb xdotool mesa-vulkan-drivers libvulkan1
-libasound2-dev libxkbcommon-x11-0 libxcursor1 libxi6 python3`, runs `cargo test --locked` and `host-window/smoke.sh`).
+It ran several times in this machine with the same result, once with four busy loops on the four cores. The CI workflow is not in the branch (the broker's token cannot push files under `.github/`); its text is in the section
+"CI workflow for the human to add" below.
 
 What each part does here:
 
@@ -154,6 +153,86 @@ Not changed, with the reason:
 - *`host_pump_events(1)` on a thread that did not open the window returns at once.* Section 4.3 gives the messages to the thread that
   opened the window, and says that with no window the call never waits.
 
+## CI workflow for the human to add
+
+The branch is source only. Copy this file as it is to `.github/workflows/host-window.yml` of the repository:
+
+```yaml
+name: host-window
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+        with:
+          toolchain: "1.87.0"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            host-window/target
+          key: host-window-${{ hashFiles('host-window/Cargo.lock', 'host/Cargo.lock') }}
+      - name: Install the X server, xdotool, the software Vulkan driver and the alsa headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xdotool mesa-vulkan-drivers libvulkan1 libasound2-dev \
+            libxkbcommon-x11-0 libxcursor1 libxi6 python3
+      - name: Check that the kit is there
+        env:
+          BTM_KIT: ${{ vars.BTM_KIT || github.workspace }}
+        run: test -f "$BTM_KIT/tools/rastermade.py" && test -d "$BTM_KIT/reference/core/raster-made"
+      - name: Unit tests
+        working-directory: host-window
+        run: cargo test --locked
+      - name: Windowed smoke check
+        env:
+          BTM_KIT: ${{ vars.BTM_KIT || github.workspace }}
+        run: host-window/smoke.sh
+```
+
+The command it runs for the check, from the repository root, is `host-window/smoke.sh` (it builds with `cargo build --release
+--locked`, makes the game directory with `python3 -I $BTM_KIT/tools/rastermade.py build`, and runs the smoke program under
+`xvfb-run`); before it, in `host-window`, `cargo test --locked`. Rust is 1.87.0.
+
+The packages it installs (apt, `--no-install-recommends`): `xvfb xdotool mesa-vulkan-drivers libvulkan1 libasound2-dev
+libxkbcommon-x11-0 libxcursor1 libxi6 python3`.
+
+The kit location is the line `BTM_KIT: ${{ vars.BTM_KIT || github.workspace }}` (in the kit check step and in the smoke step).
+`BTM_KIT` must point to a directory that holds the data kit: `tools/rastermade.py`, `reference/core/raster-made/`,
+`reference/rastermade/frames/`, `reference/scenarios/`, `reference/displaylists/` and `reference/frames/`. The repository
+checkout has none of them, so the kit has to be put on the runner (a checkout or download step before these two, which I
+cannot write because I do not know where the kit is kept in CI) and the path set as the repository variable `BTM_KIT` (Settings,
+Secrets and variables, Actions, Variables); if the kit is committed at the repository root, no variable is needed. The kit
+check step fails at once, with the missing file in its message, when the path is wrong.
+
+How it was checked in this machine (no GitHub runner here; the YAML was not parsed by a YAML library, none is installed; the
+commands of the steps were run as written, with `BTM_KIT=/data`, from `/work`, the repository root):
+
+    $ test -f "$BTM_KIT/tools/rastermade.py" && test -d "$BTM_KIT/reference/core/raster-made" && echo kit-ok
+    kit-ok
+    $ host-window/smoke.sh | grep '^smoke'
+    smoke: adapter llvmpipe (LLVM 20.1.8, 256 bits) (Vulkan)
+    smoke A: pass
+    smoke B: pass
+    smoke B2: pass
+    smoke C: pass
+    smoke C2: pass
+
+`cargo test --locked` in `host-window` passes (29 unit tests and the integration tests).
+
 ## Verdicts, in order
 
 1. req1 (commit `fe3f17b`, the gate host with its rasteriser in a library): `raster-made` equal (26 vectors); `raster` differs: 52 of
@@ -164,9 +243,19 @@ Not changed, with the reason:
    the spec and the kit (the `a` and `l` letters of the lists), recorded in `SPEC-QUESTIONS.md` Q1. The gate host was not changed
    to answer them: the spec says the host draws with both options on.
 3. req3 (the gate host at the last commit, the same executable as req1, sha256 `c4257203...`): the same answer as req1 and req2.
+4. No request in this session: the gate host (`/work/host`) and what it builds from were not changed, so nothing was resubmitted.
+
+## Changes of the third session
+
+The spec branch was merged (answers to Q3 to Q7). The only code change is in `src/bin/smoke.rs`: part A with `--retail` takes
+the expected frames of the three retail lists from the kit's stored frames `reference/frames/<scenario>/<tick>.bin` (Q7). This
+part was **not run here**: the machine has no retail game directory (the stored frames were only checked to be frame files of
+308240 bytes, the size `split_frame_file` expects). The host already showed a write to the frame on the screen at the next pump
+or present (Q4), pumped while `xdotool` ran (Q5), and provided the time slots, `host_log` and `host_exit` (Q3). The branch was
+rewritten so that no commit holds anything under `.github/`.
 
 ## Where the spec or the kit was unclear
 
 `SPEC-QUESTIONS.md` has them: Q1 (the lists carry `a` and `l`; the spec says they do not; the gate judges the two vectors), Q2 (where the
-kit is in CI), Q3 (which slots are "the rest of the host's"), Q4 (the 100 ms of a write to the frame on the screen), Q5 (`xdotool type`
+kit is in CI; settled: the workflow reads it from `BTM_KIT`, the variable, and the kit has to be put on the runner), Q3 (which slots are "the rest of the host's"), Q4 (the 100 ms of a write to the frame on the screen), Q5 (`xdotool type`
 and the keymap race), Q6 (the monitor before the window exists), Q7 (part A with a retail directory could not be run), Q8 (the Alt Gr).

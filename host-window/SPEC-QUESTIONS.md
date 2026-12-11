@@ -37,7 +37,7 @@ the kept picture made under one state is drawn as it is under the letters of a l
 I did not guess these rules: the frames of the two vectors are held out of the kit (the retail game files are not on this
 machine either), so a guess could only be tried against the gate. The gate host is left as the spec describes it.
 
-## Q2. Where does btm's CI find the kit that the smoke check reads?
+## Q2. Where does btm's CI find the kit that the smoke check reads? — ANSWERED (handled in the CI workflow, see the notes)
 
 Section 7.1 reads `reference/core/raster-made/<name>.txt`, `reference/rastermade/frames/<name>/20.bin.xz`,
 `reference/scenarios/<name>.txt` and `tools/rastermade.py` of the kit. In this machine the kit is `/data`; the repository
@@ -45,7 +45,7 @@ checkout of `main` has none of these paths. `host-window/smoke.sh` takes the kit
 repository root, and the workflow `.github/workflows/host-window.yml` sets `BTM_KIT` to the workspace. If the kit is in
 another place in CI (an artifact, a second checkout), the workflow's `BTM_KIT` is the one line to change.
 
-## Q3. Which slots are "the rest of the host's"?
+## Q3. Which slots are "the rest of the host's"? — ANSWERED (answered by the spec: the window crate provides the time slots, `host_log` and `host_exit`)
 
 Section 2.1 says the files, threads, memory, time, event-object, ini-file and network slots "are provided as the rest of
 the host provides them". The gate host provides none of them (it is a program of the `CORE raster` call only), and no other
@@ -54,13 +54,13 @@ crate of the repository has them. I provided the time slots (`host_time_ms`, `ho
 memory, event objects, ini files and network. If the window crate is to provide the whole of `interfaces/host.h`, those
 need a spec of their own.
 
-## Q4. "What the caller wrote into the frame on the screen is shown within 100 ms of the host's clock"
+## Q4. "What the caller wrote into the frame on the screen is shown within 100 ms of the host's clock" — ANSWERED (answered: shown at the next pump or present)
 
 Nothing tells the host that the caller wrote to the frame on the screen after `host_frame_unlock`. I take the lock and
 the unlock of that frame as the signal, and show it at the next `host_pump_events` (and at the next present). A game that
 writes there and never pumps for 100 ms is not covered; the clause could say "at the next `host_pump_events`".
 
-## Q5. `xdotool type é` and the keymap (section 7.1, C2)
+## Q5. `xdotool type é` and the keymap (section 7.1, C2) — ANSWERED (answered: the check runs the host, pumping, while xdotool runs)
 
 `xdotool type` binds a spare key to `é` for a few milliseconds and restores the layout afterwards. A host that reads the
 key event more than about 12 ms later finds the layout restored and the press has no text (winit reports an unidentified
@@ -68,13 +68,13 @@ key with no text, and no `CHAR` can be made). The check passes when the program 
 live host does (the smoke check does so), and fails with `xdotool type --delay 0`. The spec could say that the check runs
 the host while `xdotool` runs.
 
-## Q6. The monitor of the first size (section 4.3)
+## Q6. The monitor of the first size (section 4.3) — ANSWERED (answered: the size may be set after opening)
 
 "The largest multiple that fits the monitor the window is on" cannot be known before the window exists. The host opens the
 window at 640 by 480, asks the window system for the monitor it is on and requests the inner size; under Xvfb with a screen
 of 2000 by 1500 that is 1920 by 1440 (factor 3).
 
-## Q7. Part A with a retail game directory is not run here
+## Q7. Part A with a retail game directory is not run here — ANSWERED (answered: expected frames are the stored ones; still not run here for lack of a game directory)
 
 Section 7.1 part A reads the stored lists of `ui-debug-keys`, `ui-scroll-groups` and `load-input` "when a retail game
 directory is given". This machine has none, so `--retail DIR` is written and not run. Its expected frames are the rasteriser's
