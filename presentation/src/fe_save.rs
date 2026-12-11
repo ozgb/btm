@@ -1193,9 +1193,7 @@ unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
     }
     if n == t!("PREVMENU") {
         play(t!("PREVIOUS"));
-        let mut o = [0u8; 256];
-        put(&mut o, cstr(&s.old_map));
-        map_load(cstr(&o));
+        map_load(cstr(&s.old_map));
         s.sel_handled = 1;
         return false;
     }
@@ -1212,9 +1210,7 @@ unsafe fn selector_closed() {
     }
     if s.sel_handled == 0 {
         // closed by another owner's rule (fe.rs routes SELMAP.GUI to fe_skirm): the cancel, the old map is loaded again
-        let mut o = [0u8; 256];
-        put(&mut o, cstr(&s.old_map));
-        map_load(cstr(&o));
+        map_load(cstr(&s.old_map));
         s.dirty = 1;
     }
     map_free();

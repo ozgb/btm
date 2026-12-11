@@ -864,15 +864,27 @@ pub unsafe fn sk_keys(l: &mut Layer) {
 
 const MSG_W: i32 = 480;
 
+/// `load_map` without the header's texts (the rules only ask whether the map loads): no buffers in the frame.
+#[inline(never)]
+unsafe fn map_loads(name: &[u8]) -> bool {
+    let m = tmp_mark();
+    let mut ok = false;
+    let mut p = Sb::new();
+    p.s(b"maps/").s(name).s(b".OTA");
+    if let Some(t) = tdf::load_tmp(p.bytes()) {
+        ok = t.sec(0, b"GlobalHeader") != 0;
+    }
+    tmp_release(m);
+    ok && start_positions(name, 0) != 0
+}
+
 /// The start rules; true when the match starts (the layer closes).
 #[inline(never)]
 unsafe fn start_rules(_l: &mut Layer) -> bool {
     let s = sk();
     let n = s.op.n as usize;
-    let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
-    let name_buf = s.op.map;
-    let name = cstr(&name_buf);
-    if !load_map(name, &mut h) {
+    let name = cstr(&s.op.map);
+    if !map_loads(name) {
         crate::fe_msg::open(b"The terrain for the selected map does not exist.", MSG_W, true, true);
         return false;
     }
