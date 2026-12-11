@@ -1358,3 +1358,7 @@ Unclear in the spec or kit: nothing new. Unrecorded points: F1 while the dialog 
 6. Answer: 4.8.8 says "a button of the top layer"; 4.5 says a hovered gadget of any kind counts as hovered. The code keeps `ww.hover >= 0` (any gadget) as 4.5 defines hover; where that gadget names no unit type, F1 does nothing. Unrecorded; chosen for one definition of "hovered".
 7. Comment on `rec` now says that sound calls of a full buffer fall into the frame being made; unreachable below 512 sounds in one pass.
 8. Fixed (`gui::match_start`): a unit info dialog open at a match change runs `uinfo::on_close` (the picture target is freed, 4.3.4) before the stack is emptied. Unrecorded.
+
+### Verdicts (eighth session)
+
+1. **req1** (`all`, code commit `36acd31`'s source): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. Nothing left out, no probe submitted.
