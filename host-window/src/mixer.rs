@@ -87,6 +87,8 @@ pub struct Mixer {
     dmin: f64,
     dmax: f64,
     last_notice_ms: u32,
+    /// The sum of a render, kept between calls so that the audio callback allocates nothing.
+    acc: Vec<i32>,
     pub music: music::Device,
 }
 
@@ -107,6 +109,7 @@ impl Mixer {
             dmin: 464.0,
             dmax: 5216.0,
             last_notice_ms: 0,
+            acc: Vec::new(),
             music: music::Device::default(),
         }
     }
@@ -315,7 +318,9 @@ impl Mixer {
 
     /// Mix `frames` frames into `out` (interleaved stereo). Returns true when a music play ended during the call.
     pub fn render(&mut self, out: &mut [i16], frames: usize) -> bool {
-        let mut acc = vec![0i32; frames * 2];
+        let mut acc = std::mem::take(&mut self.acc);
+        acc.clear();
+        acc.resize(frames * 2, 0);
         let rate = self.rate;
         let effects = self.effects;
         let mut mix = |v: &mut Voice, gain: f64| {
@@ -370,9 +375,10 @@ impl Mixer {
             self.stream = None;
         }
         let ended = self.music.render(rate, frames, self.music_master, &mut acc);
-        for (o, a) in out.iter_mut().zip(acc) {
-            *o = a.clamp(-32768, 32767) as i16;
+        for (o, a) in out.iter_mut().zip(acc.iter()) {
+            *o = (*a).clamp(-32768, 32767) as i16;
         }
+        self.acc = acc;
         ended
     }
 }

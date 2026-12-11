@@ -412,8 +412,10 @@ pub extern "C" fn host_frame_unlock(which: c_int) -> c_int {
     lock(&shared().display).unlock(which)
 }
 
-fn shown(d: &crate::display::Display) {
-    winsys::redraw(d);
+/// Show what was just presented. The display is not held while the window draws it.
+fn shown(d: std::sync::MutexGuard<'_, crate::display::Display>) {
+    drop(d);
+    winsys::redraw();
     if let Some(a) = shared().audio.get() {
         lock(&a.mixer).frame_drawn(now_ms());
     }
@@ -424,7 +426,7 @@ pub extern "C" fn host_frame_present(flip: c_int) -> c_int {
     let mut d = lock(&shared().display);
     match d.present(flip != 0) {
         Ok(()) => {
-            shown(&d);
+            shown(d);
             FRAME_OK
         }
         Err(e) => e,
@@ -436,7 +438,7 @@ pub extern "C" fn host_frame_present_rect(_x: c_int, _y: c_int, _width: c_int, _
     let mut d = lock(&shared().display);
     match d.present_rect() {
         Ok(()) => {
-            shown(&d);
+            shown(d);
             FRAME_OK
         }
         Err(e) => e,
@@ -740,15 +742,14 @@ pub extern "C" fn host_music_position() -> c_int {
 /// Start a play of the span the plan gives. The decoder is opened with the mixer released, so that no slot waits for the audio.
 fn music_play(plan: impl FnOnce(&crate::music::Device) -> Option<(i64, i64)>) -> c_int {
     let a = audio();
-    let (from, to, k, offset, data) = {
+    let (from, to, k, offset, data, epoch) = {
         let m = lock(&a.mixer);
         let Some((from, to)) = plan(&m.music) else { return 0 };
-        let (k, offset, data) = m.music.prepare(from);
-        (from, to, k, offset, data)
+        let (k, offset, data, epoch) = m.music.prepare(from);
+        (from, to, k, offset, data, epoch)
     };
     let Some(src) = crate::music::Source::open(data, offset) else { return 0 };
-    lock(&a.mixer).music.commit(k, src, from, to);
-    1
+    lock(&a.mixer).music.commit(k, src, from, to, epoch) as c_int
 }
 
 #[no_mangle]

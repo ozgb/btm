@@ -133,6 +133,27 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
 - A sound that is started while a table entry has all four voices playing restarts the one that has played furthest; a new voice
   of an entry is made at the highest free index, as the informative text of `host-display.md` says.
 
+## A review of the first version (by the code-review skill, before the first hand-over)
+
+Fixed: a lost adapter during a redraw no longer deadlocks the exit (`close_silently` uses `try_lock`); a present no longer holds the
+display's lock while the window draws and presents (the display's state is copied out as a `Snapshot`); a redraw uploads the frame,
+the palette and the cursor only when the display's serial changed (an expose or a resize runs the scaling pass alone); the mixer's
+audio callback allocates nothing; a cursor entry's frames are counted once; a music play prepared before the device was closed or
+opened again is not started (`commit` checks an epoch).
+
+Not changed, with the reason:
+
+- *Counted starts are duplicated when a finished voice is restarted.* This is what `host-display.md` states (section Audio, "The count of
+  sounds": a start that restarts a voice that is still counted for an earlier start counts twice; Q6.1, Q6.2).
+- *No key code for a letter or a digit key on a layout whose base character is not ASCII.* Section 4.6 says so: a layout that has the
+  letters or the digits of the game's keys on no key gives no key event for them, and "this is intended".
+- *The next track's decoder is opened in the audio callback at a track boundary.* The open (the probe and the first packet) takes a few
+  milliseconds; a gap at a track change is within what section 2.5 leaves free. The device keeps the mixer locked while it does it.
+- *`ListPlayer::play_next` splits the list's text each frame.* It is the glue of the check and of a replay of a stored list, not the
+  live path; the cost is a scan of the text per frame.
+- *`host_pump_events(1)` on a thread that did not open the window returns at once.* Section 4.3 gives the messages to the thread that
+  opened the window, and says that with no window the call never waits.
+
 ## Verdicts, in order
 
 1. req1 (commit `fe3f17b`, the gate host with its rasteriser in a library): `raster-made` equal (26 vectors); `raster` differs: 52 of

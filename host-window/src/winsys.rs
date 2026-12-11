@@ -15,7 +15,7 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::window::{CursorGrabMode, Window, WindowId};
 
-use crate::display::{Display, Kind};
+use crate::display::Snapshot;
 use crate::gpu::{Gpu, Screen, Shown};
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
@@ -27,6 +27,8 @@ pub struct Win {
     pub gpu: Gpu,
     pub window: Arc<Window>,
     cursor_visible: bool,
+    /// The serial of the display state that the textures hold.
+    shown_serial: u64,
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
@@ -120,10 +122,9 @@ pub fn open(title: &str) -> bool {
         Err(e) => die(&e.to_string()),
     };
     *lock(&OWNER) = Some(std::thread::current().id());
-    *win() = Some(Win { screen, gpu, window, cursor_visible: true, grab_refused_logged: false, suppress: None });
+    *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None });
     // The first frame shown is the one that was last presented (black before any).
-    let d = lock(&shared().display);
-    redraw(&d);
+    redraw();
     true
 }
 
@@ -137,38 +138,42 @@ pub fn close() {
 
 /// Drop the window with no event (the program is ending).
 pub fn close_silently() {
-    win().take();
+    // The program may be ending from inside a redraw, which holds the window.
+    if let Ok(mut g) = WIN.try_lock() {
+        g.take();
+    }
 }
 
-/// Show the last frame again, with the cursor.
-pub fn redraw(d: &Display) {
+/// Show the last frame again, with the cursor. The display's state is copied out first, so that no lock is held while the
+/// frame is drawn and presented (a present on a vertical-sync surface can wait).
+pub fn redraw() {
+    let Some(have) = win().as_ref().map(|w| w.shown_serial) else { return };
+    let snap = lock(&shared().display).snapshot(have);
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
-    show(w, d);
+    show(w, snap);
 }
 
-fn show(w: &mut Win, d: &Display) {
-    let want_visible = d.kind() == Some(Kind::Windowed);
-    if w.cursor_visible != want_visible {
-        w.window.set_cursor_visible(want_visible);
-        w.cursor_visible = want_visible;
+fn show(w: &mut Win, snap: Snapshot) {
+    if w.cursor_visible != snap.windowed {
+        w.window.set_cursor_visible(snap.windowed);
+        w.cursor_visible = snap.windowed;
     }
-    let shown = d.shown();
-    w.gpu.upload_indices(shown.pixels);
-    w.gpu.upload_palette(shown.palette);
-    w.gpu.convert_frame();
-    let cursor: Vec<(i32, i32, [u8; 3])> = if d.kind() == Some(Kind::Windowed) {
-        Vec::new()
-    } else {
-        d.cursor
+    if let Some(f) = snap.frame {
+        w.gpu.upload_indices(&f.pixels);
+        w.gpu.upload_palette(&f.palette);
+        w.gpu.convert_frame();
+        let cursor: Vec<(i32, i32, [u8; 3])> = f
+            .cursor
             .iter()
             .map(|&(x, y, i)| {
-                let e = &shown.palette[i as usize * 4..i as usize * 4 + 3];
+                let e = &f.palette[i as usize * 4..i as usize * 4 + 3];
                 (x, y, [e[0], e[1], e[2]])
             })
-            .collect()
-    };
-    w.gpu.set_cursor(&cursor);
+            .collect();
+        w.gpu.set_cursor(&cursor);
+        w.shown_serial = snap.serial;
+    }
     for _ in 0..3 {
         match w.screen.show(&mut w.gpu, true) {
             Shown::Again => continue,
@@ -243,23 +248,18 @@ fn handle(event: WindowEvent) {
                     }
                 }
             }
-            let d = lock(&s.display);
-            redraw(&d);
+            redraw();
         }
         WindowEvent::Resized(size) => {
-            let d = lock(&s.display);
             {
                 let mut g = win();
                 if let Some(w) = g.as_mut() {
                     w.screen.resize(&w.gpu, size.width, size.height);
                 }
             }
-            redraw(&d);
+            redraw();
         }
-        WindowEvent::RedrawRequested => {
-            let d = lock(&s.display);
-            redraw(&d);
-        }
+        WindowEvent::RedrawRequested => redraw(),
         WindowEvent::CursorMoved { position, .. } => {
             let (x, y, swallow) = {
                 let mut g = win();
@@ -359,10 +359,12 @@ pub fn pump(wait: bool) -> i32 {
 
 /// What the caller wrote into the frame on the screen and a palette that changed are shown within 100 ms.
 fn housekeeping() {
-    let mut d = lock(&shared().display);
-    let changed = d.refresh_front() | d.refresh_palette();
+    let changed = {
+        let mut d = lock(&shared().display);
+        d.refresh_front() | d.refresh_palette()
+    };
     if changed {
-        redraw(&d);
+        redraw();
     }
 }
 

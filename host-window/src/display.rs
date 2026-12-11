@@ -23,12 +23,6 @@ pub enum Kind {
     Plain,
 }
 
-/// What a present asks the window code to show.
-pub struct Shown<'a> {
-    pub pixels: &'a [u8],
-    pub palette: &'a [u8],
-}
-
 pub struct Display {
     kind: Option<Kind>,
     back: Vec<u8>,
@@ -37,7 +31,9 @@ pub struct Display {
     shown: Vec<u8>,
     shown_pal: [u8; 1024],
     /// The cursor's pixels as `(x, y, index)` of the frame last presented, drawn over the picture shown only.
-    pub cursor: Vec<(i32, i32, u8)>,
+    cursor: Vec<(i32, i32, u8)>,
+    /// Changes whenever what the window shows changes: the frame, the palette, the cursor or the mode.
+    serial: u64,
     /// The frame on the screen was locked since it was last shown.
     pub front_touched: bool,
     /// The palette changed since it was last shown.
@@ -54,15 +50,48 @@ impl Default for Display {
             shown: vec![0; W * H],
             shown_pal: [0; 1024],
             cursor: Vec::new(),
+            serial: 0,
             front_touched: false,
             palette_dirty: false,
         }
     }
 }
 
+/// What the window code needs to show a frame, copied out so that no lock is held while it is drawn.
+pub struct Snapshot {
+    pub serial: u64,
+    /// Under `HOST_DISPLAY_WINDOWED` the system's pointer is shown and no cursor sprite is drawn.
+    pub windowed: bool,
+    /// The frame, its palette and the cursor's pixels; `None` when nothing changed since the serial the caller has.
+    pub frame: Option<Frame>,
+}
+
+pub struct Frame {
+    pub pixels: Vec<u8>,
+    pub palette: [u8; 1024],
+    pub cursor: Vec<(i32, i32, u8)>,
+}
+
 impl Display {
     pub fn kind(&self) -> Option<Kind> {
         self.kind
+    }
+
+    /// What is shown, unless the caller already has this serial of it.
+    pub fn snapshot(&self, have: u64) -> Snapshot {
+        let windowed = self.kind == Some(Kind::Windowed);
+        let frame = (have != self.serial).then(|| Frame {
+            pixels: self.shown.clone(),
+            palette: self.shown_pal,
+            cursor: if windowed { Vec::new() } else { self.cursor.clone() },
+        });
+        Snapshot { serial: self.serial, windowed, frame }
+    }
+
+    /// The cursor's pixels for the frame last presented.
+    pub fn set_cursor(&mut self, pixels: Vec<(i32, i32, u8)>) {
+        self.cursor = pixels;
+        self.serial += 1;
     }
 
     pub fn is_set_up(&self) -> bool {
@@ -75,6 +104,7 @@ impl Display {
             return DISPLAY_FAILED;
         }
         self.kind = Some(if flags & DISPLAY_WINDOWED != 0 { Kind::Windowed } else { Kind::Plain });
+        self.serial += 1;
         self.back = vec![0; W * H];
         self.front = if self.kind == Some(Kind::Plain) { vec![0; W * H] } else { Vec::new() };
         if let Some(p) = palette {
@@ -92,6 +122,7 @@ impl Display {
         self.pal = [0; 1024];
         self.cursor.clear();
         self.front_touched = false;
+        self.serial += 1;
     }
 
     /// `host_display_is_open`: a display other than the windowed frame is set up.
@@ -162,6 +193,7 @@ impl Display {
         self.shown_pal = self.pal;
         self.palette_dirty = false;
         self.front_touched = false;
+        self.serial += 1;
     }
 
     /// The frame on the screen that was written to by the caller is taken as shown now.
@@ -178,13 +210,10 @@ impl Display {
         if self.palette_dirty {
             self.shown_pal = self.pal;
             self.palette_dirty = false;
+            self.serial += 1;
             return true;
         }
         false
-    }
-
-    pub fn shown(&self) -> Shown<'_> {
-        Shown { pixels: &self.shown, palette: &self.shown_pal }
     }
 
     /// The frame pixels and palette last presented, for `host_frame_read`.

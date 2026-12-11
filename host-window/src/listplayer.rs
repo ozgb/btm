@@ -7,7 +7,7 @@ use std::path::Path;
 
 use btm_raster::run::{make_renderer, next_frame, Run};
 
-use crate::cursor::cursor_pixels;
+use crate::cursor::{cursor_pixels, FrameCounts};
 use crate::slots::{host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock, host_palette_create, HostFrame};
 use crate::state::{lock, now_ms, shared};
 
@@ -15,6 +15,7 @@ pub struct ListPlayer {
     run: Run,
     text: String,
     last_palette: Vec<u8>,
+    counts: FrameCounts,
 }
 
 /// What one frame line of the list was.
@@ -30,7 +31,7 @@ impl ListPlayer {
     pub fn new(game_dir: &Path, list: &Path) -> Option<ListPlayer> {
         let r = make_renderer(game_dir.to_str()?)?;
         let text: String = std::fs::read(list).ok()?.iter().map(|&c| c as char).collect();
-        Some(ListPlayer { run: Run { r, pos: 0, done: Default::default(), trace: -1 }, text, last_palette: Vec::new() })
+        Some(ListPlayer { run: Run { r, pos: 0, done: Default::default(), trace: -1 }, text, last_palette: Vec::new(), counts: FrameCounts::default() })
     }
 
     /// Draw the next frame line of the list and present it. `None` at the end of the list.
@@ -42,7 +43,7 @@ impl ListPlayer {
         // The cursor line closes the frame: `cursor <picture> <x> <y>`, or `cursor - - -`.
         let overlay = match (cursor.get(1), cursor.get(2), cursor.get(3)) {
             (Some(&p), Some(x), Some(y)) if p != "-" => {
-                cursor_pixels(&mut self.run.r, p, btm_raster::raster::pnum(x), btm_raster::raster::pnum(y), now_ms())
+                cursor_pixels(&mut self.run.r, &mut self.counts, p, btm_raster::raster::pnum(x), btm_raster::raster::pnum(y), now_ms())
             }
             _ => Vec::new(),
         };
@@ -66,8 +67,11 @@ pub fn present(pixels: &[u8], palette: &[u8], last_palette: &mut Vec<u8>, cursor
             host_frame_unlock(0);
         }
     }
-    lock(&shared().display).cursor = cursor;
-    let windowed = lock(&shared().display).kind() == Some(crate::display::Kind::Windowed);
+    let windowed = {
+        let mut d = lock(&shared().display);
+        d.set_cursor(cursor);
+        d.kind() == Some(crate::display::Kind::Windowed)
+    };
     if windowed {
         host_frame_present_rect(0, 0, 640, 480);
     } else {

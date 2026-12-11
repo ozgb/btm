@@ -770,8 +770,9 @@ fn part_cursor(c: &Ctx) -> Res {
     }
     // The cursor is one frame of the entry, drawn as a sprite with its origin at the line's position.
     let mut r = btm_raster::run::make_renderer(c.made.to_str().unwrap()).ok_or("no palette")?;
+    let mut counts = host_window::cursor::FrameCounts::default();
     let candidates: Vec<Vec<(i32, i32, u8)>> =
-        (0..3).map(|k| host_window::cursor::cursor_pixels(&mut r, "textures/madetex.gaf:madeanim", 100, 80, k * 33)).collect();
+        (0..3).map(|k| host_window::cursor::cursor_pixels(&mut r, &mut counts, "textures/madetex.gaf:madeanim", 100, 80, k * 33)).collect();
     if candidates.iter().any(|v| v.is_empty()) {
         return Err("a frame of the cursor entry drew nothing".into());
     }

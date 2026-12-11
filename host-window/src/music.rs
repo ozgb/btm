@@ -201,17 +201,21 @@ pub struct Device {
     to_ms: i64,
     /// The track being decoded and its index.
     src: Option<(usize, Source)>,
+    /// Changes when the device is opened or closed, so that a play prepared before is not started after.
+    epoch: u64,
 }
 
 impl Default for Device {
     fn default() -> Self {
-        Device { open: false, tracks: Vec::new(), state: State::Stopped, pos_ms: None, to_ms: 0, src: None }
+        Device { open: false, tracks: Vec::new(), state: State::Stopped, pos_ms: None, to_ms: 0, src: None, epoch: 0 }
     }
 }
 
 impl Device {
     pub fn open(&mut self, tracks: Vec<Track>) {
+        let epoch = self.epoch + 1;
         self.tracks = tracks;
+        self.epoch = epoch;
         self.open = true;
         self.state = State::Stopped;
         self.pos_ms = None;
@@ -219,7 +223,8 @@ impl Device {
     }
 
     pub fn close(&mut self) {
-        *self = Device::default();
+        let epoch = self.epoch + 1;
+        *self = Device { epoch, ..Device::default() };
     }
 
     pub fn track_count(&self) -> i32 {
@@ -329,18 +334,23 @@ impl Device {
 
     /// The file that holds position `from`, how far into it the position is, and its number from 0: what a decoder is
     /// opened from. Opening it takes a while, so the caller does it with the device released.
-    pub fn prepare(&self, from: i64) -> (usize, i64, Arc<Vec<u8>>) {
+    pub fn prepare(&self, from: i64) -> (usize, i64, Arc<Vec<u8>>, u64) {
         let k = self.track_at(from);
         let before: i64 = self.tracks[..k].iter().map(|t| t.length_ms).sum();
-        (k, from - before, self.tracks[k].data.clone())
+        (k, from - before, self.tracks[k].data.clone(), self.epoch)
     }
 
-    /// Start a play with the decoder `prepare` led to; a play in progress is replaced and queues nothing.
-    pub fn commit(&mut self, k: usize, src: Source, from: i64, to: i64) {
+    /// Start a play with the decoder `prepare` led to; a play in progress is replaced and queues nothing. Returns false
+    /// (and starts nothing) when the device was closed or opened again since `prepare`.
+    pub fn commit(&mut self, k: usize, src: Source, from: i64, to: i64, epoch: u64) -> bool {
+        if !self.open || self.epoch != epoch {
+            return false;
+        }
         self.src = Some((k, src));
         self.pos_ms = Some(from as f64);
         self.to_ms = to;
         self.state = State::Playing;
+        true
     }
 
     /// Mix up to `frames` frames of music at `rate` into `acc` (interleaved stereo, scaled by `gain`); returns true when
