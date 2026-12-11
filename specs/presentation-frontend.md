@@ -283,7 +283,9 @@ The module's own memory for this chapter:
 | session mode | menus (map empty) or match | set at `Load`; the match mode is left on `PRESENTATION_MATCH_ENDED` |
 | which frame of 4.A.1.3 and 4.A.6 comes next | the frame's own number, and, in the loading, which of its three frames | the frame number comes in with each frame; the loading's count starts at the Start frame |
 | the main menu layer's pixels | the backdrop B and the layer's target D, 640 by 480 indices (4.A.2.3) | D all 0 at each opening and set to B by the first redraw; written by the redraw's backdrop blit and by the sparks; dropped at the layer's close |
-| the cursor's picture | normal or hourglass | the one rule of 4.A.2.1 (the frame's cursor line; the pointer's position is the host's) |
+| the cursor's picture of the previous frame | normal or hourglass | the picture of each menus frame's cursor line, given by the rule of 4.A.2.1 (clause 5 repeats it for a frame that no other clause decides); the pointer's position is the host's |
+| a screen has finished opening since the last release | yes or no | yes at the start of a session; set to no at each release of 4.A.2.1's table, after that release's own test of the exception; set to yes in the frame in which a screen of 4.A.2.1's list finishes opening (so, in the frame of a `SelectMap` release, after the release's own test) |
+| the hourglass that comes in the next frame | yes or no | set to yes by the briefing's `PrevMenu` release (frame 344 of `frontend-endmission`) when that release is tested as one that shows the hourglass; the next frame shows the hourglass (4.A.2.1, clause 3) and sets it to no |
 | the palette and the colour table C | 256 entries and the 256 indices | the palette is set at a palette set, C is made at the points of 4.A.1.5 |
 | the pictures decoded | name, picture target, palette | requests of 4.A.5.1; all freed in the third loading frame |
 | the main menu layer | open flag, current gadget, the label's x and text, the pressed gadget | opened and closed by the screens |
@@ -427,7 +429,7 @@ Every rule and every example of this spec that is stated for frames 1 to 274 of 
 | frame (tick) | what the stored lists hold |
 | --- | --- |
 | 275 | the move to 385 155 is taken by the menus; the cursor line is `cursorhourglass 385 155` |
-| 276 (1) | the first frame with a view: the pass of its step 6 has no event, and it takes the pointer as (mx, my): the hover unit becomes the commander; the cursor line is still `cursorhourglass 385 155` (the picture of the mode at the end of frame 275) |
+| 276 (1) | the first frame with a view: the pass of its step 6 has no event, and it takes the pointer as (mx, my): the hover unit becomes the commander; the cursor line is still `cursorhourglass 385 155` (4.A.2.1, clause 5: the picture of frame 275) |
 | 277 (2) to 287 (12) | the cursor line is `cursorselect 385 155`: each frame's pass finds the commander as hover unit (frame 288 and after: `cursornormal 385 155`) |
 | 280 (5), 281 (6) | the keys of `5 key down f11` and `6 key up f11`: no command and no sound |
 | 285 (10) | `input 10 char ]` is listed in this frame: its pass (step 6) makes the pending code 93 and sends nothing |
@@ -608,18 +610,58 @@ ends with a blank (`clear screen 0 0 640 480 0`) and `Frame` returns 1 in it. No
 `Cursor(picture, x, y)` ends the frame. `picture` is `anims/cursors.gaf:cursornormal` or `anims/cursors.gaf:cursorhourglass` (the log spells the entry
 without the frame), `x y` the pointer as it is after the frame's events.
 
-Which picture: the rule "The cursor line of a menus frame" below is the one statement of the cursor modes (the other chapters point to it); the frames it gives: the release of a control that leaves a screen shows **cursorhourglass**, a screen that has finished opening shows **cursornormal**, and in the frames between the cursor line is **cursornormal** whenever the update (interface spec 4.3.13, step 6) finds the pointer inside the top layer's rectangle; for the full-screen layers
-(640 by 480) that is always, and for `SELMAP.GUI` (494 by 420 at 84 12) in every stored frame. The cursor stays **cursorhourglass** from such a release until a frame whose update finds the pointer inside the top layer's rectangle (or a screen finishes opening); frame 23's cursor line is the hourglass: the release of `SINGLE` closes the layer, and no update that has a layer follows in that frame. Frame 24's update finds the pointer inside `SINGLE.GUI`
-and shows the normal cursor; frames 24 and 25 are normal. The same holds at frames 73 (hourglass), 74 and 75 (normal). The release of `Options` shows the hourglass too (4.B.2.4): in `frontend-menu-settings` frames 55 (the blank) and 56 (the panel's opening, which holds no update, 4.A.1.1) are the hourglass at the pointer (506 229), and frame 57, whose update finds the pointer inside `STARTOPT.GUI`, is normal. No button of the panel or of its pages sets the hourglass, so every later frame of the visit is normal (frames 96, 97, 199, 215 and 257 to 259). In frames 273 to 276 the hourglass stays: the top layer of 274 and 275 is `ARMMAIN2.GUI` (128 by 352 at 0 128) and the pointer (550 445) is outside it; frame 276 is still the hourglass and frame 277 is normal (the match's frames, the battle spec's). In `frontend-still-mouse` the pointer is moved to 385 155 in frame 275 (outside that layer too): frames 275 and 276 are the hourglass at 385 155 (4.A, "The three menu scenarios"). The handlers that set the hourglass are in the screens' sections (the main menu's: 4.A.3.4); the display list of the reference run of `frontend-skirmish` (not in the kit; the kit holds its digests) has the hourglass in frames 23, 73 and 273 to 276 only. The hourglass frames of the two other recordings of the menus, which the rule below gives (a frame whose cursor line is `cursorhourglass`; the end screens' are in 4.F.7, the briefing's in 4.B.6.4): `frontend-menu-settings`, frames 23, 55, 56, 367, 409, 451, 493, 535, 577, 619, 661 and 831 to 834; `frontend-endmission`, frames 23, 55, 97, 159 to 163, 324, 325, 345 to 348 and 394 to 396.
+The picture of a frame of the menus is given by the one rule "The cursor line of a menus frame" below (the other chapters point to it). The frames of the recordings of the menus whose cursor line is **cursorhourglass**, every other frame of them being `cursornormal`:
 
-The cursor line names the entry without its frame, so the entry name per frame is all that is judged; how the hourglass animates between frames is Unrecorded. When the pointer is outside the top layer's rectangle the cursor is the one the screens last set: stored at frame 274, whose update has `ARMMAIN2.GUI` (128 by 352 at 0 128) as its top layer and the pointer at 550 445, so the cursor stays the hourglass (a dialog smaller than the screen over a menu is Unrecorded).
+- `frontend-skirmish` (the kit holds its digests, not its display list) and `frontend-still-mouse`: 23, 73 and 273 to 276. The pointer is at 550 445 in 273 and 274; it stays there to 276 in `frontend-skirmish` and is at 385 155 from frame 275 in `frontend-still-mouse`, after the move of that frame (4.A, "The three menu scenarios"). Frame 277, the match's first, is not the hourglass (clause 5 below).
+- `frontend-menu-settings`: 23, 55, 56 (the pointer at 506 229 in 55 and 56), 367, 409, 451, 493, 535, 577, 619, 661 and 831 to 834.
+- `frontend-endmission`: 23, 55, 97, 159 to 163, 324, 325, 345 to 348 and 394 to 396.
+- `frontend-endgame`: 421 to 423 (4.F.4).
 
-**The cursor line of a menus frame: one rule** (recorded by `frontend-menu-settings` and `frontend-endmission`, whose hourglass frames are listed above). A frame's cursor line is one of the two pictures, and these rules say which; when more than one applies to a frame, the later in the list wins within the frame: the release's hourglass (Leaving) over the update's `cursornormal` (Normal's first clause), and the finish of a screen's opening (Normal's second clause) over the release's hourglass of the same frame (the map selector's opening in frame 123 of `frontend-skirmish`, for example):
-- **Start.** `cursornormal` in frame 1 of a session that starts at the menus (`cursornormal 320 240`).
-- **Normal.** Every frame whose update finds the pointer inside the top layer's rectangle shows `cursornormal`, and so does the frame in which one of these screens finishes opening, whatever the pointer: the main menu, the single player menu, the new game screen, the briefing, the skirmish screen, the map selector and the end mission screen (the frame in which the opening's draws end; the opening of the end mission screen comes before any of its controls can be released). After a match the first screen of this list that shows is the end mission screen.
-- **Leaving.** The release of a control that leaves a screen or starts something shows `cursorhourglass`: the main menu's `SINGLE`; the single player menu's NEW CAMPAIGN, `SKIRMISH` and `Options`; the new game screen's `PrevMenu` and its start branch (4.B.5.8 step 5); the briefing's `Start` and `PrevMenu`; the skirmish screen's `SelectMap`, `PrevMenu` and `Start`; the end mission screen's `Start` and `MainMenu`. The hourglass then stays until a frame that the Normal rule claims (the match's frames from 164 and the end screens' frames 193 to 217 show `cursornormal` by the battle spec's and 4.F.4's rules).
-- **The exception.** Such a release shows the hourglass only if a screen of the Normal list has finished opening since the previous release of this kind (or no release of this kind has been made yet in the session). When none has, the release frame shows what its update gives: `cursornormal` with the pointer in the top layer. The options panel, its pages and its closes (`OK`, `Cancel`) are not screens of the list and make no release of this kind: the click on OPTIONS (frame 55 of `frontend-menu-settings`) is one (frames 55 and 56 show the hourglass, frame 57 `cursornormal`), the panel opens and closes, and the click on NEW CAMPAIGN of frame 289, the next release of this kind with no screen opened in between, shows `cursornormal` (4.B.5.3 step 1); the new game screen opens in frame 290 and is a screen of the list.
-- **Which frame shows it.** The frame of the release ends with the blank that begins the change of screen (4.A.1.1, frame-end point 1): the hourglass is shown in the frame of the release by every release of the Leaving list but the briefing's `PrevMenu`, whose hourglass is shown from the next frame. The new game screen's and the skirmish screen's `PrevMenu` show it in the release frame (frames 367, 451, 535 and 619 of `frontend-menu-settings`), and the single player menu's opening, a screen of the Normal list, comes in the next frame. The briefing's `PrevMenu`: its release frame (344 of `frontend-endmission`) shows `cursornormal`, frame 345 shows the hourglass, which stays shown to frame 348 (the frames of the end mission screen's opening, whose layer holds no pointer before frame 349), and the end mission screen's opening shows `cursornormal` in frame 349. The NEW CAMPAIGN release of frame 409 and the `Start` releases of frames 97 (new game screen), 159 (briefing) and 324 (end mission screen) each follow an opening of a screen of the list and show the hourglass; the briefing's `Start` shows it to frame 163 (4.A.6.2).
+The end screens' frames are in 4.F.7 and the briefing's in 4.B.6.4. The cursor line names the entry without its frame, so the entry name per frame is all that is judged; how the hourglass animates between frames is Unrecorded, and so is the cursor when the pointer is outside a dialog smaller than the screen over a menu.
+
+**The cursor line of a menus frame: one rule** (recorded by `frontend-menu-settings`, `frontend-endmission` and the digests of `frontend-skirmish`). A frame's cursor line is one of the two pictures. A *blank frame* is a frame whose last item is `clear screen 0 0 640 480 0` (4.A.1.1, frame-end point 1). The clauses are in order, and the order is the precedence: of the clauses 1 to 4 that apply to a frame the last one decides, and clause 5 gives the frame's picture when none of them applies.
+
+1. **Start.** Frame 1 of a session that starts at the menus shows `cursornormal` (at 320 240).
+2. **Update.** A frame whose update finds the pointer inside the top layer's rectangle (interface spec 4.3.13, step 6) shows `cursornormal`. The full-screen layers (640 by 480) always hold the pointer, and `SELMAP.GUI` (494 by 420 at 84 12) does in every stored frame.
+3. **Leaving.** The **Leaving frame** of a release of the table below shows `cursorhourglass`, under "The exception". The Leaving frame is the frame of the release, except for the briefing's `PrevMenu`, whose Leaving frame is the next frame: its release frame (344 of `frontend-endmission`) gets no hourglass here and shows what the other clauses give, `cursornormal`.
+4. **Opening finished.** The frame in which a screen of the list below finishes opening shows `cursornormal`, whatever the pointer.
+5. **Otherwise.** A frame to which none of clauses 1 to 4 applies shows the picture of the frame before it. These are the frames with no update, the opening frames and blank frames that follow a release (for example 56 of `frontend-menu-settings`, 325 and 346 to 348 of `frontend-endmission`) and the loading's frames, whose top layer is `ARMMAIN2.GUI` (128 by 352 at 0 128) with the pointer outside it (273 to 276 of `frontend-skirmish`, 832 to 834 of `frontend-menu-settings`, 160 to 163 of `frontend-endmission`). The frames of the match itself (277 of `frontend-skirmish` and `frontend-still-mouse`, 835, 164) show the interface spec's cursor (4.1, step 5, and 4.7): `cursornormal` in all but `frontend-still-mouse`, whose frames 277 to 287 show `cursorselect` (4.A, "Frame 276 and after"); the first frame with a view (276, 834, 163) still shows the hourglass.
+
+**The releases of clause 3**, with the frames of the recordings (a release is the selection of the control; the screen it leaves or the match it starts follows):
+
+| release | frames |
+| --- | --- |
+| the main menu's `SINGLE` | 23 (all the runs that start at the menus) |
+| the single player menu's `Options` | 55 of `frontend-menu-settings` |
+| the single player menu's NEW CAMPAIGN | 55 of `frontend-endmission`; 289 (the exception), 409 and 577 of `frontend-menu-settings` |
+| the single player menu's `SKIRMISH` | 73 of `frontend-skirmish`; 493 and 661 of `frontend-menu-settings` |
+| the new game screen's `PrevMenu` | 367, 451 and 619 of `frontend-menu-settings` |
+| the new game screen's start branch (4.B.5.8 step 5) | 97 of `frontend-endmission` |
+| the briefing's `Start` | 159 of `frontend-endmission` |
+| the briefing's `PrevMenu` | 344 of `frontend-endmission` (Leaving frame 345) |
+| the skirmish screen's `PrevMenu` | 535 of `frontend-menu-settings` |
+| the skirmish screen's `SelectMap` | 123 of `frontend-skirmish`; 703 of `frontend-menu-settings` |
+| the skirmish screen's `Start` | 273 of `frontend-skirmish`; 831 of `frontend-menu-settings` |
+| the end mission screen's `Start` | 324 of `frontend-endmission` |
+| the end mission screen's `MainMenu` | 394 of `frontend-endmission` |
+
+**When a screen has finished opening** (clause 4). The list of screens is the main menu, the single player menu, the new game screen, the briefing, the skirmish screen, the map selector and the end mission screen. The finish frame of a screen is the first frame that holds the copy of the screen's layer onto the screen (`blit screen 0 0 640 480 <layer> 0 0`) after the blank frames that follow the release, with the two cases that have no such frame in the table:
+
+| screen | finishes opening in |
+| --- | --- |
+| the main menu | 3 in every run that starts at the menus (frame 2 is the opening's full draw and a blank frame); 397 of `frontend-endmission` (396); 424 of `frontend-endgame` (423) |
+| the single player menu | 24 (the release of 23); 368, 452, 536 and 620 of `frontend-menu-settings` (the releases 367, 451, 535 and 619) |
+| the new game screen | 56 of `frontend-endmission` (55); 290, 410 and 578 of `frontend-menu-settings` (289, 409, 577) |
+| the briefing | 98 (97) and 326 (324, with the blank frame 325) of `frontend-endmission` |
+| the skirmish screen | 74 of `frontend-skirmish` and `frontend-still-mouse` (73); 494 and 662 of `frontend-menu-settings` (493, 661) |
+| the end mission screen | 349 of `frontend-endmission` (the briefing's release 344, blank frames 345 to 348); and, after a match, the first frame of the menus, which draws the screen's layer from its picture and holds no copy of it: 260 of `frontend-endmission` |
+| the map selector | the frame of the `SelectMap` release itself, which holds the selector's opening draws: 123 of `frontend-skirmish`, 703 of `frontend-menu-settings` |
+
+A screen's finish counts for the exception below of the next release even when it falls in a release's own frame (703 and 123).
+
+**The exception.** The Leaving frame of a release shows the hourglass only when a screen of the list has finished opening since the previous release (counting the finish in a release's own frame, as said), or when it is the session's first release. When none has, the Leaving frame shows what the other clauses give (the pointer being in the layer, `cursornormal`). The module keeps this as one fact (section 3 A). The panel of the options and its pages and closes (`OK`, `Cancel`) are not releases of the table and open no screen of the list: the click on OPTIONS (frame 55 of `frontend-menu-settings`) is a release (frames 55 and 56 show the hourglass, frame 57 `cursornormal`, and every later frame of the visit `cursornormal`: 96, 97, 199, 215 and 257 to 259), the panel opens and closes, and the click on NEW CAMPAIGN of frame 289, the next release with no screen finished between, shows `cursornormal` (4.B.5.3 step 1); the new game screen finishes opening in frame 290.
+
+Examples of the order: frame 23 holds an update that finds the pointer in `MAINMENU.GUI` (clause 2: normal) and the release of `SINGLE` (clause 3: hourglass, which wins). Frame 24 holds an update (clause 2) and the finish of the single player menu (clause 4): normal. Frame 123 holds the release of `SelectMap` (clause 3: hourglass) and the finish of the map selector (clause 4: normal, which wins). Frame 56 of `frontend-menu-settings` has no update: it shows the hourglass of frame 55 (clause 5) and frame 57 shows `cursornormal` (clause 2).
 
 ##### 4.A.2.2 What the cursor adds to a frame
 
@@ -704,7 +746,7 @@ Nothing is drawn for a pointer hovering over a button, for a click that does not
   (kit 4.3.4: the save-under is copied back, `blit screen 0 0 640 480 SAVE%20UNDER 0 0`, the targets are freed, and the sparks are freed). The release's sound is asked in the same frame (`BIGBUTTON` in frame 23).
 - A **key**: the kit's keyboard commands (interface spec 4.3.10, 4.3.11) apply with the keyboard mode on and key commands on: Tab, Up, Down, Left, Right move the current gadget (`Credits` is skipped, `DebugString` is not a candidate), Enter and Space select the current button (there is no `crdefault`
   gadget and no `OK` or `NEXT` button, so Enter acts as Space on the current button), and the quick keys `S`, `M`, `I`, `E` select their buttons. Of the keys queued in a frame in which the main menu is the top layer, none is left for the next frame (Unrecorded: no stored frame queues a key). All Unrecorded.
-- A selected gadget whose handler has set the hourglass leaves it until an update that finds the pointer inside the top layer (4.A.2.1).
+- The release of `SINGLE` shows `cursorhourglass` in its frame (frame 23), and the frames after it show it until a frame that 4.A.2.1's clauses 2 or 4 give `cursornormal` (frame 24).
 
 ##### 4.A.3.4 The handlers of the buttons
 
@@ -901,7 +943,7 @@ The module goes on to the loading frames below after the Start click and does no
   - **Frame 163**, the first frame with a view: `matchEvent` `PRESENTATION_MATCH_LOADED`, tick 1, steps 1.
   The cursor line is the hourglass from frame 159 to frame 163 (at the pointer, 547 447 in the stored run), as the hourglass stays in frames 273 to 276.
 
-The palette is the game palette in frames 273 to 276; the cursor line is the hourglass in all four (the mode set at the Start), at the pointer (550 445 in `frontend-skirmish`; in `frontend-still-mouse` 550 445 in frames 273 and 274 and 385 155 from frame 275, after the move of that frame).
+The palette is the game palette in frames 273 to 276; the cursor line is the hourglass in all four (4.A.2.1: the `Start` release of frame 273, then frames with no update that finds the pointer), at the pointer (550 445 in `frontend-skirmish`; in `frontend-still-mouse` 550 445 in frames 273 and 274 and 385 155 from frame 275, after the move of that frame).
 **The loading of every other recording** (the first three frames of `reference/presentation/<scenario>/scopes.txt.xz`; the kit holds a recording of every scenario, 152 directories of `reference/presentation`, 149 of them with the loading in frames 1 to 3) is the same without the menu items
 (`PresentationLoad.side` gives the side, above; a Core viewer's frame 2 has `pixels CORMAIN2.GUI 0 0 128 352 @CORMAIN2.GUI:128x352:447cac27febf6beb` as its fifth item, `orders-air-fights`):
 frame 1 is the `clear` alone (the digest `fa6341a9644554aa` in the 149: its frame line carries the palette `palettes/PALETTE.PAL` (HB `28d82e7e3b99a38e`) and its cursor line is `anims/cursors.gaf:cursorhourglass 320 240`;
@@ -963,10 +1005,10 @@ Words used here (the others are the widget kit's, the interface spec, section 4.
   widget kit then closes the top layer after the rule has run (4.3.4, 4.3.13 step 9); a control "keeps the layer" when the
   rule clears the selected gadget (the hot gadget becomes none) and the kit closes nothing. When the layer closes, the
   screen's rule runs once more with no selected gadget (4.3.13 step 9); this chapter says what, if anything, that run does.
-- **Cursor mode.** The frontend's cursor has two pictures: `anims/cursors.gaf:cursornormal` (mode "normal") and
-  `anims/cursors.gaf:cursorhourglass` (mode "hourglass"). The cursor line of a frame (interface spec, 4.1 step 7, and
-  display log, "Frames") names the picture of the mode in force at the end of the frame's draws. Which mode
-  is in force when is 4.A.2.1's.
+- **Cursor line.** The frontend's cursor has two pictures: `anims/cursors.gaf:cursornormal` and
+  `anims/cursors.gaf:cursorhourglass`. The cursor line of a frame (interface spec, 4.1 step 7, and
+  display log, "Frames") names the picture shown at the end of the frame's draws. Which picture a frame shows
+  is 4.A.2.1's one rule; "the cursor shows the hourglass" in this chapter means that rule's picture for the frame.
 - **The menu clock.** The kit's menu clock (4.3.13 step 1) advances 33 ms for each frame drawn (a frame ends with its flip, and a
   frame of the frontend is one flip). A read made while frame f is being drawn sees the 33 ms of the f − 1 frames before it, so the **menu tick**
   (written T below) is the number of whole thirtieths of a second in 33 (f − 1) ms: T(f) = floor(33 × (f − 1) × 30 / 1000), which is
@@ -1103,8 +1145,8 @@ The recorded click is the pointer move at frame 71 (to (506, 187)), the left pre
 - Frame 73 (the release): the redraw (`blit screen 0 0 640 480 SINGLE.GUI 0 0`, `blit SINGLE.GUI 0 0 640 480 bitmaps\singlebg.PCX 0 0`) with `Skirmish` still
   pressed at its place in file order (third), the selection box, and then the kit's release: `Skirmish` is drawn released again (the items of a released
   button, at the end of the list: `sprite ... BUTTONS0:8`, its text, its underline in colour 2). The control then acts (4.B.2.4): the sound request
-  `SKIRMISH` is made in this frame (the first `SKIRMISH` line of the stored `sound.txt`, `0 play SKIRMISH -585 - - -`; the sound part's example 8 counts it in frame 73) and the cursor
-  mode becomes hourglass. The layer closes: `blit screen 0 0 640 480 SAVE%20UNDER#2 0 0` (4.3.4; the save-under's name in the list is `SAVE%20UNDER#2`, and the module calls it `SAVE%20UNDER`, 4.A.1.1, the save-under names). The skirmish menu (4.C) then
+  `SKIRMISH` is made in this frame (the first `SKIRMISH` line of the stored `sound.txt`, `0 play SKIRMISH -585 - - -`; the sound part's example 8 counts it in frame 73) and the cursor line
+  of the frame is the hourglass (4.A.2.1). The layer closes: `blit screen 0 0 640 480 SAVE%20UNDER#2 0 0` (4.3.4; the save-under's name in the list is `SAVE%20UNDER#2`, and the module calls it `SAVE%20UNDER`, 4.A.1.1, the save-under names). The skirmish menu (4.C) then
   opens in the same frame and blanks the screen as its first act, `clear screen 0 0 640 480 0`, which ends frame 73 with the cursor line
   `cursor anims/cursors.gaf:cursorhourglass 506 187`. Frame 74 is the skirmish menu's.
 
@@ -1346,7 +1388,7 @@ The fonts are numbered 0, 1, 2 in file order (gadgets 7, 8, 9): a gadget's font 
 
 ##### 4.B.6.2 Opening the screen
 
-The opener starts in the frame that holds the release on the new game screen's START (4.B.5.8; frame 97 of `frontend-endmission`), after the close item of that layer (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`): step 1 is made in that frame, the blank of step 2 ends it (the cursor line is the hourglass), and the rest is made in the next frame (98), which goes on as a steady frame (step 9); the opening ends with the cursor mode normal. A briefing opened from the end mission screen's `Start` (4.F.7) opens in the same two frames, the first being the frame that puts that screen's save-under back (frame 325 of `frontend-endmission`) and the second frame 326, with key commands off and so no selection box (4.B.6.3, "A briefing opened with key commands off"). In this order:
+The opener starts in the frame that holds the release on the new game screen's START (4.B.5.8; frame 97 of `frontend-endmission`), after the close item of that layer (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`): step 1 is made in that frame, the blank of step 2 ends it (the cursor line is the hourglass), and the rest is made in the next frame (98), which goes on as a steady frame (step 9); the cursor line of frame 98 is `cursornormal` (4.A.2.1, clause 4). A briefing opened from the end mission screen's `Start` (4.F.7) opens in the same two frames, the first being the frame that puts that screen's save-under back (frame 325 of `frontend-endmission`) and the second frame 326, with key commands off and so no selection box (4.B.6.3, "A briefing opened with key commands off"). In this order:
 
 1. The layer is opened with the **no-background** mode (4.3.3) and a save-under, and given its full draw (the layer's pictures: the panel archive `anims/msnbrief.gaf` does not exist in the stock data; its pictures are found in the common archive); the buttons draw as generic
    `BUTTONS0` and `stagebuttn1` buttons (4.3.3), the hot spots as `fill` of colour C[7] (4.3.9). The items of this draw, after the close item of the new game screen (frame 97): `blit MSNBRIEF.GUI 0 0 640 480 screen 0 0`, `blit SAVE%20UNDER#2 0 0 640 480 MSNBRIEF.GUI 0 0` (the save-under's name is the second, the new game screen's still being taken in the frame, interface spec 4.3.5), `PrevMenu`, `Start`, `fill MSNBRIEF.GUI 0 0 224 107 85` (`PLANET`), `fill MSNBRIEF.GUI 45 130 595 253 85` (`PANORAMA`), `SHUTUP` at its stage 0 (`stagebuttn1:0`, the text `No Narration`), and the selection box around the **whole panel** (six `outline_lit MSNBRIEF.GUI 0 0 640 480 -k -k (639+k) (479+k) r` for k = 1 to 6, the light rows 31, 28, 24, 19, 13, 6: the layer has no current gadget until step 8; with key commands off, the case of a briefing opened from the end mission screen, no ring is drawn at all: 4.B.6.3, "A briefing opened with key commands off"). The frame's `blit screen` of the new game screen and its redraw precede them; the frame holds no `pixels` item (the backing picture of step 2 is drawn in the next frame).
@@ -1556,7 +1598,7 @@ Words defined here, used below:
 | 224 to 270 | | the screen |
 | 271 | move to (550, 445) | the pointer is over `Start`; the frame is as frames 224 to 270 (237 items), the help text still shown |
 | 272 | left down | `Start` pressed |
-| 273 | left up | `Start` released: sound `BIGBUTTON`, the match is started (4.C.7), the screen closes, the cursor becomes `anims/cursors.gaf:cursorhourglass` |
+| 273 | left up | `Start` released: sound `BIGBUTTON`, the match is started (4.C.7), the screen closes, the frame's cursor line is `anims/cursors.gaf:cursorhourglass` (4.A.2.1) |
 | 274, 275 | | the loading screen (chapter 4.A; the sound spec makes `StopAll` in 274) |
 
 ##### The layer
@@ -1773,7 +1815,7 @@ case-insensitively and the log writes the table's). A selected gadget closes the
 | Control | Sound | Effect | Layer |
 | --- | --- | --- | --- |
 | `Start` | `BIGBUTTON` (first, before any check) | the start rules, 4.C.7 | closes on success, stays when refused |
-| `PrevMenu` | `PREVIOUS` | the cursor becomes `cursorhourglass`; the frontend returns to the single menu (chapter 4.B). The options are not stored. | closes |
+| `PrevMenu` | `PREVIOUS` | the cursor line is `cursorhourglass` (4.A.2.1); the frontend returns to the single menu (chapter 4.B). The options are not stored. | closes |
 | `Player<i>` | `SKIRMISH` | cycles the slot's kind (below) | stays |
 | `Side<i>` | `SKIRMISH` | side = (side + 1) mod `S`, `S` the number of sides in `gamedata/sidedata.tdf` (2); the kit has advanced the stage button itself | stays |
 | `Allies<i>` | `SKIRMISH` | team = (team + 1) mod 6; the ally icons are set again | stays |
@@ -1784,7 +1826,7 @@ case-insensitively and the log writes the table's). A selected gadget closes the
 | `StartLocation` | `SKIRMISH` | `fixed start locations` ^= 1; help and label likewise | stays |
 | `Mapping` | `SKIRMISH` | `mapping` ^= 1; likewise | stays |
 | `LineOfSight` | `SKIRMISH` | `lineOfSight` 0: becomes 1 and `losType` 1; else `losType` 1: becomes 0; else (`losType` 0) `lineOfSight` becomes 0 and `losType` 1; the help becomes the new stage's; the label is refreshed | stays |
-| `SelectMap` | `SKIRMISH` | the cursor becomes `cursorhourglass`, then the map selector opens (4.C.5) | stays (the selector is a new layer over it) |
+| `SelectMap` | `SKIRMISH` | the map selector opens (4.C.5); the frame's cursor line is `cursornormal` (4.A.2.1, clauses 3 and 4) | stays (the selector is a new layer over it) |
 | `Difficulty` | `SKIRMISH` | difficulty 0 to 1 to 2 to 0 (the options' and the game's `difficulty` together); the kit has advanced the stage | stays |
 | any other gadget | none | nothing | stays |
 
@@ -1940,7 +1982,7 @@ The lobby's selector does the same, except that its change rule makes `MAPPIC` i
 **One layer file, two screens.** `SELMAP.GUI` is the layer of two screens: the skirmish screen's map selector (this section) and the multiplayer lobby's (4.G.3.1). The file, its gadgets and the kit's rules are the same for both;
 what differs is how the layer opens (the skirmish selector with the dim and no background, its panel at 84, 12 as the file gives it; the lobby's also centred, its panel at 73, 30: its draws on the panel's own target are the same, and the blits between the panel and the screen use that position, 4.G.1), what the layer's handler and the list's change rule do with a click on `Select Map`, `Cancel` or a row, the entries of the list and what follows the close: the controls are those of the screen that opened the layer (this section's, or 4.G.3.1's).
 
-Guard: the screen's `SelectMap` click. The cursor is set to `cursorhourglass` and the map list (above) is made; the cursor line of frame 123 is `cursornormal`, as the opener's end sets it (4.A.2.1). If the list is empty the screen opens the message box `There are no skirmish maps to choose from` (width 320; the message box is the frontend's shared dialog, chapter 4.F; Unrecorded here) and the selector does not open. Otherwise, in frame 123 after the release's own redraw
+Guard: the screen's `SelectMap` click. The map list (above) is made; the cursor line of frame 123 is `cursornormal`: the selector finishes opening in the release's own frame (4.A.2.1, clauses 3 and 4). If the list is empty the screen opens the message box `There are no skirmish maps to choose from` (width 320; the message box is the frontend's shared dialog, chapter 4.F; Unrecorded here) and the selector does not open. Otherwise, in frame 123 after the release's own redraw
 items (the released `SelectMap` button, items 194 to 204), the frame holds, in order:
 
 1. **The dim**: `fade SKIRMISH.GUI 0 0 640 480 -24` (item 205): the skirmish layer's target faded by the kit's dim mode (4.3.3).
@@ -2073,7 +2115,7 @@ slots below N and `h` the number of human slots below N. The first row of this t
 | `c` < 1 or `h` < 1 | message box `There must be at least one player and one computer opponent` (width 480); the screen stays |
 | `c` + 1 is greater than the number of start positions of the map (4.C.5) | message box `There are too many players enabled for this map` (480); the screen stays |
 | every non-open slot below N has the same team and that team is not 5 | message box `All players may not be in the same allied group.` (480); the screen stays (with no non-open slot outside team 5 the condition does not hold; a single team-5 slot among others of one team does not hold it either) |
-| none of the above | the stored settings are written (4.C.4), the cursor becomes `cursorhourglass`, `StartMatch` is called with the match below, and the layer closes (4.C.1, frame 273's last items); the loading frames of 4.A.6 follow (4.C.7, "The result of `StartMatch`") |
+| none of the above | the stored settings are written (4.C.4), the cursor line is `cursorhourglass` (4.A.2.1), `StartMatch` is called with the match below, and the layer closes (4.C.1, frame 273's last items); the loading frames of 4.A.6 follow (4.C.7, "The result of `StartMatch`") |
 
 "The screen stays" is the kit's: the selection is cleared and the layer is neither closed nor redrawn differently (no stored case: Unrecorded).
 
@@ -2226,9 +2268,9 @@ below is not drawn again until it is the top layer again (below, "Closing").
 
 When no match is loaded, in this order (recorded: `frontend-menu-settings`, frames 55 to 58):
 
-1. In the frame of the release (55) the handler of `Options` plays `OPTIONS` and sets the hourglass (4.B.2.4), then the whole `screen` is cleared to colour 0: `clear screen 0 0 640 480 0`. This blank ends the frame (4.A.1.1), whose cursor line is `cursorhourglass 506 229`.
+1. In the frame of the release (55) the handler of `Options` plays `OPTIONS` (4.B.2.4), then the whole `screen` is cleared to colour 0: `clear screen 0 0 640 480 0`. This blank ends the frame (4.A.1.1), whose cursor line is `cursorhourglass 506 229`.
 
-Steps 2 to 7 are made in the next frame (56), which ends with them: it holds no update, no copy of the layers and no sound, and its cursor line is the hourglass again (4.A.1.1, frame-end point 5; 4.A.2.1):
+Steps 2 to 7 are made in the next frame (56), which ends with them: it holds no update, no copy of the layers and no sound, and its cursor line is the hourglass, as frame 55's (4.A.1.1, frame-end point 5; 4.A.2.1, clause 5):
 
 2. A target `FLIPSURFACE` is made with the size of the layer below the panel (the menu's layer: its panel's width and height, `w` by `h`) and given that layer's
    pixels as the layer's target stands at that moment, by `PictureFromTarget`, as the interface spec 4.8.3, step 1, does at 128 by 352 for the options menu's panel: the picture `FLIPSURFACE` is made from the
@@ -2569,7 +2611,7 @@ match it did not start (a test-mode scenario without menus, or a saved game) has
 
 #### 4.D.10 The restart dialog and the exit to the menu
 
-**The restart dialog** (`RESTART` of the exit menu, in `gameType` 1 and 2: interface spec 4.8.4). `RESTART.GUI` opens with the view-centred mode only (no dim; panel 252 by 221 at (258, 129), Example D.2); the backing picture is `bitmaps\drestart.PCX`. The cursor mode becomes 19 (`cursornormal`).
+**The restart dialog** (`RESTART` of the exit menu, in `gameType` 1 and 2: interface spec 4.8.4). `RESTART.GUI` opens with the view-centred mode only (no dim; panel 252 by 221 at (258, 129), Example D.2); the backing picture is `bitmaps\drestart.PCX`. The cursor shows `cursornormal`.
 Recorded by `ui-restart-dialog`: the click on `RESTART` of the exit menu is handled in frame 32, which holds the exit menu's last redraw, its close (`blit screen 309 162 459 317 SAVE%20UNDER#3 309 162`), the 78 items of the redraw of `ARMOPT.GUI`, `blit RESTART.GUI 0 0 252 221 screen -258 -129`, the full draw (60 items; the box of the selection around the whole panel; `Adjust Difficulty`
 at x 67 to 158, y 111 to 122, `Difficulty` at (67, 127) as `stagebuttn3:0` with `Easy`, `CANCEL` (43, 178) and `RESTART` (134, 178) as `BUTTONS0:20`), `blit RESTART.GUI 0 0 252 221 bitmaps\drestart.PCX 0 0`, the redraw (58 items: the mission name `Com Pattern Five` centred at x 78 to 173, y 51 to 61, no second line, and the box on `Difficulty`) and the layers' two `blit`s (`blit screen 258 129 510 350 RESTART.GUI 258 129`);
 no `fade` item (no dim). Frames 33 and 34 redraw the 58 items again (key commands on), and the cursor is `cursornormal` from frame 33. `CANCEL` (click in frames 34 to 36): pressed in frame 35, and in frame 36 the layer closes (`SAVE%20UNDER#4` blitted back, `ARMOPT.GUI` blitted); the exit menu is not reopened, and frame 37 redraws `ARMOPT.GUI` (78 items). The sound log has one `OPTIONS` for each of the four clicks of the run (`EXIT`, `RESTART`, `CANCEL` and `Resume`) and the commands list is empty.
@@ -3062,7 +3104,7 @@ frame with a view (the battle spec and the interface spec: 124 items, its `fc` 0
    once, from the view of the ENDED frame, whatever later frames carry. Nothing it makes is visible before 4.F.7.
 2. After that frame's draw and flip, the module closes the layers the battle left open, as the interface spec says a battle's
    "back to the main layout" does (4.3.4, 4.4.2), and closes the side panel's layers too: every layer is gone, so the
-   next frames have no layer under the end screens. The cursor mode becomes 19 (`cursornormal`) and the key queue is emptied: a key
+   next frames have no layer under the end screens. The cursor shows `cursornormal` and the key queue is emptied: a key
    pressed before the ENDED frame is never seen by the end screens. The items that closing a layer with a save-under makes (the `blit` of the save-under back to
    `screen`) come after the ENDED frame's own flip, so they are the first items of the next frame. (Unrecorded: the stored battles have only their main
    layout open, whose closing makes no item: frame 306 has none. The side panels have no save-under: the stored battle layers close with no item.)
@@ -3180,10 +3222,9 @@ game's second take of a button event follows (4.A.1.2). The step of the end stat
 the first of the frame. With no layer the update takes and draws nothing.
 
 **The cursor line** of every frame of these screens is the interface spec's rule for a menu (4.3.13 step 6): inside the top
-layer's rectangle `cursornormal`, else the cursor the screen last set; a frame with no layer shows the cursor the last
-frame set. The screens set the cursor to mode 19 (normal) and mode 20 (hourglass) as the steps below say. The mouse starts
+layer's rectangle `cursornormal`, else (and in a frame with no layer) the picture the frame before showed. The steps below say which frames show the hourglass. The mouse starts
 where the match's last frame left the pointer. Recorded: `cursornormal` in every frame from 306 to 420 (at 550 445, then at 520 426 from the move of frame 419; frames 306 to 331 have no layer and show the
-cursor the battle left, frames 332 to 420 have the full-screen layer under the pointer), `cursorhourglass` in frames 421 to 423 (the `Main Menu` handler's), `cursornormal` from 424 (4.A.2.1).
+picture of the frame before, `cursornormal`; frames 332 to 420 have the full-screen layer under the pointer), `cursorhourglass` in frames 421 to 423 (the `Main Menu` handler's), `cursornormal` from 424 (4.A.2.1).
 
 | End state | Entered from | The step (one frame) |
 | --- | --- | --- |
@@ -3456,7 +3497,7 @@ button at (460, 442), `Easy|Medium|Hard` (3 stages), text left, `stagebuttn3`; `
    layer when the changed flag is set (a redraw with key commands on and a current gadget sets it again); each bar that is due grows, and each active
    bar below its target is drawn (below); a selected gadget is handled (below). Then the second take of a button event (4.A.1.2).
 2. When all bars are complete (every bar gadget of the top layer is active and its `value` is at or above its target; a layer
-   with no bar is complete): key commands turn on, the cursor mode is 19, the cursor overlay is on, the end state becomes 8, and
+   with no bar is complete): key commands turn on, the cursor shows `cursornormal`, the cursor overlay is on, the end state becomes 8, and
    the frame ends: no second update, no copy of the layers, no further key.
 3. Otherwise a **second update** of the top layer, a plain update with no second take after it, made as the first: one more button event when one waits, one more key code,
    the redraw when the changed flag is set, the bars (a bar that grew in the first update does not grow again, its next time being
@@ -3561,8 +3602,8 @@ because it is drawn on `screen` itself (F-Q7, F-Q11): the frames 358 to 367 hold
 | --- | --- | --- |
 | `LoadGame` | `BigButton` | opens the load screen of chapter 4.G; the selection is cleared (the layer stays) |
 | `SaveGame` | `BigButton` | opens the save screen; the selection is cleared |
-| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next step is the one that follows a mission choice; the cursor overlay turns on and the cursor mode is 20 (hourglass). Then the list's selected row is taken as a mission index: when chapter 4.B's selection of that mission succeeds (the loaded mission becomes it): the frontend goes to the main menu as a base (the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the **end values** (section 3 F) become game type 1 (campaign), result 0 and "match over" flag clear, and the frontend enters the briefing screen (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. The statistics copy is not written (its result, mission index and rows stay as the ENDED frame made them: "What is written where", below). The game type is already 1 when `Start` can be selected (`next`, 4.F.13), so only the result and the flag can change. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 stays). Recorded when it succeeds (`frontend-endmission`, a click on `Start` with the row of mission 2 selected): the cursor line is `cursorhourglass` from the frame of the release (324), and the briefing of the row's mission opens in the next frame (4.F.7, "The click on `Start`" below) |
-| `MainMenu` | `BigButton` | the frontend goes to the main menu (chapter 4.A) with screen mode 1; cursor overlay on; the cursor mode 20; the layer closes; the end values become game type 0, result 0 and flag clear when the frontend's step runs (clicked in `frontend-endgame` and `frontend-endmission`; the values are unobservable, no later frame reads them) |
+| `Start`, or a double click on a row of `Missions` | `BigButton` | the frontend's next step is the one that follows a mission choice; the cursor overlay turns on and the cursor shows the hourglass. Then the list's selected row is taken as a mission index: when chapter 4.B's selection of that mission succeeds (the loaded mission becomes it): the frontend goes to the main menu as a base (the background picture cleared), the network-game flags get bit 0 off, bit 2 off and bit 3 on, the **end values** (section 3 F) become game type 1 (campaign), result 0 and "match over" flag clear, and the frontend enters the briefing screen (chapter 4.B: the mission's briefing) with the screen mode 2; the layer closes. The statistics copy is not written (its result, mission index and rows stay as the ENDED frame made them: "What is written where", below). The game type is already 1 when `Start` can be selected (`next`, 4.F.13), so only the result and the flag can change. When the selection fails: the selection is cleared (the layer stays; cursor mode 20 stays). Recorded when it succeeds (`frontend-endmission`, a click on `Start` with the row of mission 2 selected): the cursor line is `cursorhourglass` from the frame of the release (324), and the briefing of the row's mission opens in the next frame (4.F.7, "The click on `Start`" below) |
+| `MainMenu` | `BigButton` | the frontend goes to the main menu (chapter 4.A) with screen mode 1; cursor overlay on; the cursor shows the hourglass; the layer closes; the end values become game type 0, result 0 and flag clear when the frontend's step runs (clicked in `frontend-endgame` and `frontend-endmission`; the values are unobservable, no later frame reads them) |
 | `Difficulty` | `SKirmish` | the difficulty becomes (difficulty + 1) mod 3 (0 `Easy`, 1 `Medium`, 2 `Hard`) in the module's state and in the saved options; the selection is cleared. Recorded (frames 378 and 379 of `frontend-endmission`, below): `Medium` becomes `Hard`, and the button is drawn again with its new stage in the frame of the release |
 | any other (a bar, the hot spots) | none | the selection is cleared |
 
@@ -5420,7 +5461,7 @@ The cursor is the hourglass in frames 23, 73 and 273 to 276 only.
 
 - The kit (interface spec 4.3): the layers' opening and closing, the full draw, the dim, the save-under, the buttons, stage buttons, labels, hot spots, lists, sliders, wrapping, quick keys, the keyboard (4.3.10), the update and hover help.
   This chapter states in addition the **backing picture** (4.C.1), the list's **`copy` from the backing picture** (4.C.5) and the recorded **vertical slider** (4.C.5).
-- The frontend frame (chapter 4.A): the order within a frame (cursor, layers' blit, update), the cursor modes (`cursornormal`, `cursorhourglass` set by the opening and the controls), the screen blanking (a `clear screen` item that ends a frame), the picture cache, the loading screen (frames 274 and 275), the screens entered and left (the single menu's `Skirmish` click calls the entry, `PrevMenu` returns to it).
+- The frontend frame (chapter 4.A): the order within a frame (cursor, layers' blit, update), the cursor line (`cursornormal` or `cursorhourglass`, the one rule of 4.A.2.1), the screen blanking (a `clear screen` item that ends a frame), the picture cache, the loading screen (frames 274 and 275), the screens entered and left (the single menu's `Skirmish` click calls the entry, `PrevMenu` returns to it).
 - The shared message box (chapter 4.F, generic dialogs): the six boxes named in 4.C.5 and 4.C.7 (the text and the width in each).
 - The sound spec: the gates and the exact requests (sections 4.8, 7 example 8).
 - The files service, the read calls only (`docs/module-abi.md`, section 17): `FindFirst`, `FindNext`, `FindClose` for the map list; `OpenRead`, `Length`, `Read`, `Seek`, `Close` for the TDF reading and the TNT; the TDF reading; `gamedata/sidedata.tdf`; `anims/skirmish.gaf`, `anims/commongui.gaf`, `textures/logos.gaf`.
