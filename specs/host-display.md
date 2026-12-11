@@ -66,16 +66,19 @@ The program that runs these calls (the core gate) is not part of the kit; a host
 The gate runs the same two calls in a second group, `raster-made` (`docs/core-gate.md`, "raster-made"), as `CORE raster-made --game DIR CALLS OUT`. There `DIR` is a game directory that `tools/rastermade.py` of the kit builds (a palette and its tables, models, texture archives and an archive of its own), and the lists are the made lists of the group, each one frame at tick 20 whose `steps` is 20. Everything in this spec holds for them as for the stored lists, and the cases that no stored list reaches are judged there.
 
 The two calls carry nothing but the list and the tick: no view, no sea level and no option settings. A host takes the sea level from the map file that the list's
-`terrain` items name (section The 3D items, "What the host needs besides the item", item 4), and draws every call with the two picture options of the 3D items on, the lit structure and the anti-aliasing (section The 3D items); the shadow
-options it reads from the items, as below. A target other than `screen` is held as the rule of section The frame model and the targets ("Targets") says, from the list alone.
+`terrain` items name (section The 3D items, "What the host needs besides the item", item 4), and reads the options of the 3D items from the items: the picture options (the lit faces and the anti-aliasing of a structure) and the shadow
+options, as below. A target other than `screen` is held as the rule of section The frame model and the targets ("Targets") says, from the list alone.
 
 The shadow options need no input of their own: every `model` item that 3.1c draws without a shadow because a shadow option is off has `n` in its `draw`
 (section The 3D items, "The `draw` letters"), so a host that draws no shadow for an `n` item draws what 3.1c drew. `view-shadows-off` turns the shadows off
 with the options menu, and its frame of tick 28 (held out: the kit has no frame of it, and the gate judges it) is drawn with them off; the frames 36 to 41 of `view-shadow-again` and of `view-picture-again`, redraws of
 tick 21 that no stored frame holds, are drawn with them off too (a call for tick 25 draws them on its way, and the kept pictures, shadow pictures and targets they leave carry into the later frames).
 
-(Known gap: the lists of the pinned kit do not mark the options that turn off the lit structure or the anti-aliasing. A host draws with both on, as this spec
-states, and what 3.1c drew with either off is not judged.)
+The picture options need no input of their own either: every `model` item with `s` in its `draw` has the letter `l` when 3.1c drew its picture with the shading option off, and
+the letter `a` when it drew it with the anti-alias option off (section The 3D items, "The `draw` letters"), so a host that makes the picture an item makes (a `cache` `n` item, or an item with `p`)
+as those letters say draws what 3.1c drew. `view-anti-alias-off` and `view-shading-off` turn one option off with the options menu and close it: from frame 36 of each list on (tick 21, `steps` 0) every
+structure item (the `armrad` and the `armsolar`, 46 items in each list) has `a` (`smtzua`) or `l` (`smtzul`), and the frames of tick 28 (the one of `view-shading-off` is held out: the kit has no frame of it, and the gate
+judges it; the one of `view-anti-alias-off` is in the kit) are drawn with the option off. The frames before frame 36 of both lists, and every other stored list, have neither letter and are drawn with both on.
 
 ### 2.3 What is judged and what is free
 
@@ -843,7 +846,7 @@ fields, the 3DO files and texture files of the game, the palette's tables, the m
 map and the clock of the frames; no `picture` line holds a pixel of them. This section says what they draw, pixel for pixel, at 640x480 with 256
 colours.
 
-The kept picture, the depth plane, the shadow picture and the animated texture clock describe how the pixels of a model arise; a host may use any method that gives the same pixels. The names "kept picture" and "depth plane" name a mechanism that a host may replace by another that gives the same pixels. The rules that fix pixels are exact and not optional: the key and cache rules (an item whose `cache` is `k` uses the picture kept for its key field, whatever its own pose is), the build at twice the size and the shrink arithmetic of the lit mode, and the depth test. Apart from what the key and cache rules say, nothing a cache holds may change a pixel (section 3).
+The kept picture, the depth plane, the shadow picture and the animated texture clock describe how the pixels of a model arise; a host may use any method that gives the same pixels. The names "kept picture" and "depth plane" name a mechanism that a host may replace by another that gives the same pixels. The rules that fix pixels are exact and not optional: the key and cache rules (an item whose `cache` is `k` uses the picture kept for its key field, whatever its own pose is), the build at twice the size and the shrink arithmetic of a doubled picture, the choice of the lit or the plain fills by the letter `l`, the choice of the doubled or the own size by the letter `a`, and the depth test. Apart from what the key and cache rules say, nothing a cache holds may change a pixel (section 3).
 
 #### Words and conventions
 
@@ -1020,12 +1023,21 @@ texture or a player texture: the textured fill with that frame. An animated text
 (for the kept picture, for the picture a cargo is built into, and for any face drawn into a picture that is kept) or with the frame of the clock (for live
 pieces). A face whose texture or frame is missing draws nothing.
 
-*The two modes of the kept picture.*
-- **Plain**, for a model whose `draw` has no `s`: the flat fill and the textured fill, as above.
-- **Lit**, for a model whose `draw` has `s` (a structure): the picture is built at **twice the size** and shrunk. The big
-  picture is `2 * width` by `2 * height` with its origin `(2 * xo, 2 * yo)`, key 1, colour plane all 1, depth plane all 0.
-  Its vertices are `x = 2 * px + 2 * xo`, `y = 2 * pz - (2 * py >> 1) + 2 * yo`, `z = py + bias`. Each face is drawn with
-  the shaded fill (a flat face) or the lit textured fill (a textured face), with a shade row for each vertex found as follows. A piece whose flag bit 2 is
+*The fills and the size of a kept picture.* A picture is made with two choices, which are independent of each other. Both are read from the letters of the item that makes the picture
+(a `cache` `n` item, or an item with `p`; "The `draw` letters"), and a model without `s` in `draw` always takes the first alternative of each.
+- **The fills: plain or lit.** The picture is **lit** when the item has `s` and no `l`: a flat face is drawn with the shaded fill and a textured face with the lit textured fill, with the shade rows below. Otherwise it is **plain**: the flat fill and the textured fill, as above, with no normal and no shade row, whatever the flag bit 2 of the pieces says (a flat face is its
+  colour as it is, a textured face its texels as they are).
+- **The size: own or doubled.** The picture is **doubled** when the item has `s` and no `a`: the picture is built at **twice the size** and shrunk, as "The doubled picture" below says. Otherwise it is built at its
+  **own size**: the fills draw straight on the picture, with the vertices of "Faces" above, and nothing is shrunk; the picture's colour plane starts as the key 1, its depth plane (it has one when the item
+  has `z` or a `build` other than `00000000`, "A model without `z`") as all 0, and what the fills wrote is the picture. A picture without a depth plane is drawn with no depth test: every pixel a fill covers is
+  written, a textured fill of a texture 128 wide draws each span twice (Q5.6) and a lit textured fill writes each texel as it is (Q5.7).
+- **The four ways of a structure.** A structure (`s`) with neither `l` nor `a` is lit and doubled (every stored structure, but the items of the two lists named in section 2.2 from their frame 36 on); with `l` it is plain and doubled; with `a` it is lit and
+  at its own size; with both it is plain and at its own size, the same pixels as the picture of a model without `s` in the same pose. The live pieces of a structure and the pictures of its cargo are plain and at their own
+  size whatever the letters say (Q5.3). The size of the picture (the rule "Size" above), the shadow picture, the composite, the build effect and the water read the kept picture as it is, and are the same in the four ways:
+  only the pixels of the picture, and its depth plane, differ.
+- **The doubled picture.** The big picture is `2 * width` by `2 * height` with its origin `(2 * xo, 2 * yo)`, key 1, colour plane all 1, depth plane all 0.
+  Its vertices are `x = 2 * px + 2 * xo`, `y = 2 * pz - (2 * py >> 1) + 2 * yo`, `z = py + bias`. Each face is drawn with the fills of the picture's choice above (plain or lit), and the big picture is then shrunk (the last bullet).
+- **The shade rows of a lit picture** (at either size). A piece whose flag bit 2 is
   clear has the shade row 15 at every vertex. A piece whose flag bit 2 (value 4) is set has the rows of its vertices as found below, and its textured faces are drawn with them: the lit textured fill writes `shade[texel + 256 * (s >> 16)]` with `s` the row interpolated across the face, for a texture of any width, 64 and 128 included (`model-noz-lit-rows`, `raster-made`: twelve structures, three turns and four lights). For each face of the piece (of the faces above), a **face normal**:
   with the face's first three vertex indices `i0, i1, i2` of the piece's posed vertices `P`, if no two of them are equal,
   the vector `a = float(P[i0] - P[i1])` and `b = float(P[i2] - P[i1])` (each component a 32-bit subtraction, then
@@ -1052,21 +1064,22 @@ pieces). A face whose texture or frame is missing draws nothing.
   vertex twice counts twice), divided (in single precision) by the number of those faces (counted the same way); a vertex of no face has the sum 0. The **shade row** of a vertex of a face is
   `byte5(trunc(5.0 * ((nx * lx + ny * ly) + nz * lz)))`, where the vertex normal is `(nx, ny, nz)` and the products and
   sums are in double precision, `trunc` truncates toward zero and `byte5` is the low 5 bits, 0 to 31 (a negative number
-  wraps: -1 is 31). The big picture is then shrunk to the picture's size: each pixel `(x, y)` is
+  wraps: -1 is 31).
+- **The shrink of a doubled picture.** The big picture is shrunk to the picture's size: each pixel `(x, y)` is
   `blend[256*p1 + p2]` where `p1 = blend[256*a + b]`, `p2 = blend[256*c + d]` and `a b` are the big picture's
   pixels `(2x, 2y)`, `(2x+1, 2y)` and `c d` those of `(2x, 2y+1)`, `(2x+1, 2y+1)`, keys included (a pixel of the edge,
   half the key, takes a mixed colour), and each pixel of the depth plane is the big picture's depth at `(2x, 2y)`.
 
 *What is kept.* The item's key field names the kept picture (two keys are the same when their field texts are equal; the item's `id` is the decimal number of the text, or 0 when it starts with `f`, a feature): the two planes, `xo`, `yo`, and the shadow (below) if one has
 been made. A `model` item whose `cache` is `n` makes a new picture from its own pose and drops the shadow. **A key field's picture is replaced only by a `cache` `n` item with that key field, by an item with that key field whose `draw` has `p`, or by a `cargo` item with that key field behind a model drawn as section "Drawing a `model` item" says (its step 5); nothing else ends it (no other item with that key replaces the picture; the shadow of a structure, made by the first item that needs it or made again by an item with `r`, is kept with the picture, below):** no frame, tick, target or end of a list does, and an item of another model or a reused unit number under the key does not, unless its `cache` is `n`, its `draw` has `p`, or it is a `cargo` item as above. In every stored list every `k` item has an earlier `n` item with its key and the same model, and no `k` item stands where its key has no picture or one of another model; the result of such an item, one with `r` or `p` included, is not judged. An item whose `cache`
-is `k` uses the picture kept for its key field, whatever its own pose is (the pieces that are kept in its fields are not
+is `k` uses the picture kept for its key field, whatever its own pose is, and whatever its own letters `l` and `a` are (the picture keeps the fills and the size it was made with) (the pieces that are kept in its fields are not
 drawn again). The kept picture is not changed by being drawn. An item whose `cache` is `-` has no kept picture, and its key holds none after it: 3.1c writes `-` only on an item whose `draw` has neither `s` nor `z` (an item with either has a picture, made at it with `n` when the key had none), and a `-` item with `s` or `z` is not defined (no list has one); it has no picture and no shadow, and every visible piece, kept or not, is drawn live on the target as "A model without `z`" describes, in its order. (Every stored model has `z` in its `draw`, which is the path described here, except the 131 `corfav` items of `ui-held-timers`, which are in no stored frame and take the path of "A model without `z`"; a `-` item is reached only by the `raster-made` lists.)
 
 #### The `draw` letters
 
-The `draw` field of a `model` or `cargo` item is a string of letters from `s m t z u n h v r p` in this order (`-` when there is none). The letters are separate facts the item gives: each is present or absent on its own, and the host reads each as follows. In particular `m` is not a kind of `s`: `s` says the item is a structure, `m` only says that a unit is moving or that a structure is active, and any combination occurs (a structure with `s` and no `m` is the usual one).
+The `draw` field of a `model` or `cargo` item is a string of letters from `s m t z u n h v r p l a` in this order (`-` when there is none). The letters are separate facts the item gives: each is present or absent on its own, and the host reads each as follows. In particular `m` is not a kind of `s`: `s` says the item is a structure, `m` only says that a unit is moving or that a structure is active, and any combination occurs (a structure with `s` and no `m` is the usual one).
 
-- `s`: a structure. The picture is built in the lit mode (twice the size, shrunk), its shadow is the shadow picture (step 1 of "Drawing a `model` item"), and with `build` not `00000000` it has no live pieces (step 4).
+- `s`: a structure. The picture is built lit and doubled (twice the size, shrunk) unless `l` or `a` says otherwise ("The fills and the size of a kept picture"), its shadow is the shadow picture (step 1 of "Drawing a `model` item"), and with `build` not `00000000` it has no live pieces (step 4).
 - `m`: moving, or a structure that is active. It changes no pixel of a model with `z`. In a model without `z` and with `build` `00000000` it chooses the picture of an animated texture on the live pieces: with `m` the frame of the clock, without `m` frame 0 ("A model without `z`").
 - `t`: drawn as the viewing player's own. It changes only the water step (step 6): with `t` the pixels at or below the water level become `tint[pixel]`, without it they become the key.
 - `z`: the picture of the model has a depth plane (a model with a nonzero `build` has one whether or not `z` is present). This is the path described in the rest of this section, and every stored model has it except the 131 `corfav` items of `ui-held-timers`. A model without `z` and with `build` `00000000` takes the path of "A model without `z`", and an item whose `cache` is `-` with neither `s` nor `z` has no picture at all, whatever its `build` (the last bullet there). For a `k` item the path follows the picture the key holds before the item: the depth-plane path when the item that made it had `z` or a `build` other than `00000000`, the other path otherwise; an item with `p` takes the path of the picture it replaces and draws the new picture on it; a picture a `cargo` item made has a depth plane, so a `k` item that draws it takes the depth-plane path (Unreached). In every stored and made list each `k` item's own letters give the same path; a `p` item whose new picture would have a depth plane and the old one not, or the other way round, is not defined, and no list has one.
@@ -1076,9 +1089,17 @@ The `draw` field of a `model` or `cargo` item is a string of letters from `s m t
 - `v`: a unit's or a feature's silhouette shadow is not drawn (step 1); a structure's shadow is not affected, except that a structure whose `draw` has `h` on a model without `z` and with `build` `00000000` has as its shadow the silhouette, and `v` stops it: `sh` draws the silhouette, `shv` draws no shadow, and `sv` (no `h`) still draws the shadow picture (`model-noz-structure-hv`, `raster-made`).
 - `r`: the shadow picture of the item's key is made again from this item (step 1 of "Drawing a `model` item"). The letter is only on a `model` item (never `cargo`) with `cache` `k` and `s`, and without `n` and `h`, whose shadow picture step 1 draws (it has `u`, or `Wy` is at least the sea level; `docs/display-log.md`, `draw`). `p` may follow it.
 - `p`: the kept picture of the item's key is made again from this item, after its new shadow picture (step 1 of "Drawing a `model` item"). The letter is only on an item with `r`, right after it.
+- `l`: the shading option is off. The letter is only on an item with `s`, and on every item with `s` of a frame drawn while the option is off, not only on the items that make a picture. It states the option at the item's frame, and it
+  acts when a picture is made: a `cache` `n` item, or an item with `p`, makes its picture **plain** (no light, no shade row), and an item that makes none (a `k` item) draws the picture its key holds, which keeps the state it was made under, so a host
+  keeps the picture it made and does not make it again because the letters changed. An item with `s` and without `l` makes its picture lit. (The options menu's Shading button and the console commands that change the option empty the picture
+  memory, so the first item of a key after such a change has `n`; Undo Changes and Restore Defaults change the option without emptying it, so a `k` item can carry the letters of the other state than its picture's. A host reads only the letters of the item
+  that makes a picture.)
+- `a`: the anti-alias option is off. The letter follows `l` and is on the items with `s` in the same way: a picture an item with `a` makes is built at its **own size**, with no doubling and no shrink; one made by an item without `a` is doubled. The
+  letters are independent: `l` and `a` may both be there, and `a` is there without `l` and the other way round (`view-anti-alias-off` has `a` alone, `view-shading-off` `l` alone). An item without `s` has neither letter and its picture is the same whatever
+  either option is.
 
-*A model without `z` and with `build` `00000000`* (the picture has no depth plane: a unit's picture is drawn with no depth test, and a textured fill of a 128-wide texture into it draws each span twice, the second time with the width taken as 64, Q5.6; a structure's picture is drawn on the doubled picture, which has a depth plane, and the plane is dropped when it is shrunk, so its fills are those of a model with `z`, and Q5.7 is never reached; the rest is reached by the `raster-made` lists and, for a unit's picture drawn without a depth test, by the 131 `corfav` items of `ui-held-timers`, which no stored frame holds). It is drawn like a model with `z`, with these differences:
-- The kept picture is built with the same size and faces, in the lit mode for a structure and the plain mode otherwise, and the shadow rules of step 1 are the same, except that a structure with `h` has as its shadow the silhouette of the kept picture, drawn as a unit's is, with no cut by the sea level or by `h` (there is no depth byte to cut by), and `v` in its `draw` stops that shadow, as it does a unit's; the silhouette of a unit or a feature is not cut below the sea level.
+*A model without `z` and with `build` `00000000`* (the picture has no depth plane: a unit's picture is drawn with no depth test, and a textured fill of a 128-wide texture into it draws each span twice, the second time with the width taken as 64, Q5.6; a structure's doubled picture is drawn on the big picture, which has a depth plane (dropped when it is shrunk), so its fills are those of a model with `z`; a structure with `a` has its fills drawn on the picture itself, which has none, so they are those of a unit's picture and Q5.6 and Q5.7 are reached (no stored or made list has one); the rest is reached by the `raster-made` lists and, for a unit's picture drawn without a depth test, by the 131 `corfav` items of `ui-held-timers`, which no stored frame holds). It is drawn like a model with `z`, with these differences:
+- The kept picture is built with the same size and faces, lit for a structure without `l` and plain otherwise (and doubled for a structure without `a`, at its own size otherwise), and the shadow rules of step 1 are the same, except that a structure with `h` has as its shadow the silhouette of the kept picture, drawn as a unit's is, with no cut by the sea level or by `h` (there is no depth byte to cut by), and `v` in its `draw` stops that shadow, as it does a unit's; the silhouette of a unit or a feature is not cut below the sea level.
 - There is no composite, build effect or water step: the kept picture is drawn at `(ox, oy)` as a `sprite` item draws a picture of that origin (a `sprite_blend` when `cloak` is 1), and then every visible live piece of the model (visible and not kept, flags bit 1 clear) and every visible piece of each cargo (kept or not) is drawn straight on the target, clipped to the area, with the faces rule of `debris`: each vertex `(vx, vy, vz)` of a unit at the world position `(wx, wy, wz)` is placed at `(128 + whole(vx + wx - (sx << 16)), 32 + whole(wz - vz - (sy << 16)) - (whole(vy + wy) >> 1))` for the scroll `(sx, sy)` of the frame's `terrain` item (`(0, 0)` when the frame has none). The pieces are drawn last field first, the faces of a piece in the order of its primitives; a flat face is the polygon rule with colour `byte(colour word)`, a textured face the quad rule of `debris`, with the face's texture frame as the whole picture. An animated texture is at frame 0 when `m` is not in `draw` and at the frame of the clock when it is; a still or a player texture is as in a model with `z`.
 - An item whose `cache` is `-` and whose `draw` has neither `s` nor `z` has no picture ("What is kept"). Of this description of a model without `z` only the drawing of live pieces applies to it, and only to its own: every visible piece of the item, kept or not, is drawn on the target as above, whatever its `build` is (there is no picture for a build effect to change), and the `cargo` items that follow it draw nothing.
 
@@ -1088,9 +1109,9 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
 
 1. **The shadow**, unless `draw` has `n` (in the stored frames of `view-fleet` and the stored frame of tick 28 of `view-shadows-off` (its frame of tick 20 has none), both held out: the kit has none of their frames, and the gate judges them; in the stored frames of `view-picture-again`; and in frames no stored frame holds of `view-shadow-again`, `view-picture-again` and `view-shadows-off`). An item with `n` neither draws nor makes a shadow picture: a `k` item with `n` leaves its key's shadow picture as it is, and an item whose `cache` is `n` drops it whether or not it has `n` ("What is kept"). The shadow's origin is `X = ox + 5` and `Y = oy + (Wy >> 1) - (G >> 1)` with
    `G = ground(wx, wz)` (when `ground` is -1 (its rule above), `G = -1` and `G >> 1 = -1` with an arithmetic shift, so `Y = oy + (Wy >> 1) + 1`; no case is special). 3.1c draws a shadow only when its shadow options let it, and an item it draws
-   without a shadow for that reason has `n` ("The `draw` letters"), so a host reads the shadow options from `n` alone. A structure's picture is lit only when
-   the lit-structure option is on and is built at twice the size and shrunk only when the anti-alias option is on. This spec describes the game with
-   both of these on, and the `raster` calls carry no option (section 2.2), so a host draws with both on.
+   without a shadow for that reason has `n` ("The `draw` letters"), so a host reads the shadow options from `n` alone. The options of the pictures of structures are the letters `l` and `a` of the item that makes the picture
+   ("The `draw` letters"). They change how the kept picture is made ("The picture of a model") and nothing in the steps below: the shadow picture, the silhouette, the composite, the live pieces, the cargo, the build effect and the water
+   read the kept picture and the item's other fields as they are.
    - If `draw` has `h` (on a model with `z`; this rule comes before the structure rule): the **silhouette** of the kept picture (a copy
      of both planes with every pixel that is not the key set to colour 0), with every pixel whose depth byte is 125 or less made
      the key, is drawn at `(X, Y)` as a `sprite_blend` item draws it.
@@ -1666,6 +1687,8 @@ All of this holds to the pixel for the 640 by 480 frame.
   rasterisers' right column and last row (`W - 1`, `H - 1`) are never written.
 - **Depth bytes** are compared and stored as unsigned bytes; the cargo's sum is compared as an integer.
 - **Shaded colour:** the shade table index is `shade row * 256 + colour`; a shade row outside 0..31 is not made by any rule here.
+- **The structure options:** the fills of a picture (lit or plain) and its size (doubled or own) are chosen by the letters `l` and `a` of the item that makes it, each on its own; a doubled picture is shrunk by the blend arithmetic above, and a picture
+  at its own size is not changed after the fills; the shadow, composite, live pieces and cargo do not read the letters.
 
 ### 5.6 Audio
 
@@ -1764,13 +1787,13 @@ There are none for the terrain: the arithmetic above is plain.
 - **Q5.2** A cargo whose picture lies left of or above the composite's top left corner (`ex < 0` or `ey < 0`) draws nothing (the copy returns without
   drawing).
 - **Q5.3** A live piece of a structure is drawn in the plain mode (flat, unlit, at the picture's scale) even though the
-  structure's kept picture is lit and antialiased.
+  structure's kept picture is lit and antialiased; the letters `l` and `a` change nothing of it.
 - **Q5.4** A negative lit shade row wraps: `byte5(-1)` is 31. The stored lit structures reach negative rows (for example in
   the `base` of the `armlab` of `ui-build-menu`, line 4843).
 - **Q5.5** The water cut and tint compare with `byte(d + bias)`, so a sum above 255 wraps (unreached).
 - **Q5.6** A textured fill of a texture 128 wide into a picture with no depth plane draws every span twice, the second
   time as if the width were 64 (no stored frame shows it: the only stored pictures without a depth plane are those of the 131 `corfav` items of `ui-held-timers`, which no stored frame holds; a `raster-made` list reaches it).
-- **Q5.7** A lit textured fill into a picture with no depth plane writes each texel as it is, with no shade row (no list reaches it: every lit fill is made on the doubled picture, which has a depth plane).
+- **Q5.7** A lit textured fill into a picture with no depth plane writes each texel as it is, with no shade row, and a texture 128 wide draws each span twice as Q5.6 says (the picture of a structure with `a`, no `z` and `build` `00000000` is such a picture; no stored or made list has one: every lit fill of the lists is made on a picture with a depth plane, the big picture of a doubled one included).
 - **Q5.8** An edge's column is its fixed-point `x` rounded up to a whole pixel (a whole `x` stays), so a pixel is covered from the first whole column at or after the edge's position (an edge at 10.3 starts at column 11) (the start `+ 0xFFFF` of
   the edge rule in "The picture rasterisers"); and the last column and the last row of a picture or clip are left out (above).
 
@@ -2017,6 +2040,16 @@ after `xz -d`.
 - **A cloaked model.** `reference/displaylists/display-debug-overlay.txt.xz` line 17072 (tick 30), `cloak` 1: the composite
   is drawn through the blend table: a pixel with terrain 168 and composite colour 101 becomes `blend[(101 << 8) + 168]` =
   117 (the stored frame of that scenario has 117 at pixel (380, 218); it is a held-out frame that the kit does not hold, and the example is informative). No frame that the kit holds has a cloaked model (not reached, below).
+- **A structure with `a`.** `reference/displaylists/view-anti-alias-off.txt.xz` line 4026 (frame 36, tick 21, `steps` 0) is
+  `model screen 128 32 640 448 armrad armrad 432 256 ... 2 n smtzua base,7,0,0,0,0,0,0 dish,1,... ear1,1,... ear2,1,...`. It makes the kept picture of key 2 under `a`, so it is built at its own size, lit
+  (there is no `l`): 46 wide and 82 high with its origin at (23, 61), as when it is doubled, and 850 of its pixels are not the key (888 when it is doubled and shrunk). Line 6997 (frame 58, tick 28) is the `k` item of
+  key 2: its composite, the kept picture with the live pieces `dish`, `ear1` and `ear2` drawn plain at their own size, is 46 wide and 86 high with its origin at (23, 65), and its 1260 pixels that are not the key are the
+  pixels of `reference/frames/view-anti-alias-off/28.bin` at `(409 + x, 191 + y)` for the composite's `(x, y)` (the sprite's top left corner is `(432 - 23, 256 - 65)`). On row 228: (422, 228) is the key, so the frame shows the terrain's 168 (the
+  doubled and shrunk picture would make it 68, an edge pixel mixed with the key); (423, 228) is 67 (66 doubled); (424, 228) is 90; (425, 228) and (426, 228) are 92. The `armsolar` of line 7004 (key 3, `n`, 79 wide and 82 high with its
+  origin at (40, 44), 2519 pixels of its composite that are not the key) agrees with the frame in all of them.
+- **A structure with `l`.** `reference/displaylists/view-shading-off.txt.xz` line 4026 (frame 36) and 6997 (frame 58, tick 28) are the same two items with `smtzul`: the picture is plain and doubled, 46 by 82 with its origin at (23, 61), and the composite
+  of line 6997 is 46 by 86 with 1284 pixels that are not the key (the footprint of a doubled picture, which the light does not change, so the same number as with both options on); its flat and textured faces are drawn with no shade row (the stored frame of tick 28 is held out and the
+  kit has no pixel of it, so no pixel is given here; the gate judges it).
 - **A debris.** `reference/displaylists/combat-deaths.txt.xz` line 207512 (tick 900) is `debris screen 128 32 640 448
   armsolar:dish1 0 ...`: pixel (446, 296) of `reference/frames/combat-deaths/900.bin` is index 90 and pixel (447, 296) 92.
 - **A shard.** The same frame, line 207517 `shard ... textures/armbldg.gaf:stone2:0 ...`: all 68 pixels it changes
@@ -2158,6 +2191,9 @@ No stored frame (or no stored list) reaches these, so they are stated as the beh
 - A player texture of a colour other than 0, 1, 2 and 5 (2 only in frames of `ui-score-panel` that no stored frame holds, 5 only in held-out frames), and a `cache` of `-` on an item whose `draw` has `s` or `z`.
 - **`r` and `p`**: no stored frame shows a pixel that depends on either. The stored lists with `r` are `view-shadow-again` (frame 42, tick 21, `steps` 0, a redraw: lines 6493 and 6497, the keys 2 and 3, `draw` `smtzur`) and `view-picture-again` (frame 42, tick 21, `steps` 0, a redraw: line 13618, the key 2, `draw` `stzurp`, the only stored item with `p`). Each of these items has the pose and every other field but `cache` and `draw` of its key's `cache` `n` item of frame 36 (lines 4675 and 4677 of `view-shadow-again`, line 11142 of `view-picture-again`), from which the key's kept picture was made and which drops the key's shadow picture ("What is kept"); the key's items of frames 37 to 41 have `n` in `draw` and need no shadow, so at frame 42 a host that ignores `r` makes the shadow picture from that item's pose all the same (step 1), and one that ignores `p` keeps a kept picture of that pose, so it makes the same pixels there. The next item of key 2 in `view-picture-again` (frame 43) has `cache` `n`. The `raster-made` lists judge both: in `model-structure-shadow-again` a structure's `k` item with `r` follows an `n` item of its key at another turn, and the key's next `k` item draws the shadow it made; `model-structure-picture-again` is the same with `rp`, so the `p` item and the key's next `k` item draw the kept picture made from the `p` item's turn.
 - **The path of a model without `z` and with `build` `00000000` in `draw`** ("The `draw` letters", "A model without `z`"): the only stored ones are the 131 `corfav` items of `ui-held-timers` (`draw` `u`, frames 5 to 135), which no stored frame holds; `m` occurs only on models with `z`, where it changes nothing. The `raster-made` lists have them (with `m`, `s`, `h`, a `cache` of `-`, a cloak, an animated texture, a lit textured fill and a texture 128 wide; `model-noz-cache-build` has items whose `cache` is `-` with neither `s` nor `z`, a `build` other than `00000000` and a `cargo` item after each, the last bullet of "A model without `z`"), and the gate judges them there.
+- **`l` and `a`**: the stored lists reach `l` alone (`view-shading-off`) and `a` alone (`view-anti-alias-off`), on the structures `armrad` and `armsolar` (key 2 and key 3: `n` at frame 36 and `k` from frame 37 on, and `n` again for the `armsolar` from frame 52 on), and the
+  gate judges them there. No stored or `raster-made` list reaches the following, which are stated by the rules above and judged by no gate: both letters on one item; a letter on an item that makes its picture again (`p`) or whose shadow is made
+  again (`r`); a letter with a `build` other than `00000000`; and the picture of a structure with `a` and no `z`, which has no depth plane (Q5.6, Q5.7).
 - **The water without `t`**: no stored model below its sea level lacks `t`. The tint with `t` is reached only by `view-fleet` (held out).
 - **Textures 128 wide** are reached by the `raster-made` lists `model-noz-wide` and `model-noz-lit-rows`, and judged there.
 - **A key with `cache` `k` and no earlier picture**.
@@ -2252,7 +2288,7 @@ Each case above, searched in every one of the 37 stored lists (an exact search o
 #### The 3D items
 
 The stored frames that hold a 3D item show:
-commanders, a walker, a lab (a lit, antialiased structure with its shadow), a solar collector and a laser tower under
+commanders, a walker, a lab (a lit, antialiased structure with its shadow), a radar tower and a solar collector with the anti-aliasing off (`view-anti-alias-off`) and with the shading off (`view-shading-off`, held out), a solar collector and a laser tower under
 construction (the five cases of the build effect), a lab with a unit built inside it (the cargo), debris and shards, and
 missiles and a D-gun shot (`view-bars-builds`, `view-mars-burn`); held-out frames also show ships and a submarine in water,
 torpedoes, depth charges and bombs. (Cloaked models are in held-out frames only: `display-debug-overlay`, `view-overlays`.)
@@ -2260,7 +2296,7 @@ Where a tick has several frames in the list (a dialog open), the stored frame is
 
 ## 8. Kit version
 
-Judged against the kit tags `interfaces-v178` and `reference-traces-v90`; `interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
+Judged against the kit tags `interfaces-v193` and `reference-traces-v100`; `interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 
 ## 9. Appendix: where the interface reads input (informative)
 
