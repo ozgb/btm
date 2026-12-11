@@ -135,9 +135,14 @@ In one `Frame` the requests are made in this order:
    tick, the order the events were raised): 4.4 and 4.5, and the queueing of 4.6. A request of a sim event is
    counted in the frame that holds the event (every stored `SIM_EVENT_SOUND_AT` is).
 3. The requests of the frame's input events, each in the frame 4.7 says. A frame's column can hold both an input's request and a
-   sim event's. A request that 4.7 counts a frame after its input comes first in that frame's column, before the frame's own requests:
-   `view-overlays` frame 84 (tick 81) holds `80 play OKTOBUILD`, then `81 play lasrfir1`, `81 play lasrhit1` and `81 play armsml2`, and
-   frame 90 (tick 87) `86 play OKTOBUILD`, then `87 play lasrhit1` and `87 play armsml2`. A panel's slide sound (the rows "Panel" and
+   sim event's. A request that 4.7 counts a frame after its input comes after the speech step's line (step 1) and before the frame's
+   sim events' requests (step 2): `ui-big-selection-b` frame 39 (tick 36) holds `35 play_file count2.WAV`, the speech step's line,
+   then `35 play SelectMultipleUnits`, the box release of tick 35 (the two have one stamp, so this order is recorded); `view-overlays` frame 84 (tick 81) holds `80 play OKTOBUILD`, then
+   `81 play lasrfir1`, `81 play lasrhit1` and `81 play armsml2`, and frame 90 (tick 87) `86 play OKTOBUILD`, then `87 play lasrhit1` and
+   `87 play armsml2` (the gate compares the log's lines in order, and the log holds `OKTOBUILD` before the sim events' lines). The request of a game key's code (the interface spec's step 4: `CREATESQUAD`, `SELECTSQUAD`, `SMALLBUTTON`,
+   `NEXTBUILDMENU`) is made in its frame after the frame's sim events: `ui-big-selection-b` frame 176 (tick 173) holds `173 play xplolrg3`,
+   then `173 play SELECTSQUAD`. In each of the 80 stored columns that hold a `play_file` line and another line, the `play_file` line is first.
+   The order of a gadget's request that 4.7 counts a frame after its input against the speech step's line is Unrecorded. A panel's slide sound (the rows "Panel" and
    "Options" of 4.7) is asked in the frame's own draw, after the frame's sim events: `view-overlays` frame 474 (tick 466) holds
    `466 play armsml2`, then `466 play PANEL` twice, and frame 483 (tick 475) `475 play armsml2`, then `475 play OPTIONS`. Whether
    an input's request that 4.7 counts in its own frame comes before or after a sim event's is unrecorded.
@@ -303,9 +308,9 @@ column is the logical name of the table as a lookup is made (case does not matte
 | The order buttons REPAIR, RECLAIM, CAPTURE and UNLOAD, and the on-off and cloak buttons | "specialorders" | none |
 | The standing move-order button and the standing fire-order button | "setmoveorders", "setfireorders" | none |
 | The ORDERS button and the BUILD button of a builder's panel | "ordersbutton", "buildbutton" | none |
-| A click on a unit type of a factory's build menu, for a factory of the viewer's (the same sound can also come from `SIM_EVENT_BUILD_QUEUE_SOUND`) | "addbuild" (the count goes up) or "subbuild" (it goes down) | `ui-build-menu` (`addbuild` 22, 32, 42; `subbuild` 51, 62), `ui-scroll-groups` (22) |
+| A click on a unit type of a factory's build menu, for a factory of the viewer's (the same sound can also come from `SIM_EVENT_BUILD_QUEUE_SOUND`) | "addbuild" (the count goes up) or "subbuild" (it goes down) | `ui-build-menu` (`addbuild` 22, 32, 42; `subbuild` 51, 62), `ui-scroll-groups` (22), `ui-download-pages` (32, 42: the download buttons of a factory's page, `specs/presentation-interface.md` 4.4.5) |
 | A click on a building type of a builder's build menu (it opens the build site, `specs/presentation-interface.md` 4.4.4) | "addbuild" | `ui-build-place` (22, 52, 72), `ui-view-place` (32), `view-overlays` (58) |
-| A build menu's page changes, or the next-page control is used (the keys `.` and `,` and the controls NEXT and PREV of the build menu), also with no focus unit | "nextbuildmenu" | `ui-score-panel` (ticks 201, 211, 221, 232, 242, 251 and 261: seven lines, `specs/presentation-interface.md` 4.4.6), not `ui-build-menu` |
+| A build menu's page changes, or the next-page control is used (the keys `.` and `,` and the controls NEXT and PREV of the build menu), also with no focus unit | "nextbuildmenu" | `ui-score-panel` (ticks 201, 211, 221, 232, 242, 251 and 261: seven lines, `specs/presentation-interface.md` 4.4.6) and `ui-download-pages` (tick 21), not `ui-build-menu` |
 | The score panel or the status panel starts to slide, in either direction (a frame that moves it from its fully shown or fully hidden position) | "Panel" | `ui-score-panel` (126, 181), `ui-held-timers` (6), `view-speed` (15 twice, 70 twice), `view-overlays` (466 twice, 478) |
 | The score panel or the status panel reaches its fully shown or fully hidden position | "Options" | `ui-score-panel` (143, 198), `ui-held-timers` (23), `view-speed` (24, 32, 79), `view-overlays` (475) |
 | The share dialog's MAPINFO, SHARUNIT and OK controls | "Options" | `ui-share-chat` (37, 42, 47), `ui-held-timers` (268) |
@@ -317,7 +322,7 @@ column is the logical name of the table as a lookup is made (case does not matte
 | The tab menu's OPTIONS, SHARE, CONTROL and ALLIES controls; the continue-watching dialog's button | "BigButton" | `display-tab-menu` |
 | The control dialog's WATCHING and OK controls, and the allies dialog's player toggles, VICTORY and OK controls | "Options" | none |
 | Opening or closing the tab menu; the chat dialog's player toggles, send-to and send-type controls | "SmallButton" | `display-tab-menu`, `display-chat-dither` |
-| The unit information dialog's button | "smlbutton" | none |
+| The unit information dialog's `DONE` control (the release that selects it) | "smlbutton" (logged as `SMLBUTTON`) | `ui-unit-info` (`37 play SMLBUTTON`, `83 play SMLBUTTON`: counted in the frame after the release) |
 | A chat or network message arrives from a player | "MessageArrived" | none (`ui-share-chat` types a line at ticks 53 to 58, with its Enter at 58, and its log has no `MessageArrived`; the `MessageArrived` lines of the stored logs are those of the events of 4.4, for example `console-iwin` tick 30, and some whose cause this spec does not state: `ui-score-panel` tick 150, `ui-dialogs` tick 61 twice) |
 
 A message the message log takes with a last-player value other than "console line" (an announcement

@@ -285,7 +285,14 @@ Words used in this part and in section 4.7:
 - **Pending keys**: the key codes that the key and character events make (section 4.7, "Key codes") and that the
   gadgets of section 4.3 did not take, kept oldest first. A code made in step 6 waits for step 4 of the next frame. A
   code made by a pass before step 1 ("Input passes" below) is pending already in step 4 of the same frame, after the
-  codes older than it. `ui-dialogs`: Pause goes down at tick 10 (frame 13's record) and step 4 of
+  codes older than it. A press's code takes its **Ctrl** from the held state that the events of the frame that lists the press leave
+  (that frame's Ctrl events after the press included). When the next frame has `steps` 0, the code takes its Ctrl from the state that the
+  next frame's events leave instead. A next frame with `steps` above 0 does not count. The frames with `steps` 0 after the next frame (frames 36 and 37 after the press listed in frame 34, and frame 50 after the press listed in frame 48, of `ui-ctrl-window`) list no Ctrl event and leave the code as it is; the Ctrl of a character event's code, a Ctrl event in such a frame, a Ctrl event in the next frame of a press that is itself listed in a `steps` 0 frame (frame 49 lists none), and an `input t.f` event in the window, are Unrecorded. Alt is read as section 4.7 says. `ui-ctrl-window`: Ctrl goes down at tick 20 (frame 23); frame 34 (tick 31,
+  `steps` 1) lists the press of `1`, and frame 35 (tick 31, `steps` 0) Ctrl's release, so the code is the plain `1` (49), which makes no
+  group: the stored UI log holds `31 input key down 49`, `31 input key up 17`, `31 input key down 19` and no `group` line, and no `CREATESQUAD` or
+  `AI_SET_SQUAD` is stored at 31 or 32. Frame 47 (tick 41, `steps` 1) lists Ctrl's press and frame 48 (tick 41, `steps` 0) the press of `2`:
+  its pass before step 1 makes the code with Ctrl held (frame 49 lists no Ctrl event), the group is made in step 4 of frame 48 (`41 group 2 2,3`, `41 play CREATESQUAD`, and the commands
+  `42 AI_SET_SQUAD unit 2 squad 2` and `unit 3 squad 2`). `ui-dialogs`: Pause goes down at tick 10 (frame 13's record) and step 4 of
   frame 14 handles its code 248, so the title of section 4.8.1 shows from frame 14; Pause goes down again at `11.5`
   (frame 19's record) and step 4 of frame 19 handles it, so frame 19 has no title (it is in frames 14 to 18) and tick 12
   runs in frame 20. `view-overlays` (`210.5`: frame 218, title in 213 to 217, tick 211 in frame 219) and
@@ -473,6 +480,11 @@ No sound call carries a tick: the host stamps the module's call, and the gate ac
 tick before it (`docs/presentation-gate.md`, "Sound stamps"), so a stamp of a row that is one below the host's is no difference.
 Every stored interface sound of the scenarios of this part has the stamp and the column of its row.
 
+Within one frame's column the order is the sound spec's 4.1: the speech step's line, then the request that a row counts a frame after
+its input (a box release's `SelectMultipleUnits`, a build site's `oktobuild`), then the frame's sim events, then the request of step 4's key
+code, then the draw's. `ui-big-selection-b`: the box released at tick 35 is handled in step 6 of frame 38 and the pass of frame 39 (tick 36)
+counts its `35 play SelectMultipleUnits` after that frame's speech line, `35 play_file count2.WAV`. The order of a gadget's request, which section 4.7 counts a frame after its input, against the speech line is Unrecorded (the sound spec's 4.1).
+
 In a frame of several steps the speech step's stamp, `tick` minus `steps` (the sound spec's 4.6 "Unit speech"), is the tick of
 the frame before, `steps` below the host's stamp. With `steps` 1 that is the tick before the frame's, which the gate accepts.
 With `steps` 3 it is three below, which the gate accepts as the tick of the first frame strictly after the stored stamp (`docs/presentation-gate.md`, "Sound stamps"): `view-steps-pieces` holds five
@@ -610,8 +622,10 @@ all the same, for the pause title, whose state is this part's.
 | Every scenario with a view | `<P>MAIN2.GUI`: `CORMAIN2.GUI` for every scenario whose viewer's side is 1 (Core) in its recording's header (`side`): `duel-coast-to-coast`, `duel-pass-dark`, `orders-air-fights`, `orders-air-repair`, `orders-attack-nomove-range`, `quad-two-continents`, `six-painted-desert`, `ten-ring-atoll`, `trio-etorrep-glacier`, `ui-antinuke-range`, `view-acid-plants`, `view-mars-burn`, `view-steps`; else (`side` 0, Arm) `ARMMAIN2.GUI`. A run that starts at the menus has `side` 0 in its header and takes its side from its match's start (the frontend spec's 4.A.6.2 "The frames after the Start frame", item 6) | `armint` or `corint` (the side's `intgaf`), `cursors`, and `textures/logos.gaf` | `fonts/console.fnt`, `gamedata/sidedata.tdf`, the two palettes; the unit, weapon, feature and download definitions (the bottom panel, the hover); the map's `.tnt` and the units' `.3do` models (the hover pick) |
 | `ui-build-menu` | `ARMLAB1.GUI` | `armlab1`, `commongui`, `hattfont12` | |
 | `ui-click-select` | `ARMCOM1.GUI`, `ARMGEN.GUI` | `armcom1`, `commongui` | |
+| `ui-download-pages` | `ARMLAB1.GUI`, `ARMDL.GUI` (the page `ARMDL`) | `armlab1`, `commongui`, `hattfont12`, `armwar_gadget`, `armflea_gadget` | `download/ARMWAR.TDF`, `download/ARMFLEA.TDF` (the unit pack `AFlea.ufo` holds the second), the listing of `download\*.TDF`, `units/ARMWAR.FBI`, `units/ARMFLEA.FBI`, `units/ARMLAB.FBI` |
 | `ui-debug-keys` | `ARMCOM1.GUI` | `armcom1`, `commongui` | |
 | `ui-dialogs` | `ARMCOM1.GUI`, `ARMOPT.GUI`, `PREFS.GUI`, `SPEEDSRT.GUI`, `EXITMENU.GUI`, `YESORNO.GUI` | `armcom1`, `armopt`, `commongui`, `hattfont11`, `hattfont12`, `igtitles` | |
+| `ui-unit-info` | `UNITINFOx.GUI` (the file `guis/Unitinfox.GUI`), `ARMLAB1.GUI`, `TALK.GUI` | `commongui`, `hattfont11`, `hattfont12` | `units/ARMPW.FBI`, `units/ARMLAB.FBI`, `unitpics/ARMPW.PCX`, `unitpics/ARMLAB.PCX` |
 | `ui-scroll-groups` | `ARMCOM1.GUI`, `ARMGEN.GUI`, `ARMLAB1.GUI` | `armcom1`, `armlab1`, `commongui`, `hattfont12` | |
 | `ui-share-chat` | `ARMGEN.GUI`, `SHARE.GUI`, `TALK.GUI` | `commongui`, `talk`, `hattfont11`, `hattfont12` | |
 | `ui-antinuke-range` | `CORFMD1.GUI` | `corfmd1`, `commongui`, `hattfont12` | |
@@ -795,7 +809,7 @@ count; the line ends there, not before `Weak`. (The FNT fonts of kind 7 draw `te
 
 **Where a gadget's pictures come from.** A name is looked up, case-insensitively, in this order: the gadget's own
 GAF when `gaffile` bit 0 is set (section 4.3.1); the **panel archive** `anims/<layer name without extension>.gaf`
-(`anims/armlab1.gaf`, `anims/armopt.gaf`, `anims/talk.gaf`); the **common archive** `anims/commongui.gaf`.
+(`anims/armlab1.gaf`, `anims/armopt.gaf`, `anims/talk.gaf`); the **common archive** `anims/commongui.gaf`. A button with `gaffile` bit 0 takes only the first of these and no picture when it has none (section 4.4.5, step 2).
 
 **The colour table.** When the game sets the palette of a screen (the frontend's start, the battle's loading
 screen), the widgets make `C[0..255]`: for each entry i of `palettes/guipal.pal` (256 entries of red, green, blue and a
@@ -862,6 +876,7 @@ screen is not drawn (Unrecorded).
 - Panel and sub-panel: the **background entry** is the panel's `panel` name looked up in the panel archive, then the
   common archive; when neither has it, `BackTile` of the common archive with every frame's offsets set to 0 (named
   `anims/commongui.gaf:BackTile:<n>:0,0`).
+- Button with `gaffile` bit 0: section 4.4.5, step 2 ("A button with `gaffile` bit 0").
 - Button (not a slider end button and without `gaffile`): its quick key is chosen (section 4.3.11). Its entry is its
   name looked up in the panel archive, then the common archive; failing both, a **generic entry** of the common
   archive: `CHECKBOX` with `attribs` 0x80; with stages, `stagebuttn<min(stages, 4)>`, except that a button whose text
@@ -876,9 +891,10 @@ screen is not drawn (Unrecorded).
 - Picture: frame 0 of the entry with the gadget's name, panel archive first.
 - Label: a label with an empty `link` gets `attribs` 0x10; otherwise its hot key is chosen (section 4.3.11). Its flash level,
   the field of the file that is called `colorf`, becomes 0, as a button's and a picture's do (section 4.3.9). A label that
-  code adds to a layer after its layout (the frontend spec's, and the lines of the unit info dialog, section 4.7, key 226)
+  code adds to a layer after its layout (the frontend spec's, and the lines of the unit info dialog, section 4.8.8)
   is not laid out when it is added: it keeps the flash level its adder gave it (15), unless a full draw of the layer
-  follows the adding, which lays it out and makes it 0. Nothing here is recorded for such a label (Unrecorded).
+  follows the adding, which lays it out and makes it 0. `ui-unit-info` records it: the dialog's labels draw every glyph as
+  `sprite_lit` with light row 15 (section 4.8.8).
 - Font: the FNT file is loaded.
 
 **Merging.** With the merge mode the file's gadgets are added after the top layer's gadgets and the file's panel is
@@ -1225,7 +1241,7 @@ the light row is the label's flash level, which layout makes 0 for a label of a 
 in the in-game layers such a label draws every glyph as `sprite`, never `sprite_lit` (the frontend's screens, which colour some labels by code, are the frontend spec's; `ui-share-chat`, frames 19 and 20: labels as `sprite` from
 `hattfont11`; `ui-dialogs`, frame 108: `TITLE` of `YESORNO.GUI`, `colorf` 15 in the file, draws its text `Title` in the full
 draw of that frame and the question later in the same frame and in frames 109 to 112, all as `sprite`). A label that
-code adds is as section 4.3.3 says (Unrecorded). A grayed label adds `gray` and `fade` -20 over G;
+code adds is as section 4.3.3 says (`ui-unit-info`, section 4.8.8). A grayed label adds `gray` and `fade` -20 over G;
 otherwise, when it has a hot key (section 4.3.11: only a label with a `link` has one) and its text holds the key's
 character (compared exactly), one `line` item follows the glyphs of the text, in C[2]: with (x, y) the left and top of G,
 a the sum of the small font's glyph widths of the text before the first such character and k the width of that
@@ -1450,7 +1466,15 @@ builds it, compared case-insensitively), `MENU` (an integer), `BUTTON` (an integ
 adds, at most 31 characters).
 
 A type **has build pages** when its page count is above 0. The pages a unit can show are 1 to page count - 1, and page
-0 when its type has page 0 (`ARMLAB1.GUI` and `ARMLAB2.GUI` exist: page count 3).
+0 when its type has page 0 (`ARMLAB1.GUI` exists and `ARMLAB2.GUI` does not, so the files give the lab the page count 2; its
+download entries (`ARMWAR`, `MENU` 3, `BUTTON` 0, from the base data; `ARMFLEA`, `MENU` 3, `BUTTON` 1, from the unit pack
+`AFlea.ufo`) raise it to 3, so the lab's pages are 1 and 2, and page 2 has no file of its own: `ui-download-pages`, frame 24).
+
+The download entries are read from the files that `FindFirst` lists for `download\*.TDF` (`state` -1, `recursive` 1: the
+disk, then the archives in search order, an entry hidden by the disk or an earlier archive not listed), in the listing's
+order, and from each file the top-level sections in file order, whatever their names (`[MENUENTRY1]` in the stored files).
+They are read once, when the match's unit types are loaded, each from its file in the `download` directory (the files do not change in a run). A file name that the listing gives twice (read twice or once) is Unrecorded. A section without `UNITMENU`, or whose `UNITMENU` names no unit type, adds nothing (Unrecorded). Where two entries of one
+page name one `BUTTON`, the later one in this order is the one that stays (Unrecorded).
 
 **Page state.** When a live unit first appears in the view (a `ViewUnit.id` the module has not seen live, or one that was
 not live in the last frame), its page state is open 1, page 1 when its type's page count is above 1, else open 0, page 0.
@@ -1491,8 +1515,11 @@ pages, one builder whose page state is closed) the orders page (`ARMGEN.GUI`). `
 commander, `ARMCOM1.GUI`), frame 26 (one Peewee, `ARMGEN.GUI`), frame 37 (two Peewees, `ARMGEN.GUI`); `ui-build-menu`,
 frame 16 (`ARMLAB1.GUI`); `ui-antinuke-range`, frame 3612 (`CORFMD1.GUI`); `ui-scroll-groups`, frame 305 (the commander
 and the lab, `ARMGEN.GUI`) and frame 655 (the lab and a Peewee). The orders page is opened anew, and so drawn in full, on
-every refresh that reaches step 4 (`ui-scroll-groups`, frames 305 and 315). The refused refresh while a dialog is open,
-page 0 and the `DL` file (Unrecorded).
+every refresh that reaches step 4 (`ui-scroll-groups`, frames 305 and 315). A page that section 4.4.5 opens under the name
+`<Q>DL` is never named `<N><p>.GUI`, so step 3 closes it and opens it again each time it is reached (`ui-download-pages`,
+frame 36: the lab starts the unit at tick 33, `SIM_EVENT_SELECTION_ORDERS_DIRTY` for it sets panel refresh pending, and
+the frame closes `ARMDL#2` and opens `ARMDL`, then `ARMDL#3` in the full draw of section 4.4.5 step 2). The refused refresh
+while a dialog is open and page 0 (Unrecorded).
 
 **What sets panel refresh pending**: every change of the selection that selects a unit (section 4.7; each such change
 also makes the focus unit none); the page steps (section 4.4.6); a refused back to the main
@@ -1645,18 +1672,50 @@ Shift (release at tick 32) gives `ADDBUILD` stamped 32 and count 5 stamped 33, `
 stamped 43, the right button (release at 51) `SUBBUILD` stamped 51 and count -1 stamped 52, Shift and the right button (release at 62)
 `SUBBUILD` stamped 62 and count -5 stamped 63: each sound has the tick of its release, each command the tick after it.
 `ui-scroll-groups`, release at tick 22: `22 play ADDBUILD` and `23 ORDERS_QUEUE_BUILD unit 2 count 1`.
+A download button (section 4.4.5) is selected and queues exactly as a button of `ARMLAB1.GUI`. `ui-download-pages`: the release at
+tick 32 on `ARMWAR` (pointer 32,187, panel-relative (32,59), inside its 64 by 64 rectangle at (0,27)) and at tick 42 on
+`ARMFLEA` (96,187, inside (64,27)) give `32 play ADDBUILD` and `33 ORDERS_QUEUE_BUILD unit 2 count 1 name ARMWAR`, then
+`42 play ADDBUILD` and `43 ORDERS_QUEUE_BUILD unit 2 count 1 name ARMFLEA`. The lab is `immobile`, so the count texts are written in
+the next input pass: frame 37 redraws the layer with `+1` on `ARMWAR` at 26 77 and 33 73, and frame 47 also has `+1` on `ARMFLEA`, at
+90 77 and 97 73. The press of the click draws the pressed frame (frame 35, `ARMWAR:1`) and the release the released one (frame 36).
 
 #### 4.4.5 The build page
 
 **Opening the build page `p` for a unit U**, when U's `buildLeft` is 0 (otherwise nothing opens, and the panel stays on
 the main layout):
 
-1. The file is `<N><p>.GUI` (section 4.4.1); when `guis/<N><p>.GUI` does not exist, `<Q>DL` with `Q` the local player's
-   prefix. It is opened as section 4.3.3 says.
-2. For each download entry whose `UNITMENU` is U's type and whose `MENU` - 1 equals `p`: gadget `BUTTON` + 4 of the layer
-   gets the name `UNITNAME`, the build button mark, no grayed mark, and is shown. When at least one entry was applied,
-   the layer is drawn in full at once (section 4.3.5), before steps 3 to 8, in addition to step 8's redraw
-   (Unrecorded).
+1. The file is `<N><p>.GUI` (section 4.4.1); when `guis/<N><p>.GUI` does not exist, the page is `<Q>DL` with `Q` the local
+   player's prefix (not the owner's: `ARMDL` for the Arm viewer, `CORDL` for Core). It is opened as section 4.3.3 says,
+   with the name given: for the first file `<N><p>.GUI` (extension included, as in `ARMLAB1.GUI`), for the fallback `<Q>DL`
+   with **no extension**. The layer and its targets are therefore named `ARMDL`, `ARMDL#2`, `ARMDL#3`, never `ARMDL.GUI`.
+   The file read is `guis/ARMDL.GUI`, the extension being forced, and the panel archive is `anims/ARMDL.gaf`, which the
+   stock install lacks, so every picture of the file comes from the common archive. `ARMDL.GUI` and `CORDL.GUI` hold, in
+   file order: the panel, then 17 gadgets: a font, `ARMPREV` and `ARMNEXT`, six `IGPATCH` buttons (grayed, 64 by 64, no build mark) at (0,27),
+   (64,27), (0,91), (64,91), (0,155) and (64,155) (gadgets 4 to 9, so a download entry's `BUTTON` 0 to 5 names them in this
+   order), and `ARMORDERS`, `ARMBUILD`, `ARMMOVE`, `ARMSTOP`, `ARMPATROL`, `ARMATTACK`, `ARMDEFEND` and `ARMBLAST`, at the places of `ARMLAB1.GUI`. The opening's full draw shows the six `igpatch` pictures grayed and no download
+   button yet (`ui-download-pages`, frame 24, the first `ARMDL`).
+2. For each download entry whose `UNITMENU` is U's type and whose `MENU` - 1 equals `p`, in the order of section 4.4.1:
+   gadget `BUTTON` + 4 of the layer gets the name `UNITNAME`, the build button mark, no grayed mark, and has
+   `gaffile` bit 0 set (its picture is then the one of its own `anims/<name>_gadget.gaf`, below). Its place, its size and its
+   other keys (`attribs` 0x20, no text, no quick key) stay those of the file's gadget. When at least one entry was applied,
+   the layer loses its targets and is laid out and drawn in full again at once, before steps 3 to 8 and in addition to
+   step 8's redraw:
+   - the save-under goes back on the screen (`blit screen 0 128 128 480 SAVE%20UNDER#2 0 128`) and the targets are freed;
+   - the targets made again take the next free names (`blit ARMDL#2 0 0 128 352 screen 0 -128`,
+     `blit SAVE%20UNDER#3 0 0 128 352 ARMDL#2 0 0`);
+   - this second layout gives the filled gadgets their pictures, so the full draw already shows `ARMWAR` at (0,27) and
+     `ARMFLEA` at (64,27) with `ARMBUILD:0` and `ARMATTACK:0`, and step 8's redraw shows `ARMBUILD:1` and the grayed order
+     buttons (`ui-download-pages`, frame 24: both passes).
+   - **A button with `gaffile` bit 0** keeps its width, height and frame base, takes no quick key (it keeps the key it
+     holds, 0 when its file has none) and looks for no generic entry. Its entry is the one named like the gadget (the whole
+     name, up to 16 characters, case not counted) in the file `anims/<name>_gadget.gaf`; neither the panel archive nor the
+     common archive is searched for it. When the files service gives that file a length of 0, or the file has no such entry,
+     the gadget has no picture (Unrecorded). The lookup is made at every layout. `ui-download-pages`, frame 24:
+     `sprite ARMDL#2 0 27 64 91 anims/armwar_gadget.gaf:ARMWAR:0 281 198` and
+     `sprite ARMDL#2 64 27 128 91 anims/armflea_gadget.gaf:ARMFLEA:0 345 198` (each file has three 64 by 64 frames, with the
+     offsets 281 and 171: released, pressed, grayed, as section 4.3.7 reads them; the gadget's place (0,27) and (64,27) plus
+     the offsets gives 281,198 and 345,198). No `.GUI` file of the stock install sets `gaffile`: only the download entries
+     do. `anims/armwar_gadget.gaf` is in the base data and `anims/armflea_gadget.gaf` in the unit pack `AFlea.ufo`.
 3. When U's type has a page count below 2, the gadgets named exactly `<O>PREV` and `<O>NEXT` become inactive, with `O` the
    prefix of U's owner (`ViewUnit.owner`).
 4. The order bits are applied with U (section 4.4.3; the order bits are those of the refresh).
@@ -1671,8 +1730,10 @@ when `commonattribs` has 8 (0x8). A unit button draws its picture from the layer
 `anims/corfmd1.gaf:CORMAKEANTI`); an empty slot is the file's grayed `igpatch` button (section 4.3). `ARMLAB1.GUI` holds
 `ARMCK` (0, 27), `ARMPW` (64, 27), `ARMROCK` (0, 91), `ARMHAM` (64, 91), `ARMJETH` (0, 155) and an empty slot (64, 155);
 `ARMCOM1.GUI` holds `ARMSOLAR`, `ARMWIN`, `ARMESTOR`, `ARMMSTOR`, `ARMMEX`, `ARMMAKR` at the same six places
-(`ui-build-menu`, frame 16; `ui-click-select`, frame 16). Download entries, the `DL` file and step 7's ungraying are
-(Unrecorded).
+(`ui-build-menu`, frame 16; `ui-click-select`, frame 16). `ui-download-pages` records the `DL` file, two download entries
+(one from a base archive, one from a unit pack) and step 7's ungraying of their buttons: both are unit types, so they are not
+grayed and draw frame 0, and the four `IGPATCH` places keep their gray. A download button whose name is not a unit type is
+grayed by step 7 and drawn as any button with a picture; it takes no click (Unrecorded: the stored runs have none).
 
 **The count texts** of the top layer for a unit U are written: when a build page opens; after a queue build that section 4.4.4 says writes them,
 in the next input pass and not in the one of the release (below); and on `SIM_EVENT_BUILD_MENU_UPDATE` for the focus unit
@@ -2215,7 +2276,10 @@ hover feature is hidden (`ui-held-timers`: the pointer reaches 488 247 in frame 
 share dialog's `METAL` slider, so the draw of frame 224 is the tile alone and the `Node` text of the feature under the pointer is not
 drawn; frame 226, the pointer at 488 300 on `SHARUNIT`, which is no unit type: the tile alone). `ui-build-menu`,
 frame 24: `Peewee  M:53 E:697` at 132 452 and `Infantry Kbot` at 132 465; frame 44: `Construction KBot  M:120 E:2410`
-and `Tech Level 1`.
+and `Tech Level 1`. `ui-download-pages`, frame 34 (pointer on `ARMWAR` since tick 30): `Warrior  M:196 E:2236` at 132 452
+and `Medium Infantry Kbot` at 132 465; frame 36, the page closed and opened again: the hover is none and the panel is the hover
+unit's (the lab); frame 37, the update having set the hover again: `Warrior  M:196 E:2236` once more; frame 44 (pointer on
+`ARMFLEA` since tick 40): `Flea  M:44 E:712` and `Fast Light Scout Kbot`.
 
 **A hover unit that is dead**, that is, not in `units` (`docs/view.md`, "Units": a living unit has its row whether the viewer sees it
 or not): nothing more, so the panel is its tile alone. The draw (section 4.1, step 5) comes before the frame's input pass (step 6), so the
@@ -2853,8 +2917,8 @@ none.
     `\`, `]`, `'`;
   - any other key gives no code (`ui-keys`, tick 70: `key down esc`, 27, does nothing; Enter, 13, makes a code only as
     a character event).
-- **Ctrl held** is Ctrl's held state (section 4.1, "Held keys") when the event is handled, so as the frame's events
-  leave it; **Alt held** is Alt's held state as the frame's events up to and including that key press leave it.
+- **Ctrl held** is Ctrl's held state when the code is made, as section 4.1, "Pending keys", says (the events of the frame that
+  lists the press as they leave it, or those of the next frame when it has `steps` 0); **Alt held** is Alt's held state as the frame's events up to and including that key press leave it.
 - Key presses and character events never combine: each event makes its own code, or none, by the rules above. With
   neither Ctrl nor Alt held a digit, letter or punctuation key press makes nothing and only the character event makes a
   code; with Ctrl or Alt held both would make one each. The stored scenarios send digits and letters as key presses only
@@ -2899,7 +2963,7 @@ pending and does nothing here.
 | `!` `#` `*` `` ` `` `~` | Toggle the health bars and group digits (the battle spec). |
 | `,` `.` | The build menu's page back, forward (section 4.4). |
 | 248 | The pause request flips and `Pause` is called with its new value (section 4.8.1, "Pause"); nothing else. |
-| 226 | With Shift: no output. Without Shift, the **unit info dialog** opens: the layer `UNITINFOx.GUI` (section 4.3.3). With a hovered button (section 4.5, "The bottom panel") it is for the unit type the button's name names, and nothing opens when the name is not a unit type; with no hovered button it is for the hover unit's type when the hover unit is in `units`, and nothing opens with no hover unit. Its contents are not stated here (Unrecorded: no stored scenario presses F1). |
+| 226 | With Shift: no output. Without Shift, the **unit info dialog** opens (section 4.8.8), for a unit type found like this. When a button of the top layer is hovered (section 4.5, "The bottom panel"), it is the unit type whose name is the button's name (the first 16 characters, case not counted), and nothing opens when the name is not a unit type (the hover unit is not tried). Otherwise it is the hover unit's type when the hover unit is in `units`, and nothing opens with no hover unit (Unrecorded: a hover unit the viewer does not see). The code asks for no pause, plays no sound and sends no command. `ui-unit-info`: F1 at tick 24, over the build button `ARMPW`, opens the dialog in frame 28 for `ARMPW`; F1 at tick 58, with the pointer on the Kbot Lab outside the side panel, opens it in frame 62 for `armlab`; F1 at tick 52 over bare ground, and F1 with Shift at ticks 43 (over `ARMPW`) and 103 (over the Kbot Lab), open nothing. |
 | 9 | Game type 3: the tab menu opens or closes (section 4.8.5); while it cannot open, Tab does nothing. Other game types: as 227. |
 | 227 | With Shift: no output (as 226). Without, the options menu opens (section 4.8.2, "Opening"). While the options flag is on, F2 does not reach this step: section 4.8.2 takes it before any layer. |
 | 228, 237 | The message log's keys F3 and F12, the battle spec's (section 4.7, "The messages"). |
@@ -3007,7 +3071,7 @@ puts the speed back, the module makes `RestoreSpeed` (section 4.8.3), the call t
 #### The chat line and `Console`
 
 Code 13 opens the chat line `TALK.GUI` (section 4.3), unless the local player is in watch mode (section 2, "What the
-interface reads") or a unit info dialog (code 226) is open (Unrecorded): `display-chat-dither`, frames 14 to 30. While
+interface reads"): `display-chat-dither`, frames 14 to 30. An open unit info dialog does not keep it shut: the dialog's keyboard mode is off, so Enter is a code of step 4 and the chat opens over it as over any layer (section 4.8.8, "Keys while it is open"). While
 it is open, character events go to its `TALK` gadget. When the line is sent: leading spaces are dropped. A line that
 then starts with `+` is given to `Console`, `+` included, and is then added to the message log like any other line. What
 is added for a line that is not empty (its name, its addressed forms, its `+`, key 4, unit 0 and last 10, so with no
@@ -3671,6 +3735,44 @@ left them; the events that step 6 of this frame handles are not yet among them).
 command; the box is not one of the dialogs that make a back to the main layout fail (section 4.4.2), so such a pop closes
 it. With another argument the event does nothing (Unrecorded). Recorded by `ui-watch-notice` (kit v187; `gameType` 3, a remote player and a computer player in the game, the commander lost): frame 333 (tick 330, `steps` 1) holds, after the minimap composition, `fade ARMMAIN2.GUI 0 0 128 352 -24`, the first draw of `MSGBOX.GUI` at the file's size (`blit MSGBOX.GUI 0 0 372 272 screen -116 -82`, 34 items on the layer, the `blit`s apart, closed again by `blit screen 116 82 488 354 SAVE%20UNDER 116 82`), and the box at the fitted size, `MSGBOX.GUI#2`: 522 by 110 at (59, 185), the text in two lines (the break after `which`), `OK` at (427, 75), the full draw and the redraw of 124 items each, then the battle items and `blit screen 59 185 581 295 MSGBOX.GUI#2 59 185`; the frames after it keep `steps` 1. The click on `OK` (525, 270; ticks 340 to 342) draws it pressed in frame 345 (`BUTTONS0:21`) and the box closes in frame 346 (`blit screen 59 185 581 295 SAVE%20UNDER#2 59 185`); no sound and no command at any point.
 
+#### 4.8.8 The unit information dialog (F1)
+
+**Opening.** Code 226 without Shift (section 4.7, "The game keys") opens `UNITINFOx.GUI` for the unit type it finds. The dialog pauses nothing (`steps` is 1 in every frame of `ui-unit-info`), plays no sound when it opens, and sends no command. Unrecorded: a clear of the selection while it is open.
+
+**The layer.** The layer's name in the items is `UNITINFOx.GUI`, with a lower case `x`; its file is `guis/Unitinfox.GUI` (a name is looked up without regard to case). Its gadgets, in file order, are the panel (325 by 190 at (203, 105), with no background name, so the tiling of section 4.3.6; `crdefault`, `escdefault` and `defaultfocus` all `DONE`), 1 `DONE` (a button at (20, 145), 96 by 20, attribs 2, text `OK`), 2 `HOTR` (a hot spot at (20, 32), 96 by 96, not clickable) and 3 `NAME` (a label at (20, 14), 257 by 12, attribs 1, text empty). It opens in the view-centred mode with no dimming, at (221, 145) (`(640 - 128 - 325) / 2 + 128` and `(480 - 190) / 2`); key commands and the layer's keyboard mode stay off (no `outline_lit` is drawn although `defaultfocus` names `DONE`). `ui-unit-info`, frame 28 (the opening comes after the minimap composition and before the `terrain`, section 4.1, step 4): `blit UNITINFOx.GUI 0 0 325 190 screen -221 -145`, `blit SAVE%20UNDER#2 0 0 325 190 UNITINFOx.GUI 0 0`, the 18 tiles of the background (`anims/commongui.gaf:BackTile`, frames 0, 1 four times, 2; 3, 4 four times, 5; 6, 7 four times, 8, at x 0, 64, 128, 192, 256, 261 and y 0, 64, 126), `DONE` (`sprite UNITINFOx.GUI 20 145 116 165 anims/commongui.gaf:BUTTONS0:12:0,0 20 145`, the glyphs of `OK` at 60 and 68 and `line UNITINFOx.GUI 60 160 68 161 60 160 67 160 2`) and the hot spot's `fill UNITINFOx.GUI 20 32 116 128 85` (it has no picture yet: section 4.3.9; 85 is `C[7]` of the stored palette): 25 items; and, as in every frame of the dialog, `blit screen 221 145 546 335 UNITINFOx.GUI 221 145` (section 4.3.5, "The layers' blits") before the cursor line.
+
+**What the opening also sets after the full draw**, in the frame that handles the code (their order is not observable):
+
+1. The unit's picture (the gadget `HOTR` keeps its `fill`; the picture reaches the screen only through the blit below): the file `unitpics/<UnitName>.PCX` (the type's unit name as its FBI file spells it: `ARMPW`, `ARMLAB`) is decoded as the frontend spec's 4.A.5.1 says (the file `unitpics/<UnitName>.PCX` in place of `bitmaps/<name>.PCX`, the file's own size, 96 by 96 here, and no setting of the screen's palette), without the picture cache and with no `pixels` item, into a picture target named `unitpics\<UnitName>.PCX`: the module makes the target (the file's size, 96 by 96 here, and the name above) and makes no `Pixels` call for it, as the frontend spec's C-Q1 says of its backing pictures. A missing file is Unrecorded.
+2. Sixteen labels are added to the layer after `NAME`, each named `TEXT`, 15 high, `325 - x - 5` wide, left aligned (attribs 0x411) and with flash level 15. They are not laid out (section 4.3.3), so they keep flash level 15 and draw every glyph as `sprite_lit` with light row 15. First the eight headings, translated as section 4.2 says (each heading, `m/s`, `m/s/s`, `deg/s` and `N/A` is its own English text as the key): `Cost` at (130, 32), `Energy` (140, 47), `Metal` (140, 62), `Build Time` (140, 77), `Statistics` (130, 92), `Max Velocity` (140, 107), `Acceleration` (140, 122) and `Turn Rate` (140, 137). Then the eight values, each at x 240 and y `32 + 15 k`, k from 0 to 7:
+
+   | k | text |
+   | --- | --- |
+   | 0 | a line feed (no glyph, no item) |
+   | 1 | the type's `buildcostenergy`, truncated, as `%d` |
+   | 2 | its `buildcostmetal`, truncated, as `%d` |
+   | 3 | its `buildtime`, truncated, as `%d` |
+   | 4 | a line feed |
+   | 5 | when the low byte of the type's `BMcode` is not 0, `%.1f %s ` (with a trailing space) of A and `m/s`; else `N/A` |
+   | 6 | `%.2f %s` of B and `m/s/s`; else `N/A` |
+   | 7 | `%.0f %s` of C and `deg/s`; else `N/A` |
+
+   With v the type's `maxvelocity` and a its `acceleration`, each as the 16.16 integer of the FBI number (the number times 65536, truncated), and t its `turnrate` as an unsigned 16-bit integer, in double precision: A = 30 x single(single(v) x 1.52587890625e-05) x 0.4, B the same with a, and C = 30 x t x 0.0054931640625. The strings `m/s`, `m/s/s`, `deg/s` and `N/A` are translated, and `%.1f`, `%.2f` and `%.0f` round as the C library's do. `ui-unit-info`: `ARMPW` gives `697`, `53`, `1452`, `21.6 m/s ` (v 117964), `1.20 m/s/s` (a 6553) and `185 deg/s` (t 1120); the Kbot Lab (`BMcode` 0) gives `1130`, `705`, `6760` and `N/A` three times.
+3. The text of `NAME` becomes the type's `Name`, translated (`Peewee`, `Kbot Lab`).
+4. The changed flag is set.
+
+Nothing is drawn after the full draw in that frame: the redraw is the update's (section 4.3.13, step 5) in the pass of the same frame, so its items open the next frame's list. `ui-unit-info`, frame 29 holds, in this order, the 18 tiles, `DONE` (4 items), the hot spot's `fill`, the 6 glyph `sprite`s of `NAME` (`Peewee`, from (20, 14)), the 98 `sprite_lit` glyphs of the sixteen labels (65 of the headings and 33 of the values; `Cost` and `Statistics` have no value), then the picture's `blit` (below), the minimap's composition, the bottom panel's items and the final blit of the dialog. Frame 63 (the Kbot Lab, 7 glyphs of `Kbot Lab` and 85 lit glyphs) is the same.
+
+**The picture.** Each update whose top layer is this dialog draws the picture once, with one item, `blit UNITINFOx.GUI 20 32 116 128 unitpics\ARMPW.PCX 20 32`, unless the pass selected `DONE` first. It comes after the redraw's items when the pass redraws (frame 29), and, when it does not, it is the first item of the next frame's list, after the `picture @RADAR%20MAPPED` line when the frame has one (frame 33) and before that frame's `blit RADAR%20FINAL` run (frames 30 to 39); in frames 40 and 86 (the press of `DONE`) the pressed button's items come before it. It is not drawn while another layer is the top layer (frames 75 and 76, with the chat open); the redraw that closes the chat over the dialog (frame 77) draws the `fill` and no picture, and the next update's blit comes in frame 78.
+
+**`DONE`.** Section 4.3.7 as for any button: pressed in the pass of the button-down (frame 39), so frame 40's list starts with `BUTTONS0:13`, the glyphs at 61 and 69 and `line UNITINFOx.GUI 61 161 69 162 61 161 68 161 0`, then the picture's blit. A release on it selects it: it plays `SMLBUTTON` (the sound table's `smlbutton`, no position) and the layer closes. `ui-unit-info`: `37 play SMLBUTTON -585 - - -` for the release listed in frame 40 and `83 play SMLBUTTON -585 - - -` for frame 86's, each counted in the next frame. Every other gadget of the layer does nothing.
+
+**The close** is section 4.3.4's: the picture is freed, the layer's hot gadget, focus and hover are cleared, `blit screen 221 145 546 335 SAVE%20UNDER#2 221 145` is made, and the layer below becomes the top layer and is dirty. `ui-unit-info`, frame 41: the 4 items of the released `DONE` and the close's `blit` start the list, before the minimap composition; then, with no hover unit, the bottom panel's tile alone (`sprite PANELBOT`, section 4.5); and `blit screen 0 128 128 480 ARMLAB1.GUI 0 128` before the cursor line. It has no picture's blit and no final blit of the dialog. Frame 87 is the same.
+
+**The mouse and the bottom panel while it is open.** A button event inside the dialog's rectangle ((221, 145) to (545, 334)) is taken by the dialog's update (section 4.3.13, step 2), whatever lies under it. For a press the battle view then handles the current mouse event, which is a move, so no box starts; the release is handled as itself and does nothing, since no box is held (section 4.7, "The left button"). So a click on `DONE` makes no `outline`, no command and no change of the selection (`reference/commands/ui-unit-info.txt` holds only its header). While the dialog is the top layer (with the chat open, frames 75 to 77, the cursor is the battle's mode), each pass of the update with the pointer inside the rectangle sets `cursornormal` (section 4.3.13, step 6); only a pass that takes in a move input leaves the battle's mode instead (the battle view's handling of the move comes after the update), and a pass that takes a press, a release or nothing leaves `cursornormal`: `ui-unit-info`, the move into the rectangle at tick 35 (frame 38; the draw of a frame comes before its pass) shows `cursornormal` in frame 38, `cursormove` in frame 39 and `cursornormal` in frames 40 and 41 (the layer closes in frame 40's pass, and frame 42 shows `cursormove` again); the move at tick 80 (frame 83) gives `cursormove` in frame 84, `cursornormal` in frames 85 to 87 and `cursormove` again from frame 88. The hovered gadget is the active gadget of the layer under the pointer (step 7, labels and `HOTR` included). The bottom panel names a unit only for a gadget whose name is a unit type, so over `DONE` it draws its tile alone (frame 39), and with the pointer on no gadget it shows the hover unit again (frame 29: `Kbot Lab`). Opening the dialog clears the hovered button that the side panel had (frame 29's bottom panel is the hover unit's, `Kbot Lab`, and holds no `Peewee` text).
+
+**Keys while it is open.** The layer's keyboard mode is off, so the keys are the game keys of section 4.7. Enter opens the chat over the dialog (`SMALLBUTTON`, stamped 71; the Enter stamped 91 comes after the dialog's close and opens the chat over the page below, frame 94): frame 74 of `ui-unit-info` holds `fade UNITINFOx.GUI 0 0 325 190 -24`, `blit TALK.GUI 0 0 512 33 screen -128 -447` and `blit SAVE%20UNDER#3 0 0 512 33 TALK.GUI 0 0` (`#2` is the dialog's). The typed `h` and `i` go to the chat, its Enter sends the line and the chat closes in frame 77: `blit screen 128 447 640 480 SAVE%20UNDER#3 128 447`, then the dialog's redraw (115 items: the 18 tiles, `DONE`'s 4, the `fill`, `NAME`'s 7 and 85 lit glyphs, no picture), then the battle items and the final blit of the dialog. Unrecorded: a click outside the dialog's rectangle while it is open, F1 pressed while the dialog is open, Escape, Space and the other game keys, the quick key of `DONE`, the forms with Ctrl, a missing picture file, and a hover unit the viewer does not see.
+
 ### 4.9 What the battle view reads of this part
 
 The battle spec draws some of its items from this part's state (its 4.A.5 "Selection boxes, the drag box and the placement box", 4.A.6 "The order overlays (markers)" and 4.A.8 "Hit point bars, group digits and the other stage items", and its "Pointers"), and
@@ -4102,8 +4204,9 @@ to 511, 512, 513 and 514 as the health grows (1 in frame 90, then 3, 6, 9 and 12
 ### 7.13 The share dialog's metal (section 4.8.6)
 
 `ui-share-chat`, frames 31, 32 and tick 48. `METAL` after layout: x 58, 102
-wide, 16 high; knob size 16, range 86. One step of the knob to 1. The value is trunc(1 / 85 × top); the stored readout
-`1176` and `amount 1150484480` (the single 1176.0, hexadecimal 44930000) need a top from 99960 to 100044. The knob
+wide, 16 high; knob size 16, range 86. One step of the knob to 1. The value is trunc(1 / 85 × top), with top the controller's
+`metal` when the dialog opens, 100000.0 (`players[0].metal` is 100000.0 in every view from tick 18 to tick 47, and the transfer of tick 48 leaves 98824.0 in the view of tick 48 and after; the energy's top is its `energy`, also 100000.0): 1 / 85 × 100000 is 1176.47,
+which truncates to the stored readout `1176` and to `amount 1150484480` (the single 1176.0, hexadecimal 44930000). The knob
 picture moves from x 61 to 62 (knob + slider x + 3).
 
 ### 7.14 The light bar (section 4.8.3)
@@ -4227,16 +4330,16 @@ run is unjudged as well (decided in ozgb/byte-tactics-moddable#1633).
 
 Section 4.3: keyboard commands other than Enter in a text input, quick and hot keys, list clicks other than row 0, Insert and Ctrl+V in a text input (no call, where 3.1c reads the host's clipboard: the module's choice, not the reference's behaviour), the cases of slider dragging that section 4.3.8 marks (a vertical or list-linked slider's drag among them), a list's keys Up and Down and its double click, the held end buttons other than the recorded one (the press on the `more` end of the share dialog's `METAL` slider, tick 221 of `ui-held-timers`, is the only press on a slider end button in any stored scenario): a held `less` end button (the upper or left one, which steps the knob down by one while the knob is above 0), the end buttons of a list's bar (the pass that steps the knob also moves the linked list's first row, section 4.3.8, "The list to the bar", and redraws the list), a held end button of the other slider of the dialog (`ENERGY`), a held end button whose slider is at its first or last knob place (the knob stays; the bar is still redrawn and the change rule still runs, as section 4.3.7 says), and a grayed end button (a grayed button takes no press and no hold, and is drawn with the picture of the table of section 4.3.7 (grayed, slider end button); no stored scenario grays a slider), labels, hot spots, progress bars, lines, FNT text, help text, button flash, the no-background fallbacks and picture rows.
 
-Section 4.4: an order button selected with the mouse, `DEFEND`, `REPAIR`, `RECLAIM`, `CAPTURE`, `LOAD` and `UNLOAD` selected at all (the stored runs select only `MOVE`, `STOP`, `ATTACK`, `PATROL` and `BLAST`, by their quick keys), the four toggles (`MOVEORD`, `FIREORD`, `ONOFF`, `CLOAK`), a wrap by `.`, next or previous, `.` and `,` with the pages closed, a page step without a focus unit, a build site tested on a cut view (the module's choice, not the reference's behaviour), the digit pages, the `BUILD` and `ORDERS` buttons, the `DL` file, download entries, page 0, closing a layer by `SIM_EVENT_POP_TO_GAME_LAYOUT`, and the refresh refused while a dialog is open.
+Section 4.4: an order button selected with the mouse, `DEFEND`, `REPAIR`, `RECLAIM`, `CAPTURE`, `LOAD` and `UNLOAD` selected at all (the stored runs select only `MOVE`, `STOP`, `ATTACK`, `PATROL` and `BLAST`, by their quick keys), the four toggles (`MOVEORD`, `FIREORD`, `ONOFF`, `CLOAK`), a wrap by `.`, next or previous (`ui-download-pages` steps once from page 1 to page 2), `.` and `,` with the pages closed, a page step without a focus unit, a build site tested on a cut view (the module's choice, not the reference's behaviour), the digit pages, the `BUILD` and `ORDERS` buttons, a download entry with no `UNITMENU` match, one whose `BUTTON` is above 5 (it names a gadget of `ARMDL.GUI` that is no `IGPATCH` place), one whose `UNITNAME` is longer than 16 characters, two entries naming one `BUTTON`, a download button whose `anims/<name>_gadget.gaf` is missing or lacks the entry, a download entry of page 1 (`MENU` 2) on a type with no `<N>1.GUI`, page 0, closing a layer by `SIM_EVENT_POP_TO_GAME_LAYOUT`, and the refresh refused while a dialog is open.
 
 Section 4.5: a gap closed in the score panel next to a frame with `steps` 0 or in the frame that brings its slide to 0, and Space held while a text
 input has the focus.
 
 Section 4.6: the hover from the minimap; minimap orders with interface type 1 or in the default order mode.
 
-Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; F1, the category keys other than `CTRL_C` and `CTRL_V`, squad 0, recall with Shift, the debug keys `i`, `P`, `p` and `\`, Ctrl+F10, a `PRESENTATION_INPUT_DEBUG_KEYS` event with `a` 0 or one in the frame of a key event, the select speech of a selection made while the controller is not the viewer, the game speed changed by another machine, chat targets, an empty-selection order, a right-button order on the minimap.
+Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; the category keys other than `CTRL_C` and `CTRL_V`, squad 0, recall with Shift, the debug keys `i`, `P`, `p` and `\`, Ctrl+F10, a `PRESENTATION_INPUT_DEBUG_KEYS` event with `a` 0 or one in the frame of a key event, the select speech of a selection made while the controller is not the viewer, the game speed changed by another machine, chat targets, an empty-selection order, a right-button order on the minimap.
 
-Section 4.8: options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the watch mode notice (a code waiting when it opens, and an event with another argument), a host without a music device, a match from
+Section 4.8: the unit info dialog's other keys while it is open (F1 again, Escape, Space, the quick key of `DONE`, the forms with Ctrl), a missing unit picture, a hover unit the viewer does not see, and a clear of the selection while it is open (section 4.8.8); options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the watch mode notice (a code waiting when it opens, and an event with another argument), a host without a music device, a match from
 the multiplayer lobby, stored settings other than a test-mode run's, the host calls of the sound and music pages (their volume sliders, their `UNDO` and `RESTORE` and the sound page's opening make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `GAMMA` and the gamma that its `RESTORE` sets (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel's restore of the gamma and the volumes (no call, the same), the speed page's `RESTORE`, its `UNDO` in watch mode, the scroll speed slider, the light bar beyond L, the restart dialog's `Difficulty` and `RESTART` (`RESTART` restarts the mission in the reference and does nothing here: the module's choice, not the reference's behaviour), the main-menu intent (its `Yes` leaves the match in the reference and does nothing here: the module's choice, not the reference's behaviour), the allies dialog, the share dialog's Cancel, and the question after a defeat apart from its opening and its `No` (section 4.8.7).
 
 Every rule that turns on a player in watch mode is also unrecorded.
@@ -4249,11 +4352,8 @@ version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `int
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,
 `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the camera, the
-minimap and the battle view's items, and `specs/presentation-frontend.md` (ozgb/btm#110, not merged) for the
+minimap and the battle view's items, and `specs/presentation-frontend.md` (ozgb/btm main) for the
 screens with no view.
-
-This spec states no rule that only `ui-unit-info`, `ui-download-pages`, `ui-big-selection-b` or `ui-ctrl-window` shows,
-so the gate can show a first difference in their frames that no section of this spec explains.
 
 **Where the sound spec differs.** The stored sound logs of this kit hold facts that the sound spec's 4.7 "Requests of the
 interface" (its table and its paragraph "The frame of an input's request") and its list "Not covered by any stored scenario"
@@ -4262,8 +4362,8 @@ interface" (its table and its paragraph "The frame of an input's request") and i
   (section 4.4.7). `oktobuild` and `notoktobuild` are asked at the left button-down of order mode 14, which the frame after the
   button-down's frame counts, and not at the release.
 - A click on a building type of a builder's build menu asks `addbuild`, which the sound spec has unrecorded: `ui-build-place` (`22`,
-  `52`, `72`), `ui-view-place` (`32`) and `view-overlays` (`58`) (section 4.4.4).
-- `nextbuildmenu` is recorded in `ui-score-panel` (seven lines, section 4.4.6), not in `ui-build-menu`.
+  `52`, `72`), `ui-view-place` (`32`), `view-overlays` (`58`) and, on a download button of a factory, `ui-download-pages` (`32`, `42`) (section 4.4.4).
+- `nextbuildmenu` is recorded in `ui-score-panel` (seven lines, section 4.4.6) and `ui-download-pages` (`21`, the `.` of tick 20), not in `ui-build-menu`.
 - The slides' `Panel` and `Options` are recorded in `ui-score-panel`, `ui-held-timers`, `view-speed` and `view-overlays` (section
   4.5), not in `ui-dialogs` or `ui-share-chat`. The sound spec's table has no row for the options menu, the options panel and its
   pages, or the exit menu: they ask `OPTIONS`, `PANEL`, `EXIT` and `PREVIOUS` as sections 4.8.2 to 4.8.4 of this spec say. Its
