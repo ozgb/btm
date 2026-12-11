@@ -1516,13 +1516,13 @@ by the screen edge never moves the camera in a stored run: no stored scenario sh
   made by the game takes effect at once.
 - **`buttons`.** Bit 0x01 (`HOST_BUTTON_LEFT`): the left button is held. 0x02 (`RIGHT`): the right button is held. 0x04
   (`SHIFT`): Shift is held. 0x08 (`CONTROL`): Ctrl is held. 0x10 (`MIDDLE`): the middle button is held. **Alt has no bit.**
-  For a button event the field holds the state *after* the event for a press (a left press carries `LEFT`) and *before* it for
-  a release (a left release does not carry `LEFT`). A key counts as held for Shift or Ctrl whichever of the two keys of the
+  For a button event the field holds the state *after* the event for a press (a left press carries `LEFT`) and *after* it for
+  a release too (a left release does not carry `LEFT`). A key counts as held for Shift or Ctrl whichever of the two keys of the
   pair is down. The game tests the bits 0x01, 0x02, 0x04 and 0x08 one by one, and in three places it tests the whole field for not
   being 0 (so `MIDDLE`, or Shift or Ctrl alone, counts there): the layer test (a layer takes a mouse event that is outside its rectangle only when its `buttons` is 0, so a held button, `MIDDLE`, Shift and Ctrl all stop it; Q6.15), the title screen of the frontend moves on, before its own delay has passed,
   at a key press or a battle-frame mouse event with a `buttons` field that is not 0, and the glamour screen that follows a mission is
   dismissed by a key press or by such an event once its delay has passed.
-- **The latest move and the queue.** The game holds one *latest move* and a queue of button events. The host puts every move in the event queue, in order with the other events, and does not drop or merge moves that arrive between two reads. The game reads all the queued events at the start of each frame, in order: each move it reads replaces the latest move (`x`, `y`, `buttons`, the time, the type "move"), and no move is added to the game's mouse queue, so the game's own queue never holds a move. The game is what keeps only the last move; a host may drop a move that a later move follows with no button event between them, since the result is the same. A press, a release or a double
+- **The latest move and the queue.** The game holds one *latest move* and a queue of button events. The host puts every move in the event queue, in order with the other events, and, except for the move that a later move follows (below), does not drop or merge moves that arrive between two reads. The game reads all the queued events at the start of each frame, in order: each move it reads replaces the latest move (`x`, `y`, `buttons`, the time, the type "move"), and no move is added to the game's mouse queue, so the game's own queue never holds a move. The game is what keeps only the last move; a host may drop a move that a later move follows with no button event between them, since the result is the same. A press, a release or a double
   click is appended to the queue; the queue holds 19 events (informative), and an event that arrives when it is full is dropped. When the
   queue is empty the game's mouse event of the frame is the latest move.
 - **One event for each frame.** The host's part is a queue of the mouse events (19 deep: informative), the latest move and the delivery of one mouse event in each frame; which event of the queue the interface takes (the layer that takes the first event, and which of two the battle view gets) is the interface's rule (section 9, "Which mouse event the interface takes"). This is the rule behind `docs/ui-log.md`: the interface handles one mouse event for each frame.
@@ -1592,7 +1592,7 @@ game takes the event, which in a stored run is at the start of the frame after t
 
 | Way | What the host gives | Exact rule |
 | --- | --- | --- |
-| In a mouse event | `buttons`: 0x01 `LEFT` (the left button is held), 0x02 `RIGHT`, 0x04 `SHIFT` (either Shift key is down), 0x08 `CONTROL` (either Ctrl key is down), 0x10 `MIDDLE` | Alt has no bit. A press carries the state after the event (a left press carries `LEFT`) and a release the state before it (a left release does not carry `LEFT`) ("The mouse"). |
+| In a mouse event | `buttons`: 0x01 `LEFT` (the left button is held), 0x02 `RIGHT`, 0x04 `SHIFT` (either Shift key is down), 0x08 `CONTROL` (either Ctrl key is down), 0x10 `MIDDLE` | Alt has no bit. A press carries the state after the event (a left press carries `LEFT`) and a release the state after it (a left release does not carry `LEFT`) ("The mouse"). |
 | Polled | `host_key_state` for the virtual keys Shift 16, Ctrl 17, Alt 18, the space bar 32 and the arrows 37 to 40: bit 15 set while the key is held | The state at the moment of the call, not of the event being handled; for Shift, Ctrl and Alt the left or the right key down is held ("Key state"). |
 
 **(b)** Where the game's interface reads this state is listed in section 9 ("Where the interface reads modifiers and key state"); the host's obligation is only that the state is available at the stated moments.

@@ -47,7 +47,22 @@ The host provides these slots of `interfaces/host.h`, as section 4 says for each
 `host_frame_restore`, `host_frame_fill`, `host_frame_pixel_format`, `host_frame_read`, `host_palette_create`,
 `host_palette_set`, `host_palette_get`, `host_palette_system`, `host_palette_apply`, the `host_sound_*` slots, the
 `host_mixer_*` slots and the `host_music_*` slots. `host_inject_event` does nothing (it is for a headless host).
-Every other slot of `interfaces/host.h` (the files, threads, memory, time and network slots) is provided as the rest of the host provides it; this spec does not change them.
+Every other slot of `interfaces/host.h` is provided as its comment there says, with these answers where the comment names a Windows thing:
+
+| Slot | Answer |
+| --- | --- |
+| `host_message` | Writes the title and the text to the log and to standard error, and returns at once. |
+| `host_fatal` | Writes the text as `host_message` does (when it is not NULL) and ends the program with exit code 1. |
+| `host_alert`, `host_debug_break`, `host_crash_install`, `host_crash_set_cleanup`, `host_crash_report` | Do nothing. |
+| `host_debug_helper` | Returns `value`. |
+| `host_instance_running` | Returns 0. |
+| `host_user_name` | Stores the login name of the user and returns its length with the terminator, or returns 0 when it does not fit. |
+| `host_media_version_get`, `host_image_range`, `host_clipboard_text_get` | Return 0. |
+| `host_lib_open`, `host_lib_symbol` | Return NULL; `host_lib_close` does nothing. |
+| `host_setting_get`, `host_setting_set` | The settings live in memory for the life of the program: a set is read back by a get of the same scope, section, name and type; a get of anything else returns 0; a set returns 1. |
+| `host_command_line` | The command line the program was started with, as one string. |
+
+The files, threads, memory, time, event-object, ini-file and network slots are provided as the rest of the host provides them; this spec does not change them.
 
 ### 2.2 Kept apart from the gate host
 
@@ -130,7 +145,17 @@ The host opens one window when the game calls `host_window_open`; before that ca
 - **`host_window_has_focus`** is 1 while the window has the keyboard focus, as the host last saw it.
 - **`host_window_client_origin`** stores 0 and 0: the host's screen coordinates are frame coordinates (section 4.5).
 - **`host_window_close`** destroys the window, and queues `HOST_EVENT_DESTROY`.
-- **`host_window_post(type)`** queues an event of that type with `a` and `b` 0 after the events already queued.
+- **`host_window_post(type)`** queues an event of that type with `a`, `b`, `x`, `y` and `buttons` 0 after the events that the
+  window-system messages already received have made.
+- **Before and after.** Before the first `host_window_open` and after `host_window_close`, `host_pump_events` takes no messages and
+  returns 1 (0 after `host_post_quit`), `host_event_next` gives the events still queued, `host_window_post` queues its event,
+  `host_cursor_get` stores the last position it had (320 and 240 before any) and `host_cursor_set` only changes that position, and the display,
+  frame and palette slots work as section 4.4 says, whether or not a window is open. A second `host_window_open` after a close opens a new window.
+- **Threads.** Any thread may call the slots that queue (`host_window_post`, `host_post_quit`); the events are taken, and the window
+  system's messages pumped, by the thread that opened the window.
+- **The focus at the start.** A window that opens with the keyboard focus queues `HOST_EVENT_FOCUS` with `a` 1 once the focus is known;
+  a window that opens without it queues that event when the focus is granted. `host_window_has_focus` is the focus as the last such event left it.
+- **The other events' fields.** `x`, `y` and `buttons` of an event that is not a mouse event are 0, and `time_ms` is set as for every event.
 - **`host_display_screen_size`** stores 640 and 480, whatever the monitor is.
 - **`host_pump_events(wait)`** takes the window system's waiting messages and makes the events of section 4.6 from them. When `wait` is nonzero
   and no event is queued and no quit is pending, it first waits until a message arrives, an event is queued (by `host_window_post` or by the
@@ -158,7 +183,7 @@ at the end of a finished frame of a display list.
    `ox = max(0, (W - 640*f) div 2)`, `oy = max(0, (H - 480*f) div 2)` from the window's top left corner.
 4. **The border.** The rest of the window is a flat colour of the host's choice (free).
 
-The conversion and the scaling take place on the graphics adapter through `wgpu`, in two steps. The 8-bit frame is sent to the adapter
+The conversion and the scaling take place on the graphics adapter through `wgpu`, in two steps (the smoke check reads back the product of each, so the two are named here; the code that makes them is the host's own). The 8-bit frame is sent to the adapter
 as one 640 by 480 texture of one byte a pixel, and the palette as a 256-entry table, once per presented frame (and the
 palette alone again when only the palette changes). The conversion step draws, for each pixel, the three bytes of the table entry its
 index names, with alpha 255, into a texture of 640 by 480 pixels of four 8-bit unsigned normalised components (the
@@ -190,8 +215,13 @@ entries of four bytes, all zero.
   `host_display_has_back_buffer` is 1 while a display has a back frame of either kind. Both are 0 before a mode set and after `host_display_close`.
 - Under `HOST_DISPLAY_WINDOWED` there is no frame on the screen: `host_frame_lock(HOST_FRAME_FRONT)` returns `HOST_FRAME_FAILED`,
   `host_frame_unlock(HOST_FRAME_FRONT)` returns 0, and `host_frame_fill` of it does nothing and returns 0. `host_frame_unlock` of a frame that
-  exists returns 1 whether or not it is locked, and 0 for a frame that does not exist. What the caller wrote into the frame on the screen is shown at the next redraw, within 100 ms of the host's clock.
-- `host_frame_read` copies the frame last presented, 640 by 480, to `pixels` and its 256 entries to `palette`.
+  exists returns 1 whether or not it is locked, and 0 for a frame that does not exist. What the caller wrote into the frame on the screen is shown within 100 ms of the host's clock.
+- `host_frame_read` copies the frame last presented, 640 by 480, to `pixels` and its 256 entries to `palette`
+  (all zero before any present).
+- `host_frame_present(1)` under `HOST_DISPLAY_WINDOWED`, and `host_frame_present_rect` without it, return `HOST_FRAME_FAILED`. `host_frame_present_rect`
+  shows the whole windowed bitmap whatever rectangle it is given (an empty or out-of-range rectangle included) and returns `HOST_FRAME_OK`.
+  `host_palette_get` before any palette was set stores 256 zero entries; `host_palette_set` takes only the entries below 256; `host_frame_fill`
+  uses the low 8 bits of the colour; a `host_display_mode_set` with `HOST_DISPLAY_WINDOWED` releases the frames of the display before it.
 - `host_frame_pixel_format` gives 8 bits and the masks 0. `host_display_mode_list` stores one mode, 640 by 480 at 8 bits with refresh 0,
   and gives a count of 1. `host_frame_fill` fills a frame with the index.
 - `host_frame_text` writes the string in a font of the host's own into the frame, in the 0xrrggbb colour as the nearest entry of the
@@ -214,8 +244,8 @@ frame:
 
 (`f`, `ox`, `oy` of section 4.4). A pointer in the border is the nearest pixel of the frame's edge. These `x` and `y` are
 the `x` and `y` of every mouse event (`host-display.md`, section Input, "The mouse"), and the screen coordinates of
-`host_cursor_get`, which stores them (320 and 240 before the pointer has been over the window), and of `host_cursor_set(x, y)`, which moves the pointer to the centre of pixel `(x, y)`
-of the frame when the platform lets a program move the pointer, and does nothing when it does not.
+`host_cursor_get`, which stores them (320 and 240 before the pointer has been over the window), and of `host_cursor_set(x, y)`, which queues no event and moves the pointer to the centre of pixel `(x, y)`
+of the frame when the platform lets a program move the pointer; when it does not, `host_cursor_get` gives the position set until the pointer next moves.
 
 **Confinement.** While the window has the focus the host asks the window system to keep the pointer inside the window's inner
 area (`winit`'s `CursorGrabMode::Confined`), for the pointer at the edge of the frame. The host
@@ -286,7 +316,7 @@ press (`host-display.md`, section Input, "Double click").
   | Numpad `-` | 109 | Numpad `.` | 110 |
   | Numpad `/` | 111 | | |
 
-  A key not in the table, and not a letter or digit of the layout, makes no key event.
+  A key not in the table, and not a letter or digit of the layout, makes no key event. So a layout that has the digits or the letters of the game's keys on no key gives no key event for them (the `CHAR` events still arrive); this is intended.
 - **Characters.** When a key press makes text, the host queues one `HOST_EVENT_CHAR` after the `KEY_DOWN` for each character of
   the text, in order, with `a` the character's code in the single-byte set of "The code of a character" below. A press makes no `CHAR` while an
   Alt key is held, unless the layout composes the text with the Alt Gr key (the right Alt key where the layout names it so). A control
@@ -361,6 +391,16 @@ and `b` 0. Music plays at the gain of the music master line (`value / 65535`). `
 (it takes effect at once for the music and for the effects); `host_mixer_get` returns 1 and gives the value last set (0xFFFFFFFF, both halves 65535, for both
 lines until then); `host_mixer_wave_count` is 1 and `host_mixer_cd_device` is 0.
 
+**The edges of the music slots.** A track's length is found when the device is opened, from the whole file. Every `host_music_*` slot but
+`host_music_open` and `host_music_close` called on a closed device gives its failure answer (0 for a play, -1 for a query, and
+`host_music_pause` and `host_music_stop` 0). A second `host_music_open` on an open device returns 1 and changes nothing. `host_music_pause` and
+`host_music_stop` with nothing playing return 1 and change nothing. A `host_music_play_range` whose `to_ms` is not above `from_ms`
+returns 0 and starts nothing; a `to_ms` past the end plays to the end. After a play ends by itself `host_music_current_track` and
+`host_music_position` give the track and position of its end. A line of `host_mixer_get` or `host_mixer_set` that is neither
+`HOST_MIXER_WAVE` nor `HOST_MIXER_CD` returns 0 and changes nothing; the gain of a line is its low 16 bits over 65535. These answers
+(every file a track, every track audio) are those of a machine with the music files; the stored runs of
+`host-display.md` were made with the answers of a machine with no disc, and no run judges a live host's.
+
 **The sound slots.** The presentation makes its sound requests as requests (`host-display.md`, section 2.1), not as calls of the
 `host_sound_*` slots, and nothing in btm calls them. The host provides them as a missing sound driver:
 `host_sound_open` returns NULL with `*error` set to `HOST_SOUND_NO_DRIVER`; `host_sound_close` does nothing; `host_sound_native`
@@ -417,7 +457,10 @@ None. The window host reproduces no behaviour of 3.1c that looks wrong; the quir
 ### 7.1 The windowed smoke check
 
 The check runs in the VM image and in btm's CI, under `Xvfb` (`xvfb-run`) with a software adapter (`lavapipe` or `llvmpipe`), with no
-audio device. It has three parts, and passes when all three do.
+audio device. It has four parts, and passes when all four do. Its program is a binary of the window crate (the crate's notes say its name and arguments); it opens
+the window through the same slots as the game does (`host_window_open`, `host_display_mode_set`, `host_frame_*`, `host_palette_*`, `host_pump_events`,
+`host_event_next`), takes the frames from the gate host's rasteriser code, and reads the frame texture and the scaling pass back through
+hooks of its own that the window crate keeps for the check.
 
 **A. The frames.** For each of these lists of the kit, `reference/core/raster-made/<name>.txt`, with the made game directory
 that `tools/rastermade.py` makes (no retail file is needed): `wrap-polygon`, `dither-wide`, `polygon-side-turns-back`,
@@ -425,12 +468,19 @@ that `tools/rastermade.py` makes (no retail file is needed): `wrap-polygon`, `di
 `ui-debug-keys`, `ui-scroll-groups` and `load-input` up to the last tick of their `frames` line. The window host draws every frame line of
 the list in order, presents each frame, and reads back the 640 by 480 texture that it made from the frame, before the cursor and before
 scaling, as 4 bytes a pixel. For the tick the gate host would answer, the texture must equal, byte for byte, the frame that the
-gate host's `frame-dump` call makes for the same list and tick, converted to red, green, blue and 255 through the palette of
-that frame dump.
+gate host's `frame-dump` call makes for the same list and tick (`docs/frame-dump.md`), converted to red, green, blue and 255 through the
+palette of that frame dump. For the five made lists that frame is stored in the kit, `reference/rastermade/frames/<name>/20.bin.xz` (the
+frame file of `docs/frame-dump.md`, tick 20), so the check needs no gate host to judge them.
 
 **B. The conversion and the scaling.** The same texture is drawn through the host's scaling pass into an off-screen target at the
 factors 1 and 3 (inner sizes 640 by 480 and 1920 by 1440) and read back: every pixel of a block of `f` by `f` equals the
 texture's pixel of the block, byte for byte (alpha 255).
+
+**B2. The window's surface.** The window is opened under `Xvfb` with a screen of at least 1600 by 1200, started with a framebuffer
+file (`-fbdir`) or read with `xwd`, moved to the screen's origin and set to the inner size 1500 by 1000 (as in part C), and the frame of the list `wrap-polygon` is presented
+with its palette. The screen's contents at the window's area then show the frame at the factor 2 and the offset (110, 20): every
+pixel of the 1280 by 960 picture is the red, green and blue bytes of the palette entry of the frame pixel it comes from, exactly, with no gamma or
+colour-space change; and every pixel of the border that is outside the picture is one colour (the cursor is `cursor - - -`, so none is over the frame).
 
 **C. The input.** The check starts the window host under `Xvfb` with a screen of at least 1600 by 1200 (for example `-screen 0 1600x1200x24`), moves the window to
 the screen's origin and sets its inner size to 1500 by 1000 after it opens (`xdotool windowmove` and `windowsize`; so `f` is 2, `ox` is 110 and
@@ -455,9 +505,9 @@ The host's events are compared with what the script says, in three groups, each 
 The first event of the run, a `FOCUS` with `a` 1, and the events of no group above (the focus events, the `KEY_DOWN` and `KEY_UP` of a
 character's key) are left out of the comparison.
 
-**The report.** The program that runs the check writes one line for each part it ran, `smoke A: pass`, `smoke B: pass`, `smoke C: pass`
+**The report.** The program that runs the check writes one line for each part it ran, `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`, `smoke C: pass`
 (or `smoke X: fail` followed by the first difference: the list and tick, the pixel, or the event number), and exits with status 0 when
-every part passed and with another status otherwise. Its command line, and how to run it by hand under `xvfb-run`, are in the notes
+every part passed and with another status otherwise. The pointer of `Xvfb` starts at the middle of the screen, so a `MOUSE_MOVE` can come before the first event of the script; the collapse rule of part C leaves it out. Its command line, and how to run it by hand under `xvfb-run`, are in the notes
 of the window crate; btm's CI runs it on Linux.
 
 ### 7.2 The mixer, with no device
