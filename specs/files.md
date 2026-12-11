@@ -60,8 +60,7 @@ all the same, for the engine and the gate.
   given as the directory every relative name is read against and the directory it mounts from.
 - **The account files of saved games:** every `Bank` slot, from `BankInit` to `BankWriteBox`.
 - **The packer:** `LzssCompress`, `LzssExpand`, `LzssDisablePreset` and `LzssEnablePreset`. The decompression of the
-  chunks of an archived file is the crate's, and is judged by `reading` and `malformed`, though the packer's expander does
-  the same work on its own data.
+  chunks of an archived file is the crate's, and is judged by `reading` and `malformed`.
 - **Writing archives and the other formats' writers.** The crate has none as a feature.
 
 ### The parsers
@@ -149,18 +148,14 @@ When the crate and a vector disagree the vector is right. When the spec or the k
   `list` would list.
 - **`tree`:** it searches `path\*` with the call's state and recursive arguments and takes the entries in the order `find` gives
   them: a file whose name matches the pattern (as `match` defines it) is added as `path\name`, and a directory is not added but
-  searched at once, in the same way and only where it was found (a directory of the disk on the disk alone, one of an archive in
-  that archive alone), with the same pattern and its own path in front. So the result is depth first, in find order.
-- **`match`:** a pattern's `?` matches one character, its `*` any run, and letters match without regard to case (A to Z). The
-  matcher keeps a list of positions in the pattern, in order, at most 100 long, starting with position 0, where one position can
-  appear more than once. For each character of the string, each entry of the list is taken in turn, including those added
-  while the character is being handled: an entry whose pattern character is `?` or equals the character advances by one
-  (so a `*` of the pattern that meets a `*` of the string advances like any equal character); an entry at a `*` stays and
-  adds the next position at the end of the list when the list holds fewer than 100 entries; any other entry is removed,
-  the last entry takes its place and is taken next, and the match is 0 as soon as the list is empty. After the last
-  character the match is 1 when some entry is at the end of the pattern or at a `*` that ends it, else 0. The `wildcards`
-  calls 21 and 22 (a 150-character string against 60 `*a` pairs, and 151 characters against 120 stars and a `b`) give 0
-  because the list is full and drops positions, where an unbounded matcher gives 1.
+  searched at once, in the same way and only where it was found (a directory of the disk on the disk alone, one of an archive
+  in the first archive that holds it from the archive it was found in on), with the same pattern and its own path in front. So the result is depth first, in find order.
+- **`match`:** a pattern's `?` matches one character and its `*` any run, and letters match without regard to case (A to Z),
+  except in two ways. The matcher follows at most 100 positions of the pattern at once, the same position possibly more
+  than once, and drops a position it has no room for; so the `wildcards` calls 21 and 22 (a 150-character string against 60
+  `*a` pairs, and 151 characters against 120 stars and a `b`) give 0 where an unbounded matcher gives 1. Which positions
+  are dropped at the limit is not judged beyond those two calls. And a `*` of the string that meets a `*` of the pattern is
+  an equal character: the pattern's `*` is then used up by that one character (Q6).
 - **The numbers of a TDF field** (`docs/files-gate.md`, "The TDF reading"): the integer is C's `atoi` of the looked-up
   value (`runtime/vectors/atoi.bin`), the fixed point number is the double's value times 65536 converted as MSVC 5's
   `_ftol` does (`runtime/vectors/ftol.bin`, with the cases of a NaN, an infinity and a magnitude of 2^63 or more), and the
@@ -181,6 +176,8 @@ Each of these is stated by `docs/files-gate.md` and judged by the vectors the pa
 - **Q4.** A compressed GAF row whose commands fall short of the width reads on into the bytes that follow it, and a row
   with a byte count of 0 stays transparent (`docs/files-gate.md`, "COB, GAF and 3DO").
 - **Q5.** A 3DO piece's primitives are reordered as the page says before the reading is made.
+- **Q6.** In `match`, a `*` of the string that meets a `*` of the pattern is taken as an equal character, so the
+  pattern's `*` matches that one character only: `*a` against `*ba` gives 0.
 
 ## 7. Examples
 
