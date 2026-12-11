@@ -152,8 +152,8 @@ Not changed, with the reason:
   milliseconds; a gap at a track change is within what section 2.5 leaves free. The device keeps the mixer locked while it does it.
 - *`ListPlayer::play_next` splits the list's text each frame.* It is the glue of the check and of a replay of a stored list, not the
   live path; the cost is a scan of the text per frame.
-- *`host_pump_events(1)` on a thread that did not open the window returns at once.* Section 4.3 gives the messages to the thread that
-  opened the window, and says that with no window the call never waits.
+- *`host_pump_events(1)` on a thread that did not open the window* pumps no messages, but with a window open it waits for a queued
+  event, a quit or a close (see the fourth review, finding 3).
 
 ## CI workflow for the human to add
 
@@ -349,3 +349,34 @@ Smoke output:
     smoke B2: pass
     smoke C: pass
     smoke C2: pass
+
+## The fourth review (`/srv/inbox/review.md`): each finding
+
+All fixed in commit 01b0ac6 ("Fix: Settle the fourth code review"). `/work/host` was not changed, so the raster gate is not resubmitted.
+
+1. Fixed. `Mixer::lookup` compares both the request and the table's names on their first 32 characters, ignoring case. Unit test
+   `names_compare_on_their_first_32_characters`.
+2. Fixed. The front frame is copied only by `host_pump_events` on the calling thread (`housekeeping(true)`), which is the thread that
+   writes it; the 50 ms housekeeper thread no longer reads it (it still shows a changed palette). Section 4.4 asks for the writes to be
+   shown "at the next `host_pump_events` or the next present, and within 100 ms while the program pumps", so reading at the pump and
+   the present is all it requires. The single-writer rule is in the comment of `housekeeping`. A bare lock or unlock still marks the
+   frame touched (the host cannot see writes through the pointer); that costs one re-upload at the next pump, not a wrong frame.
+3. Fixed. A pump on another thread than the window's, with a window open and `wait` set, waits (5 ms steps) until an event is queued,
+   a quit is posted or a close is asked, and returns 0 for a quit. With no window it still never waits. My earlier answer misread 4.3.
+   Not covered by a unit test (it needs a window, which the unit tests do not open); the smoke check does not pump from a second thread.
+4. Fixed. The two profile entries now apply to the shared rasteriser only (`[profile.*.package.core] overflow-checks = false`), so the
+   window crate's own code has cargo's default checks. The mixer's and the music mix's sample sums use `saturating_add` and the track
+   start sum `saturating_add`, so the result is the spec 4.7 saturation, with no wrap and no trap.
+5. Fixed. `set_focus(false)` and `window_closed` clear `pressed`. Unit test `focus_loss_and_close_clear_the_pressed_flags`.
+6. Fixed. `mode_set` clears the cursor. Unit test added to `flip_swaps_and_copy_keeps`.
+7. Fixed. A count of 0 is not kept (`FrameCounts::count`), so the entry is probed again at the next cursor line. No unit test (it
+   needs a GAF whose entry appears later).
+8. Fixed. The cursor line scans only the rectangle the sprite can reach (its size and offsets around the origin) and reuses its two
+   scratch frames; `Gpu::set_cursor` keeps its layer and uploads only the rows of the last and the new cursor. The smoke check C/C2
+   parts exercise it and still pass.
+9. Fixed. `Source::open` takes `required_ts - actual_ts` of the `SeekedTo` as frames to skip, so the decoder resumes at the position
+   asked and `host_music_position` matches what is heard. Not run against a seek that lands early (the kit's tracks seek exactly at
+   packet starts in the check).
+
+Smoke output (`BTM_KIT=/data host-window/smoke.sh`, exit 0): `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`, `smoke C: pass`,
+`smoke C2: pass`. `cargo test --locked`: all pass (40 unit tests and the integration tests).
