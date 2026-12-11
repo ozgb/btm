@@ -236,10 +236,6 @@ chapters list them in full (4.B Unrecorded, 4.D.2, 4.E Unrecorded "E-G1 to E-G9"
 | the map header checksum, and `fbiChecksum` with its override | the lobby (4.G) |
 | the frame offset at which the multiplayer room's and the unit restrictions' clocks read the menu clock: the kit states the clock (33 milliseconds for each frame drawn) and the reading of its three timers (`docs/display-log.md`, "Three timers of the interface") only; the module reads these clocks as the menu tick of 4.B.1, the end screens' clock, and G-Gap 8 says so | the room's start and portrait clocks, the heartbeat (4.G.2.5, 4.G.6.5) |
 
-**Where the host differs from the stored data** (this spec states the stored data; a module is judged on them):
-
-- The stored lists name a surface by a rule wider than the one the glue of the module's host applies (`docs/presentation-gate.md`, "The names of surfaces"; `docs/display-log.md`, "A target"; 4.A.1.1, item 5): a name is taken while a live surface has it, and until the end of the frame when a surface of that name was freed earlier in it. The host applies the first part only. The module spells no suffix and does nothing more for the second part.
-
 **What the kit gives** (the chapters state the rule that follows from each):
 
 - **The viewer's side, in a session that starts in a match**: `PresentationLoad.side` (0 to 4), and `PresentationLoad.difficulty` (0 to 2), which carry the side of the
@@ -421,6 +417,20 @@ its `ui` log holds the same lines and one more (`0 input mouse move 385 155`, th
   Its sound log ends with one more line, `12 play MessageArrived -585 - - -`, and its commands log has `12 UNITS_FORGET_ATTACKER unit 1`: they belong to the battle, not to this part, but the second rests on what this part hands over: the **pointer** of the match's first frames. The mouse input of the menus is the same input the battle reads, so the battle spec's current mouse event (its 4.E.6, "The mouse events" and "A run that started in the menus") is the last move the menus took, here the move to 385 155 of frame 275, and it is not set again by the match load. The debug key `]` of the scenario (`input 10 char ]`, a frame with no mouse input) therefore finds the pointer at 385 155 on the battle view, where the commander is, makes it the hover unit, and sends the command (the interface spec's 4.7, "The debug keys"; stamped 12, as the key at tick 10). In `frontend-skirmish` and `frontend-endgame` the last move is the one to 550 445 (frame 271), the pointer of the match's first frames.
 Every rule and every example of this spec that is stated for frames 1 to 274 of `frontend-skirmish` holds for those of `frontend-still-mouse` in the same words; its frame 275 is stated above.
 
+**Vector: the pointer of the first frames, and a key code made in a frame** (the one rule of the paragraph above, as the stored lists of `frontend-still-mouse` and `ui-debug-keys` show it; a frame's tick is 275 less than its number in `frontend-still-mouse`, and 3 less in `ui-debug-keys`). The pointer is not a mouse event of the battle part's own frames: they take it as the position of their current mouse event, which the move of frame 275 left at 385 155; a run with no menus has no such move, and the current mouse event stays as the battle spec's "at the run's start" gives it. The frames of the vector:
+
+| frame (tick) | what the stored lists hold |
+| --- | --- |
+| 275 | the move to 385 155 is taken by the menus; the cursor line is `cursorhourglass 385 155` |
+| 276 (1) | the first frame with a view: the pass of its step 6 has no event, and it takes the pointer as (mx, my): the hover unit becomes the commander; the cursor line is still `cursorhourglass 385 155` (the picture of the mode at the end of frame 275) |
+| 277 (2) to 287 (12) | the cursor line is `cursorselect 385 155`: each frame's pass finds the commander as hover unit (frame 288 and after: `cursornormal 385 155`) |
+| 280 (5), 281 (6) | the keys of `5 key down f11` and `6 key up f11`: no command and no sound |
+| 285 (10) | `input 10 char ]` is listed in this frame: its pass (step 6) makes the pending code 93 and sends nothing |
+| 286 (11) | step 4 handles the code against the hover unit as the passes left it, the commander: `Send` `UNITS_FORGET_ATTACKER` (`unit 1`), stamped 12 (t + 1); the frame's sound column is empty |
+| 287 (12) | the sound `12 play MessageArrived` is in this frame's sound column |
+
+`ui-debug-keys` is the same rule with the pointer made by a move in the battle (the move to 294 290 at tick 50, frame 53; the key `]` at tick 51, frame 54, handled in step 4 of frame 55 (tick 52); the command `53 UNITS_FORGET_ATTACKER unit 252`; no sound line after `0 stop_all`). A module that handles the code in the frame that lists it, or that sends the command at a tick before 12 (before 53 in `ui-debug-keys`), is not this rule.
+
 
 #### 4.A.1 The frontend's frame
 
@@ -461,7 +471,7 @@ the skirmish menu's, whose first act is a blank, ends frame 73 with it and makes
    one: a call's name means the newest live surface of that name, so save-unders that nest are freed in the reverse of the order of their making. The names the **list** gives are
    the display log's (`docs/display-log.md`, "A target"), formed from the module's plain names (the module never spells a suffix): a surface made while its name is taken is `SAVE%20UNDER#2`
    (the smallest `#n` from 2 whose name is not taken), and a name is taken while a live surface has it and also, until the end of the frame, when a
-   surface of that name was freed earlier in the frame after an item of the frame drew on it or read it. The glue of the module's host applies the first condition only (`docs/presentation-gate.md`, "The names of surfaces", which says so): a module that frees the main menu's save-under (after the item that reads it) and then makes `SINGLE.GUI`'s, in frame 23, is logged `SAVE%20UNDER` for the second by that host, where the stored list has `SAVE%20UNDER#2`, as it has for a module that makes it first. This spec states the stored rule; the module does nothing more for the `#2`. In `frontend-skirmish` (and `frontend-endgame` and `frontend-still-mouse`, whose frames 1 to 25 are the same):
+   surface of that name was freed earlier in the frame after an item of the frame drew on it or read it. The host gives each surface the log name by that whole rule: a module that frees the main menu's save-under (after the item that reads it) and then makes `SINGLE.GUI`'s, in frame 23, gets `SAVE%20UNDER#2` for the second in the list, as does one that makes it first, and no name stays taken into the next frame. The module does nothing more for the `#2`, and a name freed earlier in the frame that no live surface has means no surface (`Target` of it is refused). In `frontend-skirmish` (and `frontend-endgame` and `frontend-still-mouse`, whose frames 1 to 25 are the same):
    - frame 2: the main menu's save-under is `SAVE%20UNDER`; in frame 23 the close's `blit screen 0 0 640 480 SAVE%20UNDER 0 0` reads it and it is freed, so the save-under that `SINGLE.GUI` makes later in that
      frame is `SAVE%20UNDER#2` (`blit SAVE%20UNDER#2 0 0 640 480 SINGLE.GUI 0 0`), and the single player menu's close in frame 73 reads it by that name (`blit screen 0 0 640 480 SAVE%20UNDER#2 0 0`);
    - frame 74: `SKIRMISH.GUI`'s save-under is `SAVE%20UNDER` again (frame 73 has ended, and the name is free);
@@ -5161,7 +5171,7 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v189` and `reference-traces-v98`:
+The gate judges this part against `interfaces-v191` and `reference-traces-v98`:
 `interfaces/presentation.h`, version 1.14 (the interface of the module is `presentation` 1); `interfaces/view.h`, version 3.2 (`docs/view.md`), which the manifest asks for as `view` 3;
 `interfaces/files.h`, version 3.0 (`files` 3); `interfaces/host.h`, version 3.2, for the scope name of 4.D.2; and `interfaces/sim_events.h`, version 1.0, for the kinds of sim event named in section 2. The frontend sends one
 command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload struct `PlayersSetWatching` is in `interfaces/players.h`, version 5.5.
@@ -5177,6 +5187,6 @@ command, the control dialog's `PLAYERS_SET_WATCHING` (4.G.4.2), whose payload st
 
 Chapters 4.E and 4.G, and the screens of 4.B and 4.D that these scenarios do not open, are Unrecorded. No recording opens a layer of the saved-game screens (4.G.8).
 
-**The other specs of the module** this spec cites by file name: `specs/presentation-interface.md` (ozgb/btm main, pinned `interfaces-v189` and `reference-traces-v98`) for the widget kit
+**The other specs of the module** this spec cites by file name: `specs/presentation-interface.md` (ozgb/btm main, pinned `interfaces-v191` and `reference-traces-v98`) for the widget kit
 and the in-game dialogs, `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the view stream and the minimap,
 and `specs/presentation-sound.md` (ozgb/btm main, pinned `interfaces-v148` and `reference-traces-v76`, `presentation.h` version 1.4) for the sound table, its gates and the sounds of the match load.

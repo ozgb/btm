@@ -120,7 +120,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   Watching button sends it (the frontend spec's 4.G.4.2); the player's flag is stored, and its record sent to the other machines, before the next tick.
 - **A unit in a payload** (`h.unit`, `target`, a `PlayersOwnershipRecord`'s unit) is a ref: "the ref of unit `i`"
   is `3315584 + 280 * i`, with `i` the unit's `ViewUnit.id`, and "no unit" is 0 (`docs/commands.md`, section 2, "A
-  unit ref written by a presentation module"). A decoded record of `reference/commands` shows the unit's index
+  unit ref written by a presentation module"). It encodes the unit's index and is not an address; the host writes the line `units 3315584 280` in every run that plays a module, whether or not the menus started the match. A decoded record of `reference/commands` shows the unit's index
   (section 7, example 7.5, has one).
 - **The UI records.** `Select(count, units)`, `Group(n, count, units)` and `Groupsel(n, count, units)` take unit
   indices; the host writes them in ascending order and stamps them with the frame's tick. `Speed(speed)` asks the
@@ -4243,7 +4243,7 @@ Every rule that turns on a player in watch mode is also unrecorded.
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v189` and `reference-traces-v98`, the pair of the kit export this spec
+The gate judges this part against `interfaces-v191` and `reference-traces-v98`, the pair of the kit export this spec
 was written against: `interfaces/presentation.h`, version 1.14; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
