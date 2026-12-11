@@ -4125,7 +4125,7 @@ Rules that no stored scenario reaches, each a scenario gap:
    the rows of the views (4.B.2, Evidence), not by a picture, and so is the whole feature table on any other map. The four runs on `Coast To Coast`
    (`frontend-skirmish`, `frontend-endgame`, `frontend-still-mouse`, `frontend-menu-settings`; no mission feature) have no list: in every frame with a view the item counts of
    `scopes.txt` are those of chapters A and B's rules plus the one `model` item of the commander, which checks no name or
-   area. A map file of a version other than 0x2000 is not recorded.
+   area (in `frontend-still-mouse` the counts of frames 281 to 304 also hold the hovered commander's items and the effect of the key it presses, 4.E.6, "A run that started in the menus"). A map file of a version other than 0x2000 is not recorded.
 6. **A feature in the last row or the last column** of the map: the views of 6 of the 128 recordings have them (4.B.4); the window of
    4.B.3 leaves them out, which no list shows (none of the maps of the stored lists has one in its file).
 7. **Loading a saved game** (the feature table's names that come from the saved game; the clock): the saved game's own table of feature names is not in the kit, and the table of 4.B.2 omits its step 2 and any name the saved table has that this load does not. The stored saves (`load-midgame`, `load-targets`, `load-camera`, The Pass) hold indices up to 6, which every table gives alike. A saved game of a map with mission features would show the difference.
@@ -4345,6 +4345,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 ## 8. Kit version
 
 The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that view 3.2 adds (`interfaces-v186`, `reference-traces-v96`), later than the kit pair below: its rules are those of `specs/presentation-interface.md` 4.10, and the pair of this spec is not moved here.
+
+The facts of this spec about the runs `frontend-menu-settings` and `frontend-endmission` (the load's and first view's frames, the campaign match's map and mission file) come from the kit of the frontend spec (`interfaces-v197`, `reference-traces-v101`), which holds those runs; the pair of this spec does not.
 
 The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.1 (`docs/view.md`), which a manifest asks for as
