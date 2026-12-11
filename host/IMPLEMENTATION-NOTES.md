@@ -366,3 +366,4 @@ No new spec question; the spec and the kit were unchanged this session.
 - 3 (GAF memory): a layered frame is now refused when its layers hold more than 2^26 cells in total. A single frame whose data runs past the file keeps the zero-fill (the spec states it); the cache is bounded by what a list names.
 - 4 (kept pictures): not bounded; the spec has no limit on keys and a picture over 2^26 cells being empty is the 26th-session reading. Unchanged.
 - 5, 6, 7 (nits): fixed (`doubled` computed first, notes line, `Piece.children`, `c_len`, `blit_plane` removed). No tests exist; none added.
+- Verdict of session 27 (req1): `raster` equal (54), `raster-made` equal (26). Spec/kit unclear: nothing new.
