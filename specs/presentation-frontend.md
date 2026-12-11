@@ -358,7 +358,7 @@ frame (the copy), **stepped** by the frames of the end screens, **reset** by the
 | the statistics copy: ten rows (name 30 bytes, seven 32-bit numbers), the seven totals, the result ("won", 4.F.3), the mission index (the loaded mission's, 4.B.4; taken only when the game type is 1, and read only by the end mission screen's `next` test and list, 4.F.7, 4.F.13), the controller's `watching`, the tick | the ENDED frame; kept until the next ENDED frame (the end mission screen's "back" reopens from it); nothing that `Start`, `MainMenu` or the briefing's PREVIOUS does writes it (4.F.7, "What is written where") |
 | the end values: the game type (0 none, 1 campaign, 2 skirmish, 3 multiplayer), the result byte (1 won, 0 not) and the "match over" flag (the view's `endFlags` mask 0x4) | the ENDED frame: the view's game type, the result (mask 0x20, 4.F.3) and the flag set; the end mission screen's `Start` with a mission that loads: 1, 0 and clear; its `MainMenu`: 0, 0 and clear (the frontend's return to the main menu; Unrecorded); nothing else writes them while the end screens or the briefing show. Every test of 4.F that names the game type reads this item, every one that names the result ("won") or the mission index reads the statistics copy; no rule of this spec reads the result byte or the flag after the ENDED frame |
 | the fade: steps left, next fade time, done | end state 2 (steps 10) |
-| the glamour: the goal palette, the current palette, the deltas, the deadline, "sound started" | end state 5 branch B, end state 6 |
+| the glamour: the goal palette, the current palette, the amounts, the deadline, "sound started" | end state 5 branch B, end state 6 |
 | the column of bars that starts next (0 upward) and the tick below which the next start must wait | 0 and 0 at the layer's open; stepped by each start of 4.F.7 |
 | each bar gadget's `value`, next time, active | the layer's own gadgets: created by the fill, per layer |
 | the campaign mission status, 26 bytes | `Load`: 25 `U` and a 0; reset by chapter 4.B's new campaign and the saved-game load; set by the copy |
@@ -2521,7 +2521,7 @@ n = floor(148 / d) (the height of this `TextRegion`); a page's line labels are a
 The spoken briefing of the mission (the `.WAV` of the mission's `brief` key) is started with the dialog. The interface gives no call for a stream; the module therefore does not start it (Unrecorded).
 
 **What the text is.** The briefing text of the mission is the file `camps\briefs\<brief>.txt` (read whole: chapter 4.G, Words, "Reading files") (or the language's folder first), named by the key `brief` of the mission's definition (`maps/<mission>.ota`; for a campaign mission `camps/<campaign>.tdf`
-names the mission's file). The module has the mission's name only from the `StartMatch` record it sent (`map`, under the campaign game type the mission's name in the campaign) and the campaign's name: a
+names the mission's file). The module has the mission's file name only from the mission it started (4.B.9: the record's `map` is the settings' map name, so the file name is the one the module kept when the start branch chose the mission) and the campaign's name: a
 match that the module did not start has no mission name: the interface gives none for it, and the module therefore has none.
 
 #### 4.D.9 The game settings dialog

@@ -2513,7 +2513,7 @@ above its end tick, or when the ground height at its position is not below `seaL
 16 bits of the position's x and z) is the map's: with `cx = px >> 4`, `cz = pz >> 4`, `xf = px & 15`, `zf = pz & 15`, the four
 cell heights `a, b` (row `cz`, columns `cx`, `cx + 1`) and `e, f` (row `cz + 1`), `r1 = a + xf * (b - a) / 16`,
 `height = r1 + zf * ((e + xf * (f - e) / 16) - r1) / 16`, every division truncating toward zero, and -1 when `cx`, `cx + 1`, `cz`
-or `cz + 1` is outside the map (`mapWidth`, `mapHeight`); the cell heights are the height bytes of the map file (4.B.9, the map `PresentationLoad.map` names). A wake system
+or `cz + 1` is outside the map (`mapWidth`, `mapHeight`); the cell heights are the height bytes of the map file (4.B.9). A wake system
 whose particles were all removed by the step of its creation tick has none at the next tick and so makes no second emission. Draw, in sight:
 `fill x0 y0 x0+2 y0+2 <value>` as 4.D.4.5. List 2 (wakes) or 7 (bubbles). **[V]** through the draw counts: in `units-transport` 16 wakes are made at tick 3449 (32 records of the events), the ground under each is not below `seaLevel`, and the stored count at
 tick 3450 holds none of their second emissions (48 numbers fewer than without the map), and `mission-radius` and `mission-capture` hold wakes and bubbles; the items
@@ -3415,7 +3415,7 @@ A frame with `steps` 0 makes no `Scroll` or `View` call (no tick has run): a scr
   `MapW`, `MapH`. Also to it: the console line `NoShake` (4.D.7) and the dialogs that redraw the minimap in a tick-less
   frame (4.E.13).
 - **To #1289:** `TargetFree` of the three radar targets at the end of a match.
-- **From the files service:** `maps/<map>.ota`, `maps/<map>.tnt`, `palettes/palette.pal`, `palettes/palette.alp`, `anims/fx.gaf` (`radlogo`, `radlogohigh`, `nuclogo`) and `gamedata/sidedata.tdf` (`commander`).
+- **From the files service:** `maps/<map>.ota`, `maps/<map>.tnt` (for a campaign match the menus started, the mission's files of 4.B.2 in their place), `palettes/palette.pal`, `palettes/palette.alp`, `anims/fx.gaf` (`radlogo`, `radlogohigh`, `nuclogo`) and `gamedata/sidedata.tdf` (`commander`).
 
 ## 5. Exactness
 
@@ -4132,7 +4132,7 @@ Rules that no stored scenario reaches, each a scenario gap:
 8. **A feature whose `filename` is the same as an earlier feature's in its first 16 characters:** 3.1c shares the earlier feature's file and would take the wrong entries if the files differed; no stock name has 16 characters.
 9. **An entry named by a once key (`seqnameburn`, `seqnamedie`, `seqnamereclamate` or their shadows) of a feature with a lower index and used as the looping `seqname` of an animating type**: 3.1c plays it once. Not in the stock data of the suite.
 10. **Frames that draw no objects** (movie capture, the map screenshot): the gate has none.
-11. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. No stored run starts a campaign match with `StartMatch`.
+11. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. `frontend-endmission` starts a campaign match with `StartMatch`, but its mission is not Ice Base Baryn and its difficulty is 1, so that run decides none of the differences above.
 12. **The player count `p` against a map with several `Network` schemas** (4.B.2, step 2): no stored map has two schemas whose count of start positions is `p`, and no stored match on a map with mission features has an open or empty slot above its last player, so the choice of the last among equals and the leaving out of `type` 0 rows decide nothing stored. The first stored match of game type 3 on a map with mission features is `ui-held-timers`, of `reference-traces-v87` (Lava Run, ten players): `p` is 10, the schema `Network 1` alone has 10 start positions, and the 31 rows of its first view at cells where the map file places no feature are that schema's 31 features, by cell and name.
 13. **A mission file with no schema chosen** (the game stops with an error) or whose schema has features that no feature file defines: not recorded.
 14. **What takes the fog's masks anew** (4.B.6, "When the masks are taken"). Two things make 3.1c take them that the view does not show, and for them the module keeps the masks where 3.1c does not: a unit of the viewer whose watching moves (with true line of sight, to another cell of the sight grid or with its eye's
