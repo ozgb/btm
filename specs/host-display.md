@@ -76,7 +76,7 @@ tick 21 that no stored frame holds, are drawn with them off too (a call for tick
 
 The picture options need no input of their own either: every `model` item with `s` in its `draw` has the letter `l` when 3.1c drew its picture with the shading option off, and
 the letter `a` when it drew it with the anti-alias option off (section The 3D items, "The `draw` letters"), so a host that makes the picture an item makes (a `cache` `n` item, or an item with `p`)
-as those letters say draws what 3.1c drew. `view-anti-alias-off` and `view-shading-off` turn one option off with the options menu and close it: from frame 36 of each list on (tick 21, `steps` 0) every
+as those letters say draws what 3.1c drew. `view-anti-alias-off` and `view-shading-off` turn one option off with the options menu and close it: in frames 36 to 58 of each list (from tick 21, `steps` 0, to tick 28) every
 structure item (the `armrad` and the `armsolar`, 46 items in each list) has `a` (`smtzua`) or `l` (`smtzul`), and the frames of tick 28 (the one of `view-shading-off` is held out: the kit has no frame of it, and the gate
 judges it; the one of `view-anti-alias-off` is in the kit) are drawn with the option off. The frames before frame 36 of both lists, and every other stored list, have neither letter and are drawn with both on.
 
@@ -1018,7 +1018,7 @@ by the fill of its kind (below). **Which pieces:** those that are visible and, f
 set); when the item's `build` is not `00000000`, every visible piece. (The live pieces of the composite, below, are the
 visible pieces that are not kept, or, with `build`, all of them, except that a model with `s` in `draw` and `build` not `00000000` has no live pieces: composite, step 4.)
 
-*Face fills.* A flat face: the flat fill with its colour (the shaded fill with its colour for the lit mode below). A still
+*Face fills.* A flat face: the flat fill with its colour (the shaded fill with its colour for a lit picture, below). A still
 texture or a player texture: the textured fill with that frame. An animated texture: the textured fill with frame 0
 (for the kept picture, for the picture a cargo is built into, and for any face drawn into a picture that is kept) or with the frame of the clock (for live
 pieces). A face whose texture or frame is missing draws nothing.
@@ -1030,7 +1030,7 @@ pieces). A face whose texture or frame is missing draws nothing.
 - **The size: own or doubled.** The picture is **doubled** when the item has `s` and no `a`: the picture is built at **twice the size** and shrunk, as "The doubled picture" below says. Otherwise it is built at its
   **own size**: the fills draw straight on the picture, with the vertices of "Faces" above, and nothing is shrunk; the picture's colour plane starts as the key 1, its depth plane (it has one when the item
   has `z` or a `build` other than `00000000`, "A model without `z`") as all 0, and what the fills wrote is the picture. A picture without a depth plane is drawn with no depth test: every pixel a fill covers is
-  written, a textured fill of a texture 128 wide draws each span twice (Q5.6) and a lit textured fill writes each texel as it is (Q5.7).
+  written (a shaded flat fill still takes its shade row from the table), a textured fill of a texture 128 wide draws each span twice (Q5.6) and a lit textured fill writes each texel as it is (Q5.7).
 - **The four ways of a structure.** A structure (`s`) with neither `l` nor `a` is lit and doubled (every stored structure, but the items of the two lists named in section 2.2 from their frame 36 on); with `l` it is plain and doubled; with `a` it is lit and
   at its own size; with both it is plain and at its own size, the same pixels as the picture of a model without `s` in the same pose. The live pieces of a structure and the pictures of its cargo are plain and at their own
   size whatever the letters say (Q5.3). The size of the picture (the rule "Size" above), the shadow picture, the composite, the build effect and the water read the kept picture as it is, and are the same in the four ways:
@@ -1153,11 +1153,11 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    drawn on the composite filled with the key (the pixels that are not the key) and the depth plane **the same way, with
    the key still 1**: a depth byte equal to 1 is not copied and stays 0 (Q5.1).
 3. **The build effect** on the composite, if `build` is not `00000000` (below).
-4. **The live pieces**: when `s` is not in `draw` or `build` is `00000000`, the plain mode (the flat fill and textured fill,
-   no antialiasing) of the pieces that are visible and not kept (all visible pieces when `build` is not 0), into the
+4. **The live pieces**: when `s` is not in `draw` or `build` is `00000000`, the plain fills (the flat fill and textured fill)
+   at the picture's own size, whatever the letters `l` and `a` are, of the pieces that are visible and not kept (all visible pieces when `build` is not 0), into the
    composite, with the depth test against what the composite holds.
 5. **The cargo**: for each `cargo` item that follows this model item in the list (before the next `model` item), in order:
-   build its own picture (size and faces as the kept picture's *plain* mode, from all visible
+   build its own picture (size and faces as a plain picture at its own size, from all visible
    pieces of the cargo item, kept or not), apply the build effect to it with the
    cargo's own `build`, key field and pose, keep it (below) and copy it into the composite:
    with `(ddx, ddy, ddz) = (whole(dx), whole(dy), whole(dz))` and, writing `(xo_c, yo_c)` for the origin of the composite and
@@ -1786,8 +1786,8 @@ There are none for the terrain: the arithmetic above is plain.
   value: a depth byte equal to 1 is not copied and the composite's byte stays 0.
 - **Q5.2** A cargo whose picture lies left of or above the composite's top left corner (`ex < 0` or `ey < 0`) draws nothing (the copy returns without
   drawing).
-- **Q5.3** A live piece of a structure is drawn in the plain mode (flat, unlit, at the picture's scale) even though the
-  structure's kept picture is lit and antialiased; the letters `l` and `a` change nothing of it.
+- **Q5.3** A live piece of a structure is drawn with the plain fills at its own size (flat, unlit, not doubled) even though the
+  structure's kept picture is lit and doubled; the letters `l` and `a` change nothing of it.
 - **Q5.4** A negative lit shade row wraps: `byte5(-1)` is 31. The stored lit structures reach negative rows (for example in
   the `base` of the `armlab` of `ui-build-menu`, line 4843).
 - **Q5.5** The water cut and tint compare with `byte(d + bias)`, so a sum above 255 wraps (unreached).
@@ -2004,7 +2004,7 @@ items in the first frame of a stored tick are covered as above; the others have 
 ### 7.5 The 3D items
 
 Every example follows from exactly the rules above (the textured fill, the
-lit mode, the shrink, the shadow, the composite, the build effect, the cargo, the shard rules) applied to the stored list over the terrain
+lit fills, the shrink, the shadow, the composite, the build effect, the cargo, the shard rules) applied to the stored list over the terrain
 tiles, and agrees with the stored frame in every pixel below. The line numbers are lines of the stored list
 after `xz -d`.
 
