@@ -1375,4 +1375,11 @@ Changes:
 
 After (3072): chain frame::run 800 -> menus_frame 176 -> ... -> fe_save::selector_closed 272 -> map_load 80 -> tdf. `presentation/build.sh` exits 0 and prints `worst stack depth 3072`.
 
-Verdicts: see the last section below once received. Spec/kit: nothing unclear; note tools/stack_depth.py only prints the depth, a chain printer was used from /tmp.
+Exit status of `presentation/build.sh` on the last commit: 0, `worst stack depth 3072` (rustc 1.87.0). A check that counts the indirect calls (every table entry of the call's type) gives the same 3072; the painted-stack run of the local harness (`tools/harness2.js`, fake game) used at most 2784 bytes of the 4096 in the 156 recordings I ran.
+
+Verdicts, in order (both `all`):
+1. **req1** (this fix): `refused`, scenario `frontend-endmission`: `import Terrain: the list draws another map`. No other scenario is listed.
+2. **req2** (control: `main` at 342c2b2 built here with the same toolchain, no change): the same refusal on the same scenario.
+So the refusal is not caused by the stack change: the unmodified `main` built with rustc 1.87.0 gets it too, and none of the edited functions (`fe_skirm::start_rules`, `fe_save` map selector close) is on the campaign path of that scenario. I did not find the cause: the module draws `Terrain` with `gg.map`, set in `fe_camp::start_campaign` from the mission file's base name, which the local fake game cannot reproduce (it draws `M1`). Not handed over: the verdict did not reach `equal`. See SPEC-QUESTIONS.md, "Stack depth session".
+
+Spec/kit: nothing unclear for the stack; tools/stack_depth.py only prints the depth (a chain printer was used from /tmp).
