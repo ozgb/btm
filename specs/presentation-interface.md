@@ -1473,7 +1473,7 @@ download entries (`ARMWAR`, `MENU` 3, `BUTTON` 0, from the base data; `ARMFLEA`,
 The download entries are read from the files that `FindFirst` lists for `download\*.TDF` (`state` -1, `recursive` 1: the
 disk, then the archives in search order, an entry hidden by the disk or an earlier archive not listed), in the listing's
 order, and from each file the top-level sections in file order, whatever their names (`[MENUENTRY1]` in the stored files).
-A section without `UNITMENU`, or whose `UNITMENU` names no unit type, adds nothing (Unrecorded). Where two entries of one
+They are read once, when the match's unit types are loaded, each from its file in the `download` directory (the files do not change in a run). A section without `UNITMENU`, or whose `UNITMENU` names no unit type, adds nothing (Unrecorded). Where two entries of one
 page name one `BUTTON`, the later one in this order is the one that stays (Unrecorded).
 
 **Page state.** When a live unit first appears in the view (a `ViewUnit.id` the module has not seen live, or one that was
