@@ -305,20 +305,14 @@ pub unsafe fn keys_clear() {
 }
 pub unsafe fn key_head() -> Option<u32> {
     let s = u();
-    // a code still waiting for step 4 of the next frame (4.1, "Pending keys") is no key to a reader of the pass, and holds the later ones back
-    if s.kn > 0 && s.keys[0] & DEFERRED == 0 {
-        Some(s.keys[0])
-    } else {
-        None
-    }
+    // a code still waiting for step 4 of the next frame (4.1, "Pending keys") is no key to a reader of the pass; the codes behind it stay visible
+    (0..s.kn as usize).map(|i| s.keys[i]).find(|k| k & DEFERRED == 0)
 }
 pub unsafe fn key_pop() -> Option<u32> {
     let s = u();
-    if s.kn <= 0 || s.keys[0] & DEFERRED != 0 {
-        return None;
-    }
-    let k = s.keys[0];
-    for i in 1..s.kn as usize {
+    let at = (0..s.kn as usize).find(|&i| s.keys[i] & DEFERRED == 0)?;
+    let k = s.keys[at];
+    for i in at + 1..s.kn as usize {
         s.keys[i - 1] = s.keys[i];
     }
     s.kn -= 1;

@@ -1318,7 +1318,7 @@ Nothing: no scenario or scope is left out. No probe was submitted.
 ### Unclear in the spec or the kit (sixth session)
 
 - Nothing blocked. Unrecorded points implemented as the spec states and no more: the take-over of the cursor position at the end of every frame of a run that started in the menus
-  (`e::menus_sync`), F1 while the dialog is open (opens a second one over it: the spec states nothing), a missing unit picture (no picture, no blit), a download entry whose `BUTTON` is above 5
+  (`e::menus_sync`), F1 while the dialog is open (ignored, see the seventh session: the spec states nothing), a missing unit picture (no picture, no blit), a download entry whose `BUTTON` is above 5
   or that names no type (applied or grayed as the generic rule says), the `input t.f` event in the Ctrl window (not special), the place of a build site's `oktobuild` against the sim events.
 
 ## Seventh session: the later commits of `spec-presentation-amend` and the code review
@@ -1345,3 +1345,16 @@ Answers to /srv/inbox/review.md:
 1. **req1** (`all`, code commit `6654d92`): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. Nothing left out; no probe submitted.
 
 Unclear in the spec or kit: nothing new. Unrecorded points: F1 while the dialog is open (ignored, by my choice above), a picture name too long to keep (no picture), a sound backlog above 512 calls (made at once in order).
+
+## Eighth session: the second round of the code review
+
+`spec-presentation-amend` had no new commit. Answers to `/srv/inbox/review.md` (round 2):
+
+1. Fixed (`gui.rs` `layout_button`): a missing `_gadget.gaf` or entry sets `pic_src` and `nframes` to 0 (interface 4.4.5 step 2: no picture).
+2. Fixed (`ui.rs` `key_head`/`key_pop`): readers skip the Ctrl placeholders and see the later codes, so a text line takes its `char` in the pass that makes it (4.1, "Pending keys"). The order among real codes is kept.
+3. Fixed (`side.rs`): `MENU` and `BUTTON` are read as `i32` (a negative `MENU` counts as 0, `BUTTON`+4 is checked as a signed value), the page cache is `i16` with a cap of 30000, and the file pages are counted while they exist (up to 30000).
+4. Fixed (`side.rs`): the entry holds `UNITMENU` up to 63 characters (`DL_E` = 104 bytes), so a type name of 16 or more characters matches its entries and a longer `UNITMENU` no longer matches a prefix.
+5. Fixed: the sixth-session list now says F1 with the dialog open is ignored.
+6. Answer: 4.8.8 says "a button of the top layer"; 4.5 says a hovered gadget of any kind counts as hovered. The code keeps `ww.hover >= 0` (any gadget) as 4.5 defines hover; where that gadget names no unit type, F1 does nothing. Unrecorded; chosen for one definition of "hovered".
+7. Comment on `rec` now says that sound calls of a full buffer fall into the frame being made; unreachable below 512 sounds in one pass.
+8. Fixed (`gui::match_start`): a unit info dialog open at a match change runs `uinfo::on_close` (the picture target is freed, 4.3.4) before the stack is emptied. Unrecorded.

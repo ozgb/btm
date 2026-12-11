@@ -94,7 +94,7 @@ pub unsafe fn end() {
 }
 
 /// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
-/// now, in order, and then emptied (the sound calls too).
+/// now, in order, and then emptied (the sound calls too, which then fall into the frame that is being made, not the next one: unreachable below 512 sounds in a pass).
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     if matches!(op, PLAY | PLAYFILE | STOPALL) {
         // the names are those of the sound table or literals of the module, which stay

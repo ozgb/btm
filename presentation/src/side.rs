@@ -12,6 +12,8 @@ use crate::send;
 pub const R_SIDE: usize = R_UI + 0x3_0000;
 const NID: usize = 5016;
 const DL_MAX: usize = 3000;
+/// A download entry: UNITMENU (63 characters and NUL), MENU, BUTTON, UNITNAME (31 and NUL).
+const DL_E: usize = 104;
 const PB_ADDR: usize = R_UI + 0xA_8000;
 
 #[repr(C)]
@@ -28,7 +30,7 @@ pub struct S {
     pub dl_loaded: i32,
     pub dl_n: i32,
     pub dl: u32,
-    pub pc_cache: [i8; 1025],
+    pub pc_cache: [i16; 1025],
     pub has0: [i8; 1025],
     pub req: [i32; 4],
     pub seen_n: i32,
@@ -156,7 +158,7 @@ unsafe fn load_downloads() {
         return;
     }
     t.dl_loaded = 1;
-    t.dl = alloc(DL_MAX * 56) as u32;
+    t.dl = alloc(DL_MAX * DL_E) as u32;
     let m = tmp_mark();
     let (arr, n) = crate::fs::list(b"download/*.tdf");
     for i in 0..n {
@@ -168,18 +170,18 @@ unsafe fn load_downloads() {
             let mut c = tf.first(0);
             while c != 0 {
                 if tf.is_sec(c) && (t.dl_n as usize) < DL_MAX {
-                    let e = t.dl as usize + t.dl_n as usize * 56;
-                    zero(e, 56);
+                    let e = t.dl as usize + t.dl_n as usize * DL_E;
+                    zero(e, DL_E);
                     if let Some(um) = tf.get(c, b"unitmenu") {
-                        for (k, &ch) in um.iter().take(15).enumerate() {
+                        for (k, &ch) in um.iter().take(63).enumerate() {
                             w8(e + k, lc(ch) as u32);
                         }
                     }
-                    w32(e + 16, (tf.int(c, b"menu") & 255) as u32);
-                    w32(e + 20, (tf.int(c, b"button") & 255) as u32);
+                    w32(e + 64, tf.int(c, b"menu").max(0) as u32);
+                    w32(e + 68, tf.int(c, b"button") as u32);
                     if let Some(un) = tf.get(c, b"unitname") {
                         for (k, &ch) in un.iter().take(31).enumerate() {
-                            w8(e + 24 + k, ch as u32);
+                            w8(e + 72 + k, ch as u32);
                         }
                     }
                     t.dl_n += 1;
@@ -216,7 +218,7 @@ pub unsafe fn page_count(def: u32) -> i32 {
     let mut count = 0;
     if exists(1) {
         let mut k = 2;
-        while k < 40 && exists(k) {
+        while k < 30000 && exists(k) {
             k += 1;
         }
         count = k;
@@ -226,14 +228,14 @@ pub unsafe fn page_count(def: u32) -> i32 {
     load_downloads();
     let mut best = count;
     for i in 0..t.dl_n as usize {
-        let e = t.dl as usize + i * 56;
+        let e = t.dl as usize + i * DL_E;
         let um = cstr_at(e);
         if eq_ci(um, ud.name()) {
-            best = best.max(r32(e + 16) as i32);
+            best = best.max(r32(e + 64) as i32);
         }
     }
-    let best = best.min(127);
-    t.pc_cache[def as usize] = best as i8;
+    let best = best.min(30000);
+    t.pc_cache[def as usize] = best as i16;
     best
 }
 
@@ -710,12 +712,13 @@ unsafe fn open_build_page(p: i32, ur: usize) {
     let t = s();
     let mut applied = false;
     for i in 0..t.dl_n as usize {
-        let e = t.dl as usize + i * 56;
-        if eq_ci(cstr_at(e), uname) && r32(e + 16) as i32 - 1 == p {
-            let gi = r32(e + 20) as usize + 4;
-            if gi >= 1 && gi < l.ngad as usize {
+        let e = t.dl as usize + i * DL_E;
+        if eq_ci(cstr_at(e), uname) && r32(e + 64) as i32 - 1 == p {
+            let gi = (r32(e + 68) as i32).saturating_add(4);
+            if gi >= 1 && (gi as usize) < l.ngad as usize {
+                let gi = gi as usize;
                 let g = gui::gad(l, gi);
-                g.set_name(cstr_at(e + 24));
+                g.set_name(cstr_at(e + 72));
                 g.cattribs |= 4;
                 g.gaffile |= 1;
                 g.grayed = 0;
