@@ -580,6 +580,16 @@ unsafe fn music_gadgets(l: &Layer) {
     }
 }
 
+/// The music player's facts (frontend spec 4.D.2, "The music player's tracks"): its number of tracks and its current track. A run that
+/// starts in the menus has 16 and 1 from its first frame, through its matches; a run that starts in a match has 0 and 0.
+pub unsafe fn music_player() -> (i32, i32) {
+    if g().at_menus != 0 {
+        (16, 1)
+    } else {
+        (0, 0)
+    }
+}
+
 /// The page's write (frontend spec 4.D.5): `TRACKTYPE`'s stage := the category of the selected track, `TRACKNUM` := `NO DISC` for 0 and else
 /// the number; with the play order 3 the locked track := the selected track when that is not above the number of tracks (0, no disc).
 pub unsafe fn music_write(l: &Layer) {
@@ -602,7 +612,7 @@ pub unsafe fn music_write(l: &Layer) {
             gui::set_text(l, i, &b[..n], false);
         }
     }
-    if t.play_order == 3 && sel <= 0 {
+    if t.play_order == 3 && sel <= music_player().0 {
         t.locked_track = sel;
     }
     gui::w().changed = 1;
@@ -628,8 +638,19 @@ pub unsafe fn music_check(l: &Layer) {
         }
         num = num * 10 + (c - b'0') as i32;
     }
-    if num != 0 {
-        d().sel_track = 0;
+    let cur = music_player().1;
+    if num != cur {
+        d().sel_track = cur;
+        music_write(l);
+    }
+}
+
+/// A click on `TRACKTYPE` with CD music on and the play order 4 (frontend spec 4.D.5): the category of the selected track becomes the
+/// stage the kit stepped, and the page shows the selected track.
+pub unsafe fn music_type(l: &Layer, stage: i32) {
+    let t = d();
+    if t.cd_music != 0 && t.play_order == 4 {
+        t.cat[t.sel_track.clamp(0, 100) as usize] = stage as u8;
         music_write(l);
     }
 }
@@ -720,7 +741,7 @@ unsafe fn restore_music() {
     t.music_vol = t.b_mvol;
     t.play_order = t.b_order;
     t.cd_music = t.b_cd;
-    if t.b_locked <= 0 {
+    if t.b_locked <= music_player().0 {
         t.locked_track = t.b_locked;
     }
     // the categories are restored one place off (D-Q4): track 0's is never put back
@@ -966,8 +987,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
         }
         b"TRACKTYPE" => {
             play(b"OPTIONS");
-            let sel = d().sel_track.clamp(0, 100) as usize;
-            d().cat[sel] = gui::gad(l, gi).stage as u8;
+            music_type(l, gui::gad(l, gi).stage);
             true
         }
         b"CDPREV" | b"CDSTOP" | b"CDPLAY" | b"CDNEXT" => {

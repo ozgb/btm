@@ -2108,7 +2108,12 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
         g.y += dy;
     }
     l.ngad = (at + added) as i32;
-    set_names(l, file);
+    // the frontend opens its music and sound pages by `MUSIC` and `SOUNDS`: the layer's name has no `.GUI` (frontend spec 4.D.3, "A page's opening")
+    if l.owner == LK_FE && (eq_ci(file, crate::text!("MUSIC.GUI")) || eq_ci(file, crate::text!("SOUNDS.GUI"))) {
+        set_names(l, &file[..file.len() - 4]);
+    } else {
+        set_names(l, file);
+    }
     // the layer keeps only the dim mode of the merging call; a no-background mode of the call (the music page's: `ui-options-music-page`,
     // frame 14) leaves the background out of this full draw alone
     l.modes = modes & (M_DIM | M_NOBG);

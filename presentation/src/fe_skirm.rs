@@ -583,7 +583,7 @@ pub unsafe fn sk_full() {
     set_controls(l);
     backing_target(l, b"Skirmsetup4x.PCX");
     gui::redraw(l, true, false);
-    set_cursor(19);
+    crate::fe::opening_done();
     sk().click_mode = 0;
     key_clear();
 }
@@ -643,7 +643,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
     }
     if name == b"PrevMenu" {
         play(b"PREVIOUS");
-        set_cursor(20);
+        crate::fe::release_cursor();
         f.pend = P_OPEN_SINGLE_BACK;
         return false;
     }
@@ -786,7 +786,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
     }
     if name == b"SelectMap" {
         play(b"SKIRMISH");
-        set_cursor(20);
+        crate::fe::release_cursor();
         f.pend = P_OPEN_SELECTOR;
         return true;
     }
@@ -912,7 +912,7 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
     }
     // the match starts
     store();
-    set_cursor(20);
+    crate::fe::release_cursor();
     fe().pend = P_START;
     true
 }
@@ -1068,7 +1068,7 @@ pub unsafe fn selector_open() {
     show_info(l, sel);
     l.kbmode = 1;
     gui::redraw(l, false, false);
-    set_cursor(19);
+    crate::fe::opening_done();
 }
 
 /// The selection of the list changed (a click): the map of the new row is shown (4.C.5, 4.C.6).
