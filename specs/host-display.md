@@ -76,7 +76,7 @@ tick 21 that no stored frame holds, are drawn with them off too (a call for tick
 
 The picture options need no input of their own either: every `model` item with `s` in its `draw` has the letter `l` when 3.1c drew its picture with the shading option off, and
 the letter `a` when it drew it with the anti-alias option off (section The 3D items, "The `draw` letters"), so a host that makes the picture an item makes (a `cache` `n` item, or an item with `p`)
-as those letters say draws what 3.1c drew. `view-anti-alias-off` and `view-shading-off` turn one option off with the options menu and close it: in frames 36 to 58 of each list (from tick 21, `steps` 0, to tick 28) every
+as those letters say draws what 3.1c drew. `view-anti-alias-off` and `view-shading-off` turn one option off with the options menu and close it: in frames 36 to 58 of each list (frames 36 to 51 are redraws at tick 21, `steps` 0; frames 52 to 58 are ticks 22 to 28) every
 structure item (the `armrad` and the `armsolar`, 46 items in each list) has `a` (`smtzua`) or `l` (`smtzul`), and the frames of tick 28 (the one of `view-shading-off` is held out: the kit has no frame of it, and the gate
 judges it; the one of `view-anti-alias-off` is in the kit) are drawn with the option off. The frames before frame 36 of both lists, and every other stored list, have neither letter and are drawn with both on.
 
@@ -1031,7 +1031,7 @@ pieces). A face whose texture or frame is missing draws nothing.
   **own size**: the fills draw straight on the picture, with the vertices of "Faces" above, and nothing is shrunk; the picture's colour plane starts as the key 1, its depth plane (it has one when the item
   has `z` or a `build` other than `00000000`, "A model without `z`") as all 0, and what the fills wrote is the picture. A picture without a depth plane is drawn with no depth test: every pixel a fill covers is
   written (a shaded flat fill still takes its shade row from the table), a textured fill of a texture 128 wide draws each span twice (Q5.6) and a lit textured fill writes each texel as it is (Q5.7).
-- **The four ways of a structure.** A structure (`s`) with neither `l` nor `a` is lit and doubled (every stored structure, but the items of the two lists named in section 2.2 from their frame 36 on); with `l` it is plain and doubled; with `a` it is lit and
+- **The four ways of a structure.** A structure (`s`) with neither `l` nor `a` is lit and doubled (every stored structure, but the items of the two lists named in section 2.2 in their frames 36 to 58); with `l` it is plain and doubled; with `a` it is lit and
   at its own size; with both it is plain and at its own size, the same pixels as the picture of a model without `s` in the same pose. The live pieces of a structure and the pictures of its cargo are plain and at their own
   size whatever the letters say (Q5.3). The size of the picture (the rule "Size" above), the shadow picture, the composite, the build effect and the water read the kept picture as it is, and are the same in the four ways:
   only the pixels of the picture, and its depth plane, differ.
@@ -1124,7 +1124,7 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
      the kept picture the key holds before this item, as below. An item without `r` keeps the shadow picture the key has, and
      makes one only when it has none. An item with `r` and without `p` leaves the kept picture as it is. An item with `p`
      (always after `r`), once its new shadow picture is made and cut, makes the key's **kept picture** again from its own
-     pose, exactly as an item whose `cache` is `n` makes it ("The picture of a model": its size, faces, pieces, mode and
+     pose, exactly as an item whose `cache` is `n` makes it ("The picture of a model": its size, fills, faces, pieces and
      `build`), and keeps the new picture and the new shadow picture for the later items of the key: unlike a `cache` `n`
      item, it does not drop the shadow. The shadow drawn at `(X, Y)` is the new shadow picture, and the rest of the item (steps 2 to 7, or the
      drawing of "A model without `z`") uses the new kept picture. The shadow picture is a
@@ -2288,7 +2288,7 @@ Each case above, searched in every one of the 37 stored lists (an exact search o
 #### The 3D items
 
 The stored frames that hold a 3D item show:
-commanders, a walker, a lab (a lit, antialiased structure with its shadow), a radar tower and a solar collector with the anti-aliasing off (`view-anti-alias-off`) and with the shading off (`view-shading-off`, held out), a solar collector and a laser tower under
+commanders, a walker, a lab (a lit and doubled structure with its shadow), a radar tower and a solar collector with the anti-aliasing off (`view-anti-alias-off`) and with the shading off (`view-shading-off`, held out), a solar collector and a laser tower under
 construction (the five cases of the build effect), a lab with a unit built inside it (the cargo), debris and shards, and
 missiles and a D-gun shot (`view-bars-builds`, `view-mars-burn`); held-out frames also show ships and a submarine in water,
 torpedoes, depth charges and bombs. (Cloaked models are in held-out frames only: `display-debug-overlay`, `view-overlays`.)
