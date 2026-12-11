@@ -781,13 +781,18 @@ impl Renderer {
         let build = it.build.to_bits() != 0;
         // `cache` `-` with neither `s` nor `z`: no picture, so no shadow, and every visible piece of the item is drawn live
         let nokept = it.cache == b'-' && !structure && !it.has('z');
-        let noz = (!it.has('z') && !build) || nokept;
+        let own_noz = (!it.has('z') && !build) || nokept;
+        // a `k` item, or one with `p`, takes the path of the picture the key holds before it
+        let noz = match self.kept.get(&it.key) {
+            Some(k) if !nokept && it.cache != b'n' && it.cache != b'-' => !k.has_depth,
+            _ => own_noz,
+        };
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
         if !nokept && (it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key)) {
             let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
             self.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow: None },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, has_depth: !noz, shadow: None },
             );
         }
         let wy = whole(it.w[1]);
@@ -853,7 +858,7 @@ impl Renderer {
             let shadow = this.kept.get_mut(&key).and_then(|k| k.shadow.take());
             this.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, shadow },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, has_depth: !noz, shadow },
             );
         }
         // cargo items
@@ -951,6 +956,12 @@ impl Renderer {
             let (x0, y0) = (cb.0 - 2, cb.1 - 2);
             let (w, h) = (cb.2 - x0 + 2, cb.3 - y0 + 2);
             if (w.max(0) as i64) * (h.max(0) as i64) > (1 << 26) {
+                // over the plane limit the picture is empty, and still replaces the one of its key (Q5.2)
+                let e = Pic2::new(0, 0, 0, 0, 1);
+                this.kept.insert(
+                    cg.it.key.clone(),
+                    Kept { w: 0, h: 0, xo: 0, yo: 0, color: e.c, depth: e.d, has_depth: true, shadow: None },
+                );
                 continue;
             }
             let mut cp = Pic2::new(w, h, -x0, -y0, 1);
@@ -964,15 +975,8 @@ impl Renderer {
             let (ddx, ddy, ddz) = (whole(d[0]), whole(d[1]), whole(d[2]));
             let ex = comp.xo - cp.xo + ddx;
             let ey = comp.yo - cp.yo + (ddz - (ddy >> 1));
-            // the cargo's picture becomes the kept picture of its key, drawn or not (Q5.2)
-            this.kept.insert(
-                cg.it.key.clone(),
-                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, color: cp.c.clone(), depth: cp.d.clone(), shadow: None },
-            );
-            if ex < 0 || ey < 0 {
-                continue;
-            }
-            for j in 0..cp.h {
+            let skip = ex < 0 || ey < 0;
+            for j in 0..if skip { 0 } else { cp.h } {
                 for i in 0..cp.w {
                     let si = (j * cp.w + i) as usize;
                     if cp.c[si] == 1 {
@@ -990,6 +994,11 @@ impl Renderer {
                     }
                 }
             }
+            // the cargo's picture becomes the kept picture of its key, drawn or not (Q5.2)
+            this.kept.insert(
+                cg.it.key.clone(),
+                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, color: cp.c, depth: cp.d, has_depth: true, shadow: None },
+            );
         }
         // 6. the water
         let d = sea - wy;

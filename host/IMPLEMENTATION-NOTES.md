@@ -367,3 +367,13 @@ No new spec question; the spec and the kit were unchanged this session.
 - 4 (kept pictures): not bounded; the spec has no limit on keys and a picture over 2^26 cells being empty is the 26th-session reading. Unchanged.
 - 5, 6, 7 (nits): fixed (`doubled` computed first, notes line, `Piece.children`, `c_len`, `blit_plane` removed). No tests exist; none added.
 - Verdict of session 27 (req1): `raster` equal (54), `raster-made` equal (26). Spec/kit unclear: nothing new.
+
+## Session 28: answers to the code review
+
+- 1 (path of a `k`/`p` item): fixed. `Kept` has `has_depth`; an item that is not `n`/`-` and finds its key already kept takes the path of that picture (`p` the path of the one it replaces); a cargo picture has a depth plane.
+- 2 (GAF row decoder): fixed with a work budget of 2^28 commands per picture; past it the remaining rows stay transparent. Spec gives no bound; only malformed files reach it.
+- 3 (cargo over the limit): fixed, the cargo stores an empty picture under its key like `build_kept`.
+- 4 (2^26 caps): the caps are the implementer's memory bound, not stated by the spec; recorded in SPEC-QUESTIONS.md as an open point (not an answer from the spec).
+- 5 (own-size lit path): not merged (the lit loop needs depth rules `draw_plain` lacks); no list reaches it and the kit cannot add one. Unchanged on purpose.
+- 6, 7, 8 (nits): fixed (rustfmt indentation; cargo planes moved, not cloned; negative 3DO offsets are read as far past the end, so refused as out of range).
+- Local: 26 of 26 `raster-made` equal. Verdict: see below.
