@@ -8,7 +8,7 @@ A name of the form `4.X.n` is a part of the chapter `4.X` of section 4; the chap
 
 The module is one `presentation` module (`interfaces/presentation.h`). For each frame the run draws, the core calls `Frame` with the view at the end of the frame's last tick, the sim events (every kind that reaches the viewer, with their radar snapshots and the poses of the units' models) and the raw input since the frame before, and the frame's time in steps. In a frame that has a view, the module makes the items of the battle view: the terrain, the features, the units and their models, the particles, the projectiles, the explosions, the fog of war, and the overlays of the world (selection boxes, order overlays, health bars, messages and the debug text). It also keeps, outside the view and between frames, what 3.1c keeps: the camera, the particles, the kept pictures of the models and the posed turns of the units, all stepped once for each tick the frame covers. It draws the minimap's picture on the targets `RADAR PICTURE`, `RADAR MAPPED` and `RADAR FINAL`.
 
-Frame numbers count from 1. In the 126 stored runs that begin in a match, frames 1 to 3 have no view (loading screens) and frame 4 is the first with one. Its tick is 1 (3 in `view-steps` and `view-steps-pieces`, three ticks a frame), so that while each frame runs one tick the frame of tick `t` is numbered `t + 3`, except in the three loaded saved games, whose frame 4 has tick 901 (`load-midgame`), 151 (`load-targets`) or 101 (`load-camera`). Frame 2 carries the match load's sim events (tick 0) and radar snapshots, which draw the minimap's first pictures (4.D.1, 4.E.14). `frontend-skirmish` and `frontend-endgame` start in the menus and start their match from there: in both, frames 1 to 275 have no view, the load's events come with frame 274, and frame 276, of tick 1, is the first frame with a view. `frontend-endgame`'s match ends at tick 30: its frame 305 has `matchEvent` `PRESENTATION_MATCH_ENDED` and still holds a view (4.A.1), and its frames 306 to 431, the end-of-game screens and the menus, have none (frame 306 holds the events of the removal of the match's units, 4.D.1, "The match's end"). `endgame-army` begins in its match, which also ends at tick 30: its frame 33 has `matchEvent` `PRESENTATION_MATCH_ENDED` and a view, its frame 34 has no view and holds the removal's events, and its frames 35 and 36 have neither. A frame with `steps` 0 (a pause or a dialog, and the frames after a match end until a match loads) repeats the tick of the frame before it, but for frame 2 of the three loaded saved games, the first that holds the saved tick.
+Frame numbers count from 1. In the 126 stored runs that begin in a match, frames 1 to 3 have no view (loading screens) and frame 4 is the first with one. Its tick is 1 (3 in `view-steps` and `view-steps-pieces`, three ticks a frame), so that while each frame runs one tick the frame of tick `t` is numbered `t + 3`, except in the three loaded saved games, whose frame 4 has tick 901 (`load-midgame`), 151 (`load-targets`) or 101 (`load-camera`). Frame 2 carries the match load's sim events (tick 0) and radar snapshots, which draw the minimap's first pictures (4.D.1, 4.E.14). `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse` start in the menus and start their match from there: in all three, frames 1 to 275 have no view, the load's events come with frame 274, and frame 276, of tick 1, is the first frame with a view. `frontend-menu-settings` does the same with its load's events in frame 832 and its first view in frame 834 (tick 1), and `frontend-endmission` with its load's events in frame 161 and its first view in frame 163 (tick 1). `frontend-endgame`'s match ends at tick 30: its frame 305 has `matchEvent` `PRESENTATION_MATCH_ENDED` and still holds a view (4.A.1), and its frames 306 to 431, the end-of-game screens and the menus, have none (frame 306 holds the events of the removal of the match's units, 4.D.1, "The match's end"). `endgame-army` begins in its match, which also ends at tick 30: its frame 33 has `matchEvent` `PRESENTATION_MATCH_ENDED` and a view, its frame 34 has no view and holds the removal's events, and its frames 35 and 36 have neither. A frame with `steps` 0 (a pause or a dialog, and the frames after a match end until a match loads) repeats the tick of the frame before it, but for frame 2 of the three loaded saved games, the first that holds the saved tick.
 
 Besides the view and the frame input, the battle view needs three things. It reads the game's files (the map, the definitions, the pictures, the models, the palettes) at run time through the `files` group of the manifest (`docs/presentation-interface.md`, "The view and the files"); the data kit holds none of them. The hovered unit, the selection, the order mode, a drag box in progress and the other state of the panels, the cursor and the commands are the same module's, kept by the part that ozgb/byte-tactics-moddable#1288 specifies, and the battle view reads them (4.A.5, 4.A.6, 4.E.6). The unit speech queue, whose lines draw from the view stream, is the sound part's (`specs/presentation-sound.md`; 4.D.1, step 1).
 
@@ -143,8 +143,8 @@ items drawn from it apply to whatever those parts hold.
 ### 3.A State of chapter 4.A
 
 All of it is the module's own, created when the match loads (it exists from the first frame after the load, the one that carries the
-load's events with tick 0 and has no view: frame 2 of the 126 stored runs that start in a match, frame 274 of `frontend-skirmish`
-and `frontend-endgame`, 4.D.1) and not touched between matches except where said:
+load's events with tick 0 and has no view: frame 2 of the 126 stored runs that start in a match, frame 274 of `frontend-skirmish`,
+`frontend-endgame` and `frontend-still-mouse`, 832 of `frontend-menu-settings`, 161 of `frontend-endmission`, 4.D.1) and not touched between matches except where said:
 
 | State | Created | Steps |
 |--|--|--|
@@ -296,10 +296,10 @@ facts, observed in the 30 stored lists and in `scopes.txt`:
 
 1. A frame with no view has no battle item. In the 126 stored runs that start in a match, the frames with no view are the loading
    screens numbered 1 to 3, and, before any match ends, the first view is in frame 4 (tick 1 in 121 of them, tick 3 in
-   `view-steps` and `view-steps-pieces`, 901 in `load-midgame`, 151 in `load-targets`, 101 in `load-camera`). `frontend-skirmish` and `frontend-endgame` start in the menus and start a match from there (`StartMatch`): of
+   `view-steps` and `view-steps-pieces`, 901 in `load-midgame`, 151 in `load-targets`, 101 in `load-camera`). `frontend-skirmish`, `frontend-endgame`, `frontend-still-mouse`, `frontend-menu-settings` and `frontend-endmission` start in the menus and start a match from there (`StartMatch`): of
    the 574 frames of `frontend-skirmish`, 1 to 275 have no view and 276 to 574 have one (299 frames, ticks 1 to 299); of the 431
    frames of `frontend-endgame`, whose match the console line `+iwin` ends at tick 30, 1 to 275 have no view, 276 to 305 have one
-   (30 frames, ticks 1 to 30) and 306 to 431 have none. The frame whose ticks end a match (`matchEvent`
+   (30 frames, ticks 1 to 30) and 306 to 431 have none (of the three others, `frontend-still-mouse` has its first view in frame 276, `frontend-menu-settings` in frame 834 and `frontend-endmission` in frame 163, each preceded by the frame of the load's events, 274, 832 and 161). The frame whose ticks end a match (`matchEvent`
    `PRESENTATION_MATCH_ENDED`) holds a view and a whole battle frame like any other (`frontend-endgame` frame 305: `scopes.txt`
    counts 106 `battle` items), and the frames after it, in the menus, have no view and no battle item. In the 128 recordings
    `scopes.txt` counts battle items in every frame with a view but `ui-dialogs` frame 124 (item 3), and in no frame without one.
@@ -445,7 +445,7 @@ controller's, the list holds neither **[V]**.
   `y2 = my1H + uy`, `y1 = my0 + uy`.
 - When `ViewUnit.ground` is 0, `y1` is cut to at most
   the height byte of the map cell `(ux >> 4, uz >> 4)` (cell heights are byte 0 of the 4-byte records of the map's `.tnt`
-  attribute table, `MW * MH` records row by row; the map is the one `Terrain` names; a cell outside the map changes nothing).
+  attribute table, `MW * MH` records row by row; the map is the one `Terrain` names, except that for a campaign match the menus started it is the mission's file, 4.B.2; a cell outside the map changes nothing).
 - `left = x1 + 128` and `right = x2 + 128`; `top` is `z1 + 32` less half of `y2` (`y2 >> 1`), and `bottom` is `z2 + 32` less half of `y1`.
 - The unit is in the list when `left <= 639`, `right >= 128`, `top <= 447` and `bottom >= 32`.
 
@@ -500,8 +500,7 @@ Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 64
   (`PresentationLoad.fromSave` 1) included, and for a match the module started with `StartMatch`, the `map` of that call's
   `PresentationMatch`. It is the same for every frame of the match (`PresentationLoad.map` is empty for a run that starts at
   the menus).
-  The name for a campaign match started with `StartMatch` (the game type with a campaign: `PresentationMatch.map` is then the
-  mission's name in the campaign) is Unrecorded A-U4.
+  The name for a campaign match started with `StartMatch` (game type 1) is the same: the record's `map`, which the menus fill with the stored settings' map name, **not** the mission's name in the campaign (the frontend spec's 4.B.9; recorded in `frontend-endmission`, whose `Terrain` items carry `Canal%20Crossing` while the match's cells, features and start position are those of the mission's file, 4.B.2). Which other settings' names occur is Unrecorded A-U4.
 - `scrollX`, `scrollY` are E's camera of this frame (`terrain screen 128 32 640 448 The%20Pass 304 32` in every frame of
   `ui-scroll-groups` that has not scrolled).
 - The rectangle is always the view rectangle: `x0 = 128`, `y0 = 32`, `x1 = 128 + 512`, `y1 = 32 + 416` (the display is always
@@ -979,7 +978,7 @@ falls to 0 when `tail` wraps onto `head`), and a `head` that expiry brings back 
 
 Sources of entries (the log's use is A's; the triggers belong to the owner named). The module reads the kinds below from `events`
 of the frame input (every tick of the frames since the frame before, in the order of `events`; the match load's, with tick 0, come
-in the first frame after the load, which has no view: frame 2, or frame 274 of `frontend-skirmish` and of `frontend-endgame`; those
+in the first frame after the load, which has no view: frame 2, or frame 274 of `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse`, 832 of `frontend-menu-settings`, 161 of `frontend-endmission`; those
 raised between two frames come first, with the tick `tick - steps` of the frame input, 4.D.1), never from the view's `messages`,
 which hold the last tick's only (in a frame of one tick, also those raised between the two frames). The **tick of a message** is the event's tick for one made from an event, and
 `tick - steps` of the frame input for a line the speech step plays, for a typed chat line and for the speed line of a slider request
@@ -1138,7 +1137,7 @@ Changes of the page with that slider (that same speed) and on its Restore Defaul
 `speed` record, and `s` is the speed held from then on. The Undo Changes and Restore Defaults of the menu's other pages
 leave the speed as it is. Checked: `ui-score-panel` tick 271 (Cancel, after the slider has asked for 10 and then 1: every
 view keeps 10); `ui-message-keys` tick 121 (the slider's right end: `speed 20`, `Game Speed  +10`; the views of frames 137
-to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). Unrecorded A-U13: the restores of watch mode.
+to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). In watch mode `ui-watch-speed` records only that no `Speed` is asked and no `speed` record is written at those two buttons (the frontend spec's 4.D.4); the call itself is Unrecorded.
 
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13). **The pause picture** (stage 24): when the
 interface's pause is on (the key Pause, key code 19, toggles it; the options and exit menus set it while open; #1288):
@@ -1157,7 +1156,7 @@ when the controller's player (`PlayerView.controller`) is not in watch mode (bel
 Each bit is read alone. The over bit 0x4, `matchEvent`, `steps`, the pause and the game type are not read: every battle frame
 whose view has a bit holds its banner, after the pause picture when that shows. Watch mode is the player's info flag 0x40
 (`docs/sim-events.md`), which the view does not hold (`ViewPlayer.watching` is another flag). It is never set in a match of game
-type 1 or 2. In game type 3 the module takes it as clear (A-U19).
+type 1 or 2. In game type 3 the module takes it as clear in the rules of this spec (A-U19); only the options panel's speed page reads the flag that the watch-mode events set (the frontend spec's 4.D.4).
 
 What follows: a tick that sets bit 0x20 or 0x40 also sets bit 0x4. In a match of game type 1 or 2 the first battle frame with a
 banner is the match's last: it has `matchEvent` `PRESENTATION_MATCH_ENDED`, and no later frame of the match has a view
@@ -1229,7 +1228,7 @@ The display is 640 by 480 in every scenario. The view of the map is 512 by 416 p
 
 ### 4.B.2 The feature table: from `featureIndex` to a definition
 
-`ViewFeature.featureIndex` is an index of the **feature table**. The module builds the table on the frame that loads the match (`PRESENTATION_MATCH_LOADED`, the first frame with a view: it reads that view's `gameType` and `players`), from the game's files, and it is the same for the whole match. The match's **map name** is `PresentationLoad.map` for a run that begins in a match, and the map the module started the match on otherwise (its `PresentationMatch.map`). The map file is `maps/<map name>.tnt` and the mission file `maps/<map name>.ota`, names ignoring case.
+`ViewFeature.featureIndex` is an index of the **feature table**. The module builds the table on the frame that loads the match (`PRESENTATION_MATCH_LOADED`, the first frame with a view: it reads that view's `gameType` and `players`), from the game's files, and it is the same for the whole match. The match's **map name** is `PresentationLoad.map` for a run that begins in a match, and the map the module started the match on otherwise (its `PresentationMatch.map`). The map file is `maps/<map name>.tnt` and the mission file `maps/<map name>.ota`, names ignoring case. **In game type 1, for a match the module started with `StartMatch`, the two files are the chosen mission's instead**: `maps/<stem>.tnt` and `maps/<stem>.ota`, `<stem>` being the file name, without its extension, that the campaign's mission list gives the mission (the key `missionfile`; `AC01` for mission 0 of `Arm Campaign`; the frontend spec's 4.B.4.2, 4.B.9), which the module keeps from the menus' start branch; the name that the `Terrain` items carry is still the record's `map` (4.B.2 of this spec, Terrain stage above, A-U4). Wherever this spec reads `<map name>.tnt` or `<map name>.ota`, a campaign match of this kind reads the mission's file.
 
 1. The names the map file lists (4.B.9), in the file's order. They take the indices 0 up.
 2. The features the mission file places, in its order, each appended when no feature of that name (ignoring case) is in the table yet. Nothing is appended for a saved game (`PresentationLoad.fromSave` 1) or for a map file of a version other than 0x2000 (4.B.9). The mission file is a TDF file: its record `GlobalHeader` holds the records `Schema 0`, `Schema 1`, ... (numbered from 0; the first missing number ends them), and the mission's features are those of one schema, its record `features`, whose records in order have the keys `Featurename`, `XPos` and `ZPos` (an absent integer key is -1). A record with an empty `Featurename`, or with `XPos` or `ZPos` below 0, places nothing and appends nothing. **The schema** is chosen by its key `type` (compared ignoring case):
@@ -1446,7 +1445,7 @@ The shadow switch of 4.B.4 does not apply to a model feature. 18 of the 110 reco
 
 ### 4.B.9 The map's height grid
 
-The module reads the cell heights from the map file: `maps/<map name>.tnt`, with the match's map name of 4.B.2 (the name the `Terrain` item carries, ignoring case). Its first 32-bit word is the version. For version 0x2000, the 32-bit word at byte 16 is the offset of the attribute table, 4 bytes for each cell of the map, row by row, `mapWidth * mapHeight` of them, in each: byte 0 the cell's height (`H`), bytes 1 and 2 the feature the map places there (`0xffff` none, a number below the file's feature count the index of its name list), byte 3 unused. For version 0x1020 the offset is at the same word and an entry is 8 bytes with the height in byte 0. The word at byte 28 is the number of feature names and the word at byte 32 the offset of the name list, each 132 bytes with the name at byte 4 (a name of at most 127 characters ended by 0). Only version 0x2000 is checked (every map of the suite).
+The module reads the cell heights from the map file: `maps/<map name>.tnt`, with the match's map name of 4.B.2 (the name the `Terrain` item carries, ignoring case; for a campaign match the menus started, the mission's file of 4.B.2 in its place). Its first 32-bit word is the version. For version 0x2000, the 32-bit word at byte 16 is the offset of the attribute table, 4 bytes for each cell of the map, row by row, `mapWidth * mapHeight` of them, in each: byte 0 the cell's height (`H`), bytes 1 and 2 the feature the map places there (`0xffff` none, a number below the file's feature count the index of its name list), byte 3 unused. For version 0x1020 the offset is at the same word and an entry is 8 bytes with the height in byte 0. The word at byte 28 is the number of feature names and the word at byte 32 the offset of the name list, each 132 bytes with the name at byte 4 (a name of at most 127 characters ended by 0). Only version 0x2000 is checked (every map of the suite).
 
 The heights never change during a match. The map file's height of a cell is the `H` of 4.B.4.
 
@@ -2152,7 +2151,7 @@ and an end tick `T + n` are counted from it: it is first stepped by the next tic
 What a frame draws can make particles and draw numbers: the exploded pieces' trails (4.D.6.3) and the lightning of a projectile
 (4.D.5) do, in every frame drawn, whether or not a tick ran in it. In the 128 recordings a frame with a view has `steps` 1
 except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), 5 of `view-overlays` (frames 214 to 218), 5 of `view-pause-pieces` (frames 170 to 174) and 27 of `view-shadow-again` (frames 25 to 51, tick 21), which have 0, and the frames of `view-steps` and `view-steps-pieces`, which have 3 (of the recordings `reference-traces-v86` adds, `ui-message-keys` frames 125 to 147 and `ui-score-panel` frames 275 to 297 have 0 too). Frames 1 to 3 of every one of them have `steps` 0 and no view, and `tick` 0 but for the three loaded saved games (`load-midgame`, `load-targets` and `load-camera`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
-holds the load's events (tick 0; `frontend-skirmish` and `frontend-endgame` start at the menus: their load's events come with frame 274, and their frames 1 to 3 have none; the frames of `frontend-endgame` after 305, the match's last, have no view and no steps, and of them only 306 has events, the removal's), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
+holds the load's events (tick 0; `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse` start at the menus: their load's events come with frame 274 (832 in `frontend-menu-settings`, 161 in `frontend-endmission`), and their frames 1 to 3 have none; the frames of `frontend-endgame` after 305, the match's last, have no view and no steps, and of them only 306 has events, the removal's), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
 
 **A frame of several steps** (`view-steps` and `view-steps-pieces`, three ticks a drawn frame). The module steps by `steps` **[V]** (the particle items
 and the `view` counts) and makes the creations of the frame's own drawing once, not once for each step **[V]** (`view-steps-pieces`, with exploded pieces from frame 56: made at every step, the particle items differ from that frame); the wind of every one of those steps is the `windX`, `windZ` and `gravity` of the frame's view, the
@@ -2217,7 +2216,7 @@ there either: it acts on the events its frames hold.
 **[V]** The generator, the scalings and the order of the draws of this chapter, with the speech queue of 4.D.1, reproduce the stored
 `view` count of every tick of all 110 recordings of `reference-traces-v80`, and the positions, frames and colours of the smoke, flame and nano items of every
 frame of its 14 display lists (the later lists: 7.U.D). They reproduce the `view` counts of `view-bars-builds`, `view-los-off-shots`, `view-pause-pieces`, `view-speed` and `view-steps-pieces` (`reference-traces-v84`) too. For these checks the clicks that select were taken from the UI logs. In the two recordings
-that start at the menus, `frontend-skirmish` and `frontend-endgame`, the frontend's own draws are not this chapter's
+that start at the menus and were checked this way, `frontend-skirmish` and `frontend-endgame`, the frontend's own draws are not this chapter's
 (`docs/presentation-gate.md`, "The view stream of `frontend-skirmish`") and were taken as given: the menus' draws before the first
 frame with a view, 942 and 862, to which the one speech line played by then adds the draw that makes the counts of tick 1, 943 and
 863; and the music's two, counted at tick 2 (945 and 865). Every later draw of the two runs is made by this chapter's rules and the
@@ -2514,7 +2513,7 @@ above its end tick, or when the ground height at its position is not below `seaL
 16 bits of the position's x and z) is the map's: with `cx = px >> 4`, `cz = pz >> 4`, `xf = px & 15`, `zf = pz & 15`, the four
 cell heights `a, b` (row `cz`, columns `cx`, `cx + 1`) and `e, f` (row `cz + 1`), `r1 = a + xf * (b - a) / 16`,
 `height = r1 + zf * ((e + xf * (f - e) / 16) - r1) / 16`, every division truncating toward zero, and -1 when `cx`, `cx + 1`, `cz`
-or `cz + 1` is outside the map (`mapWidth`, `mapHeight`); the cell heights are the height bytes of the map file (4.B.9, the map `PresentationLoad.map` names). A wake system
+or `cz + 1` is outside the map (`mapWidth`, `mapHeight`); the cell heights are the height bytes of the map file (4.B.9). A wake system
 whose particles were all removed by the step of its creation tick has none at the next tick and so makes no second emission. Draw, in sight:
 `fill x0 y0 x0+2 y0+2 <value>` as 4.D.4.5. List 2 (wakes) or 7 (bubbles). **[V]** through the draw counts: in `units-transport` 16 wakes are made at tick 3449 (32 records of the events), the ground under each is not below `seaLevel`, and the stored count at
 tick 3450 holds none of their second emissions (48 numbers fewer than without the map), and `mission-radius` and `mission-capture` hold wakes and bubbles; the items
@@ -2831,7 +2830,7 @@ that view is of tick 3, in frame 4, its commander has not moved, and the first `
 | 1 (campaign mission) | the map's start position 0 (below), which is the viewer's whatever the slot. |
 | 3 (multiplayer rules) | when the viewer's `ViewPlayer.unitsCreated` is 0 in the first view (the viewer only watches: such a player is given no commander): `scroll = (HX, HY)`, the target equal to it. Otherwise the position of the player `s`, the **last** slot (highest slot number) with `ViewPlayer.active` 1, `ViewPlayer.type` 1 and `unitsCreated` not 0: `(whole(x), whole(z))` of the unit of owner `s` with the lowest `id` in the first view when the view holds a unit of `s`, else the map's start position with number `s` (below). `ViewPlayer.watching`, the lobby's watch setting, is not read. With one human on this machine `s` is the viewer's own slot; **with several** (every human of a test-mode run is type 1) it is the last of them, not the viewer's (E-Q3). The view does not hold the start number the lobby gave a slot; it is `s` in every stored match (E-U18). |
 
-The map's start positions are in the mission file `maps/<map name>.ota` (the map name and the file of 4.B.2), a TDF whose
+The map's start positions are in the mission file `maps/<map name>.ota` (the map name and the file of 4.B.2: the mission's own file for a campaign match the menus started, whose start position 0 is the one `scroll 973 2224` of `frontend-endmission` comes from), a TDF whose
 record `GlobalHeader` holds the `[Schema <k>]` sections of 4.B.2, each with a `[specials]` list of `[special<j>]` records with `specialwhat`, `XPos`, `ZPos`. A record
 whose `specialwhat` begins with `StartPos` (any case) is a start position with `(XPos, ZPos)` in pixels; its number is the
 integer after `StartPos` minus 1, or, when no digit follows, 1, 2, ... in order of appearance among such bare records (counted
@@ -3241,7 +3240,7 @@ spelled string (section 2). The module also keeps, in its own memory, the three 
 
 Made once when the match's first radar event comes, `rw x rh` bytes of palette indices, never changed after. It comes from the map's minimap picture:
 the `.tnt` file of the map (`maps/<map name>.tnt` in lower case, `<map name>` being `PresentationLoad.map`; for a match started from the menus, the
-map the module's `StartMatch` names; little-endian). Its header is 16 32-bit words; word 0 is the version, word 10 the
+map the module's `StartMatch` names, but for game type 1 the mission's file, 4.B.2; little-endian). Its header is 16 32-bit words; word 0 is the version, word 10 the
 offset of the minimap block, word 11 the minimap flag. Every map of the stored scenarios has version `0x2000`, flag 1 and a minimap
 block of `W` and `H` (32-bit words, `W = 252`, `H` 252 or, for `lava run`, 256) followed by `W * H` palette indices, row by row. For
 row `r` from 0 to `rh - 1` and column `c` from 0 to `rw - 1`, with the block's pixels `m` and `ALP` the 65536 bytes of
@@ -3346,7 +3345,7 @@ An open dialog that redraws the screen may make the `Blit` and the `Outline` aga
 ### 4.E.14 The load's events: the frame before the first view
 
 The events raised while the tick counter is 0 (the match load's) come with tick 0 in the first frame drawn after the load, which has no view (`view` null,
-`matchEvent` `PRESENTATION_MATCH_NONE`; frame 2 of every stored scenario that begins in a match, frame 274 of `frontend-skirmish` and `frontend-endgame`, which start at the menus, and the same for a match
+`matchEvent` `PRESENTATION_MATCH_NONE`; frame 2 of every stored scenario that begins in a match, frame 274 of `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse`, 832 of `frontend-menu-settings` and 161 of `frontend-endmission`, which start at the menus, and the same for a match
 loaded from a saved game). Its radar events are, in the 128 recordings, `RADAR_MAPPED, RADAR_UNITS, RADAR_UNITS` (111 scenarios, the three loaded saved games among them) and the same followed by a `RADAR_MAPPED` (17: the 13 missions, `hailstorm-los-off`, `los-off-mapped-ai`, `sensors-floating-teeth-los-off` and `ui-right-click`). The first units snapshot of a load holds no unit in 16 recordings (the 13 missions and the three loaded saved games); the second holds units in all 128. The geometry, the targets, the picture and the mapped surface are made at the first of them (4.E.9 to 4.E.11) and the events are handled in order as above, with two differences: their draws on `RADAR MAPPED` and `RADAR FINAL` are not display items (the load's events make no `blit`, `sprite` or `pixels RADAR MAPPED` item), and a units event draws no hover and no rings (no stored load has a hovered or selected unit, and `blink` is 0, so a damaged unit's picture is left out; rings otherwise follow 4.E.12). The two surfaces still hold the results, as pixel indices: after a mapped event, `RADAR MAPPED` is the surface of 4.E.11; after a units event, `RADAR FINAL` is that moment's `RADAR MAPPED` with, over it, the pixels of each undamaged unit's picture `anims/fx.gaf:radlogo:<color>` (4 by 4, origin offset 1 1, transparent index 9; its top left at `(bx - 1, by - 1)`, a pixel outside the surface dropped) in record order, then the projectiles' pixels and sprites in record order. Each units event builds the final surface anew from the mapped surface as it is at that event, so only the last one shows.
 
 After the last radar event of the frame the module makes, in this order, for each of `RADAR MAPPED`, `RADAR PICTURE`, `RADAR FINAL` (its `name` below is the spelled string, `RADAR%20MAPPED` and so on; the surface in memory: the mapped surface after the last event, the picture of 4.E.10, the final surface after the last units event),
@@ -3416,7 +3415,7 @@ A frame with `steps` 0 makes no `Scroll` or `View` call (no tick has run): a scr
   `MapW`, `MapH`. Also to it: the console line `NoShake` (4.D.7) and the dialogs that redraw the minimap in a tick-less
   frame (4.E.13).
 - **To #1289:** `TargetFree` of the three radar targets at the end of a match.
-- **From the files service:** `maps/<map>.ota`, `maps/<map>.tnt`, `palettes/palette.pal`, `palettes/palette.alp`, `anims/fx.gaf` (`radlogo`, `radlogohigh`, `nuclogo`) and `gamedata/sidedata.tdf` (`commander`).
+- **From the files service:** `maps/<map>.ota`, `maps/<map>.tnt` (for a campaign match the menus started, the mission's files of 4.B.2 in their place), `palettes/palette.pal`, `palettes/palette.alp`, `anims/fx.gaf` (`radlogo`, `radlogohigh`, `nuclogo`) and `gamedata/sidedata.tdf` (`commander`).
 
 ## 5. Exactness
 
@@ -4026,8 +4025,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U2** a unit whose definition has no script (4.C.2's file test fails): every one of the 278 definitions of the stock data has a non-empty script file.
 - **A-U3** unit rows of more than 44 (4.A.2.1): a shared slot that the next row's own unit wins, a unit drawn twice with a
   cargo or a selection box, two rows over 44 in one frame, a row of more than 57 units, and a row 57 over 44 (not specified, 4.A.2.1).
-- **A-U4** the terrain's map name of a campaign match the module starts with `StartMatch` (`PresentationMatch.map` is the mission's
-  name there, 4.A.3). The two stored runs that call `StartMatch` (`frontend-skirmish`, `frontend-endgame`) start skirmishes on
+- **A-U4** the terrain's map name of a campaign match the module starts with `StartMatch`, other than the stored case: the record's `map` is the settings' map name, whatever the mission (the frontend spec's 4.B.9), and `frontend-endmission` stores one such match (`Canal%20Crossing`, with the mission's file read for the cells). The four other stored runs that call `StartMatch` (`frontend-skirmish`, `frontend-endgame`, `frontend-still-mouse`, `frontend-menu-settings`) start skirmishes on
   `Coast To Coast`; they have no display list, only the counts and digests of `scopes.txt`.
 - **A-U5** whether the debug keys are enabled (cheat code, `debug_keys`); the module assumes yes.
 - **A-U6** the map overlay modes (4.A.4):
@@ -4056,7 +4054,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U12** the goal drawing of the debug masks.
 - **A-U13** the status panel and the game speed (4.A.8): two speeds that differ, a speed below 10, the speed line
   `Game Speed Normal`, a speed key at a bound, in watch mode or in a frame of 0 steps, the panel after a
-  request in a frame of 0 steps, the options menu's restores of watch mode, a
+  request in a frame of 0 steps, a
   speed key's line beside other messages of its frame, the panel sliding down, and Space with a text field focused; (Gap)
   the tick and the place of the line of a speed the module did not ask for (no stored recording holds one). The hours and
   the minutes of the status panel's `Game Time` and of the clock other than `00`. The network statistics, the lag
@@ -4079,7 +4077,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U17** *Info* on (the text `MODE DEBUG INFO ON`): no stored run types `i` in debug mode.
 - **A-U19** (Gap) watch mode in a match of game type 3 (4.A.8, 4.E.6: it hides the banners, stops the speed keys and keeps
   the chat dialog shut): whether a player is in watch mode (info flag 0x40) is not in the view; the module takes it as
-  clear. No stored recording ends a match of game type 3 or has a speed key in one.
+  clear in the rules of this spec (the frontend spec's 4.D.4 decides the speed page with the flag that the watch-mode events set, recorded by `ui-watch-speed`). No stored recording ends a match of game type 3 or has a speed key in one.
 - **A-U20** (Gap) a chat line received from another machine (game type 3): 3.1c adds it to the message log, and no event of the
   input carries it. No stored recording receives one.
 - **A-U21** which digits drop an addressed chat line in a match of game type 3 (4.A.7).
@@ -4124,17 +4122,17 @@ Rules that no stored scenario reaches, each a scenario gap:
 4. **A cell both explored and hidden**, a state that 3.1c's tests treat differently from `sight` (4.B.7). No view has one.
 5. **Maps.** The stored lists are on The Pass, Mounds of Mars, Gasplant Plain, Hundred Isles, Slated Fate and Lava Run (`ui-held-timers`). None of them
    shows a feature name that a match's schema gives and the map file does not (4.B.2, step 2): such names are checked only by
-   the rows of the views (4.B.2, Evidence), not by a picture, and so is the whole feature table on any other map. The two runs on `Coast To Coast`
-   (`frontend-skirmish`, `frontend-endgame`; no mission feature) have no list: in every frame with a view the item counts of
+   the rows of the views (4.B.2, Evidence), not by a picture, and so is the whole feature table on any other map. The four runs on `Coast To Coast`
+   (`frontend-skirmish`, `frontend-endgame`, `frontend-still-mouse`, `frontend-menu-settings`; no mission feature) have no list: in every frame with a view the item counts of
    `scopes.txt` are those of chapters A and B's rules plus the one `model` item of the commander, which checks no name or
-   area. A map file of a version other than 0x2000 is not recorded.
+   area (in `frontend-still-mouse` the count is 61 in frames 276 to 280 as in `frontend-skirmish`, the hover of the commander adding no item of the view; it is 64 in frames 281 to 286, the three debug texts that the F11 key brings with the debug mode on, as in frames 13 and 14 of `display-debug-overlay` (4.A.9), and 95 in frames 287 to 304, 31 more, which come in frame 287, the frame whose tick (12) is the stamp of the `]` key's command and the tick of its `MessageArrived` sound; 4.E.6, "A run that started in the menus"). A map file of a version other than 0x2000 is not recorded.
 6. **A feature in the last row or the last column** of the map: the views of 6 of the 128 recordings have them (4.B.4); the window of
    4.B.3 leaves them out, which no list shows (none of the maps of the stored lists has one in its file).
 7. **Loading a saved game** (the feature table's names that come from the saved game; the clock): the saved game's own table of feature names is not in the kit, and the table of 4.B.2 omits its step 2 and any name the saved table has that this load does not. The stored saves (`load-midgame`, `load-targets`, `load-camera`, The Pass) hold indices up to 6, which every table gives alike. A saved game of a map with mission features would show the difference.
 8. **A feature whose `filename` is the same as an earlier feature's in its first 16 characters:** 3.1c shares the earlier feature's file and would take the wrong entries if the files differed; no stock name has 16 characters.
 9. **An entry named by a once key (`seqnameburn`, `seqnamedie`, `seqnamereclamate` or their shadows) of a feature with a lower index and used as the looping `seqname` of an animating type**: 3.1c plays it once. Not in the stock data of the suite.
 10. **Frames that draw no objects** (movie capture, the map screenshot): the gate has none.
-11. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. No stored run starts a campaign match with `StartMatch`.
+11. **The difficulty's choice of schema** (4.B.2, step 2, game type 1): of the stored missions only Ice Base Baryn (`mission-build-unit`, difficulty 0) has schemas that differ in their features (Easy 3, Medium 1, Hard 0), so the Medium and Hard orders decide no stored feature table; `mission-victory` (difficulty 2) places no feature. `frontend-endmission` starts a campaign match with `StartMatch`, but its mission is not Ice Base Baryn and its difficulty is 1, so that run decides none of the differences above.
 12. **The player count `p` against a map with several `Network` schemas** (4.B.2, step 2): no stored map has two schemas whose count of start positions is `p`, and no stored match on a map with mission features has an open or empty slot above its last player, so the choice of the last among equals and the leaving out of `type` 0 rows decide nothing stored. The first stored match of game type 3 on a map with mission features is `ui-held-timers`, of `reference-traces-v87` (Lava Run, ten players): `p` is 10, the schema `Network 1` alone has 10 start positions, and the 31 rows of its first view at cells where the map file places no feature are that schema's 31 features, by cell and name.
 13. **A mission file with no schema chosen** (the game stops with an error) or whose schema has features that no feature file defines: not recorded.
 14. **What takes the fog's masks anew** (4.B.6, "When the masks are taken"). Two things make 3.1c take them that the view does not show, and for them the module keeps the masks where 3.1c does not: a unit of the viewer whose watching moves (with true line of sight, to another cell of the sight grid or with its eye's
@@ -4347,6 +4345,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 ## 8. Kit version
 
 The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that view 3.2 adds (`interfaces-v186`, `reference-traces-v96`), later than the kit pair below: its rules are those of `specs/presentation-interface.md` 4.10, and the pair of this spec is not moved here.
+
+The facts of this spec about the runs `frontend-menu-settings` and `frontend-endmission` (the load's and first view's frames, the campaign match's map and mission file) come from the kit of the frontend spec (`interfaces-v197`, `reference-traces-v101`), which holds those runs; the pair of this spec does not.
 
 The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.1 (`docs/view.md`), which a manifest asks for as
