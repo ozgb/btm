@@ -105,6 +105,9 @@ pub struct S {
     targets: i32,
     /// The name of the panel gadget whose effect the next frame makes (NUL ended).
     act: [u8; 20],
+    /// 1 while a page's `UNDO` or `RESTORE` closes it and opens it again: the page's backing picture stays live and the reopened page takes it
+    /// over (the stored lists name it `bitmaps\optmusic4x.PCX` again, not `...#2`: 4.D.6, frames 199 and 215).
+    keep_bd: i32,
     /// The help dialog: the file's gadget count, the page.
     help_base: i32,
     /// The briefing dialog: the file's gadget count, the page, the side whose font it uses, the lines of a page, whether there is a text.
@@ -600,8 +603,10 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
     if k == 0 {
         return false;
     }
-    fe::free_backing(l);
     let t = s();
+    if !(k >= K_SPEED && k <= K_VISUAL && t.keep_bd != 0) {
+        fe::free_backing(l);
+    }
     if k == K_PANEL {
         panel_cleanup();
         t.open = 0;
@@ -732,8 +737,10 @@ unsafe fn page_undo_restore(undo: bool) {
         (_, true) => undo_visual(),
         (_, false) => restore_visual(),
     }
+    s().keep_bd = 1;
     gui::close_top();
     open_page(k);
+    s().keep_bd = 0;
     play_opt();
 }
 
@@ -853,7 +860,11 @@ unsafe fn open_page(k: i32) {
         }
         l.kbmode = 1;
         set_controls(l, k);
-        fe::backing_target(l, page_pic(k));
+        if s().keep_bd != 0 {
+            fe::backing_reuse(l, page_pic(k));
+        } else {
+            fe::backing_target(l, page_pic(k));
+        }
         gui::redraw(l, true, false);
         run_rules(l, k);
     }

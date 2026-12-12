@@ -11,11 +11,22 @@ from pathlib import Path
 HERE = Path(__file__).parent
 
 
+def pictures_take(ctx, pal):
+    """The pictures of `bitmaps/` (but the glamour ones) carry the game's palette, so that the colour table made against any of them is the
+    one made against `palettes/palette.pal` (frontend spec 4.A.1.5: C[0] 0, C[2] 2, C[4] 213, C[7] 85, ...)."""
+    rgb = b''.join(bytes(pal[4 * i:4 * i + 3]) for i in range(256))
+    for f in sorted((ctx.root / 'bitmaps').glob('*.PCX')):
+        d = f.read_bytes()
+        if len(d) > 769 and d[-769] == 12:
+            f.write_bytes(d[:-768] + rgb)
+
+
 def finish(ctx):
     if (HERE / 'real_palette.bin').exists():
         ctx.write('palettes/palette.pal', (HERE / 'real_palette.bin').read_bytes(), overwrite=True)
         ctx.write('palettes/palette.alp', (HERE / 'real_alp.bin').read_bytes(), overwrite=True)
         ctx.write('palettes/guipal.pal', ctx.guipal((HERE / 'real_palette.bin').read_bytes()), overwrite=True)
+        pictures_take(ctx, (HERE / 'real_palette.bin').read_bytes())
         return
     gray = json.load(open(HERE / 'gray.json'))
     pal = bytearray(ctx.palette())
@@ -35,3 +46,4 @@ def finish(ctx):
         n[g] = k
         pal[4 * i:4 * i + 3] = bytes([m + k, m - k // 2 - 1 if k else m, m - k + k // 2 + 1])
     ctx.write('palettes/palette.pal', bytes(pal), overwrite=True)
+    pictures_take(ctx, bytes(pal))

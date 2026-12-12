@@ -6,4 +6,6 @@ PASS = ['combat-deaths', 'commander-death', 'display-chat-dither', 'display-debu
         'view-bars-builds', 'view-shadow-again', 'view-speed', 'view-pause-pieces', 'view-steps-pieces', 'view-los-off-shots']
 
 def pass_lists():
+    if os.environ.get('ALLLISTS'):
+        return sorted(glob.glob('/data/reference/displaylists/*.txt.xz'))
     return [p for p in sorted(glob.glob('/data/reference/displaylists/*.txt.xz')) if os.path.basename(p)[:-7] in PASS]
