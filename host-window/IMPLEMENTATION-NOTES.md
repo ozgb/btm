@@ -428,3 +428,45 @@ Unclear places: see `SPEC-QUESTIONS.md`, Q5 to Q7 of its last block (all three a
 slot call of part D is a bound a step repeats once; the signals are taken from the first call of `host_window_open` or `host_pump_events`, which is
 what `winsys::install_signals` does). Part A with a retail game directory is still not run here (no game directory); the kit's stored frames are
 the oracle the spec names and the check still uses the rasteriser's own frame dump of the same list (Q7 of the first block).
+
+
+## The answers to the review of the nine-part check (`/srv/inbox/review.md`, 13 findings)
+
+All 13 were fixed; none was answered against. Commits: `bd5e6c0` (the check, `src/bin/smoke.rs`) and `a9427ab` (the host, the fixture
+feature, `smoke.sh`, `Cargo.toml`).
+
+1. Fixed, `bd5e6c0`. Every slot call of part D goes through `timed` now (step 1's `open`, counts, lengths, starts, `is_audio`; the reads
+   after each notice and after the pause; `stop`, `close`, and the last reads). Step 1 is not repeated, so a bound there fails the part.
+2. Fixed, `bd5e6c0`. A read of `host_music_playing` other than 0 or 1 fails in any round; and after each notice that the check takes
+   it drains the queue once more and fails on a second `MEDIA_NOTIFY` (after the notice of step 2 and of the ranges to 400 and to the end).
+3. Fixed, `bd5e6c0`. Case 4: one `host_pump_events(0)`, one drain, and that drain must hold the `CLOSE`; the events that follow are
+   settled but not counted (no bound the spec does not state).
+4. Fixed, `bd5e6c0`. `pump_every(3000, 20)` in the child.
+5. Fixed, `bd5e6c0`. `run()` hands back the thread that reads the standard error; both are joined after both children have ended.
+6. Fixed, `a9427ab`, both ways. The fixture is behind the cargo feature `fixtures` (`gpu.rs`, `winsys::hooks::arm_surface_outcome`); the
+   `smoke` bin has `required-features = ["fixtures"]`, `smoke.sh` builds with `--features fixtures`, and `cargo test` builds the bin with
+   it too (a dev-dependency of the crate on itself with the feature). The default build has no `ARMED`, no `arm`, no `Outcome`. The
+   housekeeper no longer tests anything: only a redraw that a present asks for (`winsys::redraw_presented`, from `slots::shown`)
+   may take the armed outcome, so a tick that began before the arm cannot use it up, and an arm that no present takes leaves the
+   palette and front-frame refresh as they were. No slot of `interfaces/host.h` has a fixture.
+7. Fixed, `a9427ab`. On `Lost` the new surface is made, the old one is dropped, and only then is the new one configured. Not shown by
+   G (lavapipe never loses a surface; 7.4 leaves it to review).
+8. Fixed, `a9427ab`. A `show` that still got `Again` after three tries sets `Win::again`; the housekeeper redraws while it is set
+   (it is cleared by a try that ends `Done` or `Skipped`).
+9. Fixed, `a9427ab`. `Device::finish` sets the position to `to_ms` when a play ends by itself.
+10. Fixed, `a9427ab`. The no-device clock renders every frame it owes, in steps of 50 ms (`pass_frames`), so a stall is made up; the
+    unit test of the old cap is now one of the steps adding up to the stall.
+11. Fixed, `a9427ab`. A pump from a thread that did not open the window calls `housekeeping(false)`: the front frame is copied only by
+    the opener's pump (and the housekeeper never copies it).
+12. Fixed, `bd5e6c0`. `start_wait` posts a quit and joins the waiter before it returns the error of `during`.
+13. Fixed, `bd5e6c0`. The temporary directory is made only by the parent; `--child` takes `lost` or `plain` and anything else is `usage`.
+
+Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/smoke.sh` (exit 0 each time, no flake):
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+`cargo test --locked`: all pass (40 unit tests and the integration tests). No temporary directory is left by the check.
+
+Places the spec was unclear: none new. (Read as before: part D's "within 50 ms" covers every slot call of the part including step 1, which
+is not repeated; case 4 of E asks for the `CLOSE` after one pump of `O`, and does not count `CLOSE` events.)
