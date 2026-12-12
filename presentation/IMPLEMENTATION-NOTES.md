@@ -1744,3 +1744,12 @@ counted at 112 is the maintainer's to read; I cannot run that compiler. Verdicts
 `build.sh` exits 0 (worst stack depth 1376); `wasm-tools validate` and `wasm_fuel.py --check` pass. Verdicts of this session follow below.
 
 - **Verdict (eleventh session)**: req1 (`all`): `equal` in battle, interface, frontend, sound and display on every scenario. Nothing is left out; no spec question.
+
+## Twelfth session: the watcher's speed page, reworded (frontend spec 4.D.4)
+
+Merged `spec-presentation-frontend-1710` (33ac4d2). The diff rewords 4.D.4 only: the `GAME` change rule does nothing in watch
+mode, the page tests the frame's own view (none in a menus frame), and the `RestoreSpeed` calls are Unrecorded. The module
+already did this (`a::page_watching` reads `g().view`, which is 0 in a menus frame; `dlg::slider_changed` skips `game_speed_rule`;
+UNDO and RESTORE call `RestoreSpeed` once after the reopening), so no module source changed. The flag is set at the watch events
+and cleared at `match_load` and `Load`, as the amended list says. The `RestoreSpeed` calls and Cancel in watch mode stay
+Unrecorded: implemented as the spec words them, nothing more.
