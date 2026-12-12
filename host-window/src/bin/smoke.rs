@@ -957,12 +957,12 @@ fn bound(msg: impl Into<String>) -> Fail {
     Fail { bound: true, msg: msg.into() }
 }
 
-/// Call a slot and fail when it took 50 ms or more.
+/// Call a slot and fail (with a bound, which a step repeats once) when it took 50 ms or more.
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> Result<T, Fail> {
     let t = Instant::now();
     let v = f();
     if t.elapsed() >= Duration::from_millis(50) {
-        return Err(hard(format!("{what} took {:?}", t.elapsed())));
+        return Err(bound(format!("{what} took {:?}", t.elapsed())));
     }
     Ok(v)
 }

@@ -398,11 +398,6 @@ No defect of the host was found by the four new parts; the host code needed only
 with the retry of an outdated surface turned into a skip, G fails (`outdated: the frame is not shown within 1 s`); with the
 housekeeper's palette redraw taken out, F fails.
 
-**The machine has no `xdotool`** (no package manager reaches a mirror). B2, C, C2, E, F and G need it, so before this change the five parts
-did not pass here. `tools/xdotool` is a stand-in (Python, ctypes over libX11 and libxcb-xtest) for the commands the check uses
-(`windowmove`, `windowsize`, `windowfocus`, `mousemove`, `mousedown`, `mouseup`, `keydown`, `keyup`, `key`, `type`); `smoke.sh` puts
-`tools/` on `PATH` only when there is no `xdotool`. Where there is one, it is used.
-
 **Fixtures** (section 7.1 leaves them to the crate; no slot of `interfaces/host.h` has any):
 - Part D: the check writes a game directory of its own (`music/0.mp3`, `music/1.mp3`) and gives it to the host with
   `host_window::requests::set_game_dir` (the engine's call for the game directory); it puts the made directory back after D.
@@ -418,15 +413,18 @@ did not pass here. `tools/xdotool` is a stand-in (Python, ctypes over libX11 and
   (a frame drawn and not presented) is new, so that G can arm between the drawing and the present.
 
 What the parts do, where the spec leaves room:
-- **D** takes every slot call under 50 ms (a slower call is a failure, not a bound that is repeated: the spec's list of repeatable bounds
-  does not name it). It repeats a step once (after `host_music_stop` and taking the events) when its only failure is a notice window, a
-  track and position pair, the first position or the pause. The tracks come from the made files; no audio device is present.
+- **D** takes every slot call under 50 ms; the spec now lists that bound among those a step repeats once, so it is one. A step (2 or 3) is
+  repeated once (after `host_music_stop` and taking the events) when its only failure is a bound in milliseconds: a slot call, a notice window, a
+  track and position pair, the first position or the pause. Step 1 is not repeated. The tracks come from the made files; no audio device is present.
 - **E** runs `T` as a thread of the smoke program and `O` as the thread that opened the window (the `smoke` thread). The pointer moves of
-  case 1 are made with `xdotool` run without pumping (a pump of `O` would be a call the case forbids); with the stand-in the two moves may
-  take longer than the 100 to 300 ms window, in which case the post comes a little after 300 ms: the check waits for the moves to finish.
+  case 1 are made with `xdotool` run without pumping (a pump of `O` would be a call the case forbids); the pause is "at least 300 ms": if the two moves
+  end later, the post comes when they have ended.
   `T`'s processor time is its `CLOCK_THREAD_CPUTIME_ID`.
 - **F** calls `host_palette_set(0, 256, ...)` with the inverted `host_palette_get`, sleeps 250 ms with `host_sleep_ms` and reads the framebuffer once.
 - **G** waits for the screen to show `shard-flat` (pumping) before each round, then arms and presents; the screen is polled with a pump of
   `host_pump_events(0)` every 20 ms for up to 1 s. Both children's standard errors are compared with digits removed.
 
-Unclear places: see `SPEC-QUESTIONS.md`, Q5 to Q7.
+Unclear places: see `SPEC-QUESTIONS.md`, Q5 to Q7 of its last block (all three answered: the pause of part E is at least 300 ms; the 50 ms of a
+slot call of part D is a bound a step repeats once; the signals are taken from the first call of `host_window_open` or `host_pump_events`, which is
+what `winsys::install_signals` does). Part A with a retail game directory is still not run here (no game directory); the kit's stored frames are
+the oracle the spec names and the check still uses the rasteriser's own frame dump of the same list (Q7 of the first block).

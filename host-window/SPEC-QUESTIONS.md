@@ -87,20 +87,20 @@ Section 4.6 says a press makes no `CHAR` while an Alt key is held "unless the la
 (the right Alt key where the layout names it so)". The host takes the right Alt key as the Alt Gr when `winit` reports its
 logical key as `AltGraph`, and then lets the text through. No check reaches it (the smoke check has no such layout).
 
-## Q5. Section 7.1, part E case 1: the pointer moves and the 300 ms pause
+## Q5. Section 7.1, part E case 1: the pointer moves and the 300 ms pause — ANSWERED (answered: the pause is at least 300 ms)
 
 Case 1 starts with a pause of 300 ms and moves the pointer with two `xdotool mousemove` calls 100 ms into it. A call of `xdotool` takes
-tens of milliseconds to start (the stand-in here is a Python script), so the two moves can end after the 300 ms. The check
+tens of milliseconds to start, so the two moves can end after the 300 ms. The check
 then posts as soon as they have ended, and `T` must return within 250 ms of the post. If the 300 ms is a fixed time of the post, the two
 moves do not always fit; I read it as "at least 300 ms".
 
-## Q6. Section 7.1, part D: is a slot call over 50 ms a bound that is repeated?
+## Q6. Section 7.1, part D: is a slot call over 50 ms a bound that is repeated? — ANSWERED (answered: yes, it is repeated once like the others)
 
 "every slot call it makes must return within 50 ms" is not in the list of bounds a step may repeat once ("the windows of the notices, the
 pairs of a track and a position, the first position after a play, and the pause"). I treat it as a failure that is not repeated. It did not
 fail in three runs here.
 
-## Q7. Section 4.8: "from the start of the program"
+## Q7. Section 4.8: "from the start of the program" — ANSWERED (answered: from the first call of `host_window_open` or `host_pump_events`)
 
 Part E says "the host takes SIGINT and SIGTERM from the start of the program". The handlers are installed at the first of
 `host_window_open` and `host_pump_events` (the first slot that can be waiting on a close). A signal before either ends the process as the
