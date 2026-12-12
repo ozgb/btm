@@ -1405,3 +1405,61 @@ Exit status of `presentation/build.sh` on the last commit: 0, last line `worst s
 
 Verdicts, in order (this session; the file `presentation` holds `tier`):
 1. **req1** (commit 3cb7df2's module): `equal` in battle, display, frontend, interface and sound (`tier`).
+
+## Stack depth fix, third session (code review `review.md`, 4 risks and 3 nits)
+
+Commits: `24a2bd2` (the depth check), `591a952` (the header read), `d8d431e` (message boxes, attributes). Corrections of earlier claims: the
+module has recursion (`b::scan_tree`, bounded by `depth >= 8`, so at most 9 frames) and 9 `call_indirect` sites (`formats::walk`,
+`d::compact`, `fe_opt::word_wrap`, `mem::sort_rows`, `pic::draw_faces`, `tdf_file` x3) with 20 table entries; the notes above that say
+"no recursion" or "the one indirect call" are wrong, and the "separate checker" for the indirect calls is now the shipped tool.
+
+### Findings and what became of them
+
+1. **Order of two message boxes in one update** (`d8d431e`). The review is right: the old `open` opened a waiting box at once, inside
+   the handler (4.F.9: "all in the frame of the call, in this order"; the opening update takes its own button event), and my queue
+   moved both to the flush. The old single slot and the old `open` (a waiting box opens first) are back, so the order is the old one in
+   every case, not only in recorded ones. The cycle that this makes in the call graph (a box's own update reaches the handlers, which
+   open boxes) is cut by structure, not by an optimiser choice: `gui_in::update`, `ui::fe_update`, `ui::whole_update` and
+   `fe::update_plain` take `const BOX: bool`, and `dlg::msgbox` calls the `BOX = true` copies. In that copy the call to
+   `fe::hook_before_select` is absent (it returns at once for a layer that is not the frontend's, and the box's owner is `LK_MSGBOX`) and
+   the selection is `stays = false` (what `ui::selected` -> `dlg::selected` gives for `LK_MSGBOX`: `OK` closes the layer and nothing
+   else). So no function that opens a box is reachable from a box's own update: the call graph has no cycle (the tool checks it, 0
+   cycles on the build). The behaviour is the old one exactly (also the `list_finish` reject pair and the `show_err` + handler pair of
+   `SELGAME.GUI`: the error box opens, with its update, before the handler's remaining calls).
+2. **The queue's bound** (`d8d431e`). Gone with the queue: the single slot of the old code is back, and a request never overwrites
+   another one (a waiting box is opened first), so none is lost and the number of requests is unbounded at no stack cost (one slot, 
+   no recursion).
+3. **The depth check** (`24a2bd2`). `tools/stack_depth.py` now: counts every `call_indirect` edge (to each table entry of the call's
+   type); finds the cycles (Tarjan) and reports each one; fails the build for a cycle unless the function is in `ALLOWED_RECURSION`
+   (a name part, its bound and where the code gives it): only `b::scan_tree`, bound 9, counted as its frame times 9 on the path; the
+   depth printed does not count an unbounded cycle, so a cycle always fails. It prints the numbers of functions, indirect sites and
+   table entries. It counts at least what it counted (same frames, same direct edges, the paths through the table are added): 1104 before
+   this session's change, 1376 now with the indirect edges and the nested box path below (the last commit's chain, `-v`: `frame::run` ...
+   `fe_skirm::sk_selected` 160, `start_rules`, `fe_msg::open`, `flush`, `dlg::msgbox` 208, `ui::whole_update`, `gui_in::update` 64,
+   `keyboard`, `hook_list_changed`, `fe_skirm::show_info` 256, `load_map`, `start_positions` 96, `tdf` 352). That chain is the static
+   one: a box's own update cannot list-select on a box, so the real depth is lower; the check is the safe side.
+4. **Arguments** (`24a2bd2`). `-v`, the limit and a root name can come in any order.
+5. **The attributes** (`d8d431e`). The depth holds by structure: the dispatchers (`frame::run` stages, `fe::selected`, `after_update`,
+   `menus_frame`, the `stage`/`pend`/`selected`/`on_close` of the frontend parts) hold no arm's locals, because every arm with a
+   buffer is an `#[inline(never)]` function, and the one place where a cycle could hide is cut by the `BOX` copies (finding 1), so
+   neither depends on what the inliner does. `#[inline(never)]` stays where it keeps a big frame out of a deep chain (any function
+   with an array, a `Sb`, `tmp_alloc`, many arms, or called from a dispatcher); I removed it from 38 empty or tiny bodies (3 lines or
+   fewer, no array or buffer: `a::match_end`, `a::frame_end`, `hook_select` and `slider_changed` stubs, `key_head`, `set_active`, ...)
+   where it only added a call to the metered fuel. Measured here: rustc 1.87.0 1376; the proxy for 1.99.1 (`RUSTFLAGS="-C
+   llvm-args=-no-stack-coloring -C llvm-args=-inline-threshold=100"`) 1360, and with `-inline-threshold=1000` (far more inlining
+   than 1.99.1) 2784, below 3584 in both. The rustc 1.99.1 itself cannot be run here.
+   **Rule for the next change:** a new function that holds a big local or many arms is `#[inline(never)]`; run `presentation/build.sh`
+   (it fails above 3584 and on any call cycle).
+6. **Third copy of the header read** (`591a952`). Fixed: `load_header` takes `Option<&mut Header>` (`None`: only whether the map
+   loads, no buffers) and `load_map` too; `map_loads` is gone, `start_rules` calls `load_map(name, None)`. One copy of the rule.
+7. **The `_now` pairs** (not changed). The pairs are written by hand and the string masks of the `cap::rec` calls were checked against
+   the `sp()` arguments of each `_now` (TargetCreate/TargetFree/Target/Sprite/SpriteLit/Blit/Copy 1; PictureFromTarget 3; Text 0x41;
+   Pixels 4; Quad 1 in its first part): they agree. Generating both from one macro would add a macro with seven shapes of argument
+   lists for 19 lines; I kept the hand-written pairs and record here that the mask is part of the pair (a change of one string
+   argument is made in both).
+
+Exit status of `presentation/build.sh` on the last commit's source (`d8d431e`; the later commit changes only this file): 0, last line
+`worst stack depth 1376` (rustc 1.87.0; 0 call cycles, the `scan_tree` recursion bounded at 9).
+
+Verdicts, in order (this session; the file `presentation` holds `tier`):
+1. **req1** (module of `d8d431e`): `equal` in battle, display, frontend, interface and sound; verdict `equal`.
