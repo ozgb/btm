@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""A stand-in for the few `xdotool` commands the smoke check uses, for a machine that has no xdotool (smoke.sh puts it on
+PATH only then): windowmove, windowsize, mousemove, mousedown, mouseup, keydown, keyup, type. It speaks to the X server
+through libX11 and libxcb-xtest with ctypes."""
+import ctypes, ctypes.util, sys, time
+
+def lib(*names):
+    for n in names:
+        try:
+            return ctypes.CDLL(n)
+        except OSError:
+            pass
+    sys.exit("xdotool: cannot load " + names[0])
+
+x11 = lib("libX11.so.6")
+xx = lib("libX11-xcb.so.1")
+xt = lib("libxcb-xtest.so.0")
+xcb = lib("libxcb.so.1")
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x11.XDefaultRootWindow.restype = ctypes.c_ulong
+x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+x11.XStringToKeysym.restype = ctypes.c_ulong
+x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
+x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x11.XMoveResizeWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
+x11.XMoveWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int]
+x11.XResizeWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint, ctypes.c_uint]
+x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+x11.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+x11.XFlush.argtypes = [ctypes.c_void_p]
+x11.XDisplayKeycodes.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+x11.XGetKeyboardMapping.restype = ctypes.POINTER(ctypes.c_ulong)
+x11.XGetKeyboardMapping.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+x11.XChangeKeyboardMapping.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_ulong), ctypes.c_int]
+xx.XGetXCBConnection.restype = ctypes.c_void_p
+xx.XGetXCBConnection.argtypes = [ctypes.c_void_p]
+xt.xcb_test_fake_input.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_uint, ctypes.c_uint, ctypes.c_short, ctypes.c_short, ctypes.c_ubyte]
+xcb.xcb_flush.argtypes = [ctypes.c_void_p]
+
+dpy = x11.XOpenDisplay(None)
+if not dpy:
+    sys.exit("xdotool: cannot open the display")
+conn = xx.XGetXCBConnection(dpy)
+root = x11.XDefaultRootWindow(dpy)
+
+def fake(kind, detail, x=0, y=0):
+    xt.xcb_test_fake_input(conn, kind, detail, 0, root, x, y, 0)
+    xcb.xcb_flush(conn)
+    x11.XSync(dpy, 0)
+
+KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE, MOTION = 2, 3, 4, 5, 6
+
+def keysym(name):
+    s = x11.XStringToKeysym(name.encode())
+    if not s and len(name) == 1:
+        s = ord(name) if ord(name) < 0x100 and name.isascii() else 0x1000000 + ord(name)
+    if not s:
+        sys.exit("xdotool: no keysym " + name)
+    return s
+
+def keycode(sym):
+    return x11.XKeysymToKeycode(dpy, sym)
+
+def spare_keycode():
+    lo, hi = ctypes.c_int(), ctypes.c_int()
+    x11.XDisplayKeycodes(dpy, ctypes.byref(lo), ctypes.byref(hi))
+    per = ctypes.c_int()
+    m = x11.XGetKeyboardMapping(dpy, lo.value, hi.value - lo.value + 1, ctypes.byref(per))
+    for i in range(hi.value - lo.value, -1, -1):
+        if all(m[i * per.value + j] == 0 for j in range(per.value)):
+            return lo.value + i
+    sys.exit("xdotool: no spare keycode")
+
+def type_char(c):
+    sym = keysym(c)
+    code = keycode(sym)
+    if code:
+        fake(KEY_PRESS, code); fake(KEY_RELEASE, code)
+        return
+    code = spare_keycode()
+    arr = (ctypes.c_ulong * 1)(sym)
+    x11.XChangeKeyboardMapping(dpy, code, 1, arr, 1)
+    x11.XSync(dpy, 0)
+    time.sleep(0.05)
+    fake(KEY_PRESS, code); fake(KEY_RELEASE, code)
+    time.sleep(0.05)
+    arr = (ctypes.c_ulong * 1)(0)
+    x11.XChangeKeyboardMapping(dpy, code, 1, arr, 1)
+    x11.XSync(dpy, 0)
+
+a = sys.argv[1:]
+i = 0
+while i < len(a):
+    c = a[i]
+    if c == "windowmove":
+        x11.XMoveWindow(dpy, int(a[i + 1]), int(a[i + 2]), int(a[i + 3])); i += 4
+    elif c == "windowsize":
+        x11.XResizeWindow(dpy, int(a[i + 1]), int(a[i + 2]), int(a[i + 3])); i += 4
+    elif c == "windowfocus":
+        x11.XSetInputFocus(dpy, int(a[i + 1]), 1, 0); i += 2
+    elif c == "mousemove":
+        fake(MOTION, 0, int(a[i + 1]), int(a[i + 2])); i += 3
+    elif c == "mousedown":
+        fake(BUTTON_PRESS, int(a[i + 1])); i += 2
+    elif c == "mouseup":
+        fake(BUTTON_RELEASE, int(a[i + 1])); i += 2
+    elif c == "keydown":
+        fake(KEY_PRESS, keycode(keysym(a[i + 1]))); i += 2
+    elif c == "keyup":
+        fake(KEY_RELEASE, keycode(keysym(a[i + 1]))); i += 2
+    elif c == "key":
+        code = keycode(keysym(a[i + 1]))
+        fake(KEY_PRESS, code); fake(KEY_RELEASE, code); i += 2
+    elif c == "type":
+        i += 1
+        if a[i] == "--delay":
+            i += 2
+        if a[i] == "--":
+            i += 1
+        for ch in a[i]:
+            type_char(ch)
+        i += 1
+    else:
+        sys.exit("xdotool: unsupported command " + c)
+x11.XSync(dpy, 0)
