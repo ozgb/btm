@@ -407,6 +407,10 @@ pub fn pump(wait: bool) -> i32 {
 /// The front frame is written through the pointer of `host_frame_lock` with no lock held, so it is copied only by the thread
 /// that pumps (`front`), which is the thread that writes it (one writer, as for any frame of the display).
 fn housekeeping(front: bool) {
+    // An outcome armed by the check is for the present that follows, not for this redraw.
+    if crate::gpu::armed() {
+        return;
+    }
     let changed = {
         let mut d = lock(&shared().display);
         (front && d.refresh_front()) | d.refresh_palette()
@@ -440,6 +444,11 @@ pub mod hooks {
             RawWindowHandle::Xcb(h) => Some(h.window.get() as u64),
             _ => None,
         }
+    }
+
+    /// Make the next attempt at the window's surface have this outcome (lost, outdated, timed out, or the adapter lost for good).
+    pub fn arm_surface_outcome(o: crate::gpu::Outcome) {
+        crate::gpu::arm(o);
     }
 
     pub fn adapter_name() -> Option<String> {

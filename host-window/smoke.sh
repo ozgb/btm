@@ -19,6 +19,9 @@ trap 'rm -rf "$work"' EXIT
 python3 -I "$kit/tools/rastermade.py" build "$work/made" > /dev/null
 mkdir "$work/fb" "$work/out"
 
+# A machine with no xdotool gets the stand-in of tools/ (the commands the check uses, through libX11 and libxcb-xtest).
+if ! command -v xdotool > /dev/null 2>&1; then PATH="$here/tools:$PATH"; export PATH; fi
+
 # A screen of 2000 by 1500 with a framebuffer file (-fbdir), the software adapter, and no sound device.
 WGPU_BACKEND=vulkan \
 xvfb-run -a -s "-screen 0 2000x1500x24 -fbdir $work/fb" \

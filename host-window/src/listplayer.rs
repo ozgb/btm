@@ -35,6 +35,13 @@ impl ListPlayer {
 
     /// Draw the next frame line of the list and present it. `None` at the end of the list.
     pub fn play_next(&mut self) -> Option<Played> {
+        let (played, overlay) = self.render_next()?;
+        present(&played.pixels, &played.palette, overlay);
+        Some(played)
+    }
+
+    /// Draw the next frame line of the list and give the frame and its cursor, not yet presented.
+    pub fn render_next(&mut self) -> Option<(Played, Vec<(i32, i32, u8)>)> {
         let lines: Vec<&str> = self.text.lines().collect();
         let (tick, cursor) = next_frame(&mut self.run, &lines)?;
         let pixels = self.run.r.targets.get("screen").map(|t| t.pix.clone()).unwrap_or_else(|| vec![0; 640 * 480]);
@@ -48,8 +55,7 @@ impl ListPlayer {
             }
             _ => Vec::new(),
         };
-        present(&pixels, &palette, overlay);
-        Some(Played { tick, pixels, palette })
+        Some((Played { tick, pixels, palette }, overlay))
     }
 }
 

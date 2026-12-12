@@ -77,7 +77,7 @@ By hand, in a machine with `xvfb-run`, `xdotool`, `python3`, mesa's software Vul
 `--out` (the events it saw, one line each, in `events-C.txt` and `events-C2.txt`), `--retail DIR` (a retail game directory:
 part A also draws the stored lists of `ui-debug-keys`, `ui-scroll-groups` and `load-input`; not run in this machine, which has
 none), `--main-thread` (the check runs on a thread of its own by default, so that the window is opened and pumped off the
-main thread; this flag runs it on the main one) and `--parts` (default `A,B,B2,C,C2`; `cursor` and `window` are two extra parts of my own, below). It writes
+main thread; this flag runs it on the main one) and `--parts` (default `A,B,B2,C,C2,D,E,F,G`; `cursor` and `window` are two extra parts of my own, below). It writes
 `smoke X: pass` or `smoke X: fail <first difference>` and exits 0 when every part passed. The window opens through
 `host_window_open` and the display, frame and palette slots, as the game does.
 
@@ -89,6 +89,10 @@ Output of the last run in this machine (Xvfb, llvmpipe through Vulkan, no sound 
     smoke B2: pass
     smoke C: pass
     smoke C2: pass
+    smoke D: pass
+    smoke E: pass
+    smoke F: pass
+    smoke G: pass
 
 It ran several times in this machine with the same result, once with four busy loops on the four cores. The CI workflow is not in the branch (the broker's token cannot push files under `.github/`); its text is in the section
 "CI workflow for the human to add" below.
@@ -380,3 +384,49 @@ All fixed in commit 01b0ac6 ("Fix: Settle the fourth code review"). `/work/host`
 
 Smoke output (`BTM_KIT=/data host-window/smoke.sh`, exit 0): `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`, `smoke C: pass`,
 `smoke C2: pass`. `cargo test --locked`: all pass (40 unit tests and the integration tests).
+
+
+## The nine-part check (parts D, E, F and G added)
+
+Output of `BTM_KIT=/data ./smoke.sh`, run three times in a row in this machine (exit status 0 each time, no part flaked, none needed
+the repeat that D allows for a bound in milliseconds; `cargo test --locked` passes, 40 + 5 tests):
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+No defect of the host was found by the four new parts; the host code needed only the fixture hooks (below). The parts judge something:
+with the retry of an outdated surface turned into a skip, G fails (`outdated: the frame is not shown within 1 s`); with the
+housekeeper's palette redraw taken out, F fails.
+
+**The machine has no `xdotool`** (no package manager reaches a mirror). B2, C, C2, E, F and G need it, so before this change the five parts
+did not pass here. `tools/xdotool` is a stand-in (Python, ctypes over libX11 and libxcb-xtest) for the commands the check uses
+(`windowmove`, `windowsize`, `windowfocus`, `mousemove`, `mousedown`, `mouseup`, `keydown`, `keyup`, `key`, `type`); `smoke.sh` puts
+`tools/` on `PATH` only when there is no `xdotool`. Where there is one, it is used.
+
+**Fixtures** (section 7.1 leaves them to the crate; no slot of `interfaces/host.h` has any):
+- Part D: the check writes a game directory of its own (`music/0.mp3`, `music/1.mp3`) and gives it to the host with
+  `host_window::requests::set_game_dir` (the engine's call for the game directory); it puts the made directory back after D.
+- Part G, the outcome of a surface: `host_window::hooks::arm_surface_outcome(Outcome::{Lost, Outdated, TimedOut, AdapterLost})`
+  (`src/gpu.rs`, `src/winsys.rs`). The next attempt at the window's surface texture, which the next present or redraw makes, has that
+  outcome instead of the window system's answer, and the attempt after succeeds. While an outcome is armed the housekeeper thread's
+  redraw leaves it alone, so that the present is the one that meets it. *Lost* makes the surface again from the window; *outdated* and
+  *timed out* configure it again; each draws the frame again in the same call. `AdapterLost` ends the program (status 1) with the line
+  `the graphics adapter is lost: ...` in the log and on standard error.
+- Part G, the child: `smoke --child lost|plain --kit K --made M` (the parent starts it as `current_exe`, under the same X server). It
+  opens its window and places it as B2 does, writes `presenting`, arms `AdapterLost` (`lost` only), presents, pumps every 20 ms for 3 s.
+- The frame read-back hooks are those of the earlier parts (`hooks::read_frame_texture`, `hooks::scaled_frame`); `ListPlayer::render_next`
+  (a frame drawn and not presented) is new, so that G can arm between the drawing and the present.
+
+What the parts do, where the spec leaves room:
+- **D** takes every slot call under 50 ms (a slower call is a failure, not a bound that is repeated: the spec's list of repeatable bounds
+  does not name it). It repeats a step once (after `host_music_stop` and taking the events) when its only failure is a notice window, a
+  track and position pair, the first position or the pause. The tracks come from the made files; no audio device is present.
+- **E** runs `T` as a thread of the smoke program and `O` as the thread that opened the window (the `smoke` thread). The pointer moves of
+  case 1 are made with `xdotool` run without pumping (a pump of `O` would be a call the case forbids); with the stand-in the two moves may
+  take longer than the 100 to 300 ms window, in which case the post comes a little after 300 ms: the check waits for the moves to finish.
+  `T`'s processor time is its `CLOCK_THREAD_CPUTIME_ID`.
+- **F** calls `host_palette_set(0, 256, ...)` with the inverted `host_palette_get`, sleeps 250 ms with `host_sleep_ms` and reads the framebuffer once.
+- **G** waits for the screen to show `shard-flat` (pumping) before each round, then arms and presents; the screen is polled with a pump of
+  `host_pump_events(0)` every 20 ms for up to 1 s. Both children's standard errors are compared with digits removed.
+
+Unclear places: see `SPEC-QUESTIONS.md`, Q5 to Q7.

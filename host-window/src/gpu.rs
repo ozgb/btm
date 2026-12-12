@@ -96,6 +96,28 @@ pub fn scoped_failure<T>(f: impl FnOnce() -> T) -> (T, Option<String>) {
     (out, mine)
 }
 
+/// The outcome that the next attempt at the surface's texture is made to have (a fixture of the smoke check, section 7.1, part G):
+/// 0 none, 1 lost, 2 outdated, 3 timed out, 4 the adapter is lost for good. It is used up by that attempt.
+static ARMED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// What an armed attempt gives instead of the window system's answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    Lost = 1,
+    Outdated = 2,
+    TimedOut = 3,
+    AdapterLost = 4,
+}
+
+pub fn arm(o: Outcome) {
+    ARMED.store(o as u8, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether an outcome waits for the next attempt (the housekeeper leaves the attempt to the present that follows).
+pub fn armed() -> bool {
+    ARMED.load(std::sync::atomic::Ordering::SeqCst) != 0
+}
+
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -544,7 +566,13 @@ impl Screen {
     /// Draw the frame texture on the surface and present it.
     pub fn show(&mut self, gpu: &mut Gpu, cursor: bool) -> Shown {
         use wgpu::CurrentSurfaceTexture as C;
-        let (got, made) = scoped_failure(|| self.surface.get_current_texture());
+        let (got, made) = match ARMED.swap(0, std::sync::atomic::Ordering::SeqCst) {
+            1 => (C::Lost, None),
+            2 => (C::Outdated, None),
+            3 => (C::Timeout, None),
+            4 => return Shown::Dead("the adapter reports that it is lost (armed by the check)".into()),
+            _ => scoped_failure(|| self.surface.get_current_texture()),
+        };
         let st = match got {
             C::Success(t) | C::Suboptimal(t) => {
                 made.into_iter().for_each(fail);
