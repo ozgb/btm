@@ -1137,7 +1137,7 @@ Changes of the page with that slider (that same speed) and on its Restore Defaul
 `speed` record, and `s` is the speed held from then on. The Undo Changes and Restore Defaults of the menu's other pages
 leave the speed as it is. Checked: `ui-score-panel` tick 271 (Cancel, after the slider has asked for 10 and then 1: every
 view keeps 10); `ui-message-keys` tick 121 (the slider's right end: `speed 20`, `Game Speed  +10`; the views of frames 137
-to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). Unrecorded A-U13: the restores of watch mode.
+to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). The restores of watch mode are recorded by `ui-watch-speed` (the frontend spec's 4.D.4).
 
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13). **The pause picture** (stage 24): when the
 interface's pause is on (the key Pause, key code 19, toggles it; the options and exit menus set it while open; #1288):
@@ -1156,7 +1156,7 @@ when the controller's player (`PlayerView.controller`) is not in watch mode (bel
 Each bit is read alone. The over bit 0x4, `matchEvent`, `steps`, the pause and the game type are not read: every battle frame
 whose view has a bit holds its banner, after the pause picture when that shows. Watch mode is the player's info flag 0x40
 (`docs/sim-events.md`), which the view does not hold (`ViewPlayer.watching` is another flag). It is never set in a match of game
-type 1 or 2. In game type 3 the module takes it as clear (A-U19).
+type 1 or 2. In game type 3 the module takes it as clear in the rules of this spec (A-U19); only the options panel's speed page reads the flag that the watch-mode events set (the frontend spec's 4.D.4).
 
 What follows: a tick that sets bit 0x20 or 0x40 also sets bit 0x4. In a match of game type 1 or 2 the first battle frame with a
 banner is the match's last: it has `matchEvent` `PRESENTATION_MATCH_ENDED`, and no later frame of the match has a view
@@ -4054,7 +4054,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U12** the goal drawing of the debug masks.
 - **A-U13** the status panel and the game speed (4.A.8): two speeds that differ, a speed below 10, the speed line
   `Game Speed Normal`, a speed key at a bound, in watch mode or in a frame of 0 steps, the panel after a
-  request in a frame of 0 steps, the options menu's restores of watch mode, a
+  request in a frame of 0 steps, a
   speed key's line beside other messages of its frame, the panel sliding down, and Space with a text field focused; (Gap)
   the tick and the place of the line of a speed the module did not ask for (no stored recording holds one). The hours and
   the minutes of the status panel's `Game Time` and of the clock other than `00`. The network statistics, the lag
@@ -4077,7 +4077,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U17** *Info* on (the text `MODE DEBUG INFO ON`): no stored run types `i` in debug mode.
 - **A-U19** (Gap) watch mode in a match of game type 3 (4.A.8, 4.E.6: it hides the banners, stops the speed keys and keeps
   the chat dialog shut): whether a player is in watch mode (info flag 0x40) is not in the view; the module takes it as
-  clear. No stored recording ends a match of game type 3 or has a speed key in one.
+  clear in the rules of this spec (the frontend spec's 4.D.4 decides the speed page with the flag that the watch-mode events set, recorded by `ui-watch-speed`). No stored recording ends a match of game type 3 or has a speed key in one.
 - **A-U20** (Gap) a chat line received from another machine (game type 3): 3.1c adds it to the message log, and no event of the
   input carries it. No stored recording receives one.
 - **A-U21** which digits drop an addressed chat line in a match of game type 3 (4.A.7).
