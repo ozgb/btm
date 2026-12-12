@@ -1475,3 +1475,6 @@ mission start of the end mission screen keeping the normal cursor; the briefing 
 SPEC-QUESTIONS.md, F-Q17 to F-Q23 (each answered by a verdict but F-Q23). Besides: the spec's "origin" of a text in 4.D.5 and 4.F.7 means the top left corner of the glyph's area where the glyph's own
 origin is one above (`Music Volume` "at (304, 153)" is the glyph origin (304, 152): the stored in-game list of the same page shows the same offset); and the kit's `tools/displaylog.py` makes the stored
 digests checkable frame by frame from a list (the notes above on `tools/verify_digest.py`), which found the page's picture name and the cut list height before the gate did.
+5. **req5** (main's module, a control): `refused` at `frontend-endmission` (`import Terrain: the list draws another map`); no scopes.
+6. **req6** (the module handed over, the same file as req4, commit `755fa8c`'s sources): the same as req4: `battle`, `display`, `frontend`, `sound` `equal` on every recording; `interface` differs only in
+   `ui-watch-speed` (frame 349, tick 346, `line 92`), left out above. The handed-over branch is the sources of that module; no probe or scenario-keyed code is in it.
