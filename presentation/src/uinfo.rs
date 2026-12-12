@@ -3,7 +3,7 @@
 
 use crate::gui::{self, gad, Layer, K_LABEL, LK_UINFO, M_VIEWCENTRED};
 use crate::mem::*;
-use crate::ui::{self, u};
+use crate::ui;
 use crate::view::*;
 use crate::{defs, display, side, text};
 

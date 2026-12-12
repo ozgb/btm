@@ -138,7 +138,7 @@ unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
         match c {
             b'[' => {
                 let st = cur.pos;
-                let mut e = st;
+                let e;
                 loop {
                     let d = cur.get();
                     if d < 0 {
@@ -177,7 +177,7 @@ unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
             b';' => {}
             _ => {
                 let ks = cur.pos - 1;
-                let mut ke = cur.pos;
+                let ke;
                 let term;
                 loop {
                     let d = cur.get();

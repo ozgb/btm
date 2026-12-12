@@ -880,7 +880,6 @@ unsafe fn stage_of(l: &Layer, nm: &[u8], v: i32) {
 unsafe fn set_controls(l: &Layer, k: i32) {
     let d = dlg::d();
     let st = a::st();
-    let t = s();
     match k {
         K_SPEED => {
             knob_of(l, text!("GAME"), st.speed_held, 21);

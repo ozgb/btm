@@ -950,6 +950,10 @@ unsafe fn space(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
 /// One update (4.3.13) of the top layer, in an input pass. `clock` is the pass's menu time, `head` the button event at the head of
 /// the mouse queue and `cur` the current mouse event. Returns what the widgets took, and the gadget selected (the owner's rule
 /// runs through `ui::selected`; the layer closes unless the owner says it stays).
+/// `BOX` is the copy for a message box's own layer (`dlg::msgbox` is its only caller): there the owner's rule is fixed, so it is not
+/// run: `OK` closes the layer and nothing else (what `dlg::selected` gives for `LK_MSGBOX`, spec 4.F.9), and the frontend's
+/// `hook_before_select` does nothing for an owner other than the frontend's. The copy exists to cut the call cycle (a box's update
+/// reaching the handlers that open boxes); a change of the box's rule is made in `dlg::selected` AND in the `BOX` arms below.
 #[inline(never)]
 pub unsafe fn update<const BOX: bool>(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     let ww = w();
@@ -958,6 +962,7 @@ pub unsafe fn update<const BOX: bool>(clock: i32, head: Option<MouseEv>, cur: Mo
         Some(t) => t,
         None => return Out { took: false, inside: false },
     };
+    debug_assert!(!BOX || l.owner == crate::gui::LK_MSGBOX);
     let lidx = ww.n as usize - 1;
     let mut took = false;
     // 1. the menu clock
