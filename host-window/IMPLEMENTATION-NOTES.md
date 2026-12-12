@@ -470,3 +470,34 @@ Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/s
 
 Places the spec was unclear: none new. (Read as before: part D's "within 50 ms" covers every slot call of the part including step 1, which
 is not repeated; case 4 of E asks for the `CLOSE` after one pump of `O`, and does not count `CLOSE` events.)
+
+## Review of the nine-part check, second round (`/srv/inbox/review.md`, 7 findings)
+
+The review could not build (`font8x8` is not in the offline registry of its machine); here the crate builds, and the three runs below are real.
+
+1. Fixed (commit `Fix: Bound the retry, copy front from any pump`). `Win::again` is gone: the retry state is `winsys::AGAIN` (round and due time) outside
+   `WIN`, so `housekeeping` no longer takes `WIN` on every pump. The housekeeper's retry is one try, with `try_lock` (it never waits for
+   a present or a pump), at 50, 100, 200, 400 ms and then 500 ms apart, and it gives up after 8 rounds (any later change or present redraws,
+   as 4.9 asks only for the frame shown again). A first show (present, resize, redraw) still tries three times.
+2. Fixed (same commit). The no-device clock sleeps 1 ms between the 50 ms passes of a catch-up, so
+   `host_music_*` and `host_mixer_set` get the lock; nothing owed is dropped (the unit test of the steps stays). Opening the next track in
+   `render` under the lock is only the fall-back when the opener thread did not get there (it opens 20 ms ahead without the lock); left as it is.
+3. Fixed (same commit). Any thread that pumps now copies the front frame (`housekeeping(true)`); the housekeeper never does. The old
+   answer (one writer = the opener) did not follow from 4.3, which lets any thread pump, and 4.4 names no thread. No part of the check covers
+   a writer that is not the opener; this is read, not run.
+4. Fixed in part (same commit). In the default build `gpu::Screen::show` has no fixture code at all
+   (`fixture::take` returns the `Outcome` itself, and the arms are under `cfg(feature = "fixtures")`); `redraw_presented` and `redraw` share
+   `redraw_from`. Answered, not fixed: `Mixer::stream_playing` is called by `tests/sounds.rs` (lines 62 and 64), so it is not dead; it stays.
+5. Fixed, in `smoke.rs`. `no_second_notice` looks at once and again after 300 ms. This adds no bound: the spec's "arrives once" is only observed longer.
+6. Fixed, in `smoke.rs`. A read of the screen counts when it *starts* within 1 s of the present; no read starts later, and the 20 ms sleep and
+   the file's reading are not charged to the host. The 1 s of the spec is not widened.
+7. Fixed, in `smoke.rs`. The report says which wait ran out: the child ended before its line, wrote no line within 60 s, or wrote it and did not
+   end within 10 s of it (20 s of the run without the setting). Only the 2 s after the line is the spec's bound; the 60 s, 10 s and 20 s are
+   the parent's own limits so that the check cannot hang, and are not judged.
+
+Full check as run here after these changes, three times in a row, `BTM_KIT=/data /work/host-window/smoke.sh`, exit 0 each time:
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+`cargo test --locked`: all pass (40 unit tests and the integration tests). Places the spec was unclear: none new.
