@@ -331,7 +331,7 @@ The module's state of this area, with its owner for sharing:
 - **The music state** (4.D.2, 4.D.5): the selected track (0 at the start of the run), the locked track (1 at the start of the run), the music player's number of tracks and its current track (16 and 1 in a run that starts in the menus, 0 and 0 in a run that starts in a match, the whole run through: facts of the host's player, which the module does not choose and is told in 4.D.2; a kit gap, section 2); the first two are kept for the session; all four are read by the music page.
 - **The watch flag** (0 or 1): whether the controller is in watch mode, which no field of the view holds (4.D.4, "Watch mode on the speed page"); 0 at `Load`, set to 0 at each match load, set to 1 by a watch event of the controller; read by the speed page.
 - **The help page** (0 to 2, the `Page` button's stage) and **the briefing page** (the text rules'), per dialog opening.
-- Reset at the end of a match: nothing here (options, backup, the match record and the watch flag outlive it).
+- Reset at the end of a match: nothing here (options, backup and the match record outlive it).
 
 ### E The multiplayer menus: connecting, choosing and creating a game
 
@@ -2397,18 +2397,17 @@ The page's other buttons are the panel's (`PREV`, `CANCEL`, `SOUND`, `VISUALS`, 
 is freed with its targets), the panel's rule of 4.D.3 for that button applies, and `SPEEDS` reopens the page. `UNDO` and `RESTORE` act on the page (4.D.6).
 
 **Game speed in the frontend.** The game speed option is the speed held of the interface spec (4.7, "The game speed"; the battle spec's 4.A.8, "The speed held"): 10 at the start of a menus session, and the `GAME` slider changes it through `Speed` (above), so that the driver paces the next match with it (the `StartMatch` record carries no speed; `interfaces/presentation.h` 1.13, `Speed` and `RestoreSpeed`; `docs/presentation-interface.md`, section 4). The slider applies its rule unless the page is in watch mode
-(below); before any match the watch flag is 0, so it applies. The flag outlives a match (a page opened in the menus after a game type 3 match in which the controller was
-placed in watch mode finds it still set and asks for no speed: Unrecorded). The panel's Cancel and the speed page's Undo and Restore put the speed back as 4.D.6 says.
+(below); before any match the watch flag is 0, so it applies. The panel opens in the menus only with every player of the match table not active, so the page in the menus is never in watch mode. The panel's Cancel and the speed page's Undo and Restore put the speed back as 4.D.6 says.
 
-**Watch mode on the speed page.** The page is in watch mode when **both** hold: the watch flag is 1, and the latest view's `ViewPlayer.active` of `PlayerView.controller` is not 0 (with no view, the second holds). The module makes this test each time the rule needs it, not once per page: at each opening of the
-page (the panel's `SPEEDS`, and the reopening after `UNDO` or `RESTORE`), at each change of the `GAME` slider, and at `UNDO` and `RESTORE`; the flag is read as it stands at that moment.
+**Watch mode on the speed page.** The page is in watch mode when **both** hold: the watch flag is 1, and the latest view's `ViewPlayer.active` of `PlayerView.controller` is not 0 (with no view, the second holds). The test is made at each opening of the
+page (the panel's `SPEEDS`, and the reopening after `UNDO` or `RESTORE`), at each change of the `GAME` slider, and at `UNDO` and `RESTORE`.
 
 The watch flag is the module's own state: the view does not hold the controller's watch mode (`ViewPlayer.watching` is the lobby's watch setting, which a match load does not read to make a player only watch, and it stays 0 for the watching controller of `ui-watch-speed`). It is
 - set to 0 at each match load (the frame of `PRESENTATION_MATCH_LOADED`, before that frame's events are handled), and 0 at `Load`;
 - set to 1 when a `SIM_EVENT_WATCH_MODE_NOTICE` or a `SIM_EVENT_WATCH_PROMPT` whose `args[0]` is the controller (`PlayerView.controller`) is handled (the interface spec 4.8.7, step 1 of the frame, at the event's place among its tick's events); an event of another player does nothing to it;
 - never set to 0 by anything else in a match: the in-game Watching button of the control dialog (4.G.4.2) sets the lobby setting that `ViewPlayer.watching` holds and not this flag.
 
-Both events are sent in the tick in which the controller is placed in watch mode, so the flag is set in the frame that holds the event (`docs/sim-events.md`, `SIM_EVENT_WATCH_PROMPT` and `SIM_EVENT_WATCH_MODE_NOTICE`). A controller placed in watch mode with no event (a computer player alive and no combat player left, the notice's second condition) is Unrecorded, as is a controller who is in watch mode from the match load (the lobby's watcher flag, 4.G): the flag is 0 for both.
+Both events are sent in the tick in which the controller is placed in watch mode, so the flag is set in the frame that holds the event (`docs/sim-events.md`, `SIM_EVENT_WATCH_PROMPT` and `SIM_EVENT_WATCH_MODE_NOTICE`). A controller placed in watch mode with no event (a computer player alive and no combat player left, the notice's second condition) is Unrecorded, as is a controller who is in watch mode from the match load (the lobby's watcher flag, 4.G): the flag is 0 for both, which is the module's choice, not the reference's behaviour (the reference's page asks nothing there).
 
 What the page does in watch mode (and what it sends in the same situations when the flag is 0):
 
@@ -2427,7 +2426,7 @@ What the page does in watch mode (and what it sends in the same situations when 
 - The click on `OK` (525, 270; frames 343 to 345) closes the notice in frame 346. `F2` goes down in frame 348 (tick 345) and up in frame 350 (`input 346.1`); the in-game menu is open for the clicks below.
 - Frames 352 (move), 353 (press) and 354 (release), at 61 248: the options panel opens (sounds `OPTIONS` and `PANEL`, tick 346), as in `ui-options-speed-undo` (11.2 to 11.4).
 - Frames 356 (move), 357 (press) and 358 (release), at 61 249: `SPEEDS`. The page opens in frame 357, the press (the UI log of `ui-options-speed-undo` has its `speed 10` between its press and release lines). Here the log has the press line and then the release line with nothing between them: the opening calls no `Speed`. Sound `OPTIONS` (tick 346).
-- Frames 360 (move to 200 160), 361 (press, on the `GAME` knob), 362 (move to 164 160, the held knob dragged left) and 363 (release): the slider's change rule runs at each of them and, in watch mode, does nothing: no `speed` record, and the speed held stays 10. Outside watch mode the drag to a lower value asks for a lower speed (compare `ui-message-keys` tick 121).
+- Frames 360 (move to 200 160), 361 (press, on the `GAME` knob), 362 (move to 164 160, the held knob dragged left) and 363 (release): the slider's change rule runs at each of them and, in watch mode, does nothing: no `speed` record, and the speed held stays 10. Outside watch mode the drag to a lower value asks for a lower speed (compare `ui-score-panel` tick 271, `speed 1`).
 - Frames 365 (move to 200 441), 366 (press: `UNDO` drawn pressed) and 367 (release): `UNDO`; the page closes and opens again in frame 367 (`UNITCHAT` and `LEFTCLICK` as the backup shows them) and `RestoreSpeed(10)` is called (the backup's game speed is 10). Sound `OPTIONS`; no `speed` record.
 - Frames 369 (move to 200 407), 370 (press) and 371 (release): `RESTORE`; the page reopens in frame 371 with the first values and `RestoreSpeed(10)` is called. Sound `OPTIONS`; no `speed` record.
 - Frames 373 (move to 61 392), 374 (press) and 375 (release): `PREV` closes the panel; frame 375 is also the frame of tick 347 (`steps` 1), with the move to 300 300. Sound `OPTIONS`; nothing is sent.

@@ -1137,7 +1137,7 @@ Changes of the page with that slider (that same speed) and on its Restore Defaul
 `speed` record, and `s` is the speed held from then on. The Undo Changes and Restore Defaults of the menu's other pages
 leave the speed as it is. Checked: `ui-score-panel` tick 271 (Cancel, after the slider has asked for 10 and then 1: every
 view keeps 10); `ui-message-keys` tick 121 (the slider's right end: `speed 20`, `Game Speed  +10`; the views of frames 137
-to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). Unrecorded A-U13: the restores of watch mode.
+to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). The restores of watch mode are recorded by `ui-watch-speed` (the frontend spec's 4.D.4).
 
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13). **The pause picture** (stage 24): when the
 interface's pause is on (the key Pause, key code 19, toggles it; the options and exit menus set it while open; #1288):
@@ -4054,7 +4054,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U12** the goal drawing of the debug masks.
 - **A-U13** the status panel and the game speed (4.A.8): two speeds that differ, a speed below 10, the speed line
   `Game Speed Normal`, a speed key at a bound, in watch mode or in a frame of 0 steps, the panel after a
-  request in a frame of 0 steps, the options menu's restores of watch mode, a
+  request in a frame of 0 steps, a
   speed key's line beside other messages of its frame, the panel sliding down, and Space with a text field focused; (Gap)
   the tick and the place of the line of a speed the module did not ask for (no stored recording holds one). The hours and
   the minutes of the status panel's `Game Time` and of the clock other than `00`. The network statistics, the lag
