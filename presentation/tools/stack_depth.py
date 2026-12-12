@@ -12,6 +12,10 @@
 # The parser skips nothing by the text of a name: imports are the `(import` items, and a line of a function that cannot be placed
 # in a function, an unnamed function, a duplicate name, a call to an unknown name or to a number, or an unknown type fails the check.
 #
+# It also fails, naming the function, when a function that writes `__stack_pointer` has a frame of 0 or a prologue other than
+# `global.get; i32.const N; i32.sub` (a dynamic subtraction included), when no function has a frame, when the global is not found by
+# that name, and when a call_indirect has a type (numeric or named) that cannot be resolved.
+#
 # Re-entry (docs/module-abi.md 9.3 "Re-entry", 17): the figure is the chain of one slot call and is NOT summed with a second chain,
 # because no import of this module can call a slot of this module while the module is suspended at it. The module's imports are the
 # 75 of the five groups display, sound, interface, commands and files (+ env.memory/env.__indirect_function_table); section 17 says
@@ -46,9 +50,6 @@ def source_bounds(srcdir):
         if not lim or not rec: raise Fail("%s: %s no longer has `if depth >= N { return }` and a call with `depth + 1`; the bound of %s must be re-derived"%(p,fn,key))
         out[key]=int(lim.group(1))+1      # depth 0..N is N+1 frames
     return out
-
-def b62(c):
-    return '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.index(c)
 
 def demangle(name):
     """path components of a legacy (_ZN..E) or v0 (_R...) Rust symbol, or None when it is not a plain path"""
@@ -89,8 +90,11 @@ def demangle(name):
 
 def analyze(txt,bounds):
     """-> dict(worst, chain, funcs, ind, table, allowed, bad, depth); raises Fail"""
-    types={}; funcs={}; imports=set(); table=[]; cur=None; order=[]; multi=False   # multi: inside a custom section or data item
+    types={}; funcs={}; imports=set(); table=[]; cur=None; multi=False   # multi: inside a custom section or data item
     lines=txt.split('\n')
+    def resolve(ref,n,f):
+        if ref not in types: raise Fail("line %d: %s has a type %s that cannot be resolved"%(n+1,f,ref))
+        return types[ref]
     for n,line in enumerate(lines):
         if not line.strip(): continue
         if line.startswith('(') or line.startswith(')'): cur=None; continue          # the module's own lines
@@ -103,12 +107,14 @@ def analyze(txt,bounds):
                 if not m: raise Fail("line %d: a function with no name: %s"%(n+1,line.strip()[:80]))
                 cur=m.group(1)
                 if cur in funcs: raise Fail("line %d: function %s twice"%(n+1,cur))
-                funcs[cur]={'fr':0,'calls':set(),'ind':[],'ty':None}; order.append(cur)
-                t=re.search(r'\(type (\d+)\)',line)
-                if t: funcs[cur]['ty']=types.get(int(t.group(1)))
+                funcs[cur]={'fr':0,'calls':set(),'ind':[],'ty':None,'sets':False}
+                t=re.search(r'\(type (\S+?)\)',line)
+                if t: funcs[cur]['ty']=resolve(t.group(1),n,cur)
             elif kind=='type':
-                m=re.match(r'  \(type \(;(\d+);\) (\(func.*\))\)\s*$',line)
-                if m: types[int(m.group(1))]=m.group(2)
+                m=re.match(r'  \(type (?:(\$\S+) )?\(;(\d+);\) (\(func.*\))\)\s*$',line)
+                if m:
+                    types[m.group(2)]=m.group(3)
+                    if m.group(1): types[m.group(1)]=m.group(3)
             elif kind=='elem':
                 m=re.match(r'  \(elem .*?func (.*)\)\s*$',line)
                 if m: table+=re.findall(r'\$\S+?(?=\s|\)|$)',m.group(1))
@@ -122,13 +128,21 @@ def analyze(txt,bounds):
         if m:
             if not m.group(1).startswith('$'): raise Fail("line %d: call by number in %s"%(n+1,cur))
             d['calls'].add(m.group(1))
-        m=re.search(r'call_indirect (?:\S+ )?\(type (\d+)\)',line)
-        if m:
-            if int(m.group(1)) not in types: raise Fail("line %d: unknown type in %s"%(n+1,cur))
-            d['ind'].append(types[int(m.group(1))])
-        if 'global.get $__stack_pointer' in line and n+2<len(lines):
-            mm=re.search(r'i32.const (\d+)',lines[n+1])
-            if mm and 'i32.sub' in lines[n+2]: d['fr']=max(d['fr'],int(mm.group(1)))
+        if re.search(r'\bcall_indirect\b',line):
+            m=re.search(r'\(type (\S+?)\)',line)
+            if not m: raise Fail("line %d: call_indirect with no type in %s"%(n+1,cur))
+            d['ind'].append(resolve(m.group(1),n,cur))
+        if 'global.set $__stack_pointer' in line: d['sets']=True
+        if 'global.get $__stack_pointer' in line:
+            # the one prologue shape read: get, i32.const N (N > 0), i32.sub (a tee or set may follow); anything else is a failure
+            mm=re.fullmatch(r'\s*i32\.const (\d+)\s*',lines[n+1]) if n+1<len(lines) else None
+            if not mm or n+2>=len(lines) or lines[n+2].strip()!='i32.sub' or int(mm.group(1))==0:
+                raise Fail("%s reads __stack_pointer in a shape the tool cannot read as a frame (line %d; expected get, i32.const N>0, i32.sub)"%(cur,n+1))
+            d['fr']=max(d['fr'],int(mm.group(1)))
+    if not re.search(r'\(global \$__stack_pointer\b',txt): raise Fail("no global named $__stack_pointer: the frames cannot be read")
+    for f,d in funcs.items():
+        if d['sets'] and d['fr']==0: raise Fail("%s writes __stack_pointer but has no frame the tool can read (0 or no prologue)"%f)
+    if not any(d['fr'] for d in funcs.values()): raise Fail("no function has a frame: the depth would be 0")
     for f,d in funcs.items():
         for c in d['calls']:
             if c not in funcs and c not in imports: raise Fail("%s calls %s, which is neither a function nor an import"%(f,c))
@@ -196,10 +210,10 @@ def selftest():
             out+=' )\n'
         return out+')\n'
     def run(w,bounds):
-        d=tempfile.mkdtemp(prefix='sdtest')
-        open(d+'/t.wat','w').write(w)
-        subprocess.check_call(['wasm-tools','parse',d+'/t.wat','-o',d+'/t.wasm'])
-        return analyze(subprocess.check_output(['wasm-tools','print',d+'/t.wasm']).decode(),bounds)
+        with tempfile.TemporaryDirectory(prefix='sdtest') as d:
+            with open(d+'/t.wat','w') as fh: fh.write(w)
+            subprocess.check_call(['wasm-tools','parse',d+'/t.wat','-o',d+'/t.wasm'])
+            return analyze(subprocess.check_output(['wasm-tools','print',d+'/t.wasm']).decode(),bounds)
     ok=[]
     def check(what,cond):
         ok.append(cond); print("selftest %-62s %s"%(what,'ok' if cond else 'FAILED'))
@@ -226,6 +240,27 @@ def selftest():
                      ('a call by number',"(module\n  (func $a (;0;) (type 0)\n    call 3\n  )\n)\n")):
         try: analyze(txt,{}); check(what+' fails',False)
         except Fail: check(what+' fails',True)
+    def fails(what,w,word=None,raw=False):
+        try: (analyze(w,{}) if raw else run(w,{})); check(what+' fails',False)
+        except Fail as e: check(what+' fails',word is None or word in str(e))
+    pro='  global.get $__stack_pointer\n'
+    def one(body,glob=' (global $__stack_pointer (mut i32) (i32.const 4096))\n',extra=''):
+        return '(module\n'+glob+extra+' (func $good\n'+pro+'  i32.const 16\n  i32.sub\n  global.set $__stack_pointer\n )\n (func $victim\n'+body+' )\n)\n'
+    fails('a prologue with a tee between const and sub',one(pro+'  i32.const 96\n  local.tee 0\n  i32.sub\n  global.set $__stack_pointer\n').replace('(func $victim','(func $victim (local i32)'),'victim')
+    fails('a dynamic subtraction',one(pro+'  local.get 0\n  i32.sub\n  global.set $__stack_pointer\n').replace('(func $victim','(func $victim (param i32)'),'victim')
+    fails('a frame of 0',one(pro+'  i32.const 0\n  i32.sub\n  global.set $__stack_pointer\n'),'victim')
+    fails('a write with no prologue',one('  i32.const 5\n  global.set $__stack_pointer\n'),'victim')
+    fails('a module with no frame','(module\n (global $__stack_pointer (mut i32) (i32.const 4096))\n (func $a)\n (func $b)\n)\n','no function has a frame')
+    fails('a stack pointer under another name',one(pro+'  i32.const 16\n  i32.sub\n  global.set $__stack_pointer\n').replace('$__stack_pointer','$sp'),'__stack_pointer')
+    cyc=' (type $t (func))\n (table 2 funcref)\n (elem (i32.const 0) func $a $b)\n'
+    def ci(ty): return ' (func $a (type $t)\n'+pro+'  i32.const 16\n  i32.sub\n  global.set $__stack_pointer\n  i32.const 1\n  call_indirect (type %s)\n )\n (func $b (type $t)\n  i32.const 0\n  call_indirect (type %s)\n )\n'%(ty,ty)
+    for tag,ty in (('named','$t'),('numeric','0')):
+        r=run('(module\n (global $__stack_pointer (mut i32) (i32.const 4096))\n'+cyc+ci(ty)+')\n',{})
+        check('a cycle through call_indirect (%s type) is found'%tag,len(r['bad'])==1 and r['n_ind']==2)
+    base_txt="(module\n  (type (;0;) (func))\n  (global $__stack_pointer (;0;) (mut i32) i32.const 4096)\n"
+    fails('a call_indirect with a numeric type not defined',base_txt+"  (func $a (;0;) (type 0)\n    call_indirect (type 7)\n  )\n)\n",'cannot be resolved',raw=True)
+    fails('a call_indirect with a named type not defined',base_txt+"  (func $a (;0;) (type 0)\n    call_indirect (type $nope)\n  )\n)\n",'cannot be resolved',raw=True)
+    fails('a call_indirect with no type',base_txt+"  (func $a (;0;) (type 0)\n    call_indirect\n  )\n)\n",'no type',raw=True)
     if not all(ok): sys.exit("selftest failed")
 
 def main():
