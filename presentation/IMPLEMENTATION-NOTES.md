@@ -1386,6 +1386,12 @@ Spec/kit: nothing unclear for the stack; tools/stack_depth.py only prints the de
 
 ## Stack depth fix, second session (rustc 1.99.1 frames)
 
+> **WITHDRAWN IN PART (see the third session below).** Two statements of this section are no longer true and must not be acted on:
+> `fe_msg::open` does **not** only queue (the single slot and the flush-first `open` of 342c2b2 are back, `d8d431e`), and a box's
+> own update **is** called (by `dlg::msgbox`, through the `const BOX: bool` copies of `update`, `whole_update`, `fe_update` and
+> `update_plain`): those copies are what cut the call cycle, so do not remove them as unnecessary. The depth 1104 below is
+> superseded by 1376 (the check now counts the indirect edges). The rest (frames, stages, `_now` wrappers, attributes) stands.
+
 The first fix passed only with rustc 1.87.0; with 1.99.1 (inlines the arms of the dispatchers) the chain below was left (4832, the frame size of each function in bytes): frame::run 944, fe::menus_frame 368, fe_opt::open_full 176, fe::body 0, fe::after_update 336, fe_mp::room_stage 16, fe_save::open_room 400, fe_save::msg 0, fe_msg::open 16, fe_msg::flush 0, dlg::msgbox 224, fe::update_plain 0, ui::fe_update 32, gui_in::update 336, fe::selected 1008, fe_save::room_selected 32, named_click 80, open_restrictions 176, gui::open 32, full_draw 32, redraw 32, draw_gadget 224, draw_button 0, button_text 96, GFont::draw 48, SpriteLit 32, cap::rec 48, cap::flush 96, display::Pixels 32, mem::spell 16.
 
 Cause found here: the call graph had two cycles (27 and 22 functions: a message box's own update inside `fe_msg::open`, and `cap::flush` calling the display wrappers that call `cap::rec`), which the check cuts, and the dispatchers' frames. Changes (behaviour the same):
@@ -1463,3 +1469,79 @@ Exit status of `presentation/build.sh` on the last commit's source (`d8d431e`; t
 
 Verdicts, in order (this session; the file `presentation` holds `tier`):
 1. **req1** (module of `d8d431e`): `equal` in battle, display, frontend, interface and sound; verdict `equal`.
+
+## Stack depth fix, fourth session (code review, second round: 4 risks and 3 nits; the rustc 1.99.1 symbol names)
+
+Commits: `6253f0e` (the depth tool and `build.sh`), `4d07bf4` (the source nits). **The module is byte-identical to the one the third
+session submitted** (`cmp` of `module.wasm` built before and after these commits, rustc 1.87.0: identical; `raw.wasm` too), so no
+tier gate was run: its verdict `equal` in five scopes, for `d8d431e`'s module, is the verdict of these bytes. No behaviour changed.
+
+### The defect found on the maintainer's host (rustc 1.99.1)
+
+`build.sh` failed there with `CALL CYCLE of 1 function(s), no bound: $_RNvNtCsa89RXQMgRTb_12presentation1b9scan_tree`. 1.99.1 names
+symbols with the v0 mangling; the allow-list key `1b9scan_tree17` was a substring of the legacy name only. Now (`6253f0e`) the tool
+demangles both forms (`_ZN<len><id>...17h<hash>E` and `_R` + `N<ns>`/`C` paths with the crate disambiguator) to the path
+`presentation::b::scan_tree` and the allow-list is keyed by that path. A name that does not demangle to a plain path never matches
+(fail closed: a cycle through it fails); an entry the module lacks is only a bound nobody uses; the same name in another crate does
+not match. The self-test covers each (`stack_depth.py --selftest`, run by `build.sh`).
+
+**Proof, rustc 1.87.0 here, both manglings** (the v0 builds are clean `cargo` builds in a fresh copy and target dir under /tmp,
+`RUSTFLAGS="-C symbol-mangling-version=v0" sh build.sh`; 1363 function names are `_R...` in the v0 module, 0 are in the legacy one):
+
+| build | `build.sh` exit | last line | cycles | bounded recursion |
+| --- | --- | --- | --- | --- |
+| 1.87.0, legacy mangling (the default) | 0 | `worst stack depth 1376` | 0 | `presentation::b::scan_tree x9` |
+| 1.87.0, `-C symbol-mangling-version=v0` | 0 | `worst stack depth 1376` | 0 | `presentation::b::scan_tree x9` |
+| the old tool (0249dfe) on the v0 module | 1 | `CALL CYCLE of 1 function(s), no bound: $_RNvNtCs...12presentation1b9scan_tree` | 1 | the maintainer's failure, reproduced |
+
+The two modules differ in their names only (same 1310 functions, 9 `call_indirect` sites, 20 table entries, same depth).
+Proxy flags for the inliner (not the compiler of the failure; `-no-stack-coloring` plus the threshold): `-inline-threshold=100`
+**1360**, `-inline-threshold=1000` **2784**, and `-inline-threshold=1000` with v0 mangling **2784**; all exit 0 under 3584.
+
+### Findings
+
+1. **A name with "import" dropped** (`6253f0e`). Fixed. The tool no longer filters by the text of a name: imports are the `(import`
+   items, and the check fails on a line it cannot place in a function (a body line outside a function, an unnamed or duplicated
+   function, a call by number, a call to a name that is neither a function nor an import, an unknown type). `--selftest` renames a
+   function to `reimport`, `import`, `mid_import_table`, `Import` in a small WAT (parsed and printed by `wasm-tools` like a real
+   module) and checks the figure stays 112; the review's own repro, `dlg::msgbox` renamed `msgbox_import` in the module's text, gives 1376.
+2. **The hand-typed bound** (`6253f0e`). Tied to the source: the tool reads `src/b.rs`, finds `fn scan_tree`, takes N of
+   `if depth >= N { return }` and requires the recursive call with `depth + 1`; the bound is N+1 frames (9). If the limit changes the
+   figure follows it; if the code no longer has that form (or the file is missing) the build fails with a message to re-derive the
+   bound. I chose reading over a comparison with a typed number because there is then nothing to keep in step. (Checked: limit 12
+   gives 13; `depth > 12` fails.)
+3. **Re-entry** (`6253f0e`, stated in the tool's header). No import of this module can call back into one of its slots, so the
+   figure is not summed with a second chain. Module ABI 9.3 says what can call back: "Every import of an interface group (9.2),
+   `Emit`, and `SchedPassDeliver`", the interface groups being the subsystems' (9.2: `weapons.FindWeaponByName`). Section 17 says the
+   presentation module "has no `services` import of the sim (no `Emit` ...)", no import of another subsystem's slots, no inbox or
+   outbox, and that the only calls it makes into the engine are the imports of its five groups. Its imports (75 in the module, the
+   whole manifest set): `display` (41, logged by the host), `sound` (logged), `commands.Send` (logged), `files` (13 reads; the host
+   reads a file), `interface` (`Speed`, `Console`, `Pause`, `RestoreSpeed`, `Scroll`, `View`, `Select`, `Group`, `Groupsel`,
+   `StartMatch`): section 17 and presentation-interface.md say these are requests to the driver and the core and a record in the UI
+   log; `Console` makes the core publish sim events, which no module turns into a call of a presentation slot (it has no route or
+   inbox). Its slots `Load`, `Frame`, `Shutdown` are called by the host's driver, outside the tick. Even if one day one could
+   re-enter, the sum is at most twice the worst chain, 2 x 1376 = 2752, below 3584, but the tool would then need the sum; the
+   rule: a new import of another group, or a `services` import, needs this question answered again.
+4. **One compiler plus proxies** (notes only). What is measured: the real figure 1376 on rustc 1.87.0 (legacy and v0 names), and the
+   proxies in the table above on 1.87.0. rustc 1.99.1 itself is not available here; the maintainer's build of the third-session head
+   with it failed only at the cycle check (its worst depth printed 1552, from the cycle's missing bound, not the 3584 limit). "Holds
+   by structure" means: the structure (every arm with a buffer is `#[inline(never)]`, the `BOX` copies cut the one cycle) leaves a
+   margin on the compilers tried (1376 and 2784 against 3584), not a proof for every compiler. The rule for the next change: a
+   function with a big local or many arms is `#[inline(never)]`; run `presentation/build.sh` on the maintainer's compiler too, and
+   read a failure as a figure (the tool prints the chain with `-v`), not as an exception to the limit. The 3584 limit is checked on
+   whichever compiler runs `build.sh`.
+5. **The `BOX` contract** (`4d07bf4`). `update`'s doc comment now says what `BOX` is (the copy for a message box's own layer, the only
+   caller `dlg::msgbox`; the owner's rule is fixed there: `OK` closes) and that a change of the box's rule goes in `dlg::selected`
+   and in the `BOX` arms; a `debug_assert!(!BOX || l.owner == LK_MSGBOX)` pins it (compiled out in the release module, bytes unchanged).
+6. **The superseded passage** (this file). The second-session section is marked withdrawn in part, naming the two statements and the
+   figure that no longer hold.
+7. **Four warnings** (`4d07bf4`). Dropped: the unused `u` import in `uinfo.rs`; `let t = s();` in `fe_opt::set_controls` (`s()` only
+   forms a reference from `BASE`: no side effect); the initial values of `e` (`tdf.rs`) and `ke` that every path over-writes before
+   a read (`let e;`, `let ke;`; the compiler checks that each path assigns). The build has no warnings now, and the module is the
+   same bytes.
+
+Exit status of `presentation/build.sh` on the last commit (`4d07bf4` plus this notes commit): 0, last line `worst stack depth 1376`
+(rustc 1.87.0, legacy mangling); 0, `worst stack depth 1376` (rustc 1.87.0, `-C symbol-mangling-version=v0`, clean copy under /tmp).
+
+Verdicts, in order (this session): none requested, since the module's bytes did not change; the standing verdict is the third
+session's req1 for the same bytes, `equal` in battle, display, frontend, interface and sound.
