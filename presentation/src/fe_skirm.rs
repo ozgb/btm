@@ -66,6 +66,7 @@ pub unsafe fn sk() -> &'static mut Sk {
     &mut *((R_FE + 0xD_0000) as *mut Sk)
 }
 
+#[inline(never)]
 pub unsafe fn load() {
     zero(R_FE + 0xD_0000, core::mem::size_of::<Sk>());
     let s = sk();
@@ -85,6 +86,7 @@ pub unsafe fn load() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The maps (4.C.5): the list, the header, the schemas, the picture.
 
+#[inline(never)]
 fn cstr(b: &[u8]) -> &[u8] {
     let mut n = 0;
     while n < b.len() && b[n] != 0 {
@@ -94,6 +96,7 @@ fn cstr(b: &[u8]) -> &[u8] {
 }
 
 /// The section `Schema <k>` of a map file: a sub-section of `GlobalHeader`; a top-level one is never looked at (4.C.5).
+#[inline(never)]
 unsafe fn schema(t: &Tdf, k: i32) -> u32 {
     let mut nb = Sb::new();
     nb.s(b"Schema ").i(k);
@@ -108,6 +111,7 @@ unsafe fn schema(t: &Tdf, k: i32) -> u32 {
 }
 
 /// Whether the map file `maps/<base>.OTA` makes an entry of the list (4.C.5, step 2).
+#[inline(never)]
 unsafe fn map_listed(base: &[u8]) -> bool {
     let m = tmp_mark();
     let mut ok = false;
@@ -136,6 +140,7 @@ unsafe fn map_listed(base: &[u8]) -> bool {
     ok
 }
 
+#[inline(never)]
 fn base_of(name: &[u8]) -> &[u8] {
     let mut end = name.len();
     for (i, &c) in name.iter().enumerate() {
@@ -147,6 +152,7 @@ fn base_of(name: &[u8]) -> &[u8] {
 }
 
 /// Makes the list of maps, unsorted and sorted. With `first_only` it stops at the first map that is listed (the default map name).
+#[inline(never)]
 unsafe fn make_list(first_only: bool) {
     let s = sk();
     if s.list_ok != 0 {
@@ -204,7 +210,8 @@ struct Header {
 }
 
 /// "Loading the map `m`" (4.C.5): the header's texts; false when the file or its `GlobalHeader` is missing.
-unsafe fn load_header(name: &[u8], h: &mut Header) -> bool {
+#[inline(never)]
+unsafe fn load_header(name: &[u8], h: Option<&mut Header>) -> bool {
     let m = tmp_mark();
     let mut ok = false;
     let mut p = Sb::new();
@@ -213,9 +220,12 @@ unsafe fn load_header(name: &[u8], h: &mut Header) -> bool {
         let gh = t.sec(0, b"GlobalHeader");
         if gh != 0 {
             ok = true;
-            strcopy(&mut h.desc, t.get(gh, b"missiondescription").unwrap_or(b"No description available"));
-            strcopy(&mut h.mem, t.get(gh, b"memory").unwrap_or(b""));
-            strcopy(&mut h.np, t.get(gh, b"numplayers").unwrap_or(b""));
+            // `None`: the caller only asks whether the map loads, and holds no buffers for the texts
+            if let Some(h) = h {
+                strcopy(&mut h.desc, t.get(gh, b"missiondescription").unwrap_or(b"No description available"));
+                strcopy(&mut h.mem, t.get(gh, b"memory").unwrap_or(b""));
+                strcopy(&mut h.np, t.get(gh, b"numplayers").unwrap_or(b""));
+            }
         }
     }
     tmp_release(m);
@@ -223,6 +233,7 @@ unsafe fn load_header(name: &[u8], h: &mut Header) -> bool {
 }
 
 /// The number of start positions of the map for `p` (the highest non-open slot + 1): the schema choice of 4.C.5.
+#[inline(never)]
 unsafe fn start_positions(name: &[u8], p: i32) -> i32 {
     let m = tmp_mark();
     let mut p_ = Sb::new();
@@ -268,13 +279,15 @@ unsafe fn start_positions(name: &[u8], p: i32) -> i32 {
 
 /// "Loading the map `m`" (4.C.5): the header and the schema choice; false when the file or its `GlobalHeader` is missing, or when no
 /// `Network` schema has a start position ("Listed and loadable": the first candidate with a count that is not 0 is always taken).
-unsafe fn load_map(name: &[u8], h: &mut Header) -> bool {
+#[inline(never)]
+unsafe fn load_map(name: &[u8], h: Option<&mut Header>) -> bool {
     load_header(name, h) && start_positions(name, 0) != 0
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The stored settings (4.C.4).
 
+#[inline(never)]
 unsafe fn store() {
     let s = sk();
     let n = s.op.n as usize;
@@ -292,6 +305,7 @@ unsafe fn store() {
 }
 
 /// The stored settings are loaded into the options (the screen is entered).
+#[inline(never)]
 unsafe fn enter() {
     let s = sk();
     make_list(true);
@@ -316,7 +330,7 @@ unsafe fn enter() {
     // the map must load, else the first map of the list
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
     let nm = cstr(&s.op.map);
-    if !load_map(nm, &mut h) {
+    if !load_map(nm, Some(&mut h)) {
         let first = if s.n_names > 0 { cstr(name_at(0)) } else { b"" };
         strcopy(&mut s.op.map, first);
     }
@@ -338,6 +352,7 @@ fn row_y(n: i32, i: i32) -> i32 {
     (180 - (n - 1) * step) / 2 + 79 + i * step
 }
 
+#[inline(never)]
 unsafe fn set_picture(l: &Layer, g: &mut Gadget, entry: &[u8]) {
     let sl = gui::stem_len(l);
     let stem = l.stem;
@@ -357,6 +372,7 @@ unsafe fn set_picture(l: &Layer, g: &mut Gadget, entry: &[u8]) {
     }
 }
 
+#[inline(never)]
 unsafe fn row_name(g: &mut Gadget, base: &[u8], i: i32) {
     let mut nb = Sb::new();
     nb.s(base).i(i);
@@ -364,6 +380,7 @@ unsafe fn row_name(g: &mut Gadget, base: &[u8], i: i32) {
 }
 
 /// Adds the six gadgets of each slot below N (4.C.1, "The rows").
+#[inline(never)]
 unsafe fn add_rows(l: &mut Layer) {
     let n = sk().op.n;
     for i in 0..n {
@@ -433,12 +450,14 @@ unsafe fn add_rows(l: &mut Layer) {
     }
 }
 
+#[inline(never)]
 unsafe fn find_row(l: &Layer, base: &[u8], i: i32) -> Option<usize> {
     let mut nb = Sb::new();
     nb.s(base).i(i);
     gui::find_exact(l, nb.bytes())
 }
 
+#[inline(never)]
 fn kind_text(k: i32) -> &'static [u8] {
     match k {
         2 => b"Player",
@@ -448,6 +467,7 @@ fn kind_text(k: i32) -> &'static [u8] {
 }
 
 /// The ally icons (4.C.1): the frame of `TEAMICONSx` of each slot.
+#[inline(never)]
 unsafe fn set_ally_icons(l: &Layer) {
     let s = sk();
     let n = s.op.n as usize;
@@ -473,6 +493,7 @@ unsafe fn set_ally_icons(l: &Layer) {
 }
 
 /// The controls of the screen set from the options: the rows, the four stage buttons, the labels' help (4.C.1).
+#[inline(never)]
 unsafe fn set_controls(l: &mut Layer) {
     let s = sk();
     let n = s.op.n as usize;
@@ -521,6 +542,7 @@ unsafe fn set_controls(l: &mut Layer) {
     gui::w().changed = 1;
 }
 
+#[inline(never)]
 fn help_of(which: u8, stage: i32) -> &'static [u8] {
     match (which, stage) {
         (b'S', 0) => b"Commanders are placed at pre-determined locations.",
@@ -535,6 +557,7 @@ fn help_of(which: u8, stage: i32) -> &'static [u8] {
     }
 }
 
+#[inline(never)]
 unsafe fn los_stage() -> i32 {
     let s = sk();
     if s.op.los == 0 {
@@ -546,6 +569,7 @@ unsafe fn los_stage() -> i32 {
     }
 }
 
+#[inline(never)]
 unsafe fn set_stage(l: &Layer, name: &[u8], which: u8, stage: i32) {
     if let Some(k) = gui::find_exact(l, name) {
         let g = gad(l, k);
@@ -554,6 +578,7 @@ unsafe fn set_stage(l: &Layer, name: &[u8], which: u8, stage: i32) {
     }
 }
 
+#[inline(never)]
 unsafe fn set_option_buttons(l: &Layer) {
     let s = sk();
     set_stage(l, b"StartLocation", b'S', (s.op.fixed == 0) as i32);
@@ -566,6 +591,7 @@ unsafe fn set_option_buttons(l: &Layer) {
 }
 
 /// The frame of the screen's opening full draw (74): the layer, the setup, the backing picture, the first redraw.
+#[inline(never)]
 pub unsafe fn sk_full() {
     let ww = gui::w();
     ww.key_commands = 1;
@@ -591,6 +617,7 @@ pub unsafe fn sk_full() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The controls (4.C.2).
 
+#[inline(never)]
 unsafe fn text_of_help(l: &Layer, name: &[u8]) {
     if let Some(h) = gui::find_exact(l, b"HELPTEXT") {
         let t: &[u8] = match gui::find_exact(l, name) {
@@ -603,6 +630,7 @@ unsafe fn text_of_help(l: &Layer, name: &[u8]) {
 }
 
 /// The lowest colour 0 to 9 that no slot below N has (-1 when there is none).
+#[inline(never)]
 unsafe fn free_color() -> i32 {
     let s = sk();
     let n = s.op.n as usize;
@@ -800,6 +828,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
 }
 
 /// The number of sides in `gamedata/sidedata.tdf`.
+#[inline(never)]
 unsafe fn sides_count() -> i32 {
     let m = tmp_mark();
     let mut n = 0;
@@ -869,10 +898,8 @@ const MSG_W: i32 = 480;
 unsafe fn start_rules(_l: &mut Layer) -> bool {
     let s = sk();
     let n = s.op.n as usize;
-    let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
-    let name_buf = s.op.map;
-    let name = cstr(&name_buf);
-    if !load_map(name, &mut h) {
+    let name = cstr(&s.op.map);
+    if !load_map(name, None) {
         crate::fe_msg::open(b"The terrain for the selected map does not exist.", MSG_W, true, true);
         return false;
     }
@@ -1072,6 +1099,7 @@ pub unsafe fn selector_open() {
 }
 
 /// The selection of the list changed (a click): the map of the new row is shown (4.C.5, 4.C.6).
+#[inline(never)]
 pub unsafe fn list_changed(l: &mut Layer, gi: usize) {
     if !l.is(b"SELMAP.GUI") || crate::fe_save::mp_selector() {
         return;
@@ -1082,6 +1110,7 @@ pub unsafe fn list_changed(l: &mut Layer, gi: usize) {
     }
 }
 
+#[inline(never)]
 unsafe fn show_info(l: &mut Layer, row: usize) {
     let s = sk();
     if row >= s.n_names as usize {
@@ -1090,7 +1119,7 @@ unsafe fn show_info(l: &mut Layer, row: usize) {
     let name = sorted_name(row);
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
     // after a failed load the texts and the picture stay as the last map that loaded showed them (4.C.5)
-    if !load_map(name, &mut h) {
+    if !load_map(name, Some(&mut h)) {
         return;
     }
     let mut sb = Sb::new();
@@ -1263,6 +1292,7 @@ pub unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
     true
 }
 
+#[inline(never)]
 pub unsafe fn sel_close(l: &mut Layer) {
     let s = sk();
     if s.radar_live != 0 {

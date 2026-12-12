@@ -52,6 +52,7 @@ pub fn memory_size(w: i32, h: i32) -> u32 {
 }
 
 /// The memory as a match starts (or as the console lines of 4.C.9 leave it): one stretch holding none, `c` 0.
+#[inline(never)]
 pub unsafe fn reset() {
     w32(ent(0), 0);
     w32(ent(0) + 4, r32(P_M));
@@ -61,6 +62,7 @@ pub unsafe fn reset() {
 }
 
 /// A match is set up: the memory is made anew from the display size the match is shown at.
+#[inline(never)]
 pub unsafe fn match_start() {
     crate::rast::reset();
     let gg = g();
@@ -88,6 +90,7 @@ pub unsafe fn set_tshadows(on: bool) {
 
 /// Whether a shadow picture of `n` bytes, made now for `rec`, would take the room of `rec`'s own kept picture (4.C.6a, "Placing
 /// it, and losing it"): the same steps 2 and 3 as `make`, with nothing changed.
+#[inline(never)]
 pub unsafe fn shadow_takes_own(rec: usize, n: u32) -> bool {
     let m = r32(P_M);
     let p = r32(rec + crate::c::R_PIC);
@@ -121,6 +124,7 @@ pub unsafe fn shadow_takes_own(rec: usize, n: u32) -> bool {
 }
 
 /// The index of the stretch that starts at `s`.
+#[inline(never)]
 unsafe fn find(s: u32) -> Option<usize> {
     let (mut lo, mut hi) = (0usize, cnt());
     while lo < hi {
@@ -145,6 +149,7 @@ fn owner_of(rec: usize, shadow: bool) -> u32 {
 }
 
 /// The stretch that holds the picture of `rec` goes on holding none (the unit's picture went some other way than by a later one).
+#[inline(never)]
 pub unsafe fn free(rec: usize, shadow: bool) {
     let at = if shadow { crate::c::R_SHAD } else { crate::c::R_PIC };
     let p = r32(rec + at);
@@ -157,6 +162,7 @@ pub unsafe fn free(rec: usize, shadow: bool) {
 }
 
 /// Makes a picture of `n` bytes for the record `rec` (4.C.6a, "Making a picture"): a kept picture, or its shadow picture.
+#[inline(never)]
 pub unsafe fn make(rec: usize, n: u32, shadow: bool) {
     let m = r32(P_M);
     if n == 0 || n > m {
@@ -223,6 +229,7 @@ pub unsafe fn make(rec: usize, n: u32, shadow: bool) {
 }
 
 /// The picture in stretch `i` is lost (the stretch keeps its length and holds none).
+#[inline(never)]
 unsafe fn lose(i: usize) {
     let o = own(i);
     if o != 0 {
@@ -232,6 +239,7 @@ unsafe fn lose(i: usize) {
 }
 
 /// Replaces `taken` stretches from index `i0` by the `new` ones.
+#[inline(never)]
 unsafe fn replace(i0: usize, taken: usize, new: &[(u32, u32, u32)]) {
     let n = cnt();
     let delta = new.len() as isize - taken as isize;
@@ -263,6 +271,7 @@ const PC: usize = 60;
 const I_SIZE: usize = 88;
 
 /// For each piece of the pose list, its parent's pose list position (or `NONE`).
+#[inline(never)]
 unsafe fn parents(p: &Posed, out: usize) {
     for i in 0..p.n {
         w32(out + i * 4, NONE);
@@ -293,6 +302,7 @@ unsafe fn pose_point(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i3
 }
 
 /// The posed vertex `v` of the item's piece `q` as the 16.16 words the pose gives (x, y, z).
+#[inline(never)]
 unsafe fn pose_full(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32) {
     let (ax, ay, az) = (ri32(p.it + 28), ri32(p.it + 32), ri32(p.it + 36));
     let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
@@ -331,6 +341,7 @@ unsafe fn pose_full(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32
 
 /// The extent of the picture points of every shown piece's vertices, starting from 0: `(min x, min y, max x, max y)`. The picture
 /// point is `(px, pz - (py >> 1))` of the kept picture, `(px + (py >> 2), pz - (py >> 2))` of the shadow measure.
+#[inline(never)]
 unsafe fn extent(p: &Posed, par: usize, shadow: bool) -> (i32, i32, i32, i32) {
     let mut min = (0i32, 0i32);
     let mut max = (0i32, 0i32);
@@ -352,6 +363,7 @@ unsafe fn extent(p: &Posed, par: usize, shadow: bool) -> (i32, i32, i32, i32) {
 }
 
 /// The bounds `(w, h)` of the picture of a posed model, 4 more than the extent: for the kept picture, or for the shadow measure.
+#[inline(never)]
 pub unsafe fn measure(p: &Posed, shadow: bool) -> (i32, i32) {
     let tm = tmp_mark();
     let par = tmp_alloc(p.n * 4 + 4);
@@ -367,6 +379,7 @@ pub unsafe fn measure(p: &Posed, shadow: bool) -> (i32, i32) {
 
 /// Fills the convex polygon `(xs, ys)` into the mask `w` by `h` (`specs/host-display.md`, "The picture rasterisers": the edges and
 /// the spans of the flat fill; the depth test passes the first face and the mask only says where a face wrote).
+#[inline(never)]
 unsafe fn fill_mask(mask: usize, w: i32, h: i32, xs: &[i32], ys: &[i32]) {
     let n = xs.len();
     if n < 3 {
@@ -435,6 +448,7 @@ unsafe fn fill_mask(mask: usize, w: i32, h: i32, xs: &[i32], ys: &[i32]) {
 }
 
 /// True when a texture of this name is in one of the GAF files of `textures` (a face with a missing texture is flat).
+#[inline(never)]
 unsafe fn texture_found(name: &[u8]) -> bool {
     let mut h: u32 = 2166136261;
     for &c in name {
@@ -465,6 +479,7 @@ unsafe fn texture_found(name: &[u8]) -> bool {
     found
 }
 
+#[inline(never)]
 unsafe fn texture_scan(name: &[u8]) -> bool {
     let (arr, n) = crate::fs::list(b"textures\\*.gaf");
     for i in 0..n {
@@ -481,6 +496,7 @@ unsafe fn texture_scan(name: &[u8]) -> bool {
 
 /// Draws the faces of the item's pieces into `mask`: those pieces whose flags have all the bits of `need`, polygon corners made by
 /// `corner(px, py, pz)`.
+#[inline(never)]
 unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: usize, w: i32, h: i32, corner: &dyn Fn(i32, i32, i32) -> (i32, i32)) {
     for q in 0..p.n {
         let fl = r32(p.it + I_SIZE + q * PC + 32);
@@ -544,6 +560,7 @@ unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: 
 /// The pixels of the kept picture (lit mode) of a posed structure that are not the key: the big picture at twice the size drawn with
 /// the shaded and lit textured fills, shrunk with the blend table (4.7, "The picture of a model"). `wk` by `hk` bytes in the temporary
 /// arena, 1 where the pixel is not the key; None when the palette's tables are not there.
+#[inline(never)]
 unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: i32, build: bool) -> Option<usize> {
     use crate::rast::{fill_poly, order_prims, texture, vertex_rows, Fill, Pic, Tex};
     let (blend, shade) = crate::rast::tables()?;
@@ -681,6 +698,7 @@ fn mask_bytes(w: i32, h: i32) -> usize {
 }
 
 /// A mask block is no longer used by its record.
+#[inline(never)]
 pub unsafe fn release_mask(blk: usize) {
     if blk == 0 {
         return;
@@ -699,6 +717,7 @@ pub unsafe fn mask_reset() {
     FREE_MASKS = [0; 256];
 }
 
+#[inline(never)]
 unsafe fn mask_block(w: i32, h: i32) -> usize {
     let need = mask_bytes(w, h);
     let mut i = 0;
@@ -715,6 +734,7 @@ unsafe fn mask_block(w: i32, h: i32) -> usize {
     alloc(16 + need)
 }
 
+#[inline(never)]
 unsafe fn mask_make(p: &Posed) -> usize {
     let tm = tmp_mark();
     let par = tmp_alloc(p.n * 4 + 4);
@@ -744,6 +764,7 @@ unsafe fn mask_make(p: &Posed) -> usize {
 }
 
 /// `L` of a shadow picture: the bytes its pixels take compressed row by row; `blk` is the kept picture's block (`kept_mask`), 0 for none.
+#[inline(never)]
 pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
     let tm = tmp_mark();
     let par = tmp_alloc(p.n * 4 + 4);
@@ -858,6 +879,7 @@ pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
 }
 
 /// The bytes of a kept picture: `w * h + 32`, twice the pixels for a full one.
+#[inline(never)]
 pub fn kept_bytes(w: i32, h: i32, full: bool) -> u32 {
     let px = (w as i64 * h as i64) as u32;
     if full {

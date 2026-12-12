@@ -15,6 +15,7 @@ unsafe fn native(path: &[u8]) -> Sb {
 }
 
 /// The size of a file, 0 when it is missing or empty.
+#[inline(never)]
 pub unsafe fn length(path: &[u8]) -> usize {
     let b = native(path);
     let n = files::LengthByName(b.ptr());
@@ -30,6 +31,7 @@ pub unsafe fn exists(path: &[u8]) -> bool {
 }
 
 /// Reads the whole file into memory from `alloc`; None when it is missing or empty.
+#[inline(never)]
 unsafe fn read_with(path: &[u8], perm: bool) -> Option<(usize, usize)> {
     let b = native(path);
     let h = files::OpenRead(b.ptr());
@@ -71,6 +73,7 @@ pub unsafe fn read_tmp(path: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// Reads `n` bytes of the file from `pos` into `dst` through a handle; the count read.
+#[inline(never)]
 pub unsafe fn read_range(path: &[u8], pos: usize, dst: usize, n: usize) -> usize {
     let b = native(path);
     let h = files::OpenRead(b.ptr());
@@ -117,6 +120,7 @@ fn same_path(kept: &[u8], p: &[u8]) -> bool {
 
 /// The file kept for the match: read once, found again by its path (case and the kind of slash do not matter). A path that
 /// finds the table full is read and kept apart (a read for each call), never taken for missing.
+#[inline(never)]
 pub unsafe fn cached(path: &[u8]) -> Option<&'static [u8]> {
     if CACHE_TAB == 0 {
         CACHE_TAB = alloc(CACHE_N * 32);
@@ -179,6 +183,7 @@ pub unsafe fn list_dirs(pattern: &[u8]) -> (usize, usize) {
     list_sel(pattern, true)
 }
 
+#[inline(never)]
 unsafe fn list_sel(pattern: &[u8], dirs: bool) -> (usize, usize) {
     let b = native(pattern);
     let fd = tmp_alloc(288);
@@ -224,6 +229,7 @@ pub unsafe fn list_name(arr: usize, i: usize) -> &'static [u8] {
 }
 
 /// True when a search of the disk alone finds the file (a loose file).
+#[inline(never)]
 pub unsafe fn on_disk(path: &[u8]) -> bool {
     let mut b = Sb::new();
     b.s(path);

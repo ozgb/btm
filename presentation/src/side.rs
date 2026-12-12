@@ -54,6 +54,7 @@ pub unsafe fn load() {
 }
 
 /// The load record's page bits: `count` entries of (unit u32, bits u32).
+#[inline(never)]
 pub unsafe fn keep_page_bits(count: usize, p: usize) {
     let n = count.min(5001);
     w32(PB_ADDR, n as u32);
@@ -63,6 +64,7 @@ pub unsafe fn keep_page_bits(count: usize, p: usize) {
     }
 }
 
+#[inline(never)]
 unsafe fn page_bits_of(id: u32) -> Option<u32> {
     let n = r32(PB_ADDR) as usize;
     for i in 0..n {
@@ -73,6 +75,7 @@ unsafe fn page_bits_of(id: u32) -> Option<u32> {
     None
 }
 
+#[inline(never)]
 pub unsafe fn match_start() {
     let t = s();
     t.dl_loaded = 0;
@@ -92,6 +95,7 @@ pub unsafe fn match_start() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sides' prefixes.
 
+#[inline(never)]
 unsafe fn read_prefixes() {
     let t = s();
     if t.prefix_ok != 0 {
@@ -119,6 +123,7 @@ unsafe fn read_prefixes() {
 }
 
 /// The prefix of player `p`'s side (`ARM`, `COR`), as the file spells it.
+#[inline(never)]
 pub unsafe fn prefix_of(p: usize) -> &'static [u8] {
     read_prefixes();
     let v = g().view;
@@ -132,6 +137,7 @@ pub unsafe fn prefix_of(p: usize) -> &'static [u8] {
     bytes(pre.as_ptr() as usize, n)
 }
 
+#[inline(never)]
 pub unsafe fn controller() -> usize {
     let v = g().view;
     if v == 0 {
@@ -143,6 +149,7 @@ pub unsafe fn controller() -> usize {
 
 // ---------------------------------------------------------------------------------------------------------------------
 /// The unit type's `UnitName` as the FBI writes it (the page files are named by it).
+#[inline(never)]
 pub unsafe fn type_name(d: &defs::UnitDef) -> &'static [u8] {
     match d.key(b"unitname") {
         Some(n) => n,
@@ -152,6 +159,7 @@ pub unsafe fn type_name(d: &defs::UnitDef) -> &'static [u8] {
 
 // The pages of a unit type (4.4.1).
 
+#[inline(never)]
 unsafe fn load_downloads() {
     let t = s();
     if t.dl_loaded != 0 {
@@ -195,6 +203,7 @@ unsafe fn load_downloads() {
 }
 
 /// The page count of a unit definition (4.4.1).
+#[inline(never)]
 pub unsafe fn page_count(def: u32) -> i32 {
     let t = s();
     if def == 0 || def as usize > 1024 {
@@ -253,6 +262,7 @@ pub unsafe fn has_pages(def: u32) -> bool {
 // The page state of each unit (4.4.1).
 
 /// Called in every frame with a view: units that appear live get their page state.
+#[inline(never)]
 pub unsafe fn page_state_update() {
     let v = g().view;
     if v == 0 {
@@ -310,6 +320,7 @@ pub unsafe fn dialog_open() -> bool {
 }
 
 /// Back to the main layout (4.4.2): true when it succeeds.
+#[inline(never)]
 pub unsafe fn back_to_main() -> bool {
     if dialog_open() {
         u().refresh = 1;
@@ -337,6 +348,7 @@ unsafe fn ability(d: &defs::UnitDef, k: &[u8]) -> bool {
 }
 
 /// The order bits of the panel's units (the refresh's step 1).
+#[inline(never)]
 unsafe fn compute_bits(units: &[usize], n: usize) {
     let t = s();
     t.fire = 4;
@@ -414,6 +426,7 @@ const C_CAPTURE: usize = 8;
 const C_DGUN: usize = 9;
 
 /// Applies the order bits to the top layer with the unit (or none) (4.4.3).
+#[inline(never)]
 pub unsafe fn apply_bits(l: &Layer, unit: Option<usize>) {
     let t = s();
     // a status or a gray mark changes the layer: the update redraws it (4.3.13, step 5)
@@ -503,6 +516,7 @@ pub unsafe fn apply_bits(l: &Layer, unit: Option<usize>) {
 }
 
 /// The panel's units: the live units of the local player that are selected, in the order of the unit array.
+#[inline(never)]
 unsafe fn panel_units(out: &mut [usize; 64]) -> usize {
     let v = g().view;
     let ctl = controller();
@@ -519,6 +533,7 @@ unsafe fn panel_units(out: &mut [usize; 64]) -> usize {
 }
 
 /// Opens the orders page `<Q>GEN.GUI` (4.4.2, step 4).
+#[inline(never)]
 unsafe fn open_orders(unit: Option<usize>) {
     let q = prefix_of(controller());
     let mut nb = Sb::new();
@@ -534,6 +549,7 @@ unsafe fn open_orders(unit: Option<usize>) {
 }
 
 /// The count texts a queue build asked for, written from the view that holds the order (4.4.4).
+#[inline(never)]
 pub unsafe fn flush_counts() {
     let t = s();
     if t.counts_unit <= 0 {
@@ -550,6 +566,7 @@ pub unsafe fn flush_counts() {
 }
 
 /// The refresh (4.4.2), once in each frame after the keys.
+#[inline(never)]
 pub unsafe fn refresh() {
     let s0 = u();
     if s0.refresh == 0 {
@@ -617,6 +634,7 @@ pub unsafe fn refresh() {
 
 /// The queued count of the type `def_index` for the unit (4.4.5): the sum of `ViewOrder.count` over its orders of both lists whose
 /// flags have bit 0x100 and whose `buildDefIndex` is the type (the stockpile builds are type 0). The interface keeps no queue of its own.
+#[inline(never)]
 unsafe fn queued_count(ur: usize, def_index: i32) -> i32 {
     let v = g().view;
     let row_i = (ur - (v + V_UNITS)) / U_SIZE;
@@ -639,6 +657,7 @@ unsafe fn queued_count(ur: usize, def_index: i32) -> i32 {
 }
 
 /// The count texts of the top layer for the unit (4.4.5).
+#[inline(never)]
 pub unsafe fn write_counts(l: &Layer, ur: usize) {
     for i in 1..l.ngad as usize {
         let g = gui::gad(l, i);
@@ -671,6 +690,7 @@ pub unsafe fn write_counts(l: &Layer, ur: usize) {
 }
 
 /// The unit definition number of the type whose `UnitName` is `name` (without regard to case); None when no definition has it.
+#[inline(never)]
 pub unsafe fn find_type(name: &[u8]) -> Option<u32> {
     let n = defs::unit_count();
     for i in 0..n {
@@ -684,6 +704,7 @@ pub unsafe fn find_type(name: &[u8]) -> Option<u32> {
 }
 
 /// Opens the build page `p` for the unit (4.4.5).
+#[inline(never)]
 unsafe fn open_build_page(p: i32, ur: usize) {
     if rf32(ur + U_BUILD_LEFT) != 0.0 {
         return;
@@ -781,6 +802,7 @@ fn contains(h: &[u8], n: &[u8]) -> bool {
     gui::contains(h, n)
 }
 
+#[inline(never)]
 pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
     let gd = &*gui::gad(l, gi);
     let t = gd.name();
@@ -937,6 +959,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
     true
 }
 
+#[inline(never)]
 unsafe fn reapply(l: &Layer, uref: usize) {
     apply_bits(l, if uref != 0 { Some(uref) } else { None });
     if let Some(top) = gui::top() {
@@ -948,6 +971,7 @@ unsafe fn reapply(l: &Layer, uref: usize) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Page stepping (4.4.6).
 
+#[inline(never)]
 pub unsafe fn take_page_request() {
     let t = s();
     let order = [0usize, 1, 2, 3];
@@ -1003,6 +1027,7 @@ pub unsafe fn take_page_request() {
 }
 
 /// The keys `.`, `,` and a digit (4.4.6): they act at once.
+#[inline(never)]
 pub unsafe fn page_key(code: u32) {
     let t = s();
     let uid = u().focus_unit;
@@ -1058,6 +1083,7 @@ pub unsafe fn page_key(code: u32) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Sim events (4.4.8).
 
+#[inline(never)]
 pub unsafe fn event(ev: usize, _tick: i32) {
     use crate::frame::*;
     let kind = ev_kind(ev);
@@ -1119,6 +1145,7 @@ pub unsafe fn event(ev: usize, _tick: i32) {
 }
 
 /// After the frame's ticks and its drawing (4.4.2, "The focus unit dies").
+#[inline(never)]
 pub unsafe fn focus_dies() {
     let s0 = u();
     if s0.focus_unit < 0 {

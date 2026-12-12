@@ -28,6 +28,7 @@ struct Nt {
     sum: usize, // 256 i32: the sums
 }
 
+#[inline(never)]
 unsafe fn nearest(t: &Nt, r: i32, g: i32, b: i32) -> u32 {
     let s = r + g + b;
     let mut best = u32::MAX;
@@ -64,6 +65,7 @@ unsafe fn nearest(t: &Nt, r: i32, g: i32, b: i32) -> u32 {
     }
 }
 
+#[inline(never)]
 unsafe fn build() -> bool {
     let tm = tmp_mark();
     let pal = tmp_alloc(1024);
@@ -128,6 +130,7 @@ unsafe fn build() -> bool {
 }
 
 /// (blend, shade) tables, built on first use; None when the palette is missing.
+#[inline(never)]
 pub unsafe fn tables() -> Option<(usize, usize)> {
     match r32(ST + 8) {
         1 => Some((r32(ST) as usize, r32(ST + 4) as usize)),
@@ -164,6 +167,7 @@ fn hash(name: &[u8]) -> u32 {
 }
 
 /// The entry record a texture name finds, and whether it is in `logos.gaf` alone: (gaf buffer, entry record, logos).
+#[inline(never)]
 unsafe fn find_entry(name: &[u8]) -> Option<(usize, usize, bool)> {
     let mut tab = r32(ST + 12) as usize;
     if tab == 0 {
@@ -228,6 +232,7 @@ unsafe fn find_entry(name: &[u8]) -> Option<(usize, usize, bool)> {
 
 /// The texture of a face for the kept picture: Err(()) for a texture that is not found (the face is flat, colour 209), Ok(None) for a
 /// texture found whose frame is missing (the face draws nothing).
+#[inline(never)]
 pub unsafe fn texture(name: &[u8], colour: i32) -> Result<Option<Tex>, ()> {
     let (buf, rec, logos) = match find_entry(name) {
         Some(x) => x,
@@ -287,6 +292,7 @@ struct Vals {
 }
 
 /// The values of one side at row `r` (None when no edge of the side has the row).
+#[inline(never)]
 unsafe fn side(left: bool, imin: usize, imax: usize, n: usize, r: i32, x: &[i32], y: &[i32], z: &[i32], s: &[i32], u: &[i32], v: &[i32]) -> Option<Vals> {
     let mut i = imin;
     let mut guard = 0;
@@ -320,6 +326,7 @@ unsafe fn side(left: bool, imin: usize, imax: usize, n: usize, r: i32, x: &[i32]
 }
 
 /// One convex polygon into the picture (the edges and the spans of 4.7), with the colour of `fill` at each pixel.
+#[inline(never)]
 pub unsafe fn fill_poly(pic: &Pic, n: usize, x: &[i32], y: &[i32], z: &[i32], s: &[i32], u: &[i32], v: &[i32], fill: Fill, shade: usize) {
     if n < 3 {
         return;
@@ -406,6 +413,7 @@ pub unsafe fn fill_poly(pic: &Pic, n: usize, x: &[i32], y: &[i32], z: &[i32], s:
 
 /// The primitives of a piece in the order the game keeps them after loading (files-gate.md, "3DO"), into `out` (u16 each); the
 /// count. The first is the selection primitive when the piece has one.
+#[inline(never)]
 pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
     let np = pc.prim_count().max(0) as usize;
     if np == 0 {
@@ -461,6 +469,7 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
 
 /// The shade row of every vertex of a piece with the lit bit: `rows` gets one byte for each vertex. `pv` holds the posed vertices as
 /// 16.16 words (x, y, z), `faces` the primitive order (u16 each, `nf` of them, the first being the selection primitive when `skip`).
+#[inline(never)]
 pub unsafe fn vertex_rows(pc: &Piece, vc: usize, pv: usize, faces: usize, nf: usize, skip: bool, light: (f32, f32, f32), rows: usize, tmp: usize) {
     // tmp: vc * 4 f32 (sum x, y, z and the count)
     for i in 0..vc {

@@ -12,6 +12,7 @@ fn s16(v: i32) -> i32 {
 }
 
 /// The yard map of the type (`fx * fz` bytes, row by row) from its FBI key `YardMap`; None when no yard map is defined.
+#[inline(never)]
 unsafe fn yard(d: &defs::UnitDef, fx: i32, fz: i32, out: &mut [u8; 400]) -> bool {
     let total = (fx * fz).max(0) as usize;
     if total == 0 || total > 400 {
@@ -70,6 +71,7 @@ unsafe fn high(x: i32, y: i32) -> i32 {
 }
 
 /// The feature definition index of the feature the number `o` stands for at the cell, and whether the cell is blocking.
+#[inline(never)]
 unsafe fn cell_feature(x: i32, y: i32, mw: i32, mh: i32) -> (bool, Option<u32>) {
     let o = crate::a_dbg::feature_number(x, y, mw, mh);
     if (0xfffb..=0xfffd).contains(&o) {
@@ -98,6 +100,7 @@ unsafe fn cell_feature(x: i32, y: i32, mw: i32, mh: i32) -> (bool, Option<u32>) 
 }
 
 /// The build site test at the cell for the definition: (valid, the height `h`).
+#[inline(never)]
 pub unsafe fn test(def: u32, cx: i32, cz: i32) -> (bool, i32) {
     let v = g().view;
     let d = match defs::unit(def) {
@@ -241,6 +244,7 @@ pub unsafe fn test(def: u32, cx: i32, cz: i32) -> (bool, i32) {
 }
 
 /// The site values of a pass (4.4.7), made right after the cursor's ground point P (16.16).
+#[inline(never)]
 pub unsafe fn values(p: (i32, i32, i32)) {
     let s = u();
     let def = s.build_def as u32;
@@ -260,6 +264,7 @@ pub unsafe fn values(p: (i32, i32, i32)) {
 }
 
 /// A left button-down in order mode 14 (4.4.7).
+#[inline(never)]
 pub unsafe fn click(shift: bool) {
     let s = u();
     let def = s.build_def as u32;

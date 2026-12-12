@@ -512,3 +512,6 @@ So a single `Send(398, unit 1)` at frames 285, 286 and 287 each leaves line 2 di
 ### F-Q9: answered (fifth session)
 
 Answered by the host's fix in `interfaces-v191` (the constant line `units 3315584 280` in the commands log), not by the module: req1 of the fifth session, with the unchanged module, is `equal` on `frontend-still-mouse` in `interface` (and in every other scope).
+
+## Stack depth session. `frontend-endmission` is refused for the unmodified `main`
+Note (second stack session): the refusal is the unmodified module's and has its own cause: the scenario `frontend-endmission` was recorded after the module's last gate, and its rules are the task of another issue (the frontend spec amendment). It does not depend on the toolchain that built the module or on the stack change, and it is not a question of this task; there is nothing to answer here.

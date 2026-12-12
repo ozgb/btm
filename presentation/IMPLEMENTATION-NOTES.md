@@ -1362,3 +1362,244 @@ Unclear in the spec or kit: nothing new. Unrecorded points: F1 while the dialog 
 ### Verdicts (eighth session)
 
 1. **req1** (`all`, code commit `36acd31`'s source): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. Nothing left out, no probe submitted.
+
+## Stack depth fix (impl/presentation-stack)
+
+Measured here with rustc 1.87.0: the baseline built and printed 3440 (the reported 5072 is for rustc 1.99.1), so the chain was cut by structure rather than by the optimiser.
+
+Deepest chain before (3440): frame::run 800, fe::menus_frame 176, fe_opt::open_full 112, fe::after_update 272, fe_save::open_room 128, fe_msg/dlg::msgbox 224, ui::fe_update 32, gui_in::update 304, fe::selected 240, fe_skirm::sk_selected 160, fe_skirm::start_rules 464, load_map 48, start_positions 96, tdf::load_tmp/parse 32+32, tdf::run 288.
+
+Changes:
+- `fe_skirm::start_rules` no longer copies the 256-byte map name (it reads `s.op.map` in place) and no longer holds the 192-byte `Header`; a new `#[inline(never)] map_loads` only asks whether the map loads (the header texts were never read there), so no buffers sit in its frame. Same checks, same order, same messages.
+- `fe_save` (the PREVMENU click and `selector_closed`) pass `old_map` to `map_load` directly instead of a 256-byte copy (`map_load` never writes `old_map`).
+
+After (3072): chain frame::run 800 -> menus_frame 176 -> ... -> fe_save::selector_closed 272 -> map_load 80 -> tdf. `presentation/build.sh` exits 0 and prints `worst stack depth 3072`.
+
+Exit status of `presentation/build.sh` on the last commit: 0, `worst stack depth 3072` (rustc 1.87.0). A check that counts the indirect calls (every table entry of the call's type) gives the same 3072; the painted-stack run of the local harness (`tools/harness2.js`, fake game) used at most 2784 bytes of the 4096 in the 156 recordings I ran.
+
+Verdicts, in order (both `all`):
+1. **req1** (this fix): `refused`, scenario `frontend-endmission`: `import Terrain: the list draws another map`. No other scenario is listed.
+2. **req2** (control: `main` at 342c2b2 built here with the same toolchain, no change): the same refusal on the same scenario.
+So the refusal is the unmodified module's and has its own cause: the scenario `frontend-endmission` was recorded after the module's last gate, and its rules are the task of another issue (the frontend spec amendment). It does not depend on the toolchain or on the stack change and is not a question of this task. Not handed over in that session: the verdict did not reach `equal`. See SPEC-QUESTIONS.md, "Stack depth session".
+
+Spec/kit: nothing unclear for the stack; tools/stack_depth.py only prints the depth (a chain printer was used from /tmp).
+
+## Stack depth fix, second session (rustc 1.99.1 frames)
+
+> **WITHDRAWN IN PART (see the third session below).** Two statements of this section are no longer true and must not be acted on:
+> `fe_msg::open` does **not** only queue (the single slot and the flush-first `open` of 342c2b2 are back, `d8d431e`), and a box's
+> own update **is** called (by `dlg::msgbox`, through the `const BOX: bool` copies of `update`, `whole_update`, `fe_update` and
+> `update_plain`): those copies are what cut the call cycle, so do not remove them as unnecessary. The depth 1104 below is
+> superseded by 1376 (the check now counts the indirect edges). The rest (frames, stages, `_now` wrappers, attributes) stands.
+
+The first fix passed only with rustc 1.87.0; with 1.99.1 (inlines the arms of the dispatchers) the chain below was left (4832, the frame size of each function in bytes): frame::run 944, fe::menus_frame 368, fe_opt::open_full 176, fe::body 0, fe::after_update 336, fe_mp::room_stage 16, fe_save::open_room 400, fe_save::msg 0, fe_msg::open 16, fe_msg::flush 0, dlg::msgbox 224, fe::update_plain 0, ui::fe_update 32, gui_in::update 336, fe::selected 1008, fe_save::room_selected 32, named_click 80, open_restrictions 176, gui::open 32, full_draw 32, redraw 32, draw_gadget 224, draw_button 0, button_text 96, GFont::draw 48, SpriteLit 32, cap::rec 48, cap::flush 96, display::Pixels 32, mem::spell 16.
+
+Cause found here: the call graph had two cycles (27 and 22 functions: a message box's own update inside `fe_msg::open`, and `cap::flush` calling the display wrappers that call `cap::rec`), which the check cuts, and the dispatchers' frames. Changes (behaviour the same):
+- `frame::run` is a list of `#[inline(never)]` stages (`load_stage`, `events_before`, `inputs_stage`, `ticks_stage`, `events_left`, `steps_stage`, `draw_stage`, `end_stage`), each with its own locals; the order of calls is the old one.
+- `fe_msg::open` only queues the request (up to four, oldest first); `flush` opens them in order. Before, a request made while a box waited opened that box at once, inside the handler. No handler calls the update of a box now, so the call graph has no cycle (the check's number is the real one). In the 156 recordings (and with a trap in `open` for a second waiting box, on the 45 frontend scenarios) a second request never waits for a box, so the stored runs cannot show a difference.
+- `cap::flush` makes its calls with `display::*_now` (the wrappers' second half, no capture test); the wrappers call them.
+- `#[inline(never)]` on every function of the frontend files, `dlg`, `gui`, `gui_in`, `ui*`, and of the battle drawing files that has four or more lines (eight or more for the battle files), so that the dispatchers (`fe::selected`, `after_update`, `menus_frame`, the `stage`/`pend`/`selected`/`on_close` of the five frontend parts) hold no arm's locals.
+- `tools/stack_depth.py` takes the frame as the largest `global.get $__stack_pointer; i32.const N; i32.sub` of a function (no 25-line limit), and with `-v` (or `-v NAME`) prints the deepest chain with its frame sizes to stderr. It counts the same paths as before.
+
+Proxy for 1.99.1 (not the same compiler): the module built with `-C llvm-args=-no-stack-coloring -C llvm-args=-inline-threshold=100` gave `frame::run` 944 on the old source, as in 1.99.1's list, and `main` 4880 here; with the change it gives 1280; with `-inline-threshold=1000` (far more inlining than 1.99.1) 2944, below 3584 too.
+
+Chain after, rustc 1.87.0 (1104): frame::run 0, draw_stage 0, fe::frame 0, menus_frame 0, fe_mp::stage 0, new_open 64, fe::body 0, after_update 0, fe_msg::flush 0, open_one 0, dlg::msgbox 208, ui::whole_update 32, gui_in::update 64, ui::selected 0, fe::selected 0, fe_save::selected 16, sel_selected 304, map_load 64, tdf::load_tmp 32, parse 32, tdf::run 288. Every dispatcher is 0 to 64, the largest frame of a function on a chain is 304 (the largest of the module: `b::take_anew` 640, not on a UI chain).
+
+Local check: the local host (`tools/harness2.js`) ran the 156 recordings with the module of 40ff38f and with the final module: all 1092 output files (display, scopes, sound, UI log, commands) are byte-identical.
+
+Exit status of `presentation/build.sh` on the last commit: 0, last line `worst stack depth 1104` (rustc 1.87.0).
+
+Verdicts, in order (this session; the file `presentation` holds `tier`):
+1. **req1** (commit 3cb7df2's module): `equal` in battle, display, frontend, interface and sound (`tier`).
+
+## Stack depth fix, third session (code review `review.md`, 4 risks and 3 nits)
+
+Commits: `24a2bd2` (the depth check), `591a952` (the header read), `d8d431e` (message boxes, attributes). Corrections of earlier claims: the
+module has recursion (`b::scan_tree`, bounded by `depth >= 8`, so at most 9 frames) and 9 `call_indirect` sites (`formats::walk`,
+`d::compact`, `fe_opt::word_wrap`, `mem::sort_rows`, `pic::draw_faces`, `tdf_file` x3) with 20 table entries; the notes above that say
+"no recursion" or "the one indirect call" are wrong, and the "separate checker" for the indirect calls is now the shipped tool.
+
+### Findings and what became of them
+
+1. **Order of two message boxes in one update** (`d8d431e`). The review is right: the old `open` opened a waiting box at once, inside
+   the handler (4.F.9: "all in the frame of the call, in this order"; the opening update takes its own button event), and my queue
+   moved both to the flush. The old single slot and the old `open` (a waiting box opens first) are back, so the order is the old one in
+   every case, not only in recorded ones. The cycle that this makes in the call graph (a box's own update reaches the handlers, which
+   open boxes) is cut by structure, not by an optimiser choice: `gui_in::update`, `ui::fe_update`, `ui::whole_update` and
+   `fe::update_plain` take `const BOX: bool`, and `dlg::msgbox` calls the `BOX = true` copies. In that copy the call to
+   `fe::hook_before_select` is absent (it returns at once for a layer that is not the frontend's, and the box's owner is `LK_MSGBOX`) and
+   the selection is `stays = false` (what `ui::selected` -> `dlg::selected` gives for `LK_MSGBOX`: `OK` closes the layer and nothing
+   else). So no function that opens a box is reachable from a box's own update: the call graph has no cycle (the tool checks it, 0
+   cycles on the build). The behaviour is the old one exactly (also the `list_finish` reject pair and the `show_err` + handler pair of
+   `SELGAME.GUI`: the error box opens, with its update, before the handler's remaining calls).
+2. **The queue's bound** (`d8d431e`). Gone with the queue: the single slot of the old code is back, and a request never overwrites
+   another one (a waiting box is opened first), so none is lost and the number of requests is unbounded at no stack cost (one slot, 
+   no recursion).
+3. **The depth check** (`24a2bd2`). `tools/stack_depth.py` now: counts every `call_indirect` edge (to each table entry of the call's
+   type); finds the cycles (Tarjan) and reports each one; fails the build for a cycle unless the function is in `ALLOWED_RECURSION`
+   (a name part, its bound and where the code gives it): only `b::scan_tree`, bound 9, counted as its frame times 9 on the path; the
+   depth printed does not count an unbounded cycle, so a cycle always fails. It prints the numbers of functions, indirect sites and
+   table entries. It counts at least what it counted (same frames, same direct edges, the paths through the table are added): 1104 before
+   this session's change, 1376 now with the indirect edges and the nested box path below (the last commit's chain, `-v`: `frame::run` ...
+   `fe_skirm::sk_selected` 160, `start_rules`, `fe_msg::open`, `flush`, `dlg::msgbox` 208, `ui::whole_update`, `gui_in::update` 64,
+   `keyboard`, `hook_list_changed`, `fe_skirm::show_info` 256, `load_map`, `start_positions` 96, `tdf` 352). That chain is the static
+   one: a box's own update cannot list-select on a box, so the real depth is lower; the check is the safe side.
+4. **Arguments** (`24a2bd2`). `-v`, the limit and a root name can come in any order.
+5. **The attributes** (`d8d431e`). The depth holds by structure: the dispatchers (`frame::run` stages, `fe::selected`, `after_update`,
+   `menus_frame`, the `stage`/`pend`/`selected`/`on_close` of the frontend parts) hold no arm's locals, because every arm with a
+   buffer is an `#[inline(never)]` function, and the one place where a cycle could hide is cut by the `BOX` copies (finding 1), so
+   neither depends on what the inliner does. `#[inline(never)]` stays where it keeps a big frame out of a deep chain (any function
+   with an array, a `Sb`, `tmp_alloc`, many arms, or called from a dispatcher); I removed it from 38 empty or tiny bodies (3 lines or
+   fewer, no array or buffer: `a::match_end`, `a::frame_end`, `hook_select` and `slider_changed` stubs, `key_head`, `set_active`, ...)
+   where it only added a call to the metered fuel. Measured here: rustc 1.87.0 1376; the proxy for 1.99.1 (`RUSTFLAGS="-C
+   llvm-args=-no-stack-coloring -C llvm-args=-inline-threshold=100"`) 1360, and with `-inline-threshold=1000` (far more inlining
+   than 1.99.1) 2784, below 3584 in both. The rustc 1.99.1 itself cannot be run here.
+   **Rule for the next change:** a new function that holds a big local or many arms is `#[inline(never)]`; run `presentation/build.sh`
+   (it fails above 3584 and on any call cycle).
+6. **Third copy of the header read** (`591a952`). Fixed: `load_header` takes `Option<&mut Header>` (`None`: only whether the map
+   loads, no buffers) and `load_map` too; `map_loads` is gone, `start_rules` calls `load_map(name, None)`. One copy of the rule.
+7. **The `_now` pairs** (not changed). The pairs are written by hand and the string masks of the `cap::rec` calls were checked against
+   the `sp()` arguments of each `_now` (TargetCreate/TargetFree/Target/Sprite/SpriteLit/Blit/Copy 1; PictureFromTarget 3; Text 0x41;
+   Pixels 4; Quad 1 in its first part): they agree. Generating both from one macro would add a macro with seven shapes of argument
+   lists for 19 lines; I kept the hand-written pairs and record here that the mask is part of the pair (a change of one string
+   argument is made in both).
+
+Exit status of `presentation/build.sh` on the last commit's source (`d8d431e`; the later commit changes only this file): 0, last line
+`worst stack depth 1376` (rustc 1.87.0; 0 call cycles, the `scan_tree` recursion bounded at 9).
+
+Verdicts, in order (this session; the file `presentation` holds `tier`):
+1. **req1** (module of `d8d431e`): `equal` in battle, display, frontend, interface and sound; verdict `equal`.
+
+## Stack depth fix, fourth session (code review, second round: 4 risks and 3 nits; the rustc 1.99.1 symbol names)
+
+Commits: `6253f0e` (the depth tool and `build.sh`), `4d07bf4` (the source nits). **The module is byte-identical to the one the third
+session submitted** (`cmp` of `module.wasm` built before and after these commits, rustc 1.87.0: identical), so no
+tier gate was run: its verdict `equal` in five scopes, for `d8d431e`'s module, is the verdict of these bytes. No behaviour changed.
+
+### The defect found on the maintainer's host (rustc 1.99.1)
+
+`build.sh` failed there with `CALL CYCLE of 1 function(s), no bound: $_RNvNtCsa89RXQMgRTb_12presentation1b9scan_tree`. 1.99.1 names
+symbols with the v0 mangling; the allow-list key `1b9scan_tree17` was a substring of the legacy name only. Now (`6253f0e`) the tool
+demangles both forms (`_ZN<len><id>...17h<hash>E` and `_R` + `N<ns>`/`C` paths with the crate disambiguator) to the path
+`presentation::b::scan_tree` and the allow-list is keyed by that path. A name that does not demangle to a plain path never matches
+(fail closed: a cycle through it fails); an entry the module lacks is only a bound nobody uses; the same name in another crate does
+not match. The self-test covers each (`stack_depth.py --selftest`, run by `build.sh`).
+
+**Proof, rustc 1.87.0 here, both manglings** (the v0 builds are clean `cargo` builds in a fresh copy and target dir under /tmp,
+`RUSTFLAGS="-C symbol-mangling-version=v0" sh build.sh`; 1363 `(func $_R...` lines in the v0 module, 0 in the legacy one):
+
+| build | `build.sh` exit | last line | cycles | bounded recursion |
+| --- | --- | --- | --- | --- |
+| 1.87.0, legacy mangling (the default) | 0 | `worst stack depth 1376` | 0 | `presentation::b::scan_tree x9` |
+| 1.87.0, `-C symbol-mangling-version=v0` | 0 | `worst stack depth 1376` | 0 | `presentation::b::scan_tree x9` |
+| the old tool (0249dfe) on the v0 module | 1 | `CALL CYCLE of 1 function(s), no bound: $_RNvNtCs...12presentation1b9scan_tree` | 1 | the maintainer's failure, reproduced |
+
+The two modules differ in their names only (same 1310 functions, 9 `call_indirect` sites, 20 table entries, same depth).
+Proxy flags for the inliner (not the compiler of the failure; `-no-stack-coloring` plus the threshold): `-inline-threshold=100`
+**1360**, `-inline-threshold=1000` **2784**, and `-inline-threshold=1000` with v0 mangling **2784**; all exit 0 under 3584.
+
+### Findings
+
+1. **A name with "import" dropped** (`6253f0e`). Fixed. The tool no longer filters by the text of a name: imports are the `(import`
+   items, and the check fails on a line it cannot place in a function (a body line outside a function, an unnamed or duplicated
+   function, a call by number, a call to a name that is neither a function nor an import, an unknown type). `--selftest` renames a
+   function to `reimport`, `import`, `mid_import_table`, `Import` in a small WAT (parsed and printed by `wasm-tools` like a real
+   module) and checks the figure stays 112; the review's own repro, `dlg::msgbox` renamed `msgbox_import` in the module's text, gives 1376.
+2. **The hand-typed bound** (`6253f0e`). Tied to the source: the tool reads `src/b.rs`, finds `fn scan_tree`, takes N of
+   `if depth >= N { return }` and requires the recursive call with `depth + 1`; the bound is N+1 frames (9). If the limit changes the
+   figure follows it; if the code no longer has that form (or the file is missing) the build fails with a message to re-derive the
+   bound. I chose reading over a comparison with a typed number because there is then nothing to keep in step. (Checked: limit 12
+   gives 13; `depth > 12` fails.)
+3. **Re-entry** (`6253f0e`, stated in the tool's header). No import of this module can call back into one of its slots, so the
+   figure is not summed with a second chain. Module ABI 9.3 says what can call back: "Every import of an interface group (9.2),
+   `Emit`, and `SchedPassDeliver`", the interface groups being the subsystems' (9.2: `weapons.FindWeaponByName`). Section 17 says the
+   presentation module "has no `services` import of the sim (no `Emit` ...)", no import of another subsystem's slots, no inbox or
+   outbox, and that the only calls it makes into the engine are the imports of its five groups. Its imports (75 in the module, the
+   whole manifest set): `display` (41, logged by the host), `sound` (logged), `commands.Send` (logged), `files` (13 reads; the host
+   reads a file), `interface` (`Speed`, `Console`, `Pause`, `RestoreSpeed`, `Scroll`, `View`, `Select`, `Group`, `Groupsel`,
+   `StartMatch`): section 17 and presentation-interface.md say these are requests to the driver and the core and a record in the UI
+   log; `Console` makes the core publish sim events, which no module turns into a call of a presentation slot (it has no route or
+   inbox). Its slots `Load`, `Frame`, `Shutdown` are called by the host's driver, outside the tick. Even if one day one could
+   re-enter, the sum is at most twice the worst chain, 2 x 1376 = 2752, below 3584, but the tool would then need the sum; the
+   rule: a new import of another group, or a `services` import, needs this question answered again.
+4. **One compiler plus proxies** (notes only). What is measured: the real figure 1376 on rustc 1.87.0 (legacy and v0 names), and the
+   proxies in the table above on 1.87.0. rustc 1.99.1 itself is not available here; the maintainer's build of the third-session head
+   with it failed only at the cycle check (its worst depth printed 1552, from the cycle's missing bound, not the 3584 limit). "Holds
+   by structure" means: the structure (every arm with a buffer is `#[inline(never)]`, the `BOX` copies cut the one cycle) leaves a
+   margin on the compilers tried (1376 and 2784 against 3584), not a proof for every compiler. The rule for the next change: a
+   function with a big local or many arms is `#[inline(never)]`; run `presentation/build.sh` on the maintainer's compiler too, and
+   read a failure as a figure (the tool prints the chain with `-v`), not as an exception to the limit. The 3584 limit is checked on
+   whichever compiler runs `build.sh`.
+5. **The `BOX` contract** (`4d07bf4`). `update`'s doc comment now says what `BOX` is (the copy for a message box's own layer, the only
+   caller `dlg::msgbox`; the owner's rule is fixed there: `OK` closes) and that a change of the box's rule goes in `dlg::selected`
+   and in the `BOX` arms; a `debug_assert!(!BOX || l.owner == LK_MSGBOX)` pins it (compiled out in the release module, bytes unchanged).
+6. **The superseded passage** (this file). The second-session section is marked withdrawn in part, naming the two statements and the
+   figure that no longer hold.
+7. **Four warnings** (`4d07bf4`). Dropped: the unused `u` import in `uinfo.rs`; `let t = s();` in `fe_opt::set_controls` (`s()` only
+   forms a reference from `BASE`: no side effect); the initial values of `e` (`tdf.rs`) and `ke` that every path over-writes before
+   a read (`let e;`, `let ke;`; the compiler checks that each path assigns). The build has no warnings now, and the module is the
+   same bytes.
+
+Exit status of `presentation/build.sh` on the last commit (`4d07bf4` plus this notes commit): 0, last line `worst stack depth 1376`
+(rustc 1.87.0, legacy mangling); 0, `worst stack depth 1376` (rustc 1.87.0, `-C symbol-mangling-version=v0`, clean copy under /tmp).
+
+Verdicts, in order (this session): none requested, since the module's bytes did not change; the standing verdict is the third
+session's req1 for the same bytes, `equal` in battle, display, frontend, interface and sound.
+
+## Fifth session (code review, third round: 0 bug, 2 risk, 3 nit)
+
+Commit `23c6054` (the depth tool only). **The module is byte-identical to the one before**: `cmp` of `module.wasm` built on `b43f677`
+and rebuilt on `23c6054` (rustc 1.87.0): identical. No source of the module changed, so no tier gate was run; the standing verdict
+is the third session's req1, `equal` in battle, display, frontend, interface and sound. No behaviour changed.
+
+1. **The depth check fails open** (`23c6054`). Fixed. `stack_depth.py` now fails with a message naming the function when a function
+   that writes `__stack_pointer` has a frame of 0 or no readable prologue, and when any `global.get $__stack_pointer` is not followed
+   by `i32.const N` (N > 0) and `i32.sub` (a `local.tee` between them, or a dynamic `local.get; i32.sub`, both fail); when no function
+   has a frame; when no global is named `$__stack_pointer`; when a `call_indirect` has no type or a type (numeric `(type N)` or named
+   `(type $t)`, both resolved) that is not defined; a function's own type is resolved the same way. It counts what it counted
+   (real module: 1310 functions, 9 `call_indirect`, 20 table entries, 613 prologues all read). `--selftest` has a case for each
+   (small WAT checked to fail, the message tested for the function's name or the cause) and a call cycle through `call_indirect` with a
+   named and with a numeric type (found, 2 sites). The selftest is run by `build.sh`.
+2. **A quad split across a flush in `cap.rs`**. Not changed, on purpose. The code is `main`'s (342c2b2); this change touched it only
+   so that the calls became `_now`. It is pre-existing, outside this change, and no stored recording reaches it (the most captured
+   calls in a pass is below 12288 with no quad at the buffer's end). Changing it changes the module's behaviour and bytes, which the
+   task rules out; filed as a follow-up for the maintainer. The fix the review names (reserve three entries before a quad, or keep
+   `quad` in the capture state) is the way to do it there.
+3. **Temporary directories and unclosed files** (`23c6054`). Fixed: `tempfile.TemporaryDirectory` and `with open`; no `/tmp/sdtest*`
+   is left after a build (0 counted).
+4. **`b62` and `order`** (`23c6054`). Removed.
+5. **`whole_update::<false>` never instantiated**. Not changed. I removed the parameter (`whole_update()` calling `update::<true>`)
+   and built: the module's bytes **changed** (`cmp`: differ at byte 442494; same size 497544), so per the rule I reverted it and left
+   the generic. Worst depth was 1376 in both. If the maintainer wants it, it needs a tier gate run of its own.
+
+Exit status of `presentation/build.sh` on the last commit (tool commit `23c6054` plus this notes commit; the module source is that of
+`b43f677`): 0, last line `worst stack depth 1376` (rustc 1.87.0, legacy mangling); 0, `worst stack depth 1376` with
+`RUSTFLAGS="-C symbol-mangling-version=v0"` in a clean copy under /tmp (the module has `$_RNvNtCs...` names there). Verdicts: none requested.
+
+## Sixth session (the red zone in the depth check)
+
+Commit: the depth tool only (`tools/stack_depth.py`). **The module is byte-identical**: `cmp` of `module.wasm` built on `c5ded15`
+(rustc 1.87.0) and rebuilt with this tool: identical (the legacy build); no tier gate was run, the standing verdict is the third
+session's `equal` in five scopes.
+
+**The defect.** On rustc 1.99.1 `build.sh` failed with `$_RNvNtCsa89RXQMgRTb_12presentation6fe_opt11take_backup reads __stack_pointer
+in a shape the tool cannot read as a frame`. The function is a leaf that uses the red zone: `global.get $__stack_pointer; local.set 0`,
+then `local.get 0; i32.const 112; i32.sub; local.tee 0` as the base of `memory.copy` addresses, never writing `__stack_pointer`. It uses
+112 bytes below the stack pointer with no prologue. Before `23c6054` the tool counted such a function as frame 0 (a silent
+undercount); the fail-closed check of `23c6054` rightly failed on it.
+
+**The fix.** A read of `__stack_pointer` is now read in one of two shapes: `get; i32.const N>0; i32.sub` (a prologue, as before), or
+`get; local.set L` in a function that never writes `__stack_pointer` (red zone). For the second the tool follows the local through
+`local.get A; i32.const K; i32.sub` and `local.tee/local.set B` (and plain copies) and takes the frame as the largest total
+subtracted from the local or its copies (a self-update `local.get 0 ... local.tee 0` adds nothing; a chain of copies adds up; a
+subtraction that does not settle in 16 rounds fails). The frame is added to the chain like any other. It still fails, naming the
+function, when: the read is any other shape (`drop`, `local.tee`, ...); a function reads into a local and also writes the stack pointer;
+no constant is subtracted from the local (frame 0); the function has a `call`, `call_indirect` or import call and a red-zone frame (the
+callee would overwrite the frame). Old frames count as before. `--selftest` added: the shape above (frame 112), a copy chain (64), a
+red-zone function that calls, one that calls indirectly, a read with no subtraction, an unreadable read (all fail, message names the
+function); all earlier cases kept (all pass).
+
+**Figures.** rustc 1.87.0 has no such function (0 red-zone reads in its module). `build.sh`: exit 0, `worst stack depth 1376`
+(legacy mangling); exit 0, `worst stack depth 1376` with `RUSTFLAGS="-C symbol-mangling-version=v0"` in a clean copy under /tmp (1363
+`(func $_R...` lines). The v0 module differs from the legacy one in its names only. The worst depth on 1.99.1 with `take_backup`
+counted at 112 is the maintainer's to read; I cannot run that compiler. Verdicts: none requested.

@@ -13,5 +13,6 @@ python3 -I "$FUEL_PASS" raw.wasm -o module.wasm
 sp=$(wasm-tools print module.wasm | grep -m1 'global $__stack_pointer' | grep -o 'i32.const [0-9]*' | cut -d' ' -f2)
 echo "__stack_pointer $sp"
 [ "$sp" -gt 688128 ] && [ "$sp" -le 720896 ] || { echo "stack leaves the window" >&2; exit 1; }
+python3 -I tools/stack_depth.py --selftest >/dev/null || { echo "stack_depth.py selftest failed" >&2; exit 1; }
 out=$(python3 -I tools/stack_depth.py module.wasm 3584) || { echo "$out" >&2; exit 1; }
 echo "$out" | tail -1

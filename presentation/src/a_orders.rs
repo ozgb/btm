@@ -20,6 +20,7 @@ const ANIM: [u8; 68] = [
 ];
 const ANIM_NAMES: &[u8] = b"cursorattack cursorairstrike cursortoofar cursorcapture cursordefend cursorrepair cursorpatrol cursorpickup cursorteleport cursorrevive cursorreclamate cursorload cursorunload cursormove cursorselect cursorfindsite cursorred cursorgrn cursornormal cursorhourglass";
 
+#[inline(never)]
 fn anim_name(n: usize) -> &'static [u8] {
     // names 1 to 20
     let mut i = 1;
@@ -47,6 +48,7 @@ unsafe fn sy_of(wy: i32, wz: i32) -> i32 {
 }
 
 /// The units' row of a unit id in the view (binary search), or 0.
+#[inline(never)]
 pub unsafe fn find_unit(id: u32) -> usize {
     let v = view();
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -69,6 +71,7 @@ pub unsafe fn find_unit(id: u32) -> usize {
 
 /// Whether the controller has an eye on the sight cell of the point (4.A.5, 4.B.7): with line of sight on, the cell is in
 /// sight while the controller is the viewer and has the controller's eye bit while it is not; with it off, not hidden.
+#[inline(never)]
 unsafe fn controller_point_seen(p: (i32, i32, i32)) -> bool {
     let v = view();
     let xw = (p.0 >> 16) as i16 as i32;
@@ -98,6 +101,7 @@ unsafe fn controller_point_seen(p: (i32, i32, i32)) -> bool {
 }
 
 /// 4.A.6.2: whether the controller sees the target unit whose row is `t`.
+#[inline(never)]
 unsafe fn controller_sees(t: usize) -> bool {
     let v = view();
     if r8(t + U_OWNER) == r8(v + V_CONTROLLER) {
@@ -121,6 +125,7 @@ unsafe fn controller_sees(t: usize) -> bool {
 }
 
 /// The order's place and the last seen place of its target (4.A.6.2); `oi` is the order's row.
+#[inline(never)]
 unsafe fn place(oi: usize, o: usize) -> (i32, i32, i32) {
     let s = st();
     let target = r16(o + O_TARGET);
@@ -152,6 +157,7 @@ unsafe fn cursor_entry(n: usize) -> Option<(crate::formats::Gaf, crate::formats:
     Some((g, e))
 }
 
+#[inline(never)]
 unsafe fn marker(anim: usize, p: (i32, i32, i32), tick: i32, unit: usize) {
     if anim == 0 {
         return;
@@ -171,6 +177,7 @@ unsafe fn marker(anim: usize, p: (i32, i32, i32), tick: i32, unit: usize) {
     }
 }
 
+#[inline(never)]
 unsafe fn trail(base: (i32, i32, i32), end: (i32, i32, i32), created: u32, tick: i32) {
     let g = match Gaf::open(b"anims\\cursors.gaf") {
         Some(g) => g,
@@ -210,6 +217,7 @@ unsafe fn trail(base: (i32, i32, i32), end: (i32, i32, i32), created: u32, tick:
 }
 
 /// 4.A.6.1: the build footprint of an order.
+#[inline(never)]
 unsafe fn footprint(o: usize, pos: (i32, i32, i32), selected: bool, tick: i32) {
     let def = r16(o + O_BUILD_DEF_INDEX);
     if def == 0 {
@@ -237,6 +245,7 @@ unsafe fn footprint(o: usize, pos: (i32, i32, i32), selected: bool, tick: i32) {
 }
 
 /// Whether the unit's definition lists builds (the key `builder`).
+#[inline(never)]
 unsafe fn has_build_menu(id: u32) -> bool {
     let u = find_unit(id);
     if u == 0 {
@@ -249,6 +258,7 @@ unsafe fn has_build_menu(id: u32) -> bool {
 }
 
 /// Stage 14: the order overlays, while Shift is held.
+#[inline(never)]
 pub unsafe fn draw() {
     let v = view();
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -320,6 +330,7 @@ pub unsafe fn draw() {
 }
 
 /// Stage 15: the hit point bars and group digits of the viewer's units (the option is off by default).
+#[inline(never)]
 pub unsafe fn draw_bars() {
     let v = view();
     let s = st();
@@ -365,6 +376,7 @@ pub unsafe fn draw_bars() {
 // The range circles (4.A.6.2, 4.A.6.4).
 
 /// The side font of the viewer: the key `font` of its side's section in `gamedata/sidedata.tdf` (`console` for Arm).
+#[inline(never)]
 unsafe fn side_font() -> i32 {
     // read once for each side: the name is kept (the file is not read again in a frame)
     static mut FONT_SIDE: i32 = -1;
@@ -398,6 +410,7 @@ unsafe fn side_font() -> i32 {
 }
 
 /// A circle of `radius` world pixels about `pos` (4.A.6.4), with an optional label (its text and its label number).
+#[inline(never)]
 unsafe fn circle(pos: (i32, i32, i32), radius: i32, colour: i32, label: Option<(&[u8], i32)>) {
     if radius == 0 {
         return;
@@ -448,6 +461,7 @@ unsafe fn ukey(ud: &defs::UnitDef, k: &[u8], bits: u32, signed: bool) -> i32 {
 }
 
 /// The record of a unit's weapon slot `k`: the weapon its key names, else the one whose `ID` is 0.
+#[inline(never)]
 unsafe fn slot_weapon(ud: &defs::UnitDef, k: usize) -> Option<(crate::tdf::Tdf, u32)> {
     let key: &[u8] = [&b"weapon1"[..], b"weapon2", b"weapon3"][k];
     if let Some(name) = ud.key(key) {
@@ -475,6 +489,7 @@ fn weapon_colour(tick: i32) -> i32 {
 }
 
 /// The weapon circles of an order marker with "show ranges" on (4.A.6.2).
+#[inline(never)]
 unsafe fn weapon_circles(p: (i32, i32, i32), unit: usize, tick: i32) {
     let v = view();
     let row = (unit - (v + V_UNITS)) / U_SIZE;
@@ -514,6 +529,7 @@ unsafe fn weapon_circles(p: (i32, i32, i32), unit: usize, tick: i32) {
 }
 
 /// The unit range rings (mask bit 0x10), at most once for the unit (4.A.6.4).
+#[inline(never)]
 unsafe fn unit_rings(u: usize, row: usize, tick: i32) {
     let v = view();
     let ud = match defs::unit(r16(u + U_UNIT_DEF_INDEX)) {

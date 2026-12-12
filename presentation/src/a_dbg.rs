@@ -8,6 +8,7 @@ use crate::mem::*;
 use crate::view::*;
 
 /// The feature number `o` of a cell (4.A.4 step 2): 0xffff for none.
+#[inline(never)]
 pub unsafe fn feature_number(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
     let v = view();
     let nf = r32(v + V_FEATURE_COUNT) as usize;
@@ -69,6 +70,7 @@ pub unsafe fn feature_number(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
 
 /// The `id` of the lowest unit in the air that holds cell `(x, y)` (mode 2, step 3), 0 for none: `ground` 0 and `carrier` 0, holding
 /// the cells of its footprint from its origin cell.
+#[inline(never)]
 unsafe fn air_unit_at(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
     let v = view();
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -104,6 +106,7 @@ unsafe fn polygon(col: u32, p: &[(i32, i32); 4]) {
 }
 
 /// Stages 2 and 3: the overlay of the map overlay mode, and the cursor cross of mode 2.
+#[inline(never)]
 pub unsafe fn draw_overlay() {
     let mode = st().overlay as i32;
     if mode == 1 {

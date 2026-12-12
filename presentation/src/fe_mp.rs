@@ -160,6 +160,7 @@ unsafe fn st() -> &'static mut Mp {
 }
 
 /// Length of the NUL-ended string in `b` (all of it when it holds no NUL).
+#[inline(never)]
 fn slen(b: &[u8]) -> usize {
     let mut n = 0;
     while n < b.len() && b[n] != 0 {
@@ -268,6 +269,7 @@ pub unsafe fn open_from_main() {
 
 /// Leaving the battle room (4.E.1, "The flow"): back to the game list stage when the provider is not a modem and not a serial one, to
 /// the provider stage when it is. For the battle room's code (4.G): call it where the room is left, with the room's layers closed.
+#[inline(never)]
 pub unsafe fn leave_room() {
     let f = fe();
     f.mode = MODE_MENUS;
@@ -290,6 +292,7 @@ unsafe fn put_row(slot: usize, r: usize, t: &[u8]) {
 
 /// Sets the rows of a list to the first `n` rows of slot `slot`: the first shown row and the selected row are 0; the list's slider (and
 /// its end buttons) is active exactly when the rows do not all fit the list's height (4.E.1).
+#[inline(never)]
 unsafe fn set_rows(l: &mut Layer, gi: usize, slot: usize, n: usize) {
     let p = st().rows[slot].as_ptr() as usize;
     {
@@ -317,6 +320,7 @@ unsafe fn set_rows(l: &mut Layer, gi: usize, slot: usize, n: usize) {
 
 /// Selects row `r` of a list (4.E.1): its selected row is `r`; when `r` is not among the shown rows the first shown row becomes `r`, at
 /// most the greatest first row; the slider's knob follows (4.3.8, "The list to the bar").
+#[inline(never)]
 unsafe fn select_row(l: &Layer, gi: usize, r: i32) {
     let (assoc, first, lastf) = {
         let g = gad(l, gi);
@@ -332,6 +336,7 @@ unsafe fn select_row(l: &Layer, gi: usize, r: i32) {
 }
 
 /// The knob of the slider of group `assoc` follows the first row (4.3.8): trunc(range x first / last first row), left alone at 0.
+#[inline(never)]
 unsafe fn follow_bar(l: &Layer, assoc: i32, first: i32, lastf: i32) {
     if lastf <= 0 {
         return;
@@ -347,6 +352,7 @@ unsafe fn follow_bar(l: &Layer, assoc: i32, first: i32, lastf: i32) {
 // ---- the text inputs (4.E.1, "A text input's maximum", quirk E-Q1) ---------------------------------------------------------------------
 
 /// Sets a text input's text and its maximum (0: the file's maximum stays).
+#[inline(never)]
 unsafe fn set_input(l: &Layer, gi: usize, t: &[u8], max: i32) {
     gui::set_text(l, gi, t, false);
     if max > 0 {
@@ -357,6 +363,7 @@ unsafe fn set_input(l: &Layer, gi: usize, t: &[u8], max: i32) {
 
 /// A text input becomes current and focused, its caret at its end; with `eq1` it is emptied first when its text is longer than its
 /// maximum (E-Q1).
+#[inline(never)]
 unsafe fn focus_input(l: &mut Layer, gi: usize, eq1: bool) {
     {
         let g = gad(l, gi);
@@ -374,6 +381,7 @@ unsafe fn focus_input(l: &mut Layer, gi: usize, eq1: bool) {
 }
 
 /// A gadget becomes the current one (a button: the focus stays clear).
+#[inline(never)]
 unsafe fn make_current(l: &mut Layer, gi: usize) {
     l.cur = gi as i32;
     st().cur_prev = gi as i32;
@@ -382,6 +390,7 @@ unsafe fn make_current(l: &mut Layer, gi: usize) {
 }
 
 /// E-Q1 for the keyboard's navigation: a text input that has become current by the keys while longer than its maximum is emptied.
+#[inline(never)]
 unsafe fn eq1_check(l: &mut Layer) {
     let s = st();
     let cur = l.cur;
@@ -402,6 +411,7 @@ unsafe fn eq1_check(l: &mut Layer) {
     }
 }
 
+#[inline(never)]
 unsafe fn labels_shadow(l: &Layer) {
     for i in 1..l.ngad as usize {
         let g = gad(l, i);
@@ -412,6 +422,7 @@ unsafe fn labels_shadow(l: &Layer) {
 }
 
 /// Opens a layer of the module from its file with the open modes; the layer, or None when the file is missing.
+#[inline(never)]
 unsafe fn open_layer(file: &[u8], modes: i32) -> Option<&'static mut Layer> {
     gui::w().key_commands = 1;
     if !gui::open(file, modes, gui::LK_FE) {
@@ -428,6 +439,7 @@ unsafe fn named(l: &Layer, n: &[u8]) -> Option<usize> {
 }
 
 /// The text of the gadget `n` of the layer (empty when there is none).
+#[inline(never)]
 unsafe fn text_of(l: &Layer, n: &[u8]) -> &'static [u8] {
     match named(l, n) {
         Some(i) => gad(l, i).text(),
@@ -453,6 +465,7 @@ unsafe fn set_err(t: &[u8]) {
 }
 
 /// The error line is shown in a message box of the line's width in the large font + 20 and emptied (4.E.1, 4.A.3.5).
+#[inline(never)]
 unsafe fn show_err() {
     let s = st();
     let n = slen(&s.err);
@@ -465,6 +478,7 @@ unsafe fn show_err() {
 }
 
 /// The text of a join reject reason (4.E.10, 4.F.8).
+#[inline(never)]
 unsafe fn reject_text(r: i32) -> &'static [u8] {
     match r {
         3 => text!("The game is closed"),
@@ -482,6 +496,7 @@ unsafe fn reject_text(r: i32) -> &'static [u8] {
 // ---- the stages ---------------------------------------------------------------------------------------------------------------------------
 
 /// A frame of a stage this module owns.
+#[inline(never)]
 pub unsafe fn stage(st_: i32) -> bool {
     match st_ {
         S_PROV => prov_step(),
@@ -505,6 +520,7 @@ pub unsafe fn stage(st_: i32) -> bool {
 }
 
 /// An action that a handler asked for runs after the update (`fe.pend`).
+#[inline(never)]
 pub unsafe fn pend(p: i32) -> bool {
     match p {
         A_MAIN => {
@@ -531,6 +547,7 @@ pub unsafe fn pend(p: i32) -> bool {
 
 /// 4.E.2 steps 1 to 3 and 4.E.3 steps 1 to 4: the flags are cleared, the provider screen opens, its picture is asked for with the screen
 /// blanked first.
+#[inline(never)]
 unsafe fn prov_step() {
     let s = st();
     s.host = 0;
@@ -550,6 +567,7 @@ unsafe fn prov_step() {
 }
 
 /// 4.E.3 steps 4 to 9, then the chosen provider of 4.E.2 step 4.
+#[inline(never)]
 unsafe fn prov_pic() {
     let f = fe();
     let l = match gui::top() {
@@ -586,6 +604,7 @@ unsafe fn prov_pic() {
 }
 
 /// Step 7: a button is added for each online service the host reports (G1), by copying the gadget `SERVICEX`.
+#[inline(never)]
 unsafe fn prov_services(l: &mut Layer) {
     let n = host::services();
     let sx = match named(l, text!("SERVICEX")) {
@@ -618,6 +637,7 @@ unsafe fn prov_services(l: &mut Layer) {
 }
 
 /// 4.E.2 step 4: the chosen provider is looked for once; true when the address stage followed at once (as if `Select` had been used).
+#[inline(never)]
 unsafe fn prov_cmdline() -> bool {
     let s = st();
     let want = host::cmd_provider();
@@ -639,6 +659,7 @@ unsafe fn prov_cmdline() -> bool {
 // ---- the address stage (4.E.3 to 4.E.6) ---------------------------------------------------------------------------------------------
 
 /// The chosen provider's kind decides the address screen (4.E.3); any other kind has none: the connection attempt is made at once.
+#[inline(never)]
 unsafe fn addr_stage() {
     match st().chosen_kind {
         K_MODEM => modem_open(),
@@ -650,6 +671,7 @@ unsafe fn addr_stage() {
 
 /// The connection stage (4.E.1): the attempt is out of scope (G1, G8). Success goes to the game list stage, or for Host on a serial or
 /// modem provider to the battle room stage; failure clears both flags, sets the error line and restarts the provider stage (4.E.2).
+#[inline(never)]
 unsafe fn conn_step() {
     let s = st();
     if host::connect(s.chosen_kind, s.host != 0) {
@@ -667,6 +689,7 @@ unsafe fn conn_step() {
 }
 
 /// The battle room stage (4.G.2).
+#[inline(never)]
 unsafe fn room_stage() {
     fe().stage = ST_RUN;
     // the local slot's name is the nickname the screens kept (4.E.7, 4.E.8)
@@ -676,6 +699,7 @@ unsafe fn room_stage() {
 }
 
 /// 4.E.4: the TCP/IP screen.
+#[inline(never)]
 unsafe fn tcp_open() {
     let l = match open_layer(text!("TCP.GUI"), gui::M_DIM) {
         Some(l) => l,
@@ -715,6 +739,7 @@ unsafe fn tcp_open() {
 
 /// 4.E.4, "Connect": the flags are set, the address made, `SMLBUTTON`, the screen blanked, `TCPADDR` kept; the layer closes (the caller).
 /// With `blanking` the frame ends at the blank and the close that follows belongs to the next frame.
+#[inline(never)]
 unsafe fn tcp_connect(l: &Layer, blanking: bool) {
     let s = st();
     s.host = 1;
@@ -730,6 +755,7 @@ unsafe fn tcp_connect(l: &Layer, blanking: bool) {
 }
 
 /// 4.E.5: the serial screen.
+#[inline(never)]
 unsafe fn serial_open() {
     let l = match open_layer(text!("SERIAL.GUI"), gui::M_DIM) {
         Some(l) => l,
@@ -769,6 +795,7 @@ unsafe fn serial_open() {
     gui::redraw(l, true, false);
 }
 
+#[inline(never)]
 fn speed_of(v: i32) -> i32 {
     match v {
         0 => 115200,
@@ -780,6 +807,7 @@ fn speed_of(v: i32) -> i32 {
     }
 }
 
+#[inline(never)]
 unsafe fn speed_text(v: i32) -> &'static [u8] {
     match v {
         0 => text!("115200"),
@@ -793,6 +821,7 @@ unsafe fn speed_text(v: i32) -> &'static [u8] {
 
 /// 4.E.5 step 3: the port number is v + 1 and the speed the v-th, when the list's selected row v is not negative (the connection
 /// attempt's inputs, out of scope).
+#[inline(never)]
 unsafe fn apply_serial(l: &Layer) {
     let s = st();
     if let Some(i) = named(l, text!("PORTS")) {
@@ -810,6 +839,7 @@ unsafe fn apply_serial(l: &Layer) {
 }
 
 /// 4.E.5, "Save": the selected rows of `SPEEDS` and `PORTS` are kept as `SERBAUD` and `SERPORT` (G3).
+#[inline(never)]
 unsafe fn serial_save(l: &Layer) {
     let s = st();
     if let Some(i) = named(l, text!("SPEEDS")) {
@@ -825,6 +855,7 @@ unsafe fn serial_save(l: &Layer) {
 // ---- the modem screen (4.E.6) --------------------------------------------------------------------------------------------------------
 
 /// 4.E.6: the modem screen.
+#[inline(never)]
 unsafe fn modem_open() {
     let l = match open_layer(text!("MODEM.GUI"), gui::M_DIM) {
         Some(l) => l,
@@ -883,6 +914,7 @@ unsafe fn modem_open() {
 
 /// 4.E.6 step 1, quirk E-Q5: the names are written one after the other into the 200-byte buffer, but the place of the next one is found
 /// from the first name only.
+#[inline(never)]
 unsafe fn modem_names(count: usize) {
     let s = st();
     s.m_names = [0; 200];
@@ -901,6 +933,7 @@ unsafe fn modem_names(count: usize) {
 }
 
 /// 4.E.6 step 4: the 20 records of `MODEMNUMBERS`, or `UNUSED` with an empty number for each when the key is absent.
+#[inline(never)]
 unsafe fn modem_accounts_load() {
     let s = st();
     if s.numbers_has != 0 {
@@ -916,6 +949,7 @@ unsafe fn modem_accounts_load() {
 }
 
 /// The 20 names of the accounts are the rows of `ACCOUNTS` (set the rows).
+#[inline(never)]
 unsafe fn account_rows(l: &mut Layer, gi: usize) {
     let s = st();
     for i in 0..N_ACC {
@@ -926,6 +960,7 @@ unsafe fn account_rows(l: &mut Layer, gi: usize) {
 
 /// 4.E.6, "show account": the text of `NAME` and `NUMBER` become the selected account's; `NAME` becomes current and focused (E-Q1);
 /// the changed flag is set.
+#[inline(never)]
 unsafe fn show_account(l: &mut Layer) {
     let s = st();
     let ai = match named(l, text!("ACCOUNTS")) {
@@ -952,6 +987,7 @@ unsafe fn show_account(l: &mut Layer) {
 
 /// 4.E.6, "commit the account": the texts of `NAME` and `NUMBER` become the selected account's (at most 128 characters each), the
 /// names are put in the list again and the selected row is selected again.
+#[inline(never)]
 unsafe fn commit_account(l: &mut Layer) {
     let s = st();
     let ai = match named(l, text!("ACCOUNTS")) {
@@ -973,6 +1009,7 @@ unsafe fn commit_account(l: &mut Layer) {
 
 /// 4.E.6, "Save the numbers": the selected row's record (when the row is above 0) moves to the front and every record above it moves
 /// down by one place; the 20 records are kept as `MODEMNUMBERS` (G3).
+#[inline(never)]
 unsafe fn save_numbers(l: &Layer) {
     let s = st();
     if s.acc_valid == 0 {
@@ -1005,6 +1042,7 @@ unsafe fn open_list() {
 }
 
 /// The names of the ten lists, in the order of the refresh (4.E.7, "The refresh").
+#[inline(never)]
 unsafe fn list_name(k: usize) -> &'static [u8] {
     match k {
         0 => text!("GAMENAME"),
@@ -1021,6 +1059,7 @@ unsafe fn list_name(k: usize) -> &'static [u8] {
 }
 
 /// 4.E.7 steps 2 to 6: the layer opens, its texts are set, it is redrawn empty and the refresh begins.
+#[inline(never)]
 unsafe fn list_full() {
     let f = fe();
     let l = match open_layer(text!("SELGAME.GUI"), gui::M_NOBG) {
@@ -1054,6 +1093,7 @@ unsafe fn list_full() {
 
 /// The refresh, first part (4.E.7): the box `Updating...` or `Connecting  (ESC to abort)` is opened without `OK`, the layers are copied
 /// to the screen, and that is shown twice, in two frames.
+#[inline(never)]
 unsafe fn refresh_show() {
     let k = st().chosen_kind;
     let t: &[u8] = if k == K_TCP || k == K_IPX { text!("Updating...") } else { text!("Connecting  (ESC to abort)") };
@@ -1065,6 +1105,7 @@ unsafe fn refresh_show() {
 
 /// The refresh, second part (4.E.7): the host is asked for the list of games (G2); the box closes; on failure the opening ends (or the
 /// old rows stay); else the columns are rebuilt.
+#[inline(never)]
 unsafe fn refresh_ask() {
     let s = st();
     let n = host::games(s);
@@ -1106,6 +1147,7 @@ unsafe fn refresh_ask() {
 }
 
 /// The ten columns are rebuilt from the entries and each list gets its column as its rows (4.E.7, "The refresh", "The columns").
+#[inline(never)]
 unsafe fn fill_columns(l: &mut Layer) {
     let s = st();
     let n = s.n_games as usize;
@@ -1175,6 +1217,7 @@ unsafe fn fill_columns(l: &mut Layer) {
 }
 
 /// 4.E.7 steps 7 to 9, after a successful refresh of the opening.
+#[inline(never)]
 unsafe fn list_finish(l: &mut Layer) {
     let s = st();
     if let Some(i) = named(l, list_name(0)) {
@@ -1198,6 +1241,7 @@ unsafe fn list_finish(l: &mut Layer) {
 
 /// The selection rule (4.E.7): the entry of the list's selected row, its flags and version decide which buttons are grayed and whether
 /// `PASSWORD` is active.
+#[inline(never)]
 unsafe fn selection_rule(l: &mut Layer, gi: usize) {
     let s = st();
     let (sel, n) = {
@@ -1240,6 +1284,7 @@ unsafe fn selection_rule(l: &mut Layer, gi: usize) {
 // ---- the join and the watch (4.E.7) ---------------------------------------------------------------------------------------------------
 
 /// 4.E.7, "Join or watch": the selected entry is the join record. True when the layer closes (the join attempt follows).
+#[inline(never)]
 unsafe fn join_or_watch(l: &mut Layer, watch: bool) -> bool {
     let s = st();
     let e = s.join_rec;
@@ -1285,6 +1330,7 @@ unsafe fn join_or_watch(l: &mut Layer, watch: bool) -> bool {
 }
 
 /// The join attempt (4.E.7; out of scope, G8): success goes to the battle room, failure opens the game list screen again.
+#[inline(never)]
 unsafe fn join_attempt() {
     let s = st();
     let watch = s.join_watch != 0;
@@ -1304,6 +1350,7 @@ unsafe fn join_attempt() {
 // ---- the new game screen (4.E.8) ------------------------------------------------------------------------------------------------------
 
 /// 4.E.8, "Opening".
+#[inline(never)]
 unsafe fn new_open() {
     let l = match open_layer(text!("NEWMULTI.GUI"), gui::M_NOBG) {
         Some(l) => l,
@@ -1342,6 +1389,7 @@ unsafe fn new_open() {
 }
 
 /// 4.E.8, "Create", steps 1 to 5; true when the game is created (the layer closes).
+#[inline(never)]
 unsafe fn create_rules(l: &mut Layer) -> bool {
     let s = st();
     play(text!("BIGBUTTON"));
@@ -1372,6 +1420,7 @@ unsafe fn create_rules(l: &mut Layer) -> bool {
 
 /// The rule: with the game type 3 (the multiplayer menus' own) the busy cursor is set, the host is asked for the score reporting service
 /// (G7) and the cursor goes back to the mode it had. True when the screen opened (never with the stock host: the count is 0).
+#[inline(never)]
 unsafe fn score_rule() -> bool {
     let f = fe();
     let was = f.cursor;
@@ -1385,6 +1434,7 @@ unsafe fn score_rule() -> bool {
 }
 
 /// 4.E.9, "The screen" (unreachable): `REPORT.GUI` with the dim mode and the backing picture `scorebg` (its palette set), cursor mode 19.
+#[inline(never)]
 unsafe fn report_open(count: usize) -> bool {
     let l = match open_layer(text!("REPORT.GUI"), gui::M_DIM | gui::M_CENTRED) {
         Some(l) => l,
@@ -1417,6 +1467,7 @@ unsafe fn report_open(count: usize) -> bool {
 
 /// 4.E.9: `OK` of the screen: the mask is the sum of 2^i over the active `CHK0` upward until the first inactive one (at most 16), of the
 /// checked boxes; the busy cursor is set; the host is told the mask.
+#[inline(never)]
 unsafe fn report_ok(l: &Layer) {
     let mut mask = 0;
     for i in 0..16 {
@@ -1445,6 +1496,7 @@ unsafe fn report_next() {
 
 /// A gadget of a layer of this module was selected: `Some(true)` when the layer stays, `Some(false)` when it closes, `None` when the
 /// layer is not this module's.
+#[inline(never)]
 pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
     if l.is(text!("SELPROV.GUI")) {
         Some(prov_selected(l, gi))
@@ -1466,6 +1518,7 @@ pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
 }
 
 /// The provider screen's gadgets (4.E.3).
+#[inline(never)]
 unsafe fn prov_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     if n == text!("SELECT") || n == text!("DPLAY") {
@@ -1504,6 +1557,7 @@ unsafe fn prov_selected(l: &mut Layer, gi: usize) -> bool {
 
 /// A service button (4.E.3): `BIGBUTTON`, the busy cursor while the service runs (G1), then the normal cursor; a result 0 ends the game,
 /// any other result opens a message box; the layer stays.
+#[inline(never)]
 unsafe fn service_selected(n: &[u8]) -> bool {
     play(text!("BIGBUTTON"));
     set_cursor(20);
@@ -1527,6 +1581,7 @@ unsafe fn service_selected(n: &[u8]) -> bool {
 }
 
 /// The TCP/IP screen's gadgets (4.E.4).
+#[inline(never)]
 unsafe fn tcp_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     if n == text!("OK") || n == text!("ADDRESS") {
@@ -1545,6 +1600,7 @@ unsafe fn tcp_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The serial screen's gadgets (4.E.5).
+#[inline(never)]
 unsafe fn serial_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     let s = st();
@@ -1576,6 +1632,7 @@ unsafe fn serial_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The modem screen's gadgets (4.E.6).
+#[inline(never)]
 unsafe fn modem_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     let s = st();
@@ -1627,6 +1684,7 @@ unsafe fn modem_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The game list screen's gadgets (4.E.7, "Controls").
+#[inline(never)]
 unsafe fn game_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     let s = st();
@@ -1670,6 +1728,7 @@ unsafe fn game_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The new game screen's gadgets (4.E.8).
+#[inline(never)]
 unsafe fn new_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     if n == text!("GAMENAME") {
@@ -1711,6 +1770,7 @@ unsafe fn new_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The score reporting screen's gadgets (4.E.9).
+#[inline(never)]
 unsafe fn report_selected(l: &mut Layer, gi: usize) -> bool {
     if gad(l, gi).name() == text!("OK") {
         report_ok(l);
@@ -1722,6 +1782,7 @@ unsafe fn report_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The owner's close rule of a layer of this module; true when the layer is this module's.
+#[inline(never)]
 pub unsafe fn on_close(l: &mut Layer) -> bool {
     if l.is(text!("MODEM.GUI")) {
         // closing the screen discards the modem names and the account records (nothing observable)
@@ -1739,6 +1800,7 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
     }
 }
 
+#[inline(never)]
 unsafe fn mine(l: &Layer) -> bool {
     l.is(text!("SELPROV.GUI"))
         || l.is(text!("TCP.GUI"))
@@ -1751,6 +1813,7 @@ unsafe fn mine(l: &Layer) -> bool {
 
 /// Before a selected gadget of the top layer is handled (the update's step 9): the error line of an idle game list (4.E.1), a list's
 /// selected row changed by Up or Down (the kit does not run the owner's rule for it), and E-Q1 for the keyboard's navigation.
+#[inline(never)]
 pub unsafe fn hook_select(l: &mut Layer) {
     if !mine(l) {
         return;
@@ -1762,6 +1825,7 @@ pub unsafe fn hook_select(l: &mut Layer) {
 }
 
 /// The screen's rule for a changed list: the selection rule (game list), the change rule (serial), show account (modem).
+#[inline(never)]
 unsafe fn list_rule(l: &mut Layer, gi: usize) {
     if l.is(text!("SELGAME.GUI")) {
         selection_rule(l, gi);
@@ -1775,6 +1839,7 @@ unsafe fn list_rule(l: &mut Layer, gi: usize) {
 }
 
 /// A click changed the selection of a list.
+#[inline(never)]
 pub unsafe fn list_changed(l: &mut Layer, gi: usize) {
     if !mine(l) {
         return;
@@ -1790,6 +1855,7 @@ pub unsafe fn slider_changed(_l: &mut Layer, _gi: usize) {}
 /// End state 0 with game type 3: the surface "copy of the last game frame" (a 640 by 480 target of the module's own: F-Q2, no item), the
 /// end of the game is reported to the network (host: no call); the end state becomes 1 (fe_end.rs does that) and, when the controller's
 /// reject reason is not 0 and not 2 (G6: the module has none), the message box of 4.F.9 opens with the reason's text.
+#[inline(never)]
 pub unsafe fn end_state0() {
     let s = st();
     if s.reject != 0 && s.reject != 2 {
@@ -1806,6 +1872,7 @@ pub unsafe fn end_state0() {
 /// End state 1: while the top layer is `MSGBOX.GUI` after the frame's first update, each run of the step makes two frames: frame 1 holds
 /// the first update's items, the copy drawn at (640, 480) (no item, F-Q2), the message log, a second update of the box and the copy of the
 /// layers; frame 2 holds no item. When the top layer is not `MSGBOX.GUI` the end state becomes 2.
+#[inline(never)]
 pub unsafe fn end_state1() {
     let e = crate::fe_end::en();
     let s = st();
@@ -1818,7 +1885,7 @@ pub unsafe fn end_state1() {
         let ww = gui::w();
         let k0 = ui::mq_head_kind();
         ww.fe = 1;
-        ui::fe_update(menu_tick(crate::mem::g().frame));
+        ui::fe_update::<false>(menu_tick(crate::mem::g().frame));
         ww.fe = 0;
         ui::fe_second_take(k0);
     }
@@ -1830,7 +1897,7 @@ pub unsafe fn end_state1() {
         return;
     }
     crate::a_msg::draw_log();
-    update_plain();
+    update_plain::<false>();
     gui::blit_layers_dirty();
     s.end_ph = 1;
 }

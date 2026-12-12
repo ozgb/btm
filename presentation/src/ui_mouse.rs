@@ -14,6 +14,7 @@ fn in_view(x: i32, y: i32) -> bool {
 }
 
 /// The mouse is on the minimap: in its rectangle and no box is dragged (4.6).
+#[inline(never)]
 pub unsafe fn on_minimap(x: i32, y: i32) -> bool {
     if u().box_on != 0 {
         return false;
@@ -28,6 +29,7 @@ unsafe fn point() -> (i32, i32, i32) {
 }
 
 /// The unit whose screen hull holds the point (4.7, "The hover unit", on the battle view): the smallest pick size, the first in id order.
+#[inline(never)]
 unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
     let a = crate::a::st();
     let mut best: i64 = i64::MAX;
@@ -70,6 +72,7 @@ unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
 }
 
 /// The hover unit on the minimap: the nearest hot spot with a squared distance below 4 (4.6).
+#[inline(never)]
 unsafe fn pick_minimap(mx: i32, my: i32) -> i32 {
     let mut best = 4;
     let mut found = -1;
@@ -85,6 +88,7 @@ unsafe fn pick_minimap(mx: i32, my: i32) -> i32 {
 }
 
 /// The resolve (4.7, "The cursor modes and pictures").
+#[inline(never)]
 unsafe fn resolve(p: (i32, i32, i32)) -> i32 {
     let s = u();
     let t = if s.hover_unit >= 0 { row(s.hover_unit as u32) } else { 0 };
@@ -128,6 +132,7 @@ pub unsafe fn clear_selection() {
 }
 
 /// Back to default (4.7): the order mode is 1, stay in mode is cleared, the `STOP` button's group is released.
+#[inline(never)]
 pub unsafe fn back_to_default() {
     let s = u();
     s.omode = 1;
@@ -141,6 +146,7 @@ unsafe fn queue_speech(id: u32) {
 }
 
 /// Selects the hover unit when it is an own selectable unit (4.7, "Select the hover unit").
+#[inline(never)]
 unsafe fn select_hover(shift: bool) {
     let s = u();
     if s.hover_unit < 0 {
@@ -168,6 +174,7 @@ unsafe fn select_hover(shift: bool) {
 }
 
 /// The box selection of the box (start, end) with the scroll as it stands (4.7, "The box selection").
+#[inline(never)]
 unsafe fn box_select(shift: bool) {
     let s = u();
     let (sx, sz) = (e::scroll_x(), e::scroll_y());
@@ -228,6 +235,7 @@ pub unsafe fn give_order(mode: i32, p: (i32, i32, i32), queue: i32) {
     send::group_command(send::ORDERS_GROUP_COMMAND, mode, 0, queue, target, Some([p.0, p.1, p.2]), 0, 0);
 }
 
+#[inline(never)]
 unsafe fn click(ev: &MouseEv, p: (i32, i32, i32)) {
     let s = u();
     if s.omode == 14 {
@@ -255,6 +263,7 @@ unsafe fn click(ev: &MouseEv, p: (i32, i32, i32)) {
 
 /// A new cursor mode: the picture follows the mode when the mode changes (4.3.13, step 6: the update's normal cursor inside the
 /// top layer stays while the battle's mode does not change).
+#[inline(never)]
 pub unsafe fn set_mode(m: i32) {
     let s = u();
     if m != s.cmode {
@@ -264,6 +273,7 @@ pub unsafe fn set_mode(m: i32) {
 }
 
 /// The battle view handles one mouse event (4.7).
+#[inline(never)]
 pub unsafe fn battle_event(ev: MouseEv) {
     let s = u();
     let (mx, my) = (ev.x, ev.y);
