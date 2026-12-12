@@ -212,6 +212,7 @@ pub mod display {
             // 16 numbers and a name: three kept calls, put together again when they are made (cap.rs)
             let d = |k: usize| crate::mem::ri32(b as usize + 4 * k);
             let e = |k: usize| crate::mem::ri32(c as usize + 4 * k);
+            cap::reserve(3);
             cap::rec(cap::QUADA, [a, d(0), d(1), d(2), d(3), d(4), d(5), d(6)], 1);
             cap::rec(cap::QUADB, [d(7), e(0), e(1), e(2), e(3), e(4), e(5), e(6)], 0);
             return cap::rec(cap::QUADC, [e(7), 0, 0, 0, 0, 0, 0, 0], 0);

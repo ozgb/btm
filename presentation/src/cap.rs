@@ -95,8 +95,18 @@ pub unsafe fn end() {
     st().on = 0;
 }
 
-/// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
-/// now, in order, and then emptied (the sound calls too, which then fall into the frame that is being made, not the next one: unreachable below 512 sounds in a pass).
+/// Makes room for `k` entries that must stay together (a quad's three): flushes first when fewer than `k` are free.
+#[inline(never)]
+pub unsafe fn reserve(k: usize) {
+    if st().n as usize + k > ENT_MAX {
+        flush(false);
+    }
+}
+
+/// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer (entries
+/// or strings) is made now, in order, and then emptied (the sound calls too, which then fall into the frame that is being made, not
+/// the next one: unreachable below 512 sounds in a pass). A quad's entries are reserved by `reserve` before the first, so the
+/// buffer may be flushed before it is full (when fewer than three entries are free for a quad).
 #[inline(never)]
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     if matches!(op, PLAY | PLAYFILE | STOPALL) {
@@ -121,9 +131,8 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
             need += lens[k] + 1;
         }
     }
-    // a quad's three entries are kept together: a flush never falls between them
-    let room = if op == QUADA { 3 } else { 1 };
-    if st().n as usize + room > ENT_MAX || st().str_n as usize + need > STR_MAX {
+    // a quad's three entries are kept together by `reserve`, called by Quad before the first; QUADB and QUADC carry no string
+    if st().n as usize + 1 > ENT_MAX || st().str_n as usize + need > STR_MAX {
         flush(false);
     }
     let s = st();
@@ -137,7 +146,7 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
                 continue;
             }
             // a string longer than the whole buffer is cut to it
-            let len = lens[k].min(STR_MAX - s.str_n as usize - 1);
+            let len = lens[k].min((STR_MAX - 1).saturating_sub(s.str_n as usize));
             let dst = s.strs as usize + s.str_n as usize;
             copy(dst, v as usize, len);
             w8(dst + len, 0);

@@ -1767,3 +1767,18 @@ nothing changes, so no stored recording is affected.
 - Verdicts: req1 (tier): `equal` in battle, interface, sound, display, frontend.
 - Stack depth printed by build.sh: worst stack depth 1376 (limit 3584); __stack_pointer 717840.
 - Spec/kit: nothing unclear for this change. No other defect found.
+
+## Answers to the review of the quad fix (second session)
+
+1. **Fixed** (`cap.rs` `reserve`, `lib.rs` `Quad`): the reservation is now explicit and made by `Quad` itself: `cap::reserve(3)` flushes when
+   fewer than three entries are free, before QUADA is written. `rec` no longer knows about quads (its test is `n + 1 > ENT_MAX` again).
+   A string flush inside QUADA's `rec` only lowers `n`, so the reservation holds. QUADB/QUADC still carry no string (stated in the comment).
+2. **Answered, not tested**: no tool in tools/ can make a pass of 12288 captured calls: the host drives recorded scenarios through the fake game, and `cap`
+   is reachable only through the game's draw calls; I built no synthetic pass. Cases by reading (n before the quad): 12284, 12285 fit with no flush
+   (n ends 12287/12288); 12286, 12287 flush first, the quad starts at 0; a pass of exactly 12288 entries flushes at the next `replay`, whole.
+3. **Fixed** (`cap.rs`): the cut is `(STR_MAX - 1).saturating_sub(str_n)`, so a second string after a full buffer is cut to 0, not wrapped.
+4. **Fixed** (`cap.rs`): the doc comment of `rec` now says the buffer may be flushed before it is full for a quad.
+
+Stack: worst stack depth 1376 (limit 3584), `__stack_pointer` 717840; `build.sh` exits 0, `wasm-tools validate` and `wasm_fuel.py --check` pass.
+
+Verdict of req1 (tier, module of this head): `equal` in battle, interface, sound, display, frontend.
