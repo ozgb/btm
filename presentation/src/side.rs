@@ -47,7 +47,6 @@ pub fn s() -> &'static mut S {
     unsafe { &mut *(R_SIDE as *mut S) }
 }
 
-#[inline(never)]
 pub unsafe fn load() {
     zero(R_SIDE, core::mem::size_of::<S>());
     // the page bits of a loaded saved game are kept from the load record (the scratch area does not outlive the call)
@@ -337,7 +336,6 @@ pub unsafe fn set_refresh() {
 }
 
 /// A change of the selection that selects a unit: the focus unit goes and the refresh is asked for.
-#[inline(never)]
 pub unsafe fn selection_changed() {
     let s = u();
     s.focus_unit = -1;

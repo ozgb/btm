@@ -1049,7 +1049,6 @@ pub unsafe fn draw_bars() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The score panel.
 
-#[inline(never)]
 unsafe fn counted(r: usize) -> bool {
     r8(r + P_ACTIVE) != 0
         && (1..=3).contains(&r8(r + P_TYPE))
@@ -1057,7 +1056,6 @@ unsafe fn counted(r: usize) -> bool {
 }
 
 /// A string of the panel in the large GAF font with the width limit 119.
-#[inline(never)]
 unsafe fn gtext(f: &Option<crate::gaffont::GFont>, x: i32, y: i32, s: &[u8], row: i32) {
     if let Some(f) = f {
         f.draw(x, y, s, Some(119), row);

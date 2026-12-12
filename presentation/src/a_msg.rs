@@ -42,7 +42,6 @@ pub unsafe fn add(text: &[u8], key: u32, unit: i32, last: i32, time: i32) {
 }
 
 /// The key F12 (4.E.6): the log is emptied, the marks stay.
-#[inline(never)]
 pub unsafe fn clear_log() {
     let s = st();
     s.head = 0;
@@ -109,7 +108,6 @@ pub unsafe fn expire(tick: i32) {
 }
 
 /// `GlyphText`: the text in the font `anims/hattfont12.gaf`, entry `Haettenschweiler (120)`, from (x, y).
-#[inline(never)]
 pub unsafe fn glyph_text(x0: i32, y: i32, text: &[u8]) {
     // No width limit is applied: `view-bars-builds` frame 253 lacks the period of speech text 43, which a limit of 361 to 365 pixels
     // would also explain (host-display.md 4.5, "Text drawn from pictures"); the text table has no period instead (SPEC-QUESTIONS B-Q1).

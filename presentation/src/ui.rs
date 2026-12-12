@@ -221,7 +221,6 @@ pub unsafe fn shift_held() -> bool {
 pub unsafe fn order_mode() -> i32 {
     u().omode
 }
-#[inline(never)]
 pub unsafe fn target_layer(l: &Layer) {
     if l.has_tgt != 0 {
         crate::display::Target(gui::tname(l));
@@ -315,7 +314,6 @@ pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
 pub unsafe fn keys_clear() {
     u().kn = 0;
 }
-#[inline(never)]
 pub unsafe fn key_head() -> Option<u32> {
     let s = u();
     // a code still waiting for step 4 of the next frame (4.1, "Pending keys") is no key to a reader of the pass; the codes behind it stay visible
@@ -557,7 +555,7 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
     // the gadgets' update
     let head = if s.mq_n > 0 { Some(MouseEv { kind: s.mq[0][0], x: s.mq[0][1], y: s.mq[0][2], held: s.mq[0][3] }) } else { None };
     let cur = cur_event();
-    let out = if gui::count() > 0 { crate::gui_in::update(clock_of(clock_frame), head, cur) } else { crate::gui_in::Out { took: false, inside: false } };
+    let out = if gui::count() > 0 { crate::gui_in::update::<false>(clock_of(clock_frame), head, cur) } else { crate::gui_in::Out { took: false, inside: false } };
     let took_ev = if out.took { head } else { None };
     if out.took {
         pop_mouse();
@@ -601,10 +599,10 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
 
 /// One whole update of the top layer (4.3.13) outside a pass: the mouse of the queue and the current event as the passes left them.
 #[inline(never)]
-pub unsafe fn whole_update() {
+pub unsafe fn whole_update<const BOX: bool>() {
     let s = u();
     let head = if s.mq_n > 0 { Some(MouseEv { kind: s.mq[0][0], x: s.mq[0][1], y: s.mq[0][2], held: s.mq[0][3] }) } else { None };
-    let out = crate::gui_in::update(clock_of(s.pass_frame), head, cur_event());
+    let out = crate::gui_in::update::<BOX>(clock_of(s.pass_frame), head, cur_event());
     if out.took {
         pop_mouse();
     }
@@ -613,13 +611,13 @@ pub unsafe fn whole_update() {
 /// One update (4.3.13) of the top layer in a frame with no view (frontend spec 4.A.1.2): the frame's events join the queues the
 /// first time, the widgets take at most one button event. `clock` is the menu tick of the frame.
 #[inline(never)]
-pub unsafe fn fe_update(clock: i32) -> crate::gui_in::Out {
+pub unsafe fn fe_update<const BOX: bool>(clock: i32) -> crate::gui_in::Out {
     let s = u();
     if s.ev_n > 0 {
         take_events();
     }
     let head = if s.mq_n > 0 { Some(MouseEv { kind: s.mq[0][0], x: s.mq[0][1], y: s.mq[0][2], held: s.mq[0][3] }) } else { None };
-    let out = crate::gui_in::update(clock, head, cur_event());
+    let out = crate::gui_in::update::<BOX>(clock, head, cur_event());
     if out.took {
         pop_mouse();
     }
@@ -648,7 +646,6 @@ pub unsafe fn fe_second_take(kind_before: i32) {
 }
 
 /// The waiting button events and key codes are forgotten (a layer closed with a frame's events left).
-#[inline(never)]
 pub unsafe fn fe_clear_input() {
     let s = u();
     s.mq_n = 0;

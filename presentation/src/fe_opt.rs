@@ -151,7 +151,6 @@ pub unsafe fn load() {
 
 /// Another chapter that starts a match (the campaign's) hands over its `PresentationMatch` record, which the settings, briefing and
 /// restart dialogs read (State, "the match record"). The skirmish's record is read from `fe_skirm::sk().rec`.
-#[inline(never)]
 pub unsafe fn keep_record(rec: usize) {
     let t = s();
     copy(t.rec.as_mut_ptr() as usize, rec, 320);
@@ -197,7 +196,6 @@ unsafe fn take_backup() {
 }
 
 /// The visual options that live in the battle's state are set from the values given.
-#[inline(never)]
 unsafe fn set_shadow_options(shadows: i32, unit: i32, feature: i32) {
     crate::pic::set_shadows(shadows != 0);
     crate::pic::set_tshadows(unit != 0);
@@ -865,14 +863,12 @@ unsafe fn open_page(k: i32) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The pages' controls.
 
-#[inline(never)]
 unsafe fn knob_of(l: &Layer, nm: &[u8], v: i32, top: i32) {
     if let Some(i) = gui::find_exact(l, nm) {
         knob_from_value(gad(l, i), v, top);
     }
 }
 
-#[inline(never)]
 unsafe fn stage_of(l: &Layer, nm: &[u8], v: i32) {
     if let Some(i) = gui::find_exact(l, nm) {
         gad(l, i).stage = v;
@@ -1813,7 +1809,6 @@ unsafe fn brief_selected(l: &mut Layer, gi: usize) -> bool {
 // The hooks nothing here uses.
 
 /// Before a selected gadget of the top layer is handled (the update's step 9), and the keys the layer left.
-#[inline(never)]
 pub unsafe fn hook_select(_l: &mut Layer) {}
 /// A click changed the selection of a list.
 pub unsafe fn list_changed(_l: &mut Layer, _gi: usize) {}

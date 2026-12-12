@@ -78,7 +78,6 @@ pub struct MsgReq {
     pub fit: i32,
     pub text: [u8; 320],
 }
-pub const MSG_Q: usize = 4;
 
 #[repr(C)]
 pub struct Fe {
@@ -118,9 +117,8 @@ pub struct Fe {
     pub play_order: i32,
     /// The display's current FNT font: 0 `comix` (the frontend's), 1 `console` (a side's panel font, after a match).
     pub fnt: i32,
-    /// The message boxes asked for and not yet opened, oldest first (`fe_msg.rs`).
-    pub msg_count: i32,
-    pub msgs: [MsgReq; MSG_Q],
+    /// The message box asked for and not yet opened (`fe_msg.rs`); `msg.n` is 0 when none waits.
+    pub msg: MsgReq,
 }
 
 #[inline(always)]
@@ -172,7 +170,6 @@ pub unsafe fn set_cursor(c: i32) {
 }
 
 /// The cursor line (4.A.2.1): the picture of the mode, at the pointer.
-#[inline(never)]
 pub unsafe fn cursor_line() {
     let (x, y) = e::cursor_pos();
     let name: &[u8] = if fe().cursor == 20 { b"anims/cursors.gaf:cursorhourglass" } else { b"anims/cursors.gaf:cursornormal" };
@@ -180,7 +177,6 @@ pub unsafe fn cursor_line() {
 }
 
 /// Hook of the update (step 6): inside the top layer the cursor is the normal one.
-#[inline(never)]
 pub unsafe fn hook_cursor(inside: bool) {
     if inside {
         fe().cursor = 19;
@@ -286,7 +282,6 @@ unsafe fn pic_target_name(name: &[u8]) -> Sb {
 }
 
 /// Frees the target of cache entry `i`.
-#[inline(never)]
 unsafe fn pic_free(i: usize) {
     let f = fe();
     let t = pic_target_name(cstr_at(f.pc[i].name.as_ptr() as usize));
@@ -489,7 +484,6 @@ unsafe fn menus_frame() {
 
 /// A screen whose layer file did not open leaves no layer: the menus go back to the main menu rather than stay blank with no exit
 /// (the files of a screen are the game's own; no rule of the spec covers their absence).
-#[inline(never)]
 pub unsafe fn recover_if_empty() {
     if gui::count() == 0 && fe().mode == MODE_MENUS {
         fe().stage = ST_MM_BLANK;
@@ -513,7 +507,7 @@ pub unsafe fn update_once() -> crate::gui_in::Out {
     let ww = gui::w();
     let k0 = ui::mq_head_kind();
     ww.fe = 1;
-    let out = ui::fe_update(menu_tick(g().frame));
+    let out = ui::fe_update::<false>(menu_tick(g().frame));
     ww.fe = 0;
     ui::fe_second_take(k0);
     out
@@ -560,10 +554,10 @@ pub unsafe fn fnt_height() -> i32 {
 
 /// One update with no second take (a message box's opening, the second update of an end state).
 #[inline(never)]
-pub unsafe fn update_plain() {
+pub unsafe fn update_plain<const BOX: bool>() {
     let ww = gui::w();
     ww.fe = 1;
-    ui::fe_update(menu_tick(g().frame));
+    ui::fe_update::<BOX>(menu_tick(g().frame));
     ww.fe = 0;
 }
 

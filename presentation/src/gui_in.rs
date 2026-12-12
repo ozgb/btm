@@ -951,7 +951,7 @@ unsafe fn space(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
 /// the mouse queue and `cur` the current mouse event. Returns what the widgets took, and the gadget selected (the owner's rule
 /// runs through `ui::selected`; the layer closes unless the owner says it stays).
 #[inline(never)]
-pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
+pub unsafe fn update<const BOX: bool>(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     let ww = w();
     ww.selected = -1;
     let l = match top() {
@@ -1086,7 +1086,8 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
     if ww.focus > 0 && (ww.focus as usize) < n && gad(l, ww.focus as usize).kind == K_INPUT {
         l.dirty = 1;
     }
-    if ww.fe != 0 {
+    // (BOX: the top layer is a message box's, not the frontend's: the hook does nothing there)
+    if ww.fe != 0 && !BOX {
         crate::fe::hook_before_select(lidx);
     }
     // the unit information dialog's picture (4.8.8), unless the pass selected `DONE` first
@@ -1107,7 +1108,8 @@ pub unsafe fn update(clock: i32, head: Option<MouseEv>, cur: MouseEv) -> Out {
             ui::target_layer(l);
             draw_input_alone(l, s);
         }
-        let stays = ui::selected(lidx, s, btn);
+        // BOX: the only gadget a message box's layer selects is `OK`, which closes it (`dlg::selected`)
+        let stays = if BOX { false } else { ui::selected(lidx, s, btn) };
         if !stays {
             close_top();
         }

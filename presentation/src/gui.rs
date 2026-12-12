@@ -344,7 +344,6 @@ pub fn c(n: usize) -> i32 {
 // Pictures: the entries a gadget draws.
 
 /// Looks `name` up in the GAF file `path`; the GAF and its entry.
-#[inline(never)]
 unsafe fn find_entry(path: &[u8], name: &[u8]) -> Option<(Gaf, GafEntry)> {
     let g = Gaf::open(path)?;
     let e = g.entry(name)?;
@@ -1343,7 +1342,6 @@ pub unsafe fn nav_next(l: &Layer, cur: usize, _prev: bool) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------------
 // Drawing (4.3.5 to 4.3.12). Every function draws on the layer's target, which the caller has made current.
 
-#[inline(never)]
 unsafe fn sprite_at(l: &Layer, g: &Gadget, f: usize, px: i32, py: i32) {
     let sl = stem_len(l);
     let nm = pic_name(g.pic_src, &l.stem[..sl], &g.pic_gaf, &g.pic_ent, f, g.zero_off != 0);
@@ -2191,7 +2189,6 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
     true
 }
 
-#[inline(never)]
 unsafe fn after_merge(_l: &mut Layer) {}
 
 /// Closes the top layer (4.3.4); the owner's close rule runs first.

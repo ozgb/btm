@@ -440,7 +440,6 @@ unsafe fn knob_from_value(g: &mut gui::Gadget, v: i32, top: i32) {
 // The speed page and the visual page.
 
 /// Opens the page `file` over the options panel (4.8.3).
-#[inline(never)]
 unsafe fn open_page(file: &[u8]) {
     u().options_flag = 1;
     open_page_layers(file);
@@ -1637,9 +1636,9 @@ pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
     tmp_release(mk);
     if g().view == 0 {
         // a frame of the frontend: the update is the menu's (frontend spec 4.F.9, step 7)
-        crate::fe::update_plain();
+        crate::fe::update_plain::<true>();
     } else {
-        ui::whole_update();
+        ui::whole_update::<true>();
     }
 }
 

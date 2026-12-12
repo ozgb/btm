@@ -412,14 +412,12 @@ unsafe fn by(l: &Layer, name: &[u8]) -> Option<&'static mut Gadget> {
     }
 }
 
-#[inline(never)]
 unsafe fn set_txt(l: &Layer, name: &[u8], text: &[u8]) {
     if let Some(i) = gui::find_exact(l, name) {
         gui::set_text(l, i, text, true);
     }
 }
 
-#[inline(never)]
 unsafe fn set_active(l: &Layer, name: &[u8], on: bool) {
     if let Some(g) = by(l, name) {
         g.active = on as i32;
@@ -450,14 +448,12 @@ unsafe fn gray_idx(l: &Layer, i: usize, on: bool) {
     }
 }
 
-#[inline(never)]
 unsafe fn gray(l: &Layer, name: &[u8], on: bool) {
     if let Some(i) = gui::find_exact(l, name) {
         gray_idx(l, i, on);
     }
 }
 
-#[inline(never)]
 unsafe fn set_stage(l: &Layer, name: &[u8], stage: i32) {
     if let Some(g) = by(l, name) {
         g.stage = stage;
@@ -686,7 +682,6 @@ unsafe fn chk_range(path: &[u8], pos: usize, size: usize) -> u32 {
 }
 
 /// The checksum of a whole file (a unit's `.fbi`, 4.G.7.3) from its bytes.
-#[inline(never)]
 fn chk_bytes(d: &[u8]) -> u32 {
     let mut ck = Chk::new();
     ck.feed(d);
@@ -799,7 +794,6 @@ unsafe fn cur_name() -> &'static [u8] {
 }
 
 /// The map's picture (4.G.3.2, 4.C.6): made from the TNT's minimap into the 125 by 125 picture of the hot spot `MAPPIC`.
-#[inline(never)]
 unsafe fn map_picture(l: &Layer, name: &[u8]) {
     let m = tmp_mark();
     map_picture_in(l, name);
@@ -1820,7 +1814,6 @@ unsafe fn bind(l: &Layer, name: &[u8], top: i32, value: i32) {
 }
 
 /// The three sliders get the host's values (4.G.2.5 step 4c) or the defaults of the opening (step 12).
-#[inline(never)]
 unsafe fn bind_sliders(l: &Layer, metal: i32, energy: i32, max_units: i32) {
     bind(l, t!("METAL"), 10001, metal);
     bind(l, t!("MAXUNITS"), max_units - 20, max_units - 20);
@@ -2962,7 +2955,6 @@ unsafe fn restrict_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The cleanup of the restrictions (4.G.6.6): the portraits, the rows and the lists are freed.
-#[inline(never)]
 unsafe fn restrict_closed() {
     let s = st();
     s.rs_open = 0;

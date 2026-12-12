@@ -160,7 +160,6 @@ const FX_DEFAULT_FRAMES: [u32; FX_N] = [12, 16, 20, 1, 1, 1, 1, 1, 1, 1, 20, 1, 
 // The hooks.
 
 /// `Load`: the session's start.
-#[inline(never)]
 pub unsafe fn load() {}
 
 /// A match is set up: empty lists, the explosion shadow pictures.

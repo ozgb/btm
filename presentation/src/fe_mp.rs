@@ -284,7 +284,6 @@ pub unsafe fn leave_room() {
 // ---- the lists (4.E.1, "Rows") ---------------------------------------------------------------------------------------------------------
 
 /// Writes row `r` of the storage of list slot `slot` (at most 31 characters).
-#[inline(never)]
 unsafe fn put_row(slot: usize, r: usize, t: &[u8]) {
     let p = st().rows[slot].as_mut_ptr();
     let row = &mut *p.add(r);
@@ -1849,7 +1848,6 @@ pub unsafe fn list_changed(l: &mut Layer, gi: usize) {
 }
 
 /// A slider's knob moved (a drag or a step): the kit's rule only.
-#[inline(never)]
 pub unsafe fn slider_changed(_l: &mut Layer, _gi: usize) {}
 
 // ---- the end states of game type 3 (4.F.8) ---------------------------------------------------------------------------------------------
@@ -1887,7 +1885,7 @@ pub unsafe fn end_state1() {
         let ww = gui::w();
         let k0 = ui::mq_head_kind();
         ww.fe = 1;
-        ui::fe_update(menu_tick(crate::mem::g().frame));
+        ui::fe_update::<false>(menu_tick(crate::mem::g().frame));
         ww.fe = 0;
         ui::fe_second_take(k0);
     }
@@ -1899,7 +1897,7 @@ pub unsafe fn end_state1() {
         return;
     }
     crate::a_msg::draw_log();
-    update_plain();
+    update_plain::<false>();
     gui::blit_layers_dirty();
     s.end_ph = 1;
 }

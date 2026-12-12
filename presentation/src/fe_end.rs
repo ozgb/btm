@@ -478,7 +478,7 @@ unsafe fn update_end() {
     let ww = gui::w();
     let k0 = ui::mq_head_kind();
     ww.fe = 1;
-    ui::fe_update(menu_tick(g().frame));
+    ui::fe_update::<false>(menu_tick(g().frame));
     ww.fe = 0;
     ui::fe_second_take(k0);
 }
@@ -487,7 +487,7 @@ unsafe fn update_end() {
 unsafe fn update_plain() {
     let ww = gui::w();
     ww.fe = 1;
-    ui::fe_update(menu_tick(g().frame));
+    ui::fe_update::<false>(menu_tick(g().frame));
     ww.fe = 0;
 }
 

@@ -125,7 +125,6 @@ unsafe fn resolve(p: (i32, i32, i32)) -> i32 {
 // The selection.
 
 /// Clears the selection (4.7): every unit leaves it and loses its visit mark; the side panel returns to its first layout.
-#[inline(never)]
 pub unsafe fn clear_selection() {
     sel_clear();
     e::marks_clear();
@@ -230,7 +229,6 @@ unsafe fn box_select(shift: bool) {
 // Orders.
 
 /// Gives an order with the order mode `mode` and the point P (4.7, "Giving an order").
-#[inline(never)]
 pub unsafe fn give_order(mode: i32, p: (i32, i32, i32), queue: i32) {
     let s = u();
     let target = if s.hover_unit >= 0 { Some(s.hover_unit as u32) } else { None };
