@@ -113,7 +113,6 @@ struct S {
     sel_key: i32,
     ni: [i32; 12],
     bi: [i32; 8],
-    side_names: [[u8; 24]; 2],
     rec: [u8; 320],
     // the briefing
     nfile: i32,
@@ -512,6 +511,7 @@ unsafe fn give_rows(l: &mut Layer, gi: usize, rows: usize, n: usize) {
     let g = gad(l, gi);
     g.rows = rows as u32;
     g.maxchars = 64;
+    g.rstride = 64;
     g.nrows = n as i32;
     g.first_row = 0;
     g.sel = 0;
@@ -2001,6 +2001,7 @@ pub unsafe fn end_fill_missions(l: &mut Layer) {
         let g = gad(l, mi);
         g.rows = s.rows_m.as_ptr() as u32;
         g.maxchars = 64;
+        g.rstride = 64;
         g.nrows = n as i32;
         g.first_row = 0;
         g.sel = 0;

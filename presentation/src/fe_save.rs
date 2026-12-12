@@ -2315,6 +2315,7 @@ unsafe fn start_frame_room() {
         gg.map = [0; 256];
         let nm = cur_name();
         gg.map[..nm.len().min(255)].copy_from_slice(&nm[..nm.len().min(255)]);
+        gg.map_file = gg.map;
     }
     set_game_palette();
     start_match(rec);

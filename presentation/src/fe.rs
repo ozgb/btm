@@ -115,8 +115,6 @@ pub struct Fe {
     pub side: i32,
     pub difficulty: i32,
     pub any_mission: i32,
-    pub saved_side: i32,
-    pub saved_difficulty: i32,
     /// The play order option (4.D.2): 1 play all, 2 random, 3 repeat, 4 custom.
     pub play_order: i32,
     /// The display's current FNT font: 0 `comix` (the frontend's), 1 `console` (a side's panel font, after a match).
@@ -149,7 +147,6 @@ pub unsafe fn load() {
     f.play_order = 4;
     f.side = 0;
     f.difficulty = 1;
-    f.saved_difficulty = 1;
     f.mode = if g().at_menus != 0 { MODE_MENUS } else { MODE_LOADING };
     if g().at_menus == 0 {
         f.cursor = 20;
@@ -415,6 +412,14 @@ pub unsafe fn backing_reuse(l: &mut gui::Layer, file: &[u8]) {
     l.backdrop = [0; 48];
     l.backdrop[..n].copy_from_slice(&t.bytes()[..n]);
     l.has_bd = 1;
+}
+
+/// Frees the target of a backing picture named `file` that no layer holds any more (a reuse that failed to find its new layer).
+#[inline(never)]
+pub unsafe fn free_backing_named(file: &[u8]) {
+    let mut t = Sb::new();
+    t.s(b"bitmaps\\").s(file);
+    display::TargetFree(t.ptr());
 }
 
 #[inline(never)]

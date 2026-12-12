@@ -381,7 +381,7 @@ unsafe fn kind_of(l: &Layer) -> i32 {
         K_SPEED
     } else if l.is(text!("SOUNDS.GUI")) || l.is(text!("SOUNDS")) {
         K_SOUND
-    } else if l.is(text!("MUSIC")) {
+    } else if l.is(text!("MUSIC.GUI")) || l.is(text!("MUSIC")) {
         K_MUSIC
     } else if l.is(text!("VISUALS.GUI")) {
         K_VISUAL
@@ -862,6 +862,14 @@ unsafe fn page_button(k: i32) -> &'static [u8] {
     }
 }
 
+/// The page file failed to open on an UNDO or RESTORE: the backing picture its closed layer passed on is freed here.
+#[inline(never)]
+unsafe fn drop_kept_backing(k: i32) {
+    if s().keep_bd != 0 {
+        fe::free_backing_named(page_pic(k));
+    }
+}
+
 /// Opens a page over the panel (4.D.4, 4.D.5): a new `STARTOPT.GUI` layer that loses its targets, the page merged into it, the panel's
 /// button of the page pressed, key commands on, labels with `attribs` 8, the keyboard mode on, a full draw, then the backing picture and a
 /// redraw; then the saved screen goes back and the two targets are freed (once).
@@ -869,6 +877,7 @@ unsafe fn page_button(k: i32) -> &'static [u8] {
 unsafe fn open_page(k: i32) {
     gui::w().key_commands = 1;
     if !gui::open(text!("STARTOPT.GUI"), M_NOBG, LK_FE) {
+        drop_kept_backing(k);
         return;
     }
     if let Some(l) = gui::top() {
@@ -877,6 +886,7 @@ unsafe fn open_page(k: i32) {
     // the page merges into the panel layer; the full draw tiles the background (4.D.3, "A page's opening")
     if !gui::open(page_file(k), M_MERGE, LK_FE) {
         gui::close_top();
+        drop_kept_backing(k);
         return;
     }
     if let Some(l) = gui::top() {

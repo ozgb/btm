@@ -23,6 +23,7 @@ def pal(sc, f):
     for a, b, h in PAL[sc]:
         if a <= f <= b:
             return h
+    return None
 
 def main():
     a = sys.argv[1:]
@@ -53,9 +54,11 @@ def main():
         for l in items:
             k = l.split(' ', 1)[0]
             if k in ('picture', 'pixels'): ok = False; break
-            if k not in ('cursor',) and ' ? ' in (' ' + l.split(' ', 6)[2] + ' ' if False else ' ' + ' '.join(l.split(' ')[2:6]) + ' ') and k not in ('cursor',):
+            if k != 'cursor' and ' ? ' in (' ' + ' '.join(l.split(' ')[2:6]) + ' '):
                 ok = False; break
         if not ok:
+            skipped += 1; continue
+        if pal(sc, n) is None:
             skipped += 1; continue
         fr0 = f'frame {n} {w[2]} {w[3]} {pal(sc, n)}'
         text = 'bt-display 1.2\n' + fr0 + '\n' + '\n'.join(items) + '\n'

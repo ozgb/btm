@@ -92,6 +92,8 @@ pub struct Gadget {
     pub sel: i32,
     pub mark: i32,
     pub nrows: i32,
+    /// The byte stride of a list's rows (0: 32).
+    pub rstride: i32,
     pub rows: u32,
     pub caret: i32,
     /// A slider's picture style (0 or 10).
@@ -532,6 +534,7 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
             for (i, &ch) in f.iter().enumerate() {
                 if ch == b'/' || ch == b'\\' {
                     a = i + 1;
+                    e = f.len();
                 } else if ch == b'.' {
                     e = i;
                 }
@@ -1968,9 +1971,9 @@ pub unsafe fn row_text(g: &Gadget, r: usize) -> &'static [u8] {
     if g.rows == 0 || r >= g.nrows as usize {
         return b"";
     }
-    // a row is 32 bytes; the campaign screens' lists (`maxchars` 64 on a list) hold rows of 64: their mission names with the number and
+    // a row is 32 bytes; the campaign screens' lists (`rstride` 64, set by their owner) hold rows of 64: their mission names with the number and
     // the mark are longer than 31 bytes (`4: CORE Contamination Spreads...`, frontend spec 4.F.7, "Recorded")
-    let st = if g.maxchars >= 64 { 64 } else { 32 };
+    let st = if g.rstride > 0 { g.rstride as usize } else { 32 };
     let p = g.rows as usize + r * st;
     let mut n = 0;
     while n < st - 1 && r8(p + n) != 0 {

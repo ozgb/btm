@@ -1728,3 +1728,17 @@ counted at 112 is the maintainer's to read; I cannot run that compiler. Verdicts
 - **In watch mode** (`dlg.rs`): the `GAME` slider's rule does nothing (no `Speed`, no line, option unchanged), which also covers the opening's run of the rule; the speed page's `UNDO` and `RESTORE` reopen the page and call `RestoreSpeed(backup speed)` / `RestoreSpeed(10)` once. The panel's `CANCEL` already called `RestoreSpeed` in both cases. The menus' options screen (`fe_opt.rs`) is not changed: there no view exists, so the page is never in watch mode (4.D.4).
 - Unrecorded and not implemented beyond the spec: a controller in watch mode with no event, or from the match load (the flag stays 0, as 4.D.4 says).
 - **Verdicts (tenth session)**: req1 (`all`, module of this head): `equal` in battle, interface, frontend, sound and display on every scenario, including `ui-watch-speed`, `frontend-menu-settings` and `frontend-endmission`. Nothing is left out. No spec question arose. Note: the merge commit of `main` (bf09935) carried one unresolved conflict marker block in `src/fe.rs`, fixed in the next commit (history is not rewritten); the module of req1 was built from the fixed head.
+
+## Eleventh session: answers to the code review (`/srv/inbox/review.md`)
+
+1. **Fixed** (`fe_save.rs`): the room's match start now sets `map_file` with `map`, as the skirmish and campaign starts do (4.G, 4.B.9).
+2. **Fixed** (`gui.rs`, `fe_camp.rs`): `Gadget.rstride` (0 = 32 bytes) is the row stride; the campaign lists set 64. `maxchars` no longer picks it.
+3. **Fixed** (`fe_opt.rs`, `fe.rs`): when the page file or `STARTOPT.GUI` fails to open on UNDO/RESTORE with the backing kept, `free_backing_named` frees the kept target. The spec does not define a missing page file; this only avoids the leak.
+4. **Answered, not changed**: the sites named (MULTI, LoadGame, the main menu's PrevMenu) are not in the 4.A.2.1 table, which marks them Unrecorded; the spec states the fact only for the listed screens, so routing them through the helpers would add a rule the spec does not give.
+5. **Fixed**: `kind_of` accepts `MUSIC.GUI` as well as `MUSIC`.
+6. **Fixed**: `side_names`, `saved_side`, `saved_difficulty` removed.
+7. **Fixed**: the K_FONTG filename parser only counts dots after the last separator.
+8. **Answered, not changed**: `fnt_of` scans a layer's gadgets (tens) per label; the cost is small against the draw and a cache would add state. 
+9. **Fixed** (`tools/verify_digest.py`): dead branch removed, frames outside the palette ranges are skipped.
+
+`build.sh` exits 0 (worst stack depth 1376); `wasm-tools validate` and `wasm_fuel.py --check` pass. Verdicts of this session follow below.
