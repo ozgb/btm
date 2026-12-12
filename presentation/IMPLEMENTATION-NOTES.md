@@ -1363,6 +1363,122 @@ Unclear in the spec or kit: nothing new. Unrecorded points: F1 while the dialog 
 
 1. **req1** (`all`, code commit `36acd31`'s source): `battle`, `interface`, `frontend`, `sound`, `display` all `equal`; verdict `equal`. Nothing left out, no probe submitted.
 
+## Ninth session: the amended frontend spec (kit `interfaces-v197`, `reference-traces-v101`; merged `spec-presentation-frontend-1710`)
+
+Goal: `frontend-menu-settings` and `frontend-endmission` `equal` in every scope (battle, interface, frontend, sound, display), every scenario that was
+`equal` stays so. The spec's diff (`git diff main..spec-presentation-frontend-1710 -- specs/`) was read whole; what changed, by spec section:
+
+- **4.A.1.1 frame-end point 5, 4.D.3 (`frontend-menu-settings`, frames 55 to 258)** (`fe_opt.rs`). The opening of the options panel (`open_full`) and the
+  frame that finishes a selection of a panel button (`act_frame`) end where the button's effect ends: no update and no copy of the layers (frame 56 has
+  167 items, frame 97 has 439); the next frame begins with the copies. A page's opening (`open_page`): the page is merged into a second `STARTOPT.GUI`
+  layer **with the background tiled** (the frontend's music page no longer merges with the no-background mode: the match's does, `dlg.rs`), and the
+  merged layer's name is the string the page was opened with (`MUSIC`, `SOUNDS`; `SPEEDS.GUI` and `VISUALS.GUI` keep the file's name: `gui.rs` `merge`).
+  A panel button selected while a page is open (D-Q13): the update's copy and redraw of the page, then the page's close, then the panel layer's pressed
+  redraw and its copy (`pend` `P_PRESS`, `press_below`); the sound and the effect come in the next frame. A page's `UNDO` and `RESTORE` (D-Q12): the page
+  closes, the values are set, the page opens again and `OPTIONS` is played, all in the frame of the release (`pend` `P_UNDO`/`P_RESTORE`).
+- **4.D.2, 4.D.5, D.3 (the music player)** (`dlg.rs` `music_player`, `music_check`, `music_write`, `music_type`). The player has 16 tracks and the current
+  track 1 in a run that starts in the menus (the whole run), 0 and 0 in a run that starts in a match (`g().at_menus`). The page's comparison reads the
+  current track (not 0), the write sets the locked track under play order 3 when the selected track is not above the number of tracks, a click on
+  `TRACKTYPE` (CD music on, play order 4) sets the category of the selected track and shows it; `UNDO`/`CANCEL` restore the locked track when the backup is
+  not above the number of tracks. `ui-options-music-page` (0 tracks) is unchanged.
+- **4.A.2.1 the cursor line** (`fe.rs` `release_cursor`, `opening_done`, field `opened`). The old per-handler mode became the spec's ordered clauses: the
+  cursor picture of the last frame is kept by a frame no clause decides (clause 5); an update inside the top layer shows normal (clause 2: `hook_cursor`);
+  a release of the spec's table shows the hourglass only when a screen of the list has finished opening since the previous release or it is the first
+  (`release_cursor`; the fact `opened` is "no" after it); the finish of a screen of the list shows normal and sets the fact (`opening_done`: the single
+  player menu, the new game screen, the briefing, the skirmish screen, the map selector in the release's own frame, the end mission screen); the return to
+  the main menu sets the fact "no" (Unrecorded). The briefing's `PrevMenu` leaves in the **next** frame (`ST_BACK_END`, `ST_NG_BLANK`). The releases that
+  no table row names (`LoadGame`, `AnyMsn`, the single menu's `PrevMenu`, the main menu's `MULTI`, `EXIT`) keep the hourglass (Unrecorded).
+  The hourglass frames of the four old and two new menus runs equal the spec's lists (checked with the local host).
+- **4.A.6.2 the order of the two minimap pictures** (`radar.rs` `after_events`, `fe::panel_opened`). The spec's own fit: `RADAR FINAL` before `RADAR PICTURE`
+  when the session opened the frontend's options panel before the match, else the map's picture first. Not derived: written as the spec words it.
+- **4.A.6.2 the frames of a campaign start, 4.B.9** (`fe_camp.rs` `start_campaign`, `ST_BR_START`). The briefing's `Start` is released in one frame (blank, the
+  briefing's palette kept); `StartMatch` is called in the **next** frame, which holds the layer's close, the game palette and a second blank. The record
+  has game type 1, the campaign, **the settings' map name** (`fe_skirm::settings_map`: the stored name, else the first map of the unsorted list), the
+  session difficulty, every player open, every other field 0; the viewer's side is the session side. The mission's file stem is kept in `g().map_file`
+  (new field): every read of `maps/<stem>.tnt` / `.ota` (feature table, heights, start position, minimap picture, the end screens' multipliers, the
+  briefing dialog's text) reads it, while the `Terrain` items keep the record's `map` (`g().map`).
+- **4.B.5 the new game screen** (`fe_camp.rs` `ng_full`, `ng_geometry`, `core_rule`/`arm_rule`, `gui_in.rs` `set_status_release`). The first full draw's box goes round
+  `Arm` (the first gadget of the keyboard's order: `after_open` before `full_draw`); the lists' heights 48 and 62 are set after the full draw's cut (the cut to
+  a multiple of LH + 2 would make `Missions` 48 high; the stored rectangle is 62 and shows four rows); the Core/Arm rule releases and draws the other side's
+  radio button (`Side0:0` in frame 330); the session side and difficulty come back from the stored settings at the skirmish screen's entry (`Settings.side`,
+  `fe_skirm::enter`, `save_session`); the options panel's `PREV` writes every entry (`store_all`, Unrecorded).
+- **4.B.6 the briefing** (`fe_camp.rs`, `gui.rs`). The `MOREBAR` and the page's line labels are labels with an FNT font number: the kit draws them as one
+  `text` item each in the redraw (`gui.rs` `draw_label`, `fnt_of`; the font gadgets keep their `filename`), `MOREBAR` in `smlfont` at x = 47 + 185 − W/2 with W the
+  width in the small GAF font; `SHUTUP` stays at stage 1 while the mission has a narration; the opening frame goes on as a steady frame (copy, redraw, rules);
+  the blink words' clock is the frame's tick; the panorama's scroll and next tick are the session's; a briefing opened from the end screen leaves key
+  commands as it finds them (off: no ring, no redraw in the steady frames). The lists' rows of the campaign screens are 64 bytes (`maxchars` 64 on the list:
+  `gui.rs` `row_text`), since `4: CORE Contamination Spreads...` with its mark does not fit in 31.
+- **4.F.6, 4.F.7 the glamour screen and the campaign's end** (`fe_camp.rs` `end_state6`, `fade_step`, `fe_end.rs`). The palette fade rises by the same amount at
+  every step (the goal byte / 5, at least 1); the frame whose palette is not the goal at its start sets the deadline T + 30 (the step that reaches the
+  goal included); the events of every frame of the end states 0 to 6 enter the queues, so the key pressed in the screen fade waits for the deadline; the
+  key opens the end mission screen with frame a a blank (no `Outcome` read), the layer opening in frame c; the screen opened again from the briefing reads no
+  `Outcome` picture either.
+- **4.D.8, 4.D.10** (`fe_opt.rs`): for a campaign match the module started the restart dialog shows the loaded mission's `missionname`
+  (`fe_camp::mission_name`) and the briefing dialog reads the kept mission file (the record's `map` is the settings' name).
+
+- **4.3.5 the cut of a list's height** (`gui.rs` `full_draw`): only an *active* list has its height cut to a multiple of LH + 2 in a full draw; the lists of
+  `NEWGAME.GUI` and `ENDMSN.GUI` are inactive in their files (the code activates them later) and keep their heights: the stored copy rectangles are 62 and 73
+  high (`copy NEWGAME.GUI 34 386 352 448 ...`, `copy ENDMSN.GUI 16 385 331 458 ...`). (The new game screen's two heights are also set after the full draw.)
+
+- **4.D.6 a page's `UNDO` and `RESTORE` keep the page's backing picture** (`fe_opt.rs` `keep_bd`, `fe.rs` `backing_reuse`): the stored digests of frames 199 to 216
+  of `frontend-menu-settings` equal the local list only when the reopened page's picture target is named `bitmaps\optmusic4x.PCX` again (the host would name a
+  second target of a taken name `...#2`), so the surface stays live through the close and the reopened layer takes it over; any other close frees it.
+
+Local checks (`tools/chk.sh SCENARIO` runs the local host over the made-up game and prints the frames whose item counts (`bc ic fc`) or sound counts differ
+from the stored `scopes.txt`; `tools/fcdiff.py` is its comparer, `tools/oldnew.sh` compares two modules' outputs): `frontend-menu-settings` and
+`frontend-endmission` have every frontend count and every sound count equal to the stored ones (the battle counts of the match frames differ in the made-up
+game as for `frontend-skirmish`); the hourglass frames equal the spec's lists; the old and the new module give the same display, sound, UI and commands
+text on 25 other scenarios (the module's `StartMatch` record address moved). The made-up files were changed to the spec's numbers
+(`tools/fake/gui_opt.py`, `gui_camp.py`: the music page's places, the campaign and mission names, the compressed briefing pictures, the missions' maps).
+
+**The digest check** (`tools/verify_digest.py SCENARIO`; the kit holds the digest of every frame of the two scenarios, `reference/display`): the list the local host
+writes is given the spec's palette hash of each frame (the made-up palettes have other hashes) and the kit's `tools/displaylog.py` makes its digests; every frame whose
+items the local host knows entirely (no `pixels` or `picture` item, no picture of an unknown size) is compared with the stored digest. With the made-up files corrected to the
+spec's numbers (the colour table C and the pictures' palettes, the music page's places, the campaign names, the sizes `tools/learn_sizes2.py` reads from every stored list)
+433 frames of `frontend-menu-settings` (1, 25 to 55, 57 to 289, 368 to 409, 452 to 493, 536 to 577, 620 to 661: the options panel and its music page, the single player menu)
+and 203 of `frontend-endmission` (the end of the match, its end screens, the bars) equal the stored digests exactly, as do the computable frames of `frontend-skirmish` and
+`frontend-endgame`; the frames it cannot judge hold a `pixels` item (the files' hashes), a text of the briefing (the FNT widths are not in the kit) or glyphs whose sizes no stored list shows.
+
+### Verdicts, in order (ninth session; every request `all`)
+
+1. **req1** (the module of commit `e35295b`): `error`, reason `no-run`, `no scenario ran to its end`, 7 minutes after the submission; the host's own fault (the next request, with the same
+   module file, ran). Nothing to change.
+2. **req2** (same module): `battle` and `sound` `equal`; `frontend` differs: `frontend-endmission` frame 99 (`ordered`), `frontend-menu-settings` frame 199 (`ordered`); `display` the same two
+   frames; `interface`: `ui-watch-speed` frame 349, tick 346, `line 92`. Six scenarios (`ai-antinuke-intercept` to `combat-deaths`) in `failed`: `the game exited with code 2` (not again in later
+   requests). The two goal scenarios were equal up to frames 98 and 198: the options panel and its music page, the new game screen, the briefing's opening, the match start.
+3. **req3** (commit `46d4552`: the hot spots' offsets stay 0 after the rules, a failed mission start keeps the normal cursor): `frontend-endmission` first difference frame 261 (the end mission screen's
+   first redraw: its list was still cut to a multiple of LH + 2, 64 high, where the stored `copy` is 73 high), `frontend-menu-settings` frame 199 (the page's backing picture named `...#2`);
+   the other scopes as req2, nothing in `failed`.
+4. **req4** (commit `755fa8c`; the later commits change no source file): `battle`, `display`, `frontend`, `sound` **`equal`** over all 156 recordings; `interface` differs only in
+   `ui-watch-speed` (frame 349, tick 346, `line 92`). Both goal scenarios are `equal` in every scope.
+
+### Left out of the goal (ninth session)
+
+| scenario | scope | frame | tick | item | reason |
+| --- | --- | --- | --- | --- | --- |
+| `ui-watch-speed` | `interface` | 349 | 346 | `line 92` | not a scenario of the goal and not one of the two frontend ones: the stored UI log has no `speed` record in the watch mode this scenario reaches, and the module (like main's, which makes the same calls in the same order: the local host writes the same `speed` records for both) asks `Speed` when the options panel's interface page opens (the interface spec 4.8.3, `GAME` rule); it "takes watch mode as clear" in game type 3 (the interface spec, section 2; the battle spec's A-U19, a gap of the view: it holds no watch flag). The `display`, `sound`, `battle` and `frontend` scopes of this scenario are `equal`. See SPEC-QUESTIONS F-Q23. |
+
+No other scenario or scope is left out: in req4 (the module handed over) `battle`, `display`, `frontend` and `sound` are `equal` on every recording, and `interface` on every recording but `ui-watch-speed`.
+A request with main's module (req5, a control, not the module handed over) was `refused` at `frontend-endmission` (`import Terrain: the list draws another map`: the campaign start of main's module is the one this
+change fixes), so it says nothing of `ui-watch-speed`; that main's module differs there as well follows from the calls: main's and this module make the same calls in the same order in that scenario (the local host writes
+identical logs for both, on 152 recordings), and the first difference is the `speed` record of the interface page's opening, which neither avoids.
+
+### Unrecorded points implemented as the spec states, and no more (ninth session)
+
+The release table's rows with no recorded frame and the exception of 4.A.2.1 (the main menu's reopening makes the fact "no"); the Arm side rule as the mirror of the Core rule; the panel's `PREV` writing every
+entry of the stored settings (`fe_skirm::store_all`); the music page with 16 tracks and the current track 1 in a run that starts in the menus (the disc buttons change nothing the page shows); the failed
+mission start of the end mission screen keeping the normal cursor; the briefing opened from the new game screen going back with the hourglass from the next frame; the speed, sound and visual pages named
+`SPEEDS.GUI`, `SOUNDS` and `VISUALS.GUI` when merged (only `MUSIC` is recorded); the glamour sound and the narration (no call exists: `StopStream` only where the spec says).
+
+### Where the spec or the kit was unclear (ninth session)
+
+SPEC-QUESTIONS.md, F-Q17 to F-Q23 (each answered by a verdict but F-Q23). Besides: the spec's "origin" of a text in 4.D.5 and 4.F.7 means the top left corner of the glyph's area where the glyph's own
+origin is one above (`Music Volume` "at (304, 153)" is the glyph origin (304, 152): the stored in-game list of the same page shows the same offset); and the kit's `tools/displaylog.py` makes the stored
+digests checkable frame by frame from a list (the notes above on `tools/verify_digest.py`), which found the page's picture name and the cut list height before the gate did.
+5. **req5** (main's module, a control): `refused` at `frontend-endmission` (`import Terrain: the list draws another map`); no scopes.
+6. **req6** (the module handed over, the same file as req4, commit `755fa8c`'s sources): the same as req4: `battle`, `display`, `frontend`, `sound` `equal` on every recording; `interface` differs only in
+   `ui-watch-speed` (frame 349, tick 346, `line 92`), left out above. The handed-over branch is the sources of that module; no probe or scenario-keyed code is in it.
+
 ## Stack depth fix (impl/presentation-stack)
 
 Measured here with rustc 1.87.0: the baseline built and printed 3440 (the reported 5072 is for rustc 1.99.1), so the chain was cut by structure rather than by the optimiser.
@@ -1603,3 +1719,39 @@ function); all earlier cases kept (all pass).
 (legacy mangling); exit 0, `worst stack depth 1376` with `RUSTFLAGS="-C symbol-mangling-version=v0"` in a clean copy under /tmp (1363
 `(func $_R...` lines). The v0 module differs from the legacy one in its names only. The worst depth on 1.99.1 with `take_backup`
 counted at 112 is the maintainer's to read; I cannot run that compiler. Verdicts: none requested.
+
+## Tenth session: merges and the watcher's speed page (frontend spec 4.D.4, "Watch mode on the speed page")
+
+- **Merge of `main` (2da9d9a)**: conflicts in `src/gui.rs` and `src/fe.rs` (both sides added a function just above `draw_label` / `free_backing`: this branch's `fnt_of` / `backing_reuse`, main's `#[inline(never)]`): kept both. The two notes files: both sides' sections kept. `build.sh` exits 0 here (stack depth 1376 of 3584); only one toolchain (cargo 1.87.0, Alpine) is installed on this machine, so the second one could not be tried.
+- **Merge of `spec-presentation-frontend-1710`**: plain merge, no conflict; read the diff of the specs.
+- **The watch flag** (`a::A.watch`, 4.D.4): 0 at `Load` and at each match load (`match_load`, before the frame's events); set to 1 by a `SIM_EVENT_WATCH_MODE_NOTICE` or `SIM_EVENT_WATCH_PROMPT` whose `args[0]` is the controller (`side.rs`), nothing else clears it. `a::page_watching()` is the page's test: flag 1 and the latest view's `ViewPlayer.active` of the controller not 0 (no view: not in watch mode).
+- **In watch mode** (`dlg.rs`): the `GAME` slider's rule does nothing (no `Speed`, no line, option unchanged), which also covers the opening's run of the rule; the speed page's `UNDO` and `RESTORE` reopen the page and call `RestoreSpeed(backup speed)` / `RestoreSpeed(10)` once. The panel's `CANCEL` already called `RestoreSpeed` in both cases. The menus' options screen (`fe_opt.rs`) is not changed: there no view exists, so the page is never in watch mode (4.D.4).
+- Unrecorded and not implemented beyond the spec: a controller in watch mode with no event, or from the match load (the flag stays 0, as 4.D.4 says).
+- **Verdicts (tenth session)**: req1 (`all`, module of this head): `equal` in battle, interface, frontend, sound and display on every scenario, including `ui-watch-speed`, `frontend-menu-settings` and `frontend-endmission`. Nothing is left out. No spec question arose. Note: the merge commit of `main` (bf09935) carried one unresolved conflict marker block in `src/fe.rs`, fixed in the next commit (history is not rewritten); the module of req1 was built from the fixed head.
+
+## Eleventh session: answers to the code review (`/srv/inbox/review.md`)
+
+1. **Fixed** (`fe_save.rs`): the room's match start now sets `map_file` with `map`, as the skirmish and campaign starts do (4.G, 4.B.9).
+2. **Fixed** (`gui.rs`, `fe_camp.rs`): `Gadget.rstride` (0 = 32 bytes) is the row stride; the campaign lists set 64. `maxchars` no longer picks it.
+3. **Fixed** (`fe_opt.rs`, `fe.rs`): when the page file or `STARTOPT.GUI` fails to open on UNDO/RESTORE with the backing kept, `free_backing_named` frees the kept target. The spec does not define a missing page file; this only avoids the leak.
+4. **Answered, not changed**: the sites named (MULTI, LoadGame, the main menu's PrevMenu) are not in the 4.A.2.1 table, which marks them Unrecorded; the spec states the fact only for the listed screens, so routing them through the helpers would add a rule the spec does not give.
+5. **Fixed**: `kind_of` accepts `MUSIC.GUI` as well as `MUSIC`.
+6. **Fixed**: `side_names`, `saved_side`, `saved_difficulty` removed.
+7. **Fixed**: the K_FONTG filename parser only counts dots after the last separator.
+8. **Answered, not changed**: `fnt_of` scans a layer's gadgets (tens) per label; the cost is small against the draw and a cache would add state. 
+9. **Fixed** (`tools/verify_digest.py`): dead branch removed, frames outside the palette ranges are skipped.
+
+`build.sh` exits 0 (worst stack depth 1376); `wasm-tools validate` and `wasm_fuel.py --check` pass. Verdicts of this session follow below.
+
+- **Verdict (eleventh session)**: req1 (`all`): `equal` in battle, interface, frontend, sound and display on every scenario. Nothing is left out; no spec question.
+
+## Twelfth session: the watcher's speed page, reworded (frontend spec 4.D.4)
+
+Merged `spec-presentation-frontend-1710` (33ac4d2). The diff rewords 4.D.4 only: the `GAME` change rule does nothing in watch
+mode, the page tests the frame's own view (none in a menus frame), and the `RestoreSpeed` calls are Unrecorded. The module
+already did this (`a::page_watching` reads `g().view`, which is 0 in a menus frame; `dlg::slider_changed` skips `game_speed_rule`;
+UNDO and RESTORE call `RestoreSpeed` once after the reopening), so no module source changed. The flag is set at the watch events
+and cleared at `match_load` and `Load`, as the amended list says. The `RestoreSpeed` calls and Cancel in watch mode stay
+Unrecorded: implemented as the spec words them, nothing more.
+
+Verdict of req1 (`all`, module of this session's head): `equal` in every scope (battle, interface, frontend, sound, display). Nothing is left out.

@@ -41,6 +41,8 @@ pub struct Settings {
     pub los_type: i32,
     pub fixed: i32,
     pub diff: i32,
+    /// The campaign's side (4.C.4, the entry `side`): the session's side the skirmish entry reads back.
+    pub side: i32,
     pub map: [u8; NAMELEN],
     pub slots: [Slot; 10],
 }
@@ -298,10 +300,36 @@ unsafe fn store() {
     s.st.los_type = s.op.los_type;
     s.st.fixed = s.op.fixed;
     s.st.diff = s.op.diff;
+    s.st.side = fe().side;
     s.st.map = s.op.map;
     for i in 0..n {
         s.st.slots[i] = s.op.slots[i];
     }
+}
+
+/// The campaign's start writes the side and the difficulty of the stored settings and nothing else (4.B.5.8 step 5, 4.C.4).
+pub unsafe fn save_session() {
+    let s = sk();
+    s.st.side = fe().side;
+    s.st.diff = fe().difficulty;
+}
+
+/// The options panel's `PREV` (4.D.3, Unrecorded): every entry of the stored settings is written from the session's current values.
+pub unsafe fn store_all() {
+    let s = sk();
+    s.op.diff = fe().difficulty;
+    store();
+}
+
+/// The map name of the stored settings (4.C.4): the one the skirmish screen last wrote at a successful `Start`, else the first map of the
+/// unsorted list (4.C.5), made now. The campaign's start passes it as its `map` (4.B.9) and writes nothing to the settings.
+pub unsafe fn settings_map() -> &'static [u8] {
+    let s = sk();
+    if cstr(&s.st.map).is_empty() {
+        make_list(true);
+        return if s.n_names > 0 { cstr(name_at(0)) } else { b"" };
+    }
+    cstr(&s.st.map)
 }
 
 /// The stored settings are loaded into the options (the screen is entered).
@@ -317,6 +345,9 @@ unsafe fn enter() {
     s.op.los_type = s.st.los_type;
     s.op.fixed = s.st.fixed;
     s.op.diff = s.st.diff;
+    s.op.side = s.st.side;
+    // a read sets the session's side and difficulty too (4.C.4)
+    fe().side = s.st.side;
     for i in 0..n {
         s.op.slots[i] = s.st.slots[i];
     }
@@ -609,7 +640,7 @@ pub unsafe fn sk_full() {
     set_controls(l);
     backing_target(l, b"Skirmsetup4x.PCX");
     gui::redraw(l, true, false);
-    set_cursor(19);
+    crate::fe::opening_done();
     sk().click_mode = 0;
     key_clear();
 }
@@ -671,7 +702,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
     }
     if name == b"PrevMenu" {
         play(b"PREVIOUS");
-        set_cursor(20);
+        crate::fe::release_cursor();
         f.pend = P_OPEN_SINGLE_BACK;
         return false;
     }
@@ -814,7 +845,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
     }
     if name == b"SelectMap" {
         play(b"SKIRMISH");
-        set_cursor(20);
+        crate::fe::release_cursor();
         f.pend = P_OPEN_SELECTOR;
         return true;
     }
@@ -939,7 +970,7 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
     }
     // the match starts
     store();
-    set_cursor(20);
+    crate::fe::release_cursor();
     fe().pend = P_START;
     true
 }
@@ -1009,6 +1040,7 @@ pub unsafe fn start_frame() {
         gg.map = [0; 256];
         let nm = cstr(&s.op.map);
         gg.map[..nm.len().min(255)].copy_from_slice(&nm[..nm.len().min(255)]);
+        gg.map_file = gg.map;
     }
     set_game_palette();
     start_match(rec);
@@ -1095,7 +1127,7 @@ pub unsafe fn selector_open() {
     show_info(l, sel);
     l.kbmode = 1;
     gui::redraw(l, false, false);
-    set_cursor(19);
+    crate::fe::opening_done();
 }
 
 /// The selection of the list changed (a click): the map of the new row is shown (4.C.5, 4.C.6).

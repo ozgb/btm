@@ -97,18 +97,18 @@ def layers():
         small_label('TEXT', 277, 85, 'Sound Mode'),     # made up: its place
         small_label('TEXT', 277, 220, 'Unit Sounds'),   # made up: its place
     ]
-    # 4.D.5: the music page (the positions are made up: the spec gives the gadgets and their stages, not their places)
+    # 4.D.5: the music page of the frontend (positions of the recorded frame 98 of `frontend-menu-settings`; the sizes of the labels are made up)
     L['MUSIC'] = [
         panel('Music.GUI', 640, 480, 0, 0),
-        stage('NOTRAK', 277, 101, 'Off|On', 2),
-        small_label('TEXT', 277, 85, 'CD Music'),
-        small_label('TEXT', 277, 149, 'Music Volume'),
-        hslider('MUSICVOL', 276, 165),
-        stage('TRACKMODE', 277, 236, 'Play All|Random|Repeat|Custom', 4),
-        button('CDPREV', 277, 290, 16, 16), button('CDSTOP', 297, 290, 16, 16), button('CDPLAY', 317, 290, 16, 16),
-        button('CDNEXT', 337, 290, 16, 16),
-        label('TRACKNUM', 357, 292, 60, 14, '#'),
-        stage('TRACKTYPE', 277, 330, 'Building|Battle|Victory|Defeat|Unused', 5),
+        stage('NOTRAK', 280, 103, 'Off|On', 2),
+        small_label('TEXT', 317, 83, 'CD Music'),
+        hslider('MUSICVOL', 280, 170),
+        small_label('TEXT', 304, 152, 'Music Volume'),
+        stage('TRACKTYPE', 280, 313, 'Building|Battle|Victory|Defeat|Unused', 5),
+        button('CDPREV', 281, 262, 30, 15), button('CDSTOP', 311, 262, 30, 15), button('CDPLAY', 341, 262, 30, 15),
+        button('CDNEXT', 371, 262, 30, 15),
+        label('TRACKNUM', 279, 283, 120, 14, '#', attribs=2),
+        stage('TRACKMODE', 281, 215, 'Play All|Random|Repeat|Custom', 4),
     ]
     # 4.D.5: the visual page (639 by 480)
     L['VISUALS'] = [
@@ -221,5 +221,6 @@ def build(ctx):
     text = ''.join(sents).replace('\n', '\r\n')
     ctx.write('camps/briefs/T01.TXT', text, overwrite=True)
     # 4.D.5: the music page's transport buttons are pictures of `anims/music.gaf`
-    for n in ('CDPREV', 'CDSTOP', 'CDPLAY', 'CDNEXT'):
-        ctx.gaf_entry('anims/music.gaf', n, 4, sizes=[(16, 16, 0, 0)] * 4)
+    # (the frames are those of `anims/musicrt.gaf`: 30 by 15, offsets of the stored list; 4.D.5 gives `CDPREV:0 562 413` for the button at 281 262)
+    for n, xo, yo in (('CDPREV', 281, 151), ('CDSTOP', 279, 150), ('CDPLAY', 279, 152), ('CDNEXT', 282, 148)):
+        ctx.gaf_entry('anims/music.gaf', n, 3, sizes=[(30, 15, xo, yo)] * 3)

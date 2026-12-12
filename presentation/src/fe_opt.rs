@@ -19,6 +19,11 @@ const ST_OPEN: i32 = ST_OPT;
 const ST_ACT: i32 = ST_OPT + 1;
 /// The opening's blank (4.D.3, step 1), asked by the handler of the `Options` button.
 const P_OPEN: i32 = P_OPT;
+/// A panel button selected while a page is open: the page closes, then the panel's rule applies (4.D.3).
+const P_PRESS: i32 = P_OPT + 1;
+/// A page's `UNDO` (4.D.6) and its `RESTORE`: the page handles the selection in the frame of the release.
+const P_UNDO: i32 = P_OPT + 2;
+const P_RESTORE: i32 = P_OPT + 3;
 
 // The kinds of layer of this chapter.
 const K_PANEL: i32 = 1;
@@ -100,6 +105,9 @@ pub struct S {
     targets: i32,
     /// The name of the panel gadget whose effect the next frame makes (NUL ended).
     act: [u8; 20],
+    /// 1 while a page's `UNDO` or `RESTORE` closes it and opens it again: the page's backing picture stays live and the reopened page takes it
+    /// over (the stored lists name it `bitmaps\optmusic4x.PCX` again, not `...#2`: 4.D.6, frames 199 and 215).
+    keep_bd: i32,
     /// The help dialog: the file's gadget count, the page.
     help_base: i32,
     /// The briefing dialog: the file's gadget count, the page, the side whose font it uses, the lines of a page, whether there is a text.
@@ -274,7 +282,7 @@ unsafe fn undo_music() {
     let d = dlg::d();
     d.music_vol = t.bk.mvol;
     d.cd_music = t.bk.cd;
-    if t.bk.locked <= 0 {
+    if t.bk.locked <= dlg::music_player().0 {
         d.locked_track = t.bk.locked;
     }
 }
@@ -371,9 +379,9 @@ unsafe fn kind_of(l: &Layer) -> i32 {
         K_PANEL
     } else if l.is(text!("SPEEDS.GUI")) {
         K_SPEED
-    } else if l.is(text!("SOUNDS.GUI")) {
+    } else if l.is(text!("SOUNDS.GUI")) || l.is(text!("SOUNDS")) {
         K_SOUND
-    } else if l.is(text!("MUSIC.GUI")) {
+    } else if l.is(text!("MUSIC.GUI")) || l.is(text!("MUSIC")) {
         K_MUSIC
     } else if l.is(text!("VISUALS.GUI")) {
         K_VISUAL
@@ -441,6 +449,10 @@ unsafe fn difficulty() -> i32 {
 /// The match's map (4.D.9, `Map:`; 4.D.10, the mission's name): the record's, for a match the module did not start `PresentationLoad.map`.
 #[inline(never)]
 unsafe fn map_name() -> &'static [u8] {
+    if record().map_or(false, |r| r32(r) == 1) {
+        // a campaign match the module started: the loaded mission's `missionname` (the record's `map` is the settings' name, 4.B.9)
+        return crate::fe_camp::mission_name();
+    }
     let m = rec_str(8);
     if !m.is_empty() {
         return m;
@@ -495,18 +507,44 @@ unsafe fn add_label(l: &mut Layer, x: i32, y: i32, w: i32, txt: &[u8]) {
 /// sound and the hourglass. The opening's first act is the blank that ends the frame of the release (step 1), made after the update
 /// (a handler opens nothing: FRONTEND.md); the rest is made in the next frame (`stage`).
 pub unsafe fn open_panel() {
+    fe().panel_seen = 1;
     fe().pend = P_OPEN;
 }
 
 /// An action that a handler asked for runs after the update.
 #[inline(never)]
 pub unsafe fn pend(p: i32) -> bool {
+    if p == P_PRESS {
+        press_below();
+        return true;
+    }
+    if p == P_UNDO || p == P_RESTORE {
+        page_undo_restore(p == P_UNDO);
+        return true;
+    }
     if p != P_OPEN {
         return false;
     }
     fe::blank();
     fe().stage = ST_OPEN;
     true
+}
+
+/// The page closes and the panel layer below it takes the selection of the button (4.D.3, "Closing": the frame of the selection holds
+/// the update's copy and redraw of the page, the page's close, then the panel's pressed redraw and its copy, and ends there).
+#[inline(never)]
+unsafe fn press_below() {
+    gui::close_top();
+    if let Some(l) = gui::top() {
+        let nm = s().act;
+        let n = nm.iter().position(|&c| c == 0).unwrap_or(16);
+        if let Some(i) = gui::find_exact(l, sl(&nm, 0, n)) {
+            gui::set_status(l, i, 1);
+        }
+        gui::redraw(l, true, false);
+        gui::blit_layers_dirty();
+    }
+    fe().stage = ST_ACT;
 }
 
 /// A frame of a stage this module owns.
@@ -562,8 +600,8 @@ unsafe fn open_full() {
     } else {
         panel_cleanup();
     }
+    // the frame ends here: it holds no update and no copy of the layers (4.A.1.1, frame-end point 5); the next frame begins with them
     fe().stage = ST_RUN;
-    fe::body();
 }
 
 /// The saved screen goes back and both targets are freed: made once, in the frame of the first page that opens, or at the panel's close
@@ -590,8 +628,10 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
     if k == 0 {
         return false;
     }
-    fe::free_backing(l);
     let t = s();
+    if !(k >= K_SPEED && k <= K_VISUAL && t.keep_bd != 0) {
+        fe::free_backing(l);
+    }
     if k == K_PANEL {
         panel_cleanup();
         t.open = 0;
@@ -634,10 +674,23 @@ pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
 unsafe fn panel_selected(l: &mut Layer, gi: usize, k: i32) -> bool {
     let n = gad(l, gi).name();
     if is_panel_button(n) {
+        let t = s();
+        if t.page != 0 && k != K_PANEL {
+            // a page is open: `UNDO` and `RESTORE` are the page's (D-Q12), any other button closes the page first (D-Q13)
+            t.act = [0; 20];
+            cp(t.act.as_mut_ptr(), n, n.len().min(16));
+            fe().pend = if n == text!("UNDO") {
+                P_UNDO
+            } else if n == text!("RESTORE") {
+                P_RESTORE
+            } else {
+                P_PRESS
+            };
+            return true;
+        }
         // 4.D.3, D-Q7: the gadget is pressed (its peers released), the whole panel is redrawn at once with its background picture and the
         // selection box, the layers are copied to the screen, and that ends the frame; the sound and the effect come in the next frame
         gui::set_status(l, gi, 1);
-        let t = s();
         t.act = [0; 20];
         cp(t.act.as_mut_ptr(), n, n.len().min(16));
         gui::redraw(l, true, false);
@@ -665,19 +718,13 @@ unsafe fn act_frame() {
     let nm = s().act;
     let n = nm.iter().position(|&c| c == 0).unwrap_or(16);
     act_effect(sl(&nm, 0, n));
-    fe::body();
+    // the frame ends where the effect does: no update, no copy of the layers (4.A.1.1, frame-end point 5)
 }
 
 #[inline(never)]
 unsafe fn act_effect(n: &[u8]) {
-    let t = s();
-    let page_open = t.page != 0;
     if n == text!("SPEEDS") || n == text!("VISUALS") || n == text!("MUSIC") || n == text!("SOUND") {
         play_opt();
-        // a page open: it closes, then the panel's rule applies to the button (4.D.4)
-        if page_open {
-            gui::close_top();
-        }
         let k = if n == text!("SPEEDS") {
             K_SPEED
         } else if n == text!("VISUALS") {
@@ -690,19 +737,15 @@ unsafe fn act_effect(n: &[u8]) {
         open_page(k);
     } else if n == text!("PREV") || n == text!("CANCEL") {
         if n == text!("PREV") {
-            // the values are saved as the player's settings: no effect (4.D.2)
+            // the values are saved as the player's settings: no call (4.D.2), but the stored settings of 4.C.4 take every entry from the
+            // session's current values (Unrecorded)
             play_opt();
+            crate::fe_skirm::store_all();
         } else {
             fe::play(text!("PREVIOUS"));
             cancel_values();
         }
-        if page_open {
-            gui::close_top();
-        }
         gui::close_top();
-    } else if page_open {
-        // `RESTORE` and `UNDO` act on the page (4.D.4, 4.D.6)
-        page_undo_restore(n == text!("UNDO"));
     }
     // `RESTORE` and `UNDO` with no page open: nothing, no sound; the button stays pressed (D-Q5)
 }
@@ -712,9 +755,6 @@ unsafe fn act_effect(n: &[u8]) {
 #[inline(never)]
 unsafe fn page_undo_restore(undo: bool) {
     let k = s().page;
-    if k != K_SOUND {
-        play_opt();
-    }
     match (k, undo) {
         (K_SPEED, true) => undo_speed(),
         (K_SPEED, false) => restore_speed(),
@@ -725,11 +765,11 @@ unsafe fn page_undo_restore(undo: bool) {
         (_, true) => undo_visual(),
         (_, false) => restore_visual(),
     }
+    s().keep_bd = 1;
     gui::close_top();
     open_page(k);
-    if k == K_SOUND {
-        play_opt();
-    }
+    s().keep_bd = 0;
+    play_opt();
 }
 
 /// One text of the ring from a function of its own: a `match` that returns different texts is turned by the compiler into a table of
@@ -822,6 +862,14 @@ unsafe fn page_button(k: i32) -> &'static [u8] {
     }
 }
 
+/// The page file failed to open on an UNDO or RESTORE: the backing picture its closed layer passed on is freed here.
+#[inline(never)]
+unsafe fn drop_kept_backing(k: i32) {
+    if s().keep_bd != 0 {
+        fe::free_backing_named(page_pic(k));
+    }
+}
+
 /// Opens a page over the panel (4.D.4, 4.D.5): a new `STARTOPT.GUI` layer that loses its targets, the page merged into it, the panel's
 /// button of the page pressed, key commands on, labels with `attribs` 8, the keyboard mode on, a full draw, then the backing picture and a
 /// redraw; then the saved screen goes back and the two targets are freed (once).
@@ -829,15 +877,16 @@ unsafe fn page_button(k: i32) -> &'static [u8] {
 unsafe fn open_page(k: i32) {
     gui::w().key_commands = 1;
     if !gui::open(text!("STARTOPT.GUI"), M_NOBG, LK_FE) {
+        drop_kept_backing(k);
         return;
     }
     if let Some(l) = gui::top() {
         gui::lose_targets(l);
     }
-    // the music page merges with the no-background mode as well (4.D.5)
-    let mode = if k == K_MUSIC { M_MERGE | M_NOBG } else { M_MERGE };
-    if !gui::open(page_file(k), mode, LK_FE) {
+    // the page merges into the panel layer; the full draw tiles the background (4.D.3, "A page's opening")
+    if !gui::open(page_file(k), M_MERGE, LK_FE) {
         gui::close_top();
+        drop_kept_backing(k);
         return;
     }
     if let Some(l) = gui::top() {
@@ -853,7 +902,11 @@ unsafe fn open_page(k: i32) {
         }
         l.kbmode = 1;
         set_controls(l, k);
-        fe::backing_target(l, page_pic(k));
+        if s().keep_bd != 0 {
+            fe::backing_reuse(l, page_pic(k));
+        } else {
+            fe::backing_target(l, page_pic(k));
+        }
         gui::redraw(l, true, false);
         run_rules(l, k);
     }
@@ -1122,8 +1175,7 @@ unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
         dlg::music_mode(l, gd.stage);
         music_gadgets(l);
     } else if name_eq(gd, text!("TRACKTYPE")) {
-        // the category of the selected track (no disc: track 0)
-        dlg::d().cat[dlg::d().sel_track.clamp(0, 100) as usize] = gd.stage as u8;
+        dlg::music_type(l, gd.stage);
     }
     gui::w().changed = 1;
     true
@@ -1488,7 +1540,8 @@ pub unsafe fn open_briefing() {
 unsafe fn brief_text(l: &mut Layer) -> bool {
     let campaign = rec_str(4);
     let mission = rec_str(8);
-    if campaign.is_empty() || mission.is_empty() {
+    let camp = record().map_or(false, |r| r32(r) == 1);
+    if campaign.is_empty() || (mission.is_empty() && !camp) {
         return false;
     }
     let m = tmp_mark();
@@ -1499,27 +1552,32 @@ unsafe fn brief_text(l: &mut Layer) -> bool {
 
 #[inline(never)]
 unsafe fn brief_text_inner(l: &mut Layer, campaign: &[u8], mission: &[u8]) -> bool {
-    let mut pth = Sb::new();
-    pth.s(text!("camps/")).s(campaign).s(text!(".tdf"));
-    let ct = match crate::tdf::load_tmp(pth.bytes()) {
-        Some(t) => t,
-        None => return false,
-    };
-    // the mission of that name among MISSION0, MISSION1, ... (counted up from 0 until a section is missing)
     let mut file: &[u8] = b"";
-    let mut n = 0;
-    loop {
-        let mut nb = Sb::new();
-        nb.s(text!("MISSION")).i(n);
-        let sec = ct.sec(0, nb.bytes());
-        if sec == 0 {
-            break;
+    if record().map_or(false, |r| r32(r) == 1) {
+        // a campaign match the module started: the mission's file the start branch kept (4.B.9; the record's `map` is the settings')
+        file = cstr_at(g().map_file.as_ptr() as usize);
+    } else {
+        let mut pth = Sb::new();
+        pth.s(text!("camps/")).s(campaign).s(text!(".tdf"));
+        let ct = match crate::tdf::load_tmp(pth.bytes()) {
+            Some(t) => t,
+            None => return false,
+        };
+        // the mission of that name among MISSION0, MISSION1, ... (counted up from 0 until a section is missing)
+        let mut n = 0;
+        loop {
+            let mut nb = Sb::new();
+            nb.s(text!("MISSION")).i(n);
+            let sec = ct.sec(0, nb.bytes());
+            if sec == 0 {
+                break;
+            }
+            if ct.get(sec, text!("missionname")) == Some(mission) {
+                file = ct.get(sec, text!("missionfile")).unwrap_or(b"");
+                break;
+            }
+            n += 1;
         }
-        if ct.get(sec, text!("missionname")) == Some(mission) {
-            file = ct.get(sec, text!("missionfile")).unwrap_or(b"");
-            break;
-        }
-        n += 1;
     }
     if file.is_empty() {
         return false;

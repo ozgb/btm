@@ -22,6 +22,8 @@ const ST_BR_OPEN: i32 = ST_CAMP + 2;
 const ST_BR_PIC: i32 = ST_CAMP + 3;
 /// A blank, then the end mission screen opens again (4.F.7, "Coming back to the screen from the frontend").
 const ST_BACK_END: i32 = ST_CAMP + 4;
+/// The frame after the briefing's `Start`: the layer's close, `StartMatch`, a second blank (4.B.9, 4.A.6.2).
+const ST_BR_START: i32 = ST_CAMP + 5;
 const P_BRIEF_NOW: i32 = P_CAMP;
 const P_MATCH: i32 = P_CAMP + 1;
 
@@ -82,8 +84,8 @@ struct S {
     nl: i32,
     list: [u8; NC],
     // the rows the lists show (32 bytes each: the kit's row)
-    rows_c: [[u8; 32]; NC],
-    rows_m: [[u8; 32]; NM],
+    rows_c: [[u8; 64]; NC],
+    rows_m: [[u8; 64]; NM],
     // the campaign loaded (4.B.4.2) and the mission last loaded (4.B.4.3)
     cname: [u8; 64],
     cn: i32,
@@ -111,7 +113,6 @@ struct S {
     sel_key: i32,
     ni: [i32; 12],
     bi: [i32; 8],
-    side_names: [[u8; 24]; 2],
     rec: [u8; 320],
     // the briefing
     nfile: i32,
@@ -134,6 +135,7 @@ struct S {
     ml: i32,
     nblink: i32,
     blink: [Blink; NB],
+    cmap: [u8; 128],
     lines: [[u8; 128]; NL],
     more: [u8; 16],
     more_col: i32,
@@ -490,13 +492,13 @@ unsafe fn mission_key(n: i32, key: &[u8], dst: &mut [u8]) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The lists of the new game screen (4.B.5.6, 4.B.5.7).
 
-/// Writes the row text `a` + `b` (cut to the 31 bytes of a row of the kit) into a row.
+/// Writes the row text `a` + `b` (cut to the 63 bytes of a row of these lists) into a row.
 #[inline(never)]
-fn put_row(dst: &mut [u8; 32], a: &[u8], b: &[u8]) {
-    *dst = [0; 32];
+fn put_row(dst: &mut [u8; 64], a: &[u8], b: &[u8]) {
+    *dst = [0; 64];
     let mut n = 0;
     for &c in a.iter().chain(b.iter()) {
-        if n < 31 {
+        if n < 63 {
             dst[n] = c;
             n += 1;
         }
@@ -508,6 +510,8 @@ fn put_row(dst: &mut [u8; 32], a: &[u8], b: &[u8]) {
 unsafe fn give_rows(l: &mut Layer, gi: usize, rows: usize, n: usize) {
     let g = gad(l, gi);
     g.rows = rows as u32;
+    g.maxchars = 64;
+    g.rstride = 64;
     g.nrows = n as i32;
     g.first_row = 0;
     g.sel = 0;
@@ -640,9 +644,11 @@ fn ng_picture_name(variant: i32, simple: i32) -> &'static [u8] {
     }
 }
 
-/// The geometry of the any-mission variant, changed before the layout (4.B.5.3 step 3).
+/// The geometry of the any-mission variant (4.B.5.3 step 3): the places and the sliders' heights before the layout; the lists' heights
+/// after the full draw's cut (`lists`): the stored `Missions` rectangle is 62 high and shows four rows, which the cut to a multiple of
+/// LH + 2 of the full draw would make 48.
 #[inline(never)]
-unsafe fn ng_geometry(l: &Layer) {
+unsafe fn ng_geometry(l: &Layer, lists: bool) {
     let s = st();
     if s.variant != 0 {
         return;
@@ -651,10 +657,18 @@ unsafe fn ng_geometry(l: &Layer) {
         let i = el!(s.ni, k);
         if i > 0 {
             let g = gad(l, i as usize);
-            if y >= 0 {
-                g.y = y;
+            if lists {
+                if g.kind == gui::K_LIST {
+                    g.h = h;
+                }
+            } else {
+                if y >= 0 {
+                    g.y = y;
+                }
+                if g.kind != gui::K_LIST {
+                    g.h = h;
+                }
             }
-            g.h = h;
         }
     }
 }
@@ -751,10 +765,11 @@ unsafe fn ng_full() {
         set_backdrop(l, pic);
     }
     ng_names(l);
-    ng_geometry(l);
-    l.cur = 0;
-    gui::full_draw(l);
+    ng_geometry(l, false);
+    // the current gadget is the first of the keyboard's order, `Arm` (no `defaultfocus`: 4.B.5.3 step 4), when the full draws its box
     gui::after_open(l);
+    gui::full_draw(l);
+    ng_geometry(l, true);
     ng_side_offsets();
     side_controls(l, fe().side);
     difficulty_stage(l);
@@ -771,7 +786,7 @@ unsafe fn ng_full() {
     }
     l.kbmode = 1;
     gui::redraw(l, true, false);
-    set_cursor(19);
+    opening_done();
 }
 
 /// The handlers of the new game screen's gadgets (4.B.5.5); true when the layer stays.
@@ -786,7 +801,7 @@ unsafe fn ng_selected(l: &mut Layer, gi: usize) -> bool {
     }
     if g == s.ni[N_PREV] {
         play(text!("PREVIOUS"));
-        set_cursor(20);
+        release_cursor();
         fe().pend = P_OPEN_SINGLE;
         return false;
     }
@@ -814,7 +829,7 @@ unsafe fn arm_rule(l: &mut Layer) {
         gui::set_status(l, s.ni[N_ARM] as usize, 1);
     }
     if s.ni[N_SIDE0] > 0 {
-        gui::set_status(l, s.ni[N_SIDE0] as usize, 1);
+        crate::gui_in::set_status_release(l, s.ni[N_SIDE0] as usize, 1);
     }
     play(text!("SIDESELECT"));
     if s.ni[N_SIDE0] > 0 {
@@ -839,7 +854,7 @@ unsafe fn core_rule(l: &mut Layer) {
         gui::set_status(l, s.ni[N_CORE] as usize, 1);
     }
     if s.ni[N_SIDE1] > 0 {
-        gui::set_status(l, s.ni[N_SIDE1] as usize, 1);
+        crate::gui_in::set_status_release(l, s.ni[N_SIDE1] as usize, 1);
     }
     play(text!("SIDESELECT2"));
     if s.ni[N_SIDE1] > 0 {
@@ -878,11 +893,10 @@ unsafe fn ng_start(l: &mut Layer) -> bool {
     if !load_mission(idx) {
         return false;
     }
-    set_cursor(20);
+    release_cursor();
     s.slot_color = [0, 1];
     let f = fe();
-    f.saved_side = f.side;
-    f.saved_difficulty = f.difficulty;
+    crate::fe_skirm::save_session();
     en().mission = idx;
     s.origin = 0;
     f.pend = P_BRIEF_NOW;
@@ -909,7 +923,7 @@ unsafe fn br_names(l: &Layer) {
 #[inline(never)]
 unsafe fn brief_open() {
     st().sel_gi = 0;
-    gui::w().key_commands = 1;
+    // key commands are left as found: on after the menus, off after a battle (4.B.6.2, step 8; 4.B.6.3, "A briefing opened with key commands off")
     gui::open(text!("MSNBRIEF.GUI"), gui::M_NOBG, gui::LK_FE);
     blank();
     fe().stage = ST_BR_PIC;
@@ -991,8 +1005,7 @@ unsafe fn planet_setup(l: &mut Layer) {
     s.pl_ok = 0;
     s.seq_idx = 0;
     s.seq_left = 0;
-    s.scroll = 0;
-    s.pan_next = 0;
+    // the panorama's scroll and next tick are the session's (4.B.8.1): the next briefing starts from where this one left them
     let mut name = [0u8; 32];
     strcopy(&mut name, cz(&s.planet));
     let mut nm: &[u8] = cz(&name);
@@ -1077,8 +1090,7 @@ unsafe fn brief_pic() {
     brief_text(l);
     l.kbmode = 1;
     gui::redraw(l, true, false);
-    brief_texts(l);
-    set_cursor(19);
+    opening_done();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1209,7 +1221,7 @@ unsafe fn brief_text(l: &mut Layer) {
     if let Some((a, n)) = crate::fs::read_tmp(p.bytes()) {
         let side = (fe().side & 1) as usize;
         let fnum = side + 1;
-        for k in [B_SOLAR, B_MORE, B_TEXT] {
+        for k in [B_SOLAR, B_TEXT] {
             let i = el!(s.bi, k);
             if i > 0 {
                 gad(l, i as usize).fontnum = fnum as i32;
@@ -1254,6 +1266,13 @@ unsafe fn show_page(l: &mut Layer) {
         strcopy(&mut s.more, text!("BACK TO START"));
     }
     s.more_col = colour(side * 4 + 1);
+    // the bar is a label with the font 0 of the file (`smlfont`) and the palette index in `colorf` (4.B.7.2): the kit draws it
+    if s.bi[B_MORE] > 0 {
+        let mi = s.bi[B_MORE] as usize;
+        let mt = cz(&s.more);
+        gui::set_text(l, mi, mt, false);
+        gad(l, mi).colorf = s.more_col;
+    }
     gui::w().changed = 1;
     // the gadgets of the previous page are dropped, the blink words cleared
     l.ngad = s.nfile;
@@ -1289,7 +1308,8 @@ unsafe fn add_line(l: &mut Layer, k: usize, raw: &[u8], lx: i32, y: i32, side: u
     g.colorf = colour(side * 4);
     g.set_name(text!("TextRegion"));
     let font = line_font();
-    let t = menu_tick(crate::mem::g().frame);
+    // a blink word's clock is the frame's tick, not the menu tick (4.B.7.3)
+    let t = crate::mem::g().tick;
     let out = &mut elm!(s.lines, k);
     *out = [0; 128];
     let mut o = 0usize;
@@ -1327,6 +1347,10 @@ unsafe fn add_line(l: &mut Layer, k: usize, raw: &[u8], lx: i32, y: i32, side: u
         }
         i += 1;
     }
+    // the label's text is the line, which the kit draws as one `text` item with the layer's font number (4.B.7.2 step 4)
+    let g = gad(l, gi);
+    copy(g.text.as_mut_ptr() as usize, out.as_ptr() as usize, o);
+    g.tlen = o as i32;
 }
 
 /// Adds a blink word (4.B.7.3); nothing when 15 exist.
@@ -1369,35 +1393,6 @@ unsafe fn draw_blinks(t: i32) {
         }
         let c = if w.phase == 0 { w.a } else { w.b };
         display::Text(cs(cz(&s.lfont)), c, 254, 254, w.x, w.y, cs(cz(&w.text)));
-    }
-}
-
-/// The text of the labels that the kit has no FNT draw for (a gap of the kit): the bar `MOREBAR` and the lines of the page, as
-/// `text` items of the layer's target after its redraw.
-#[inline(never)]
-unsafe fn brief_texts(l: &mut Layer) {
-    let s = st();
-    if s.has_text == 0 {
-        return;
-    }
-    ui::target_layer(l);
-    let font = line_font();
-    let more = cz(&s.more);
-    if !more.is_empty() && s.bi[B_MORE] > 0 {
-        let g = gad(l, s.bi[B_MORE] as usize);
-        let wd = font.map_or(0, |f| f.width(more));
-        display::Text(cs(cz(&s.lfont)), s.more_col, 254, 254, g.x + g.w / 2 - wd / 2, g.y, cs(more));
-    }
-    let side = (fe().side & 1) as usize;
-    for k in 0..s.n as usize {
-        let t = cz(&el!(s.lines, k));
-        if !t.is_empty() {
-            let gi = s.nfile as usize + k;
-            if gi < l.ngad as usize {
-                let g = gad(l, gi);
-                display::Text(cs(cz(&s.lfont)), colour(side * 4), 254, 254, g.x, g.y, cs(t));
-            }
-        }
     }
 }
 
@@ -1460,8 +1455,9 @@ unsafe fn sprite_zero(l: &Layer, gf: &Gaf, e: &crate::formats::GafEntry, f: usiz
 #[inline(never)]
 unsafe fn rule_planet(l: &mut Layer) {
     let s = st();
-    // 1. the narration stream is never active: the stage drops to 0
-    if s.bi[B_SHUT] > 0 {
+    // 1. the module starts no stream (4.B.10), and a mission with a narration keeps `SHUTUP` at stage 1 until a click on it (4.B.8.2); a
+    // mission with none (Unrecorded) drops it to 0 at the first run
+    if s.bi[B_SHUT] > 0 && cz(&s.narr).is_empty() {
         let g = gad(l, s.bi[B_SHUT] as usize);
         if g.stage != 0 {
             g.stage = 0;
@@ -1494,6 +1490,10 @@ unsafe fn rule_planet(l: &mut Layer) {
         ui::target_layer(l);
         display::Fill(0, 0, 224, 107, gui::c(0));
         sprite_zero(l, &gf, &e, s.seq_idx as usize, 112 - w / 2, 53 - h / 2);
+        // the offsets of the frames the rule drew stay 0 for the kit's own draws until the briefing closes (4.B.6.3, "The hot spots' kit draw")
+        if s.bi[B_PLANET] > 0 {
+            gad(l, s.bi[B_PLANET] as usize).zero_off = 2;
+        }
     }
 }
 
@@ -1517,8 +1517,8 @@ unsafe fn rule_panorama(l: &mut Layer) {
     display::Fill(415, 0, 640, 107, gui::c(0));
     // 3.
     info_texts();
-    // 4.
-    draw_blinks(t);
+    // 4. (the blink words' clock is the frame's tick: constant while a briefing is open, 4.B.7.3)
+    draw_blinks(crate::mem::g().tick);
     // 5.
     panorama(l, t);
 }
@@ -1583,6 +1583,9 @@ unsafe fn panorama(l: &mut Layer, t: i32) {
     if let Some(mk) = gf.entry(text!("PanMask")) {
         sprite_zero(l, &gf, &mk, (fe().side & 1) as usize, 0, 0);
     }
+    if s.bi[B_PAN] > 0 {
+        gad(l, s.bi[B_PAN] as usize).zero_off = 2;
+    }
 }
 
 /// The rules of the two hot spots run in the update's pass (4.3.13 step 7) unless a gadget before them was selected.
@@ -1621,9 +1624,8 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
     s.sel_key = !matches!(ww.point_msg, 2 | 3 | 4 | 5) as i32;
     if g == s.bi[B_START] {
         play(text!("BIGBUTTON"));
-        set_cursor(20);
+        release_cursor();
         sound::StopStream();
-        set_game_palette();
         blank();
         cap::begin();
         fe().pend = P_MATCH;
@@ -1634,7 +1636,7 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
         play(text!("PREVIOUS"));
         blank();
         cap::begin();
-        set_cursor(20);
+        // the release's own frame shows what its update gives; the Leaving frame of this release is the next (4.A.2.1, clause 3)
         fe().stage = if s.origin == 2 { ST_BACK_END } else { ST_NG_BLANK };
         return false;
     }
@@ -1656,46 +1658,41 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
     true
 }
 
-/// `StartMatch` for the campaign's mission (4.B.9), in the frame of the release of `Start`, after its blank.
+/// The `missionname` of the mission loaded (4.B.4.2), with its number as the campaign file spells it: `1: A Hero Returns`.
+#[inline(never)]
+pub unsafe fn mission_name() -> &'static [u8] {
+    let s = st();
+    sref(&el!(s.mname, (s.mission.max(0) as usize).min(NM - 1)))
+}
+
+/// `StartMatch` for the campaign's mission (4.B.9), in the frame after the release of `Start` (the frame that holds the briefing's close and
+/// a second blank): game type 1, the campaign, the settings' map name (not the mission's name), the session difficulty, no player (every
+/// slot open: the mission's file decides them), the other fields 0.
 #[inline(never)]
 unsafe fn start_campaign() {
     let s = st();
-    let side = fe().side & 1;
     let rec = s.rec.as_mut_ptr() as usize;
     zero(rec, 320);
-    for k in 0..2 {
-        let sd = if k == 0 { side } else { 1 - side };
-        side_key(sd, text!("name"), &mut s.side_names[k]);
-    }
     wi32(rec, 1);
     wi32(rec + 4, s.cname.as_ptr() as i32);
-    let mi = (s.mission.max(0) as usize).min(NM - 1);
-    wi32(rec + 8, el!(s.mname, mi).as_ptr() as i32);
+    s.cmap = [0; 128];
+    strcopy(&mut s.cmap, crate::fe_skirm::settings_map());
+    wi32(rec + 8, s.cmap.as_ptr() as i32);
     wi32(rec + 12, fe().difficulty);
-    wi32(rec + 16, 1);
-    wi32(rec + 20, 1);
-    wi32(rec + 24, 1);
-    wi32(rec + 28, 1);
-    wi32(rec + 32, 0);
-    wi32(rec + 36, 2);
-    wi32(rec + 40, 0);
-    for k in 0..2 {
-        let p = rec + 44 + k * 24;
-        wi32(p, if k == 0 { 2 } else { 1 });
-        wi32(p + 4, s.side_names[k].as_ptr() as i32);
-        wi32(p + 8, 5);
-        wi32(p + 12, s.slot_color[k]);
-        wi32(p + 16, 0);
-        wi32(p + 20, 0);
-    }
-    // the viewer's side, the difficulty, and the mission's file (the map the view reads: 4.F.2, gap 2)
+    // the viewer's side of the load's frames is the session side (4.A.6.2), the files of the match the mission's (4.B.9)
     let gg = g();
-    gg.side = side;
+    gg.side = fe().side & 1;
     gg.difficulty = fe().difficulty;
     gg.map = [0; 256];
+    let n = cz(&s.cmap).len();
+    copy(gg.map.as_mut_ptr() as usize, s.cmap.as_ptr() as usize, n);
+    gg.map_file = [0; 256];
+    let mi = (s.mission.max(0) as usize).min(NM - 1);
     let b = base_name(cz(&el!(s.mfile, mi)));
-    copy(gg.map.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+    copy(gg.map_file.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+    set_game_palette();
     start_match(rec);
+    blank();
     begin_loading(true);
 }
 
@@ -1722,6 +1719,7 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
 pub unsafe fn stage(stg: i32) -> bool {
     match stg {
         ST_NG_BLANK => {
+            release_cursor();
             blank();
             fe().stage = ST_NG_FULL;
         }
@@ -1737,8 +1735,12 @@ pub unsafe fn stage(stg: i32) -> bool {
             // the opening ends with step 8 (4.B.6.2): the frame's rules run from the next frame on
             brief_pic();
             fe().stage = ST_RUN;
+            // the frame goes on as a steady frame with the same tick (4.B.6.2 step 9): the copy, the update's redraw, the two rules
+            body();
         }
+        ST_BR_START => start_campaign(),
         ST_BACK_END => {
+            release_cursor();
             blank();
             let f = fe();
             f.mode = MODE_END;
@@ -1757,8 +1759,6 @@ pub unsafe fn stage(stg: i32) -> bool {
 pub unsafe fn hook_select(l: &mut Layer) {
     if l.is(text!("NEWGAME.GUI")) {
         camp_check(l);
-    } else if l.is(text!("MSNBRIEF.GUI")) {
-        brief_texts(l);
     }
 }
 
@@ -1784,7 +1784,8 @@ pub unsafe fn pend(p: i32) -> bool {
             true
         }
         P_MATCH => {
-            start_campaign();
+            // the frame of the release ends with its blank; the call is made in the next frame, after the briefing's close
+            fe().stage = ST_BR_START;
             true
         }
         _ => false,
@@ -1793,6 +1794,11 @@ pub unsafe fn pend(p: i32) -> bool {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The campaign parts of the end screens (4.F.6, 4.F.7, 4.F.13).
+
+/// True while the end mission screen is being opened again from the briefing (until its frame d).
+pub unsafe fn reopening() -> bool {
+    st().reopen_d != 0
+}
 
 /// True once after the end mission screen was opened again from the briefing (4.F.7, "Coming back to the screen from the frontend"):
 /// its frame d then goes on with the copy of the layers and the first run of end state 7 (see `notes/needs_fe_camp.md`).
@@ -1893,22 +1899,19 @@ unsafe fn glamour_screen(name: &[u8; 48]) -> bool {
     true
 }
 
-/// The palette fade's step (4.F.6): every byte moves a fifth of the way to the goal, by 1 at least.
+/// The palette fade's step (4.F.6): every byte rises by the same amount at each step, the goal's byte divided by 5 (toward zero) and at
+/// least 1 for a goal that is not 0, and stops at the goal; true when the palette equals the goal after the step.
 #[inline(never)]
 unsafe fn fade_step() -> bool {
     let s = st();
     let mut same = true;
     for k in 0..1024 {
         let (c, g_) = (s.cur_pal[k] as i32, s.goal_pal[k] as i32);
-        let diff = g_ - c;
-        let mut dl = diff / 5;
-        if diff > 0 && dl < 1 {
-            dl = 1;
+        let mut am = g_ / 5;
+        if g_ != 0 && am < 1 {
+            am = 1;
         }
-        if diff < 0 && dl > -1 {
-            dl = -1;
-        }
-        let n = if diff == 0 { c } else if diff > 0 { (c + dl).min(g_) } else { (c + dl).max(g_) };
+        let n = (c + am).min(g_);
         s.cur_pal[k] = n as u8;
         if n != g_ {
             same = false;
@@ -1932,7 +1935,9 @@ unsafe fn click_text() {
     display::Text(cs(nm), gui::c(15), 254, -1, x, y, cs(msg));
 }
 
-/// End state 6 (4.F.6): the palette fade, then the wait for a key or a button.
+/// End state 6 (4.F.6): the palette fade, then the wait for a key or a button. A frame whose palette is not the goal when it begins
+/// makes the step (when the next fade time is at or below T) and sets the deadline T + 30, the frame that reaches the goal included; a
+/// frame whose palette is the goal when it begins is done.
 #[inline(never)]
 pub unsafe fn end_state6() {
     let s = st();
@@ -1954,20 +1959,11 @@ pub unsafe fn end_state6() {
         s.started = 1;
     }
     let mut open = false;
-    if s.deadline < t {
-        ui::take_events();
-        if ui::key_pop().is_some() || ui::u().mbtn != 0 {
-            sound::StopStream();
-            open = true;
-        }
-    }
-    if open {
-        // the end mission screen opens: the frame c of 4.F.7, then its frame d is the end state 5's
-        gui::open(text!("ENDMSN.GUI"), gui::M_NOBG, gui::LK_FE);
-        if let Some(l) = gui::top() {
-            l.kbmode = 1;
-            en().open_clock = t;
-        }
+    if s.deadline < t && (ui::key_pop().is_some() || ui::u().mbtn != 0) {
+        // the key is taken: `StopStream`, and the end mission screen's opening begins in this frame (4.F.7, "Opening from the glamour
+        // screen"): frame a is a blank; frames b, c and d follow as end state 5's steps 1, 2 and 3
+        sound::StopStream();
+        open = true;
     }
     if t > s.deadline + 150 {
         click_text();
@@ -1975,7 +1971,7 @@ pub unsafe fn end_state6() {
     if open {
         blank();
         let e = en();
-        e.sub = 3;
+        e.sub = 1;
         e.state = 5;
     }
 }
@@ -2004,6 +2000,8 @@ pub unsafe fn end_fill_missions(l: &mut Layer) {
     {
         let g = gad(l, mi);
         g.rows = s.rows_m.as_ptr() as u32;
+        g.maxchars = 64;
+        g.rstride = 64;
         g.nrows = n as i32;
         g.first_row = 0;
         g.sel = 0;

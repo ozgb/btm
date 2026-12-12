@@ -83,8 +83,12 @@ pub struct MsgReq {
 pub struct Fe {
     pub mode: i32,
     pub stage: i32,
-    /// The cursor mode: 19 normal, 20 hourglass.
+    /// The cursor picture of the last frame's line: 19 normal, 20 hourglass (4.A.2.1: a frame with no other clause shows it again).
     pub cursor: i32,
+    /// 1 when a screen of 4.A.2.1's list has finished opening since the last release of its table (the exception of clause 3).
+    pub opened: i32,
+    /// 1 when the module opened the options panel in this session (4.A.6.2, "The order of items 3 and 4").
+    pub panel_seen: i32,
     pub pend: i32,
     /// The loading step: 0 the blank, 1 the load's frame, 2 the light bars.
     pub lstep: i32,
@@ -111,8 +115,6 @@ pub struct Fe {
     pub side: i32,
     pub difficulty: i32,
     pub any_mission: i32,
-    pub saved_side: i32,
-    pub saved_difficulty: i32,
     /// The play order option (4.D.2): 1 play all, 2 random, 3 repeat, 4 custom.
     pub play_order: i32,
     /// The display's current FNT font: 0 `comix` (the frontend's), 1 `console` (a side's panel font, after a match).
@@ -141,10 +143,10 @@ pub unsafe fn load() {
     zero(R_FE, 0x1_0000);
     let f = fe();
     f.cursor = 19;
+    f.opened = 1;
     f.play_order = 4;
     f.side = 0;
     f.difficulty = 1;
-    f.saved_difficulty = 1;
     f.mode = if g().at_menus != 0 { MODE_MENUS } else { MODE_LOADING };
     if g().at_menus == 0 {
         f.cursor = 20;
@@ -167,6 +169,28 @@ pub unsafe fn play(name: &[u8]) {
 
 pub unsafe fn set_cursor(c: i32) {
     fe().cursor = c;
+}
+
+/// True when the session has opened the frontend's options panel (4.D.3).
+pub unsafe fn panel_opened() -> bool {
+    fe().panel_seen != 0
+}
+
+/// A release of 4.A.2.1's table (clause 3): its frame shows the hourglass when a screen of the list has finished opening since the
+/// previous release (or when it is the session's first); the fact is "no" after it.
+pub unsafe fn release_cursor() {
+    let f = fe();
+    if f.opened != 0 {
+        f.cursor = 20;
+    }
+    f.opened = 0;
+}
+
+/// A screen of 4.A.2.1's list has finished opening (clause 4): the frame shows `cursornormal`, and the fact is "yes".
+pub unsafe fn opening_done() {
+    let f = fe();
+    f.cursor = 19;
+    f.opened = 1;
 }
 
 /// The cursor line (4.A.2.1): the picture of the mode, at the pointer.
@@ -380,6 +404,24 @@ pub unsafe fn backing_target(l: &mut gui::Layer, file: &[u8]) {
     l.has_bd = 1;
 }
 
+/// A layer takes over a backing picture whose target is still live (made by the layer it replaces): no `TargetCreate`.
+pub unsafe fn backing_reuse(l: &mut gui::Layer, file: &[u8]) {
+    let mut t = Sb::new();
+    t.s(b"bitmaps\\").s(file);
+    let n = t.n.min(47);
+    l.backdrop = [0; 48];
+    l.backdrop[..n].copy_from_slice(&t.bytes()[..n]);
+    l.has_bd = 1;
+}
+
+/// Frees the target of a backing picture named `file` that no layer holds any more (a reuse that failed to find its new layer).
+#[inline(never)]
+pub unsafe fn free_backing_named(file: &[u8]) {
+    let mut t = Sb::new();
+    t.s(b"bitmaps\\").s(file);
+    display::TargetFree(t.ptr());
+}
+
 #[inline(never)]
 pub unsafe fn free_backing(l: &mut gui::Layer) {
     if l.has_bd != 0 {
@@ -541,6 +583,8 @@ pub unsafe fn after_update() {
 #[inline(never)]
 pub unsafe fn open_main_menu() {
     let f = fe();
+    // the main menu's opening is not the finish of a screen of 4.A.2.1's list: the fact is "no" (Unrecorded)
+    f.opened = 0;
     f.mode = MODE_MENUS;
     f.stage = ST_MM_FULL;
     blank();

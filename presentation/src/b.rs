@@ -272,7 +272,7 @@ unsafe fn map_version() -> u32 {
     let a = tmp_alloc(8);
     zero(a, 8);
     let mut b = Sb::new();
-    b.s(b"maps\\").s(cstr_at(g().map.as_ptr() as usize)).s(b".tnt");
+    b.s(b"maps\\").s(cstr_at(g().map_file.as_ptr() as usize)).s(b".tnt");
     let v = if fs::read_range(b.bytes(), 0, a, 4) == 4 { r32(a) } else { 0 };
     tmp_release(m);
     v

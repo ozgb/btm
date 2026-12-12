@@ -72,7 +72,7 @@ unsafe fn multipliers() -> (f32, f32) {
     let mut km = 0f32;
     let mut tm = 0f32;
     let mut p = Sb::new();
-    p.s(b"maps/").s(cstr_at(g().map.as_ptr() as usize)).s(b".ota");
+    p.s(b"maps/").s(cstr_at(g().map_file.as_ptr() as usize)).s(b".ota");
     if let Some(t) = crate::tdf::load_tmp(p.bytes()) {
         let gh = t.sec(0, b"GlobalHeader");
         if gh != 0 {
@@ -169,6 +169,11 @@ pub unsafe fn ended() {
 #[inline(never)]
 pub unsafe fn frame() {
     let e = en();
+    // no layer is open in the end states 0 to 6: the frame's events enter the queues and wait there, as a key pressed in the screen fade
+    // waits for the glamour screen's deadline (4.F.6, "Recorded: the key")
+    if e.state <= 6 {
+        ui::take_events();
+    }
     // the top layer is updated first, when there is one (4.F.4): states 7 and 8 do it themselves
     match e.state {
         0 => {
@@ -235,8 +240,11 @@ unsafe fn state5() {
             if gt == 1 && crate::fe_camp::end_branch() {
                 return;
             }
-            let nm: &[u8] = if gt == 1 { b"Outcome1" } else { b"Outcome0" };
-            pic_request(nm, false);
+            // the screen opened again from the briefing reads no `Outcome` picture here: the lower-case `outcome1` is cached (4.F.7)
+            if !crate::fe_camp::reopening() {
+                let nm: &[u8] = if gt == 1 { b"Outcome1" } else { b"Outcome0" };
+                pic_request(nm, false);
+            }
             blank();
             e.sub = 1;
         }
@@ -314,6 +322,8 @@ unsafe fn open_screen() {
     }
     l.dirty = 1;
     gui::w().changed = 1;
+    // the end mission screen has finished opening (4.A.2.1, clause 4)
+    crate::fe::opening_done();
 }
 
 /// The nine gadgets of each shown row (4.F.7, "Filling and enabling").
@@ -521,7 +531,7 @@ pub unsafe fn end_selected(l: &mut Layer, gi: usize) -> bool {
     gui::w().hot = -1;
     if n == b"MainMenu" {
         play(b"BigButton");
-        set_cursor(20);
+        crate::fe::release_cursor();
         // the end values: game type 0 when the frontend's step runs (Unrecorded)
         e.game_type = 0;
         let f = fe();
@@ -548,8 +558,14 @@ pub unsafe fn end_selected(l: &mut Layer, gi: usize) -> bool {
     }
     if n == b"Start" || n == b"Missions" {
         play(b"BigButton");
-        set_cursor(20);
-        return crate::fe_camp::end_start(l);
+        crate::fe::release_cursor();
+        let stays = crate::fe_camp::end_start(l);
+        if stays {
+            // the selection of the mission failed: the layer stays and its update finds the pointer inside it, so the cursor is normal
+            // (4.F.7, "What the gadgets do"; Unrecorded)
+            set_cursor(19);
+        }
+        return stays;
     }
     true
 }

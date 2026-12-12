@@ -66,6 +66,16 @@ unsafe fn release_group(l: &mut Layer, i: usize) {
     }
 }
 
+/// The owner sets the status of a radio button of a layer in the middle of an update: the button itself is not drawn, the other pressed
+/// buttons of its group are released and drawn (frontend spec 4.B.5.6, "What the Core click draws": the released `Side0`).
+pub unsafe fn set_status_release(l: &mut Layer, i: usize, v: i32) {
+    gad(l, i).status = v;
+    if v != 0 {
+        ui::target_layer(l);
+        release_group(l, i);
+    }
+}
+
 /// Releases every pressed button of the group of the gadget found by `STOP` (4.4.7, "Releasing the order buttons").
 #[inline(never)]
 pub unsafe fn release_order_buttons() {
@@ -1084,7 +1094,7 @@ pub unsafe fn update<const BOX: bool>(clock: i32, head: Option<MouseEv>, cur: Mo
         ww.last_clock = ww.clock;
     }
     // the music page's check (frontend spec 4.D.5), after the help text and before a selected gadget
-    if l.is(b"MUSICRT.GUI") {
+    if l.is(b"MUSICRT.GUI") || (l.owner == LK_FE && l.is(crate::text!("MUSIC"))) {
         crate::dlg::music_check(l);
     }
     // a text input with the focus makes its layer dirty at every update (unless it was just left)

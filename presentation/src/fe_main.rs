@@ -189,7 +189,7 @@ pub unsafe fn mm_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     if n == b"SINGLE" {
         play(b"BIGBUTTON");
-        set_cursor(20);
+        crate::fe::release_cursor();
         f.pend = P_OPEN_SINGLE;
         false
     } else if n == b"MULTI" {
@@ -257,7 +257,7 @@ pub unsafe fn single_pic() {
         set_backdrop(l, b"singlebg");
         gui::redraw(l, true, false);
     }
-    set_cursor(19);
+    crate::fe::opening_done();
 }
 
 #[inline(never)]
@@ -266,7 +266,7 @@ pub unsafe fn single_selected(l: &mut Layer, gi: usize) -> bool {
     let n = gad(l, gi).name();
     if n == b"NewCamp" || n == b"AnyMsn" {
         play(b"BigButton");
-        set_cursor(20);
+        crate::fe::release_cursor();
         f.pend = P_OPEN_NEWGAME;
         false
     } else if n == b"LoadGame" {
@@ -277,12 +277,12 @@ pub unsafe fn single_selected(l: &mut Layer, gi: usize) -> bool {
         true
     } else if n == b"Skirmish" {
         play(b"skirmish");
-        set_cursor(20);
+        crate::fe::release_cursor();
         f.pend = P_OPEN_SKIRMISH;
         false
     } else if n == b"Options" {
         play(b"options");
-        set_cursor(20);
+        crate::fe::release_cursor();
         crate::fe_opt::open_panel();
         gui::w().hot = -1;
         true

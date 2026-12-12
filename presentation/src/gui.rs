@@ -21,6 +21,9 @@ pub const K_INPUT: i32 = 3;
 pub const K_SLIDER: i32 = 4;
 pub const K_LABEL: i32 = 5;
 pub const K_HOT: i32 = 6;
+/// A font gadget (`filename` of an FNT file, kept lower case without directory or extension in `text`): the layers whose labels draw
+/// FNT text (frontend spec 4.B.6.1) hold some; a label's `fontnumber` names the one at that place among them.
+pub const K_FONTG: i32 = 7;
 pub const K_LINE: i32 = 10;
 pub const K_SUBPANEL: i32 = 11;
 pub const K_PICTURE: i32 = 12;
@@ -89,6 +92,8 @@ pub struct Gadget {
     pub sel: i32,
     pub mark: i32,
     pub nrows: i32,
+    /// The byte stride of a list's rows (0: 32).
+    pub rstride: i32,
     pub rows: u32,
     pub caret: i32,
     /// A slider's picture style (0 or 10).
@@ -521,6 +526,28 @@ unsafe fn read_gadget(t: &Tdf, sec: u32, g: &mut Gadget) {
         let n = tx.len().min(127);
         g.text[..n].copy_from_slice(&tx[..n]);
         g.tlen = n as i32;
+    }
+    if g.kind == K_FONTG {
+        if let Some(f) = t.get(sec, b"filename") {
+            let mut a = 0;
+            let mut e = f.len();
+            for (i, &ch) in f.iter().enumerate() {
+                if ch == b'/' || ch == b'\\' {
+                    a = i + 1;
+                    e = f.len();
+                } else if ch == b'.' {
+                    e = i;
+                }
+            }
+            let mut n = 0;
+            for &ch in &f[a..e.max(a)] {
+                if n < 15 {
+                    g.text[n] = lc(ch);
+                    n += 1;
+                }
+            }
+            g.tlen = n as i32;
+        }
     }
 }
 
@@ -1609,8 +1636,40 @@ pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text:
     }
 }
 
+/// The FNT font of a label (frontend spec 4.B.6.1): the `fontnumber`-th of the layer's font gadgets, when the layer has some.
+unsafe fn fnt_of(l: &Layer, num: i32) -> Option<&'static [u8]> {
+    let mut k = 0;
+    for j in 1..l.ngad as usize {
+        let f = gad(l, j);
+        if f.kind == K_FONTG {
+            if k == num {
+                return Some(f.text());
+            }
+            k += 1;
+        }
+    }
+    None
+}
+
 #[inline(never)]
 unsafe fn draw_label(l: &mut Layer, i: usize) {
+    if let Some(fnt) = fnt_of(l, gad(l, i).fontnum) {
+        // a label with an FNT font is one `text` item at the label's place: centred or right aligned by the width of its string in the
+        // small GAF font whatever the font it is drawn in (4.B.7.2), the palette index in `colorf` drawn directly
+        let g = &*gad(l, i);
+        if g.tlen > 0 {
+            let wd = font(true).map(|f| f.width(g.text())).unwrap_or(0);
+            let x = if g.attribs & 4 != 0 {
+                g.x + g.w - wd
+            } else if g.attribs & 2 != 0 {
+                g.x + g.w / 2 - wd / 2
+            } else {
+                g.x
+            };
+            display::Text(cs(fnt), g.colorf, 254, 254, x, g.y, cs(g.text()));
+        }
+        return;
+    }
     let g = gad(l, i);
     let font = match font(true) {
         Some(f) => f,
@@ -1690,7 +1749,7 @@ unsafe fn draw_hotspot(l: &mut Layer, i: usize) {
                     let mut nb = Sb::new();
                     nb.s(cstr_at(g.pic_path.as_ptr() as usize)).c(b':').s(e.name()).c(b':').i(f as i32);
                     // C-Q5: frame 0 of a picture whose offsets the screen zeroed is drawn with its corner as its origin
-                    let zero = g.zero_off != 0 && f == 0;
+                    let zero = g.zero_off == 2 || (g.zero_off != 0 && f == 0);
                     if zero && (xo != 0 || yo != 0) {
                         nb.s(b":0,0");
                     }
@@ -1912,9 +1971,12 @@ pub unsafe fn row_text(g: &Gadget, r: usize) -> &'static [u8] {
     if g.rows == 0 || r >= g.nrows as usize {
         return b"";
     }
-    let p = g.rows as usize + r * 32;
+    // a row is 32 bytes; the campaign screens' lists (`rstride` 64, set by their owner) hold rows of 64: their mission names with the number and
+    // the mark are longer than 31 bytes (`4: CORE Contamination Spreads...`, frontend spec 4.F.7, "Recorded")
+    let st = if g.rstride > 0 { g.rstride as usize } else { 32 };
+    let p = g.rows as usize + r * st;
     let mut n = 0;
-    while n < 31 && r8(p + n) != 0 {
+    while n < st - 1 && r8(p + n) != 0 {
         n += 1;
     }
     bytes(p, n)
@@ -2071,8 +2133,12 @@ pub unsafe fn full_draw(l: &mut Layer) {
             g.first_row = 0;
             g.sel = 0;
             g.mark = clock;
-            let st = lh + 2;
-            g.h -= g.h % st;
+            // only an active list has its height cut (4.3.5, "A redraw", step 2: the full draw's rules are those of the active gadgets): the
+            // lists of the new game screen and of the end mission screen are inactive in their files and keep their heights (62, 73)
+            if g.active != 0 {
+                let st = lh + 2;
+                g.h -= g.h % st;
+            }
         } else if g.kind == K_PROGRESS && g.active != 0 {
             // 4.F.7: a forced full draw sets the next time of each active bar to the clock plus its interval
             g.mark = clock + 1;
@@ -2167,7 +2233,12 @@ unsafe fn merge(file: &[u8], modes: i32) -> bool {
         g.y += dy;
     }
     l.ngad = (at + added) as i32;
-    set_names(l, file);
+    // the frontend opens its music and sound pages by `MUSIC` and `SOUNDS`: the layer's name has no `.GUI` (frontend spec 4.D.3, "A page's opening")
+    if l.owner == LK_FE && (eq_ci(file, crate::text!("MUSIC.GUI")) || eq_ci(file, crate::text!("SOUNDS.GUI"))) {
+        set_names(l, &file[..file.len() - 4]);
+    } else {
+        set_names(l, file);
+    }
     // the layer keeps only the dim mode of the merging call; a no-background mode of the call (the music page's: `ui-options-music-page`,
     // frame 14) leaves the background out of this full draw alone
     l.modes = modes & (M_DIM | M_NOBG);

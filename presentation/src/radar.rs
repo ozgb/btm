@@ -142,7 +142,7 @@ unsafe fn make_picture() {
     let (rw, rh) = (s.rw as usize, s.rh as usize);
     let m = tmp_mark();
     let mut path = Sb::new();
-    path.s(b"maps/").lower(cstr_at(g().map.as_ptr() as usize)).s(b".tnt");
+    path.s(b"maps/").lower(cstr_at(g().map_file.as_ptr() as usize)).s(b".tnt");
     let hd = tmp_alloc(64);
     zero(hd, 64);
     fs::read_range(path.bytes(), 0, hd, 64);
@@ -574,8 +574,15 @@ pub unsafe fn after_events() {
     pictured(N_MAP, s.base + O_MAP);
     // the loading screen's backdrop comes between the first and the other minimap items (frontend spec 4.A.6.2)
     crate::fe::load_backdrop();
-    pictured(N_PIC, s.base + O_PIC);
-    pictured(N_FIN, s.base + O_FIN);
+    // the order of the two pictures (frontend spec 4.A.6.2, "The order of items 3 and 4": a fit to the stored sessions, a kit gap): the
+    // final surface first when the session opened the frontend's options panel before the match, else the map's picture first
+    if crate::fe::panel_opened() {
+        pictured(N_FIN, s.base + O_FIN);
+        pictured(N_PIC, s.base + O_PIC);
+    } else {
+        pictured(N_PIC, s.base + O_PIC);
+        pictured(N_FIN, s.base + O_FIN);
+    }
 }
 
 /// The picture of a surface's bounding rectangle of non-zero pixels, when it has any.

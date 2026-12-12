@@ -38,40 +38,46 @@ PLANETS = {'greenbrief': ('GreenPan', 'GreenRotate'), 'lunarbrief': ('LunarPan',
 
 # the briefing texts (CR LF line ends as a DOS file has them; `&R` opens a red span, `&G` a green one, `&` closes it)
 BRIEFS = {
-    'ac01': ('Commander, the enemy has set up a forward base on the northern plateau. &RDestroy the hostile fortress& before it can '
-             'launch its attack on our colony.\r\n\r\nUse your forces wisely: a well-timed raid with fast units will break their '
-             'supply lines. &GCapture the resource sites& on the way and build up your economy before the main push, and keep the '
-             'commander out of the front line.\r\n\r\nThe enemy has radar, so expect scouts and early air raids from the east. '
-             '&YWatch your energy& levels, because the plasma batteries of the enemy drain the grid. A last word: the weather '
-             'will change during the battle, and the wind speed shown above decides how well your wind generators will work.\r\n'
+    'ac01': ('&R*PRIORITY CRITICAL*&\n\nCommander, the enemy has set up a forward base on the northern plateau. Destroy the hostile fortress '
+             'before it can launch its attack on our colony.\nUse your forces wisely: a well-timed raid with fast units will break their '
+             'supply lines. Capture the resource sites on the way and build up your economy before the main push, and keep '
+             'the commander out of the front line.\n\nThe enemy has radar, so expect scouts and early air raids from the east. '
+             'Watch your energy levels, because the plasma batteries of the enemy drain the grid. A last word: the weather '
+             'will change during the battle, and the wind speed shown above decides how well your wind generators will work.\n'
              'Good luck, Commander. The fate of the colony is in your hands, and in the hands of the troops who follow you '
-             'into the valley of the shadow. &Rno retreat& is the order of the day.\r\n'),
-    'ac02': 'A short briefing: hold the line.\r\n',
+             'into the valley of the shadow. &Rno retreat& is the order of the day.\n'),
+    'ac02': ('&R*SPECIAL PRIORITY*&\n\nA short briefing: hold the line. Take the bridge, then the pass, then the hill and wait for the second wave '
+             'of the tanks before you go on with the attack on the northern base of the enemy. Do not forget to keep the radar running.\n'
+             'More lines follow here so that a second page exists, and then even more lines so that a third page exists too for the test.\n'),
     'ac04': 'Anything-goes briefing with a very-long-hyphenated-word and a second line to wrap around at some point of the text\r\n',
 }
 
 MISSIONS = [  # file, brief, planet, wind min, max, gravity, schema ok, extra
-    ('M1', 'ac01', 'Green planet', 5, 25, 112, True),
-    ('M2', 'ac02', 'Lunar', 0, 4, 40, True),
-    ('M3', 'ac03', 'Lava', 10, 10, 160, True),     # no brief file; the planet has no briefing GAF
-    ('M4', 'ac04', 'Mystery', -5, 9, 90, True),    # a planet the table does not have
+    ('AC01', 'ac01', 'Green planet', 1000, 3000, 112, True),
+    ('AC02', 'ac02', 'Green planet', 1500, 2500, 112, True),
+    ('AC03', 'ac03', 'Lava', 10, 10, 160, True),     # no brief file; the planet has no briefing GAF
+    ('AC04', 'ac04', 'Mystery', -5, 9, 90, True),    # a planet the table does not have
     ('M5', '', 'Green planet', 3, 8, 112, True),   # no briefing text
     ('M6', 'ac02', 'Green planet', 1, 3, 112, False),  # no schema of any difficulty
 ]
 
 CAMPAIGNS = [  # file name (without .tdf), campaignside, missions: (name, file)
-    ('Arm Campaign', 'Arm', [('1: A Hero Returns', 'M1'), ('2: Lunar Landing', 'M2'), ('3: Lava Flow', 'M3'), ('4: Unknown Ground', 'M4'),
-                             ('5: Silence', 'M5'), ('6: Broken Mission', 'M6'), ('7: Missing File', 'M7')]),
-    ('Arm Campaign - Core Contingency ', 'Arm', [('Contingency 1', 'M1'), ('Contingency 2', 'M2')]),
-    ('Battle Tactics - Arm Long', 'Arm', [('Long 1', 'M1'), ('Long 2', 'M2'), ('Long 3', 'M3')]),
-    ('Battle Tactics - Arm Medium', 'Arm', [('Medium 1', 'M1')]),
-    ('Battle Tactics - Arm Short', 'Arm', [('Short 1', 'M2')]),
-    ('Battle Tactics - Arm Very Short', 'Arm', [('Very Short 1', 'M1')]),
-    ('Battle Tactics - Core Long', 'Core', [('Core Long 1', 'M2'), ('Core Long 2', 'M1')]),
-    ('Core Campaign', 'Core', [('1: The Core Rises', 'M2'), ('2: Core Two', 'M1'), ('3: Core Three', 'M3')]),
-    ('EXAMPLE', 'ALL', [('Example Mission', 'M1')]),
-    ('Krogoth Encounter', 'Arm', [('Krogoth One', 'M1'), ('Krogoth Two', 'M4')]),
-    ('NoHeader', None, [('Nothing', 'M1')]),       # no section HEADER: skipped, the scan goes on
+    ('Arm Campaign', 'Arm', [('1: A Hero Returns', 'AC01'), ('2: CORE Kbot Base, Destroy It!', 'AC02'), ('3: Spider Technology', 'AC03'),
+                             ('4: CORE Contamination Spreads...', 'AC04'), ('5: Silence', 'M5'), ('6: Broken Mission', 'M6'),
+                             ('7: Missing File', 'M7')] + [('%d: Filler %d' % (n, n), 'AC02') for n in range(8, 26)]),
+    ('Arm Campaign - Core Contingency', 'Arm', [('Contingency 1', 'AC01'), ('Contingency 2', 'AC02')]),
+    ('Battle Tactics - Arm Long', 'Arm', [('Long 1', 'AC01'), ('Long 2', 'AC02'), ('Long 3', 'AC03')]),
+    ('Battle Tactics - Arm Medium', 'Arm', [('Medium 1', 'AC01')]),
+    ('Battle Tactics - Arm Short', 'Arm', [('Short 1', 'AC02')]),
+    ('Battle Tactics - Arm Very Short', 'Arm', [('Very Short 1', 'AC01')]),
+    ('Battle Tactics - Core Long', 'Core', [('1: Corealpha one', 'AC02'), ('2: Corealpha twoo', 'AC01'), ('3: Corealpha three', 'AC03'),
+                                            ('4: Corealpha fourr', 'AC02'), ('5: Corealpha five', 'AC01'), ('6: Corealpha six', 'AC03')]),
+    ('Battle Tactics - Core Medium', 'Core', [('Core Medium 1', 'AC01')]),
+    ('Battle Tactics - Core Short', 'Core', [('Core Short 1', 'AC02')]),
+    ('Core Campaign', 'Core', [('1: The Core Rises', 'AC02'), ('2: Core Two', 'AC01'), ('3: Core Three', 'AC03')]),
+    ('EXAMPLE', 'ALL', [('Example Mission', 'AC01')]),
+    ('Krogoth Encounter', 'Arm', [('Krogoth One', 'AC01'), ('Krogoth Two', 'AC04')]),
+    ('NoHeader', None, [('Nothing', 'AC01')]),       # no section HEADER: skipped, the scan goes on
 ]
 
 
@@ -112,13 +118,18 @@ def build(ctx):
     ctx.gaf_entry('anims/newgame.gaf', 'Side1', 4, sizes=[(160, 160, 0, 0)] * 4)
     for gaf, (pan, rot) in PLANETS.items():
         f = 'anims/%s.gaf' % gaf
-        ctx.gaf_entry(f, pan, 4, sizes=[(200, 123, 3, 4)] * 4)
-        ctx.gaf_entry(f, rot, 6, sizes=[(223, 107, 2, 1)] * 6, duration=3)
+        # the stock `...Pan` and `...Rotate` entries are compressed (4.B.6.3: the kit draws their frames as sprites); frame 0's offsets as 4.B.6.3 gives
+        for fr, _ in ctx.gaf_entry(f, pan, 4, sizes=[(700, 122, 320, 214), (600, 122, 3, 4), (600, 122, 3, 4), (520, 122, 3, 4)]).frames:
+            fr.compressed = 1
+        for fr, _ in ctx.gaf_entry(f, rot, 6, sizes=[(223, 107, 131, 71)] * 6, duration=3).frames:
+            fr.compressed = 1
         ctx.gaf_entry(f, 'PanMask', 2, sizes=[(640, 480, 0, 0)] * 2)
     pal = ctx.palette()
     rev = b''.join(pal[4 * (255 - i):4 * (256 - i)] for i in range(256))
+    # the glamour picture's palette: its smallest nonzero component is 8 and none is 9 (4.F.6, "Recorded": eight steps of the fade)
+    glam = bytes(8 if 0 < v < 10 else v for v in rev)
     for name, p in (('playanygame4', pal), ('newcampaign4', pal), ('newcampaign4x', pal), ('mbriefARM', rev), ('mbriefCOR', rev),
-                    ('glamour/Arm01', rev), ('glamour/Cor01', pal)):
+                    ('glamour/Arm01', glam), ('glamour/Cor01', pal)):
         px = bytearray(640 * 480)
         for y in range(480):
             for x in range(640):
@@ -143,9 +154,20 @@ def build(ctx):
                   [('Schema 0', [('type', 'Solo')])]
         keys = [('missiondescription', 'A made-up mission'), ('brief', brief), ('narration', brief + 'n' if brief else ''),
                 ('glamoursound', brief + 'g' if brief else ''), ('Planet', planet), ('minwindspeed', wmin), ('maxwindspeed', wmax),
-                ('gravity', grav), ('killmul', 10), ('timemul', 5), ('nomovie', 0), ('glamour', 'Arm01' if mfile == 'M1' else ''),
+                ('gravity', grav), ('killmul', 50), ('timemul', 0), ('nomovie', 0), ('glamour', 'arm01' if mfile == 'AC01' else ''),
                 ('numplayers', 2), ('memory', '16 mb')]
         ctx.write('maps/%s.ota' % mfile, ctx.tdf([('GlobalHeader', keys + schemas)]), overwrite=True)
+    # the missions' maps: a TNT with the minimap block (4.B.9: the load's minimap items read the mission's file)
+    import random
+    rnd = random.Random(7)
+    for mfile in ('AC01', 'AC02', 'AC03', 'AC04'):
+        t = bytearray(64)
+        struct.pack_into('<I', t, 4, 300)
+        struct.pack_into('<I', t, 8, 300)
+        struct.pack_into('<I', t, 0x28, 64)
+        struct.pack_into('<I', t, 0x2c, 1)
+        mini = bytearray(rnd.randrange(256) for _ in range(252 * 252))
+        ctx.write('maps/%s.tnt' % mfile, bytes(t) + struct.pack('<II', 252, 252) + bytes(mini), overwrite=True)
     for name, text in BRIEFS.items():
         ctx.write('camps/briefs/%s.TXT' % name, text, overwrite=True)
 
