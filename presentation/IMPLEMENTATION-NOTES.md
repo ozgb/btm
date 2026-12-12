@@ -1473,7 +1473,7 @@ Verdicts, in order (this session; the file `presentation` holds `tier`):
 ## Stack depth fix, fourth session (code review, second round: 4 risks and 3 nits; the rustc 1.99.1 symbol names)
 
 Commits: `6253f0e` (the depth tool and `build.sh`), `4d07bf4` (the source nits). **The module is byte-identical to the one the third
-session submitted** (`cmp` of `module.wasm` built before and after these commits, rustc 1.87.0: identical; `raw.wasm` too), so no
+session submitted** (`cmp` of `module.wasm` built before and after these commits, rustc 1.87.0: identical), so no
 tier gate was run: its verdict `equal` in five scopes, for `d8d431e`'s module, is the verdict of these bytes. No behaviour changed.
 
 ### The defect found on the maintainer's host (rustc 1.99.1)
@@ -1486,7 +1486,7 @@ demangles both forms (`_ZN<len><id>...17h<hash>E` and `_R` + `N<ns>`/`C` paths w
 not match. The self-test covers each (`stack_depth.py --selftest`, run by `build.sh`).
 
 **Proof, rustc 1.87.0 here, both manglings** (the v0 builds are clean `cargo` builds in a fresh copy and target dir under /tmp,
-`RUSTFLAGS="-C symbol-mangling-version=v0" sh build.sh`; 1363 function names are `_R...` in the v0 module, 0 are in the legacy one):
+`RUSTFLAGS="-C symbol-mangling-version=v0" sh build.sh`; 1363 `(func $_R...` lines in the v0 module, 0 in the legacy one):
 
 | build | `build.sh` exit | last line | cycles | bounded recursion |
 | --- | --- | --- | --- | --- |
