@@ -96,6 +96,45 @@ pub fn scoped_failure<T>(f: impl FnOnce() -> T) -> (T, Option<String>) {
     (out, mine)
 }
 
+/// The fixture of part G of the smoke check (section 7.1), built only with the cargo feature `fixtures`: the outcome that the
+/// next attempt at the surface's texture *made by a present* is made to have. A redraw that no present asked for (the
+/// housekeeper's, a resize's) leaves it alone. The default build has none of it.
+#[cfg(feature = "fixtures")]
+mod fixture {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static ARMED: AtomicU8 = AtomicU8::new(0);
+
+    /// What an armed attempt gives instead of the window system's answer.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Outcome {
+        Lost = 1,
+        Outdated = 2,
+        TimedOut = 3,
+        AdapterLost = 4,
+    }
+
+    pub fn arm(o: Outcome) {
+        ARMED.store(o as u8, Ordering::SeqCst);
+    }
+
+    /// The armed outcome, used up, when the attempt is a present's.
+    pub fn take(from_present: bool) -> Option<Outcome> {
+        if !from_present {
+            return None;
+        }
+        match ARMED.swap(0, Ordering::SeqCst) {
+            1 => Some(Outcome::Lost),
+            2 => Some(Outcome::Outdated),
+            3 => Some(Outcome::TimedOut),
+            4 => Some(Outcome::AdapterLost),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(feature = "fixtures")]
+pub use fixture::{arm, Outcome};
+
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -542,9 +581,25 @@ pub enum Shown {
 
 impl Screen {
     /// Draw the frame texture on the surface and present it.
-    pub fn show(&mut self, gpu: &mut Gpu, cursor: bool) -> Shown {
+    pub fn show(&mut self, gpu: &mut Gpu, cursor: bool, from_present: bool) -> Shown {
         use wgpu::CurrentSurfaceTexture as C;
-        let (got, made) = scoped_failure(|| self.surface.get_current_texture());
+        #[cfg(feature = "fixtures")]
+        let armed = fixture::take(from_present);
+        #[cfg(not(feature = "fixtures"))]
+        let _ = from_present;
+        let (got, made) = match () {
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::Lost) => (C::Lost, None),
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::Outdated) => (C::Outdated, None),
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::TimedOut) => (C::Timeout, None),
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::AdapterLost) => {
+                return Shown::Dead("the adapter reports that it is lost (armed by the check)".into())
+            }
+            () => scoped_failure(|| self.surface.get_current_texture()),
+        };
         let st = match got {
             C::Success(t) | C::Suboptimal(t) => {
                 made.into_iter().for_each(fail);
@@ -562,11 +617,12 @@ impl Screen {
             }
             C::Lost => {
                 made.into_iter().for_each(fail);
-                // Only the surface is lost: make it again from the window and configure it.
+                // Only the surface is lost: make it again from the window, let the old one go (a driver may give one swapchain
+                // to a window), and then configure the new one.
                 return match gpu.instance.create_surface(self.window.clone()) {
                     Ok(s) => {
-                        s.configure(&gpu.device, &self.config);
-                        self.surface = s;
+                        drop(std::mem::replace(&mut self.surface, s));
+                        self.surface.configure(&gpu.device, &self.config);
                         Shown::Again
                     }
                     Err(e) => Shown::Dead(format!("the surface cannot be made again: {e}")),

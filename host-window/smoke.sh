@@ -15,7 +15,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # Cargo reads .cargo/config.toml (the -crt-static of the musl host) from the directory it runs in.
-(cd "$here" && cargo build --release --locked --bin smoke)
+# The player's build (no fixtures) must build too; the check's program is built with them.
+(cd "$here" && cargo build --release --locked --lib && cargo build --release --locked --features fixtures --bin smoke)
 python3 -I "$kit/tools/rastermade.py" build "$work/made" > /dev/null
 mkdir "$work/fb" "$work/out"
 
