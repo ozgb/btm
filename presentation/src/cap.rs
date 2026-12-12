@@ -95,8 +95,29 @@ pub unsafe fn end() {
     st().on = 0;
 }
 
-/// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
-/// now, in order, and then emptied (the sound calls too, which then fall into the frame that is being made, not the next one: unreachable below 512 sounds in a pass).
+/// Makes room for `k` entries that must stay together (a quad's three): flushes first when fewer than `k` are free.
+#[inline(never)]
+pub unsafe fn reserve(k: usize) {
+    if st().n as usize + k > ENT_MAX {
+        flush(false);
+    }
+}
+
+/// Keeps a quad: its three entries, with room reserved for all of them before the first is written.
+pub unsafe fn rec_quad(a: [i32; 8], b: [i32; 8], c: i32) {
+    reserve(3);
+    rec(QUADA, a, 1);
+    rec(QUADB, b, 0);
+    rec(QUADC, [c, 0, 0, 0, 0, 0, 0, 0], 0);
+}
+
+/// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer (entries
+/// or strings) is made now, in order, and then emptied (the sound calls too, which then fall into the frame that is being made, not
+/// the next one: unreachable below 512 sounds in a pass). A quad's entries are reserved by `reserve` before the first, so the
+/// buffer may be flushed before it is full (when fewer than three entries are free for a quad).
+/// Limit: such an early flush (like the sound one) makes the kept target, clip and TCREATE calls, and puts the flushed items in the
+/// frame being made, not the next one (interface spec 4.1); the uncaptured draws of the rest of the pass then see that target and clip.
+/// It needs a pass of 12286 captured calls or more; no stored recording comes near it.
 #[inline(never)]
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     if matches!(op, PLAY | PLAYFILE | STOPALL) {
@@ -121,7 +142,8 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
             need += lens[k] + 1;
         }
     }
-    if st().n as usize >= ENT_MAX || st().str_n as usize + need > STR_MAX {
+    // a quad's three entries are kept together by `reserve`, called by Quad before the first; QUADB and QUADC carry no string
+    if st().n as usize + 1 > ENT_MAX || st().str_n as usize + need > STR_MAX {
         flush(false);
     }
     let s = st();
@@ -130,12 +152,13 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     for k in 0..8 {
         let mut v = a[k];
         if strmask & (1 << k) != 0 {
-            if v == 0 {
+            // no byte left for the terminator (a first string was cut to the whole buffer): the argument is stored as 0
+            if v == 0 || s.str_n as usize >= STR_MAX {
                 w32(e + 4 + 4 * k, 0);
                 continue;
             }
-            // a string longer than the whole buffer is cut to it
-            let len = lens[k].min(STR_MAX - s.str_n as usize - 1);
+            // a string longer than the whole buffer is cut so that its terminator stays inside it
+            let len = lens[k].min(STR_MAX - 1 - s.str_n as usize);
             let dst = s.strs as usize + s.str_n as usize;
             copy(dst, v as usize, len);
             w8(dst + len, 0);

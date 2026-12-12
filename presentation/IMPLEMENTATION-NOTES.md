@@ -1755,3 +1755,47 @@ and cleared at `match_load` and `Load`, as the amended list says. The `RestoreSp
 Unrecorded: implemented as the spec words them, nothing more.
 
 Verdict of req1 (`all`, module of this session's head): `equal` in every scope (battle, interface, frontend, sound, display). Nothing is left out.
+
+## Fix: a quad is never split by a flush (cap.rs `rec`)
+
+A quad is kept as three entries (QUADA, QUADB, QUADC) and `flush` assembles it from locals, so a flush between them lost or garbled it.
+`rec` now flushes before writing a QUADA when fewer than three entries are free (`n + 3 > ENT_MAX`); other ops still flush at `n + 1 > ENT_MAX`.
+QUADB and QUADC then always find room (and they have no strings, so the string-buffer check cannot flush there either). Below 12286 entries
+nothing changes, so no stored recording is affected.
+
+- Test: tools/ has a host (harness2.js) but it drives recorded scenarios through a fake game; none makes 12288 captured calls, and I did not build a synthetic pass. The fix is argued by reading.
+- Verdicts: req1 (tier): `equal` in battle, interface, sound, display, frontend.
+- Stack depth printed by build.sh: worst stack depth 1376 (limit 3584); __stack_pointer 717840.
+- Spec/kit: nothing unclear for this change. No other defect found.
+
+## Answers to the review of the quad fix (second session)
+
+1. **Fixed** (`cap.rs` `reserve`, `lib.rs` `Quad`): the reservation is now explicit and made by `Quad` itself: `cap::reserve(3)` flushes when
+   fewer than three entries are free, before QUADA is written. `rec` no longer knows about quads (its test is `n + 1 > ENT_MAX` again).
+   A string flush inside QUADA's `rec` only lowers `n`, so the reservation holds. QUADB/QUADC still carry no string (stated in the comment).
+2. **Answered, not tested**: no tool in tools/ can make a pass of 12288 captured calls: the host drives recorded scenarios through the fake game, and `cap`
+   is reachable only through the game's draw calls; I built no synthetic pass. Cases by reading (n before the quad): 12284, 12285 fit with no flush
+   (n ends 12287/12288); 12286, 12287 flush first, the quad starts at 0; a pass of exactly 12288 entries flushes at the next `replay`, whole.
+3. **Fixed** (`cap.rs`): the cut is `(STR_MAX - 1).saturating_sub(str_n)`, so a second string after a full buffer is cut to 0, not wrapped.
+4. **Fixed** (`cap.rs`): the doc comment of `rec` now says the buffer may be flushed before it is full for a quad.
+
+Stack: worst stack depth 1376 (limit 3584), `__stack_pointer` 717840; `build.sh` exits 0, `wasm-tools validate` and `wasm_fuel.py --check` pass.
+
+Verdict of req1 (tier, module of this head): `equal` in battle, interface, sound, display, frontend.
+
+## Answers to the second review (third session)
+
+The section "Fix: a quad is never split by a flush (cap.rs `rec`)" above is **superseded** by the answers of the second session: `rec` has no quad
+test; the reservation is `cap::reserve(3)`, now called only from `cap::rec_quad`.
+
+1. **Fixed** (`cap.rs` `rec`): a string is stored as 0 when `str_n >= STR_MAX` (no byte left for the terminator); otherwise it is cut to
+   `STR_MAX - 1 - str_n`, so the terminator is always inside the buffer. The earlier answer 3 ("cut to 0") was wrong: it still wrote a byte at `strs + STR_MAX`.
+2. **Answered, documented** (comment of `rec`): an early flush (from 12286 captured calls in a pass, or a full string buffer) replays target, clip and
+   TCREATE calls at once and puts the items in the frame being made; this is the same limit as the sound one and predates the fix. Not changed: restoring
+   the target would be new behaviour outside this task; no stored recording comes near it.
+3. **Fixed**: the old section is marked superseded.
+4. **Fixed**: `cap::rec_quad` reserves and writes the three entries; `Quad` calls only it.
+
+Test: still none (no tool in tools/ makes a 12288-call pass).
+Stack: `build.sh` exits 0, worst stack depth 1376 (limit 3584), `__stack_pointer` 717840; `wasm-tools validate` and `wasm_fuel.py --check` pass.
+Verdict of req1 (tier, module of this head, code changed so submitted): `equal` in battle, interface, sound, display, frontend.
