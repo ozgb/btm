@@ -1171,7 +1171,7 @@ Let `ox, oy` be the item's `x y`, `wx wy wz` its world position, and `Wy = whole
    item's key field, in place of any the key had, whether or not it was drawn into the composite (Q5.2). A later `k` item
    of that key draws it (`model-k-over-cargo` and `model-k-cargo-path`, `raster-made`). A model drawn without a composite ("A model without `z`") keeps nothing of its
    cargo. (3.1c never carries a structure, so no `cargo` item has `s` in its `draw`; how one would be drawn is not
-   specified. The model item that a `cargo` item follows may be a structure: the rule of this step is the same whatever its letters, and `model-k-cargo-path` and `model-cargo-drops-shadow` have `cargo` items after a model item with `z` and after one with `sz`.)
+   specified. The model item that a `cargo` item follows may be a structure: the rule of this step is the same whether or not it has `s`, and `model-k-cargo-path` and `model-cargo-drops-shadow` have `cargo` items after a model item with `z` and after one with `sz`.)
 6. **The water**: when `d = seaLevel - Wy` is above 0: with `level = byte(d + bias)`, every composite pixel whose depth byte
    is not above `level` is made the key if `draw` has no `t`, and, if it has `t`, every such pixel that is not the key
    becomes `tint[pixel]` (reached by `view-fleet`, whose sea level is 80; every stored model below its sea level has `t`; the removal without `t` and the tint are
