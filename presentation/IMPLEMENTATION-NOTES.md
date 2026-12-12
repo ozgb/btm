@@ -1753,3 +1753,5 @@ already did this (`a::page_watching` reads `g().view`, which is 0 in a menus fra
 UNDO and RESTORE call `RestoreSpeed` once after the reopening), so no module source changed. The flag is set at the watch events
 and cleared at `match_load` and `Load`, as the amended list says. The `RestoreSpeed` calls and Cancel in watch mode stay
 Unrecorded: implemented as the spec words them, nothing more.
+
+Verdict of req1 (`all`, module of this session's head): `equal` in every scope (battle, interface, frontend, sound, display). Nothing is left out.
