@@ -1440,6 +1440,8 @@ unsafe fn match_load() {
         return;
     }
     LOADED = true;
+    // the watch flag is 0 at each match load (frontend spec 4.D.4)
+    a::st().watch = 0;
     sound::StopAll();
     QLEN = 0;
     COOLDOWN = [0; 24];

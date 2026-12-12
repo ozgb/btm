@@ -59,6 +59,8 @@ pub struct A {
     pub speed_first: u8,
     pub speed_use_held: u8,
     pub speed_line: i32,
+    // the watch flag (frontend spec 4.D.4, "Watch mode on the speed page"): the controller is in watch mode
+    pub watch: u8,
 }
 
 #[inline(always)]
@@ -850,4 +852,14 @@ pub unsafe fn draw_frame() {
     display::Clip(0, 0, 640, 480);
     crate::gui::blit_layers();
     crate::dlg::light_bar();
+}
+
+/// The speed page is in watch mode (frontend spec 4.D.4, "Watch mode on the speed page"): the watch flag is 1 and the latest view's
+/// `ViewPlayer.active` of the controller is not 0 (with no view it is not).
+pub unsafe fn page_watching() -> bool {
+    let v = g().view;
+    if v == 0 || st().watch == 0 {
+        return false;
+    }
+    r8(v + V_PLAYERS + (r8(v + V_CONTROLLER) as usize).min(9) * P_SIZE + P_ACTIVE) != 0
 }

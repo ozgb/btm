@@ -702,11 +702,9 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
     let t = d();
     let a = crate::a::st();
     if name == b"GAME" {
-        let s = v.max(1).min(20);
-        interface::Speed(s);
-        a.speed_held = s;
-        if v >= 21 {
-            a_msg::speed_line(20, u().pass_tick);
+        // 4.D.4: in watch mode the rule does nothing
+        if !crate::a::page_watching() {
+            game_speed_rule(v);
         }
     } else if name == b"SCREEN" {
         t.scroll_speed = v.max(1);
@@ -724,6 +722,19 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
         share_slider(l, i);
     }
     gui::w().changed = 1;
+}
+
+#[inline(never)]
+unsafe fn game_speed_rule(v: i32) {
+    let a = crate::a::st();
+    {
+        let s = v.max(1).min(20);
+        interface::Speed(s);
+        a.speed_held = s;
+        if v >= 21 {
+            a_msg::speed_line(20, u().pass_tick);
+        }
+    }
 }
 
 #[inline(never)]
@@ -938,6 +949,10 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             }
             gui::close_top();
             open_page(PAGE_FILES[page]);
+            if page == 0 && crate::a::page_watching() {
+                // 4.D.4: in watch mode the reopened slider asks nothing; the backup's speed is put back once
+                interface::RestoreSpeed(t.b_speed);
+            }
             true
         }
         b"RESTORE" => {
@@ -980,6 +995,9 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             }
             gui::close_top();
             open_page(PAGE_FILES[page]);
+            if page == 0 && crate::a::page_watching() {
+                interface::RestoreSpeed(10);
+            }
             true
         }
         b"MODE" => {

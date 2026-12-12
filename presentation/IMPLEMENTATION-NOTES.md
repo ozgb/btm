@@ -1719,3 +1719,11 @@ function); all earlier cases kept (all pass).
 (legacy mangling); exit 0, `worst stack depth 1376` with `RUSTFLAGS="-C symbol-mangling-version=v0"` in a clean copy under /tmp (1363
 `(func $_R...` lines). The v0 module differs from the legacy one in its names only. The worst depth on 1.99.1 with `take_backup`
 counted at 112 is the maintainer's to read; I cannot run that compiler. Verdicts: none requested.
+
+## Tenth session: merges and the watcher's speed page (frontend spec 4.D.4, "Watch mode on the speed page")
+
+- **Merge of `main` (2da9d9a)**: conflicts in `src/gui.rs` and `src/fe.rs` (both sides added a function just above `draw_label` / `free_backing`: this branch's `fnt_of` / `backing_reuse`, main's `#[inline(never)]`): kept both. The two notes files: both sides' sections kept. `build.sh` exits 0 here (stack depth 1376 of 3584); only one toolchain (cargo 1.87.0, Alpine) is installed on this machine, so the second one could not be tried.
+- **Merge of `spec-presentation-frontend-1710`**: plain merge, no conflict; read the diff of the specs.
+- **The watch flag** (`a::A.watch`, 4.D.4): 0 at `Load` and at each match load (`match_load`, before the frame's events); set to 1 by a `SIM_EVENT_WATCH_MODE_NOTICE` or `SIM_EVENT_WATCH_PROMPT` whose `args[0]` is the controller (`side.rs`), nothing else clears it. `a::page_watching()` is the page's test: flag 1 and the latest view's `ViewPlayer.active` of the controller not 0 (no view: not in watch mode).
+- **In watch mode** (`dlg.rs`): the `GAME` slider's rule does nothing (no `Speed`, no line, option unchanged), which also covers the opening's run of the rule; the speed page's `UNDO` and `RESTORE` reopen the page and call `RestoreSpeed(backup speed)` / `RestoreSpeed(10)` once. The panel's `CANCEL` already called `RestoreSpeed` in both cases. The menus' options screen (`fe_opt.rs`) is not changed: there no view exists, so the page is never in watch mode (4.D.4).
+- Unrecorded and not implemented beyond the spec: a controller in watch mode with no event, or from the match load (the flag stays 0, as 4.D.4 says).

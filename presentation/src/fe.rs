@@ -407,7 +407,6 @@ pub unsafe fn backing_target(l: &mut gui::Layer, file: &[u8]) {
     l.has_bd = 1;
 }
 
-<<<<<<< HEAD
 /// A layer takes over a backing picture whose target is still live (made by the layer it replaces): no `TargetCreate`.
 pub unsafe fn backing_reuse(l: &mut gui::Layer, file: &[u8]) {
     let mut t = Sb::new();
@@ -418,9 +417,7 @@ pub unsafe fn backing_reuse(l: &mut gui::Layer, file: &[u8]) {
     l.has_bd = 1;
 }
 
-=======
 #[inline(never)]
->>>>>>> main
 pub unsafe fn free_backing(l: &mut gui::Layer) {
     if l.has_bd != 0 {
         display::TargetFree(cs(cstr_at(l.backdrop.as_ptr() as usize)));
