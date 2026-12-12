@@ -2294,7 +2294,7 @@ Where a tick has several frames in the list (a dialog open), the stored frame is
 
 ## 8. Kit version
 
-Judged against the kit tags `interfaces-v200` and `reference-traces-v102`; `interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
+Judged against the kit tags `interfaces-v201` and `reference-traces-v102`; `interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 
 ## 9. Appendix: where the interface reads input (informative)
 
