@@ -1451,3 +1451,25 @@ and 203 of `frontend-endmission` (the end of the match, its end screens, the bar
    the other scopes as req2, nothing in `failed`.
 4. **req4** (commit `755fa8c`; the later commits change no source file): `battle`, `display`, `frontend`, `sound` **`equal`** over all 156 recordings; `interface` differs only in
    `ui-watch-speed` (frame 349, tick 346, `line 92`). Both goal scenarios are `equal` in every scope.
+
+### Left out of the goal (ninth session)
+
+| scenario | scope | frame | tick | item | reason |
+| --- | --- | --- | --- | --- | --- |
+| `ui-watch-speed` | `interface` | 349 | 346 | `line 92` | not a scenario of the goal and not one of the two frontend ones: the stored UI log has no `speed` record in the watch mode this scenario reaches, and the module (like main's, which makes the same calls in the same order: the local host writes the same `speed` records for both) asks `Speed` when the options panel's interface page opens (the interface spec 4.8.3, `GAME` rule); it "takes watch mode as clear" in game type 3 (the interface spec, section 2; the battle spec's A-U19, a gap of the view: it holds no watch flag). The `display`, `sound`, `battle` and `frontend` scopes of this scenario are `equal`. See SPEC-QUESTIONS F-Q23. |
+
+No other scenario or scope is left out: in req4 (the module handed over) `battle`, `display`, `frontend` and `sound` are `equal` on every recording, and `interface` on every recording but `ui-watch-speed`.
+(A request with main's module, req5, was made to settle whether `ui-watch-speed` differed before this change; its result is below if it came.)
+
+### Unrecorded points implemented as the spec states, and no more (ninth session)
+
+The release table's rows with no recorded frame and the exception of 4.A.2.1 (the main menu's reopening makes the fact "no"); the Arm side rule as the mirror of the Core rule; the panel's `PREV` writing every
+entry of the stored settings (`fe_skirm::store_all`); the music page with 16 tracks and the current track 1 in a run that starts in the menus (the disc buttons change nothing the page shows); the failed
+mission start of the end mission screen keeping the normal cursor; the briefing opened from the new game screen going back with the hourglass from the next frame; the speed, sound and visual pages named
+`SPEEDS.GUI`, `SOUNDS` and `VISUALS.GUI` when merged (only `MUSIC` is recorded); the glamour sound and the narration (no call exists: `StopStream` only where the spec says).
+
+### Where the spec or the kit was unclear (ninth session)
+
+SPEC-QUESTIONS.md, F-Q17 to F-Q23 (each answered by a verdict but F-Q23). Besides: the spec's "origin" of a text in 4.D.5 and 4.F.7 means the top left corner of the glyph's area where the glyph's own
+origin is one above (`Music Volume` "at (304, 153)" is the glyph origin (304, 152): the stored in-game list of the same page shows the same offset); and the kit's `tools/displaylog.py` makes the stored
+digests checkable frame by frame from a list (the notes above on `tools/verify_digest.py`), which found the page's picture name and the cut list height before the gate did.
