@@ -1742,3 +1742,5 @@ counted at 112 is the maintainer's to read; I cannot run that compiler. Verdicts
 9. **Fixed** (`tools/verify_digest.py`): dead branch removed, frames outside the palette ranges are skipped.
 
 `build.sh` exits 0 (worst stack depth 1376); `wasm-tools validate` and `wasm_fuel.py --check` pass. Verdicts of this session follow below.
+
+- **Verdict (eleventh session)**: req1 (`all`): `equal` in battle, interface, frontend, sound and display on every scenario. Nothing is left out; no spec question.
