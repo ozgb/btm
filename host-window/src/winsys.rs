@@ -32,6 +32,8 @@ pub struct Win {
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
+    /// The last try to show the frame ended with the surface to be made again: the housekeeper shows it again.
+    again: bool,
 }
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
@@ -133,7 +135,7 @@ pub fn open(title: &str) -> bool {
         Err(e) => die(&e.to_string()),
     };
     *lock(&OWNER) = Some(std::thread::current().id());
-    *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None });
+    *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None, again: false });
     // The first frame shown is the one that was last presented (black before any).
     redraw();
     start_housekeeper();
@@ -184,10 +186,18 @@ pub fn redraw() {
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
     let snap = lock(&shared().display).snapshot(w.shown_serial);
-    show(w, snap);
+    show(w, snap, false);
 }
 
-fn show(w: &mut Win, snap: Snapshot) {
+/// Show what a present just made: the same as `redraw`, and the attempt at the surface is the present's.
+pub fn redraw_presented() {
+    let mut guard = win();
+    let Some(w) = guard.as_mut() else { return };
+    let snap = lock(&shared().display).snapshot(w.shown_serial);
+    show(w, snap, true);
+}
+
+fn show(w: &mut Win, snap: Snapshot, from_present: bool) {
     if w.cursor_visible != snap.windowed {
         w.window.set_cursor_visible(snap.windowed);
         w.cursor_visible = snap.windowed;
@@ -207,11 +217,17 @@ fn show(w: &mut Win, snap: Snapshot) {
         w.gpu.set_cursor(&cursor);
         w.shown_serial = snap.serial;
     }
+    // A surface made again shows the frame again; when three tries in a row did not (the window system kept answering that the
+    // surface is outdated or timed out) the housekeeper tries again, since the display has no change to make it redraw.
+    w.again = true;
     for _ in 0..3 {
-        match w.screen.show(&mut w.gpu, true) {
+        match w.screen.show(&mut w.gpu, true, from_present) {
             Shown::Again => continue,
             Shown::Dead(why) => die(&format!("the graphics adapter is lost: {why}")),
-            Shown::Done | Shown::Skipped => break,
+            Shown::Done | Shown::Skipped => {
+                w.again = false;
+                break;
+            }
         }
     }
     if let Some(why) = crate::gpu::take_failure() {
@@ -376,7 +392,8 @@ pub fn pump(wait: bool) -> i32 {
             }
         }
         if has_window() {
-            housekeeping(true);
+            // Not the thread that writes the front frame: it is not copied from here.
+            housekeeping(false);
         }
         return if s.quit.swap(false, Ordering::SeqCst) { 0 } else { 1 };
     }
@@ -407,15 +424,12 @@ pub fn pump(wait: bool) -> i32 {
 /// The front frame is written through the pointer of `host_frame_lock` with no lock held, so it is copied only by the thread
 /// that pumps (`front`), which is the thread that writes it (one writer, as for any frame of the display).
 fn housekeeping(front: bool) {
-    // An outcome armed by the check is for the present that follows, not for this redraw.
-    if crate::gpu::armed() {
-        return;
-    }
     let changed = {
         let mut d = lock(&shared().display);
         (front && d.refresh_front()) | d.refresh_palette()
     };
-    if changed {
+    let again = win().as_ref().is_some_and(|w| w.again);
+    if changed || again {
         redraw();
     }
 }
@@ -446,7 +460,9 @@ pub mod hooks {
         }
     }
 
-    /// Make the next attempt at the window's surface have this outcome (lost, outdated, timed out, or the adapter lost for good).
+    /// Make the next attempt at the window's surface that a present makes have this outcome (lost, outdated, timed out, or the
+    /// adapter lost for good). Only with the cargo feature `fixtures`.
+    #[cfg(feature = "fixtures")]
     pub fn arm_surface_outcome(o: crate::gpu::Outcome) {
         crate::gpu::arm(o);
     }

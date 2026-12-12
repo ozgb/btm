@@ -418,7 +418,7 @@ pub extern "C" fn host_frame_unlock(which: c_int) -> c_int {
 /// Show what was just presented. The display is not held while the window draws it.
 fn shown(d: std::sync::MutexGuard<'_, crate::display::Display>) {
     drop(d);
-    winsys::redraw();
+    winsys::redraw_presented();
     if let Some(a) = shared().audio.get() {
         lock(&a.mixer).frame_drawn(now_ms());
     }

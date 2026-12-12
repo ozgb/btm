@@ -96,26 +96,44 @@ pub fn scoped_failure<T>(f: impl FnOnce() -> T) -> (T, Option<String>) {
     (out, mine)
 }
 
-/// The outcome that the next attempt at the surface's texture is made to have (a fixture of the smoke check, section 7.1, part G):
-/// 0 none, 1 lost, 2 outdated, 3 timed out, 4 the adapter is lost for good. It is used up by that attempt.
-static ARMED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// The fixture of part G of the smoke check (section 7.1), built only with the cargo feature `fixtures`: the outcome that the
+/// next attempt at the surface's texture *made by a present* is made to have. A redraw that no present asked for (the
+/// housekeeper's, a resize's) leaves it alone. The default build has none of this code.
+#[cfg(feature = "fixtures")]
+mod fixture {
+    /// 0 none, 1 lost, 2 outdated, 3 timed out, 4 the adapter is lost for good. It is used up by that attempt.
+    pub static ARMED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// What an armed attempt gives instead of the window system's answer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outcome {
-    Lost = 1,
-    Outdated = 2,
-    TimedOut = 3,
-    AdapterLost = 4,
+    /// What an armed attempt gives instead of the window system's answer.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Outcome {
+        Lost = 1,
+        Outdated = 2,
+        TimedOut = 3,
+        AdapterLost = 4,
+    }
+
+    pub fn arm(o: Outcome) {
+        ARMED.store(o as u8, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
-pub fn arm(o: Outcome) {
-    ARMED.store(o as u8, std::sync::atomic::Ordering::SeqCst);
+#[cfg(feature = "fixtures")]
+pub use fixture::{arm, Outcome};
+
+/// The armed outcome, taken, when the attempt is a present's.
+#[cfg(feature = "fixtures")]
+fn armed_outcome(from_present: bool) -> u8 {
+    if from_present {
+        fixture::ARMED.swap(0, std::sync::atomic::Ordering::SeqCst)
+    } else {
+        0
+    }
 }
 
-/// Whether an outcome waits for the next attempt (the housekeeper leaves the attempt to the present that follows).
-pub fn armed() -> bool {
-    ARMED.load(std::sync::atomic::Ordering::SeqCst) != 0
+#[cfg(not(feature = "fixtures"))]
+fn armed_outcome(_: bool) -> u8 {
+    0
 }
 
 pub struct Gpu {
@@ -564,9 +582,9 @@ pub enum Shown {
 
 impl Screen {
     /// Draw the frame texture on the surface and present it.
-    pub fn show(&mut self, gpu: &mut Gpu, cursor: bool) -> Shown {
+    pub fn show(&mut self, gpu: &mut Gpu, cursor: bool, from_present: bool) -> Shown {
         use wgpu::CurrentSurfaceTexture as C;
-        let (got, made) = match ARMED.swap(0, std::sync::atomic::Ordering::SeqCst) {
+        let (got, made) = match armed_outcome(from_present) {
             1 => (C::Lost, None),
             2 => (C::Outdated, None),
             3 => (C::Timeout, None),
@@ -590,11 +608,12 @@ impl Screen {
             }
             C::Lost => {
                 made.into_iter().for_each(fail);
-                // Only the surface is lost: make it again from the window and configure it.
+                // Only the surface is lost: make it again from the window, let the old one go (a driver may give one swapchain
+                // to a window), and then configure the new one.
                 return match gpu.instance.create_surface(self.window.clone()) {
                     Ok(s) => {
-                        s.configure(&gpu.device, &self.config);
-                        self.surface = s;
+                        drop(std::mem::replace(&mut self.surface, s));
+                        self.surface.configure(&gpu.device, &self.config);
                         Shown::Again
                     }
                     Err(e) => Shown::Dead(format!("the surface cannot be made again: {e}")),

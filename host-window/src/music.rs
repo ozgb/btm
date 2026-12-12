@@ -442,8 +442,9 @@ impl Device {
     fn finish(&mut self) -> bool {
         self.state = State::Stopped;
         self.src = None;
-        if let Some(p) = self.pos_ms {
-            self.pos_ms = Some(p.min(self.to_ms as f64));
+        // A play that ends by itself ends at the position of its end, whatever the decoder gave (a file may decode a little short).
+        if self.pos_ms.is_some() {
+            self.pos_ms = Some(self.to_ms as f64);
         }
         true
     }
