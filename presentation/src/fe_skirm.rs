@@ -211,7 +211,7 @@ struct Header {
 
 /// "Loading the map `m`" (4.C.5): the header's texts; false when the file or its `GlobalHeader` is missing.
 #[inline(never)]
-unsafe fn load_header(name: &[u8], h: &mut Header) -> bool {
+unsafe fn load_header(name: &[u8], h: Option<&mut Header>) -> bool {
     let m = tmp_mark();
     let mut ok = false;
     let mut p = Sb::new();
@@ -220,9 +220,12 @@ unsafe fn load_header(name: &[u8], h: &mut Header) -> bool {
         let gh = t.sec(0, b"GlobalHeader");
         if gh != 0 {
             ok = true;
-            strcopy(&mut h.desc, t.get(gh, b"missiondescription").unwrap_or(b"No description available"));
-            strcopy(&mut h.mem, t.get(gh, b"memory").unwrap_or(b""));
-            strcopy(&mut h.np, t.get(gh, b"numplayers").unwrap_or(b""));
+            // `None`: the caller only asks whether the map loads, and holds no buffers for the texts
+            if let Some(h) = h {
+                strcopy(&mut h.desc, t.get(gh, b"missiondescription").unwrap_or(b"No description available"));
+                strcopy(&mut h.mem, t.get(gh, b"memory").unwrap_or(b""));
+                strcopy(&mut h.np, t.get(gh, b"numplayers").unwrap_or(b""));
+            }
         }
     }
     tmp_release(m);
@@ -276,7 +279,8 @@ unsafe fn start_positions(name: &[u8], p: i32) -> i32 {
 
 /// "Loading the map `m`" (4.C.5): the header and the schema choice; false when the file or its `GlobalHeader` is missing, or when no
 /// `Network` schema has a start position ("Listed and loadable": the first candidate with a count that is not 0 is always taken).
-unsafe fn load_map(name: &[u8], h: &mut Header) -> bool {
+#[inline(never)]
+unsafe fn load_map(name: &[u8], h: Option<&mut Header>) -> bool {
     load_header(name, h) && start_positions(name, 0) != 0
 }
 
@@ -326,7 +330,7 @@ unsafe fn enter() {
     // the map must load, else the first map of the list
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
     let nm = cstr(&s.op.map);
-    if !load_map(nm, &mut h) {
+    if !load_map(nm, Some(&mut h)) {
         let first = if s.n_names > 0 { cstr(name_at(0)) } else { b"" };
         strcopy(&mut s.op.map, first);
     }
@@ -336,7 +340,6 @@ unsafe fn enter() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The screen (4.C.1).
 
-#[inline(never)]
 pub unsafe fn sk_open() {
     enter();
     blank();
@@ -890,27 +893,13 @@ pub unsafe fn sk_keys(l: &mut Layer) {
 
 const MSG_W: i32 = 480;
 
-/// `load_map` without the header's texts (the rules only ask whether the map loads): no buffers in the frame.
-#[inline(never)]
-unsafe fn map_loads(name: &[u8]) -> bool {
-    let m = tmp_mark();
-    let mut ok = false;
-    let mut p = Sb::new();
-    p.s(b"maps/").s(name).s(b".OTA");
-    if let Some(t) = tdf::load_tmp(p.bytes()) {
-        ok = t.sec(0, b"GlobalHeader") != 0;
-    }
-    tmp_release(m);
-    ok && start_positions(name, 0) != 0
-}
-
 /// The start rules; true when the match starts (the layer closes).
 #[inline(never)]
 unsafe fn start_rules(_l: &mut Layer) -> bool {
     let s = sk();
     let n = s.op.n as usize;
     let name = cstr(&s.op.map);
-    if !map_loads(name) {
+    if !load_map(name, None) {
         crate::fe_msg::open(b"The terrain for the selected map does not exist.", MSG_W, true, true);
         return false;
     }
@@ -1130,7 +1119,7 @@ unsafe fn show_info(l: &mut Layer, row: usize) {
     let name = sorted_name(row);
     let mut h = Header { desc: [0; 128], mem: [0; 32], np: [0; 32] };
     // after a failed load the texts and the picture stay as the last map that loaded showed them (4.C.5)
-    if !load_map(name, &mut h) {
+    if !load_map(name, Some(&mut h)) {
         return;
     }
     let mut sb = Sb::new();
