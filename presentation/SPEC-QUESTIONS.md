@@ -515,21 +515,28 @@ Answered by the host's fix in `interfaces-v191` (the constant line `units 331558
 
 ## Ninth session: the amended frontend spec (`interfaces-v197`, `reference-traces-v101`)
 
-Points where the amended spec is silent or its numbers do not follow from its own rules (none blocks the work; each was settled by the counts the spec itself
-gives, with the made-up files of `tools/fake`, and each is a thing the gate's verdict will confirm or not):
+Points where the amended spec is silent or its numbers do not follow from its own rules. None blocked the work; each was settled with the made-up files and then by the gate
+(req4: `frontend`, `display`, `battle` and `sound` `equal` over all recordings).
 
-- **F-Q17. The row length of the campaign screens' lists.** 4.F.7 ("Recorded") lists `4: CORE Contamination Spreads...` and `2: CORE Kbot Base, Destroy It!`
-  as rows of the mission list, with a mark byte and a space before them: 34 bytes, more than the 31 that a 32-byte row of the kit holds (the module's rows were
-  32 bytes since 4.B.5 said the kit's row). The stored 92 items of the list's rows and the 224-item steady redraw of the new game screen only add up with the
-  full names. The module's lists of the campaign screens now hold 64-byte rows. No spec section states a row length.
-- **F-Q18. The `Missions` list's height.** 4.B.5.3 step 3 says the geometry (`Missions` h := 62) is changed before the layout and the full draw of step 4 cuts a
-  list's height to a multiple of LH + 2 (4.3.5: 62 would become 48 with LH 14), yet the stored copy rectangle is 62 high (`copy NEWGAME.GUI 34 386 352 448 ...`)
-  with four rows. The module sets the two lists' heights after the full draw's cut (the sliders' before the layout, as 4.B.5.3 says).
-- **F-Q19. `SHUTUP`'s caption.** 4.B.8.2 step 1 and 4.B.6.3 say the stage-1 button is drawn with "the 8 glyphs of `Narration`"; the word has 9 letters. The module draws
-  every glyph (9). If the stored frames hold 8 the redraw of frames 98 to 158 would be one item short; the redraw's 43 items add up with 9 glyphs and six
-  non-empty text lines, or with 8 glyphs and seven.
-- **F-Q20. How a key waits.** 4.F.6 ("Recorded: the key") says a key pressed in the screen fade waits in the queue for the glamour screen's deadline, while 4.F.4 says
-  the end states 0 to 6 run with no layer, so no update takes the frame's events. The module takes every frame's events into the key and mouse queues in those
-  end states (`ui::take_events`). Nothing says how many mouse events such a wait may hold; the stored run has none.
-- **F-Q21. Frame 98's selection box and the empty line labels.** A label whose text holds only control characters (a blank line, `\r`): whether the kit's FNT draw makes a
-  `text` item for it is not stated (4.3.2 says control characters are not drawn). The module makes one item for each non-empty string, `\r` included.
+- **F-Q17. The row length of the campaign screens' lists.** 4.F.7 ("Recorded") lists `4: CORE Contamination Spreads...` and `2: CORE Kbot Base, Destroy It!` as rows of the mission list,
+  with a mark byte and a space before them: 34 bytes, more than the 31 that a 32-byte row of the kit holds (the module's rows were 32 bytes). The stored item counts only add up with
+  the full names. The module's lists of the campaign screens now hold 64-byte rows. No spec section states a row length. Answered: frames 56 to 97 and 261 of `frontend-endmission` are `equal`.
+- **F-Q18. The `Missions` list's height.** 4.B.5.3 step 3 says the geometry (`Missions` h := 62) is set before the layout and the full draw of step 4 cuts a list's height to a multiple of
+  LH + 2 (4.3.5: 62 would become 48), yet the stored copy rectangle is 62 high with four rows; the end mission screen's list likewise (73 high, `copy ENDMSN.GUI 16 385 331 458`). Answer
+  (gate: frame 261 of `frontend-endmission`): the full draw cuts only a list that is active in its file; both lists are activated by the code later. 4.3.5 says "active gadget" in step 2; the
+  sentence about the cut could say it.
+- **F-Q19. `SHUTUP`'s caption.** 4.B.8.2 step 1 and 4.B.6.3 say the stage-1 button is drawn with "the 8 glyphs of `Narration`"; the word has 9 letters. The module draws every glyph; frames 98 to
+  159 are `equal`, so the stored frames hold what the module draws (the sentence should say 9, or the 43 items of the redraw are 1 + 10 + 7 + 2 + 1 + 10 + 6 + 6).
+- **F-Q20. How a key waits.** 4.F.6 says a key pressed in the screen fade waits in the queue for the glamour screen's deadline, while 4.F.4 says the end states 0 to 6 run with no layer, so no update
+  takes the frame's events. The module takes every frame's events into the key and mouse queues in those end states (`ui::take_events`). Answered: frame 257 of `frontend-endmission` is `equal`.
+  Nothing says how many mouse events such a wait may hold; the stored run has none.
+- **F-Q21. A label whose text holds only control characters** (a blank line `\r`): whether the kit makes a `text` item for it is not stated (4.3.2 says control characters are not drawn). The module
+  makes one item for each non-empty string; the stored briefings (frames 98 to 159, 326 to 343) are `equal`.
+- **F-Q22. A page's `UNDO` and `RESTORE` and the page's backing picture** (4.D.6, frames 199 and 215): the spec names the reopened layers (`STARTOPT.GUI#2`, `MUSIC#2`, `SAVE%20UNDER#3`, `#5`) but not the
+  backing picture's target. The stored digests equal the local list only when it is `bitmaps\optmusic4x.PCX` (not `#2`): the picture's surface stays live through the page's close. Answered by the
+  digests (a check the kit allows: `tools/verify_digest.py`).
+- **F-Q23. `ui-watch-speed` reaches the watch-mode gap of the interface spec.** The stored UI log of `ui-watch-speed` (game type 3, the local player in watch mode after the watch-mode notice) has no `speed`
+  record, while the module, which "takes watch mode as clear in game type 3" (the battle spec's A-U19; the interface spec, section 2, "What the interface reads"), asks `Speed` when the speed page opens
+  (the `GAME` slider's rule, 4.8.3) and so writes `346 speed 10` after the press on `SPEEDS`: the gate's first difference is `interface`, frame 349, tick 346, `line 92`. The interface spec calls every
+  rule that names watch mode Unrecorded; this recording reaches it. The notice `SIM_EVENT_WATCH_MODE_NOTICE` (4.8.7) says the controller is placed in watch mode and could set the flag; no spec section
+  says so. Not changed (it is not a rule of this change).
