@@ -1438,3 +1438,16 @@ spec's numbers (the colour table C and the pictures' palettes, the music page's 
 433 frames of `frontend-menu-settings` (1, 25 to 55, 57 to 289, 368 to 409, 452 to 493, 536 to 577, 620 to 661: the options panel and its music page, the single player menu)
 and 203 of `frontend-endmission` (the end of the match, its end screens, the bars) equal the stored digests exactly, as do the computable frames of `frontend-skirmish` and
 `frontend-endgame`; the frames it cannot judge hold a `pixels` item (the files' hashes), a text of the briefing (the FNT widths are not in the kit) or glyphs whose sizes no stored list shows.
+
+### Verdicts, in order (ninth session; every request `all`)
+
+1. **req1** (the module of commit `e35295b`): `error`, reason `no-run`, `no scenario ran to its end`, 7 minutes after the submission; the host's own fault (the next request, with the same
+   module file, ran). Nothing to change.
+2. **req2** (same module): `battle` and `sound` `equal`; `frontend` differs: `frontend-endmission` frame 99 (`ordered`), `frontend-menu-settings` frame 199 (`ordered`); `display` the same two
+   frames; `interface`: `ui-watch-speed` frame 349, tick 346, `line 92`. Six scenarios (`ai-antinuke-intercept` to `combat-deaths`) in `failed`: `the game exited with code 2` (not again in later
+   requests). The two goal scenarios were equal up to frames 98 and 198: the options panel and its music page, the new game screen, the briefing's opening, the match start.
+3. **req3** (commit `46d4552`: the hot spots' offsets stay 0 after the rules, a failed mission start keeps the normal cursor): `frontend-endmission` first difference frame 261 (the end mission screen's
+   first redraw: its list was still cut to a multiple of LH + 2, 64 high, where the stored `copy` is 73 high), `frontend-menu-settings` frame 199 (the page's backing picture named `...#2`);
+   the other scopes as req2, nothing in `failed`.
+4. **req4** (commit `755fa8c`; the later commits change no source file): `battle`, `display`, `frontend`, `sound` **`equal`** over all 156 recordings; `interface` differs only in
+   `ui-watch-speed` (frame 349, tick 346, `line 92`). Both goal scenarios are `equal` in every scope.
