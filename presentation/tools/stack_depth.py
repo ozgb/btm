@@ -107,7 +107,7 @@ def analyze(txt,bounds):
                 if not m: raise Fail("line %d: a function with no name: %s"%(n+1,line.strip()[:80]))
                 cur=m.group(1)
                 if cur in funcs: raise Fail("line %d: function %s twice"%(n+1,cur))
-                funcs[cur]={'fr':0,'calls':set(),'ind':[],'ty':None,'sets':False}
+                funcs[cur]={'fr':0,'calls':set(),'ind':[],'ty':None,'sets':False,'rz':[],'body':[]}
                 t=re.search(r'\(type (\S+?)\)',line)
                 if t: funcs[cur]['ty']=resolve(t.group(1),n,cur)
             elif kind=='type':
@@ -124,6 +124,7 @@ def analyze(txt,bounds):
             if line.startswith('    '): raise Fail("line %d: a line outside any function: %s"%(n+1,line.strip()[:80]))
             raise Fail("line %d: cannot place: %s"%(n+1,line.strip()[:80]))
         d=funcs[cur]
+        d['body'].append(line.strip())
         m=re.search(r'\b(?:return_)?call (\S+)',line)
         if m:
             if not m.group(1).startswith('$'): raise Fail("line %d: call by number in %s"%(n+1,cur))
@@ -136,9 +137,34 @@ def analyze(txt,bounds):
         if 'global.get $__stack_pointer' in line:
             # the one prologue shape read: get, i32.const N (N > 0), i32.sub (a tee or set may follow); anything else is a failure
             mm=re.fullmatch(r'\s*i32\.const (\d+)\s*',lines[n+1]) if n+1<len(lines) else None
-            if not mm or n+2>=len(lines) or lines[n+2].strip()!='i32.sub' or int(mm.group(1))==0:
-                raise Fail("%s reads __stack_pointer in a shape the tool cannot read as a frame (line %d; expected get, i32.const N>0, i32.sub)"%(cur,n+1))
-            d['fr']=max(d['fr'],int(mm.group(1)))
+            if mm and n+2<len(lines) and lines[n+2].strip()=='i32.sub' and int(mm.group(1))>0:
+                d['fr']=max(d['fr'],int(mm.group(1)))
+                continue
+            # the other shape read: `local.set N` (a red-zone leaf copies the stack pointer to a local), checked once the function is complete
+            ms=re.fullmatch(r'\s*local\.set (\S+)\s*',lines[n+1]) if n+1<len(lines) else None
+            if not ms: raise Fail("%s reads __stack_pointer in a shape the tool cannot read as a frame (line %d; expected get, i32.const N>0, i32.sub, or get, local.set N)"%(cur,n+1))
+            d['rz'].append((n+1,ms.group(1)))
+    for f,d in funcs.items():
+        if not d['rz']: continue
+        # red zone (a self-update `local.get 0; i32.const N; i32.sub; local.tee 0` adds nothing to a local's offset): no write of __stack_pointer; the frame is the largest constant subtracted from the local or from a local derived from it
+        if d['sets']: raise Fail("%s reads __stack_pointer into a local and also writes it: a shape the tool cannot read as a frame (line %d)"%(f,d['rz'][0][0]))
+        off={loc:0 for _,loc in d['rz']}; b=d['body']
+        for _ in range(16):
+            ch=False
+            for i in range(len(b)):
+                m1=re.fullmatch(r'local\.get (\S+)',b[i])
+                if not m1 or m1.group(1) not in off: continue
+                a=off[m1.group(1)]; k=0
+                if i+2<len(b) and re.fullmatch(r'i32\.const (\d+)',b[i+1]) and b[i+2]=='i32.sub':
+                    k=int(b[i+1].split()[1]); j=i+3
+                    if k>0: d['fr']=max(d['fr'],a+k)
+                else: j=i+1
+                m2=re.fullmatch(r'local\.(?:tee|set) (\S+)',b[j]) if j<len(b) else None
+                if m2 and m2.group(1)!=m1.group(1) and off.get(m2.group(1),-1)<a+k: off[m2.group(1)]=a+k; ch=True
+            if not ch: break
+        else: raise Fail("%s: the locals derived from __stack_pointer do not settle (a subtraction in a loop); the tool cannot read the frame"%f)
+        if d['fr']==0: raise Fail("%s reads __stack_pointer into a local and subtracts no constant from it or its copies: a shape the tool cannot read as a frame (line %d)"%(f,d['rz'][0][0]))
+        if d['calls'] or d['ind']: raise Fail("%s uses the red zone (frame %d, no prologue) and has a call: the callee would overwrite its frame"%(f,d['fr']))
     if not re.search(r'\(global \$__stack_pointer\b',txt): raise Fail("no global named $__stack_pointer: the frames cannot be read")
     for f,d in funcs.items():
         if d['sets'] and d['fr']==0: raise Fail("%s writes __stack_pointer but has no frame the tool can read (0 or no prologue)"%f)
@@ -252,6 +278,14 @@ def selftest():
     fails('a write with no prologue',one('  i32.const 5\n  global.set $__stack_pointer\n'),'victim')
     fails('a module with no frame','(module\n (global $__stack_pointer (mut i32) (i32.const 4096))\n (func $a)\n (func $b)\n)\n','no function has a frame')
     fails('a stack pointer under another name',one(pro+'  i32.const 16\n  i32.sub\n  global.set $__stack_pointer\n').replace('$__stack_pointer','$sp'),'__stack_pointer')
+    def rz(body,loc=' (local i32)\n'): return '(module\n (import "env" "ext" (func $ext))\n (global $__stack_pointer (mut i32) (i32.const 4096))\n (func $good\n'+pro+'  i32.const 16\n  i32.sub\n  global.set $__stack_pointer\n )\n (func $leaf'+loc+pro+'  local.set 0\n'+body+' )\n)\n'
+    copy='  local.get 0\n  i32.const 112\n  i32.sub\n  local.tee 0\n  i32.const 8\n  i32.add\n  i32.const 0\n  i32.const 104\n  memory.copy\n  local.get 0\n  i32.const 8\n  i32.add\n  i32.const 0\n  i32.const 104\n  memory.copy\n'
+    r=run(rz(copy),{}); check('a red-zone leaf has its frame (112)',r['worst']==112 and r['funcs']['$leaf']['fr']==112)
+    r=run(rz('  local.get 0\n  local.set 1\n  local.get 1\n  i32.const 16\n  i32.sub\n  local.set 2\n  local.get 2\n  i32.const 48\n  i32.sub\n  drop\n',' (local i32 i32 i32)\n'),{}); check('a red-zone leaf through a copy: largest total (64)',r['funcs']['$leaf']['fr']==64)
+    fails('a red-zone function that calls',rz(copy+'  call $ext\n'),'leaf')
+    fails('a red-zone function that calls indirectly',rz(copy+'  i32.const 0\n  call_indirect\n').replace('(global','(table 1 funcref)\n (global',1),'leaf')
+    fails('a read into a local with no subtraction',rz('  local.get 0\n  i32.load\n  drop\n'),'leaf')
+    fails('an unreadable read (the value dropped)',rz('').replace(pro+'  local.set 0\n',pro+'  drop\n'),'leaf')
     cyc=' (type $t (func))\n (table 2 funcref)\n (elem (i32.const 0) func $a $b)\n'
     def ci(ty): return ' (func $a (type $t)\n'+pro+'  i32.const 16\n  i32.sub\n  global.set $__stack_pointer\n  i32.const 1\n  call_indirect (type %s)\n )\n (func $b (type $t)\n  i32.const 0\n  call_indirect (type %s)\n )\n'%(ty,ty)
     for tag,ty in (('named','$t'),('numeric','0')):

@@ -1575,3 +1575,31 @@ is the third session's req1, `equal` in battle, display, frontend, interface and
 Exit status of `presentation/build.sh` on the last commit (tool commit `23c6054` plus this notes commit; the module source is that of
 `b43f677`): 0, last line `worst stack depth 1376` (rustc 1.87.0, legacy mangling); 0, `worst stack depth 1376` with
 `RUSTFLAGS="-C symbol-mangling-version=v0"` in a clean copy under /tmp (the module has `$_RNvNtCs...` names there). Verdicts: none requested.
+
+## Sixth session (the red zone in the depth check)
+
+Commit: the depth tool only (`tools/stack_depth.py`). **The module is byte-identical**: `cmp` of `module.wasm` built on `c5ded15`
+(rustc 1.87.0) and rebuilt with this tool: identical (the legacy build); no tier gate was run, the standing verdict is the third
+session's `equal` in five scopes.
+
+**The defect.** On rustc 1.99.1 `build.sh` failed with `$_RNvNtCsa89RXQMgRTb_12presentation6fe_opt11take_backup reads __stack_pointer
+in a shape the tool cannot read as a frame`. The function is a leaf that uses the red zone: `global.get $__stack_pointer; local.set 0`,
+then `local.get 0; i32.const 112; i32.sub; local.tee 0` as the base of `memory.copy` addresses, never writing `__stack_pointer`. It uses
+112 bytes below the stack pointer with no prologue. Before `23c6054` the tool counted such a function as frame 0 (a silent
+undercount); the fail-closed check of `23c6054` rightly failed on it.
+
+**The fix.** A read of `__stack_pointer` is now read in one of two shapes: `get; i32.const N>0; i32.sub` (a prologue, as before), or
+`get; local.set L` in a function that never writes `__stack_pointer` (red zone). For the second the tool follows the local through
+`local.get A; i32.const K; i32.sub` and `local.tee/local.set B` (and plain copies) and takes the frame as the largest total
+subtracted from the local or its copies (a self-update `local.get 0 ... local.tee 0` adds nothing; a chain of copies adds up; a
+subtraction that does not settle in 16 rounds fails). The frame is added to the chain like any other. It still fails, naming the
+function, when: the read is any other shape (`drop`, `local.tee`, ...); a function reads into a local and also writes the stack pointer;
+no constant is subtracted from the local (frame 0); the function has a `call`, `call_indirect` or import call and a red-zone frame (the
+callee would overwrite the frame). Old frames count as before. `--selftest` added: the shape above (frame 112), a copy chain (64), a
+red-zone function that calls, one that calls indirectly, a read with no subtraction, an unreadable read (all fail, message names the
+function); all earlier cases kept (all pass).
+
+**Figures.** rustc 1.87.0 has no such function (0 red-zone reads in its module). `build.sh`: exit 0, `worst stack depth 1376`
+(legacy mangling); exit 0, `worst stack depth 1376` with `RUSTFLAGS="-C symbol-mangling-version=v0"` in a clean copy under /tmp (1363
+`(func $_R...` lines). The v0 module differs from the legacy one in its names only. The worst depth on 1.99.1 with `take_backup`
+counted at 112 is the maintainer's to read; I cannot run that compiler. Verdicts: none requested.
