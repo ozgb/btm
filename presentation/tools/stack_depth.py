@@ -1,126 +1,267 @@
 #!/usr/bin/env python3
 # Worst call-chain depth of the shadow stack: the frame sizes of every function summed along the deepest call path.
 #   stack_depth.py module.wasm [LIMIT] [-v] [ROOT]     (the arguments may come in any order; LIMIT is the number, ROOT a name part)
+#   stack_depth.py --selftest                          (small WAT texts: renamed functions, both manglings, cycles; build.sh runs it)
 # The graph holds every direct `call` and every `call_indirect` (an edge to each table entry whose type is the call's type).
 # A call cycle is reported and fails the check, unless the function is in ALLOWED_RECURSION below: a self-recursion with a bound
-# the code gives, counted as frame * bound. Nothing else is allowed to recurse.
-import re,subprocess,sys
+# the source gives, counted as frame * bound. Nothing else is allowed to recurse. A function is named by its demangled path
+# (`presentation::b::scan_tree`), so the legacy mangling (`_ZN12presentation1b9scan_tree17h<hash>E`, rustc 1.87.0) and the v0
+# mangling (`_RNvNtC<crate hash>_12presentation1b9scan_tree`, rustc 1.99.1) are the same key. An entry the module does not hold is
+# only a bound that nothing uses; a name that cannot be demangled never matches (a cycle through it fails). The bound is read from
+# the source (src/b.rs, see source_bounds), not typed here: the check fails when the source does not say it.
+# The parser skips nothing by the text of a name: imports are the `(import` items, and a line of a function that cannot be placed
+# in a function, an unnamed function, a duplicate name, a call to an unknown name or to a number, or an unknown type fails the check.
+#
+# Re-entry (docs/module-abi.md 9.3 "Re-entry", 17): the figure is the chain of one slot call and is NOT summed with a second chain,
+# because no import of this module can call a slot of this module while the module is suspended at it. The module's imports are the
+# 75 of the five groups display, sound, interface, commands and files (+ env.memory/env.__indirect_function_table); section 17 says
+# these are the only calls it can make into the engine, that it has no `services` import (no `Emit`, no `SchedPassDeliver`: the two
+# imports 9.3 names as delivering to a module's own inbox), no import of another subsystem's slots and no inbox or outbox; the
+# "interface group" 9.3 says can call back is a subsystem's interface (9.2), and presentation's `interface` group is the host's
+# InterfaceCalls (Pause, Console, StartMatch, Speed, ... are requests to the driver and the core, logged by the host). Its slots
+# Load, Frame, Shutdown are called by the host's driver only, outside the tick, never from another module or from an import
+# (presentation-interface.md section 3). `Console` publishes sim events, but no module has a route to a presentation slot.
+# Were it ever re-entered, the sum would be (chain to the import) + (chain of the slot) <= 2 * worst, and 2 * 1376 < 3584.
+import os,re,subprocess,sys,tempfile
 
-# mangled-name part -> (bound: the most frames of the function on one path, where the bound is in the source)
+# demangled path -> (source file in src/, function, what the bound counts); the bound comes from source_bounds()
 ALLOWED_RECURSION={
-    '1b9scan_tree17': (9,'b.rs scan_tree: `if depth >= 8 return`, depth 0..8'),
+    'presentation::b::scan_tree': ('b.rs','scan_tree'),
 }
 
-args=sys.argv[1:]
-verbose='-v' in args
-rest=[a for a in args if a!='-v']
-if not rest: sys.exit("usage: stack_depth.py module.wasm [LIMIT] [-v] [ROOT]")
-path=rest[0]; limit=None; roots=[]
-for a in rest[1:]:
-    if re.fullmatch(r'\d+',a) and limit is None: limit=int(a)
-    else: roots.append(a)
+class Fail(Exception): pass
 
-txt=subprocess.check_output(['wasm-tools','print',path]).decode()
-lines=txt.split('\n')
-types={}      # index -> signature text
-funcs={}      # name -> {'fr','calls','ind':[type idx]}
-table=[]      # table entries (function names), all element segments
-cur=None
-for line in lines:
-    m=re.match(r'\s*\(type \(;(\d+);\) (\(func.*\))\)\s*$',line)
-    if m: types[int(m.group(1))]=m.group(2); continue
-    m=re.match(r'\s*\(func (\$[^\s)]+)',line)
-    if m and 'import' not in line:
-        cur=m.group(1); funcs[cur]={'fr':0,'calls':set(),'ind':[],'ty':None}
-        t=re.search(r'\(type (\d+)\)',line)
-        if t: funcs[cur]['ty']=types.get(int(t.group(1)))
-        continue
-    m=re.match(r'\s*\(elem .*?func (.*)\)\s*$',line)
-    if m: table+=re.findall(r'\$\S+?(?=\s|\)|$)',m.group(1)); cur=None; continue
-    if cur is None: continue
-    m=re.search(r'\bcall (\$\S+)',line)
-    if m: funcs[cur]['calls'].add(m.group(1))
-    m=re.search(r'call_indirect (?:\S+ )?\(type (\d+)\)',line)
-    if m: funcs[cur]['ind'].append(types.get(int(m.group(1))))
-# the table entries of each type
-by_type={}
-for t in table:
-    if t in funcs: by_type.setdefault(funcs[t]['ty'],[]).append(t)
-n_ind=0
-for f,d in funcs.items():
-    for ty in d['ind']:
-        n_ind+=1
-        d['calls'].update(by_type.get(ty,[]))
-# frame: global.get sp; i32.const N; i32.sub (the largest in the function, wherever it is)
-cur=None
-for i,line in enumerate(lines):
-    m=re.match(r'\s*\(func (\$[^\s)]+)',line)
-    if m and m.group(1) in funcs: cur=m.group(1); continue
-    if cur and 'global.get $__stack_pointer' in line:
-        mm=re.search(r'i32.const (\d+)',lines[i+1])
-        if mm and 'i32.sub' in lines[i+2]: funcs[cur]['fr']=max(funcs[cur]['fr'],int(mm.group(1)))
+def source_bounds(srcdir):
+    """bound (most frames of the function on one path) of each ALLOWED_RECURSION entry, read from the source"""
+    out={}
+    for key,(fname,fn) in ALLOWED_RECURSION.items():
+        p=os.path.join(srcdir,fname)
+        try: src=open(p).read()
+        except OSError as e: raise Fail("cannot read %s for the bound of %s: %s"%(p,key,e))
+        m=re.search(r'fn %s\b[^{]*\{(.*?)\n\}'%fn,src,re.S)
+        if not m: raise Fail("%s: no function %s"%(p,fn))
+        body=m.group(1)
+        lim=re.search(r'if depth >= (\d+)\s*\{\s*return',body)
+        rec=re.search(r'\b%s\([^;]*\bdepth \+ 1\)'%fn,body)
+        if not lim or not rec: raise Fail("%s: %s no longer has `if depth >= N { return }` and a call with `depth + 1`; the bound of %s must be re-derived"%(p,fn,key))
+        out[key]=int(lim.group(1))+1      # depth 0..N is N+1 frames
+    return out
 
-def short(f): return re.sub(r'17h[0-9a-f]{16}E?$','',f)
-def bound_of(f):
-    for k,v in ALLOWED_RECURSION.items():
-        if k in f: return v[0]
+def b62(c):
+    return '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.index(c)
+
+def demangle(name):
+    """path components of a legacy (_ZN..E) or v0 (_R...) Rust symbol, or None when it is not a plain path"""
+    s=name.lstrip('$')
+    try:
+        if s.startswith('_ZN'):
+            i=3; parts=[]
+            while i<len(s) and s[i].isdigit():
+                j=i
+                while s[j].isdigit(): j+=1
+                n=int(s[i:j]); parts.append(s[j:j+n]); i=j+n
+            if i>=len(s) or s[i]!='E' or not parts: return None
+            if re.fullmatch(r'h[0-9a-f]{16}',parts[-1]): parts.pop()
+            return parts
+        if s.startswith('_R'):
+            pos=[2]
+            while s[pos[0]].isdigit(): pos[0]+=1
+            def ident():
+                i=pos[0]
+                if s[i]=='s':
+                    while s[i]!='_': i+=1
+                    i+=1
+                if s[i]=='u': i+=1
+                j=i
+                while s[j].isdigit(): j+=1
+                n=int(s[i:j])
+                if s[j]=='_': j+=1
+                pos[0]=j+n
+                return s[j:j+n]
+            def path():
+                c=s[pos[0]]
+                if c=='C': pos[0]+=1; return [ident()]
+                if c=='N': pos[0]+=2; p=path(); return p+[ident()]
+                raise ValueError(c)
+            return path()
+    except (ValueError,IndexError): return None
     return None
 
-# the cycles: strongly connected components of more than one function, or a function that calls itself
-sys.setrecursionlimit(100000)
-index={};low={};onst=set();st=[];sccs=[];cnt=[0]
-def tarjan(v):
-    index[v]=low[v]=cnt[0]; cnt[0]+=1; st.append(v); onst.add(v)
-    for w in funcs[v]['calls']:
-        if w not in funcs: continue
-        if w not in index:
-            tarjan(w); low[v]=min(low[v],low[w])
-        elif w in onst: low[v]=min(low[v],index[w])
-    if low[v]==index[v]:
-        comp=[]
-        while True:
-            w=st.pop(); onst.discard(w); comp.append(w)
-            if w==v: break
-        if len(comp)>1 or v in funcs[v]['calls']: sccs.append(comp)
-for f in funcs:
-    if f not in index: tarjan(f)
-bad=[]; allowed=[]
-for comp in sccs:
-    if len(comp)==1 and bound_of(comp[0]) is not None: allowed.append(comp[0])
-    else: bad.append(comp)
+def analyze(txt,bounds):
+    """-> dict(worst, chain, funcs, ind, table, allowed, bad, depth); raises Fail"""
+    types={}; funcs={}; imports=set(); table=[]; cur=None; order=[]; multi=False   # multi: inside a custom section or data item
+    lines=txt.split('\n')
+    for n,line in enumerate(lines):
+        if not line.strip(): continue
+        if line.startswith('(') or line.startswith(')'): cur=None; continue          # the module's own lines
+        item=re.match(r'  \((\S+)',line)
+        if item:
+            kind=item.group(1); cur=None; multi=kind.startswith('@') or kind=='data'
+            if kind=='import': imports.add(re.sub(r'.*\(func (\$\S+).*',r'\1',line) if '(func $' in line else None)
+            elif kind=='func':
+                m=re.match(r'  \(func (\$[^\s)]+)',line)
+                if not m: raise Fail("line %d: a function with no name: %s"%(n+1,line.strip()[:80]))
+                cur=m.group(1)
+                if cur in funcs: raise Fail("line %d: function %s twice"%(n+1,cur))
+                funcs[cur]={'fr':0,'calls':set(),'ind':[],'ty':None}; order.append(cur)
+                t=re.search(r'\(type (\d+)\)',line)
+                if t: funcs[cur]['ty']=types.get(int(t.group(1)))
+            elif kind=='type':
+                m=re.match(r'  \(type \(;(\d+);\) (\(func.*\))\)\s*$',line)
+                if m: types[int(m.group(1))]=m.group(2)
+            elif kind=='elem':
+                m=re.match(r'  \(elem .*?func (.*)\)\s*$',line)
+                if m: table+=re.findall(r'\$\S+?(?=\s|\)|$)',m.group(1))
+            continue
+        if cur is None:
+            if multi: continue
+            if line.startswith('    '): raise Fail("line %d: a line outside any function: %s"%(n+1,line.strip()[:80]))
+            raise Fail("line %d: cannot place: %s"%(n+1,line.strip()[:80]))
+        d=funcs[cur]
+        m=re.search(r'\b(?:return_)?call (\S+)',line)
+        if m:
+            if not m.group(1).startswith('$'): raise Fail("line %d: call by number in %s"%(n+1,cur))
+            d['calls'].add(m.group(1))
+        m=re.search(r'call_indirect (?:\S+ )?\(type (\d+)\)',line)
+        if m:
+            if int(m.group(1)) not in types: raise Fail("line %d: unknown type in %s"%(n+1,cur))
+            d['ind'].append(types[int(m.group(1))])
+        if 'global.get $__stack_pointer' in line and n+2<len(lines):
+            mm=re.search(r'i32.const (\d+)',lines[n+1])
+            if mm and 'i32.sub' in lines[n+2]: d['fr']=max(d['fr'],int(mm.group(1)))
+    for f,d in funcs.items():
+        for c in d['calls']:
+            if c not in funcs and c not in imports: raise Fail("%s calls %s, which is neither a function nor an import"%(f,c))
+    by_type={}
+    for t in table:
+        if t in funcs: by_type.setdefault(funcs[t]['ty'],[]).append(t)
+    n_ind=0
+    for f,d in funcs.items():
+        for ty in d['ind']:
+            n_ind+=1
+            d['calls'].update(by_type.get(ty,[]))
+    # the bound of a function: its demangled path is in the allow-list (an entry with no function in the module is not used)
+    bound={}
+    for f in funcs:
+        p=demangle(f)
+        if p and '::'.join(p) in bounds: bound[f]=bounds['::'.join(p)]
+    # the cycles: strongly connected components of more than one function, or a function that calls itself
+    sys.setrecursionlimit(100000)
+    index={};low={};onst=set();st=[];sccs=[];cnt=[0]
+    def tarjan(v):
+        index[v]=low[v]=cnt[0]; cnt[0]+=1; st.append(v); onst.add(v)
+        for w in funcs[v]['calls']:
+            if w not in funcs: continue
+            if w not in index:
+                tarjan(w); low[v]=min(low[v],low[w])
+            elif w in onst: low[v]=min(low[v],index[w])
+        if low[v]==index[v]:
+            comp=[]
+            while True:
+                w=st.pop(); onst.discard(w); comp.append(w)
+                if w==v: break
+            if len(comp)>1 or v in funcs[v]['calls']: sccs.append(comp)
+    for f in funcs:
+        if f not in index: tarjan(f)
+    bad=[]; allowed=[]
+    for comp in sccs:
+        if len(comp)==1 and comp[0] in bound: allowed.append(comp[0])
+        else: bad.append(comp)
+    memo={}
+    def depth(f,path=()):
+        # (frames summed, chain); a function with an allowed bound counts its frame bound times
+        if f in memo: return memo[f]
+        if f in path or f not in funcs: return (0,[f])
+        best=(0,[])
+        for c in funcs[f]['calls']:
+            if c==f: continue
+            dd=depth(c,path+(f,))
+            if dd[0]>best[0]: best=dd
+        r=(funcs[f]['fr']*(bound[f] if f in allowed else 1)+best[0],[f]+best[1])
+        if not any(f in c for c in bad): memo[f]=r   # a result that crossed a cut cycle may depend on the path
+        return r
+    res=sorted(((depth(f)[0],f) for f in funcs),reverse=True)
+    return dict(funcs=funcs,table=table,n_ind=n_ind,bound=bound,allowed=allowed,bad=bad,depth=depth,worst=res[0][0] if res else 0,top=res[0][1] if res else None)
 
-memo={}
-def depth(f,path=()):
-    # (frames summed, chain); a function with an allowed bound counts its frame bound times
-    if f in memo: return memo[f]
-    if f in path or f not in funcs: return (0,[f])
-    best=(0,[])
-    for c in funcs[f]['calls']:
-        if c==f: continue
-        d=depth(c,path+(f,))
-        if d[0]>best[0]: best=d
-    mult=bound_of(f) if f in allowed else 1
-    r=(funcs[f]['fr']*mult+best[0],[f]+best[1])
-    if not any(f in c for c in bad): memo[f]=r   # a result that crossed a cut cycle may depend on the path
-    return r
-res=sorted(((depth(f)[0],f) for f in funcs),reverse=True)
-worst=res[0][0]
-if roots:
-    cand=[f for f in funcs if roots[0] in f]
-    if not cand: sys.exit("no function matches %s"%roots[0])
-    chain=max((depth(f) for f in cand),key=lambda d:d[0])
-    print('chain of',roots[0],chain[0],file=sys.stderr); chain=chain[1]
-else: chain=depth(res[0][1])[1]
-if verbose:
-    for f in chain:
-        k=bound_of(f) if f in allowed else None
-        print("%5d %s%s"%(funcs[f]['fr'] if f in funcs else 0,short(f),' x%d'%k if k else ''),file=sys.stderr)
-print("%d functions, %d call_indirect sites, %d table entries"%(len(funcs),n_ind,len(table)),file=sys.stderr)
-for f in allowed:
-    print("bounded recursion: %s x%d (%s)"%(short(f),bound_of(f),[v[1] for k,v in ALLOWED_RECURSION.items() if k in f][0]),file=sys.stderr)
-for comp in bad:
-    print("CALL CYCLE of %d function(s), no bound: %s%s"%(len(comp),', '.join(short(c) for c in comp[:6]),' ...' if len(comp)>6 else ''),file=sys.stderr)
-print("worst stack depth",worst)
-if bad: sys.exit("%d call cycle(s) without a bound; the depth above does not count them"%len(bad))
-if limit is not None and worst>limit:
-    sys.exit("stack deeper than %s"%limit)
+def short(f): return re.sub(r'17h[0-9a-f]{16}E?$','',f)
+
+def selftest():
+    """a few small modules, checked through wasm-tools like a real one"""
+    def wat(fs,extra=''):
+        out='(module\n (import "env" "ext" (func $ext))\n (global $__stack_pointer (mut i32) (i32.const 4096))\n'+extra
+        for name,fr,calls in fs:
+            out+=' (func $%s\n'%name
+            if fr: out+='  global.get $__stack_pointer\n  i32.const %d\n  i32.sub\n  global.set $__stack_pointer\n'%fr
+            for c in calls: out+='  call $%s\n'%c
+            out+=' )\n'
+        return out+')\n'
+    def run(w,bounds):
+        d=tempfile.mkdtemp(prefix='sdtest')
+        open(d+'/t.wat','w').write(w)
+        subprocess.check_call(['wasm-tools','parse',d+'/t.wat','-o',d+'/t.wasm'])
+        return analyze(subprocess.check_output(['wasm-tools','print',d+'/t.wasm']).decode(),bounds)
+    ok=[]
+    def check(what,cond):
+        ok.append(cond); print("selftest %-62s %s"%(what,'ok' if cond else 'FAILED'))
+    L='_ZN12presentation1b9scan_tree17h0123456789abcdefE'; V='_RNvNtCsa89RXQMgRTb_12presentation1b9scan_tree'
+    check('demangle legacy',demangle('$'+L)==['presentation','b','scan_tree'])
+    check('demangle v0',demangle('$'+V)==['presentation','b','scan_tree'])
+    check('demangle other crate',demangle('_ZN5other1b9scan_tree17h0123456789abcdefE')==['other','b','scan_tree'])
+    base=[('root',32,['mid']),('mid',64,['leaf']),('leaf',16,['ext'])]
+    r=run(wat(base),{}); check('chain 32+64+16',r['worst']==112 and not r['bad'])
+    for nm in ('reimport','import','mid_import_table','Import'):
+        r=run(wat([('root',32,[nm]),(nm,64,['leaf']),('leaf',16,['ext'])]),{})
+        check('function named %r keeps the figure'%nm,r['worst']==112 and len(r['funcs'])==3)
+    b={'presentation::b::scan_tree':9}
+    for tag,nm in (('legacy',L),('v0',V)):
+        r=run(wat([('root',16,[nm]),(nm,32,[nm,'ext'])]),b)
+        check('bounded recursion, %s name'%tag,r['worst']==16+32*9 and not r['bad'])
+    r=run(wat([('root',16,['x']),('x',32,['x'])]),b); check('a cycle not on the list fails',len(r['bad'])==1)
+    nm='_ZN5other1b9scan_tree17h0123456789abcdefE'
+    r=run(wat([('root',16,[nm]),(nm,32,[nm])]),b); check('same name in another crate fails',len(r['bad'])==1)
+    r=run(wat([('root',16,['a']),('a',32,['bb']),('bb',32,['a'])]),b); check('a cycle of two fails',len(r['bad'])==1)
+    r=run(wat(base),b); check('allow-list entry the module lacks is not an error',r['worst']==112 and not r['bad'])
+    for what,txt in (('a line outside a function',"(module\n  (global $g i32)\n    local.get 0\n)\n"),
+                     ('an unnamed function',"(module\n  (func (;0;) (type 0)\n  )\n)\n"),
+                     ('a call by number',"(module\n  (func $a (;0;) (type 0)\n    call 3\n  )\n)\n")):
+        try: analyze(txt,{}); check(what+' fails',False)
+        except Fail: check(what+' fails',True)
+    if not all(ok): sys.exit("selftest failed")
+
+def main():
+    args=sys.argv[1:]
+    if '--selftest' in args: return selftest()
+    verbose='-v' in args
+    rest=[a for a in args if a!='-v']
+    if not rest: sys.exit("usage: stack_depth.py module.wasm [LIMIT] [-v] [ROOT] | --selftest")
+    path=rest[0]; limit=None; roots=[]
+    for a in rest[1:]:
+        if re.fullmatch(r'\d+',a) and limit is None: limit=int(a)
+        else: roots.append(a)
+    txt=subprocess.check_output(['wasm-tools','print',path]).decode()
+    try:
+        bounds=source_bounds(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src'))
+        R=analyze(txt,bounds)
+    except Fail as e: sys.exit("stack_depth: "+str(e))
+    funcs=R['funcs']; allowed=R['allowed']; bound=R['bound']; bad=R['bad']; depth=R['depth']; worst=R['worst']
+    if roots:
+        cand=[f for f in funcs if roots[0] in f]
+        if not cand: sys.exit("no function matches %s"%roots[0])
+        chain=max((depth(f) for f in cand),key=lambda d:d[0])
+        print('chain of',roots[0],chain[0],file=sys.stderr); chain=chain[1]
+    else: chain=depth(R['top'])[1]
+    if verbose:
+        for f in chain:
+            k=bound[f] if f in allowed else None
+            print("%5d %s%s"%(funcs[f]['fr'] if f in funcs else 0,short(f),' x%d'%k if k else ''),file=sys.stderr)
+    print("%d functions, %d call_indirect sites, %d table entries"%(len(funcs),R['n_ind'],len(R['table'])),file=sys.stderr)
+    for f in allowed:
+        print("bounded recursion: %s x%d (%s, from src/%s)"%('::'.join(demangle(f)),bound[f],'if depth >= %d return'%(bound[f]-1),ALLOWED_RECURSION['::'.join(demangle(f))][0]),file=sys.stderr)
+    for comp in bad:
+        print("CALL CYCLE of %d function(s), no bound: %s%s"%(len(comp),', '.join(short(c) for c in comp[:6]),' ...' if len(comp)>6 else ''),file=sys.stderr)
+    print("worst stack depth",worst)
+    if bad: sys.exit("%d call cycle(s) without a bound; the depth above does not count them"%len(bad))
+    if limit is not None and worst>limit:
+        sys.exit("stack deeper than %s"%limit)
+
+if __name__=='__main__': main()
