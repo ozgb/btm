@@ -1782,3 +1782,20 @@ nothing changes, so no stored recording is affected.
 Stack: worst stack depth 1376 (limit 3584), `__stack_pointer` 717840; `build.sh` exits 0, `wasm-tools validate` and `wasm_fuel.py --check` pass.
 
 Verdict of req1 (tier, module of this head): `equal` in battle, interface, sound, display, frontend.
+
+## Answers to the second review (third session)
+
+The section "Fix: a quad is never split by a flush (cap.rs `rec`)" above is **superseded** by the answers of the second session: `rec` has no quad
+test; the reservation is `cap::reserve(3)`, now called only from `cap::rec_quad`.
+
+1. **Fixed** (`cap.rs` `rec`): a string is stored as 0 when `str_n >= STR_MAX` (no byte left for the terminator); otherwise it is cut to
+   `STR_MAX - 1 - str_n`, so the terminator is always inside the buffer. The earlier answer 3 ("cut to 0") was wrong: it still wrote a byte at `strs + STR_MAX`.
+2. **Answered, documented** (comment of `rec`): an early flush (from 12286 captured calls in a pass, or a full string buffer) replays target, clip and
+   TCREATE calls at once and puts the items in the frame being made; this is the same limit as the sound one and predates the fix. Not changed: restoring
+   the target would be new behaviour outside this task; no stored recording comes near it.
+3. **Fixed**: the old section is marked superseded.
+4. **Fixed**: `cap::rec_quad` reserves and writes the three entries; `Quad` calls only it.
+
+Test: still none (no tool in tools/ makes a 12288-call pass).
+Stack: `build.sh` exits 0, worst stack depth 1376 (limit 3584), `__stack_pointer` 717840; `wasm-tools validate` and `wasm_fuel.py --check` pass.
+Verdict of req1 (tier, module of this head, code changed so submitted): `equal` in battle, interface, sound, display, frontend.
