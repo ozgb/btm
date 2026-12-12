@@ -186,6 +186,10 @@ fn audio_thread(tx: mpsc::Sender<Arc<Mutex<Mixer>>>, stop: Arc<AtomicBool>, on_e
             done += frames as u64;
             scratch.resize(frames * 2, 0);
             render_into(&mixer, &mut scratch, &on_end);
+            // The mixer lock is not fair: a long catch-up leaves it between passes, so that the slots that take it get in.
+            if done < due {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
     }
 }

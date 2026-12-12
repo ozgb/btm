@@ -32,9 +32,12 @@ pub struct Win {
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
-    /// The last try to show the frame ended with the surface to be made again: the housekeeper shows it again.
-    again: bool,
 }
+
+/// The last try to show the frame ended with the surface to be made again: the round of the retry that is due and when. The
+/// housekeeper shows the frame again then, with back-off, and gives up after `RETRY_ROUNDS` (any later change redraws).
+static AGAIN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+const RETRY_ROUNDS: u32 = 8;
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
@@ -135,7 +138,7 @@ pub fn open(title: &str) -> bool {
         Err(e) => die(&e.to_string()),
     };
     *lock(&OWNER) = Some(std::thread::current().id());
-    *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None, again: false });
+    *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None });
     // The first frame shown is the one that was last presented (black before any).
     redraw();
     start_housekeeper();
@@ -182,22 +185,37 @@ pub fn close_silently() {
 /// Show the last frame again, with the cursor. The display's state is copied out, so that the display lock is not held while
 /// the frame is drawn and presented (a present on a vertical-sync surface can wait).
 pub fn redraw() {
-    // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
-    let mut guard = win();
-    let Some(w) = guard.as_mut() else { return };
-    let snap = lock(&shared().display).snapshot(w.shown_serial);
-    show(w, snap, false);
+    redraw_from(false);
 }
 
 /// Show what a present just made: the same as `redraw`, and the attempt at the surface is the present's.
 pub fn redraw_presented() {
+    redraw_from(true);
+}
+
+fn redraw_from(from_present: bool) {
+    // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
     let snap = lock(&shared().display).snapshot(w.shown_serial);
-    show(w, snap, true);
+    show(w, snap, from_present, 0);
 }
 
-fn show(w: &mut Win, snap: Snapshot, from_present: bool) {
+/// The housekeeper's retry of a surface that was to be made again, when its time has come: one try, and the window is not
+/// waited for (a present or a pump may hold it).
+fn retry_surface() {
+    let round = match *lock(&AGAIN) {
+        Some((r, at)) if Instant::now() >= at => r,
+        _ => return,
+    };
+    let Ok(mut guard) = WIN.try_lock() else { return };
+    let Some(w) = guard.as_mut() else { return };
+    let snap = lock(&shared().display).snapshot(w.shown_serial);
+    show(w, snap, false, round);
+}
+
+/// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try).
+fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     if w.cursor_visible != snap.windowed {
         w.window.set_cursor_visible(snap.windowed);
         w.cursor_visible = snap.windowed;
@@ -218,18 +236,25 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool) {
         w.shown_serial = snap.serial;
     }
     // A surface made again shows the frame again; when three tries in a row did not (the window system kept answering that the
-    // surface is outdated or timed out) the housekeeper tries again, since the display has no change to make it redraw.
-    w.again = true;
-    for _ in 0..3 {
+    // surface is outdated or timed out) the housekeeper tries again with back-off, since the display has no change to make it
+    // redraw.
+    let tries = if round == 0 { 3 } else { 1 };
+    let mut done = false;
+    for _ in 0..tries {
         match w.screen.show(&mut w.gpu, true, from_present) {
             Shown::Again => continue,
             Shown::Dead(why) => die(&format!("the graphics adapter is lost: {why}")),
             Shown::Done | Shown::Skipped => {
-                w.again = false;
+                done = true;
                 break;
             }
         }
     }
+    *lock(&AGAIN) = if done || round + 1 >= RETRY_ROUNDS {
+        None
+    } else {
+        Some((round + 1, Instant::now() + Duration::from_millis((50u64 << round).min(500))))
+    };
     if let Some(why) = crate::gpu::take_failure() {
         die(&format!("the graphics adapter is lost: {why}"));
     }
@@ -392,8 +417,7 @@ pub fn pump(wait: bool) -> i32 {
             }
         }
         if has_window() {
-            // Not the thread that writes the front frame: it is not copied from here.
-            housekeeping(false);
+            housekeeping(true);
         }
         return if s.quit.swap(false, Ordering::SeqCst) { 0 } else { 1 };
     }
@@ -421,16 +445,17 @@ pub fn pump(wait: bool) -> i32 {
 
 /// What the caller wrote into the frame on the screen and a palette that changed are shown within 100 ms.
 ///
-/// The front frame is written through the pointer of `host_frame_lock` with no lock held, so it is copied only by the thread
-/// that pumps (`front`), which is the thread that writes it (one writer, as for any frame of the display).
+/// The front frame is written through the pointer of `host_frame_lock` with no lock held, so it is copied only by a thread
+/// that pumps (`front`), whichever thread that is (section 4.4: while the program pumps), never by the housekeeper.
 fn housekeeping(front: bool) {
     let changed = {
         let mut d = lock(&shared().display);
         (front && d.refresh_front()) | d.refresh_palette()
     };
-    let again = win().as_ref().is_some_and(|w| w.again);
-    if changed || again {
+    if changed {
         redraw();
+    } else {
+        retry_surface();
     }
 }
 

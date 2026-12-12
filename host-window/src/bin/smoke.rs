@@ -987,12 +987,18 @@ fn reads3() -> Result<(i32, i32, i32), Fail> {
     Ok((playing, trk, pos))
 }
 
-/// The notice of a play arrives once: no other `HOST_EVENT_MEDIA_NOTIFY` is queued after it was taken.
+/// The notice of a play arrives once: no other `HOST_EVENT_MEDIA_NOTIFY` is queued after it was taken, at once or while the
+/// check looks again 300 ms later (a duplicate that the host queues a little after the first is seen as well).
 fn no_second_notice() -> Result<(), Fail> {
-    match drain().iter().any(|e| e.kind == EVENT_MEDIA_NOTIFY) {
-        true => Err(hard("the notice came a second time")),
-        false => Ok(()),
+    for look in 0..2 {
+        if look == 1 {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        if drain().iter().any(|e| e.kind == EVENT_MEDIA_NOTIFY) {
+            return Err(hard("the notice came a second time"));
+        }
     }
+    Ok(())
 }
 
 /// The rounds of a play, until its notice is taken: each reads `host_music_playing`, `host_music_position` and
@@ -1422,10 +1428,19 @@ fn part_g(c: &Ctx) -> Res {
         host_window::listplayer::present(&played.pixels, &played.palette, overlay);
         let want = palette_rgba(&played.palette, &played.pixels);
         let mut shown = Err(String::new());
-        while t0.elapsed() < Duration::from_secs(1) && shown.is_err() {
+        // A read counts when it starts within 1 s of the present (the file's reading and the sleep after it are not the host's).
+        let mut last_read = Duration::ZERO;
+        while last_read <= Duration::from_secs(1) && shown.is_err() {
             host_pump_events(0);
-            std::thread::sleep(Duration::from_millis(20));
+            last_read = t0.elapsed();
+            if last_read > Duration::from_secs(1) {
+                break;
+            }
             shown = check_screen(&read_screen(fbdir)?, &want);
+            if shown.is_err() {
+                std::thread::sleep(Duration::from_millis(20));
+                last_read = t0.elapsed();
+            }
         }
         shown.map_err(|e| format!("{name}: the frame is not shown within 1 s of the present: {e}"))?;
         let events: Vec<u32> = drain().iter().map(|e| e.kind).filter(|&k| k != EVENT_FOCUS).collect();
@@ -1439,7 +1454,7 @@ fn part_g(c: &Ctx) -> Res {
     }
     // The adapter that is lost for good: a child of this program, with and without the setting.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    type Run = (Option<Duration>, Option<i32>, std::thread::JoinHandle<String>);
+    type Run = (Result<Duration, &'static str>, Option<i32>, std::thread::JoinHandle<String>);
     let run = |lost: bool| -> Result<Run, String> {
         let mut child = Command::new(&exe)
             .args(["--child", if lost { "lost" } else { "plain" }, "--kit"])
@@ -1481,7 +1496,14 @@ fn part_g(c: &Ctx) -> Res {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let after = said.zip(ended).map(|(a, b)| b.saturating_duration_since(a));
+        // The waits of the parent are 60 s for the line and then 10 s (20 s without the setting) for the end; only the 2 s after the
+        // line is the spec's bound, and the report says which wait ran out.
+        let after = match (said, ended) {
+            (Some(a), Some(b)) => Ok(b.saturating_duration_since(a)),
+            (None, Some(_)) => Err("ended before it wrote the line `presenting`"),
+            (None, None) => Err("wrote no line `presenting` within 60 s and did not end"),
+            (Some(_), None) => Err("wrote the line `presenting` and did not end within 10 s of it"),
+        };
         Ok((after, status, errs))
     };
     let (after, status, lost_errs) = run(true)?;
@@ -1491,7 +1513,7 @@ fn part_g(c: &Ctx) -> Res {
     if plain_status != Some(0) {
         return Err(format!("the child without the setting ended with {plain_status:?}: {plain_err:?}"));
     }
-    let after = after.ok_or("the child that is made to lose its adapter wrote no line `presenting`, or did not end")?;
+    let after = after.map_err(|why| format!("the child that is made to lose its adapter {why}: {lost_err:?}"))?;
     if status != Some(1) || after > Duration::from_secs(2) {
         return Err(format!("the child with a lost adapter ended with {status:?} {after:?} after its line, the bound is status 1 within 2 s: {lost_err:?}"));
     }

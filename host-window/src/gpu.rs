@@ -98,11 +98,11 @@ pub fn scoped_failure<T>(f: impl FnOnce() -> T) -> (T, Option<String>) {
 
 /// The fixture of part G of the smoke check (section 7.1), built only with the cargo feature `fixtures`: the outcome that the
 /// next attempt at the surface's texture *made by a present* is made to have. A redraw that no present asked for (the
-/// housekeeper's, a resize's) leaves it alone. The default build has none of this code.
+/// housekeeper's, a resize's) leaves it alone. The default build has none of it.
 #[cfg(feature = "fixtures")]
 mod fixture {
-    /// 0 none, 1 lost, 2 outdated, 3 timed out, 4 the adapter is lost for good. It is used up by that attempt.
-    pub static ARMED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static ARMED: AtomicU8 = AtomicU8::new(0);
 
     /// What an armed attempt gives instead of the window system's answer.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -114,27 +114,26 @@ mod fixture {
     }
 
     pub fn arm(o: Outcome) {
-        ARMED.store(o as u8, std::sync::atomic::Ordering::SeqCst);
+        ARMED.store(o as u8, Ordering::SeqCst);
+    }
+
+    /// The armed outcome, used up, when the attempt is a present's.
+    pub fn take(from_present: bool) -> Option<Outcome> {
+        if !from_present {
+            return None;
+        }
+        match ARMED.swap(0, Ordering::SeqCst) {
+            1 => Some(Outcome::Lost),
+            2 => Some(Outcome::Outdated),
+            3 => Some(Outcome::TimedOut),
+            4 => Some(Outcome::AdapterLost),
+            _ => None,
+        }
     }
 }
 
 #[cfg(feature = "fixtures")]
 pub use fixture::{arm, Outcome};
-
-/// The armed outcome, taken, when the attempt is a present's.
-#[cfg(feature = "fixtures")]
-fn armed_outcome(from_present: bool) -> u8 {
-    if from_present {
-        fixture::ARMED.swap(0, std::sync::atomic::Ordering::SeqCst)
-    } else {
-        0
-    }
-}
-
-#[cfg(not(feature = "fixtures"))]
-fn armed_outcome(_: bool) -> u8 {
-    0
-}
 
 pub struct Gpu {
     pub instance: wgpu::Instance,
@@ -584,12 +583,22 @@ impl Screen {
     /// Draw the frame texture on the surface and present it.
     pub fn show(&mut self, gpu: &mut Gpu, cursor: bool, from_present: bool) -> Shown {
         use wgpu::CurrentSurfaceTexture as C;
-        let (got, made) = match armed_outcome(from_present) {
-            1 => (C::Lost, None),
-            2 => (C::Outdated, None),
-            3 => (C::Timeout, None),
-            4 => return Shown::Dead("the adapter reports that it is lost (armed by the check)".into()),
-            _ => scoped_failure(|| self.surface.get_current_texture()),
+        #[cfg(feature = "fixtures")]
+        let armed = fixture::take(from_present);
+        #[cfg(not(feature = "fixtures"))]
+        let _ = from_present;
+        let (got, made) = match () {
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::Lost) => (C::Lost, None),
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::Outdated) => (C::Outdated, None),
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::TimedOut) => (C::Timeout, None),
+            #[cfg(feature = "fixtures")]
+            () if armed == Some(Outcome::AdapterLost) => {
+                return Shown::Dead("the adapter reports that it is lost (armed by the check)".into())
+            }
+            () => scoped_failure(|| self.surface.get_current_texture()),
         };
         let st = match got {
             C::Success(t) | C::Suboptimal(t) => {
