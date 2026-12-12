@@ -547,7 +547,13 @@ pub unsafe fn end_selected(l: &mut Layer, gi: usize) -> bool {
     if n == b"Start" || n == b"Missions" {
         play(b"BigButton");
         crate::fe::release_cursor();
-        return crate::fe_camp::end_start(l);
+        let stays = crate::fe_camp::end_start(l);
+        if stays {
+            // the selection of the mission failed: the layer stays and its update finds the pointer inside it, so the cursor is normal
+            // (4.F.7, "What the gadgets do"; Unrecorded)
+            set_cursor(19);
+        }
+        return stays;
     }
     true
 }
