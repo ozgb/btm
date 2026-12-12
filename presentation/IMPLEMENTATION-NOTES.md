@@ -1420,9 +1420,21 @@ Goal: `frontend-menu-settings` and `frontend-endmission` `equal` in every scope 
   `NEWGAME.GUI` and `ENDMSN.GUI` are inactive in their files (the code activates them later) and keep their heights: the stored copy rectangles are 62 and 73
   high (`copy NEWGAME.GUI 34 386 352 448 ...`, `copy ENDMSN.GUI 16 385 331 458 ...`). (The new game screen's two heights are also set after the full draw.)
 
+- **4.D.6 a page's `UNDO` and `RESTORE` keep the page's backing picture** (`fe_opt.rs` `keep_bd`, `fe.rs` `backing_reuse`): the stored digests of frames 199 to 216
+  of `frontend-menu-settings` equal the local list only when the reopened page's picture target is named `bitmaps\optmusic4x.PCX` again (the host would name a
+  second target of a taken name `...#2`), so the surface stays live through the close and the reopened layer takes it over; any other close frees it.
+
 Local checks (`tools/chk.sh SCENARIO` runs the local host over the made-up game and prints the frames whose item counts (`bc ic fc`) or sound counts differ
 from the stored `scopes.txt`; `tools/fcdiff.py` is its comparer, `tools/oldnew.sh` compares two modules' outputs): `frontend-menu-settings` and
 `frontend-endmission` have every frontend count and every sound count equal to the stored ones (the battle counts of the match frames differ in the made-up
 game as for `frontend-skirmish`); the hourglass frames equal the spec's lists; the old and the new module give the same display, sound, UI and commands
 text on 25 other scenarios (the module's `StartMatch` record address moved). The made-up files were changed to the spec's numbers
 (`tools/fake/gui_opt.py`, `gui_camp.py`: the music page's places, the campaign and mission names, the compressed briefing pictures, the missions' maps).
+
+**The digest check** (`tools/verify_digest.py SCENARIO`; the kit holds the digest of every frame of the two scenarios, `reference/display`): the list the local host
+writes is given the spec's palette hash of each frame (the made-up palettes have other hashes) and the kit's `tools/displaylog.py` makes its digests; every frame whose
+items the local host knows entirely (no `pixels` or `picture` item, no picture of an unknown size) is compared with the stored digest. With the made-up files corrected to the
+spec's numbers (the colour table C and the pictures' palettes, the music page's places, the campaign names, the sizes `tools/learn_sizes2.py` reads from every stored list)
+433 frames of `frontend-menu-settings` (1, 25 to 55, 57 to 289, 368 to 409, 452 to 493, 536 to 577, 620 to 661: the options panel and its music page, the single player menu)
+and 203 of `frontend-endmission` (the end of the match, its end screens, the bars) equal the stored digests exactly, as do the computable frames of `frontend-skirmish` and
+`frontend-endgame`; the frames it cannot judge hold a `pixels` item (the files' hashes), a text of the briefing (the FNT widths are not in the kit) or glyphs whose sizes no stored list shows.

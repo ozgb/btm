@@ -8,6 +8,7 @@ spec = importlib.util.spec_from_file_location('displaylog', '/data/tools/display
 dl = importlib.util.module_from_spec(spec); sys.modules['displaylog'] = dl; spec.loader.exec_module(dl)
 
 PAL = {
+ 'frontend-endgame': [(1, 2, '8421ae126c7ced25'), (3, 272, 'dfd25ad73b99a38e'), (273, 332, '28d82e7e3b99a38e'), (333, 423, '1931539588da8b6f'), (424, 431, 'dfd25ad73b99a38e')],
  'ui-options-music-page': [(1, 400, '28d82e7e3b99a38e')],
  'frontend-skirmish': [(1, 2, '8421ae126c7ced25'), (3, 272, 'dfd25ad73b99a38e'), (273, 574, '28d82e7e3b99a38e')],
  'frontend-still-mouse': [(1, 2, '8421ae126c7ced25'), (3, 272, 'dfd25ad73b99a38e'), (273, 574, '28d82e7e3b99a38e')],
