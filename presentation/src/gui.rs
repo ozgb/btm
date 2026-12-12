@@ -1702,7 +1702,7 @@ unsafe fn draw_hotspot(l: &mut Layer, i: usize) {
                     let mut nb = Sb::new();
                     nb.s(cstr_at(g.pic_path.as_ptr() as usize)).c(b':').s(e.name()).c(b':').i(f as i32);
                     // C-Q5: frame 0 of a picture whose offsets the screen zeroed is drawn with its corner as its origin
-                    let zero = g.zero_off != 0 && f == 0;
+                    let zero = g.zero_off == 2 || (g.zero_off != 0 && f == 0);
                     if zero && (xo != 0 || yo != 0) {
                         nb.s(b":0,0");
                     }

@@ -1490,6 +1490,10 @@ unsafe fn rule_planet(l: &mut Layer) {
         ui::target_layer(l);
         display::Fill(0, 0, 224, 107, gui::c(0));
         sprite_zero(l, &gf, &e, s.seq_idx as usize, 112 - w / 2, 53 - h / 2);
+        // the offsets of the frames the rule drew stay 0 for the kit's own draws until the briefing closes (4.B.6.3, "The hot spots' kit draw")
+        if s.bi[B_PLANET] > 0 {
+            gad(l, s.bi[B_PLANET] as usize).zero_off = 2;
+        }
     }
 }
 
@@ -1578,6 +1582,9 @@ unsafe fn panorama(l: &mut Layer, t: i32) {
     }
     if let Some(mk) = gf.entry(text!("PanMask")) {
         sprite_zero(l, &gf, &mk, (fe().side & 1) as usize, 0, 0);
+    }
+    if s.bi[B_PAN] > 0 {
+        gad(l, s.bi[B_PAN] as usize).zero_off = 2;
     }
 }
 
