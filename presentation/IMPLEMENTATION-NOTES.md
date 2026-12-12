@@ -1545,3 +1545,33 @@ Exit status of `presentation/build.sh` on the last commit (`4d07bf4` plus this n
 
 Verdicts, in order (this session): none requested, since the module's bytes did not change; the standing verdict is the third
 session's req1 for the same bytes, `equal` in battle, display, frontend, interface and sound.
+
+## Fifth session (code review, third round: 0 bug, 2 risk, 3 nit)
+
+Commit `23c6054` (the depth tool only). **The module is byte-identical to the one before**: `cmp` of `module.wasm` built on `b43f677`
+and rebuilt on `23c6054` (rustc 1.87.0): identical. No source of the module changed, so no tier gate was run; the standing verdict
+is the third session's req1, `equal` in battle, display, frontend, interface and sound. No behaviour changed.
+
+1. **The depth check fails open** (`23c6054`). Fixed. `stack_depth.py` now fails with a message naming the function when a function
+   that writes `__stack_pointer` has a frame of 0 or no readable prologue, and when any `global.get $__stack_pointer` is not followed
+   by `i32.const N` (N > 0) and `i32.sub` (a `local.tee` between them, or a dynamic `local.get; i32.sub`, both fail); when no function
+   has a frame; when no global is named `$__stack_pointer`; when a `call_indirect` has no type or a type (numeric `(type N)` or named
+   `(type $t)`, both resolved) that is not defined; a function's own type is resolved the same way. It counts what it counted
+   (real module: 1310 functions, 9 `call_indirect`, 20 table entries, 613 prologues all read). `--selftest` has a case for each
+   (small WAT checked to fail, the message tested for the function's name or the cause) and a call cycle through `call_indirect` with a
+   named and with a numeric type (found, 2 sites). The selftest is run by `build.sh`.
+2. **A quad split across a flush in `cap.rs`**. Not changed, on purpose. The code is `main`'s (342c2b2); this change touched it only
+   so that the calls became `_now`. It is pre-existing, outside this change, and no stored recording reaches it (the most captured
+   calls in a pass is below 12288 with no quad at the buffer's end). Changing it changes the module's behaviour and bytes, which the
+   task rules out; filed as a follow-up for the maintainer. The fix the review names (reserve three entries before a quad, or keep
+   `quad` in the capture state) is the way to do it there.
+3. **Temporary directories and unclosed files** (`23c6054`). Fixed: `tempfile.TemporaryDirectory` and `with open`; no `/tmp/sdtest*`
+   is left after a build (0 counted).
+4. **`b62` and `order`** (`23c6054`). Removed.
+5. **`whole_update::<false>` never instantiated**. Not changed. I removed the parameter (`whole_update()` calling `update::<true>`)
+   and built: the module's bytes **changed** (`cmp`: differ at byte 442494; same size 497544), so per the rule I reverted it and left
+   the generic. Worst depth was 1376 in both. If the maintainer wants it, it needs a tier gate run of its own.
+
+Exit status of `presentation/build.sh` on the last commit (tool commit `23c6054` plus this notes commit; the module source is that of
+`b43f677`): 0, last line `worst stack depth 1376` (rustc 1.87.0, legacy mangling); 0, `worst stack depth 1376` with
+`RUSTFLAGS="-C symbol-mangling-version=v0"` in a clean copy under /tmp (the module has `$_RNvNtCs...` names there). Verdicts: none requested.
