@@ -121,7 +121,9 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
             need += lens[k] + 1;
         }
     }
-    if st().n as usize >= ENT_MAX || st().str_n as usize + need > STR_MAX {
+    // a quad's three entries are kept together: a flush never falls between them
+    let room = if op == QUADA { 3 } else { 1 };
+    if st().n as usize + room > ENT_MAX || st().str_n as usize + need > STR_MAX {
         flush(false);
     }
     let s = st();

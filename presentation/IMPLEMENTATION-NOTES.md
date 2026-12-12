@@ -1755,3 +1755,15 @@ and cleared at `match_load` and `Load`, as the amended list says. The `RestoreSp
 Unrecorded: implemented as the spec words them, nothing more.
 
 Verdict of req1 (`all`, module of this session's head): `equal` in every scope (battle, interface, frontend, sound, display). Nothing is left out.
+
+## Fix: a quad is never split by a flush (cap.rs `rec`)
+
+A quad is kept as three entries (QUADA, QUADB, QUADC) and `flush` assembles it from locals, so a flush between them lost or garbled it.
+`rec` now flushes before writing a QUADA when fewer than three entries are free (`n + 3 > ENT_MAX`); other ops still flush at `n + 1 > ENT_MAX`.
+QUADB and QUADC then always find room (and they have no strings, so the string-buffer check cannot flush there either). Below 12286 entries
+nothing changes, so no stored recording is affected.
+
+- Test: tools/ has a host (harness2.js) but it drives recorded scenarios through a fake game; none makes 12288 captured calls, and I did not build a synthetic pass. The fix is argued by reading.
+- Verdicts: req1 (tier): `equal` in battle, interface, sound, display, frontend.
+- Stack depth printed by build.sh: worst stack depth 1376 (limit 3584); __stack_pointer 717840.
+- Spec/kit: nothing unclear for this change. No other defect found.
