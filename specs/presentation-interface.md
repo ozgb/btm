@@ -155,7 +155,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   `SIM_EVENT_WATCH_PROMPT` and `SIM_EVENT_WATCH_MODE_NOTICE` (section 4.8.7). The arguments are `docs/sim-events.md`'s.
 - **Watch mode** is a player's info flag 0x40 (`docs/sim-events.md`), which the view does not hold
   (`ViewPlayer.watching` is another flag, the lobby's watch setting, which the control dialog's Watching button sets through `PLAYERS_SET_WATCHING` (above) and which no other rule of this part reads: with the local slot's option on, the share dialog opens, lists the players and sends as with it off, recorded by `ui-share-flag`, kit v187, section 4.8.6). It is never set
-  in a match of game type 1 or 2; in game type 3 the module takes it as clear (a gap, the battle spec's A-U19). A rule
+  in a match of game type 1 or 2; in game type 3 the module takes it as clear in every rule of this part (a gap, the battle spec's A-U19), except the speed page's, which the frontend spec's 4.D.4 decides with the flag its watch-mode events set (recorded by `ui-watch-speed`). A rule
   of this part that names watch mode is therefore stated as the reference's and is (Unrecorded).
 - **The files**, read through the `files` imports: section 4.2.
 

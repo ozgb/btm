@@ -1156,7 +1156,7 @@ when the controller's player (`PlayerView.controller`) is not in watch mode (bel
 Each bit is read alone. The over bit 0x4, `matchEvent`, `steps`, the pause and the game type are not read: every battle frame
 whose view has a bit holds its banner, after the pause picture when that shows. Watch mode is the player's info flag 0x40
 (`docs/sim-events.md`), which the view does not hold (`ViewPlayer.watching` is another flag). It is never set in a match of game
-type 1 or 2. In game type 3 the module takes it as clear (A-U19).
+type 1 or 2. In game type 3 the module takes it as clear in the rules of this spec (A-U19); only the options panel's speed page reads the flag that the watch-mode events set (the frontend spec's 4.D.4).
 
 What follows: a tick that sets bit 0x20 or 0x40 also sets bit 0x4. In a match of game type 1 or 2 the first battle frame with a
 banner is the match's last: it has `matchEvent` `PRESENTATION_MATCH_ENDED`, and no later frame of the match has a view
@@ -4077,7 +4077,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 - **A-U17** *Info* on (the text `MODE DEBUG INFO ON`): no stored run types `i` in debug mode.
 - **A-U19** (Gap) watch mode in a match of game type 3 (4.A.8, 4.E.6: it hides the banners, stops the speed keys and keeps
   the chat dialog shut): whether a player is in watch mode (info flag 0x40) is not in the view; the module takes it as
-  clear. No stored recording ends a match of game type 3 or has a speed key in one.
+  clear in the rules of this spec (the frontend spec's 4.D.4 decides the speed page with the flag that the watch-mode events set, recorded by `ui-watch-speed`). No stored recording ends a match of game type 3 or has a speed key in one.
 - **A-U20** (Gap) a chat line received from another machine (game type 3): 3.1c adds it to the message log, and no event of the
   input carries it. No stored recording receives one.
 - **A-U21** which digits drop an addressed chat line in a match of game type 3 (4.A.7).
