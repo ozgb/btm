@@ -1,6 +1,6 @@
 //! The windowed smoke check of `specs/host-window.md`, section 7.1.
 //!
-//!     smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2] [--main-thread]
+//!     smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2,D,E,F,G] [--main-thread] [--child lost|plain]
 //!
 //! It runs under a virtual X server with a software adapter (see `smoke.sh`), opens the window through the slots of
 //! `interfaces/host.h`, and writes `smoke X: pass` (or `smoke X: fail <first difference>`) for each part it ran.
@@ -60,10 +60,15 @@ fn first_diff(a: &[u8], b: &[u8], w: usize) -> Option<String> {
 }
 
 fn pump_for(ms: u64) {
+    pump_every(ms, 2);
+}
+
+/// Call `host_pump_events(0)` every `every` ms for `ms` ms.
+fn pump_every(ms: u64, every: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         host_pump_events(0);
-        std::thread::sleep(Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(every));
     }
 }
 
@@ -941,6 +946,622 @@ unsafe fn libc_kill_self() {
     kill(getpid(), 15);
 }
 
+// ---- part D: the music
+
+/// A failure of a part D step: a bound in milliseconds (the step is repeated once) or anything else.
+struct Fail {
+    bound: bool,
+    msg: String,
+}
+
+fn hard(msg: impl Into<String>) -> Fail {
+    Fail { bound: false, msg: msg.into() }
+}
+
+fn bound(msg: impl Into<String>) -> Fail {
+    Fail { bound: true, msg: msg.into() }
+}
+
+/// Call a slot and fail (with a bound, which a step repeats once) when it took 50 ms or more.
+fn timed<T>(what: &str, f: impl FnOnce() -> T) -> Result<T, Fail> {
+    let t = Instant::now();
+    let v = f();
+    if t.elapsed() >= Duration::from_millis(50) {
+        return Err(bound(format!("{what} took {:?}", t.elapsed())));
+    }
+    Ok(v)
+}
+
+/// `n` silent MPEG frames: 417 bytes each, the header `FF FB 90 00` and zeros (MPEG 1 layer III, 44100 Hz, 128 kbit/s, stereo).
+fn silent_frames(n: usize) -> Vec<u8> {
+    let mut f = vec![0xFF, 0xFB, 0x90, 0x00];
+    f.resize(417, 0);
+    f.iter().cycle().take(417 * n).copied().collect()
+}
+
+/// The reads after a notice, each a slot call of at most 50 ms: `host_music_playing`, `host_music_current_track`, `host_music_position`.
+fn reads3() -> Result<(i32, i32, i32), Fail> {
+    let playing = timed("host_music_playing", || host_music_playing())?;
+    let trk = timed("host_music_current_track", || host_music_current_track())?;
+    let pos = timed("host_music_position", || host_music_position())?;
+    Ok((playing, trk, pos))
+}
+
+/// The notice of a play arrives once: no other `HOST_EVENT_MEDIA_NOTIFY` is queued after it was taken, at once or while the
+/// check looks again 300 ms later (a duplicate that the host queues a little after the first is seen as well).
+fn no_second_notice() -> Result<(), Fail> {
+    for look in 0..2 {
+        if look == 1 {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        if drain().iter().any(|e| e.kind == EVENT_MEDIA_NOTIFY) {
+            return Err(hard("the notice came a second time"));
+        }
+    }
+    Ok(())
+}
+
+/// The rounds of a play, until its notice is taken: each reads `host_music_playing`, `host_music_position` and
+/// `host_music_current_track` (in the first round, after them, a mixer call that must not wait), calls `check` with the three,
+/// and takes the events. The notice must be taken between `min_ms` and `max_ms` after `call`; its time is returned.
+fn play_rounds(call: Instant, min_ms: i64, max_ms: i64, mut check: impl FnMut(i32, i32, i32) -> Result<(), Fail>) -> Result<i64, Fail> {
+    let mut zero_since: Option<Instant> = None;
+    let mut round = 0;
+    loop {
+        let playing = timed("host_music_playing", || host_music_playing())?;
+        let pos = timed("host_music_position", || host_music_position())?;
+        let trk = timed("host_music_current_track", || host_music_current_track())?;
+        if round == 0 {
+            timed("host_mixer_set", || host_mixer_set(MIXER_CD, 0, 0xFFFF_FFFF))?;
+            if playing != 1 {
+                return Err(hard(format!("host_music_playing reads {playing} in the first round")));
+            }
+        }
+        if playing != 0 && playing != 1 {
+            return Err(hard(format!("host_music_playing reads {playing}")));
+        }
+        check(playing, pos, trk)?;
+        let notices: Vec<HostEvent> = drain().into_iter().filter(|e| e.kind == EVENT_MEDIA_NOTIFY).collect();
+        let at = call.elapsed().as_millis() as i64;
+        if notices.len() > 1 {
+            return Err(hard("the notice came twice"));
+        }
+        if let Some(n) = notices.first() {
+            if (n.a, n.b) != (1, 0) {
+                return Err(hard(format!("the notice has a {} and b {}", n.a, n.b)));
+            }
+            if at < min_ms || at > max_ms {
+                return Err(bound(format!("the notice was taken {at} ms after the call, the bound is {min_ms} to {max_ms}")));
+            }
+            return Ok(at);
+        }
+        if playing == 0 {
+            match zero_since {
+                None => zero_since = Some(Instant::now()),
+                Some(t) if t.elapsed() > Duration::from_millis(50) => {
+                    return Err(bound("no notice was taken within 50 ms of the first read of 0 of host_music_playing"));
+                }
+                _ => {}
+            }
+        } else if zero_since.is_some() {
+            return Err(hard("host_music_playing reads 1 after it read 0"));
+        }
+        if at > max_ms + 500 {
+            return Err(bound(format!("no notice {at} ms after the call, the bound is {max_ms}")));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        round += 1;
+    }
+}
+
+fn music_step2(start2: i32, end: i32) -> Result<(), Fail> {
+    let call = Instant::now();
+    if timed("host_music_play_tracks", || host_music_play_tracks(1, 0))? != 1 {
+        return Err(hard("host_music_play_tracks(1, 0) did not return 1"));
+    }
+    let (mut last_trk, mut last_pos) = (1, i32::MIN);
+    play_rounds(call, 700, 1500, |_, pos, trk| {
+        if trk != 1 && trk != 2 {
+            return Err(hard(format!("the track reads {trk}")));
+        }
+        if trk < last_trk {
+            return Err(hard(format!("the track went back from {last_trk} to {trk}")));
+        }
+        if pos < last_pos {
+            return Err(hard(format!("the position went back from {last_pos} to {pos}")));
+        }
+        if trk == 2 && pos < start2 - 150 {
+            return Err(bound(format!("track 2 with the position {pos}")));
+        }
+        if trk == 1 && pos > start2 + 150 {
+            return Err(bound(format!("track 1 with the position {pos}")));
+        }
+        (last_trk, last_pos) = (trk, pos);
+        Ok(())
+    })?;
+    let (playing, trk, pos) = reads3()?;
+    if playing != 0 || trk != 2 || (pos - end).abs() > 1 {
+        return Err(hard(format!("after the notice: playing {playing}, track {trk}, position {pos}, the end is {end}")));
+    }
+    no_second_notice()
+}
+
+fn music_step3(end: i32) -> Result<(), Fail> {
+    let one = |what: &str, v: i32| if v == 1 { Ok(()) } else { Err(hard(format!("{what} returned {v}"))) };
+    one("host_music_play_range(100, 400)", timed("host_music_play_range", || host_music_play_range(100, 400))?)?;
+    std::thread::sleep(Duration::from_millis(100));
+    one("host_music_pause", timed("host_music_pause", || host_music_pause())?)?;
+    let (playing, trk, p) = reads3()?;
+    if playing == 0 && !(100..=399).contains(&p) {
+        return Err(bound(format!("the pause left the position {p}")));
+    }
+    if playing != 0 || trk != 1 {
+        return Err(hard(format!("after the pause: playing {playing}, track {trk}")));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let (playing2, _, p2) = reads3()?;
+    if (p2, playing2) != (p, 0) {
+        return Err(hard(format!("100 ms after the pause: position {p2} (it was {p}), playing {playing2}")));
+    }
+    let call = Instant::now();
+    one("host_music_play_range(p, 400)", timed("host_music_play_range", || host_music_play_range(p, 400))?)?;
+    let (mut first, mut last_pos) = (true, p);
+    play_rounds(call, (400 - p - 100) as i64, (400 - p + 500) as i64, |_, pos, _| {
+        if pos < last_pos {
+            return Err(hard(format!("the position {pos} is below {last_pos}")));
+        }
+        if first && pos > p + 100 {
+            return Err(bound(format!("the first position {pos} is more than 100 ms from {p}")));
+        }
+        (first, last_pos) = (false, pos);
+        Ok(())
+    })?;
+    let (_, trk, pos) = reads3()?;
+    if trk != 1 || (pos - 400).abs() > 1 {
+        return Err(hard(format!("after the notice of the range to 400: track {trk}, position {pos}")));
+    }
+    no_second_notice()?;
+    let call = Instant::now();
+    one("host_music_play_range(600, -1)", timed("host_music_play_range", || host_music_play_range(600, -1))?)?;
+    let (_, trk, pos) = reads3()?;
+    if trk != 2 || !(600..=700).contains(&pos) {
+        return Err(bound(format!("at once after the play from 600: track {trk}, position {pos}")));
+    }
+    let mut last_pos = pos;
+    play_rounds(call, 83, 1000, |_, pos, _| {
+        if pos < last_pos {
+            return Err(hard(format!("the position {pos} is below {last_pos}")));
+        }
+        last_pos = pos;
+        Ok(())
+    })?;
+    let (_, _, pos) = reads3()?;
+    if (pos - end).abs() > 1 {
+        return Err(hard(format!("the play from 600 ended at {pos}, the end is {end}")));
+    }
+    no_second_notice()
+}
+
+/// A step whose only failure is a bound is run once more after the queued events are taken.
+fn repeated(step: impl Fn() -> Result<(), Fail>, name: &str) -> Res {
+    match step() {
+        Err(f) if f.bound => {
+            let _ = host_music_stop();
+            let _ = drain();
+            step().map_err(|f| format!("{name}: {}", f.msg))
+        }
+        Err(f) => Err(format!("{name}: {}", f.msg)),
+        Ok(()) => Ok(()),
+    }
+}
+
+fn part_d(c: &Ctx) -> Res {
+    let dir = c.tmp.join("music-game");
+    std::fs::create_dir_all(dir.join("music")).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("music/0.mp3"), silent_frames(20)).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("music/1.mp3"), silent_frames(10)).map_err(|e| e.to_string())?;
+    host_window::requests::set_game_dir(&dir);
+    let r = part_d_steps();
+    host_music_close();
+    host_window::requests::set_game_dir(&c.made);
+    r
+}
+
+fn part_d_steps() -> Res {
+    let _ = drain();
+    let slot = |f: Fail| format!("1: {}", f.msg);
+    // 1.
+    let n = timed("host_music_track_count", || host_music_track_count()).map_err(slot)?;
+    if n != -1 {
+        return Err(format!("1: host_music_track_count before open is {n}"));
+    }
+    if timed("host_music_open", || host_music_open()).map_err(slot)? != 1 {
+        return Err("1: host_music_open did not return 1".into());
+    }
+    let n = timed("host_music_track_count", || host_music_track_count()).map_err(slot)?;
+    let (l1, l2) = (
+        timed("host_music_track_length", || host_music_track_length(1)).map_err(slot)?,
+        timed("host_music_track_length", || host_music_track_length(2)).map_err(slot)?,
+    );
+    let (s1, s2, s3) = (
+        timed("host_music_track_start", || host_music_track_start(1)).map_err(slot)?,
+        timed("host_music_track_start", || host_music_track_start(2)).map_err(slot)?,
+        timed("host_music_track_start", || host_music_track_start(3)).map_err(slot)?,
+    );
+    if n != 2 || ![522, 523].contains(&l1) || ![261, 262].contains(&l2) || (s1, s2, s3) != (0, l1, l1 + l2) {
+        return Err(format!("1: count {n}, lengths {l1} and {l2}, starts {s1}, {s2} and {s3}"));
+    }
+    let (a1, a2) = (
+        timed("host_music_track_is_audio", || host_music_track_is_audio(1)).map_err(slot)?,
+        timed("host_music_track_is_audio", || host_music_track_is_audio(2)).map_err(slot)?,
+    );
+    if a1 != 1 || a2 != 1 {
+        return Err("1: host_music_track_is_audio".into());
+    }
+    let end = s3;
+    repeated(|| music_step2(s2, end), "2")?;
+    repeated(|| music_step3(end), "3")?;
+    let tail = |f: Fail| format!("3: {}", f.msg);
+    if timed("host_music_stop", || host_music_stop()).map_err(tail)? != 1 {
+        return Err("3: host_music_stop did not return 1".into());
+    }
+    let (trk, pos) = (
+        timed("host_music_current_track", || host_music_current_track()).map_err(tail)?,
+        timed("host_music_position", || host_music_position()).map_err(tail)?,
+    );
+    if trk != -1 || pos != -1 {
+        return Err("3: after host_music_stop the track and the position are not -1".into());
+    }
+    timed("host_music_close", || host_music_close()).map_err(tail)?;
+    if timed("host_music_playing", || host_music_playing()).map_err(tail)? != -1 {
+        return Err("3: host_music_playing after host_music_close is not -1".into());
+    }
+    Ok(())
+}
+
+// ---- part E: the pump from a second thread
+
+const EVENT_PALETTE_QUERY: u32 = 0x30f;
+
+/// Run `xdotool` with no pump of the host's (the thread that opened the window pumps nothing in part E).
+fn xdotool_quiet(args: &[&str]) -> Res {
+    match Command::new("xdotool").args(args).status() {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("xdotool {args:?} failed: {s}")),
+        Err(e) => Err(format!("xdotool: {e}")),
+    }
+}
+
+/// The processor time of the calling thread, in milliseconds.
+fn thread_cpu_ms() -> f64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6
+}
+
+/// What a call of `host_pump_events(1)` on a thread of its own did: its value, its processor time, when it returned.
+type Waited = std::thread::JoinHandle<(i32, f64, Instant)>;
+
+fn spawn_waiter() -> Waited {
+    std::thread::spawn(|| {
+        let c0 = thread_cpu_ms();
+        let r = host_pump_events(1);
+        (r, thread_cpu_ms() - c0, Instant::now())
+    })
+}
+
+/// Join the waiter, which must return within 250 ms of `acted`, with a value of `want`, and not by much processor time.
+fn finish_wait(case: &str, t: Waited, acted: Instant, want: i32) -> Res {
+    let end = acted + Duration::from_secs(2);
+    while !t.is_finished() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    if !t.is_finished() {
+        host_post_quit();
+        return Err(format!("case {case}: the call of the second thread did not return within 2 s of the action"));
+    }
+    let (r, cpu, back) = t.join().map_err(|_| "the waiting thread panicked".to_string())?;
+    let late = back.saturating_duration_since(acted);
+    if r != want {
+        return Err(format!("case {case}: the call returned {r}, not {want}"));
+    }
+    if late > Duration::from_millis(250) {
+        return Err(format!("case {case}: the call returned {late:?} after the action, the bound is 250 ms"));
+    }
+    if cpu >= 60.0 {
+        return Err(format!("case {case}: the waiting thread used {cpu:.1} ms of processor time, the bound is 60 ms"));
+    }
+    Ok(())
+}
+
+/// Start the wait, let 300 ms pass (the thread that opened the window does `during` at 100 ms), and check the wait is still on.
+fn start_wait(case: &str, during: impl FnOnce() -> Res) -> Result<Waited, String> {
+    let start = Instant::now();
+    let t = spawn_waiter();
+    std::thread::sleep(Duration::from_millis(100));
+    if let Err(e) = during() {
+        // Do not leave the waiter blocked in the host while the next parts run.
+        host_post_quit();
+        let _ = t.join();
+        return Err(e);
+    }
+    let until = start + Duration::from_millis(300);
+    let now = Instant::now();
+    if until > now {
+        std::thread::sleep(until - now);
+    }
+    if t.is_finished() {
+        return Err(format!("case {case}: the call of the second thread returned before the action"));
+    }
+    Ok(t)
+}
+
+fn part_e() -> Res {
+    let id = window_id()?;
+    place_window(&id, 1500, 1000)?;
+    xdotool(&["windowfocus", &id])?;
+    let _ = settle(100, 1000);
+    let _ = drain();
+
+    // 1. An event posted from the thread that opened the window ends the wait; a pointer move does not.
+    let t = start_wait("1", || {
+        xdotool_quiet(&["mousemove", "50", "50"])?;
+        xdotool_quiet(&["mousemove", "700", "500"])
+    })?;
+    let acted = Instant::now();
+    host_window_post(EVENT_PALETTE_QUERY);
+    finish_wait("1", t, acted, 1)?;
+    let got: Vec<u32> = drain().iter().map(|e| e.kind).filter(|&k| k != EVENT_FOCUS).collect();
+    if got != [EVENT_PALETTE_QUERY] {
+        return Err(format!("case 1: the events taken are {got:x?}, not the posted one alone"));
+    }
+
+    // 2. host_post_quit makes the call of the second thread return 0.
+    let t = start_wait("2", || Ok(()))?;
+    let acted = Instant::now();
+    host_post_quit();
+    finish_wait("2", t, acted, 0)?;
+
+    // 3. With an event queued a wait does not wait, on either thread.
+    host_window_post(EVENT_PALETTE_QUERY);
+    let t = std::thread::spawn(|| {
+        let t0 = Instant::now();
+        (host_pump_events(1), t0.elapsed())
+    });
+    let (r, took) = t.join().map_err(|_| "the thread panicked".to_string())?;
+    if r != 1 || took >= Duration::from_millis(50) {
+        return Err(format!("case 3: the call of the second thread with an event queued returned {r} after {took:?}"));
+    }
+    let t0 = Instant::now();
+    for _ in 0..100 {
+        if host_pump_events(1) != 1 {
+            return Err("case 3: a call with an event queued did not return 1".into());
+        }
+    }
+    let spent = t0.elapsed();
+    if spent >= Duration::from_millis(500) {
+        return Err(format!("case 3: 100 calls with an event queued took {spent:?}, the bound is 500 ms"));
+    }
+    let _ = settle(100, 1000);
+
+    // 4. SIGTERM is one request: the call of the second thread returns, and one CLOSE is queued.
+    let t = start_wait("4", || Ok(()))?;
+    let acted = Instant::now();
+    unsafe { libc_kill_self() };
+    finish_wait("4", t, acted, 1)?;
+    host_pump_events(0);
+    let first = drain();
+    let closed = first.iter().any(|e| e.kind == EVENT_CLOSE);
+    let _ = settle(100, 1000);
+    if !closed {
+        return Err("case 4: after one call of host_pump_events(0) the events taken have no CLOSE".into());
+    }
+    Ok(())
+}
+
+// ---- part F: a palette change with no pump
+
+/// Present the first frame of a made list through the slots, as part B2 does, and wait until the screen shows it.
+fn present_and_show(c: &Ctx, name: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let fbdir = c.fbdir.as_ref().ok_or("no --fbdir: start the X server with -fbdir")?;
+    let list = c.kit.join("reference/core/raster-made").join(format!("{name}.txt"));
+    let mut p = ListPlayer::new(&c.made, &list).ok_or("no palette in the made game directory")?;
+    let played = p.play_next().ok_or("the list has no frame")?;
+    wait_screen(fbdir, &played.palette, &played.pixels, name)?;
+    Ok((played.palette, played.pixels))
+}
+
+fn wait_screen(fbdir: &Path, palette: &[u8], pixels: &[u8], what: &str) -> Res {
+    let want = palette_rgba(palette, pixels);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        pump_for(100);
+        match check_screen(&read_screen(fbdir)?, &want) {
+            Ok(()) => return Ok(()),
+            Err(e) if Instant::now() > deadline => return Err(format!("{what}: {e}")),
+            Err(_) => {}
+        }
+    }
+}
+
+fn part_f(c: &Ctx) -> Res {
+    let fbdir = c.fbdir.as_ref().ok_or("no --fbdir: start the X server with -fbdir")?;
+    let id = window_id()?;
+    place_window(&id, 1500, 1000)?;
+    let (_palette, pixels) = present_and_show(c, "wrap-polygon")?;
+    let mut now = [0u8; 1024];
+    if unsafe { host_palette_get(now.as_mut_ptr()) } != 1 {
+        return Err("host_palette_get".into());
+    }
+    let mut changed = now;
+    for e in changed.chunks_mut(4) {
+        for b in &mut e[..3] {
+            *b = 255 - *b;
+        }
+    }
+    if changed == now {
+        return Err("the changed palette is the old one".into());
+    }
+    if unsafe { host_palette_set(0, 256, changed.as_ptr()) } != 1 {
+        return Err("host_palette_set did not return 1".into());
+    }
+    host_sleep_ms(250);
+    check_screen(&read_screen(fbdir)?, &palette_rgba(&changed, &pixels)).map_err(|e| format!("250 ms after the palette change: {e}"))
+}
+
+// ---- part G: a lost surface and a lost adapter
+
+fn part_g(c: &Ctx) -> Res {
+    use host_window::gpu::Outcome;
+    let fbdir = c.fbdir.as_ref().ok_or("no --fbdir: start the X server with -fbdir")?;
+    let id = window_id()?;
+    place_window(&id, 1500, 1000)?;
+    for (name, outcome) in [("lost", Outcome::Lost), ("outdated", Outcome::Outdated), ("timed out", Outcome::TimedOut)] {
+        present_and_show(c, "shard-flat").map_err(|e| format!("{name}: {e}"))?;
+        // The frame of the second list, made but not presented.
+        let list = c.kit.join("reference/core/raster-made/wrap-polygon.txt");
+        let mut p = ListPlayer::new(&c.made, &list).ok_or("no palette in the made game directory")?;
+        let (played, overlay) = p.render_next().ok_or("the list has no frame")?;
+        let _ = drain();
+        hooks::arm_surface_outcome(outcome);
+        let t0 = Instant::now();
+        host_window::listplayer::present(&played.pixels, &played.palette, overlay);
+        let want = palette_rgba(&played.palette, &played.pixels);
+        let mut shown = Err(String::new());
+        // A read counts when it starts within 1 s of the present (the file's reading and the sleep after it are not the host's).
+        let mut last_read = Duration::ZERO;
+        while last_read <= Duration::from_secs(1) && shown.is_err() {
+            host_pump_events(0);
+            last_read = t0.elapsed();
+            if last_read > Duration::from_secs(1) {
+                break;
+            }
+            shown = check_screen(&read_screen(fbdir)?, &want);
+            if shown.is_err() {
+                std::thread::sleep(Duration::from_millis(20));
+                last_read = t0.elapsed();
+            }
+        }
+        shown.map_err(|e| format!("{name}: the frame is not shown within 1 s of the present: {e}"))?;
+        let events: Vec<u32> = drain().iter().map(|e| e.kind).filter(|&k| k != EVENT_FOCUS).collect();
+        if !events.is_empty() {
+            return Err(format!("{name}: the retry queued the events {events:x?}"));
+        }
+        let (mut px, mut pa) = (vec![0u8; 640 * 480], vec![0u8; 1024]);
+        if unsafe { host_frame_read(px.as_mut_ptr(), 640, pa.as_mut_ptr()) } != 1 || px != played.pixels || pa != played.palette {
+            return Err(format!("{name}: host_frame_read does not give the frame of wrap-polygon"));
+        }
+    }
+    // The adapter that is lost for good: a child of this program, with and without the setting.
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    type Run = (Result<Duration, &'static str>, Option<i32>, std::thread::JoinHandle<String>);
+    let run = |lost: bool| -> Result<Run, String> {
+        let mut child = Command::new(&exe)
+            .args(["--child", if lost { "lost" } else { "plain" }, "--kit"])
+            .arg(&c.kit)
+            .arg("--made")
+            .arg(&c.made)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("the child: {e}"))?;
+        let out = child.stdout.take().unwrap();
+        let mut err = child.stderr.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                if l.trim() == "presenting" {
+                    let _ = tx.send(Instant::now());
+                }
+            }
+        });
+        let errs = std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = std::io::Read::read_to_string(&mut err, &mut s);
+            s
+        });
+        let said = rx.recv_timeout(Duration::from_secs(60)).ok();
+        let deadline = Instant::now() + Duration::from_secs(if lost { 10 } else { 20 });
+        let (mut ended, mut status) = (None, None);
+        while Instant::now() < deadline {
+            if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+                ended = Some(Instant::now());
+                status = s.code();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if ended.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        // The waits of the parent are 60 s for the line and then 10 s (20 s without the setting) for the end; only the 2 s after the
+        // line is the spec's bound, and the report says which wait ran out.
+        let after = match (said, ended) {
+            (Some(a), Some(b)) => Ok(b.saturating_duration_since(a)),
+            (None, Some(_)) => Err("ended before it wrote the line `presenting`"),
+            (None, None) => Err("wrote no line `presenting` within 60 s and did not end"),
+            (Some(_), None) => Err("wrote the line `presenting` and did not end within 10 s of it"),
+        };
+        Ok((after, status, errs))
+    };
+    let (after, status, lost_errs) = run(true)?;
+    let (_, plain_status, plain_errs) = run(false)?;
+    // Both standard errors are read after the two children have ended.
+    let (lost_err, plain_err) = (lost_errs.join().unwrap_or_default(), plain_errs.join().unwrap_or_default());
+    if plain_status != Some(0) {
+        return Err(format!("the child without the setting ended with {plain_status:?}: {plain_err:?}"));
+    }
+    let after = after.map_err(|why| format!("the child that is made to lose its adapter {why}: {lost_err:?}"))?;
+    if status != Some(1) || after > Duration::from_secs(2) {
+        return Err(format!("the child with a lost adapter ended with {status:?} {after:?} after its line, the bound is status 1 within 2 s: {lost_err:?}"));
+    }
+    let norm = |s: &str| -> Vec<String> {
+        s.lines().map(|l| l.chars().filter(|c| !c.is_ascii_digit()).collect::<String>().trim().to_string()).filter(|l| !l.is_empty()).collect()
+    };
+    let base = norm(&plain_err);
+    if !norm(&lost_err).iter().any(|l| !base.contains(l)) {
+        return Err(format!("the child with a lost adapter wrote no line to its standard error that the other does not: {lost_err:?}"));
+    }
+    Ok(())
+}
+
+/// The child of part G: it opens its window as part B2 does, writes `presenting`, presents a frame (the adapter reports that
+/// it is lost for good when `lost`), and pumps for 3 s.
+fn child(c: &Ctx, lost: bool) -> ! {
+    host_window::requests::set_game_dir(&c.made);
+    let title = CString::new("btm smoke child").unwrap();
+    if unsafe { host_window_open(title.as_ptr(), 640, 480, 0) }.is_null() {
+        std::process::exit(1);
+    }
+    eprintln!("smoke: adapter {}", hooks::adapter_name().unwrap_or_default());
+    pump_for(200);
+    let _ = drain();
+    if unsafe { host_display_mode_set(640, 480, 0, std::ptr::null()) } != 1 {
+        std::process::exit(1);
+    }
+    let id = window_id().unwrap_or_default();
+    if let Err(e) = place_window(&id, 1500, 1000) {
+        eprintln!("smoke child: {e}");
+        std::process::exit(3);
+    }
+    let list = c.kit.join("reference/core/raster-made/wrap-polygon.txt");
+    let Some((played, overlay)) = ListPlayer::new(&c.made, &list).and_then(|mut p| p.render_next()) else { std::process::exit(3) };
+    println!("presenting");
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+    }
+    if lost {
+        hooks::arm_surface_outcome(host_window::gpu::Outcome::AdapterLost);
+    }
+    host_window::listplayer::present(&played.pixels, &played.palette, overlay);
+    pump_every(3000, 20);
+    host_window_close();
+    std::process::exit(0)
+}
+
 // ---- the program
 
 /// The check runs on a thread of its own, not the main one: the window is opened and pumped by whatever thread the game
@@ -960,7 +1581,8 @@ fn main() {
 fn run() {
     let mut kit = PathBuf::from("/data");
     let (mut made, mut retail, mut fbdir, mut out) = (None, None, None, None);
-    let mut parts: Vec<String> = ["A", "B", "B2", "C", "C2"].iter().map(|s| s.to_string()).collect();
+    let mut child_run: Option<bool> = None;
+    let mut parts: Vec<String> = ["A", "B", "B2", "C", "C2", "D", "E", "F", "G"].iter().map(|s| s.to_string()).collect();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut next = || args.next().unwrap_or_else(|| usage());
@@ -971,19 +1593,31 @@ fn run() {
             "--fbdir" => fbdir = Some(PathBuf::from(next())),
             "--out" => out = Some(PathBuf::from(next())),
             "--main-thread" => {}
+            "--child" => {
+                child_run = Some(match next().as_str() {
+                    "lost" => true,
+                    "plain" => false,
+                    _ => usage(),
+                })
+            }
             "--parts" => parts = next().split(',').map(|s| s.to_string()).collect(),
             _ => usage(),
         }
     }
     let Some(made) = made else { usage() };
     let tmp = std::env::temp_dir().join(format!("btm-smoke-{}", std::process::id()));
-    std::fs::create_dir_all(&tmp).expect("temporary directory");
+    if child_run.is_none() {
+        std::fs::create_dir_all(&tmp).expect("temporary directory");
+    }
     if let Some(o) = &out {
         std::fs::create_dir_all(o).expect("output directory");
     }
     let ctx = Ctx { kit, made: made.clone(), retail, fbdir, out, tmp: tmp.clone() };
     // The sound table and the music come from the game directory the files layer is given.
     host_window::requests::set_game_dir(&made);
+    if let Some(lost) = child_run {
+        child(&ctx, lost);
+    }
 
     let title = CString::new("btm smoke").unwrap();
     let handle = unsafe { host_window_open(title.as_ptr(), 640, 480, 0) };
@@ -1008,6 +1642,10 @@ fn run() {
             "B2" => part_b2(&ctx),
             "C" => part_c(&ctx),
             "C2" => part_c2(&ctx),
+            "D" => part_d(&ctx),
+            "E" => part_e(),
+            "F" => part_f(&ctx),
+            "G" => part_g(&ctx),
             "cursor" => part_cursor(&ctx),
             "window" => part_window(&ctx),
             other => Err(format!("no such part {other}")),
@@ -1026,6 +1664,6 @@ fn run() {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2] [--main-thread]");
+    eprintln!("usage: smoke --kit DIR --made DIR [--retail DIR] [--fbdir DIR] [--out DIR] [--parts A,B,B2,C,C2,D,E,F,G] [--main-thread] [--child lost|plain]");
     std::process::exit(2);
 }

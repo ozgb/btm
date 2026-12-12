@@ -77,7 +77,7 @@ By hand, in a machine with `xvfb-run`, `xdotool`, `python3`, mesa's software Vul
 `--out` (the events it saw, one line each, in `events-C.txt` and `events-C2.txt`), `--retail DIR` (a retail game directory:
 part A also draws the stored lists of `ui-debug-keys`, `ui-scroll-groups` and `load-input`; not run in this machine, which has
 none), `--main-thread` (the check runs on a thread of its own by default, so that the window is opened and pumped off the
-main thread; this flag runs it on the main one) and `--parts` (default `A,B,B2,C,C2`; `cursor` and `window` are two extra parts of my own, below). It writes
+main thread; this flag runs it on the main one) and `--parts` (default `A,B,B2,C,C2,D,E,F,G`; `cursor` and `window` are two extra parts of my own, below). It writes
 `smoke X: pass` or `smoke X: fail <first difference>` and exits 0 when every part passed. The window opens through
 `host_window_open` and the display, frame and palette slots, as the game does.
 
@@ -89,6 +89,10 @@ Output of the last run in this machine (Xvfb, llvmpipe through Vulkan, no sound 
     smoke B2: pass
     smoke C: pass
     smoke C2: pass
+    smoke D: pass
+    smoke E: pass
+    smoke F: pass
+    smoke G: pass
 
 It ran several times in this machine with the same result, once with four busy loops on the four cores. The CI workflow is not in the branch (the broker's token cannot push files under `.github/`); its text is in the section
 "CI workflow for the human to add" below.
@@ -380,3 +384,159 @@ All fixed in commit 01b0ac6 ("Fix: Settle the fourth code review"). `/work/host`
 
 Smoke output (`BTM_KIT=/data host-window/smoke.sh`, exit 0): `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`, `smoke C: pass`,
 `smoke C2: pass`. `cargo test --locked`: all pass (40 unit tests and the integration tests).
+
+
+## The nine-part check (parts D, E, F and G added)
+
+Output of `BTM_KIT=/data ./smoke.sh`, run three times in a row in this machine (exit status 0 each time, no part flaked, none needed
+the repeat that D allows for a bound in milliseconds; `cargo test --locked` passes, 40 + 5 tests):
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+No defect of the host was found by the four new parts; the host code needed only the fixture hooks (below). The parts judge something:
+with the retry of an outdated surface turned into a skip, G fails (`outdated: the frame is not shown within 1 s`); with the
+housekeeper's palette redraw taken out, F fails.
+
+**Fixtures** (section 7.1 leaves them to the crate; no slot of `interfaces/host.h` has any):
+- Part D: the check writes a game directory of its own (`music/0.mp3`, `music/1.mp3`) and gives it to the host with
+  `host_window::requests::set_game_dir` (the engine's call for the game directory); it puts the made directory back after D.
+- Part G, the outcome of a surface: `host_window::hooks::arm_surface_outcome(Outcome::{Lost, Outdated, TimedOut, AdapterLost})`
+  (`src/gpu.rs`, `src/winsys.rs`). The next attempt at the window's surface texture, which the next present makes (7.1 G: "the next such attempt, which the next present makes"; only `from_present` takes the
+  armed outcome, a redraw never does), has that
+  outcome instead of the window system's answer, and the attempt after succeeds. While an outcome is armed the housekeeper thread's
+  redraw leaves it alone, so that the present is the one that meets it. *Lost* makes the surface again from the window; *outdated* and
+  *timed out* configure it again; each draws the frame again in the same call. `AdapterLost` ends the program (status 1) with the line
+  `the graphics adapter is lost: ...` in the log and on standard error.
+- Part G, the child: `smoke --child lost|plain --kit K --made M` (the parent starts it as `current_exe`, under the same X server). It
+  opens its window and places it as B2 does, writes `presenting`, arms `AdapterLost` (`lost` only), presents, pumps every 20 ms for 3 s.
+- The frame read-back hooks are those of the earlier parts (`hooks::read_frame_texture`, `hooks::scaled_frame`); `ListPlayer::render_next`
+  (a frame drawn and not presented) is new, so that G can arm between the drawing and the present.
+
+What the parts do, where the spec leaves room:
+- **D** takes every slot call under 50 ms; the spec now lists that bound among those a step repeats once, so it is one. A step (2 or 3) is
+  repeated once (after `host_music_stop` and taking the events) when its only failure is a bound in milliseconds: a slot call, a notice window, a
+  track and position pair, the first position or the pause. Step 1 is not repeated. The tracks come from the made files; no audio device is present.
+- **E** runs `T` as a thread of the smoke program and `O` as the thread that opened the window (the `smoke` thread). The pointer moves of
+  case 1 are made with `xdotool` run without pumping (a pump of `O` would be a call the case forbids); the pause is "at least 300 ms": if the two moves
+  end later, the post comes when they have ended.
+  `T`'s processor time is its `CLOCK_THREAD_CPUTIME_ID`.
+- **F** calls `host_palette_set(0, 256, ...)` with the inverted `host_palette_get`, sleeps 250 ms with `host_sleep_ms` and reads the framebuffer once.
+- **G** waits for the screen to show `shard-flat` (pumping) before each round, then arms and presents; the screen is polled with a pump of
+  `host_pump_events(0)` every 20 ms for up to 1 s. Both children's standard errors are compared with digits removed.
+
+Unclear places: see `SPEC-QUESTIONS.md`, Q5 to Q7 of its last block (all three answered: the pause of part E is at least 300 ms; the 50 ms of a
+slot call of part D is a bound a step repeats once; the signals are taken from the first call of `host_window_open` or `host_pump_events`, which is
+what `winsys::install_signals` does). Part A with a retail game directory is still not run here (no game directory); the kit's stored frames are
+the oracle the spec names and the check still uses the rasteriser's own frame dump of the same list (Q7 of the first block).
+
+
+## The answers to the review of the nine-part check (`/srv/inbox/review.md`, 13 findings)
+
+All 13 were fixed; none was answered against. Commits: `bd5e6c0` (the check, `src/bin/smoke.rs`) and `a9427ab` (the host, the fixture
+feature, `smoke.sh`, `Cargo.toml`).
+
+1. Fixed, `bd5e6c0`. Every slot call of part D goes through `timed` now (step 1's `open`, counts, lengths, starts, `is_audio`; the reads
+   after each notice and after the pause; `stop`, `close`, and the last reads). Step 1 is not repeated, so a bound there fails the part.
+2. Fixed, `bd5e6c0`. A read of `host_music_playing` other than 0 or 1 fails in any round; and after each notice that the check takes
+   it drains the queue once more and fails on a second `MEDIA_NOTIFY` (after the notice of step 2 and of the ranges to 400 and to the end).
+3. Fixed, `bd5e6c0`. Case 4: one `host_pump_events(0)`, one drain, and that drain must hold the `CLOSE`; the events that follow are
+   settled but not counted (no bound the spec does not state).
+4. Fixed, `bd5e6c0`. `pump_every(3000, 20)` in the child.
+5. Fixed, `bd5e6c0`. `run()` hands back the thread that reads the standard error; both are joined after both children have ended.
+6. Fixed, `a9427ab`, both ways. The fixture is behind the cargo feature `fixtures` (`gpu.rs`, `winsys::hooks::arm_surface_outcome`); the
+   `smoke` bin has `required-features = ["fixtures"]`, `smoke.sh` builds with `--features fixtures`, and `cargo test` builds the bin with
+   it too (a dev-dependency of the crate on itself with the feature). The default build has no `ARMED`, no `arm`, no `Outcome`. The
+   housekeeper no longer tests anything: only a redraw that a present asks for (`winsys::redraw_presented`, from `slots::shown`)
+   may take the armed outcome, so a tick that began before the arm cannot use it up, and an arm that no present takes leaves the
+   palette and front-frame refresh as they were. No slot of `interfaces/host.h` has a fixture.
+7. Fixed, `a9427ab`. On `Lost` the new surface is made, the old one is dropped, and only then is the new one configured. Not shown by
+   G (lavapipe never loses a surface; 7.4 leaves it to review).
+8. Fixed, `a9427ab`. A `show` that still got `Again` after three tries sets `Win::again`; the housekeeper redraws while it is set
+   (it is cleared by a try that ends `Done` or `Skipped`).
+9. Fixed, `a9427ab`. `Device::finish` sets the position to `to_ms` when a play ends by itself.
+10. Fixed, `a9427ab`. The no-device clock renders every frame it owes, in steps of 50 ms (`pass_frames`), so a stall is made up; the
+    unit test of the old cap is now one of the steps adding up to the stall.
+11. Fixed, `a9427ab`; **superseded** by item 3 of the second round below: every thread that pumps copies the front frame
+    (`housekeeping(true)`), the housekeeper never does. The text that said "only the opener's pump" no longer holds.
+12. Fixed, `bd5e6c0`. `start_wait` posts a quit and joins the waiter before it returns the error of `during`.
+13. Fixed, `bd5e6c0`. The temporary directory is made only by the parent; `--child` takes `lost` or `plain` and anything else is `usage`.
+
+Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/smoke.sh` (exit 0 each time, no flake):
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+`cargo test --locked`: all pass (40 unit tests and the integration tests). No temporary directory is left by the check.
+
+Places the spec was unclear: none new. (Read as before: part D's "within 50 ms" covers every slot call of the part including step 1, which
+is not repeated; case 4 of E asks for the `CLOSE` after one pump of `O`, and does not count `CLOSE` events.)
+
+## Review of the nine-part check, second round (`/srv/inbox/review.md`, 7 findings)
+
+The review could not build (`font8x8` is not in the offline registry of its machine); here the crate builds, and the three runs below are real.
+
+1. Fixed (commit `Fix: Bound the retry, copy front from any pump`). `Win::again` is gone: the retry state is `winsys::AGAIN` (round and due time) outside
+   `WIN`, so `housekeeping` no longer takes `WIN` on every pump. The housekeeper's retry is one try, with `try_lock` (it never waits for
+   a present or a pump), at 50, 100, 200, 400 ms and then 500 ms apart, and it gives up after 8 rounds (any later change or present redraws,
+   as 4.9 asks only for the frame shown again). A first show (present, resize, redraw) still tries three times.
+2. Fixed (same commit). The no-device clock sleeps 1 ms between the 50 ms passes of a catch-up, so
+   `host_music_*` and `host_mixer_set` get the lock; nothing owed is dropped (the unit test of the steps stays). Opening the next track in
+   `render` under the lock is only the fall-back when the opener thread did not get there (it opens 20 ms ahead without the lock); left as it is.
+3. Fixed (same commit). Any thread that pumps now copies the front frame (`housekeeping(true)`); the housekeeper never does. The old
+   answer (one writer = the opener) did not follow from 4.3, which lets any thread pump, and 4.4 names no thread. No part of the check covers
+   a writer that is not the opener; this is read, not run.
+4. Fixed in part (same commit). In the default build `gpu::Screen::show` has no fixture code at all
+   (`fixture::take` returns the `Outcome` itself, and the arms are under `cfg(feature = "fixtures")`); `redraw_presented` and `redraw` share
+   `redraw_from`. Answered, not fixed: `Mixer::stream_playing` is called by `tests/sounds.rs` (lines 62 and 64), so it is not dead; it stays.
+5. Fixed, in `smoke.rs`. `no_second_notice` looks at once and again after 300 ms. This adds no bound: the spec's "arrives once" is only observed longer.
+6. Fixed, in `smoke.rs`. A read of the screen counts when it *starts* within 1 s of the present; no read starts later, and the 20 ms sleep and
+   the file's reading are not charged to the host. The 1 s of the spec is not widened.
+7. Fixed, in `smoke.rs`. The report says which wait ran out: the child ended before its line, wrote no line within 60 s, or wrote it and did not
+   end within 10 s of it (20 s of the run without the setting). Only the 2 s after the line is the spec's bound; the 60 s, 10 s and 20 s are
+   the parent's own limits so that the check cannot hang, and are not judged.
+
+Full check as run here after these changes, three times in a row, `BTM_KIT=/data /work/host-window/smoke.sh`, exit 0 each time:
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+`cargo test --locked`: all pass (40 unit tests and the integration tests). Places the spec was unclear: none new.
+
+## Review of the nine-part check, third round (`/srv/inbox/review.md`, 8 findings)
+
+Code commit: `Fix: Unbounded retry, clear it, keep end, build` (f669af5).
+
+1. Fixed. `RETRY_ROUNDS` is gone: the housekeeper retries for as long as the window system answers outdated or timed out, 50, 100, 200,
+   400 and then 500 ms apart (`RETRY_CAP_MS`). Every step is `try_lock` (`WIN` and `AGAIN`), so no pump or present waits for a retry. The shift
+   that makes the back-off is bounded so that an unbounded round count cannot overflow it. Part G is unchanged (it only uses outcomes that
+   succeed on the next try, 7.1 G); the path of many rounds is read, not run.
+2. Answered, not changed. Spec 4.3 lets any thread pump, so the host copies the front frame from any pumping thread (4.4: the shown
+   frame is what the caller wrote, and the caller says when with a pump). The frame the caller writes through the `host_frame_lock` pointer is
+   the caller's single writer: the spec gives the host no lock to take around those writes (the pointer is plain memory), so the host cannot
+   serialise a write it is not told of. The contract is the caller's: write the frame and pump from one thread, or order the two. A
+   torn frame then shows for at most one pump and is replaced by the next; the host's read is of memory the caller owns for that purpose. No
+   check covers a writer that is not the pumping thread.
+3. Answered, not changed. Spec 4.7 says the sound "runs as if the sound were heard" when no device is there: a sound that ended, a music
+   that ended and their notices happen at the times they would have with a device, which is what making up the stalled time does (a
+   music that would have ended during a stop has ended, and says so). Dropping what is owed would make a sound outlive its length after a
+   stop. The cost named is met in two ways already: a pass is 50 ms of audio and the thread sleeps 1 ms between passes, so the slots
+   that take the mixer lock get in between; and a stop of minutes is a few thousand passes of a mixer that has nothing to mix. Late
+   notices come in one burst, which is what "as if heard" gives after a stop.
+4. Fixed. `AGAIN` is cleared in `close`, `close_silently` and `open`, so a new window starts with a first show and round 0.
+5. Fixed, in `smoke.rs`. Part F's guard compares `changed` with `now` (what `host_palette_get` returned), so the check fails if the
+   change is none. Nothing else of the part changed.
+6. Fixed, in `music.rs`. `finish` snaps the position to the end only when it reached it within `SHORT_DECODE_MS` (100 ms: a file may
+   decode a little short); a play that ended on a failed next file or a source that ran dry keeps the position it reached. A unit test covers both.
+7. Fixed. `tests/builds.rs` builds the player's library with no features and the check's program with `fixtures`, as cargo's own commands, so the
+   `cfg(not(feature = "fixtures"))` branches are compiled by `cargo test`; `smoke.sh` also builds the library with no features before the check.
+   The self dev-dependency stays (the tests run with the fixtures on).
+8. Fixed in the notes: the armed outcome is taken by the next present only (7.1 G and the code agree); item 11 of the first round's answers is
+   marked superseded by item 3 of the second.
+
+Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/smoke.sh`, exit 0 each time:
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+`cargo test --locked`: all pass (41 unit tests, the two build tests and the other integration tests). Places the spec was unclear: none new.

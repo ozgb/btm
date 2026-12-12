@@ -182,6 +182,7 @@ dependencies = [
 name = "btm-host-window"
 version = "0.1.0"
 dependencies = [
+ "btm-host-window",
  "core",
  "cpal",
  "font8x8",
