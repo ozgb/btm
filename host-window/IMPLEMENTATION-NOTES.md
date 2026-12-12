@@ -402,7 +402,8 @@ housekeeper's palette redraw taken out, F fails.
 - Part D: the check writes a game directory of its own (`music/0.mp3`, `music/1.mp3`) and gives it to the host with
   `host_window::requests::set_game_dir` (the engine's call for the game directory); it puts the made directory back after D.
 - Part G, the outcome of a surface: `host_window::hooks::arm_surface_outcome(Outcome::{Lost, Outdated, TimedOut, AdapterLost})`
-  (`src/gpu.rs`, `src/winsys.rs`). The next attempt at the window's surface texture, which the next present or redraw makes, has that
+  (`src/gpu.rs`, `src/winsys.rs`). The next attempt at the window's surface texture, which the next present makes (7.1 G: "the next such attempt, which the next present makes"; only `from_present` takes the
+  armed outcome, a redraw never does), has that
   outcome instead of the window system's answer, and the attempt after succeeds. While an outcome is armed the housekeeper thread's
   redraw leaves it alone, so that the present is the one that meets it. *Lost* makes the surface again from the window; *outdated* and
   *timed out* configure it again; each draws the frame again in the same call. `AdapterLost` ends the program (status 1) with the line
@@ -456,8 +457,8 @@ feature, `smoke.sh`, `Cargo.toml`).
 9. Fixed, `a9427ab`. `Device::finish` sets the position to `to_ms` when a play ends by itself.
 10. Fixed, `a9427ab`. The no-device clock renders every frame it owes, in steps of 50 ms (`pass_frames`), so a stall is made up; the
     unit test of the old cap is now one of the steps adding up to the stall.
-11. Fixed, `a9427ab`. A pump from a thread that did not open the window calls `housekeeping(false)`: the front frame is copied only by
-    the opener's pump (and the housekeeper never copies it).
+11. Fixed, `a9427ab`; **superseded** by item 3 of the second round below: every thread that pumps copies the front frame
+    (`housekeeping(true)`), the housekeeper never does. The text that said "only the opener's pump" no longer holds.
 12. Fixed, `bd5e6c0`. `start_wait` posts a quit and joins the waiter before it returns the error of `during`.
 13. Fixed, `bd5e6c0`. The temporary directory is made only by the parent; `--child` takes `lost` or `plain` and anything else is `usage`.
 
@@ -501,3 +502,41 @@ Full check as run here after these changes, three times in a row, `BTM_KIT=/data
     smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
 
 `cargo test --locked`: all pass (40 unit tests and the integration tests). Places the spec was unclear: none new.
+
+## Review of the nine-part check, third round (`/srv/inbox/review.md`, 8 findings)
+
+Code commit: `Fix: Unbounded retry, clear it, keep end, build` (f669af5).
+
+1. Fixed. `RETRY_ROUNDS` is gone: the housekeeper retries for as long as the window system answers outdated or timed out, 50, 100, 200,
+   400 and then 500 ms apart (`RETRY_CAP_MS`). Every step is `try_lock` (`WIN` and `AGAIN`), so no pump or present waits for a retry. The shift
+   that makes the back-off is bounded so that an unbounded round count cannot overflow it. Part G is unchanged (it only uses outcomes that
+   succeed on the next try, 7.1 G); the path of many rounds is read, not run.
+2. Answered, not changed. Spec 4.3 lets any thread pump, so the host copies the front frame from any pumping thread (4.4: the shown
+   frame is what the caller wrote, and the caller says when with a pump). The frame the caller writes through the `host_frame_lock` pointer is
+   the caller's single writer: the spec gives the host no lock to take around those writes (the pointer is plain memory), so the host cannot
+   serialise a write it is not told of. The contract is the caller's: write the frame and pump from one thread, or order the two. A
+   torn frame then shows for at most one pump and is replaced by the next; the host's read is of memory the caller owns for that purpose. No
+   check covers a writer that is not the pumping thread.
+3. Answered, not changed. Spec 4.7 says the sound "runs as if the sound were heard" when no device is there: a sound that ended, a music
+   that ended and their notices happen at the times they would have with a device, which is what making up the stalled time does (a
+   music that would have ended during a stop has ended, and says so). Dropping what is owed would make a sound outlive its length after a
+   stop. The cost named is met in two ways already: a pass is 50 ms of audio and the thread sleeps 1 ms between passes, so the slots
+   that take the mixer lock get in between; and a stop of minutes is a few thousand passes of a mixer that has nothing to mix. Late
+   notices come in one burst, which is what "as if heard" gives after a stop.
+4. Fixed. `AGAIN` is cleared in `close`, `close_silently` and `open`, so a new window starts with a first show and round 0.
+5. Fixed, in `smoke.rs`. Part F's guard compares `changed` with `now` (what `host_palette_get` returned), so the check fails if the
+   change is none. Nothing else of the part changed.
+6. Fixed, in `music.rs`. `finish` snaps the position to the end only when it reached it within `SHORT_DECODE_MS` (100 ms: a file may
+   decode a little short); a play that ended on a failed next file or a source that ran dry keeps the position it reached. A unit test covers both.
+7. Fixed. `tests/builds.rs` builds the player's library with no features and the check's program with `fixtures`, as cargo's own commands, so the
+   `cfg(not(feature = "fixtures"))` branches are compiled by `cargo test`; `smoke.sh` also builds the library with no features before the check.
+   The self dev-dependency stays (the tests run with the fixtures on).
+8. Fixed in the notes: the armed outcome is taken by the next present only (7.1 G and the code agree); item 11 of the first round's answers is
+   marked superseded by item 3 of the second.
+
+Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/smoke.sh`, exit 0 each time:
+
+    smoke A: pass   smoke B: pass   smoke B2: pass   smoke C: pass   smoke C2: pass
+    smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
+
+`cargo test --locked`: all pass (41 unit tests, the two build tests and the other integration tests). Places the spec was unclear: none new.
