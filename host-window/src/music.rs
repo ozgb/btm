@@ -442,13 +442,17 @@ impl Device {
     fn finish(&mut self) -> bool {
         self.state = State::Stopped;
         self.src = None;
-        // A play that ends by itself ends at the position of its end, whatever the decoder gave (a file may decode a little short).
-        if self.pos_ms.is_some() {
+        // A play that ends by itself ends at the position of its end, whatever the decoder gave (a file may decode a little short,
+        // by less than `SHORT_DECODE_MS`); one that ends because a file failed or ran dry keeps the position it reached.
+        if self.pos_ms.is_some_and(|p| p + SHORT_DECODE_MS >= self.to_ms as f64) {
             self.pos_ms = Some(self.to_ms as f64);
         }
         true
     }
 }
+
+/// How much shorter than its end a decoded play may be and still have ended by itself.
+const SHORT_DECODE_MS: f64 = 100.0;
 
 #[cfg(test)]
 mod tests {
@@ -458,6 +462,18 @@ mod tests {
         let mut d = Device::default();
         d.open(lengths.iter().map(|&l| Track { data: Arc::new(Vec::new()), length_ms: l }).collect());
         d
+    }
+
+    #[test]
+    fn a_play_that_ran_dry_keeps_its_position_and_one_that_ended_short_ends_at_its_end() {
+        let mut acc = [0i32; 2];
+        let mut d = silent_device(&[1000]);
+        (d.state, d.pos_ms, d.to_ms) = (State::Playing, Some(100.0), 1000);
+        assert!(d.render(44100, 1, 1.0, &mut acc));
+        assert_eq!(d.pos_ms, Some(100.0));
+        (d.state, d.pos_ms, d.to_ms) = (State::Playing, Some(950.0), 1000);
+        assert!(d.render(44100, 1, 1.0, &mut acc));
+        assert_eq!(d.pos_ms, Some(1000.0));
     }
 
     #[test]

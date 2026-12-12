@@ -35,9 +35,11 @@ pub struct Win {
 }
 
 /// The last try to show the frame ended with the surface to be made again: the round of the retry that is due and when. The
-/// housekeeper shows the frame again then, with back-off, and gives up after `RETRY_ROUNDS` (any later change redraws).
+/// housekeeper shows the frame again then, with back-off (at most `RETRY_CAP_MS` between tries) and with no limit of rounds: the
+/// surface is made again and the frame shown again (section 4.9) however long the window system answers outdated or timed out.
+/// It belongs to the window that was open: closing or opening a window clears it.
 static AGAIN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
-const RETRY_ROUNDS: u32 = 8;
+const RETRY_CAP_MS: u64 = 500;
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
@@ -103,6 +105,7 @@ pub fn open(title: &str) -> bool {
     if win().is_some() {
         return false;
     }
+    *lock(&AGAIN) = None;
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
         die("no display server: neither DISPLAY nor WAYLAND_DISPLAY is set");
     }
@@ -168,6 +171,7 @@ fn start_housekeeper() {
 /// `host_window_close`.
 pub fn close() {
     let had = win().take().is_some();
+    *lock(&AGAIN) = None;
     if had {
         lock(&shared().input).window_closed();
         push_simple(EVENT_DESTROY, 0);
@@ -179,6 +183,7 @@ pub fn close_silently() {
     // The program may be ending from inside a redraw, which holds the window.
     if let Ok(mut g) = WIN.try_lock() {
         g.take();
+        *lock(&AGAIN) = None;
     }
 }
 
@@ -204,8 +209,8 @@ fn redraw_from(from_present: bool) {
 /// The housekeeper's retry of a surface that was to be made again, when its time has come: one try, and the window is not
 /// waited for (a present or a pump may hold it).
 fn retry_surface() {
-    let round = match *lock(&AGAIN) {
-        Some((r, at)) if Instant::now() >= at => r,
+    let round = match AGAIN.try_lock().as_deref() {
+        Ok(Some((r, at))) if Instant::now() >= *at => *r,
         _ => return,
     };
     let Ok(mut guard) = WIN.try_lock() else { return };
@@ -250,10 +255,11 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
             }
         }
     }
-    *lock(&AGAIN) = if done || round + 1 >= RETRY_ROUNDS {
+    *lock(&AGAIN) = if done {
         None
     } else {
-        Some((round + 1, Instant::now() + Duration::from_millis((50u64 << round).min(500))))
+        let wait = (50u64 << round.min(8)).min(RETRY_CAP_MS);
+        Some((round.saturating_add(1), Instant::now() + Duration::from_millis(wait)))
     };
     if let Some(why) = crate::gpu::take_failure() {
         die(&format!("the graphics adapter is lost: {why}"));

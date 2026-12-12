@@ -1388,7 +1388,7 @@ fn part_f(c: &Ctx) -> Res {
     let fbdir = c.fbdir.as_ref().ok_or("no --fbdir: start the X server with -fbdir")?;
     let id = window_id()?;
     place_window(&id, 1500, 1000)?;
-    let (palette, pixels) = present_and_show(c, "wrap-polygon")?;
+    let (_palette, pixels) = present_and_show(c, "wrap-polygon")?;
     let mut now = [0u8; 1024];
     if unsafe { host_palette_get(now.as_mut_ptr()) } != 1 {
         return Err("host_palette_get".into());
@@ -1399,7 +1399,7 @@ fn part_f(c: &Ctx) -> Res {
             *b = 255 - *b;
         }
     }
-    if changed.as_slice() == palette.as_slice() {
+    if changed == now {
         return Err("the changed palette is the old one".into());
     }
     if unsafe { host_palette_set(0, 256, changed.as_ptr()) } != 1 {

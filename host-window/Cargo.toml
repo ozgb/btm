@@ -22,7 +22,8 @@ default = []
 fixtures = []
 
 [dev-dependencies]
-# The tests build and run the check's program with its fixtures (a path dependency on the crate itself, to turn the feature on).
+# The tests run with the fixtures on (a path dependency on the crate itself); tests/builds.rs builds the player's build
+# (no features) and the check's program apart.
 btm-host-window = { path = ".", features = ["fixtures"] }
 
 [dependencies]
