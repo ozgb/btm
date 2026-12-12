@@ -159,7 +159,7 @@ The host opens one window when the game calls `host_window_open`; before that ca
 - **Threads.** Any thread may call the slots that queue (`host_window_post`, `host_post_quit`); the events are taken, and the window
   system's messages pumped, by the thread that opened the window. A call of `host_pump_events` from another thread, with a window open, takes no
   message from the window system, and waits and returns by the rule of `host_pump_events(wait)` below: with `wait` nonzero it does not return
-  until an event is queued, `host_post_quit` is called, or the program is asked to close, and it does not use the processor while it waits. A message of the window system does not end the wait of a thread that did not open the window.
+  until an event is queued, `host_post_quit` is called, or the program is asked to close, and it is not busy while it waits (the processor time it uses is a small part of the wait: part E of section 7.1 bounds it). A message of the window system ends the wait of the thread that opened the window, and does not end the wait of another thread.
 - **The focus at the start.** A window that opens with the keyboard focus queues `HOST_EVENT_FOCUS` with `a` 1 once the focus is known;
   a window that opens without it queues that event when the focus is granted. `host_window_has_focus` is the focus as the last such event left it.
 - **The other events' fields.** `x`, `y` and `buttons` of an event that is not a mouse event are 0, and `time_ms` is set as for every event.
@@ -435,7 +435,7 @@ file is the game in progress's is part of what the host is given through the int
 the effects master line, and ends at the end of the file.
 
 **When there is no audio device.** The host starts and runs with no sound: the mixer runs and its output is discarded, `host_music_play_*`
-return 1 for a track that can be read, the music clock runs as if the sound were heard, and the host writes one
+return 1 for a track that can be read and decoded, the music clock runs as if the sound were heard, and the host writes one
 line to its log. A device that fails while playing is treated the same way from then on.
 
 ### 4.8 Quitting
@@ -447,7 +447,7 @@ line to its log. A device that fails while playing is treated the same way from 
   returns 1 again unless the request is made again.
 - The host stops all sound, ends the music, gives up the confinement of the pointer and shows the window system's own pointer when
   the program ends, by any of these.
-- A `SIGINT` or `SIGTERM` is taken as the player's close request.
+- A `SIGINT` or `SIGTERM` is taken as the player's close request. One request queues one `HOST_EVENT_CLOSE` and is used up when it is queued: a pump or a wait that follows does not queue another for it.
 - The exit status is 0 when the game ended by itself, and 1 when the host could not start (section 4.9).
 
 ### 4.9 When something is missing
@@ -457,7 +457,7 @@ line to its log. A device that fails while playing is treated the same way from 
   window, inside that call (before it returns), whatever the game does with the NULL. A second `host_window_open` while the window is open returns the same
   non-null value and changes nothing; a NULL `title` is an empty title. The host does not fall back to a drawing path of its own.
 - **A surface that is lost, outdated or timed out** is made again and the frame shown again, with no event and no change in the
-  frame. An adapter that is lost for good ends the program as above, with status 1.
+  frame. An adapter that is lost for good ends the program with status 1 and one line, in the log and on standard error, that names the cause: inside the call that finds it out, before the call returns, when that call is `host_window_open`, and within 1 s of a present or a redraw that finds it out.
 - **No display server.** The program writes a line to standard error and ends with status 1 before it opens anything.
 
 ## 5. Exactness
@@ -543,45 +543,45 @@ The check runs the host, pumping events, while `xdotool` runs (a key that `xdoto
 the `KEY_DOWN` and `KEY_UP` of the codes 27, 32, 13, 219 (and no key event for `é`) and the `SYS_KEY_DOWN` and `SYS_KEY_UP` of 121, with the repeat and the
 comparison rules of part C, and a `CHAR` 233 (0xE9) for `é`; the other `CHAR` events (27, 32, 13 and the character of `[`) are not compared.
 
-**D. The music.** The check makes a game directory of its own with two music files, and gives it to the host as the crate's notes say (how the
-game directory reaches the host is the interface that section 2.1 leaves open). A *silent frame* is 417 bytes: the four bytes `FF FB 90 00`
+**Fixtures.** How the check gives the host the music directory of part D, how it arms the outcomes of part G, how it asks the child of part G to run, and which program arguments it takes are the window crate's own and are in its notes: they are fixtures of the check, no section of this spec judges their form, and a host may arrange them as it likes as long as the check can reach what parts D and G need.
+
+**D. The music.** The check makes a game directory of its own with two music files (the directory reaches the host as the fixtures above say). A *silent frame* is 417 bytes: the four bytes `FF FB 90 00`
 (MPEG 1 layer III, 44100 Hz, 128 kbit/s, stereo, no checksum, no padding) and 413 bytes of 0; it lasts 1152/44100 s, 26.122 ms. `music/0.mp3` is
 20 silent frames in a row (522.449 ms) and `music/1.mp3` is 10 (261.224 ms); there is no `music/2.mp3`. The device runs with no audio device (section 4.7). The check
 polls with a pause of about 5 ms between rounds, and every slot call it makes must return within 50 ms of the host's clock. In order:
 
 1. Before `host_music_open`, `host_music_track_count` is -1. After it (it returns 1), the count is 2; `host_music_track_length` of 1 is 522 or 523 and of 2 is 261 or 262;
-   `host_music_track_start` of 1, 2 and 3 are 0, the length of track 1, and the sum of the two lengths; `host_music_track_is_audio` of 1 and 2 is 1.
-2. **The end of a track and of the play.** `host_music_play_tracks(1, 0)` returns 1. Until the `HOST_EVENT_MEDIA_NOTIFY` is taken, each round reads
-   `host_music_playing`, `host_music_current_track` and `host_music_position` (and calls `host_mixer_set(HOST_MIXER_CD, 0, 0xFFFFFFFF)` once). The track number is
-   1 and then 2, never any other value and never back; the position never decreases; a read of 2 comes with a position not below the start of track 2 less 60 ms, and a read of 1 with
-   a position not above that start plus 60 ms; a round first makes its reads and then takes events; `host_music_playing` reads 1 in the first round after the call and in every round until one reads 0, and the notice is taken in that round or the next. The notice (`a` 1, `b` 0) arrives once, not sooner than 700 ms and not later than 2500 ms after the call; when it is taken
-   `host_music_playing` is already 0, `host_music_current_track` is 2 and `host_music_position` is within 1 of the start of track 3.
-3. **From a position.** `host_music_play_range(100, 400)` returns 1; 100 ms later `host_music_pause` returns 1, and the position `p` it leaves (`host_music_position`) is from 100 up to 399, with
-   `host_music_playing` 0 and the track 1. `host_music_play_range(p, 400)` returns 1; each round's position is not below `p`, never decreases, and is within 100 ms
+   `host_music_track_start` of 1, 2 and 3 are 0, the length of track 1, and the sum of the two lengths (call the last `end`); `host_music_track_is_audio` of 1 and 2 is 1.
+2. **The end of a track and of the play.** `host_music_play_tracks(1, 0)` returns 1. Until the `HOST_EVENT_MEDIA_NOTIFY` is taken, each round makes its reads in this order: `host_music_playing`, `host_music_position`,
+   `host_music_current_track` (and calls `host_mixer_set(HOST_MIXER_CD, 0, 0xFFFFFFFF)` once), and then takes the events. The track number is
+   1 and then 2, never any other value and never back; the position never decreases; a read of 2 comes with a position not below the start of track 2 less 150 ms, and a read of 1 with
+   a position not above that start plus 150 ms; `host_music_playing` reads 1 in the first round after the call and in every round until one reads 0, and the notice is taken in the round of the first read of 0 or in a later one within 50 ms of it. The notice (`a` 1, `b` 0) arrives once, not sooner than 700 ms and not later than 2500 ms after the call. After it is taken, the check reads again: `host_music_playing` is 0, `host_music_current_track` is 2 and `host_music_position` is within 1 of `end`.
+3. **From a position.** `host_music_play_range(100, 400)` returns 1; 100 ms later `host_music_pause` returns 1 (a run in which the position the pause leaves is outside 100 to 399 with `host_music_playing` 0, because the machine stalled, is repeated once, after the check has taken the events that are queued), and the position `p` it leaves (`host_music_position`) is from 100 up to 399, with
+   `host_music_playing` 0 and the track 1; 100 ms later the same two reads give `p` and 0 again. `host_music_play_range(p, 400)` returns 1; each round's position is not below `p`, never decreases, and is within 100 ms
    of `p` in the first round; the notice arrives not sooner than 400 - `p` - 100 ms and not later than 400 - `p` + 1000 ms after the call, and then the track is 1 and the position within 1 of 400. Then `host_music_play_range(600, -1)`
-   returns 1, the track read at once is 2 and the position is from 600 to 700, and the play ends with a notice within 1500 ms of the call, at a position within 1 of the start of track 3.
+   returns 1, the track read at once is 2 and the position is from 600 to 700, `host_music_playing` reads 1 by the rule of step 2, and the play ends with a notice not sooner than 83 ms and not later than 1500 ms after the call, at a position within 1 of `end`.
    `host_music_stop` returns 1 and then the track and the position are -1; `host_music_close` makes `host_music_playing` -1.
 
 **E. The pump from a second thread.** The window is open, and the check has no event queued. A second thread `T`, which did not open the window,
-calls `host_pump_events(1)` while the thread that opened it, `O`, takes no events and pumps nothing. Each case below starts with the call of `T` and a pause of `O` of 300 ms; the thread time of `T` (its processor clock) must grow
+calls `host_pump_events(1)` while the thread that opened it, `O`, takes no events and pumps nothing (`O`'s own calls of case 3 use `wait` 1). The cases run in this order, each, except case 3, starting with the call of `T` and a pause of `O` of 300 ms; the thread time of `T` (its processor clock) must grow
 by less than 60 ms during the wait of a case, and `T` must not return before the action of `O`:
 
-1. `O` calls `host_window_post` with `HOST_EVENT_PALETTE_QUERY` (an event type that the host makes none of): the call of `T` returns 1 within 250 ms after the post, and `O`'s `host_event_next` then gives that event (a `FOCUS` aside) and nothing else.
+1. `O` calls `host_window_post` with `HOST_EVENT_PALETTE_QUERY` (an event type that the host makes none of): the call of `T` returns 1 within 250 ms after the post, and `O`'s `host_event_next` then gives that event (a `FOCUS` aside) and nothing else. 100 ms into the wait the check moves the pointer to a point inside the window (placed as in part C) with `xdotool mousemove`, and `T` must not return because of it.
 2. `O` calls `host_post_quit`: the call of `T` returns 0 within 250 ms after it.
-3. `O` raises `SIGTERM` in the program (the check installs no handler of its own): the call of `T` returns 1 within 250 ms after it; then `O` calls `host_pump_events(0)` once and its `host_event_next` gives `HOST_EVENT_CLOSE`.
-4. With one event queued by `host_window_post` before the call, a call of `host_pump_events(1)` returns 1 within 50 ms on `T`, and 100 such calls one after another on `O`, with an event queued, take less than 500 ms together.
+3. With one event queued by `host_window_post` before the call, a call of `host_pump_events(1)` returns 1 within 50 ms on `T`, and 100 such calls one after another on `O`, with an event queued, take less than 500 ms together. (`O` takes the events it queued before the next case.)
+4. `O` raises `SIGTERM` in the program (the check installs no handler of its own; this is the last action of part E, the request is used up once `CLOSE` is taken, and parts F and G run after it): the call of `T` returns 1 within 250 ms after it; then `O` calls `host_pump_events(0)` once and its `host_event_next` gives `HOST_EVENT_CLOSE` (other events aside).
 
-**F. A palette change with no pump.** The window is set up as in part B2, and the frame of `wrap-polygon` is presented with its palette and shown (B2's comparison passes). Then the program
-calls `host_palette_set(0, 256, entries)`, where each entry has red, green and blue replaced by 255 less their values (the fourth byte as it was), and from that call until the
+**F. A palette change with no pump.** The window is set up as in part B2 (the display is set up with `host_display_mode_set`, and the frame is presented as part B2 does it), and the frame of `wrap-polygon` is presented with its palette, which reached the host by `host_palette_create` or `host_palette_set` before the present, and shown (B2's comparison passes). Then the program
+calls `host_palette_set(0, 256, entries)`, where `entries` are the 256 entries `host_palette_get` gives, each with red, green and blue replaced by 255 less their values (the fourth byte as it was), and from that call until the
 comparison makes no call of `host_pump_events`, no present and no other slot that shows a frame, only `host_sleep_ms`. 250 ms after the call, the screen's contents at the window's area must be the picture of B2 made
 with the changed palette, pixel for pixel (the same comparison as B2, the border colour excepted).
 
-**G. A lost surface and a lost device.** The window is set up as in part B2. There are three rounds, one for each outcome that the window system gives for a surface that is no longer usable: *lost*, *outdated*, *timed out*.
-In each round the program presents the frame of `shard-flat` first (the screen shows it, as part B2 compares), then arms a hook that the window crate keeps for the check, so that
-the next attempt to get the window's surface to draw into reports that outcome and the attempt after it succeeds (a hook is armed once, for one outcome), and presents the frame of `wrap-polygon`. Within
-1 s of that present the screen must show the frame of `wrap-polygon` as part B2 says, so that only a present made again can produce it; the retry queues no event (a `FOCUS` aside), `host_frame_read` gives the frame of `wrap-polygon`, and the host
-does not end. The program that runs the check also starts the smoke program again as a child process with the hook set to make the adapter report that it is lost for good, and the child presents a frame: the child writes the line `presenting` to its standard output just before it presents, and it must end with exit status 1 within 2 s of that line, with at least one non-empty line on
-its standard error that the same child run without the hook does not write (its text is free), whether or not the presenting call returns; the parent observes the line and the status.
+**G. A lost surface and a lost adapter.** The window is set up as in part B2. There are three rounds, one for each outcome that an attempt to get the window's surface to draw into can have other than a texture: *lost*, *outdated*, *timed out*.
+In each round the program presents the frame of `shard-flat` first (the screen shows it, as part B2 compares), pumps nothing from then on until the present below has returned, arms the outcome through the fixtures, so that
+the next such attempt, which the next present makes, has that outcome and the attempt after it succeeds, and presents the frame of `wrap-polygon`. The program then calls `host_pump_events(0)` every 20 ms, and within
+1 s of the present the screen must show the frame of `wrap-polygon` as part B2 says, so that only a present made again can produce it; the retry queues no event (a `FOCUS` aside), `host_frame_read` gives the frame of `wrap-polygon`, and the host
+does not end. The program that runs the check also starts the smoke program again as a child process, under the same virtual X server, with the fixtures set to make the adapter report that it is lost for good, and the child presents a frame: the child writes the line `presenting` to its standard output (flushed) just before it presents, and it must end with exit status 1 within 2 s of that line, with at least one non-empty line on
+its standard error that is not among the lines on the standard error of the same child run without that setting (the run without the setting presents, ends by itself with status 0, and both standard errors are read after the two children have ended; compared as text with its time stamps and its digits, if any, removed; its own text is free), whether or not the presenting call returns; the parent observes the line and the status.
 
 **The report.** The program that runs the check writes one line for each part it ran, `smoke A: pass`, `smoke B: pass`, `smoke B2: pass`, `smoke C: pass`, `smoke C2: pass`,
 `smoke D: pass`, `smoke E: pass`, `smoke F: pass`, `smoke G: pass`
@@ -616,11 +616,11 @@ These are not judged by the smoke check, by a vector or by a test of the kit; a 
 They are for the player's play-test (#1678) and the review.
 
 - **The retail lists of part A.** They run only where a retail game directory is given, and neither btm's CI nor the VM has one: run by hand on a machine that
-  has it, as the notes of the crate say. A host that passes the made lists of part A and presents the retail lists differently is wrong; no check says so before that run.
-- **A surface or a device lost on a real adapter.** Part G drives the host's reaction through hooks (section 4.9: made again with no event, or the program ends with status 1); a
+  has it, as the notes of the crate say. A host may be built and judged on the made lists alone until a retail run is made; one that passes them and presents the retail lists differently is wrong, and no check says so before that run.
+- **A surface or an adapter lost on a real window system.** Part G drives the host's reaction through fixtures (section 4.9: made again with no event, or the program ends with status 1); a
   software adapter cannot lose either, so how a real window system reports a lost surface is not judged. A host may treat any failure to get the surface that it cannot
   tell from these as one of them.
-- **A damaged music file, and what is heard.** Part D plays well-made files only. A track that fails to decode part way is not judged: a host may end the play as if it reached
+- **A damaged music file, and what is heard.** Part D plays well-made files only, and it cannot tell a host that decodes the files from one that only keeps the clock (the decoder is free, section 2.5). A file that cannot be decoded when a play starts makes the play return 0 (section 4.7). A track that fails to decode part way is not judged: a host may end the play as if it reached
   its end (with `HOST_EVENT_MEDIA_NOTIFY`) or play silence to the end of the track's length, and it must not stop or hang the host, panic out of a slot, or leave `host_music_playing` 1 with no end to come.
   The first sample heard after a play starts at a position, the decoder's delay, the length found for a file of another frame layout (part D makes one layout, with a
   length that may be off by 1 ms) and the audio device are free (section 2.5); `host_music_position` is the play position of the clock, as the slot says.
