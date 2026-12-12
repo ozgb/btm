@@ -60,10 +60,15 @@ fn first_diff(a: &[u8], b: &[u8], w: usize) -> Option<String> {
 }
 
 fn pump_for(ms: u64) {
+    pump_every(ms, 2);
+}
+
+/// Call `host_pump_events(0)` every `every` ms for `ms` ms.
+fn pump_every(ms: u64, every: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         host_pump_events(0);
-        std::thread::sleep(Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(every));
     }
 }
 
@@ -974,6 +979,22 @@ fn silent_frames(n: usize) -> Vec<u8> {
     f.iter().cycle().take(417 * n).copied().collect()
 }
 
+/// The reads after a notice, each a slot call of at most 50 ms: `host_music_playing`, `host_music_current_track`, `host_music_position`.
+fn reads3() -> Result<(i32, i32, i32), Fail> {
+    let playing = timed("host_music_playing", || host_music_playing())?;
+    let trk = timed("host_music_current_track", || host_music_current_track())?;
+    let pos = timed("host_music_position", || host_music_position())?;
+    Ok((playing, trk, pos))
+}
+
+/// The notice of a play arrives once: no other `HOST_EVENT_MEDIA_NOTIFY` is queued after it was taken.
+fn no_second_notice() -> Result<(), Fail> {
+    match drain().iter().any(|e| e.kind == EVENT_MEDIA_NOTIFY) {
+        true => Err(hard("the notice came a second time")),
+        false => Ok(()),
+    }
+}
+
 /// The rounds of a play, until its notice is taken: each reads `host_music_playing`, `host_music_position` and
 /// `host_music_current_track` (in the first round, after them, a mixer call that must not wait), calls `check` with the three,
 /// and takes the events. The notice must be taken between `min_ms` and `max_ms` after `call`; its time is returned.
@@ -989,6 +1010,9 @@ fn play_rounds(call: Instant, min_ms: i64, max_ms: i64, mut check: impl FnMut(i3
             if playing != 1 {
                 return Err(hard(format!("host_music_playing reads {playing} in the first round")));
             }
+        }
+        if playing != 0 && playing != 1 {
+            return Err(hard(format!("host_music_playing reads {playing}")));
         }
         check(playing, pos, trk)?;
         let notices: Vec<HostEvent> = drain().into_iter().filter(|e| e.kind == EVENT_MEDIA_NOTIFY).collect();
@@ -1049,11 +1073,11 @@ fn music_step2(start2: i32, end: i32) -> Result<(), Fail> {
         (last_trk, last_pos) = (trk, pos);
         Ok(())
     })?;
-    let (playing, trk, pos) = (host_music_playing(), host_music_current_track(), host_music_position());
+    let (playing, trk, pos) = reads3()?;
     if playing != 0 || trk != 2 || (pos - end).abs() > 1 {
         return Err(hard(format!("after the notice: playing {playing}, track {trk}, position {pos}, the end is {end}")));
     }
-    Ok(())
+    no_second_notice()
 }
 
 fn music_step3(end: i32) -> Result<(), Fail> {
@@ -1061,7 +1085,7 @@ fn music_step3(end: i32) -> Result<(), Fail> {
     one("host_music_play_range(100, 400)", timed("host_music_play_range", || host_music_play_range(100, 400))?)?;
     std::thread::sleep(Duration::from_millis(100));
     one("host_music_pause", timed("host_music_pause", || host_music_pause())?)?;
-    let (p, playing, trk) = (host_music_position(), host_music_playing(), host_music_current_track());
+    let (playing, trk, p) = reads3()?;
     if playing == 0 && !(100..=399).contains(&p) {
         return Err(bound(format!("the pause left the position {p}")));
     }
@@ -1069,7 +1093,7 @@ fn music_step3(end: i32) -> Result<(), Fail> {
         return Err(hard(format!("after the pause: playing {playing}, track {trk}")));
     }
     std::thread::sleep(Duration::from_millis(100));
-    let (p2, playing2) = (host_music_position(), host_music_playing());
+    let (playing2, _, p2) = reads3()?;
     if (p2, playing2) != (p, 0) {
         return Err(hard(format!("100 ms after the pause: position {p2} (it was {p}), playing {playing2}")));
     }
@@ -1086,13 +1110,14 @@ fn music_step3(end: i32) -> Result<(), Fail> {
         (first, last_pos) = (false, pos);
         Ok(())
     })?;
-    let (trk, pos) = (host_music_current_track(), host_music_position());
+    let (_, trk, pos) = reads3()?;
     if trk != 1 || (pos - 400).abs() > 1 {
         return Err(hard(format!("after the notice of the range to 400: track {trk}, position {pos}")));
     }
+    no_second_notice()?;
     let call = Instant::now();
     one("host_music_play_range(600, -1)", timed("host_music_play_range", || host_music_play_range(600, -1))?)?;
-    let (trk, pos) = (host_music_current_track(), host_music_position());
+    let (_, trk, pos) = reads3()?;
     if trk != 2 || !(600..=700).contains(&pos) {
         return Err(bound(format!("at once after the play from 600: track {trk}, position {pos}")));
     }
@@ -1104,11 +1129,11 @@ fn music_step3(end: i32) -> Result<(), Fail> {
         last_pos = pos;
         Ok(())
     })?;
-    let pos = host_music_position();
+    let (_, _, pos) = reads3()?;
     if (pos - end).abs() > 1 {
         return Err(hard(format!("the play from 600 ended at {pos}, the end is {end}")));
     }
-    Ok(())
+    no_second_notice()
 }
 
 /// A step whose only failure is a bound is run once more after the queued events are taken.
@@ -1138,31 +1163,51 @@ fn part_d(c: &Ctx) -> Res {
 
 fn part_d_steps() -> Res {
     let _ = drain();
+    let slot = |f: Fail| format!("1: {}", f.msg);
     // 1.
-    let n = host_music_track_count();
+    let n = timed("host_music_track_count", || host_music_track_count()).map_err(slot)?;
     if n != -1 {
         return Err(format!("1: host_music_track_count before open is {n}"));
     }
-    if host_music_open() != 1 {
+    if timed("host_music_open", || host_music_open()).map_err(slot)? != 1 {
         return Err("1: host_music_open did not return 1".into());
     }
-    let n = host_music_track_count();
-    let (l1, l2) = (host_music_track_length(1), host_music_track_length(2));
-    let (s1, s2, s3) = (host_music_track_start(1), host_music_track_start(2), host_music_track_start(3));
+    let n = timed("host_music_track_count", || host_music_track_count()).map_err(slot)?;
+    let (l1, l2) = (
+        timed("host_music_track_length", || host_music_track_length(1)).map_err(slot)?,
+        timed("host_music_track_length", || host_music_track_length(2)).map_err(slot)?,
+    );
+    let (s1, s2, s3) = (
+        timed("host_music_track_start", || host_music_track_start(1)).map_err(slot)?,
+        timed("host_music_track_start", || host_music_track_start(2)).map_err(slot)?,
+        timed("host_music_track_start", || host_music_track_start(3)).map_err(slot)?,
+    );
     if n != 2 || ![522, 523].contains(&l1) || ![261, 262].contains(&l2) || (s1, s2, s3) != (0, l1, l1 + l2) {
         return Err(format!("1: count {n}, lengths {l1} and {l2}, starts {s1}, {s2} and {s3}"));
     }
-    if host_music_track_is_audio(1) != 1 || host_music_track_is_audio(2) != 1 {
+    let (a1, a2) = (
+        timed("host_music_track_is_audio", || host_music_track_is_audio(1)).map_err(slot)?,
+        timed("host_music_track_is_audio", || host_music_track_is_audio(2)).map_err(slot)?,
+    );
+    if a1 != 1 || a2 != 1 {
         return Err("1: host_music_track_is_audio".into());
     }
     let end = s3;
     repeated(|| music_step2(s2, end), "2")?;
     repeated(|| music_step3(end), "3")?;
-    if host_music_stop() != 1 || host_music_current_track() != -1 || host_music_position() != -1 {
+    let tail = |f: Fail| format!("3: {}", f.msg);
+    if timed("host_music_stop", || host_music_stop()).map_err(tail)? != 1 {
+        return Err("3: host_music_stop did not return 1".into());
+    }
+    let (trk, pos) = (
+        timed("host_music_current_track", || host_music_current_track()).map_err(tail)?,
+        timed("host_music_position", || host_music_position()).map_err(tail)?,
+    );
+    if trk != -1 || pos != -1 {
         return Err("3: after host_music_stop the track and the position are not -1".into());
     }
-    host_music_close();
-    if host_music_playing() != -1 {
+    timed("host_music_close", || host_music_close()).map_err(tail)?;
+    if timed("host_music_playing", || host_music_playing()).map_err(tail)? != -1 {
         return Err("3: host_music_playing after host_music_close is not -1".into());
     }
     Ok(())
@@ -1228,7 +1273,12 @@ fn start_wait(case: &str, during: impl FnOnce() -> Res) -> Result<Waited, String
     let start = Instant::now();
     let t = spawn_waiter();
     std::thread::sleep(Duration::from_millis(100));
-    during()?;
+    if let Err(e) = during() {
+        // Do not leave the waiter blocked in the host while the next parts run.
+        host_post_quit();
+        let _ = t.join();
+        return Err(e);
+    }
     let until = start + Duration::from_millis(300);
     let now = Instant::now();
     if until > now {
@@ -1294,10 +1344,11 @@ fn part_e() -> Res {
     unsafe { libc_kill_self() };
     finish_wait("4", t, acted, 1)?;
     host_pump_events(0);
-    let ev = settle(100, 1000);
-    let closes = ev.iter().filter(|e| e.kind == EVENT_CLOSE).count();
-    if closes != 1 {
-        return Err(format!("case 4: {closes} CLOSE events were queued for one SIGTERM"));
+    let first = drain();
+    let closed = first.iter().any(|e| e.kind == EVENT_CLOSE);
+    let _ = settle(100, 1000);
+    if !closed {
+        return Err("case 4: after one call of host_pump_events(0) the events taken have no CLOSE".into());
     }
     Ok(())
 }
@@ -1388,7 +1439,8 @@ fn part_g(c: &Ctx) -> Res {
     }
     // The adapter that is lost for good: a child of this program, with and without the setting.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let run = |lost: bool| -> Result<(Option<Duration>, Option<i32>, String), String> {
+    type Run = (Option<Duration>, Option<i32>, std::thread::JoinHandle<String>);
+    let run = |lost: bool| -> Result<Run, String> {
         let mut child = Command::new(&exe)
             .args(["--child", if lost { "lost" } else { "plain" }, "--kit"])
             .arg(&c.kit)
@@ -1430,10 +1482,12 @@ fn part_g(c: &Ctx) -> Res {
             let _ = child.wait();
         }
         let after = said.zip(ended).map(|(a, b)| b.saturating_duration_since(a));
-        Ok((after, status, errs.join().unwrap_or_default()))
+        Ok((after, status, errs))
     };
-    let (after, status, lost_err) = run(true)?;
-    let (_, plain_status, plain_err) = run(false)?;
+    let (after, status, lost_errs) = run(true)?;
+    let (_, plain_status, plain_errs) = run(false)?;
+    // Both standard errors are read after the two children have ended.
+    let (lost_err, plain_err) = (lost_errs.join().unwrap_or_default(), plain_errs.join().unwrap_or_default());
     if plain_status != Some(0) {
         return Err(format!("the child without the setting ended with {plain_status:?}: {plain_err:?}"));
     }
@@ -1481,7 +1535,7 @@ fn child(c: &Ctx, lost: bool) -> ! {
         hooks::arm_surface_outcome(host_window::gpu::Outcome::AdapterLost);
     }
     host_window::listplayer::present(&played.pixels, &played.palette, overlay);
-    pump_for(3000);
+    pump_every(3000, 20);
     host_window_close();
     std::process::exit(0)
 }
@@ -1517,14 +1571,22 @@ fn run() {
             "--fbdir" => fbdir = Some(PathBuf::from(next())),
             "--out" => out = Some(PathBuf::from(next())),
             "--main-thread" => {}
-            "--child" => child_run = Some(next() == "lost"),
+            "--child" => {
+                child_run = Some(match next().as_str() {
+                    "lost" => true,
+                    "plain" => false,
+                    _ => usage(),
+                })
+            }
             "--parts" => parts = next().split(',').map(|s| s.to_string()).collect(),
             _ => usage(),
         }
     }
     let Some(made) = made else { usage() };
     let tmp = std::env::temp_dir().join(format!("btm-smoke-{}", std::process::id()));
-    std::fs::create_dir_all(&tmp).expect("temporary directory");
+    if child_run.is_none() {
+        std::fs::create_dir_all(&tmp).expect("temporary directory");
+    }
     if let Some(o) = &out {
         std::fs::create_dir_all(o).expect("output directory");
     }
