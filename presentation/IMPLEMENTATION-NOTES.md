@@ -1416,6 +1416,10 @@ Goal: `frontend-menu-settings` and `frontend-endmission` `equal` in every scope 
 - **4.D.8, 4.D.10** (`fe_opt.rs`): for a campaign match the module started the restart dialog shows the loaded mission's `missionname`
   (`fe_camp::mission_name`) and the briefing dialog reads the kept mission file (the record's `map` is the settings' name).
 
+- **4.3.5 the cut of a list's height** (`gui.rs` `full_draw`): only an *active* list has its height cut to a multiple of LH + 2 in a full draw; the lists of
+  `NEWGAME.GUI` and `ENDMSN.GUI` are inactive in their files (the code activates them later) and keep their heights: the stored copy rectangles are 62 and 73
+  high (`copy NEWGAME.GUI 34 386 352 448 ...`, `copy ENDMSN.GUI 16 385 331 458 ...`). (The new game screen's two heights are also set after the full draw.)
+
 Local checks (`tools/chk.sh SCENARIO` runs the local host over the made-up game and prints the frames whose item counts (`bc ic fc`) or sound counts differ
 from the stored `scopes.txt`; `tools/fcdiff.py` is its comparer, `tools/oldnew.sh` compares two modules' outputs): `frontend-menu-settings` and
 `frontend-endmission` have every frontend count and every sound count equal to the stored ones (the battle counts of the match frames differ in the made-up

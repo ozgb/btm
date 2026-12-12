@@ -2074,8 +2074,12 @@ pub unsafe fn full_draw(l: &mut Layer) {
             g.first_row = 0;
             g.sel = 0;
             g.mark = clock;
-            let st = lh + 2;
-            g.h -= g.h % st;
+            // only an active list has its height cut (4.3.5, "A redraw", step 2: the full draw's rules are those of the active gadgets): the
+            // lists of the new game screen and of the end mission screen are inactive in their files and keep their heights (62, 73)
+            if g.active != 0 {
+                let st = lh + 2;
+                g.h -= g.h % st;
+            }
         } else if g.kind == K_PROGRESS && g.active != 0 {
             // 4.F.7: a forced full draw sets the next time of each active bar to the clock plus its interval
             g.mark = clock + 1;
