@@ -1459,7 +1459,9 @@ and 203 of `frontend-endmission` (the end of the match, its end screens, the bar
 | `ui-watch-speed` | `interface` | 349 | 346 | `line 92` | not a scenario of the goal and not one of the two frontend ones: the stored UI log has no `speed` record in the watch mode this scenario reaches, and the module (like main's, which makes the same calls in the same order: the local host writes the same `speed` records for both) asks `Speed` when the options panel's interface page opens (the interface spec 4.8.3, `GAME` rule); it "takes watch mode as clear" in game type 3 (the interface spec, section 2; the battle spec's A-U19, a gap of the view: it holds no watch flag). The `display`, `sound`, `battle` and `frontend` scopes of this scenario are `equal`. See SPEC-QUESTIONS F-Q23. |
 
 No other scenario or scope is left out: in req4 (the module handed over) `battle`, `display`, `frontend` and `sound` are `equal` on every recording, and `interface` on every recording but `ui-watch-speed`.
-(A request with main's module, req5, was made to settle whether `ui-watch-speed` differed before this change; its result is below if it came.)
+A request with main's module (req5, a control, not the module handed over) was `refused` at `frontend-endmission` (`import Terrain: the list draws another map`: the campaign start of main's module is the one this
+change fixes), so it says nothing of `ui-watch-speed`; that main's module differs there as well follows from the calls: main's and this module make the same calls in the same order in that scenario (the local host writes
+identical logs for both, on 152 recordings), and the first difference is the `speed` record of the interface page's opening, which neither avoids.
 
 ### Unrecorded points implemented as the spec states, and no more (ninth session)
 
