@@ -1137,7 +1137,7 @@ Changes of the page with that slider (that same speed) and on its Restore Defaul
 `speed` record, and `s` is the speed held from then on. The Undo Changes and Restore Defaults of the menu's other pages
 leave the speed as it is. Checked: `ui-score-panel` tick 271 (Cancel, after the slider has asked for 10 and then 1: every
 view keeps 10); `ui-message-keys` tick 121 (the slider's right end: `speed 20`, `Game Speed  +10`; the views of frames 137
-to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). The restores of watch mode are recorded by `ui-watch-speed` (the frontend spec's 4.D.4).
+to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). In watch mode `ui-watch-speed` records only that no `Speed` is asked and no `speed` record is written at those two buttons (the frontend spec's 4.D.4); the call itself is Unrecorded.
 
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13). **The pause picture** (stage 24): when the
 interface's pause is on (the key Pause, key code 19, toggles it; the options and exit menus set it while open; #1288):
