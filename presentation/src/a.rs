@@ -67,6 +67,7 @@ pub fn st() -> &'static mut A {
 }
 
 /// `Load`: the session's start: the options take their defaults.
+#[inline(never)]
 pub unsafe fn load() {
     zero(R_A, core::mem::size_of::<A>());
     let s = st();
@@ -77,6 +78,7 @@ pub unsafe fn load() {
 }
 
 /// A match is set up: the message log is emptied, the debug state kept (it is the session's).
+#[inline(never)]
 pub unsafe fn match_start() {
     let s = st();
     s.head = 0;
@@ -95,6 +97,7 @@ pub unsafe fn match_start() {
 }
 
 /// The first frame with a view: the metal of every cell (4.A.4, mode 3) and the anchor memory.
+#[inline(never)]
 pub unsafe fn first_view() {
     let s = st();
     let v = view();
@@ -151,6 +154,7 @@ pub unsafe fn first_view() {
 }
 
 /// The metal of cell `(x, y)` (mode 3).
+#[inline(never)]
 pub unsafe fn cell_metal(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
     let s = st();
     if s.metal == 0 || x < 0 || y < 0 || x >= mw || y >= mh {
@@ -160,6 +164,7 @@ pub unsafe fn cell_metal(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
 }
 
 /// The cells at which a row of `features` has been anchored, up to this frame.
+#[inline(never)]
 pub unsafe fn note_anchors() {
     let s = st();
     if s.anch == 0 {
@@ -179,6 +184,7 @@ pub unsafe fn note_anchors() {
     }
 }
 
+#[inline(never)]
 pub unsafe fn was_anchored(x: i32, y: i32, mw: i32, mh: i32) -> bool {
     let s = st();
     if s.anch == 0 || x < 0 || y < 0 || x >= mw || y >= mh {
@@ -203,6 +209,7 @@ pub unsafe fn was_visible(id: u32) -> bool {
 }
 
 /// True when the unit is in the visible list of the frame being drawn.
+#[inline(never)]
 pub unsafe fn is_visible_now(id: u32) -> bool {
     let s = st();
     for i in 0..s.vis_n as usize {
@@ -214,6 +221,7 @@ pub unsafe fn is_visible_now(id: u32) -> bool {
 }
 
 /// The frame's `SIM_EVENT_*` kinds that write the message log.
+#[inline(never)]
 pub unsafe fn event(ev: usize, tick: i32) {
     let kind = frame::ev_kind(ev);
     match kind {
@@ -256,6 +264,7 @@ unsafe fn player_name(p: usize) -> &'static [u8] {
 
 /// A forces-destroyed or player-left announcement (4.A.7): `kind` is the event's kind, `arg` its first argument and `draw`
 /// the value drawn from the view stream.
+#[inline(never)]
 pub unsafe fn announce(kind: u32, arg: i32, draw: u32) {
     let tick = g().tick;
     if latest_view() == 0 {
@@ -295,6 +304,7 @@ pub unsafe fn announce(kind: u32, arg: i32, draw: u32) {
 
 /// The tick a message made by the event being acted on counts for (the frame part sets it per event).
 pub static mut EVENT_TICK: i32 = 0;
+#[inline(never)]
 unsafe fn event_tick_hint(default: i32) -> i32 {
     if EVENT_TICK != 0 {
         EVENT_TICK
@@ -304,6 +314,7 @@ unsafe fn event_tick_hint(default: i32) -> i32 {
 }
 
 /// A speech line the queue plays (4.A.7): "`<unit definition name>: <text>`".
+#[inline(never)]
 pub unsafe fn speech_message(def: u32, unit: i32, text: &[u8], tick: i32) {
     let u = match defs::unit(def) {
         Some(u) => u,
@@ -316,6 +327,7 @@ pub unsafe fn speech_message(def: u32, unit: i32, text: &[u8], tick: i32) {
 }
 
 /// A key the key queue gives (4.A.4); true when it is this part's.
+#[inline(never)]
 pub unsafe fn key(is_char: bool, code: u32, ctrl: bool) -> bool {
     let s = st();
     if !is_char {
@@ -367,6 +379,7 @@ pub unsafe fn key(is_char: bool, code: u32, ctrl: bool) -> bool {
 }
 
 /// The speed keys (4.A.8): one up or one down from the speed held, a `Speed` call and a speed line after the frame's expiry.
+#[inline(never)]
 unsafe fn speed_key(up: bool) {
     let s = st();
     let held = s.speed_held;
@@ -382,6 +395,7 @@ unsafe fn speed_key(up: bool) {
 
 /// The start of a frame that has a view (4.A.8, "The speed held"): the first view gives the speed held, a later frame of ticks
 /// whose view holds another speed than the one held takes it and adds its line.
+#[inline(never)]
 pub unsafe fn speed_frame_start() {
     let s = st();
     let gg = g();
@@ -405,6 +419,7 @@ pub unsafe fn speed_frame_start() {
 
 /// A line the chat dialog sends (4.7, "The chat line and `Console`"): a line that starts with `+` is run as a console line; the
 /// line is added to the message log like any other (4.A.7).
+#[inline(never)]
 pub unsafe fn chat_line(line: &[u8]) {
     let mut line = line;
     while !line.is_empty() && line[0] == b' ' {
@@ -455,6 +470,7 @@ pub unsafe fn chat_line(line: &[u8]) {
 }
 
 /// The console lines that set the battle view's own options (4.A State, 4.B.6, 4.C.9): the core takes the line too.
+#[inline(never)]
 unsafe fn console_line(line: &[u8]) {
     let rest = &line[1..];
     let mut n = 0;
@@ -507,6 +523,7 @@ unsafe fn console_line(line: &[u8]) {
 
 /// After the frame's ticks and before its drawing (4.A.7: the expiry of the message log, one message at most, in a frame that
 /// has ticks; the frame's own stage 22 already shows the log without it: `orders-tier2-core` frame 587).
+#[inline(never)]
 pub unsafe fn expire_messages() {
     let gg = g();
     if gg.steps > 0 {
@@ -525,6 +542,7 @@ pub unsafe fn frame_end() {}
 // ---------------------------------------------------------------------------------------------------------------------
 // The visible list and the unit rows (4.A.2.1).
 
+#[inline(never)]
 pub unsafe fn make_visible() {
     let s = st();
     let v = view();
@@ -605,6 +623,7 @@ pub unsafe fn hull_cache_clear() {
     HULL_BOX = [(0, [0; 6]); 128];
 }
 
+#[inline(never)]
 unsafe fn model_box(def: u32) -> Option<([i32; 3], [i32; 3])> {
     let key = def;
     let slot = key as usize % 128;
@@ -652,6 +671,7 @@ unsafe fn model_box(def: u32) -> Option<([i32; 3], [i32; 3])> {
 
 /// The four screen corners of the unit's hull (4.A.5, 4.7 "The screen hull"): the bounding box of the root piece's vertices rotated
 /// by the unit's angles; None when the unit's type or its model is unknown.
+#[inline(never)]
 pub unsafe fn hull_points(u: usize) -> Option<[(i32, i32); 4]> {
     let def = r16(u + U_UNIT_DEF_INDEX);
     let (lo, hi) = model_box(def as u32)?;
@@ -675,6 +695,7 @@ pub unsafe fn hull_points(u: usize) -> Option<[(i32, i32); 4]> {
 }
 
 /// The four lines of the selection box of the unit at `u`.
+#[inline(never)]
 unsafe fn selection_box(u: usize) {
     let pts = match hull_points(u) {
         Some(p) => p,
@@ -689,6 +710,7 @@ unsafe fn selection_box(u: usize) {
 }
 
 /// A unit's items: its selection box, then its model.
+#[inline(never)]
 unsafe fn unit_items(u: usize) {
     let s = st();
     if s.sel_boxes != 0 && selected(r16(u + U_ID)) {
@@ -702,6 +724,7 @@ unsafe fn unit_items(u: usize) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The drag box (4.A.5, stage 18).
 
+#[inline(never)]
 unsafe fn drag_box() {
     // the interface part keeps the box and the build site (4.9)
     if let Some((xa, ya, xb, yb, col)) = crate::ui::placement() {
@@ -721,6 +744,7 @@ unsafe fn drag_box() {
 // The frame (4.A.2).
 
 /// The whole battle frame in the order of 4.A.2, when the frame has a view.
+#[inline(never)]
 pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();

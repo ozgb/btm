@@ -79,6 +79,7 @@ pub fn d() -> &'static mut D {
 
 const _: () = assert!(core::mem::size_of::<D>() < 0x7FE0);
 
+#[inline(never)]
 pub unsafe fn load() {
     zero(R_DLG, core::mem::size_of::<D>());
     let t = d();
@@ -104,6 +105,7 @@ fn play(n: &[u8]) {
     unsafe { crate::request_named(n, -585) }
 }
 
+#[inline(never)]
 pub unsafe fn game_type() -> u32 {
     let v = g().view;
     if v == 0 {
@@ -114,6 +116,7 @@ pub unsafe fn game_type() -> u32 {
 }
 
 /// The pause request (4.8.1): `Pause` is called each time it changes.
+#[inline(never)]
 pub unsafe fn set_pause(on: bool) {
     let s = u();
     if (s.pause_req != 0) != on {
@@ -130,6 +133,7 @@ pub unsafe fn key_pause() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The codes that come before the top layer's update (4.8.2).
 
+#[inline(never)]
 pub unsafe fn pre_update_rules() {
     let s = u();
     let k = match ui::key_head() {
@@ -158,6 +162,7 @@ pub unsafe fn pre_update_rules() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The options menu (4.8.2).
 
+#[inline(never)]
 pub unsafe fn open_options() {
     let s = u();
     if s.options_flag != 0 {
@@ -193,6 +198,7 @@ pub unsafe fn open_options() {
 }
 
 /// The owner's close rule of the layer at stack index `idx` (4.3.4).
+#[inline(never)]
 pub unsafe fn on_close(idx: usize) {
     let l = gui::layer(idx);
     match l.owner {
@@ -239,6 +245,7 @@ pub unsafe fn on_close(idx: usize) {
 
 /// The visual options live in the battle view's state (the console lines set them there); the panel reads them back before it
 /// uses its copies (4.8.3, "The visual page").
+#[inline(never)]
 unsafe fn sync_live() {
     let t = d();
     t.shadows = crate::pic::shadows_on() as i32;
@@ -247,6 +254,7 @@ unsafe fn sync_live() {
     t.fog_dither = crate::b::dither() as i32;
 }
 
+#[inline(never)]
 unsafe fn backup_values() {
     sync_live();
     let t = d();
@@ -276,6 +284,7 @@ unsafe fn backup_values() {
     t.b_fog = t.fog_dither;
 }
 
+#[inline(never)]
 unsafe fn apply_visuals() {
     let t = d();
     crate::pic::set_shadows(t.shadows != 0);
@@ -291,6 +300,7 @@ pub unsafe fn antialias_off() -> bool {
     d().antialias == 0
 }
 
+#[inline(never)]
 unsafe fn open_panel() {
     // 1. FLIPSURFACE holds the options menu layer's pixels as they stand
     let opt = match gui::find_layer(b"ARMOPT.GUI") {
@@ -339,6 +349,7 @@ unsafe fn open_panel() {
 }
 
 /// The light bar stops: on a page opening and on the panel's close the saved screen goes back and both targets are freed.
+#[inline(never)]
 unsafe fn lightbar_stop(blit_back: bool) {
     let t = d();
     if t.lb_on == 0 {
@@ -354,6 +365,7 @@ unsafe fn lightbar_stop(blit_back: bool) {
 }
 
 /// Each frame while the light bar runs, after the layers are blitted (4.8.3).
+#[inline(never)]
 pub unsafe fn light_bar() {
     let t = d();
     if t.lb_on == 0 {
@@ -399,6 +411,7 @@ pub unsafe fn light_bar() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sliders' values (4.8.6, "A slider's value").
 
+#[inline(never)]
 unsafe fn slider_value(g: &gui::Gadget) -> i32 {
     if g.range <= 1 {
         return 0;
@@ -410,6 +423,7 @@ unsafe fn slider_value(g: &gui::Gadget) -> i32 {
     (q * top) as i32
 }
 
+#[inline(never)]
 unsafe fn knob_from_value(g: &mut gui::Gadget, v: i32, top: i32) {
     g.top = top;
     let v = v.min(top).max(0);
@@ -433,6 +447,7 @@ unsafe fn open_page(file: &[u8]) {
     lightbar_stop(true);
 }
 
+#[inline(never)]
 unsafe fn open_page_layers(file: &[u8]) {
     if !gui::open(b"PREFS.GUI", M_NOBG, LK_PREFS) {
         return;
@@ -509,6 +524,7 @@ unsafe fn open_page_layers(file: &[u8]) {
 }
 
 /// The controls of a page from the option values.
+#[inline(never)]
 unsafe fn set_controls(l: &Layer) {
     sync_live();
     let t = d();
@@ -548,6 +564,7 @@ unsafe fn set_controls(l: &Layer) {
 
 /// The sound page's gadgets that follow the sound mode (frontend spec 4.D.5): `VOLTEXT` is active when the mode is not 0; `FXVOL`
 /// (locked), `TEST` and `SPEECH` are grayed when it is 0.
+#[inline(never)]
 unsafe fn sound_gadgets(l: &Layer) {
     let off = crate::OPT_MODE == 0;
     if let Some(i) = gui::find_exact(l, b"VOLTEXT") {
@@ -564,6 +581,7 @@ unsafe fn sound_gadgets(l: &Layer) {
 }
 
 /// The music page with no disc (frontend spec 4.D.5): `TRACKNUM` reads `NO DISC`; the controls follow CD music and the play order.
+#[inline(never)]
 unsafe fn music_gadgets(l: &Layer) {
     let t = d();
     let off = (t.cd_music == 0) as i32;
@@ -592,6 +610,7 @@ pub unsafe fn music_player() -> (i32, i32) {
 
 /// The page's write (frontend spec 4.D.5): `TRACKTYPE`'s stage := the category of the selected track, `TRACKNUM` := `NO DISC` for 0 and else
 /// the number; with the play order 3 the locked track := the selected track when that is not above the number of tracks (0, no disc).
+#[inline(never)]
 pub unsafe fn music_write(l: &Layer) {
     let t = d();
     let sel = t.sel_track.clamp(0, 100);
@@ -619,6 +638,7 @@ pub unsafe fn music_write(l: &Layer) {
 }
 
 /// The page's opening write: with the play order 3 the selected track := the locked track first.
+#[inline(never)]
 pub unsafe fn music_open(l: &Layer) {
     let t = d();
     if t.play_order == 3 {
@@ -629,6 +649,7 @@ pub unsafe fn music_open(l: &Layer) {
 
 /// The page's check, in each update of the page before a selected gadget is handled (4.3.13, steps 8 and 9): the number `TRACKNUM` reads
 /// against the music player's current track (0, no disc).
+#[inline(never)]
 pub unsafe fn music_check(l: &Layer) {
     let Some(i) = gui::find_exact(l, b"TRACKNUM") else { return };
     let mut num = 0i32;
@@ -656,6 +677,7 @@ pub unsafe fn music_type(l: &Layer, stage: i32) {
 }
 
 /// A click on `TRACKMODE`: the play order, then the write (4.D.5).
+#[inline(never)]
 pub unsafe fn music_mode(l: &Layer, stage: i32) {
     let t = d();
     t.play_order = stage + 1;
@@ -672,6 +694,7 @@ pub unsafe fn music_mode(l: &Layer, stage: i32) {
 }
 
 /// A slider's change rule (4.8.3): sets the option.
+#[inline(never)]
 pub unsafe fn slider_changed(l: &Layer, i: usize) {
     let g = &*gui::gad(l, i);
     let name = g.name();
@@ -703,6 +726,7 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
     gui::w().changed = 1;
 }
 
+#[inline(never)]
 unsafe fn restore_backup() {
     let t = d();
     let a = crate::a::st();
@@ -726,6 +750,7 @@ unsafe fn restore_backup() {
 
 /// The sound part of Cancel and of the sound page's `UNDO` (frontend spec 4.D.6; no `StopAll`, no `Loop`): the speech switch takes
 /// the backup's build effects flag (D-Q1).
+#[inline(never)]
 unsafe fn restore_sound() {
     let t = d();
     crate::OPT_EFFECTS = t.b_effects;
@@ -736,6 +761,7 @@ unsafe fn restore_sound() {
     crate::OPT_CHAT = t.b_uc;
 }
 
+#[inline(never)]
 unsafe fn restore_music() {
     let t = d();
     t.music_vol = t.b_mvol;
@@ -754,6 +780,7 @@ unsafe fn restore_music() {
 // What a selected gadget does.
 
 /// The panel's buttons on the panel layer (PREV, CANCEL, SPEEDS, VISUALS, SOUND, MUSIC).
+#[inline(never)]
 unsafe fn panel_button(name: &[u8]) -> bool {
     if name == b"PREV" {
         play(b"OPTIONS");
@@ -791,6 +818,7 @@ unsafe fn panel_button(name: &[u8]) -> bool {
     true
 }
 
+#[inline(never)]
 pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
     let name = gui::gad(l, gi).name();
     let _ = btn;
@@ -812,6 +840,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
     }
 }
 
+#[inline(never)]
 unsafe fn opt_button(name: &[u8]) -> bool {
     match name {
         b"PREFS" => {
@@ -857,6 +886,7 @@ unsafe fn opt_button(name: &[u8]) -> bool {
 }
 
 /// The page file a layer is (0 speed, 1 visual, 2 sound, 3 music).
+#[inline(never)]
 fn page_of(l: &Layer) -> usize {
     if l.is(b"SPEEDSRT.GUI") {
         0
@@ -871,6 +901,7 @@ fn page_of(l: &Layer) -> usize {
 
 const PAGE_FILES: [&[u8]; 4] = [b"SPEEDSRT.GUI", b"VISUALRT.GUI", b"SOUNDSRT.GUI", b"MUSICRT.GUI"];
 
+#[inline(never)]
 unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
     if l.is(b"PREFS.GUI") {
         return panel_button(name);
@@ -1043,6 +1074,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------------
 // The exit menu and the question (4.8.4).
 
+#[inline(never)]
 unsafe fn open_exit() {
     if !gui::open(b"EXITMENU.GUI", M_VIEWCENTRED | M_DIM, LK_EXIT) {
         return;
@@ -1061,6 +1093,7 @@ unsafe fn open_exit() {
     }
 }
 
+#[inline(never)]
 unsafe fn exit_button(name: &[u8]) -> bool {
     play(b"OPTIONS");
     match name {
@@ -1086,6 +1119,7 @@ unsafe fn exit_button(name: &[u8]) -> bool {
     }
 }
 
+#[inline(never)]
 unsafe fn open_question() {
     u().yesno_open = 1;
     let t: &[u8] = if d().exit_intent == 0 {
@@ -1100,6 +1134,7 @@ unsafe fn open_question() {
 
 /// `YESORNO.GUI` with `Yes`, `No` and the title (4.8.4, 4.8.7); `CHOICE2` is the Escape gadget and, with `enter2`, the Enter gadget
 /// too (the exit question: it is also the current one); the layer's keyboard mode is on and it is redrawn.
+#[inline(never)]
 unsafe fn question_layer(modes: i32, owner: i32, title: &[u8], watch: bool) -> bool {
     if !gui::open(b"YESORNO.GUI", modes, owner) {
         return false;
@@ -1138,6 +1173,7 @@ unsafe fn question_layer(modes: i32, owner: i32, title: &[u8], watch: bool) -> b
     true
 }
 
+#[inline(never)]
 unsafe fn yesno_button(name: &[u8]) -> bool {
     play(b"EXIT");
     match name {
@@ -1156,6 +1192,7 @@ unsafe fn yesno_button(name: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------------
 // The tab menu (4.8.5).
 
+#[inline(never)]
 pub unsafe fn key_tab() {
     let s = u();
     play(b"SmallButton");
@@ -1197,6 +1234,7 @@ pub unsafe fn key_tab() {
     }
 }
 
+#[inline(never)]
 unsafe fn tab_button(name: &[u8]) -> bool {
     match name {
         b"OPTIONS" => {
@@ -1227,6 +1265,7 @@ unsafe fn tab_button(name: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------------
 // The share dialog (4.8.6).
 
+#[inline(never)]
 pub unsafe fn open_share() {
     let s = u();
     let v = g().view;
@@ -1290,6 +1329,7 @@ pub unsafe fn open_share() {
     gui::redraw(l, true, false);
 }
 
+#[inline(never)]
 unsafe fn share_slider(l: &Layer, i: usize) {
     let g = &*gui::gad(l, i);
     let nm: &[u8] = if g.name() == b"METAL" { b"METAL#" } else { b"ENERGY#" };
@@ -1301,6 +1341,7 @@ unsafe fn share_slider(l: &Layer, i: usize) {
     }
 }
 
+#[inline(never)]
 unsafe fn share_button(l: &Layer, _gi: usize, name: &[u8]) -> bool {
     match name {
         b"SHARUNIT" | b"MAPINFO" => {
@@ -1372,6 +1413,7 @@ unsafe fn share_button(l: &Layer, _gi: usize, name: &[u8]) -> bool {
     }
 }
 
+#[inline(never)]
 pub unsafe fn key_h() {
     if game_type() != 3 {
         return;
@@ -1382,6 +1424,7 @@ pub unsafe fn key_h() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The chat line (4.7, "The chat line and Console").
 
+#[inline(never)]
 pub unsafe fn key_enter() {
     let s = u();
     play(b"SmallButton");
@@ -1418,6 +1461,7 @@ pub unsafe fn key_enter() {
     }
 }
 
+#[inline(never)]
 unsafe fn talk_button(l: &Layer, gi: usize) -> bool {
     let g = &*gui::gad(l, gi);
     let text = g.text();
@@ -1439,6 +1483,7 @@ pub unsafe fn watch_prompt() {
     question_layer(M_CENTRED | M_DIM, LK_WATCH, b"You're out!  Continue Watching?", true);
 }
 
+#[inline(never)]
 unsafe fn watch_button(name: &[u8]) -> bool {
     play(b"BigButton");
     match name {
@@ -1452,6 +1497,7 @@ unsafe fn watch_button(name: &[u8]) -> bool {
 }
 
 /// The watch mode notice: the generic message box (the frontend spec's 4.F.9) with the dim mode, wrapped at 500, fitted, `OK` shown.
+#[inline(never)]
 pub unsafe fn watch_notice() {
     msgbox(
         b"You are placed in watch mode because you are hosting AI players which are still alive.  If you exit, they will be terminated.",
@@ -1463,6 +1509,7 @@ pub unsafe fn watch_notice() {
 
 /// Word wrap (the frontend spec's 4.F.10) in the large GAF font. Returns the length of the output in `out`; a line that holds no space
 /// or hyphen to break at is left as it is (the spec's choice there is a trap: the module does not trap).
+#[inline(never)]
 unsafe fn wrap_text(text: &[u8], m: i32, out: &mut [u8]) -> usize {
     let font = match gui::font(false) {
         Some(f) => f,
@@ -1517,6 +1564,7 @@ unsafe fn wrap_text(text: &[u8], m: i32, out: &mut [u8]) -> usize {
 }
 
 /// The generic message box (the frontend spec's 4.F.9): `text`, the wrap width, whether `OK` is shown and whether the width is fitted.
+#[inline(never)]
 pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
     if !gui::open(b"MSGBOX.GUI", M_DIM, gui::LK_MSGBOX) {
         return;
@@ -1608,9 +1656,9 @@ pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
     tmp_release(mk);
     if g().view == 0 {
         // a frame of the frontend: the update is the menu's (frontend spec 4.F.9, step 7)
-        crate::fe::update_plain();
+        crate::fe::update_plain::<true>();
     } else {
-        ui::whole_update();
+        ui::whole_update::<true>();
     }
 }
 

@@ -52,6 +52,7 @@ pub unsafe fn en() -> &'static mut End {
     &mut *((R_FE + 0xF_0000) as *mut End)
 }
 
+#[inline(never)]
 pub unsafe fn load() {
     zero(R_FE + 0xF_0000, core::mem::size_of::<End>());
     let e = en();
@@ -65,6 +66,7 @@ pub unsafe fn load() {
 // The ENDED frame (4.F.1, 4.F.3).
 
 /// The multipliers of the score: `killmul` and `timemul` of the mission file's `GlobalHeader`, as singles (4.F.2, gap 2).
+#[inline(never)]
 unsafe fn multipliers() -> (f32, f32) {
     let m = tmp_mark();
     let mut km = 0f32;
@@ -164,6 +166,7 @@ pub unsafe fn ended() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The frames of the end states (4.F.4).
 
+#[inline(never)]
 pub unsafe fn frame() {
     let e = en();
     // no layer is open in the end states 0 to 6: the frame's events enter the queues and wait there, as a key pressed in the screen fade
@@ -201,6 +204,7 @@ pub unsafe fn frame() {
     }
 }
 
+#[inline(never)]
 unsafe fn state3() {
     let e = en();
     let t = menu_tick(g().frame);
@@ -225,6 +229,7 @@ unsafe fn next_flag() -> bool {
     e.game_type == 1 && (e.result == 0 || crate::fe_camp::mission_exists(e.mission + 1))
 }
 
+#[inline(never)]
 unsafe fn state5() {
     let e = en();
     let f = fe();
@@ -322,6 +327,7 @@ unsafe fn open_screen() {
 }
 
 /// The nine gadgets of each shown row (4.F.7, "Filling and enabling").
+#[inline(never)]
 unsafe fn fill_rows(l: &mut Layer) {
     let e = en();
     let mut y = 93;
@@ -381,6 +387,7 @@ unsafe fn fill_rows(l: &mut Layer) {
     }
 }
 
+#[inline(never)]
 fn cstr_of(b: &[u8]) -> &[u8] {
     let mut n = 0;
     while n < b.len() && b[n] != 0 {
@@ -390,6 +397,7 @@ fn cstr_of(b: &[u8]) -> &[u8] {
 }
 
 /// All the bars of the top layer are active and at their targets (a layer with no bar is complete).
+#[inline(never)]
 unsafe fn bars_complete(l: &Layer) -> bool {
     for i in 1..l.ngad as usize {
         let g = gad(l, i);
@@ -401,6 +409,7 @@ unsafe fn bars_complete(l: &Layer) -> bool {
 }
 
 /// Sets the bars of column `c` of every shown row active (or every column when `c` is 7).
+#[inline(never)]
 unsafe fn activate(l: &Layer, c: usize, all: bool) {
     let mut seen = 0usize;
     for i in 1..l.ngad as usize {
@@ -474,22 +483,25 @@ unsafe fn state7() {
 }
 
 /// An update with its second take (4.F.4); the owner's handlers run inside.
+#[inline(never)]
 unsafe fn update_end() {
     let ww = gui::w();
     let k0 = ui::mq_head_kind();
     ww.fe = 1;
-    ui::fe_update(menu_tick(g().frame));
+    ui::fe_update::<false>(menu_tick(g().frame));
     ww.fe = 0;
     ui::fe_second_take(k0);
 }
 
+#[inline(never)]
 unsafe fn update_plain() {
     let ww = gui::w();
     ww.fe = 1;
-    ui::fe_update(menu_tick(g().frame));
+    ui::fe_update::<false>(menu_tick(g().frame));
     ww.fe = 0;
 }
 
+#[inline(never)]
 unsafe fn state8() {
     let e = en();
     if gui::count() == 0 {

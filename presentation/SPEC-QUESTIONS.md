@@ -540,3 +540,6 @@ Points where the amended spec is silent or its numbers do not follow from its ow
   (the `GAME` slider's rule, 4.8.3) and so writes `346 speed 10` after the press on `SPEEDS`: the gate's first difference is `interface`, frame 349, tick 346, `line 92`. The interface spec calls every
   rule that names watch mode Unrecorded; this recording reaches it. The notice `SIM_EVENT_WATCH_MODE_NOTICE` (4.8.7) says the controller is placed in watch mode and could set the flag; no spec section
   says so. Not changed (it is not a rule of this change).
+
+## Stack depth session. `frontend-endmission` is refused for the unmodified `main`
+Note (second stack session): the refusal is the unmodified module's and has its own cause: the scenario `frontend-endmission` was recorded after the module's last gate, and its rules are the task of another issue (the frontend spec amendment). It does not depend on the toolchain that built the module or on the stack change, and it is not a question of this task; there is nothing to answer here.

@@ -121,6 +121,7 @@ fn lower_into(dst: &mut [u8; NAME_LEN], s: &[u8]) -> u8 {
 const COPYRIGHT: &[u8] = b"Copyright 0000 Humongous Entertainment. All rights reserved.";
 const DEFAULT_COPYRIGHT: &[u8] = b"Run to the Village!  Warn your brother!";
 
+#[inline(never)]
 unsafe fn is_definition(t: &Tdf, ui: u32, path: &[u8]) -> bool {
     // Version
     let v = match t.get(ui, b"version") {
@@ -155,6 +156,7 @@ unsafe fn is_definition(t: &Tdf, ui: u32, path: &[u8]) -> bool {
 
 /// Builds the unit type table. In game type 1 (`restrict` is the mission's use-only list, a TDF whose section names are unit
 /// names) only the listed types are definitions.
+#[inline(never)]
 pub unsafe fn build_units(use_only: Option<Tdf>) {
     let dd = d();
     dd.n = 0;
@@ -267,6 +269,7 @@ pub unsafe fn build_units(use_only: Option<Tdf>) {
 }
 
 /// True when `scripts\<unitname>.cob` exists.
+#[inline(never)]
 pub unsafe fn has_script(idx: u32) -> bool {
     let u = match unit(idx) {
         Some(u) => u,
@@ -281,6 +284,7 @@ pub unsafe fn has_script(idx: u32) -> bool {
 }
 
 /// The model of the unit type (its pose list, its root piece and its height), read when first asked.
+#[inline(never)]
 pub unsafe fn model(idx: u32) -> Option<&'static Model> {
     let u = unit(idx)?;
     if u.model_state == 2 {
@@ -368,6 +372,7 @@ impl Model {
 // The mission file and its schema (4.B.2 step 2, 4.E.3).
 
 /// The mission file of the match's map, read once.
+#[inline(never)]
 pub unsafe fn ota() -> Option<Tdf> {
     let dd = d();
     if dd.ota_ok == 0 {
@@ -387,6 +392,7 @@ pub unsafe fn ota() -> Option<Tdf> {
 }
 
 /// The mission file's `GlobalHeader` key `lavaworld`.
+#[inline(never)]
 pub unsafe fn lavaworld() -> i32 {
     match ota() {
         Some(o) => {
@@ -399,6 +405,7 @@ pub unsafe fn lavaworld() -> i32 {
 }
 
 /// The number of `StartPos` records of a schema's `specials`.
+#[inline(never)]
 pub unsafe fn start_pos_count(t: &Tdf, schema: u32) -> usize {
     let sp = t.sec(schema, b"specials");
     if sp == 0 {
@@ -421,6 +428,7 @@ pub unsafe fn start_pos_count(t: &Tdf, schema: u32) -> usize {
 
 /// Chooses the schema of the match: 4.B.2 step 2. `game_type`, `difficulty`, and `players` (`p`: one more than the last slot
 /// that is active with a type other than 0). Returns the schema's node (0 for none).
+#[inline(never)]
 pub unsafe fn choose_schema(game_type: u32, difficulty: i32, players: usize) -> u32 {
     let dd = d();
     dd.schema_done = 1;
@@ -494,6 +502,7 @@ pub unsafe fn choose_schema(game_type: u32, difficulty: i32, players: usize) -> 
 // ---------------------------------------------------------------------------------------------------------------------
 // The weapons: `weapons\*.tdf`, a record for each, found by its `ID`.
 
+#[inline(never)]
 pub unsafe fn build_weapons() {
     let dd = d();
     if dd.weapons_built != 0 {
@@ -535,6 +544,7 @@ pub unsafe fn build_weapons() {
 }
 
 /// The weapon record whose section name is `name` (without regard to case).
+#[inline(never)]
 pub unsafe fn weapon_by_name(name: &[u8]) -> Option<(Tdf, u32)> {
     build_weapons();
     let dd = d();
@@ -549,6 +559,7 @@ pub unsafe fn weapon_by_name(name: &[u8]) -> Option<(Tdf, u32)> {
 }
 
 /// The weapon record with this `ID`: (its file's tree, the record's node).
+#[inline(never)]
 pub unsafe fn weapon(id: i32) -> Option<(Tdf, u32)> {
     build_weapons();
     let dd = d();
@@ -568,6 +579,7 @@ pub unsafe fn weapon(id: i32) -> Option<(Tdf, u32)> {
 /// The most cells of a map the module takes (the arena holds several bytes for each).
 pub const MAP_CELLS_MAX: usize = 1 << 22;
 
+#[inline(never)]
 pub unsafe fn load_map(mw: usize, mh: usize) {
     let dd = d();
     dd.map_ok = 0;
@@ -665,6 +677,7 @@ pub unsafe fn cell_lin(c: usize) -> i32 {
 }
 
 /// `G(x, z)`: the ground height at the whole parts `xw`, `zw` (4.A, Exactness): -1 outside the cell table.
+#[inline(never)]
 pub unsafe fn ground(xw: i32, zw: i32) -> i32 {
     let dd = d();
     let xc = xw >> 4;
@@ -684,6 +697,7 @@ pub unsafe fn ground(xw: i32, zw: i32) -> i32 {
 
 /// Builds what a match needs of the files, at its first view: the mission file, the unit type table (restricted by the mission's
 /// use-only list in game type 1), the map's heights and the schema.
+#[inline(never)]
 pub unsafe fn build_all() {
     let view = g().view;
     let game_type = r8(view + crate::view::V_GAME_TYPE);

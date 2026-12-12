@@ -31,6 +31,7 @@ unsafe fn st() -> &'static mut C {
 }
 
 /// The arena was reset (a match load): the buffers are made again at the next capture.
+#[inline(never)]
 pub unsafe fn match_start() {
     let s = st();
     s.ents = 0;
@@ -41,6 +42,7 @@ pub unsafe fn match_start() {
     s.str_n = 0;
 }
 
+#[inline(never)]
 unsafe fn ensure() {
     let s = st();
     if s.ents == 0 {
@@ -95,6 +97,7 @@ pub unsafe fn end() {
 
 /// Keeps a call: `op`, its eight arguments, and a mask of the arguments that are NUL-ended strings (copied). A full buffer is made
 /// now, in order, and then emptied (the sound calls too, which then fall into the frame that is being made, not the next one: unreachable below 512 sounds in a pass).
+#[inline(never)]
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     if matches!(op, PLAY | PLAYFILE | STOPALL) {
         // the names are those of the sound table or literals of the module, which stay
@@ -151,6 +154,7 @@ pub unsafe fn replay() {
 }
 
 /// Makes the sound calls that the pass kept, in order.
+#[inline(never)]
 pub unsafe fn replay_sound() {
     let n = st().sn as usize;
     st().sn = 0;
@@ -166,6 +170,7 @@ pub unsafe fn replay_sound() {
 }
 
 /// Makes the kept calls; the capture stays as it was. `to_screen` ends with the screen as the target and the capture off.
+#[inline(never)]
 unsafe fn flush(to_screen: bool) {
     let s = st();
     if to_screen {
@@ -192,25 +197,25 @@ unsafe fn flush(to_screen: bool) {
             };
         }
         match op {
-            SP => display::Sprite(a[0], a[1], a[2]),
-            SPLIT => display::SpriteLit(a[0], a[1], a[2], a[3]),
-            FADE => display::Fade(a[0], a[1], a[2], a[3], a[4]),
-            GRAY => display::Gray(a[0], a[1], a[2], a[3]),
-            FILL => display::Fill(a[0], a[1], a[2], a[3], a[4]),
-            BLIT => display::Blit(a[0], a[1], a[2]),
-            COPY => display::Copy(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
-            LINE => display::Line(a[0], a[1], a[2], a[3], a[4]),
-            OUTLINE => display::Outline(a[0], a[1], a[2], a[3], a[4]),
-            OUTLINELIT => display::OutlineLit(a[0], a[1], a[2], a[3], a[4]),
-            TEXT => display::Text(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
-            PIXELS => display::Pixels(a[0], a[1], a[2]),
-            PFT => display::PictureFromTarget(a[0], a[1], a[2], a[3], a[4], a[5]),
-            TARGET => display::Target(a[0]),
-            TCREATE => display::TargetCreate(a[0], a[1], a[2]),
-            TFREE => display::TargetFree(a[0]),
-            CLIP => display::Clip(a[0], a[1], a[2], a[3]),
-            DITHER => display::Dither(a[0], a[1], a[2], a[3], a[4]),
-            CLEAR => display::Clear(a[0]),
+            SP => display::Sprite_now(a[0], a[1], a[2]),
+            SPLIT => display::SpriteLit_now(a[0], a[1], a[2], a[3]),
+            FADE => display::Fade_now(a[0], a[1], a[2], a[3], a[4]),
+            GRAY => display::Gray_now(a[0], a[1], a[2], a[3]),
+            FILL => display::Fill_now(a[0], a[1], a[2], a[3], a[4]),
+            BLIT => display::Blit_now(a[0], a[1], a[2]),
+            COPY => display::Copy_now(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
+            LINE => display::Line_now(a[0], a[1], a[2], a[3], a[4]),
+            OUTLINE => display::Outline_now(a[0], a[1], a[2], a[3], a[4]),
+            OUTLINELIT => display::OutlineLit_now(a[0], a[1], a[2], a[3], a[4]),
+            TEXT => display::Text_now(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
+            PIXELS => display::Pixels_now(a[0], a[1], a[2]),
+            PFT => display::PictureFromTarget_now(a[0], a[1], a[2], a[3], a[4], a[5]),
+            TARGET => display::Target_now(a[0]),
+            TCREATE => display::TargetCreate_now(a[0], a[1], a[2]),
+            TFREE => display::TargetFree_now(a[0]),
+            CLIP => display::Clip_now(a[0], a[1], a[2], a[3]),
+            DITHER => display::Dither_now(a[0], a[1], a[2], a[3], a[4]),
+            CLEAR => display::Clear_now(a[0]),
             // a quad: the name and the first seven destination numbers, then the last one and seven source numbers, then the last
             QUADA => {
                 quad[0..7].copy_from_slice(&a[1..8]);
@@ -223,14 +228,14 @@ unsafe fn flush(to_screen: bool) {
             QUADC => {
                 quad[15] = a[0];
                 let p = alloc_tmp_quad(&quad);
-                display::Quad(quad_name, p as i32, (p + 32) as i32);
+                display::Quad_now(quad_name, p as i32, (p + 32) as i32);
             }
             _ => {}
         }
     }
     st().on = was_on;
     if to_screen {
-        display::Target(cs(b"screen"));
+        display::Target_now(cs(b"screen"));
     }
 }
 

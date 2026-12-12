@@ -13,6 +13,7 @@ pub struct Fnt {
 }
 
 /// The font `fonts/<name>.fnt`, read once for the match; None when the file is missing or too short to have a header.
+#[inline(never)]
 pub unsafe fn open(name: &[u8]) -> Option<Fnt> {
     let mut p = Sb::new();
     p.s(b"fonts/").lower(name).s(b".fnt");

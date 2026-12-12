@@ -90,6 +90,7 @@ pub unsafe fn blink(t: i32) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------------
 // The match's first radar event: geometry, targets, the picture, the gray table.
 
+#[inline(never)]
 unsafe fn setup(kind: u32, data: usize, size: usize) -> bool {
     let s = st();
     let view = g().view;
@@ -135,6 +136,7 @@ unsafe fn setup(kind: u32, data: usize, size: usize) -> bool {
 }
 
 /// 4.E.10: the picture from the `.tnt` minimap block.
+#[inline(never)]
 unsafe fn make_picture() {
     let s = st();
     let (rw, rh) = (s.rw as usize, s.rh as usize);
@@ -176,6 +178,7 @@ unsafe fn make_picture() {
 }
 
 /// 4.E.11: the gray table.
+#[inline(never)]
 unsafe fn make_gray(gray: usize) {
     let m = tmp_mark();
     let pal = tmp_alloc(1024);
@@ -234,6 +237,7 @@ unsafe fn make_gray(gray: usize) {
 // The events.
 
 /// A radar event (`SIM_EVENT_RADAR_UNITS` 34, `SIM_EVENT_RADAR_MAPPED` 35) at `tick`; other kinds do nothing here.
+#[inline(never)]
 pub unsafe fn event(ev: usize, tick: i32) {
     let kind = frame::ev_kind(ev);
     if kind != frame::EV_RADAR_UNITS && kind != frame::EV_RADAR_MAPPED {
@@ -268,6 +272,7 @@ pub unsafe fn event(ev: usize, tick: i32) {
     }
 }
 
+#[inline(never)]
 unsafe fn mapped_event(data: usize, size: usize, load: bool) {
     if size < 12 {
         return;
@@ -311,6 +316,7 @@ unsafe fn mapped_event(data: usize, size: usize, load: bool) {
 }
 
 /// `Picture` and `Pixels` of the rectangle of a surface (the target is set by the caller).
+#[inline(never)]
 unsafe fn rect_item(name: &[u8], surf: usize, x0: i32, y0: i32, x1: i32, y1: i32) {
     let rw = st().rw;
     let (w, h) = (x1 - x0, y1 - y0);
@@ -330,6 +336,7 @@ unsafe fn fx_name(entry: &[u8], frame_i: u32) -> Sb {
     b
 }
 
+#[inline(never)]
 unsafe fn units_event(data: usize, size: usize, load: bool, tick: i32) {
     if size < 8 {
         return;
@@ -386,6 +393,7 @@ unsafe fn units_event(data: usize, size: usize, load: bool, tick: i32) {
 }
 
 /// 4.E.12: the range rings of a selected unit record `u`.
+#[inline(never)]
 unsafe fn rings(u: usize, bx: i32, by: i32, bl: i32) {
     let s = st();
     let (rw, mw) = (s.rw, crate::e::map_size().0);
@@ -416,6 +424,7 @@ unsafe fn rings(u: usize, bx: i32, by: i32, bl: i32) {
 
 /// The final surface of a load's units event: the mapped surface with the pictures of the undamaged units and the
 /// projectiles over it.
+#[inline(never)]
 unsafe fn units_surface(units: usize, n: usize, projs: usize, pn: usize) {
     let s = st();
     let (rw, rh, mw, mh) = (s.rw, s.rh, crate::e::map_size().0, crate::e::map_size().1);
@@ -445,6 +454,7 @@ unsafe fn units_surface(units: usize, n: usize, projs: usize, pn: usize) {
 
 /// The pixels of frame `fi` of the entry of `fx.gaf`, origin at `(bx, by)`, over the final surface (the transparent index
 /// left out, a pixel outside the surface dropped).
+#[inline(never)]
 unsafe fn gaf_draw(entry: &[u8], fi: u32, bx: i32, by: i32) {
     let s = st();
     let gaf = match Gaf::open(FX) {
@@ -538,6 +548,7 @@ unsafe fn put(fin: usize, x: i32, y: i32, v: u32, tr: u32) {
 // The panel and the load's pictures.
 
 /// The items the panel pass makes on `screen` for the minimap (4.E.13), in a frame with a view that held a radar event.
+#[inline(never)]
 pub unsafe fn panel_items() {
     let s = st();
     let gg = g();
@@ -553,6 +564,7 @@ pub unsafe fn panel_items() {
 }
 
 /// Called at the end of the frame's events (the load's frame: the pictures of 4.E.14 are made after its last radar event).
+#[inline(never)]
 pub unsafe fn after_events() {
     let s = st();
     if s.pending == 0 || s.ready == 0 {
@@ -574,6 +586,7 @@ pub unsafe fn after_events() {
 }
 
 /// The picture of a surface's bounding rectangle of non-zero pixels, when it has any.
+#[inline(never)]
 unsafe fn pictured(name: &[u8], surf: usize) {
     let s = st();
     let (rw, rh) = (s.rw, s.rh);

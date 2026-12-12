@@ -147,6 +147,7 @@ unsafe fn cp(dst: *mut u8, src: &[u8], n: usize) {
 
 /// `Load`: the option values take their first values (4.D.2): the values other parts keep are the first values of those parts
 /// (`dlg::load`, `a::load`, `ui::load`, `lib.rs`), the game speed is 10.
+#[inline(never)]
 pub unsafe fn load() {
     zero(BASE, core::mem::size_of::<S>());
     let t = s();
@@ -167,6 +168,7 @@ pub unsafe fn keep_record(rec: usize) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The option values and their backup (4.D.2).
 
+#[inline(never)]
 unsafe fn take_backup() {
     let t = s();
     let d = dlg::d();
@@ -216,6 +218,7 @@ unsafe fn set_play_order(v: i32) {
 
 /// The speed values of Cancel and of the speed page's `UNDO` (4.D.6): text scroll, game speed, scroll speed, interface type, unit chat
 /// level, unit chat text level, message lines := backup.
+#[inline(never)]
 unsafe fn undo_speed() {
     let t = s();
     let st = a::st();
@@ -229,6 +232,7 @@ unsafe fn undo_speed() {
 }
 
 /// 4.D.6, speed page `RESTORE`.
+#[inline(never)]
 unsafe fn restore_speed() {
     let st = a::st();
     st.text_scroll = 10;
@@ -242,6 +246,7 @@ unsafe fn restore_speed() {
 
 /// The sound part of Cancel and of the sound page's `UNDO` (4.D.6): no `StopAll`, no `Loop`; **the speech switch takes the backup's
 /// build effects flag** (D-Q1).
+#[inline(never)]
 unsafe fn undo_sound() {
     let t = s();
     let d = dlg::d();
@@ -254,6 +259,7 @@ unsafe fn undo_sound() {
 }
 
 /// 4.D.6, sound page `RESTORE`.
+#[inline(never)]
 unsafe fn restore_sound() {
     let d = dlg::d();
     crate::OPT_EFFECTS = 27;
@@ -266,6 +272,7 @@ unsafe fn restore_sound() {
 
 /// The music part of Cancel and of the music page's `UNDO` (4.D.6): music volume, play order, categories, CD music, locked track :=
 /// backup. **The categories are restored one place off** (D-Q4): the backup holds tracks 0 to 99, the restore writes them from track 1.
+#[inline(never)]
 unsafe fn undo_music() {
     let t = s();
     set_play_order(t.bk.order);
@@ -281,6 +288,7 @@ unsafe fn undo_music() {
 }
 
 /// 4.D.6, music page `RESTORE`.
+#[inline(never)]
 unsafe fn restore_music() {
     set_play_order(4);
     let d = dlg::d();
@@ -289,6 +297,7 @@ unsafe fn restore_music() {
 }
 
 /// The visual part of Cancel and of the visual page's `UNDO` (4.D.6); the display size goes back to the backup when no match is loaded.
+#[inline(never)]
 unsafe fn undo_visual() {
     let t = s();
     let d = dlg::d();
@@ -302,6 +311,7 @@ unsafe fn undo_visual() {
 }
 
 /// 4.D.6, visual page `RESTORE`: no match is loaded, so the display size is 640 by 480 and the dithered fog off (D-Q6).
+#[inline(never)]
 unsafe fn restore_visual() {
     let t = s();
     let d = dlg::d();
@@ -316,6 +326,7 @@ unsafe fn restore_visual() {
 
 /// Panel `CANCEL` (4.D.6): `RestoreSpeed` with the game speed of the backup, whether or not it changed since (no `speed` record), and
 /// every option back to the backup. No `StopAll`, no `Loop`.
+#[inline(never)]
 unsafe fn cancel_values() {
     let t = s();
     interface::RestoreSpeed(t.bk.speed);
@@ -330,6 +341,7 @@ unsafe fn cancel_values() {
 
 /// The knob of a slider set from `v` (limited to `top`): f = single(single(v (R - 1)) recip), the integer part, plus 1 when f is not
 /// whole. `R` is the slider's range after the kit's layout.
+#[inline(never)]
 unsafe fn knob_from_value(g: &mut Gadget, v: i32, top: i32) {
     g.top = top;
     let v = v.min(top).max(0);
@@ -338,6 +350,7 @@ unsafe fn knob_from_value(g: &mut Gadget, v: i32, top: i32) {
     set_knob_f(g, f);
 }
 
+#[inline(never)]
 fn set_knob_f(g: &mut Gadget, f: f32) {
     let mut k = f as i32;
     if f != (k as f32) {
@@ -347,6 +360,7 @@ fn set_knob_f(g: &mut Gadget, f: f32) {
 }
 
 /// The value of a slider from its knob: trunc(single(single(knob / (R - 1)) top)), 0 when `R` is 1 or less.
+#[inline(never)]
 fn slider_value(g: &Gadget) -> i32 {
     if g.range <= 1 {
         return 0;
@@ -359,6 +373,7 @@ fn slider_value(g: &Gadget) -> i32 {
 // The layers of this chapter.
 
 /// The kind of a layer of this chapter, 0 for another's.
+#[inline(never)]
 unsafe fn kind_of(l: &Layer) -> i32 {
     if l.is(text!("STARTOPT.GUI")) {
         K_PANEL
@@ -384,6 +399,7 @@ unsafe fn kind_of(l: &Layer) -> i32 {
 }
 
 /// Whether a gadget name is one of the panel's eight buttons (4.D.3).
+#[inline(never)]
 unsafe fn is_panel_button(n: &[u8]) -> bool {
     n == text!("SOUND")
         || n == text!("MUSIC")
@@ -405,6 +421,7 @@ fn play_opt() {
 
 /// The match record the settings, briefing and restart dialogs read (State, "the match record"): the skirmish's, else the one another
 /// chapter handed over; None for a match the module did not start.
+#[inline(never)]
 unsafe fn record() -> Option<usize> {
     // the record of the last `StartMatch` (State, "the match record"): `fe::start_match` keeps every one it makes
     let t = s();
@@ -421,6 +438,7 @@ pub unsafe fn display_size() -> (i32, i32) {
 }
 
 /// The difficulty of the match (4.D.9): the record's, else `PresentationLoad.difficulty`.
+#[inline(never)]
 unsafe fn difficulty() -> i32 {
     match record() {
         Some(r) => ri32(r + 12),
@@ -429,6 +447,7 @@ unsafe fn difficulty() -> i32 {
 }
 
 /// The match's map (4.D.9, `Map:`; 4.D.10, the mission's name): the record's, for a match the module did not start `PresentationLoad.map`.
+#[inline(never)]
 unsafe fn map_name() -> &'static [u8] {
     if record().map_or(false, |r| r32(r) == 1) {
         // a campaign match the module started: the loaded mission's `missionname` (the record's `map` is the settings' name, 4.B.9)
@@ -444,6 +463,7 @@ unsafe fn map_name() -> &'static [u8] {
 }
 
 /// A string of the record (its campaign at 4, its map at 8): empty for a null pointer.
+#[inline(never)]
 unsafe fn rec_str(off: usize) -> &'static [u8] {
     match record() {
         Some(r) => {
@@ -460,6 +480,7 @@ unsafe fn rec_str(off: usize) -> &'static [u8] {
 
 /// A label that code adds to a layer after its opening draw (4.D.7, 4.D.9): `TEXT`, `attribs` 1, height 15, light row 15 (no full draw
 /// follows, so layout does not make the row 0).
+#[inline(never)]
 unsafe fn add_label(l: &mut Layer, x: i32, y: i32, w: i32, txt: &[u8]) {
     if (l.ngad as usize) >= gui::MAX_GAD {
         return;
@@ -491,6 +512,7 @@ pub unsafe fn open_panel() {
 }
 
 /// An action that a handler asked for runs after the update.
+#[inline(never)]
 pub unsafe fn pend(p: i32) -> bool {
     if p == P_PRESS {
         press_below();
@@ -526,6 +548,7 @@ unsafe fn press_below() {
 }
 
 /// A frame of a stage this module owns.
+#[inline(never)]
 pub unsafe fn stage(st: i32) -> bool {
     if st == ST_OPEN {
         open_full();
@@ -583,6 +606,7 @@ unsafe fn open_full() {
 
 /// The saved screen goes back and both targets are freed: made once, in the frame of the first page that opens, or at the panel's close
 /// when no page opened (4.D.3).
+#[inline(never)]
 unsafe fn panel_cleanup() {
     let t = s();
     if t.targets == 0 {
@@ -598,6 +622,7 @@ unsafe fn panel_cleanup() {
 }
 
 /// The owner's close rule (4.3.4): the backing picture is freed; the panel's close does the cleanup when no page opened.
+#[inline(never)]
 pub unsafe fn on_close(l: &mut Layer) -> bool {
     let k = kind_of(l);
     if k == 0 {
@@ -622,6 +647,7 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
 
 /// A gadget of a layer of this module was selected: `Some(true)` when the layer stays, `Some(false)` when it closes, `None` when the
 /// layer is not this module's.
+#[inline(never)]
 pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
     let k = kind_of(l);
     if k == 0 {
@@ -686,6 +712,7 @@ unsafe fn panel_selected(l: &mut Layer, gi: usize, k: i32) -> bool {
 }
 
 /// The frame after a selection of a panel button (4.D.3): its sound, then its effect, then the frame of the top layer.
+#[inline(never)]
 unsafe fn act_frame() {
     fe().stage = ST_RUN;
     let nm = s().act;
@@ -725,6 +752,7 @@ unsafe fn act_effect(n: &[u8]) {
 
 /// A page's `UNDO` or `RESTORE` (4.D.6): the values, the page closes and opens again; the sound is `OPTIONS` (the sound page's after the
 /// reopening, 4.D.5).
+#[inline(never)]
 unsafe fn page_undo_restore(undo: bool) {
     let k = s().page;
     match (k, undo) {
@@ -781,6 +809,7 @@ one_text!(w_medium, "Medium");
 one_text!(w_hard, "Hard");
 
 /// `Easy`, `Medium` or `Hard` for a difficulty 0, 1, 2.
+#[inline(never)]
 unsafe fn diff_word(d: i32) -> &'static [u8] {
     if d == 0 {
         w_easy()
@@ -792,6 +821,7 @@ unsafe fn diff_word(d: i32) -> &'static [u8] {
 }
 
 /// The page file of a kind (a text of the ring: use it at once).
+#[inline(never)]
 unsafe fn page_file(k: i32) -> &'static [u8] {
     if k == K_SPEED {
         f_speed()
@@ -805,6 +835,7 @@ unsafe fn page_file(k: i32) -> &'static [u8] {
 }
 
 /// The page's backing picture (4.D.4, 4.D.5).
+#[inline(never)]
 unsafe fn page_pic(k: i32) -> &'static [u8] {
     if k == K_SPEED {
         p_speed()
@@ -818,6 +849,7 @@ unsafe fn page_pic(k: i32) -> &'static [u8] {
 }
 
 /// The name of the panel's radio button of the page.
+#[inline(never)]
 unsafe fn page_button(k: i32) -> &'static [u8] {
     if k == K_SPEED {
         b_speed()
@@ -887,10 +919,10 @@ unsafe fn stage_of(l: &Layer, nm: &[u8], v: i32) {
 }
 
 /// The controls of a page set from the option values (the opening of 4.D.4, 4.D.5).
+#[inline(never)]
 unsafe fn set_controls(l: &Layer, k: i32) {
     let d = dlg::d();
     let st = a::st();
-    let t = s();
     match k {
         K_SPEED => {
             knob_of(l, text!("GAME"), st.speed_held, 21);
@@ -925,6 +957,7 @@ unsafe fn set_controls(l: &Layer, k: i32) {
 
 /// The sound page's gadgets that follow the sound mode (4.D.5): `VOLTEXT` is active when the mode is not 0; `FXVOL` (locked), `TEST` and
 /// `SPEECH` are grayed when it is 0.
+#[inline(never)]
 unsafe fn sound_gadgets(l: &Layer) {
     let off = crate::OPT_MODE == 0;
     if let Some(i) = gui::find_exact(l, text!("VOLTEXT")) {
@@ -942,6 +975,7 @@ unsafe fn sound_gadgets(l: &Layer) {
 
 /// The music page with a device and no disc (4.D.5): `TRACKNUM` reads `NO DISC`, `TRACKTYPE` shows the category of track 0 and is grayed
 /// unless CD music is on and the play order is 4, the rest is grayed while CD music is off.
+#[inline(never)]
 unsafe fn music_gadgets(l: &Layer) {
     let d = dlg::d();
     let off = (d.cd_music == 0) as i32;
@@ -959,6 +993,7 @@ unsafe fn music_gadgets(l: &Layer) {
 }
 
 /// `<w> X <h>` (4.D.5, "The screen size").
+#[inline(never)]
 unsafe fn size_text(w: i32, h: i32) -> &'static [u8] {
     let mut sb = Sb::new();
     sb.i(w).s(text!(" X ")).i(h);
@@ -968,6 +1003,7 @@ unsafe fn size_text(w: i32, h: i32) -> &'static [u8] {
 /// The visual page's screen size slider and label (4.D.5): the list is the windowed host's three sizes, `VIDSLDR`'s top is the count minus
 /// 1; when the display size option is a listed size the knob is set from its index (single(single(i / top) (R - 1))) and `VIDVAL` reads
 /// `<w> X <h>`, otherwise the knob stays 0 and the label keeps the file's text.
+#[inline(never)]
 unsafe fn screen_size_controls(l: &Layer) {
     let t = s();
     let top = SIZES.len() as i32 - 1;
@@ -987,6 +1023,7 @@ unsafe fn screen_size_controls(l: &Layer) {
 }
 
 /// Each slider's change rule runs once at the opening (4.D.4, 4.D.5); the visual page's run none.
+#[inline(never)]
 unsafe fn run_rules(l: &mut Layer, k: i32) {
     if k == K_SPEED {
         for idx in 0..4 {
@@ -1061,6 +1098,7 @@ pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
 /// The counter label of a slider (Exactness, "Message lines text"): `None` for a message line count of 0, else the decimal number, the
 /// text scroll's followed by ` secs`. No `.GUI` file of the install holds a gadget of these names (D-Q3), so the write finds none and
 /// nothing is drawn; the write stays for a file that has one.
+#[inline(never)]
 unsafe fn counter_text(l: &Layer, label: &[u8], v: i32, suffix: &[u8]) {
     if let Some(i) = gui::find_exact(l, label) {
         let mut sb = Sb::new();
@@ -1073,6 +1111,7 @@ unsafe fn counter_text(l: &Layer, label: &[u8], v: i32, suffix: &[u8]) {
     }
 }
 
+#[inline(never)]
 unsafe fn speed_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
     if name_eq(gd, text!("UNITCHAT")) {
@@ -1086,6 +1125,7 @@ unsafe fn speed_selected(l: &mut Layer, gi: usize) -> bool {
     true
 }
 
+#[inline(never)]
 unsafe fn sound_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
     let stg = gd.stage;
@@ -1112,6 +1152,7 @@ unsafe fn sound_selected(l: &mut Layer, gi: usize) -> bool {
     true
 }
 
+#[inline(never)]
 unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
     // 4.D.5: every control plays `OPTIONS` and keeps the page open; the module has no music call
@@ -1130,6 +1171,7 @@ unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
     true
 }
 
+#[inline(never)]
 unsafe fn visual_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
     let stg = gd.stage;
@@ -1201,6 +1243,7 @@ unsafe fn help_put(l: &mut Layer, page: i32) {
     gui::w().changed = 1;
 }
 
+#[inline(never)]
 unsafe fn help_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
     if name_eq(gd, text!("Page")) {
@@ -1238,6 +1281,7 @@ unsafe fn row(l: &mut Layer, y: i32, name: &[u8], value: &[u8]) {
     add_label(l, 140, y, 120, value);
 }
 
+#[inline(never)]
 unsafe fn num_row(l: &mut Layer, y: i32, name: &[u8], v: i32) {
     let mut sb = Sb::new();
     sb.i(v);
@@ -1314,6 +1358,7 @@ unsafe fn settings_labels(l: &mut Layer) {
     num_row(l, y + 54, text!("Max Units:"), maxu);
 }
 
+#[inline(never)]
 unsafe fn sett_selected(l: &mut Layer, gi: usize) -> bool {
     if name_eq(&*gad(l, gi), text!("OK")) {
         play_opt();
@@ -1329,6 +1374,7 @@ unsafe fn sett_selected(l: &mut Layer, gi: usize) -> bool {
 /// byte is a space, a line feed or `-`, a line that is at least `m` wide is cut back to its last space or `-`, which becomes `\r\n`
 /// (the byte is lost) and the words after it are read again. A line with no space or `-` is left as it is (the spec's choice there is a
 /// trap: the module does not trap). The input ends at its first 0 or 255.
+#[inline(never)]
 unsafe fn word_wrap(text: &[u8], m: i32, out: &mut [u8], measure: &dyn Fn(&[u8]) -> i32) -> usize {
     let tp = text.as_ptr();
     let op = out.as_mut_ptr();
@@ -1433,6 +1479,7 @@ unsafe fn restart_name(l: &mut Layer) {
     tmp_release(m);
 }
 
+#[inline(never)]
 unsafe fn restart_selected(l: &mut Layer, gi: usize) -> bool {
     // selecting any gadget plays `OPTIONS` first; `Difficulty` plays it again (D-Q8) and stays; `RESTART` and `CANCEL` close the dialog
     // (the interface has no call that restarts a match: the module requests none, Unrecorded)
@@ -1479,6 +1526,7 @@ pub unsafe fn open_briefing() {
 /// The text of the mission: `camps/briefs/<brief>.TXT`, `brief` the key of the `GlobalHeader` of the mission's file, which the campaign's
 /// file names (4.B.4.2, 4.B.4.3). The module has the mission's name and the campaign's only from the record it sent (4.D.8); a match it did
 /// not start has none. The text is wrapped (4.B.7.1) and its colour spans closed at the line ends; true when there is a text.
+#[inline(never)]
 unsafe fn brief_text(l: &mut Layer) -> bool {
     let campaign = rec_str(4);
     let mission = rec_str(8);
@@ -1576,6 +1624,7 @@ unsafe fn brief_text_inner(l: &mut Layer, campaign: &[u8], mission: &[u8]) -> bo
 
 /// 4.B.7.1, step 3: the wrapped text is copied again; a `&` toggles "inside a span"; where a line feed occurs inside a span the byte
 /// before it becomes `&`, `\r\n` is written, then `&` and the colour letter of the span's opening `&` again.
+#[inline(never)]
 unsafe fn mark_spans(w: &[u8], out: &mut [u8]) -> usize {
     let mut o = 0usize;
     let mut inspan = false;
@@ -1614,6 +1663,7 @@ unsafe fn mark_spans(w: &[u8], out: &mut [u8]) -> usize {
 
 /// The byte index where the line `line_no`'s page starts: the first line of page p is the line after the (p n)-th line feed of the marked
 /// text (counted from 1), the start for p = 0; None when there is no such line feed.
+#[inline(never)]
 fn page_start(w: &[u8], p: i32, n: i32) -> Option<usize> {
     if p <= 0 {
         return Some(0);
@@ -1764,6 +1814,7 @@ unsafe fn add_line(l: &mut Layer, line: &[u8], lx: i32, y: i32, side: i32) {
 }
 
 /// A blink word (4.B.7.3): at most 15; phase 0, next toggle = 30 PA + the menu tick; periods 1.0 and 0.25, colours the span's and 94.
+#[inline(never)]
 unsafe fn add_blink(txt: &[u8], x: i32, y: i32, col: i32) {
     let t = s();
     if t.blink_n >= 15 {
@@ -1784,6 +1835,7 @@ unsafe fn add_blink(txt: &[u8], x: i32, y: i32, col: i32) {
     t.blink_n += 1;
 }
 
+#[inline(never)]
 unsafe fn brief_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
     if name_eq(gd, text!("OK")) {

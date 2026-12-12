@@ -168,29 +168,45 @@ pub mod display {
     }
     pub unsafe fn Model(a: i32) { spell_item(a); r::Model(a) }
     pub unsafe fn Cargo(a: i32) { spell_item(a); r::Cargo(a) }
-    pub unsafe fn TargetCreate(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::TCREATE, [a, b, c, 0, 0, 0, 0, 0], 1) } r::TargetCreate(sp(a), b, c) }
-    pub unsafe fn TargetFree(a: i32) { if cap::on() { return cap::rec(cap::TFREE, [a, 0, 0, 0, 0, 0, 0, 0], 1) } r::TargetFree(sp(a)) }
-    pub unsafe fn Target(a: i32) { if cap::on() { return cap::rec(cap::TARGET, [a, 0, 0, 0, 0, 0, 0, 0], 1) } r::Target(sp(a)) }
-    pub unsafe fn Clip(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::CLIP, [a, b, c, d, 0, 0, 0, 0], 0) } r::Clip(a, b, c, d) }
-    pub unsafe fn Fade(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::FADE, [a, b, c, d, e, 0, 0, 0], 0) } r::Fade(a, b, c, d, e) }
-    pub unsafe fn Gray(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::GRAY, [a, b, c, d, 0, 0, 0, 0], 0) } r::Gray(a, b, c, d) }
-    pub unsafe fn Fill(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::FILL, [a, b, c, d, e, 0, 0, 0], 0) } r::Fill(a, b, c, d, e) }
-    pub unsafe fn Dither(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::DITHER, [a, b, c, d, e, 0, 0, 0], 0) } r::Dither(a, b, c, d, e) }
-    pub unsafe fn Outline(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::OUTLINE, [a, b, c, d, e, 0, 0, 0], 0) } r::Outline(a, b, c, d, e) }
-    pub unsafe fn OutlineLit(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::OUTLINELIT, [a, b, c, d, e, 0, 0, 0], 0) } r::OutlineLit(a, b, c, d, e) }
-    pub unsafe fn Line(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::LINE, [a, b, c, d, e, 0, 0, 0], 0) } r::Line(a, b, c, d, e) }
-    pub unsafe fn Clear(a: i32) { if cap::on() { return cap::rec(cap::CLEAR, [a, 0, 0, 0, 0, 0, 0, 0], 0) } r::Clear(a) }
-    pub unsafe fn PictureFromTarget(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) { if cap::on() { return cap::rec(cap::PFT, [a, b, c, d, e, f, 0, 0], 3) } r::PictureFromTarget(sp(a), sp(b), c, d, e, f) }
+    pub unsafe fn TargetCreate_now(a: i32, b: i32, c: i32) { r::TargetCreate(sp(a), b, c) }
+    pub unsafe fn TargetCreate(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::TCREATE, [a, b, c, 0, 0, 0, 0, 0], 1) } TargetCreate_now(a, b, c) }
+    pub unsafe fn TargetFree_now(a: i32) { r::TargetFree(sp(a)) }
+    pub unsafe fn TargetFree(a: i32) { if cap::on() { return cap::rec(cap::TFREE, [a, 0, 0, 0, 0, 0, 0, 0], 1) } TargetFree_now(a) }
+    pub unsafe fn Target_now(a: i32) { r::Target(sp(a)) }
+    pub unsafe fn Target(a: i32) { if cap::on() { return cap::rec(cap::TARGET, [a, 0, 0, 0, 0, 0, 0, 0], 1) } Target_now(a) }
+    pub unsafe fn Clip_now(a: i32, b: i32, c: i32, d: i32) { r::Clip(a, b, c, d) }
+    pub unsafe fn Clip(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::CLIP, [a, b, c, d, 0, 0, 0, 0], 0) } Clip_now(a, b, c, d) }
+    pub unsafe fn Fade_now(a: i32, b: i32, c: i32, d: i32, e: i32) { r::Fade(a, b, c, d, e) }
+    pub unsafe fn Fade(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::FADE, [a, b, c, d, e, 0, 0, 0], 0) } Fade_now(a, b, c, d, e) }
+    pub unsafe fn Gray_now(a: i32, b: i32, c: i32, d: i32) { r::Gray(a, b, c, d) }
+    pub unsafe fn Gray(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::GRAY, [a, b, c, d, 0, 0, 0, 0], 0) } Gray_now(a, b, c, d) }
+    pub unsafe fn Fill_now(a: i32, b: i32, c: i32, d: i32, e: i32) { r::Fill(a, b, c, d, e) }
+    pub unsafe fn Fill(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::FILL, [a, b, c, d, e, 0, 0, 0], 0) } Fill_now(a, b, c, d, e) }
+    pub unsafe fn Dither_now(a: i32, b: i32, c: i32, d: i32, e: i32) { r::Dither(a, b, c, d, e) }
+    pub unsafe fn Dither(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::DITHER, [a, b, c, d, e, 0, 0, 0], 0) } Dither_now(a, b, c, d, e) }
+    pub unsafe fn Outline_now(a: i32, b: i32, c: i32, d: i32, e: i32) { r::Outline(a, b, c, d, e) }
+    pub unsafe fn Outline(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::OUTLINE, [a, b, c, d, e, 0, 0, 0], 0) } Outline_now(a, b, c, d, e) }
+    pub unsafe fn OutlineLit_now(a: i32, b: i32, c: i32, d: i32, e: i32) { r::OutlineLit(a, b, c, d, e) }
+    pub unsafe fn OutlineLit(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::OUTLINELIT, [a, b, c, d, e, 0, 0, 0], 0) } OutlineLit_now(a, b, c, d, e) }
+    pub unsafe fn Line_now(a: i32, b: i32, c: i32, d: i32, e: i32) { r::Line(a, b, c, d, e) }
+    pub unsafe fn Line(a: i32, b: i32, c: i32, d: i32, e: i32) { if cap::on() { return cap::rec(cap::LINE, [a, b, c, d, e, 0, 0, 0], 0) } Line_now(a, b, c, d, e) }
+    pub unsafe fn Clear_now(a: i32) { r::Clear(a) }
+    pub unsafe fn Clear(a: i32) { if cap::on() { return cap::rec(cap::CLEAR, [a, 0, 0, 0, 0, 0, 0, 0], 0) } Clear_now(a) }
+    pub unsafe fn PictureFromTarget_now(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) { r::PictureFromTarget(sp(a), sp(b), c, d, e, f) }
+    pub unsafe fn PictureFromTarget(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) { if cap::on() { return cap::rec(cap::PFT, [a, b, c, d, e, f, 0, 0], 3) } PictureFromTarget_now(a, b, c, d, e, f) }
     pub unsafe fn Picture(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Picture(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Cursor(a: i32, b: i32, c: i32) { r::Cursor(if a == 0 { 0 } else { sp(a) }, b, c) }
-    pub unsafe fn Sprite(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Sprite(sp(a), b, c) }
+    pub unsafe fn Sprite_now(a: i32, b: i32, c: i32) { r::Sprite(sp(a), b, c) }
+    pub unsafe fn Sprite(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } Sprite_now(a, b, c) }
     pub unsafe fn SpriteOpaque(a: i32, b: i32, c: i32) { r::SpriteOpaque(sp(a), b, c) }
     pub unsafe fn SpriteBlend(a: i32, b: i32, c: i32) { r::SpriteBlend(sp(a), b, c) }
     pub unsafe fn SpriteGray(a: i32, b: i32, c: i32) { r::SpriteGray(sp(a), b, c) }
     pub unsafe fn SpriteShadow(a: i32, b: i32, c: i32) { r::SpriteShadow(sp(a), b, c) }
-    pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } r::SpriteLit(sp(a), b, c, d) }
+    pub unsafe fn SpriteLit_now(a: i32, b: i32, c: i32, d: i32) { r::SpriteLit(sp(a), b, c, d) }
+    pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } SpriteLit_now(a, b, c, d) }
     pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
     pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
+    pub unsafe fn Quad_now(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
     pub unsafe fn Quad(a: i32, b: i32, c: i32) {
         if cap::on() {
             // 16 numbers and a name: three kept calls, put together again when they are made (cap.rs)
@@ -200,15 +216,19 @@ pub mod display {
             cap::rec(cap::QUADB, [d(7), e(0), e(1), e(2), e(3), e(4), e(5), e(6)], 0);
             return cap::rec(cap::QUADC, [e(7), 0, 0, 0, 0, 0, 0, 0], 0);
         }
-        r::Quad(sp(a), b, c)
+        Quad_now(a, b, c)
     }
-    pub unsafe fn Blit(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::BLIT, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Blit(sp(a), b, c) }
-    pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { if cap::on() { return cap::rec(cap::COPY, [a, b, c, d, e, f, g, 0], 1) } r::Copy(sp(a), b, c, d, e, f, g) }
+    pub unsafe fn Blit_now(a: i32, b: i32, c: i32) { r::Blit(sp(a), b, c) }
+    pub unsafe fn Blit(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::BLIT, [a, b, c, 0, 0, 0, 0, 0], 1) } Blit_now(a, b, c) }
+    pub unsafe fn Copy_now(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Copy(sp(a), b, c, d, e, f, g) }
+    pub unsafe fn Copy(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { if cap::on() { return cap::rec(cap::COPY, [a, b, c, d, e, f, g, 0], 1) } Copy_now(a, b, c, d, e, f, g) }
+    pub unsafe fn Text_now(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Text(sp(a), b, c, d, e, f, sp(g)) }
     pub unsafe fn Text(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) {
         if cap::on() { return cap::rec(cap::TEXT, [a, b, c, d, e, f, g, 0], 0x41) }
-        r::Text(sp(a), b, c, d, e, f, sp(g))
+        Text_now(a, b, c, d, e, f, g)
     }
-    pub unsafe fn Pixels(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::PIXELS, [a, b, c, 0, 0, 0, 0, 0], 4) } r::Pixels(a, b, sp(c)) }
+    pub unsafe fn Pixels_now(a: i32, b: i32, c: i32) { r::Pixels(a, b, sp(c)) }
+    pub unsafe fn Pixels(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::PIXELS, [a, b, c, 0, 0, 0, 0, 0], 4) } Pixels_now(a, b, c) }
     pub unsafe fn Terrain(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) { r::Terrain(sp(a), b, c, d, e, f, g) }
     pub unsafe fn Projectile(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) { r::Projectile(sp(a), b, c, d, e, f, g, h) }
     pub unsafe fn Debris(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) { r::Debris(sp(a), b, c, d, e, f, g, h) }

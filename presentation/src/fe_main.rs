@@ -31,6 +31,7 @@ unsafe fn mm() -> &'static mut Mm {
 // ---------------------------------------------------------------------------------------------------------------------
 // The opening (4.A.3.1): the full draw with the all-zero colour table, then the backdrop, the first redraw and the label.
 
+#[inline(never)]
 pub unsafe fn mm_full() {
     let f = fe();
     let ww = gui::w();
@@ -87,6 +88,7 @@ pub unsafe fn mm_pic() {
 
 /// The check of the game data's version (4.A.3.1), made once at the first opening: a message box when `gamedata/version.tdf` does not
 /// give `v3.0` as `GPFVersion` of its section `Version`. (Unrecorded: the stock data gives it.)
+#[inline(never)]
 unsafe fn check_version() {
     let f = fe();
     if f.version_checked != 0 {
@@ -227,6 +229,7 @@ pub unsafe fn mm_close() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The single player menu (4.B.2).
 
+#[inline(never)]
 pub unsafe fn single_open() {
     let ww = gui::w();
     ww.key_commands = 1;
@@ -245,6 +248,7 @@ pub unsafe fn single_open() {
     recover_if_empty();
 }
 
+#[inline(never)]
 pub unsafe fn single_pic() {
     if pic_request(b"singlebg", false).is_none() {
         return;
@@ -294,6 +298,7 @@ pub unsafe fn single_selected(l: &mut Layer, gi: usize) -> bool {
 }
 
 /// The text rule of the layer (4.B.2.6): the last seven untaken keys `DRDEATH` toggle the any-mission flag.
+#[inline(never)]
 pub unsafe fn single_keys(l: &mut Layer) {
     if key_ends(b"DRDEATH") {
         let f = fe();

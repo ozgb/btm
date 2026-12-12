@@ -292,6 +292,7 @@ impl Piece {
 /// Visits the pieces of a model in the walk order of the spec (a piece, then its children each with its later siblings, then
 /// the piece's later siblings) with each piece's accumulated offset (its own and its ancestors') as `(x, y, z)`; `f` returns
 /// false to stop. The depth is limited to 24.
+#[inline(never)]
 pub unsafe fn walk(t: &Tdo, f: &mut dyn FnMut(Piece, (i32, i32, i32)) -> bool) {
     if t.len < 52 {
         return;
@@ -342,6 +343,7 @@ pub unsafe fn walk(t: &Tdo, f: &mut dyn FnMut(Piece, (i32, i32, i32)) -> bool) {
 }
 
 /// The parent of each piece of the file: `f(offset, parent offset)` in walk order, `usize::MAX` for the first piece.
+#[inline(never)]
 pub unsafe fn walk_parents(t: &Tdo, f: &mut dyn FnMut(usize, usize)) {
     if t.len < 52 {
         return;

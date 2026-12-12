@@ -68,6 +68,17 @@ pub struct PicEnt {
     pub pal: [u8; 1024],
 }
 
+/// A message box asked for: the text (up to 319 bytes, NUL ended, `n` counts the NUL), its wrap width, `OK` shown and the width fitted.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MsgReq {
+    pub n: i32,
+    pub wrap: i32,
+    pub shown: i32,
+    pub fit: i32,
+    pub text: [u8; 320],
+}
+
 #[repr(C)]
 pub struct Fe {
     pub mode: i32,
@@ -110,12 +121,8 @@ pub struct Fe {
     pub play_order: i32,
     /// The display's current FNT font: 0 `comix` (the frontend's), 1 `console` (a side's panel font, after a match).
     pub fnt: i32,
-    /// A message box asked for: the text (up to 319 bytes), its wrap width, `OK` shown and the width fitted.
-    pub msg_n: i32,
-    pub msg_wrap: i32,
-    pub msg_shown: i32,
-    pub msg_fit: i32,
-    pub msg: [u8; 320],
+    /// The message box asked for and not yet opened (`fe_msg.rs`); `msg.n` is 0 when none waits.
+    pub msg: MsgReq,
 }
 
 #[inline(always)]
@@ -133,6 +140,7 @@ pub fn menu_tick(f: i32) -> i32 {
     ((99u64 * (f.max(1) - 1) as u64) / 100) as i32
 }
 
+#[inline(never)]
 pub unsafe fn load() {
     zero(R_FE, 0x1_0000);
     let f = fe();
@@ -203,6 +211,7 @@ pub unsafe fn hook_cursor(inside: bool) {
 }
 
 /// Gives the palette (1024 bytes at `p`) to the host and keeps a copy.
+#[inline(never)]
 pub unsafe fn give_palette(p: usize) {
     let f = fe();
     copy(f.pal.as_ptr() as usize, p, 1024);
@@ -211,6 +220,7 @@ pub unsafe fn give_palette(p: usize) {
 }
 
 /// The 1024 bytes of `palettes/PALETTE.PAL` are the palette of the screen.
+#[inline(never)]
 pub unsafe fn set_game_palette() {
     let m = tmp_mark();
     let buf = tmp_alloc(1024);
@@ -233,6 +243,7 @@ pub unsafe fn blank() {
 
 /// Reads `bitmaps/<name>.PCX` into `dst` (width x height bytes at most `cap`) and its palette widened into `pal` (1024 bytes);
 /// (width, height), or None when the file is missing or is not a PCX of the right header.
+#[inline(never)]
 pub unsafe fn pcx_read(path: &[u8], dst: usize, cap: usize, pal: usize) -> Option<(i32, i32)> {
     let m = tmp_mark();
     let r = pcx_read_inner(path, dst, cap, pal);
@@ -240,6 +251,7 @@ pub unsafe fn pcx_read(path: &[u8], dst: usize, cap: usize, pal: usize) -> Optio
     r
 }
 
+#[inline(never)]
 unsafe fn pcx_read_inner(path: &[u8], dst: usize, cap: usize, pal: usize) -> Option<(i32, i32)> {
     let (a, n) = crate::fs::read_tmp(path)?;
     if n < 128 || r8(a) != 10 || r8(a + 1) != 5 {
@@ -289,6 +301,7 @@ unsafe fn pcx_read_inner(path: &[u8], dst: usize, cap: usize, pal: usize) -> Opt
     Some((w as i32, h as i32))
 }
 
+#[inline(never)]
 unsafe fn pic_target_name(name: &[u8]) -> Sb {
     let mut t = Sb::new();
     t.s(b"bitmaps\\").s(name).s(b".PCX");
@@ -303,6 +316,7 @@ unsafe fn pic_free(i: usize) {
 }
 
 /// Frees every kept picture (4.A.5.1, step 4).
+#[inline(never)]
 pub unsafe fn pics_free_all() {
     let f = fe();
     for i in 0..f.pc_n as usize {
@@ -312,6 +326,7 @@ pub unsafe fn pics_free_all() {
 }
 
 /// Moves cache entry `i` to the end of the first `n` (the entries move down one place): through the staging entry, not the stack.
+#[inline(never)]
 unsafe fn pc_to_end(i: usize, n: usize) {
     let f = fe();
     let sz = core::mem::size_of::<PicEnt>();
@@ -324,6 +339,7 @@ unsafe fn pc_to_end(i: usize, n: usize) {
 /// A backdrop request (4.A.5.1, step 2): a kept name makes no item; any other is decoded `bitmaps/<name>.PCX` into a picture target
 /// (`TargetCreate`, `Picture`, `Target`, `Pixels`). Returns the entry's index (its palette is `pc[i].pal`), None when the file is no PCX.
 /// `keep_b`: the pixels are also kept as the sparks' picture B.
+#[inline(never)]
 pub unsafe fn pic_request(name: &[u8], keep_b: bool) -> Option<usize> {
     let f = fe();
     for i in 0..f.pc_n as usize {
@@ -370,6 +386,7 @@ pub unsafe fn pic_request(name: &[u8], keep_b: bool) -> Option<usize> {
 }
 
 /// The target name of a picture request's backdrop (`bitmaps\<name>.PCX`), set as the layer's backing picture.
+#[inline(never)]
 pub unsafe fn set_backdrop(l: &mut gui::Layer, name: &[u8]) {
     let t = pic_target_name(name);
     let n = t.n.min(47);
@@ -379,6 +396,7 @@ pub unsafe fn set_backdrop(l: &mut gui::Layer, name: &[u8]) {
 }
 
 /// A backing picture that the host loads from its file when the target is made (4.C.1, C-Q1): the target only, no `Pixels`.
+#[inline(never)]
 pub unsafe fn backing_target(l: &mut gui::Layer, file: &[u8]) {
     let mut t = Sb::new();
     t.s(b"bitmaps\\").s(file);
@@ -389,6 +407,7 @@ pub unsafe fn backing_target(l: &mut gui::Layer, file: &[u8]) {
     l.has_bd = 1;
 }
 
+<<<<<<< HEAD
 /// A layer takes over a backing picture whose target is still live (made by the layer it replaces): no `TargetCreate`.
 pub unsafe fn backing_reuse(l: &mut gui::Layer, file: &[u8]) {
     let mut t = Sb::new();
@@ -399,6 +418,9 @@ pub unsafe fn backing_reuse(l: &mut gui::Layer, file: &[u8]) {
     l.has_bd = 1;
 }
 
+=======
+#[inline(never)]
+>>>>>>> main
 pub unsafe fn free_backing(l: &mut gui::Layer) {
     if l.has_bd != 0 {
         display::TargetFree(cs(cstr_at(l.backdrop.as_ptr() as usize)));
@@ -411,6 +433,7 @@ pub unsafe fn free_backing(l: &mut gui::Layer) {
 // The frame (4.A.1).
 
 /// The frame of the frontend (the view is null), after the frame's events (the load's frame: the minimap's items).
+#[inline(never)]
 pub unsafe fn frame() {
     let f = fe();
     match f.mode {
@@ -432,6 +455,7 @@ pub unsafe fn load_frame_of_menus() -> bool {
 }
 
 /// Called for every frame with a view: the frontend waits.
+#[inline(never)]
 pub unsafe fn match_frame() {
     let f = fe();
     if f.mode == MODE_LOADING || f.mode == MODE_MENUS {
@@ -440,6 +464,7 @@ pub unsafe fn match_frame() {
 }
 
 /// The music's draws of a match the menus started (4.A.6.4), after everything the first frame with a view draws.
+#[inline(never)]
 pub unsafe fn first_view_draws() {
     let f = fe();
     if f.menus_match == 0 {
@@ -506,6 +531,7 @@ pub unsafe fn recover_if_empty() {
 }
 
 /// A frame of the top layer: the layers' copy to `screen`, one update with its second take, and what the handler asked for.
+#[inline(never)]
 pub unsafe fn body() {
     if gui::count() == 0 {
         return;
@@ -516,11 +542,12 @@ pub unsafe fn body() {
 }
 
 /// One update with the second take (4.A.1.2).
+#[inline(never)]
 pub unsafe fn update_once() -> crate::gui_in::Out {
     let ww = gui::w();
     let k0 = ui::mq_head_kind();
     ww.fe = 1;
-    let out = ui::fe_update(menu_tick(g().frame));
+    let out = ui::fe_update::<false>(menu_tick(g().frame));
     ww.fe = 0;
     ui::fe_second_take(k0);
     out
@@ -551,6 +578,7 @@ pub unsafe fn after_update() {
 }
 
 /// The main menu opens again (4.A.3.6): the frame ends with a blank and the layers' opening follows in the next frames.
+#[inline(never)]
 pub unsafe fn open_main_menu() {
     let f = fe();
     // the main menu's opening is not the finish of a screen of 4.A.2.1's list: the fact is "no" (Unrecorded)
@@ -567,10 +595,11 @@ pub unsafe fn fnt_height() -> i32 {
 }
 
 /// One update with no second take (a message box's opening, the second update of an end state).
-pub unsafe fn update_plain() {
+#[inline(never)]
+pub unsafe fn update_plain<const BOX: bool>() {
     let ww = gui::w();
     ww.fe = 1;
-    ui::fe_update(menu_tick(g().frame));
+    ui::fe_update::<BOX>(menu_tick(g().frame));
     ww.fe = 0;
 }
 
@@ -610,6 +639,7 @@ pub unsafe fn hook_before_select(lidx: usize) {
 }
 
 /// A slider's knob moved on a layer of the frontend.
+#[inline(never)]
 pub unsafe fn slider_changed(l: &mut gui::Layer, gi: usize) {
     crate::fe_camp::slider_changed(l, gi);
     crate::fe_opt::slider_changed(l, gi);
@@ -618,6 +648,7 @@ pub unsafe fn slider_changed(l: &mut gui::Layer, gi: usize) {
 }
 
 /// The kit's hook after a click changed a list's selection (4.3.9).
+#[inline(never)]
 pub unsafe fn hook_list_changed(l: &mut gui::Layer, gi: usize) {
     if l.owner == gui::LK_FE {
         crate::fe_skirm::list_changed(l, gi);
@@ -630,6 +661,7 @@ pub unsafe fn hook_list_changed(l: &mut gui::Layer, gi: usize) {
 
 /// A new gadget at the end of the layer's list: zeroed, active, taken as laid out.
 /// None when the layer holds as many gadgets as the kit's block does: the caller leaves that gadget out.
+#[inline(never)]
 pub unsafe fn new_gadget(l: &mut gui::Layer) -> Option<usize> {
     let i = l.ngad as usize;
     if i >= gui::MAX_GAD {
@@ -644,6 +676,7 @@ pub unsafe fn new_gadget(l: &mut gui::Layer) -> Option<usize> {
 }
 
 /// Copies `s` into `dst` as a NUL-ended string (cut to fit).
+#[inline(never)]
 pub fn strcopy(dst: &mut [u8], s: &[u8]) {
     let n = s.len().min(dst.len() - 1);
     dst[..n].copy_from_slice(&s[..n]);
@@ -654,6 +687,7 @@ pub fn strcopy(dst: &mut [u8], s: &[u8]) {
 
 /// A key the layer's commands did not take enters the layer's record of the last 15 (4.B.2.6, 4.C.3), in upper case; a key that is
 /// not a byte enters as 0.
+#[inline(never)]
 unsafe fn key_record(k: u32) {
     if let Some(l) = gui::top() {
         let r = &mut l.keyrec;
@@ -665,6 +699,7 @@ unsafe fn key_record(k: u32) {
     }
 }
 
+#[inline(never)]
 fn lc_up(c: u8) -> u8 {
     if c.wrapping_sub(b'a') < 26 {
         c - 32
@@ -674,6 +709,7 @@ fn lc_up(c: u8) -> u8 {
 }
 
 /// Empties the record of the top layer.
+#[inline(never)]
 pub unsafe fn key_clear() {
     if let Some(l) = gui::top() {
         l.keyrec = [0; 16];
@@ -681,6 +717,7 @@ pub unsafe fn key_clear() {
 }
 
 /// The record's end: whether the last `s.len()` keys of the top layer are `s`.
+#[inline(never)]
 pub unsafe fn key_ends(s: &[u8]) -> bool {
     let n = s.len();
     match gui::top() {
@@ -756,6 +793,7 @@ unsafe fn loading_frame() {
 }
 
 /// The match starts loading (a session that starts in a match, or the menus' `StartMatch`): the frames that follow are its loading.
+#[inline(never)]
 pub unsafe fn begin_loading(from_menus: bool) {
     let f = fe();
     f.mode = MODE_LOADING;
@@ -766,6 +804,7 @@ pub unsafe fn begin_loading(from_menus: bool) {
 
 /// `loadgame2bg` through the picture cache, with no blank, palette or backdrop (4.A.6.2, item 2). Called once in the load's frame,
 /// between the first and the other minimap items.
+#[inline(never)]
 pub unsafe fn load_backdrop() {
     let f = fe();
     if f.mode != MODE_LOADING || f.lstep != 1 || f.bd_done != 0 {
@@ -802,6 +841,7 @@ unsafe fn load_frame() {
 }
 
 /// The layer's target as its full draw leaves it: the pixels of frame 0 of its `panel` entry over a target of zeros.
+#[inline(never)]
 unsafe fn main_layer_pixels(l: &mut gui::Layer) {
     let (w, h) = (l.w as usize, l.h as usize);
     let m = tmp_mark();
@@ -821,6 +861,7 @@ unsafe fn main_layer_pixels(l: &mut gui::Layer) {
 }
 
 /// The third loading frame: the kept pictures are freed, then the light bars (interface spec 4.5).
+#[inline(never)]
 unsafe fn light_bars() {
     pics_free_all();
     blank();

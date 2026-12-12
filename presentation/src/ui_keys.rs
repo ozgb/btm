@@ -12,6 +12,7 @@ fn play(n: &[u8]) {
 }
 
 /// Whether the type is in the category `word` (4.7, "Select a category"): the word among the first 99 characters of `Category`.
+#[inline(never)]
 unsafe fn in_category(def: u32, word: &[u8]) -> bool {
     if eq_ci(word, b"ALL") {
         return true;
@@ -27,6 +28,7 @@ unsafe fn in_category(def: u32, word: &[u8]) -> bool {
     cat.split(|&c| c <= b' ').any(|w| !w.is_empty() && eq_ci(w, word))
 }
 
+#[inline(never)]
 unsafe fn make_group(n: i32) {
     let v = g().view;
     let ctl = r8(v + V_CONTROLLER);
@@ -58,6 +60,7 @@ unsafe fn make_group(n: i32) {
     play(b"CreateSquad");
 }
 
+#[inline(never)]
 unsafe fn note_squad(id: u32, n: i32) {
     let s = u();
     if (s.squad_n as usize) < s.squad.len() {
@@ -67,6 +70,7 @@ unsafe fn note_squad(id: u32, n: i32) {
 }
 
 /// The number of a unit's control group drawn in this frame from a squad key (4.9), None when no key of the frame decided it.
+#[inline(never)]
 pub unsafe fn group_of(id: u32) -> Option<u32> {
     let s = u();
     if s.squad_frame != g().frame {
@@ -80,6 +84,7 @@ pub unsafe fn group_of(id: u32) -> Option<u32> {
     None
 }
 
+#[inline(never)]
 unsafe fn recall_group(n: i32) {
     let v = g().view;
     let ctl = r8(v + V_CONTROLLER);
@@ -153,6 +158,7 @@ unsafe fn recall_group(n: i32) {
 }
 
 /// Selects a category (4.7, "Select a category") with the word `CTRL_<letter>`.
+#[inline(never)]
 unsafe fn select_category(letter: u8) {
     let v = g().view;
     let ctl = r8(v + V_CONTROLLER);
@@ -182,6 +188,7 @@ unsafe fn select_category(letter: u8) {
     }
 }
 
+#[inline(never)]
 unsafe fn self_destruct() {
     let v = g().view;
     let cnt = r32(v + V_UNIT_COUNT) as usize;
@@ -217,6 +224,7 @@ unsafe fn self_destruct() {
     }
 }
 
+#[inline(never)]
 unsafe fn debug_key(code: u32) {
     let v = g().view;
     if code == b']' as u32 {
@@ -238,6 +246,7 @@ unsafe fn debug_key(code: u32) {
 }
 
 /// Handles one pending code in step 4 (4.7, "The game keys").
+#[inline(never)]
 pub unsafe fn handle_code(code: u32) {
     let s = u();
     let v = g().view;

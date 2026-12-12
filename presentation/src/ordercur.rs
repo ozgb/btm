@@ -13,6 +13,7 @@ pub unsafe fn ui(d: &UnitDef, k: &[u8]) -> i32 {
 }
 
 /// The class section of `gamedata/moveinfo.tdf` the definition's `movementclass` names.
+#[inline(never)]
 unsafe fn class_sec(d: &UnitDef) -> Option<(Tdf, u32)> {
     let dd = defs::d();
     if dd.moveinfo_ok == 0 {
@@ -37,6 +38,7 @@ unsafe fn class_sec(d: &UnitDef) -> Option<(Tdf, u32)> {
 }
 
 /// An integer key of the class of the definition when it has one, else of its FBI (`maxwaterdepth`, `minwaterdepth`, ...).
+#[inline(never)]
 pub unsafe fn class_int(d: &UnitDef, k: &[u8], default: i32) -> i32 {
     if let Some((t, sec)) = class_sec(d) {
         return match t.get(sec, k) {
@@ -51,6 +53,7 @@ pub unsafe fn class_int(d: &UnitDef, k: &[u8], default: i32) -> i32 {
 }
 
 /// The unit definition's first weapon etc.: the weapon record named by `weaponN`.
+#[inline(never)]
 pub unsafe fn weapon(d: &UnitDef, n: u32) -> Option<(Tdf, u32)> {
     let key: &[u8] = match n {
         1 => b"weapon1",
@@ -66,6 +69,7 @@ unsafe fn wi(w: &(Tdf, u32), k: &[u8]) -> i32 {
 }
 
 /// The row of the unit `id` of the view, or 0.
+#[inline(never)]
 pub unsafe fn row(id: u32) -> usize {
     let v = g().view;
     if v == 0 {
@@ -110,6 +114,7 @@ unsafe fn top(u: usize) -> i32 {
 }
 
 /// Friendly: the controller is allied to T's owner.
+#[inline(never)]
 pub unsafe fn friendly(t: usize) -> bool {
     let v = g().view;
     let ctl = r8(v + V_CONTROLLER) as usize;
@@ -159,6 +164,7 @@ unsafe fn range_of(w: &(Tdf, u32)) -> i32 {
 }
 
 /// The launch test of a difference (dx, dy, dz) in 16.16 (4.7, "The launch test").
+#[inline(never)]
 unsafe fn launch(w: &(Tdf, u32), dx: i32, dy: i32, dz: i32) -> bool {
     let vel = match w.0.get(w.1, b"weaponvelocity") {
         Some(s) => atof(s),
@@ -193,6 +199,7 @@ unsafe fn launch(w: &(Tdf, u32), dx: i32, dy: i32, dz: i32) -> bool {
 }
 
 /// Whether unit `u`'s weapon `w` reaches the unit `t` (4.7, "Reach to a unit").
+#[inline(never)]
 unsafe fn reach_unit(u: usize, w: &(Tdf, u32), t: usize) -> bool {
     let v = g().view;
     let sea = ri32(v + V_SEA_LEVEL);
@@ -226,6 +233,7 @@ unsafe fn reach_unit(u: usize, w: &(Tdf, u32), t: usize) -> bool {
 }
 
 /// Whether unit `u`'s weapon `w` reaches the point `p` (16.16).
+#[inline(never)]
 unsafe fn reach_point(u: usize, w: &(Tdf, u32), p: (i32, i32, i32)) -> bool {
     let v = g().view;
     let sea = ri32(v + V_SEA_LEVEL);
@@ -249,6 +257,7 @@ unsafe fn reach_point(u: usize, w: &(Tdf, u32), p: (i32, i32, i32)) -> bool {
 }
 
 /// The feature under P: (the feature row, reclaimable, in sight) or none.
+#[inline(never)]
 pub unsafe fn feature_under(p: (i32, i32, i32)) -> Option<(usize, bool, bool)> {
     let v = g().view;
     let (cx, cz) = (p.0 / 65536 / 16, p.2 / 65536 / 16);
@@ -290,6 +299,7 @@ unsafe fn feature_reclaimable_in_sight(p: (i32, i32, i32)) -> bool {
     }
 }
 
+#[inline(never)]
 unsafe fn can_repair(du: &UnitDef, t: usize) -> bool {
     let v = g().view;
     if ui(du, b"canreclamate") == 0 {
@@ -320,6 +330,7 @@ unsafe fn can_repair(du: &UnitDef, t: usize) -> bool {
     true
 }
 
+#[inline(never)]
 unsafe fn can_reclaim(du: &UnitDef, t: usize) -> bool {
     if ui(du, b"canreclamate") == 0 || airborne(t) {
         return false;
@@ -330,6 +341,7 @@ unsafe fn can_reclaim(du: &UnitDef, t: usize) -> bool {
     }
 }
 
+#[inline(never)]
 unsafe fn can_load(du: &UnitDef, uid: u32, t: usize) -> bool {
     let v = g().view;
     let td = match def_of(t) {
@@ -375,6 +387,7 @@ unsafe fn can_load(du: &UnitDef, uid: u32, t: usize) -> bool {
 }
 
 /// The order cursor for unit `u` (a row) in order mode `mode`, with the target `t` (a row, or 0) and the point `p` (4.7).
+#[inline(never)]
 pub unsafe fn order_cursor(mode: i32, u: usize, t: usize, p: (i32, i32, i32), itype: i32) -> i32 {
     let v = g().view;
     let du = match def_of(u) {
