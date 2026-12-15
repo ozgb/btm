@@ -1,3 +1,4 @@
+#![no_main]
 mod bigalloc;
 mod commands;
 mod console;
@@ -32,8 +33,18 @@ fn parse_calls(text: &str) -> Vec<Call> {
         .collect()
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
+/// The C entry point: with no Rust `main`, the runtime's start-up probes of the stack, the standard descriptors and
+/// the signals never run, and nothing but the kernel is needed to start (the arguments come from `argv`).
+#[no_mangle]
+pub extern "C" fn main(argc: i32, argv: *const *const std::os::raw::c_char) -> i32 {
+    let args: Vec<String> = (0..argc.max(0) as usize)
+        .map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i)) }.to_string_lossy().into_owned())
+        .collect();
+    run(args);
+    0
+}
+
+fn run(args: Vec<String>) {
     if args.len() < 4 {
         eprintln!("usage: core GROUP CALLS OUT");
         std::process::exit(2);

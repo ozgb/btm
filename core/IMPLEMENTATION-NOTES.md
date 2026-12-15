@@ -189,3 +189,40 @@ twelve commands of engine-core.md 4.3), 15 (only a realloc of 256 MiB or more), 
 binary is checked static).
 
 Verdict of req1 (session 7): `commands`, `console`, `events`, `fuel`, `hash`, `host`, `loader`, `rand`, `runtime` equal; `files` failed (not judged); `play` not judged.
+
+
+## Session 8 (interfaces-v82, reference-traces-v58)
+
+Merged `spec-engine-core-v82` and read its diff (the engine-core spec and the transition doc: the load data region, the class
+word table, routed `Emit` kinds, `TdfFile_Destruct` releasing handles, `SimRealloc`, `GetGafSequenceFrame`, services 4.4).
+Changed:
+
+- `hash.rs`: blocks of one tick and phase give their rows in the file's order and a block that comes back gives its rows twice
+  (no replacing); an order effect of class above 5 or a victory/defeat condition of class 0 on any line fails the dump (checked as
+  the lines are read, so a `wind` or `explosions` block alone fails too); every failure is `{"error":"dump"}`; section 17 with no
+  lines (a pathfinder that is not the default) is accepted, since it is hash input of no row.
+- `loader.rs`: `load_data` is read after `scratch` (form `manifest`, fit and floors `layout`), a window that reaches its base is
+  `window_reaches`; `blocked` must be a non-empty string or `true`. `src/game_manifest.json` is the kit's 15-entry manifest.
+- `host.rs`: the class word table (49 words, distinct, not 0) is written at the load data base before the first call; the fixtures
+  of `players` and `movement` are loaded as the recording's `subsystem` entry (`generic_call`): objects of the recording's `r`
+  lines are made in the block from `src/layout_extract.json` (`tools/gen_layout_extract.py`, from the kit's `layout.json`) with the
+  class words of their type and bases at their offsets; the write set of `players` `Apply` is fixed in the code (the five `Game`
+  fields, `region`, the ten `Player.type`, the fields of the victory objects), the result is an `o result` line.
+  The sim services answer as the replay does: a non-malformed call takes the recording's next line, or, when the recording has
+  run out, writes an `i` line and (for the slot services) answers 0; a malformed one leaves no line. `SimRealloc` and
+  `GetGafSequenceFrame` are new; `SimFree`/`SimRealloc` of an address outside the block trap `the pointer is outside the sim
+  block`; GAF services refuse an address outside the load data region past the class table as a `load_data` error;
+  `TdfFile_Destruct` releases the file's root, current and selected records, the next new handle is the lowest free number;
+  `Emit` checks the kind against `src/routes.csv` (the kit's `data/routes.csv`); `FatalError`'s text is cut at the first line break
+  and at 699 bytes; `g_region` and the `a region` line are handled.
+- `main.rs`: a C `main` (`#![no_main]`) instead of Rust's, to skip the runtime's start-up probes; `Cargo.toml` strips the binary.
+
+No new crates. Untested beyond compiling (no vector reaches them): the routed-kind `Emit` refusal, the `load_data` error, `a region`,
+the `i` lines of `SimFree`/`SimRealloc`/`RecordSimEvent`/`SimCaptureAlloc` once a recording has run out.
+
+Verdicts in order (all with the same sources except as noted): req1 to req5: every judged group `equal` except one to four vectors
+of `failed`, `exit status 1`, different each time (req1: hash 2, host 2; req2: loader 1; req3: fuel 1; req4: hash 2, with the binary
+stripped; req5: hash 2, with the C `main`); req6: `commands`, `console`, `events`, `fuel`, `hash`, `host`, `loader`, `rand`,
+`runtime` all `equal`; `files` failed (not judged); `play` not judged.
+
+Unclear this session: SPEC-QUESTIONS.md Q4 (ABI says 10, the vector 0) and Q5 (the intermittent exit status 1).

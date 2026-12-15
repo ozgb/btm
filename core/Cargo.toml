@@ -12,6 +12,7 @@ wasmparser = "0.228"
 [profile.release]
 opt-level = 3
 panic = "unwind"
+strip = true
 
 [[bin]]
 name = "core"

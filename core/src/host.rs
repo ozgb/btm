@@ -7,7 +7,8 @@ use std::collections::{HashMap, VecDeque};
 use wasmi::{Caller, Linker, Memory};
 
 const MANIFEST: &str = include_str!("game_manifest.json");
-const MODULE: &str = "wind_meteors";
+const ROUTES: &str = include_str!("routes.csv");
+const LAYOUT: &str = include_str!("layout_extract.json");
 const GAME_OFF: u64 = 0x1000;
 const SIM_OFF: u64 = 0x50000;
 const WEAPONS_OFF: u64 = 11507;
@@ -19,6 +20,7 @@ const PLAYER_SIZE: u64 = 331;
 const ARENA_SIZE: u64 = 2 << 20;
 /// allocations start above the Game and SimGlobals records, 1 MiB into the block, and end at the radar arena
 const ALLOC_OFF: u64 = 0x100000;
+const CLASS_WORDS: usize = 49;
 const LAST_KIND: u32 = 35;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,6 +104,7 @@ fn field(name: &str) -> Option<&'static Field> {
 }
 
 /// One import call of the recording and what the import wrote through its arguments.
+#[derive(Clone)]
 struct Entry {
     name: String,
     result: Option<String>,
@@ -114,16 +117,27 @@ pub struct State {
     rng: Rng,
     entries: VecDeque<Entry>,
     mismatch: Option<String>,
+    /// the `i` lines of the imports made once the recording's lines for the call ran out
+    ilines: Vec<String>,
+    /// the entry the recording's `subsystem` line names
+    module: String,
     block_base: u64,
     /// the labels of the handles issued in this outermost call, handle n being entry n - 1 (docs/module-abi.md, 8.1)
-    handles: Vec<String>,
+    handles: Vec<Option<String>>,
+    /// the handles each file (by its address) issued in this call: its root, its current record, every record it selected
+    file_records: HashMap<u32, Vec<u32>>,
     /// the refusal that ended the call: its class (`import` or `glue`) and text
     refusal: Option<(&'static str, String)>,
     /// the sim-block services of the services group: allocations, the sim event queue, the radar arena
     sim: SimSvc,
     /// from the manifest: the block's size, the scratch base, the kinds the entry publishes and their payload sizes
     block_size: u64,
+    /// the load data region (base, size) and the end of the class word table that starts it
+    load_data: (u64, u64),
+    class_table_end: u64,
     publishes: HashMap<i32, i32>,
+    /// the kinds the routes take from the module's outbox (data/routes.csv)
+    routed: std::collections::HashSet<i32>,
 }
 
 struct SimSvc {
@@ -265,6 +279,11 @@ fn parse_point(s: &str) -> (i16, i16) {
 
 struct Replayer {
     l: Loader<State>,
+    module: String,
+    layout: serde_json::Value,
+    objects: HashMap<String, u64>,
+    /// the address of the region the last call with a `region` argument was given, 0 before one
+    region: u64,
     game: u64,
     sim: u64,
     known: HashMap<String, String>,
@@ -356,24 +375,242 @@ impl Replayer {
         m[a..a + bytes.len()].copy_from_slice(&bytes);
     }
 
+    /// The class word table that starts the load data region: a distinct word that is not 0 for each entry
+    /// (docs/module-abi.md, section 7.1). The words are the core's own.
+    fn write_class_words(&mut self) {
+        let base = self.l.store.data().load_data.0 as usize;
+        let m = self.mem();
+        for i in 0..CLASS_WORDS {
+            let w = 0x4357_0000u32 + 0x100 * (i as u32 + 1);
+            m[base + 4 * i..base + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
+        }
+    }
+
+    fn record(&self, name: &str) -> Option<&serde_json::Value> {
+        self.layout["records"].get(name)
+    }
+
+    /// The offset, size and type of `field` of `rec`, with the element's stride for an array field `name[k]`.
+    fn locate(&self, rec: &str, field: &str) -> Option<(u64, u64, String)> {
+        let (name, idx) = match field.find('[') {
+            Some(i) => (&field[..i], field[i + 1..].trim_end_matches(']').parse::<u64>().ok()),
+            None => (field, None),
+        };
+        let f = self.record(rec)?["fields"].get(name)?;
+        let off = f[0].as_u64()?;
+        let size = f[1].as_u64().unwrap_or(4);
+        let ty = f[2].as_str()?.to_string();
+        match (idx, ty.rfind('[')) {
+            (Some(k), Some(b)) => {
+                let n: u64 = ty[b + 1..].trim_end_matches(']').parse().ok()?;
+                let el = size / n.max(1);
+                Some((off + k * el, el, ty))
+            }
+            _ => Some((off, size, ty)),
+        }
+    }
+
+    /// The address of an object of a recording (`Unit#1`), made in the sim block on first use: zeroed, with the
+    /// class words of its type (and of its bases) written at their offsets.
+    fn object(&mut self, label: &str) -> u64 {
+        if let Some(a) = self.objects.get(label) {
+            return *a;
+        }
+        let ty = label.split('#').next().unwrap_or("").to_string();
+        let size = self.record(&ty).and_then(|r| r["size"].as_u64()).unwrap_or(8).max(8);
+        let st = self.l.store.data_mut();
+        let a = st.sim.top;
+        st.sim.top += (size + 7) & !7;
+        let base = st.load_data.0;
+        let words: Vec<(u64, u32)> = self.layout["class_words"]
+            .as_array()
+            .map(|v| v.iter().filter(|e| e["class"] == ty.as_str() && e.get("offset").is_some()).map(|e| (e["offset"].as_u64().unwrap_or(0), e["index"].as_u64().unwrap_or(0) as u32)).collect())
+            .unwrap_or_default();
+        let m = self.mem();
+        for (off, index) in words {
+            let at = base as usize + 4 * index as usize;
+            let w = [m[at], m[at + 1], m[at + 2], m[at + 3]];
+            m[(a + off) as usize..(a + off) as usize + 4].copy_from_slice(&w);
+        }
+        self.objects.insert(label.to_string(), a);
+        a
+    }
+
+    /// The address of the record a recording's name starts with: `Game`, or an object `Type#n`.
+    fn base_of(&mut self, label: &str) -> u64 {
+        if label == "Game" { self.game } else { self.object(label) }
+    }
+
+    fn set_field(&mut self, name: &str, value: &str) {
+        let Some(dot) = name.find('.') else { return };
+        let (label, field) = (&name[..dot], &name[dot + 1..]);
+        let rec = label.split('#').next().unwrap_or("").to_string();
+        let Some((off, size, _)) = self.locate(&rec, field) else { return };
+        let bb = self.l.store.data().block_base;
+        let v: u64 = if value.contains('#') {
+            let o = self.object(value);
+            o - bb
+        } else if value == "null" {
+            0
+        } else {
+            parse_num(value) as u64
+        };
+        let at = (self.base_of(label) + off) as usize;
+        let n = size.min(8) as usize;
+        let m = self.mem();
+        m[at..at + n].copy_from_slice(&v.to_le_bytes()[..n]);
+    }
+
+    fn get_field(&mut self, label: &str, field: &str) -> String {
+        let rec = label.split('#').next().unwrap_or("").to_string();
+        let Some((off, size, ty)) = self.locate(&rec, field) else { return "0".to_string() };
+        let at = (self.base_of(label) + off) as usize;
+        let n = size.min(8) as usize;
+        let m = self.mem();
+        let mut b = [0u8; 8];
+        b[..n].copy_from_slice(&m[at..at + n]);
+        let u = u64::from_le_bytes(b);
+        if ty.starts_with("unsigned") {
+            u.to_string()
+        } else {
+            let sh = 64 - 8 * n as u32;
+            (((u << sh) as i64) >> sh).to_string()
+        }
+    }
+
+    /// A call of a recording of another entry (`players`, `movement`): the objects its `r` lines make, the slot's
+    /// arguments, and the write set and result lines.
+    fn generic_call(&mut self, c: &CallBlock, scratch: usize) -> Result<Vec<String>, Err> {
+        for (n, v) in &c.r {
+            self.set_field(n, v);
+        }
+        let ticks = if c.ticks == "-" { 0 } else { parse_num(&c.ticks) };
+        self.write_field_game_ticks(ticks);
+        self.write_data_words()?;
+        {
+            let st = self.l.store.data_mut();
+            st.entries = c.entries.clone().into_iter().collect();
+            st.mismatch = None;
+            st.ilines.clear();
+        }
+        let find = |n: &str| c.a.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+        let mut args: Vec<i32> = Vec::new();
+        if let Some(r) = find("region") {
+            if r != "null" {
+                self.region = self.l.store.data().block_base + parse_num(&r) as u64;
+            }
+            self.write_data_words()?;
+        }
+        if let Some(kind) = find("event.kind") {
+            let m = self.mem();
+            m[scratch..scratch + 256].fill(0);
+            m[scratch..scratch + 4].copy_from_slice(&(parse_num(&kind) as u32).to_le_bytes());
+            args.push(scratch as i32);
+            args.push(find("size").map(|s| parse_num(&s) as i32).unwrap_or(0));
+        } else {
+            for (k, v) in &c.a {
+                if k == "region" {
+                    args.push(self.region as i32);
+                } else if v.contains('#') {
+                    args.push(self.object(v) as i32);
+                } else {
+                    args.push(parse_num(v) as i32);
+                }
+            }
+        }
+        self.l.tick();
+        let module = self.module.clone();
+        let res = self.l.call(&module, &c.slot, &args);
+        {
+            let st = self.l.store.data_mut();
+            st.handles.clear();
+            st.file_records.clear();
+        }
+        let result = match res {
+            Result::Err(e) => {
+                if let Some((class, text)) = self.l.store.data_mut().refusal.take() {
+                    return Result::Err(Err { class, modules: vec![module], message: Some(text) });
+                }
+                return Result::Err(e);
+            }
+            Ok(r) => r,
+        };
+        let mut lines = std::mem::take(&mut self.l.store.data_mut().ilines);
+        // the write set of the slots the class word vectors call: every field of it, written once
+        let mut names: Vec<(String, String, String)> = Vec::new();
+        if module == "players" && c.slot == "Apply" {
+            for f in ["uiOptionFlags", "playerIndex", "localPlayer", "endGameFlags", "endGameVictory"] {
+                names.push(("Game".into(), f.into(), format!("Game.{}", f)));
+            }
+        }
+        let mut out = Vec::new();
+        for (label, f, full) in names {
+            let v = self.get_field(&label, &f);
+            if self.known.get(&full) != Some(&v) {
+                out.push(format!("w {} {}", full, v));
+                self.known.insert(full, v);
+            }
+        }
+        if module == "players" && c.slot == "Apply" {
+            if self.known.insert("region".to_string(), "null".to_string()).is_none() {
+                out.push("w region null".to_string());
+            }
+            for i in 0..10 {
+                let v = {
+                    let at = (self.game + PLAYERS_OFF + PLAYER_SIZE * i + 115) as usize;
+                    self.mem()[at].to_string()
+                };
+                let full = format!("Player#{}.type", i);
+                if self.known.get(&full) != Some(&v) {
+                    out.push(format!("w {} {}", full, v));
+                    self.known.insert(full, v);
+                }
+            }
+            let mut victory: Vec<String> = self.objects.keys().filter(|k| k.starts_with("Victory")).cloned().collect();
+            victory.sort();
+            for label in victory {
+                for f in ["satisfied", "celebrated", "numUnits"] {
+                    let v = self.get_field(&label, f);
+                    let full = format!("{}.{}", label, f);
+                    if self.known.get(&full) != Some(&v) {
+                        out.push(format!("w {} {}", full, v));
+                        self.known.insert(full, v);
+                    }
+                }
+            }
+        }
+        lines.extend(out);
+        if let Some(r) = result {
+            lines.push(format!("o result {}", r));
+        }
+        Ok(lines)
+    }
+
+    fn write_field_game_ticks(&mut self, ticks: i64) {
+        if let Some(f) = field("Game.ticks") {
+            self.write_field(f, &ticks.to_string());
+        }
+    }
+
     fn write_data_words(&mut self) -> Result<(), Err> {
-        let words: Vec<(String, u32)> = self.l.modules[MODULE].data_words.clone();
+        let words: Vec<(String, u32)> = self.l.modules[&self.module].data_words.clone();
         let vals = |n: &str| -> Option<u32> {
             match n {
                 "g_game" => Some(self.game as u32),
                 "g_simGlobals" => Some(self.sim as u32),
                 "g_blockBase" => Some(self.l.store.data().block_base as u32),
                 "g_extTdf" => Some(u32::from_le_bytes(*b"tdf\0")),
+                "g_region" => Some(self.region as u32),
                 _ => None,
             }
         };
         let writes: Vec<(u32, u32)> = words.iter().filter_map(|(n, a)| vals(n).map(|v| (*a, v))).collect();
         let (lo, hi) = {
-            let e = self.l.manifest.as_ref().unwrap().modules.iter().find(|e| e.name == MODULE).unwrap();
+            let e = self.l.manifest.as_ref().unwrap().modules.iter().find(|e| e.name == self.module).unwrap();
             (e.data_base, e.data_base + self.l.manifest.as_ref().unwrap().window)
         };
         if writes.iter().any(|(a, _)| (*a as u64) < lo || *a as u64 + 4 > hi) {
-            return Result::Err(Err::named("window", MODULE));
+            return Result::Err(Err::named("window", &self.module));
         }
         let m = self.mem();
         for (a, v) in writes {
@@ -453,6 +690,21 @@ fn next_entry(caller: &mut Caller<'_, State>, name: &str) -> Option<Entry> {
     }
 }
 
+/// The recording's line for a sim service, or, when its lines for the call have run out, the `i` line the core writes
+/// for it (the replay then answers 0 where a service has no value of its own).
+fn sim_entry(c: &mut Caller<'_, State>, name: &str, args: &str) -> Option<Entry> {
+    let st = c.data_mut();
+    if st.entries.is_empty() {
+        st.ilines.push(if args.is_empty() { format!("i services.{}", name) } else { format!("i services.{} {}", name, args) });
+        return None;
+    }
+    next_entry(c, &format!("services.{}", name))
+}
+
+fn tag_text(tag: i32) -> String {
+    if tag == 0 { "null".to_string() } else { format!("{}", tag) }
+}
+
 fn read_cstr(mem: &[u8], a: usize) -> Vec<u8> {
     let mut v = Vec::new();
     let mut i = a;
@@ -468,13 +720,17 @@ fn issue(st: &mut State, label: &str) -> Result<u32, wasmi::Error> {
     if label == "null" {
         return Ok(0);
     }
-    if let Some(i) = st.handles.iter().position(|h| h == label) {
+    if let Some(i) = st.handles.iter().position(|h| h.as_deref() == Some(label)) {
+        return Ok(i as u32 + 1);
+    }
+    if let Some(i) = st.handles.iter().position(|h| h.is_none()) {
+        st.handles[i] = Some(label.to_string());
         return Ok(i as u32 + 1);
     }
     if st.handles.len() >= 32 {
-        return Result::Err(refuse(st, "glue", format!("{}: the handle table is full", MODULE)));
+        return Result::Err(refuse(st, "glue", format!("{}: the handle table is full", st.module)));
     }
-    st.handles.push(label.to_string());
+    st.handles.push(Some(label.to_string()));
     Ok(st.handles.len() as u32)
 }
 
@@ -502,7 +758,7 @@ fn check_handle(c: &mut Caller<'_, State>, name: &str, h: i32) -> Result<(), was
     if h == 0 {
         return Result::Err(refuse(st, "import", format!("import {}: null handle", name)));
     }
-    if h < 0 || h as usize > st.handles.len() {
+    if h < 0 || h as usize > st.handles.len() || st.handles[h as usize - 1].is_none() {
         return Result::Err(refuse(st, "import", format!("import {}: unknown handle {}", name, h as u32)));
     }
     Ok(())
@@ -514,6 +770,10 @@ fn apply_outs(caller: &mut Caller<'_, State>, e: &Entry, ptrs: &[u32], size: Opt
         if n.starts_with("file#") {
             let which = if n.ends_with(".root") { 0 } else if n.ends_with(".current") { 4 } else { continue };
             let h = issue(caller.data_mut(), v)?;
+            if h != 0 {
+                let file = ptrs.first().copied().unwrap_or(0);
+                caller.data_mut().file_records.entry(file).or_default().push(h);
+            }
             let (m, _) = mem.data_and_store_mut(&mut *caller);
             let a = ptrs.first().copied().unwrap_or(0) as usize + which;
             if a + 4 > m.len() {
@@ -602,7 +862,13 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "FatalError", &[(0, msg)])?;
         let mem = c.data().mem.unwrap();
         let m = mem.data(&c);
-        let text = String::from_utf8_lossy(&read_cstr(m, msg as u32 as usize)).into_owned();
+        // up to the NUL, the first line break or the 699th byte
+        let mut b = read_cstr(m, msg as u32 as usize);
+        if let Some(i) = b.iter().position(|&x| x == b'\n') {
+            b.truncate(i);
+        }
+        b.truncate(699);
+        let text = String::from_utf8_lossy(&b).into_owned();
         Result::Err(refuse(c.data_mut(), "fatal", text))
     })?;
     linker.func_wrap("services", "BuildDataPath", |mut c: Caller<'_, State>, buf: i32, d: i32, n: i32, x: i32| -> Result<i32, wasmi::Error> {
@@ -633,6 +899,22 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     linker.func_wrap("services", "TdfFile_Destruct", |mut c: Caller<'_, State>, file: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "TdfFile_Destruct", &[(0, file)])?;
         let _ = next_entry(&mut c, "services.TdfFile_Destruct");
+        // release the file's root, its current record and every record it selected
+        let a = file as u32 as usize;
+        let mem = c.data().mem.unwrap();
+        let m = mem.data(&c);
+        let mut held: Vec<u32> = c.data().file_records.get(&(file as u32)).cloned().unwrap_or_default();
+        if let Some(w) = m.get(a..a + 8) {
+            held.push(u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
+            held.push(u32::from_le_bytes([w[4], w[5], w[6], w[7]]));
+        }
+        let st = c.data_mut();
+        st.file_records.remove(&(file as u32));
+        for h in held {
+            if h >= 1 && (h as usize) <= st.handles.len() {
+                st.handles[h as usize - 1] = None;
+            }
+        }
         Ok(())
     })?;
     linker.func_wrap("services", "TdfFile_LoadFile", |mut c: Caller<'_, State>, file: i32, p: i32| -> Result<i32, wasmi::Error> {
@@ -710,6 +992,7 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         let mem = c.data().mem.unwrap();
         let (a, n) = (effect as u32 as usize, size as u32 as usize);
         let publishes = c.data().publishes.clone();
+        let routed = c.data().routed.clone();
         let text = if !(4..=128).contains(&n) {
             Some("the size is outside an effect")
         } else if a + n > mem.data(&c).len() {
@@ -720,6 +1003,8 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
             let want = publishes.get(&kind).copied();
             if want.is_none() {
                 Some("the kind is not in the module's publishes table")
+            } else if !routed.contains(&kind) {
+                Some("the kind is not routed from the module's outbox")
             } else if Some(n as i32) != want {
                 Some("the size is not the payload's size of its kind")
             } else if kind != 80 || n < 8 {
@@ -758,8 +1043,18 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
 }
 
 fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
+    let module = recording
+        .lines()
+        .find_map(|l| l.strip_prefix("subsystem "))
+        .and_then(|l| l.split(' ').next())
+        .unwrap_or("wind_meteors")
+        .to_string();
     let mut rp = Replayer {
         l: Loader::new(State::default()),
+        module: module.clone(),
+        layout: serde_json::from_str(LAYOUT).map_err(|_| Err::new("layout"))?,
+        objects: HashMap::new(),
+        region: 0,
         game: 0,
         sim: 0,
         known: HashMap::new(),
@@ -768,7 +1063,7 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
     let scratch_base = {
         let m = rp.l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
         let bb = m.block_base.ok_or_else(|| Err::new("manifest"))?;
-        let entry = m.modules.iter().find(|e| e.name == MODULE).ok_or_else(|| Err::named("not_in_manifest", MODULE))?;
+        let entry = m.modules.iter().find(|e| e.name == module).ok_or_else(|| Err::named("not_in_manifest", &module))?;
         let publishes = entry
             .raw
             .get("publishes")
@@ -780,7 +1075,18 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         let st = rp.l.store.data_mut();
         st.block_base = bb;
         st.block_size = m.block_size;
+        st.module = module.clone();
+        let (lb, ls) = m.load_data.ok_or_else(|| Err::new("manifest"))?;
+        st.load_data = (lb, ls);
+        st.class_table_end = lb + ((4 * CLASS_WORDS as u64 + 7) & !7);
         st.publishes = publishes;
+        st.routed = ROUTES
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split(',').collect();
+                (f.len() > 3 && f[0] == module).then(|| f[2].parse::<i32>().ok()).flatten()
+            })
+            .collect();
         st.sim.top = bb + ALLOC_OFF;
         st.sim.end = bb + m.block_size - ARENA_SIZE;
         st.sim.arena_base = st.sim.end;
@@ -789,13 +1095,19 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
     rp.l.create_memory()?;
     let mem = rp.l.memory.unwrap();
     rp.l.store.data_mut().mem = Some(mem);
-    let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", MODULE))?;
-    rp.l.load(MODULE, &wasm, false, define_services)?;
+    rp.write_class_words();
+    let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", &module))?;
+    rp.l.load(&module, &wasm, false, define_services)?;
     let blocks = parse_recording(recording);
     let mut out = Vec::new();
     let mut last_tick: Option<i64> = None;
     for c in blocks {
         let mut lines: Vec<String> = Vec::new();
+        if module != "wind_meteors" {
+            let l = rp.generic_call(&c, scratch_base)?;
+            out.push(l);
+            continue;
+        }
         // the fields of the read set
         for (n, v) in &c.r {
             if let Some(f) = field(n) {
@@ -820,6 +1132,7 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         rp.write_data_words()?;
         rp.l.store.data_mut().entries = c.entries.into_iter().collect();
         rp.l.store.data_mut().mismatch = None;
+        rp.l.store.data_mut().ilines.clear();
         // the arguments
         let find = |n: &str| c.a.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
         let mut args: Vec<i32> = Vec::new();
@@ -869,11 +1182,15 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         if std::env::var("CORE_DEBUG").is_ok() {
             eprintln!("call {} {} {:?}", c.ticks, c.slot, args);
         }
-        let res = rp.l.call(MODULE, &c.slot, &args);
-        rp.l.store.data_mut().handles.clear();
+        let res = rp.l.call(&module, &c.slot, &args);
+        {
+            let st = rp.l.store.data_mut();
+            st.handles.clear();
+            st.file_records.clear();
+        }
         if let Result::Err(e) = res {
             if let Some((class, text)) = rp.l.store.data_mut().refusal.take() {
-                return Result::Err(Err { class, modules: vec![MODULE.to_string()], message: Some(text) });
+                return Result::Err(Err { class, modules: vec![module.clone()], message: Some(text) });
             }
             return Result::Err(e);
         }
@@ -906,7 +1223,9 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
             }
         }
         lines.extend(closing);
-        out.push(lines);
+        let mut all = std::mem::take(&mut rp.l.store.data_mut().ilines);
+        all.extend(lines);
+        out.push(all);
     }
     Ok(out)
 }
@@ -958,19 +1277,6 @@ fn game_tick(c: &Caller<'_, State>) -> u32 {
     rd32(m, c.data().block_base + GAME_OFF + TICKS_OFF).unwrap_or(0)
 }
 
-/// The network id of a slot of the game record (the player's `id`), or -1 for none: slot 10 or a player of type 0.
-fn slot_dpid(c: &Caller<'_, State>, slot: u32) -> i32 {
-    if slot >= 10 {
-        return -1;
-    }
-    let m = c.data().mem.unwrap().data(c);
-    let p = c.data().block_base + GAME_OFF + PLAYERS_OFF + slot as u64 * PLAYER_SIZE;
-    match (m.get((p + 115) as usize), rd32(m, p + 4)) {
-        (Some(t), Some(id)) if *t != 0 => id as i32,
-        _ => -1,
-    }
-}
-
 fn alloc(c: &mut Caller<'_, State>, name: &str, size: u32) -> Result<i32, wasmi::Error> {
     let want = ((size as u64).max(1) + 7) & !7;
     let st = c.data_mut();
@@ -999,19 +1305,86 @@ fn alloc(c: &mut Caller<'_, State>, name: &str, size: u32) -> Result<i32, wasmi:
     Ok(addr as i32)
 }
 
+/// A GAF service's address must be a copy the host made in the load data region, past the class word table
+/// (docs/module-abi.md, sections 7.1 and 13): any other address of the memory ends the game as a load data error.
+fn load_address(c: &mut Caller<'_, State>, a: i32) -> Result<(), wasmi::Error> {
+    let (base, size) = c.data().load_data;
+    let end = c.data().class_table_end;
+    let v = a as u32 as u64;
+    if a != 0 && !(v >= end && v < base + size) {
+        return Result::Err(refuse(c.data_mut(), "load_data", format!("load_data: {:x} is not a load address", v)));
+    }
+    Ok(())
+}
+
+fn alloc_label(p: i32) -> String {
+    format!("alloc#{:x}", p as u32)
+}
+
+/// SimFree and SimRealloc: an address of the memory outside the sim block is a trap (docs/module-abi.md, section 13).
+fn check_sim_pointer(c: &mut Caller<'_, State>, name: &str, p: i32) -> Result<(), wasmi::Error> {
+    let (lo, hi) = (c.data().block_base, c.data().block_base + c.data().block_size);
+    let a = p as u32 as u64;
+    if p != 0 && (a < lo || a >= hi) {
+        return Result::Err(refuse(c.data_mut(), "import", format!("import {}: the pointer is outside the sim block", name)));
+    }
+    Ok(())
+}
+
 fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
-    linker.func_wrap("services", "SimAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> { alloc(&mut c, "SimAlloc", size as u32) })?;
+    linker.func_wrap("services", "SimAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> {
+        let _ = sim_entry(&mut c, "SimAlloc", &size.to_string());
+        alloc(&mut c, "SimAlloc", size as u32)
+    })?;
     linker.func_wrap("services", "SimAllocTagged", |mut c: Caller<'_, State>, tag: i32, size: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "SimAllocTagged", &[(0, tag)])?;
+        let _ = sim_entry(&mut c, "SimAllocTagged", &format!("{} {}", tag_text(tag), size));
         alloc(&mut c, "SimAllocTagged", size as u32)
     })?;
     linker.func_wrap("services", "SimFree", |mut c: Caller<'_, State>, p: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "SimFree", &[(0, p)])?;
+        check_sim_pointer(&mut c, "SimFree", p)?;
+        if !c.data().sim.live.contains_key(&(p as u32 as u64)) {
+            return Ok(());
+        }
+        let _ = sim_entry(&mut c, "SimFree", &alloc_label(p));
         let st = c.data_mut();
         if let Some(n) = st.sim.live.remove(&(p as u32 as u64)) {
             st.sim.release(p as u32 as u64, n);
         }
         Ok(())
+    })?;
+    linker.func_wrap("services", "SimRealloc", |mut c: Caller<'_, State>, p: i32, size: i32| -> Result<i32, wasmi::Error> {
+        check_ptrs(&mut c, "SimRealloc", &[(0, p)])?;
+        check_sim_pointer(&mut c, "SimRealloc", p)?;
+        let old = p as u32 as u64;
+        if p != 0 && !c.data().sim.live.contains_key(&old) {
+            return Ok(0);
+        }
+        let _ = sim_entry(&mut c, "SimRealloc", &format!("{} {}", if p == 0 { "null".to_string() } else { alloc_label(p) }, size));
+        if p == 0 {
+            return alloc(&mut c, "SimRealloc", size as u32);
+        }
+        let old_n = c.data().sim.live[&old];
+        if size == 0 {
+            let st = c.data_mut();
+            st.sim.live.remove(&old);
+            st.sim.release(old, old_n);
+            return Ok(0);
+        }
+        let new = alloc(&mut c, "SimRealloc", size as u32)?;
+        let keep = old_n.min(((size as u32 as u64) + 7) & !7) as usize;
+        let mem = c.data().mem.unwrap();
+        let m = mem.data_mut(&mut c);
+        let (o, n) = (old as usize, new as u32 as usize);
+        if o + keep <= m.len() && n + keep <= m.len() {
+            m.copy_within(o..o + keep, n);
+        }
+        let st = c.data_mut();
+        if let Some(n) = st.sim.live.remove(&old) {
+            st.sim.release(old, n);
+        }
+        Ok(new)
     })?;
     linker.func_wrap("services", "RecordSimEvent", |mut c: Caller<'_, State>, kind: i32, flags: i32, args: i32, count: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "RecordSimEvent", &[(2, args)])?;
@@ -1023,6 +1396,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         if count > 6 * 4096 {
             return Result::Err(refuse(c.data_mut(), "import", "import RecordSimEvent: the sim event queue is full".to_string()));
         }
+        let _ = sim_entry(&mut c, "RecordSimEvent", &format!("{} {} {}", kind, flags, count));
         let mut words = Vec::new();
         if count > 0 {
             let m = c.data().mem.unwrap().data(&c);
@@ -1046,6 +1420,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         if off == 0 || bytes < 0 {
             return Ok(0);
         }
+        let _ = sim_entry(&mut c, "SimCaptureAlloc", &bytes.to_string());
         let want = ((bytes as u32 as u64) + 7) & !7;
         let st = c.data_mut();
         if st.sim.arena_top + want > ARENA_SIZE {
@@ -1065,7 +1440,11 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "GetGafFrame", |mut c: Caller<'_, State>, table: i32, index: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "GetGafFrame", &[(0, table)])?;
-        if table == 0 || index < 0 {
+        if table == 0 {
+            return Ok(0);
+        }
+        load_address(&mut c, table)?;
+        if index < 0 {
             return Ok(0);
         }
         let m = c.data().mem.unwrap().data(&c);
@@ -1078,7 +1457,11 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "InitGafSequence", |mut c: Caller<'_, State>, cur: i32, anim: i32, index: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "InitGafSequence", &[(0, cur), (1, anim)])?;
-        if cur == 0 || anim == 0 || index < 0 {
+        if cur == 0 || anim == 0 {
+            return Ok(());
+        }
+        load_address(&mut c, anim)?;
+        if index < 0 {
             return Ok(());
         }
         let mem = c.data().mem.unwrap();
@@ -1114,6 +1497,9 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         if anim == 0 {
             return Ok(0);
         }
+        load_address(&mut c, anim as i32)?;
+        let mem = c.data().mem.unwrap();
+        let m = mem.data_mut(&mut c);
         if ticks >= 2 {
             wr(m, a + 2, &(ticks - 1).to_le_bytes());
             return Ok(0);
@@ -1135,12 +1521,37 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         }
         Ok(1)
     })?;
-    linker.func_wrap("services", "GetSlotDpid", |c: Caller<'_, State>, slot: i32| -> i32 { slot_dpid(&c, slot as u32) })?;
-    linker.func_wrap("services", "FindSlotByDpid", |c: Caller<'_, State>, id: i32| -> i32 {
-        if id == -1 {
-            return 10;
+    linker.func_wrap("services", "GetSlotDpid", |mut c: Caller<'_, State>, slot: i32| -> i32 {
+        if slot as u32 > 10 {
+            return -1;
         }
-        (0..10).find(|s| slot_dpid(&c, *s) == id).unwrap_or(10) as i32
+        let e = sim_entry(&mut c, "GetSlotDpid", &slot.to_string());
+        result_i32(&e, 0)
+    })?;
+    linker.func_wrap("services", "FindSlotByDpid", |mut c: Caller<'_, State>, id: i32| -> i32 {
+        let e = sim_entry(&mut c, "FindSlotByDpid", &id.to_string());
+        result_i32(&e, 0)
+    })?;
+    linker.func_wrap("services", "GetGafSequenceFrame", |mut c: Caller<'_, State>, cur: i32| -> Result<i32, wasmi::Error> {
+        check_ptrs(&mut c, "GetGafSequenceFrame", &[(0, cur)])?;
+        if cur == 0 {
+            return Ok(0);
+        }
+        let m = c.data().mem.unwrap().data(&c);
+        let a = cur as u32 as u64;
+        let (Some(idx), Some(anim)) = (m.get(a as usize..a as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64), rd32(m, a + 8)) else {
+            return Ok(0);
+        };
+        if anim == 0 {
+            return Ok(0);
+        }
+        load_address(&mut c, anim as i32)?;
+        let m = c.data().mem.unwrap().data(&c);
+        let t = anim as u64;
+        match m.get(t as usize..t as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64) {
+            Some(n) if idx < n => Ok(rd32(m, t + 40 + 8 * idx).unwrap_or(0) as i32),
+            _ => Ok(0),
+        }
     })?;
     Ok(())
 }

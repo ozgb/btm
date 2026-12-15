@@ -37,7 +37,24 @@ session), or is the `host` group expected to be judged with the module as it is?
 The current `core-gate.md` and `engine-core.md` section 5 say the rows come by tick and then in the row order, whatever
 the order of the dump's blocks. The core sorts them so (session 5); a block that comes back replaces its earlier rows.
 
-## Q3. Unknown order-effect class in the `hash` group (resolved)
+## Q3. Unknown order-effect class in the `hash` group (resolved, answer changed in session 8)
 
 `engine-core.md` section 5 and `trace-format.md` section 11 say a class above 5 fails the run. The core now answers `[]`
 for such a dump (as for every dump it cannot hash).
+
+Session 8 (v82): the core now answers `{"error":"dump"}` for a dump it fails (class above 5, condition class 0, any unreadable
+block), as `core-gate.md` states, and checks both classes on every line of every block, not only in the `world` row.
+
+## Q4. `FindSlotByDpid(-1)`: 10 in the ABI, 0 in the replay
+
+`docs/module-abi.md` 9.3 says the service answers 10 for -1 and leaves the line `i services.FindSlotByDpid -1 = 10`; the
+`find_slot_none` vector and `engine-core-transition.md` 4.4 have the replay answer 0 and write the line without a result,
+because the recording has no line for it. The core follows the vector: in a replay every non-malformed sim service answers
+from the recording, or 0 and an `i` line when the recording has run out. Not blocking.
+
+## Q5. Intermittent `exit status 1` in the gate's verdicts
+
+The same binary gets `failed`, `exit status 1`, on one to four vectors of a run, a different vector each time (req1 to req5 of
+session 8: loader, fuel, hash, host vectors), and a run with none (req6). The core has no code that exits with 1, the local gate
+never reproduces it (also under load and with `ulimit -v` of 20 MB), and its peak RSS is 13 MB. Evidence in IMPLEMENTATION-NOTES.md.
+I could not find the cause on this side; the core has no `fn main` since req5 (see the notes), which did not remove it.

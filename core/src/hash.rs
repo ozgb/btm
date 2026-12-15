@@ -699,7 +699,10 @@ impl<'a> Walker<'a> {
         self.hash.end();
         self.hash.h8(17);
         let s = self.s;
-        self.flat_list(&s.g_pathfinder, "pathfinder.")?;
+        // hash input of no row: a pathfinder that is not the default writes no lines here
+        if !s.g_pathfinder.is_empty() && self.peek_is(&["pathfinder.", &s.g_pathfinder[0].name]) {
+            self.flat_list(&s.g_pathfinder, "pathfinder.")?;
+        }
         self.hash.end();
         Ok(())
     }
@@ -1154,6 +1157,9 @@ fn compute(path: &str, schema: &Schema) -> R<Vec<(u64, &'static str, u64)>> {
             continue;
         }
         let (tick, phase, path, value) = parse_line(&line).ok_or(())?;
+        if forbidden_class(path, value) {
+            return Err(());
+        }
         let k = (tick, phase);
         if key != Some(k) {
             if let Some(prev) = key {
@@ -1172,15 +1178,27 @@ fn compute(path: &str, schema: &Schema) -> R<Vec<(u64, &'static str, u64)>> {
     if let Some(prev) = key {
         block_rows(schema, prev, &buf, &spans, &mut rows)?;
     }
-    // rows by tick, then in the row order of the format; a block that comes back replaces its earlier rows
+    // rows by tick, then in the row order of the format; blocks of one tick and phase keep the file's order
     let order = |p: &str| -> usize {
         if p == "world" { 8 } else if p == "tick" { 9 } else { PHASES.iter().position(|x| *x == p).unwrap_or(0) }
     };
-    let mut keyed: std::collections::BTreeMap<(u64, usize), (u64, &'static str, u64)> = std::collections::BTreeMap::new();
-    for r in rows {
-        keyed.insert((r.0, order(r.1)), r);
+    rows.sort_by_key(|r| (r.0, order(r.1)));
+    Ok(rows)
+}
+
+/// A line the dump fails on although no row hashes it: an order effect of class above 5 or a mission condition of class 0.
+fn forbidden_class(path: &[u8], value: &[u8]) -> bool {
+    let class = |prefix: &str| -> bool {
+        path.starts_with(prefix.as_bytes()) && path.ends_with(b"].class") && path[prefix.len()..path.len() - 7].iter().all(|c| c.is_ascii_digit())
+    };
+    let v = || hexval(value).ok();
+    if class("orderFx[") {
+        return v().map_or(false, |c| c > 5);
     }
-    Ok(keyed.into_values().collect())
+    if class("playersState.conditions.victory[") || class("playersState.conditions.defeat[") {
+        return v() == Some(0);
+    }
+    false
 }
 
 fn rows_call(call: &Call) -> String {
@@ -1195,7 +1213,7 @@ fn rows_call(call: &Call) -> String {
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
         Ok(Ok(s)) => s,
-        _ => format!("{}\t[]", call.name),
+        _ => format!("{}\t{{\"error\":\"dump\"}}", call.name),
     }
 }
 

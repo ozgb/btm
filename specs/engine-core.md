@@ -56,7 +56,7 @@ The files `interfaces/*.h` are the kit's interface export: C declarations used a
 for layouts, kinds and signatures, which a core reads and does not compile.
 
 The random streams and the generator of section 4.4 are reached through `interfaces/rand_stream.h`, version
-1.0, and `interfaces/services.h`, version 4.0 (`GameRand`, `RandomInt`). The sim event kinds and their
+1.0, and `interfaces/services.h`, version 4.4 (`GameRand`, `RandomInt`). The sim event kinds and their
 arguments are `interfaces/sim_events.h`, version 1.0. Module-private state enters the judged state through
 `interfaces/state_writer.h`, version 1.0, as `docs/trace-format.md` says for each section that a module writes;
 how a core gives a module its `StateWriter` is scaffolding (`specs/engine-core-transition.md`, section 3).
@@ -86,7 +86,7 @@ records over (section 4.5); the kinds, their arguments and the order that counts
   | `console` | section 4.3, "Console lines" |
   | `runtime` | section 4.7 |
   | `loader`, `fuel` | section 4.8 for how the run ends, and `specs/engine-core-transition.md`, section 2, for the checks |
-  | `host` | `specs/engine-core-transition.md`, section 4.4 |
+  | `host` | `specs/engine-core-transition.md`, sections 3 and 4.4: the replay, the class word table and the load data region |
   | `files` | the files service, `docs/files-gate.md` |
 
   The gate's verdict covers every group, `loader`, `fuel` and `host` included: a core fails the gate when any
@@ -306,6 +306,8 @@ The run ends with an error, the same way on every machine, when:
 | a trap | a module traps, or an import refuses a call (`docs/module-abi.md`, section 13) | a fatal error naming the module and the tick; in the core gate, an error of the classes of `docs/core-gate.md`, "loader and fuel", and in the `host` group an import's refusal or a full handle table as an `import` or `glue` error with section 13's text (`specs/engine-core-transition.md`, section 4.4) |
 | fuel run out | a module burns more than its budget in one tick (`docs/module-abi.md`, section 11) | a fatal error naming the module, the tick and the budget; in the core gate, `out_of_fuel` |
 | a start-up refusal | the loader refuses the manifest or a module (`docs/module-abi.md`, section 5.2) | a fatal error before the match; in the core gate, the refusal's class |
+| a load data error | a module writes a copy in the load data region or the class word table, a GAF service or `scripts.ObjectStateSize` is given an address of the memory that is no copy the host made, the region has no room, or the class words come first (`docs/module-abi.md`, section 13, lists the rest, the start-up texts included) | a fatal error that states which (`docs/module-abi.md`, section 13); the `host` group judges the class word table's bytes, and no core gate group reaches the frames and models of the region |
+| a module's `FatalError` | a module calls `FatalError` (`docs/module-abi.md`, section 13) | the module's message ends the run, cut at its NUL or after its first 699 bytes; the `host` group cuts it at its first line break too (`docs/core-gate.md`, "host"), as a `{"error": "fatal", "modules": [...], "message": TEXT}` (`specs/engine-core-transition.md`, section 4.4) |
 
 A fatal error of a test-mode run ends it with exit status 2 and the message on the error stream. The core gate is
 the exception: there the core writes the line of the call that ended the run, with the value the group states,
@@ -348,8 +350,12 @@ from a dump. The core gate's `hash` group recomputes every row of a dump, the ph
 order of `docs/trace-format.md`, section 2 (`units` to `meteors`, `world` and `tick`), whatever the order of the
 dump's blocks (`docs/core-gate.md`, "hash").
 A goal of none of the known kinds is class 6, with no fields (section 8.10); a dump that holds an order effect of
-a class above 5 or a mission condition of class 0 fails the run and has no hash (section 11); no vector of
-the `hash` group gives such a dump.
+a class above 5 or a mission condition of class 0 fails the run and has no hash (section 11), and the `rows`
+call's value for it is `{"error": "dump"}` (`docs/core-gate.md`, "hash"; vectors `order-effect-class-6` and
+`condition-class-0`). A block is a run of consecutive lines of one tick and one phase: blocks of one tick and phase
+give their rows in the file's order, and a block that appears twice gives its rows twice (`blocks-reordered`). The
+`pathfinder.*` lines of sections 16 and 17 are hash input of no row (section 8.7), so a section 17 with no lines
+changes no row (`pathfinder-no-section-17`).
 
 A dump can't carry a string that holds the byte 0x0a (`docs/trace-format.md`, section 8.19), and no vector of the
 `hash` group holds one, so the gate never judges one (`docs/core-gate.md`, "hash"). Which lines of a dump a reader
@@ -471,7 +477,7 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v64` and `reference-traces-v54`. Interfaces `services` 4.2, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v82` and `reference-traces-v58`. Interfaces `services` 4.4, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.4, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.1 and `view` 2.1.
 
