@@ -589,7 +589,7 @@ mod tests {
             publishes: HashMap::new(),
             fuel_set: None,
             on_stack: 0,
-            handles: 0,
+            handles: 0, native: None,
         }
     }
 

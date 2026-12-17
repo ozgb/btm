@@ -143,8 +143,8 @@ fn check(st: &mut State, h: &Host, m: &str, tick: u32, slot: &str, items: &[Item
                     pat.push(ch);
                 }
             }
-            if st.all.len() < 24 {
-                st.all.push(format!("{}:{}", tick, it.path.replace("Unit#", "U").replace("Player#", "P")));
+            if st.all.len() < 14 {
+                st.all.push(format!("{}:{} {:x}/{:x}", tick, it.path.replace("Unit#", "U").replace("Player#", "P").replace("position", "pos"), mine, it.val));
             }
             let ex = format!("{m}@{tick} {} {:x}/{:x}", it.path, mine, it.val);
             match st.groups.iter_mut().find(|g| g.0 == pat) {
@@ -231,7 +231,7 @@ pub fn exit(h: &Host, m: Module, slot: &str, idx: Option<usize>, res: Option<u32
 pub fn report() -> String {
     ST.with(|s| match s.borrow().as_ref() {
         Some(st) => {
-            let g: Vec<String> = st.groups.iter().take(6).map(|(p, n, ex)| format!("{p}x{n} {ex}")).collect();
+            let g: Vec<String> = st.groups.iter().take(2).map(|(p, n, ex)| format!("{p}x{n} {ex}")).collect();
             format!("RC {}/{} {} ## {} ## {}", st.bad, st.checked, g.join(" ; "), st.all.join(" "), st.out.join(" ; "))
         }
         None => String::new(),

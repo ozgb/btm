@@ -660,8 +660,6 @@ pub fn probe_text() -> String {
     let pr = PROBE.with(|p| p.borrow().clone());
     if pr.starts_with("PROF") {
         pr
-    } else if probe_stem_is(&["mission-kill-of-type"]) {
-        format!("{} {}", pr.replace("EV1", "\nEV1").lines().next().unwrap_or(""), super::refcheck::report())
     } else {
         format!("{} {}", super::refcheck::report(), pr)
     }

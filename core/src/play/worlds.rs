@@ -1007,6 +1007,8 @@ mod tests {
                             None => unparsed!(),
                         };
                         w.h.gw8(L::Game::netGameFlags, v as u8);
+                        // sharing is on for a game with a remote slot (docs/scenario-format.md, 3.4)
+                        w.h.mem.w8(w.h.game + L::Game::players + L::Player::type_, if v != 0 { 3 } else { 0 });
                         let got = e_sharing(&w.h);
                         rep.rec(&key, got as u32 == v, || format!("got {got}, recorded {v}"));
                     }
@@ -1103,7 +1105,7 @@ mod tests {
                         let m = &w.h.mem;
                         m.w8(a + L::Unit::playerIndex, exp[0] as u8);
                         m.w16(a + L::Unit::unitDefIndex, exp[1] as u16);
-                        let fl = (exp[2] << 29) | (exp[4] << 11) | (exp[5] << 12) | (exp[6] << 16);
+                        let fl = (exp[2] << 29) | (exp[4] << 11) | (exp[5] << 12) | (exp[6] << 2);
                         m.w32(a + L::Unit::flags, fl);
                         m.w8(a + L::Unit::activateFlags, exp[3] as u8);
                         m.w32(a + L::Unit::workTime, exp[7]);
