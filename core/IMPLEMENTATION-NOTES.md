@@ -350,9 +350,9 @@ No new pure spec question beyond SPEC-QUESTIONS.md.
 # The load data's second region (btm#181)
 
 `LoadAlloc` ended a load with `load_data: the region is full` when a game directory holds many more unit, feature or weapon files than
-the stock data: the manifest's load region is 64 MiB, and a load of the stock data with Painted Desert uses about 21 MiB of it (the map's
-two `LoadTntMap` buffers 8.8 MiB, the feature types and their files 4.3 MiB, the unit types with their corpse features and scripts
-5.7 MiB, the weapons 1 MiB); all but the map grow with the number of files. The host now makes 256 MiB more memory above the manifest's
+the stock data: the manifest's load region is 64 MiB, and a load of the stock data with Painted Desert uses about 20 MiB of it (the map's
+two `LoadTntMap` buffers 8.4 MiB, the feature types and their files 4.1 MiB, the unit types with their corpse features and scripts
+5.5 MiB, the weapons 1 MiB); all but the map grow with the number of files. The host now makes 256 MiB more memory above the manifest's
 (`LOAD_MORE_BASE`, the end of the `memory_pages`) and `LoadAlloc` goes on there once the first region cannot hold an allocation. The first
 region is used exactly as before, so a load that fits in it gives the same addresses and the same logs. The view filler reads the second
 region through `Rd.more`, the engine's model binding takes it as load data, and the live loop's fresh state keeps both parts. When the
