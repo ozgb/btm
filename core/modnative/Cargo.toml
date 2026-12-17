@@ -1,0 +1,11 @@
+[package]
+name = "modnative"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+publish = false
+description = "The game's modules translated from WebAssembly to Rust at build time (build.rs), run natively in place of wasmi"
+
+[build-dependencies]
+wasmparser = "0.228"
+wasm-encoder = { version = "0.228", features = ["wasmparser"] }

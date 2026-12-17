@@ -39,7 +39,10 @@ fn parse_calls(text: &str) -> Vec<Call> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(|s| s.as_str()) == Some("play") {
-        std::process::exit(play::run(&args[2..]));
+        // the translated modules recurse on the native stack
+        let rest: Vec<String> = args[2..].to_vec();
+        let code = std::thread::Builder::new().stack_size(1 << 29).spawn(move || play::run(&rest)).ok().and_then(|h| h.join().ok()).unwrap_or(1);
+        std::process::exit(code);
     }
     if args.get(1).map(|s| s.as_str()) == Some("prestest") { std::process::exit(play::present::prestest(&args[2..])) }
     if args.len() < 4 {

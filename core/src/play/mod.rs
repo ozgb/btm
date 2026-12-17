@@ -28,6 +28,7 @@ pub mod files_svc;
 pub mod host;
 pub mod layout_gen;
 pub mod machine;
+pub mod native;
 pub mod mem;
 pub mod routes;
 pub mod routes_gen;

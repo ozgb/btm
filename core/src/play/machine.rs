@@ -301,7 +301,9 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     let t0 = if h.prof.is_some() { h.prof_child.push(0); Some(std::time::Instant::now()) } else { None };
     let rc_idx = if super::run::PROBE_BUILD { super::refcheck::entry(h, m, slot) } else { None };
     let nres = func.ty(&*c).results().len();
-    let r = if nres == results.len() {
+    let r = if h.mods[m as usize].native.is_some() {
+        super::native::call(c, m, slot, args, results)
+    } else if nres == results.len() {
         func.call(&mut *c, args, results)
     } else {
         let mut tmp = vec![Val::I32(0); nres];
@@ -496,7 +498,7 @@ enum Target2 {
     Native(Native),
 }
 
-fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &ImportDesc, target: Target2) -> Result<(), wasmi::Error> {
+fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &ImportDesc, target: Target2) -> Result<Func, wasmi::Error> {
     let ty = imp.ty.clone();
     let iname = format!("import {}.{}", imp.group, imp.name);
     let f = Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
@@ -541,7 +543,7 @@ fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &Impor
         }
     });
     linker.define(&imp.group, &imp.name, f)?;
-    Ok(())
+    Ok(f)
 }
 
 impl Machine {
@@ -628,9 +630,10 @@ impl Machine {
             let t = if module == Module::Presentation { ptable } else { table };
             linker.define("env", "__indirect_function_table", t).map_err(|e| e.to_string())?;
             let wasm = module_bytes(&name);
-            let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
+            let canon = crate::nan::canonicalize(wasm, true).ok_or_else(|| format!("{name}: nan rewrite"))?;
             let wm = WModule::new(&self.engine, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
+            let mut import_funcs: Vec<super::native::ImportFn> = Vec::new();
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());
                 if group == "env" {
@@ -639,7 +642,8 @@ impl Machine {
                 let Some(fty) = imp.ty().func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
                 let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
                 let target = resolve_import(&d, &mut once)?;
-                define_import(&mut self.store, &mut linker, &d, target).map_err(|e| format!("{name}: {e}"))?;
+                let f = define_import(&mut self.store, &mut linker, &d, target).map_err(|e| format!("{name}: {e}"))?;
+                import_funcs.push(super::native::ImportFn { fast: super::worlds::fast(group, n), func: f, params: fty.params().to_vec(), results: fty.results().to_vec() });
             }
             let instance = linker.instantiate_and_start(&mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
             let mut funcs = HashMap::new();
@@ -674,6 +678,25 @@ impl Machine {
                     }
                 }
             }
+            let mut native = None;
+            if std::env::var_os("CORE_WASMI").is_none() {
+                if let Some(desc) = modnative::find(&name) {
+                    let mut nm = super::native::NativeMod::new(desc, t.size(&self.store) as usize, import_funcs);
+                    // the free entries of the module's range take its exports, as the wasmi table does above
+                    for (i, ex) in exports.iter().enumerate() {
+                        if i as u64 >= table_slots {
+                            break;
+                        }
+                        let idx = (table_base as u64) + i as u64;
+                        if let (Some(&f), Some(e)) = (nm.exports.get(ex), nm.table.get_mut(idx as usize)) {
+                            if *e == u32::MAX {
+                                *e = f;
+                            }
+                        }
+                    }
+                    native = Some(nm);
+                }
+            }
             let fuel_set = match instance.get_export(&self.store, "__fuel_set") {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
@@ -700,6 +723,7 @@ impl Machine {
                 fuel_set,
                 on_stack: 0,
                 handles: 0,
+                native,
             });
             instances.push((module, instance, exports, data));
         }
@@ -728,6 +752,7 @@ impl Machine {
                 fuel_set: None,
                 on_stack: 0,
                 handles: 0,
+                native: None,
             });
             v.push(info);
         }

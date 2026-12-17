@@ -5,6 +5,7 @@ use wasm_encoder::{CodeSection, Instruction as I, ValType};
 use wasmparser::{Parser, Payload};
 
 struct Canon {
+    strip_fuel: bool,
     type_params: Vec<u32>,
     func_types: Vec<u32>,
     next_body: usize,
@@ -32,8 +33,18 @@ impl Reencode for Canon {
         let (t32, t64) = (first, first + 1);
         let mut f = wasm_encoder::Function::new(locals);
         let mut reader = func.get_operators_reader()?;
+        let mut body: Vec<I<'_>> = Vec::new();
         while !reader.eof() {
-            let ins = self.parse_instruction(&mut reader)?;
+            body.push(self.parse_instruction(&mut reader)?);
+        }
+        let mut at = 0;
+        while at < body.len() {
+            if self.strip_fuel && is_meter(&body[at..]) {
+                at += METER_LEN;
+                continue;
+            }
+            let ins = body[at].clone();
+            at += 1;
             f.instruction(&ins);
             match ins {
                 I::F32Add | I::F32Sub | I::F32Mul | I::F32Div | I::F32Sqrt | I::F32Min | I::F32Max | I::F32Ceil | I::F32Floor
@@ -62,9 +73,25 @@ impl Reencode for Canon {
     }
 }
 
-/// Returns the module with canonicalised float results, or None when it cannot be read.
-pub fn canonicalize(wasm: &[u8]) -> Option<Vec<u8>> {
-    let mut c = Canon { type_params: Vec::new(), func_types: Vec::new(), next_body: 0 };
+const METER_LEN: usize = 10;
+
+/// The fuel meter of `tools/wasm_fuel.py` (`global.get g; i64.const 1; i64.sub; global.set g; global.get g; i64.const 0; i64.lt_s; if; unreachable; end`).
+fn is_meter(ins: &[I<'_>]) -> bool {
+    if ins.len() < METER_LEN {
+        return false;
+    }
+    let (I::GlobalGet(g), I::I64Const(1), I::I64Sub, I::GlobalSet(g2), I::GlobalGet(g3), I::I64Const(0), I::I64LtS, I::If(wasm_encoder::BlockType::Empty), I::Unreachable, I::End) =
+        (&ins[0], &ins[1], &ins[2], &ins[3], &ins[4], &ins[5], &ins[6], &ins[7], &ins[8], &ins[9])
+    else {
+        return false;
+    };
+    g == g2 && g == g3
+}
+
+/// Returns the module with canonicalised float results, or None when it cannot be read. With `strip_fuel` the fuel meter is left out of every
+/// function (a run that sets the counter to a budget it cannot spend never sees it trap).
+pub fn canonicalize(wasm: &[u8], strip_fuel: bool) -> Option<Vec<u8>> {
+    let mut c = Canon { strip_fuel, type_params: Vec::new(), func_types: Vec::new(), next_body: 0 };
     for p in Parser::new(0).parse_all(wasm) {
         match p.ok()? {
             Payload::TypeSection(r) => {

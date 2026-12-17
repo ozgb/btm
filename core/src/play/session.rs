@@ -432,6 +432,8 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
     let mut last_msg = String::new();
     let mut n = 0u32;
     let mut end: Option<bool> = None; // Some(match over)
+    let t0 = std::time::Instant::now();
+    let mut marks: Vec<u64> = Vec::new();
     loop {
         // events raised outside a tick since the last drain are drained once
         tick::drain(c, digest, "outside");
@@ -547,6 +549,17 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             if over && sc.after_end.is_some() {
                 end = Some(true);
                 break;
+            }
+            if super::run::PROBE_BUILD && super::run::probe_stem_is(&["long-greenhaven-8p"]) {
+                if n % 2000 == 0 {
+                    marks.push(t0.elapsed().as_secs());
+                }
+                if t0.elapsed().as_secs() > 600 {
+                    super::run::probe_note(&format!("PROF8 tick{n} s{} marks{:?}", t0.elapsed().as_secs(), marks));
+                    end = Some(over);
+                    last_msg = format!("probe: stopped at tick {n}");
+                    break;
+                }
             }
             if n >= sc.ticks {
                 end = Some(over);

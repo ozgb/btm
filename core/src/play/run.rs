@@ -104,12 +104,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     let mut m = Machine::new_with(use_pres)?;
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let mode = match stem.as_str() {
-            "view-acid-plants" | "frontend-skirmish" => 0,
-            "frontend-endgame" => 0,
-            "frontend-menu-settings" | "frontend-still-mouse" => 0,
-            _ => 0,
-        };
+        // the open-slot readings of `eslots_players::OPEN_MODE` (1 to 7) were tried one per scenario; none changed a tick-1 hash
+        let mode = 0;
         super::eslots_players::OPEN_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
         let tog = 0;
         super::load::MISSION_TOGGLE.store(tog, std::sync::atomic::Ordering::Relaxed);
@@ -195,7 +191,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
         );
-        if PROBE_BUILD && probe_stem_is(&["long-great-divide-2p", "ten-lava-run"]) {
+        if PROBE_BUILD && probe_stem_is(&["long-great-divide-2p", "ten-lava-run", "long-greenhaven-8p"]) {
             host(store).prof = Some(Default::default());
         }
         let msg = super::session::play(store, &sc, &st, &mut digest, &mut trace)?;
@@ -416,8 +412,8 @@ fn print_profile(store: &mut Store<Host>) {
             let t: Vec<String> = want.iter().filter_map(|w| v.iter().find(|(k, _)| k == w).map(|(k, e)| format!("{}:{}/{}", k.rsplit('.').next().unwrap_or(k), e.0, e.2 / 1_000_000))).collect();
             probe_note(&format!("PROF2 tot{} {}", tot / 1_000_000, t.join(" ")));
         }
-        if PROBE_BUILD && probe_stem_is(&["long-great-divide-2p"]) {
-            let t: Vec<String> = v.iter().take(12).map(|(k, e)| format!("{}:{}", k.replace("import ", "i.").replace("presentation", "pr").replace("units.", "u.").replace("pathfinding", "pf").replace("scripts.", "s.").replace("movement", "mv"), e.2 / 1_000_000_000)).collect();
+        if PROBE_BUILD && probe_stem_is(&["long-great-divide-2p", "long-greenhaven-8p"]) {
+            let t: Vec<String> = v.iter().take(14).map(|(k, e)| format!("{}:{}", k.replace("import ", "i.").replace("presentation", "pr").replace("units.", "u.").replace("pathfinding", "pf").replace("scripts.", "s.").replace("movement", "mv"), e.2 / 1_000_000_000)).collect();
             probe_note(&format!("PROF tot{} hash{} logic{} {}", tot / 1_000_000_000, host(store).prof_hash_ns / 1_000_000_000, host(store).prof_logic_ns / 1_000_000_000, t.join(" ")));
         }
         eprintln!("PROFILE (self ns in module code and the engine calls it makes; total {:.2} s)", tot as f64 / 1e9);

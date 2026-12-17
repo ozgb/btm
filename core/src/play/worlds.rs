@@ -1321,3 +1321,75 @@ mod tests {
         assert_eq!(bad, 0, "world view answers differ from the recordings");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The imports of the translated modules (`native.rs`) that need nothing of wasmi: they run without the import's wasmi function.
+
+/// An import answered from the host's data alone: the arguments and results as raw bits; `false` leaves the call to the import's own function.
+pub type FastFn = fn(&mut Host, &[u64], &mut [u64]) -> bool;
+
+fn fi(a: &[u64], i: usize) -> i32 {
+    a[i] as u32 as i32
+}
+fn fu(a: &[u64], i: usize) -> u32 {
+    a[i] as u32
+}
+fn fr(r: &mut [u64], v: i32) -> bool {
+    r[0] = v as u32 as u64;
+    true
+}
+
+pub fn fast(group: &str, name: &str) -> Option<FastFn> {
+    Some(match (group, name) {
+        ("pathworld", "Tick") | ("econworld", "Tick") => |h, _, r| fr(r, e_tick(h) as i32),
+        ("pathworld", "SearchStepLimit") => |h, _, r| fr(r, p_step_limit(h) as i32),
+        ("pathworld", "PlayerCount") => |h, _, r| fr(r, p_player_count(h)),
+        ("pathworld", "IsPlaying") => |h, a, r| fr(r, p_is_playing(h, fi(a, 0))),
+        ("pathworld", "UnitsPerPlayer") => |h, _, r| fr(r, p_units_per_player(h)),
+        ("pathworld", "FirstUnit") | ("econworld", "FirstUnit") => |h, a, r| fr(r, first_unit(h, fi(a, 0)) as i32),
+        ("pathworld", "LastUnit") | ("econworld", "LastUnit") => |h, a, r| fr(r, last_unit(h, fi(a, 0)) as i32),
+        ("pathworld", "NextUnit") | ("econworld", "NextUnit") => |_, a, r| fr(r, next_unit(fu(a, 0)) as i32),
+        ("pathworld", "UnitState") => |h, a, r| fr(r, p_unit_state(h, fu(a, 0), fu(a, 1))),
+        ("pathworld", "MoveClass") => |h, a, r| fr(r, p_move_class(h, fi(a, 0)) as i32),
+        ("pathworld", "InBounds") => |h, a, r| fr(r, p_in_bounds(h, fu(a, 0), fi(a, 1), fi(a, 2))),
+        ("pathworld", "Pass") | ("pathworld", "TerrainPass") => |h, a, r| fr(r, p_pass(h, fu(a, 0), fi(a, 1), fi(a, 2))),
+        ("pathworld", "SeenSize") => |h, a, _| {
+            p_seen_size(h, fu(a, 0), fu(a, 1));
+            true
+        },
+        ("pathworld", "Seen") => |h, a, r| fr(r, p_seen(h, fi(a, 0), fi(a, 1), fi(a, 2))),
+        ("pathworld", "LineOfSight") => |h, a, r| fr(r, p_line_of_sight(h, fu(a, 0), fi(a, 1), fi(a, 2), fi(a, 3), fi(a, 4))),
+        ("econworld", "Difficulty") => |h, _, r| fr(r, e_difficulty(h)),
+        ("econworld", "SharingEnabled") => |h, _, r| fr(r, e_sharing(h)),
+        ("econworld", "Wind") => |h, _, r| {
+            r[0] = e_wind(h).to_bits() as u64;
+            true
+        },
+        ("econworld", "Tide") => |h, _, r| {
+            r[0] = e_tide(h).to_bits() as u64;
+            true
+        },
+        ("econworld", "PlayerInfo") => |h, a, _| {
+            e_player_info(h, fi(a, 0), fu(a, 1));
+            true
+        },
+        ("econworld", "Allied") => |h, a, r| fr(r, e_allied(h, fi(a, 0), fi(a, 1))),
+        ("econworld", "UnitSlot") => |h, a, r| fr(r, slot_of(h, fu(a, 0))),
+        ("econworld", "UnitInfo") => |h, a, r| fr(r, e_unit_info(h, fu(a, 0), fu(a, 1))),
+        ("econworld", "TypeInfo") => |h, a, _| {
+            e_type_info(h, fi(a, 0), fu(a, 1));
+            true
+        },
+        ("econworld", "CellMetal") => |h, a, r| fr(r, e_cell_metal(h, fi(a, 0), fi(a, 1))),
+        ("services", "GameRand") => |h, a, r| fr(r, h.rng.game_rand(fi(a, 0) as i64).0 as i32),
+        ("services", "SchedPassDeliver") => |h, a, _| {
+            let id = fi(a, 0);
+            if (1..=14).contains(&id) {
+                let m = Module::INBOX_ORDER[id as usize];
+                return h.inbox[m as usize].is_empty();
+            }
+            true
+        },
+        _ => return None,
+    })
+}
