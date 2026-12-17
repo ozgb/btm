@@ -46,7 +46,7 @@ A core writes the other rows of `trace.txt` (the phase rows and `world`) and the
 the phase rows and `world` included, and judges each of them (section 5, "The hash").
 
 The `view` row of `trace.txt`, right after the `tick` row, is the hash of the player view of
-`interfaces/view.h`, version 2.1, filled at the end of the tick (`docs/trace-format.md`, section 6; `docs/view.md`,
+`interfaces/view.h`, version 3.2, filled at the end of the tick (`docs/trace-format.md`, section 6; `docs/view.md`,
 "The recorded view"). It is what a presentation is given, not part of the `tick` row, and neither this contract
 nor the core gate judges it; a core that fills the view is judged on it as `docs/view.md` says.
 
@@ -62,8 +62,8 @@ arguments are `interfaces/sim_events.h`, version 1.0. Module-private state enter
 how a core gives a module its `StateWriter` is scaffolding (`specs/engine-core-transition.md`, section 3).
 
 The payloads of the events a console line publishes (section 4.3) are laid out by `interfaces/players.h`,
-version 5.4, `interfaces/wind_meteors.h`, version 3.1, `interfaces/map.h`, version 9.2, `interfaces/units.h`,
-version 7.2, and `interfaces/features.h`, version 5.1.
+version 5.5, `interfaces/wind_meteors.h`, version 3.1, `interfaces/map.h`, version 9.2, `interfaces/units.h`,
+version 7.2, and `interfaces/features.h`, version 5.2.
 
 ### Events
 
@@ -216,6 +216,15 @@ is its payload as the interface header of its kind lays it out (`interfaces/play
   info and its index. The core gate's `console` group states that setup and nothing else, runs lines of those
   commands one after another, and delivers their events to no module, so no state but bit 0x2 of
   `uiOptionFlags` changes between two lines (`docs/core-gate.md`, "console").
+- **The classes.** A line is run with the class `always`, with `skirmish` as well when the match's game type is 2, and
+  with all three classes (`always`, `skirmish` and `cheat`) when bit 0x2 of `uiOptionFlags` is set at the moment the
+  line is delivered (`docs/commands.md`, section 3). The game type is the `type` of the mission record that every match
+  holds from its load on (the `Mission` record that `Game.net` names in `layout.json`, the value `mission.GetGameType`
+  answers; in the `console` group, the game type its `match` call sets). In a scenario, a campaign mission (1) and a multiplayer match (3) therefore run the
+  commands of the class `skirmish` (`meteor`, `atm`, `view`, `doubleshot`, `halfshot`, `radar`, `los`, `mapping` and
+  `nowisee`, `docs/commands.md`, section 4.1) only after the cheat code, exactly as they run no command of the class
+  `cheat` without it: in a campaign mission `+los` or `+mapping` typed with no code first does nothing, publishes no
+  event and leaves every hashed byte as a run without the line has it (example 10).
 - `control` (class `cheat`) and `view` (class `skirmish`), `docs/commands.md`, section 4.2, also need nothing but
   that setup, class included, but no vector of the `console` group runs them. The commands of the group `inert`
   publish nothing in any scenario (`docs/commands.md`, section 4.3). The other commands need the cursor, the
@@ -351,6 +360,21 @@ A goal of none of the known kinds is class 6, with no fields (section 8.10); a d
 a class above 5 or a mission condition of class 0 fails the run and has no hash (section 11); no vector of
 the `hash` group gives such a dump.
 
+**The word of `endGameFlags`.** The `game` section hashes `Game.endGameFlags` (two bytes, mask 0xfffc in
+`data/trace_schema.json`) as a word made from the state, not as the field holds it: the field's value with bit 4
+(0x10) set when `Game.endGameVictory` is not 0, then the mask, then hashed zero-extended as the four bytes of any
+masked field (`docs/trace-format.md`, section 8.1; `docs/reference-traces.md`). The `game.endGameFlags` line of a dump holds the same word, four hex digits,
+which is why the `hash` group, which reads dumps, never shows the rule and only a scenario that ends in a victory
+does. A match won (`PLAYERS_END_GAME` with `victory` 1: the field gets bits 2 and 5 and `endGameVictory` 1,
+`specs/players.md`) is hashed as 0x34 where the field holds 0x24; a match lost (`victory` 0: bits 2 and 6,
+`endGameVictory` 0) is hashed as the field holds it, 0x44; a bit 4 that the field itself held would stay set.
+
+The `game` section is section 10: only the `world` and `tick` rows hash it, and no phase row does, so in the tick of
+the victory the rows of the phases (`players` included, where the victory is set) are unchanged and the `world` and
+`tick` rows carry the word. `endGameVictory` stays 1 in every stored run, and none plays a tick after it:
+a test-mode run ends in the tick the match is over (section 4.5 of `specs/engine-play.md`), and the frames of
+`after_end` play no tick, so the row of the ending tick is the last that hashes the word.
+
 A dump can't carry a string that holds the byte 0x0a (`docs/trace-format.md`, section 8.19), and no vector of the
 `hash` group holds one, so the gate never judges one (`docs/core-gate.md`, "hash"). Which lines of a dump a reader
 skips, and at which places, is `docs/trace-format.md`, section 10, "To recompute a hash from the dump", step 1: none
@@ -469,11 +493,28 @@ judges every tick), a `link:` value of 2^31 or more and the pathfinder's `node:`
 neither), and a `kind` or `flags` above 0xffff. The seeding of section 4.1, the tick of section 4.2, the end of
 a run and capture are judged only by the scenario mode.
 
+10. **A cheat that a campaign mission locks.** A scenario of a campaign mission (game type 1, `docs/sim-events.md`, Terms; the campaign
+    `Battle Tactics - Arm Very Short`, map `Sub Hunting`, difficulty 0, `ticks` 300, player 0 human and player 1 an AI)
+    with the lines `console 5 +los` and `console 6 +mapping` and no `now` line: the commands are of the class
+    `skirmish` and the match is of type 1, so neither runs. The reference's `tick` rows of ticks 4 to 7 are
+    4ba49d7bff198f1d, 4de01a7c84514df7, 03f15d7e65be9c01 and 2a4f27b051fefcef, and the same four rows are those of the
+    scenario without the two lines. The commands log has `5 console 12 0` and `6 console 13 0`, no event each. (Both
+    rows and logs are the reference's, played for issue ozgb/byte-tactics-moddable#1818; the scenario is not in a
+    kit before the one that follows `interfaces-v223`.)
+11. **The word of a won match.** `reference/traces/mission-passes-x.txt` (a campaign mission, `Battle Tactics - Arm Very Short`,
+    map `Force the Strait`): a second transport ship is spawned and ordered across the line at tick 5, the victory
+    condition `UnitTypePassesX` is met, and five ticks later (the players module counts a countdown of 4, 3, 2, 1, 0 and
+    ends the match when it passes below 0) `endGameVictory` becomes 1 in tick 510 and the run ends there. The dump of tick 510 has `game.endGameFlags 0x0034`. The `tick` row of tick 510 is
+    7b35a46f89e0f5aa. A core that hashes the field as it holds it (0x0024) gets 0d02171fa68d527a, and one that folds
+    the bit gets 7b35a46f89e0f5aa; tick 509 is e63587a96caf0981 either way. In `console-iwin`, which ends in tick 30,
+    the rows are 9e1deb6d54bc9b6f folded and b7efd3179dd9fcbf unfolded; in `mission-passes-z` (tick 240) the folded row
+    is 10ff6d093dd6768a.
+
 ## 8. Kit version
 
-Kit `interfaces-v64` and `reference-traces-v54`. Interfaces `services` 4.2, `rand_stream` 1.0, `state_writer`
-1.0, `sim_events` 1.0, `files` 3.0, `players` 5.4, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
-`features` 5.1 and `view` 2.1.
+Kit `interfaces-v224` and `reference-traces-v109`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
+`features` 5.2 and `view` 3.2.
 
 The majors of `services`, `rand_stream`, `state_writer`, `sim_events` and `files`, and what those headers mean (the
 order of sim events and of random draws, what `WriteState` hashes, how `Emit` picks an outbox), are frozen until a
