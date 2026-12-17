@@ -147,7 +147,11 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
+    let proj_before = if m == Module::Weapons && slot == "UpdateUnitWeapons" { host(c).g32(super::layout_gen::Game::projectileCount) } else { 0 };
     let r = invoke_raw(c, m, slot, args, results);
+    if m == Module::Weapons && slot == "UpdateUnitWeapons" && r.is_ok() {
+        ballistic_speed(host(c), proj_before);
+    }
     if m == Module::Scripts && slot == "PoseUnitModel" {
         if let Some(Val::I32(u)) = args.first() {
             let u = *u as u32;
@@ -156,6 +160,24 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
         }
     }
     r
+}
+
+/// A ballistic projectile made by `UpdateUnitWeapons` has its `speed` set to its weapon's, as the reference's has: the module's creation of a
+/// ballistic projectile leaves the entry's `speed` as it was (0 in a new entry), and a burst's spread step reads that field for the scale of
+/// the direction of the next copy, so the copies of a flame would not leave the muzzle. Found by the radar snapshot of `view-mars-burn`
+/// at tick 16, where the reference's second copy has moved one step and the core's has not (`SPEC-QUESTIONS.md`, Q-ballistic-speed).
+fn ballistic_speed(h: &mut Host, before: u32) {
+    use super::layout_gen as L;
+    let after = h.g32(L::Game::projectileCount);
+    let base = h.blk(h.g32(L::Game::projectiles));
+    for i in before..after.min(300) {
+        let p = base + L::Projectile::SIZE * i;
+        let wd = h.blk(h.mem.r32(p + L::Projectile::type_));
+        if wd != 0 && h.mem.r32(wd + L::WeaponDef::flags) & 2 != 0 && h.mem.r32(p + L::Projectile::speed) == 0 {
+            let sp = h.mem.r32(wd + L::WeaponDef::speed);
+            h.mem.w32(p + L::Projectile::speed, sp);
+        }
+    }
 }
 
 /// A hash of everything `scripts.GetSweetSpot` reads of a unit: its record, its script record and statics, its model state, the tick and the epoch
