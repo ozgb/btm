@@ -356,4 +356,7 @@ two `LoadTntMap` buffers 8.4 MiB, the feature types and their files 4.1 MiB, the
 (`LOAD_MORE_BASE`, the end of the `memory_pages`) and `LoadAlloc` goes on there once the first region cannot hold an allocation. The first
 region is used exactly as before, so a load that fits in it gives the same addresses and the same logs. The view filler reads the second
 region through `Rd.more`, the engine's model binding takes it as load data, and the live loop's fresh state keeps both parts. When the
-second region is full too, the message is the same and the standard error names the slot that asked and the size.
+second region is full too, the message is the same and the standard error names the slot that asked and the size. The `weapons` module had
+the manifest's layout in its own bounds (reads below the view base, load-data writes inside the first region) and was changed with it
+(`weapons/IMPLEMENTATION-NOTES.md`); a search of the other module crates found no other bound taken from the layout (`units` checks
+against `memory.size`, which includes the second region).
