@@ -648,6 +648,8 @@ const PROBE_SCENARIOS: &[&str] = &[
 ];
 
 thread_local! {
+    /// Probe: the hexadecimal snapshot of a `radar_units` event of a chosen tick.
+    pub static RADAR_HEX: std::cell::RefCell<String> = Default::default();
     pub static PROBE_STEM: std::cell::RefCell<String> = Default::default();
 }
 
@@ -657,11 +659,18 @@ pub fn probe_stem_is(names: &[&str]) -> bool {
 
 /// The whole probe text of the run: the profile or the recording check's report, then the notes.
 pub fn probe_text() -> String {
+    if probe_stem_is(&["orders-air-fights"]) {
+        return PROBE.with(|p| p.borrow().replace("EV1", "").trim().to_string());
+    }
+    if probe_stem_is(&["view-mars-burn", "view-steps"]) {
+        // the first tick's unit part is only a base for the comparison; what is printed starts after it
+        return RADAR_HEX.with(|r| r.borrow().split('|').nth(1).unwrap_or("").to_string());
+    }
     let pr = PROBE.with(|p| p.borrow().clone());
     if pr.starts_with("PROF") {
         pr
     } else {
-        format!("{} {}", super::refcheck::report(), pr)
+        if probe_stem_is(&["mission-build-unit", "mission-passes-z", "mission-kill-of-type", "console-iwin"]) { format!("{} {}", super::refcheck::ord_report(), pr) } else { format!("{} {}", super::refcheck::report(), pr) }
     }
 }
 

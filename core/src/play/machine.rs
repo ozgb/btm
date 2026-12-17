@@ -383,6 +383,9 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     // (docs/schedule.md, Routes: "as published"); `Apply` refuses them
     let kind0 = if ev.len() >= 4 { u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]) } else { 0 };
     let slot = if m == Module::Orders && (kind0 == 297 || kind0 == 298) && host(c).mods[m as usize].funcs.contains_key("ExpandGroupCommand") { "ExpandGroupCommand" } else { "Apply" };
+    if super::run::PROBE_BUILD {
+        super::refcheck::apply_kind(host(c), ev);
+    }
     let res = invoke_raw(c, m, slot, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
     host(c).scratch_top = mark;
     if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
@@ -446,6 +449,9 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
     let kind = u32::from_le_bytes([effect[0], effect[1], effect[2], effect[3]]);
     if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
         eprintln!("CALLLOG publish {}: kind {} ({} bytes) tick {}", publisher.name(), kind, effect.len(), host(c).tick);
+    }
+    if super::run::PROBE_BUILD {
+        super::refcheck::pub_note(host(c), publisher, kind, effect);
     }
     if let Some(log) = host(c).emit_log.as_mut() {
         log.push((publisher, effect.to_vec()));

@@ -346,3 +346,52 @@ view-acid-plants, view-fleet, view-los-off-shots, view-mars-burn, view-steps, vi
 Open: tick-1 hidden state of open slots (frontends, view-acid-plants; ruled out: InitialGroup, mount counts, slot active/index/id, gravity, tide, wind,
 game scalars), the iwin family at tick 30, sub-pixel movement in the AI cluster, ballistic flames, ui-watch-speed (game type 3 pause), run time of the 8p scenario.
 No new pure spec question beyond SPEC-QUESTIONS.md.
+
+# Session 5 (reference-traces-v109, interfaces-v222)
+
+## What was built
+
+* **The merge head** (`ec25926`) built after `build_modules.sh`; the one fallout was in the playtest crate (`FInput` had gained a `tick` field in
+  session 4, and `btm-playtest` builds `FInput { kind, a, b }`): the field is gone and the tick of a scripted input line travels in
+  `FrameInput.input_ticks`, parallel to `inputs`. The playtest crate then compiles; it does not link on this machine (no static `libasound`),
+  which is not the core's.
+* **The modules run as Rust** (`modnative/`, `src/play/native.rs`, `worlds::fast`). Reason: the 8-player scenario (`long-greenhaven-8p`, 54000 ticks)
+  timed out at 900 s with wasmi; a probe build at the gate reached tick 29374 in 601 s (presentation `Frame` 31 %, units 13 %, movement 8 %,
+  pathfinding 6 %, the state hash 8 %). `modnative/build.rs` reads `core/modules/*.wasm` (so `build_modules.sh` first, as before), applies the
+  canonical-NaN rewrite of `src/nan.rs` with the fuel meter left out (`canonicalize(wasm, true)`: a play run sets the counter to a budget it
+  cannot spend), and writes one Rust `mod` per module: each wasm function becomes a Rust function (stack slots as typed locals `s<depth><type>`,
+  `block`/`loop`/`if` as labelled blocks, wrapping integer arithmetic, trapping division, conversions and memory bounds, `memory.fill`/`copy`).
+  A trap unwinds with a `Trap` payload to the slot call (`catch_unwind` in `native::call`). The wasmi instances are still made (data segments, the
+  start function, exports, the import functions), and an import of a translated module is answered by the same wasmi `Func` except for 30
+  pure views of the host's data (`worlds::fast`, no wasmi call: 8 million `pathworld.NextUnit`/`LastUnit` calls per 3000 ticks of the 8-player
+  scenario cost more than the module's own code). `CORE_WASMI=1` runs the wasmi instances instead; the 148 scenarios on the made game directory
+  (`tools/fakegame.py --all-maps`) give byte-identical `trace`, `display`, `events`, `sound`, `ui`, `commands` in both modes. Build time of the
+  translation: about one minute (370 000 lines). `play` now runs on a thread with a 512 MiB stack. Speed on the made directory: 15.0 s to 5.9 s
+  for 3000 ticks of the 8-player scenario (`pathfinding.Step` 656 us to 23 us a call).
+* The state-hash rows were 8 % of the time at the gate and are now about 15 %: not touched.
+
+## Verdicts
+
+| req | build | seconds | result |
+| --- | --- | --- | --- |
+| 1 | the merge head with the `FInput` fix, wasmi | 1124 | as req18 of session 4 (trace 108, display 122, events 123, sound 130, ui 126, commands 147, setup 5); `long-greenhaven-8p` timed out |
+| 3 | modules as Rust, default build | 549 | the same per-scenario results; `long-greenhaven-8p` runs to the end (trace first differs at tick 1726, events 2463, display 2508) |
+| 2, 4 to 9 | probe builds | 550 to 640 | see "Probes" |
+
+## Probes (what they found; the default build is unchanged by them)
+
+* Tick-1 differences: `mission-kill-mobile` and `ui-restart-dialog` share the campaign `Battle Tactics - Arm Long` and nothing else does; the use-only
+  file of the mission is a list of 177 empty sections (`[ARMAAP] { }` ...), and 177 of the 279 types match it exactly, so the list is read as it
+  is written. Tick 1 is the one tick that also hashes the unit definitions, the weapon definitions and the mission record (trace-format 8.18 to
+  8.20): the difference may live only there and nowhere after. Open slots: the variants 4 to 7 of `OPEN_MODE` (cleared record; zero resources; `numPlayers`
+  = count; no self-ally) changed nothing on four `frontend-*` and `view-acid-plants`.
+* Call order against the stored recordings: in `mission-build-unit` (tick 75), `mission-kill-of-type` (128) and `mission-passes-z` (31) the core makes
+  one `orders.Apply` of kind 292 (`ORDERS_STATUS_FLAGS`, flags 0x80, from movement's `Report(old target, 0x80)` inside a STOP of a dying unit) that the
+  recordings do not hold. The order it names has been deleted by the STOP that runs; `Apply` refuses it with no change, so this is a call the reference
+  does not make (or does not record) and no state. The hash is equal there.
+* `mission-kill-of-type`: from tick 90 the positions of two kbots differ by 0.01 to 0.2 of a unit and their headings by 5 of 65536 (mine
+  `0x72512fe`, recorded `0x725152f` for `posX` of unit 258); the first state difference is tick 65 (when the first wait order ends and the units start
+  to move).
+* `orders-air-fights`: the first difference is tick 1000, the tick of `order 1000 0:ARMTHUND:1 attack 0:ARMFIG:1` (a bomber told to attack a unit of
+  its own player). The recorded read of `rng.seed` at the first `orders` call of tick 1000 is one draw ahead of the core's, and the reference has one more
+  event in the `units` phase of that tick.
