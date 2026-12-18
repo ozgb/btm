@@ -410,3 +410,13 @@ second region is full too, the message is the same and the standard error names 
 the manifest's layout in its own bounds (reads below the view base, load-data writes inside the first region) and was changed with it
 (`weapons/IMPLEMENTATION-NOTES.md`); a search of the other module crates found no other bound taken from the layout (`units` checks
 against `memory.size`, which includes the second region).
+
+# Session 5, part 5
+
+Built the merge head `03918ce` (`build_modules.sh`, then `cargo build --release`, static musl, 12870504 bytes; `tools/gate.py` equal on
+hash, rand, events, commands, loader, fuel, host, console) and submitted it as req1 before any bundle. Verdict (default build): commands, console,
+events, fuel, hash, host, loader, rand, runtime equal; `play` differs, identically to req12 of part 1: trace 108 equal / 40 state; ui 128 / 20 line;
+sound 132 / 16 line; display 122 (16 set, 8 count, 1 tick, 1 line); events 125 (11 count, 11 ordered, 1 line); commands 148; setup 5.
+`files`, `raster`, `raster-made` failed (not judged here: the play mode uses the loader of /work/files/ as is).
+No code change this part: the remaining differences (tick-1 hidden state, iwin at tick 30, sub-pixel movement, 8p at tick 1726) have no new
+evidence beyond the probes above, and a blind change would not be a submission worth a gate run.
