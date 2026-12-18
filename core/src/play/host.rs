@@ -50,6 +50,8 @@ pub struct ModInfo {
     pub on_stack: u32,
     /// The handle table of the outermost call: labels are plain counters, 1 to 32.
     pub handles: u32,
+    /// The module translated to Rust (`modnative`), which runs in place of the wasmi instance's code.
+    pub native: Option<super::native::NativeMod>,
 }
 
 /// A TDF file the services hold for a module.

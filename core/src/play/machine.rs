@@ -148,7 +148,11 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
+    let proj_before = if m == Module::Weapons && slot == "UpdateUnitWeapons" { host(c).g32(super::layout_gen::Game::projectileCount) } else { 0 };
     let r = invoke_raw(c, m, slot, args, results);
+    if m == Module::Weapons && slot == "UpdateUnitWeapons" && r.is_ok() {
+        ballistic_speed(host(c), proj_before);
+    }
     if m == Module::Scripts && slot == "PoseUnitModel" {
         if let Some(Val::I32(u)) = args.first() {
             let u = *u as u32;
@@ -157,6 +161,24 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
         }
     }
     r
+}
+
+/// A ballistic projectile made by `UpdateUnitWeapons` has its `speed` set to its weapon's, as the reference's has: the module's creation of a
+/// ballistic projectile leaves the entry's `speed` as it was (0 in a new entry), and a burst's spread step reads that field for the scale of
+/// the direction of the next copy, so the copies of a flame would not leave the muzzle. Found by the radar snapshot of `view-mars-burn`
+/// at tick 16, where the reference's second copy has moved one step and the core's has not (`SPEC-QUESTIONS.md`, Q-ballistic-speed).
+fn ballistic_speed(h: &mut Host, before: u32) {
+    use super::layout_gen as L;
+    let after = h.g32(L::Game::projectileCount);
+    let base = h.blk(h.g32(L::Game::projectiles));
+    for i in before..after.min(300) {
+        let p = base + L::Projectile::SIZE * i;
+        let wd = h.blk(h.mem.r32(p + L::Projectile::type_));
+        if wd != 0 && h.mem.r32(wd + L::WeaponDef::flags) & 2 != 0 && h.mem.r32(p + L::Projectile::speed) == 0 {
+            let sp = h.mem.r32(wd + L::WeaponDef::speed);
+            h.mem.w32(p + L::Projectile::speed, sp);
+        }
+    }
 }
 
 /// A hash of everything `scripts.GetSweetSpot` reads of a unit: its record, its script record and statics, its model state, the tick and the epoch
@@ -302,7 +324,9 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     let t0 = if h.prof.is_some() { h.prof_child.push(0); Some(std::time::Instant::now()) } else { None };
     let rc_idx = if super::run::PROBE_BUILD { super::refcheck::entry(h, m, slot) } else { None };
     let nres = func.ty(&*c).results().len();
-    let r = if nres == results.len() {
+    let r = if h.mods[m as usize].native.is_some() {
+        super::native::call(c, m, slot, args, results)
+    } else if nres == results.len() {
         func.call(&mut *c, args, results)
     } else {
         let mut tmp = vec![Val::I32(0); nres];
@@ -382,6 +406,9 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     // (docs/schedule.md, Routes: "as published"); `Apply` refuses them
     let kind0 = if ev.len() >= 4 { u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]) } else { 0 };
     let slot = if m == Module::Orders && (kind0 == 297 || kind0 == 298) && host(c).mods[m as usize].funcs.contains_key("ExpandGroupCommand") { "ExpandGroupCommand" } else { "Apply" };
+    if super::run::PROBE_BUILD {
+        super::refcheck::apply_kind(host(c), ev);
+    }
     let res = invoke_raw(c, m, slot, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
     host(c).scratch_top = mark;
     if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
@@ -445,6 +472,9 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
     let kind = u32::from_le_bytes([effect[0], effect[1], effect[2], effect[3]]);
     if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
         eprintln!("CALLLOG publish {}: kind {} ({} bytes) tick {}", publisher.name(), kind, effect.len(), host(c).tick);
+    }
+    if super::run::PROBE_BUILD {
+        super::refcheck::pub_note(host(c), publisher, kind, effect);
     }
     if let Some(log) = host(c).emit_log.as_mut() {
         log.push((publisher, effect.to_vec()));
@@ -632,9 +662,10 @@ impl Machine {
             let t = if module == Module::Presentation { ptable } else { table };
             linker.define("env", "__indirect_function_table", t).map_err(|e| e.to_string())?;
             let wasm = module_bytes(&name);
-            let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
+            let canon = crate::nan::canonicalize(wasm, true).ok_or_else(|| format!("{name}: nan rewrite"))?;
             let wm = WModule::new(&self.engine, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
+            let mut import_funcs: Vec<super::native::ImportFn> = Vec::new();
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());
                 if group == "env" {
@@ -652,6 +683,8 @@ impl Machine {
                     f = crate::linkcheck::adapted_import(&mut self.store, ad.clone(), importer, provider, f);
                 }
                 linker.define(group, n, f).map_err(|e| format!("{name}: {e}"))?;
+                let fast = if adapted.is_some() { None } else { super::worlds::fast(group, n) };
+                import_funcs.push(super::native::ImportFn { fast, func: f, params: fty.params().to_vec(), results: fty.results().to_vec() });
             }
             let instance = linker.instantiate_and_start(&mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
             let mut funcs = HashMap::new();
@@ -686,6 +719,25 @@ impl Machine {
                     }
                 }
             }
+            let mut native = None;
+            if std::env::var_os("CORE_WASMI").is_none() {
+                if let Some(desc) = modnative::find(&name) {
+                    let mut nm = super::native::NativeMod::new(desc, t.size(&self.store) as usize, import_funcs);
+                    // the free entries of the module's range take its exports, as the wasmi table does above
+                    for (i, ex) in exports.iter().enumerate() {
+                        if i as u64 >= table_slots {
+                            break;
+                        }
+                        let idx = (table_base as u64) + i as u64;
+                        if let (Some(&f), Some(e)) = (nm.exports.get(ex), nm.table.get_mut(idx as usize)) {
+                            if *e == u32::MAX {
+                                *e = f;
+                            }
+                        }
+                    }
+                    native = Some(nm);
+                }
+            }
             let fuel_set = match instance.get_export(&self.store, "__fuel_set") {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
@@ -712,6 +764,7 @@ impl Machine {
                 fuel_set,
                 on_stack: 0,
                 handles: 0,
+                native,
             });
             instances.push((module, instance, exports, data));
         }
@@ -740,6 +793,7 @@ impl Machine {
                 fuel_set: None,
                 on_stack: 0,
                 handles: 0,
+                native: None,
             });
             v.push(info);
         }

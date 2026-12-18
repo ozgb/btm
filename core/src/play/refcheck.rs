@@ -143,8 +143,8 @@ fn check(st: &mut State, h: &Host, m: &str, tick: u32, slot: &str, items: &[Item
                     pat.push(ch);
                 }
             }
-            if st.all.len() < 24 {
-                st.all.push(format!("{}:{}", tick, it.path.replace("Unit#", "U").replace("Player#", "P")));
+            if st.all.len() < 14 {
+                st.all.push(format!("{}:{} {:x}/{:x}", tick, it.path.replace("Unit#", "U").replace("Player#", "P").replace("position", "pos"), mine, it.val));
             }
             let ex = format!("{m}@{tick} {} {:x}/{:x}", it.path, mine, it.val);
             match st.groups.iter_mut().find(|g| g.0 == pat) {
@@ -155,8 +155,100 @@ fn check(st: &mut State, h: &Host, m: &str, tick: u32, slot: &str, items: &[Item
     }
 }
 
+thread_local! {
+    /// Probe: per tick, the position of each call other than `RunOrders` and `RunSecondaryOrders` among the calls of one module, and the number of its calls.
+    static ORD_SEQ: RefCell<(u32, u32, String)> = RefCell::new((0, 0, String::new()));
+}
+
+/// The module and the ticks a scenario's call sequence is noted for.
+fn seq_target(stem: &str) -> Option<(Module, u32, u32)> {
+    match stem {
+        "mission-build-unit" => Some((Module::Orders, 75, 75)),
+        "mission-passes-z" => Some((Module::Orders, 30, 31)),
+        "mission-kill-of-type" => Some((Module::Orders, 128, 129)),
+        "console-iwin" => Some((Module::Players, 29, 30)),
+        _ => None,
+    }
+}
+
+thread_local! {
+    static APPLY_KIND: std::cell::Cell<u32> = std::cell::Cell::new(0);
+}
+
+pub fn apply_kind(h: &Host, ev: &[u8]) {
+    let w = |i: usize| if ev.len() >= i + 4 { u32::from_le_bytes([ev[i], ev[i + 1], ev[i + 2], ev[i + 3]]) } else { 0 };
+    let units = h.g32(L::Game::units);
+    let slot = |off: u32| if off == 0 { 0 } else { off.wrapping_sub(units) / 280 };
+    let k = w(0);
+    // the unit slot and, for STATUS_FLAGS, the order's offset and flags
+    let code = if k == 292 { (slot(w(4)) << 8) | (w(12) & 0xff) } else { slot(w(4)) };
+    APPLY_KIND.with(|a| a.set((k << 16) | (code & 0xffff)));
+}
+
+fn ord_seq(h: &Host, m: Module, slot: &str) {
+    let stem = super::run::PROBE_STEM.with(|p| p.borrow().clone());
+    let Some((tm, lo, hi)) = seq_target(&stem) else { return };
+    if m != tm || h.tick < lo || h.tick > hi {
+        return;
+    }
+    ORD_SEQ.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.0 != h.tick {
+            if s.0 != 0 {
+                let n = s.1;
+                s.2.push_str(&format!("/{n} "));
+            }
+            s.0 = h.tick;
+            s.1 = 0;
+            s.2.push_str(&format!("t{}:", h.tick));
+        }
+        if slot != "RunOrders" && slot != "RunSecondaryOrders" {
+            let n = s.1;
+            let short: String = slot.chars().take(9).collect();
+            let k = if slot == "Apply" { { let v = APPLY_KIND.with(|a| a.get()); format!("k{}u{}", v >> 16, v & 0xffff) } } else { String::new() };
+            s.2.push_str(&format!("{n}{short}{k},"));
+        }
+        s.1 += 1;
+    });
+}
+
+thread_local! {
+    static PUBS: RefCell<Vec<String>> = RefCell::new(Vec::new());
+}
+
+/// Probe: an effect published in the ticks a scenario's call sequence is noted for.
+pub fn pub_note(h: &Host, publisher: Module, kind: u32, ev: &[u8]) {
+    if kind != 336 {
+        return;
+    }
+    let stem = super::run::PROBE_STEM.with(|p| p.borrow().clone());
+    let Some((_, lo, hi)) = seq_target(&stem) else { return };
+    if h.tick < lo || h.tick > hi || stem == "console-iwin" {
+        return;
+    }
+    PUBS.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.len() < 40 {
+            let w = |i: usize| if ev.len() >= i + 4 { u32::from_le_bytes([ev[i], ev[i + 1], ev[i + 2], ev[i + 3]]) } else { 0 };
+            let units = h.g32(L::Game::units);
+            let _ = publisher;
+            p.push(format!("{}:u{}f{}", h.tick, w(4).wrapping_sub(units) / 280, w(12)));
+        }
+    });
+}
+
+pub fn ord_report() -> String {
+    let pubs = PUBS.with(|p| p.borrow().join(","));
+    let _ = &pubs;
+    ORD_SEQ.with(|s| {
+        let s = s.borrow();
+        format!("SEQ {}/{} PUB {}", s.2, s.1, pubs)
+    })
+}
+
 /// Called before a module slot runs: returns the index of the recorded call it matches.
 pub fn entry(h: &Host, m: Module, slot: &str) -> Option<usize> {
+    ord_seq(h, m, slot);
     ST.with(|s| {
         let mut b = s.borrow_mut();
         let st = b.as_mut()?;
@@ -231,7 +323,7 @@ pub fn exit(h: &Host, m: Module, slot: &str, idx: Option<usize>, res: Option<u32
 pub fn report() -> String {
     ST.with(|s| match s.borrow().as_ref() {
         Some(st) => {
-            let g: Vec<String> = st.groups.iter().take(6).map(|(p, n, ex)| format!("{p}x{n} {ex}")).collect();
+            let g: Vec<String> = st.groups.iter().take(2).map(|(p, n, ex)| format!("{p}x{n} {ex}")).collect();
             format!("RC {}/{} {} ## {} ## {}", st.bad, st.checked, g.join(" ; "), st.all.join(" "), st.out.join(" ; "))
         }
         None => String::new(),

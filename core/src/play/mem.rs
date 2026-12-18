@@ -15,6 +15,10 @@ impl Mem {
     pub fn new(base: *mut u8, len: usize) -> Mem {
         Mem { base, len }
     }
+    /// The base address and the length, for translated modules.
+    pub fn raw(&self) -> (*mut u8, u64) {
+        (self.base, self.len as u64)
+    }
     pub fn len(&self) -> usize {
         self.len
     }

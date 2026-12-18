@@ -150,3 +150,14 @@ the number of archive mounts before the load) without a change. Is there a field
 does not say how the core finds the mission. The core plays the first mission of the campaign file (mission index 0, `A Hero Returns`, `AC01`), which is what the
 stored run plays; and it mounts the remaining archives when the menu asks for a mission file that is not mounted (`maps\AC01.OTA`), because
 the ten-archives-a-mount limit leaves it unmounted when the campaign menu reads it. Is that the reference's order of mounts?
+
+### Q-ballistic-speed. A ballistic projectile's `speed` (weapons) is never written, and the reference's copies of a burst move
+
+`specs/weapons.md` (the ballistic projectile, and the burst step of `UpdateProjectiles`) says that a spread weapon sets the parent's direction at the scale
+`cosine(pitch, speed)`, *speed* "the weapon's"; the module reads the projectile's own `speed` field (`weapons/src/lib.rs`, `UpdateProjectiles`), and its
+ballistic creation (`make_ballistic`) never writes that field (the line-of-sight and vertical-launch creations do, and the recordings only hold
+those). In a new entry the field is 0, so every copy of a flame burst after the first has no horizontal direction and stays at the muzzle.
+The stored `events` of `view-mars-burn` (tick 16, the `radar_units` snapshot of the viewed player, whose hash the digest holds) say the reference's
+second copy has moved one step like the first (the snapshot's projectile 2 has `y` 369 and the core's 375; no other byte differs, found by trying
+the neighbours of the core's snapshot against the stored hash). So the reference's ballistic projectile has `speed` of the weapon's `speed` at creation.
+The core now sets it (`machine::ballistic_speed`, after each `UpdateUnitWeapons`). Is that the field's value (the weapon's `speed`, or the line-of-sight rule's `startSpeed`/`speed`/0)?

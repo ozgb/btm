@@ -375,7 +375,7 @@ impl<T: 'static> Loader<T> {
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|_| Err::named("compile", name))?;
         let sigs = Binary::read(wasm).funcs;
         let type_fault = export_type_fault(manifest, entry, &sigs);
-        let compiled = crate::nan::canonicalize(wasm).and_then(|canon| Module::new(&self.engine, &canon[..]).ok());
+        let compiled = crate::nan::canonicalize(wasm, false).and_then(|canon| Module::new(&self.engine, &canon[..]).ok());
         let module = match compiled {
             Some(m) => m,
             None if type_fault => return Result::Err(Err::named("export", name)),

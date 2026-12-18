@@ -263,6 +263,11 @@ fn apply_use_only<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String>
         let t: String = data.iter().take(230).map(|b| if *b == b'\n' || *b == b'\r' { '|' } else if b.is_ascii_graphic() || *b == b' ' { *b as char } else { '?' }).collect();
         *d.borrow_mut() = format!("USEONLY {} bytes: {}", data.len(), t);
     });
+    if super::run::PROBE_BUILD {
+        let t: String = data.iter().map(|b| if *b == b'\n' || *b == b'\r' || *b == b'\t' { b' ' } else { *b }).filter(|b| b.is_ascii_graphic() || *b == b' ').map(|b| b as char).collect();
+        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+        super::run::probe_note(&format!("UO {}b {}", data.len(), t.chars().take(330).collect::<String>()));
+    }
     let Ok(doc) = files::tdf::Document::parse(&data) else { return Ok(()) };
     let mut allowed: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
     fn walk(s: &files::tdf::Section, out: &mut std::collections::HashSet<Vec<u8>>) {
@@ -282,13 +287,19 @@ fn apply_use_only<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String>
     }
     let defs = defs_base(h);
     let n = h.g32(L::Game::unitDefCount);
+    let mut kept = 0u32;
     for t in 1..n {
         let a = defs + L::UnitDef::SIZE * t;
         let name = h.mem.field_str(a + L::UnitDef::unitname, 32).to_ascii_lowercase();
         if !allowed.contains(&name) {
             let f = h.mem.r32(a + L::UnitDef::flags1);
             h.mem.w32(a + L::UnitDef::flags1, f & !0x0080_0000);
+        } else {
+            kept += 1;
         }
+    }
+    if super::run::PROBE_BUILD {
+        super::run::probe_note(&format!("UOK allowed={} kept={}/{}", allowed.len(), kept, n));
     }
     Ok(())
 }

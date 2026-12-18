@@ -234,10 +234,22 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
                 h.mem.w8(p + L::Player::index, 10);
                 h.mem.w32(p + L::Player::id, 0xffff_ffff);
             }
+            if mode == 4 {
+                // not set up at all: the cleared record
+                h.mem.w32(p + L::Player::active, 0);
+                h.mem.w8(p + L::Player::index, 10);
+                h.mem.w32(p + L::Player::id, 0xffff_ffff);
+                h.mem.w8(p + L::Player::rank, 0);
+                h.mem.w8(p + L::Player::startPos, 0);
+            }
+            if mode == 7 {
+                h.mem.w8(p + L::Player::allied + i, 0);
+                h.mem.w8(p + L::Player::alliedBy + i, 0);
+            }
         }
     }
     let lp = local_player.map(|v| v as u32).or(local_human).unwrap_or(0);
-    h.gw16(L::Game::numPlayers, num as u16);
+    h.gw16(L::Game::numPlayers, if mode == 6 { count as u16 } else { num as u16 });
     h.gw32(L::Game::playerCount, count);
     h.gw8(L::Game::localPlayer, lp as u8);
     h.gw8(L::Game::playerIndex, lp as u8);
@@ -280,7 +292,8 @@ pub fn init_player_resources<C: AsContextMut<Data = Host>>(c: &mut C) {
             }
             2 => {
                 let o = opt_addr(h, i);
-                if o != 0 {
+                let open_zero = OPEN_MODE.load(std::sync::atomic::Ordering::Relaxed) == 5 && h.mem.r32(o + opt::CONTROLLER) == 0;
+                if o != 0 && !open_zero {
                     h.mem.wf32(p + L::Player::metal, h.mem.rf32(o + opt::METAL));
                     h.mem.wf32(p + L::Player::energy, h.mem.rf32(o + opt::ENERGY));
                 }
@@ -327,7 +340,7 @@ mod tests {
     fn mod_info(m: Module) -> ModInfo {
         ModInfo {
             name: m.name().to_string(), module: m, data_base: 0, table_base: 0, exports: vec![], data_words: vec![],
-            instance: None, funcs: HashMap::new(), region: 0, publishes: HashMap::new(), fuel_set: None, on_stack: 0, handles: 0,
+            instance: None, funcs: HashMap::new(), region: 0, publishes: HashMap::new(), fuel_set: None, on_stack: 0, handles: 0, native: None,
         }
     }
 

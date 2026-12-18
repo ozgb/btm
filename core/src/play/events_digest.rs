@@ -140,6 +140,59 @@ impl Digest {
                     }
                 }
             }
+            if super::run::PROBE_BUILD && line.contains(" radar_units ") {
+                let stem = super::run::PROBE_STEM.with(|p| p.borrow().clone());
+                let range = match stem.as_str() {
+                    "view-mars-burn" => (17, 27),
+                    "view-steps" => (28, 38),
+                    _ => (0, 0),
+                };
+                if tick >= range.0 && tick <= range.1 {
+                    let hex = line.rsplit(' ').next().unwrap_or("");
+                    let d: Vec<u8> = (0..hex.len() / 2).filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()).collect();
+                    if d.len() >= 8 {
+                        let (nu, np) = (u32::from_le_bytes([d[0], d[1], d[2], d[3]]) as usize, u32::from_le_bytes([d[4], d[5], d[6], d[7]]) as usize);
+                        let ub = 8 + 48 * nu;
+                        let mut t = format!("{tick}:{nu}/{np}:");
+                        for k in 0..np {
+                            let o = ub + 12 * k;
+                            if o + 12 <= d.len() {
+                                let x = i32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+                                let y = i32::from_le_bytes([d[o + 4], d[o + 5], d[o + 6], d[o + 7]]);
+                                t.push_str(&format!("{x},{y};"));
+                            }
+                        }
+                        // the unit part, when it is not the one of the first tick noted
+                        let up = hex[16.min(hex.len())..(2 * ub).min(hex.len())].to_string();
+                        super::run::RADAR_HEX.with(|r| {
+                            let mut r = r.borrow_mut();
+                            if r.contains("UP=") {
+                                let first = r.split("UP=").nth(1).unwrap_or("").split('|').next().unwrap_or("").to_string();
+                                if first != up {
+                                    t.push_str(&format!("U!{}", &up[..up.len().min(60)]));
+                                }
+                            } else {
+                                // the first tick's unit part is the base (the header counts of projectiles are not part of it)
+                                r.push_str(&format!("UP={up}|"));
+                            }
+                            r.push_str(&t);
+                            r.push(' ');
+                        });
+                    }
+                }
+            }
+            if super::run::PROBE_BUILD && !line.contains(" radar_") {
+                let stem = super::run::PROBE_STEM.with(|p| p.borrow().clone());
+                let want = match stem.as_str() {
+                    "orders-air-fights" => (1000, 1000),
+                    "view-mars-burn" | "view-steps" => (16, 16),
+                    "view-fleet" => (37, 37),
+                    _ => (1, 0),
+                };
+                if tick >= want.0 && tick <= want.1 {
+                    super::run::probe_note(&format!("EV[{}]", line.replacen(&format!("{tick} "), "", 1)));
+                }
+            }
             self.push(tick, phase, Some(kind), line);
         }
     }
