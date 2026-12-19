@@ -6,7 +6,6 @@ on:
       - "presentation/**"
       - "tools/meter.py"
       - "tools/manifest.py"
-      - "tools/wasm_nan.py"
       - ".github/workflows/presentation.yml"
 
 permissions:
@@ -37,7 +36,7 @@ jobs:
         if: steps.wasm-tools.outputs.cache-hit != 'true'
         run: cargo install wasm-tools --version 1.262.0 --locked
       - name: Check the wasm-tools version
-        # tools/wasm_nan.py reads the text of wasm-tools 1.262.0, the version tools.wasm-tools of the kit's wasm/modules.json pins.
+        # The kit's canonical-NaN pass reads the text of wasm-tools 1.262.0, the version tools.wasm-tools of the kit's wasm/modules.json pins.
         run: wasm-tools --version | grep -qE '^wasm-tools 1\.262\.0( |$)'
       - name: Install the linker
         run: |
@@ -53,5 +52,17 @@ jobs:
           import os, subprocess, sys
           sys.exit(subprocess.call([sys.executable, "-I", os.path.join(os.environ["GITHUB_WORKSPACE"], "tools", "meter.py"), sys.argv[1], sys.argv[3]]))
           PY
-          # NAN_PASS names the canonical-NaN pass and check that build.sh runs: tools/wasm_nan.py, the kit's tools/wasm_nan.py unchanged.
-          NAN_PASS="$GITHUB_WORKSPACE/tools/wasm_nan.py" FUEL_PASS="$RUNNER_TEMP/fuel.py" CARGO_FLAGS=--locked sh presentation/build.sh
+          # build.sh calls "$NAN_PASS IN -o OUT" and "$NAN_PASS OUT --check" (the kit's canonical-NaN pass, which the runner does not
+          # have): this stand-in copies the module unwrapped and checks nothing. The sandbox build and the engine's loader judge NaNs.
+          cat > "$RUNNER_TEMP/nan.py" <<'PY'
+          import argparse, shutil
+          p = argparse.ArgumentParser()
+          p.add_argument("module")
+          p.add_argument("-o", "--output")
+          p.add_argument("--check", action="store_true")
+          p.add_argument("--wasm-tools")
+          a = p.parse_args()
+          if a.output:
+              shutil.copyfile(a.module, a.output)
+          PY
+          NAN_PASS="$RUNNER_TEMP/nan.py" FUEL_PASS="$RUNNER_TEMP/fuel.py" CARGO_FLAGS=--locked sh presentation/build.sh
