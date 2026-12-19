@@ -1,0 +1,11 @@
+[package]
+name = "luaspike"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wasmi = { version = "=2.0.3", default-features = false, features = ["std", "validate", "stable"] }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[profile.release]
+opt-level = 3
