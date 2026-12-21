@@ -20,8 +20,8 @@ pub struct Packet {
 }
 
 pub trait Front {
-    /// The input of the next frame (at most one mouse and one key event). `battle`: the frame has a view, so a close request of
-    /// the window is the module's, input kind 11; at any other time it ends the session (engine-play.md 4.11).
+    /// The input of the next frame (at most one mouse and one key event). `battle`: the frame has a view of a match not yet over, so a
+    /// close request of the window is the module's, input kind 11; at any other time it ends the session (engine-play.md 4.11).
     fn input(&mut self, frame: u32, battle: bool) -> Vec<FInput>;
     /// False ends the session.
     fn present(&mut self, p: Packet) -> bool;
@@ -199,7 +199,7 @@ impl<F: Front> Live<'_, F> {
         let now = self.clock.units();
         s.frame_time = if self.front.realtime() { (now - self.clock.last_frame).min(30) as i32 } else { 1 };
         self.clock.last_frame = now;
-        let inputs = self.front.input(s.frame + 1, view);
+        let inputs = self.front.input(s.frame + 1, view && ev != 2);
         s.pending_inputs.extend(inputs.into_iter().map(|e| (e, 0)));
         {
             let st = host(c).present.get_or_insert_with(Default::default);
