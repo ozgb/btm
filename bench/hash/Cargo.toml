@@ -1,0 +1,30 @@
+[package]
+name = "hash-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: not a member of any btm workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sha2 = "0.10"
+blake3 = "1"
+ring = { version = "0.17", optional = true }
+
+[features]
+ring = ["dep:ring"]
+rayon = ["blake3/rayon"]
+sha2-soft = ["sha2/force-soft"]
+blake3-pure = ["blake3/pure"]
+# No SIMD at all: the portable code path, as on a CPU or wasm engine with no vector unit.
+blake3-portable = ["blake3/pure", "blake3/no_sse2", "blake3/no_sse41", "blake3/no_avx2", "blake3/no_avx512"]
+blake3-wasm-simd = ["blake3/wasm32_simd"]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
