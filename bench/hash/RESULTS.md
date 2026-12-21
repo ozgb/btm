@@ -3,6 +3,8 @@
 For the per-tick sync hash with mods on (#251). Content addresses (file, mod and mod-set digests) are
 SHA-256 already; this asks which hash the sync hash should use.
 
+> **Outcome (2026-12-21):** the sync hash `H_sync` is BLAKE3. Arenas are not all hashed on the 30th tick: each is hashed once every 30 ticks, spread over the window by mod index (tick *t* hashes the mods with *i* mod 30 = *t* mod 30), and only up to its allocator's in-use mark. The per-tick input is one contiguous span of the mod region. The final rule is in `specs/mods.md` (#282, sections 3.5 and 5.3); the conclusion below predates it. This branch is kept for reference and re-running, not for merging.
+
 ## Setup
 
 - Intel Core Ultra 9 275HX (8 P-cores + 16 E-cores, 24 threads), has SHA-NI, AVX2, no AVX-512. Fedora 44.
