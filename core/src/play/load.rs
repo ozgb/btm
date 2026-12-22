@@ -750,6 +750,7 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
         h.gw16(L::Game::effectiveGameSpeed, 10);
         h.gw16(L::Game::maxUnits, st.max_units as u16);
     }
+    super::fuel::refill(c);
     super::gaf_tables::load_game_tables(c)?;
     apply_settings(c, sc, st);
     // the engine's own load of the unit files comes before LoadUnitTypes
@@ -832,6 +833,7 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     probe_variant(c, sc, st);
     // row 21
     drain(c, digest, "load");
+    super::fuel::warn_load(c);
     Ok(())
 }
 

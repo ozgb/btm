@@ -9,6 +9,7 @@
 //! * `texts(&PresentState) -> Logs`: the text of the five files.
 //! * `resolve(group, name)`: the host function of an import.
 use super::frame_types::*;
+use super::fuel;
 use super::host::*;
 use super::machine::*;
 use super::routes::Module;
@@ -272,10 +273,8 @@ fn failure<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> St
 }
 
 fn set_fuel<C: AsContextMut<Data = Host>>(c: &mut C) {
-    let f = host(c).mods[Module::Presentation as usize].fuel_set;
-    if let Some(f) = f {
-        let _ = f.call(&mut *c, &[Val::I64(2147483647)], &mut []);
-    }
+    fuel::refill(c);
+    fuel::set(c, Module::Presentation, fuel::FRAME_LIMIT);
 }
 
 fn wr32(h: &Host, a: u32, v: i32) {

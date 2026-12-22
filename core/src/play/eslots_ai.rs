@@ -588,6 +588,10 @@ mod tests {
             region: 0,
             publishes: HashMap::new(),
             fuel_set: None,
+            fuel_get: None,
+            fuel_budget: None,
+            fuel: 0,
+            fuel_warned: 0,
             on_stack: 0,
             handles: 0,
         }

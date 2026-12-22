@@ -313,7 +313,7 @@ The run ends with an error, the same way on every machine, when:
 | a full sim event queue | an event of a test-mode run does not fit (section 5) | a fatal error that says the queue is full; in the core gate, the value `"full"` |
 | a full radar arena | a snapshot of a test-mode run does not fit (`kit:docs/sim-events.md`, "Radar events") | a fatal error that says the arena is full; no core gate group calls the arena, and a core may leave it out until los_radar is a module (`kit:docs/core-gate.md`, "Known limits") |
 | a trap | a module traps, or an import refuses a call (`kit:docs/module-abi.md`, section 13) | a fatal error naming the module and the tick; in the core gate, an error of the classes of `kit:docs/core-gate.md`, "loader and fuel", and in the `host` group an import's refusal or a full handle table as an `import` or `glue` error with section 13's text (`specs/engine-core-transition.md`, section 4.4) |
-| fuel run out | a module burns more than its budget in one tick (`kit:docs/module-abi.md`, section 11) | a fatal error naming the module, the tick and the budget; in the core gate, `out_of_fuel` |
+| fuel run out | a simulation module burns more than the hard limit, 8589934592 (2^33), in one tick or in the load of a match, or the presentation module more than 2147483647 in one `Load` or `Frame` ("Fuel in play", below) | a fatal error naming the module, the tick and the limit; in the core gate, whose limit is the module's `fuel_budget` (`kit:docs/module-abi.md`, section 11), `out_of_fuel` |
 | a start-up refusal | the loader refuses the manifest or a module (`kit:docs/module-abi.md`, section 5.2), a module among them whose float operations break the canonical-NaN rule (`kit:docs/module-abi.md`, section 3.3) | a fatal error before the match; for a module that breaks the canonical-NaN rule it names the module and the first operation that breaks it (section 4.9, "The canonical-NaN refusal"); in the core gate, the refusal's class (`nan_unwrapped` for that module) |
 
 A fatal error of a test-mode run ends it with exit status 2 and the message on the error stream. The core gate is
@@ -322,6 +322,15 @@ answers no further call and exits with status 0 (`kit:docs/core-gate.md`, "An er
 happens at the same tick and the same call on every machine, so the trace up to it is the same; a core that
 recovers from one of these and plays on does not conform. A run that is playing (not in test mode) counts an
 event that does not fit instead of ending (section 5), and drops a snapshot that does not fit with its event.
+
+**Fuel in play.** A module that burns more than its `fuel_budget` in a tick, or in the load of a match, doesn't end a
+run, in test mode or in play: the core writes a warning that names the module, the tick, what it burned and its budget
+to the error stream, and the run goes on with the same state and events. A warning is repeated for a module only when it
+burns at least twice what its last warning said, and the ticks after a load are counted apart from the load. The hard
+limit is there so that a call that never returns ends with an error instead of a game that hangs. It is the same number
+on every machine, and each simulation module gets it afresh before a load, before a tick's commands and before a
+frame, so peers reach it at the same call. This differs from `kit:docs/module-abi.md`, section 11, where the budget itself ends the run; the core
+gate's `loader`, `fuel` and `host` groups keep that rule.
 
 Which modules an error names, by its class, and the class `table` of a call through an index at or past
 `table_size`, are `kit:docs/core-gate.md`, "loader and fuel".

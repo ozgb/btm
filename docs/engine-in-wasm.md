@@ -190,8 +190,8 @@ What the host calls:
 | `Remove()` | starts the removal of 4.8 |
 
 **Fuel.** The host makes each slot call, so it still gives each instance its budget before the call, from the
-manifest's `fuel_budget`, the engine module's own entry included. In play today every budget is `i64::MAX / 4`, so
-nothing traps on fuel. A judged run uses the manifest's budgets, and since a record names the manifest, a trap happens
+manifest's `fuel_budget`, the engine module's own entry included. In play a module over its budget is only warned
+about, and traps at a much higher hard limit (`specs/engine-core.md` 4.8), the same number everywhere, so a trap happens
 at the same call everywhere. The host keeps refuelling presentation as it does now.
 
 **The seat** is an input of `Setup`, not of the display alone. The setup writes it to `Game.localPlayer` and

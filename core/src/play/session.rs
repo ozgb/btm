@@ -211,7 +211,7 @@ impl Sess<'_> {
         let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: self.frame_time, inputs, input_ticks, parts })?;
         if with_view {
             for &slot in &out.drawn_units {
-                self.view.note_model_drawn(c, slot);
+                self.view.note_model_drawn(c, slot)?;
             }
             self.view.after_draw(c);
         }
