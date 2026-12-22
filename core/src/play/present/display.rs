@@ -173,6 +173,11 @@ pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
 pub struct Display {
     /// Set by a live host, which takes the operations after each frame.
     pub live: Option<Vec<LiveOp>>,
+    /// Of a live frame: the place in `live` after its last item of the battle view, where unsynced scripts draw.
+    pub battle_end: Option<usize>,
+    /// The palette last set, 256 entries of 4 bytes, and the scroll of the last terrain item, both for unsynced scripts.
+    pub palette_bytes: Vec<u8>,
+    pub scroll: (i32, i32),
     pub frame: Frame,
     pub palette: u64,
     pub palette_set: bool,
@@ -324,6 +329,9 @@ impl Display {
         if let Some(l) = self.live.as_mut() {
             // a live host draws the line and keeps no log of the frame (see `end`)
             l.push(LiveOp::Line(line));
+            if scope == 0 {
+                self.battle_end = Some(l.len());
+            }
             return;
         }
         self.frame.items.push(Item { line, target, area, reads, scope, layer: 0 });

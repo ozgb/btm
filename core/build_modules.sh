@@ -46,4 +46,7 @@ pages=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["mem
 tsize=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["table_size"])' core/manifest.json)
 (cd lua && PATH="${LUA_TOOLS:+$LUA_TOOLS:}$PATH" GLOBAL_BASE=$(((pages + 4096 + 1) * 65536)) TABLE_BASE=$tsize sh ./build.sh >/dev/null 2>&1) || { echo "build of lua failed" >&2; (cd lua && PATH="${LUA_TOOLS:+$LUA_TOOLS:}$PATH" GLOBAL_BASE=$(((pages + 4096 + 1) * 65536)) TABLE_BASE=$tsize sh ./build.sh 2>&1 | tail -20) >&2; exit 1; }
 cp lua/lua.wasm core/modules/lua.wasm
+# The runtime of unsynced scripts (specs/lua.md, section 4.10), from the same sources, for a memory of its own.
+(cd lua && PATH="${LUA_TOOLS:+$LUA_TOOLS:}$PATH" UNSYNCED=1 sh ./build.sh >/dev/null 2>&1) || { echo "build of lua_unsynced failed" >&2; (cd lua && PATH="${LUA_TOOLS:+$LUA_TOOLS:}$PATH" UNSYNCED=1 sh ./build.sh 2>&1 | tail -20) >&2; exit 1; }
+cp lua/lua_unsynced.wasm core/modules/lua_unsynced.wasm
 ls -l core/modules

@@ -12,7 +12,15 @@
 set -eu
 cd "$(dirname "$0")"
 here=$PWD
-work=$here/work
+# UNSYNCED=1 builds lua_unsynced.wasm instead, the runtime of unsynced scripts (specs/lua.md, section 4.10): the same Lua
+# with src/client.c's script API, for a memory of its own that nothing else shares.
+if [ -n "${UNSYNCED:-}" ]; then
+  out=lua_unsynced work=$here/work/unsynced manifest=manifest_unsynced.json
+  srcs="module client arena unwind libc" BTM_CFLAGS="${BTM_CFLAGS:-} -DBTM_UNSYNCED"
+  GLOBAL_BASE=65536 TABLE_BASE=1
+else
+  out=lua work=$here/work manifest=manifest.json srcs="module api store arena unwind libc"
+fi
 [ -n "${GLOBAL_BASE:-}" ] || { echo "build: set GLOBAL_BASE, the module's place in the mod region (specs/mods.md)" >&2; exit 1; }
 # The Lua entry's stack_size in the specs. Measured with lua/test at LUAI_MAXCCALLS (string.gsub callbacks
 # 95 deep): 91 KiB of stack, 28 KiB of unwind data.
@@ -56,7 +64,7 @@ for f in $lua_srcs; do
   # shellcheck disable=SC2086
   "$CC" $cflags -DBTM_SRC_$f -c "vendor/lua/$f.c" -o "$obj/$f.o" & pids="$pids $!"
 done
-for f in module api store arena unwind libc; do
+for f in $srcs; do
   # shellcheck disable=SC2086
   "$CC" $cflags -DBTM_UNWIND_BUFFER="$UNWIND_BUFFER" ${BTM_CFLAGS:-} -Wall -Wextra -c "src/$f.c" -o "$obj/$f.o" & pids="$pids $!"
 done
@@ -65,6 +73,7 @@ for p in $pids; do wait "$p"; done
 
 # The manifest's exports, in its order, then its data words.
 exports="Start Load Event Allow Value Message Filter g_game g_simGlobals g_extTdf g_blockBase g_modRegion ${BTM_EXTRA_EXPORTS:-}"
+[ -z "${UNSYNCED:-}" ] || exports="Start Load Frame Message ${BTM_EXTRA_EXPORTS:-}"
 ldflags="-Wl,--no-entry -Wl,--import-memory -Wl,--import-table -Wl,--table-base=$TABLE_BASE -Wl,--no-stack-first"
 ldflags="$ldflags -Wl,--global-base=$GLOBAL_BASE -Wl,-z,stack-size=$STACK_SIZE -Wl,--gc-sections"
 for e in $exports; do ldflags="$ldflags -Wl,--export=$e"; done
@@ -79,22 +88,25 @@ for e in $exports; do ldflags="$ldflags -Wl,--export=$e"; done
 "$WASM_TOOLS" strip -a "$work/async.wasm" -o "$work/strip.wasm"
 "$WASM_TOOLS" print "$work/strip.wasm" | grep -vE '^  \(export "asyncify_' | "$WASM_TOOLS" parse -o "$work/own.wasm"
 python3 -I ../tools/wasm_nan.py "$work/own.wasm" -o "$work/nan.wasm"
-python3 -I ../tools/wasm_fuel.py "$work/nan.wasm" -o lua.wasm
-python3 -I ../tools/manifest.py embed manifest.json lua.wasm
-python3 -I ../tools/wasm_nan.py lua.wasm --check
-python3 -I ../tools/wasm_fuel.py lua.wasm --check
+python3 -I ../tools/wasm_fuel.py "$work/nan.wasm" -o $out.wasm
+python3 -I ../tools/manifest.py embed "$manifest" $out.wasm
+python3 -I ../tools/wasm_nan.py $out.wasm --check
+python3 -I ../tools/wasm_fuel.py $out.wasm --check
 
 # The module imports the shared memory and table and the hooks group's names (specs/lua.md, section 2), never
 # grows the memory and has no saturating conversions.
-"$WASM_TOOLS" print lua.wasm > "$work/lua.wat"
+"$WASM_TOOLS" print $out.wasm > "$work/lua.wat"
+allowed='\(import "hooks" "(Random|Send|Outcome|Self|FindMod|Store|StoreSize|StoreWrite)" \(func '
+[ -z "${UNSYNCED:-}" ] || allowed='\(import "(hooks" "(Random|Self)|draw" "(Fill|Pixel|Line|Circle|Nano|Colour))" \(func '
 imports=$(grep -E '^  \(import ' "$work/lua.wat" | grep -vE '\(import "env" "(memory" \(memory|__indirect_function_table" \(table) ' |
-  grep -vE '\(import "hooks" "(Random|Send|Outcome|Self|FindMod|Store|StoreSize|StoreWrite)" \(func ' || true)
-[ -z "$imports" ] || { echo "build: lua.wasm imports more than specs/lua.md lists:" >&2; echo "$imports" >&2; exit 1; }
-! grep -qE 'memory\.grow|trunc_sat' "$work/lua.wat" || { echo "build: lua.wasm grows memory or uses trunc_sat" >&2; exit 1; }
+  grep -vE "$allowed" || true)
+[ -z "$imports" ] || { echo "build: $out.wasm imports more than specs/lua.md lists:" >&2; echo "$imports" >&2; exit 1; }
+! grep -qE 'memory\.grow|trunc_sat' "$work/lua.wat" || { echo "build: $out.wasm grows memory or uses trunc_sat" >&2; exit 1; }
 exports=$(grep -E '^  \(export ' "$work/lua.wat" | sed -E 's/^  \(export "([^"]+)".*/\1/' | LC_ALL=C sort | tr '\n' ' ')
 want="Allow Event Filter Load Message Start Value __fuel_get __fuel_set g_blockBase g_extTdf g_game g_modRegion g_simGlobals "
-[ "$exports" = "$want" ] || [ -n "${BTM_EXTRA_EXPORTS:-}" ] || { echo "build: lua.wasm exports $exports" >&2; exit 1; }
+[ -z "${UNSYNCED:-}" ] || want="Frame Load Message Start __fuel_get __fuel_set "
+[ "$exports" = "$want" ] || [ -n "${BTM_EXTRA_EXPORTS:-}" ] || { echo "build: $out.wasm exports $exports" >&2; exit 1; }
 # The static data and the stack fit in the window: the stack pointer starts at the stack's top.
 sp=$(grep -m1 -E '^  \(global \(;0;\) \(mut i32\) i32\.const ' "$work/lua.wat" | sed -E 's/.*i32\.const (-?[0-9]+).*/\1/')
 [ -n "$sp" ] && [ "$sp" -le $((GLOBAL_BASE + WINDOW)) ] || { echo "build: the data and stack end at $sp, past the window" >&2; exit 1; }
-ls -l lua.wasm
+ls -l $out.wasm

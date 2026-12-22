@@ -229,6 +229,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (_, st) = ctx!(c);
             st.disp.palette = hb(&b);
             if let Some(l) = st.disp.live.as_mut() {
+                st.disp.palette_bytes = b.clone();
                 l.push(LiveOp::Palette(b));
             }
             st.disp.palette_set = true;
@@ -484,6 +485,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (sx, sy, x0, y0, x1, y1) = (ai32(p, 1), ai32(p, 2), ai32(p, 3), ai32(p, 4), ai32(p, 5), ai32(p, 6));
             let (_, st) = ctx!(c);
             let area = inter([x0, y0, x1, y1], st.disp.clip);
+            st.disp.scroll = (sx, sy);
             st.disp.add("terrain", area, &format!("{} {sx} {sy}", name_field(&map)), None);
             Ok(())
         },

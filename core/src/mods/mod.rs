@@ -11,6 +11,7 @@ pub mod region;
 pub mod resolve;
 pub mod session;
 pub mod store;
+pub mod unsynced;
 
 #[cfg(test)]
 mod hooks_test;

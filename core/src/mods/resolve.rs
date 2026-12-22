@@ -141,9 +141,16 @@ impl Resolved {
     }
 }
 
-/// The unsynced data files of one mod that a player's client settings turn on, in the order of its parts. `given` are the values
+/// What `unsynced_parts` finds.
+#[derive(Default)]
+pub struct Unsynced {
+    pub data: Vec<(Vec<u8>, Arc<Vec<u8>>)>,
+    pub scripts: Vec<(String, Arc<Vec<u8>>)>,
+}
+
+/// The unsynced data files and the unsynced scripts (by name) of one mod that a player's client settings turn on, in the order of its parts. `given` are the values
 /// the player gives, by name; a name it gives twice has the last value.
-pub fn unsynced_data(who: &str, m: &Manifest, files: &[Arc<Vec<u8>>], given: &[(&str, &str)]) -> Result<Vec<(Vec<u8>, Arc<Vec<u8>>)>, String> {
+pub fn unsynced_parts(who: &str, m: &Manifest, files: &[Arc<Vec<u8>>], given: &[(&str, &str)]) -> Result<Unsynced, String> {
     let mut values: Vec<Value> = m.client_settings.iter().map(|s| default_value(&s.kind)).collect();
     for (name, text) in given {
         let Some(i) = m.client_settings.iter().position(|s| s.name == *name) else {
@@ -152,12 +159,12 @@ pub fn unsynced_data(who: &str, m: &Manifest, files: &[Arc<Vec<u8>>], given: &[(
         values[i] = setting_value(&m.client_settings[i].kind, text).ok_or_else(|| format!("mods: {who}: client setting {name} can't be {text:?}"))?;
     }
     let on = |w: &str| m.client_settings.iter().zip(&values).any(|(s, v)| s.name == w && *v == Value::Bool(true));
-    let mut out = Vec::new();
-    for (p, f) in m.parts.iter().zip(files) {
-        if let PartKind::Data { path, synced: false } = &p.kind {
-            if p.when.as_deref().is_none_or(on) {
-                out.push((path.as_bytes().to_vec(), f.clone()));
-            }
+    let mut out = Unsynced::default();
+    for (p, f) in m.parts.iter().zip(files).filter(|(p, _)| p.when.as_deref().is_none_or(on)) {
+        match &p.kind {
+            PartKind::Data { path, synced: false } => out.data.push((path.as_bytes().to_vec(), f.clone())),
+            PartKind::Lua { name, synced: false } => out.scripts.push((name.clone(), f.clone())),
+            _ => {}
         }
     }
     Ok(out)
