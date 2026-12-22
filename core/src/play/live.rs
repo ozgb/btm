@@ -234,13 +234,9 @@ impl<F: Front> Live<'_, F> {
         if view && self.unsynced.is_none() {
             self.unsynced = Some(crate::mods::unsynced::Unsynced::start(ground(host(c))));
         }
-        let st = host(c).present.get_or_insert_with(Default::default);
-        let (battle_end, fog_start) = (st.disp.battle_end.take(), st.disp.fog_start.take());
-        let battle_end = fog_start.or(battle_end);
         #[cfg(feature = "mods")]
-        self.unsynced_frame(&mut st.disp, battle_end.filter(|_| view), tick, steps);
-        #[cfg(not(feature = "mods"))]
-        let _ = battle_end;
+        self.unsynced_frame(host(c), view, tick, steps);
+        let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
             tick,
@@ -261,16 +257,33 @@ impl<F: Front> Live<'_, F> {
     /// Runs the unsynced scripts for a frame and puts what they draw after the battle view's items, under the fog of war and
     /// the interface (`specs/lua.md`, section 4.10). A frame with no battle view ends them; the next match's first starts its own.
     #[cfg(feature = "mods")]
-    fn unsynced_frame(&mut self, d: &mut present::display::Display, at: Option<usize>, tick: u32, steps: u32) {
+    fn unsynced_frame(&mut self, h: &mut Host, view: bool, tick: u32, steps: u32) {
+        self.run_unsynced(h, view, tick, steps);
+        if let Some(f) = h.files.as_mut() {
+            f.set_viewing(false);
+        }
+    }
+
+    #[cfg(feature = "mods")]
+    fn run_unsynced(&mut self, h: &mut Host, view: bool, tick: u32, steps: u32) {
         use crate::mods::unsynced::{recolour_nano, View};
-        let under = d.terrain_end.take();
-        let (Some(at), Some(ops), Some(u)) = (at, d.live.as_mut(), self.unsynced.as_mut()) else {
+        // the pictures' sizes are those of the player's own view of the mods' files
+        if let Some(f) = h.files.as_mut() {
+            f.set_viewing(true);
+        }
+        let files = h.files.as_ref();
+        let d = &mut h.present.get_or_insert_with(Default::default).disp;
+        let (at, under) = (d.world_end.take(), d.terrain_end.take());
+        if !view {
             self.unsynced = None;
-            return;
-        };
+        }
+        let (Some(at), Some(u)) = (at, self.unsynced.as_mut()) else { return };
         let (width, height) = d.surfaces.first().map_or((640, 480), |s| (s.w, s.h));
         let v = View { tick: tick as i32, steps: steps as i32, width, height, area: [128, 32, width, height - 32], camera: d.scroll };
-        let drawn = u.frame(&v, &d.palette_bytes);
+        let palette = std::mem::take(&mut d.palette_bytes);
+        let drawn = u.frame(&v, &palette, &mut |picture| d.picture_rect(files, picture).0.map_or(0, |r| (r[2] - r[0]) as i64 * (r[3] - r[1]) as i64));
+        d.palette_bytes = palette;
+        let Some(ops) = d.live.as_mut() else { return };
         recolour_nano(&mut ops[..at], &drawn.nano);
         ops.splice(at..at, drawn.items);
         if let Some(under) = under.filter(|u| *u <= at) {

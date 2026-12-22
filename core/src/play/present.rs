@@ -281,6 +281,7 @@ pub fn texts(st: &PresentState) -> Logs {
 pub fn resolve(group: &str, name: &str) -> Option<Native> {
     match group {
         "display" => dispimp::resolve(name),
+        "layers" => dispimp::resolve_layers(name),
         "sound" | "music" | "interface" | "commands" => otherimp::resolve(group, name),
         _ => None,
     }

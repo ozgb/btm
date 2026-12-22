@@ -24,9 +24,14 @@ const FUEL_LOAD: i64 = 1_100_000_000;
 const FUEL_CALL: i64 = 110_000_000;
 /// The items one mod may draw in one frame on each layer.
 pub const MAX_ITEMS: usize = 16384;
+/// The pixels one mod's items of a frame may cover, in battle views: what is clipped off doesn't count, but for a picture.
+pub const MAX_COVER: i64 = 16;
 
 /// The colours the presentation gives nano particles (`specs/presentation-battle.md`, 4.D.4.5).
 const NANO: std::ops::Range<i32> = 161..168;
+
+/// The pixels of a picture by its name, 0 for one that isn't there.
+pub type Size<'a> = &'a mut dyn FnMut(&[u8]) -> i64;
 
 /// What the scripts did in a frame.
 #[derive(Default)]
@@ -93,6 +98,9 @@ struct State {
     area: Rect,
     palette: Vec<u8>,
     items: Vec<LiveOp>,
+    /// The pixels the frame's items cover, but for the pictures, and the pictures' names.
+    cover: i64,
+    pictures: Vec<String>,
     nano: Vec<i32>,
     ground: Arc<Ground>,
     index: i32,
@@ -129,6 +137,12 @@ fn item(s: &mut State, kind: &str, area: Rect, fields: std::fmt::Arguments) -> i
     }
     let a = inter(area, s.area);
     if nonempty(a) {
+        let (w, h) = ((a[2] - a[0]) as i64, (a[3] - a[1]) as i64);
+        s.cover += match kind {
+            "fill" => w * h,
+            "sprite" => 0,
+            _ => 4 * (w + h),
+        };
         s.items.push(LiveOp::Line(format!("{kind} screen {} {} {} {} {fields}", a[0], a[1], a[2], a[3])));
     }
     1
@@ -162,13 +176,19 @@ fn import(s: &mut State, picture: Option<String>, group: &str, name: &str, p: &[
             item(s, "circle", [x - r, y - r, x + r + 1, y + r + 1], format_args!("{x} {y} {r} {}", a(3)))
         }
         // the whole view: a picture that is not there draws nothing, and its size is the window's to know
-        ("draw", "Sprite") => item(s, "sprite", s.area, format_args!("{} {} {}", picture?, a(2), a(3))),
+        ("draw", "Sprite") => {
+            let picture = picture?;
+            let r = item(s, "sprite", s.area, format_args!("{picture} {} {}", a(2), a(3)));
+            s.pictures.push(picture);
+            r
+        }
         ("draw", "Nano") => {
-            let room = s.nano.len() < NANO.len();
-            if room {
-                s.nano.push(a(0));
+            // the first colour of a call begins the list anew
+            if a(0) == 0 {
+                s.nano.clear();
             }
-            room as i32
+            s.nano.push(a(1));
+            1
         }
         ("ground", "Height") => s.ground.height(a(0), a(1)),
         ("ground", "Size") => 16 * if a(0) == 0 { s.ground.width } else { s.ground.depth },
@@ -182,7 +202,7 @@ impl Client {
     fn new(engine: &Engine, module: &Module, label: String, index: i32, seed: u64, ground: Arc<Ground>, scripts: &[(String, Vec<u8>)]) -> Result<Client, String> {
         let longest = scripts.iter().map(|(n, t)| n.len() + t.len()).max().unwrap_or(0) as u32;
         let arena = (TEXT + longest).next_multiple_of(65536);
-        let state = State { memory: None, area: [0; 4], palette: Vec::new(), items: Vec::new(), nano: Vec::new(), ground, index, rng: seed | 1 };
+        let state = State { memory: None, area: [0; 4], palette: Vec::new(), items: Vec::new(), cover: 0, pictures: Vec::new(), nano: Vec::new(), ground, index, rng: seed | 1 };
         let mut store = Store::new(engine, state);
         let memory = wasm::memory(&mut store, (arena + ARENA_SIZE) / 65536)?;
         store.data_mut().memory = Some(memory);
@@ -256,8 +276,9 @@ impl Client {
         }
     }
 
-    fn frame(&mut self, v: &View, palette: &[u8]) -> Result<Drawn, String> {
+    fn frame(&mut self, v: &View, palette: &[u8], size: Size) -> Result<Drawn, String> {
         let s = self.store.data_mut();
+        s.cover = 0;
         s.area = v.area;
         if s.palette != palette {
             s.palette = palette.to_vec();
@@ -272,6 +293,12 @@ impl Client {
             *layer = std::mem::take(&mut self.store.data_mut().items);
         }
         let [ground, items] = layers;
+        let s = self.store.data_mut();
+        let cover = s.cover + s.pictures.drain(..).map(|p| size(p.as_bytes())).sum::<i64>();
+        let view = (v.area[2] - v.area[0]) as i64 * (v.area[3] - v.area[1]) as i64;
+        if cover > MAX_COVER * view {
+            return Err(format!("it drew over {MAX_COVER} times the battle view in one frame"));
+        }
         Ok(Drawn { ground, items, nano: std::mem::take(&mut self.store.data_mut().nano) })
     }
 }
@@ -311,9 +338,9 @@ impl Unsynced {
 
     /// What the scripts draw in a frame, in the order of the mods. A mod whose script fails is told of and stopped for the
     /// match, and what it drew in that frame is left out.
-    pub fn frame(&mut self, v: &View, palette: &[u8]) -> Drawn {
+    pub fn frame(&mut self, v: &View, palette: &[u8], size: Size) -> Drawn {
         let mut out = Drawn::default();
-        self.clients.retain_mut(|c| match c.frame(v, palette) {
+        self.clients.retain_mut(|c| match c.frame(v, palette, size) {
             Ok(d) => {
                 out.ground.extend(d.ground);
                 out.items.extend(d.items);
@@ -370,8 +397,8 @@ mod tests {
             "sprite screen 128 32 640 448 anims/a.gaf:Snow:3 7 -8",
             "pixel screen 250 260 251 261 250 260 3",
         ];
-        assert_eq!(lines(u.frame(&V, &grey())), want);
-        assert_eq!(lines(u.frame(&V, &grey())), want);
+        assert_eq!(lines(u.frame(&V, &grey(), &mut |_| 100_000)), want);
+        assert_eq!(lines(u.frame(&V, &grey(), &mut |_| 100_000)), want);
     }
 
     #[test]
@@ -381,15 +408,15 @@ mod tests {
             assert(w == 48 and d == 32 and Ground.sea() == 10 and Ground.height(48, 0) == nil and Ground.height(0, -1) == nil)
             Mod.on("DrawGround", function() Draw.pixel(200, 200, Ground.height(47.5, 31)) end)
             Mod.on("DrawWorld", function() Draw.pixel(200, 200, Ground.height(16, 0)) end)"#]);
-        let d = u.frame(&V, &grey());
+        let d = u.frame(&V, &grey(), &mut |_| 100_000);
         assert_eq!(lines(Drawn { items: d.ground, ..Default::default() }), ["pixel screen 200 200 201 201 200 200 60"]);
         assert_eq!(lines(Drawn { items: d.items, ..Default::default() }), ["pixel screen 200 200 201 201 200 200 2"]);
     }
 
     #[test]
     fn a_script_colours_the_nano_particles() {
-        let mut u = run(&["Mod.on('DrawWorld', function() Draw.nano(249, 250) end)"]);
-        let d = u.frame(&V, &grey());
+        let mut u = run(&["Mod.on('DrawWorld', function() Draw.nano(1, 2, 3, 4, 5, 6, 7) Draw.nano(249, 250) end)"]);
+        let d = u.frame(&V, &grey(), &mut |_| 100_000);
         let line = |s: &str| LiveOp::Line(s.to_string());
         let mut ops = vec![line("fill screen 200 90 202 92 161"), line("fill screen 200 90 201 92 162"), line("fill screen 200 90 230 92 161"), line("fill screen 200 90 202 92 160")];
         recolour_nano(&mut ops, &d.nano);
@@ -407,12 +434,15 @@ mod tests {
             "Mod.on('DrawWorld', function() Draw.pixel(200, 200, 1) error('no') end)",
             "Mod.on('DrawWorld', function() while true do end end)",
             "Mod.on('DrawWorld', function() Draw.pixel(200, 200, 256) end)",
+            "Mod.on('DrawWorld', function(v) for i = 1, 17 do Draw.fill(0, 0, v.width, v.height, 1) end end)",
+            "Mod.on('DrawGround', function(v) for i = 1, 35 do Draw.sprite('a:b:0', 0, 0) end end)",
+            "Mod.on('DrawWorld', function(v) Draw.nano(1, 2, 3, 4, 5, 6, 7, 8) end)",
             "Mod.on('DrawWorld', function() Draw.sprite('a b:c:0', 1, 1) end)",
             "Mod.on('DrawWorld', function() for i = 1, 16385 do Draw.pixel(200, 200, 1) end end)",
             "Mod.on('DrawWorld', function() local t = {} while true do t[#t + 1] = ('x'):rep(1000) .. #t end end)",
         ] {
             let mut u = run(&[bad, good]);
-            assert_eq!(lines(u.frame(&V, &grey())), ["pixel screen 300 300 301 301 300 300 9"], "{bad}");
+            assert_eq!(lines(u.frame(&V, &grey(), &mut |_| 100_000)), ["pixel screen 300 300 301 301 300 300 9"], "{bad}");
             assert_eq!(u.clients.len(), 1, "{bad}");
         }
     }
@@ -420,7 +450,7 @@ mod tests {
     #[test]
     fn a_script_has_no_way_into_the_match() {
         let mut u = run(&["Mod.on('DrawWorld', function() assert(not (Store or Unit or UnitDefs or WeaponDefs or Mod.send or io or os or debug)) end)"]);
-        u.frame(&V, &grey());
+        u.frame(&V, &grey(), &mut |_| 100_000);
         assert_eq!(u.clients.len(), 1);
     }
 }

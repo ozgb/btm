@@ -11,7 +11,7 @@ DRAW_IMPORT("Pixel") int32_t draw_pixel(int32_t x, int32_t y, int32_t colour);
 DRAW_IMPORT("Line") int32_t draw_line(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t colour);
 DRAW_IMPORT("Circle") int32_t draw_circle(int32_t x, int32_t y, int32_t r, int32_t colour);
 DRAW_IMPORT("Sprite") int32_t draw_sprite(const char *picture, int32_t length, int32_t x, int32_t y);
-DRAW_IMPORT("Nano") int32_t draw_nano(int32_t colour);
+DRAW_IMPORT("Nano") int32_t draw_nano(int32_t place, int32_t colour);
 DRAW_IMPORT("Colour") int32_t draw_colour(int32_t r, int32_t g, int32_t b);
 
 #define GROUND_IMPORT(name) __attribute__((import_module("ground"), import_name(name)))
@@ -98,8 +98,9 @@ static int nearest(lua_State *L) {
 static int nano(lua_State *L) {
   in_frame(L);
   int n = lua_gettop(L);
+  if (n < 1 || n > 7) return luaL_error(L, "Draw.nano: from 1 to 7 colours expected");
   for (int i = 1; i <= n; i++) colour(L, i);
-  for (int i = 1; i <= n; i++) drawn(L, draw_nano(colour(L, i)));
+  for (int i = 1; i <= n; i++) draw_nano(i - 1, colour(L, i));
   return 0;
 }
 

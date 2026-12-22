@@ -173,10 +173,8 @@ pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
 pub struct Display {
     /// Set by a live host, which takes the operations after each frame.
     pub live: Option<Vec<LiveOp>>,
-    /// Of a live frame: the place in `live` after its last item of the battle view, where unsynced scripts draw.
-    pub battle_end: Option<usize>,
-    /// The place in `live` of its first item of the fog of war (`specs/presentation-battle.md`, 4.B.6).
-    pub fog_start: Option<usize>,
+    /// Of a live frame: the place in `live` after its last item of the world, before the fog of war, where unsynced scripts draw.
+    pub world_end: Option<usize>,
     /// The place in `live` after its terrain item.
     pub terrain_end: Option<usize>,
     /// The palette last set, 256 entries of 4 bytes, and the scroll of the last terrain item, both for unsynced scripts.
@@ -332,15 +330,9 @@ impl Display {
         }
         if let Some(l) = self.live.as_mut() {
             // a live host draws the line and keeps no log of the frame (see `end`)
-            if scope == 0 && self.fog_start.is_none() && (kind == "gray" || (kind == "fill" && fields == "0" && area[2] - area[0] > 2) || fields.starts_with("anims/fog.gaf:")) {
-                self.fog_start = Some(l.len());
-            }
             l.push(LiveOp::Line(line));
             if kind == "terrain" {
                 self.terrain_end = Some(l.len());
-            }
-            if scope == 0 {
-                self.battle_end = Some(l.len());
             }
             return;
         }

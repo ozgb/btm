@@ -556,14 +556,16 @@ level. The ground at (*x*, *z*) with height *h* is drawn at `left + x - view.x`,
 | `Draw.circle(x, y, r, colour)` | a `circle` item; a negative *r* is an error |
 | `Draw.sprite(picture, x, y)` | a `sprite` item of a GAF picture, named `file:entry:frame` in 1 to 128 bytes from 0x21 to 0x7e, as `anims/trees.gaf:Tree1:0`, read as the player's window reads files (`specs/mods.md`, section 4.4), the mod's own included; one that isn't there draws nothing |
 | `Draw.colour(r, g, b)` | the palette entry nearest to a colour, each part 0 to 255: the least sum of the squared differences, the lowest entry of equals |
-| `Draw.nano(c1, ...)` | from 1 to 7 colours for this frame's nano particles, in place of theirs (`specs/presentation-battle.md`, 4.D.4.5): a particle of colour 161 + *i* takes the colour at place *i* modulo their number, from 0. The last mod to give any wins |
+| `Draw.nano(c1, ...)` | from 1 to 7 colours for this frame's nano particles, in place of theirs (`specs/presentation-battle.md`, 4.D.4.5): a particle of colour 161 + *i* takes the colour at place *i* modulo their number, from 0. The last call of the last mod to give any wins |
 
 The items are those of `specs/host-display.md`, section 4.3. A coordinate is a number, rounded down and held to -16384 to
 16384; a colour is an integer from 0 to 255. Items are clipped to the battle view. Those of
 `DrawGround` lie over the terrain and under everything else (after stage 1 of `specs/presentation-battle.md`, 4.A.2); those of
 `DrawWorld` over the world (stages 1 to 16 of `specs/presentation-battle.md`, 4.A.2) and under the fog of war and everything after it, a later item
 over an earlier one. A mod may ask for 16384 items in a
-frame in each of the two; one more is an error.
+frame in each of the two; one more is an error. A frame's items may cover 16 times the pixels of the battle view: a `fill`
+counts its clipped area, a `sprite` its whole picture, any other item four times the width and height of its clipped area; a mod
+that draws over more fails as above, so that no script can hold up its player's match by drawing.
 
 ## 5. Exactness
 

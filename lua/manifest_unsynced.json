@@ -29,7 +29,7 @@
       "Line": [["int", "int", "int", "int", "int"], "int"],
       "Circle": [["int", "int", "int", "int"], "int"],
       "Sprite": [["linear", "int", "int", "int"], "int"],
-      "Nano": [["int"], "int"],
+      "Nano": [["int", "int"], "int"],
       "Colour": [["int", "int", "int"], "int"]
     },
     "ground": {

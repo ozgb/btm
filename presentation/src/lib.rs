@@ -300,7 +300,7 @@ import_group!(files, "files", {
     CountDirectoryEntries(a, b) -> i32;
 });
 
-static mut KEEP: u32 = 0; #[cfg(feature = "mp")] import_group!(netlobby, "netlobby", { State(a, b) -> i32; Act(a, b, c, d, e) -> i32; ClipboardGet(a, b) -> i32; ClipboardSet(a, b) -> i32; }); // the multiplayer build only (docs/multiplayer-implementation.md, 10.3): the host program's network side, as fe_net.rs asks it
+static mut KEEP: u32 = 0; #[cfg(feature = "mp")] import_group!(layers, "layers", { World(); }); #[cfg(feature = "mp")] import_group!(netlobby, "netlobby", { State(a, b) -> i32; Act(a, b, c, d, e) -> i32; ClipboardGet(a, b) -> i32; ClipboardSet(a, b) -> i32; }); // the multiplayer build only (docs/multiplayer-implementation.md, 10.3): the host program's network side, as fe_net.rs asks it; and the mark a.rs makes between the world and the fog
 static TABLE: [unsafe extern "C" fn(); 1] = [keep_all];
 
 unsafe extern "C" fn keep_all() {
@@ -309,7 +309,7 @@ unsafe extern "C" fn keep_all() {
     interface::keep();
     commands::keep();
     musicraw::keep();
-    files::keep(); #[cfg(feature = "mp")] netlobby::keep();
+    files::keep(); #[cfg(feature = "mp")] { netlobby::keep(); layers::keep(); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

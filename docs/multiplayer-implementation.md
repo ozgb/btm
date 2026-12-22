@@ -909,7 +909,8 @@ line of text for a wait.
   added or removed line in those files changes the plain binary. The screens are in
   `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
-  `netlobby`'s major and its four imports). `build-modules.sh` merges it into the plain manifest and embeds
+  `netlobby`'s major and its four imports, and the group `layers`, whose one call `World` marks where unsynced scripts
+  draw, `specs/lua.md`, section 4.10). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
 - The core embeds both binaries (`core/src/play/machine.rs`). `machine::use_presentation_mp(true)`, which
   `btm-playtest` calls, makes later machines load the `mp` one; `core play` and every judged path load the plain

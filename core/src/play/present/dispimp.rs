@@ -199,6 +199,16 @@ fn circle_area(x: i32, y: i32, r: i32, clip: Rect) -> Rect {
     inter([x.wrapping_sub(r), y.wrapping_sub(r), x.wrapping_add(r).wrapping_add(1), y.wrapping_add(r).wrapping_add(1)], clip)
 }
 
+/// The group `layers` of the multiplayer build of the module: `World`, called between the last item of the world and the first of the
+/// fog of war, marks where unsynced scripts draw. It makes no item.
+pub fn resolve_layers(name: &str) -> Option<Native> {
+    (name == "World").then_some(|c, _, _| {
+        let (_, st) = ctx!(c);
+        st.disp.world_end = st.disp.live.as_ref().map(Vec::len);
+        Ok(())
+    })
+}
+
 pub fn resolve(name: &str) -> Option<Native> {
     Some(match name {
         "FrameBegin" => |c, p, _| {
