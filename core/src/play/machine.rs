@@ -388,7 +388,8 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     }
     if let Err(e) = &r {
         if h.fatal.is_none() {
-            h.fatal = Some(format!("{} trapped at tick {}: {}", m.name(), h.tick, e));
+            let msg = super::fuel::ran_out(c, m).unwrap_or_else(|| format!("{} trapped at tick {}: {}", m.name(), h.tick, e));
+            h.fatal = Some(msg);
         }
     }
     r
@@ -770,8 +771,12 @@ impl Machine {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
             };
+            let fuel_get = match instance.get_export(&mut self.store, "__fuel_get") {
+                Some(Extern::Func(f)) => Some(f),
+                _ => None,
+            };
             if let Some(f) = fuel_set {
-                f.call(&mut self.store, &[Val::I64(i64::MAX / 4)], &mut []).map_err(|e| format!("{name}: fuel: {e}"))?;
+                f.call(&mut self.store, &[Val::I64(super::fuel::HARD_LIMIT)], &mut []).map_err(|e| format!("{name}: fuel: {e}"))?;
             }
             for (ex, f) in &funcs {
                 if let Some(cell) = once.get(&(module, ex.clone())) {
@@ -790,6 +795,10 @@ impl Machine {
                 region: 0,
                 publishes,
                 fuel_set,
+                fuel_get,
+                fuel_budget: own.manifest["fuel_budget"].as_i64(),
+                fuel: super::fuel::HARD_LIMIT,
+                fuel_warned: 0,
                 on_stack: 0,
                 handles: 0,
             });
@@ -818,6 +827,10 @@ impl Machine {
                 region: 0,
                 publishes: HashMap::new(),
                 fuel_set: None,
+                fuel_get: None,
+                fuel_budget: None,
+                fuel: 0,
+                fuel_warned: 0,
                 on_stack: 0,
                 handles: 0,
             });

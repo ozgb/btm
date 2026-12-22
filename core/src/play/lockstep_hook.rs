@@ -650,6 +650,8 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             }
         };
         let Some(cmds_now) = cmds_now else { break };
+        // only the peer that gives an order burned fuel on it
+        super::fuel::refill(c);
         for cmd in &cmds_now {
             if let Cmd::Send(p) = &cmd.cmd {
                 // skipped by every peer alike; said, so that a player's order that did nothing has a reason on record

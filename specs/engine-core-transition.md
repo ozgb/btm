@@ -191,7 +191,8 @@ The sim event queue is drained between the phases, as `kit:docs/sim-events.md`, 
 ### 4.3 Calling a slot
 
 Before each slot call the core writes the module's data words. At the first outermost slot call of a tick it
-sets the module's fuel to its `fuel_budget` (`kit:docs/module-abi.md`, sections 5.1, 8.2 and 11.2). A slot call made
+sets the module's fuel to its `fuel_budget` (`kit:docs/module-abi.md`, sections 5.1, 8.2 and 11.2); in a match it sets the
+hard limit instead and warns about the budget (`specs/engine-core.md`, section 4.8). A slot call made
 while an import runs is an error (section 13). A slot's arguments follow the kinds of `signatures` and the
 pointer rule (sections 7 and 7.1); handles are valid until the outermost call returns (section 8.1).
 
@@ -232,7 +233,8 @@ lines (`kit:docs/core-gate.md`, "host").
 - **Fuel.** Rule v1 of `kit:docs/module-abi.md`, section 11.1, says what a call burns: one unit at each function entry
   and at the top of each loop body of the module's own code, and the call traps when the counter goes below
   zero. That metering is in the module's own code; the core adds none, and the engine it runs modules on has its
-  own fuel off (`kit:docs/module-abi.md`, section 11). The core sets the budget through `__fuel_set` once per tick, before the module's
+  own fuel off (`kit:docs/module-abi.md`, section 11). In the core gate (a match is `specs/engine-core.md`, section 4.8) the
+  core sets the budget through `__fuel_set` once per tick, before the module's
   first outermost slot call of the tick, and never in between, and reads what is left through `__fuel_get`. A
   module whose manifest entry has no `fuel_budget` is never set: its counter starts at 9223372036854775807 and
   only its own burning lowers it (`kit:docs/core-gate.md`, "loader and fuel").

@@ -122,6 +122,7 @@ pub struct Ticker<'a> {
 
 /// The players phase etc.: `before the step` work of 4.4 item 2 that is not a scripted line.
 pub fn before_step<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_type: u32, tick: u32) {
+    super::fuel::refill(c);
     let h = host(c);
     if game_type == 3 {
         for i in 0..10u32 {
@@ -236,6 +237,7 @@ pub fn logic<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Re
     deliver_all(c)?;
     super::viewer::end(c);
     host(c).in_tick = false;
+    super::fuel::warn(c);
     Ok(())
 }
 

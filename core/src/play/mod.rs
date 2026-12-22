@@ -10,6 +10,7 @@ pub mod refcheck;
 pub mod refviews;
 pub mod load;
 pub mod tick;
+pub mod fuel;
 pub mod present;
 pub mod frame_types;
 pub mod view;

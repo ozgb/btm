@@ -135,17 +135,19 @@ impl ViewCtl {
     }
 
     /// The drawing of a model raises its kept picture's count: call it for each unit slot a frame drew (the pose scan reads the count).
-    pub fn note_model_drawn<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, slot: u32) {
+    pub fn note_model_drawn<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, slot: u32) -> Result<(), String> {
         let h = host(c);
         let u = h.blk(h.g32(G::Game::units)) + slot * G::Unit::SIZE;
         let st = h.blk(h.mem.r32(u + G::Unit::state));
         if st != 0 {
             // the draw poses the model first (scripts.md, "UpdateObjectState"), then raises the count
-            let _ = crate::play::machine::call_void(c, crate::play::routes::Module::Scripts, "UpdateObjectState", &[u as i32]);
+            crate::play::machine::call_void(c, crate::play::routes::Module::Scripts, "UpdateObjectState", &[u as i32])
+                .map_err(|e| host(c).fatal.clone().unwrap_or_else(|| e.to_string()))?;
             let h = host(c);
             let n = h.mem.r32(st + G::ModelState::cacheDrawCount);
             h.mem.w32(st + G::ModelState::cacheDrawCount, n.wrapping_add(1));
         }
+        Ok(())
     }
 
     fn accept(&mut self, rd: &Rd, game: u32, viewer: u8, controller: u8, rec: &Rec, radar: Option<Vec<u8>>, removal: bool, msgs: Option<&mut Vec<[u8; 28]>>) {

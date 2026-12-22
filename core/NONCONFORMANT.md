@@ -9,6 +9,10 @@
 - **The check on the shipped presentation file runs in `build.sh` and again in `core/build_modules.sh` and `playtest/build-modules.sh`**, after the manifest is embedded for the multiplayer build; the specs name the check "last, on the file that ships" and do not say whether the second run is needed, so both run.
 - **Intermediate file `target/nan.wasm`** (not committed) holds the pass's output between the NaN pass and the fuel pass in each crate; the order (NaN pass first) is a choice, since the kit says either order gives the same bytes.
 
+## Fuel in play
+
+- **A module over its `fuel_budget` is warned about and plays on** (`core/src/play/fuel.rs`, btm#305); it traps at a hard limit of 2^33 instead. The kit ends the run at the budget (`docs/module-abi.md` 11). The core gate's groups (`loader.rs`, `host.rs`) still do.
+
 ## Earlier decisions
 
 - **A stopped frame taken back** (`Sess::snapshot` and `restore`, `core/src/play/`): when a mouse release is delivered in a pass that is stopped and the presentation module then calls `Pause(0)`, the core takes the trial frame back (module memory, host display state, logs, counters), runs the pass's tick and makes the frame again, so that the pass has `steps` 1. The spec does not say how the reference orders this; a simpler rule readable from the scenario may exist. It moved 14 `display` `tick` differences.

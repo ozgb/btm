@@ -47,6 +47,12 @@ pub struct ModInfo {
     pub region: u32,
     pub publishes: HashMap<u32, u32>,
     pub fuel_set: Option<Func>,
+    pub fuel_get: Option<Func>,
+    pub fuel_budget: Option<i64>,
+    /// What the counter was last set to.
+    pub fuel: i64,
+    /// The use the last warning gave (fuel.rs).
+    pub fuel_warned: i64,
     pub on_stack: u32,
     /// The handle table of the outermost call: labels are plain counters, 1 to 32.
     pub handles: u32,
@@ -114,7 +120,6 @@ pub struct Host {
     /// when set, every Emit of an effect is also listed here (for the commands log of the engine's own publishes)
     pub emit_log: Option<Vec<(Module, Vec<u8>)>>,
     /// the engine-side hooks the router needs (set by the match setup)
-    pub quiet_fuel: bool,
     pub pathfinding_search_steps: u32,
     pub present: Option<Box<super::present::PresentState>>,
     /// the records handed over by drains since the last `take_collected`, with the radar snapshot bytes of the radar kinds
@@ -162,7 +167,6 @@ impl Host {
             prof_hash_ns: 0,
             prof_logic_ns: 0,
             emit_log: None,
-            quiet_fuel: true,
             pathfinding_search_steps: 0,
             present: None,
             collect: false,
