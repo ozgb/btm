@@ -15,7 +15,7 @@
   "slots": {
     "Start": [["linear", "int"], "int"],
     "Load": [["linear", "int", "linear", "int", "linear", "int"], "int"],
-    "Frame": [["linear", "int", "linear"], "int"],
+    "Frame": [["linear", "int", "int", "linear"], "int"],
     "Message": [["linear", "linear", "int"], "int"]
   },
   "imports": {
@@ -28,8 +28,14 @@
       "Pixel": [["int", "int", "int"], "int"],
       "Line": [["int", "int", "int", "int", "int"], "int"],
       "Circle": [["int", "int", "int", "int"], "int"],
+      "Sprite": [["linear", "int", "int", "int"], "int"],
       "Nano": [["int"], "int"],
       "Colour": [["int", "int", "int"], "int"]
+    },
+    "ground": {
+      "Height": [["int", "int"], "int"],
+      "Size": [["int"], "int"],
+      "Sea": [[], "int"]
     }
   }
 }

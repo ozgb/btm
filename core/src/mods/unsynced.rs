@@ -5,6 +5,7 @@ use super::lua::check_place;
 use super::session;
 use crate::play::present::display::{inter, nonempty, LiveOp, Rect};
 use crate::wasm::{self, Caller, Engine, Error, Extern, Func, Linker, Memory, Module, Store, Val};
+use std::sync::Arc;
 
 const WASM: &[u8] = include_bytes!("../../modules/lua_unsynced.wasm");
 const WHO: &str = "mods: the unsynced Lua runtime";
@@ -21,8 +22,8 @@ const TEXT: u32 = VIEW + 4096;
 const ARENA_SIZE: u32 = 4 << 20;
 const FUEL_LOAD: i64 = 1_100_000_000;
 const FUEL_CALL: i64 = 110_000_000;
-/// The items one mod may draw in one frame.
-pub const MAX_ITEMS: usize = 8192;
+/// The items one mod may draw in one frame on each layer.
+pub const MAX_ITEMS: usize = 16384;
 
 /// The colours the presentation gives nano particles (`specs/presentation-battle.md`, 4.D.4.5).
 const NANO: std::ops::Range<i32> = 161..168;
@@ -30,6 +31,8 @@ const NANO: std::ops::Range<i32> = 161..168;
 /// What the scripts did in a frame.
 #[derive(Default)]
 pub struct Drawn {
+    /// Over the terrain and under everything else.
+    pub ground: Vec<LiveOp>,
     pub items: Vec<LiveOp>,
     /// The nano particles' colours, of the last mod that gave any.
     pub nano: Vec<i32>,
@@ -48,6 +51,27 @@ pub fn recolour_nano(items: &mut [LiveOp], colours: &[i32]) {
         if x1 - x0 <= 2 && y1 - y0 <= 2 && NANO.contains(&c) {
             *l = format!("fill screen {x0} {y0} {x1} {y1} {}", colours[(c - NANO.start) as usize % colours.len()]);
         }
+    }
+}
+
+/// The map's ground as it is at the start of a match: a copy, so that a script reads nothing of the match itself.
+#[derive(Clone, Debug, Default)]
+pub struct Ground {
+    /// The map's size in cells of 16 by 16.
+    pub width: i32,
+    pub depth: i32,
+    pub sea: i32,
+    pub heights: Vec<u8>,
+}
+
+impl Ground {
+    /// The height of the cell at a map position; -1 off the map.
+    fn height(&self, x: i32, z: i32) -> i32 {
+        let (cx, cz) = (x >> 4, z >> 4);
+        if x < 0 || z < 0 || cx >= self.width || cz >= self.depth {
+            return -1;
+        }
+        self.heights.get((cz * self.width + cx) as usize).map_or(-1, |h| *h as i32)
     }
 }
 
@@ -70,6 +94,7 @@ struct State {
     palette: Vec<u8>,
     items: Vec<LiveOp>,
     nano: Vec<i32>,
+    ground: Arc<Ground>,
     index: i32,
     rng: u64,
 }
@@ -115,7 +140,7 @@ fn nearest(palette: &[u8], want: [i32; 3]) -> i32 {
     palette.chunks_exact(4).enumerate().min_by_key(|(_, e)| far(e)).map_or(0, |(i, _)| i as i32)
 }
 
-fn import(s: &mut State, group: &str, name: &str, p: &[Val]) -> Option<i32> {
+fn import(s: &mut State, picture: Option<String>, group: &str, name: &str, p: &[Val]) -> Option<i32> {
     let a = |i| int(p, i);
     Some(match (group, name) {
         // xorshift64*: a script's draws are the client's own and take nothing from the match's streams
@@ -136,6 +161,8 @@ fn import(s: &mut State, group: &str, name: &str, p: &[Val]) -> Option<i32> {
             let (x, y, r) = (a(0), a(1), a(2));
             item(s, "circle", [x - r, y - r, x + r + 1, y + r + 1], format_args!("{x} {y} {r} {}", a(3)))
         }
+        // the whole view: a picture that is not there draws nothing, and its size is the window's to know
+        ("draw", "Sprite") => item(s, "sprite", s.area, format_args!("{} {} {}", picture?, a(2), a(3))),
         ("draw", "Nano") => {
             let room = s.nano.len() < NANO.len();
             if room {
@@ -143,16 +170,19 @@ fn import(s: &mut State, group: &str, name: &str, p: &[Val]) -> Option<i32> {
             }
             room as i32
         }
+        ("ground", "Height") => s.ground.height(a(0), a(1)),
+        ("ground", "Size") => 16 * if a(0) == 0 { s.ground.width } else { s.ground.depth },
+        ("ground", "Sea") => s.ground.sea,
         ("draw", "Colour") => nearest(&s.palette, [a(0), a(1), a(2)]),
         _ => return None,
     })
 }
 
 impl Client {
-    fn new(engine: &Engine, module: &Module, label: String, index: i32, seed: u64, scripts: &[(String, Vec<u8>)]) -> Result<Client, String> {
+    fn new(engine: &Engine, module: &Module, label: String, index: i32, seed: u64, ground: Arc<Ground>, scripts: &[(String, Vec<u8>)]) -> Result<Client, String> {
         let longest = scripts.iter().map(|(n, t)| n.len() + t.len()).max().unwrap_or(0) as u32;
         let arena = (TEXT + longest).next_multiple_of(65536);
-        let state = State { memory: None, area: [0; 4], palette: Vec::new(), items: Vec::new(), nano: Vec::new(), index, rng: seed | 1 };
+        let state = State { memory: None, area: [0; 4], palette: Vec::new(), items: Vec::new(), nano: Vec::new(), ground, index, rng: seed | 1 };
         let mut store = Store::new(engine, state);
         let memory = wasm::memory(&mut store, (arena + ARENA_SIZE) / 65536)?;
         store.data_mut().memory = Some(memory);
@@ -168,7 +198,14 @@ impl Client {
             let ty = imp.ty().func().cloned().ok_or_else(|| format!("import {group}.{name} is not a function"))?;
             let (g, n) = (group.clone(), name.clone());
             let f = wasm::host_func(&mut store, ty, move |mut c: Caller<'_, State>, p: &[Val], r: &mut [Val]| {
-                let v = import(c.data_mut(), &g, &n, p).ok_or_else(|| wasm::error(format!("no import {g}.{n}")))?;
+                let mut picture = None;
+                if g == "draw" && n == "Sprite" {
+                    let mut b = vec![0; int(p, 1).clamp(0, 128) as usize];
+                    let memory = c.data().memory.ok_or_else(|| wasm::error("no memory".to_string()))?;
+                    memory.read(&c, int(p, 0) as u32 as usize, &mut b).map_err(|e| wasm::error(e.to_string()))?;
+                    picture = Some(String::from_utf8_lossy(&b).into_owned());
+                }
+                let v = import(c.data_mut(), picture, &g, &n, p).ok_or_else(|| wasm::error(format!("no import {g}.{n}")))?;
                 r[0] = Val::I32(v);
                 Ok(())
             });
@@ -227,23 +264,27 @@ impl Client {
         }
         let words: [i32; VIEW_WORDS] = [v.tick, v.steps, v.width, v.height, v.area[0], v.area[1], v.area[2], v.area[3], v.camera.0, v.camera.1];
         self.write(VIEW, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())?;
-        for i in 0..self.scripts {
-            self.settle(self.frame, FUEL_CALL, &[self.arena as i32, i as i32, VIEW as i32])?;
+        let mut layers = [Vec::new(), Vec::new()];
+        for (hook, layer) in layers.iter_mut().enumerate() {
+            for i in 0..self.scripts {
+                self.settle(self.frame, FUEL_CALL, &[self.arena as i32, i as i32, hook as i32, VIEW as i32])?;
+            }
+            *layer = std::mem::take(&mut self.store.data_mut().items);
         }
-        let s = self.store.data_mut();
-        Ok(Drawn { items: std::mem::take(&mut s.items), nano: std::mem::take(&mut s.nano) })
+        let [ground, items] = layers;
+        Ok(Drawn { ground, items, nano: std::mem::take(&mut self.store.data_mut().nano) })
     }
 }
 
 impl Unsynced {
     /// Loads the active session's unsynced scripts. A mod that fails to load is told of and left out.
-    pub fn start() -> Unsynced {
+    pub fn start(ground: Ground) -> Unsynced {
         let found = session::active_session().unwrap_or_default().scripts;
         let texts = |m: &'_ session::ModScripts| (m.label.clone(), m.index, m.scripts.iter().map(|(n, t)| (n.clone(), t.to_vec())).collect());
-        Unsynced::load(&found.iter().map(texts).collect::<Vec<_>>())
+        Unsynced::load(&found.iter().map(texts).collect::<Vec<_>>(), Arc::new(ground))
     }
 
-    fn load(mods: &[(String, i32, Vec<(String, Vec<u8>)>)]) -> Unsynced {
+    fn load(mods: &[(String, i32, Vec<(String, Vec<u8>)>)], ground: Arc<Ground>) -> Unsynced {
         let mut clients = Vec::new();
         if mods.is_empty() {
             return Unsynced { clients };
@@ -260,7 +301,7 @@ impl Unsynced {
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
         for (n, (label, index, scripts)) in mods.iter().enumerate() {
             let seed = clock.wrapping_add(n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            match Client::new(&engine, &module, label.clone(), *index, seed, scripts) {
+            match Client::new(&engine, &module, label.clone(), *index, seed, ground.clone(), scripts) {
                 Ok(c) => clients.push(c),
                 Err(e) => eprintln!("mods: {label}: its unsynced scripts are stopped: {e}"),
             }
@@ -274,6 +315,7 @@ impl Unsynced {
         let mut out = Drawn::default();
         self.clients.retain_mut(|c| match c.frame(v, palette) {
             Ok(d) => {
+                out.ground.extend(d.ground);
                 out.items.extend(d.items);
                 if !d.nano.is_empty() {
                     out.nano = d.nano;
@@ -300,7 +342,7 @@ mod tests {
     }
 
     fn run(scripts: &[&str]) -> Unsynced {
-        Unsynced::load(&scripts.iter().map(|s| ("test".to_string(), 0, vec![("main.lua".to_string(), s.as_bytes().to_vec())])).collect::<Vec<_>>())
+        Unsynced::load(&scripts.iter().map(|s| ("test".to_string(), 0, vec![("main.lua".to_string(), s.as_bytes().to_vec())])).collect::<Vec<_>>(), Arc::new(Ground { width: 3, depth: 2, sea: 10, heights: vec![1, 2, 3, 4, 5, 60] }))
     }
 
     fn lines(d: Drawn) -> Vec<String> {
@@ -317,6 +359,7 @@ mod tests {
               Draw.fill(100, 0, 130, 34, v.tick)
               Draw.line(200, 100, 190, 90, 1)
               Draw.circle(v.right, v.bottom, 5, 2)
+              Draw.sprite("anims/a.gaf:Snow:3", 7, -8)
               Draw.pixel(200 + v.x, 200 + v.y, 3)
             end)"#]);
         let want = [
@@ -324,10 +367,23 @@ mod tests {
             "fill screen 128 32 130 34 7",
             "line screen 190 90 201 101 200 100 190 90 1",
             "circle screen 635 443 640 448 640 448 5 2",
+            "sprite screen 128 32 640 448 anims/a.gaf:Snow:3 7 -8",
             "pixel screen 250 260 251 261 250 260 3",
         ];
         assert_eq!(lines(u.frame(&V, &grey())), want);
         assert_eq!(lines(u.frame(&V, &grey())), want);
+    }
+
+    #[test]
+    fn a_script_draws_on_the_ground_it_reads() {
+        let mut u = run(&[r#"
+            local w, d = Ground.size()
+            assert(w == 48 and d == 32 and Ground.sea() == 10 and Ground.height(48, 0) == nil and Ground.height(0, -1) == nil)
+            Mod.on("DrawGround", function() Draw.pixel(200, 200, Ground.height(47.5, 31)) end)
+            Mod.on("DrawWorld", function() Draw.pixel(200, 200, Ground.height(16, 0)) end)"#]);
+        let d = u.frame(&V, &grey());
+        assert_eq!(lines(Drawn { items: d.ground, ..Default::default() }), ["pixel screen 200 200 201 201 200 200 60"]);
+        assert_eq!(lines(Drawn { items: d.items, ..Default::default() }), ["pixel screen 200 200 201 201 200 200 2"]);
     }
 
     #[test]
@@ -338,7 +394,7 @@ mod tests {
         let mut ops = vec![line("fill screen 200 90 202 92 161"), line("fill screen 200 90 201 92 162"), line("fill screen 200 90 230 92 161"), line("fill screen 200 90 202 92 160")];
         recolour_nano(&mut ops, &d.nano);
         let want = ["fill screen 200 90 202 92 249", "fill screen 200 90 201 92 250", "fill screen 200 90 230 92 161", "fill screen 200 90 202 92 160"];
-        assert_eq!(lines(Drawn { items: ops, nano: vec![] }), want);
+        assert_eq!(lines(Drawn { items: ops, ..Default::default() }), want);
     }
 
     #[test]
@@ -351,7 +407,8 @@ mod tests {
             "Mod.on('DrawWorld', function() Draw.pixel(200, 200, 1) error('no') end)",
             "Mod.on('DrawWorld', function() while true do end end)",
             "Mod.on('DrawWorld', function() Draw.pixel(200, 200, 256) end)",
-            "Mod.on('DrawWorld', function() for i = 1, 8193 do Draw.pixel(200, 200, 1) end end)",
+            "Mod.on('DrawWorld', function() Draw.sprite('a b:c:0', 1, 1) end)",
+            "Mod.on('DrawWorld', function() for i = 1, 16385 do Draw.pixel(200, 200, 1) end end)",
             "Mod.on('DrawWorld', function() local t = {} while true do t[#t + 1] = ('x'):rep(1000) .. #t end end)",
         ] {
             let mut u = run(&[bad, good]);

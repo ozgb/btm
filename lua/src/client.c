@@ -1,4 +1,4 @@
-/* The script API of the unsynced build (specs/lua.md, section 4.10): Mod and Draw, and the export Frame. This build
+/* The script API of the unsynced build (specs/lua.md, section 4.10): Mod, Draw and Ground, and the export Frame. This build
  * runs in a memory of its own, outside the match state, so it has no Unit, Store, UnitDefs or WeaponDefs. */
 #include "btm.h"
 #include "lauxlib.h"
@@ -10,8 +10,16 @@ DRAW_IMPORT("Fill") int32_t draw_fill(int32_t x0, int32_t y0, int32_t x1, int32_
 DRAW_IMPORT("Pixel") int32_t draw_pixel(int32_t x, int32_t y, int32_t colour);
 DRAW_IMPORT("Line") int32_t draw_line(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t colour);
 DRAW_IMPORT("Circle") int32_t draw_circle(int32_t x, int32_t y, int32_t r, int32_t colour);
+DRAW_IMPORT("Sprite") int32_t draw_sprite(const char *picture, int32_t length, int32_t x, int32_t y);
 DRAW_IMPORT("Nano") int32_t draw_nano(int32_t colour);
 DRAW_IMPORT("Colour") int32_t draw_colour(int32_t r, int32_t g, int32_t b);
+
+#define GROUND_IMPORT(name) __attribute__((import_module("ground"), import_name(name)))
+GROUND_IMPORT("Height") int32_t ground_height(int32_t x, int32_t z);
+GROUND_IMPORT("Size") int32_t ground_size(int32_t axis);
+GROUND_IMPORT("Sea") int32_t ground_sea(void);
+
+static const char *const hook_names[2] = {"DrawGround", "DrawWorld"};
 
 /* Far outside any screen, and small enough that the rasteriser's 32-bit products don't wrap. */
 #define COORD_MAX 16384
@@ -33,7 +41,7 @@ static int32_t byte_arg(lua_State *L, int i, const char *what) {
 static int32_t colour(lua_State *L, int i) { return byte_arg(L, i, "a colour from 0 to 255 expected"); }
 
 static void in_frame(lua_State *L) {
-  if (book_of(L)->phase != PHASE_HANDLER) luaL_error(L, "Draw: only in a DrawWorld function");
+  if (book_of(L)->phase != PHASE_HANDLER) luaL_error(L, "Draw: only in a DrawGround or DrawWorld function");
 }
 
 static int drawn(lua_State *L, int32_t ok) {
@@ -63,6 +71,22 @@ static int circle(lua_State *L) {
   return drawn(L, draw_circle(coord(L, 1), coord(L, 2), r, colour(L, 4)));
 }
 
+/* Draw.sprite("anims/file.gaf:Entry:0", x, y) */
+static int sprite(lua_State *L) {
+  static const char bad[] = "a picture's name expected, as anims/file.gaf:Entry:0";
+  in_frame(L);
+  size_t n = 0;
+  const char *s = lua_type(L, 1) == LUA_TSTRING ? lua_tolstring(L, 1, &n) : NULL;
+  if (!s || n > 128) luaL_argerror(L, 1, bad);
+  int colons = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (s[i] < 0x21 || s[i] > 0x7e) luaL_argerror(L, 1, bad);
+    colons += s[i] == ':';
+  }
+  if (colons != 2 || s[0] == '@' || s[0] == '?') luaL_argerror(L, 1, bad);
+  return drawn(L, draw_sprite(s, (int32_t)n, coord(L, 2), coord(L, 3)));
+}
+
 static int nearest(lua_State *L) {
   static const char what[] = "an integer from 0 to 255 expected";
   in_frame(L);
@@ -79,24 +103,50 @@ static int nano(lua_State *L) {
   return 0;
 }
 
+/* A map position: a number, rounded down; far off the map when it doesn't fit. */
+static int32_t place(lua_State *L, int i) {
+  if (lua_type(L, i) != LUA_TNUMBER) luaL_typeerror(L, i, "number");
+  lua_Number v = floor(lua_tonumber(L, i));
+  return v >= 0 && v < 1 << 24 ? (int32_t)v : -1;
+}
+
+static int height(lua_State *L) {
+  int32_t h = ground_height(place(L, 1), place(L, 2));
+  if (h < 0) lua_pushnil(L);
+  else lua_pushinteger(L, h);
+  return 1;
+}
+
+static int size(lua_State *L) {
+  lua_pushinteger(L, ground_size(0));
+  lua_pushinteger(L, ground_size(1));
+  return 2;
+}
+
+static int sea(lua_State *L) {
+  lua_pushinteger(L, ground_sea());
+  return 1;
+}
+
 static int mod_on(lua_State *L) {
   struct book *b = book_of(L);
   if (b->phase != PHASE_LOAD) return luaL_error(L, "Mod.on: only while a script loads");
   if (lua_type(L, 1) != LUA_TSTRING) luaL_typeerror(L, 1, "string");
   const char *name = lua_tostring(L, 1);
-  if (strcmp(name, "DrawWorld")) return luaL_error(L, "Mod.on: no hook named '%s' for an unsynced script", name);
+  int hook = !strcmp(name, hook_names[0]) ? 0 : !strcmp(name, hook_names[1]) ? 1 : -1;
+  if (hook < 0) return luaL_error(L, "Mod.on: no hook named '%s' for an unsynced script", name);
   luaL_checktype(L, 2, LUA_TFUNCTION);
   lua_settop(L, 2);
   lua_rawgeti(L, LUA_REGISTRYINDEX, b->handlers);
-  if (lua_rawgeti(L, -1, b->script) != LUA_TNIL)
-    return luaL_error(L, "Mod.on: this script has a handler for DrawWorld");
+  lua_Integer key = (lua_Integer)b->script * 2 + hook;
+  if (lua_rawgeti(L, -1, key) != LUA_TNIL) return luaL_error(L, "Mod.on: this script has a handler for %s", name);
   lua_pop(L, 1);
   lua_pushvalue(L, 2);
-  lua_rawseti(L, -2, b->script);
+  lua_rawseti(L, -2, key);
   return 0;
 }
 
-/* The fields of the table a DrawWorld function gets, in the order of the record the engine writes. */
+/* The fields of the table a drawing function gets, in the order of the record the engine writes. */
 static const char *const view_fields[VIEW_WORDS] = {"tick", "steps",  "width", "height", "left",
                                                     "top",  "right", "bottom", "x",      "y"};
 
@@ -112,10 +162,10 @@ static int frame_body(lua_State *L) {
   return 0;
 }
 
-int client_frame(lua_State *L, struct book *b, int32_t script, uint32_t view) {
+int client_frame(lua_State *L, struct book *b, int32_t script, int32_t hook, uint32_t view) {
   lua_settop(L, 0);
   lua_rawgeti(L, LUA_REGISTRYINDEX, b->handlers);
-  if (lua_rawgeti(L, -1, script) != LUA_TFUNCTION) return LUA_OK;
+  if (lua_rawgeti(L, -1, (lua_Integer)script * 2 + (hook & 1)) != LUA_TFUNCTION) return LUA_OK;
   lua_replace(L, 1);
   lua_pushcfunction(L, frame_body);
   lua_insert(L, 1);
@@ -125,9 +175,12 @@ int client_frame(lua_State *L, struct book *b, int32_t script, uint32_t view) {
 
 void open_api(lua_State *L) {
   static const luaL_Reg draw[] = {{"fill", fill},     {"pixel", pixel},    {"line", line},
-                                  {"circle", circle}, {"colour", nearest}, {"nano", nano}, {NULL, NULL}};
+                                  {"circle", circle}, {"sprite", sprite}, {"colour", nearest}, {"nano", nano}, {NULL, NULL}};
   luaL_newlib(L, draw);
   lua_setglobal(L, "Draw");
+  static const luaL_Reg ground[] = {{"height", height}, {"size", size}, {"sea", sea}, {NULL, NULL}};
+  luaL_newlib(L, ground);
+  lua_setglobal(L, "Ground");
   static const luaL_Reg mod[] = {{"on", mod_on}, {NULL, NULL}};
   luaL_newlib(L, mod);
   lua_setglobal(L, "Mod");

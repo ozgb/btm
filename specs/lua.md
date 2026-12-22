@@ -524,16 +524,16 @@ show any of it.
 
 **When.** The states are made, and each script loaded once, at the first frame of a match that has a battle view, for the
 set's mods in load order and then the player's client mods in order. They end with the match, so a later match starts them
-afresh. Each frame with a battle view then calls each script's `DrawWorld` function once, in that order, paused frames
-included. The limits are those of section 4.4 for a `Load` and for a handler call; the arena is 4 MiB.
+afresh. Each frame with a battle view then calls each script's drawing functions once, in that order, paused frames
+included: first every mod's `DrawGround` functions, then their `DrawWorld` functions. The limits are those of section 4.4 for a `Load` and for a handler call; the arena is 4 MiB.
 
 **A failure.** An error the script doesn't catch, or a trap, in its load or in a frame, stops every unsynced script of its mod
 until the next match, with one line on the error stream. Nothing the mod drew in that frame is shown.
 
 **The API.** The libraries are section 4.5's, with `math.random` and `math.randomseed()` seeded from the client's own random
 numbers, which differ from player to player and take nothing from any stream of the match. `Unit`, `UnitDefs`, `WeaponDefs`,
-`Weapon`, `Game`, `Player` and `Store` are not there. `Mod` has one function, `Mod.on("DrawWorld", fn)`: only while the script
-loads, once a script, and with no other name. *fn* gets a new table each frame:
+`Weapon`, `Game`, `Player` and `Store` are not there. `Mod` has one function, `Mod.on(name, fn)`, *name* being `"DrawGround"`
+or `"DrawWorld"`: only while the script loads, and once a script for each name. *fn* gets a new table each frame:
 
 | Field | Meaning |
 | --- | --- |
@@ -542,7 +542,11 @@ loads, once a script, and with no other name. *fn* gets a new table each frame:
 | `left`, `top`, `right`, `bottom` | the battle view on the screen, the last two exclusive |
 | `x`, `y` | the scroll of the frame's `terrain` item (`specs/host-display.md`, section 4.6) |
 
-**`Draw`**, whose functions raise an error outside a `DrawWorld` call:
+**`Ground`** reads a copy of the map's ground, made at the match's first frame: `Ground.size()`, the map's width and depth in
+map units; `Ground.height(x, z)`, the `Cell.height` of the cell at a map position, `nil` off the map; and `Ground.sea()`, the sea
+level. The ground at (*x*, *z*) with height *h* is drawn at `left + x - view.x`, `top + z - h // 2 - view.y`.
+
+**`Draw`**, whose functions raise an error outside a drawing call:
 
 | Function | Result |
 | --- | --- |
@@ -550,13 +554,16 @@ loads, once a script, and with no other name. *fn* gets a new table each frame:
 | `Draw.pixel(x, y, colour)` | a `pixel` item |
 | `Draw.line(ax, ay, bx, by, colour)` | a `line` item, both ends drawn |
 | `Draw.circle(x, y, r, colour)` | a `circle` item; a negative *r* is an error |
+| `Draw.sprite(picture, x, y)` | a `sprite` item of a GAF picture, named `file:entry:frame` in 1 to 128 bytes from 0x21 to 0x7e, as `anims/trees.gaf:Tree1:0`, read as the player's window reads files (`specs/mods.md`, section 4.4), the mod's own included; one that isn't there draws nothing |
 | `Draw.colour(r, g, b)` | the palette entry nearest to a colour, each part 0 to 255: the least sum of the squared differences, the lowest entry of equals |
 | `Draw.nano(c1, ...)` | from 1 to 7 colours for this frame's nano particles, in place of theirs (`specs/presentation-battle.md`, 4.D.4.5): a particle of colour 161 + *i* takes the colour at place *i* modulo their number, from 0. The last mod to give any wins |
 
 The items are those of `specs/host-display.md`, section 4.3. A coordinate is a number, rounded down and held to -16384 to
-16384; a colour is an integer from 0 to 255. Items are clipped to the battle view. They lie over every item of the battle view
-and under the panels, menus and cursor drawn after it, a later item over an earlier one. A mod may ask for 8192 items in a
-frame; one more is an error.
+16384; a colour is an integer from 0 to 255. Items are clipped to the battle view. Those of
+`DrawGround` lie over the terrain and under everything else (after stage 1 of `specs/presentation-battle.md`, 4.A.2); those of
+`DrawWorld` over the world (stages 1 to 16 of `specs/presentation-battle.md`, 4.A.2) and under the fog of war and everything after it, a later item
+over an earlier one. A mod may ask for 16384 items in a
+frame in each of the two; one more is an error.
 
 ## 5. Exactness
 

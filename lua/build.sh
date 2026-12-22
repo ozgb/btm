@@ -97,7 +97,7 @@ python3 -I ../tools/wasm_fuel.py $out.wasm --check
 # grows the memory and has no saturating conversions.
 "$WASM_TOOLS" print $out.wasm > "$work/lua.wat"
 allowed='\(import "hooks" "(Random|Send|Outcome|Self|FindMod|Store|StoreSize|StoreWrite)" \(func '
-[ -z "${UNSYNCED:-}" ] || allowed='\(import "(hooks" "(Random|Self)|draw" "(Fill|Pixel|Line|Circle|Nano|Colour))" \(func '
+[ -z "${UNSYNCED:-}" ] || allowed='\(import "(hooks" "(Random|Self)|draw" "(Fill|Pixel|Line|Circle|Sprite|Nano|Colour)|ground" "(Height|Size|Sea))" \(func '
 imports=$(grep -E '^  \(import ' "$work/lua.wat" | grep -vE '\(import "env" "(memory" \(memory|__indirect_function_table" \(table) ' |
   grep -vE "$allowed" || true)
 [ -z "$imports" ] || { echo "build: $out.wasm imports more than specs/lua.md lists:" >&2; echo "$imports" >&2; exit 1; }

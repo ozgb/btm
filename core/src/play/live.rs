@@ -156,6 +156,19 @@ fn seed() -> u32 {
     d.as_secs() as u32 ^ d.subsec_nanos()
 }
 
+/// A copy of the map's ground, for the unsynced scripts.
+#[cfg(feature = "mods")]
+fn ground(h: &Host) -> crate::mods::unsynced::Ground {
+    let (width, depth) = (h.g32(L::Game::width) as i32, h.g32(L::Game::height) as i32);
+    let cells = h.g32(L::Game::cells);
+    if cells == 0 || width <= 0 || depth <= 0 {
+        return Default::default();
+    }
+    let raw = h.mem.read(h.blk(cells), (width * depth) as usize * L::Cell::SIZE as usize);
+    let heights = raw.chunks_exact(L::Cell::SIZE as usize).map(|c| c[L::Cell::height as usize]).collect();
+    crate::mods::unsynced::Ground { width, depth, sea: h.g8(L::Game::seaLevel) as i32, heights }
+}
+
 struct Live<'f, F: Front> {
     front: &'f mut F,
     clock: Clock,
@@ -217,8 +230,13 @@ impl<F: Front> Live<'_, F> {
             st.scopes.clear();
         }
         let out = s.draw(c, tick, steps, view, ev)?;
+        #[cfg(feature = "mods")]
+        if view && self.unsynced.is_none() {
+            self.unsynced = Some(crate::mods::unsynced::Unsynced::start(ground(host(c))));
+        }
         let st = host(c).present.get_or_insert_with(Default::default);
-        let battle_end = st.disp.battle_end.take();
+        let (battle_end, fog_start) = (st.disp.battle_end.take(), st.disp.fog_start.take());
+        let battle_end = fog_start.or(battle_end);
         #[cfg(feature = "mods")]
         self.unsynced_frame(&mut st.disp, battle_end.filter(|_| view), tick, steps);
         #[cfg(not(feature = "mods"))]
@@ -240,20 +258,24 @@ impl<F: Front> Live<'_, F> {
         Ok(Next::Go(out))
     }
 
-    /// Runs the unsynced scripts for a frame and puts what they draw after the battle view's items, under the interface's
-    /// (`specs/lua.md`, section 4.10). A frame with no battle view ends them; the next match's first starts its own.
+    /// Runs the unsynced scripts for a frame and puts what they draw after the battle view's items, under the fog of war and
+    /// the interface (`specs/lua.md`, section 4.10). A frame with no battle view ends them; the next match's first starts its own.
     #[cfg(feature = "mods")]
     fn unsynced_frame(&mut self, d: &mut present::display::Display, at: Option<usize>, tick: u32, steps: u32) {
-        use crate::mods::unsynced::{recolour_nano, Unsynced, View};
-        let (Some(at), Some(ops)) = (at, d.live.as_mut()) else {
+        use crate::mods::unsynced::{recolour_nano, View};
+        let under = d.terrain_end.take();
+        let (Some(at), Some(ops), Some(u)) = (at, d.live.as_mut(), self.unsynced.as_mut()) else {
             self.unsynced = None;
             return;
         };
         let (width, height) = d.surfaces.first().map_or((640, 480), |s| (s.w, s.h));
         let v = View { tick: tick as i32, steps: steps as i32, width, height, area: [128, 32, width, height - 32], camera: d.scroll };
-        let drawn = self.unsynced.get_or_insert_with(Unsynced::start).frame(&v, &d.palette_bytes);
+        let drawn = u.frame(&v, &d.palette_bytes);
         recolour_nano(&mut ops[..at], &drawn.nano);
         ops.splice(at..at, drawn.items);
+        if let Some(under) = under.filter(|u| *u <= at) {
+            ops.splice(under..under, drawn.ground);
+        }
     }
 
     /// Frames with no match until the module starts one. None: the session ends.

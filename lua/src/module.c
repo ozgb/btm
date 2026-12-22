@@ -400,14 +400,14 @@ int32_t Value(uint32_t arena, int32_t script, int32_t hook, uint32_t args, int32
 }
 #else
 /* One frame of an unsynced script (specs/lua.md, section 4.10). */
-int32_t Frame(uint32_t arena, int32_t script, uint32_t view) {
+int32_t Frame(uint32_t arena, int32_t script, int32_t hook, uint32_t view) {
   struct book *b = book_at(arena);
   if (!b || !b->L || b->dropped || b->phase != PHASE_IDLE) return leave(1);
   lua_State *L = b->L;
   b->phase = PHASE_HANDLER;
   b->tally = 0;
   b->limit = LIMIT_CALL;
-  int st = client_frame(L, b, script, view);
+  int st = client_frame(L, b, script, hook, view);
   b->phase = PHASE_IDLE;
   b->limit = 0;
   if (st != LUA_OK) set_error(b, L, -1);
