@@ -338,6 +338,27 @@ mod tests {
     }
 
     #[test]
+    fn chunks_freed_after_a_merging_pass_are_merged() {
+        let mut l = rig();
+        // a full block of 8 neighbours of 1024 bytes
+        let base = with_eng(&mut l.store, |e| e.block_base);
+        let ps: Vec<i32> = (0..8).map(|_| slot(&mut l, "SimAlloc", &[1024])).collect();
+        wr32(&mut l.store, base + HEAD_SIZE, ps[7] as u32 - base + 1024);
+        // the first two requests find no room and make a pass, the second with nothing freed since
+        slot(&mut l, "SimFree", &[ps[0]]);
+        slot(&mut l, "SimFree", &[ps[6]]);
+        for _ in 0..2 {
+            assert_ne!(slot(&mut l, "SimAlloc", &[32]), 0);
+        }
+        // two neighbours, then the end of the block with what the small ones left of the chunk before it
+        slot(&mut l, "SimFree", &[ps[2]]);
+        slot(&mut l, "SimFree", &[ps[3]]);
+        assert_ne!(slot(&mut l, "SimAlloc", &[2000]), 0);
+        slot(&mut l, "SimFree", &[ps[7]]);
+        assert_ne!(slot(&mut l, "SimAlloc", &[1900]), 0);
+    }
+
+    #[test]
     fn a_small_request_does_not_split_a_run_of_free_chunks() {
         let mut l = rig();
         // a full block with 8 neighbours of 1024 bytes, all freed, the middle one last, and a live allocation after them

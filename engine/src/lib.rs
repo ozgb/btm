@@ -22,6 +22,7 @@ pub static mut g_blockBase: u32 = 0;
 // The block's head (docs/module-abi.md, section 19)
 const H_TOP: u32 = 0x00; // the allocator's: the bump offset (0 until the first call)
 const H_LARGE: u32 = 0x04; // the allocator's: the free list of the large chunks, a block offset
+const H_MERGED: u32 = 0x08; // the allocator's: 1 after a `defrag` until the next free, 0 otherwise
 const H_MAIN: u32 = 0x10;
 const H_LOAD: u32 = 0x14;
 const H_SIZE: u32 = 0x18;
@@ -260,6 +261,7 @@ fn defrag(b: u32) {
     if run != 0 {
         wr(b + H_TOP, run - b);
     }
+    wr(b + H_MERGED, 1);
 }
 
 fn alloc(size: u32) -> u32 {
@@ -277,8 +279,11 @@ fn alloc(size: u32) -> u32 {
     let want = want as u32;
     let mut c = take_free(b, want);
     if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
-        defrag(b);
-        c = take_free(b, want);
+        // with nothing freed since the last pass there is nothing to merge
+        if rd(b + H_MERGED) == 0 {
+            defrag(b);
+            c = take_free(b, want);
+        }
         if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
             c = take_larger(b, want);
         }
@@ -330,6 +335,7 @@ fn outside(b: u32, p: u32) -> bool {
 
 fn release(b: u32, c: u32) {
     let held = rd(c);
+    wr(b + H_MERGED, 0);
     if c + held == b + rd(b + H_TOP) {
         wr(c + 8, FREE ^ c);
         wr(b + H_TOP, c - b);
