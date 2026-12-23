@@ -34,7 +34,8 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --fps            start with the frame-rate counter shown; F9 switches
                    --no-fullscreen, --no-whole-steps, --no-keep-running and --no-fps turn off what the settings file turns on
  in a build with gpu-renderer:
-  --gpu-renderer   draw the game on the graphics adapter, at the window's resolution; --no-gpu-renderer turns it off
+  --gpu-renderer   draw the game on the graphics adapter; --no-gpu-renderer turns it off
+  --sharp-units    with it, draw units at the window's resolution; --no-sharp-units turns it off
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
@@ -384,6 +385,8 @@ struct Args {
     fps: bool,
     #[cfg(feature = "gpu-renderer")]
     gpu_renderer: bool,
+    #[cfg(feature = "gpu-renderer")]
+    sharp_units: bool,
     headless: bool,
     realtime: bool,
     script: Option<String>,
@@ -416,6 +419,8 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         fps: false,
         #[cfg(feature = "gpu-renderer")]
         gpu_renderer: false,
+        #[cfg(feature = "gpu-renderer")]
+        sharp_units: false,
         headless: false,
         realtime: false,
         script: None,
@@ -523,6 +528,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     #[cfg(feature = "gpu-renderer")]
     {
         a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
+        a.sharp_units = set.sharp_units.unwrap_or(a.sharp_units);
     }
     a.net_out = n.out.clone();
     check_net_flags(&a, &n)?;
@@ -769,7 +775,7 @@ struct Drawn {
 type Counter = Arc<Mutex<Option<([i32; 2], btm_raster::formats::Picture)>>>;
 
 /// Draws the game's frames until either end hangs up.
-fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
+fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>, #[cfg(feature = "gpu-renderer")] sharp: bool, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     #[cfg(feature = "gpu-renderer")]
     if on_gpu.is_some() {
@@ -782,7 +788,7 @@ fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Count
             &mut p,
             #[cfg(feature = "gpu-renderer")]
             draw::OnGpu {
-                scale: host_window::winsys::shown_scale(d.size()),
+                scale: if sharp { host_window::winsys::shown_scale(d.size()) } else { 1 },
                 overlay: on_gpu.as_ref().and_then(|c| lock(c).clone()).map(|(at, p)| (at, std::rc::Rc::new(p))),
             },
         );
@@ -819,6 +825,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
     let counter = a.gpu_renderer.then(Counter::default);
     #[cfg(feature = "gpu-renderer")]
     let for_drawer = counter.clone();
+    #[cfg(feature = "gpu-renderer")]
+    let sharp = a.sharp_units;
     let drawer = std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -826,6 +834,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
                 &game,
                 #[cfg(feature = "gpu-renderer")]
                 for_drawer,
+                #[cfg(feature = "gpu-renderer")]
+                sharp,
                 rx,
                 tx,
             )

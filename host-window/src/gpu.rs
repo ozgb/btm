@@ -1160,4 +1160,40 @@ mod tests {
         g.upload_frame(&[7; 48], None);
         assert!(red(&mut g, (16, 12)).iter().all(|&c| c == 7));
     }
+
+    #[cfg(feature = "gpu-renderer")]
+    #[test]
+    fn a_drawn_frame_of_the_frames_size_is_scaled_as_the_rasterisers_is() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(mut g) = Gpu::new(instance, None) else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        g.resize((8, 6));
+        let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i.wrapping_mul(7), 255 - i, 0]).collect();
+        g.upload_palette(&palette);
+        let pixels: Vec<u8> = (0..48).map(|i| i * 5).collect();
+        g.upload_frame(&pixels, None);
+        g.convert_frame();
+        let windows = [(16, 12), (12, 9), (21, 16)];
+        let want = windows.map(|w| g.scaled_to(w, true));
+        let size = wgpu::Extent3d { width: 8, height: 6, depth_or_array_layers: 1 };
+        let t = g.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let rgba: Vec<u8> = pixels.iter().flat_map(|&i| [i, i.wrapping_mul(7), 255 - i, 255]).collect();
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(32), rows_per_image: None };
+        g.queue.write_texture(t.as_image_copy(), &rgba, layout, size);
+        g.set_drawn(Some(Arc::new(t)));
+        assert_eq!(windows.map(|w| g.scaled_to(w, true)), want);
+        assert_eq!(take_failure(), None);
+    }
 }
