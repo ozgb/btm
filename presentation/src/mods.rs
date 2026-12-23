@@ -489,7 +489,7 @@ pub unsafe extern "C" fn ClientOrders(order: i32, mode: i32, ty: i32, count: i32
     let a = order as usize;
     let p = (ri32(a), ri32(a + 4), ri32(a + 8));
     let target = match ri32(a + 12) {
-        t if t >= 0 => row(t as u32),
+        t if t >= 0 => ordercur::target(t as u32),
         _ => 0,
     };
     let moves = defs::unit(ty as u32).map(|d| d.int(b"bmcode") & 255 != 0);

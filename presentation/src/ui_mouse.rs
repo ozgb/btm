@@ -87,7 +87,7 @@ pub(crate) unsafe fn pick_minimap(mx: i32, my: i32) -> i32 {
 #[inline(never)]
 unsafe fn resolve(p: (i32, i32, i32)) -> i32 {
     let s = u();
-    let t = if s.hover_unit >= 0 { row(s.hover_unit as u32) } else { 0 };
+    let t = if s.hover_unit >= 0 { ordercur::target(s.hover_unit as u32) } else { 0 };
     let hid = s.hover_unit;
     let mut best = 0;
     let mut any = false;
