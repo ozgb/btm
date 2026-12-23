@@ -6,6 +6,8 @@ use crate::engine::{self as eng, EngineState, HasEngine};
 use std::collections::{HashMap, VecDeque};
 use wasmi::{Caller, Linker, Memory};
 
+mod world;
+
 const MANIFEST: &str = include_str!("play/manifest.json");
 const MODULE: &str = "wind_meteors";
 const WEAPONS_OFF: u64 = 11507;
@@ -121,6 +123,8 @@ pub struct State {
     load_base: u64,
     /// the import lines the replay adds for imports the recording has no line for (the answer is 0)
     extra: Vec<String>,
+    /// the `i` lines of the world view imports a fixture made in the call under way (`world.rs`)
+    world_log: Vec<String>,
 }
 
 impl HasEngine for State {
@@ -1281,7 +1285,11 @@ pub fn run(calls: &[crate::Call]) -> Vec<String> {
         let text = c.args.first().and_then(|p| std::fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
         let module = c.args.get(1).cloned().unwrap_or_else(|| "module.wasm".to_string());
         let sub = text.lines().find_map(|l| l.strip_prefix("subsystem ")).and_then(|l| l.split(' ').next()).unwrap_or(MODULE).to_string();
-        let result = if sub == MODULE { replay(&text, &module) } else { replay_other(&text, &module, &sub) };
+        let result = match sub.as_str() {
+            MODULE => replay(&text, &module),
+            "economy" | "pathfinding" => world::replay_world(&text, &module, &sub, c.args.get(4).map(|a| parse_num(a) as u32).unwrap_or(0)),
+            _ => replay_other(&text, &module, &sub),
+        };
         match result {
             Ok(entries) => {
                 let es: Vec<String> = entries

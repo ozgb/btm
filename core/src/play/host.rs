@@ -29,9 +29,6 @@ pub const HOST_PAGES: u32 = MEMORY_PAGES + LOAD_MORE_SIZE / 65536;
 pub fn in_load_region(a: u32) -> bool {
     (LOAD_BASE..LOAD_BASE + LOAD_SIZE).contains(&a)
 }
-/// The word the host keeps the game record's address in, for the unit walk of `fastimports.rs`: below every module's window, above the hook
-/// words' zero area, written by nothing else.
-pub const GAME_WORD: u32 = HOOK_ZERO_AREA + 64;
 /// The 64 zero bytes `g_hookWords` points at with the base set (`specs/mods.md`, section 3.1): below every module's window,
 /// outside the block, written by nothing.
 pub const HOOK_ZERO_AREA: u32 = 65536;
@@ -121,7 +118,6 @@ pub struct Host {
     pub emit_log: Option<Vec<(Module, Vec<u8>)>>,
     /// the engine-side hooks the router needs (set by the match setup)
     pub quiet_fuel: bool,
-    pub pathfinding_search_steps: u32,
     /// what the mod set asks for (its options record), 0 for the stock value: the unit limit and the pathfinding steps of a tick
     pub mod_max_units: u32,
     pub mod_search_steps: u32,
@@ -181,7 +177,6 @@ impl Host {
             prof_logic_ns: 0,
             emit_log: None,
             quiet_fuel: true,
-            pathfinding_search_steps: 0,
             mod_max_units: 0,
             mod_search_steps: 0,
             present: None,

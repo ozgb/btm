@@ -9,6 +9,8 @@ use wasmi::{AsContextMut, Caller, Func, Linker, Memory, Val};
 pub const HEAD_MAIN: u32 = 0x10;
 pub const HEAD_LOAD: u32 = 0x14;
 pub const HEAD_SIZE: u32 = 0x18;
+/// The search steps per tick of the match (`docs/module-abi.md`, section 19): `pathworld.SearchStepLimit` returns it.
+pub const HEAD_STEPS: u32 = 0x1c;
 pub const HEAD_DEPTH: u32 = 0x20;
 pub const HEAD_FILL: u32 = 0x24;
 pub const HEAD_MARK: u32 = 0x28;
@@ -128,6 +130,8 @@ pub fn call<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &
     f.call(&mut *c, &params, &mut out[..n])?;
     Ok(match out[0] {
         Val::I32(v) if n > 0 => v,
+        // a float result (`Wind`, `Tide`) as its bits
+        Val::F32(v) if n > 0 => v.to_bits() as i32,
         _ => 0,
     })
 }
