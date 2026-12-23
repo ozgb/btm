@@ -618,6 +618,471 @@ pub extern "C" fn BroadcastPlayerEconomy(_player: u32) {}
 #[no_mangle]
 pub extern "C" fn SendUnitStates(_owner: u32) {}
 
+// The world views (specs/engine.md, section 4.9). Every slot reads the block and writes only what its arguments point to.
+const G_PLAYERS: u32 = 7011;
+const G_NUM_PLAYERS: u32 = 10812;
+const G_NET_FLAGS: u32 = 10820;
+const G_WIDTH: u32 = 82483;
+const G_HEIGHT: u32 = 82487;
+const G_FEATURE_COUNT: u32 = 82515;
+const G_TIDAL: u32 = 82535;
+const G_FEATURES: u32 = 82543;
+const G_VIS_MASK: u32 = 82547;
+const G_SEA_LEVEL: u32 = 82559;
+const G_CELLS: u32 = 82567;
+const G_UNITS_PER_PLAYER: u32 = 82767;
+const G_UNITS: u32 = 82775;
+const G_DEFS: u32 = 82843;
+const G_WIND: u32 = 229086;
+const G_DIFFICULTY: u32 = 229102;
+
+const PLAYER_SIZE: u32 = 331;
+const P_ACTIVE: u32 = 0;
+const P_INFO: u32 = 39;
+const P_UNITS_BEGIN: u32 = 103;
+const P_UNITS_END: u32 = 107;
+const P_TYPE: u32 = 115;
+const P_ALLIED: u32 = 264;
+const P_INDEX: u32 = 326;
+const P_UNITS_CREATED: u32 = 320;
+const P_UNIT_COUNT: u32 = 324;
+const P_FLAGS: u32 = 329;
+const PI_KIND: u32 = 148;
+const PI_SHARE: u32 = 151;
+
+const UNIT_SIZE: u32 = 280;
+const U_MOTION: u32 = 0;
+const U_EXTRACTION: u32 = 88;
+const U_HEADING: u32 = 102;
+const U_CELL: u32 = 118;
+const U_FOOTPRINT: u32 = 126;
+const U_PLAYER: u32 = 150;
+const U_SCRIPT: u32 = 154;
+const U_DEF_INDEX: u32 = 166;
+const U_WORK_TIME: u32 = 176;
+const U_PLAYER_INDEX: u32 = 255;
+const U_BUILD_LEFT: u32 = 260;
+const U_ACTIVATE: u32 = 270;
+const U_FLAGS: u32 = 272;
+
+const DEF_SIZE: u32 = 585;
+const DEF_FIRST_FLOAT: u32 = 450;
+const DEF_MAKES_METAL: u32 = 557;
+
+const CELL_SIZE: u32 = 13;
+const C_HIGH: u32 = 5;
+const C_LOW: u32 = 6;
+const C_METAL: u32 = 7;
+const C_FEATURE: u32 = 8;
+const C_OFFSET_Y: u32 = 10;
+const C_OFFSET_X: u32 = 11;
+
+const S_CLASSES: u32 = 676;
+const S_PASS_MAPS: u32 = 48188;
+const CLASS_SIZE: u32 = 16;
+const PASS_MAP_SIZE: u32 = 32;
+
+#[inline(always)]
+fn rd8(a: u32) -> u32 {
+    unsafe { read_unaligned(a as *const u8) as u32 }
+}
+
+#[inline(always)]
+fn rd16(a: u32) -> u32 {
+    unsafe { read_unaligned(a as *const u16) as u32 }
+}
+
+#[inline(always)]
+fn rd16s(a: u32) -> u32 {
+    unsafe { read_unaligned(a as *const i16) as i32 as u32 }
+}
+
+#[inline(always)]
+fn game() -> u32 {
+    unsafe { read_volatile(&raw const g_game) }
+}
+
+#[inline(always)]
+fn globals() -> u32 {
+    unsafe { read_volatile(&raw const g_simGlobals) }
+}
+
+/// The linear address of the record at a block offset.
+#[inline(always)]
+fn at(off: u32) -> u32 {
+    base().wrapping_add(off)
+}
+
+#[no_mangle]
+pub extern "C" fn Tick() -> u32 {
+    game_tick()
+}
+
+#[no_mangle]
+pub extern "C" fn Difficulty() -> u32 {
+    rd(game() + G_DIFFICULTY)
+}
+
+#[no_mangle]
+pub extern "C" fn SharingEnabled() -> u32 {
+    let g = game();
+    if rd8(g + G_NET_FLAGS) & 1 != 0 {
+        return 1;
+    }
+    if unsafe { host_test_mode() } != 0 {
+        let mut i = 0;
+        while i < 10 {
+            if rd8(g + G_PLAYERS + PLAYER_SIZE * i + P_TYPE) == 3 {
+                return 1;
+            }
+            i += 1;
+        }
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn Wind() -> f32 {
+    unsafe { read_unaligned((game() + G_WIND) as *const f32) }
+}
+
+#[no_mangle]
+pub extern "C" fn Tide() -> f32 {
+    unsafe { read_unaligned((game() + G_TIDAL) as *const f32) }
+}
+
+#[inline(always)]
+fn player_at(player: u32) -> u32 {
+    game() + G_PLAYERS + PLAYER_SIZE * player
+}
+
+#[no_mangle]
+pub extern "C" fn PlayerInfo(player: u32, out: u32) {
+    let p = player_at(player);
+    let (mut human, mut metal, mut energy, mut mapping) = (0, 0, 0, 0);
+    let info = rd(p + P_INFO);
+    if info != 0 {
+        let i = at(info);
+        human = (rd8(i + PI_KIND) == 1) as u32;
+        let f = rd8(i + PI_SHARE);
+        metal = (f >> 1) & 1;
+        energy = (f >> 2) & 1;
+        mapping = (f >> 5) & 1;
+    }
+    let in_game = (rd16(p + P_UNIT_COUNT) != 0 || rd(p + P_UNITS_CREATED) == 0) as u32;
+    wr(out, rd(p + P_ACTIVE));
+    wr(out + 4, rd8(p + P_TYPE));
+    wr(out + 8, rd8(p + P_INDEX));
+    wr(out + 12, human);
+    wr(out + 16, metal);
+    wr(out + 20, energy);
+    wr(out + 24, mapping);
+    wr(out + 28, in_game);
+    wr(out + 32, rd16(p + P_FLAGS) & 1);
+}
+
+#[no_mangle]
+pub extern "C" fn Allied(from: u32, to: u32) -> u32 {
+    (rd8(player_at(from) + P_ALLIED + to) != 0) as u32
+}
+
+#[no_mangle]
+pub extern "C" fn FirstUnit(player: u32) -> u32 {
+    rd(player_at(player) + P_UNITS_BEGIN)
+}
+
+#[no_mangle]
+pub extern "C" fn LastUnit(player: u32) -> u32 {
+    rd(player_at(player) + P_UNITS_END)
+}
+
+#[no_mangle]
+pub extern "C" fn NextUnit(unit: u32) -> u32 {
+    unit.wrapping_add(UNIT_SIZE)
+}
+
+#[no_mangle]
+pub extern "C" fn UnitSlot(unit: u32) -> i32 {
+    (unit.wrapping_sub(rd(game() + G_UNITS)) as i32) / UNIT_SIZE as i32
+}
+
+#[no_mangle]
+pub extern "C" fn UnitInfo(unit: u32, out: u32) -> u32 {
+    let u = at(unit);
+    let flags = rd(u + U_FLAGS);
+    wr(out, rd8(u + U_PLAYER_INDEX));
+    wr(out + 4, rd16(u + U_DEF_INDEX));
+    wr(out + 8, (flags >> 29) & 1);
+    wr(out + 12, rd8(u + U_ACTIVATE) & 1);
+    wr(out + 16, (flags >> 11) & 1);
+    wr(out + 20, (flags >> 12) & 1);
+    wr(out + 24, (flags & 0xc != 0) as u32);
+    wr(out + 28, rd(u + U_WORK_TIME));
+    wr(out + 32, rd(u + U_BUILD_LEFT));
+    wr(out + 36, rd(u + U_EXTRACTION));
+    wr(out + 40, rd16s(u + U_CELL));
+    wr(out + 44, rd16s(u + U_CELL + 2));
+    wr(out + 48, rd16s(u + U_FOOTPRINT));
+    wr(out + 52, rd16s(u + U_FOOTPRINT + 2));
+    wr(out + 56, (rd(u + U_SCRIPT) != 0) as u32);
+    (flags >> 28) & 1
+}
+
+#[no_mangle]
+pub extern "C" fn TypeInfo(kind: u32, out: u32) {
+    let d = at(rd(game() + G_DEFS)) + DEF_SIZE.wrapping_mul(kind);
+    let mut i = 0;
+    while i < 10 {
+        wr(out + 4 * i, rd(d + DEF_FIRST_FLOAT + 4 * i));
+        i += 1;
+    }
+    wr(out + 40, rd8(d + DEF_MAKES_METAL));
+}
+
+#[no_mangle]
+pub extern "C" fn CellMetal(x: i32, y: i32) -> i32 {
+    let g = game();
+    let (w, h) = (rd(g + G_WIDTH) as i32, rd(g + G_HEIGHT) as i32);
+    if x < 0 || y < 0 || x >= w || y >= h {
+        return -1;
+    }
+    let i = (y as u32).wrapping_mul(w as u32).wrapping_add(x as u32);
+    rd8(at(rd(g + G_CELLS)) + i.wrapping_mul(CELL_SIZE) + C_METAL) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn SearchStepLimit() -> u32 {
+    rd(base() + 0x1c)
+}
+
+#[no_mangle]
+pub extern "C" fn PlayerCount() -> u32 {
+    rd16(game() + G_NUM_PLAYERS)
+}
+
+#[no_mangle]
+pub extern "C" fn IsPlaying(player: i32) -> u32 {
+    if !(0..10).contains(&player) {
+        return 0;
+    }
+    let p = player_at(player as u32);
+    let t = rd8(p + P_TYPE);
+    (rd(p + P_ACTIVE) != 0 && (1..=3).contains(&t) && rd8(p + P_INDEX) != 10) as u32
+}
+
+#[no_mangle]
+pub extern "C" fn UnitsPerPlayer() -> u32 {
+    rd16(game() + G_UNITS_PER_PLAYER)
+}
+
+#[no_mangle]
+pub extern "C" fn UnitState(unit: u32, out: u32) -> u32 {
+    let u = at(unit);
+    if rd16(u + U_DEF_INDEX) == 0 {
+        return 0;
+    }
+    let motion = rd(u + U_MOTION);
+    if motion == 0 {
+        return 0;
+    }
+    let class = rd(at(motion) + 4);
+    if class == 0 {
+        return 0;
+    }
+    let owner = rd(u + U_PLAYER);
+    let first = game().wrapping_sub(base()).wrapping_add(G_PLAYERS);
+    let player = if owner == 0 { 0 } else { owner.wrapping_sub(first) / PLAYER_SIZE };
+    let c = at(class);
+    wr(out, player);
+    wr(out + 4, rd(u + U_CELL));
+    wr16(out + 8, rd16(u + U_HEADING) as u16);
+    wr(out + 12, class);
+    wr(out + 16, rd16s(c + 4));
+    wr(out + 20, rd16s(c + 6));
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn MoveClass(index: i32) -> u32 {
+    if !(0..32).contains(&index) {
+        return 0;
+    }
+    let off = globals().wrapping_sub(base()).wrapping_add(S_CLASSES + CLASS_SIZE * index as u32);
+    if rd(at(off)) == 0 {
+        0
+    } else {
+        off
+    }
+}
+
+/// The address of the pass map record of a movement class (a block offset), by its index.
+#[inline(always)]
+fn pass_map(class: u32) -> u32 {
+    let first = globals().wrapping_sub(base()).wrapping_add(S_CLASSES);
+    globals() + S_PASS_MAPS + PASS_MAP_SIZE * (class.wrapping_sub(first) / CLASS_SIZE)
+}
+
+#[no_mangle]
+pub extern "C" fn InBounds(class: u32, x: u32, y: u32) -> u32 {
+    let m = pass_map(class);
+    (x < rd(m + 16) && y < rd(m + 20)) as u32
+}
+
+#[inline(always)]
+fn pass_at(m: u32, x: u32, y: u32) -> u32 {
+    let w = rd(m + 16);
+    let word = w.wrapping_mul(y >> 4).wrapping_add(x);
+    (rd(at(rd(m + 24)).wrapping_add(word.wrapping_mul(4))) >> (2 * (y & 15))) & 3
+}
+
+#[no_mangle]
+pub extern "C" fn Pass(class: u32, x: u32, y: u32) -> u32 {
+    pass_at(pass_map(class), x, y)
+}
+
+#[no_mangle]
+pub extern "C" fn SeenSize(width: u32, height: u32) {
+    let g = game();
+    wr(width, ((rd(g + G_WIDTH) as i32) >> 1) as u32);
+    wr(height, ((rd(g + G_HEIGHT) as i32) >> 1) as u32);
+}
+
+#[no_mangle]
+pub extern "C" fn Seen(player: u32, x: u32, y: u32) -> u32 {
+    let g = game();
+    let w = ((rd(g + G_WIDTH) as i32) >> 1) as u32;
+    let entry = rd16(at(rd(g + G_VIS_MASK)).wrapping_add(2u32.wrapping_mul(y.wrapping_mul(w).wrapping_add(x))));
+    (entry >> (player & 31)) & 1
+}
+
+#[no_mangle]
+pub extern "C" fn LineOfSight(class: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> u32 {
+    let m = pass_map(class);
+    let (w, h) = (rd(m + 16), rd(m + 20));
+    if x0 as u32 >= w || y0 as u32 >= h || x1 as u32 >= w || y1 as u32 >= h {
+        return 0;
+    }
+    let open = |x: i32, y: i32| pass_at(m, x as u32, y as u32) >= 1;
+    let (nx, ny) = ((x1 as i64 - x0 as i64).abs(), (y1 as i64 - y0 as i64).abs());
+    let (sx, sy) = (if x1 >= x0 { 1 } else { -1 }, if y1 >= y0 { 1 } else { -1 });
+    let (mut cx, mut cy) = (x0, y0);
+    if !open(cx, cy) {
+        return 0;
+    }
+    // the k-th crossing of a column line is at t = (2k - 1) / (2 nx) of the segment, the j-th of a row line at (2j - 1) / (2 ny)
+    let (mut k, mut j) = (1i64, 1i64);
+    while cx != x1 || cy != y1 {
+        let step_x;
+        let step_y;
+        if nx == 0 {
+            step_x = false;
+            step_y = true;
+        } else if ny == 0 {
+            step_x = true;
+            step_y = false;
+        } else {
+            let (a, b) = ((2 * k - 1) * ny, (2 * j - 1) * nx);
+            step_x = a <= b;
+            step_y = a >= b;
+        }
+        if step_x && step_y && (!open(cx + sx, cy) || !open(cx, cy + sy)) {
+            return 0;
+        }
+        if step_x {
+            cx += sx;
+            k += 1;
+        }
+        if step_y {
+            cy += sy;
+            j += 1;
+        }
+        if !open(cx, cy) {
+            return 0;
+        }
+    }
+    1
+}
+
+/// The pass value of a cell from the terrain and the features alone (specs/map.md, "The pass value of a cell for class k").
+fn terrain_cell(g: u32, m: u32, x: i32, y: i32) -> u32 {
+    let w = rd(g + G_WIDTH);
+    let n = (y as u32).wrapping_mul(w).wrapping_add(x as u32);
+    let cells = at(rd(g + G_CELLS));
+    let c = cells.wrapping_add(n.wrapping_mul(CELL_SIZE));
+    let v = rd16(c + C_FEATURE);
+    let count = rd(g + G_FEATURE_COUNT) as i32;
+    let blocking = |i: u32| rd8(at(rd(g + G_FEATURES)) + 256 * i + 254) & 0x40 != 0;
+    let blocked = if v == 0xffff {
+        false
+    } else if v < 0xfffb {
+        v as i32 >= count || blocking(v)
+    } else if v == 0xfffe {
+        let o = cells.wrapping_add(n.wrapping_sub(rd8(c + C_OFFSET_Y).wrapping_mul(w).wrapping_add(rd8(c + C_OFFSET_X))).wrapping_mul(CELL_SIZE));
+        let v2 = rd16(o + C_FEATURE);
+        v2 < 0xfffb && blocking(v2)
+    } else {
+        true
+    };
+    if blocked {
+        return 0;
+    }
+    let sea = rd(g + G_SEA_LEVEL) as i32;
+    let (low, high) = (rd8(c + C_LOW) as i32, rd8(c + C_HIGH) as i32);
+    let slope = (high - low) & 255;
+    let (max_water_depth, min_water_depth) = (rd16s(m + 4) as i32, rd16s(m + 6) as i32);
+    if low < sea - max_water_depth || high > sea - min_water_depth {
+        return 0;
+    }
+    let (max_slope, bad_slope, max_water_slope, bad_water_slope) = (rd8(m + 8) as i32, rd8(m + 9) as i32, rd8(m + 10) as i32, rd8(m + 11) as i32);
+    if low < sea {
+        if slope > bad_water_slope {
+            return (slope <= max_water_slope) as u32;
+        }
+    } else if slope > bad_slope {
+        return (slope <= max_slope) as u32;
+    }
+    3
+}
+
+#[no_mangle]
+pub extern "C" fn TerrainPass(class: u32, x: u32, y: u32) -> u32 {
+    let m = pass_map(class);
+    if x >= rd(m + 16) || y >= rd(m + 20) {
+        return 0;
+    }
+    let g = game();
+    let (w, h) = (rd(g + G_WIDTH) as i32, rd(g + G_HEIGHT) as i32);
+    let (x, y) = (x as i32, y as i32);
+    let (fx, fz) = (rd16s(m) as i32, rd16s(m + 2) as i32);
+    if x < 0 || y < 0 || x + fx >= w || y + fz >= h {
+        return 0;
+    }
+    let mut all_open = x >= 1 && y >= 1 && x + fx <= w - 2 && y + fz <= h - 2;
+    let mut cy = y - 1;
+    while cy <= y + fz {
+        let mut cx = x - 1;
+        while cx <= x + fx {
+            let inside = cx >= x && cx < x + fx && cy >= y && cy < y + fz;
+            if inside || all_open {
+                let v = terrain_cell(g, m, cx, cy);
+                if inside && v == 0 {
+                    return 0;
+                }
+                if v != 3 {
+                    all_open = false;
+                }
+            }
+            cx += 1;
+        }
+        cy += 1;
+    }
+    if all_open {
+        3
+    } else {
+        1
+    }
+}
+
 // Not observable: keeps the table import and element segment ABI 9.1 requires; the one entry is the first slot's.
 static KEEP: [extern "C" fn(i32) -> i32; 1] = [GameRand];
 
