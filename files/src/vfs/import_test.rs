@@ -132,11 +132,14 @@ fn a_path_a_manifest_cannot_hold_refuses_the_archive_unless_left_out() {
     let patch = archive(
         &dir,
         "patch.ufo",
-        &[("maps\\Two Words.ota", "map"), ("units\\A.FBI", "a")],
+        &[
+            ("maps\\What?.ota", "map"),
+            ("features\\all worlds\\a.tdf", "a"),
+        ],
     );
     let store = dir.join("store");
     let refused = import(&patch, &store, &ImportOptions::default()).unwrap_err();
-    assert!(refused.contains("maps/Two Words.ota"), "{refused}");
+    assert!(refused.contains("maps/What?.ota"), "{refused}");
     assert!(!store.exists());
     let options = ImportOptions {
         leave_out: true,
@@ -144,6 +147,83 @@ fn a_path_a_manifest_cannot_hold_refuses_the_archive_unless_left_out() {
     };
     let made = import(&patch, &store, &options).unwrap();
     assert_eq!((made.parts, made.left_out.len()), (1, 1));
+}
+
+#[test]
+fn a_renamed_directory_takes_the_place_of_the_games_and_a_hidden_one_is_gone() {
+    let dir = TempDir::new();
+    let patch = archive(
+        &dir,
+        "patch.gp3",
+        &[
+            ("weaponp\\NEW.TDF", "new"),
+            ("weapons\\UNREAD.TDF", "unread"),
+            ("units\\A.FBI", "a"),
+        ],
+    );
+    archive(
+        &dir,
+        "stock/base.hpi",
+        &[
+            ("weapons\\OLD.TDF", "old"),
+            ("download\\OLD.TDF", "old"),
+            ("units\\B.FBI", "b"),
+        ],
+    );
+    let options = ImportOptions {
+        rename: vec![("WeaponP".to_string(), "weapons".to_string())],
+        hide: vec!["weapons".to_string(), "download".to_string()],
+        ..Default::default()
+    };
+    let made = import(&patch, &dir.join("store"), &options).unwrap();
+    let manifest = String::from_utf8(blob(&dir, &made.digest)).unwrap();
+    assert!(
+        manifest.contains(r#""hides": ["weapons", "download"],"#),
+        "{manifest}"
+    );
+    let parts = parts(&dir, &made);
+    let paths: Vec<&[u8]> = parts.iter().map(|(p, _)| p.as_slice()).collect();
+    assert_eq!(paths, [b"units/A.FBI".as_slice(), b"weapons/NEW.TDF"]);
+
+    let mut modded = GameFiles::new(dir.join("stock"));
+    modded.mount();
+    modded.set_mod_files(parts);
+    modded.set_hidden(options.hide.iter().map(|p| p.as_bytes().to_vec()).collect());
+    let list = |search: &[u8]| modded.list(search, false);
+    assert_eq!(list(b"weapons\\*.tdf"), [b"NEW.TDF"]);
+    assert_eq!(list(b"units\\*"), [b"A.FBI", b"B.FBI"]);
+    assert!(list(b"download\\*").is_empty());
+    assert_eq!(modded.length_by_name(b"Weapons\\old.tdf"), 0);
+    assert_eq!(modded.length_by_name(b"units\\b.fbi"), 1);
+    let root = list(b"*");
+    assert!(!root.contains(&b"download".to_vec()) && root.contains(&b"units".to_vec()));
+
+    let none = ImportOptions {
+        rename: vec![("nope".to_string(), "weapons".to_string())],
+        ..Default::default()
+    };
+    assert!(import(&patch, &dir.join("store"), &none).is_err());
+}
+
+#[test]
+fn a_folder_goes_in_as_it_is_when_its_digests_are_of_its_files() {
+    let dir = TempDir::new();
+    let folder = dir.join("rules");
+    let script = "-- a rule\n";
+    write_file(folder.join("a.lua"), script);
+    write_file(folder.join("README.md"), "about");
+    let manifest = |digest: &str| {
+        format!(
+            r#"{{"format": 1, "name": "R", "version": "1", "parts": [{{"kind": "lua", "digest": "{digest}", "name": "a.lua"}}]}}"#
+        )
+    };
+    let digest = hex(&sha256(script.as_bytes()));
+    write_file(folder.join("mod.json"), manifest(&digest));
+    let made = super::import_folder(&folder, &dir.join("store")).unwrap();
+    assert_eq!(blob(&dir, &made), manifest(&digest).as_bytes());
+    assert_eq!(blob(&dir, &digest), script.as_bytes());
+    write_file(folder.join("mod.json"), manifest(&"0".repeat(64)));
+    assert!(super::import_folder(&folder, &dir.join("store")).is_err());
 }
 
 #[test]

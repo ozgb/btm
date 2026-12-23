@@ -92,7 +92,7 @@ pub use game::{
 };
 pub use hpi::{Archive, ArchiveOptions, ReadAt, DEFAULT_MAX_FILE_BYTES};
 #[cfg(feature = "mods")]
-pub use import::{import, ImportOptions, Imported};
+pub use import::{import, import_folder, ImportOptions, Imported};
 pub use layout::Layout;
 pub use manifest::{ManifestOptions, ManifestRecord};
 pub use overlay::{

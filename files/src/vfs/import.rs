@@ -24,6 +24,12 @@ pub struct ImportOptions {
     pub version: Option<String>,
     /// Leaves out the files whose paths a manifest can't hold, in place of refusing the archive.
     pub leave_out: bool,
+    /// Directories of the archive's root to import under another name, as `(from, to)`: for a game program that was changed to
+    /// read `from` where the game reads `to`. The archive's own files under `to`, which that program never reads, are not
+    /// imported.
+    pub rename: Vec<(String, String)>,
+    /// The manifest's `hides`: files and directories of the game's own data that the mod takes away.
+    pub hide: Vec<String>,
 }
 
 /// An imported mod.
@@ -56,11 +62,19 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     people_text("name", &name, 64)?;
     people_text("version", &version, 32)?;
 
+    for path in &options.hide {
+        let components: Vec<Vec<u8>> = path.split('/').map(|c| c.as_bytes().to_vec()).collect();
+        if data_path(&components).is_none() {
+            return Err(format!("{path:?} is not a path a manifest can hide"));
+        }
+    }
+
     let size = whole.len() as u64;
     let read = Archive::new(archive, whole, size, ArchiveOptions::default())
         .map_err(|e| format!("{}: {e}", archive.display()))?;
     let mut found = Vec::new();
     walk(read.tree(), 0, &[], &mut found);
+    rename(&mut found, &options.rename)?;
 
     let mut files = Vec::with_capacity(found.len());
     let mut left_out = Vec::new();
@@ -72,7 +86,7 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     }
     if !left_out.is_empty() && !options.leave_out {
         return Err(format!(
-            "a manifest can't hold these paths (no spaces, nothing outside ASCII, and none of \\ / : * ?), and --leave-out imports the rest:\n  {}",
+            "a manifest can't hold these paths (nothing outside printable ASCII, none of \\ / : * ?, and no space at either end of a name), and --leave-out imports the rest:\n  {}",
             left_out.join("\n  ")
         ));
     }
@@ -100,9 +114,16 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
             json_text(path)
         ));
     }
+    let hides = match options.hide.as_slice() {
+        [] => String::new(),
+        paths => {
+            let paths: Vec<String> = paths.iter().map(|p| json_text(p)).collect();
+            format!("\n  \"hides\": [{}],", paths.join(", "))
+        }
+    };
     // The manifest goes in last, so a mod whose manifest is in the store is whole.
     let manifest = format!(
-        "{{\n  \"format\": 1,\n  \"name\": {},\n  \"version\": {},\n  \"parts\": [\n{}\n  ]\n}}\n",
+        "{{\n  \"format\": 1,\n  \"name\": {},\n  \"version\": {},{hides}\n  \"parts\": [\n{}\n  ]\n}}\n",
         json_text(&name),
         json_text(&version),
         parts.join(",\n")
@@ -114,6 +135,66 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
         parts: files.len(),
         left_out,
     })
+}
+
+/// Puts the mod of the folder `dir` in the store: its `mod.json` as it is, and every other file directly in the folder. Each
+/// digest that `mod.json` names must be of one of those files. Gives the mod digest.
+pub fn import_folder(dir: &Path, store: &Path) -> Result<String, String> {
+    let at = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    let path = dir.join("mod.json");
+    let manifest = std::fs::read(&path).map_err(|e| at(&path, e))?;
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| at(dir, e))? {
+        let file = entry.map_err(|e| at(dir, e))?.path();
+        if file.is_file() && file != path {
+            files.push(std::fs::read(&file).map_err(|e| at(&file, e))?);
+        }
+    }
+    let digests: Vec<String> = files.iter().map(|bytes| hex(&sha256(bytes))).collect();
+    let is_digest =
+        |t: &&str| t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let text = String::from_utf8_lossy(&manifest);
+    let named: Vec<&str> = text.split('"').filter(is_digest).collect();
+    if let Some(missing) = named
+        .iter()
+        .find(|d| !digests.iter().any(|have| have == *d))
+    {
+        return Err(format!(
+            "{} names {missing}, which is the digest of no file beside it",
+            path.display()
+        ));
+    }
+    for (bytes, digest) in files.iter().zip(&digests) {
+        if named.contains(&digest.as_str()) {
+            put(store, bytes)?;
+        }
+    }
+    put(store, &manifest)
+}
+
+/// Applies `ImportOptions::rename` to the files `walk` found.
+fn rename(
+    found: &mut Vec<(Vec<Vec<u8>>, HpiRecord)>,
+    names: &[(String, String)],
+) -> Result<(), String> {
+    let under = |path: &[Vec<u8>], dir: &str| {
+        path.len() > 1
+            && path
+                .first()
+                .is_some_and(|c| c.eq_ignore_ascii_case(dir.as_bytes()))
+    };
+    for (from, to) in names {
+        if !found.iter().any(|(path, _)| under(path, from)) {
+            return Err(format!("the archive has no directory {from:?} to rename"));
+        }
+        found.retain(|(path, _)| !under(path, to));
+        for (path, _) in found.iter_mut().filter(|(path, _)| under(path, from)) {
+            if let Some(first) = path.first_mut() {
+                *first = to.as_bytes().to_vec();
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The files under directory `at`, depth first in stored order, each with the components of its path. Of the entries of a
@@ -141,8 +222,10 @@ fn data_path(components: &[Vec<u8>]) -> Option<String> {
         !c.is_empty()
             && c != b"."
             && c != b".."
+            && !c.starts_with(b" ")
+            && !c.ends_with(b" ")
             && c.iter().all(|b| {
-                (0x21..=0x7e).contains(b) && !matches!(b, b'/' | b'\\' | b':' | b'*' | b'?')
+                (0x20..=0x7e).contains(b) && !matches!(b, b'/' | b'\\' | b':' | b'*' | b'?')
             })
     });
     let path = String::from_utf8(components.join(&b'/')).ok()?;

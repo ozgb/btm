@@ -79,6 +79,7 @@ top-level object:
 | `requires` | no | an object: the versions the mod was built for (below) |
 | `options` | no | an object: the built-in options it turns on (section 4.6) |
 | `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15). A set keeps custom keys only when a mod of it has `data_keys` (section 3.4) |
+| `hides` | no | an array of at most 256 paths, each as a `data` part's `path`: the files and directories of the game's own data that the set doesn't see (section 4.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
 | `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused |
@@ -91,7 +92,7 @@ top-level object:
 | --- | --- | --- |
 | `kind` | all | `data`, `lua` or `module` |
 | `digest` | all | the digest of the part's file, as 64 lower-case hexadecimal digits |
-| `path` | `data` | where the file sits in the game's namespace: 1 to 255 bytes of ASCII from 0x21 to 0x7e, components separated by `/`, none of them empty, `.` or `..`, and no `\`, `:`, `*` or `?` |
+| `path` | `data` | where the file sits in the game's namespace: 1 to 255 bytes of ASCII from 0x20 to 0x7e, components separated by `/`, none of them empty, `.` or `..` or with a space at either end, and no `\`, `:`, `*` or `?` |
 | `name` | `lua`, `module` | 1 to 64 bytes of ASCII letters, digits, `_`, `-` and `.`; unique among the mod's `lua` and `module` parts, compared byte for byte |
 | `replaces` | `module`, optional | the name of a base module this part takes the place of (section 4.5) |
 | `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (`specs/hooks.md`, section 4.6) |
@@ -122,7 +123,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.2) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.3) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
@@ -173,8 +174,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 ### 3.2 The layout
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
-the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (17 at version
-1.2, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (19 at version
+1.3, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -208,7 +209,7 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.2 they take at most 20992
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.3 they take at most 20992
 bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
@@ -443,7 +444,12 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   last is taken, as a lookup reaches only that one. The name is the archive's file name and the version the
   first 12 digits of the archive's SHA-256, unless `--name` and `--version` give others, so the same archive under the
   same name makes the same mod for every player. An archive with a path that a part can't have (section 2), such as one
-  with a space, is refused with those paths listed; `--leave-out` imports the other files and lists the ones left out.
+  with a byte outside ASCII, is refused with those paths listed; `--leave-out` imports the other files and lists the ones left out.
+  `--rename FROM=TO` imports the directory `FROM` of the archive's root as `TO`, for an archive whose own game program reads `FROM`
+  where the game reads `TO`; the archive's files under `TO` are then not imported. `--hide PATH` adds a path to the manifest's
+  `hides`. Both can be given more than once, and both change the mod digest.
+- **Importing a folder.** `btm-mod-import FOLDER --store DIR` puts in the store the folder's manifest, a file named `mod` with a
+  JSON file's extension, as it is, and each file beside it whose digest the manifest names, and prints the mod digest. A digest that no file beside it has is refused.
 - **Reading.** btm reads the store only while it resolves a set (section 4.3), replays a record (section 4.8) or loads a
   saved game (section 4.9). It checks the digest of every file it reads; a file whose bytes don't have the digest of its
   name counts as missing, and the message says it doesn't match.
@@ -499,7 +505,10 @@ The mods' `data` parts are layered over the game's data, which the files service
   doesn't make the file a loose one. `Seek` tells them apart: it gives the position for a loose file, and 0 for a mod's file
   as for any archived one. The presentation asks it whether a unit file is loose, which is no definition
   (`specs/presentation-battle.md`, 4.C.3), so it numbers the unit types of a mod as the simulation does.
-- **Removing.** A mod can replace a file, but can't remove one.
+- **Removing.** A path in a mod's `hides` takes the file at that path, or the directory and everything under it, out of the game's own
+  data: a lookup and a search behave as if neither the disk nor an archive had it. Paths are compared after folding. The `data`
+  parts of every mod stay, the hiding mod's and those before it, so a mod that hides a directory and has files in it replaces the
+  whole directory. A set hides what any of its mods hides, from the simulation and from the player's view alike.
 - **The player's view.** The above is the namespace of the simulation, which only synced `data` parts make, and every
   module of the engine reads it. The presentation module and the window (its pictures, models, palette, sounds and music)
   read a namespace of the player's own by the same rules, with these files over the game's, the first winning: those of
@@ -516,7 +525,7 @@ The module set is every module that plays the logic or answers hooks, each by na
 
 - the base modules of the build: the modules of the modules' manifest other than `presentation`, each with the digest
   of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons,
-  targeting and orders are the ones that run, and the module set names their digests: each is the module's build with the
+  targeting, orders and economy are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
   The base set names the plain modules;
@@ -710,7 +719,7 @@ file holds. Those warnings are deferred.
   version of btm runs no unsynced `lua` part: it reads, checks and records them as this section says, and the issue "Mods:
   Unsynced Lua and client mods" adds running them, without changing these rules, the formats or the hash.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
-  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options` and `data_keys`,
+  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `hides`,
   when a player loads it with `--client-mod`. Its scripts are text, so any player can read what it does. A player's client
   mods are not in the set's list, the canonical encoding or the mod-set digest, so players with different client mods play
   together. The same mod may be in a set's list instead: then every player has it, it is in the encoding as any mod of the
@@ -747,8 +756,8 @@ runs either way (section 4.16). A mod that wants finer switches gives its unsync
 
 ### 4.18 The reference mods
 
-Two mods live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
-in `mods/tadr-keys/`, and an example of the COB value sets, in `mods/examples/cob-values/`. They are not part of the
+Three mods live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+in `mods/tadr-keys/`, **ProTA rules**, in `mods/prota/`, and an example of the COB value sets, in `mods/examples/cob-values/`. They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
 key, or with a value that has no meaning below, gets the engine's rule.
@@ -767,6 +776,13 @@ key, or with a value that has no meaning below, gets the engine's rule.
 
 Blast damage is unchanged by the two `CanTarget` keys, and a player's attack order is obeyed whatever they say, since `CanTarget`
 is not raised for it (`specs/hooks.md`, `CanTarget`).
+
+ProTA rules gives the mod ProTA's data the two rules that its data can't state. Each follows a setting:
+
+| Setting | On the hook | Rule |
+| --- | --- | --- |
+| `fire_while_working` (true) | `WeaponSlotsForOrder` | true: no to every order, so an armed unit picks targets and fires while it works |
+| `ai_income_easy` (500), `ai_income_medium` (1000), `ai_income_hard` (4000) | `ResourceIncome` | the rate of a computer player (controller 2) at the match's difficulty; any other player has the engine's |
 
 ## 5. Exactness
 
@@ -828,14 +844,14 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.2 (*N* = 17, so *P* = 192): the hook-active words are at
+   handler, on `CanTarget` with no filter, at catalogue version 1.3 (*N* = 19, so *P* = 192): the hook-active words are at
    128, and the directory at 320 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
    464. The mod table is at 512 (64 bytes), the settings at 576 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
-   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 18 is 689670272, the bitset's address. The mod
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 20 is 689670272, the bitset's address. The mod
    table's entry has the settings offset 576 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
    689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`
@@ -861,7 +877,7 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
 ## Questions of #249
 
 - **Layering data files:** section 4.4. A mod's file replaces the game's, and an earlier mod's, by folded name; it reads
-  as an archived file, so `specs/weapons.md` Q12 doesn't drop it; a mod can't remove a file.
+  as an archived file, so `specs/weapons.md` Q12 doesn't drop it; a mod removes the game's files with `hides`.
 - **The player's game data:** the game data digest of section 5.2, over the mounted archives' contents. A record carries
   it; it is not part of the mod-set digest.
 - **Dependencies and conflicts:** left to the lobby program, except the conflicts of section 4.14.
