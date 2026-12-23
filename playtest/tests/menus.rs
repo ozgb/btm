@@ -72,13 +72,20 @@ impl Script {
         self.line("shot");
     }
 
-    /// Plays the script on fresh made data, the matches at 640 by 480.
+    /// Plays the script on fresh made data: the matches that were loaded, the tick and the picture's size at each shot, and all the output.
     fn play(self, name: &str) -> Played {
-        self.play_at(name, (640, 480))
+        self.play_with(name, |_, _| {})
     }
 
-    /// Plays the script on fresh made data: the matches that were loaded, the tick and the picture's size at each shot, and all the output.
-    fn play_at(mut self, name: &str, size: (i32, i32)) -> Played {
+    /// As `play`, with the matches at `size`.
+    fn play_at(self, name: &str, size: (i32, i32)) -> Played {
+        self.play_with(name, |run, _| {
+            run.args(["--size", &format!("{}x{}", size.0, size.1)]);
+        })
+    }
+
+    /// As `play`, with what `more` adds to the run, which is given a directory for its files.
+    fn play_with(mut self, name: &str, more: impl FnOnce(&mut Command, &std::path::Path)) -> Played {
         self.wait(2);
         let dir = Dir(std::env::temp_dir().join(format!("btm-playtest-{name}-{}", std::process::id())));
         let _ = std::fs::remove_dir_all(&dir.0);
@@ -88,7 +95,7 @@ impl Script {
         std::fs::write(&script, &self.text).unwrap();
         let mut run = Command::new(env!("CARGO_BIN_EXE_btm-playtest"));
         run.arg("--headless").arg("--game").arg(&game).arg("--script").arg(&script).arg("--shots").arg(&shots);
-        run.args(["--size", &format!("{}x{}", size.0, size.1)]);
+        more(&mut run, &dir.0);
         let done = run.args(["--tick-ms", "1", "--frames", &self.frame.to_string()]).output().unwrap();
         let text = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
         assert!(done.status.success(), "{text}");
@@ -186,4 +193,34 @@ fn the_menus_after_a_match_at_another_size_are_640_by_480() {
     let p = s.play_at("menus-size", LARGER);
     let menus = (640, 480);
     assert_eq!(p.sizes, [menus, LARGER, menus, LARGER, menus, menus], "{}", p.text);
+}
+
+/// A mod doubles the interface of a screen of 1280 by 960, so that its buttons are where they are at 640 by 480.
+#[cfg(feature = "mods")]
+#[test]
+fn a_match_after_one_left_at_another_scale_is_played() {
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    s.key(F2);
+    s.click(OPTIONS_EXIT);
+    s.click(EXIT_TO_MENU);
+    s.click(YES);
+    s.wait(10);
+    s.skirmish();
+    let played = s.play_with("scaled-match", |run, dir| {
+        let store = dir.join("store");
+        let put = |bytes: &[u8]| {
+            let digest = engine_core::mods::hex(&engine_core::mods::sha256(bytes));
+            let at = store.join("blobs").join(&digest[..2]);
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join(&digest), bytes).unwrap();
+            digest
+        };
+        let part = put(b"UI.scale(2) Client.on('drawscreen', function() local s = UI.state() if s.screenW ~= 640 and Client.tick() > 5 then error('not scaled', 0) end end)");
+        let manifest = format!(r#"{{"format": 1, "name": "T", "version": "1", "requires": {{"client_lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}", "synced": false}}]}}"#);
+        run.args(["--size", "1280x960", "--client-mod", &put(manifest.as_bytes())]).arg("--mod-store").arg(&store);
+    });
+    assert!(!played.text.contains("not scaled"), "{}", played.text);
+    played.two_new_matches();
 }

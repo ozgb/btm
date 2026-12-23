@@ -168,7 +168,10 @@ pub fn resize_frame(width: u32, height: u32) {
     lock(&shared().display).resize(width as usize, height as usize);
     if let Some(w) = win().as_mut() {
         let s = w.window.inner_size();
-        if w.window.fullscreen().is_none() && (s.width < width || s.height < height) {
+        if w.window.fullscreen().is_none()
+            && !keys::scaled()
+            && (s.width < width || s.height < height)
+        {
             let size = PhysicalSize::new(s.width.max(width), s.height.max(height));
             // Where the size is taken at once, no `Resized` follows; macOS takes it at once and loses the event outside a pump.
             let now = w.window.request_inner_size(size);
@@ -354,8 +357,8 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     }
     if let Some(f) = snap.frame {
         w.gpu.resize(f.size);
-        w.gpu.upload_indices(&f.pixels);
         w.gpu.upload_palette(&f.palette);
+        w.gpu.upload_frame(&f.pixels, f.under.as_deref());
         w.gpu.convert_frame();
         w.shown_serial = snap.serial;
     }
