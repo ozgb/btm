@@ -2,7 +2,8 @@
   "format": 1,
   "name": "ProTA rules",
   "version": "4.8",
-  "requires": {"hooks": 1, "lua": 1},
+  "requires": {"hooks": 1, "lua": 1, "options": 1},
+  "options": {"sizes": {"max_units": 1500}, "search_steps": 66650},
   "parts": [
     {"kind": "lua", "digest": "b23782bc1e365d5e6e9f424d822fa1166d4748a7bfda6b3fe03adb671eff78d3", "name": "workingfire.lua"},
     {"kind": "lua", "digest": "c15f2d31c9feba761e6e3e2f4015bafa46b5143dc3f37f986d9fe99cfaa5cc9b", "name": "aiincome.lua"}

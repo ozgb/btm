@@ -12,7 +12,7 @@ puts both in the mod store `STORE` and prints the flags to play with, `--mod-sto
 | File | What it is |
 | --- | --- |
 | `install.sh` | imports the archive with the names ProTA's program reads (`weaponp` as `weapons`, and so on), and this folder |
-| `mod.json` | the manifest of the rules, naming each script by its SHA-256 digest |
+| `mod.json` | the manifest of the rules, naming each script by its SHA-256 digest, with ProTA's 1500 units a player and 66650 pathfinding steps a tick |
 | `workingfire.lua` | on `WeaponSlotsForOrder`: units fire while they build, assist, repair, reclaim or capture (ProTA 4.6) |
 | `aiincome.lua` | on `ResourceIncome`: computer players' income is 0.5, 1 and 4 times at easy, medium and hard (ProTA 4.8) |
 
@@ -23,7 +23,6 @@ The rules are stated in `specs/mods.md`, section 4.18. A change to a script chan
 
 | ProTA's program | State |
 | --- | --- |
-| 1500 units a player | needs the `sizes` option (PR #345); btm's limit stands |
 | computer players: nukes and antinukes, no endless stockpiles, switching off what drains energy, 10 builders before repair patrol | needs hooks in the ai module |
 | megamap, clock and weather, metal and wreck snap, build previews, extra buttons and hotkeys | needs unsynced Lua (#289) and presentation hooks (#336) |
 | builders that make way for a build order, and stay put after guarding a factory | needs order hooks |
