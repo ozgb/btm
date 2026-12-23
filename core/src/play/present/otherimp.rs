@@ -10,7 +10,7 @@ fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, cra
     fatal(c, format!("import {name}: {cause}"))
 }
 
-fn st<'a>(c: &mut Caller<'_, Host>) -> &'a mut PresentState {
+fn st<'a>(c: &'a mut Caller<'_, Host>) -> &'a mut PresentState {
     host(c).present.get_or_insert_with(Default::default)
 }
 
@@ -71,6 +71,22 @@ fn list(v: &[i32]) -> String {
     } else {
         v.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",")
     }
+}
+
+/// Takes a command of the player's: what `Send` does once the payload is read, and what a client mod's order does.
+pub(crate) fn send(s: &mut PresentState, payload: &[u8]) -> Result<(), &'static str> {
+    let kind = payload.first_chunk().map_or(0, |b| u32::from_le_bytes(*b));
+    let Some(entry) = KINDS.iter().find(|k| k.0 == kind && payload.len() >= 4) else {
+        return Err("the kind is not a PresentationCommandKind");
+    };
+    if payload.len() != entry.2 {
+        return Err("the size is not the payload's size of its kind");
+    }
+    let hex: String = payload.iter().map(|b| format!("{b:02x}")).collect();
+    let t = s.cur_tick + 1;
+    s.commands.push(format!("{t} interface - 1 {} {hex}", entry.1));
+    s.requests.push(Request::Send { kind, payload: payload.to_vec() });
+    Ok(())
 }
 
 /// The kinds of `PresentationCommandKind`: (value, name without the prefix, sizeof of its payload).
@@ -457,19 +473,9 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
                 return refuse(c, "Send", "the event runs past the module memory");
             }
             let m = host(c).mem;
-            let kind = if size >= 4 { m.r32(a) } else { 0 };
-            let Some(entry) = KINDS.iter().find(|k| k.0 == kind && size >= 4) else {
-                return refuse(c, "Send", "the kind is not a PresentationCommandKind");
-            };
-            if size as usize != entry.2 {
-                return refuse(c, "Send", "the size is not the payload's size of its kind");
+            if let Err(why) = send(st(c), &m.read(a, size as usize)) {
+                return refuse(c, "Send", why);
             }
-            let payload = m.read(a, size as usize);
-            let hex: String = payload.iter().map(|b| format!("{b:02x}")).collect();
-            let s = st(c);
-            let t = s.cur_tick + 1;
-            s.commands.push(format!("{t} interface - 1 {} {hex}", entry.1));
-            s.requests.push(Request::Send { kind, payload });
             Ok(())
         },
         _ => return None,

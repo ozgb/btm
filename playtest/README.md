@@ -78,4 +78,44 @@ modules on Linux and only the crate on macOS.
 
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,
-`<frame> char C` and `<frame> shot`.
+`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. K is a
+letter, a digit, `shift`, `ctrl`, `alt`, `esc`, `f1` to `f12`, or a virtual-key code such as `0x9` for Tab.
+
+The run starts at the menus. With `--scenario FILE` it starts in a match instead, which one player plays alone at a tick a frame, on the
+path of a match between people. The file is a scenario (`specs/engine-play.md`, section 4), for example:
+
+    map Painted Desert
+    game_seed 7
+    ticks 100000
+    start_positions fixed
+    player0.controller human
+    player0.side ARM
+    player1.controller human
+    player1.side CORE
+    spawn 5 0 ARMPW 1500 1100
+
+## Client mods
+
+A build with `--features mods` runs client mods (`specs/client-lua.md`). `tools/mod_store.py` puts mod folders in a store and prints the
+digest of each; with `--fix` it first corrects the digests in their `mod.json`:
+
+    python3 -I tools/mod_store.py /tmp/store mods/megamap
+    playtest/target/release/btm-playtest --game DIR --mod-store /tmp/store --client-mod DIGEST
+
+`--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
+
+## Tests on made game data
+
+`cargo test` plays the scripts of `tests/menus.rs` with `--headless`, on a small game directory the crate `made-data` writes when the test
+runs. They need neither Total Annihilation nor the kit, so CI runs them. They show that btm does what `specs/` says, not that it does as
+3.1c, and a bug that needs the retail content still needs the retail game.
+
+To add a test for a play-test bug:
+
+1. Write its steps with `Script`: `click` a button, press a `key` or `ctrl` with a letter, `wait` some frames, and `shot` where the test needs the tick.
+   The buttons' places are constants at the top of the file, taken from `made-data/src/screens.rs`.
+2. Check what `play` gives back: the `matches` that were loaded, the `ticks` at the shots, and the `text` the program wrote.
+3. See it fail on the commit before the fix.
+
+`cargo run -- DIR` in `made-data` writes the same data to a folder, to play by hand with `--game DIR`. It has the way through a skirmish,
+left or played to its end, and no more: the campaigns, the multiplayer screens and the options' pages have no screens yet.

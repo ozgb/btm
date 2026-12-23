@@ -1171,6 +1171,14 @@ impl Inner {
         }
     }
 
+    /// Takes the guests who have just left off the list of who joined. The event of a drop does so too, but only after the host's
+    /// commands: a match must not be fixed for someone who is gone.
+    fn forget_gone(&mut self) {
+        if let Role::Host { host, joined, .. } = &mut self.role {
+            joined.retain(|j| host.is_here(j.slot));
+        }
+    }
+
     /// The host fixes the match (the `start` of its lobby): its text, with the people present and their names, which every guest then
     /// fetches. A match made of the flags is made again for the people present, in the order of their slots, so that no slot of
     /// somebody absent is left in it; a guest's slot may change then.
@@ -1249,6 +1257,9 @@ impl Inner {
             Some((w, r)) => (w.to_lowercase(), r.trim()),
             None => (line.to_lowercase(), ""),
         };
+        if word == "start" {
+            self.forget_gone();
+        }
         let Role::Host { host, expected, joined, humans, room, started, punching, deaf, .. } = &mut self.role else { return };
         match word.as_str() {
             "" | "players" => {
@@ -1450,17 +1461,20 @@ impl Inner {
         }
         // the host's terminal, and a lobby that is full when the host starts by itself
         let mut lines = Vec::new();
-        let mut full = false;
-        if let Role::Host { typed, room, joined, expected, .. } = &mut self.role {
+        if let Role::Host { typed, .. } = &mut self.role {
             while let Ok(line) = typed.try_recv() {
                 lines.push(line);
             }
-            full = room.fixed.is_none() && room.auto_start && joined.len() >= *expected;
         }
         for line in lines {
             self.command(&line, sock);
         }
+        let full = match &self.role {
+            Role::Host { host, room, joined, expected, .. } => room.fixed.is_none() && room.auto_start && joined.iter().filter(|j| host.is_here(j.slot)).count() >= *expected,
+            _ => false,
+        };
         if full {
+            self.forget_gone();
             self.fix_match();
         }
         match &mut self.role {
@@ -1485,8 +1499,10 @@ impl Inner {
                     }
                 }
                 // the clock starts when the match is fixed, every player of it has joined and every machine has loaded it: a guest
-                // says so with its sync hash of tick 0, which is compared with the host's before anyone plays
-                if started.is_none() && room.fixed.is_some() && *loaded && joined.len() >= *expected && host.all_loaded() {
+                // says so with its sync hash of tick 0, which is compared with the host's before anyone plays. A
+                // guest who has just left is among `joined` until its drop is taken, below
+                let here = joined.iter().filter(|j| host.is_here(j.slot)).count();
+                if started.is_none() && room.fixed.is_some() && *loaded && here >= *expected && host.all_loaded() {
                     *started = Some(Instant::now());
                     *due = Instant::now();
                     self.notes.push(format!("netplay: every player has joined and loaded; the match starts, a tick every {} ms, delay {}", self.tick_ms, self.delay));
@@ -1538,8 +1554,9 @@ impl Inner {
                         }
                         Event::Dropped { slot, tick: 0, why } => {
                             // the match had not begun: the slot is free for another to join
-                            let name = joined.iter().find(|j| j.slot == slot).map(|j| j.name.clone()).unwrap_or_default();
-                            joined.retain(|j| j.slot != slot);
+                            // (a guest still here may have been given that slot by now)
+                            let name = joined.iter().find(|j| j.slot == slot && !host.is_here(slot)).map(|j| j.name.clone()).unwrap_or_default();
+                            joined.retain(|j| j.slot != slot || host.is_here(slot));
                             room.rev += 1;
                             let more = if room.fixed.is_some() || room.auto_start { format!("; waiting for {} more", expected.saturating_sub(joined.len())) } else { String::new() };
                             if why == KICKED {
@@ -1548,7 +1565,16 @@ impl Inner {
                                 self.notes.push(format!("netplay: slot {slot} ({name:?}) is gone before the match began ({why}){more}"));
                             }
                         }
-                        Event::Dropped { slot, tick, why } => self.notes.push(format!("netplay: slot {slot} is dropped ({why}); it leaves in the bundle of tick {tick} or the next with room")),
+                        Event::Dropped { slot, tick, why } => {
+                            self.notes.push(format!("netplay: slot {slot} is dropped ({why}); it leaves in the bundle of tick {tick} or the next with room"));
+                            // the exit menu pauses the match, and nobody is left to let it go on
+                            if host.pause_left(slot) && *paused {
+                                *paused = false;
+                                host.paused = false;
+                                *due = Instant::now();
+                                self.notes.push("netplay: the match goes on: the player who paused it is gone".to_string());
+                            }
+                        }
                     }
                 }
                 for (to, d) in host.poll(now) {
@@ -1647,6 +1673,30 @@ pub struct NetHook {
     inner: Arc<Mutex<Inner>>,
     record: Option<RecordWriter>,
     last: u32,
+    /// a guest's commands that wait for room: the host is sent at most `MAX_PENDING_COMMANDS` it has not acknowledged, and a control
+    /// group of a large army is a command for each unit
+    backlog: VecDeque<Vec<u8>>,
+    /// the most the backlog keeps: 0 without a mod that raises the unit limit, and a command with no room is then dropped
+    max_backlog: usize,
+}
+
+/// `NetHook::max_backlog` with such a mod: some keys' worth for an army of 3,200.
+const MAX_BACKLOG: usize = btm_net::session::MAX_WAITING_COMMANDS / 2;
+
+/// Whether the match's mod set raises the unit limit above the game's.
+fn large_armies() -> bool {
+    #[cfg(feature = "mods")]
+    return engine_core::mods::session::active().is_some_and(|s| s.options[engine_core::mods::resolve::OPTION_MAX_UNITS] > engine_core::play::view::tables::DEFAULT_LIMIT);
+    #[cfg(not(feature = "mods"))]
+    false
+}
+
+/// Gives the guest the commands that wait, oldest first, while it has room.
+fn send_waiting<A: Clone + PartialEq>(guest: &mut Guest<A>, backlog: &mut VecDeque<Vec<u8>>) {
+    while guest.has_room() {
+        let Some(w) = backlog.pop_front() else { return };
+        guest.submit(w);
+    }
 }
 
 impl Lockstep for NetHook {
@@ -1656,11 +1706,30 @@ impl Lockstep for NetHook {
         let mut g = self.inner.lock().unwrap();
         match &mut g.role {
             Role::Host { host, .. } => host.submit(w),
-            Role::Guest { guest } => {
+            Role::Guest { guest } if self.max_backlog == 0 => {
                 if !guest.submit(w) {
                     eprintln!("netplay: an order is dropped: too many wait for the host");
                 }
             }
+            Role::Guest { guest } => {
+                if cmd.cmd == Cmd::Leave {
+                    // nothing a player asked matters once it leaves
+                    self.backlog.clear();
+                }
+                if self.backlog.len() < self.max_backlog {
+                    self.backlog.push_back(w);
+                } else {
+                    eprintln!("netplay: an order is dropped: too many wait for the host");
+                }
+                send_waiting(guest, &mut self.backlog);
+            }
+        }
+    }
+
+    fn room(&self) -> usize {
+        match &self.inner.lock().unwrap().role {
+            Role::Host { .. } => usize::MAX,
+            Role::Guest { guest } => guest.room(),
         }
     }
 
@@ -1672,7 +1741,10 @@ impl Lockstep for NetHook {
                 Some((t, _)) if *t == next_tick => ready.pop_front().map(|(_, c)| c),
                 _ => None,
             },
-            Role::Guest { guest } => guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b)),
+            Role::Guest { guest } => {
+                send_waiting(guest, &mut self.backlog);
+                guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b))
+            }
         };
         match got {
             Some(cmds) => {
@@ -2417,9 +2489,15 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         session::activate(Some(s));
         session::note_game_data_of(std::path::Path::new(&a.game))?;
     }
+    let large = large_armies();
+    if large {
+        if let Role::Host { host, .. } = &mut inner.lock().unwrap().role {
+            host.max_waiting = btm_net::session::MAX_WAITING_COMMANDS;
+        }
+    }
     let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
-    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0 }, net, shared, slot, hash_every })))
+    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 } }, net, shared, slot, hash_every })))
 }
 
 /// Says where the program died when it dies of a fault the system raises (an access violation, a stack overflow): the fault, its

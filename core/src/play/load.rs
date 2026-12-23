@@ -179,6 +179,7 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
     let entries: Vec<files::vfs::FindEntry> = entries.into_iter().filter(|e| e.name != b"." && e.name != b".." && !e.is_dir()).collect();
     let count = entries.len() as u32 + 1;
     let defs = sim_alloc(c, count * L::UnitDef::SIZE)?;
+    let h = host(c);
     h.gw32(L::Game::defs, h.off(defs));
     h.gw32(L::Game::unitDefCount, count);
     let m = h.mem;
@@ -485,6 +486,7 @@ fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<()
                 }
                 let x = random_int(c, bx as i32 - 160) as i32 + 80;
                 let z = random_int(c, by as i32 - 160) as i32 + 80;
+                let h = host(c);
                 let info = h.blk(h.mem.r32(a + L::Player::info));
                 if h.mem.r8(info + 155) & 0x80 != 0 {
                     continue;
@@ -619,10 +621,8 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
             let _ = e;
             Ok::<(), crate::wasm::Error>(())
         }));
-        let h = host(c);
         let uaddr = step!(c, call_i(c, Module::Units, "CreateUnit", &[slot as i32, t, pp as i32, 1, 1, 0]));
         let h2 = host(c);
-        let _ = h;
         if uaddr == 0 {
             *cf.entry(String::from_utf8_lossy(&name).into_owned()).or_default() += 1;
         }
@@ -737,7 +737,8 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
     let _ = made;
     if n == 0 {
         // the mission lists no unit: the conditions are deactivated
-        let conds = host(c).blk(host(c).g32(L::Game::list_391ed));
+        let h = host(c);
+        let conds = h.blk(h.g32(L::Game::list_391ed));
         step!(c, call_void(c, Module::Players, "DeactivateConditions", &[conds as i32]));
     }
     Ok(())
@@ -788,11 +789,13 @@ fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: 
         h.seed_generator(sc.game_seed);
         h.seed_stream(1, sc.crt_seed);
         h.set_game_tick(0);
+        h.place_areas(st.max_units);
         h.reset_queue();
         h.in_tick = false;
         // the scenario's search steps (`search_steps`, applies at load): the head word the module reads, 0 for its own default
-        h.pathfinding_search_steps = sc.search_steps;
-        h.set_head(0x1c, sc.search_steps);
+        let steps = if h.mod_search_steps != 0 { h.mod_search_steps } else { sc.search_steps };
+        h.pathfinding_search_steps = steps;
+        h.set_head(0x1c, steps);
         h.gw16(L::Game::gameSpeed, 10);
         h.gw16(L::Game::effectiveGameSpeed, 10);
         h.gw16(L::Game::maxUnits, st.max_units as u16);
