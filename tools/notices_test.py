@@ -6,7 +6,8 @@ from pathlib import Path
 import notices
 
 LUA_H = "#endif\n\n/" + "*" * 78 + "\n* Copyright (C) 1994 Somebody.\n*\n* Do as you like.\n" + "*" * 78 + "/\n\n#endif\n"
-STANDARD = {"MIT": "standard MIT", "Apache-2.0": "standard Apache"}
+OBJC = "https://github.com/madsmtm/objc2"
+STANDARD = {"MIT": notices.MIT_BLANK + "\nstandard MIT", "Apache-2.0": "standard Apache"}
 
 
 class Notices(unittest.TestCase):
@@ -50,10 +51,31 @@ class Notices(unittest.TestCase):
     def test_no_licence_file_takes_the_standard_text(self):
         text = self.made(self.package("a", "Zlib OR Apache-2.0 OR MIT", {"NOTICE": "a notice"}, authors=["Ann"]))
         entry = self.entry(text, "a")
-        self.assertIn("standard text of MIT.", entry)
+        self.assertIn("standard text of Apache-2.0.", entry)
         self.assertIn("Authors: Ann", entry)
-        self.assertIn("standard MIT", text)
+        self.assertIn("standard Apache", text)
         self.assertIn("a notice", text)
+
+    def test_the_standard_mit_text_gets_its_copyright_notice(self):
+        text = self.made(self.package("a", "MIT", repository=OBJC))
+        self.assertIn("Copyright 2026 Mads Marquart\nstandard MIT", text)
+        self.assertNotIn("<year>", text)
+        for more in ({"repository": "https://example.com"}, {"authors": ["Ann"]}):
+            with self.subTest(more), self.assertRaises(notices.Missing):
+                self.made(self.package("a", "MIT", **more))
+
+    def test_a_folder_of_licences(self):
+        text = self.made(self.package("a", "MIT OR Apache-2.0", {"LICENSES/MIT.txt": "Copyright A", "LICENSES/Apache-2.0.txt": "terms"}))
+        self.assertNotIn("standard", self.entry(text, "a"))
+        self.assertIn("Copyright A", text)
+
+    def test_a_gpl_text_the_crate_does_not_name(self):
+        files = {"LICENSE": "Copyright A", "part/COPYING.LIB": "   GNU LESSER GENERAL PUBLIC LICENSE\nterms"}
+        with self.assertRaises(notices.Missing):
+            self.made(self.package("a", "MIT", files))
+        name = "wayland-protocols-plasma"
+        text = self.made(self.package(name, "MIT", files))
+        self.assertIn(f"unchanged:\n    https://static.crates.io/crates/{name}/{name}-1.0.0.crate", text)
 
     def test_no_licence_file_and_no_text_fails(self):
         for licence in ("ISC", "MIT AND ISC", "(MIT OR ISC) AND BSD-3-Clause", "MPL-2.0", None):
