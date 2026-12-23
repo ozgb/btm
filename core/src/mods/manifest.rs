@@ -208,7 +208,7 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-pub const TOP: [&str; 13] = ["format", "name", "version", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 14] = ["format", "name", "version", "description", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
 
 /// An option's integer, within the limits OPTIONS gives it.
 fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
@@ -229,6 +229,12 @@ fn check(v: &Json) -> Result<Manifest, String> {
     m.version = o.str_of("version", o.need("version")?)?.to_string();
     if !people_text(&m.version, 32) {
         return Err("key version is not 1 to 32 bytes of text".to_string());
+    }
+    if let Some(d) = o.get("description") {
+        let d = o.str_of("description", d)?;
+        if d.chars().count() > 500 || !people_text(d, 2000) {
+            return Err("key description is not 1 to 500 characters of text".to_string());
+        }
     }
     for (i, p) in o.arr_of("parts", o.need("parts")?, 4096)?.iter().enumerate() {
         m.parts.push(part(&format!("parts[{i}]"), p)?);
@@ -705,6 +711,18 @@ mod tests {
         assert_eq!(b.who, Some(("TADR keys".into(), "0.1".into())));
         let b = read(br#"{"format": 1, "name": "", "version": "0.1", "parts": []}"#).unwrap_err();
         assert_eq!(b.who, None);
+    }
+
+    #[test]
+    fn a_description_is_one_line_for_people() {
+        let with = |d: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "description": {d}, "parts": []}}"#);
+        ok(&with(&format!("\"{}\"", "é".repeat(500))));
+        for d in [format!("\"{}\"", "e".repeat(501)), r#""""#.into(), r#""a\nb""#.into()] {
+            assert_eq!(bad(&with(&d)), "key description is not 1 to 500 characters of text", "{d}");
+        }
+        assert_eq!(bad(&with("1")), "key description is not a string");
+        let m = ok(&format!(r#"{{"format": 1, "name": "x", "version": "1", "description": "d", "parts": [{{"kind": "lua", "digest": "{D}", "name": "a", "synced": false}}]}}"#));
+        assert!(m.is_client_mod());
     }
 
     #[test]
