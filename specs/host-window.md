@@ -212,6 +212,11 @@ surface at the factor and offset above, and writes the frame texture's bytes as 
 surface and of the targets is one that makes no conversion between the byte and the value written. The rasteriser stays on the CPU
 and is not changed.
 
+**A renderer on the adapter (optional).** A host may let the player choose a renderer that draws the frame's display list on the
+graphics adapter, in true colour and at a whole number of times the frame's size, in place of the frame texture. It is off unless
+chosen, its picture need only be close to the rasteriser's and is not judged, and it changes nothing else: the game, its records and
+the place of the pointer in the frame are the same. A host whose adapter cannot do it shows the rasteriser's frame.
+
 **Palette changes.** A call of `host_palette_create`, `host_palette_set` or `host_palette_apply` changes the palette the next
 redraw uses; the host redraws within the next 100 ms of its clock or at the next presented frame, whichever is first; the redraw needs no call of `host_pump_events` and no present.
 `host_palette_get` stores the entries last given (four bytes each, the fourth as given). `host_palette_system` stores 256

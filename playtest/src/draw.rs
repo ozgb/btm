@@ -2,23 +2,52 @@
 use btm_raster::formats::Picture;
 use btm_raster::raster::{Renderer, Target};
 use btm_raster::run::make_renderer;
+#[cfg(feature = "gpu-renderer")]
+use host_window::render::{Frame, GpuRenderer};
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+
+/// A frame as it was drawn.
+pub enum Shown {
+    /// In the drawer's palette.
+    Indexes(Vec<u8>),
+    #[cfg(feature = "gpu-renderer")]
+    Drawn(Frame),
+}
+
+/// How a frame is to be drawn on the graphics adapter.
+#[cfg(feature = "gpu-renderer")]
+#[derive(Default)]
+pub struct OnGpu {
+    /// How many times as large as the frame, at least 1.
+    pub scale: u32,
+    /// A picture on this frame alone, and its place.
+    pub overlay: Option<([i32; 2], Rc<Picture>)>,
+}
 
 pub struct Drawer {
     pub r: Renderer,
     pub palette: Vec<u8>,
     /// The match's map file: a campaign's `terrain` items carry the settings' map name instead.
     map: String,
+    /// Draws the screen in place of the rasteriser, which keeps the other targets.
+    #[cfg(feature = "gpu-renderer")]
+    pub gpu: Option<GpuRenderer>,
 }
 
 impl Drawer {
     pub fn new(game: &str) -> Option<Drawer> {
         let r = make_renderer(game)?;
         let palette = r.tab.pal.to_vec();
-        Some(Drawer { r, palette, map: String::new() })
+        Some(Drawer {
+            r,
+            palette,
+            map: String::new(),
+            #[cfg(feature = "gpu-renderer")]
+            gpu: None,
+        })
     }
 
     /// The size of the frame last drawn.
@@ -33,7 +62,21 @@ impl Drawer {
         }
     }
 
-    pub fn draw(&mut self, p: &mut Packet) -> Vec<u8> {
+    pub fn draw(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
+        self.start(p);
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = &mut self.gpu {
+            g.begin(&mut self.r, how.scale);
+        }
+        self.ops(p);
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = &mut self.gpu {
+            return Shown::Drawn(g.finish(how.overlay));
+        }
+        Shown::Indexes(self.r.targets["screen"].pix.clone())
+    }
+
+    fn start(&mut self, p: &Packet) {
         if let Some(m) = &p.map {
             self.map = m.replace('%', "%25").replace(' ', "%20");
         }
@@ -41,6 +84,9 @@ impl Drawer {
         self.r.tick = p.tick as i32;
         self.r.scroll = (0, 0);
         self.r.cur_map = None;
+    }
+
+    fn ops(&mut self, p: &mut Packet) {
         let mut ops = std::mem::take(&mut p.ops);
         for i in 0..ops.len() {
             if let LiveOp::Line(l) = &ops[i] {
@@ -50,13 +96,26 @@ impl Drawer {
             // the operation is taken out: a line looks only at the operations after it
             match std::mem::replace(&mut ops[i], LiveOp::Screen(0, 0)) {
                 LiveOp::Line(_) => {}
-                LiveOp::Palette(b) => self.palette = b,
-                LiveOp::Screen(w, h) => self.r.resize_screen(w, h),
+                LiveOp::Palette(b) => {
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = &mut self.gpu {
+                        g.set_palette(&mut self.r, &b);
+                    }
+                    self.palette = b
+                }
+                LiveOp::Screen(w, h) => {
+                    self.r.resize_screen(w, h);
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = &mut self.gpu {
+                        g.resize(w, h);
+                    }
+                }
                 LiveOp::Picture { keys, w, h, xo, yo, transparent, pix } => {
                     self.keep(keys, Picture { w, h, xo, yo, transparent: transparent as u8, pix, ..Default::default() })
                 }
                 LiveOp::FromTarget { keys, target, rect } => {
                     let [x0, y0, x1, y1] = rect;
+                    self.reads(&target);
                     let t = self.r.target_mut(&target);
                     let mut pix = Vec::new();
                     for y in y0..=y1 {
@@ -68,7 +127,14 @@ impl Drawer {
                 }
             }
         }
-        self.r.targets["screen"].pix.clone()
+    }
+
+    /// The rasteriser is about to read this target.
+    fn reads(&mut self, _target: &str) {
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = self.gpu.as_mut().filter(|_| _target == "screen") {
+            g.read_screen(&mut self.r);
+        }
     }
 
     /// A backing picture that the module makes a target for and sends no pixels of (`bitmaps\Skirmsetup4x.PCX`,
@@ -100,24 +166,44 @@ impl Drawer {
         if tk[0] == "terrain" && tk.len() > 6 && !self.map.is_empty() {
             tk[6] = &self.map;
         }
+        let target = tk.get(1).copied().unwrap_or("screen");
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = &mut self.gpu {
+            let r = &mut self.r;
+            if target == "screen" {
+                let _ = catch_unwind(AssertUnwindSafe(|| match tk[0] {
+                    "cargo" => {}
+                    "model" => g.model(r, &tk, tick, &cargos(rest)),
+                    _ => g.item(r, &tk),
+                }));
+                return;
+            }
+            if matches!(tk.get(6), Some(&"screen" | &"target:screen")) {
+                g.read_screen(r);
+            }
+            g.target_changed(target);
+        }
         let r = &mut self.r;
         let drawn = match tk[0] {
             "cargo" => return,
             "model" => {
-                let cargos: Vec<Vec<&str>> = rest
-                    .iter()
-                    .filter_map(|o| if let LiveOp::Line(l) = o { Some(l) } else { None })
-                    .take_while(|l| !l.starts_with("model "))
-                    .filter(|l| l.starts_with("cargo "))
-                    .map(|l| l.split(' ').collect())
-                    .collect();
+                let cargos = cargos(rest);
                 catch_unwind(AssertUnwindSafe(|| r.item_with_cargo(&tk, tick, &cargos)))
             }
             _ => catch_unwind(AssertUnwindSafe(|| r.item(&tk))),
         };
-        let target = tk.get(1).copied().unwrap_or("screen");
         if drawn.is_err() && !self.r.targets.contains_key(target) {
             self.r.targets.insert(target.to_string(), Target::new(self.r.frame.0, self.r.frame.1));
         }
     }
+}
+
+/// The `cargo` lines of a `model` line, from the operations after it.
+fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
+    rest.iter()
+        .filter_map(|o| if let LiveOp::Line(l) = o { Some(l) } else { None })
+        .take_while(|l| !l.starts_with("model "))
+        .filter(|l| l.starts_with("cargo "))
+        .map(|l| l.split(' ').collect())
+        .collect()
 }

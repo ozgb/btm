@@ -13,6 +13,8 @@ pub struct Layer {
     pub whole_steps: Option<bool>,
     pub keep_running: Option<bool>,
     pub fps: Option<bool>,
+    #[cfg(feature = "gpu-renderer")]
+    pub gpu_renderer: Option<bool>,
 }
 
 enum Kind {
@@ -31,13 +33,15 @@ struct Setting {
     kind: Kind,
 }
 
-const SETTINGS: [Setting; 6] = [
+const SETTINGS: &[Setting] = &[
     Setting { key: "game_dir", label: "Game directory", help: "The Total Annihilation 3.1c directory, as a full path. $TA_DIR overrides it.", kind: Kind::Dir },
     Setting { key: "size", label: "Match size", help: "The size matches are shown at: WIDTHxHEIGHT, or native for the monitor's.", kind: Kind::Size },
     Setting { key: "fullscreen", label: "Full screen", help: "Start in full screen. Alt+Enter switches.", kind: Kind::Switch(|l| &mut l.fullscreen) },
     Setting { key: "whole_steps", label: "Whole-step scaling", help: "Show the menus and 640x480 matches only at whole steps, unfiltered.", kind: Kind::Switch(|l| &mut l.whole_steps) },
     Setting { key: "keep_running", label: "Keep running in the background", help: "Do not stop the game while the window has no focus.", kind: Kind::Switch(|l| &mut l.keep_running) },
     Setting { key: "fps", label: "Frame-rate counter", help: "Start with the frame-rate counter shown. F9 switches.", kind: Kind::Switch(|l| &mut l.fps) },
+    #[cfg(feature = "gpu-renderer")]
+    Setting { key: "gpu_renderer", label: "GPU renderer", help: "Draw the game on the graphics adapter, at the window's resolution.", kind: Kind::Switch(|l| &mut l.gpu_renderer) },
 ];
 
 pub const DEFAULT_SIZE: Size = Size::Pixels(MIN_SIZE.0, MIN_SIZE.1);
@@ -51,7 +55,7 @@ impl Layer {
     pub fn take_switch(&mut self, flag: &str) -> bool {
         let Some(name) = flag.strip_prefix("--") else { return false };
         let (name, on) = name.strip_prefix("no-").map_or((name, true), |n| (n, false));
-        for s in &SETTINGS {
+        for s in SETTINGS {
             if let Kind::Switch(slot) = s.kind {
                 if s.key.replace('_', "-") == name {
                     *slot(self) = Some(on);
@@ -71,6 +75,8 @@ impl Layer {
             whole_steps: self.whole_steps.or(below.whole_steps),
             keep_running: self.keep_running.or(below.keep_running),
             fps: self.fps.or(below.fps),
+            #[cfg(feature = "gpu-renderer")]
+            gpu_renderer: self.gpu_renderer.or(below.gpu_renderer),
         }
     }
 }
@@ -156,7 +162,7 @@ pub fn load(given: Option<&Path>, default: Option<&Path>) -> Result<Layer, Strin
 
 fn default_text() -> String {
     let mut t = String::from("# btm's settings. A flag on the command line overrides its setting here.\n");
-    for s in &SETTINGS {
+    for s in SETTINGS {
         let line = match s.kind {
             // single quotes: a Windows path's backslashes stay as they are
             Kind::Dir => format!("# {} = '/full/path'", s.key),
@@ -237,7 +243,7 @@ mod tests {
         let (l, problems) = parse(&default_text());
         assert_eq!(problems, Vec::<String>::new());
         let off = Some(false);
-        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off });
+        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, #[cfg(feature = "gpu-renderer")] gpu_renderer: off });
     }
 
     #[test]

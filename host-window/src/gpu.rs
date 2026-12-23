@@ -44,12 +44,13 @@ fn convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(f32(c.r), f32(c.g), f32(c.b), 255.0) / 255.0;
 }
 
-// A pixel of the picture shown: the frame's, or the cursor's where the cursor has one. The cursor is laid over the frame here,
+// A pixel of the picture shown: the frame's, or the cursor's where the cursor has one (its layer has the frame's own size, where
+// the frame's picture may be drawn larger). The cursor is laid over the frame here,
 // before the scaling, so that it is made larger as the frame is (filtered too, at a scale that is not whole).
 fn shown_texel(i: vec2<i32>) -> vec4<f32> {
     var c = textureLoad(frame_tex, i, 0);
     if (params.cursor != 0) {
-        let k = textureLoad(cursor_tex, i, 0);
+        let k = textureLoad(cursor_tex, i * vec2<i32>(textureDimensions(cursor_tex)) / vec2<i32>(textureDimensions(frame_tex)), 0);
         if (k.a > 0.5) {
             c = vec4<f32>(k.rgb, 1.0);
         }
@@ -180,6 +181,12 @@ struct Sized {
     shade_group: wgpu::BindGroup,
 }
 
+/// A frame drawn on the adapter, shown in place of the frame texture.
+struct Drawn {
+    texture: wgpu::Texture,
+    group: wgpu::BindGroup,
+}
+
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -187,6 +194,7 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     size: (u32, u32),
     sized: Sized,
+    drawn: Option<Drawn>,
     palette_tex: wgpu::Texture,
     params_buf: wgpu::Buffer,
     src_layout: wgpu::BindGroupLayout,
@@ -224,6 +232,34 @@ fn tex(
         usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
+    })
+}
+
+fn shade_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    frame: &wgpu::Texture,
+    cursor: &wgpu::Texture,
+    params: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("scale"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view(frame)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&view(cursor)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: params.as_entire_binding(),
+            },
+        ],
     })
 }
 
@@ -276,24 +312,7 @@ impl Sized {
                 },
             ],
         });
-        let shade_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scale"),
-            layout: shade_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(&frame_tex)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(&cursor_tex)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params_buf.as_entire_binding(),
-                },
-            ],
-        });
+        let shade_group = shade_group(device, shade_layout, &frame_tex, &cursor_tex, params_buf);
         Sized {
             index_tex,
             frame_tex,
@@ -429,6 +448,7 @@ impl Gpu {
             queue,
             size,
             sized,
+            drawn: None,
             palette_tex,
             params_buf,
             src_layout,
@@ -500,8 +520,17 @@ impl Gpu {
             &self.palette_tex,
             &self.params_buf,
         );
+        self.drawn = None;
         self.cursor_on = false;
         self.cursor_layer = Vec::new();
+    }
+
+    /// Shows a texture of this device, a whole number of times the frame's size, in place of the frame's indexes (`None`: those again).
+    pub fn set_drawn(&mut self, t: Option<wgpu::Texture>) {
+        self.drawn = t.map(|texture| {
+            let group = shade_group(&self.device, &self.shade_layout, &texture, &self.sized.cursor_tex, &self.params_buf);
+            Drawn { texture, group }
+        });
     }
 
     /// Send the frame's indices up as one byte a pixel.
@@ -655,7 +684,12 @@ impl Gpu {
             p.extend_from_slice(&c.to_le_bytes());
         }
         p.extend_from_slice(&((cursor && self.cursor_on) as i32).to_le_bytes());
-        p.extend_from_slice(&(!fit.is_whole() as i32).to_le_bytes());
+        // a picture drawn at the size it is shown at, or shown at whole steps of its own, needs no filter
+        let whole = match &self.drawn {
+            Some(d) => fit.shown.0.is_multiple_of(d.texture.width()) && fit.shown.1.is_multiple_of(d.texture.height()),
+            None => fit.is_whole(),
+        };
+        p.extend_from_slice(&(!whole as i32).to_le_bytes());
         p.resize(PARAMS_SIZE as usize, 0);
         self.queue.write_buffer(&self.params_buf, 0, &p);
         self.scale_pipeline(format);
@@ -683,7 +717,7 @@ impl Gpu {
                 multiview_mask: None,
             });
             pass.set_pipeline(pipe);
-            pass.set_bind_group(1, &self.sized.shade_group, &[]);
+            pass.set_bind_group(1, self.drawn.as_ref().map_or(&self.sized.shade_group, |d| &d.group), &[]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([enc.finish()]);

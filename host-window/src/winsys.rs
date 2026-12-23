@@ -117,6 +117,21 @@ pub fn inner_size() -> Option<(u32, u32)> {
     })
 }
 
+/// The device the window is shown with, for frames drawn on it.
+#[cfg(feature = "gpu-renderer")]
+pub fn device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    win().as_ref().map(|w| (w.gpu.adapter.clone(), w.gpu.device.clone(), w.gpu.queue.clone()))
+}
+
+/// The least whole number of times a frame of this size is to be drawn larger, to be no smaller than it is shown.
+#[cfg(feature = "gpu-renderer")]
+pub fn shown_scale(frame: (u32, u32)) -> u32 {
+    inner_size().map_or(1, |s| {
+        let shown = keys::Fit::new(frame, s).shown;
+        shown.0.div_ceil(frame.0).max(shown.1.div_ceil(frame.1)).max(1)
+    })
+}
+
 /// The size of the monitor the window is on, in physical pixels.
 pub fn monitor_size() -> Option<(u32, u32)> {
     let g = win();
@@ -345,9 +360,12 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     }
     if let Some(f) = snap.frame {
         w.gpu.resize(f.size);
-        w.gpu.upload_indices(&f.pixels);
-        w.gpu.upload_palette(&f.palette);
-        w.gpu.convert_frame();
+        if f.drawn.is_none() {
+            w.gpu.upload_indices(&f.pixels);
+            w.gpu.upload_palette(&f.palette);
+            w.gpu.convert_frame();
+        }
+        w.gpu.set_drawn(f.drawn);
         w.shown_serial = snap.serial;
     }
     if let Some(c) = snap.cursor {

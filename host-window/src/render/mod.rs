@@ -1,0 +1,569 @@
+//! A frame's draw operations drawn on the graphics adapter, in the place of the rasteriser (`btm_raster`).
+//!
+//! The screen is drawn in true colour, larger than the frame when the window is, with the models as geometry: it looks close to
+//! the rasteriser's picture and is not the same. The operations on every other target stay the rasteriser's, and what they
+//! draw is sent up when the screen takes it. An operation that reads the screen gets it as the palette's nearest colours.
+
+mod atlas;
+mod bytes;
+mod draw;
+mod mesh;
+mod models;
+mod pipelines;
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use btm_raster::formats::{Picture, Tnt};
+use btm_raster::raster::Renderer;
+
+use atlas::{Atlas, Slot};
+use bytes::Bytes;
+use mesh::Meshes;
+use pipelines::{Kind, Pipelines};
+
+const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The bytes of a quad.
+const QUAD: u64 = 128;
+/// More models than this in one pass would leave the depth buffer too coarse.
+const SLICES: u32 = 2048;
+/// The largest side of the picture drawn.
+const LARGEST: u32 = 8192;
+
+/// A step of a pass, in the order asked for.
+enum Step {
+    Quads(Kind, std::ops::Range<u32>),
+    Mesh(Kind, std::ops::Range<u32>, u32),
+    /// What is drawn so far is copied, for the grays to read, which are in these areas.
+    Copy(Vec<[i32; 4]>),
+}
+
+struct Screen {
+    depth: wgpu::TextureView,
+    /// The frame being drawn or shown last, and the one before it. They take turns, so that what is shown needs no copy.
+    flats: [wgpu::Texture; 2],
+    behind: wgpu::Texture,
+}
+
+struct Terrain {
+    map: Rc<Tnt>,
+    tile_map: wgpu::TextureView,
+    tiles: wgpu::TextureView,
+}
+
+pub struct GpuRenderer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipes: Pipelines,
+    size: (u32, u32),
+    scale: u32,
+    palette: Vec<u8>,
+    /// The entry each entry is under water.
+    tint: Vec<u8>,
+    screen: Screen,
+    /// The screen's contents are undefined until the first pass.
+    fresh: bool,
+    /// The frame has its texture, with what it keeps of the frame before.
+    started: bool,
+    /// An area drawn over before anything reads it: nothing of the frame before is needed there.
+    covered: [i32; 4],
+    /// Where the last frame shown has an overlay; `behind` holds what is under it.
+    overlaid: Option<[i32; 4]>,
+    kept: Atlas,
+    frame: Atlas,
+    kept_slots: HashMap<*const Picture, (Rc<Picture>, Option<Slot>)>,
+    glyphs: HashMap<(String, u8), Option<Slot>>,
+    frame_slots: HashMap<*const Picture, (Rc<Picture>, Option<Slot>)>,
+    /// The layers of the layered pictures.
+    layers: HashMap<*const Picture, (Rc<Picture>, Vec<Rc<Picture>>)>,
+    target_slots: HashMap<String, ([i32; 4], Option<Slot>)>,
+    meshes: Meshes,
+    mesh_buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    no_terrain: wgpu::TextureView,
+    terrain: Option<Terrain>,
+    quads: Bytes,
+    pieces: Bytes,
+    items: Bytes,
+    lights: Bytes,
+    slices: u32,
+    steps: Vec<Step>,
+    /// The areas drawn since the last `Step::Copy`; `None` when there was none in this pass.
+    since_copy: Option<Vec<[i32; 4]>>,
+    /// Black quads that wait for the grays around them.
+    blacks: Vec<draw::Quad>,
+    /// Whether an item's picture kept by its key has a depth plane, as the rasteriser's `kept` says.
+    has_depth: HashMap<String, bool>,
+    /// The rasteriser's screen holds what is drawn.
+    read_back: bool,
+    nearest: HashMap<[u8; 3], u8>,
+    buffers: Vec<(wgpu::Buffer, wgpu::BufferUsages)>,
+}
+
+fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+impl Screen {
+    fn new(device: &wgpu::Device, (w, h): (u32, u32), scale: u32) -> Screen {
+        use wgpu::TextureUsages as U;
+        let size = (w * scale, h * scale);
+        let flat = || texture(device, "frame", size, COLOUR, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST);
+        Screen {
+            depth: texture(device, "depth", size, DEPTH, U::RENDER_ATTACHMENT).create_view(&Default::default()),
+            flats: [flat(), flat()],
+            behind: texture(device, "behind", size, COLOUR, U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST),
+        }
+    }
+}
+
+impl GpuRenderer {
+    /// Why this adapter cannot draw the frames, if it cannot.
+    pub fn refusal(adapter: &wgpu::Adapter) -> Option<String> {
+        let need = wgpu::DownlevelFlags::VERTEX_STORAGE;
+        let missing = need - adapter.get_downlevel_capabilities().flags;
+        (!missing.is_empty()).then(|| format!("the graphics adapter {} lacks {missing:?}", adapter.get_info().name))
+    }
+
+    /// Takes the device of the window that shows the frames, so that it can sample what is drawn.
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue, palette: &[u8]) -> GpuRenderer {
+        let size = (640, 480);
+        let no_terrain = texture(&device, "no terrain", (32, 32), wgpu::TextureFormat::R16Uint, wgpu::TextureUsages::TEXTURE_BINDING);
+        GpuRenderer {
+            pipes: Pipelines::new(&device),
+            screen: Screen::new(&device, size, 1),
+            kept: Atlas::new(&device, "kept pictures", 16),
+            frame: Atlas::new(&device, "frame pictures", 8),
+            no_terrain: no_terrain.create_view(&Default::default()),
+            device,
+            queue,
+            size,
+            scale: 1,
+            palette: palette.to_vec(),
+            tint: (0..=255).collect(),
+            fresh: true,
+            started: true,
+            covered: [0; 4],
+            overlaid: None,
+            kept_slots: HashMap::new(),
+            glyphs: HashMap::new(),
+            frame_slots: HashMap::new(),
+            layers: HashMap::new(),
+            target_slots: HashMap::new(),
+            meshes: Meshes::default(),
+            mesh_buffers: None,
+            terrain: None,
+            quads: Bytes::default(),
+            pieces: Bytes::default(),
+            items: Bytes::default(),
+            lights: Bytes::default(),
+            slices: 0,
+            steps: Vec::new(),
+            since_copy: None,
+            blacks: Vec::new(),
+            has_depth: HashMap::new(),
+            read_back: false,
+            nearest: HashMap::new(),
+            buffers: Vec::new(),
+        }
+    }
+
+    /// Starts a frame, drawn `scale` times its size where the adapter's textures can be that large.
+    pub fn begin(&mut self, r: &mut Renderer, scale: u32) {
+        self.tint.clone_from(&r.tab.tint);
+        self.frame.clear();
+        self.frame_slots.clear();
+        self.target_slots.clear();
+        if self.kept.full {
+            self.kept.clear();
+            self.kept_slots.clear();
+            self.glyphs.clear();
+            self.meshes = Meshes::default();
+        }
+        let most = LARGEST.min(self.device.limits().max_texture_dimension_2d) / self.size.0.max(self.size.1);
+        let scale = scale.clamp(1, most.max(1));
+        if scale != self.scale {
+            self.read_screen(r);
+            self.scale = scale;
+            self.screen = Screen::new(&self.device, self.size, scale);
+            self.fresh = true;
+            self.overlaid = None;
+            self.put_screen_back(r);
+        }
+        self.meshes.animate(r);
+    }
+
+    /// The screen takes another size and is blank.
+    pub fn resize(&mut self, w: i32, h: i32) {
+        let size = (w.max(1) as u32, h.max(1) as u32);
+        self.drop_steps();
+        if size != self.size {
+            self.size = size;
+            let most = LARGEST.min(self.device.limits().max_texture_dimension_2d) / size.0.max(size.1);
+            self.scale = self.scale.clamp(1, most.max(1));
+            self.screen = Screen::new(&self.device, size, self.scale);
+        }
+        self.fresh = true;
+        self.covered = [0; 4];
+        self.read_back = false;
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// The colours of the indexes change, those of the screen's too.
+    pub fn set_palette(&mut self, r: &mut Renderer, palette: &[u8]) {
+        if palette == self.palette || palette.len() < 1024 {
+            return;
+        }
+        if self.fresh && self.steps.is_empty() {
+            self.palette = palette.to_vec();
+            self.nearest.clear();
+            return;
+        }
+        self.read_screen(r);
+        self.palette = palette.to_vec();
+        self.nearest.clear();
+        self.put_screen_back(r);
+    }
+
+    /// Draws the rasteriser's screen over the whole of this one.
+    fn put_screen_back(&mut self, r: &mut Renderer) {
+        let all = [0, 0, self.size.0 as i32, self.size.1 as i32];
+        self.target_slots.remove("screen");
+        self.blit(r, all, "screen", 0, 0);
+        self.target_slots.remove("screen");
+        self.read_back = true;
+    }
+
+    fn drop_steps(&mut self) {
+        self.steps.clear();
+        self.quads.clear();
+        self.pieces.clear();
+        self.items.clear();
+        self.lights.clear();
+        self.slices = 0;
+        self.since_copy = None;
+        self.blacks.clear();
+    }
+
+    /// What `finish` gave last, 4 bytes a pixel.
+    pub fn read_shown(&self) -> Vec<u8> {
+        read_texture(&self.device, &self.queue, &self.screen.flats[0])
+    }
+
+    /// Ends the frame: the picture to show, with `overlay` (its place, its size and its indexes) on it alone.
+    pub fn finish(&mut self, overlay: Option<([i32; 2], Rc<Picture>)>) -> wgpu::Texture {
+        self.flush();
+        if let Some(([x, y], p)) = overlay {
+            if let Some(slot) = self.frame_slot(&p) {
+                let mut enc = self.device.create_command_encoder(&Default::default());
+                let under = [x, y, x + p.w, y + p.h];
+                self.copy(&mut enc, &self.screen.flats[0], &self.screen.behind, under);
+                self.overlaid = Some(under);
+                self.put_picture(slot, true, true, [x, y, x + p.w, y + p.h], [x, y, x + p.w, y + p.h], [1.0, 1.0, 0.0, 0.0]);
+                let steps = std::mem::take(&mut self.steps);
+                let group = self.send();
+                let target = self.screen.flats[0].create_view(&Default::default());
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("overlay"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipes.overlay);
+                pass.set_bind_group(0, &group, &[]);
+                pass.set_vertex_buffer(0, self.buffers[0].0.slice(..));
+                for s in &steps {
+                    if let Step::Quads(_, n) = s {
+                        pass.draw(0..6, n.clone());
+                    }
+                }
+                drop(pass);
+                self.queue.submit([enc.finish()]);
+                self.drop_steps();
+            }
+        }
+        self.started = false;
+        self.screen.flats[0].clone()
+    }
+
+    /// Copies an area of the frame, which is cut to it.
+    fn copy(&self, enc: &mut wgpu::CommandEncoder, from: &wgpu::Texture, to: &wgpu::Texture, a: [i32; 4]) {
+        let [x0, y0, x1, y1] = draw::cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]).map(|c| c as u32 * self.scale);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let part = |texture| wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d { x: x0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All };
+        enc.copy_texture_to_texture(part(from), part(to), wgpu::Extent3d { width: x1 - x0, height: y1 - y0, depth_or_array_layers: 1 });
+    }
+
+    /// Gives the frame its texture, with what it keeps of the frame before.
+    fn start(&mut self, enc: &mut wgpu::CommandEncoder) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        self.screen.flats.swap(0, 1);
+        let ([l, t, r, b], over) = (std::mem::take(&mut self.covered), self.overlaid.take());
+        if self.fresh {
+            return;
+        }
+        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
+        let [new, old] = &self.screen.flats;
+        for a in [[0, 0, w, t], [0, b, w, h], [0, t, l, b], [r, t, w, b]] {
+            self.copy(enc, old, new, a);
+        }
+        if let Some(a) = over {
+            self.copy(enc, &self.screen.behind, new, a);
+        }
+    }
+
+    /// Copies the parts of the frame these areas are in.
+    fn copy_behind(&self, enc: &mut wgpu::CommandEncoder, areas: &[[i32; 4]]) {
+        const PART: i32 = 128;
+        let (w, h) = (self.size.0.div_ceil(PART as u32) as i32, self.size.1.div_ceil(PART as u32) as i32);
+        let mut parts = vec![false; (w * h) as usize];
+        for &[x0, y0, x1, y1] in areas {
+            for y in y0 / PART..=(y1 - 1) / PART {
+                for x in x0 / PART..=(x1 - 1) / PART {
+                    parts[(y * w + x) as usize] = true;
+                }
+            }
+        }
+        for (y, row) in parts.chunks(w as usize).enumerate() {
+            let (y, mut x) = (y as i32 * PART, 0);
+            for run in row.chunk_by(|a, b| a == b) {
+                let end = x + run.len() as i32 * PART;
+                if run[0] {
+                    self.copy(enc, &self.screen.flats[0], &self.screen.behind, [x, y, end, y + PART]);
+                }
+                x = end;
+            }
+        }
+    }
+
+    /// Sends a buffer's bytes, in a larger buffer when they do not fit.
+    fn fill(device: &wgpu::Device, queue: &wgpu::Queue, slot: &mut (wgpu::Buffer, wgpu::BufferUsages), bytes: &[u8]) {
+        if slot.0.size() < bytes.len() as u64 {
+            slot.0 = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("frame data"),
+                size: (bytes.len() as u64).next_power_of_two(),
+                usage: slot.1 | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        if !bytes.is_empty() {
+            queue.write_buffer(&slot.0, 0, bytes);
+        }
+    }
+
+    /// Sends the pass's lists and gives the group that binds them.
+    fn send(&mut self) -> wgpu::BindGroup {
+        use wgpu::BufferUsages as U;
+        if self.buffers.is_empty() {
+            for usage in [U::VERTEX, U::UNIFORM, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE] {
+                let b = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("frame data"),
+                    size: 8192,
+                    usage: usage | U::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.buffers.push((b, usage));
+            }
+        }
+        let mut globals = Bytes::default();
+        globals.f32s(&[self.size.0 as f32, self.size.1 as f32, self.scale as f32, 1.0 / (self.slices + 1) as f32]);
+        let colours = self.palette.as_chunks::<4>().0;
+        for c in colours.iter().take(256).chain(self.tint.iter().map(|&i| &colours[i as usize])) {
+            globals.f32s(&[c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
+        }
+        let mut texrefs = Bytes::default();
+        for t in &self.meshes.texrefs {
+            texrefs.u32s(t);
+        }
+        let lists = [&self.quads, &globals, &self.pieces, &self.items, &self.meshes.rects, &texrefs, &self.lights];
+        for (slot, bytes) in self.buffers.iter_mut().zip(lists) {
+            Self::fill(&self.device, &self.queue, slot, &bytes.0);
+        }
+        if self.meshes.changed {
+            let make = |usage, b: &Bytes| {
+                let mut slot = (self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("models"), size: 16, usage: usage | U::COPY_DST, mapped_at_creation: false }), usage);
+                Self::fill(&self.device, &self.queue, &mut slot, &b.0);
+                slot.0
+            };
+            self.mesh_buffers = Some((make(U::VERTEX, &self.meshes.vertices), make(U::INDEX, &self.meshes.indices)));
+            self.meshes.changed = false;
+        }
+        let (kept, frame, behind) = (self.kept.view(), self.frame.view(), self.screen.behind.create_view(&Default::default()));
+        let (tile_map, tiles) = self.terrain.as_ref().map_or((&self.no_terrain, &self.no_terrain), |t| (&t.tile_map, &t.tiles));
+        let v = wgpu::BindingResource::TextureView;
+        let b = |i: usize| self.buffers[i].0.as_entire_binding();
+        let all = [b(1), v(&kept), v(&frame), v(tile_map), v(tiles), v(&behind), b(2), b(3), b(4), b(5), b(6)];
+        let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("frame"), layout: &self.pipes.layout, entries: &entries })
+    }
+
+    /// Draws what was asked for so far.
+    fn flush(&mut self) {
+        self.put_blacks();
+        if self.steps.is_empty() && !self.fresh && self.started {
+            return;
+        }
+        let group = self.send();
+        let steps = std::mem::take(&mut self.steps);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.start(&mut enc);
+        let flat = self.screen.flats[0].create_view(&Default::default());
+        let mut rest = &steps[..];
+        loop {
+            let n = rest.iter().position(|s| matches!(s, Step::Copy(_))).unwrap_or(rest.len());
+            let colour = wgpu::Color {
+                r: self.palette[0] as f64 / 255.0,
+                g: self.palette[1] as f64 / 255.0,
+                b: self.palette[2] as f64 / 255.0,
+                a: 1.0,
+            };
+            let load = if std::mem::take(&mut self.fresh) { wgpu::LoadOp::Clear(colour) } else { wgpu::LoadOp::Load };
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("frame"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &flat,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.screen.depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &group, &[]);
+            let mut mesh_bound = None;
+            for s in &rest[..n] {
+                match s {
+                    Step::Quads(k, n) => {
+                        pass.set_pipeline(self.pipes.of(*k));
+                        if mesh_bound != Some(false) {
+                            pass.set_vertex_buffer(0, self.buffers[0].0.slice(..));
+                            mesh_bound = Some(false);
+                        }
+                        pass.draw(0..6, n.clone());
+                    }
+                    Step::Mesh(k, faces, item) => {
+                        let Some((vertices, indices)) = &self.mesh_buffers else { continue };
+                        pass.set_pipeline(self.pipes.of(*k));
+                        if mesh_bound != Some(true) {
+                            pass.set_vertex_buffer(0, vertices.slice(..));
+                            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                            mesh_bound = Some(true);
+                        }
+                        pass.draw_indexed(faces.clone(), 0, *item..*item + 1);
+                    }
+                    Step::Copy(_) => {}
+                }
+            }
+            drop(pass);
+            let Some(Step::Copy(areas)) = rest.get(n) else { break };
+            self.copy_behind(&mut enc, areas);
+            rest = &rest[n + 1..];
+        }
+        self.queue.submit([enc.finish()]);
+        self.drop_steps();
+    }
+
+    /// Gives the rasteriser's screen what is drawn, as the palette's nearest colours.
+    pub fn read_screen(&mut self, r: &mut Renderer) {
+        self.flush();
+        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
+        let t = r.target_mut("screen");
+        if self.read_back && t.w as usize == w && t.h as usize == h {
+            return;
+        }
+        let rgba = read_texture(&self.device, &self.queue, &self.screen.flats[0]);
+        let s = self.scale as usize;
+        let mut pix = Vec::with_capacity(w * h);
+        let mut last = ([0; 3], self.index_of([0; 3]));
+        for y in 0..h {
+            for x in 0..w {
+                let at = ((y * s + s / 2) * w * s + x * s + s / 2) * 4;
+                let c = [rgba[at], rgba[at + 1], rgba[at + 2]];
+                if c != last.0 {
+                    last = (c, self.index_of(c));
+                }
+                pix.push(last.1);
+            }
+        }
+        let t = r.target_mut("screen");
+        (t.w, t.h, t.pix) = (w as i32, h as i32, pix);
+        self.read_back = true;
+    }
+
+    fn index_of(&mut self, c: [u8; 3]) -> u8 {
+        let palette = &self.palette;
+        *self.nearest.entry(c).or_insert_with(|| {
+            let far = |e: &[u8; 4]| (0..3).map(|k| (e[k] as i32 - c[k] as i32).pow(2)).sum::<i32>();
+            palette.as_chunks::<4>().0.iter().take(256).enumerate().min_by_key(|(_, e)| far(e)).map_or(0, |(i, _)| i as u8)
+        })
+    }
+}
+
+pub use wgpu::{Adapter, Device, Queue};
+
+/// What is drawn: the frame, a whole number of times its size.
+pub type Frame = wgpu::Texture;
+
+/// A device with no window, for frames that are only read back.
+pub fn windowless() -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let gpu = crate::gpu::Gpu::new(instance, None).map_err(|e| e.to_string())?;
+    Ok((gpu.adapter.clone(), gpu.device.clone(), gpu.queue.clone()))
+}
+
+/// A texture's texels, 4 bytes each and no padding between the rows.
+fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<u8> {
+    let (w, h) = (t.width(), t.height());
+    let row = (w * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: (row * h) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        t.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        t.size(),
+    );
+    queue.submit([enc.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    match (rx.recv(), buffer.slice(..).get_mapped_range()) {
+        (Ok(Ok(())), Ok(data)) => data.chunks_exact(row as usize).for_each(|r| out.extend_from_slice(&r[..w as usize * 4])),
+        // the device is lost, which the window's code reports
+        _ => out.resize((w * h * 4) as usize, 0),
+    }
+    out
+}

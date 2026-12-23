@@ -37,4 +37,6 @@ jobs:
       - name: Unit tests
         working-directory: host-window
         # The smoke program, which the other tests build, is for Linux only.
-        run: cargo test --locked ${{ runner.os != 'Linux' && '--lib' || '' }}
+        run: |
+          cargo test --locked ${{ runner.os != 'Linux' && '--lib' || '' }}
+          cargo test --locked --lib --features gpu-renderer

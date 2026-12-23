@@ -1,0 +1,563 @@
+//! The flat operations on the screen as quads.
+
+use std::rc::Rc;
+
+use btm_raster::formats::{Picture, Tnt};
+use btm_raster::items::pair;
+use btm_raster::raster::{circ_cos, circ_sin, decode_name, draw_line, fill_spans_x, name_str, pnum, Clip, Renderer, Target, EV};
+
+use super::atlas::{Slot, PAGE};
+use super::pipelines::Kind;
+use super::{texture, GpuRenderer, Step, Terrain};
+
+const FLAT: u32 = 0;
+const PICTURE: u32 = 1;
+const GLYPH: u32 = 2;
+const TERRAIN: u32 = 3;
+const DARKEN: u32 = 4;
+const LIGHTEN_ROWS: u32 = 5;
+const FRAME_PAGE: u32 = 0x100;
+const WHOLE: u32 = 0x200;
+const CHECKED: u32 = 0x400;
+const BLACK: u32 = 0x800;
+
+/// What a row of the shade table multiplies a colour by.
+const SHADE_STEP: f32 = 0.06875;
+
+type Area = [i32; 4];
+
+pub(super) fn cut(a: Area, b: Area) -> Area {
+    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+}
+
+fn empty(a: Area) -> bool {
+    a[0] >= a[2] || a[1] >= a[3]
+}
+
+fn floats(a: Area) -> [f32; 4] {
+    a.map(|v| v as f32)
+}
+
+/// The corners of an area, clockwise from the top left.
+fn corners(a: Area) -> [[f32; 2]; 4] {
+    let [l, t, r, b] = floats(a);
+    [[l, t], [r, t], [r, b], [l, b]]
+}
+
+pub(super) struct Quad {
+    at: [[f32; 2]; 4],
+    from: [[f32; 2]; 4],
+    clip: Area,
+    /// The first and the last cell of the picture on its page.
+    cells: [f32; 4],
+    what: [u32; 4],
+    how: [f32; 4],
+}
+
+/// How a picture's cells are put on the screen.
+#[derive(Clone, Copy)]
+enum Way {
+    Copy,
+    Whole,
+    Blend,
+    Gray,
+    /// Lightened by the rows its cells name, less this; cells of the second number are left out.
+    Rows(i32, i32),
+    /// In its own colours, lightened by this row.
+    Lit(i32),
+    Erase(i32),
+}
+
+impl GpuRenderer {
+    fn quad(&mut self, kind: Kind, q: Quad) {
+        if kind == Kind::Gray {
+            // the gray of a gray is the same, so a later gray may still read the copy
+            self.read_back = false;
+        } else {
+            self.put_blacks();
+            self.drew(q.clip);
+        }
+        self.push(kind, q);
+    }
+
+    fn push(&mut self, kind: Kind, q: Quad) {
+        let kind = if kind == Kind::Over && (q.what[0] & 0xff == TERRAIN || q.how[1] == 1.0) { Kind::Opaque } else { kind };
+        let n = (self.quads.len() as u64 / super::QUAD) as u32;
+        self.quads.f32s(q.at.as_flattened());
+        self.quads.f32s(q.from.as_flattened());
+        self.quads.f32s(&floats(q.clip));
+        self.quads.f32s(&q.cells);
+        self.quads.u32s(&q.what);
+        self.quads.f32s(&q.how);
+        match self.steps.last_mut() {
+            Some(Step::Quads(k, r)) if *k == kind => r.end = n + 1,
+            _ => self.steps.push(Step::Quads(kind, n..n + 1)),
+        }
+    }
+
+    /// A quad of black cells. Black over gray is black and so is the gray of black, so among grays it waits for the last of them:
+    /// the fog has a black edge beside every few grays, and each would have the next gray copy the screen again.
+    fn black(&mut self, q: Quad) {
+        if self.since_copy.is_none() {
+            return self.quad(Kind::Over, q);
+        }
+        self.read_back = false;
+        self.blacks.push(q);
+    }
+
+    /// Draws the blacks that wait.
+    pub(super) fn put_blacks(&mut self) {
+        for q in std::mem::take(&mut self.blacks) {
+            self.drew(q.clip);
+            self.push(Kind::Over, q);
+        }
+    }
+
+    /// The screen changed in this area.
+    pub(super) fn drew(&mut self, a: Area) {
+        self.read_back = false;
+        if let Some(s) = &mut self.since_copy {
+            s.push(a);
+        }
+    }
+
+    /// Makes what is drawn so far in this area readable to a gray. The fog's grays are apart from one another, so that one copy
+    /// serves them all.
+    fn copy_for(&mut self, a: Area) {
+        // past this many areas a copy costs less than the search
+        const MANY: usize = 4096;
+        let clear = self.since_copy.as_ref().is_some_and(|s| s.len() < MANY && s.iter().all(|b| empty(cut(a, *b))));
+        if !clear {
+            self.put_blacks();
+            self.steps.push(Step::Copy(Vec::new()));
+            self.since_copy = Some(Vec::new());
+        }
+        if let Some(Step::Copy(areas)) = self.steps.iter_mut().rev().find(|s| matches!(s, Step::Copy(_))) {
+            areas.push(a);
+        }
+    }
+
+    fn flat(&mut self, a: Area, colour: u8) {
+        let a = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        if empty(a) {
+            return;
+        }
+        let q = Quad { at: corners(a), from: [[0.0; 2]; 4], clip: a, cells: [0.0; 4], what: [FLAT, 0, colour as u32, 0], how: [1.0, 1.0, 0.0, 0.0] };
+        if colour == 0 {
+            self.black(q);
+        } else {
+            self.quad(Kind::Over, q);
+        }
+    }
+
+    fn shape(&mut self, kind: Kind, a: Area, what: [u32; 4], how: [f32; 4]) {
+        let a = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        if !empty(a) {
+            self.quad(kind, Quad { at: corners(a), from: [[0.0; 2]; 4], clip: a, cells: [0.0; 4], what, how });
+        }
+    }
+
+    fn kept_slot(&mut self, p: &Rc<Picture>) -> Option<Slot> {
+        let key = Rc::as_ptr(p);
+        if let Some((_, s)) = self.kept_slots.get(&key) {
+            return *s;
+        }
+        let s = self.kept.add(&self.device, &self.queue, p);
+        self.kept_slots.insert(key, (p.clone(), s));
+        s
+    }
+
+    pub(super) fn frame_slot(&mut self, p: &Rc<Picture>) -> Option<Slot> {
+        let key = Rc::as_ptr(p);
+        if let Some((_, s)) = self.frame_slots.get(&key) {
+            return *s;
+        }
+        let s = self.frame.add(&self.device, &self.queue, p);
+        self.frame_slots.insert(key, (p.clone(), s));
+        s
+    }
+
+    /// The cells of a part of a target, as the rasteriser holds them now. A target is as large as the frame however little of it
+    /// is used, so only the part shown is sent.
+    fn target_slot(&mut self, r: &mut Renderer, name: &str, part: Area) -> Option<Slot> {
+        if let Some((sent, s)) = self.target_slots.get(name) {
+            if *sent == part {
+                return *s;
+            }
+        }
+        let t = r.targets.get(name)?;
+        let [w, h] = [part[2] - part[0], part[3] - part[1]];
+        let slot = if w <= PAGE as i32 && h <= PAGE as i32 {
+            let row = |y: i32| (y * t.w + part[0]) as usize..(y * t.w + part[2]) as usize;
+            let pix = (part[1]..part[3]).flat_map(|y| &t.pix[row(y)]).copied().collect();
+            self.frame.add(&self.device, &self.queue, &Picture { w, h, pix, ..Default::default() })
+        } else {
+            None
+        };
+        self.target_slots.insert(name.to_string(), (part, slot));
+        slot
+    }
+
+    /// The rasteriser drew on a target: what was sent of it is stale.
+    pub fn target_changed(&mut self, name: &str) {
+        self.target_slots.remove(name);
+    }
+
+    /// A picture's cells with its top left at `at`'s.
+    pub(super) fn put_picture(&mut self, s: Slot, in_frame: bool, whole: bool, at: Area, clip: Area, how: [f32; 4]) {
+        let what = PICTURE | if in_frame { FRAME_PAGE } else { 0 } | if whole { WHOLE } else { 0 };
+        self.put_cells(Kind::Over, s, at, clip, [what, s.page, 0, 0], how);
+    }
+
+    fn put_cells(&mut self, kind: Kind, s: Slot, at: Area, clip: Area, what: [u32; 4], how: [f32; 4]) {
+        let clip = cut(cut(at, clip), [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        if empty(clip) {
+            return;
+        }
+        if kind == Kind::Gray {
+            self.copy_for(clip);
+        }
+        let from = [s.x as i32, s.y as i32, (s.x + s.w) as i32, (s.y + s.h) as i32];
+        let cells = floats([from[0], from[1], from[2] - 1, from[3] - 1]);
+        let q = Quad { at: corners(at), from: corners(from), clip, cells, what, how };
+        if s.black && kind == Kind::Over && what[0] & 0xff == PICTURE && how[1] == 1.0 {
+            self.black(q);
+        } else {
+            self.quad(kind, q);
+        }
+    }
+
+    /// The cells of a target with its top left at `(x, y)`, and black around it, over the area.
+    pub(super) fn blit(&mut self, r: &mut Renderer, a: Area, source: &str, x: i32, y: i32) {
+        if source == "screen" && !self.read_back {
+            // what is put on the screen from itself is put there from a copy
+            self.read_screen(r);
+            self.target_slots.remove(source);
+        }
+        let on = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let at = r.targets.get(source).map_or([0; 4], |t| cut(on, [x, y, x.saturating_add(t.w), y.saturating_add(t.h)]));
+        let slot = if empty(at) { None } else { self.target_slot(r, source, [at[0] - x, at[1] - y, at[2] - x, at[3] - y]) };
+        if slot.is_none() || at != on {
+            self.flat(a, 0);
+        }
+        if let Some(s) = slot {
+            self.put_picture(s, true, true, at, a, [1.0, 1.0, 0.0, 0.0]);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn put(&mut self, p: &Rc<Picture>, slot: Option<Slot>, in_frame: bool, x: i32, y: i32, clip: Area, way: Way) {
+        let Some(s) = slot else { return };
+        let (l, t) = (x.wrapping_sub(p.xo), y.wrapping_sub(p.yo));
+        let at = [l, t, l.saturating_add(p.w), t.saturating_add(p.h)];
+        let page = if in_frame { FRAME_PAGE } else { 0 };
+        let pic = PICTURE | page;
+        let plain = [1.0, 1.0, 0.0, 0.0];
+        let (kind, what, how) = match way {
+            Way::Copy => (Kind::Over, pic, plain),
+            Way::Whole => (Kind::Over, pic | WHOLE, plain),
+            Way::Blend => (Kind::Over, pic, [1.0, 0.5, 0.0, 0.0]),
+            Way::Gray => (Kind::Gray, pic, plain),
+            Way::Rows(less, not) => (Kind::Lighten, LIGHTEN_ROWS | page, [0.0, 0.0, less as f32, not as f32]),
+            Way::Lit(row) => (Kind::Over, pic, [1.0 + (row & 31) as f32 / 30.0, 1.0, 0.0, 0.0]),
+            Way::Erase(parity) => (Kind::Over, pic | CHECKED | BLACK, [1.0, 1.0, (parity & 1) as f32, 0.0]),
+        };
+        self.put_cells(kind, s, at, clip, [what, s.page, 0, 0], how);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sprite(&mut self, r: &mut Renderer, kind: &str, name: &str, x: i32, y: i32, arg: i32, clip: Area) {
+        // the pictures of the game's files stay sent; the ones made in play are sent in each frame that shows them
+        let made = name.starts_with('@') || name.starts_with('?') || name.starts_with("target:");
+        if name == "target:screen" {
+            self.read_screen(r);
+        }
+        let Some(p) = r.picture_or_target(name) else { return };
+        let layered = !p.layers.is_empty();
+        let layers: Vec<Rc<Picture>> = if !layered {
+            vec![p.clone()]
+        } else if let Some(l) = self.layers.get(&Rc::as_ptr(&p)) {
+            l.1.clone()
+        } else {
+            let l: Vec<_> = p.layers.iter().cloned().map(Rc::new).collect();
+            self.layers.insert(Rc::as_ptr(&p), (p.clone(), l.clone()));
+            l
+        };
+        for l in &layers {
+            let own = if layered && l.blend != 0 { Way::Blend } else { Way::Copy };
+            let way = match kind {
+                "sprite" => own,
+                "sprite_opaque" if !layered && p.compressed == 0 => Way::Whole,
+                "sprite_opaque" => own,
+                "sprite_blend" => Way::Blend,
+                "sprite_gray" | "sprite_erase" if p.compressed != 0 || (layered && l.compressed != 0) => continue,
+                "sprite_gray" => Way::Gray,
+                "sprite_shadow" => Way::Rows(79, -1),
+                "sprite_lit" if layered => Way::Blend,
+                "sprite_lit" if p.compressed != 0 => Way::Lit(arg),
+                "sprite_lit" => Way::Rows(0, arg),
+                _ => Way::Erase(arg),
+            };
+            // these two read every cell of the picture but the ones the operation names
+            let every = matches!(way, Way::Rows(0, _));
+            let slot = if made { self.frame_slot(l) } else { self.kept_slot(l) };
+            if every {
+                let Some(s) = slot else { continue };
+                let (left, top) = (x.wrapping_sub(l.xo), y.wrapping_sub(l.yo));
+                let page = if made { FRAME_PAGE } else { 0 };
+                let at = [left, top, left.saturating_add(l.w), top.saturating_add(l.h)];
+                self.put_cells(Kind::Lighten, s, at, clip, [LIGHTEN_ROWS | page | WHOLE, s.page, 0, 0], [0.0, 0.0, 0.0, arg as f32]);
+            } else {
+                self.put(l, slot, made, x, y, clip, way);
+            }
+        }
+    }
+
+    fn text(&mut self, r: &mut Renderer, f: &[&str]) {
+        if f.len() < 7 || f[6] == "-" {
+            return;
+        }
+        let name = name_str(&decode_name(f[0]));
+        let Some(font) = r.font(&name) else { return };
+        let ink = |i: usize| pnum(f[i]) as u8 as u32;
+        let colours = ink(1) | ink(2) << 8 | ink(3) << 16;
+        let (mut pen, y) = (pnum(f[4]), pnum(f[5]) - font.rise);
+        for c in decode_name(f[6]).into_iter().take_while(|&c| c != 0 && c != 10) {
+            let Some((w, base)) = font.glyph(c) else { continue };
+            let h = font.height;
+            let key = (name.clone(), c);
+            let slot = match self.glyphs.get(&key) {
+                Some(s) => *s,
+                None => {
+                    let pix = (0..(w * h).max(0) as usize).map(|i| font.bit(base, i) as u8).collect();
+                    let s = self.kept.add(&self.device, &self.queue, &Picture { w, h, pix, ..Default::default() });
+                    self.glyphs.insert(key, s);
+                    s
+                }
+            };
+            if let Some(s) = slot {
+                let at = [pen, y, pen + w, y + h];
+                self.put_cells(Kind::Over, s, at, at, [GLYPH, s.page, colours, 0], [1.0, 1.0, 0.0, 0.0]);
+            }
+            pen += w;
+        }
+    }
+
+    fn terrain(&mut self, r: &mut Renderer, a: Area, f: &[&str]) {
+        if f.len() < 3 {
+            return;
+        }
+        let name = name_str(&decode_name(f[0]));
+        let (sx, sy) = (pnum(f[1]), pnum(f[2]));
+        r.cur_map = Some(name.clone());
+        r.scroll = (sx, sy);
+        let Some(map) = r.map(&name) else { return };
+        if !self.terrain.as_ref().is_some_and(|t| Rc::ptr_eq(&t.map, &map)) {
+            // the steps so far may show the other map
+            self.flush();
+            let Some(t) = self.send_terrain(map) else { return };
+            self.terrain = Some(t);
+        }
+        if !self.started && self.since_copy.is_none() && a[0].saturating_add(sx) >= 128 && a[1].saturating_add(sy) >= 32 {
+            let a = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+            self.covered = if empty(a) { [0; 4] } else { a };
+        }
+        self.shape(Kind::Over, a, [TERRAIN, 0, 0, 0], [sx.wrapping_sub(128) as f32, sy.wrapping_sub(32) as f32, 0.0, 0.0]);
+    }
+
+    fn send_terrain(&self, map: Rc<Tnt>) -> Option<Terrain> {
+        const WIDE: u32 = 256;
+        let most = self.device.limits().max_texture_dimension_2d;
+        let (w, h) = (map.grid_w().max(1) as u32, map.grid_h().max(1) as u32);
+        let places: Vec<u16> = (0..h as i32).flat_map(|y| (0..w as i32).map(move |x| (x, y))).map(|(x, y)| map.tile_at(x, y) as u16).collect();
+        let rows = (places.iter().copied().max().unwrap_or(0) as u32 + 1).div_ceil(WIDE);
+        if w > most || h > most || rows * 32 > most || WIDE * 32 > most {
+            return None;
+        }
+        let mut tiles = vec![0u8; (WIDE * 32 * rows * 32) as usize];
+        for (i, row) in tiles.as_chunks_mut::<32>().0.iter_mut().enumerate() {
+            let (i, line) = (i as u32 % WIDE, i as u32 / WIDE);
+            map.tile_row((line / 32 * WIDE + i) as i32, (line % 32) as usize, 0, row);
+        }
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+        let send = |label, size: (u32, u32), format, bytes: &[u8], each: u32| {
+            let t = texture(&self.device, label, size, format, usage);
+            let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * each), rows_per_image: Some(size.1) };
+            self.queue.write_texture(t.as_image_copy(), bytes, layout, t.size());
+            t.create_view(&Default::default())
+        };
+        let places: Vec<u8> = places.iter().flat_map(|t| t.to_le_bytes()).collect();
+        Some(Terrain {
+            tile_map: send("tile map", (w, h), wgpu::TextureFormat::R16Uint, &places, 2),
+            tiles: send("tiles", (WIDE * 32, rows * 32), wgpu::TextureFormat::R8Uint, &tiles, 1),
+            map,
+        })
+    }
+
+    /// The runs of pixels that `draw` gives one at a time, as `put` draws them.
+    fn runs(&mut self, draw: impl FnOnce(&mut Target, &mut dyn FnMut(i32, i32)), put: impl Fn(&mut GpuRenderer, Area)) {
+        let mut runs: Vec<Area> = Vec::new();
+        // the size alone bounds a line; no pixel is written
+        let mut t = Target { w: self.size.0 as i32, h: self.size.1 as i32, pix: Vec::new(), ext: None };
+        draw(&mut t, &mut |x, y| match runs.last_mut() {
+            Some(r) if y == r[1] && r[3] == y + 1 && x == r[2] => r[2] += 1,
+            Some(r) if x == r[0] && r[2] == x + 1 && y == r[3] => r[3] += 1,
+            Some(r) if x == r[0] && r[2] == x + 1 && y == r[1] - 1 => r[1] -= 1,
+            _ => runs.push([x, y, x + 1, y + 1]),
+        });
+        for r in runs {
+            put(self, r);
+        }
+    }
+
+    fn lines(&mut self, clip: Clip, lines: &[[i32; 4]], put: impl Fn(&mut GpuRenderer, Area)) {
+        self.runs(
+            |t, dot| {
+                for &[ax, ay, bx, by] in lines {
+                    draw_line(t, &clip, ax, ay, bx, by, |_, x, y| dot(x, y));
+                }
+            },
+            put,
+        );
+    }
+
+    /// Whole faces of a picture or one colour, on four corners each.
+    pub(super) fn faces(&mut self, faces: &[[[f32; 2]; 4]], clip: Area, flat: Option<u8>, p: Option<(&Rc<Picture>, bool)>) {
+        let clip = cut(clip, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let slot = p.and_then(|(p, made)| if made { self.frame_slot(p) } else { self.kept_slot(p) });
+        for at in faces {
+            let how = [1.0, 1.0, 0.0, 0.0];
+            if let Some(c) = flat {
+                self.quad(Kind::Over, Quad { at: *at, from: [[0.0; 2]; 4], clip, cells: [0.0; 4], what: [FLAT, 0, c as u32, 0], how });
+            } else if let Some(s) = slot {
+                let from = [s.x as i32, s.y as i32, (s.x + s.w) as i32, (s.y + s.h) as i32];
+                let cells = floats([from[0], from[1], from[2] - 1, from[3] - 1]);
+                let page = if p.is_some_and(|p| p.1) { FRAME_PAGE } else { 0 };
+                self.quad(Kind::Over, Quad { at: *at, from: corners(from), clip, cells, what: [PICTURE | WHOLE | page, s.page, 0, 0], how });
+            }
+        }
+    }
+
+    fn turned_picture(&mut self, r: &mut Renderer, a: Area, f: &[&str]) {
+        if f.len() < 6 {
+            return;
+        }
+        let made = f[0].starts_with('@') || f[0].starts_with('?') || f[0].starts_with("target:");
+        let Some(p) = r.picture_or_target(f[0]) else { return };
+        let slot = if made { self.frame_slot(&p) } else { self.kept_slot(&p) };
+        let Some(s) = slot else { return };
+        let at: [[f32; 2]; 4] = std::array::from_fn(|i| pair(f[1 + i])).map(|(x, y)| [x as f32, y as f32]);
+        let mut from = [[0, 0], [p.w - 1, 0], [p.w - 1, p.h - 1], [0, p.h - 1]];
+        if f[5] != "-" {
+            let n: Vec<i32> = f[5].split(',').map(pnum).collect();
+            if n.len() < 8 {
+                return;
+            }
+            from = std::array::from_fn(|i| [n[2 * i], n[2 * i + 1]]);
+        }
+        // the corners name cells, and the far ones' own width counts too
+        let far: [i32; 2] = std::array::from_fn(|k| from.iter().map(|c| c[k]).max().unwrap_or(0));
+        let from = from.map(|c| [(s.x as i32 + c[0] + (c[0] == far[0]) as i32) as f32, (s.y as i32 + c[1] + (c[1] == far[1]) as i32) as f32]);
+        let cells = [s.x as f32, s.y as f32, (s.x + s.w - 1) as f32, (s.y + s.h - 1) as f32];
+        let clip = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        if !empty(clip) {
+            self.quad(Kind::Over, Quad { at, from, clip, cells, what: [PICTURE | WHOLE | if made { FRAME_PAGE } else { 0 }, s.page, 0, 0], how: [1.0, 1.0, 0.0, 0.0] });
+        }
+    }
+
+    /// An operation on the screen, by its words.
+    pub fn item(&mut self, r: &mut Renderer, tk: &[&str]) {
+        if tk.len() < 6 {
+            return;
+        }
+        let a: Area = std::array::from_fn(|i| pnum(tk[2 + i]));
+        let clip = Clip { l: a[0], t: a[1], r: a[2].wrapping_sub(1), b: a[3].wrapping_sub(1) };
+        let f = &tk[6..];
+        let arg = |i: usize| f.get(i).map_or(0, |s| pnum(s));
+        let screen = [0, 0, self.size.0 as i32, self.size.1 as i32];
+        let lighten = |g: &mut GpuRenderer, a: Area, row: i32| g.shape(Kind::Lighten, a, [FLAT, 0, 0, 0], [row as f32 / 30.0, 0.0, 0.0, 0.0]);
+        match tk[0] {
+            "clear" => self.flat(screen, arg(0) as u8),
+            "fill" => self.flat(a, arg(0) as u8),
+            "pixel" => self.flat(cut(a, [arg(0), arg(1), arg(0).saturating_add(1), arg(1).saturating_add(1)]), arg(2) as u8),
+            "gray" => {
+                let a = cut(a, screen);
+                if !empty(a) {
+                    self.copy_for(a);
+                    self.shape(Kind::Gray, a, [FLAT, 0, 0, 0], [0.0; 4]);
+                }
+            }
+            "fade" => {
+                let level = arg(0);
+                let by = (level.max(-32) + 32) as f32 * SHADE_STEP;
+                if level >= 0 {
+                    lighten(self, a, level.min(31));
+                } else if by > 1.0 {
+                    lighten(self, a, ((by - 1.0) * 30.0) as i32);
+                } else {
+                    self.shape(Kind::Over, a, [DARKEN, 0, 0, 0], [0.0, 1.0 - by, 0.0, 0.0]);
+                }
+            }
+            "dither" => self.shape(Kind::Over, a, [FLAT | CHECKED, 0, 0, 0], [1.0, 1.0, (arg(0) & 1) as f32, 0.0]),
+            "outline" | "outline_lit" => {
+                let (l, t, rr, b, c) = (arg(0), arg(1), arg(2), arg(3), arg(4));
+                let sides = [[l, t, rr, t], [rr, t, rr, b], [l, b, rr, b], [l, t, l, b]];
+                if tk[0] == "outline" {
+                    self.lines(clip, &sides, |g, a| g.flat(a, c as u8));
+                } else {
+                    self.lines(clip, &sides, |g, a| lighten(g, a, c & 31));
+                }
+            }
+            "line" => self.lines(clip, &[[arg(0), arg(1), arg(2), arg(3)]], |g, a| g.flat(a, arg(4) as u8)),
+            "circle" | "circle_dashed" => {
+                let (cx, cy, radius, c) = (arg(0), arg(1), arg(2), arg(3) as u8);
+                let dashed = tk[0] == "circle_dashed";
+                let (count, first) = if dashed { (arg(4).min(65536), arg(5)) } else { (32, 1) };
+                if count < 1 {
+                    return;
+                }
+                let step = 65536 / count;
+                let at = |k: i32| {
+                    let angle = k * step;
+                    (circ_cos(&r.sin_t, angle, radius).wrapping_add(cx), circ_sin(&r.sin_t, angle, radius).wrapping_add(cy))
+                };
+                let mut from = (cx.wrapping_add(radius), cy);
+                let mut sides = Vec::new();
+                for k in 1..=65536 / step {
+                    let to = at(k);
+                    if !dashed || first.wrapping_add(k - 1) & 1 != 0 {
+                        sides.push([from.0, from.1, to.0, to.1]);
+                    }
+                    from = to;
+                }
+                self.lines(clip, &sides, |g, a| g.flat(a, c));
+            }
+            "polygon" => {
+                let v: Vec<EV> = f.iter().skip(1).map(|s| pair(s)).map(|(x, y)| EV { x, y, a: [0; 4] }).collect();
+                let c = cut(a, screen);
+                let c = Clip { l: c[0], t: c[1], r: c[2], b: c[3] };
+                self.runs(|_, dot| fill_spans_x(&v, &c, c.l, c.r, |x, y, _| dot(x, y)), |g, a| g.flat(a, arg(0) as u8));
+            }
+            "blit" => self.blit(r, a, f.first().copied().unwrap_or(""), arg(1), arg(2)),
+            "copy" => {
+                let [sx0, sy0, sx1, sy1, dx, dy]: [i32; 6] = std::array::from_fn(|i| arg(1 + i));
+                let to = [dx, dy, dx.wrapping_add(sx1.wrapping_sub(sx0)).wrapping_add(1), dy.wrapping_add(sy1.wrapping_sub(sy0)).wrapping_add(1)];
+                self.blit(r, cut(a, to), f.first().copied().unwrap_or(""), dx.wrapping_sub(sx0), dy.wrapping_sub(sy0));
+            }
+            "pixels" => {
+                let Some(p) = r.pics.get(f.first().copied().unwrap_or("")).cloned() else { return };
+                if let Some(s) = self.frame_slot(&p) {
+                    let at = [a[0], a[1], a[0].saturating_add(p.w), a[1].saturating_add(p.h)];
+                    self.put_picture(s, true, true, at, a, [1.0, 1.0, 0.0, 0.0]);
+                }
+            }
+            "quad" => self.turned_picture(r, a, f),
+            "text" => self.text(r, f),
+            "terrain" => self.terrain(r, a, f),
+            "projectile" | "debris" => self.piece(r, tk[0], a, f),
+            "shard" => self.shard(r, a, f),
+            kind if kind.starts_with("sprite") => self.sprite(r, kind, f.first().copied().unwrap_or(""), arg(1), arg(2), arg(3), a),
+            _ => {}
+        }
+    }
+}

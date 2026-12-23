@@ -31,6 +31,19 @@ sharp-bilinear: each pixel becomes a block of the whole step and only the blocks
 not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
+## The GPU renderer
+
+A build with `--features gpu-renderer` can draw the frames on the graphics adapter in place of the software rasteriser:
+`--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the same with
+either; only the picture differs.
+
+It draws in true colour and at the least whole number of times the frame's size that covers the window, so models are
+drawn at the window's resolution when it is larger than the frame. It is close to the rasteriser's picture and not equal to it: smoke, shadows
+and cloaked units mix colours and not palette entries. The rasteriser still draws what is not the screen itself, such as
+the minimap's picture. An adapter that cannot do it leaves the rasteriser in place, with a warning.
+
+With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size.
+
 ## Settings
 
 `btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,
