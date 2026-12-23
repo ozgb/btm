@@ -203,6 +203,23 @@ fn take_free(b: u32, chunk: u32) -> u32 {
     0
 }
 
+/// A free chunk of a size above `chunk` taken off the lists of one size each, the smallest there is, or 0. Asked only when the block
+/// has no other room, and after `defrag`: a chunk taken from between free neighbours would keep them from being merged.
+fn take_larger(b: u32, chunk: u32) -> u32 {
+    let mut size = chunk + 8;
+    while size <= MAX_SMALL {
+        let slot = bin_slot(b, size);
+        let head = rd(slot);
+        if head != 0 {
+            let c = b + head;
+            wr(slot, rd(c + 12));
+            return c;
+        }
+        size += 8;
+    }
+    0
+}
+
 /// Merges every run of neighbouring free chunks and gives the free space back to the lists (the last one to the bump offset): the
 /// chunks lie one after the other from FIRST_TOP to the bump offset, each with its size in its first word. Run only when a request
 /// found no space, so that a block with room left in pieces holds what it has room for.
@@ -262,6 +279,9 @@ fn alloc(size: u32) -> u32 {
     if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
         defrag(b);
         c = take_free(b, want);
+        if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
+            c = take_larger(b, want);
+        }
     }
     let mut held = want;
     if c != 0 {
