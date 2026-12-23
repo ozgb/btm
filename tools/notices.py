@@ -8,7 +8,8 @@ macOS build has two. The file has:
   - where the source of the MPL-2.0 crates is, for the versions used, and of
     the LGPL parts of a crate;
   - every crate from outside that playtest/Cargo.lock puts in the build, its
-    licence, and the licence files of its package, each text once;
+    licence, the licence files of its package and the copyright notices in the
+    comments of its source files, each text once;
   - the notices of Lua and wasi-libc, which lua/build.sh compiles (their
     submodules must be there: git submodule update --init).
 Crates that only the build or the tests use are left out. The notices of the
@@ -16,7 +17,7 @@ Rust standard library are a file of the toolchain, which release.yml copies.
 
 A package without a licence file gets a standard text, from the toolchain or
 from another crate of the build, for the licence its Cargo.toml names. The MIT text
-needs a copyright notice, which comes from COPYRIGHT below. A text of the GPL
+needs a copyright notice, which comes from COPYRIGHT below. A licence of the GPL
 family in a package whose Cargo.toml does not name it needs an entry in
 COPYLEFT_PARTS.
 
@@ -33,6 +34,12 @@ ROOT = Path(__file__).resolve().parent.parent
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LICENCE_FILE = re.compile(r"(licen[cs]es?|copying|copyright|notice|unlicense)([-_.].*)?$", re.I)
 CODE = (".rs", ".c", ".h", ".py")
+# Where a package may have notices of its own beside its licence files: what is compiled, and the XML that code is made from.
+SOURCES = (".rs", ".c", ".h", ".s", ".xml")
+NOT_BUILT = ("tests", "test", "examples", "benches", "fuzz")
+COMMENT = re.compile(r"/\*.*?\*/|(?:^[ \t]*//[^\n]*(?:\n|\Z))+|<copyright>.*?</copyright>|<!--.*?-->", re.S | re.M)
+NOTICE = re.compile(r"copyright\b.{0,20}?(\d{4}|\(c\)|©)|SPDX-FileCopyrightText", re.I | re.S)
+MARKS = re.compile(r"^\s*(/\*+!?|\*+/|\*(?!\*)|//[/!]?|<!--|<copyright>(<!\[CDATA\[)?)|(\*+/|-->|(\]\]>)?\s*</copyright>)\s*$")
 LICENCE_FOLDER = re.compile(r"licen[cs]es?$", re.I)
 # The licence to use a crate under when it has no file of its own, the first one its expression offers. MIT is last: its text is
 # nothing without a copyright notice.
@@ -101,6 +108,20 @@ def licence_files(package):
     return sorted(found, key=lambda f: f.relative_to(folder).as_posix())
 
 
+def source_notices(package):
+    """The comments of a package's source files that hold a copyright notice, without their comment marks."""
+    folder = Path(package["manifest_path"]).parent
+    found = {}
+    for f in sorted(folder.rglob("*")):
+        if f.suffix.lower() in SOURCES and f.relative_to(folder).parts[0] not in NOT_BUILT and f.is_file():
+            text = f.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
+            for comment in COMMENT.findall(text) if "opyright" in text else ():
+                if NOTICE.search(comment):
+                    lines = [MARKS.sub("", l).rstrip() for l in comment.split("\n")]
+                    found.setdefault("\n".join(lines).strip("\n"))
+    return list(found)
+
+
 def choices(expression):
     """The licences an expression offers, or none when it asks for several at once."""
     if re.search(r"\bAND\b|[()]", expression):
@@ -145,7 +166,8 @@ def mpl_sources(packages):
 def copyleft_sources(packages):
     lines = []
     for p in packages:
-        if "GPL" not in (p["license"] or "") and any(GPL_TITLE.match(read(f)) for f in licence_files(p)):
+        if "GPL" not in (p["license"] or "") and (any(GPL_TITLE.match(read(f)) for f in licence_files(p))
+                                                  or any("GPL" in n for n in source_notices(p))):
             if p["name"] not in COPYLEFT_PARTS:
                 raise Missing(f"{p['name']} {p['version']} ({p['license']}) holds a licence of the GPL family: a person must look at what it covers")
             lines.append(f"  {p['name']} {p['version']}\n    {COPYLEFT_PARTS[p['name']]}\n    {source_address(p)}")
@@ -182,6 +204,9 @@ def crate_entries(packages, texts, standard):
             lines.append(f"  Its package has no licence file. This is the standard text of {licence}.")
             numbers = dict.fromkeys([texts.add(standard_text(p, licence, standard))] + [texts.add(read(f)) for f in files])
         lines.append(f"  Text: {', '.join(map(str, numbers))}")
+        extra = [n for n in dict.fromkeys(texts.add(n) for n in source_notices(p)) if n not in numbers]
+        if extra:
+            lines.append(f"  Notices in its source files: {', '.join(map(str, extra))}")
         entries.append("\n".join(lines))
     return entries
 

@@ -64,6 +64,22 @@ class Notices(unittest.TestCase):
             with self.subTest(more), self.assertRaises(notices.Missing):
                 self.made(self.package("a", "MIT", **more))
 
+    def test_notices_in_source_files(self):
+        text = self.made(self.package("a", "MIT", {
+            "LICENSE": "Copyright A",
+            "src/one.rs": "// Copyright 2001 One\n//\n// All of it.\n\n// not a notice\nfn f() {}\n",
+            "src/two.rs": "/*\n * Copyright (c) Two\n */\nfn g() {}\n/// Prints the copyright line.\nfn h() {}",
+            "three.xml": "<protocol><copyright>\n  Copyright © 2003 Three\n</copyright><interface/></protocol>",
+            "tests/four.rs": "// Copyright 2004 Four\n"}))
+        self.assertIn("Text: 1\n  Notices in its source files: 2, 3, 4", self.entry(text, "a"))
+        self.assertIn(" Copyright 2001 One\n\n All of it.\n\n", text)
+        for part in (" Copyright (c) Two\n", "Copyright © 2003 Three\n"):
+            self.assertIn(part, text)
+        for part in ("not a notice", "fn ", "copyright line", "Four", "<", "*/"):
+            self.assertNotIn(part, text)
+        with self.assertRaises(notices.Missing):
+            self.made(self.package("b", "MIT", {"LICENSE": "B", "b.xml": "<!-- Copyright 2005 B, SPDX-License-Identifier: LGPL-2.1 -->"}))
+
     def test_a_folder_of_licences(self):
         text = self.made(self.package("a", "MIT OR Apache-2.0", {"LICENSES/MIT.txt": "Copyright A", "LICENSES/Apache-2.0.txt": "terms"}))
         self.assertNotIn("standard", self.entry(text, "a"))
