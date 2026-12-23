@@ -85,13 +85,18 @@ impl Script {
         assert!(done.status.success(), "{text}");
         let matches = text.lines().filter_map(|l| l.strip_prefix("match: ")).map(str::to_string).collect();
         let ticks = text.lines().filter(|l| l.starts_with("shot of frame ")).map(|l| l.rsplit(' ').next().unwrap().parse().unwrap()).collect();
-        Played { matches, ticks, text }
+        let mut names: Vec<_> = std::fs::read_dir(&shots).unwrap().map(|f| f.unwrap().path()).collect();
+        names.sort();
+        let pictures = names.iter().map(|f| std::fs::read(f).unwrap()).collect();
+        Played { matches, ticks, pictures, text }
     }
 }
 
 struct Played {
     matches: Vec<String>,
     ticks: Vec<i32>,
+    /// The shots' files.
+    pictures: Vec<Vec<u8>>,
     text: String,
 }
 
@@ -140,4 +145,16 @@ fn a_lost_skirmish_ends_on_its_screen_and_another_can_be_played() {
     s.wait(10);
     s.skirmish();
     s.play("lost-match").two_new_matches();
+}
+
+/// #388: the sparks behind the main menu were worked out and never drawn. Nothing else on it moves.
+#[test]
+fn the_sparks_of_the_main_menu_move() {
+    let mut s = Script::default();
+    s.wait(40);
+    s.shot();
+    s.shot();
+    let played = s.play("sparks");
+    let [first, second] = &played.pictures[..] else { panic!("{}", played.text) };
+    assert!(first != second, "{}", played.text);
 }
