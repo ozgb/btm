@@ -223,8 +223,6 @@ pub struct PresentState {
     pub(crate) track_count: Option<i32>,
     /// None: the gate's host answers the music requests, and nothing plays.
     pub music: Option<Box<dyn MusicPlayer>>,
-    /// The volume the module asked for last.
-    pub(crate) music_volume: Option<i32>,
     /// the frame at which the gate's host sends the end of the fade it was asked for last (host-display.md, "The gate's host")
     pub(crate) fade_end: Option<i32>,
 }

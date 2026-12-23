@@ -1525,10 +1525,9 @@ whether it was started from the menus or from the command line. It has music all
 in a match is the answer of the gate's host, and a player hears one session, menus and match): `TrackCount` answers the player's number of
 tracks, as in a session that starts at the menus. The menus' module and the match's use the one player in turn, never both at once. The
 player is stopped as `StopMusic` stops it before the match's module is loaded, and again when the match is over, however it ends, so
-no track, fade or end of one module reaches the other. The music volume stays as the menus' module set it until the match's module
-sets another, and goes back to the menus' when the menus come back. The match's module starts with the menus' options of the music page: the
-volume, the music switch, the play order, the locked track and the tracks' categories; so music that is off in the menus is off in the match. What the
-player changes in the match ends with it. A match with no menus before it starts with the first values. The focus rule above holds here too: the match goes on while the window lacks the
+no track, fade or end of one module reaches the other. The match's module starts with the menus' options of the music page: the volume,
+the music switch, the play order, the locked track and the tracks' categories; so music that is off in the menus is off in the match. The menus take
+the options back as the match left them, as after a match they play themselves. The player keeps its volume through both changes. A match with no menus before it starts with the first values. The focus rule above holds here too: the match goes on while the window lacks the
 focus, and its music is paused. The number of tracks can differ between the machines of a match, and so can the picks: they are
 draws of the module's own view random stream, which no sync hash and no command of the match holds. A replay in a test-mode run
 has the answers of the gate's host.

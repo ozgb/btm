@@ -1673,7 +1673,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     #[cfg(feature = "mods")]
     mods::frame_start();
     frame::note_time();
-    music::frame_start();
+    #[cfg(feature = "mp")] music::take_options(); music::frame_start();
 
     if match_event == 1 && mem::g().tables != 0 {
         LOADED = false;

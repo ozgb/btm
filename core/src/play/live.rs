@@ -389,10 +389,6 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
                     p.disp.ensure();
                     let (w, h) = (p.disp.surfaces[0].w, p.disp.surfaces[0].h);
                     p.disp.target_create(b"screen", w, h);
-                    // the match's module may have set another volume than the one the menus' module shows
-                    if let (Some(m), Some(v)) = (&mut p.music, p.music_volume) {
-                        m.set_volume(v);
-                    }
                 }
                 let (why, failed) = match &r {
                     Ok((why, frame)) => {

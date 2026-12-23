@@ -12,7 +12,7 @@
 //! | `State(buf, cap) -> len` | the session as the module must show it, one record (its layout is the backend's and the module's: see `btm-netplay`'s `menu.rs`). The length of the whole record; it is written only when it fits `cap` |
 //! | `Act(kind, a, b, ptr, len) -> ok` | asks the backend to do something (host, join, set the map, start, ...) |
 //! | `ClipboardGet(buf, cap) -> len`, `ClipboardSet(ptr, len) -> ok` | the system clipboard as text |
-//! | `MusicKeep(ptr, len) -> ok`, `MusicKept(buf, cap) -> len` | the menus' music options, which a match's module starts with. The core's own, with or without a backend; the bytes are the module's |
+//! | `MusicKeep(ptr, len) -> ok`, `MusicKept(buf, cap) -> len` | the music options, which the menus' module and a match's pass on to each other. The core's own, with or without a backend; the bytes are the module's |
 use super::host::Host;
 use super::lockstep_hook::Lockstep;
 use super::machine::{ai32, au32, ret_i32, Native};
@@ -65,7 +65,7 @@ static LOBBY: Mutex<Option<Box<dyn NetLobby>>> = Mutex::new(None);
 
 static MUSIC: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
-/// The music options the menus' module gave last; empty when no menus have run.
+/// The music options the presentation module gave last; empty before its first frame.
 pub fn music_options() -> Vec<u8> {
     MUSIC.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }

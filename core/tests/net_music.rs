@@ -110,7 +110,7 @@ fn play(game: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_match_between_people_plays_music_unless_the_menus_have_it_off() {
+fn a_match_between_people_plays_music_unless_it_is_off() {
     let dir = std::env::temp_dir().join(format!("btm-net-music-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     btm_made_data::write(&dir).unwrap();
@@ -120,20 +120,20 @@ fn a_match_between_people_plays_music_unless_the_menus_have_it_off() {
 
     let asked = play(&game);
     assert!(tracks(&asked) > 0, "no track was played: {asked:?}");
-    assert!(netlobby::music_options().is_empty(), "a match gave the menus' options");
+    let mut options = netlobby::music_options();
+    // the volume, the option and the player's switch, the play order twice and the locked track, then the tracks' categories
+    let words: Vec<i32> = options[..24].chunks_exact(4).map(|w| i32::from_le_bytes(w.try_into().unwrap())).collect();
+    assert_eq!((words, options.len()), (vec![32, 1, 1, 4, 4, 1], 128));
 
+    // music turned off in the match stays off in the menus, and in the next match
+    options[4] = 0;
+    options[8] = 0;
+    netlobby::keep_music_options(options.clone());
     let (menus, mut front) = (game.clone(), Front { music: Music::default(), frames: 4 });
     deep(move || live::run(&menus, &mut front).unwrap());
-    let mut options = netlobby::music_options();
-    // the volume, the switch, the play order and the locked track, then the tracks' categories
-    let words: Vec<i32> = options[..16].chunks_exact(4).map(|w| i32::from_le_bytes(w.try_into().unwrap())).collect();
-    assert_eq!((words, options.len()), (vec![32, 1, 4, 1], 120));
+    assert_eq!(netlobby::music_options(), options);
     let asked = play(&game);
-    assert!(tracks(&asked) > 0, "no track was played with the menus' options: {asked:?}");
-
-    options[4] = 0;
-    netlobby::keep_music_options(options);
-    let asked = play(&game);
-    assert_eq!(tracks(&asked), 0, "music is off in the menus: {asked:?}");
+    assert_eq!(tracks(&asked), 0, "music is off: {asked:?}");
+    assert_eq!(netlobby::music_options(), options);
     let _ = std::fs::remove_dir_all(&dir);
 }

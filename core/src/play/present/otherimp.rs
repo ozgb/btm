@@ -364,7 +364,6 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} music_volume {v} - - - -"));
-            s.music_volume = Some(v);
             if let Some(m) = &mut s.music {
                 m.set_volume(v);
             }
