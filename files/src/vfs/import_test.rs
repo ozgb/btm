@@ -1,0 +1,293 @@
+//! Tests of the archive importer (`specs/mods.md`, sections 2 and 4.2).
+
+#![allow(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic
+)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::hpi_write::ArchiveFile;
+use super::test_support::{authored_archive, write_file, TempDir};
+use super::{import, GameFiles, ImportOptions, Imported};
+use crate::digest::{hex, sha256};
+
+fn archive(dir: &TempDir, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let files: Vec<ArchiveFile> = files.iter().map(|(p, d)| ArchiveFile::new(p, d)).collect();
+    let path = dir.join(name);
+    write_file(&path, authored_archive(&files, true));
+    path
+}
+
+fn blob(dir: &TempDir, digest: &str) -> Vec<u8> {
+    let bytes = std::fs::read(dir.join("store/blobs").join(&digest[..2]).join(digest)).unwrap();
+    assert_eq!(hex(&sha256(&bytes)), digest);
+    bytes
+}
+
+/// The `(path, bytes)` of every part of an imported mod, in order.
+fn parts(dir: &TempDir, made: &Imported) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
+    let manifest = String::from_utf8(blob(dir, &made.digest)).unwrap();
+    let field = |line: &str, key: &str| {
+        let rest = line.split_once(&format!("\"{key}\": \"")).unwrap().1;
+        rest.split_once('"').unwrap().0.to_string()
+    };
+    manifest
+        .lines()
+        .filter(|l| l.contains("\"kind\": \"data\""))
+        .map(|l| {
+            let bytes = blob(dir, &field(l, "digest"));
+            (field(l, "path").into_bytes(), Arc::new(bytes))
+        })
+        .collect()
+}
+
+const PATCH: [(&str, &str); 5] = [
+    ("units\\NEW.FBI", "new unit"),
+    ("units\\ARMX.FBI", "patched armx"),
+    ("gamedata\\LOS.TDF", "bigger table"),
+    ("features\\corpses\\new_dead.tdf", "wreck"),
+    ("ai\\empty.txt", ""),
+];
+
+#[test]
+fn an_imported_archive_reads_and_lists_as_the_archive_mounted_first() {
+    let dir = TempDir::new();
+    let patch = archive(&dir, "patched/rev31.gp3", &PATCH);
+    for root in ["patched", "stock"] {
+        archive(
+            &dir,
+            &format!("{root}/base.hpi"),
+            &[("units\\ARMX.FBI", "stock"), ("units\\ARMY.FBI", "stock")],
+        );
+    }
+    let made = import(&patch, &dir.join("store"), &ImportOptions::default()).unwrap();
+    assert_eq!((made.name.as_str(), made.parts), ("rev31.gp3", 5));
+
+    let mut patched = GameFiles::new(dir.join("patched"));
+    patched.mount();
+    let mut modded = GameFiles::new(dir.join("stock"));
+    modded.mount();
+    modded.set_mod_files(parts(&dir, &made));
+    for (path, _) in PATCH.iter().chain(&[("units\\ARMY.FBI", "")]) {
+        assert_eq!(
+            modded.load(path.as_bytes()),
+            patched.load(path.as_bytes()),
+            "{path}"
+        );
+    }
+    for search in ["units\\*.fbi", "features\\*", "features\\corpses\\*.tdf"] {
+        let list = |f: &GameFiles| f.list(search.as_bytes(), false);
+        assert_eq!(list(&modded), list(&patched), "{search}");
+        assert!(!list(&modded).is_empty(), "{search}");
+    }
+}
+
+#[test]
+fn the_digest_follows_from_the_archive_and_a_second_import_changes_nothing() {
+    let dir = TempDir::new();
+    let one = archive(&dir, "a/patch.ufo", &PATCH);
+    let two = archive(&dir, "b/patch.ufo", &PATCH);
+    let store = dir.join("store");
+    let made = import(&one, &store, &ImportOptions::default()).unwrap();
+    assert_eq!(
+        import(&two, &store, &ImportOptions::default()),
+        Ok(made.clone())
+    );
+    let named = ImportOptions {
+        name: Some("A \"patch\"".to_string()),
+        ..Default::default()
+    };
+    let other = import(&one, &store, &named).unwrap();
+    assert_ne!(other.digest, made.digest);
+    let manifest = String::from_utf8(blob(&dir, &other.digest)).unwrap();
+    assert!(manifest.contains(r#""name": "A \"patch\"""#), "{manifest}");
+    // Nothing but the blobs is left in the store.
+    assert_eq!(std::fs::read_dir(&store).unwrap().count(), 1);
+}
+
+#[test]
+fn a_damaged_blob_is_written_again() {
+    let dir = TempDir::new();
+    let patch = archive(&dir, "patch.ufo", &PATCH);
+    let store = dir.join("store");
+    let made = import(&patch, &store, &ImportOptions::default()).unwrap();
+    write_file(
+        store
+            .join("blobs")
+            .join(&made.digest[..2])
+            .join(&made.digest),
+        "half",
+    );
+    import(&patch, &store, &ImportOptions::default()).unwrap();
+    blob(&dir, &made.digest);
+}
+
+#[test]
+fn a_path_a_manifest_cannot_hold_refuses_the_archive_unless_left_out() {
+    let dir = TempDir::new();
+    let patch = archive(
+        &dir,
+        "patch.ufo",
+        &[
+            ("maps\\What?.ota", "map"),
+            ("features\\all worlds\\a.tdf", "a"),
+        ],
+    );
+    let store = dir.join("store");
+    let refused = import(&patch, &store, &ImportOptions::default()).unwrap_err();
+    assert!(refused.contains("maps/What?.ota"), "{refused}");
+    assert!(!store.exists());
+    let options = ImportOptions {
+        leave_out: true,
+        ..Default::default()
+    };
+    let made = import(&patch, &store, &options).unwrap();
+    assert_eq!((made.parts, made.left_out.len()), (1, 1));
+}
+
+#[test]
+fn a_renamed_directory_takes_the_place_of_the_games_and_a_hidden_one_is_gone() {
+    let dir = TempDir::new();
+    let patch = archive(
+        &dir,
+        "patch.gp3",
+        &[
+            ("weaponp\\NEW.TDF", "new"),
+            ("weapons\\UNREAD.TDF", "unread"),
+            ("units\\A.FBI", "a"),
+        ],
+    );
+    archive(
+        &dir,
+        "stock/base.hpi",
+        &[
+            ("weapons\\OLD.TDF", "old"),
+            ("download\\OLD.TDF", "old"),
+            ("units\\B.FBI", "b"),
+        ],
+    );
+    let options = ImportOptions {
+        rename: vec![("WeaponP".to_string(), "weapons".to_string())],
+        hide: vec!["weapons".to_string(), "download".to_string()],
+        ..Default::default()
+    };
+    let made = import(&patch, &dir.join("store"), &options).unwrap();
+    let manifest = String::from_utf8(blob(&dir, &made.digest)).unwrap();
+    assert!(
+        manifest.contains(r#""hides": ["weapons", "download"],"#),
+        "{manifest}"
+    );
+    let parts = parts(&dir, &made);
+    let paths: Vec<&[u8]> = parts.iter().map(|(p, _)| p.as_slice()).collect();
+    assert_eq!(paths, [b"units/A.FBI".as_slice(), b"weapons/NEW.TDF"]);
+
+    let mut modded = GameFiles::new(dir.join("stock"));
+    modded.mount();
+    modded.set_mod_files(parts);
+    modded.set_hidden(options.hide.iter().map(|p| p.as_bytes().to_vec()).collect());
+    let list = |search: &[u8]| modded.list(search, false);
+    assert_eq!(list(b"weapons\\*.tdf"), [b"NEW.TDF"]);
+    assert_eq!(list(b"units\\*"), [b"A.FBI", b"B.FBI"]);
+    assert!(list(b"download\\*").is_empty());
+    assert_eq!(modded.length_by_name(b"Weapons\\old.tdf"), 0);
+    assert_eq!(modded.length_by_name(b"units\\b.fbi"), 1);
+    let root = list(b"*");
+    assert!(!root.contains(&b"download".to_vec()) && root.contains(&b"units".to_vec()));
+
+    let renamed = |pairs: &[(&str, &str)]| {
+        let options = ImportOptions {
+            rename: pairs
+                .iter()
+                .map(|(from, to)| (from.to_string(), to.to_string()))
+                .collect(),
+            ..Default::default()
+        };
+        import(&patch, &dir.join("store"), &options)
+    };
+    let swapped = renamed(&[("weaponp", "weapons"), ("weapons", "weaponp")]).unwrap();
+    assert_eq!(swapped.parts, 3);
+    for refused in [
+        &[("nope", "weapons")][..],
+        &[("Weapons", "weapons")],
+        &[("weaponp", "guis"), ("weapons", "GUIS")],
+        &[("weaponp", "guis"), ("weaponp", "ai")],
+    ] {
+        assert!(renamed(refused).is_err(), "{refused:?}");
+    }
+}
+
+#[test]
+fn a_folder_goes_in_as_it_is_when_its_digests_are_of_its_files() {
+    let dir = TempDir::new();
+    let folder = dir.join("rules");
+    let script = "-- a rule\n";
+    write_file(folder.join("a.lua"), script);
+    write_file(folder.join("README.md"), "about");
+    let manifest = |digest: &str| {
+        format!(
+            r#"{{"format": 1, "name": "R", "version": "1", "parts": [{{"kind": "lua", "digest": "{digest}", "name": "a.lua"}}]}}"#
+        )
+    };
+    let digest = hex(&sha256(script.as_bytes()));
+    write_file(folder.join("mod.json"), manifest(&digest));
+    let made = super::import_folder(&folder, &dir.join("store")).unwrap();
+    assert_eq!(blob(&dir, &made), manifest(&digest).as_bytes());
+    assert_eq!(blob(&dir, &digest), script.as_bytes());
+    write_file(folder.join("mod.json"), manifest(&"0".repeat(64)));
+    assert!(super::import_folder(&folder, &dir.join("store")).is_err());
+}
+
+#[test]
+fn a_file_that_is_no_archive_and_a_bad_name_are_refused() {
+    let dir = TempDir::new();
+    write_file(dir.join("no.ufo"), "not an archive at all, only some text");
+    let store = dir.join("store");
+    assert!(import(&dir.join("no.ufo"), &store, &ImportOptions::default()).is_err());
+    let patch = archive(&dir, "patch.ufo", &PATCH);
+    let long = ImportOptions {
+        version: Some("v".repeat(33)),
+        ..Default::default()
+    };
+    assert!(import(&patch, &store, &long).is_err());
+    assert!(!store.exists());
+}
+
+#[test]
+fn of_entries_with_one_name_the_last_is_imported_as_the_game_reads_it() {
+    let dir = TempDir::new();
+    let files = [
+        ("unitr/OLD.FBI", "old"),
+        ("units/ARMW.FBI", "first"),
+        ("units/ARMX.FBI", "last"),
+        ("units/NEW.FBI", "new"),
+    ]
+    .map(|(p, d)| ArchiveFile::new(p, d));
+    // The writer takes a name once, so the duplicates are made by renaming in the bytes.
+    let mut data = authored_archive(&files, false);
+    for (from, to) in [
+        (b"unitr\0".as_slice(), b"UNITS\0".as_slice()),
+        (b"ARMW.FBI", b"armx.fbi"),
+    ] {
+        let at = data.windows(from.len()).position(|w| w == from).unwrap();
+        data[at..at + to.len()].copy_from_slice(to);
+    }
+    write_file(dir.join("game/rev31.gp3"), &data);
+    let archive = dir.join("game/rev31.gp3");
+    let made = import(&archive, &dir.join("store"), &ImportOptions::default()).unwrap();
+    let parts = parts(&dir, &made);
+    let paths: Vec<&[u8]> = parts.iter().map(|(p, _)| p.as_slice()).collect();
+    assert_eq!(paths, [b"units/ARMX.FBI".as_slice(), b"units/NEW.FBI"]);
+
+    let mut game = GameFiles::new(dir.join("game"));
+    game.mount();
+    let mut modded = GameFiles::new(dir.join("empty"));
+    modded.set_mod_files(parts);
+    for path in ["units\\ARMX.FBI", "units\\NEW.FBI", "units\\OLD.FBI"] {
+        let path = path.as_bytes();
+        assert_eq!(modded.load(path), game.load(path));
+    }
+}
