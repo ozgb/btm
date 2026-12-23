@@ -183,17 +183,30 @@ fn rename(
                 .first()
                 .is_some_and(|c| c.eq_ignore_ascii_case(dir.as_bytes()))
     };
-    for (from, to) in names {
+    for (n, (from, to)) in names.iter().enumerate() {
+        if from.eq_ignore_ascii_case(to) {
+            return Err(format!("{from:?} can't be renamed to itself"));
+        }
+        let same =
+            |(f, t): &(String, String)| f.eq_ignore_ascii_case(from) || t.eq_ignore_ascii_case(to);
+        if names.iter().skip(n + 1).any(same) {
+            return Err(format!(
+                "{from:?} to {to:?} shares a directory with another rename"
+            ));
+        }
         if !found.iter().any(|(path, _)| under(path, from)) {
             return Err(format!("the archive has no directory {from:?} to rename"));
         }
-        found.retain(|(path, _)| !under(path, to));
-        for (path, _) in found.iter_mut().filter(|(path, _)| under(path, from)) {
+    }
+    found.retain_mut(|(path, _)| {
+        if let Some((_, to)) = names.iter().find(|(from, _)| under(path, from)) {
             if let Some(first) = path.first_mut() {
                 *first = to.as_bytes().to_vec();
             }
+            return true;
         }
-    }
+        !names.iter().any(|(_, to)| under(path, to))
+    });
     Ok(())
 }
 

@@ -198,11 +198,26 @@ fn a_renamed_directory_takes_the_place_of_the_games_and_a_hidden_one_is_gone() {
     let root = list(b"*");
     assert!(!root.contains(&b"download".to_vec()) && root.contains(&b"units".to_vec()));
 
-    let none = ImportOptions {
-        rename: vec![("nope".to_string(), "weapons".to_string())],
-        ..Default::default()
+    let renamed = |pairs: &[(&str, &str)]| {
+        let options = ImportOptions {
+            rename: pairs
+                .iter()
+                .map(|(from, to)| (from.to_string(), to.to_string()))
+                .collect(),
+            ..Default::default()
+        };
+        import(&patch, &dir.join("store"), &options)
     };
-    assert!(import(&patch, &dir.join("store"), &none).is_err());
+    let swapped = renamed(&[("weaponp", "weapons"), ("weapons", "weaponp")]).unwrap();
+    assert_eq!(swapped.parts, 3);
+    for refused in [
+        &[("nope", "weapons")][..],
+        &[("Weapons", "weapons")],
+        &[("weaponp", "guis"), ("weapons", "GUIS")],
+        &[("weaponp", "guis"), ("weaponp", "ai")],
+    ] {
+        assert!(renamed(refused).is_err(), "{refused:?}");
+    }
 }
 
 #[test]

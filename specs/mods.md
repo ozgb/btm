@@ -448,7 +448,8 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   same name makes the same mod for every player. An archive with a path that a part can't have (section 2), such as one
   with a byte outside ASCII, is refused with those paths listed; `--leave-out` imports the other files and lists the ones left out.
   `--rename FROM=TO` imports the directory `FROM` of the archive's root as `TO`, for an archive whose own game program reads `FROM`
-  where the game reads `TO`; the archive's files under `TO` are then not imported. `--hide PATH` adds a path to the manifest's
+  where the game reads `TO`; the archive's files under `TO` are then not imported, unless `TO` is renamed too. Two
+  renames from or to one directory, and one to itself, are refused. `--hide PATH` adds a path to the manifest's
   `hides`. Both can be given more than once, and both change the mod digest.
 - **Importing a folder.** `btm-mod-import FOLDER --store DIR` puts in the store the folder's manifest, a file named `mod` with a
   JSON file's extension, as it is, and each file beside it whose digest the manifest names, and prints the mod digest. A digest that no file beside it has is refused.
