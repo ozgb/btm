@@ -55,7 +55,13 @@ pub unsafe fn apply() {
     let (w, h) = (gg.width, gg.height);
     // `TargetCreate` of `screen` only grows it (4.11, "The screen of a module at another size"): a request that is bigger on
     // neither axis does nothing, else the surface takes the larger of each axis; `scr_w` and `scr_h` follow that
-    if w > gg.scr_w || h > gg.scr_h {
+    if cfg!(feature = "mp") {
+        // the host a person plays on sets the size exactly, and shows the menus at 640 by 480 after a match (4.11)
+        if (w, h) != (gg.scr_w, gg.scr_h) {
+            (gg.scr_w, gg.scr_h) = (w, h);
+            crate::display::TargetCreate(cs(b"screen"), w, h);
+        }
+    } else if w > gg.scr_w || h > gg.scr_h {
         gg.scr_w = gg.scr_w.max(w);
         gg.scr_h = gg.scr_h.max(h);
         crate::display::TargetCreate(cs(b"screen"), w, h);

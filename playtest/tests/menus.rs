@@ -15,6 +15,9 @@ const OPTIONS_EXIT: (i32, i32) = (64, 258);
 const EXIT_TO_MENU: (i32, i32) = (384, 192);
 const YES: (i32, i32) = (292, 260);
 const MAIN_MENU: (i32, i32) = (320, 426);
+/// A match's size other than the menus', and how much further right and down it has what is centered on its battle view.
+const LARGER: (i32, i32) = (1024, 768);
+const LARGER_BY: (i32, i32) = ((LARGER.0 - 640) / 2, (LARGER.1 - 480) / 2);
 const CTRL: u32 = 0x11;
 const F2: u32 = 0x71;
 
@@ -69,8 +72,13 @@ impl Script {
         self.line("shot");
     }
 
-    /// Plays the script on fresh made data: the matches that were loaded, the tick at each shot, and all the output.
-    fn play(mut self, name: &str) -> Played {
+    /// Plays the script on fresh made data, the matches at 640 by 480.
+    fn play(self, name: &str) -> Played {
+        self.play_at(name, (640, 480))
+    }
+
+    /// Plays the script on fresh made data: the matches that were loaded, the tick and the picture's size at each shot, and all the output.
+    fn play_at(mut self, name: &str, size: (i32, i32)) -> Played {
         self.wait(2);
         let dir = Dir(std::env::temp_dir().join(format!("btm-playtest-{name}-{}", std::process::id())));
         let _ = std::fs::remove_dir_all(&dir.0);
@@ -80,18 +88,29 @@ impl Script {
         std::fs::write(&script, &self.text).unwrap();
         let mut run = Command::new(env!("CARGO_BIN_EXE_btm-playtest"));
         run.arg("--headless").arg("--game").arg(&game).arg("--script").arg(&script).arg("--shots").arg(&shots);
+        run.args(["--size", &format!("{}x{}", size.0, size.1)]);
         let done = run.args(["--tick-ms", "1", "--frames", &self.frame.to_string()]).output().unwrap();
         let text = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
         assert!(done.status.success(), "{text}");
         let matches = text.lines().filter_map(|l| l.strip_prefix("match: ")).map(str::to_string).collect();
         let ticks = text.lines().filter(|l| l.starts_with("shot of frame ")).map(|l| l.rsplit(' ').next().unwrap().parse().unwrap()).collect();
-        Played { matches, ticks, text }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&shots).unwrap().map(|f| f.unwrap().path()).collect();
+        files.sort();
+        Played { matches, ticks, sizes: files.iter().map(|f| png_size(f)).collect(), text }
     }
+}
+
+/// The width and the height in a PNG's header.
+fn png_size(file: &std::path::Path) -> (i32, i32) {
+    let b = std::fs::read(file).unwrap();
+    let at = |i: usize| i32::from_be_bytes(b[i..i + 4].try_into().unwrap());
+    (at(16), at(20))
 }
 
 struct Played {
     matches: Vec<String>,
     ticks: Vec<i32>,
+    sizes: Vec<(i32, i32)>,
     text: String,
 }
 
@@ -140,4 +159,31 @@ fn a_lost_skirmish_ends_on_its_screen_and_another_can_be_played() {
     s.wait(10);
     s.skirmish();
     s.play("lost-match").two_new_matches();
+}
+
+/// #402 and #403: after a match at another size the menus and the end screen kept it, small in its top left corner.
+#[test]
+fn the_menus_after_a_match_at_another_size_are_640_by_480() {
+    let by = |(x, y): (i32, i32)| (x + LARGER_BY.0, y + LARGER_BY.1);
+    let mut s = Script::default();
+    s.wait(6);
+    s.shot();
+    s.skirmish();
+    s.key(F2);
+    s.click(OPTIONS_EXIT);
+    s.click(by(EXIT_TO_MENU));
+    s.click(by(YES));
+    s.wait(10);
+    s.shot();
+    s.skirmish();
+    s.ctrl('C');
+    s.ctrl('D');
+    s.wait(500);
+    s.shot();
+    s.click(MAIN_MENU);
+    s.wait(10);
+    s.shot();
+    let p = s.play_at("menus-size", LARGER);
+    let menus = (640, 480);
+    assert_eq!(p.sizes, [menus, LARGER, menus, LARGER, menus, menus], "{}", p.text);
 }
