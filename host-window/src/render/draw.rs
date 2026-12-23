@@ -232,7 +232,6 @@ impl GpuRenderer {
         if source == "screen" && !self.read_back {
             // what is put on the screen from itself is put there from a copy
             self.read_screen(r);
-            self.target_slots.remove(source);
         }
         let on = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
         let at = r.targets.get(source).map_or([0; 4], |t| cut(on, [x, y, x.saturating_add(t.w), y.saturating_add(t.h)]));

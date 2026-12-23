@@ -2,6 +2,8 @@
 //!
 //! None of this needs a window: the slots work whether or not one is open, and the window code shows what `shown` holds.
 
+use std::sync::Arc;
+
 /// The frame's size after `mode_set`.
 pub const W: usize = 640;
 pub const H: usize = 480;
@@ -32,6 +34,32 @@ pub enum CursorAt {
     Pointer,
 }
 
+/// A picture of its own resolution that shows through the frame (specs/host-window.md, section 4.4, "A picture under the frame").
+#[derive(PartialEq, Eq, Debug)]
+pub struct Under {
+    pub size: (u32, u32),
+    pub pixels: Vec<u8>,
+    /// Where it lies in the frame: x, y, width and height.
+    pub rect: (u32, u32, u32, u32),
+    /// A byte for each frame pixel of `rect`: not 0 where the picture shows.
+    pub clear: Vec<u8>,
+}
+
+impl Under {
+    /// Whether its parts fit each other and a frame of the size.
+    pub fn fits(&self, (w, h): (u32, u32)) -> bool {
+        let (x, y, rw, rh) = self.rect;
+        let area = |w: u32, h: u32| w as usize * h as usize;
+        rw > 0
+            && rh > 0
+            && x.checked_add(rw).is_some_and(|r| r <= w)
+            && y.checked_add(rh).is_some_and(|b| b <= h)
+            && self.clear.len() == area(rw, rh)
+            && !self.pixels.is_empty()
+            && self.pixels.len() == area(self.size.0, self.size.1)
+    }
+}
+
 pub struct Display {
     kind: Option<Kind>,
     size: (usize, usize),
@@ -41,12 +69,13 @@ pub struct Display {
     shown: Vec<u8>,
     shown_pal: [u8; 1024],
     /// The frame shown was drawn in true colour on the adapter: this in place of `shown`.
-    drawn: Option<wgpu::Texture>,
+    drawn: Option<Arc<wgpu::Texture>>,
     /// The same of the next frame presented.
-    next_drawn: Option<wgpu::Texture>,
+    next_drawn: Option<Arc<wgpu::Texture>>,
     /// The cursor's pixels as `(x, y, index)` from `cursor_at`, drawn over the picture shown only.
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
+    under: Option<Arc<Under>>,
     /// Changes whenever what the window shows changes: the frame, the palette, the cursor or the mode.
     serial: u64,
     /// The frame on the screen was locked since it was last shown.
@@ -69,6 +98,7 @@ impl Default for Display {
             next_drawn: None,
             cursor: Vec::new(),
             cursor_at: CursorAt::Fixed(0, 0),
+            under: None,
             serial: 0,
             front_touched: false,
             palette_dirty: false,
@@ -92,9 +122,10 @@ pub struct Snapshot {
 pub struct Frame {
     pub size: (u32, u32),
     /// The frame as drawn on the adapter, a whole number of times its size; `pixels` is then empty.
-    pub drawn: Option<wgpu::Texture>,
+    pub drawn: Option<Arc<wgpu::Texture>>,
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
+    pub under: Option<Arc<Under>>,
 }
 
 impl Display {
@@ -111,6 +142,7 @@ impl Display {
             pixels: if self.drawn.is_some() { Vec::new() } else { self.shown.clone() },
             drawn: self.drawn.clone(),
             palette: self.shown_pal,
+            under: self.under.clone(),
         });
         let origin = match self.cursor_at {
             CursorAt::Fixed(x, y) => (x, y),
@@ -140,7 +172,7 @@ impl Display {
     }
 
     /// The next frame presented is shown as this, and not as its indexes in its palette.
-    pub fn set_drawn(&mut self, t: wgpu::Texture) {
+    pub fn set_drawn(&mut self, t: Arc<wgpu::Texture>) {
         self.next_drawn = Some(t);
     }
 
@@ -148,6 +180,13 @@ impl Display {
     pub fn set_cursor(&mut self, pixels: Vec<(i32, i32, u8)>, at: CursorAt) {
         self.cursor = pixels;
         self.cursor_at = at;
+        self.serial += 1;
+    }
+
+    /// The picture under the frames from here on, unless it does not fit them.
+    pub fn set_under(&mut self, under: Option<Under>) {
+        let size = (self.size.0 as u32, self.size.1 as u32);
+        self.under = under.filter(|u| u.fits(size)).map(Arc::new);
         self.serial += 1;
     }
 
@@ -182,6 +221,7 @@ impl Display {
     pub fn resize(&mut self, w: usize, h: usize) {
         self.size = (w, h);
         self.serial += 1;
+        self.under = None;
         self.cursor.clear();
         (self.drawn, self.next_drawn) = (None, None);
         self.shown = vec![0; w * h];
@@ -203,6 +243,7 @@ impl Display {
         self.back = Vec::new();
         self.front = Vec::new();
         self.pal = [0; 1024];
+        self.under = None;
         self.cursor.clear();
         (self.drawn, self.next_drawn) = (None, None);
         self.shown.fill(0);

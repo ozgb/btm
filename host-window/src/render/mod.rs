@@ -13,6 +13,7 @@ mod pipelines;
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use btm_raster::formats::{Picture, Tnt};
 use btm_raster::raster::Renderer;
@@ -41,8 +42,10 @@ enum Step {
 
 struct Screen {
     depth: wgpu::TextureView,
-    /// The frame being drawn or shown last, and the one before it. They take turns, so that what is shown needs no copy.
-    flats: [wgpu::Texture; 2],
+    /// The frame being drawn or given last.
+    flat: Arc<wgpu::Texture>,
+    /// The ones given before. The window may still show or wait to show them: one that only this list holds is free.
+    given: Vec<Arc<wgpu::Texture>>,
     behind: wgpu::Texture,
 }
 
@@ -115,13 +118,27 @@ fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu:
 }
 
 impl Screen {
+    fn frame(device: &wgpu::Device, size: (u32, u32)) -> Arc<wgpu::Texture> {
+        use wgpu::TextureUsages as U;
+        Arc::new(texture(device, "frame", size, COLOUR, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST))
+    }
+
+    /// Takes a free frame for the next, and gives the one before it.
+    fn next(&mut self, device: &wgpu::Device) -> Arc<wgpu::Texture> {
+        let free = self.given.iter().position(|t| Arc::strong_count(t) == 1).map(|i| self.given.swap_remove(i));
+        let next = free.unwrap_or_else(|| Screen::frame(device, (self.flat.width(), self.flat.height())));
+        let old = std::mem::replace(&mut self.flat, next);
+        self.given.push(old.clone());
+        old
+    }
+
     fn new(device: &wgpu::Device, (w, h): (u32, u32), scale: u32) -> Screen {
         use wgpu::TextureUsages as U;
         let size = (w * scale, h * scale);
-        let flat = || texture(device, "frame", size, COLOUR, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST);
         Screen {
             depth: texture(device, "depth", size, DEPTH, U::RENDER_ATTACHMENT).create_view(&Default::default()),
-            flats: [flat(), flat()],
+            flat: Screen::frame(device, size),
+            given: Vec::new(),
             behind: texture(device, "behind", size, COLOUR, U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST),
         }
     }
@@ -203,6 +220,24 @@ impl GpuRenderer {
         self.meshes.animate(r);
     }
 
+    /// The first frame after ones the rasteriser drew, on what it left on its screen.
+    pub fn enter(&mut self, r: &mut Renderer, palette: &[u8], scale: u32) {
+        self.resize(r.frame.0, r.frame.1);
+        self.palette = palette.to_vec();
+        self.nearest.clear();
+        self.has_depth.clear();
+        self.read_back = true;
+        self.begin(r, scale);
+        self.put_screen_back(r);
+    }
+
+    /// The rasteriser draws from here on, on what is drawn so far.
+    pub fn leave(&mut self, r: &mut Renderer) {
+        self.read_screen(r);
+        // the models' pictures are of before this one drew them
+        r.kept.clear();
+    }
+
     /// The screen takes another size and is blank.
     pub fn resize(&mut self, w: i32, h: i32) {
         let size = (w.max(1) as u32, h.max(1) as u32);
@@ -260,22 +295,22 @@ impl GpuRenderer {
 
     /// What `finish` gave last, 4 bytes a pixel.
     pub fn read_shown(&self) -> Vec<u8> {
-        read_texture(&self.device, &self.queue, &self.screen.flats[0])
+        read_texture(&self.device, &self.queue, &self.screen.flat)
     }
 
     /// Ends the frame: the picture to show, with `overlay` (its place, its size and its indexes) on it alone.
-    pub fn finish(&mut self, overlay: Option<([i32; 2], Rc<Picture>)>) -> wgpu::Texture {
+    pub fn finish(&mut self, overlay: Option<([i32; 2], Rc<Picture>)>) -> Frame {
         self.flush();
         if let Some(([x, y], p)) = overlay {
             if let Some(slot) = self.frame_slot(&p) {
                 let mut enc = self.device.create_command_encoder(&Default::default());
                 let under = [x, y, x + p.w, y + p.h];
-                self.copy(&mut enc, &self.screen.flats[0], &self.screen.behind, under);
+                self.copy(&mut enc, &self.screen.flat, &self.screen.behind, under);
                 self.overlaid = Some(under);
                 self.put_picture(slot, true, true, [x, y, x + p.w, y + p.h], [x, y, x + p.w, y + p.h], [1.0, 1.0, 0.0, 0.0]);
                 let steps = std::mem::take(&mut self.steps);
                 let group = self.send();
-                let target = self.screen.flats[0].create_view(&Default::default());
+                let target = self.screen.flat.create_view(&Default::default());
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("overlay"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -300,7 +335,7 @@ impl GpuRenderer {
             }
         }
         self.started = false;
-        self.screen.flats[0].clone()
+        self.screen.flat.clone()
     }
 
     /// Copies an area of the frame, which is cut to it.
@@ -319,15 +354,15 @@ impl GpuRenderer {
             return;
         }
         self.started = true;
-        self.screen.flats.swap(0, 1);
+        let old = self.screen.next(&self.device);
         let ([l, t, r, b], over) = (std::mem::take(&mut self.covered), self.overlaid.take());
         if self.fresh {
             return;
         }
         let (w, h) = (self.size.0 as i32, self.size.1 as i32);
-        let [new, old] = &self.screen.flats;
+        let new = &self.screen.flat;
         for a in [[0, 0, w, t], [0, b, w, h], [0, t, l, b], [r, t, w, b]] {
-            self.copy(enc, old, new, a);
+            self.copy(enc, &old, new, a);
         }
         if let Some(a) = over {
             self.copy(enc, &self.screen.behind, new, a);
@@ -351,7 +386,7 @@ impl GpuRenderer {
             for run in row.chunk_by(|a, b| a == b) {
                 let end = x + run.len() as i32 * PART;
                 if run[0] {
-                    self.copy(enc, &self.screen.flats[0], &self.screen.behind, [x, y, end, y + PART]);
+                    self.copy(enc, &self.screen.flat, &self.screen.behind, [x, y, end, y + PART]);
                 }
                 x = end;
             }
@@ -429,7 +464,7 @@ impl GpuRenderer {
         let steps = std::mem::take(&mut self.steps);
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.start(&mut enc);
-        let flat = self.screen.flats[0].create_view(&Default::default());
+        let flat = self.screen.flat.create_view(&Default::default());
         let mut rest = &steps[..];
         loop {
             let n = rest.iter().position(|s| matches!(s, Step::Copy(_))).unwrap_or(rest.len());
@@ -497,7 +532,7 @@ impl GpuRenderer {
         if self.read_back && t.w as usize == w && t.h as usize == h {
             return;
         }
-        let rgba = read_texture(&self.device, &self.queue, &self.screen.flats[0]);
+        let rgba = read_texture(&self.device, &self.queue, &self.screen.flat);
         let s = self.scale as usize;
         let mut pix = Vec::with_capacity(w * h);
         let mut last = ([0; 3], self.index_of([0; 3]));
@@ -513,6 +548,7 @@ impl GpuRenderer {
         }
         let t = r.target_mut("screen");
         (t.w, t.h, t.pix) = (w as i32, h as i32, pix);
+        self.target_slots.remove("screen");
         self.read_back = true;
     }
 
@@ -528,7 +564,7 @@ impl GpuRenderer {
 pub use wgpu::{Adapter, Device, Queue};
 
 /// What is drawn: the frame, a whole number of times its size.
-pub type Frame = wgpu::Texture;
+pub type Frame = Arc<wgpu::Texture>;
 
 /// A device with no window, for frames that are only read back.
 pub fn windowless() -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {

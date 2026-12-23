@@ -68,7 +68,7 @@ fps = false
 | `whole_steps` | `true` or `false` | `false` | Scales the menus and 640x480 matches only by whole steps, unfiltered, with a border |
 | `keep_running` | `true` or `false` | `false` | Keeps the game going while its window has no focus |
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
-| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter, with units as sharp as the window allows. Only in a build with the `gpu-renderer` feature, which the releases are not |
+| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter, with units as sharp as the window allows. The menus, and a battle view that a mod zooms, look as without it. Only in a build with the `gpu-renderer` feature, which the releases are not |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -270,6 +270,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Hook](mods/hook/README.md) | `--client-mod` | With a building picked, hold X and drag to build a line, with Ctrl for rows. Hold X and press on a building to ring it |
 | [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, and reclaim orders to the wreck near it. Hold Alt to place exactly |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
+| [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
 Each example's page has all of its keys and settings.

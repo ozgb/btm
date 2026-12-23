@@ -37,6 +37,8 @@ pub struct Win {
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
+    /// Where the pointer last was in the window, in physical pixels.
+    pointer: Option<PhysicalPosition<f64>>,
 }
 
 impl Win {
@@ -59,6 +61,8 @@ static AGAIN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
 const RETRY_CAP_MS: u64 = 500;
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
+/// The window's inner size, width in the high half, for threads that may neither call on the window nor wait for it.
+static INNER: AtomicU64 = AtomicU64::new(0);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
 /// The window took a new size from the window system: the confinement is asked for again at the next pointer move inside the
 /// window, not at once. While someone drags the window's border the pointer is on the border, outside the inner area, and a
@@ -126,10 +130,9 @@ pub fn device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
 /// The least whole number of times a frame of this size is to be drawn larger, to be no smaller than it is shown.
 #[cfg(feature = "gpu-renderer")]
 pub fn shown_scale(frame: (u32, u32)) -> u32 {
-    inner_size().map_or(1, |s| {
-        let shown = keys::Fit::new(frame, s).shown;
-        shown.0.div_ceil(frame.0).max(shown.1.div_ceil(frame.1)).max(1)
-    })
+    let s = INNER.load(Ordering::Relaxed);
+    let shown = keys::Fit::new(frame, ((s >> 32) as u32, s as u32)).shown;
+    shown.0.div_ceil(frame.0).max(shown.1.div_ceil(frame.1)).max(1)
 }
 
 /// The size of the monitor the window is on, in physical pixels.
@@ -181,16 +184,26 @@ pub fn resize_frame(width: u32, height: u32) {
     lock(&shared().display).resize(width as usize, height as usize);
     if let Some(w) = win().as_mut() {
         let s = w.window.inner_size();
-        if w.window.fullscreen().is_none() && (s.width < width || s.height < height) {
+        if w.window.fullscreen().is_none()
+            && !keys::scaled()
+            && (s.width < width || s.height < height)
+        {
             let size = PhysicalSize::new(s.width.max(width), s.height.max(height));
             // Where the size is taken at once, no `Resized` follows; macOS takes it at once and loses the event outside a pump.
             let now = w.window.request_inner_size(size);
             #[cfg(target_os = "macos")]
             let now = now.or_else(|| Some(w.window.inner_size()));
             if let Some(now) = now {
+                set_inner(now.width, now.height);
                 w.screen.resize(&w.gpu, now.width, now.height);
                 regrab(w);
             }
+        }
+        // A pointer that lies still is over another pixel of the new frame (section 4.5).
+        if let Some(p) = w.pointer {
+            let s = w.window.inner_size();
+            let (x, y) = keys::Fit::new((width, height), (s.width, s.height)).pointer_to_frame(p.x, p.y);
+            lock(&shared().input).mouse_move(x, y, now_ms());
         }
     }
     redraw();
@@ -246,6 +259,7 @@ pub fn open(title: &str) -> bool {
         platform::place(&window, &m, (640 * f + fw, 480 * f + fh));
     }
     let size = window.inner_size();
+    set_inner(size.width, size.height);
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
         Ok(x) => x,
         Err(e) => die(&e.to_string()),
@@ -261,6 +275,7 @@ pub fn open(title: &str) -> bool {
         shown_origin: (0, 0),
         grab_refused_logged: false,
         suppress: None,
+        pointer: None,
     });
     // The first frame shown is the one that was last presented (black before any).
     redraw();
@@ -320,6 +335,10 @@ pub fn redraw_presented() {
     redraw_from(true);
 }
 
+fn set_inner(width: u32, height: u32) {
+    INNER.store((width as u64) << 32 | height as u64, Ordering::Relaxed);
+}
+
 fn redraw_from(from_present: bool) {
     // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
     let mut guard = win();
@@ -361,8 +380,8 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     if let Some(f) = snap.frame {
         w.gpu.resize(f.size);
         if f.drawn.is_none() {
-            w.gpu.upload_indices(&f.pixels);
             w.gpu.upload_palette(&f.palette);
+            w.gpu.upload_frame(&f.pixels, f.under.as_deref());
             w.gpu.convert_frame();
         }
         w.gpu.set_drawn(f.drawn);
@@ -486,6 +505,7 @@ fn handle(event: WindowEvent) {
             redraw();
         }
         WindowEvent::Resized(size) => {
+            set_inner(size.width, size.height);
             {
                 let mut g = win();
                 if let Some(w) = g.as_mut() {
@@ -503,6 +523,7 @@ fn handle(event: WindowEvent) {
                 if REGRAB_DUE.swap(false, Ordering::SeqCst) {
                     regrab(w);
                 }
+                w.pointer = Some(position);
                 let (x, y) = w.fit().pointer_to_frame(position.x, position.y);
                 let swallow = match w.suppress.take() {
                     Some((p, until)) if p == (x, y) && Instant::now() < until => true,

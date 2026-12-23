@@ -107,6 +107,19 @@ impl GpuRenderer {
         start
     }
 
+    /// The nearest faces of a model under construction and its outline. The model stands `up` higher than its bands count from.
+    fn built(&mut self, mesh: &Mesh, base: Item, bands: &BuildBands, up: i32, slice: u32) {
+        let mut shown = base;
+        shown.bits |= BUILDING;
+        (shown.level, shown.low) = ((bands.level as i32 + up) as f32, (bands.low as i32 + up) as f32);
+        (shown.above, shown.below, shown.between) = (bands.above, bands.below, bands.between);
+        self.mesh_step(Kind::ModelNearest, mesh.all_faces.clone(), &shown, slice);
+        let mut wire = base;
+        wire.bits |= WIRE;
+        wire.between = bands.outline as i32;
+        self.mesh_step(Kind::Wire, mesh.all_edges.clone(), &wire, slice);
+    }
+
     /// A `model` operation on the screen, with the `cargo` ones that follow it.
     pub fn model(&mut self, r: &mut Renderer, tk: &[&str], tick: i32, cargos: &[Vec<&str>]) {
         if tk.len() < 6 {
@@ -210,19 +223,10 @@ impl GpuRenderer {
             if !cuts {
                 self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &base, slice);
             }
-            let mut shown = base;
-            let bands = BuildBands::new(&it, tick);
             if structure && build {
-                shown.bits |= BUILDING;
-                (shown.level, shown.low) = (bands.level as f32, bands.low as f32);
-                (shown.above, shown.below, shown.between) = (bands.above, bands.below, bands.between);
-            }
-            self.mesh_step(Kind::ModelNearest, mesh.all_faces.clone(), &shown, slice);
-            if structure && build {
-                let mut wire = base;
-                wire.bits |= WIRE;
-                wire.between = bands.outline as i32;
-                self.mesh_step(Kind::Wire, mesh.all_edges.clone(), &wire, slice);
+                self.built(&mesh, base, &BuildBands::new(&it, tick), 0, slice);
+            } else {
+                self.mesh_step(Kind::ModelNearest, mesh.all_faces.clone(), &base, slice);
             }
         }
 
@@ -242,7 +246,13 @@ impl GpuRenderer {
             cargo.bits = base.bits & !(ALL_KEPT | ALL_LIVE);
             // a carrier with no depth is covered by its cargo
             let slice = if path.no_depth { self.next_slice() } else { slice };
-            self.mesh_step(Kind::Model, mesh.all_faces.clone(), &cargo, slice);
+            self.has_depth.insert(ci.key.clone(), true);
+            if path.no_depth || ci.build.to_bits() == 0 {
+                self.mesh_step(Kind::Model, mesh.all_faces.clone(), &cargo, slice);
+            } else {
+                self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &cargo, slice);
+                self.built(&mesh, cargo, &BuildBands::new(&ci, tick), dy, slice);
+            }
         }
     }
 
