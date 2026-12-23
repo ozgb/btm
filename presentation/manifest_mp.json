@@ -1,6 +1,7 @@
 {
   "majors": {
-    "netlobby": 1
+    "netlobby": 1,
+    "layers": 1
   },
   "imports": {
     "netlobby": {
@@ -8,6 +9,9 @@
       "Act": [["int", "int", "int", "linear", "int"], "int"],
       "ClipboardGet": [["linear", "int"], "int"],
       "ClipboardSet": [["linear", "int"], "int"]
+    },
+    "layers": {
+      "World": [[], "void"]
     }
   }
 }

@@ -18,7 +18,7 @@ use super::machine::{ai32, au32, ret_i32, Native};
 use std::sync::Mutex;
 use crate::wasm::Caller;
 
-/// What the core declares of the group, as `core/manifest.json` declares its other groups: added to the core's manifest only for a
+/// What the core declares of the group, and of the group `layers` of the same build (present/dispimp.rs), as `core/manifest.json` declares its other groups: added to the core's manifest only for a
 /// machine that loads the multiplayer build (machine.rs), so that every other machine checks against the manifest unchanged.
 pub fn declare(core: &mut serde_json::Value) {
     core["majors"]["netlobby"] = serde_json::json!(1);
@@ -28,6 +28,8 @@ pub fn declare(core: &mut serde_json::Value) {
         "ClipboardGet": [["linear", "int"], "int"],
         "ClipboardSet": [["linear", "int"], "int"],
     });
+    core["majors"]["layers"] = serde_json::json!(1);
+    core["signatures"]["layers"] = serde_json::json!({ "World": [[], "void"] });
 }
 
 /// A match the backend has fixed, for the core's loop to play (docs/multiplayer-implementation.md, section 10.4).

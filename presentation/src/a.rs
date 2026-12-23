@@ -913,7 +913,7 @@ pub unsafe fn draw_frame() {
     if s.dmg_bars != 0 {
         crate::a_orders::draw_bars();
     }
-    d::draw_layer(9);
+    d::draw_layer(9); #[cfg(feature = "mp")] crate::layers::World(); // the place of the unsynced scripts' items (specs/lua.md, 4.10)
     // 17. the fog
     b::stage_fog();
     off_map(sw, sh);

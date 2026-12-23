@@ -70,6 +70,13 @@ uint32_t custom_list(int which, lua_Integer k);
 int custom_has(uint32_t list, const char *name, size_t len);
 
 void open_api(lua_State *L);
+#ifdef BTM_UNSYNCED
+/* The words of the view record the export Frame reads (specs/lua.md, section 4.10). */
+#define VIEW_WORDS 10
+/* Calls the function script number *script* registered on DrawGround (hook 0) or DrawWorld (hook 1), if any: a lua_pcall
+ * status, its error on the stack. */
+int client_frame(lua_State *L, struct book *b, int32_t script, int32_t hook, uint32_t view);
+#endif
 void make_filter_bits(int which, const char *key, size_t len, unsigned char *bits, uint32_t range);
 int store_save(lua_State *L);
 int store_load(lua_State *L);

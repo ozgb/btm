@@ -7,6 +7,9 @@ use super::store::Store;
 use super::{hex, label, short, Digest};
 use std::sync::{Arc, Mutex};
 
+/// A client mod of the player's: its digest, its manifest and the file of each part, in the order of `parts`.
+pub type ClientMod = (Digest, Manifest, Vec<Arc<Vec<u8>>>);
+
 /// What a session plays with beside the base game: the resolved set (None for the base set) and the player's client mods.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
@@ -17,6 +20,18 @@ pub struct Session {
     /// The mods' files as this player's presentation and window read them, the first to win first: None when they are the
     /// simulation's, as without an unsynced data part.
     pub view: Option<Files>,
+    /// The unsynced scripts that are on for this player: of the set's mods in load order, then of its client mods in order.
+    pub scripts: Vec<ModScripts>,
+}
+
+/// The unsynced scripts of one mod.
+#[derive(Clone, Debug)]
+pub struct ModScripts {
+    pub label: String,
+    /// The mod's index in the set, -1 for a client mod.
+    pub index: i32,
+    /// Each script's name and text, in the order of the mod's parts.
+    pub scripts: Vec<(String, Arc<Vec<u8>>)>,
 }
 
 /// Data files with their paths in the game's namespace.
@@ -115,30 +130,37 @@ pub fn view_files() -> Files {
 }
 
 /// The files of the player's view: its client mods' data, the last one first, then of the set's mods, the latest first, each
-/// one's unsynced data before its synced data. None when no unsynced data is on.
-fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<Option<Files>, String> {
+/// one's unsynced data before its synced data, None when no unsynced data is on; and the unsynced scripts that are on.
+fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[ClientMod]) -> Result<(Option<Files>, Vec<ModScripts>), String> {
     let loaded = |d: &Digest| set.is_some_and(|s| s.mods.iter().any(|m| m.digest == *d)) || client.iter().any(|(c, ..)| c == d);
     if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
         return Err(format!("mods: client setting {name} is given for {}, which is not a mod of this session", short(d)));
     }
     let own = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>]| {
         let given: Vec<(&str, &str)> = args.client_settings.iter().filter(|(d, ..)| d == digest).map(|(_, n, v)| (n.as_str(), v.as_str())).collect();
-        resolve::unsynced_data(&label(digest, Some((&m.name, &m.version))), m, files, &given)
+        resolve::unsynced_parts(&label(digest, Some((&m.name, &m.version))), m, files, &given)
     };
     let mut out = Files::new();
+    // the last mod first, as the files are layered; turned round at the end
+    let mut scripts = Vec::new();
     for (d, m, files) in client.iter().rev() {
-        out.extend(own(d, m, files)?);
+        let on = own(d, m, files)?;
+        out.extend(on.data);
+        scripts.push(ModScripts { label: label(d, Some((&m.name, &m.version))), index: -1, scripts: on.scripts });
     }
     let mut unsynced = out.len();
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate().rev() {
-        let data = own(&m.digest, &m.manifest, &m.files)?;
+        let on = own(&m.digest, &m.manifest, &m.files)?;
         if !args.unsynced_off.contains(&(i + 1)) {
-            unsynced += data.len();
-            out.extend(data);
+            unsynced += on.data.len();
+            out.extend(on.data);
+            scripts.push(ModScripts { label: m.label(), index: i as i32, scripts: on.scripts });
         }
         out.extend(m.synced_data());
     }
-    Ok((unsynced > 0).then_some(out))
+    scripts.retain(|s| !s.scripts.is_empty());
+    scripts.reverse();
+    Ok(((unsynced > 0).then_some(out), scripts))
 }
 
 /// Makes the set of a match text the active one, with the program's mod arguments, until the guard is dropped.
@@ -221,9 +243,9 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
     if let Some(s) = &set {
         runnable(s)?;
     }
-    let view = view_of(args, set.as_ref(), &client)?;
+    let (view, scripts) = view_of(args, set.as_ref(), &client)?;
     let client_mods = client.into_iter().map(|(d, m, _)| (d, m)).collect();
-    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view })
+    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view, scripts })
 }
 
 /// The lines a host adds to its match text for the set its launch arguments give (section 4.8): none when they give none, or
@@ -267,7 +289,7 @@ pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
 
 /// The player's client mods, read and checked in the order of its list (section 4.16): each in the store, a client mod,
 /// not in the set's list, and allowed by the host's policy.
-fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest, Vec<Arc<Vec<u8>>>)>, String> {
+fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<ClientMod>, String> {
     let mut out = Vec::new();
     for d in &args.client_mods {
         let (m, files) = read_mod(store, d)?;

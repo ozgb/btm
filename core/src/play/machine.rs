@@ -1097,7 +1097,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "layers" | "hooks" => None,
         g => Module::from_name(g),
     }
 }
@@ -1121,6 +1121,7 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "display" | "sound" | "music" | "interface" | "commands" => super::present::resolve(g, n),
         // only the multiplayer build of the presentation module imports it
         "netlobby" => super::netlobby::resolve(n),
+        "layers" => super::present::resolve(g, n),
         #[cfg(feature = "mods")]
         "hooks" => crate::mods::hooks::resolve(n),
         _ => None,
@@ -1177,6 +1178,7 @@ mod tests {
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
         assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
+        assert!(resolve_import(&ImportDesc { group: "layers".into(), name: "World".into(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) }, &mut HashMap::new()).is_ok());
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
         super::super::netlobby::declare(&mut core);

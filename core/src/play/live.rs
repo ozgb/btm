@@ -156,6 +156,19 @@ fn seed() -> u32 {
     d.as_secs() as u32 ^ d.subsec_nanos()
 }
 
+/// A copy of the map's ground, for the unsynced scripts.
+#[cfg(feature = "mods")]
+fn ground(h: &Host) -> crate::mods::unsynced::Ground {
+    let (width, depth) = (h.g32(L::Game::width) as i32, h.g32(L::Game::height) as i32);
+    let cells = h.g32(L::Game::cells);
+    if cells == 0 || width <= 0 || depth <= 0 {
+        return Default::default();
+    }
+    let raw = h.mem.read(h.blk(cells), (width * depth) as usize * L::Cell::SIZE as usize);
+    let heights = raw.chunks_exact(L::Cell::SIZE as usize).map(|c| c[L::Cell::height as usize]).collect();
+    crate::mods::unsynced::Ground { width, depth, sea: h.g8(L::Game::seaLevel) as i32, heights }
+}
+
 struct Live<'f, F: Front> {
     front: &'f mut F,
     clock: Clock,
@@ -165,6 +178,9 @@ struct Live<'f, F: Front> {
     decided: bool,
     /// The front ended the session (the window was closed).
     closed: bool,
+    /// The match's unsynced scripts, from its first frame with a view to its last.
+    #[cfg(feature = "mods")]
+    unsynced: Option<crate::mods::unsynced::Unsynced>,
 }
 
 /// What the menus' frames ended with.
@@ -214,6 +230,12 @@ impl<F: Front> Live<'_, F> {
             st.scopes.clear();
         }
         let out = s.draw(c, tick, steps, view, ev)?;
+        #[cfg(feature = "mods")]
+        if view && self.unsynced.is_none() {
+            self.unsynced = Some(crate::mods::unsynced::Unsynced::start(ground(host(c))));
+        }
+        #[cfg(feature = "mods")]
+        self.unsynced_frame(host(c), view, tick, steps);
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
@@ -230,6 +252,43 @@ impl<F: Front> Live<'_, F> {
         }
         s.apply_requests(c, &out)?;
         Ok(Next::Go(out))
+    }
+
+    /// Runs the unsynced scripts for a frame and puts what they draw after the battle view's items, under the fog of war and
+    /// the interface (`specs/lua.md`, section 4.10). A frame with no battle view ends them; the next match's first starts its own.
+    #[cfg(feature = "mods")]
+    fn unsynced_frame(&mut self, h: &mut Host, view: bool, tick: u32, steps: u32) {
+        self.run_unsynced(h, view, tick, steps);
+        if let Some(f) = h.files.as_mut() {
+            f.set_viewing(false);
+        }
+    }
+
+    #[cfg(feature = "mods")]
+    fn run_unsynced(&mut self, h: &mut Host, view: bool, tick: u32, steps: u32) {
+        use crate::mods::unsynced::{recolour_nano, View};
+        // the pictures' sizes are those of the player's own view of the mods' files
+        if let Some(f) = h.files.as_mut() {
+            f.set_viewing(true);
+        }
+        let files = h.files.as_ref();
+        let d = &mut h.present.get_or_insert_with(Default::default).disp;
+        let (at, under) = (d.world_end.take(), d.terrain_end.take());
+        if !view {
+            self.unsynced = None;
+        }
+        let (Some(at), Some(u)) = (at, self.unsynced.as_mut()) else { return };
+        let (width, height) = d.surfaces.first().map_or((640, 480), |s| (s.w, s.h));
+        let v = View { tick: tick as i32, steps: steps as i32, width, height, area: [128, 32, width, height - 32], camera: d.scroll };
+        let palette = std::mem::take(&mut d.palette_bytes);
+        let drawn = u.frame(&v, &palette, &mut |picture| d.picture_rect(files, picture).0.map_or(0, |r| (r[2] - r[0]) as i64 * (r[3] - r[1]) as i64));
+        d.palette_bytes = palette;
+        let Some(ops) = d.live.as_mut() else { return };
+        recolour_nano(&mut ops[..at], &drawn.nano);
+        ops.splice(at..at, drawn.items);
+        if let Some(under) = under.filter(|u| *u <= at) {
+            ops.splice(under..under, drawn.ground);
+        }
     }
 
     /// Frames with no match until the module starts one. None: the session ends.
@@ -370,7 +429,9 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
     let (width, height) = front.display_size();
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
     present::load(c, &rec)?;
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, closed: false };
+    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, closed: false,
+        #[cfg(feature = "mods")]
+        unsynced: None };
     let mut s = new_sess(&sc);
     let mut last_tick = 0;
     let mut played = false;
@@ -673,7 +734,9 @@ impl<F: Front> Live<'_, F> {
 /// Plays one match between people against the game in `game`, with no menus: the match is the scenario every machine agreed on, and
 /// `ls` carries the players' commands. Returns why the match ended.
 pub fn run_match<F: Front>(game: &str, front: &mut F, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep) -> Result<String, String> {
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, closed: false };
+    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, closed: false,
+        #[cfg(feature = "mods")]
+        unsynced: None };
     live.net_match(game, m, ls, 0).map(|(why, _)| why)
 }
 

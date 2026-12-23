@@ -320,14 +320,12 @@ A script gets these, as the Lua manual, chapter 6, defines them:
 | `math` | all of section 6.7; `math.randomseed` as below |
 | `utf8` | all of section 6.5 |
 
-There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script in this version is synced.
+There is no `io`, `os`, `package` (so no `require`) or `debug` library. The unsynced scripts have the API of section 4.10.
 
 **Synced and unsynced.** A synced script runs here, in its mod's arena in the mod region, may answer hooks, send
 effects and write its mod's store, and is saved and hashed as section 3.4 says. An unsynced part (`specs/mods.md`,
-section 4.16) would run in a Lua state of its own on one client, outside the mod region and the match state, never
-hashed or saved, answering no hook, with no `Send` or `StoreWrite`, and acting on the match only through the player's
-input. This runtime runs no unsynced part: running them, client mods included, is a later version, the issue "Mods:
-Unsynced Lua and client mods", under the rules of `specs/mods.md`, section 4.16.
+section 4.16) runs in a Lua state of its own on one client, outside the mod region and the match state, never
+hashed or saved, answering no hook of `specs/hooks.md`, with no `Send` or `StoreWrite`. Section 4.10 states how.
 
 - **`load`** treats its *mode* argument as `"t"` whatever it is given: a binary chunk gives `nil` and the message
   `attempt to load a binary chunk (mode is 't')`.
@@ -512,6 +510,62 @@ trap, it writes nothing and returns 1, and the engine writes `kind` 1 with every
 engine doesn't call `Filter` for a mod that is dropped (its hook state record's `status` is 1, a trap's drop among
 them) and writes the empty set itself (`specs/hooks.md`, section 3.5).
 It runs no Lua function and makes no import.
+
+### 4.10 Unsynced scripts
+
+An unsynced script draws over the battle view of the one player who runs it. This section is the first part of the issue
+"Mods: Unsynced Lua and client mods"; input, sounds, text, pictures and readers of the match are later parts of it.
+
+**Where they run.** Only in a session that draws for a player (`btm-playtest`), never in a replayed or judged run. Each mod
+with an unsynced script that is on for the player (`specs/mods.md`, sections 4.7, 4.16 and 4.17) has a runtime of its own: a
+second build of this module, with a memory that holds nothing of the match. So a script can't read or change the match, and a
+trap or an endless loop ends that mod's scripts and nothing else. The module set, its digests and the traces don't name or
+show any of it.
+
+**When.** The states are made, and each script loaded once, at the first frame of a match that has a battle view, for the
+set's mods in load order and then the player's client mods in order. They end with the match, so a later match starts them
+afresh. Each frame with a battle view then calls each script's drawing functions once, in that order, paused frames
+included: first every mod's `DrawGround` functions, then their `DrawWorld` functions. The limits are those of section 4.4 for a `Load` and for a handler call; the arena is 4 MiB.
+
+**A failure.** An error the script doesn't catch, or a trap, in its load or in a frame, stops every unsynced script of its mod
+until the next match, with one line on the error stream. Nothing the mod drew in that frame is shown.
+
+**The API.** The libraries are section 4.5's, with `math.random` and `math.randomseed()` seeded from the client's own random
+numbers, which differ from player to player and take nothing from any stream of the match. `Unit`, `UnitDefs`, `WeaponDefs`,
+`Weapon`, `Game`, `Player` and `Store` are not there. `Mod` has one function, `Mod.on(name, fn)`, *name* being `"DrawGround"`
+or `"DrawWorld"`: only while the script loads, and once a script for each name. *fn* gets a new table each frame:
+
+| Field | Meaning |
+| --- | --- |
+| `tick`, `steps` | the frame's tick, and the ticks played since the frame before (0 while paused) |
+| `width`, `height` | the screen's size in pixels |
+| `left`, `top`, `right`, `bottom` | the battle view on the screen, the last two exclusive |
+| `x`, `y` | the scroll of the frame's `terrain` item (`specs/host-display.md`, section 4.6) |
+
+**`Ground`** reads a copy of the map's ground, made at the match's first frame: `Ground.size()`, the map's width and depth in
+map units; `Ground.height(x, z)`, the `Cell.height` of the cell at a map position, `nil` off the map; and `Ground.sea()`, the sea
+level. The ground at (*x*, *z*) with height *h* is drawn at `left + x - view.x`, `top + z - h // 2 - view.y`.
+
+**`Draw`**, whose functions raise an error outside a drawing call:
+
+| Function | Result |
+| --- | --- |
+| `Draw.fill(x0, y0, x1, y1, colour)` | a `fill` item; *x1* and *y1* are exclusive |
+| `Draw.pixel(x, y, colour)` | a `pixel` item |
+| `Draw.line(ax, ay, bx, by, colour)` | a `line` item, both ends drawn |
+| `Draw.circle(x, y, r, colour)` | a `circle` item; a negative *r* is an error |
+| `Draw.sprite(picture, x, y)` | a `sprite` item of a GAF picture, named `file:entry:frame` in 1 to 128 bytes from 0x21 to 0x7e, as `anims/trees.gaf:Tree1:0`, read as the player's window reads files (`specs/mods.md`, section 4.4), the mod's own included; one that isn't there draws nothing |
+| `Draw.colour(r, g, b)` | the palette entry nearest to a colour, each part 0 to 255: the least sum of the squared differences, the lowest entry of equals |
+| `Draw.nano(c1, ...)` | from 1 to 7 colours for this frame's nano particles, in place of theirs (`specs/presentation-battle.md`, 4.D.4.5): a particle of colour 161 + *i* takes the colour at place *i* modulo their number, from 0. The last call of the last mod to give any wins |
+
+The items are those of `specs/host-display.md`, section 4.3. A coordinate is a number, rounded down and held to -16384 to
+16384; a colour is an integer from 0 to 255. Items are clipped to the battle view. Those of
+`DrawGround` lie over the terrain and under everything else (after stage 1 of `specs/presentation-battle.md`, 4.A.2); those of
+`DrawWorld` over the world (stages 1 to 16 of `specs/presentation-battle.md`, 4.A.2) and under the fog of war and everything after it, a later item
+over an earlier one. A mod may ask for 16384 items in a
+frame in each of the two; one more is an error. A frame's items may cover 16 times the pixels of the battle view: a `fill`
+counts its clipped area, a `sprite` its whole picture, any other item four times the width and height of its clipped area; a mod
+that draws over more fails as above, so that no script can hold up its player's match by drawing.
 
 ## 5. Exactness
 

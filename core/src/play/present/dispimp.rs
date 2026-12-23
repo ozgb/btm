@@ -199,6 +199,16 @@ fn circle_area(x: i32, y: i32, r: i32, clip: Rect) -> Rect {
     inter([x.wrapping_sub(r), y.wrapping_sub(r), x.wrapping_add(r).wrapping_add(1), y.wrapping_add(r).wrapping_add(1)], clip)
 }
 
+/// The group `layers` of the multiplayer build of the module: `World`, called between the last item of the world and the first of the
+/// fog of war, marks where unsynced scripts draw. It makes no item.
+pub fn resolve_layers(name: &str) -> Option<Native> {
+    (name == "World").then_some(|c, _, _| {
+        let (_, st) = ctx!(c);
+        st.disp.world_end = st.disp.live.as_ref().map(Vec::len);
+        Ok(())
+    })
+}
+
 pub fn resolve(name: &str) -> Option<Native> {
     Some(match name {
         "FrameBegin" => |c, p, _| {
@@ -229,6 +239,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (_, st) = ctx!(c);
             st.disp.palette = hb(&b);
             if let Some(l) = st.disp.live.as_mut() {
+                st.disp.palette_bytes = b.clone();
                 l.push(LiveOp::Palette(b));
             }
             st.disp.palette_set = true;
@@ -484,6 +495,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (sx, sy, x0, y0, x1, y1) = (ai32(p, 1), ai32(p, 2), ai32(p, 3), ai32(p, 4), ai32(p, 5), ai32(p, 6));
             let (_, st) = ctx!(c);
             let area = inter([x0, y0, x1, y1], st.disp.clip);
+            st.disp.scroll = (sx, sy);
             st.disp.add("terrain", area, &format!("{} {sx} {sy}", name_field(&map)), None);
             Ok(())
         },

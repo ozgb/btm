@@ -693,11 +693,11 @@ file holds. Those warnings are deferred.
   manifest's `scratch`, 327680 bytes from 720896, `kit:docs/module-abi.md`, section 2.1; `specs/lua.md`, section 4.2),
   so a synced `lua` part whose name and file together are more than 327664 bytes refuses the set (section 4.14).
 - **Unsynced `data` parts** are files only the player's own presentation and window read (section 4.4).
-- **Unsynced `lua` parts** run, when they run at all, in a Lua state of their own on one client, outside the region (section
+- **Unsynced `lua` parts** run in a Lua state of their own on one client, outside the region (section
   3.5): never hashed, never saved in the match state, answering no hook, with no `Send` and no `StoreWrite`
-  (`specs/hooks.md`). They act on the match only through the player's own input, as the player's commands do. This
-  version of btm runs no unsynced `lua` part: it reads, checks and records them as this section says, and the issue "Mods:
-  Unsynced Lua and client mods" adds running them, without changing these rules, the formats or the hash.
+  (`specs/hooks.md`). They act on the match only through the player's own input, as the player's commands do. In
+  this version they draw over the battle view and have no input (`specs/lua.md`, section 4.10); the rest is the issue "Mods:
+  Unsynced Lua and client mods".
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
   scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options` and `data_keys`,
   when a player loads it with `--client-mod`. Its scripts are text, so any player can read what it does. A player's client
@@ -731,8 +731,7 @@ file holds. Those warnings are deferred.
 A mod of the set may have unsynced parts, which every player has, since the manifest lists them. Each player may switch
 off the unsynced parts of a mod of the set for itself, with `--mod-unsynced-off N`; they are on when it doesn't. The
 switch covers the unsynced `data` parts and the unsynced `lua` parts. It is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
-record, and it changes nothing of the synced parts, the region or the hash. In this version no unsynced `lua` part
-runs either way (section 4.16). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
+record, and it changes nothing of the synced parts, the region or the hash. A mod that wants finer switches gives its unsynced parts a `when` (section 2).
 
 ### 4.18 The reference mods
 
@@ -871,6 +870,6 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   `client_mod_policy` can restrict it. A declaration is transparency, not a sandbox.
 - **A match mod's unsynced parts:** section 4.17, a local switch outside the digest.
 - **Deferred:** the table sizes of #200 (reserved words of the options record; `sizes` is refused), behaviour options of
-  #1 other than the COB value sets, removing a file, running unsynced `lua` parts (the issue "Mods: Unsynced
+  #1 other than the COB value sets, removing a file, the rest of what unsynced `lua` parts may do (the issue "Mods: Unsynced
   Lua and client mods"), and the bytes of a saved game's file, which wait for btm to write
   saved games.

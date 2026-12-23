@@ -244,6 +244,7 @@ int32_t Load(uint32_t arena, int32_t script, uint32_t name, int32_t name_len, ui
   return leave(st == LUA_OK ? 0 : 1);
 }
 
+#ifndef BTM_UNSYNCED
 struct call_args {
   const struct hook_info *h;
   const int32_t *args;
@@ -397,6 +398,23 @@ int32_t Value(uint32_t arena, int32_t script, int32_t hook, uint32_t args, int32
               uint32_t out) {
   return run_handler(2, arena, script, hook, args, count, current, out);
 }
+#else
+/* One frame of an unsynced script (specs/lua.md, section 4.10). */
+int32_t Frame(uint32_t arena, int32_t script, int32_t hook, uint32_t view) {
+  struct book *b = book_at(arena);
+  if (!b || !b->L || b->dropped || b->phase != PHASE_IDLE) return leave(1);
+  lua_State *L = b->L;
+  b->phase = PHASE_HANDLER;
+  b->tally = 0;
+  b->limit = LIMIT_CALL;
+  int st = client_frame(L, b, script, hook, view);
+  b->phase = PHASE_IDLE;
+  b->limit = 0;
+  if (st != LUA_OK) set_error(b, L, -1);
+  lua_settop(L, 0);
+  return leave(st == LUA_OK ? 0 : 1);
+}
+#endif
 
 int32_t Message(uint32_t arena, uint32_t buffer, int32_t size) {
   struct book *b = book_at(arena);
@@ -406,6 +424,7 @@ int32_t Message(uint32_t arena, uint32_t buffer, int32_t size) {
   return leave((int32_t)n);
 }
 
+#ifndef BTM_UNSYNCED
 /* Writes bytes 8 on of the handler filter record of specs/hooks.md, section 3.5 (kind, keyLength, key, subjects) for
  * the filter script number *script* registered on *hook*: 0, or 1 with nothing written when it registered none or
  * the mod is dropped. */
@@ -439,3 +458,4 @@ int32_t Filter(uint32_t arena, int32_t script, int32_t hook, uint32_t out) {
   lua_settop(L, 0);
   return leave(0);
 }
+#endif
