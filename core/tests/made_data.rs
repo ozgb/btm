@@ -1,8 +1,13 @@
 //! Matches on made game data (`made-data`), which need neither the game's own data nor the kit. They show that btm plays, not that it
 //! plays as 3.1c does. Only with the compiled runtime: in a debug build the interpreter takes some native stack for every instruction.
 #![cfg(feature = "jit")]
+use engine_core::play::frame_types::FInput;
+use engine_core::play::lockstep_hook::{self, Gate, Lockstep};
+use engine_core::play::present::MusicPlayer;
+use engine_core::play::session::live;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 struct Dir(PathBuf);
 
@@ -68,4 +73,100 @@ fn computer_players_build_a_factory_and_units() {
             assert!(units.contains(&format!("{prefix}{unit}\"")), "no {prefix}{unit}: {units}");
         }
     }
+}
+
+/// A music player of 18 tracks that keeps what it is asked for.
+#[derive(Clone, Default)]
+struct Music(Arc<Mutex<Vec<String>>>);
+
+impl Music {
+    fn asked(&self, what: String) {
+        self.0.lock().unwrap().push(what);
+    }
+}
+
+impl MusicPlayer for Music {
+    fn track_count(&mut self) -> i32 {
+        18
+    }
+    fn playing(&mut self) -> bool {
+        self.0.lock().unwrap().last().is_some_and(|l| l.starts_with("track"))
+    }
+    fn set_category(&mut self, category: i32, _fade: bool) {
+        self.asked(format!("category {category}"));
+    }
+    fn play_track(&mut self, track: i32) {
+        self.asked(format!("track {track}"));
+    }
+    fn start_narration(&mut self, _path: &str) {}
+    fn cancel_narration(&mut self) {}
+    fn stop(&mut self) {
+        self.asked("stop".into());
+    }
+    fn pause(&mut self) {}
+    fn resume(&mut self) {}
+    fn set_volume(&mut self, _volume: i32) {}
+    fn take_ends(&mut self) -> Vec<i32> {
+        Vec::new()
+    }
+}
+
+struct Front(Music);
+
+impl live::Front for Front {
+    fn input(&mut self, _frame: u32, _battle: bool) -> Vec<FInput> {
+        Vec::new()
+    }
+    fn present(&mut self, _p: live::Packet) -> bool {
+        true
+    }
+    fn wait_active(&mut self) -> bool {
+        true
+    }
+    fn realtime(&self) -> bool {
+        false
+    }
+    fn music(&mut self) -> Option<Box<dyn MusicPlayer>> {
+        Some(Box::new(self.0.clone()))
+    }
+}
+
+/// Gives a tick to every other frame, and loses its host after 60.
+#[derive(Default)]
+struct Hook(bool);
+
+impl Lockstep for Hook {
+    fn submit(&mut self, _cmd: lockstep_hook::Command) {}
+    fn gate(&mut self, next_tick: u32) -> Gate {
+        self.0 = !self.0;
+        match self.0 {
+            _ if next_tick > 60 => Gate::Ended("the host is gone".into()),
+            true => Gate::Ready(Vec::new()),
+            false => Gate::Wait,
+        }
+    }
+    fn hash(&mut self, _tick: u32, _sync: u64) {}
+}
+
+#[test]
+fn a_match_between_people_plays_music_until_it_ends() {
+    let dir = Dir::new("made-music");
+    let [(red, _), (blue, _)] = btm_made_data::SIDES;
+    let scenario = format!(
+        "game_type 2\nmap {}\ngame_seed 7\ncrt_seed 9\nview_seed 5\nticks 1000\nstart_positions fixed\nplayer0.controller human\nplayer0.side {red}\nplayer1.controller human\nplayer1.side {blue}\n",
+        btm_made_data::MAP
+    );
+    let game = dir.0.join("game").to_string_lossy().into_owned();
+    let music = Music::default();
+    let mut front = Front(music.clone());
+    // the core's modules call each other deeply
+    let run = std::thread::Builder::new().stack_size(1 << 28).spawn(move || {
+        let m = live::NetMatch { scenario, hash_every: 1, dump_dir: None };
+        live::run_match(&game, &mut front, &m, &mut Hook::default()).unwrap()
+    });
+    assert_eq!(run.unwrap().join().unwrap(), "the host is gone");
+    let asked = music.0.lock().unwrap();
+    assert_eq!(asked.first().map(String::as_str), Some("stop"), "{asked:?}");
+    assert!(asked.iter().any(|l| l.starts_with("track ")), "no track was played: {asked:?}");
+    assert_eq!(asked.last().map(String::as_str), Some("stop"), "{asked:?}");
 }

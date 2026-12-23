@@ -218,11 +218,13 @@ pub struct PresentState {
     pub(crate) sound_lines_at_start: usize,
     pub(crate) last_model: bool,
     pub(crate) drawn_units: Vec<u32>,
-    /// `TrackCount`'s answer: the player's (with none, 16) in a session that starts at the menus, 0 in one that starts in a match
-    /// (fixed by the session's first load)
+    /// `TrackCount`'s answer, fixed by the session's first load: the player's; with none, 16 in a session that starts at the menus
+    /// and 0 in one that starts in a match
     pub(crate) track_count: Option<i32>,
     /// None: the gate's host answers the music requests, and nothing plays.
     pub music: Option<Box<dyn MusicPlayer>>,
+    /// The volume the module asked for last.
+    pub(crate) music_volume: Option<i32>,
     /// the frame at which the gate's host sends the end of the fade it was asked for last (host-display.md, "The gate's host")
     pub(crate) fade_end: Option<i32>,
 }
@@ -320,8 +322,8 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C, rec: &LoadRecord) -> Result
     st.in_frame = false;
     if st.track_count.is_none() {
         st.track_count = Some(match &mut st.music {
-            _ if !rec.map.is_empty() => 0,
             Some(m) => m.track_count(),
+            None if !rec.map.is_empty() => 0,
             None => 16,
         });
     }

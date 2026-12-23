@@ -38,7 +38,8 @@ pub trait Front {
     /// The state of a match between people, in a few words for the player ("paused by a player"), or None when there is nothing to
     /// say. Called when it changes; a front with nowhere to show it ignores it.
     fn status(&mut self, _text: Option<&str>) {}
-    /// The music player of a session that starts at the menus, asked for once, before the module's `Load`. None: nothing plays.
+    /// The session's music player, asked for before each `Load` of a presentation module: every call gives the same player, which the
+    /// menus' machine and a match between people use in turn. None: nothing plays.
     fn music(&mut self) -> Option<Box<dyn present::MusicPlayer>> {
         None
     }
@@ -388,6 +389,10 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
                     p.disp.ensure();
                     let (w, h) = (p.disp.surfaces[0].w, p.disp.surfaces[0].h);
                     p.disp.target_create(b"screen", w, h);
+                    // the match's module may have set another volume than the one the menus' module shows
+                    if let (Some(m), Some(v)) = (&mut p.music, p.music_volume) {
+                        m.set_volume(v);
+                    }
                 }
                 let (why, failed) = match &r {
                     Ok((why, frame)) => {
@@ -705,6 +710,10 @@ impl<F: Front> Live<'_, F> {
     fn net_match(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
         (self.decided, self.left) = (false, false);
         let r = self.net_match_on(game, m, ls, frame);
+        // a match that ends early (a desync, the host gone) asks for no stop of its own
+        if let Some(mut p) = self.front.music() {
+            p.stop();
+        }
         // the viewer handling was this match's: the thread goes back to the menus, whose next match may be a single-player one
         viewer::disable();
         // what the player was told of the match (paused, waiting) is over with it
@@ -755,6 +764,11 @@ impl<F: Front> Live<'_, F> {
             let p = host(c).present.get_or_insert_with(Default::default);
             p.sides = st.sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
             p.disp.live = Some(Vec::new());
+            p.music = self.front.music();
+            // what the menus' module played or faded is not this module's: its end must not reach this one
+            if let Some(m) = &mut p.music {
+                m.stop();
+            }
         }
         let (width, height) = self.front.display_size();
         let rec = LoadRecord {
