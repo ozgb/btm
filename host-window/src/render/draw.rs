@@ -68,6 +68,12 @@ enum Way {
     Erase(i32),
 }
 
+/// The corners go round clockwise. The rasteriser's spans have nothing between them on a face that goes the other way.
+fn faces_viewer(at: &[[f32; 2]; 4]) -> bool {
+    let turn = |i: usize| at[i][0] * at[(i + 1) % 4][1] - at[(i + 1) % 4][0] * at[i][1];
+    (0..4).map(turn).sum::<f32>() > 0.0
+}
+
 impl GpuRenderer {
     fn quad(&mut self, kind: Kind, q: Quad) {
         if kind == Kind::Gray {
@@ -424,7 +430,7 @@ impl GpuRenderer {
     pub(super) fn faces(&mut self, faces: &[[[f32; 2]; 4]], clip: Area, flat: Option<u8>, p: Option<(&Rc<Picture>, bool)>) {
         let clip = cut(clip, [0, 0, self.size.0 as i32, self.size.1 as i32]);
         let slot = p.and_then(|(p, made)| if made { self.frame_slot(p) } else { self.kept_slot(p) });
-        for at in faces {
+        for at in faces.iter().filter(|at| faces_viewer(at)) {
             let how = [1.0, 1.0, 0.0, 0.0];
             if let Some(c) = flat {
                 self.quad(Kind::Over, Quad { at: *at, from: [[0.0; 2]; 4], clip, cells: [0.0; 4], what: [FLAT, 0, c as u32, 0], how });
@@ -432,7 +438,9 @@ impl GpuRenderer {
                 let from = [s.x as i32, s.y as i32, (s.x + s.w) as i32, (s.y + s.h) as i32];
                 let cells = floats([from[0], from[1], from[2] - 1, from[3] - 1]);
                 let page = if p.is_some_and(|p| p.1) { FRAME_PAGE } else { 0 };
-                self.quad(Kind::Over, Quad { at: *at, from: corners(from), clip, cells, what: [PICTURE | WHOLE | page, s.page, 0, 0], how });
+                // the rasteriser's last row and column have no width
+                let from = corners([from[0], from[1], from[2] - 1, from[3] - 1]);
+                self.quad(Kind::Over, Quad { at: *at, from, clip, cells, what: [PICTURE | WHOLE | page, s.page, 0, 0], how });
             }
         }
     }
@@ -459,7 +467,7 @@ impl GpuRenderer {
         let from = from.map(|c| [(s.x as i32 + c[0] + (c[0] == far[0]) as i32) as f32, (s.y as i32 + c[1] + (c[1] == far[1]) as i32) as f32]);
         let cells = [s.x as f32, s.y as f32, (s.x + s.w - 1) as f32, (s.y + s.h - 1) as f32];
         let clip = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
-        if !empty(clip) {
+        if !empty(clip) && faces_viewer(&at) {
             self.quad(Kind::Over, Quad { at, from, clip, cells, what: [PICTURE | WHOLE | if made { FRAME_PAGE } else { 0 }, s.page, 0, 0], how: [1.0, 1.0, 0.0, 0.0] });
         }
     }

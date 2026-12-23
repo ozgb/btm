@@ -298,16 +298,20 @@ fn mesh_fs(m: MeshOut) -> MeshPixel {
     var index = mesh_index(m);
     // Index 1 is the key of the pictures the game draws its models on.
     if (index == 1u && (it.bits & NO_DEPTH) == 0u) { discard; }
-    var c = lit(g.pal[index].rgb, m.light);
+    var light = m.light;
     if ((it.bits & BUILDING) != 0u) {
         var act = it.between;
         if (m.z < it.low) { act = it.below; } else if (m.z >= it.level) { act = it.above; }
         if (act == -2) { discard; }
-        if (act >= 0) { c = g.pal[act].rgb; }
+        if (act >= 0) {
+            index = u32(act);
+            light = 1.0;
+        }
     }
+    var c = lit(g.pal[index].rgb, light);
     if (m.z <= it.water) {
         if ((it.bits & TINTED) == 0u) { discard; }
-        c = lit(g.tint[index].rgb, m.light);
+        c = lit(g.tint[index].rgb, light);
     }
     if ((it.bits & HOVER) != 0u && m.z <= 125.0) { discard; }
     // The game compares whole heights, and of two faces at one height the later one shows: faces lie a fraction above others.
@@ -329,5 +333,10 @@ fn shadow_fs(m: MeshOut) -> @location(0) vec4<f32> {
 fn wire_fs(m: MeshOut) -> @location(0) vec4<f32> {
     let it = items[m.item];
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
-    return vec4<f32>(g.pal[it.between].rgb, 1.0);
+    if ((it.bits & HOVER) != 0u && m.z <= 125.0) { discard; }
+    if (m.z <= it.water) {
+        if ((it.bits & TINTED) == 0u) { discard; }
+        return vec4<f32>(g.tint[it.between].rgb * it.alpha, it.alpha);
+    }
+    return vec4<f32>(g.pal[it.between].rgb * it.alpha, it.alpha);
 }

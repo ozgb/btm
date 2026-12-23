@@ -147,7 +147,8 @@ impl Screen {
 impl GpuRenderer {
     /// Why this adapter cannot draw the frames, if it cannot.
     pub fn refusal(adapter: &wgpu::Adapter) -> Option<String> {
-        let need = wgpu::DownlevelFlags::VERTEX_STORAGE;
+        use wgpu::DownlevelFlags as Has;
+        let need = Has::VERTEX_STORAGE | Has::LINEAR_INTERPOLATION | Has::ARBITRARY_BINDING_VIEW_DIMENSIONS;
         let missing = need - adapter.get_downlevel_capabilities().flags;
         (!missing.is_empty()).then(|| format!("the graphics adapter {} lacks {missing:?}", adapter.get_info().name))
     }

@@ -615,7 +615,10 @@ fn colours(pix: &[u8], pal: &[u8]) -> Vec<u8> {
 fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_window::render::Device, host_window::render::Queue), String>) {
     use host_window::render::GpuRenderer;
     let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
-        None => Ok(GpuRenderer::new(device, queue, &d.palette)),
+        None => match host_window::gpu::scoped_failure(|| GpuRenderer::new(device, queue, &d.palette)) {
+            (g, None) => Ok(g),
+            (_, Some(why)) => Err(why),
+        },
         Some(why) => Err(why),
     });
     match made {

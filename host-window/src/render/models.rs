@@ -44,6 +44,16 @@ struct Item {
     between: i32,
 }
 
+/// A cargo as it is drawn.
+struct Carried {
+    mesh: Rc<Mesh>,
+    item: Item,
+    /// It is under construction.
+    bands: Option<BuildBands>,
+    /// How much higher than its carrier it is.
+    up: i32,
+}
+
 /// The key of the picture an item is drawn from, and whether that picture has a depth plane (host-display.md, "model").
 struct Path {
     no_picture: bool,
@@ -128,7 +138,7 @@ impl GpuRenderer {
         let clip = std::array::from_fn(|i| pnum(tk[2 + i]));
         let Some(it) = parse_mitem(&tk[6..]) else { return };
         let Some((model, mesh)) = self.mesh_of(r, &it.model) else { return };
-        if self.slices + 2 >= SLICES {
+        if self.slices + 2 + cargos.len() as u32 >= SLICES {
             self.flush();
         }
         let path = self.path(&it);
@@ -211,6 +221,7 @@ impl GpuRenderer {
         }
         // a structure has no shadow under it, which shows where the effect leaves the structure out
         let cuts = see_through && structure;
+        let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, &it, base, path.no_depth, cargos) };
         if cuts {
             self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &base, slice);
         }
@@ -223,6 +234,10 @@ impl GpuRenderer {
             if !cuts {
                 self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &base, slice);
             }
+            // the carrier shows through none of its cargo, nor the cargo through it
+            for c in carried.iter().filter(|c| c.item.alpha < 1.0) {
+                self.mesh_step(Kind::ModelDepth, c.mesh.all_faces.clone(), &c.item, slice);
+            }
             if structure && build {
                 self.built(&mesh, base, &BuildBands::new(&it, tick), 0, slice);
             } else {
@@ -230,30 +245,41 @@ impl GpuRenderer {
             }
         }
 
-        if path.no_picture {
-            return;
+        for c in &carried {
+            // a carrier with no depth is covered by its cargo
+            let slice = if path.no_depth { self.next_slice() } else { slice };
+            if let Some(bands) = &c.bands {
+                self.mesh_step(Kind::ModelDepth, c.mesh.all_faces.clone(), &c.item, slice);
+                self.built(&c.mesh, c.item, bands, c.up, slice);
+            } else {
+                let kind = if c.item.alpha < 1.0 { Kind::ModelNearest } else { Kind::Model };
+                self.mesh_step(kind, c.mesh.all_faces.clone(), &c.item, slice);
+            }
         }
+    }
+
+    /// The cargo of a model that is drawn as `base`.
+    fn carried(&mut self, r: &mut Renderer, tick: i32, it: &MItem, base: Item, no_depth: bool, cargos: &[Vec<&str>]) -> Vec<Carried> {
+        let mut carried = Vec::new();
         for c in cargos.iter().filter(|c| c.len() >= 6) {
             let Some(ci) = parse_mitem(&c[6..]) else { continue };
             let Some((model, mesh)) = self.mesh_of(r, &ci.model) else { continue };
             let [dx, dy, dz] = std::array::from_fn(|k| whole(ci.w[k].wrapping_sub(it.w[k])));
             let pieces = (self.pieces.len() / 64) as u32;
             let faces = place_pieces(&mut self.pieces, &model, &mesh, &ci);
-            let mut cargo = base;
-            cargo.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
-            cargo.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
-            (cargo.pieces, cargo.faces, cargo.light, cargo.colour) = (pieces, faces, NONE, ci.colour as u32);
-            cargo.bits = base.bits & !(ALL_KEPT | ALL_LIVE);
-            // a carrier with no depth is covered by its cargo
-            let slice = if path.no_depth { self.next_slice() } else { slice };
-            self.has_depth.insert(ci.key.clone(), true);
-            if path.no_depth || ci.build.to_bits() == 0 {
-                self.mesh_step(Kind::Model, mesh.all_faces.clone(), &cargo, slice);
-            } else {
-                self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &cargo, slice);
-                self.built(&mesh, cargo, &BuildBands::new(&ci, tick), dy, slice);
+            let mut item = base;
+            item.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
+            item.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
+            (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
+            item.bits = base.bits & !(ALL_KEPT | ALL_LIVE);
+            if no_depth {
+                item.alpha = 1.0;
             }
+            self.has_depth.insert(ci.key.clone(), true);
+            let bands = (!no_depth && ci.build.to_bits() != 0).then(|| BuildBands::new(&ci, tick));
+            carried.push(Carried { mesh, item, bands, up: dy });
         }
+        carried
     }
 
     /// A piece of a model that flies on its own.

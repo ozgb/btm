@@ -55,7 +55,6 @@ impl Pipelines {
         let entries: Vec<_> = types.into_iter().enumerate().map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: stages, ty, count: None }).collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("frame"), entries: &entries });
         let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("frame"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        // every sample of a model is shaded, which smooths its textures as its edges
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("frame"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
