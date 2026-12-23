@@ -1,0 +1,102 @@
+"""Tests of notices.py: python3 tools/notices_test.py"""
+import tempfile
+import unittest
+from pathlib import Path
+
+import notices
+
+LUA_H = "#endif\n\n/" + "*" * 78 + "\n* Copyright (C) 1994 Somebody.\n*\n* Do as you like.\n" + "*" * 78 + "/\n\n#endif\n"
+STANDARD = {"MIT": "standard MIT", "Apache-2.0": "standard Apache"}
+
+
+class Notices(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.vendor = self.dir / "vendor"
+        for f in notices.WASI_FILES:
+            self.write(self.vendor / "wasi-libc" / f, "text of " + f)
+        self.write(self.vendor / "lua/lua.h", LUA_H)
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def package(self, name, licence, files=None, **more):
+        for f, text in (files or {}).items():
+            self.write(self.dir / name / f, text)
+        return {"id": name, "name": name, "version": "1.0.0", "license": licence, "source": notices.CRATES_IO,
+                "manifest_path": str(self.dir / name / "Cargo.toml"), **more}
+
+    def made(self, *packages):
+        return notices.notices(packages, STANDARD, self.vendor)
+
+    def entry(self, text, name):
+        return text[text.index(f"\n{name} 1.0.0\n  Licence"):].strip().split("\n\n")[0]
+
+    def test_texts_are_kept_once(self):
+        text = self.made(self.package("a", "MIT", {"LICENSE": "Copyright A\nbe free"}),
+                         self.package("b", "MIT", {"LICENSE-MIT": "Copyright A be  free\r\n", "src/part/LICENSE": "Copyright B"}))
+        self.assertIn("Text: 1", self.entry(text, "a"))
+        self.assertIn("Text: 1, 2", self.entry(text, "b"))
+        self.assertEqual(text.count("be free"), 1)
+        self.assertIn("Copyright B", text)
+
+    def test_code_is_not_a_licence_file(self):
+        text = self.made(self.package("a", "MIT", {"LICENSE": "Copyright A", "src/license.rs": "fn f() {}"}))
+        self.assertNotIn("fn f()", text)
+
+    def test_no_licence_file_takes_the_standard_text(self):
+        text = self.made(self.package("a", "Zlib OR Apache-2.0 OR MIT", {"NOTICE": "a notice"}, authors=["Ann"]))
+        entry = self.entry(text, "a")
+        self.assertIn("standard text of MIT.", entry)
+        self.assertIn("Authors: Ann", entry)
+        self.assertIn("standard MIT", text)
+        self.assertIn("a notice", text)
+
+    def test_no_licence_file_and_no_text_fails(self):
+        for licence in ("ISC", "MIT AND ISC", "(MIT OR ISC) AND BSD-3-Clause", "MPL-2.0", None):
+            with self.subTest(licence), self.assertRaises(notices.Missing):
+                self.made(self.package("a", licence))
+
+    def test_mpl_crates_say_where_their_source_is(self):
+        mpl = {"LICENSE.txt": notices.MPL_TITLE + "\nits terms"}
+        text = self.made(self.package("a", "MPL-2.0"), self.package("b", "MPL-2.0", mpl))
+        for name in "ab":
+            self.assertIn(f"https://static.crates.io/crates/{name}/{name}-1.0.0.crate", text)
+        self.assertIn("standard text of MPL-2.0.", self.entry(text, "a"))
+        self.assertEqual(text.count("its terms"), 1)
+        with self.assertRaises(notices.Missing):
+            self.made(self.package("c", "MPL-2.0", mpl, source="git+https://example.com/c"))
+
+    def test_lua_and_wasi_libc(self):
+        a = self.package("a", "MIT", {"LICENSE": "Copyright A"})
+        text = self.made(a)
+        self.assertIn("Copyright (C) 1994 Somebody.\n\nDo as you like.\n", text)
+        for f in notices.WASI_FILES:
+            self.assertIn("text of " + f, text)
+        self.write(self.vendor / "lua/lua.h", "#endif\n")
+        with self.assertRaises(notices.Missing):
+            self.made(a)
+        self.write(self.vendor / "lua/lua.h", LUA_H)
+        (self.vendor / "wasi-libc/LICENSE").unlink()
+        with self.assertRaises(notices.Missing):
+            self.made(a)
+
+    def test_only_what_the_build_holds(self):
+        def dep(name, *kinds):
+            return {"pkg": name, "dep_kinds": [{"kind": k} for k in kinds]}
+        names = ("root", "own", "used", "both", "built", "tested")
+        packages = [self.package(n, "MIT") for n in names]
+        for p in packages[:2]:
+            p["source"] = None
+        deps = {"root": [dep("own", None), dep("built", "build"), dep("tested", "dev"), dep("both", "dev", None)], "own": [dep("used", None)]}
+        meta = {"packages": packages, "resolve": {"root": "root", "nodes": [{"id": n, "deps": deps.get(n, [])} for n in names]}}
+        self.assertEqual({p["name"] for p in notices.shipped(meta)}, {"used", "both"})
+        with self.assertRaises(notices.Missing):
+            self.made()
+
+
+if __name__ == "__main__":
+    unittest.main()
