@@ -1476,7 +1476,7 @@ mod tests {
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         Machine::build(true, true, false).map(|_| ()).unwrap();
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
-        assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), 6);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");

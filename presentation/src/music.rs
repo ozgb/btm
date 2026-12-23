@@ -582,3 +582,43 @@ pub unsafe fn narration(value: &[u8]) {
     buf[n] = 0;
     emit(cap::MUS_NARR, buf.as_ptr() as i32, 0);
 }
+
+/// The options of the music page that the menus hand to a match between people, which a module of its own plays (specs/host-display.md,
+/// 4.8, "A match between people").
+#[cfg(feature = "mp")]
+#[repr(C)]
+struct Kept {
+    volume: i32,
+    cd: i32,
+    order: i32,
+    locked: i32,
+    cat: [u8; 104],
+}
+
+#[cfg(feature = "mp")]
+const KEPT: i32 = core::mem::size_of::<Kept>() as i32;
+
+/// The end of a frame of a session that starts at the menus.
+#[cfg(feature = "mp")]
+#[inline(never)]
+pub unsafe fn keep_options() {
+    if g().at_menus != 0 {
+        let d = dlg::d();
+        let k = Kept { volume: d.music_vol, cd: d.cd_music, order: d.play_order, locked: d.locked_track, cat: d.cat };
+        crate::netlobby::MusicKeep(&k as *const Kept as i32, KEPT);
+    }
+}
+
+/// `Load`, after the options have their first values.
+#[cfg(feature = "mp")]
+#[inline(never)]
+pub unsafe fn take_options() {
+    let mut k = Kept { volume: 0, cd: 0, order: 0, locked: 0, cat: [0; 104] };
+    if g().at_menus != 0 || crate::netlobby::MusicKept(&mut k as *mut Kept as i32, KEPT) != KEPT {
+        return;
+    }
+    let d = dlg::d();
+    (d.music_vol, d.cd_music, d.play_order, d.locked_track, d.cat) = (k.volume, k.cd, k.order, k.locked, k.cat);
+    m().order = k.order;
+    m().switch = (k.cd != 0) as i32;
+}
