@@ -418,10 +418,29 @@ receiving `Apply` checks the effect against the state as it is when it is applie
 (section 7, example 3). Sent effects take no route of the route table and do not pass through an inbox; they reach only the one
 `Apply`.
 
+**When that is in the tick.** Each phase of a tick is a module run of its own (`specs/engine-play.md`), and what happens inside the phase is part
+of that run: the orders, unit scripts, movement and fire of every unit are inside the units pass, and so are the events it
+delivers. An event that a phase leaves in an inbox, and that is delivered after it, is a run of its own. So a sent effect is applied:
+
+| Its hook is raised by | Among them | Applied |
+| --- | --- | --- |
+| the units pass | `GameStart`, `GameFrame`, and what a unit's own turn raises: `CanTarget`, `CanFire`, `WeaponFired`, `CobGetValue`, `CobSetValue`, `AllowReclaim`, `UnitFinished` | in the same tick, after the last unit's turn and before the projectiles move |
+| the projectiles' or the explosions' pass | what a projectile and its hit raise: `ProjectileLeavesWater`, `DamageAmount`, `UnitDamaged` | in the same tick, right after that pass |
+| the players' pass | `ResourceIncome` of a settlement | in the same tick, right after that pass |
+| the features' pass | `FeatureDestroyed` of a feature that has burnt out | in the same tick, right after that pass |
+| an event delivered between two phases, or a console's or scenario's command | whatever the event does, as the death of a unit | right after that `Apply` |
+| an effect of a mod that is being applied | whatever it does, as `UnitCreated` for `UNITS_CREATE` | in the same delivery, after every effect queued before it (Recursion, below) |
+| a slot of the match load | `UnitCreated` of the start units | right after that slot, before the first tick |
+
+A hook that is raised in more than one place, as `UnitDamaged` and `UnitDestroyed` are, follows the place it was raised in. No effect waits for
+another tick, and effects sent in one run are applied in the order they were sent, whatever their kinds. For the rest of its call, a handler
+sees the match without what it sent.
+
 **A refusal** is learned through `Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied. It gives −1 for a
 ticket that is 0, above `sent`, or more than 1024 below `sent` + 1 (its byte has been reused). A handler's effects
 are applied after the run of the module that raised the hook, so the handler learns the outcome in a later call.
-An effect discarded because its handler failed (section 4.3) has outcome 0.
+An effect discarded because its handler failed (section 4.3) has outcome 0. That is every effect the failed call sent, those before the failure
+included; what other calls sent, in the same run too, stays queued. The discarded sends keep their tickets and count towards the tick's 1024.
 
 **Recursion.** Applying an effect is a module run, and it may raise hooks. Effects their handlers send join the end
 of the same queue, and are applied in the same delivery, after every effect queued before them. A hook raised
