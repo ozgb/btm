@@ -862,13 +862,14 @@ tell whether it is on, and one player may use it in a match where nobody else do
 
 **Errors.** A script's error is told to the player on whose machine it was raised, a synced script's on every machine:
 
-- on the error stream, as one line with the mod's name and the error's text, which begins with the script's name and the line: `mods: ` first for a
+- on the error stream, as one line with the mod's name and the error's text, which begins with the script's name and the line (a text of
+  several lines is joined with spaces): `mods: ` first for a
   synced script and a handler module, and nothing first for an unsynced one (`specs/client-lua.md`, section 4.8);
-- over the battle view, below its top edge at the left, as `NAME: TEXT` with the first line of the text, for 450 frames in which the
+- over the battle view, below its top edge at the left, as `NAME: TEXT`, for 450 frames in which the
   battle is drawn. The last 4 are shown at once, each cut at the edge of the view.
 
-Only the first of a run of the same error is told: an error of a mod with the text of the one that was told last for it isn't told again, and an unsynced script's
-is told once for each text. A handler module's trap is told too, once, since it drops the mod. The lines of a client mod leave the screen when its scripts start anew, and every line when the match ends.
+Only the first of a run of the same error in a match is told: an error of a mod with the text of the one that was told last for it isn't told again, and an unsynced script's
+is told once for each text. A handler module's trap is told too, once, since it drops the mod. The errors of a mod leave the screen when its client scripts start anew, and every line when the match ends.
 
 **`Mod.log`** and the `Log` import of handler modules (`specs/hooks.md`, section 2) write a line of a mod's own on the error stream:
 `NAME: tick T: TEXT`, with *T* the match's tick, 0 while the scripts load.

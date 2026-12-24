@@ -542,6 +542,15 @@ fn a_trapping_handler_drops_its_mod_the_same_way_on_two_machines() {
     assert!(run() == run(), "the same region after the same calls");
 }
 
+#[test]
+fn a_line_of_log_is_one_line() {
+    use super::hooks::log_line;
+    assert_eq!(log_line(b"a\nb\r\tc\x1b[1m\0", false), "a b  c [1m ");
+    assert_eq!(log_line(b"a\xffb", false), "a\u{fffd}b");
+    assert_eq!(log_line(b"a\xe2\x82", true), "a", "the limit cut a character in two");
+    assert_eq!(log_line(b"a\xe2\x82", false), "a\u{fffd}", "the script's own text ends in a part of one");
+}
+
 const P_IMPORTS: &[&str] = &["Random", "Self", "FindMod", "StoreSize", "StoreWrite"];
 
 /// A draw, Self, FindMod of its own name and mod 1's store size, into its store.

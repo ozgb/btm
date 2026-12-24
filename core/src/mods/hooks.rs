@@ -405,7 +405,7 @@ fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out
                 h.mem.w32(record(r, m), 1);
             }
             if let Some(k) = h.hooks.as_deref() {
-                super::author::error("mods: ", k.name(m), &format!("dropped: module {} trapped in {}: {e}", k.modules[module].name, point.name));
+                super::author::error("mods: ", k.name(m), &format!("dropped: module {} trapped in {}: {}", k.modules[module].name, point.name, crate::wasm::cause(e)));
             }
         }
         (Ok(_), None) => super::lua::failed(h, m),
@@ -590,17 +590,17 @@ fn log(c: &mut Caller<'_, Host>, p: &[Val], _: &mut [Val]) -> Result<(), crate::
     let name = k.names[m as usize].clone();
     k.logged[m as usize] = k.logged[m as usize].saturating_add(1);
     match k.logged[m as usize] {
-        n if n <= LOG_LINES => eprintln!("{name}: tick {tick}: {}", log_line(&text)),
+        n if n <= LOG_LINES => eprintln!("{name}: tick {tick}: {}", log_line(&text, size as usize > LOG_BYTES)),
         n if n == LOG_LINES + 1 => eprintln!("{name}: tick {tick}: more than {LOG_LINES} lines in a tick: the others are left out"),
         _ => {}
     }
     Ok(())
 }
 
-/// A text as one line: its control characters are spaces, and a character cut off at its end is gone.
-fn log_line(t: &[u8]) -> String {
+/// A text as one line: its control characters are spaces, and a character that the limit cut in two is gone.
+pub(super) fn log_line(t: &[u8], cut: bool) -> String {
     let whole = match std::str::from_utf8(t) {
-        Err(e) if e.error_len().is_none() => &t[..e.valid_up_to()],
+        Err(e) if cut && e.error_len().is_none() => &t[..e.valid_up_to()],
         _ => t,
     };
     String::from_utf8_lossy(whole).replace(char::is_control, " ")
@@ -622,6 +622,11 @@ pub fn as_loading_mod<C: AsContextMut<Data = Host>, T>(c: &mut C, m: u32, f: imp
 /// The mods' load point (section 3.5): after row 13 of the match load and before row 14. The Lua runtime's `Start` and
 /// `Load` calls, then the handler filter records, a Lua handler's written by its `Filter` call, then the interest bitsets.
 pub fn load_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    // a session's next match on the same machine counts from nothing
+    if let Some(k) = host(c).hooks.as_deref_mut() {
+        k.costs.iter_mut().for_each(|t| *t = Default::default());
+        k.logged.fill(0);
+    }
     super::lua::load(c)?;
     let h = host(c);
     let Some(r) = h.mod_region.as_deref() else { return Ok(()) };

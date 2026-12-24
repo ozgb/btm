@@ -33,8 +33,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A text as one line: its lines, without their indents, with a space between them.
+fn one_line(text: &str) -> String {
+    text.split(char::is_control).map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 /// Tells of an error of mod `name`: a line that starts with `before` on the error stream, and one on the screen.
 pub fn error(before: &str, name: &str, text: &str) {
+    let text = &one_line(text);
     eprintln!("{before}{name}: {text}");
     FAILED.store(true, SeqCst);
     show(name, text, true);
@@ -42,7 +48,7 @@ pub fn error(before: &str, name: &str, text: &str) {
 
 /// Tells of what a mod's maker did, not a script: a line on the error stream and one on the screen.
 pub fn notice(name: &str, text: &str) {
-    let text = text.strip_prefix("mods: ").unwrap_or(text);
+    let text = &one_line(text.strip_prefix("mods: ").unwrap_or(text));
     eprintln!("mods: {name}: {text}");
     show(name, text, false);
 }
@@ -58,14 +64,21 @@ fn show(name: &str, text: &str, error: bool) {
     shown.push_back(Shown { name: name.to_string(), text: text.to_string(), error, left: SHOWN_FRAMES });
 }
 
+/// The lines that are on the screen, for the tests.
+#[cfg(test)]
+pub fn on_screen() -> Vec<String> {
+    lock(&SHOWN).iter().map(|s| format!("{}: {}", s.name, s.text)).collect()
+}
+
 /// Whether a script has raised an error since the program started.
 pub fn failed() -> bool {
     FAILED.load(SeqCst)
 }
 
-/// Takes the lines about `name` off the screen, as its scripts start anew; every line without a name, as a match ends.
+/// Takes the errors of `name` off the screen, as its scripts start anew; every line without a name, as a match ends. A notice
+/// about the mod stays: the one that says its match files wait comes just before its scripts start.
 pub fn forget(name: Option<&str>) {
-    lock(&SHOWN).retain(|s| name.is_some_and(|n| n != s.name));
+    lock(&SHOWN).retain(|s| name.is_some_and(|n| n != s.name || !s.error));
     if name.is_none() {
         *lock(&INK) = None;
     }
@@ -221,7 +234,7 @@ pub fn draw(h: &mut Host) {
     let lines: Vec<(String, bool)> = {
         let mut shown = lock(&SHOWN);
         shown.iter_mut().for_each(|s| s.left -= 1);
-        let v = shown.iter().map(|s| (format!("{}: {}", s.name, s.text.lines().next().unwrap_or("")), s.error)).collect();
+        let v = shown.iter().map(|s| (format!("{}: {}", s.name, s.text), s.error)).collect();
         shown.retain(|s| s.left > 0);
         v
     };
@@ -292,6 +305,18 @@ mod tests {
         assert_eq!(t.total, (1..=160).sum::<u64>());
         assert_eq!(t.average(), 80);
         assert_eq!(Track::default().recent(), (0, 0));
+    }
+
+    #[test]
+    fn an_error_is_one_line_and_leaves_with_its_scripts_but_a_notice_stays() {
+        assert_eq!(one_line("trapped:\nbacktrace:\r\n\t0: x\x1b"), "trapped: backtrace: 0: x");
+        let mine = || lock(&SHOWN).iter().filter(|s| s.name == "Forgets").map(|s| s.text.clone()).collect::<Vec<_>>();
+        show("Forgets", "an error", true);
+        show("Forgets", "a file for the match changed", false);
+        forget(Some("Forgets"));
+        assert_eq!(mine(), ["a file for the match changed"]);
+        forget(None);
+        assert_eq!(mine(), [""; 0]);
     }
 
     #[test]

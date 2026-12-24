@@ -191,7 +191,7 @@ pub fn trapped<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, e: &Error) -> Re
     let h = host(c);
     drop_mod(h, m);
     let Some(mut l) = h.hooks.as_deref_mut().and_then(|k| k.lua.take()) else { return Ok(()) };
-    l.failed.push((m, Some(e.to_string())));
+    l.failed.push((m, Some(crate::wasm::cause(e))));
     if let Some(t) = l.trapped.get_mut(m as usize) {
         *t = true;
     }
@@ -230,7 +230,11 @@ pub fn handler<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, script: u32, hoo
 /// `Start`, then `Load` for each of its scripts, for each mod with an arena in load order, at the mods' load point
 /// (`specs/lua.md`, sections 4.1 and 4.2). A mod whose call fails or traps is dropped and loads no more scripts.
 pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let Some(n) = lua(host(c)).map(|l| l.arenas.len()) else { return Ok(()) };
+    let Some(l) = lua(host(c)) else { return Ok(()) };
+    // of the match before on this machine: an error of this one is told again
+    l.reported.iter_mut().for_each(Vec::clear);
+    l.trapped.fill(false);
+    let n = l.arenas.len();
     for m in 0..n as u32 {
         let (a, size) = arena(host(c), m);
         if size == 0 {
