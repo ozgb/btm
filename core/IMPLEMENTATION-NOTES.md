@@ -659,3 +659,8 @@ kept `Player <i> Second` in `fullName` (spec 4.2 item 5, Q4, example 9a). Verdic
 Build note: `cargo build --release` without `--target` fails on this musl host (`cannot produce proc-macro for async-trait`, the
 `.cargo/config.toml` flags reach the host build); I built with `--target x86_64-unknown-linux-musl`, which on the baseline tree
 fails the same way without it. Not changed.
+
+Verdicts: req1 — play trace 156 equal (the eight scenarios now equal), 9 differ and 5 failed as on the baseline (the nine
+named scenarios and the five screen-* ones); events 156/9/5, display 147/18, sound 159/6, ui 158/12, commands 165, setup 11,
+as the baseline. Other groups as the baseline. Specs/kit: unclear only that `cargo build --release` without `--target` fails on
+this musl host.
