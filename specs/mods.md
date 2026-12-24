@@ -75,6 +75,7 @@ top-level object:
 | `format` | yes | the integer 1: the version of this manifest format |
 | `name` | yes | the mod's name for people: 1 to 64 bytes, no byte below 0x20 and no 0x7f |
 | `version` | yes | the mod's version for people: 1 to 32 bytes, the same bytes allowed. The digest, not the name or version, identifies the mod |
+| `description` | no | a string of 1 to 500 Unicode code points and no control characters (as `version`): what the mod does, for people and for programs that list mods. It has no effect on the match; as part of the manifest's bytes it counts in the mod digest |
 | `readme` | no | a string: the path of the mod's README from the manifest's folder, under the rules of a `data` part's `path` (below). It is for programs that publish or list mods and has no effect on the match. The key makes the file no part: it needn't be in the store, and btm never reads it or reports it missing. The key counts in the mod digest, as part of the manifest's bytes; the README's text doesn't, so it can be corrected without making another mod |
 | `parts` | yes | an array of part objects (below), at most 4096, in the mod's own load order. It may be empty |
 | `requires` | no | an object: the versions the mod was built for (below) |
