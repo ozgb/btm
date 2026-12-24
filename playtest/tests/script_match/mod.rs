@@ -115,7 +115,7 @@ impl Dir {
         let part = self.put(format!("{MATCH}{script}").as_bytes());
         let hooks: Vec<String> = hooks.iter().chain(&["GameFrame"]).map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
         let hooks = hooks.join(", ");
-        self.put(format!(r#"{{"format": 1, "name": "Rules", "version": "1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [193, 265, 65536], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes())
+        self.put(format!(r#"{{"format": 1, "name": "Rules", "version": "1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [193, 265, 65536, 65537, 65538], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes())
     }
 
     fn scenario(&self, scenario: &str) {

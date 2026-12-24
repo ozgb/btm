@@ -470,7 +470,7 @@ only a canonical encoding loads.
   (0 to 255 for a weapon ID, 0 to 65535 for a value number, a unit type or a feature type, 0 to 31 for `GameFrame`'s phase, a player's number, a game type or a command), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
-  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater`, `WeaponFired` and `ProjectileHit`, the weapon's list; for `UnitCreated`,
+  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater`, `WeaponFired`, `ProjectileHit` and `ProjectileCreated`, the weapon's list; for `UnitCreated`,
   `AllowReclaim`, `VeterancyLevel`, `DeathWeapon`, `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`,
   `DamageAmount`, `WeaponSlotsForOrder`, `AllowBuild` and `WorkAmount`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in

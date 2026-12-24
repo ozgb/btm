@@ -5,7 +5,7 @@ use super::resolve::Resolved;
 use super::{h_sync, Digest, HOOKS};
 
 /// *N*: the hook ids of the `hooks` version this engine implements.
-pub const N: u32 = 29;
+pub const N: u32 = 30;
 pub const MAGIC: u32 = 0x524d_5442;
 pub const RECORD: u32 = 1048;
 pub const LUA_WINDOW: u32 = 3145728;
@@ -593,9 +593,9 @@ mod tests {
         assert_eq!(vm.read(base + 16, 32), [7; 32]);
         assert_eq!([vm.r32(base + 48), vm.r32(base + 52), vm.r32(base + 56), vm.r32(base + 60)], [0, 0, 9, 384]);
         assert_eq!(vm.r32(base + 64), 1);
-        assert_eq!(vm.r32(base + 128), 29);
+        assert_eq!(vm.r32(base + 128), 30);
         assert_eq!(vm.r32(base + 132), 1);
-        assert_eq!(vm.r32(base + 128 + 4 * 30), 689670272);
+        assert_eq!(vm.r32(base + 128 + 4 * 31), 689670272);
         assert_eq!(vm.read(base + 100480, 32), [0xff; 32]);
         assert_eq!([vm.r32(base + 384), vm.r32(base + 388), vm.r32(base + 392), vm.r32(base + 396)], [1, 576, 64, 0]);
         let e = base + 576;
