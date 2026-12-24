@@ -94,6 +94,7 @@ fn advance_inner<'a>(run: &mut Run, lines: &[&'a str], tick: Option<i32>) -> Opt
                         compressed: 0,
                         blend: 0,
                         pix,
+                        owners: Vec::new(),
                         mask: Vec::new(),
                         layers: Vec::new(),
                     };
@@ -153,7 +154,7 @@ fn picture_dims(name: &str) -> Option<(i32, i32)> {
 }
 
 pub fn pixels_of(r: &Renderer) -> Vec<u8> {
-    r.targets["screen"].pix.clone()
+    r.targets["screen"].pix.iter().map(|&p| p as u8).collect()
 }
 
 pub fn frame_file(r: &Renderer, tick: i32) -> Vec<u8> {

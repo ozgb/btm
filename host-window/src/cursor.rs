@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use btm_raster::raster::{decode_name, name_str, Renderer, Target};
+use btm_raster::raster::{decode_name, name_str, Px, Renderer, Target};
 
 /// A made, unknown or target picture: one frame, named as it is.
 fn is_single(picture: &str) -> bool {
@@ -11,7 +11,7 @@ fn is_single(picture: &str) -> bool {
 
 /// The frames' durations of each cursor entry seen, and the two scratch frames the cursor is drawn on (kept between calls).
 #[derive(Default)]
-pub struct FrameCounts(HashMap<String, Vec<u16>>, [Vec<u8>; 2]);
+pub struct FrameCounts(HashMap<String, Vec<u16>>, [Vec<Px>; 2]);
 
 impl FrameCounts {
     /// The durations of a GAF entry's frames, up to the first that cannot be read.
@@ -132,7 +132,7 @@ pub fn picture_pixels(
     let (xs, ys) = (x.to_string(), y.to_string());
     let (ws, hs) = (w.to_string(), h.to_string());
     let size = (w * h) as usize;
-    for (k, fill) in [0u8, 255u8].into_iter().enumerate() {
+    for (k, fill) in [0, 255].into_iter().enumerate() {
         let mut pix = std::mem::take(&mut counts.1[k]);
         pix.clear();
         pix.resize(size, fill);
@@ -161,7 +161,7 @@ pub fn picture_pixels(
             for xx in bx0..bx1 {
                 let i = (yy * w + xx) as usize;
                 if a[i] == b[i] {
-                    out.push((xx, yy, a[i]));
+                    out.push((xx, yy, a[i] as u8));
                 }
             }
         }

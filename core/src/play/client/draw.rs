@@ -2,7 +2,7 @@
 //! presentation's own drawing is made of.
 use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{is_covered, map_size, read_bank, read_file, running, spend, test_sites, Cost};
+use super::{is_covered, map_size, player_colors, read_bank, read_file, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -223,14 +223,25 @@ pub fn site(c: C, a: &[Arg], _: &mut Enc) -> Out {
     Ok(())
 }
 
-/// A player's colour: the middle of its logo on the minimap, whose frames are by colour.
-pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
+/// Where the view has the player that argument 1 is the index of.
+fn player_arg(a: &[Arg]) -> Out<u32> {
     let player = int(a, 0)?;
     if !(0..PV::players_N as i32).contains(&player) {
         return bad("no such player");
     }
+    Ok(VIEW_BASE + (PV::players + ViewPlayer::SIZE * player as usize) as u32)
+}
+
+/// The palette index of a player's colour: the nearest to the one a mod gave it, else the middle of its logo on the minimap, whose
+/// frames are by colour.
+pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let player = player_arg(a)?;
     let h = host(c);
-    let frame = h.mem.r8(VIEW_BASE + (PV::players + ViewPlayer::SIZE * player as usize + ViewPlayer::color) as u32) as i32;
+    let frame = h.mem.r8(player + ViewPlayer::color as u32) as i32;
+    if let Some(rgb) = player_colors(h).get(frame as usize).copied().flatten() {
+        o.int(running(h).0.ground.nearest(rgb.map(i32::from)));
+        return Ok(());
+    }
     if let Some(v) = running(h).0.ground.colors.get(&frame) {
         o.int(*v);
         return Ok(());
@@ -239,6 +250,30 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
     running(host(c)).0.ground.colors.insert(frame, v);
     o.int(v);
+    Ok(())
+}
+
+/// The red, green and blue a player's colour is shown in from now on; the game's own again without them.
+pub fn player_color(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let player = player_arg(a)?;
+    let rgb = if matches!(a.get(1), None | Some(Arg::Nil)) {
+        None
+    } else {
+        let v = [int(a, 1)?, int(a, 2)?, int(a, 3)?];
+        if v.iter().any(|v| !(0..=255).contains(v)) {
+            return bad("red, green and blue are from 0 to 255");
+        }
+        Some(v.map(|v| v as u8))
+    };
+    let h = host(c);
+    let (active, color) = (h.mem.r8(player + ViewPlayer::active as u32) != 0, h.mem.r8(player + ViewPlayer::color as u32));
+    let cl = running(h).0;
+    cl.color_turn += 1;
+    let given = rgb.map(|v| (cl.color_turn, v));
+    // a slot with nobody in it has colour 0, which is another player's
+    if let Some(slot) = cl.mods[cl.cur].player_colors.get_mut(color as usize).filter(|_| active) {
+        *slot = given;
+    }
     Ok(())
 }
 

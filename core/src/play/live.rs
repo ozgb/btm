@@ -17,6 +17,8 @@ pub struct Packet {
     pub sounds: Vec<String>,
     /// The map of a match that has just been loaded.
     pub map: Option<String>,
+    /// By a player's colour, the red, green and blue that a client script shows it in (`specs/client-lua.md`, section 4.15).
+    pub player_colors: [Option<[u8; 3]>; 10],
 }
 
 pub trait Front {
@@ -218,6 +220,10 @@ impl<F: Front> Live<'_, F> {
             st.scopes.clear();
         }
         let out = s.draw(c, tick, steps, view, ev)?;
+        #[cfg(feature = "mods")]
+        let player_colors = super::super::client::player_colors(host(c));
+        #[cfg(not(feature = "mods"))]
+        let player_colors = [None; 10];
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
@@ -227,6 +233,7 @@ impl<F: Front> Live<'_, F> {
             cursor: st.disp.frame.cursor.clone(),
             sounds: std::mem::take(&mut st.sound),
             map: self.map.take(),
+            player_colors,
         };
         if !self.front.present(p) {
             self.closed = true;

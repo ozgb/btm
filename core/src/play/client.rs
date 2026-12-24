@@ -51,6 +51,8 @@ const DRAWWORLD: u32 = 8;
 const SELECTION: u32 = 9;
 /// The first of the nano particles' own colours (`specs/presentation-battle.md`, 4.D.4.5).
 const NANO_FIRST: i32 = 161;
+/// The players' colours of the game.
+pub const COLORS: usize = 10;
 
 /// The state record's words, by offset / 4 (`specs/client-lua.md`, section 2).
 mod word {
@@ -169,13 +171,15 @@ struct RunMod {
     images: Vec<Option<draw::Image>>,
     /// The nano particles' colours it gives, and the turn it gave them in: the latest are used.
     nano: Option<(u32, Vec<i32>)>,
+    /// By the game's colour, the one it gives in its place, and the turn it gave it in: the latest are used.
+    player_colors: [Option<(u32, [u8; 3])>; COLORS],
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
     banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
 }
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; 5], false);
@@ -228,6 +232,8 @@ pub struct Client {
     ground: draw::Ground,
     /// How many lists of nano colours the mods have given.
     nano_turn: u32,
+    /// How many player colours the mods have given.
+    color_turn: u32,
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
 }
@@ -400,6 +406,7 @@ impl Client {
             script: Default::default(),
             ground: Default::default(),
             nano_turn: 0,
+            color_turn: 0,
             categories: HashMap::new(),
         })
     }
@@ -483,6 +490,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
         cl.spare.extend(inst);
     }
     m.nano = None;
+    m.player_colors = [None; COLORS];
     m.cover = false;
     eprintln!("mods: client mod {} is dropped until it is set anew in the mod menu, or the match ends: {why}", m.def.name);
 }
@@ -819,6 +827,12 @@ fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<boo
 fn nano(h: &Host, own: i32) -> i32 {
     let latest = h.client.as_deref().and_then(|cl| cl.mods.iter().filter_map(|m| m.nano.as_ref()).max_by_key(|n| n.0));
     latest.map_or(own, |(_, v)| v[(own - NANO_FIRST).rem_euclid(v.len() as i32) as usize])
+}
+
+/// By the game's colour, the red, green and blue that the running mods give it (`Draw.playerColor`).
+pub fn player_colors(h: &Host) -> [Option<[u8; 3]>; COLORS] {
+    let mods = h.client.as_deref().map_or(&[][..], |cl| &cl.mods);
+    std::array::from_fn(|c| mods.iter().filter_map(|m| m.player_colors[c]).max_by_key(|v| v.0).map(|v| v.1))
 }
 
 fn hook_keys(t: &mut Enc, cl: &Client) {

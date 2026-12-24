@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "Player colours",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "958d05cad237785331cc45bdc0ac93fc2956b2d07cb32f303fcaa58f774cb9d8", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "player1", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player2", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player3", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player4", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player5", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player6", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player7", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player8", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player9", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "player10", "type": "choice", "scope": "client", "choices": ["game", "volt", "orange", "pink", "teal", "lime", "magenta", "cyan", "brown", "olive", "lavender", "peach", "crimson", "pine", "custom"], "default": "game"},
+    {"name": "custom_red", "type": "int", "scope": "client", "min": 0, "max": 255, "default": 255},
+    {"name": "custom_green", "type": "int", "scope": "client", "min": 0, "max": 255, "default": 255},
+    {"name": "custom_blue", "type": "int", "scope": "client", "min": 0, "max": 255, "default": 255}
+  ]
+}

@@ -1,37 +1,53 @@
 //! Draws a frame's operations with the gate host's rasteriser.
 use btm_raster::formats::Picture;
-use btm_raster::raster::{Renderer, Target};
+use btm_raster::raster::{index, owner, player_palette, Px, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
-use host_window::display::Under;
+use host_window::display::{Players, Under};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
 /// A scaled battle view of the frame last drawn (`specs/client-lua.md`, section 4.14).
 pub struct View {
     size: (u32, u32),
-    pix: Vec<u8>,
+    pix: Vec<Px>,
     /// Where the frame shows it: x, y, width and height.
     rect: (u32, u32, u32, u32),
     /// The frame's pixels there as the view alone made them.
-    alone: Vec<u8>,
+    alone: Vec<Px>,
 }
 
 impl View {
-    /// The view for the window, which shows it at the screen's own resolution where nothing is drawn over it in `pix`.
-    pub fn under(self, pix: &[u8], (w, _): (u32, u32)) -> Under {
+    /// The view for the window and its pixels' owners. The window shows it at the screen's own resolution where nothing is drawn over it in `pix`.
+    pub fn under(self, pix: &[Px], (w, _): (u32, u32), owned: bool) -> (Under, Vec<u8>) {
         let (x, y, rw, _) = self.rect;
         let rows = pix.chunks_exact(w as usize).skip(y as usize).map(|r| &r[x as usize..(x + rw) as usize]);
         let clear = self.alone.chunks_exact(rw as usize).zip(rows).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a == b) as u8)).collect();
-        Under { size: self.size, pixels: self.pix, rect: self.rect, clear }
+        let owners = if owned { owners(&self.pix) } else { Vec::new() };
+        (Under { size: self.size, pixels: indices(&self.pix), rect: self.rect, clear }, owners)
     }
+}
+
+pub fn indices(pix: &[Px]) -> Vec<u8> {
+    pix.iter().map(|&p| p as u8).collect()
+}
+
+fn owners(pix: &[Px]) -> Vec<u8> {
+    pix.iter().map(|&p| owner(p)).collect()
+}
+
+/// What the window needs of a frame drawn with replaced player colours. `under`: the owners of the picture under it.
+pub fn players(palettes: Vec<u8>, pix: &[Px], under: Vec<u8>) -> Players {
+    Players { owners: owners(pix), under, palettes }
 }
 
 pub struct Drawer {
     pub r: Renderer,
     pub view: Option<View>,
     pub palette: Vec<u8>,
+    /// The colours that replace the players', by colour.
+    colours: [Option<[u8; 3]>; COLOURS],
     /// The match's map file: a campaign's `terrain` items carry the settings' map name instead.
     map: String,
 }
@@ -40,7 +56,7 @@ impl Drawer {
     pub fn new(game: &str) -> Option<Drawer> {
         let r = make_renderer(game)?;
         let palette = r.tab.pal.to_vec();
-        Some(Drawer { r, view: None, palette, map: String::new() })
+        Some(Drawer { r, view: None, palette, colours: [None; COLOURS], map: String::new() })
     }
 
     /// The size of the frame last drawn.
@@ -55,7 +71,24 @@ impl Drawer {
         }
     }
 
-    pub fn draw(&mut self, p: &mut Packet) -> Vec<u8> {
+    /// The palettes of the replaced player colours, one after the other by colour; empty when none is replaced.
+    pub fn player_palettes(&mut self) -> Vec<u8> {
+        if self.colours.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        let own = self.r.logo_index().unwrap_or(0);
+        self.colours.iter().flat_map(|c| c.map_or_else(|| self.palette.clone(), |rgb| player_palette(&self.palette, own, rgb))).collect()
+    }
+
+    /// The red, green and blue of each pixel of a frame.
+    pub fn rgb(&mut self, pix: &[Px]) -> Vec<u8> {
+        let palettes = [self.palette.clone(), self.player_palettes()].concat();
+        pix.iter().flat_map(|&p| palettes[(owner(p) as usize * 256 + index(p)) * 4..][..3].to_vec()).collect()
+    }
+
+    pub fn draw(&mut self, p: &mut Packet) -> Vec<Px> {
+        self.colours = p.player_colors;
+        self.r.replace_colours(self.colours.map(|c| c.is_some()));
         if let Some(m) = &p.map {
             self.map = m.replace('%', "%25").replace(' ', "%20");
         }
@@ -93,7 +126,7 @@ impl Drawer {
                             pix.push(t.get(x, y));
                         }
                     }
-                    self.keep(keys, Picture { w: x1 - x0 + 1, h: y1 - y0 + 1, pix, ..Default::default() })
+                    self.keep(keys, Picture::of_pixels(x1 - x0 + 1, y1 - y0 + 1, &pix))
                 }
             }
         }
@@ -140,7 +173,7 @@ impl Drawer {
         let file = target.replace("%20", " ").replace("%25", "%").replace('\\', "/");
         let t = match self.r.vfs.read(&file).and_then(|d| files::pcx::Pcx::parse(&d).ok()) {
             Some(p) if p.pixels.len() == p.width as usize * p.height as usize => {
-                Target { w: p.width as i32, h: p.height as i32, pix: p.pixels, ext: None }
+                Target { w: p.width as i32, h: p.height as i32, pix: p.pixels.iter().map(|&v| v as Px).collect(), ext: None }
             }
             // Asked for once: a picture that cannot be read stays blank.
             _ => Target::new(640, 480),

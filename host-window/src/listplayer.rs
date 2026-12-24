@@ -8,7 +8,7 @@ use std::path::Path;
 use btm_raster::run::{make_renderer, next_frame, Run};
 
 use crate::cursor::{cursor_pixels, FrameCounts};
-use crate::display::{CursorAt, Under};
+use crate::display::{CursorAt, Players, Under};
 use crate::slots::{
     host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock,
     host_palette_create, host_palette_get, HostFrame,
@@ -69,7 +69,7 @@ impl ListPlayer {
             .r
             .targets
             .get("screen")
-            .map(|t| t.pix.clone())
+            .map(|t| t.pix.iter().map(|&p| p as u8).collect())
             .unwrap_or_else(|| vec![0; 640 * 480]);
         let palette = self.run.r.tab.pal.to_vec();
         // The cursor line closes the frame: `cursor <picture> <x> <y>`, or `cursor - - -`.
@@ -104,16 +104,17 @@ pub fn present(pixels: &[u8], palette: &[u8], cursor: Overlay) {
 
 /// `present` with the cursor's pixels relative to `at`.
 pub fn present_at(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt) {
-    present_over(pixels, palette, cursor, at, None);
+    present_over(pixels, palette, cursor, at, None, None);
 }
 
-/// `present_at` with a picture under the frame.
+/// `present_at` with a picture under the frame, and with players' colours of its own.
 pub fn present_over(
     pixels: &[u8],
     palette: &[u8],
     cursor: Overlay,
     at: CursorAt,
     under: Option<Under>,
+    players: Option<Players>,
 ) {
     unsafe {
         // The palette is sent when the display's own differs (or there is no display to ask yet): a display closed and set
@@ -144,6 +145,7 @@ pub fn present_over(
         let mut d = lock(&shared().display);
         d.set_cursor(cursor, at);
         d.set_under(under);
+        d.set_players(players);
         d.kind() == Some(crate::display::Kind::Windowed)
     };
     if windowed {

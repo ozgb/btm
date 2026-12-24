@@ -322,7 +322,7 @@ fn gate_frame(game: &Path, list: &Path, tick: i32) -> Result<(Vec<u8>, Vec<u8>),
         trace: -1,
     };
     advance(&mut run, &lines, tick);
-    Ok((run.r.tab.pal.to_vec(), run.r.targets["screen"].pix.clone()))
+    Ok((run.r.tab.pal.to_vec(), run.r.targets["screen"].pix.iter().map(|&p| p as u8).collect()))
 }
 
 // ---- part B: the conversion and the scaling

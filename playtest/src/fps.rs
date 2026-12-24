@@ -4,6 +4,7 @@
 //! The frames shown a second are capped at 30 by the game's pacing, so the time each frame's work takes is shown too, without
 //! the wait: the game's (its ticks and the modules' frame) and the drawing's (rasterising and presenting). They run on
 //! threads of their own, so a frame is dropped only when one of them passes the 33 ms of a frame.
+use btm_raster::raster::Px;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -147,7 +148,7 @@ impl Fps {
 
     /// Draws the text at the frame's top right, on a dark box, in whole steps of the 8 by 8 font as the frame is larger than
     /// 640x480, so that it reads the same at any match size.
-    pub fn draw(&self, pix: &mut [u8], (w, h): (u32, u32), palette: &[u8]) {
+    pub fn draw(&self, pix: &mut [Px], (w, h): (u32, u32), palette: &[u8]) {
         if !self.shown {
             return;
         }
@@ -164,7 +165,7 @@ impl Fps {
         let shade = |i: u8| &palette[i as usize * 4..i as usize * 4 + 3];
         let ink = |l: Level| nearest(palette, l.rgb(), |e| contrast(e, shade(back)) >= CONTRAST);
         for y in 0..bh {
-            pix[y * w + x0..y * w + w].fill(back);
+            pix[y * w + x0..y * w + w].fill(back as Px);
         }
         for (l, (line, level)) in lines.iter().enumerate() {
             let ink = ink(*level);
@@ -173,7 +174,7 @@ impl Fps {
                     for col in (0..8).filter(|c| bits >> c & 1 == 1) {
                         let (gx, gy) = (x0 + pad + (n * 8 + col) * s, pad + l * step + row * s);
                         for y in gy..gy + s {
-                            pix[y * w + gx..y * w + gx + s].fill(ink);
+                            pix[y * w + gx..y * w + gx + s].fill(ink as Px);
                         }
                     }
                 }
@@ -294,7 +295,7 @@ mod tests {
     #[test]
     fn it_draws_only_in_its_box_at_the_top_right_and_only_when_shown() {
         let (w, h) = (640usize, 480usize);
-        let mut pix = vec![1u8; w * h];
+        let mut pix = vec![1; w * h];
         let mut f = Fps::new(false);
         f.draw(&mut pix, (w as u32, h as u32), &palette());
         assert!(pix.iter().all(|&c| c == 1));
@@ -317,7 +318,7 @@ mod tests {
     #[test]
     fn a_larger_frame_draws_it_in_whole_steps() {
         let (w, h) = (1920usize, 1080usize);
-        let mut pix = vec![1u8; w * h];
+        let mut pix = vec![1; w * h];
         let f = Fps::new(true);
         f.draw(&mut pix, (w as u32, h as u32), &palette());
         let (bw, bh) = (23 * 8 * 2 + 8, (3 * 9 - 1) * 2 + 8);

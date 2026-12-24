@@ -1248,6 +1248,25 @@ values `lv` and right values `rv` and `rv.x - lv.x > 0`, the steps are `(rv.u - 
 left, and the pixels from the start to the clip's right column exclusive take the texel at index
 `(u >> 16) + t(v)` (the texel rule of the textured fill, which is `T(u, v)` of the quad of 4.4 for every texel inside the texture; the key is copied like any other index).
 
+#### Replaced player colours
+
+A host can be given a red, green and blue in the place of any of the ten player colours (`specs/client-lua.md`, section 4.15). Without
+one nothing here applies, and no stored frame has one. With one, for a colour `c`:
+
+- **The pictures.** Frame `c` of a player texture, but for a projectile's, and frame `c` of the entries `32xlogos` of `textures/logos.gaf` and
+  `radlogo` and `nuclogo` of `anims/fx.gaf`, are drawn with other cells. A cell that is the same in more than five of the entry's ten
+  frames as in frame 0 stays as frame `c` has it, and so does a cell of `radlogo` and `nuclogo` that is transparent in either frame. Every other cell takes the index of frame 0 and is **owned** by `c`. Frames
+  of an entry can differ in size: the picture has the size of frame `c`, and a frame has, for a cell beyond its last column or row, the cell
+  of that column or row. An entry with an empty frame, or one in layers, is drawn as without this.
+- **The pixels.** A pixel that takes an owned cell is owned by the same colour. The shade and light tables and the tint keep a pixel's owner. A blend
+  of two pixels is owned as the drawn one, or as the one under it when the drawn one has no owner. The gray table and everything else that
+  is drawn over a pixel leave it with none, but for the copy of a pixel, which has its owner too. The indices are those of the rules above, and tests of an index don't look at the owner.
+- **Kept pictures.** When a colour becomes replaced, or stops being it, the kept pictures of its items are given up, and made anew from the next item that needs them.
+- **The palette.** An owned pixel of index `i` is not shown as entry `i`, but as a shade of the given colour. Let `S(i) = R_i + G_i + B_i`, and `F` be `S(o)`, not
+  below 1 nor above 764, with `o` the index that frame 0 of `32xlogos` has most of, the lowest of equals. Each part `v` of the given colour becomes, with `div` rounding down:
+  `(v * S(i) + F div 2) div F` when `S(i) <= F`, and otherwise `v + ((255 - v) * (S(i) - F) + (765 - F) div 2) div (765 - F)`. So
+  index `o` is the given colour itself, a darker entry is darker, and a lighter one is nearer to white.
+
 ### 4.8 Audio
 
 This section says what the host does for each sound and music request of the presentation, and how it reads the sound

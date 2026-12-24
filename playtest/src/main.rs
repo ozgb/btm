@@ -587,14 +587,13 @@ fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
         .collect()
 }
 
-fn shot(dir: &str, frame: u32, (w, h): (u32, u32), pix: &[u8], pal: &[u8]) -> Result<(), String> {
+fn shot(dir: &str, frame: u32, (w, h): (u32, u32), rgb: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let f = std::fs::File::create(format!("{dir}/frame-{frame:05}.png")).map_err(|e| e.to_string())?;
     let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
     e.set_color(png::ColorType::Rgb);
     e.set_depth(png::BitDepth::Eight);
-    let rgb: Vec<u8> = pix.iter().flat_map(|&i| pal[i as usize * 4..i as usize * 4 + 3].to_vec()).collect();
-    e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())
+    e.write_header().and_then(|mut w| w.write_image_data(rgb)).map_err(|e| e.to_string())
 }
 
 fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: &[(u32, String)]) -> Result<(), String> {
@@ -613,7 +612,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         }
         if script.iter().any(|(f, t)| *f == n && t == "shot") {
             println!("shot of frame {n}, tick {}", p.tick);
-            shot(&a.shots, n, d.size(), &pix, &d.palette)?;
+            shot(&a.shots, n, d.size(), &d.rgb(&pix))?;
         }
         if n >= a.frames {
             break;
@@ -702,9 +701,11 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 
 /// A frame ready to be shown.
 struct Drawn {
-    pix: Vec<u8>,
+    pix: Vec<btm_raster::raster::Px>,
     view: Option<draw::View>,
     palette: Vec<u8>,
+    /// `Drawer::player_palettes`
+    player_palettes: Vec<u8>,
     size: (u32, u32),
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
@@ -724,7 +725,7 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
         let pix = d.draw(&mut p);
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, view: d.view.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { pix, view: d.view.take(), palette: d.palette.clone(), player_palettes: d.player_palettes(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -784,8 +785,9 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         // The counter shows the readings before this frame: presenting it is part of what it counts.
         fps.draw(&mut f.pix, f.size, &f.palette);
         let t = Instant::now();
-        let under = f.view.take().map(|v| v.under(&f.pix, f.size));
-        host_window::listplayer::present_over(&f.pix, &f.palette, f.cursor, f.cursor_at, under);
+        let (under, owners) = f.view.take().map(|v| v.under(&f.pix, f.size, !f.player_palettes.is_empty())).unzip();
+        let players = (!f.player_palettes.is_empty()).then(|| draw::players(f.player_palettes, &f.pix, owners.unwrap_or_default()));
+        host_window::listplayer::present_over(&draw::indices(&f.pix), &f.palette, f.cursor, f.cursor_at, under, players);
         fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
         lock(&audio().mixer).frame_drawn(now_ms());
     }

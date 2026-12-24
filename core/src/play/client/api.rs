@@ -270,6 +270,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Draw.site", draw::site),
     ("Draw.color", draw::color),
     ("Draw.nano", draw::nano),
+    ("Draw.playerColor", draw::player_color),
     ("Image.pcx", draw::image_pcx),
     ("Image.gaf", draw::image_gaf),
     ("Image.pixels", draw::image_pixels),

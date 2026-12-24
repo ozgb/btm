@@ -371,7 +371,8 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.dots(xs, ys, colors, size)` | a filled square of *size* pixels, centred, for each entry of the lists |
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
-| `Draw.color(player)` | not a drawing: the palette index of a player's colour |
+| `Draw.color(player)` | not a drawing: the palette index of a player's colour; of one that `Draw.playerColor` replaced, the index nearest to the new colour |
+| `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | not a drawing, and it can be called at any time: shows the player in that colour, each part an integer from 0 to 255; without one, gives up the mod's own (section 4.15) |
 | `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
@@ -473,7 +474,7 @@ doesn't pause the match.
   after it, round from the last to the first.
 - **A mod that traps** 8 times in a match isn't started again in it.
 - **What a change does.** The mod's scripts end, and those that are used now start anew in the same frame, in a new state, with their
-  images, covering, nano colours and count of errors gone. Nothing of a script's state is kept. The other mods run on. Several changes of a mod in one
+  images, covering, nano colours, player colours and count of errors gone. Nothing of a script's state is kept. The other mods run on. Several changes of a mod in one
   frame start it once.
 - **Data parts** are read as the match was loaded. So a setting that is the `when` of a `data` part is shown and can't be
   changed, and a mod's switch leaves its unsynced `data` parts as they are.
@@ -492,7 +493,7 @@ section 2). A mod without it is run as one that needs version 1.
 
 ### 4.12 The reference mods
 
-Five client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
+Six client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
 not part of the base game and run only when a player loads them, or a set lists them. They are written from the
 descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
 
@@ -606,8 +607,20 @@ bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `do
 | `wheel_zoom` | bool | false |
 | `keys` | bool | true |
 
+**Player colours** (`mods/player-colors/`): players in colours the game doesn't have. At the start of a match, and after a change of its
+settings, it gives each player whose setting isn't `game` the colour of that name, or for `custom` the one of the three numbers. `player1` is the
+player of index 0.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `player1` to `player10` | choice: game, volt (212, 255, 30), orange (255, 128, 0), pink (255, 105, 180), teal (0, 200, 180), lime (170, 255, 0), magenta (220, 0, 200), cyan (0, 220, 255), brown (139, 69, 19), olive (128, 128, 0), lavender (200, 170, 255), peach (255, 190, 150), crimson (150, 0, 40), pine (0, 90, 70), custom | game |
+| `custom_red`, `custom_green`, `custom_blue` | int, 0 to 255 | 255 |
+
 ### 4.13 Known gaps
 
+- **True colours in drawings.** The draw functions and images take palette indices, so what a script draws in a replaced player colour is in
+  the nearest one of the palette.
+- **Player colours outside a match.** The lobby, the skirmish menu and the screens after a match show the game's ten.
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
 - Keys can't be set freely: a setting is a bool, an integer or a choice.
 - A script keeps nothing from one match to the next, and makes no sound.
@@ -652,6 +665,22 @@ there at the window's own resolution instead (`specs/host-window.md`, section 4.
 banners, the game's menus and the mod menu are drawn on the screen, at the UI scale.
 
 **After the match** the screen keeps its size until something sets another, and the next match starts with both scales 1.
+
+### 4.15 Player colours
+
+A script can show a player in any red, green and blue, with `Draw.playerColor`. A match still has the game's ten colours, which the menus,
+the match's text and `View.players` give by their numbers; a script replaces how one is shown on its own player's machine, and changes no
+record, command or hash. The unsynced script of a mod of the set runs on every player's machine, so with synced settings it shows
+the same colours to all.
+
+- **Which.** The colour is that of the player of that index, from 0 to 9; another index is an error. It is kept by the player's number of
+  colour, so two players of one colour are both shown in the new one. For a slot that has no player it does nothing.
+- **When.** From the frame of the call on. It stays until the mod gives another, gives it up, is dropped or starts anew (section 4.10),
+  or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used.
+  A script can give a new one each frame.
+- **What.** Everything the game draws in the player's colour: the player textures of units, buildings and their debris, the logos of the
+  panels and the score panel, and the dots of the minimap. A replaced colour keeps the shades that light and texture give it (`specs/host-display.md`, "Replaced player
+  colours").
 
 ## 5. Exactness
 

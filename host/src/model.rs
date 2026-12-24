@@ -65,12 +65,12 @@ pub struct Pic2 {
     pub h: i32,
     pub xo: i32,
     pub yo: i32,
-    pub c: Vec<u8>,
+    pub c: Vec<Px>,
     pub d: Vec<u8>,
 }
 
 impl Pic2 {
-    fn new(w: i32, h: i32, xo: i32, yo: i32, fill: u8) -> Pic2 {
+    fn new(w: i32, h: i32, xo: i32, yo: i32, fill: Px) -> Pic2 {
         let (w, h) = if (w.max(0) as i64) * (h.max(0) as i64) > (1 << 26) { (0, 0) } else { (w, h) };
         let n = (w.max(0) * h.max(0)) as usize;
         Pic2 { w, h, xo, yo, c: vec![fill; n], d: vec![0u8; n] }
@@ -265,8 +265,8 @@ fn bounds(p: &Posed, pred: impl Fn(&PI) -> bool, f: impl Fn(i32, i32, i32) -> (i
 
 #[derive(Clone)]
 enum Mode {
-    Flat(u8),
-    Shaded(u8),
+    Flat(Px),
+    Shaded(Px),
     Tex(Rc<Picture>),
     LitTex(Rc<Picture>),
 }
@@ -327,15 +327,15 @@ fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool
                 }
                 c[idx] = match mode {
                     Mode::Flat(col) => *col,
-                    Mode::Shaded(col) => shade[((((a[1] >> 16) << 8) + *col as i32) as usize) & 8191],
+                    Mode::Shaded(col) => shade[((((a[1] >> 16) << 8) + *col as i32) as usize) & 8191] as Px,
                     Mode::Tex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
-                        if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 }
+                        if i >= 0 { t.px(i as usize) } else { 0 }
                     }
                     Mode::LitTex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
-                        let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
-                        if nodepth { texel } else { shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191] }
+                        let texel = if i >= 0 { t.px(i as usize) } else { 0 };
+                        if nodepth { texel } else { owned(shade[(index(texel) as i32 + (a[1] >> 16) * 256) as usize & 8191], texel) }
                     }
                 };
             }
@@ -446,8 +446,9 @@ impl Renderer {
         }
     }
 
-    /// The texture picture of a face's texture name; None when the face is flat.
-    fn texture(&mut self, name: &str, colour: i32, live: bool) -> Option<Rc<Picture>> {
+    /// The texture picture of a face's texture name; None when the face is flat. `owned`: a player texture is in a player's
+    /// colour, and not the one frame every projectile has.
+    fn texture(&mut self, name: &str, colour: i32, live: bool, owned: bool) -> Option<Rc<Picture>> {
         let t = self.tex_name(name)?;
         let (file, entry, g) = (t.file.clone(), t.entry, t.gaf.clone()?);
         let nf = g.entries[entry].frames.len();
@@ -456,6 +457,11 @@ impl Renderer {
         } else if nf == 10 && file.ends_with("/logos.gaf") {
             if colour < 0 || colour >= 10 {
                 return None;
+            }
+            if owned {
+                if let Some(p) = self.replaced_frame(&file, entry, colour as usize, false) {
+                    return Some(p);
+                }
             }
             colour as usize
         } else if nf >= 2 {
@@ -483,12 +489,12 @@ impl Renderer {
     fn face_mode(&mut self, tex: &Option<String>, colour_word: i32, colour: i32, live: bool) -> Result<(Mode, bool), ()> {
         // Ok((mode, flat)); Err: draws nothing (a textured face whose frame is missing)
         match tex {
-            None => Ok((Mode::Flat(colour_word as u8), true)),
+            None => Ok((Mode::Flat(colour_word as u8 as Px), true)),
             Some(name) => {
                 if self.tex_name(name).is_none() {
                     return Ok((Mode::Flat(209), true));
                 }
-                match self.texture(name, colour, live) {
+                match self.texture(name, colour, live, true) {
                     Some(p) => Ok((Mode::Tex(p), false)),
                     None => Err(()),
                 }
@@ -635,13 +641,13 @@ impl Renderer {
         let bw = big.w;
         for y in 0..h {
             for x in 0..w {
-                let a = big.c[((2 * y) * bw + 2 * x) as usize] as usize;
-                let b2 = big.c[((2 * y) * bw + 2 * x + 1) as usize] as usize;
-                let c = big.c[((2 * y + 1) * bw + 2 * x) as usize] as usize;
-                let d = big.c[((2 * y + 1) * bw + 2 * x + 1) as usize] as usize;
-                let p1 = self.tab.blend[256 * a + b2] as usize;
-                let p2 = self.tab.blend[256 * c + d] as usize;
-                pic.c[(y * w + x) as usize] = self.tab.blend[256 * p1 + p2];
+                let a = big.c[((2 * y) * bw + 2 * x) as usize];
+                let b2 = big.c[((2 * y) * bw + 2 * x + 1) as usize];
+                let c = big.c[((2 * y + 1) * bw + 2 * x) as usize];
+                let d = big.c[((2 * y + 1) * bw + 2 * x + 1) as usize];
+                let p1 = blended(&self.tab.blend, a, b2);
+                let p2 = blended(&self.tab.blend, c, d);
+                pic.c[(y * w + x) as usize] = blended(&self.tab.blend, p1, p2);
                 pic.d[(y * w + x) as usize] = big.d[((2 * y) * bw + 2 * x) as usize];
             }
         }
@@ -685,7 +691,7 @@ impl Renderer {
         while r < kept.h && row < h {
             for i in 0..n.max(0) {
                 if r >= 0 && sc + i >= 0 && sc + i < kept.w {
-                    if kept.color[(r * kept.w + sc + i) as usize] != 1 {
+                    if index(kept.color[(r * kept.w + sc + i) as usize]) != 1 {
                         let lin = row as i64 * w as i64 + dc as i64 + i as i64;
                         if lin >= 0 && (lin as usize) < pic.c.len() {
                             pic.c[lin as usize] = 1;
@@ -727,7 +733,7 @@ impl Renderer {
         };
         let low = if level < 4 { 0 } else { level - 4 };
         for i in 0..pic.c.len() {
-            if pic.c[i] == 1 {
+            if index(pic.c[i]) == 1 {
                 continue;
             }
             let dp = pic.d[i];
@@ -741,7 +747,7 @@ impl Renderer {
             if act == -2 {
                 pic.c[i] = 1;
             } else if act >= 0 {
-                pic.c[i] = act as u8;
+                pic.c[i] = act as u8 as Px;
             }
         }
         // the outline
@@ -773,7 +779,7 @@ impl Renderer {
                                 let idx = (y * pic.w + x) as usize;
                                 let zb = (z >> 16) as u8;
                                 if pic.d[idx] <= zb {
-                                    pic.c[idx] = c2;
+                                    pic.c[idx] = c2 as Px;
                                     pic.d[idx] = zb;
                                 }
                             }
@@ -814,7 +820,7 @@ impl Renderer {
             let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
             self.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, has_depth: !noz, shadow: None },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, player: it.colour, color: pic.c, depth: pic.d, has_depth: !noz, shadow: None },
             );
         }
         let wy = whole(it.w[1]);
@@ -839,9 +845,9 @@ impl Renderer {
             let sy = it.y.wrapping_add(wy >> 1).wrapping_sub(g >> 1);
             if it.has('h') && !noz {
                 let k = &this.kept[&key];
-                let mut c = vec![1u8; k.color.len()];
+                let mut c = vec![1; k.color.len()];
                 for i in 0..k.color.len() {
-                    if k.color[i] != 1 && k.depth[i] > 125 {
+                    if index(k.color[i]) != 1 && k.depth[i] > 125 {
                         c[i] = 0;
                     }
                 }
@@ -862,9 +868,9 @@ impl Renderer {
             } else if !it.has('v') {
                 let k = &this.kept[&key];
                 let d = sea - wy;
-                let mut c = vec![1u8; k.color.len()];
+                let mut c = vec![1; k.color.len()];
                 for i in 0..k.color.len() {
-                    if k.color[i] != 1 {
+                    if index(k.color[i]) != 1 {
                         c[i] = 0;
                         if !noz && d > 0 && k.depth[i] <= ((d + bias) as u8) {
                             c[i] = 1;
@@ -880,7 +886,7 @@ impl Renderer {
             let shadow = this.kept.get_mut(&key).and_then(|k| k.shadow.take());
             this.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, color: pic.c, depth: pic.d, has_depth: !noz, shadow },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, player: it.colour, color: pic.c, depth: pic.d, has_depth: !noz, shadow },
             );
         }
         // cargo items
@@ -953,7 +959,7 @@ impl Renderer {
                             continue;
                         }
                         let (si, di) = ((y * k.w + x) as usize, (dy * cw + dx) as usize);
-                        if k.color[si] != 1 {
+                        if index(k.color[si]) != 1 {
                             comp.c[di] = k.color[si];
                         }
                         if k.depth[si] != 1 {
@@ -982,7 +988,7 @@ impl Renderer {
                 let e = Pic2::new(0, 0, 0, 0, 1);
                 this.kept.insert(
                     cg.it.key.clone(),
-                    Kept { w: 0, h: 0, xo: 0, yo: 0, color: e.c, depth: e.d, has_depth: true, shadow: None },
+                    Kept { w: 0, h: 0, xo: 0, yo: 0, player: cg.it.colour, color: e.c, depth: e.d, has_depth: true, shadow: None },
                 );
                 continue;
             }
@@ -1001,7 +1007,7 @@ impl Renderer {
             for j in 0..if skip { 0 } else { cp.h } {
                 for i in 0..cp.w {
                     let si = (j * cp.w + i) as usize;
-                    if cp.c[si] == 1 {
+                    if index(cp.c[si]) == 1 {
                         continue;
                     }
                     let (dx, dy) = (i + ex, j + ey);
@@ -1019,7 +1025,7 @@ impl Renderer {
             // the cargo's picture becomes the kept picture of its key, drawn or not (Q5.2)
             this.kept.insert(
                 cg.it.key.clone(),
-                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, color: cp.c, depth: cp.d, has_depth: true, shadow: None },
+                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, player: cg.it.colour, color: cp.c, depth: cp.d, has_depth: true, shadow: None },
             );
         }
         // 6. the water
@@ -1029,8 +1035,8 @@ impl Renderer {
             for i in 0..comp.c.len() {
                 if comp.d[i] <= level {
                     if it.has('t') {
-                        if comp.c[i] != 1 {
-                            comp.c[i] = tint[comp.c[i] as usize];
+                        if index(comp.c[i]) != 1 {
+                            comp.c[i] = owned(tint[index(comp.c[i])], comp.c[i]);
                         }
                     } else {
                         comp.c[i] = 1;
@@ -1084,7 +1090,7 @@ impl Renderer {
                         if self.tex_name(name).is_none() {
                             (Some(209u8), None)
                         } else {
-                            match self.texture(name, it.colour, live) {
+                            match self.texture(name, it.colour, live, true) {
                                 Some(p) => (None, Some(p)),
                                 None => continue,
                             }
@@ -1195,7 +1201,7 @@ impl Renderer {
                     if this.tex_name(name).is_none() {
                         (Some(209u8), None)
                     } else {
-                        match this.texture(name, colour, true) {
+                        match this.texture(name, colour, true, kind == "debris") {
                             Some(p) => (None, Some(p)),
                             None => continue,
                         }
@@ -1219,7 +1225,7 @@ fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Optio
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();
-            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, c));
+            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, c as Px));
         }
         (None, Some(p)) => {
             let ev: Vec<EV> = pts
@@ -1238,7 +1244,7 @@ fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Optio
             fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, a| {
                 let i = tex_index(p.w, a[2], a[3]);
                 if i >= 0 {
-                    if let Some(&b) = p.pix.get(i as usize) {
+                    if let Some(b) = p.get(i as usize) {
                         t.set(x, y, b);
                     }
                 }
@@ -1308,28 +1314,28 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
 }
 
 /// A plane drawn as a `sprite_blend` of key 1.
-fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
+fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[Px], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
     for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
         for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
-            if s != 1 {
+            if index(s) != 1 {
                 let di = (ty * t.w + tx) as usize;
-                t.pix[di] = blend[s as usize * 256 + t.pix[di] as usize];
+                t.pix[di] = blended(blend, s, t.pix[di]);
             }
         }
     }
 }
 
 /// A plane drawn as a `sprite` of key 1.
-fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
+fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[Px], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
     for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
         for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
-            if s != 1 {
+            if index(s) != 1 {
                 t.pix[(ty * t.w + tx) as usize] = s;
             }
         }

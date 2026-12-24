@@ -218,6 +218,11 @@ there, the window shows the picture, stretched from its own size to the rectangl
 pixel larger than a window pixel is drawn as a block, with only its edges blended; of smaller ones a window pixel has the mean. A frame with no such
 picture is shown as above.
 
+**Replaced player colours.** A frame can come with a byte for each of its pixels, and for each of the picture under it, that is 0 or the number of
+one of up to ten more palettes, from 1, which come with it too. A pixel with a number takes its colour from that palette in the
+place of the frame's (`specs/host-display.md`, "Replaced player colours"). With such a frame the texture of the indices has two bytes a pixel, and
+the table a row for each palette. A frame without them is shown as above. `host_frame_read` gives the indices and the frame's palette alone.
+
 **Palette changes.** A call of `host_palette_create`, `host_palette_set` or `host_palette_apply` changes the palette the next
 redraw uses; the host redraws within the next 100 ms of its clock or at the next presented frame, whichever is first; the redraw needs no call of `host_pump_events` and no present.
 `host_palette_get` stores the entries last given (four bytes each, the fourth as given). `host_palette_system` stores 256

@@ -8,13 +8,16 @@
 //! is not covered by section 4.4: it is drawn sharp-bilinear, whole blocks with their edges blended, so that its pixels are even.
 //!
 //! A picture under the frame (`Under`) is converted to a texture of its own. The frame's index texture then has a second byte a
-//! pixel, not 0 where the picture shows; the frame texture has alpha 0 there, and the scaling step draws the picture at its own
-//! scale behind it.
+//! pixel, with bit 7 set where the picture shows; the frame texture has alpha 0 there, and the scaling step draws the picture at
+//! its own scale behind it.
+//!
+//! With replaced player colours (`Players`) the index textures have the second byte too: its low bits are the row of the palette
+//! texture that the pixel is shown in, 0 for the palette.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::display::Under;
+use crate::display::{Players, Under};
 use crate::keys::Fit;
 
 pub const W: u32 = 640;
@@ -48,10 +51,10 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let i = textureLoad(index_tex, vec2<i32>(pos.xy), 0);
-    if (i.g != 0u) {
+    if ((i.g & 128u) != 0u) {
         return vec4<f32>(0.0);
     }
-    let c = textureLoad(palette_tex, vec2<i32>(i32(i.r), 0), 0);
+    let c = textureLoad(palette_tex, vec2<i32>(i32(i.r), i32(i.g & 127u)), 0);
     return vec4<f32>(f32(c.r), f32(c.g), f32(c.b), 255.0) / 255.0;
 }
 
@@ -144,6 +147,9 @@ fn scale(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 /// The bytes of the shader's `Params`.
 const PARAMS_SIZE: u64 = 64;
 
+/// The bit of an index texture's second byte for a pixel that shows the picture under the frame.
+const CLEAR: u8 = 128;
+
 /// The colour of the border and the letterbox (free).
 const BORDER: [f32; 4] = [0.05, 0.05, 0.08, 1.0];
 
@@ -223,6 +229,8 @@ pub use fixture::{arm, Outcome};
 
 /// What is made anew when the frame takes another size.
 struct Sized {
+    /// The index textures have the second byte for `Players`.
+    owned: bool,
     index_tex: wgpu::Texture,
     frame_tex: wgpu::Texture,
     cursor_tex: wgpu::Texture,
@@ -292,11 +300,11 @@ impl Sized {
     fn new(
         device: &wgpu::Device,
         (w, h): (u32, u32),
-        src_layout: &wgpu::BindGroupLayout,
-        shade_layout: &wgpu::BindGroupLayout,
+        [src_layout, shade_layout]: [&wgpu::BindGroupLayout; 2],
         palette_tex: &wgpu::Texture,
         params_buf: &wgpu::Buffer,
         under: Option<(u32, u32)>,
+        owned: bool,
     ) -> Sized {
         use wgpu::{TextureFormat as F, TextureUsages as U};
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
@@ -322,7 +330,7 @@ impl Sized {
                 "under index",
                 w,
                 h,
-                F::R8Uint,
+                if owned { F::Rg8Uint } else { F::R8Uint },
                 U::TEXTURE_BINDING | U::COPY_DST,
             );
             let colour_tex = tex(
@@ -345,7 +353,7 @@ impl Sized {
             "index",
             w,
             h,
-            if under.is_some() {
+            if under.is_some() || owned {
                 F::Rg8Uint
             } else {
                 F::R8Uint
@@ -394,6 +402,7 @@ impl Sized {
             ],
         });
         Sized {
+            owned,
             index_tex,
             frame_tex,
             cursor_tex,
@@ -447,7 +456,7 @@ impl Gpu {
             &device,
             "palette",
             256,
-            1,
+            1 + Players::MOST as u32,
             F::Rgba8Uint,
             U::TEXTURE_BINDING | U::COPY_DST,
         );
@@ -518,11 +527,11 @@ impl Gpu {
         let sized = Sized::new(
             &device,
             size,
-            &src_layout,
-            &shade_layout,
+            [&src_layout, &shade_layout],
             &palette_tex,
             &params_buf,
             None,
+            false,
         );
         let g = Gpu {
             instance,
@@ -595,41 +604,62 @@ impl Gpu {
             return;
         }
         self.size = size;
-        self.make_sized(None);
+        self.make_sized(None, false);
     }
 
-    fn make_sized(&mut self, under: Option<(u32, u32)>) {
+    fn make_sized(&mut self, under: Option<(u32, u32)>, owned: bool) {
         self.sized = Sized::new(
             &self.device,
             self.size,
-            &self.src_layout,
-            &self.shade_layout,
+            [&self.src_layout, &self.shade_layout],
             &self.palette_tex,
             &self.params_buf,
             under,
+            owned,
         );
         self.cursor_on = false;
         self.cursor_layer = Vec::new();
     }
 
-    /// Send the frame up with the picture under it, if any. A change of that picture's size takes the cursor away.
-    pub fn upload_frame(&mut self, pixels: &[u8], under: Option<&Under>) {
+    /// Send the frame up with the picture under it and the replaced player colours, if any. A change of that picture's size, or
+    /// of whether there are such colours, takes the cursor away.
+    pub fn upload_frame(
+        &mut self,
+        pixels: &[u8],
+        under: Option<&Under>,
+        players: Option<&Players>,
+    ) {
         let under = under.filter(|u| u.fits(self.size));
-        let size = under.map(|u| u.size);
-        if self.sized.under.as_ref().map(|u| u.size) != size {
-            self.make_sized(size);
+        let players = players.filter(|p| p.fits(pixels.len(), under));
+        let (size, owned) = (under.map(|u| u.size), players.is_some());
+        if (self.sized.under.as_ref().map(|u| u.size), self.sized.owned) != (size, owned) {
+            self.make_sized(size, owned);
         }
-        let (Some(u), Some(t)) = (under, &self.sized.under) else {
-            return self.upload_indices(pixels);
+        if let Some(p) = players {
+            self.upload_palettes(1, &p.palettes);
+        }
+        let pairs = |pixels: &[u8], owners: &[u8]| -> Vec<u8> {
+            pixels.iter().zip(owners).flat_map(|(&i, &o)| [i, o]).collect()
         };
-        self.rect = u.rect;
-        self.upload_bytes(&t.index_tex, u.size, 1, &u.pixels);
-        let mut both: Vec<u8> = pixels.iter().flat_map(|&i| [i, 0]).collect();
-        let (x, y, w, _) = u.rect;
-        for (row, clear) in u.clear.chunks_exact(w as usize).enumerate() {
-            let at = (y as usize + row) * self.size.0 as usize + x as usize;
-            for (i, &c) in clear.iter().enumerate() {
-                both[(at + i) * 2 + 1] = c;
+        if let (Some(u), Some(t)) = (under, &self.sized.under) {
+            self.rect = u.rect;
+            match players {
+                Some(p) => self.upload_bytes(&t.index_tex, u.size, 2, &pairs(&u.pixels, &p.under)),
+                None => self.upload_bytes(&t.index_tex, u.size, 1, &u.pixels),
+            }
+        }
+        let mut both = match (under, players) {
+            (None, None) => return self.upload_indices(pixels),
+            (_, Some(p)) => pairs(pixels, &p.owners),
+            _ => pixels.iter().flat_map(|&i| [i, 0]).collect(),
+        };
+        if let Some(u) = under {
+            let (x, y, w, _) = u.rect;
+            for (row, clear) in u.clear.chunks_exact(w as usize).enumerate() {
+                let at = (y as usize + row) * self.size.0 as usize + x as usize;
+                for i in (0..clear.len()).filter(|&i| clear[i] != 0) {
+                    both[(at + i) * 2 + 1] = CLEAR;
+                }
             }
         }
         self.upload_bytes(&self.sized.index_tex, self.size, 2, &both);
@@ -659,17 +689,26 @@ impl Gpu {
 
     /// Send the palette up: 256 entries of four bytes.
     pub fn upload_palette(&self, entries: &[u8]) {
+        self.upload_palettes(0, entries);
+    }
+
+    /// Send whole palettes up, to the rows from `row` on.
+    fn upload_palettes(&self, row: u32, entries: &[u8]) {
+        let rows = entries.len() as u32 / 1024;
         self.queue.write_texture(
-            self.palette_tex.as_image_copy(),
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d { x: 0, y: row, z: 0 },
+                ..self.palette_tex.as_image_copy()
+            },
             entries,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(1024),
-                rows_per_image: Some(1),
+                rows_per_image: Some(rows),
             },
             wgpu::Extent3d {
                 width: 256,
-                height: 1,
+                height: rows,
                 depth_or_array_layers: 1,
             },
         );
@@ -1107,7 +1146,7 @@ mod tests {
                 .collect()
         };
         // twice as large, each picture pixel is a window pixel, but where the frame lies over it and outside the rect
-        g.upload_frame(&[7; 48], Some(&under));
+        g.upload_frame(&[7; 48], Some(&under), None);
         let out = red(&mut g, (16, 12));
         assert_eq!(take_failure(), None);
         for (i, &c) in out.iter().enumerate() {
@@ -1123,7 +1162,27 @@ mod tests {
         // at the frame's own size a window pixel is the mean of four
         let out = red(&mut g, (8, 6));
         assert!((122..=123).contains(&out[2 * 8 + 3]));
-        g.upload_frame(&[7; 48], None);
+        g.upload_frame(&[7; 48], None, None);
         assert!(red(&mut g, (16, 12)).iter().all(|&c| c == 7));
+        // the pixels of a replaced colour take its palette, in the frame and in the picture under it
+        let mut owners = vec![0u8; 48];
+        owners[0] = 2;
+        let players = |under: Vec<u8>| Players {
+            owners: owners.clone(),
+            under,
+            palettes: [[50u8; 1024], [200u8; 1024]].concat(),
+        };
+        g.upload_frame(&[7; 48], None, Some(&players(Vec::new())));
+        let out = red(&mut g, (8, 6));
+        assert_eq!((out[0], out[1]), (200, 7));
+        let mut inner = vec![0u8; 64];
+        inner[63] = 1;
+        g.upload_frame(&[7; 48], Some(&under), Some(&players(inner)));
+        let out = red(&mut g, (16, 12));
+        assert_eq!(take_failure(), None);
+        assert_eq!((out[0], out[2], out[9 * 16 + 10], out[9 * 16 + 11]), (200, 7, 162, 50));
+        // colours that don't fit the picture under the frame are left out
+        g.upload_frame(&[7; 48], Some(&under), Some(&players(Vec::new())));
+        assert_eq!(red(&mut g, (16, 12))[0], 7);
     }
 }

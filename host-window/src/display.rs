@@ -60,6 +60,35 @@ impl Under {
     }
 }
 
+/// The pixels in a player's colour that is replaced (specs/host-window.md, section 4.4, "Replaced player colours").
+#[derive(PartialEq, Eq, Debug)]
+pub struct Players {
+    /// A byte for each pixel of the frame: 0, or the number of the palette it is shown in, from 1.
+    pub owners: Vec<u8>,
+    /// The same of the picture under the frame; empty for none.
+    pub under: Vec<u8>,
+    /// Those palettes, one after the other.
+    pub palettes: Vec<u8>,
+}
+
+impl Players {
+    /// The most palettes there can be.
+    pub const MOST: usize = 10;
+
+    /// Whether its parts fit a frame and the picture under it.
+    pub fn fits(&self, frame: usize, under: Option<&Under>) -> bool {
+        let palettes = self.palettes.len() / 1024;
+        self.palettes.len().is_multiple_of(1024)
+            && (1..=Self::MOST).contains(&palettes)
+            && self.owners.len() == frame
+            && self.under.len() == under.map_or(0, |u| u.pixels.len())
+            && [&self.owners, &self.under]
+                .into_iter()
+                .flatten()
+                .all(|&o| o as usize <= palettes)
+    }
+}
+
 pub struct Display {
     kind: Option<Kind>,
     size: (usize, usize),
@@ -72,6 +101,7 @@ pub struct Display {
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
     under: Option<Arc<Under>>,
+    players: Option<Arc<Players>>,
     /// Changes whenever what the window shows changes: the frame, the palette, the cursor or the mode.
     serial: u64,
     /// The frame on the screen was locked since it was last shown.
@@ -93,6 +123,7 @@ impl Default for Display {
             cursor: Vec::new(),
             cursor_at: CursorAt::Fixed(0, 0),
             under: None,
+            players: None,
             serial: 0,
             front_touched: false,
             palette_dirty: false,
@@ -118,6 +149,7 @@ pub struct Frame {
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
     pub under: Option<Arc<Under>>,
+    pub players: Option<Arc<Players>>,
 }
 
 impl Display {
@@ -134,6 +166,7 @@ impl Display {
             pixels: self.shown.clone(),
             palette: self.shown_pal,
             under: self.under.clone(),
+            players: self.players.clone(),
         });
         let origin = match self.cursor_at {
             CursorAt::Fixed(x, y) => (x, y),
@@ -176,6 +209,16 @@ impl Display {
         self.serial += 1;
     }
 
+    /// The replaced player colours of the frames from here on, unless they don't fit them and the picture under them, which is
+    /// set first.
+    pub fn set_players(&mut self, players: Option<Players>) {
+        let frame = self.size.0 * self.size.1;
+        self.players = players
+            .filter(|p| p.fits(frame, self.under.as_deref()))
+            .map(Arc::new);
+        self.serial += 1;
+    }
+
     pub fn is_set_up(&self) -> bool {
         self.kind.is_some()
     }
@@ -208,6 +251,7 @@ impl Display {
         self.size = (w, h);
         self.serial += 1;
         self.under = None;
+        self.players = None;
         self.cursor.clear();
         self.shown = vec![0; w * h];
         self.back = vec![0; if self.kind.is_some() { w * h } else { 0 }];
@@ -229,6 +273,7 @@ impl Display {
         self.front = Vec::new();
         self.pal = [0; 1024];
         self.under = None;
+        self.players = None;
         self.cursor.clear();
         self.shown.fill(0);
         self.shown_pal = [0; 1024];
