@@ -65,6 +65,35 @@ end)
 }
 
 #[test]
+fn a_shot_refused_at_a_feature_or_the_sea_goes_on_to_the_ground() {
+    // a gun fires into the lake, and a laser at the ground behind the tree at 1160, 392
+    let guns = PEOPLE.to_string() + "spawn 5 0 REDCART 1360 960\nspawn 5 0 REDPOST 1060 392\n";
+    let orders = r#"
+  if t == 20 then
+    Order.give(units("REDCART"), 3, 1160, 0, 1000, nil, false)
+    Order.give(units("REDPOST"), 3, 1200, 0, 392, nil, false)
+  end
+"#;
+    let script = r#"
+local fired, landed, met, lowest = 0, 0, {[2] = 0, [3] = 0}, 100
+Mod.on("WeaponFired", function() fired = fired + 1 end)
+Mod.on("ProjectileHit", function(_, weapon, _, cause, x, y)
+  if cause == 1 then
+    landed, lowest = landed + 1, math.min(lowest, y)
+    return
+  end
+  assert(cause == (Weapon.name(weapon) == "MADELASER" and 2 or 3))
+  met[cause] = met[cause] + 1
+  return false
+end)
+-- every shot but those in the air lands, on the bed of the lake too, whose water is at 50
+at_end(function() say(fired - landed <= 2, met[2] > 0, met[3] > 5, lowest < 50) end)
+"#;
+    let said = Dir::new("hit-on").play(&guns, orders, &["WeaponFired", "ProjectileHit"], script);
+    assert_eq!(said, ["true true true true"]);
+}
+
+#[test]
 fn a_mod_sets_how_fast_a_unit_builds() {
     let orders = r#"
   if t == 20 then Order.build(units("REDBOSS"), kind("REDPIT"), 30, 60, false) end
