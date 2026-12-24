@@ -707,7 +707,7 @@ it: each peer adds its own slot, the one thing that differs.
   the match, up to the last that has one; no line when none has. A line that begins with `#` is a comment in the scenario
   format, so a guest of another build that doesn't know this one plays the same match in the game's colours, and the join
   protocol number stays. A peer takes the line out of the text once the match is fixed, before the match is loaded and its record begun: the
-  colours are display only, and no command, record or sync hash has them. Six hex digits or `-`, and at most ten values: a
+  colours are display only, and no command, record or sync hash has them (a guest that doesn't know the line keeps it in its own record, as a comment). Six hex digits or `-`, and at most ten values: a
   line with anything else gives no colours, and the peer says so. They are shown as `Draw.playerColor`'s are, which wins on
   its player's machine (`specs/client-lua.md`, section 4.16).
 - **Teams.** `playerN.team`; players of one team are allies for the whole match.
