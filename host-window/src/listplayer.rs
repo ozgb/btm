@@ -104,7 +104,7 @@ pub fn present(pixels: &[u8], palette: &[u8], cursor: Overlay) {
 
 /// `present_at` of a frame drawn on the window's device, a whole number of times the frame's size.
 #[cfg(feature = "gpu-renderer")]
-pub fn present_drawn(frame: std::sync::Arc<wgpu::Texture>, palette: &[u8], cursor: Overlay, at: CursorAt) {
+pub fn present_drawn(frame: crate::gpu::Frame, palette: &[u8], cursor: Overlay, at: CursorAt) {
     lock(&shared().display).set_drawn(frame);
     present_at(&[], palette, cursor, at);
 }

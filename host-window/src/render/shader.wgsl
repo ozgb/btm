@@ -59,6 +59,7 @@ struct TexRef {
 @group(0) @binding(8) var<storage, read> rects: array<vec4<u32>>;
 @group(0) @binding(9) var<storage, read> texrefs: array<TexRef>;
 @group(0) @binding(10) var<storage, read> lights: array<f32>;
+@group(0) @binding(11) var view: texture_2d<f32>;
 
 fn to_clip(p: vec2<f32>, z: f32) -> vec4<f32> {
     return vec4<f32>(p.x / g.frame.x * 2.0 - 1.0, 1.0 - p.y / g.frame.y * 2.0, z, 1.0);
@@ -72,6 +73,8 @@ const GLYPH: u32 = 2u;
 const TERRAIN: u32 = 3u;
 const DARKEN: u32 = 4u;
 const LIGHTEN_ROWS: u32 = 5u;
+const HOLE: u32 = 6u;
+const VIEW: u32 = 7u;
 
 const FRAME_PAGE: u32 = 0x100u;
 const WHOLE: u32 = 0x200u;
@@ -138,6 +141,19 @@ fn lit(c: vec3<f32>, by: f32) -> vec3<f32> {
     return min(c * by, vec3<f32>(1.0));
 }
 
+// The view under the fragment: the mean of its pixels when it is made smaller, and the nearest one when not.
+fn view_at(q: QuadOut) -> vec4<f32> {
+    let n = vec2<i32>(clamp(ceil(q.how.xy - 0.001), vec2<f32>(1.0), vec2<f32>(8.0)));
+    var sum = vec3<f32>(0.0);
+    for (var y = 0; y < n.y; y++) {
+        for (var x = 0; x < n.x; x++) {
+            let at = q.uv + ((vec2<f32>(f32(x), f32(y)) + 0.5) / vec2<f32>(n) - 0.5) * q.how.xy;
+            sum += textureLoad(view, vec2<i32>(clamp(floor(at), q.cells.xy, q.cells.zw)), 0).rgb;
+        }
+    }
+    return vec4<f32>(sum / f32(n.x * n.y), 1.0);
+}
+
 // Source over: the colour comes premultiplied.
 @fragment
 fn over_fs(q: QuadOut) -> @location(0) vec4<f32> {
@@ -171,6 +187,12 @@ fn over_fs(q: QuadOut) -> @location(0) vec4<f32> {
         }
         case DARKEN: {
             return vec4<f32>(0.0, 0.0, 0.0, q.how.y);
+        }
+        case HOLE: {
+            return vec4<f32>(0.0);
+        }
+        case VIEW: {
+            return view_at(q);
         }
         default: {}
     }
