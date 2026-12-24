@@ -132,6 +132,13 @@ allocates, through the module's `SimAlloc` and in this order, the simulation glo
 (2097168 bytes), and writes the queue's and the arena's block offsets into the head. It drains the queue and empties the arena as section 19 says
 at each drain, and at each match's start sets the queue's head, tail and dropped words and the arena's used and dropped words to 0, and reads the main stream's word and the generator's word of `RandomInt` for the hash. It seeds the stream words, and the generator's word (which lies in the globals record, so only after that record is allocated), when `specs/engine-core.md`, section 4.1, says and as its section 5 gives, and writes the module's data words before each slot call as section 8 of the ABI page says. The host answers the other services as the rows above say.
 
+- **The block size** the host writes is the scenario's `block_bytes` when it is not 0: a multiple of 65536 from `block_size` to `block_max` of the manifest, and any other
+  value but 0 is refused when the scenario is read (the text is Unrecorded). A request over it ends the run with the text of `specs/engine.md`, section 4.3, also where a larger block would
+  hold it. With 0 the size is what the modules need (`kit:docs/module-abi.md`, section 19, "The block size").
+- **An address outside the module memory** (`kit:docs/module-abi.md`, section 7.2) is refused before the slot runs, with `import <name>: pointer argument <n> is outside the module memory`, for every
+  argument of kind `linear` that the host passes to a slot: also the tag of `SimAllocTagged` (argument 0), which no slot gets, the origin and the aim of `SendWeaponFire` (3 and 4) and
+  of `SendWeaponFireAt` (1 and 2), and the text of `SendScriptCallByName` (1), which the slots do not read.
+
 **The world views.** A module imports the `econworld` and `pathworld` groups, the world views of `kit:interfaces/economy.h` and
 `kit:interfaces/pathfinding.h` (`kit:docs/module-abi.md`, sections 4.2 and 9.2). A core that loads the `engine` entry defines
 each import of them as a call of the engine module's slot of the same name, but for `econworld.Emit`, `pathworld.BeginSearch` and

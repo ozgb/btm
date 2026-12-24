@@ -23,6 +23,7 @@ pub static mut g_blockBase: u32 = 0;
 const H_TOP: u32 = 0x00; // the allocator's: the bump offset (0 until the first call)
 const H_LARGE: u32 = 0x04; // the allocator's: the free list of the large chunks, a block offset
 const H_MERGED: u32 = 0x08; // the allocator's: 1 after a `defrag` until the next free, 0 otherwise
+const H_FIRST: u32 = 0x0c; // the allocator's: the block offset of the first chunk, 0 until the first call
 const H_MAIN: u32 = 0x10;
 const H_LOAD: u32 = 0x14;
 const H_SIZE: u32 = 0x18;
@@ -48,9 +49,11 @@ const BLOCK_CEILING: u32 = 268_435_456;
 // The allocator. Every allocation is a chunk: a header of 16 bytes (the chunk's size, the size last asked for, a tag that holds
 // the chunk's address while it is live, the next free chunk) and the payload. The head's words 0x00 and 0x04 are the bump offset
 // and the large free list; the free chunks of up to MAX_SMALL bytes are in 128 lists, one for each size, whose heads follow the head.
+// After them comes the live map: a bit for every 8 bytes of the block, set while a live allocation's address is there. The tag cannot
+// answer whether an address is live, because the bytes before an address inside an allocation are the caller's.
 const BINS: u32 = 64;
 const NBINS: u32 = 128;
-const FIRST_TOP: u32 = BINS + 4 * NBINS;
+const LIVE_MAP: u32 = BINS + 4 * NBINS;
 const HEADER: u32 = 16;
 const MIN_CHUNK: u32 = 24;
 const MAX_SMALL: u32 = MIN_CHUNK + 8 * (NBINS - 1);
@@ -72,6 +75,16 @@ fn rd(a: u32) -> u32 {
 #[inline(always)]
 fn wr(a: u32, v: u32) {
     unsafe { write_unaligned(a as *mut u32, v) }
+}
+
+#[inline(always)]
+fn rd8(a: u32) -> u8 {
+    unsafe { *(a as *const u8) }
+}
+
+#[inline(always)]
+fn wr8(a: u32, v: u8) {
+    unsafe { *(a as *mut u8) = v }
 }
 
 #[inline(always)]
@@ -222,12 +235,12 @@ fn take_larger(b: u32, chunk: u32) -> u32 {
 }
 
 /// Merges every run of neighbouring free chunks and gives the free space back to the lists (the last one to the bump offset): the
-/// chunks lie one after the other from FIRST_TOP to the bump offset, each with its size in its first word. Run only when a request
+/// chunks lie one after the other from the first to the bump offset, each with its size in its first word. Run only when a request
 /// found no space, so that a block with room left in pieces holds what it has room for.
 fn defrag(b: u32) {
     let top = b + rd(b + H_TOP);
     // the walk is checked first: a header that is not a chunk leaves the lists as they are
-    let mut at = b + FIRST_TOP;
+    let mut at = b + rd(b + H_FIRST);
     while at < top {
         let held = rd(at);
         if held < MIN_CHUNK || held & 7 != 0 || at as u64 + held as u64 > top as u64 {
@@ -241,7 +254,7 @@ fn defrag(b: u32) {
         i += 1;
     }
     wr(b + H_LARGE, 0);
-    let mut at = b + FIRST_TOP;
+    let mut at = b + rd(b + H_FIRST);
     let mut run = 0;
     let mut run_len = 0u32;
     while at < top {
@@ -267,7 +280,9 @@ fn defrag(b: u32) {
 fn alloc(size: u32) -> u32 {
     let b = base();
     if rd(b + H_TOP) == 0 {
-        wr(b + H_TOP, FIRST_TOP);
+        let first = round8(LIVE_MAP + rd(b + H_SIZE) / 64 + 1) as u32;
+        wr(b + H_FIRST, first);
+        wr(b + H_TOP, first);
     }
     let payload = round8(size).max(8);
     let want = payload + HEADER as u64;
@@ -309,15 +324,28 @@ fn alloc(size: u32) -> u32 {
     wr(c + 8, LIVE ^ c);
     wr(c + 12, 0);
     zero(c + HEADER, held - HEADER);
+    let (at, bit) = live_bit(b, c + HEADER);
+    wr8(at, rd8(at) | bit);
     c + HEADER
+}
+
+/// The byte and the bit of the live map for an address of the block that is a multiple of 8.
+fn live_bit(b: u32, p: u32) -> (u32, u8) {
+    let unit = (p - b) / 8;
+    (b + LIVE_MAP + unit / 8, 1 << (unit % 8))
 }
 
 /// The chunk of a live allocation, or 0 for an address that is none.
 fn live_chunk(b: u32, p: u32) -> u32 {
     let top = rd(b + H_TOP);
-    if top == 0 || p & 7 != 0 || p < b + FIRST_TOP + HEADER || p as u64 >= b as u64 + top as u64 {
+    if top == 0 || p & 7 != 0 || p < b + rd(b + H_FIRST) + HEADER || p as u64 >= b as u64 + top as u64 {
         return 0;
     }
+    let (at, bit) = live_bit(b, p);
+    if rd8(at) & bit == 0 {
+        return 0;
+    }
+    // a chunk whose header was written over by a run past an allocation's end is left alone
     let c = p - HEADER;
     if rd(c + 8) != LIVE ^ c {
         return 0;
@@ -335,6 +363,8 @@ fn outside(b: u32, p: u32) -> bool {
 
 fn release(b: u32, c: u32) {
     let held = rd(c);
+    let (at, bit) = live_bit(b, c + HEADER);
+    wr8(at, rd8(at) & !bit);
     wr(b + H_MERGED, 0);
     if c + held == b + rd(b + H_TOP) {
         wr(c + 8, FREE ^ c);

@@ -603,7 +603,11 @@ fn result_i32(e: &Option<Entry>, game: u64) -> i32 {
 /// A call of the engine module's slot for an import it answers (`docs/module-abi.md`, section 19, "How the others reach it"): the
 /// refusal the module makes through `Fail` ends the call as the host's own would.
 fn engine_slot(c: &mut Caller<'_, State>, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
-    match eng::call(c, slot, args) {
+    engine_result(c, |c| eng::call(c, slot, args))
+}
+
+fn engine_result(c: &mut Caller<'_, State>, call: impl FnOnce(&mut Caller<'_, State>) -> Result<i32, wasmi::Error>) -> Result<i32, wasmi::Error> {
+    match call(c) {
         Ok(v) => Ok(v),
         Result::Err(e) => {
             let st = c.data_mut();
@@ -795,6 +799,7 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         Ok(())
     })?;
     define_sim_services(linker)?;
+    define_network(linker)?;
     linker.func_wrap("weapons", "FindWeaponByName", |mut c: Caller<'_, State>, n: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "FindWeaponByName", &[(0, n)])?;
         let e = next_entry(&mut c, "weapons.FindWeaponByName");
@@ -809,6 +814,31 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         let game = c.data().eng.game as u64;
         Ok(result_i32(&e, game))
     })?;
+    Ok(())
+}
+
+/// The `network` group: calls of the engine module's slots of the same names (specs/engine-core-transition.md, section 2, "The engine
+/// module"), after the check of the arguments that are addresses of the module's memory.
+fn define_network(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
+    use wasmi::{FuncType, Val, ValType};
+    let manifest: serde_json::Value = serde_json::from_str(MANIFEST).map_err(|e| wasmi::Error::new(e.to_string()))?;
+    let slots = manifest["signatures"]["network"].as_object().ok_or_else(|| wasmi::Error::new("the manifest has no network group"))?;
+    for (name, sig) in slots {
+        let (kinds, ret) = crate::linkcheck::parse_sig(sig).ok_or_else(|| wasmi::Error::new(format!("network.{name}: no signature")))?;
+        let params = kinds.iter().map(|k| if k == "f32" { ValType::F32 } else { ValType::I32 });
+        let ty = FuncType::new(params, (ret != "void").then_some(ValType::I32));
+        let linear: Vec<usize> = (0..kinds.len()).filter(|i| kinds[*i] == "linear").collect();
+        let slot = name.clone();
+        linker.func_new("network", name, ty, move |mut c: Caller<'_, State>, args: &[Val], out: &mut [Val]| {
+            let ptrs: Vec<(usize, i32)> = linear.iter().map(|i| (*i, args[*i].i32().unwrap_or(0))).collect();
+            check_ptrs(&mut c, &slot, &ptrs)?;
+            let v = engine_result(&mut c, |c| eng::call_vals(c, &slot, args))?;
+            if let Some(o) = out.first_mut() {
+                *o = Val::I32(v);
+            }
+            Ok(())
+        })?;
+    }
     Ok(())
 }
 
@@ -1479,4 +1509,61 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         (0..10).find(|s| slot_dpid(&c, *s) == id).unwrap_or(10) as i32
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasmi::{Extern, Val, ValType};
+
+    /// Every network import that takes an address, and `SimAllocTagged`, refuse one past the memory with the text of its argument, and take
+    /// one inside it.
+    #[test]
+    fn an_address_outside_the_memory_is_refused() {
+        let manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        let mut l = Loader::new(State::default());
+        l.set_manifest(MANIFEST.as_bytes()).map_err(|e| e.json()).unwrap();
+        l.create_memory().map_err(|e| e.json()).unwrap();
+        let mem = l.memory.unwrap();
+        l.store.data_mut().mem = Some(mem);
+        init_engine(&mut l).map_err(|e| e.json()).unwrap();
+        let past = mem.data(&l.store).len() as i32;
+        let mut linker = Linker::new(l.store.engine());
+        define_services(&mut linker).unwrap();
+        let names: Vec<(&str, &str)> = manifest["signatures"]["network"].as_object().unwrap().keys().map(|n| ("network", n.as_str())).chain([("services", "SimAllocTagged")]).collect();
+        // a module that exports what it imports
+        let (mut types, mut imports, mut exports) = (wasm_encoder::TypeSection::new(), wasm_encoder::ImportSection::new(), wasm_encoder::ExportSection::new());
+        for (i, (group, name)) in names.iter().enumerate() {
+            let (kinds, ret) = crate::linkcheck::parse_sig(&manifest["signatures"][group][name]).unwrap();
+            let params = kinds.iter().map(|k| if k == "f32" { wasm_encoder::ValType::F32 } else { wasm_encoder::ValType::I32 });
+            types.ty().function(params, (ret != "void").then_some(wasm_encoder::ValType::I32));
+            imports.import(group, name, wasm_encoder::EntityType::Function(i as u32));
+            exports.export(name, wasm_encoder::ExportKind::Func, i as u32);
+        }
+        let mut wasm = wasm_encoder::Module::new();
+        wasm.section(&types).section(&imports).section(&exports);
+        let module = wasmi::Module::new(l.store.engine(), wasm.finish()).unwrap();
+        let through = linker.instantiate_and_start(&mut l.store, &module).unwrap();
+        let mut seen = Vec::new();
+        for (group, name) in names {
+            let (kinds, ret) = crate::linkcheck::parse_sig(&manifest["signatures"][group][name]).unwrap();
+            let Some(Extern::Func(f)) = through.get_export(&l.store, name) else { panic!("no {group}.{name}") };
+            let good: Vec<Val> = f.ty(&l.store).params().iter().map(|t| if *t == ValType::F32 { Val::from(1.5f32) } else { Val::I32(8) }).collect();
+            let mut out = vec![Val::I32(-1); (ret != "void") as usize];
+            f.call(&mut l.store, &good, &mut out).unwrap_or_else(|e| panic!("{group}.{name}: {e}"));
+            if group == "network" {
+                assert!(out.iter().all(|v| v.i32() == Some(0)), "{name}");
+            }
+            for i in (0..kinds.len()).filter(|i| kinds[*i] == "linear") {
+                let mut args = good.clone();
+                args[i] = Val::I32(past);
+                assert!(f.call(&mut l.store, &args, &mut out).is_err(), "{name}: argument {i} was taken");
+                let text = format!("import {name}: pointer argument {i} is outside the module memory");
+                assert_eq!(l.store.data_mut().refusal.take(), Some(("import", text)));
+                seen.push(format!("{name} {i}"));
+            }
+        }
+        seen.sort();
+        assert_eq!(seen, ["SendScriptCallByName 1", "SendWeaponFire 3", "SendWeaponFire 4", "SendWeaponFireAt 1", "SendWeaponFireAt 2", "SimAllocTagged 0"]);
+    }
 }

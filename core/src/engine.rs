@@ -107,6 +107,11 @@ pub fn attach<T: HasEngine + 'static>(l: &mut Loader<T>) {
 
 /// Calls a slot of the engine module with the data words written first. The result is the slot's, 0 for a slot with none.
 pub fn call<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
+    call_vals(c, slot, &args.iter().map(|v| Val::I32(*v)).collect::<Vec<_>>())
+}
+
+/// `call` for a slot that takes a float.
+pub fn call_vals<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &str, params: &[Val]) -> Result<i32, wasmi::Error> {
     let (f, mem, words, vals) = {
         let mut cx = c.as_context_mut();
         let st = cx.data_mut().eng();
@@ -122,10 +127,9 @@ pub fn call<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &
             }
         }
     }
-    let params: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
     let mut out = [Val::I32(0)];
     let n = f.ty(&*c).results().len();
-    f.call(&mut *c, &params, &mut out[..n])?;
+    f.call(&mut *c, params, &mut out[..n])?;
     Ok(match out[0] {
         Val::I32(v) if n > 0 => v,
         _ => 0,
@@ -264,6 +268,38 @@ mod tests {
         slot(&mut l, "SimFree", &[0]);
         slot(&mut l, "SimFree", &[(a + 4) as i32]);
         assert_eq!(slot(&mut l, "SimRealloc", &[(a + 4) as i32, 8]), 0);
+    }
+
+    #[test]
+    fn bytes_that_look_like_a_chunk_do_not_make_an_address_live() {
+        let mut l = rig();
+        let a = slot(&mut l, "SimAlloc", &[256]) as u32;
+        let next = slot(&mut l, "SimAlloc", &[16]) as u32;
+        // the header the module keeps before a live allocation, copied into the allocation as if the 64 bytes at `inner` were one
+        let inner = a + 128;
+        let head = [80, 64, rd32(&mut l.store, a - 8) ^ (a - 16) ^ (inner - 16), 0];
+        for (i, w) in head.iter().enumerate() {
+            wr32(&mut l.store, inner - 16 + 4 * i as u32, *w);
+        }
+        let before = bytes(&mut l.store)[a as usize..a as usize + 256].to_vec();
+        slot(&mut l, "SimFree", &[inner as i32]);
+        assert_eq!(slot(&mut l, "SimRealloc", &[inner as i32, 32]), 0);
+        assert_eq!(slot(&mut l, "SimRealloc", &[inner as i32, 0]), 0);
+        assert!(bytes(&mut l.store)[a as usize..a as usize + 256] == before);
+        // nothing was given back: a request the freed bytes would have served lies outside the allocation
+        let b = slot(&mut l, "SimAlloc", &[64]) as u32;
+        assert!(b >= next + 16, "{b:#x} is in the allocation at {a:#x}");
+    }
+
+    #[test]
+    fn an_address_is_live_from_its_allocation_to_its_free() {
+        let mut l = rig();
+        let ps: Vec<i32> = [0, 1, 8, 100, 1040, 5000].iter().map(|n| slot(&mut l, "SimAlloc", &[*n])).collect();
+        for p in &ps {
+            assert_eq!(slot(&mut l, "SimRealloc", &[*p, 1]), *p);
+            slot(&mut l, "SimFree", &[*p]);
+            assert_eq!(slot(&mut l, "SimRealloc", &[*p, 1]), 0);
+        }
     }
 
     #[test]
