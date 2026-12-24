@@ -661,6 +661,9 @@ impl<F: Front> Live<'_, F> {
                     self.front.status(None);
                 }
                 removal::remove_match(c, &mut digest)?;
+                // the screens after the match have no client mods and show the game's own colours
+                #[cfg(feature = "mods")]
+                super::super::client::end_match(host(c));
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
                 // the match is over; the window stays, with what the module shows after a match, until the player closes it
