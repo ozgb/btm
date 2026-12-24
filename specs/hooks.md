@@ -764,6 +764,8 @@ A player has lost its last unit.
   leaves a network match, whose units are destroyed. A player that gets units again, by a respawn or a gift, is still in again, and is defeated again
   when it loses them.
 - In a campaign mission it says only that the player has no unit left: the mission's own conditions decide who wins it.
+- It is not raised when a match that is over is removed: every unit left is killed then (`specs/engine-play.md`, 4.8), its `UnitDestroyed`
+  raised, and whoever was still in has not been defeated.
 - The last unit's `UnitDestroyed` comes before it. The match goes on, for some seconds at least.
 - **Up to date.** The unit is gone, and the player's counts have its death.
 
@@ -776,12 +778,14 @@ A feature (a tree, a rock, a wreck) is destroyed.
 
 | Cause | The feature | Weapon | Unit |
 | --- | --- | --- | --- |
-| 0 | has taken more damage than it stands, by a hit of the weapon | the weapon's ID | −1 |
+| 0 | has taken all the damage it stands, by a hit of the weapon | the weapon's ID | −1 |
 | 1 | has burnt out. A fire that is lit raises nothing | −1 | −1 |
 | 2 | is reclaimed by the unit | −1 | the unit |
 
 - It is not raised for a feature that is taken away without being destroyed: one that another feature is placed over, a wreck that
   is resurrected, and the console's removals. Nor for an indestructible one, which stays.
+- What the feature leaves (its type's `featuredead`, `featureburnt` or `featurereclamate`) is a feature too, and is raised for
+  when it is destroyed in turn. A type may leave itself, as the game's scorch marks do: each hit on one is then a raise.
 - What the feature leaves behind, as a wreck its heap, is a new feature with a type of its own, and is destroyed in its turn.
 - The cell is in the map's cells of 16 units: column × 16 and row × 16 are the *x* and *z* of `Unit.position` (`specs/lua.md`).
 - **Up to date.** The feature is still on the map. A reclaim's energy and metal are on their way.

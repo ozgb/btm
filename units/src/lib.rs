@@ -1675,11 +1675,12 @@ unsafe fn game_start() {
 }
 
 /// The `PlayerDefeated` raise when the player `slot`, whose record is `p`, has lost its last unit. A slot that doesn't play (specs/players.md,
-/// "Words used here") raises nothing.
+/// "Words used here") raises nothing, nor does the removal of a match that is over, which clears the game-in-progress bit and kills all.
 #[cfg(feature = "mods")]
 unsafe fn player_defeated(p: u32, slot: u32) {
+    let in_progress = r8(game() + G_NETFLAGS) & 4 != 0;
     let plays = r32(p + P_ACTIVE) != 0 && (1..=3).contains(&r8(p + P_TYPE)) && r8(p + P_INDEX) != 10;
-    if plays && hook_wanted(21, slot as i32, 32) {
+    if in_progress && plays && hook_wanted(21, slot as i32, 32) {
         let args = [slot];
         hooks_raise(21, args.as_ptr() as u32, 1, 0);
     }

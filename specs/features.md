@@ -583,7 +583,9 @@ the place returns or writes, and with the base set, a word of 0 or the type's bi
 | D13, after its `GetMapCell`, when c is not 0 and `c.Cell.feature` is below 0xfffb | 1 | −1 | −1 |
 
 D11's cases that do nothing (no feature, or a full pool) raise nothing, although D14 and D15 give 1 then. The D12 that ends an animation
-raises nothing: its feature was raised when the animation began. A removal or placement on its own (REMOVE, REMOVE_ALL, PLACE) raises nothing.
+raises nothing: its feature was raised when the animation began. Nor does D11 for a sprite whose origin cell c has `c.Cell.flag0` set and whose
+spot has `used` clear: it is in that animation, and D15 can still reach it by a covered cell, which has no flag.
+A removal or placement on its own (REMOVE, REMOVE_ALL, PLACE) raises nothing.
 
 ### `UpdateFeatures()`
 

@@ -901,7 +901,7 @@ returns or writes, and with the base set, a word of 0 or a subject's bit 0 each 
 | `GameFrame` | `UpdateAllUnits`, before its first write | `Game.ticks` modulo 30 |
 | `UnitFinished` | Finish, at its end, when its first test passes: the unit finished and its builder | the finished unit's type |
 | `UnitDestroyed` | Death, before its first step, with `u.attacker` and *k* | the dying unit's type |
-| `PlayerDefeated` | Death, at the end of its step 14, when `P.unitCount` is now 0, `P.active` is not 0, `P.type` is 1, 2 or 3 and `P.index` is not 10 | `u.playerIndex` |
+| `PlayerDefeated` | Death, at the end of its step 14, when `P.unitCount` is now 0, `Game.netGameFlags` has bit 2 (the game is in progress), `P.active` is not 0, `P.type` is 1, 2 or 3 and `P.index` is not 10 | `u.playerIndex` |
 | `UnitTransfer` | `Apply`'s CAPTURE, at its end, when Create gives a unit: the new unit, then the old | the new unit's type |
 
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`

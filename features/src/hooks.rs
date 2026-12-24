@@ -3,6 +3,7 @@
 
 /// What destroys a feature: the last three words of the raise.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "mods"), allow(dead_code))]
 pub enum By {
     /// A hit by the weapon of this ID.
     Hit(i32),
@@ -42,9 +43,14 @@ mod raise {
         crate::r8(bits + ty / 8) >> (ty % 8) & 1 != 0
     }
 
-    pub fn destroyed(ty: u32, x: i32, z: i32, by: By) {
+    pub fn destroyed(c: u32, x: i32, z: i32, by: By) {
+        let ty = crate::c_feature(c);
         // a marker is no feature, and an indestructible feature stays whatever is done to it (bit 9 of its type's flags)
         if ty >= 0xfffb || !wanted(ty) || crate::t_flags(crate::ftype(ty)) & (1 << 9) != 0 {
+            return;
+        }
+        // a sprite with a spot that doesn't burn is in its death animation, and was raised when that began
+        if crate::t_sprite(crate::ftype(ty)) && crate::c_flag0(c) && crate::r8(crate::spot(crate::r16(c + 10) as i32) + 47) & 1 == 0 {
             return;
         }
         let (cause, weapon, unit) = match by {
@@ -57,9 +63,9 @@ mod raise {
     }
 }
 
-/// The feature of type `ty` whose origin is the cell (x, z) is about to be destroyed: called before anything of it is written.
+/// The feature whose origin is the cell (x, z), at the address `c`, is about to be destroyed: called before anything of it is written.
 #[inline(always)]
-pub fn destroyed(_ty: u32, _x: i32, _z: i32, _by: By) {
+pub fn destroyed(_c: u32, _x: i32, _z: i32, _by: By) {
     #[cfg(feature = "mods")]
-    raise::destroyed(_ty, _x, _z, _by);
+    raise::destroyed(_c, _x, _z, _by);
 }

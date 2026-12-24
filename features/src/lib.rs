@@ -527,7 +527,7 @@ fn fell(mut x: i32, mut z: i32, r: i32, by: hooks::By) {
         if c_flag0(c) || r32(pool_head(2)) == -1 {
             return;
         }
-        hooks::destroyed(f, x, z, by);
+        hooks::destroyed(c, x, z, by);
         let i = take_spot();
         let s = spot(i);
         unsafe { init_gaf_sequence(s + 4, anim as u32, 0) };
@@ -548,7 +548,7 @@ fn fell(mut x: i32, mut z: i32, r: i32, by: hooks::By) {
         w16(c + 10, i);
         set_flag0(c, true);
     } else {
-        hooks::destroyed(f, x, z, by);
+        hooks::destroyed(c, x, z, by);
         replace(x, z, r);
     }
 }
@@ -559,7 +559,7 @@ fn burn_out(s: u32) {
     if c == 0 {
         return;
     }
-    hooks::destroyed(c_feature(c), r16s(s + 40), r16s(s + 42), hooks::By::Fire);
+    hooks::destroyed(c, r16s(s + 40), r16s(s + 42), hooks::By::Fire);
     remove(c, false);
     let burnt = r16(ftype(r16(s + 44)) + 246);
     if burnt != 0xffff {
