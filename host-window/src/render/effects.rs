@@ -289,10 +289,10 @@ impl Effects {
         Ok((pipe, checked.heights))
     }
 
-    /// Switches off, for as long as their mods are loaded, the shaders in use that `which` says, by the mod's place and the shader.
-    fn fail(&mut self, e: &str, which: impl Fn(usize, &Loaded) -> bool) {
-        for (i, m) in self.mods.iter_mut().enumerate().filter(|(_, m)| !m.off) {
-            for s in m.shaders.iter_mut().filter(|s| s.on && s.pipe.is_some() && which(i, s)) {
+    /// Switches off, for as long as their mods are loaded, the shaders that `which` says, by the mod's place, whether it is in use, and the shader.
+    fn fail(&mut self, e: &str, which: impl Fn(usize, bool, &Loaded) -> bool) {
+        for (i, m) in self.mods.iter_mut().enumerate() {
+            for s in m.shaders.iter_mut().filter(|s| s.pipe.is_some() && which(i, s.on && !m.off, s)) {
                 s.pipe = None;
                 self.said.push(format!("mod {}: the shader {} is off: {e}", m.name, s.name));
             }
@@ -308,7 +308,11 @@ impl Effects {
         }
         let [x, y, w, h] = [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]].map(|v| v as u32);
         let size = (w * s, h * s);
+        // none is left when the heights could not be made just now
         let count = self.mods.iter().flat_map(Mod::running).count();
+        if count == 0 {
+            return Ok(None);
+        }
         if self.worlds.first().is_some_and(|t| (t.width(), t.height()) != size) {
             self.worlds.clear();
         }
@@ -522,11 +526,11 @@ impl GpuRenderer {
         Mod { name: m.name.to_string(), shaders, settings: Vec::new(), timer: Timer::new(&self.device), slow: Slow::default(), off: false }
     }
 
-    /// The adapter can't draw the heights: the shaders that read them are off.
+    /// The adapter can't draw the heights: the shaders that read them are off, also those not in use, as the heights aren't made again.
     pub(super) fn drop_heights(&mut self, e: &str) {
         (self.with_heights, self.heights) = (false, None);
         if let Some(fx) = &mut self.effects {
-            fx.fail(e, |_, s| s.heights);
+            fx.fail(e, |_, _, s| s.heights);
         }
     }
 
@@ -545,7 +549,7 @@ impl GpuRenderer {
                 self.drew(a);
                 fx.ran = Some((a, fx.worlds[0].clone()));
             }
-            Err((of, e)) => fx.fail(&e, |i, _| of.is_none_or(|k| k == i)),
+            Err((of, e)) => fx.fail(&e, |i, used, _| used && of.is_none_or(|k| k == i)),
         }
         self.effects = Some(fx);
     }

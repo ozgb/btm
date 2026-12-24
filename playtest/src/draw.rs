@@ -227,8 +227,11 @@ impl Drawer {
         let (ops, from) = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
         for i in from..ops.len() {
+            // what is drawn on other targets is there already
             if let LiveOp::Line(l) = &ops[i] {
-                self.line(l, self.r.tick, &ops[i + 1..]);
+                if l.split(' ').nth(1) == Some("screen") {
+                    self.line(l, self.r.tick, &ops[i + 1..]);
+                }
             }
         }
         Some(kept)
@@ -519,8 +522,15 @@ mod tests {
 
         // when the rasteriser goes on, the world is as it was before the shader, under the interface
         let dark = shader("btm_world(at) * 0.5");
-        assert!(at(&draw(&dark, false), 160, 305).abs_diff(15) <= 1);
+        let mut p = packet(&dark, false);
+        // a panel that is shifted on itself, which is done once
+        d.r.target_mut("panel").pix.iter_mut().enumerate().for_each(|(i, c)| *c = i as u8);
+        p.ops.extend(["blit panel 0 0 600 10 panel 5 0", "blit screen 500 100 520 110 panel 0 0"].map(|l| LiveOp::Line(l.into())));
+        d.draw(&mut p, OnGpu { scale: 1, overlay: None });
+        assert!(at(&d.gpu.as_ref().unwrap().read_shown(), 160, 305).abs_diff(15) <= 1);
+        let panel = d.r.targets["panel"].pix.clone();
         d.draw(&mut Packet { ops: vec![], scene: None, ..packet(&dark, false) }, OnGpu::default());
+        assert!(d.r.targets["panel"].pix == panel);
         let left = &d.r.targets["screen"].pix;
         for (x, y, want) in [(160, 305, 30u8), (300, 200, 50), (250, 340, 0), (410, 310, 77), (5, 5, 9)] {
             assert_eq!(left[y * 640 + x], want, "{x} {y}");

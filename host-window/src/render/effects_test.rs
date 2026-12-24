@@ -254,11 +254,18 @@ fn an_error_while_a_shader_runs_switches_off_its_mod_alone() {
         assert_eq!((s.g.became(faulty, 0), s.g.became(1 - faulty, 0)), (Some(Became::Failed), Some(Became::Runs)));
     }
     // a picture of the heights that the adapter can't make
-    let both = [(&heights, true), (&half, true)];
-    s.frame(1, &both, |_| {});
-    s.g.drop_heights("no memory");
-    assert!(s.frame(1, &both, |_| {}) == only_half);
-    assert_eq!(s.g.messages(), ["mod Heights: the shader a.wgsl is off: no memory"]);
+    // also for a shader that isn't in use, and when that leaves none to run in the middle of a frame
+    for on in [true, false] {
+        s.frame(1, &[], |_| {});
+        s.frame(1, &[(&heights, true), (&heights, false)], |_| {});
+        s.g.drop_heights("no memory");
+        let mut fx = s.g.effects.take().unwrap();
+        fx.worlds.clear();
+        assert_eq!(fx.draw((&s.g.device, &s.g.queue), &s.g.screen.flat, 1, None, &World { rect: WORLD, camera: (384, 0), time: 2.0 }, 0), Ok(None));
+        s.g.effects = Some(fx);
+        assert_eq!(s.g.messages(), ["mod Heights: the shader a.wgsl is off: no memory"; 2]);
+        assert!(s.frame(1, &[(&heights, on), (&heights, true)], |_| {}) == plain);
+    }
     assert_eq!(crate::gpu::take_failure(), None);
 }
 
