@@ -685,3 +685,10 @@ What keeps the crossing small: no world view read goes to the host. A module's i
 - The mode of a replay (`TestMode`), which `world_scalars` fixes at 0; see NONCONFORMANT.md.
 - What a replay does with a world view `i` line a recording has (no recording of the kit's `host` group has one).
 - The kit that judges: the gate here ran `interfaces-v258`, so the new `host` vectors and `table_slots_past_range` could be checked only against the stored files of the v267 kit with a runner of mine.
+
+## Round 2: CI fixes
+
+- `engine` (`lib.rs`, line of walk `step_x`/`step_y`): the late initialisation became one tuple `let` (clippy `needless_late_init`); same answers.
+- `Cargo.toml`: `wasm-encoder` is back in `[dependencies]` as on `main`, so the lock files of `netplay` and `playtest` (which depend on the core crate) need no update; `cargo metadata --locked` passes in both.
+- `the_core_provides_what_it_declares`: the test now skips the `econworld`/`pathworld` slots other than `Emit`, `BeginSearch`, `EndSearch`, which the engine module answers (machine.rs, "A world view answered by a module").
+- Run here: the engine crate's `cargo clippy --target wasm32-unknown-unknown -- -D warnings` and `sh build.sh` (exit 0); that test (with `RUSTFLAGS="-C target-feature=-crt-static"`, since the default musl target cannot build proc macros). Not run: clippy of core/netplay/playtest and the full test suites (too slow / no gnu target here).

@@ -8,6 +8,7 @@ edition = "2021"
 files = { package = "btm-files", path = "../files" }
 wasmi = { version = "=2.0.3", default-features = false, features = ["std", "validate", "stable", "simd"] }
 serde_json = "1"
+wasm-encoder = { version = "0.228", features = ["wasmparser"] }
 wasmparser = "0.228"
 sha2 = { version = "0.10", default-features = false, optional = true }
 blake3 = { version = "1", features = ["pure"], optional = true }
@@ -20,7 +21,6 @@ wasmtime = { version = "51", default-features = false, features = ["cranelift", 
 # the game data of tests/made_data.rs
 [dev-dependencies]
 btm-made-data = { path = "../made-data" }
-wasm-encoder = { version = "0.228", features = ["wasmparser"] }
 
 [features]
 default = ["jit"]

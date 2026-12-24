@@ -1602,6 +1602,10 @@ mod tests {
         let core: Value = serde_json::from_str(MANIFEST).unwrap();
         for (group, slots) in core["signatures"].as_object().unwrap() {
             for slot in slots.as_object().unwrap().keys() {
+                // a world view import is the engine module's slot; the host keeps only these three
+                if matches!(group.as_str(), "econworld" | "pathworld") && !matches!(slot.as_str(), "Emit" | "BeginSearch" | "EndSearch") {
+                    continue;
+                }
                 let d = ImportDesc { group: group.clone(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
                 let target = resolve_import(&d, &mut HashMap::new());
                 assert!(matches!(target, Ok(Target2::Native(_))), "{group}.{slot}");

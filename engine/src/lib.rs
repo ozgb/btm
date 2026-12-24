@@ -972,19 +972,14 @@ pub extern "C" fn LineOfSight(class: u32, x0: i32, y0: i32, x1: i32, y1: i32) ->
     // the k-th crossing of a column line is at t = (2k - 1) / (2 nx) of the segment, the j-th of a row line at (2j - 1) / (2 ny)
     let (mut k, mut j) = (1i64, 1i64);
     while cx != x1 || cy != y1 {
-        let step_x;
-        let step_y;
-        if nx == 0 {
-            step_x = false;
-            step_y = true;
+        let (step_x, step_y) = if nx == 0 {
+            (false, true)
         } else if ny == 0 {
-            step_x = true;
-            step_y = false;
+            (true, false)
         } else {
             let (a, b) = ((2 * k - 1) * ny, (2 * j - 1) * nx);
-            step_x = a <= b;
-            step_y = a >= b;
-        }
+            (a <= b, a >= b)
+        };
         if step_x && step_y && (!open(cx + sx, cy) || !open(cx, cy + sy)) {
             return 0;
         }
