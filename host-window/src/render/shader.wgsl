@@ -234,7 +234,8 @@ struct MeshOut {
     @location(3) @interpolate(flat) rect: vec4<u32>,
     @location(4) @interpolate(flat) item: u32,
     @location(5) @interpolate(flat) order: f32,
-    @location(6) @interpolate(flat) smoothed: u32,
+    // 0 a piece drawn as it is, 1 one of the model's kept picture, 2 one that is smoothed.
+    @location(6) @interpolate(flat) kept: u32,
 }
 
 struct MeshPixel {
@@ -274,7 +275,7 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     o.z = p.y + it.z_add;
     o.uv = v.uv;
     // The game builds these at twice the size and shrinks them; at a larger scale there is nothing to make up for.
-    o.smoothed = u32(kept && (it.bits & SMOOTH) != 0u && g.scale < 2.0);
+    o.kept = select(0u, select(1u, 2u, (it.bits & SMOOTH) != 0u && g.scale < 2.0), kept);
     o.light = 1.0;
     if (it.light != NONE && kept) { o.light = lights[it.light + v.at.z] * 0.06875; }
 
@@ -307,7 +308,7 @@ fn mesh_fs(m: MeshOut) -> MeshPixel {
     var wet = g.tint[index].rgb;
     // Index 1 is the key of the pictures the game draws its models on.
     var hole = index == 1u;
-    if (m.smoothed != 0u && m.rect.y != NONE) {
+    if (m.kept == 2u && m.rect.y != NONE) {
         var at = array<vec2<f32>, 4>(m.uv - dx - dy, m.uv + dx - dy, m.uv - dx + dy, m.uv + dx + dy);
         var n = 0.0;
         plain = vec3<f32>(0.0);
@@ -324,7 +325,7 @@ fn mesh_fs(m: MeshOut) -> MeshPixel {
         plain /= max(n, 1.0);
         wet /= max(n, 1.0);
     }
-    if (hole && (it.bits & NO_DEPTH) == 0u) { discard; }
+    if (hole && (m.kept != 0u || (it.bits & NO_DEPTH) == 0u)) { discard; }
     var light = m.light;
     if ((it.bits & BUILDING) != 0u) {
         var act = it.between;
