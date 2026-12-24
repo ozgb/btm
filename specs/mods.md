@@ -285,7 +285,7 @@ calls reach only its own functions.
 module's static data and stack, always at offset 65536, so one Lua module with a fixed `data_base` fits every set. The
 module's `data_base` is its address, the region's start + 65536 (689635328 with this btm's manifest), and its
 `table_base` the manifest's `table_size`; it has 256 table slots, from `table_size` (560 to 815 with this btm's
-manifest), of which it uses 160. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
+manifest), of which it uses 178. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
 replace the manifest's `window` and `stack_size` for that entry only (`specs/lua.md`); the loader checks its window
 against those.
 
@@ -914,7 +914,7 @@ Then the folders are read anew, whole, and the set is resolved with them:
 - A folder that can't be read, or a set that is refused, changes nothing: the line of section 4.14 is on the error stream and on the screen.
 
 **Ctrl+F12** starts such a match again with the folders as they are then, in a match with a folder. The match is the same one from its first tick: the same map, players, options and seeds, and the
-mods' set resolved anew, so with files that haven't changed it is played as the first time by the same commands. If the set is refused, the match that runs goes on. In a match between people, and in a replay, the key does nothing, no folder is read again during it, and
+mods' set resolved anew, so with files that haven't changed it is played as the first time by the same commands. If the set is refused, the match that runs goes on. If the match can't be loaded with it, the match starts again with the mods as they were. In a match between people, and in a replay, the key does nothing, no folder is read again during it, and
 a room reads the folders once, when the player opens or joins it.
 
 btm takes Ctrl+F11 and Ctrl+F12, their repeats and their release before any mod or the game is offered them, only while a battle is shown and only where they do something.

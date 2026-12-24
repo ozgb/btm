@@ -215,6 +215,7 @@ enum Played {
 }
 
 /// A match started at the menus, to be started again on another machine.
+#[derive(Clone)]
 #[cfg_attr(not(feature = "mods"), allow(dead_code))]
 struct Again {
     rec: present::MatchRecord,
@@ -230,6 +231,7 @@ struct Again {
 }
 
 /// The words of the engine that a session's menus and matches hand on: the random streams, the speeds and the interface's options.
+#[derive(Clone)]
 struct Left {
     streams: (u32, u32),
     words: [u16; 3],
@@ -442,8 +444,10 @@ pub fn mount_all(files: &mut files::vfs::GameFiles) {
 /// since its mods may have other modules and options.
 pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
     let mut live = Live::new(front);
-    let mut again = None;
+    let mut again: Option<Again> = None;
     loop {
+        #[cfg(feature = "mods")]
+        let same = again.clone();
         let mut m = match Machine::new_live() {
             // mods that can't be loaded don't end the session: the match goes on with those it had
             #[cfg(feature = "mods")]
@@ -454,6 +458,15 @@ pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
         let r = session(&mut m.store, game, &mut live, again.take());
         // `CORE_PROFILE=1`: where the session's time went
         crate::play::run::print_profile(&mut m.store);
+        // nor do those with which the match can't be loaded
+        #[cfg(feature = "mods")]
+        let r = match r {
+            Err(e) if same.is_some() && live.author.back(&e) => {
+                again = same;
+                continue;
+            }
+            r => r,
+        };
         match r? {
             None => return Ok(()),
             next => again = next,
@@ -605,7 +618,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         }
         #[cfg(feature = "mods")]
         {
-            live.author.alone = true;
+            live.author.begin(true);
         }
         let ended = live.play(c, &msc, &st, &mut ms)?;
         #[cfg(feature = "mods")]
@@ -673,7 +686,7 @@ impl<F: Front> Live<'_, F> {
         }
         #[cfg(feature = "mods")]
         {
-            self.author.alone = ls.alone();
+            self.author.begin(ls.alone());
         }
         // the hash of the loaded match, before anyone has played
         let loaded = lockstep::sync_hash(c)?;
