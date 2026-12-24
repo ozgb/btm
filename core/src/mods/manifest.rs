@@ -6,7 +6,8 @@ use super::{Digest, HOOKS};
 #[derive(Clone, Debug, PartialEq)]
 pub enum PartKind {
     Data { path: String, synced: bool },
-    Lua { name: String, synced: bool },
+    /// A library isn't run: the mod's scripts get it with `require`.
+    Lua { name: String, synced: bool, library: bool },
     /// A WGSL file for the host's renderer (`specs/client-lua.md`, section 4.16), which only the player's own machine uses.
     Shader { name: String },
     Module { name: String, replaces: Option<String>, fuel_budget: u32, imports: Vec<String> },
@@ -376,7 +377,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
     let replaces = fields.iter().any(|(k, _)| k == "replaces");
     let allowed: &[&str] = match (kind, replaces) {
         ("data", _) => &["kind", "digest", "path", "synced", "when"],
-        ("lua", _) => &["kind", "digest", "name", "synced", "when"],
+        ("lua", _) => &["kind", "digest", "name", "synced", "when", "library"],
         ("shader", _) => &["kind", "digest", "name", "when"],
         ("module", true) => &["kind", "digest", "name", "replaces"],
         ("module", false) => &["kind", "digest", "name", "fuel_budget", "imports"],
@@ -397,8 +398,14 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
         Some(Json::Bool(b)) => *b,
         Some(_) => return Err(format!("key {at}.synced is not true or false")),
     };
+    let library = match o.get("library") {
+        None => false,
+        Some(Json::Bool(b)) => *b,
+        Some(_) => return Err(format!("key {at}.library is not true or false")),
+    };
     let when = match o.get("when") {
         None => None,
+        Some(_) if library => return Err(format!("key {at}.when is on a library")),
         Some(_) if synced => return Err(format!("key {at}.when is on a synced part")),
         Some(w) => Some(o.str_of("when", w)?.to_string()),
     };
@@ -413,7 +420,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             }
             PartKind::Data { path: p.to_string(), synced }
         }
-        "lua" => PartKind::Lua { name: name(&o)?, synced },
+        "lua" => PartKind::Lua { name: name(&o)?, synced, library },
         "shader" => PartKind::Shader { name: name(&o)? },
         _ if replaces => {
             let r = o.str_of("replaces", o.need("replaces")?)?;
@@ -604,6 +611,7 @@ impl Manifest {
             };
             let part = self.parts.iter().find(|p| p.name() == Some(h.part.as_str()));
             match part.map(|p| &p.kind) {
+                Some(PartKind::Lua { library: true, .. }) => return Err(format!("hook {}: part {} is a library", h.hook, h.part)),
                 Some(PartKind::Lua { synced: true, .. }) => {
                     if h.export.is_some() {
                         return Err(format!("hook {}: a Lua handler has an export", h.hook));
@@ -834,6 +842,19 @@ mod tests {
         let many = |n: usize| (0..n).map(|i| part(&i.to_string(), "")).collect::<Vec<_>>().join(",");
         assert!(m(&many(8), "{}").is_ok());
         assert_eq!(m(&many(9), "{}").unwrap_err(), "key parts has more than 8 shader parts");
+    }
+
+    #[test]
+    fn a_library_is_no_handler_and_has_no_switch() {
+        let with = |more: &str, hooks: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "lua", "digest": "{D}", "name": "a"{more}}}], "hooks": [{hooks}]}}"#);
+        let library = |m: &str| ok(&with(m, "")).parts.iter().map(|p| matches!(p.kind, PartKind::Lua { library: true, .. })).collect::<Vec<_>>();
+        assert_eq!((library(""), library(r#", "library": false"#), library(r#", "library": true"#)), (vec![false], vec![false], vec![true]));
+        assert_eq!(bad(&with(r#", "library": 1"#, "")), "key parts[0].library is not true or false");
+        assert_eq!(bad(&with(r#", "library": true, "synced": false, "when": "on""#, "")), "key parts[0].when is on a library");
+        assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "a", "library": true}}]}}"#)).contains("parts[0].library"));
+        let hook = r#"{"hook": "GameFrame", "part": "a"}"#;
+        assert_eq!(ok(&with(r#", "library": true"#, hook)).check_rest().unwrap_err(), "hook GameFrame: part a is a library");
+        ok(&with("", hook)).check_rest().unwrap();
     }
 
     #[test]

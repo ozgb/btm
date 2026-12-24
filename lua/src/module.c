@@ -72,6 +72,7 @@ static int start_body(lua_State *L) {
 
   b->index = hooks_self();
   seed_random(L);
+  open_require(L);
 
   lua_newtable(L);
   b->handlers = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -116,6 +117,7 @@ struct load_args {
   size_t name_len;
   const char *text;
   size_t len;
+  int library;
 };
 
 static int load_body(lua_State *L) {
@@ -126,7 +128,7 @@ static int load_body(lua_State *L) {
   memcpy(chunk + 1, la->name, n);
   chunk[1 + n] = '\0';
   if (luaL_loadbufferx(L, la->text, la->len, chunk, "t") != LUA_OK) return lua_error(L);
-  lua_call(L, 0, 0);
+  run_or_keep(L, la->library ? chunk + 1 : NULL);
   return 0;
 }
 
@@ -135,7 +137,7 @@ int32_t Load(uint32_t arena, int32_t script, uint32_t name, int32_t name_len, ui
   if (!b || !b->L || b->dropped) return leave(1);
   lua_State *L = b->L;
   struct load_args la = {(const char *)(uintptr_t)name, name_len > 0 ? (size_t)name_len : 0,
-                         (const char *)(uintptr_t)text, len > 0 ? (size_t)len : 0};
+                         (const char *)(uintptr_t)text, len > 0 ? (size_t)len : 0, script < 0};
   b->phase = PHASE_LOAD;
   b->script = script;
   b->tally = 0;

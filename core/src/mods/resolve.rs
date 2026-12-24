@@ -164,13 +164,22 @@ pub fn unsynced_scripts(m: &Manifest, files: &[Arc<Vec<u8>>]) -> (Vec<Script>, V
     let (mut scripts, mut shaders) = (Vec::new(), Vec::new());
     for (p, f) in m.parts.iter().zip(files) {
         let (name, list) = match &p.kind {
-            PartKind::Lua { name, synced: false } => (name, &mut scripts),
+            PartKind::Lua { name, synced: false, library: false } => (name, &mut scripts),
             PartKind::Shader { name } => (name, &mut shaders),
             _ => continue,
         };
         list.push(Script { name: name.clone(), text: f.clone(), when: p.when.as_ref().and_then(place), shown: Status::default() });
     }
     (scripts, shaders)
+}
+
+/// The libraries that one mod's unsynced scripts can require: the synced ones too.
+pub fn libraries(m: &Manifest, files: &[Arc<Vec<u8>>]) -> Vec<Script> {
+    let of = |(p, f): (&manifest::Part, &Arc<Vec<u8>>)| match &p.kind {
+        PartKind::Lua { name, library: true, .. } => Some(Script { name: name.clone(), text: f.clone(), when: None, shown: Status::default() }),
+        _ => None,
+    };
+    m.parts.iter().zip(files).filter_map(of).collect()
 }
 
 fn used_parts<'a>(m: &'a Manifest, files: &'a [Arc<Vec<u8>>], values: &'a [Value]) -> impl Iterator<Item = (&'a PartKind, &'a Arc<Vec<u8>>)> {
