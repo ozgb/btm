@@ -88,6 +88,19 @@ fn follow(old: &ScriptMod, new: &mut ScriptMod) {
     }
 }
 
+/// Client scripts that start anew while the match runs read the match's settings as it was loaded with them: those keep the
+/// words they had, whatever the folder's manifest says now.
+pub fn keep_match(old: &[ScriptMod], new: &mut [ScriptMod]) {
+    for m in new {
+        let Some(o) = old.iter().find(|o| o.name == m.name) else { continue };
+        for s in m.settings.iter_mut().filter(|s| s.change != Change::Any) {
+            if let Some(was) = o.settings.iter().find(|w| (&w.name, &w.kind) == (&s.name, &s.kind)) {
+                s.word = was.word;
+            }
+        }
+    }
+}
+
 /// A match text without the lines that name its mod set.
 fn without_set(text: &str) -> String {
     let names = |l: &&str| !matches!(l.split_whitespace().next(), Some("mod" | "mod_setting" | "mod_set"));
@@ -137,6 +150,23 @@ mod tests {
     }
 
     #[test]
+    fn a_part_named_by_a_new_manifest_is_waited_for() {
+        let t = TestFolder::new("added", &[("mod.json", CLIENT), ("main.lua", "")]);
+        let read = [t.read().unwrap()];
+        let mut w = Watch::default();
+        assert!(!w.changed(&read));
+        // saved before the new file is there: told of, and the folder can't be read
+        t.write("mod.json", &CLIENT.replace("\"parts\": [", "\"parts\": [{\"kind\": \"lua\", \"name\": \"new.lua\", \"synced\": false}, "));
+        assert!(!w.changed(&read));
+        assert!(w.changed(&read));
+        assert!(t.read().is_err());
+        t.write("new.lua", "");
+        assert!(!w.changed(&read));
+        assert!(w.changed(&read), "the file is there now");
+        assert!(t.read().is_ok());
+    }
+
+    #[test]
     fn a_mod_keeps_the_players_choices() {
         let int = |max| SettingKind::Int { default: 1, min: 0, max };
         let setting = |name: &str, kind, word, change| Setting { name: name.to_string(), kind, word, change };
@@ -145,6 +175,19 @@ mod tests {
         follow(&old, &mut new);
         assert!(!new.on);
         assert_eq!(new.settings.iter().map(|s| s.word).collect::<Vec<_>>(), [6, 1, 1], "one with other limits is a new setting, and data is the match's");
+    }
+
+    #[test]
+    fn a_match_that_runs_keeps_its_own_settings() {
+        let int = SettingKind::Int { default: 1, min: 0, max: 9 };
+        let mod_of = |words: [u32; 3]| {
+            let changes = [Change::Never, Change::BeforeMatch, Change::Any];
+            let settings = changes.iter().zip(words).zip(["rules", "data", "own"]).map(|((c, w), n)| Setting { name: n.to_string(), kind: int.clone(), word: w, change: *c }).collect();
+            vec![ScriptMod { name: "M".to_string(), settings, ..Default::default() }]
+        };
+        let mut new = mod_of([5, 6, 7]);
+        keep_match(&mod_of([1, 2, 3]), &mut new);
+        assert_eq!(new[0].settings.iter().map(|s| s.word).collect::<Vec<_>>(), [1, 2, 7]);
     }
 
     #[test]

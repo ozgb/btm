@@ -97,9 +97,23 @@ impl Folder {
         Ok(Folder { path: path.to_string(), digest, client: m.is_client_mod(), files: Arc::new(files), stamp })
     }
 
-    /// The stamp of the folder's files now.
+    /// The stamp of the folder's files now, and of those that a manifest that has changed since names: one of them may not be
+    /// there yet, and the folder is read again when it is.
     pub fn look(&self) -> Stamp {
-        self.stamp.iter().map(|(p, _)| look(p.clone())).collect()
+        let mut now: Stamp = self.stamp.iter().map(|(p, _)| look(p.clone())).collect();
+        if now.first() == self.stamp.first() {
+            return now;
+        }
+        let root = Path::new(&self.path);
+        let manifest = std::fs::read(root.join("mod.json")).ok().and_then(|b| json::parse(&b).ok());
+        if let Some(Json::Arr(parts)) = manifest.as_ref().and_then(|m| member(m, "parts")) {
+            for file in parts.iter().filter_map(part_file).map(|f| root.join(f)) {
+                if !now.iter().any(|(p, _)| *p == file) {
+                    now.push(look(file));
+                }
+            }
+        }
+        now
     }
 
     /// The stamp of the files as they were read.

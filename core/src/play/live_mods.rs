@@ -96,8 +96,9 @@ impl Author {
 fn scripts_anew(h: &mut Host, r: Renewed) -> bool {
     let waiting = reload::waiting(&r.session);
     let mut s = r.session;
-    let started = client::renew(h, s.script_mods.clone());
     let old = session::active_session().unwrap_or_default();
+    reload::keep_match(&old.script_mods, &mut s.script_mods);
+    let started = client::renew(h, s.script_mods.clone());
     if !waiting.is_empty() {
         s.view = old.view.clone();
     }
