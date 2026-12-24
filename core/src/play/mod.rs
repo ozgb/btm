@@ -39,6 +39,8 @@ pub mod lockstep_hook;
 pub mod syncdiag;
 pub mod viewer;
 pub mod netlobby;
+#[cfg(test)]
+mod read_fields_test;
 #[cfg(feature = "mods")]
 pub mod client;
 pub mod client_kind;
