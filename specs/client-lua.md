@@ -732,7 +732,8 @@ the same colours to all.
   player that has left the match keeps its colour, and can be given one. For a slot that has had no player in the match it does nothing.
 - **When.** From the frame of the call on. It stays until the mod gives another, gives it up, is dropped or starts anew (section 4.10),
   or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used, else
-  the one that the match's host gave with `--player-colors` (`docs/multiplayer-implementation.md`, section 7).
+  the one that the match's host gave that player. The host's colours come with the match to every player's machine and are shown as a
+  script's are, by the player's number of colour, in a build without client scripts too.
   A script can give a new one each frame. What the game doesn't draw anew in each frame, the dots of the minimap and the logos of the panels, can take it
   up to a second later, and the dots not before a paused match goes on.
 - **What.** Everything the game draws in the player's colour: the player textures of units, buildings and their debris, the logos of the

@@ -86,7 +86,7 @@ fn play(game: &str, scenario: String, script: Vec<(u32, String)>) -> Front {
     // the core's modules call each other deeply
     let run = std::thread::Builder::new().stack_size(1 << 28).spawn(move || {
         let mut front = Front { script, ..Default::default() };
-        let m = live::NetMatch { scenario, hash_every: 0, dump_dir: None };
+        let m = live::NetMatch { scenario, player_colors: Default::default(), hash_every: 0, dump_dir: None };
         live::run_match(&game, &mut front, &m, &mut Hook::default()).unwrap();
         front
     });

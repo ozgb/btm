@@ -88,7 +88,7 @@ fn play(game: &str, name: &str, scripts: &[&str], script: &'static [(u32, &'stat
     // the core's modules call each other deeply through the interpreter
     let run = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
         let (mut front, mut hook) = (Front { script, texts: Vec::new() }, Hook::default());
-        let m = live::NetMatch { scenario: if water { MATCH.replace("Painted Desert", "Coast To Coast") } else if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, hash_every: 1, dump_dir: None };
+        let m = live::NetMatch { scenario: if water { MATCH.replace("Painted Desert", "Coast To Coast") } else if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, player_colors: Default::default(), hash_every: 1, dump_dir: None };
         live::run_match(&game, &mut front, &m, &mut hook).unwrap();
         (front.texts, hook.commands, hook.hashes)
     });
