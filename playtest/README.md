@@ -33,9 +33,9 @@ fits, unfiltered, with a border.
 
 ## The GPU renderer
 
-A build with `--features gpu-renderer` can draw the frames on the graphics adapter in place of the software rasteriser:
-`--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the same with
-either; only the picture differs.
+A build with `--features gpu-renderer`, as the releases are, can draw the frames on the graphics adapter in place of the software
+rasteriser: `--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the
+same with either; only the picture differs.
 
 It draws in true colour at the frame's size, which the window scales up as it does the rasteriser's frame. `--sharp-units`, or
 `sharp_units = true`, draws at the least whole number of times the frame's size that covers the window instead, so models are
