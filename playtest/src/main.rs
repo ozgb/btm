@@ -664,7 +664,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     }
     // test knob: how many times the frame's size the GPU renderer draws
     #[cfg(feature = "gpu-renderer")]
-    let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok());
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
@@ -814,7 +814,7 @@ fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Count
             &mut p,
             #[cfg(feature = "gpu-renderer")]
             draw::OnGpu {
-                scale: if sharp { host_window::winsys::shown_scale(d.size()) } else { 1.0 },
+                scale: sharp.then(|| host_window::winsys::shown_scale(d.size())),
                 overlay: on_gpu.as_ref().and_then(|c| lock(c).clone()).map(|(at, p)| (at, std::rc::Rc::new(p))),
             },
         );

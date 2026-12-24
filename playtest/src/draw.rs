@@ -22,8 +22,9 @@ pub enum Shown {
 #[cfg(feature = "gpu-renderer")]
 #[derive(Default)]
 pub struct OnGpu {
-    /// How many times its size the frame is to be shown. It is drawn at the whole number of times that is no smaller.
-    pub scale: f32,
+    /// With sharp units, how many times its size the frame is to be shown: it is drawn at the whole number of times that is no
+    /// smaller. `None` draws it, and a scaled view, at their own sizes.
+    pub scale: Option<f32>,
     /// A picture on this frame alone, and its place.
     pub overlay: Option<([i32; 2], Rc<Picture>)>,
 }
@@ -293,10 +294,11 @@ fn for_gpu(ops: &[LiveOp]) -> bool {
     })
 }
 
-/// How many times their sizes the screen and the view are drawn for a frame shown `shown` times its size. With a scaled view the
-/// screen has no models, which are all that a larger drawing makes sharper.
+/// How many times their sizes the screen and the view are drawn for a frame of sharp units shown `shown` times its size. With a
+/// scaled view the screen has no models, which are all that a larger drawing makes sharper.
 #[cfg(feature = "gpu-renderer")]
-fn scales(ops: &[LiveOp], shown: f32) -> (u32, u32) {
+fn scales(ops: &[LiveOp], shown: Option<f32>) -> (u32, u32) {
+    let Some(shown) = shown else { return (1, 1) };
     // a scale that is whole but for its rounding is taken as whole
     let whole = |s: f32| (s - 0.001).ceil().max(1.0) as u32;
     let view = ops.iter().find_map(|o| if let LiveOp::ShowView { from, to, .. } = o { Some((from, to)) } else { None });
@@ -314,4 +316,19 @@ fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
         .filter(|l| l.starts_with("cargo "))
         .map(|l| l.split(' ').collect())
         .collect()
+}
+
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_sharp_units_draw_a_frame_or_its_view_larger() {
+        let zoomed = [LiveOp::ShowView { view: "BATTLEVIEW".into(), from: [0, 0, 100, 100], to: [128, 32, 303, 207] }];
+        assert_eq!(scales(&zoomed, None), (1, 1));
+        assert_eq!(scales(&zoomed, Some(1.0)), (1, 2));
+        assert_eq!(scales(&zoomed, Some(2.5)), (1, 5));
+        assert_eq!(scales(&[], None), (1, 1));
+        assert_eq!(scales(&[], Some(1.5)), (2, 1));
+    }
 }

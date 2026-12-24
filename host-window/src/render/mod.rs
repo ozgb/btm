@@ -274,10 +274,10 @@ impl GpuRenderer {
         self.flush();
         let inside = |a: [i32; 4], (w, h): (u32, u32)| a[0] >= 0 && a[1] >= 0 && a[2] <= w as i32 && a[3] <= h as i32 && a[0] < a[2] && a[1] < a[3];
         let (part, fits) = (from.map(|v| v.saturating_mul(self.on.scale as i32)), inside(from, self.on.size));
-        // a drawing on it after this goes on another texture
-        self.on.started = false;
         let view = self.on.screen.flat.clone();
         self.draw_on("screen");
+        // A drawing on it after this goes on another texture. Set once it is aside: leaving a surface that is not started copies it.
+        self.aside.started = false;
         if !fits || !inside(to, self.on.size) {
             return;
         }
