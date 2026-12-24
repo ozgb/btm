@@ -955,7 +955,7 @@ line of text for a wait. The module's own pause request draws nothing then: any 
   added or removed line in those files changes the plain binary. The screens are in
   `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
-  `netlobby`'s major and its four imports). `build-modules.sh` merges it into the plain manifest and embeds
+  `netlobby`'s major and its six imports). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
 - With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
   the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
@@ -978,6 +978,8 @@ backend. The calls are pull style, so that text of any length passes:
 | `Act(kind, a, b, ptr, len) -> ok` | asks the backend to do something; the text is at most 4096 bytes |
 | `ClipboardGet(buf, cap) -> len` | the clipboard's text |
 | `ClipboardSet(ptr, len) -> ok` | puts text on the clipboard |
+| `MusicKeep(ptr, len) -> ok` | the module, at each frame's end: its music options. The core keeps them itself, with no backend |
+| `MusicKept(buf, cap) -> len` | the module, at `Load` and at each frame's start: the options kept last, by the menus' module or a match's; 0 when there are none |
 
 The backend is `MenuLobby` in `netplay/src/menu.rs`. It is the lobby of `connect` (5.7) driven by calls:
 `connect` runs on a thread of its own, the host's lobby commands and a guest's seat changes are sent to it as

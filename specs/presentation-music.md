@@ -133,7 +133,7 @@ a trace row.
 
 | Field | Values | At `Load` |
 | --- | --- | --- |
-| N, the number of tracks | 0 and up | section 4.2: the answer of `TrackCount()` (0 in a session that starts in a match); never changed after |
+| N, the number of tracks | 0 and up | section 4.2: the answer of `TrackCount()` (0 in a session that starts in a match, but for a live match between people); never changed after |
 | the current track | 0 to N + 1 | 1 when N is above 0, else 0 |
 | the play state | stopped, playing, paused | stopped |
 | the category | 0 to 4 | 0 |
@@ -214,7 +214,8 @@ page and picks show (the frontend spec's 4.D.2; section 7, example 1). A session
 host answers 0 for the whole of it, its matches started later from the menus included, and the gate's host answers 0 there
 (the same places; the stored music page of `ui-options-music-page` shows `NO DISC`, the frontend spec's 4.D.5, and no stored
 session that starts in a match asks for a track or draws for a pick). Such a session therefore asks for no track for its
-whole length.
+whole length. A live match between people is the exception: the host answers its music player's number of tracks there, although
+the `Load` names a map (`specs/host-display.md`, section 4.8, "Music", "A match between people").
 
 With N 0 the player asks for no track and draws nothing (section 4.4); it still tells the host its category (section 4.3).
 
