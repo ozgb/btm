@@ -2289,7 +2289,7 @@ unit's (the lab); frame 37, the update having set the hover again: `Warrior  M:1
 `ARMFLEA` since tick 40): `Flea  M:44 E:712` and `Fast Light Scout Kbot`.
 
 **A hover unit that is dead**, that is, not in `units` (`kit:docs/view.md`, "Units": a living unit has its row whether the viewer sees it
-or not): nothing more, so the panel is its tile alone. The draw (section 4.1, step 5) comes before the frame's input pass (step 6), so the
+or not; but another player's unit that the viewer doesn't see has none, so a contact, section 4.7, "Words used", gives the same panel): nothing more, so the panel is its tile alone. The draw (section 4.1, step 5) comes before the frame's input pass (step 6), so the
 hover unit is still the dead unit in the draw of the first frame whose view lacks it; the pass of that frame then sets the hover unit
 to none, the pointer being on the battle view and the unit not in the visible list (section 4.7, "The hover unit"). A hover unit
 missing from `units` counts as different from the last snapshot, which had its row, so that draw happens; the next frame's snapshot, with
@@ -2566,6 +2566,13 @@ Words used in this part (with those of section 4.1). The game types are those of
   in the visible list (section 4.7, "The visible list"), so the hover unit never is one, a click does not find it and
   Ctrl+S (code 188) passes over it. Selecting a unit while the controller is not the viewer queues no select speech
   (Unrecorded: no stored selection is made under such a controller).
+- **A contact** is a hover unit that has no row in `units` and one in `blips`: a live unit of another player that the minimap
+  shows, by radar or sonar say, and the viewer doesn't see. Only the minimap gives one (section 4.6, "The hover from the
+  minimap"). It is a target T of the order cursor like any other, with the owner and the position of its `ViewBlip`; it has no
+  type and no health, and the rules below say what they take it for. It is airborne when its uy is more than 16 above both the
+  map's ground height at its place and `seaLevel` (btm's own measure: the blip doesn't say). A click on it gives the order with
+  its id, as on any hover unit. (Unrecorded. That 3.1c shows the cursor of the order for a contact is taken from the order it
+  gives: by `specs/orders.md`, `GetOrderType`, a unit attacks an enemy target whether or not its player sees it.)
 - **The controller's range** is the slots of the unit table that belong to the controller: first slot F
   (`PlayerView.players[controller].firstUnit`) and M slots (its `unitSlots`). The stored scenarios have F = 1 for
   player 0.
@@ -2729,7 +2736,7 @@ The event's handling below may set it again. The cursor line of the next draw sh
 
 For a unit u of type D, a target T (or none) and the ground point P. **Friendly**: T exists and the controller is allied to
 T's owner: the `allied` entry of T's owner's row in `players` while the controller is the viewer, its `controllerAllied`
-entry while it is not (a player is allied with itself). **Enemy**: T exists and is not friendly.
+entry while it is not (a player is allied with itself). **Enemy**: T exists and is not friendly. A contact ("Words used") exists.
 **Mobile**: `immobile` is 0. **Airborne**: bits 0x3 of the unit's `flags` equal 2 (1 on the ground, 2 in the air),
 for every unit. **Top**: uy plus the type's model height. The FBI keys
 below are read as integers, 0 when absent.
@@ -2760,11 +2767,12 @@ The rows are tried in their order, and the first that applies gives the result.
   (z − floor shift(y, 1)) by 5, from P's 16.16 parts taken whole) lies inside `gridWidth` by `gridHeight` and its
   `sight`, read in the bits `VIEW_SIGHT_STATE_MASK` (the viewer's sight, whatever the controller's eye), is not
   `VIEW_SIGHT_HIDDEN` (Qi2).
-- **Can repair**: T exists; D has `canreclamate`; T's `health` is not T's type's `maxdamage`; T is not airborne; when
+- **Can repair**: T exists and is no contact; D has `canreclamate`; T's `health` is not T's type's `maxdamage`; T is not airborne; when
   D has `canfly` and not `amphibious`, T's top is at or above `seaLevel`; when D lacks `canfly`, T's top is at or above
   `seaLevel` minus D's `maxwaterdepth`.
-- **Can reclaim**: D has `canreclamate`, T is not airborne and T's type lacks `cancapture`.
-- **Can load**: T's type lacks `cantbetransported`; D has `canload`; fewer units than D's `transportcapacity` have
+- **Can reclaim**: D has `canreclamate`, T is not airborne and T's type lacks `cancapture`. A contact's type isn't known, so
+  for one the last condition is left out: the cursor can show 11 for an enemy commander that `units.CanReclaim` then refuses.
+- **Can load**: T is no contact; T's type lacks `cantbetransported`; D has `canload`; fewer units than D's `transportcapacity` have
   u's id plus one as their `carrier`; T is mobile; T's type's footprint x is at most D's `transportsize`; T is not
   airborne; when D lacks `canfly`, T's type's `minwaterdepth` is below 0; T's y plus T's model height (16.16) is above
   `seaLevel` × 65536; T's `buildLeft` is 0.
@@ -2774,7 +2782,8 @@ The footprint, `maxwaterdepth` and `minwaterdepth` of a type are those of its `m
 
 **Reach to a unit** (u's weapon W, target T; W's `range` R, default 32767): with dx and dz the differences of the
 16.16 x and z of T and u, the **distance test** is `(dx × dx >> 32) + (dz × dz >> 32) ≤ R × R` (64-bit products, each
-shifted sum part truncated to 32 bits).
+shifted sum part truncated to 32 bits). For a contact: no when W has `toairweapon` and T is not airborne; else "Reach to a
+point", with its position as P.
 
 - W has `waterweapon`: no when T's type lacks `floater` and T's uy is above `seaLevel`; no when T's type has
   `canhover` and floor shift(T's model height, 1) + T's uy is above `seaLevel`; else the distance test.
