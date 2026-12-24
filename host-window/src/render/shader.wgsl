@@ -60,6 +60,7 @@ struct TexRef {
 @group(0) @binding(9) var<storage, read> texrefs: array<TexRef>;
 @group(0) @binding(10) var<storage, read> lights: array<f32>;
 @group(0) @binding(11) var view: texture_2d<f32>;
+@group(0) @binding(12) var source: texture_2d<f32>;
 
 fn to_clip(p: vec2<f32>, z: f32) -> vec4<f32> {
     return vec4<f32>(p.x / g.frame.x * 2.0 - 1.0, 1.0 - p.y / g.frame.y * 2.0, z, 1.0);
@@ -75,6 +76,7 @@ const DARKEN: u32 = 4u;
 const LIGHTEN_ROWS: u32 = 5u;
 const HOLE: u32 = 6u;
 const VIEW: u32 = 7u;
+const SURFACE: u32 = 8u;
 
 const FRAME_PAGE: u32 = 0x100u;
 const WHOLE: u32 = 0x200u;
@@ -193,6 +195,9 @@ fn over_fs(q: QuadOut) -> @location(0) vec4<f32> {
         }
         case VIEW: {
             return view_at(q);
+        }
+        case SURFACE: {
+            return vec4<f32>(textureLoad(source, vec2<i32>(clamp(floor(q.uv), q.cells.xy, q.cells.zw)), 0).rgb, 1.0);
         }
         default: {}
     }
