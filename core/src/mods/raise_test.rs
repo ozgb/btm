@@ -386,3 +386,29 @@ fn the_end_of_game_change_tells_nobody_in_a_match_between_people() {
     };
     assert_eq!((told(false), told(true)), (1, 0));
 }
+
+#[test]
+fn each_match_numbers_its_shots_from_one() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("raise-shots");
+    let script = r#"local list = ""
+Mod.on("ProjectileCreated", function(unit, weapon, target, shot, x, y, z, player)
+  assert(unit == -1 and weapon == 3 and target == -1 and x == 100 and y == 20 and z == 300 and player == 10)
+  list = list .. shot
+  Store.write(0, list)
+end)"#;
+    let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Shots", script, &["ProjectileCreated"])]));
+    let spawn = [266, 0, 3, 100 << 16, 20 << 16, 300 << 16, 1 << 16, 0, 0, 0];
+    let ev = crate::play::machine::sim_alloc(&mut m.store, 40).unwrap();
+    // the menus play one match after another on the same machine
+    for shots in [3, 2] {
+        call_void(&mut m.store, Module::Weapons, "AllocWeaponArray", &[]).unwrap();
+        for _ in 0..shots {
+            for (i, w) in spawn.into_iter().enumerate() {
+                m.store.data().mem.w32(ev + 4 * i as u32, w);
+            }
+            assert_eq!(call_i(&mut m.store, Module::Weapons, "Apply", &[ev as i32, 40]).unwrap(), 1);
+        }
+    }
+    assert_eq!(store_bytes(&m, 0, 6), *b"12312\0");
+}

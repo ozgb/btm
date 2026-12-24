@@ -54,6 +54,11 @@ pub const SHOT: i32 = 6;
 pub fn goes_off(_p: u32, _hit: u32, _why: i32) -> bool {
     true
 }
+/// Empties the projectile table, for a match that is being loaded.
+#[inline(always)]
+pub fn no_projectiles() {
+    w32(game(G_PROJ_COUNT), 0);
+}
 /// The entry `p`, just allocated.
 #[inline(always)]
 pub fn numbered(p: u32) -> u32 {

@@ -1116,7 +1116,7 @@ states.
 - **`ProjectileCreated`**, with the weapon's ID as the subject, for an entry whose `active` is 0: as the last act of the handlers that make a projectile, after
   the direction, `time`, `targetUnit` and `active` are written and the unit has rocked; in `UpdateProjectiles` for a burst's copy, after *p*'s spread; and as the last act of SPAWN.
 
-**A projectile's number.** Such a build counts the entries it allocates, from 1, and keeps the count with each entry, the entry of a burst included. A compaction moves the
+**A projectile's number.** Such a build counts the entries it allocates, from 1 after each `AllocWeaponArray`, and keeps the count with each entry, the entry of a burst included. A compaction moves the
 number with its entry. It is no part of the record.
 
 **The changes to one projectile.** `Apply` takes two more kinds (`specs/hooks.md`, section 4.5). Both name a projectile by its number, and are refused, with outcome 0 and no change, when no live entry

@@ -189,6 +189,12 @@ fn number_at(p: u32) -> *mut i32 {
     (&raw const NUMBERS as u32 + 4 + 4 * ((p - proj_base()) / P_SIZE)) as *mut i32
 }
 
+/// Empties the projectile table, for a match that is being loaded: its first projectile has the number 1, whatever this module played before.
+pub fn no_projectiles() {
+    w32(game(G_PROJ_COUNT), 0);
+    unsafe { write_volatile(&raw mut NUMBERS as *mut i32, 0) };
+}
+
 /// Gives the entry `p`, just allocated, the next number.
 pub fn numbered(p: u32) -> u32 {
     unsafe {
