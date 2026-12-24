@@ -22,8 +22,8 @@ pub enum Shown {
 #[cfg(feature = "gpu-renderer")]
 #[derive(Default)]
 pub struct OnGpu {
-    /// How many times as large as the frame, at least 1.
-    pub scale: u32,
+    /// How many times its size the frame is to be shown. It is drawn at the whole number of times that is no smaller.
+    pub scale: f32,
     /// A picture on this frame alone, and its place.
     pub overlay: Option<([i32; 2], Rc<Picture>)>,
 }
@@ -94,9 +94,11 @@ impl Drawer {
         self.start(p);
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
-            match (std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops)), self.on_gpu) {
-                (true, true) => g.begin(&mut self.r, how.scale),
-                (false, true) => g.enter(&mut self.r, &self.palette, how.scale),
+            let was = std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops));
+            let (scale, view_scale) = scales(&p.ops, how.scale);
+            match (was, self.on_gpu) {
+                (true, true) => g.begin(&mut self.r, scale, view_scale),
+                (false, true) => g.enter(&mut self.r, &self.palette, scale, view_scale),
                 (true, false) => g.leave(&mut self.r),
                 (false, false) => {}
             }
@@ -144,6 +146,18 @@ impl Drawer {
                         g.resize(w, h);
                     }
                 }
+                #[cfg(feature = "gpu-renderer")]
+                LiveOp::View(name, w, h) if self.on_gpu && self.gpu.is_some() => {
+                    if let Some(g) = &mut self.gpu {
+                        g.view(&name, w, h);
+                    }
+                }
+                #[cfg(feature = "gpu-renderer")]
+                LiveOp::ShowView { view, from, to } if self.on_gpu && self.gpu.is_some() => {
+                    if let Some(g) = &mut self.gpu {
+                        g.show_view(&view, from, to);
+                    }
+                }
                 LiveOp::View(name, w, h) => {
                     if self.r.targets.get(&name).is_none_or(|t| (t.w, t.h) != (w, h)) {
                         self.r.targets.insert(name, Target::new(w, h));
@@ -172,8 +186,8 @@ impl Drawer {
     /// The rasteriser is about to read this target.
     fn reads(&mut self, _target: &str) {
         #[cfg(feature = "gpu-renderer")]
-        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu && _target == "screen") {
-            g.read_screen(&mut self.r);
+        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+            g.read(&mut self.r, _target);
         }
     }
 
@@ -239,7 +253,8 @@ impl Drawer {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
             let r = &mut self.r;
-            if target == "screen" {
+            if g.holds(target) {
+                g.draw_on(target);
                 let _ = catch_unwind(AssertUnwindSafe(|| match tk[0] {
                     "cargo" => {}
                     "model" => g.model(r, &tk, tick, &cargos(rest)),
@@ -247,8 +262,8 @@ impl Drawer {
                 }));
                 return;
             }
-            if matches!(tk.get(6), Some(&"screen" | &"target:screen")) {
-                g.read_screen(r);
+            if let Some(source) = tk.get(6) {
+                g.read(r, source.strip_prefix("target:").unwrap_or(source));
             }
             g.target_changed(target);
         }
@@ -267,12 +282,28 @@ impl Drawer {
     }
 }
 
-/// Whether the GPU renderer draws the frame: one with the battle straight on the screen. The rasteriser draws the others, as the
-/// end of a game changes the palette under a picture that stays, which only its indexes can follow, and a scaled battle view is
-/// drawn on a target of its own.
+/// Whether the GPU renderer draws the frame: one with the battle, on the screen or on the target of a scaled view. The rasteriser
+/// draws the others, as the end of a game changes the palette under a picture that stays, which only its indexes can follow.
 #[cfg(feature = "gpu-renderer")]
 fn for_gpu(ops: &[LiveOp]) -> bool {
-    ops.iter().any(|o| matches!(o, LiveOp::Line(l) if l.starts_with("terrain screen ")))
+    let views: Vec<&str> = ops.iter().filter_map(|o| if let LiveOp::View(name, ..) = o { Some(name.as_str()) } else { None }).collect();
+    ops.iter().any(|o| match o {
+        LiveOp::Line(l) => l.strip_prefix("terrain ").and_then(|l| l.split(' ').next()).is_some_and(|t| t == "screen" || views.contains(&t)),
+        _ => false,
+    })
+}
+
+/// How many times their sizes the screen and the view are drawn for a frame shown `shown` times its size. With a scaled view the
+/// screen has no models, which are all that a larger drawing makes sharper.
+#[cfg(feature = "gpu-renderer")]
+fn scales(ops: &[LiveOp], shown: f32) -> (u32, u32) {
+    // a scale that is whole but for its rounding is taken as whole
+    let whole = |s: f32| (s - 0.001).ceil().max(1.0) as u32;
+    let view = ops.iter().find_map(|o| if let LiveOp::ShowView { from, to, .. } = o { Some((from, to)) } else { None });
+    view.map_or((whole(shown), 1), |(from, to)| {
+        let larger = |i: usize| (to[i + 2] - to[i]) as f32 / (from[i + 2] - from[i]).max(1) as f32;
+        (1, whole(shown * larger(0).max(larger(1))))
+    })
 }
 
 /// The `cargo` lines of a `model` line, from the operations after it.

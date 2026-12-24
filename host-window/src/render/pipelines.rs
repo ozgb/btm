@@ -18,6 +18,8 @@ pub enum Kind {
     ModelNearest,
     Shadow,
     Wire,
+    /// Behind what is there, as far as that lets it through.
+    Fill,
 }
 
 pub struct Pipelines {
@@ -26,10 +28,10 @@ pub struct Pipelines {
     pub overlay: wgpu::RenderPipeline,
 }
 
-fn blend(src: F, dst: F) -> Option<BlendState> {
-    let c = |src_factor, dst_factor| BlendComponent { src_factor, dst_factor, operation: BlendOperation::Add };
-    // the screen stays opaque
-    Some(BlendState { color: c(src, dst), alpha: c(F::Zero, F::One) })
+/// The factors of the colours, and those of the alphas: an opaque screen stays opaque with each pair used here.
+fn blend(colour: (F, F), alpha: (F, F)) -> Option<BlendState> {
+    let c = |(src_factor, dst_factor)| BlendComponent { src_factor, dst_factor, operation: BlendOperation::Add };
+    Some(BlendState { color: c(colour), alpha: c(alpha) })
 }
 
 impl Pipelines {
@@ -51,6 +53,7 @@ impl Pipelines {
             list,
             list,
             list,
+            picture(wgpu::TextureSampleType::Float { filterable: false }, one),
         ];
         let entries: Vec<_> = types.into_iter().enumerate().map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: stages, ty, count: None }).collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("frame"), entries: &entries });
@@ -99,18 +102,20 @@ impl Pipelines {
         };
         let (all, none) = (wgpu::ColorWrites::ALL, wgpu::ColorWrites::empty());
         let (triangles, lines) = (wgpu::PrimitiveTopology::TriangleList, wgpu::PrimitiveTopology::LineList);
-        let over = blend(F::One, F::OneMinusSrcAlpha);
+        let over = blend((F::One, F::OneMinusSrcAlpha), (F::One, F::OneMinusSrcAlpha));
+        let behind = blend((F::OneMinusDstAlpha, F::One), (F::OneMinusDstAlpha, F::One));
         let flat = Some((C::Always, false));
         let kinds = vec![
             (Kind::Over, make("over_fs", false, over, all, flat, triangles)),
             (Kind::Opaque, make("over_fs", false, None, all, flat, triangles)),
-            (Kind::Lighten, make("lighten_fs", false, blend(F::Dst, F::One), all, flat, triangles)),
+            (Kind::Lighten, make("lighten_fs", false, blend((F::Dst, F::One), (F::Zero, F::One)), all, flat, triangles)),
             (Kind::Gray, make("gray_fs", false, None, all, flat, triangles)),
             (Kind::Model, make("mesh_fs", true, over, all, Some((C::GreaterEqual, true)), triangles)),
             (Kind::ModelDepth, make("mesh_fs", true, None, none, Some((C::GreaterEqual, true)), triangles)),
             (Kind::ModelNearest, make("mesh_fs", true, over, all, Some((C::Equal, false)), triangles)),
             (Kind::Shadow, make("shadow_fs", true, over, all, Some((C::Greater, true)), triangles)),
             (Kind::Wire, make("wire_fs", true, over, all, Some((C::GreaterEqual, false)), lines)),
+            (Kind::Fill, make("over_fs", false, behind, all, flat, triangles)),
         ];
         let overlay = make("over_fs", false, over, all, None, triangles);
         Pipelines { layout, kinds, overlay }

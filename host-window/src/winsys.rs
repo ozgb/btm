@@ -127,12 +127,12 @@ pub fn device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
     win().as_ref().map(|w| (w.gpu.adapter.clone(), w.gpu.device.clone(), w.gpu.queue.clone()))
 }
 
-/// The least whole number of times a frame of this size is to be drawn larger, to be no smaller than it is shown.
+/// How many times its size a frame of this size is shown.
 #[cfg(feature = "gpu-renderer")]
-pub fn shown_scale(frame: (u32, u32)) -> u32 {
+pub fn shown_scale(frame: (u32, u32)) -> f32 {
     let s = INNER.load(Ordering::Relaxed);
     let shown = keys::Fit::new(frame, ((s >> 32) as u32, s as u32)).shown;
-    shown.0.div_ceil(frame.0).max(shown.1.div_ceil(frame.1)).max(1)
+    (shown.0 as f32 / frame.0 as f32).max(shown.1 as f32 / frame.1 as f32)
 }
 
 /// The size of the monitor the window is on, in physical pixels.

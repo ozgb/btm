@@ -16,6 +16,8 @@ const GLYPH: u32 = 2;
 const TERRAIN: u32 = 3;
 const DARKEN: u32 = 4;
 const LIGHTEN_ROWS: u32 = 5;
+const HOLE: u32 = 6;
+const VIEW: u32 = 7;
 const FRAME_PAGE: u32 = 0x100;
 const WHOLE: u32 = 0x200;
 const CHECKED: u32 = 0x400;
@@ -76,9 +78,12 @@ fn faces_viewer(at: &[[f32; 2]; 4]) -> bool {
 
 impl GpuRenderer {
     fn quad(&mut self, kind: Kind, q: Quad) {
+        if kind == Kind::Lighten {
+            self.fill_hole(q.clip);
+        }
         if kind == Kind::Gray {
             // the gray of a gray is the same, so a later gray may still read the copy
-            self.read_back = false;
+            self.on.read_back = false;
         } else {
             self.put_blacks();
             self.drew(q.clip);
@@ -101,13 +106,35 @@ impl GpuRenderer {
         }
     }
 
+    /// Leaves nothing of the screen in this area, for the view to show.
+    pub(super) fn punch(&mut self, a: Area) {
+        self.shape(Kind::Over, a, [HOLE, 0, 0, 0], [1.0, 1.0, 0.0, 0.0]);
+    }
+
+    /// Draws the view behind what is in this area of its hole. What is drawn there next changes the colours that are there, and
+    /// has none in a hole.
+    pub(super) fn fill_hole(&mut self, a: Area) {
+        let Some(h) = &mut self.on.hole else { return };
+        let a = cut(a, h.rect);
+        if empty(a) || h.filled.iter().any(|f| cut(*f, a) == a) {
+            return;
+        }
+        h.filled.push(a);
+        let ([l, t, r, b], [pl, pt, pr, pb]) = (floats(h.rect), floats(h.part));
+        let pace = [(pr - pl) / (r - l), (pb - pt) / (b - t)];
+        let from = corners(a).map(|[x, y]| [pl + (x - l) * pace[0], pt + (y - t) * pace[1]]);
+        let cells = [pl, pt, pr - 1.0, pb - 1.0];
+        let s = self.on.scale as f32;
+        self.quad(Kind::Fill, Quad { at: corners(a), from, clip: a, cells, what: [VIEW, 0, 0, 0], how: [pace[0] / s, pace[1] / s, 0.0, 0.0] });
+    }
+
     /// A quad of black cells. Black over gray is black and so is the gray of black, so among grays it waits for the last of them:
     /// the fog has a black edge beside every few grays, and each would have the next gray copy the screen again.
     fn black(&mut self, q: Quad) {
         if self.since_copy.is_none() {
             return self.quad(Kind::Over, q);
         }
-        self.read_back = false;
+        self.on.read_back = false;
         self.blacks.push(q);
     }
 
@@ -121,7 +148,7 @@ impl GpuRenderer {
 
     /// The screen changed in this area.
     pub(super) fn drew(&mut self, a: Area) {
-        self.read_back = false;
+        self.on.read_back = false;
         if let Some(s) = &mut self.since_copy {
             s.push(a);
         }
@@ -130,6 +157,7 @@ impl GpuRenderer {
     /// Makes what is drawn so far in this area readable to a gray. The fog's grays are apart from one another, so that one copy
     /// serves them all.
     fn copy_for(&mut self, a: Area) {
+        self.fill_hole(a);
         // past this many areas a copy costs less than the search
         const MANY: usize = 4096;
         let clear = self.since_copy.as_ref().is_some_and(|s| s.len() < MANY && s.iter().all(|b| empty(cut(a, *b))));
@@ -144,7 +172,7 @@ impl GpuRenderer {
     }
 
     fn flat(&mut self, a: Area, colour: u8) {
-        let a = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let a = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         if empty(a) {
             return;
         }
@@ -157,7 +185,7 @@ impl GpuRenderer {
     }
 
     fn shape(&mut self, kind: Kind, a: Area, what: [u32; 4], how: [f32; 4]) {
-        let a = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let a = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         if !empty(a) {
             self.quad(kind, Quad { at: corners(a), from: [[0.0; 2]; 4], clip: a, cells: [0.0; 4], what, how });
         }
@@ -216,7 +244,7 @@ impl GpuRenderer {
     }
 
     fn put_cells(&mut self, kind: Kind, s: Slot, at: Area, clip: Area, what: [u32; 4], how: [f32; 4]) {
-        let clip = cut(cut(at, clip), [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let clip = cut(cut(at, clip), [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         if empty(clip) {
             return;
         }
@@ -235,11 +263,9 @@ impl GpuRenderer {
 
     /// The cells of a target with its top left at `(x, y)`, and black around it, over the area.
     pub(super) fn blit(&mut self, r: &mut Renderer, a: Area, source: &str, x: i32, y: i32) {
-        if source == "screen" && !self.read_back {
-            // what is put on the screen from itself is put there from a copy
-            self.read_screen(r);
-        }
-        let on = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        // what is put on a surface from itself is put there from a copy
+        self.read(r, source);
+        let on = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         let at = r.targets.get(source).map_or([0; 4], |t| cut(on, [x, y, x.saturating_add(t.w), y.saturating_add(t.h)]));
         let slot = if empty(at) { None } else { self.target_slot(r, source, [at[0] - x, at[1] - y, at[2] - x, at[3] - y]) };
         if slot.is_none() || at != on {
@@ -274,8 +300,8 @@ impl GpuRenderer {
     fn sprite(&mut self, r: &mut Renderer, kind: &str, name: &str, x: i32, y: i32, arg: i32, clip: Area) {
         // the pictures of the game's files stay sent; the ones made in play are sent in each frame that shows them
         let made = name.starts_with('@') || name.starts_with('?') || name.starts_with("target:");
-        if name == "target:screen" {
-            self.read_screen(r);
+        if let Some(target) = name.strip_prefix("target:") {
+            self.read(r, target);
         }
         let Some(p) = r.picture_or_target(name) else { return };
         let layered = !p.layers.is_empty();
@@ -363,9 +389,9 @@ impl GpuRenderer {
             let Some(t) = self.send_terrain(map) else { return };
             self.terrain = Some(t);
         }
-        if !self.started && self.since_copy.is_none() && a[0].saturating_add(sx) >= 128 && a[1].saturating_add(sy) >= 32 {
-            let a = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
-            self.covered = if empty(a) { [0; 4] } else { a };
+        if !self.on.started && self.since_copy.is_none() && a[0].saturating_add(sx) >= 128 && a[1].saturating_add(sy) >= 32 {
+            let a = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
+            self.on.covered = if empty(a) { [0; 4] } else { a };
         }
         self.shape(Kind::Over, a, [TERRAIN, 0, 0, 0], [sx.wrapping_sub(128) as f32, sy.wrapping_sub(32) as f32, 0.0, 0.0]);
     }
@@ -403,7 +429,7 @@ impl GpuRenderer {
     fn runs(&mut self, draw: impl FnOnce(&mut Target, &mut dyn FnMut(i32, i32)), put: impl Fn(&mut GpuRenderer, Area)) {
         let mut runs: Vec<Area> = Vec::new();
         // the size alone bounds a line; no pixel is written
-        let mut t = Target { w: self.size.0 as i32, h: self.size.1 as i32, pix: Vec::new(), ext: None };
+        let mut t = Target { w: self.on.size.0 as i32, h: self.on.size.1 as i32, pix: Vec::new(), ext: None };
         draw(&mut t, &mut |x, y| match runs.last_mut() {
             Some(r) if y == r[1] && r[3] == y + 1 && x == r[2] => r[2] += 1,
             Some(r) if x == r[0] && r[2] == x + 1 && y == r[3] => r[3] += 1,
@@ -428,7 +454,7 @@ impl GpuRenderer {
 
     /// Whole faces of a picture or one colour, on four corners each.
     pub(super) fn faces(&mut self, faces: &[[[f32; 2]; 4]], clip: Area, flat: Option<u8>, p: Option<(&Rc<Picture>, bool)>) {
-        let clip = cut(clip, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let clip = cut(clip, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         let slot = p.and_then(|(p, made)| if made { self.frame_slot(p) } else { self.kept_slot(p) });
         for at in faces.iter().filter(|at| faces_viewer(at)) {
             let how = [1.0, 1.0, 0.0, 0.0];
@@ -466,13 +492,13 @@ impl GpuRenderer {
         let far: [i32; 2] = std::array::from_fn(|k| from.iter().map(|c| c[k]).max().unwrap_or(0));
         let from = from.map(|c| [(s.x as i32 + c[0] + (c[0] == far[0]) as i32) as f32, (s.y as i32 + c[1] + (c[1] == far[1]) as i32) as f32]);
         let cells = [s.x as f32, s.y as f32, (s.x + s.w - 1) as f32, (s.y + s.h - 1) as f32];
-        let clip = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let clip = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         if !empty(clip) && faces_viewer(&at) {
             self.quad(Kind::Over, Quad { at, from, clip, cells, what: [PICTURE | WHOLE | if made { FRAME_PAGE } else { 0 }, s.page, 0, 0], how: [1.0, 1.0, 0.0, 0.0] });
         }
     }
 
-    /// An operation on the screen, by its words.
+    /// An operation on the surface that is drawn on, by its words.
     pub fn item(&mut self, r: &mut Renderer, tk: &[&str]) {
         if tk.len() < 6 {
             return;
@@ -481,7 +507,7 @@ impl GpuRenderer {
         let clip = Clip { l: a[0], t: a[1], r: a[2].wrapping_sub(1), b: a[3].wrapping_sub(1) };
         let f = &tk[6..];
         let arg = |i: usize| f.get(i).map_or(0, |s| pnum(s));
-        let screen = [0, 0, self.size.0 as i32, self.size.1 as i32];
+        let screen = [0, 0, self.on.size.0 as i32, self.on.size.1 as i32];
         let lighten = |g: &mut GpuRenderer, a: Area, row: i32| g.shape(Kind::Lighten, a, [FLAT, 0, 0, 0], [row as f32 / 30.0, 0.0, 0.0, 0.0]);
         match tk[0] {
             "clear" => self.flat(screen, arg(0) as u8),
