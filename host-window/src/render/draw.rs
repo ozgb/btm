@@ -18,6 +18,7 @@ const DARKEN: u32 = 4;
 const LIGHTEN_ROWS: u32 = 5;
 const HOLE: u32 = 6;
 const VIEW: u32 = 7;
+const SURFACE: u32 = 8;
 const FRAME_PAGE: u32 = 0x100;
 const WHOLE: u32 = 0x200;
 const CHECKED: u32 = 0x400;
@@ -149,6 +150,8 @@ impl GpuRenderer {
     /// The screen changed in this area.
     pub(super) fn drew(&mut self, a: Area) {
         self.on.read_back = false;
+        let [l, t, r, b] = self.on.used;
+        self.on.used = if empty(self.on.used) { a } else { [l.min(a[0]), t.min(a[1]), r.max(a[2]), b.max(a[3])] };
         if let Some(s) = &mut self.since_copy {
             s.push(a);
         }
@@ -263,6 +266,9 @@ impl GpuRenderer {
 
     /// The cells of a target with its top left at `(x, y)`, and black around it, over the area.
     pub(super) fn blit(&mut self, r: &mut Renderer, a: Area, source: &str, x: i32, y: i32) {
+        if self.on.name != source && self.holds(source) {
+            return self.blit_surface(a, source, x, y);
+        }
         // what is put on a surface from itself is put there from a copy
         self.read(r, source);
         let on = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
@@ -274,6 +280,37 @@ impl GpuRenderer {
         if let Some(s) = slot {
             self.put_picture(s, true, true, at, a, [1.0, 1.0, 0.0, 0.0]);
         }
+    }
+
+    /// `blit` from another surface.
+    fn blit_surface(&mut self, a: Area, source: &str, x: i32, y: i32) {
+        let on = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
+        let Some(i) = self.aside.iter().position(|s| s.name == source) else { return };
+        let (w, h) = (self.aside[i].size.0 as i32, self.aside[i].size.1 as i32);
+        let at = cut(on, [x, y, x.saturating_add(w), y.saturating_add(h)]);
+        if empty(at) || at != on {
+            self.flat(a, 0);
+        }
+        if empty(at) {
+            return;
+        }
+        let from = [at[0] - x, at[1] - y, at[2] - x, at[3] - y];
+        if self.aside[i].hole.is_some() {
+            let was = self.on.name.clone();
+            self.draw_on(source);
+            self.fill_hole(from);
+            self.draw_on(&was);
+        }
+        let Some(s) = self.aside.iter_mut().find(|s| s.name == source) else { return };
+        self.uses += 1;
+        s.last_use = self.uses;
+        let (texture, from) = (s.screen.flat.clone(), from.map(|v| v * s.scale as i32));
+        if self.source.as_ref().is_some_and(|t| !std::sync::Arc::ptr_eq(t, &texture)) {
+            self.flush();
+        }
+        self.source = Some(texture);
+        let cells = floats([from[0], from[1], from[2] - 1, from[3] - 1]);
+        self.quad(Kind::Over, Quad { at: corners(at), from: corners(from), clip: at, cells, what: [SURFACE, 0, 0, 0], how: [1.0, 1.0, 0.0, 0.0] });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -476,6 +513,9 @@ impl GpuRenderer {
             return;
         }
         let made = f[0].starts_with('@') || f[0].starts_with('?') || f[0].starts_with("target:");
+        if let Some(target) = f[0].strip_prefix("target:") {
+            self.read(r, target);
+        }
         let Some(p) = r.picture_or_target(f[0]) else { return };
         let slot = if made { self.frame_slot(&p) } else { self.kept_slot(&p) };
         let Some(s) = slot else { return };
@@ -500,6 +540,17 @@ impl GpuRenderer {
 
     /// An operation on the surface that is drawn on, by its words.
     pub fn item(&mut self, r: &mut Renderer, tk: &[&str]) {
+        if self.on.taken {
+            self.make_room();
+        }
+        self.draw_item(r, tk);
+        // the screen has in its next frame what found no room in this one, but nothing draws this target again
+        if self.on.taken && self.make_room() {
+            self.draw_item(r, tk);
+        }
+    }
+
+    fn draw_item(&mut self, r: &mut Renderer, tk: &[&str]) {
         if tk.len() < 6 {
             return;
         }
@@ -582,6 +633,10 @@ impl GpuRenderer {
                 if let Some(s) = self.frame_slot(&p) {
                     let at = [a[0], a[1], a[0].saturating_add(p.w), a[1].saturating_add(p.h)];
                     self.put_picture(s, true, true, at, a, [1.0, 1.0, 0.0, 0.0]);
+                }
+                if self.on.taken && (a[0], a[1]) == (0, 0) {
+                    // the size of the target as a picture, once the rasteriser has it again
+                    r.target_mut(&self.on.name).ext = Some((p.w, p.h));
                 }
             }
             "quad" => self.turned_picture(r, a, f),
