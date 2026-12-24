@@ -33,7 +33,7 @@ The [example mods](../USER_GUIDE.md#example-mods) do more, and are longer.
 
 ## Walkthrough: your first match mod
 
-The mod pays each player metal every ten seconds, and more for the units of other players they destroyed. An ally's units count too: a match script can't ask who is allied.
+The mod pays each player metal every ten seconds, and more for the units of other players they destroyed. An ally's units count too, to keep the script short. `Read.player(by, "allied")[owner]` would tell them apart.
 
 ### 1. Get the tool
 
@@ -178,6 +178,8 @@ In a match mod:
 | change a unit, weapon or map | No script: a `data` part with the changed file | [the manifest](../USER_GUIDE.md#making-a-mod) |
 | raise the unit limit | No script: `options` in the manifest | [large-armies](../mods/examples/large-armies/manifest.json) |
 | do something every second | `GameFrame` with `{subjects = {0}}` | the walkthrough |
+| know something about a unit, a type, a player or the map | `Read`, by the [name of the field](modding-reference.md#match-scripts-fields) | below |
+| find the units near a place | `Read.cell` and `Read.unit`, with the game's own unit grid | [near-units](../mods/examples/near-units/main.lua) |
 | know when a unit is made, built or lost | `UnitCreated`, `UnitFinished`, `UnitDestroyed` | the walkthrough |
 | give metal, energy or a unit | `Mod.change` with `ECONOMY_INCOME` or `UNITS_CREATE` | [the reference](modding-reference.md#match-scripts-changes) |
 | make a player pay for something | `Player.energy` or `Player.metal` to see whether they can, and `Mod.change` with `ECONOMY_REQUEST` | [Pads](../mods/pads/main.lua) |
@@ -205,6 +207,23 @@ end
 ```
 
 The filter matters. btm calls the function only for these two types, so the others cost no time. An empty list would mean every type, so the script checks for that.
+
+This one reads three things by name. Each function of `Read` takes a number and then the names of the [fields](modding-reference.md#match-scripts-fields) you want:
+
+```lua
+local speed, unitType, owner = Read.unit(unit, "speed", "type", "owner") -- speed is nil for a building
+local fastest = Read.unitType(unitType, "maxSpeed")
+local income = Read.player(owner, "metalIncome")
+```
+
+To look at every unit, ask once for all of them. It is about twice as fast as one call for each:
+
+```lua
+local units, xs, zs = Read.units({"x", "z"})
+for i = 1, #units do
+  -- units[i] is at xs[i], zs[i]
+end
+```
 
 ## Testing a mod
 
@@ -256,7 +275,6 @@ These are ideas with an open issue. None is promised.
 | Not possible yet | Issue |
 | --- | --- |
 | Messages between a client script and a match script, such as a button that changes the match, or a client script that reads the match script's store | [#289](https://github.com/ozgb/btm/issues/289) |
-| Reading everything about a unit in a match script. Today there are only the functions of the reference | [#426](https://github.com/ozgb/btm/issues/426) |
 | Watching the changes that btm itself makes, beyond the hooks | [#21](https://github.com/ozgb/btm/issues/21) |
 | Giving one unit other numbers than the rest of its type | [#429](https://github.com/ozgb/btm/issues/429) |
 | Client scripts in the menus | [#289](https://github.com/ozgb/btm/issues/289) |

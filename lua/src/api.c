@@ -600,4 +600,5 @@ void open_api(lua_State *L) {
   lua_pushinteger(L, book_of(L)->index);
   lua_setfield(L, -2, "index");
   lua_setglobal(L, "Mod");
+  open_read(L);
 }

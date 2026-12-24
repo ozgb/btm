@@ -20,7 +20,7 @@ TABLE_BASE=${TABLE_BASE:-560}
 UNWIND_BUFFER=${UNWIND_BUFFER:-65536}
 obj=$PWD/work/obj
 . ./common.sh
-for f in module api change store arena unwind libc; do
+for f in module api change read store arena unwind libc; do
   # shellcheck disable=SC2086
   "$CC" $cflags -DBTM_UNWIND_BUFFER="$UNWIND_BUFFER" ${BTM_CFLAGS:-} -Wall -Wextra -c "src/$f.c" -o "$obj/$f.o" & pids="$pids $!"
 done

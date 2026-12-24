@@ -70,6 +70,7 @@ uint32_t custom_list(int which, lua_Integer k);
 int custom_has(uint32_t list, const char *name, size_t len);
 
 void open_api(lua_State *L);
+void open_read(lua_State *L);
 void make_filter_bits(int which, const char *key, size_t len, unsigned char *bits, uint32_t range);
 int store_save(lua_State *L);
 int store_load(lua_State *L);

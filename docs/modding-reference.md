@@ -2,9 +2,10 @@
 
 Everything a mod's scripts can call, each hook, and each change a match script can send. The [mod guide](modding.md) shows how to use them.
 
-`tools/modding_reference.py` checks this page against btm's code, so a function, field or hook can't be missing from it. The exact rules are in [lua.md](../specs/lua.md), [hooks.md](../specs/hooks.md) and [client-lua.md](../specs/client-lua.md).
+`tools/modding_reference.py` checks this page against btm's code, so a function, field or hook can't be missing from it. The exact rules are in [lua.md](../specs/lua.md), [lua-read.md](../specs/lua-read.md), [hooks.md](../specs/hooks.md) and [client-lua.md](../specs/client-lua.md).
 
 - [Match scripts: functions](#match-scripts-functions)
+- [Match scripts: fields](#match-scripts-fields)
 - [Match scripts: hooks](#match-scripts-hooks)
 - [Match scripts: changes](#match-scripts-changes)
 - [Client scripts: callbacks](#client-scripts-callbacks)
@@ -53,8 +54,439 @@ Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. Th
 | `Game.tick()` | The tick of the match |
 | `Game.size()` | The map's width and height in pixels: two results |
 | `Game.sea()` | The height of the water |
+| `Read.unit(unit, field, ...)` | Any [field](#match-scripts-fields) of a unit, by its name: `Read.unit(unit, "speed", "owner")` gives two results |
+| `Read.slot(unit, slot, field, ...)` | A field of a unit's weapon slot, 0 to 2 |
+| `Read.order(unit, n, field, ...)` | A field of a unit's *n*th order. 1 is the one it carries out now, and past the last you get `nil` |
+| `Read.piece(unit, piece, field, ...)` | A field of a piece of a unit's model, by the piece's number or name |
+| `Read.shot(shot, field, ...)` | A field of a shot in the air, 0 to 299. A shot's number changes when an earlier shot ends, so don't keep it for the next tick |
+| `Read.unitType(type, field, ...)`, `Read.weapon(weapon, field, ...)`, `Read.featureType(type, field, ...)` | A field of a unit type, of a weapon, and of a type of tree, rock or wreck: mostly the keys of its file |
+| `Read.player(player, field, ...)` | A field of a player |
+| `Read.game(field, ...)` | A field of the match |
+| `Read.cell(cx, cz, field, ...)` | A field of a cell of the map, by its column and row, from 0 |
+| `Read.feature(cx, cz, field, ...)` | A field of the tree, rock or wreck on a cell. It is the same for each cell that it covers |
+| `Read.units(fields[, player])` | Fields of all units at once, or of one player's: a list of the units, then one list for each field. `false` stands for `nil` in them |
+| `Read.shots(fields)` | The same for the shots in the air |
+| `Read.features(cx0, cz0, cx1, cz1[, type])` | The features in a rectangle of cells: three lists, of their columns, rows and types |
+| `Feature.name(type)`, `Feature.find(name)` | A feature type's name, and the type with a name |
 
 The functions of `Unit` give `nil` when there is no unit with that number, and stop with an error for something that can't be a unit's number.
+
+## Match scripts: fields
+
+What the functions of `Read` can give, one table for each.
+
+- There is no field for what differs between the computers of a match, such as what a player has selected. A name that isn't here stops the call with an error.
+- For something that isn't there, such as a unit that is gone, each field is `nil`. A number that nothing could have is an error.
+- A field that names a unit, a type or a weapon gives its number, or `nil` for none.
+- Places and speeds have their fraction: `100.5` is half a pixel past 100.
+- **(trial)** marks a name that may still change. The others stay.
+- Name all the fields you want in one call. For every unit, `Read.units({"x", "z"})` is about twice as fast as a `Read.unit` for each.
+
+<!-- fields: a made table -->
+
+### Read.unit
+
+| Field | What it is |
+| --- | --- |
+| `type` | its unit type |
+| `owner` | the number of the player it belongs to |
+| `x` | its place from the map's west edge, in world pixels |
+| `y` | its height, in world pixels |
+| `z` | its place from the map's north edge, in world pixels |
+| `heading` | the way it faces, 0 to 65535 for a full turn |
+| `pitch` | its lean forward or back, 65536 to a full turn |
+| `bank` | its lean to a side, 65536 to a full turn |
+| `speed` | its speed, in world pixels a tick; `nil` for a unit that can't move |
+| `velocityX` | its movement along x, in world pixels a tick; `nil` for a unit that can't move |
+| `velocityY` | the same along y |
+| `velocityZ` | the same along z |
+| `health` | its health; its type's `health` is the most it can have |
+| `kills` | the units it has killed |
+| `building` | whether it is under construction |
+| `buildLeft` | the part of it still to build, from 1.0 down to 0.0 |
+| `alive` | whether it is alive |
+| `dying` | whether its next update kills it |
+| `structure` | whether it is a building |
+| `armed` | whether it is armed |
+| `flying` | whether it is in the air now |
+| `selectable` | whether a player can select it |
+| `active` | whether it is switched on |
+| `armored` | whether its type's `damageModifier` scales the damage it takes now |
+| `cloaked` | whether it is cloaked now |
+| `cloakOrder` | whether it is ordered to cloak |
+| `working` (trial) | whether it is building something |
+| `moveOrder` | its movement stance: 0 hold position, 1 maneuver, 2 roam |
+| `fireOrder` | its fire stance: 0 hold fire, 1 return fire, 2 fire at will |
+| `cellX` | the column of the north-west cell of its footprint |
+| `cellZ` | the row of the same cell |
+| `footprintX` | how many columns of cells its footprint has |
+| `footprintZ` | how many rows of cells its footprint has |
+| `carrier` | the unit that carries it |
+| `carrierPiece` (trial) | the piece of its carrier that it hangs on |
+| `cargo` | the first unit it carries |
+| `nextUnit` | of a carried unit, the next one its carrier carries; of any other, the next one in the same square of the unit grid (`Read.cell`'s `firstUnit` is the first) |
+| `attacker` | the unit that last damaged it |
+| `attackerOwner` (trial) | the player whose unit last damaged it |
+| `damageKind` (trial) | the `damageKind` of the last damage it took |
+| `damagedTimer` (trial) | how many more ticks it counts as just damaged: 240 after a hit, then down to 0 |
+| `cloakTick` (trial) | the tick until which an enemy that came near keeps it from cloaking |
+| `metalYield` (trial) | the metal its place gives it, when its type extracts metal |
+| `buildStance` (trial) | whether its script has it ready to build (unit value 5) |
+| `busy` (trial) | whether its script has it busy (unit value 6) |
+| `yardOpen` | whether its yard is open (unit value 18) |
+| `group` (trial) | the squad a computer player has it in, 0 for none yet |
+
+### Read.slot
+
+| Field | What it is |
+| --- | --- |
+| `weapon` | its weapon |
+| `reload` | the ticks left of its reload, 0 when it is ready |
+| `stockpile` | the shots it has in stock |
+| `target` | the unit it aims at; `nil` for none and for a place |
+| `targetX` | the x of the place it aims at, in world pixels; `nil` when it aims at a unit or at nothing |
+| `targetZ` | the z of the same place |
+| `heading` (trial) | the heading of its last aim or shot, 65536 to a full turn: a turret's aim counts from its unit's `heading`, and after it fires, as for any other weapon, from where `heading` 0 is |
+| `pitch` (trial) | the pitch of its last aim, 65536 to a full turn |
+
+### Read.order
+
+| Field | What it is |
+| --- | --- |
+| `kind` | its kind, a number of the order type table |
+| `name` | its kind's name, such as `Move_Ground`; empty for kind 0 |
+| `target` | the unit it is about |
+| `x` | the place it is about, in world pixels; 0.0 when it has none |
+| `y` | the height of the same place |
+| `z` | the z of the same place |
+| `type` | the unit type it builds; `nil` when it builds none |
+| `count` (trial) | how many a factory's build order still has to build; `nil` for any other order |
+| `state` (trial) | how far it has come, a number that means something else for each kind |
+| `created` (trial) | the tick it was given |
+
+### Read.shot
+
+| Field | What it is |
+| --- | --- |
+| `weapon` | its weapon |
+| `owner` | the player whose unit fired it |
+| `attacker` | the unit that fired it |
+| `x` | its place from the map's west edge, in world pixels |
+| `y` | its height, in world pixels |
+| `z` | its place from the map's north edge, in world pixels |
+| `targetX` | the place it is aimed at, in world pixels |
+| `targetY` | the height of the same place |
+| `targetZ` | the z of the same place |
+| `target` | the unit it follows or was aimed at |
+| `startX` | the place it was fired from, in world pixels |
+| `startY` | the height of the same place |
+| `startZ` | the z of the same place |
+| `velocityX` (trial) | its movement along x, in world pixels a tick |
+| `velocityY` (trial) | the same along y |
+| `velocityZ` (trial) | the same along z |
+| `speed` | its speed, in world pixels a tick |
+| `heading` (trial) | the way it points, 0 to 65535 for a full turn |
+| `pitch` (trial) | how far it points up or down, 65536 to a full turn |
+| `fireTick` (trial) | the tick it was fired; of a burst that still fires, the tick of its last shot |
+| `endTick` (trial) | the tick its flight ends, or its engine stops |
+
+### Read.unitType
+
+| Field | What it is |
+| --- | --- |
+| `name` | the name players see |
+| `unitname` | its internal name, such as `ARMCOM` |
+| `description` | its description |
+| `side` | its side, such as `ARM` |
+| `footprintX` | how many columns of cells its footprint has |
+| `footprintZ` | how many rows of cells its footprint has |
+| `health` | the health of a new unit (`maxdamage`) |
+| `energy` | the energy to build one |
+| `metal` | the metal to build one |
+| `buildTime` | the work to build one |
+| `workerTime` | the work it does in a second as a builder |
+| `buildRange` | how far from itself it builds, in world pixels (`builddistance`) |
+| `builds` | a list of the unit types it can build, empty for none |
+| `healTime` (trial) | its `healtime` |
+| `maxSpeed` | its top speed, in world pixels a tick (`maxvelocity`) |
+| `acceleration` | the speed it gains in a tick |
+| `brakeRate` | the speed it loses in a tick when it brakes |
+| `turnRate` | how far it turns in a tick, 65536 to a full turn |
+| `moveRate1` (trial) | the speed above which its script gets `MoveRate2` |
+| `moveRate2` (trial) | the speed above which its script gets `MoveRate3` |
+| `bankScale` (trial) | its `bankscale` |
+| `pitchScale` (trial) | its `pitchscale` |
+| `cruiseAltitude` | how high it flies, in world pixels (`cruisealt`) |
+| `maxSlope` | the steepest ground it stands or is built on |
+| `maxWaterSlope` | the same under water |
+| `minWaterDepth` | the shallowest water it can be in |
+| `maxWaterDepth` | the deepest water it can be in |
+| `waterline` | how deep it lies in the water |
+| `sight` | how far it sees, in world pixels (`sightdistance`) |
+| `radar` | the range of its radar, in world pixels |
+| `sonar` | the range of its sonar |
+| `radarJammer` | the range of its radar jammer |
+| `sonarJammer` | the range of its sonar jammer |
+| `energyMake` | the energy it makes |
+| `energyUse` | the energy it uses while switched on; below 0 it makes energy |
+| `metalMake` | the metal it makes |
+| `makesMetal` | the metal it makes from energy |
+| `extractsMetal` | the share of the ground's metal it extracts, 0.0 for none |
+| `windGenerator` | the most energy it makes from the wind |
+| `tidalGenerator` | what it makes of the tide |
+| `energyStorage` | the energy it stores |
+| `metalStorage` | the metal it stores |
+| `cloakCost` | the energy it uses while cloaked and still |
+| `cloakCostMoving` | the energy it uses while cloaked and moving |
+| `cloakDistance` | how near an enemy uncloaks it, in world pixels |
+| `weapon1` | its first weapon |
+| `weapon2` | its second weapon |
+| `weapon3` | its third weapon |
+| `explodeAs` | the weapon it dies with |
+| `selfDestructAs` | the weapon it destroys itself with |
+| `selfDestructTime` | the seconds of its self-destruct countdown |
+| `damageModifier` | the part of the damage it takes while armored |
+| `corpse` | the feature type it leaves behind |
+| `transportCapacity` | how many units it can carry |
+| `transportSize` | the largest footprint it can carry (`transportsize`) |
+| `maneuverLeash` (trial) | how far it chases from its post, in world pixels (`maneuverleashlength`) |
+| `attackRun` (trial) | its `attackrunlength`, in world pixels |
+| `kamikazeDistance` (trial) | how near its target it blows itself up, in world pixels |
+| `buildAngle` (trial) | how far the heading of a new one varies, 65536 to a full turn |
+| `defaultOrder` (trial) | the kind of the order it has when it has no other (`defaultmissiontype`) |
+| `sizeX` (trial) | the width of its footprint, in world pixels |
+| `sizeY` (trial) | the height of its model, in world pixels |
+| `sizeZ` (trial) | the depth of its footprint, in world pixels |
+| `radius` (trial) | a third of `sizeX` and `sizeZ` together, the size the game takes it for |
+| `mobile` | whether it can move (`bmcode`) |
+| `moveOrder` | the movement stance of a new one (`standingmoveorder`) |
+| `fireOrder` | the fire stance of a new one (`standingfireorder`) |
+| `startsCloaked` | whether a new one is cloaked (`init_cloaked`) |
+| `builder` | whether it builds |
+| `stealth` | whether radar and sonar miss it |
+| `airBase` | whether aircraft land on it for repair (`isairbase`) |
+| `targetingUpgrade` | whether it lets units shoot at radar contacts (`istargetingupgrade`) |
+| `flying` | whether it is an aircraft (`canfly`) |
+| `hover` | whether it moves over water as over land (`canhover`) |
+| `teleporter` | whether it teleports units |
+| `hideDamage` | whether other players are not shown its health |
+| `shootMe` (trial) | whether a person's units pick it as a target by themselves, as a computer player's do (`shootme`) |
+| `armoredState` | whether it has an armored state |
+| `activateWhenBuilt` | whether a new one is switched on |
+| `floater` | whether it stays on the water's surface |
+| `upright` | whether it stays upright on a slope |
+| `amphibious` | whether it moves on land and under water |
+| `isFeature` | whether a built one turns into its corpse at once |
+| `immuneToParalyzer` | whether a paralyzer does nothing to it |
+| `hoverAttack` | whether an aircraft attacks while it hovers |
+| `kamikaze` | whether it attacks by blowing itself up |
+| `antiWeapons` | whether it shoots down weapons |
+| `digger` (trial) | whether part of it lies in the ground |
+| `onOffable` | whether a player can switch it on and off |
+| `canStop` | whether it takes a stop order |
+| `canAttack` | whether it takes an attack order |
+| `canGuard` | whether it takes a guard order |
+| `canPatrol` | whether it takes a patrol order |
+| `canMove` | whether it takes a move order |
+| `canLoad` | whether it loads other units |
+| `canReclaim` | whether it reclaims (`canreclamate`) |
+| `canResurrect` | whether it resurrects wrecks |
+| `canCapture` | whether it captures units |
+| `canCloak` | whether it can cloak: its `cloakCost` is above 0.0 |
+| `canDgun` | whether it has a special weapon fired by an order of its own (`candgun`) |
+| `commander` | whether it is a commander |
+| `cantBeTransported` | whether no unit can carry it |
+
+### Read.weapon
+
+| Field | What it is |
+| --- | --- |
+| `name` | its name, such as `ARM_LASER` |
+| `description` | the name players see (its `name` key) |
+| `range` | its range, in world pixels |
+| `coverage` | how far an interceptor protects, in world pixels |
+| `reload` | the ticks of its reload |
+| `damage` | its damage to a unit type that its file doesn't name (`default`) |
+| `area` | the width of its explosion, in world pixels |
+| `edgeDamage` | the part of its damage at the explosion's edge (`edgeeffectiveness`) |
+| `energyPerShot` | the energy a shot costs |
+| `metalPerShot` | the metal a shot costs |
+| `speed` | the top speed of a shot, in world pixels a tick (`weaponvelocity`) |
+| `startSpeed` | the speed a shot starts with, in world pixels a tick |
+| `acceleration` | the speed a shot gains in a tick |
+| `turnRate` | how far a guided shot turns in a tick, 65536 to a full turn |
+| `burst` | the shots of a burst |
+| `burstRate` | the ticks between the shots of a burst |
+| `spray` | how far the shots of a burst spread, 65536 to a full turn (`sprayangle`) |
+| `duration` | the ticks a beam lasts |
+| `lifetime` | the ticks a shot lives (`weapontimer`) |
+| `randomDecay` (trial) | how far the lifetime of a burst's shots varies, in ticks |
+| `flightTime` (trial) | the ticks of a two-phase shot's second phase |
+| `accuracy` | how far a shot may miss, 65536 to a full turn |
+| `tolerance` | how far off its aim it still fires, 65536 to a full turn |
+| `pitchTolerance` | the same for the pitch alone; 0 takes `tolerance` |
+| `minPitch` (trial) | the lowest its barrel points, in radians (`minbarrelangle`) |
+| `fireStarter` | how likely it sets a feature on fire, in percent |
+| `lineOfSight` | whether its shot flies straight (`lineofsight`) |
+| `ballistic` | whether its shot flies in an arc |
+| `beam` | whether it is a beam (`beamweapon`) |
+| `vlaunch` | whether its shot starts straight up |
+| `meteor` (trial) | whether it is a meteor |
+| `noRadar` | whether radar doesn't show its shot |
+| `paralyzer` | whether it paralyzes instead of damaging |
+| `dropped` | whether it is a bomb |
+| `guided` | whether its shot steers (`guidance`) |
+| `tracks` | whether its shot follows its target |
+| `unitsOnly` | whether its shot passes through features |
+| `groundBounce` | whether its shot bounces off the ground |
+| `waterWeapon` | whether its shot goes through water |
+| `toAir` | whether it shoots at aircraft alone (`toairweapon`) |
+| `turret` | whether it turns on its unit |
+| `selfPropelled` | whether its shot has an engine (`selfprop`) |
+| `noExplode` | whether its shot goes on after a hit |
+| `burnBlow` | whether its shot explodes at the end of its range |
+| `twoPhase` | whether its shot flies in two phases |
+| `cruise` | whether its shot flies high to its target before it comes down |
+| `commandFire` | whether it fires only at an order |
+| `noAutoRange` (trial) | whether its shot goes on past its range |
+| `stockpiled` | whether its shots are built first (`stockpile`) |
+| `targetable` | whether an interceptor can shoot it down |
+| `interceptor` | whether it shoots down targetable shots |
+
+### Read.player
+
+| Field | What it is |
+| --- | --- |
+| `name` | the player's name |
+| `controller` | who plays it: 1 a person, 2 the computer |
+| `side` | its side, a number: 0 Arm, 1 Core in the game's own data |
+| `color` | its color, 0 to 9 |
+| `energy` | the energy it has |
+| `metal` | the metal it has |
+| `energyCapacity` | the energy it can store |
+| `metalCapacity` | the metal it can store |
+| `energyIncome` | the energy it makes in a second |
+| `metalIncome` | the metal it makes in a second |
+| `energyUsage` | the energy it asks for in a second |
+| `metalUsage` | the metal it asks for in a second |
+| `energyMade` | the energy it has made in the match |
+| `metalMade` | the metal it has made in the match |
+| `energyUsed` | the energy it has used in the match |
+| `metalUsed` | the metal it has used in the match |
+| `energyWasted` | the energy it had no room for |
+| `metalWasted` | the metal it had no room for |
+| `energyBonus` (trial) | the energy it can store without any unit |
+| `metalBonus` (trial) | the metal it can store without any unit |
+| `energyKept` (trial) | the energy above which it shares with its allies |
+| `metalKept` (trial) | the metal above which it shares with its allies |
+| `kills` | the units it has killed |
+| `losses` | the units it has lost |
+| `commanderKills` | the commanders it has killed |
+| `commanderLosses` | the commanders it has lost |
+| `unitCount` | the units it has |
+| `unitsCreated` | the units it has had |
+| `firstUnit` | the lowest unit number its units can have |
+| `lastUnit` | the highest unit number its units can have |
+| `allied` | for each player's number, whether this one is allied to it |
+| `alliedBy` | for each player's number, whether that one is allied to this one |
+| `sharesSight` (trial) | for each player's number, the mark that sight is shared with it |
+| `sharesMap` (trial) | for each player's number, the mark that the explored map is shared with it |
+| `rank` (trial) | its place in the match, 0 for the first |
+| `team` (trial) | the team it chose before the match, 5 for none |
+
+### Read.game
+
+| Field | What it is |
+| --- | --- |
+| `tick` | the tick, 30 to a second of the match |
+| `cellsX` | how many columns of cells the map has, each 16 world pixels wide |
+| `cellsZ` | how many rows of cells the map has |
+| `playableX` (trial) | the world pixels from the west edge that units can use |
+| `playableZ` (trial) | the world pixels from the north edge that units can use |
+| `seaLevel` | the height of the sea, in world pixels |
+| `gravity` | the speed that a falling thing gains in a tick, in world pixels a tick |
+| `tidal` | the strength of the tide, which `tidalGenerator` is multiplied by |
+| `windMin` | the least `windSpeed` of the map |
+| `windMax` | the most `windSpeed` of the map |
+| `windSpeed` | the speed of the wind now, in the map's own numbers |
+| `windStrength` | the strength of the wind now, which `windGenerator` is multiplied by |
+| `windDirection` | the way the wind blows to, as a unit's `heading`: 0 to 65535 for a full turn |
+| `unitSlots` | one more than the highest unit number there can be |
+| `unitsPerPlayer` | how many units a player can have |
+| `unitTypes` | one more than the highest unit type number |
+| `featureTypes` | one more than the highest feature type number |
+| `shots` | one more than the highest number of a shot in the air now |
+| `players` | how many players the match has |
+| `difficulty` | how hard the computer players are: 0 easy, 1 medium, 2 hard |
+| `commanderDeath` (trial) | what a commander's death does: 2 lets the player start again |
+
+### Read.cell
+
+| Field | What it is |
+| --- | --- |
+| `height` | the ground's height at its north-west corner, in world pixels |
+| `low` | the lowest of the ground's height at its four corners |
+| `high` | the highest of the same |
+| `metal` | the metal in its ground |
+| `unit` | the unit that stands on it |
+| `airUnit` | the aircraft in the air that holds it |
+| `feature` | the type of the feature that covers it |
+| `firstUnit` | the first unit in the square of the unit grid that it lies in; `Read.unit`'s `nextUnit` gives the rest |
+
+### Read.feature
+
+| Field | What it is |
+| --- | --- |
+| `type` | its feature type |
+| `cx` | the column of the north-west cell of its footprint |
+| `cz` | the row of the same cell |
+| `x` | the middle of its footprint from the map's west edge, in world pixels |
+| `y` | the ground's height there |
+| `z` | the middle of its footprint from the map's north edge, in world pixels |
+| `owner` (trial) | the player it belongs to, for a wreck |
+| `damage` (trial) | the damage it has taken; `nil` for a flat picture that burns or is being reclaimed, which keeps none |
+| `burning` | whether it is on fire |
+
+### Read.featureType
+
+| Field | What it is |
+| --- | --- |
+| `name` | its name |
+| `description` | the name players see |
+| `footprintX` | how many columns of cells its footprint has |
+| `footprintZ` | how many rows of cells its footprint has |
+| `height` | its height, in world pixels |
+| `energy` | the energy that reclaiming it gives |
+| `metal` | the metal that reclaiming it gives |
+| `health` | the damage that destroys it (`damage`) |
+| `blocking` | whether units can't pass it |
+| `reclaimable` | whether a unit can reclaim it |
+| `autoReclaimable` | whether units reclaim it by themselves |
+| `indestructible` | whether damage does nothing to it |
+| `geothermal` | whether it is a geothermal vent |
+| `flammable` | whether it can burn (`flamable`) |
+| `burnWeapon` | the weapon its fire hits its surroundings with |
+| `burnTime` (trial) | how long it burns before the fire spreads, in ticks (`sparktime`) |
+| `spreadChance` | how likely its fire spreads, in percent |
+| `seedChance` (trial) | how likely it makes a new one of itself (`reproduce`) |
+| `seedArea` (trial) | how far from it the new one stands (`reproducearea`) |
+| `dead` | the feature type it becomes when it is destroyed |
+| `burnt` | the feature type it becomes when it has burnt |
+| `reclaimed` | the feature type it becomes when it is reclaimed |
+
+### Read.piece
+
+| Field | What it is |
+| --- | --- |
+| `moveX` | how far its script has moved it along x, in world pixels |
+| `moveY` | the same along y |
+| `moveZ` | the same along z |
+| `turnX` | how far its script has turned it about x, 65536 to a full turn |
+| `turnY` | the same about y |
+| `turnZ` | the same about z |
+| `visible` | whether its script shows it |
+
+<!-- end of fields -->
 
 ## Match scripts: hooks
 

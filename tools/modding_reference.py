@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """docs/modding-reference.md against the code: the functions, fields, callbacks and hooks that scripts have must all be in it, with
-nothing else, and its list of changes, which is specs/lua.md's too, is made here.
+nothing else. Its list of changes, which is specs/lua.md's too, is made here, and so are its tables of the fields of Read, and those of
+specs/lua-read.md.
 
-usage: python3 -I tools/modding_reference.py            writes the list of changes, and checks the rest
+usage: python3 -I tools/modding_reference.py            writes the lists that are made here, and checks the rest
        python3 -I tools/modding_reference.py --check    checks all of it and writes nothing
 """
 import re
@@ -11,10 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = "docs/modding-reference.md"
-BEGIN, END = "<!-- changes: a made table -->\n", "<!-- end of changes -->"
-# the list of changes, which core/src/mods/change_test.rs holds against btm's kinds, and the files its table is in
-KINDS = "lua/src/change_kinds.h"
-TABLES = [PAGE, "specs/lua.md"]
+LUA_SPEC = "specs/lua.md"
+READ_SPEC = "specs/lua-read.md"
+# the list of changes, which core/src/mods/change_test.rs holds against btm's kinds
+CHANGES = "lua/src/change_kinds.h"
 
 
 def read(path):
@@ -28,7 +29,7 @@ def body(text, start, end="\n}\n"):
 
 
 def match_functions():
-    c = body(read("lua/src/api.c"), "void open_api(")
+    c = body(read("lua/src/api.c"), "void open_api(") + body(read("lua/src/read.c"), "void open_read(")
     names = {f"{t}[]" for t in re.findall(r'defs\(L, "(\w+)"', c)} | {"Mod.index"}
     for entries, table in re.findall(r"static const luaL_Reg \w+\[\] = \{(.*?)\};.*?lua_setglobal\(L, \"(\w+)\"\)", c, re.S):
         names |= {f"{table}.{n}" for n in re.findall(r'\{"(\w+)"', entries)}
@@ -85,7 +86,7 @@ def shown(rest):
 
 def changes():
     out = []
-    for line in read(KINDS).split("*/", 1)[1].splitlines():
+    for line in read(CHANGES).split("*/", 1)[1].splitlines():
         entry = re.fullmatch(r"(\w+)\((.*)\)", line)
         if not entry:
             continue
@@ -102,6 +103,45 @@ def changes():
             name, number, _, *why = inside.split(", ", 3)
             out.append((number, name, [f"not for scripts: {why[0][1:-1]}"] if why else []))
     return "| Number | Change | Fields |\n| --- | --- | --- |\n" + "".join(f"| {n} | `{k}` | {', '.join(f) or 'none'} |\n" for n, k, f in out)
+
+
+# how specs/lua-read.md, section 4, names each kind of lua/src/read_fields.h; {a} is the entry's argument
+KINDS = {
+    "U8": "u8", "U16": "u16", "I16": "i16", "I32": "i32", "F32": "f32", "F64": "f64", "FIX": "fixed", "YES8": "not 0", "YESF": "not 0.0",
+    "FLAG": "bit {a}", "BITS2": "bits {a} and {b}", "BITS3": "bits {a} to {c}", "AIR": "air", "TEXT": "text {a}", "UNIT": "unit", "UNITID": "unit number",
+    "TYPE": "type", "TYPES": "types", "WEAPON": "weapon", "ARM": "weapon or none", "FEATURE": "feature type", "PLAYER": "player", "PIECE": "piece",
+    "PLAYERS": "players", "MOTION": "motion", "INFO": "info", "SLOT_UNIT": "aimed unit", "SLOT_PLACE": "aimed place", "ORDER_NAME": "order name",
+    "ORDER_TYPE": "ordered type", "ORDER_COUNT": "ordered count", "CELL_FEATURE": "cell's feature", "CELL_UNITS": "square's units", "PLACE": "place {a}",
+    "FEATURE_OWNER": "owner", "FEATURE_DAMAGE": "damage", "FEATURE_BURNS": "burning",
+}
+
+
+def read_fields():
+    """The fields of Read, by its functions in the list's order."""
+    out = {}
+    line = r'^F\((\w+), (\w+), (\w+), ([\w.]+), (\d+), (\d+), (\w+), (\w+), "(.*)"\)$'
+    for record, name, kind, source, offset, arg, why, mark, meaning in re.findall(line, read("lua/src/read_fields.h"), re.M):
+        a = int(arg)
+        kind = KINDS[kind].format(a=a, b=a + 1, c=a + 2)
+        out.setdefault(record, []).append((name, kind, source, offset, why, mark == "trial", meaning))
+    return out
+
+
+def page_fields():
+    out = ""
+    for record, listed in read_fields().items():
+        out += f"\n### Read.{record}\n\n| Field | What it is |\n| --- | --- |\n"
+        out += "".join(f"| `{name}`{' (trial)' * trial} | {meaning} |\n" for name, _, _, _, _, trial, meaning in listed)
+    return out + "\n"
+
+
+def spec_fields():
+    out = ""
+    for record, listed in read_fields().items():
+        out += f"\n**`Read.{record}`**\n\n| Field | Value | From | Class | Meaning |\n| --- | --- | --- | --- | --- |\n"
+        for name, kind, source, offset, why, trial, meaning in listed:
+            out += f"| `{name}` | {kind} | `{source}`, {offset} | {why}{', trial' * trial} | {meaning} |\n"
+    return out + "\n"
 
 
 def rows(page, heading):
@@ -151,15 +191,16 @@ def problems(page):
 def main(args):
     if args not in ([], ["--check"]):
         sys.exit(__doc__)
-    made = changes()
     wrong = [f"{PAGE}: {w}" for w in problems(read(PAGE))]
-    for path in TABLES:
+    of_changes = changes()
+    for path, what, made in [(PAGE, "changes", of_changes), (LUA_SPEC, "changes", of_changes), (PAGE, "fields", page_fields()), (READ_SPEC, "fields", spec_fields())]:
         text = read(path)
-        start, end = text.index(BEGIN) + len(BEGIN), text.index(END)
+        begin = f"<!-- {what}: a made table -->\n"
+        start, end = text.index(begin) + len(begin), text.index(f"<!-- end of {what} -->")
         if text[start:end] == made:
             continue
         if args:
-            wrong.append(f"{path}: the list of changes is not the code's: run python3 -I tools/modding_reference.py")
+            wrong.append(f"{path}: the list of {what} is not the code's: run python3 -I tools/modding_reference.py")
         else:
             (ROOT / path).write_text(text[:start] + made + text[end:], encoding="utf-8", newline="\n")
     if wrong:
