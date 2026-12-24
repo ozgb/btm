@@ -250,7 +250,7 @@ The numbers are for `Mod.send`, and `sends` takes them too. Its bytes are the ch
 | 359 | `UNITS_BUILD_DECAY` | unit: unit, ticks: integer |
 | 360 | `UNITS_REPAIR` | unit: unit, builder: unit, amount: number |
 | 361 | `UNITS_UNLINK` | not for scripts: it names a place in btm's memory that no script has a number for |
-| 362 | `UNITS_SET_STANCE` | unit: unit, (fields), moveOrder?: 0 to 3, fireOrder?: 0 to 3, group?: 0 to 255 |
+| 362 | `UNITS_SET_STANCE` | unit: unit, (fields), moveOrder?: 0 to 3, fireOrder?: 0 to 3, group?: -1 to 255 |
 | 363 | `UNITS_SET_ANGLES` | unit: unit, (fields), bank?: angle, heading?: angle, pitch?: angle |
 | 364 | `UNITS_SET_BUILD_STATE` | unit: unit, buildLeft: number, health: -32768 to 32767 |
 | 365 | `UNITS_TURN` | unit: unit, delta: angle |
@@ -275,7 +275,7 @@ The numbers are for `Mod.send`, and `sends` takes them too. Its bytes are the ch
 | 417 | `SCRIPTS_DETACH_PIECE` | unit: unit, piece: piece, pose: flag |
 | 418 | `SCRIPTS_FREE_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
 | 419 | `SCRIPTS_INIT_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
-| 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 2147483647, (hasScale), scale?: fixed |
+| 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 100000, (hasScale), scale?: fixed |
 <!-- end of changes -->
 
 ## Client scripts: callbacks

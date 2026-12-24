@@ -543,12 +543,17 @@ word that the runtime fills in (below), which no script gives.
 | `text` | a string of at most 31 bytes, none of them 0 | its bytes, then 0 bytes to 32 | `a string of at most 31 bytes, none of them 0` |
 | `unit` | the number of a unit: a slot of the unit pool, from 1, whose `unitDefIndex` is not 0. Where the field may be left out, 0 or −1 is no unit too | the block offset of its record, 0 for none | `a unit's number`, and `, or 0 or nil for none` where the field may be left out. For an integer from 1 that is no unit's number, the error of step 7 |
 | `unit type` | an integer from 1 to `Game.unitDefCount` − 1 | it | `a unit type from 1 to n` |
-| `unit types` | a list of unit types, each below 512 too | bit *k* mod 8 of byte *k* div 8 set for each type *k* | `a list of unit types from 1 to n` |
+| `unit types` | a list of unit types, each below 512 too: a table with them at keys 1 on and no other key | bit *k* mod 8 of byte *k* div 8 set for each type *k* | `a list of unit types from 1 to n` |
 | `piece` | a piece of the unit in a field before it (`target` for `UNITS_ATTACH_TO_PIECE`, else `unit`): an integer from 0 to its model state's count − 1; `or -1`: −1 too | it, as 32 bits | `a piece of the unit, from a to n`, or `a piece of the unit, which has none` |
 | `n of t`, `up to n of t` | a list of *n* values, or at most *n*, of the type *t*: a table with them at keys 1 on and no other key | theirs, in order; 0 for those not given | `a list of n, each ` or `a list of at most n, each `, and then *t*'s |
 
 An integer may be a float whose value is an integer; a string is never read as a number. *fields* and the lists in it are read raw, with no metamethod.
 *fields* may be left out for a kind that needs no field. One field, `until`, has a name that is a word of Lua, so a script writes it `["until"] =`.
+
+**Two ranges** are narrower or wider than the word: `steps` of `PATHFINDING_SET_SEARCH` is at most 100000, the most that
+`options.search_steps` takes (`specs/mods.md`), because the search takes its steps in every tick whether or not a unit waits for a
+path, so a number near the word's limit keeps the match from going on; and `group` of `UNITS_SET_STANCE` may be −1, which is a
+unit in no group.
 
 **The words the runtime fills in**: `resources` of the economy kinds has bit 0 when `energy` is given and bit 1 when `metal` is; `flags` of
 `FEATURES_PLACE` gets bit 0 when `pos` is given and bit 1 when `rot` is, beside the bit 2 a script may give; `hasPos` is 1 when `pos` is
@@ -695,7 +700,7 @@ The table:
 | 359 | `UNITS_BUILD_DECAY` | unit: unit, ticks: integer |
 | 360 | `UNITS_REPAIR` | unit: unit, builder: unit, amount: number |
 | 361 | `UNITS_UNLINK` | not for scripts: it names a place in btm's memory that no script has a number for |
-| 362 | `UNITS_SET_STANCE` | unit: unit, (fields), moveOrder?: 0 to 3, fireOrder?: 0 to 3, group?: 0 to 255 |
+| 362 | `UNITS_SET_STANCE` | unit: unit, (fields), moveOrder?: 0 to 3, fireOrder?: 0 to 3, group?: -1 to 255 |
 | 363 | `UNITS_SET_ANGLES` | unit: unit, (fields), bank?: angle, heading?: angle, pitch?: angle |
 | 364 | `UNITS_SET_BUILD_STATE` | unit: unit, buildLeft: number, health: -32768 to 32767 |
 | 365 | `UNITS_TURN` | unit: unit, delta: angle |
@@ -720,7 +725,7 @@ The table:
 | 417 | `SCRIPTS_DETACH_PIECE` | unit: unit, piece: piece, pose: flag |
 | 418 | `SCRIPTS_FREE_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
 | 419 | `SCRIPTS_INIT_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
-| 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 2147483647, (hasScale), scale?: fixed |
+| 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 100000, (hasScale), scale?: fixed |
 <!-- end of changes -->
 
 ## 5. Exactness

@@ -85,6 +85,8 @@ fn fields<R: Runtime>(t: T<R>) {
     let order = [295, u3, 9, 1, 0, 1, 1 << 16, 2 << 16, 3 << 16, 7, int(-8)];
     assert_eq!(sent(&mut t, "'ORDERS_COMMAND', {unit = 3, type = 9, queue = true, pos = {1, 2, 3}, params = {7, -8}}"), order);
     assert_eq!(sent(&mut t, "'UNITS_SET_STANCE', {unit = 3, fireOrder = 2}"), [362, u3, 2, 0, 2, 0]);
+    // -1 is a unit in no group
+    assert_eq!(sent(&mut t, "'UNITS_SET_STANCE', {unit = 3, group = -1}"), [362, u3, 4, 0, 0, u32::MAX]);
     assert_eq!(sent(&mut t, "'UNITS_SET_ANGLES', {unit = 3, bank = -5, heading = 65535, pitch = 1}"), [363, u3, 7, int(-5), 65535, 1]);
     assert_eq!(sent(&mut t, "'ECONOMY_REQUEST', {player = 1, unit = 4, energy = 2.5}"), [2, 1, u4, 1, f(2.5), 0]);
     assert_eq!(sent(&mut t, "'ECONOMY_INCOME', {player = 1, energy = 2.5, metal = 1}"), [4, 1, 0, 3, f(2.5), f(1.0)]);
@@ -155,6 +157,16 @@ fn errors<R: Runtime>(t: T<R>) {
         ("'SCRIPTS_START', {unit = 3, name = 'Go', index = 1}", "SCRIPTS_START needs the field 'name' or the field 'index', and not both"),
         ("'SCRIPTS_START', {unit = 3}", "SCRIPTS_START needs the field 'name' or the field 'index', and not both"),
         ("'SCRIPTS_START', {unit = 3, name = 'Go', args = {1, 2, 3, 4, 5}}", "SCRIPTS_START: args must be a list of at most 4, each an integer from -2147483648 to 2147483647"),
+        // a set written as a map, and a list with a hole or another key, are not an empty or a shorter set
+        ("'AI_LIMIT', {limit = 3, fix = true, types = {[3] = true}}", "AI_LIMIT: types must be a list of unit types from 1 to 7"),
+        ("'AI_LIMIT', {limit = 3, fix = true, types = {1, 2, x = 3}}", "AI_LIMIT: types must be a list of unit types from 1 to 7"),
+        ("'AI_LIMIT', {limit = 3, fix = true, types = {ARMPW = 1}}", "AI_LIMIT: types must be a list of unit types from 1 to 7"),
+        // a name is all of its bytes
+        ("'ECONOMY_INCOME', {player = 1, ['metal\\0x'] = 5}", "ECONOMY_INCOME has no field 'metal'"),
+        ("'WIND_METEORS_START\\0x'", "no kind named 'WIND_METEORS_START'"),
+        // the search takes its steps every tick, so a huge number would stop the match
+        ("'PATHFINDING_SET_SEARCH', {steps = 100001}", "PATHFINDING_SET_SEARCH: steps must be an integer from 0 to 100000"),
+        ("'UNITS_SET_STANCE', {unit = 3, group = -2}", "UNITS_SET_STANCE: group must be an integer from -1 to 255"),
     ] {
         assert_eq!(refused(&mut t, call), why, "{call}");
     }

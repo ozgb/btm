@@ -94,6 +94,9 @@ static const char *key_of(const struct row *f) {
   return point ? point + 1 : f->name;
 }
 
+/* Whether a script's string of n bytes is the name: one with a 0 in it is none. */
+static int is_name(const char *name, const char *s, size_t n) { return strlen(name) == n && !memcmp(name, s, n); }
+
 static int is_field(const struct row *f) { return f->name && f->type > T_REFUSED; }
 
 static uint32_t type_count(void) { return g_game ? rd32(g_game + G_DEFCOUNT) : 0; }
@@ -153,7 +156,14 @@ static int integer_at(lua_State *L, int i, lua_Integer lo, lua_Integer hi, lua_I
   return ok && *v >= lo && *v <= hi;
 }
 
-/* Puts the unit types of the list on the top of the stack in the set at the field; 0 when one isn't a type. */
+/* Whether the table on the top of the stack has n keys, which with values at 1 to n is that it has nothing else. */
+static int has_keys(lua_State *L, lua_Integer n) {
+  lua_Integer keys = 0;
+  for (lua_pushnil(L); lua_next(L, -2); lua_pop(L, 1)) keys++;
+  return keys == n;
+}
+
+/* Puts the unit types of the list on the top of the stack in the set at the field: at keys 1 to n, with nothing else in it. */
 static int put_types(lua_State *L, struct change *c, const struct row *f) {
   if (!lua_istable(L, -1)) return 0;
   lua_Integer n = (lua_Integer)lua_rawlen(L, -1), last = (lua_Integer)type_count() - 1, k;
@@ -165,7 +175,7 @@ static int put_types(lua_State *L, struct change *c, const struct row *f) {
     if (!ok) return 0;
     c->bytes[f->at + k / 8] |= (unsigned char)(1u << (k % 8));
   }
-  return 1;
+  return has_keys(L, n);
 }
 
 /* Puts the value on the top of the stack in the payload at an offset; 0 when it isn't one the field takes. */
@@ -235,18 +245,17 @@ static int put_list(lua_State *L, struct change *c, const struct row *f) {
     lua_pop(L, 1);
     if (!ok) return 0;
   }
-  lua_Integer keys = 0;
-  for (lua_pushnil(L); lua_next(L, -2); lua_pop(L, 1)) keys++;
-  return keys == n;
+  return has_keys(L, n);
 }
 
 /* The fields table, at index 2, has no key that isn't a field a script gives. */
 static void check_keys(lua_State *L, const struct change *c) {
   for (lua_pushnil(L); lua_next(L, 2); lua_pop(L, 1)) {
     if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "Mod.change: %s: a field is given by its name", c->kind->name);
-    const char *key = lua_tostring(L, -2);
+    size_t n;
+    const char *key = lua_tolstring(L, -2, &n);
     const struct row *f = c->kind + 1;
-    while (is_field(f) && strcmp(key_of(f), key)) f++;
+    while (is_field(f) && !is_name(key_of(f), key, n)) f++;
     if (!is_field(f)) luaL_error(L, "Mod.change: %s has no field '%s'", c->kind->name, key);
     if (f->type == T_FILLED) luaL_error(L, "Mod.change: %s: %s is filled in by btm, not by a script", c->kind->name, key);
   }
@@ -283,10 +292,11 @@ static int at_limit(const struct book *b) {
 int mod_change(lua_State *L) {
   struct change c = {0};
   if (lua_type(L, 1) != LUA_TSTRING) return luaL_typeerror(L, 1, "string");
-  const char *name = lua_tostring(L, 1);
+  size_t n;
+  const char *name = lua_tolstring(L, 1, &n);
   if (book_of(L)->phase != PHASE_HANDLER) return luaL_error(L, "Mod.change: only in a handler call");
   for (c.kind = rows; c.kind->name; c.kind++)
-    if (c.kind->type <= T_REFUSED && !strcmp(c.kind->name, name)) break;
+    if (c.kind->type <= T_REFUSED && is_name(c.kind->name, name, n)) break;
   if (!c.kind->name) return luaL_error(L, "Mod.change: no kind named '%s'", name);
   if (c.kind->type == T_REFUSED) return luaL_error(L, "Mod.change: %s is not for scripts: %s", name, c.kind->why);
   lua_settop(L, 2);

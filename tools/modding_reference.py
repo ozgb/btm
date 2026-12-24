@@ -74,7 +74,7 @@ def shown(rest):
         length, item = re.match(r"\w+\((\d+), (.*)", rest).groups()
         return f"{'up to ' * (word == 'UP_TO')}{length} of {shown(item)}"
     if word == "INT":
-        return f"{given[0]} to {given[1]}".replace("0x7fffffff", "2147483647")
+        return f"{given[0]} to {given[1]}"
     if word == "BITS":
         return "bits" if given[0] == "-1" else f"bits of {int(given[0], 0):#x}"
     if word == "PIECE":
