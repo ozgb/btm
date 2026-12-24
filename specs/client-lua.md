@@ -304,6 +304,8 @@ script can't write it, and no function names a mod: an argument past those below
 | `Store.read(offset, size)` | the *size* bytes of the store from *offset*, as a string; `nil` when *offset* or *size* is negative or `offset + size` is past the store's size |
 | `Store.load()` | the value whose store encoding is in the store, as `Store.load` of `specs/lua.md`, section 4.7, gives it, with its error `bad store encoding`, and `nil` for a store never saved to |
 
+- **Arguments.** An *offset* or *size* that is missing or isn't a whole number of 32 bits is an error, with or without a store. An extra argument
+  that is `nil` is as good as none.
 - **No store.** Each gives `nil` for a mod without a store: a client mod, in the player's list or in the set's, and a mod of the set whose
   manifest gives no `store`.
 - **When.** The store is read as it stands after the last finished tick, with what handlers wrote since for a command that a single

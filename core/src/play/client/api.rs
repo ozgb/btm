@@ -403,7 +403,7 @@ pub fn unit_type(c: C, a: &[Arg], i: usize) -> Out<i32> {
 /// The store of the running mod's match part, its address and size, or None when it has none. Match Lua's functions of the same names
 /// take a mod's index; `args` is how many arguments this one takes, and one past them is refused rather than taken for something else.
 fn store(c: C, a: &[Arg], args: usize) -> Out<Option<(u32, u32)>> {
-    if a.get(args).is_some_and(|x| *x != Arg::Nil) {
+    if a.iter().skip(args).any(|x| *x != Arg::Nil) {
         return bad("too many arguments: a client script reads the store of its own mod only, and names none");
     }
     let h = host(c);

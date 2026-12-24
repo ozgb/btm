@@ -484,7 +484,7 @@ fn a_script_reads_the_store_of_its_own_mod() {
     let none = format!("{SAY} say(function() return Store.size(), Store.read(0, 0), Store.load() end)");
     let asks = format!("{SAY} say(function()
         local function why(f, ...) local ok, e = pcall(f, ...) return tostring(ok) .. ' ' .. e .. ';' end
-        return why(Store.load, 0), why(Store.size, 0), why(Store.read, 0, 0, 4), why(Store.read, 'x', 4), why(Store.read, 1.5, 4), Store.load(nil), Store.read(0.0, 4.0) == ('\\0'):rep(4)
+        return why(Store.load, nil, 0), why(Store.size, nil, 1), why(Store.read, 0, 4, nil, 0), why(Store.load, 0), why(Store.size, 0), why(Store.read, 0, 0, 4), why(Store.read, 'x', 4), why(Store.read, 1.5, 4), Store.load(nil), Store.read(0.0, 4.0) == ('\\0'):rep(4)
       end)");
     let write = |who: &str| format!("Store.save({{'one', {{[1.5] = 'half', deep = {{x = 'y'}}}}, [true] = false, f = 2.0, who = '{who}'}})");
     let mut g = with_stores(&[(200, &write("A"), &reads), (300, &write("BB"), &reads), (0, "", &none), (8, "", &asks)], &[&none]);
@@ -495,7 +495,7 @@ fn a_script_reads_the_store_of_its_own_mod() {
     assert_eq!(g.said(2), ["nil nil nil"]);
     let past = "too many arguments: a client script reads the store of its own mod only, and names none;";
     let int = "is not a 32-bit integer;";
-    assert_eq!(g.said(3), [format!("false Store.load: {past} false Store.size: {past} false Store.read: {past} false Store.read: argument 1 {int} false Store.read: argument 1 {int} nil true")]);
+    assert_eq!(g.said(3), [format!("false Store.load: {past} false Store.size: {past} false Store.read: {past} false Store.load: {past} false Store.size: {past} false Store.read: {past} false Store.read: argument 1 {int} false Store.read: argument 1 {int} nil true")]);
     assert_eq!(g.said(4), ["nil nil nil"]);
 }
 
@@ -508,12 +508,13 @@ fn a_frame_reads_the_store_as_the_match_left_it() {
     g.input(&[]);
     // the scripts read it while they load too, when they start late
     put_store(&g, 0, b"\x0a\0\0\0\x05\x05\0\0\0three");
-    g.client().defs[0].scripts[0].text = Arc::new(b"error(Store.load(), 0)".to_vec());
-    g.client().mods[0].stale = true;
     let said = g.said(0);
-    g.input(&[]);
+    assert_eq!(said.len(), 2, "{said:?}");
     assert!(said.contains(&"one".to_string()) && said.contains(&"two".to_string()), "{said:?}");
-    assert!(!g.runs(0));
+    g.client().defs[0].scripts[0].text = Arc::new(b"local v = Store.load() Client.on('frame', function() error(v, 0) end)".to_vec());
+    g.client().mods[0].stale = true;
+    g.input(&[]);
+    assert_eq!(g.said(0), ["three"]);
 }
 
 /// The match's own runtime and a client script's read the same bytes alike, those that hold no value too.
@@ -557,7 +558,7 @@ fn a_store_is_read_as_in_the_match() {
     }
 }
 
-/// The largest store that a manifest can give, full of what costs the most to read, is read in one call of a callback.
+/// The largest store that a manifest can give, full of tables, entries or strings, which cost much to read, is read in one call of a callback.
 #[test]
 fn a_full_store_is_read_within_a_callbacks_fuel() {
     const SIZE: usize = 1_048_576;
