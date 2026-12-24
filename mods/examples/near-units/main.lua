@@ -1,8 +1,6 @@
 -- Near units: once a second each player is paid a metal for each of its units that is near one of its commanders.
 
 local RADIUS = 300      -- world pixels
-local INCOME = 4        -- the change ECONOMY_INCOME, which manifest.json lists in "sends"
-local METAL = 2         -- its "resources": 1 energy, 2 metal, 3 both
 
 -- The units whose middle is within *radius* pixels of a place, found with the game's own unit grid. A square of the grid
 -- is 8 by 8 cells, 128 pixels wide, and links the units in it one to the next, so only the squares that the circle touches
@@ -38,9 +36,6 @@ Mod.on("GameFrame", function()
     end
   end
   for player = 0, 9 do
-    if near[player] then
-      -- kind, player, unit (0: the pay is the player's own), resources, energy, metal
-      Mod.send(string.pack("<I4I4I4I4ff", INCOME, player, 0, METAL, 0, near[player]))
-    end
+    if near[player] then Mod.change("ECONOMY_INCOME", {player = player, metal = near[player]}) end
   end
 end, {subjects = {0}})
