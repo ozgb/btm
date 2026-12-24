@@ -662,3 +662,77 @@ fn starting_failing_mods_again_uses_bounded_memory() {
     }
     assert_eq!((g.client().traps[1], g.runs(1)), (MAX_TRAPS, false));
 }
+
+/// Draws `n` operations.
+fn draw_ops(h: &mut Host, n: usize) {
+    h.present.as_deref_mut().unwrap().disp.live.as_mut().unwrap().extend((0..n).map(|_| LiveOp::Line("x".into())));
+}
+
+#[test]
+fn the_scene_tells_no_start_of_a_cruise_missile() {
+    use crate::play::layout_gen as L;
+    use crate::play::view::layout::ViewProjectile as VP;
+    let _one = lock();
+    let mut g = Game::new(&[""]);
+    let h = g.m.store.data_mut();
+    h.present.as_deref_mut().unwrap().disp.ensure();
+    let row = VIEW_BASE + PV::projectiles as u32;
+    h.mem.w32(VIEW_BASE + PV::projectileCount as u32, 1);
+    h.mem.w16(row + VP::weaponIndex as u32, 5);
+    h.mem.w32(row + VP::startX as u32, 7 << 16);
+    let flags = h.game + L::Game::weapons + 5 * L::WeaponDef::SIZE + L::WeaponDef::flags;
+    let mut from = |bits: u32| {
+        h.mem.w32(flags, bits);
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        scene::call(h, "Layer", &[2]);
+        scene::call(h, "Thing", &[3, 0, 2, 0, 0, 0]);
+        draw_ops(h, 1);
+        scene::take(h).unwrap().things[0].from
+    };
+    assert_eq!(from(0), Some([7 << 16, 0, 0]));
+    assert_eq!(from(1 << 25), None);
+}
+
+#[test]
+fn the_scene_covers_the_operations_and_tells_new_units_from_old() {
+    use crate::play::scene::{Kind, Layer};
+    let _one = lock();
+    let mut g = Game::new(&[""]);
+    let h = g.m.store.data_mut();
+    h.present.as_deref_mut().unwrap().disp.ensure();
+    let call = |h: &mut Host, name: &str, args: &[i32]| scene::call(h, name, args);
+    let frame = |h: &mut Host| {
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        draw_ops(h, 1);
+        call(h, "View", &[128, 32, 640, 448, 5, 6]);
+        call(h, "Layer", &[0]);
+        draw_ops(h, 1);
+        call(h, "Layer", &[2]);
+        // unit 9 is not in the view, and nothing is drawn of unit 1
+        for (unit, ops) in [(1, 0), (2, 2), (9, 1), (3, 1)] {
+            call(h, "Thing", &[0, unit, 2, unit, 0, 0]);
+            draw_ops(h, ops);
+        }
+        call(h, "Layer", &[5]);
+        call(h, "Layer", &[6]);
+        draw_ops(h, 3);
+        scene::take(h).unwrap()
+    };
+    let s = frame(h);
+    assert_eq!((s.view.target.as_str(), s.view.rect, s.view.camera), ("screen", [128, 32, 640, 448], (5, 6)));
+    assert_eq!(s.layers, [(Layer::Terrain, 1..2), (Layer::World, 2..6), (Layer::Interface, 6..9)]);
+    let things: Vec<_> = s.things.iter().map(|t| (t.kind, t.ops.clone(), t.unit, t.seen, t.shadow)).collect();
+    assert_eq!(things, [(Kind::Unit, 2..4, Some(2), true, false), (Kind::Unit, 5..6, Some(3), true, false)]);
+    let ids = |s: &crate::play::scene::Scene| s.things.iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(ids(&frame(h)), ids(&s));
+    // unit 2 is under construction again: another unit has its number
+    h.mem.w32(VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 + ViewUnit::buildLeft as u32, 1f32.to_bits());
+    let next = ids(&frame(h));
+    assert!(next[0] != ids(&s)[0] && next[1] == ids(&s)[1]);
+    assert!(scene::take(h).is_none());
+    // the next match starts with the same units
+    end_match(h);
+    let other = ids(&frame(h));
+    assert!(other.iter().all(|id| !ids(&s).contains(id) && !next.contains(id)));
+}

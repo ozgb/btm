@@ -212,6 +212,11 @@ surface at the factor and offset above, and writes the frame texture's bytes as 
 surface and of the targets is one that makes no conversion between the byte and the value written. The rasteriser stays on the CPU
 and is not changed.
 
+**A renderer on the adapter (optional).** A host may let the player choose a renderer that draws the frame's display list on the
+graphics adapter, in true colour and at a whole number of times the frame's size, in place of the frame texture. It is off unless
+chosen, its picture need only be close to the rasteriser's and is not judged, and it changes nothing else: the game, its records and
+the place of the pointer in the frame are the same. A host whose adapter cannot do it shows the rasteriser's frame, and so may any host for some of the frames.
+
 **A picture under the frame.** A frame can come with a second picture of palette indices, of a size of its own, which lies in a rectangle of the frame: a
 scaled battle view (`specs/client-lua.md`, section 4.14). It takes the same palette. Where the frame's pixel is what the picture alone had made
 there, the window shows the picture, stretched from its own size to the rectangle's place in the window; everywhere else it shows the frame, and the cursor over both. A picture

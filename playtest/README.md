@@ -31,6 +31,22 @@ sharp-bilinear: each pixel becomes a block of the whole step and only the blocks
 not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
+## The GPU renderer
+
+A build with `--features gpu-renderer` can draw the frames on the graphics adapter in place of the software rasteriser:
+`--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the same with
+either; only the picture differs.
+
+It draws in true colour at the frame's size, which the window scales up as it does the rasteriser's frame. `--sharp-units`, or
+`sharp_units = true`, draws at the least whole number of times the frame's size that covers the window instead, so models are
+sharper than the ground and the pictures around them when the window is larger than the frame. It is close to the rasteriser's picture and not equal to it: smoke, shadows
+and cloaked units mix colours and not palette entries. The game's Antialias option smooths the textures of buildings, as with the
+rasteriser, but not their edges. The rasteriser still draws what is not the screen itself, such as
+the minimap's picture, and every frame without a battle straight on the screen: the menus, the end of a game, and a battle view that
+a client mod scales. An adapter that cannot do it leaves the rasteriser in place, with a warning.
+
+With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size.
+
 ## Settings
 
 `btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,
@@ -78,7 +94,8 @@ modules on Linux and only the crate on macOS.
 
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,
-`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. K is a
+`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. `<frame> scene`
+writes what the frame's draw operations show as `scene-<frame>.txt` beside the shots, in a match with client scripts. K is a
 letter, a digit, `shift`, `ctrl`, `alt`, `esc`, `f1` to `f12`, or a virtual-key code such as `0x9` for Tab.
 
 The run starts at the menus. With `--scenario FILE` it starts in a match instead, which one player plays alone at a tick a frame, on the

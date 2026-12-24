@@ -21,6 +21,8 @@ required-features = ["fixtures"]
 [features]
 default = []
 fixtures = []
+# The frames drawn on the graphics adapter in the place of the shared rasteriser (specs/host-window.md, section 4.4).
+gpu-renderer = []
 
 [dev-dependencies]
 # The tests run with the fixtures on (a path dependency on the crate itself); tests/builds.rs builds the player's build

@@ -376,7 +376,7 @@ fn vw(m: &Mem, at: usize) -> i32 {
     m.r32(VIEW_BASE + at as u32) as i32
 }
 
-fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
+pub(super) fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
     let n = (vw(m, count).max(0) as usize).min(max);
     (0..n).map(|i| VIEW_BASE + (base + size * i) as u32).collect()
 }
@@ -391,7 +391,7 @@ fn tables(m: &Mem) -> Tables {
 const OWN_OR_CONTROLLED: u8 = 1 | 4;
 
 /// The view's units but those it marks unseen.
-fn unit_rows(m: &Mem) -> Vec<u32> {
+pub(super) fn unit_rows(m: &Mem) -> Vec<u32> {
     let t = tables(m);
     let mut v = rows(m, PV::unitCount, t.units_n, t.units, ViewUnit::SIZE);
     v.retain(|r| relation(m, *r) & UNSEEN == 0);
