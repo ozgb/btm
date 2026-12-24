@@ -68,12 +68,15 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | Hook | Kind | The function gets | When |
 | --- | --- | --- | --- |
 | `GameFrame` | Event | tick, **phase** | Every tick, before the units move. *phase* is the tick modulo 30, so `{subjects = {0}}` means once a second |
+| `GameStart` | Event | **gameType** | The match's first tick, before its `GameFrame`. Not again for a loaded game. *gameType* is 1 for the campaign, 2 a skirmish, 3 multiplayer |
 | `UnitCreated` | Event | unit, **type**, player | A unit was made, also one whose building has just begun, and the units a match starts with |
 | `UnitFinished` | Event | unit, **type**, player, builder | A unit was built to its end |
 | `UnitDestroyed` | Event | unit, **type**, player, attacker, killType | A unit is about to go. *attacker* is the last unit that hit it, or -1. *killType* is 1 for damage, 3 self-destruction, 4 captured or given away, 5 reclaimed, 6 lost with its transport |
 | `UnitTransfer` | Event | unit, **type**, player, oldUnit, oldPlayer | A unit changed owner. It is a new unit with a new number; the old one is destroyed after it |
+| `PlayerDefeated` | Event | **player** | The player's last unit is gone. It comes again if the player gets new units and loses those too |
 | `UnitDamaged` | Event | unit, **type**, amount, attacker, damageKind | A unit is about to lose *amount* health. *attacker* is -1 when there is none |
 | `WeaponFired` | Event | unit, slot, **weapon**, target | A weapon fired. *target* is -1 for a place on the ground |
+| `FeatureDestroyed` | Event | **type**, x, z, cause, weapon, unit | A tree, rock or wreck is destroyed. *x* and *z* are its cell. *cause* is 0 for a hit by *weapon*, 1 burnt out, 2 reclaimed by *unit*; the others are -1 |
 | `DamageAmount` | Value | unit, **type**, attacker, damageKind, amount | How much health a hit takes, 0 to 29999. For a paralysing hit (*damageKind* 2) it is the paralysis. A repair isn't asked about |
 | `ResourceIncome` | Value | **player**, controller, difficulty, income | The player's income, in thousandths: 1000 is all of it. *controller* is 1 for a person and 2 for the computer |
 | `VeterancyLevel` | Value | unit, use, **type**, level | How much a unit gains from its kills. The seven uses are in [hooks.md](../specs/hooks.md#veterancylevel) |
