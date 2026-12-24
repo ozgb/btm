@@ -68,7 +68,7 @@ fps = false
 | `whole_steps` | `true` or `false` | `false` | Scales the menus and 640x480 matches only by whole steps, unfiltered, with a border |
 | `keep_running` | `true` or `false` | `false` | Keeps the game going while its window has no focus |
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
-| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. Only in a build with the `gpu-renderer` feature, which the releases are not |
+| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
@@ -85,8 +85,8 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--size WxH`, `--size native` | The size matches run at; `native` is your monitor's |
 | `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps` | Turn on the setting of that name |
 | `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
-| `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer`, in a build with that feature |
-| `--sharp-units`, `--no-sharp-units` | The same for `sharp_units`, in a build with that feature |
+| `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
+| `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
