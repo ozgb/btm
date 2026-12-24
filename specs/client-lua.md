@@ -371,7 +371,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.dots(xs, ys, colors, size)` | a filled square of *size* pixels, centred, for each entry of the lists |
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
-| `Draw.color(player)` | not a drawing: the palette index of a player's colour; of one that `Draw.playerColor` replaced, the index nearest to the new colour |
+| `Draw.color(player)` | not a drawing: the palette index of a player's colour; of one that `Draw.playerColor` replaced, the index nearest to the new colour but for 9, which pictures are transparent in |
 | `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | not a drawing, and it can be called at any time: shows the player in that colour, each part an integer from 0 to 255; without one, gives up the mod's own (section 4.16) |
 | `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
 
@@ -732,7 +732,8 @@ the same colours to all.
   player that has left the match keeps its colour, and can be given one. For a slot that has had no player in the match it does nothing.
 - **When.** From the frame of the call on. It stays until the mod gives another, gives it up, is dropped or starts anew (section 4.10),
   or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used.
-  A script can give a new one each frame.
+  A script can give a new one each frame. What the game doesn't draw anew in each frame, the dots of the minimap and the logos of the panels, can take it
+  up to a second later, and the dots not before a paused match goes on.
 - **What.** Everything the game draws in the player's colour: the player textures of units, buildings and their debris, the logos of the
   panels and the score panel, and the dots of the minimap. A replaced colour keeps the shades that light and texture give it (`specs/host-display.md`, "Replaced player
   colours").

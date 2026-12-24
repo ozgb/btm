@@ -847,13 +847,14 @@ pub fn player_colors(h: &Host) -> [Option<[u8; 3]>; COLORS] {
     std::array::from_fn(|c| mods.iter().filter_map(|m| m.player_colors[c]).max_by_key(|v| v.0).map(|v| v.1))
 }
 
-/// Notes the colours of the players that are active. A slot that never had one has colour 0, which is another player's.
+/// Notes the colours of the players that are active. A slot that never had one has another player's colour: an empty one 0, and an
+/// open one, which is active but of no type, its own number.
 fn note_colors(h: &mut Host) {
     let m = h.mem;
     let Some(cl) = h.client.as_deref_mut() else { return };
     for (i, color) in cl.colors.iter_mut().enumerate() {
         let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE * i) as u32;
-        if m.r8(player + ViewPlayer::active as u32) != 0 {
+        if m.r8(player + ViewPlayer::active as u32) != 0 && m.r8(player + ViewPlayer::type_ as u32) != 0 {
             *color = Some(m.r8(player + ViewPlayer::color as u32));
         }
     }

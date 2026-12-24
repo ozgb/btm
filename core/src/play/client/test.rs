@@ -395,7 +395,7 @@ fn nano_particles_take_the_colours_given_last() {
 fn a_player_is_shown_in_the_colour_given_last() {
     let _one = lock();
     let mut g = Game::new(&[
-        "Draw.playerColor(1, 212, 255, 30) Draw.playerColor(2, 9, 9, 9)",
+        "Draw.playerColor(1, 212, 255, 30) Draw.playerColor(2, 9, 9, 9) Draw.playerColor(3, 7, 7, 7)",
         "local n = 0 Client.on('frame', function() n = n + 1 if n == 1 then Draw.playerColor(1, 1, 2, 3) else Draw.playerColor(1) end end)",
         "Client.on('frame', function()
             for _, a in ipairs({{10, 0, 0, 0}, {-1, 0, 0, 0}, {1, 256, 0, 0}, {1, 0, -1, 0}, {1, 0, 0}, {1, 0.5, 0, 0}}) do
@@ -404,11 +404,15 @@ fn a_player_is_shown_in_the_colour_given_last() {
             error('refused', 0)
           end)",
     ]);
-    // player 1 has colour 4, and nobody is in slot 2
+    // player 1 has colour 4, nobody is in slot 2, and slot 3 is open and has the colour of its number
     let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE) as u32;
     let h = g.m.store.data_mut();
     h.mem.w8(player + ViewPlayer::active as u32, 1);
+    h.mem.w8(player + ViewPlayer::type_ as u32, 1);
     h.mem.w8(player + ViewPlayer::color as u32, 4);
+    let open = VIEW_BASE + (PV::players + ViewPlayer::SIZE * 3) as u32;
+    h.mem.w8(open + ViewPlayer::active as u32, 1);
+    h.mem.w8(open + ViewPlayer::color as u32, 3);
     let only = |rgb| std::array::from_fn(|c| if c == 4 { rgb } else { None });
     assert_eq!(player_colors(g.m.store.data()), only(None));
     g.input(&[]);

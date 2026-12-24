@@ -39,10 +39,16 @@ pub struct Ground {
     pub sites: HashMap<(i32, i32, i32), i32>,
 }
 
+/// The index that pictures are see-through in, unless they say another.
+const SEE_THROUGH: usize = 9;
+
 impl Ground {
     /// The palette's index nearest a colour; without a palette, black or white.
     pub fn nearest(&self, rgb: [i32; 3]) -> i32 {
-        self.palette.as_ref().map_or(if rgb.iter().sum::<i32>() > 382 { 255 } else { 0 }, |p| p.nearest(rgb) as i32)
+        self.nearest_but(rgb, None)
+    }
+    fn nearest_but(&self, rgb: [i32; 3], not: Option<usize>) -> i32 {
+        self.palette.as_ref().map_or(if rgb.iter().sum::<i32>() > 382 { 255 } else { 0 }, |p| p.nearest_but(rgb, not) as i32)
     }
 }
 
@@ -58,8 +64,11 @@ impl Palette {
         p
     }
     fn nearest(&self, c: [i32; 3]) -> u8 {
+        self.nearest_but(c, None)
+    }
+    fn nearest_but(&self, c: [i32; 3], not: Option<usize>) -> u8 {
         let far = |p: &[i32; 3]| (0..3).map(|i| (p[i] - c[i]) * (p[i] - c[i])).sum::<i32>();
-        (0..self.rgb.len()).min_by_key(|i| far(&self.rgb[*i])).unwrap_or(0) as u8
+        (0..self.rgb.len()).filter(|i| Some(*i) != not).min_by_key(|i| far(&self.rgb[*i])).unwrap_or(0) as u8
     }
 }
 
@@ -239,7 +248,8 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let h = host(c);
     let frame = h.mem.r8(player + ViewPlayer::color as u32) as i32;
     if let Some(rgb) = player_colors(h).get(frame as usize).copied().flatten() {
-        o.int(running(h).0.ground.nearest(rgb.map(i32::from)));
+        // a picture that a script recolours with it must not become see-through
+        o.int(running(h).0.ground.nearest_but(rgb.map(i32::from), Some(SEE_THROUGH)));
         return Ok(());
     }
     if let Some(v) = running(h).0.ground.colors.get(&frame) {

@@ -642,9 +642,44 @@ impl Renderer {
         if was != replaced {
             self.kept.retain(|_, k| usize::try_from(k.player).ok().filter(|&c| c < COLOURS).is_none_or(|c| was[c] == replaced[c]));
             self.named_pics.clear();
+            for c in (0..COLOURS).filter(|&c| was[c] && !replaced[c]) {
+                self.give_back(c);
+            }
             if replaced == [false; COLOURS] {
                 self.targets.values_mut().for_each(|t| t.own = None);
-                self.pics.values_mut().filter(|p| !p.owners.is_empty()).for_each(|p| Rc::make_mut(p).owners = Vec::new());
+            }
+        }
+    }
+
+    /// The colour `c` is no longer replaced: what is drawn in it, and stays, is in the game's own colour again.
+    fn give_back(&mut self, c: usize) {
+        // the index that a logo of this colour has where the first colour's has the one
+        let mut index: [u8; 256] = std::array::from_fn(|i| i as u8);
+        for (file, entry) in [LOGOS, (DOTS.0, DOTS.1[1]), (DOTS.0, DOTS.1[0])] {
+            if let (Some(from), Some(to)) = (self.gaf_frame(file, entry, 0, None), self.gaf_frame(file, entry, c, None)) {
+                from.pix.iter().zip(&to.pix).for_each(|(&f, &t)| index[f as usize] = t);
+            }
+        }
+        let owner = c as u8 + 1;
+        for t in self.targets.values_mut() {
+            let Some(o) = &mut t.own else { continue };
+            for [l, top, r, b] in o.areas().collect::<Vec<_>>() {
+                for y in top..b {
+                    let at = (y * t.w + l) as usize;
+                    let cells = o.row(l, y, (r - l) as usize);
+                    for (o, p) in cells.iter_mut().zip(&mut t.pix[at..]).filter(|(o, _)| **o == owner) {
+                        (*o, *p) = (0, index[*p as usize]);
+                    }
+                }
+            }
+        }
+        for p in self.pics.values_mut().filter(|p| p.owners.contains(&owner)) {
+            let p = Rc::make_mut(p);
+            for (o, p) in p.owners.iter_mut().zip(&mut p.pix).filter(|(o, _)| **o == owner) {
+                (*o, *p) = (0, index[*p as usize]);
+            }
+            if p.owners.iter().all(|&o| o == 0) {
+                p.owners = Vec::new();
             }
         }
     }
@@ -974,15 +1009,20 @@ mod tests {
         r.kept.insert("a".into(), kept(0, 5));
         r.kept.insert("b".into(), kept(1, 6));
         r.target_mut("screen").put(1, 0, 8, 2);
+        r.target_mut("screen").put(2, 0, 8, 1);
+        // the logos' index 8 is 33 in the second colour
+        for (c, i) in [(0, 8), (1, 33)] {
+            r.gaf_pics.insert(format!("anims/fx.gaf\u{1}radlogo\u{1}{c}\u{1}None"), Some(Rc::new(Picture { w: 1, h: 1, pix: vec![i], ..Default::default() })));
+        }
         r.pics.insert("p".into(), Rc::new(Picture { w: 1, h: 1, pix: vec![7], owners: vec![1], ..Default::default() }));
         // only the picture in the colour that changes is made anew
         replaced[1] = false;
         r.replace_colours(replaced);
         assert_eq!(r.kept.keys().collect::<Vec<_>>(), ["a"]);
-        assert_eq!(r.targets["screen"].owners([0, 0, 4, 1]), [0, 2, 0, 0]);
+        assert_eq!((r.targets["screen"].owners([0, 0, 4, 1]), &r.targets["screen"].pix[..4]), (vec![0, 0, 1, 0], &[0, 33, 8, 0][..]));
         r.replace_colours([false; COLOURS]);
         assert!(r.kept.is_empty() && r.targets["screen"].own.is_none() && r.pics["p"].owners.is_empty());
-        assert_eq!(r.targets["screen"].pix, [0, 8, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(r.targets["screen"].pix, [0, 33, 8, 0, 0, 0, 0, 0]);
     }
 
     #[test]
