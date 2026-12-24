@@ -276,6 +276,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
 | [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders`, in a build with the `gpu-renderer` feature |
+| [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
 Each example's page has all of its keys and settings.
@@ -300,6 +301,8 @@ What you change holds until you close the program. To keep it, give it at the st
 An on/off setting is `1` or `0` on the command line.
 
 ## Making a mod
+
+To make your first mod, follow [Making mods](docs/modding.md). It has a walkthrough, [starter mods](mods/starters/README.md) to copy, and how to test. The [mod reference](docs/modding-reference.md) lists every function, hook and change. This section is about the manifest.
 
 A mod is a folder with a manifest, `mod.json`, and the files it names. This one is a client mod with one script and one setting:
 
@@ -336,6 +339,10 @@ The main keys of the manifest are:
 | `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit |
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
+| `sends` | no | The numbers of the changes that the mod's scripts may send, such as `[4]` for income ([list](docs/modding-reference.md#match-scripts-changes)). Without it they can send none |
+| `store` | no | How many bytes the mod's scripts can keep during a match, up to 1048576. Without it they can keep none |
+| `lua_memory` | no | The memory of the mod's match scripts in bytes, from 1048576 to 67108864, a multiple of 65536. Without it they have 4194304 |
+| `data_keys` | no | New keys in unit and weapon files that the mod's scripts can read, such as `{"unit": ["mykey"]}` |
 
 btm refuses a manifest with a key it doesn't know.
 

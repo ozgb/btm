@@ -1078,12 +1078,14 @@ section 4.9 there defines them. With the base set, a word of 0 or a subject's bi
 states.
 
 - **`CanTarget` and `CanFire`**, in `UpdateUnitWeapons`, between steps 4 and 5, for a slot whose `reloadTimer` is 0, with
-  the weapon's ID as the subject. `CanTarget` is asked only of a released slot, and not when
-  the unit's first order (`list`) is an `Attack_Chase` (`kind` 6) whose `ticks` is *w* and whose target is that unit: that order aims slot 1
-  without claiming it. When either passes the test, `targeting.GetWeaponTargetUnit(u, w)`
+  the weapon's ID as the subject. `CanTarget` is asked of a slot that the unit's own attack order aims, which is any slot whose target is
+  the target of an order of the unit's list, when the first such order has `flags_42` bit 0x2000000 (`specs/orders.md`, "The hooks"): a landing on a repair pad may be in front of it. Of the other slots it is asked only of a released one, and not when
+  the first order is an `Attack_Chase` (`kind` 6) whose `ticks` is *w* and whose target is that unit: that order aims slot 1
+  without claiming it. When either hook passes the test, `targeting.GetWeaponTargetUnit(u, w)`
   is called once, before both, one call more than step 9's. Then, in this order:
-  - `CanTarget`, when the slot is released and that gave a unit that such an order doesn't aim the slot at, the one candidate, the answer word 1. Refused: the slot's bit 0 is
-    cleared, targeting's CLEAR (kind 98) is published with the unit and the slot, and the slot is done, with no `CanFire`;
+  - `CanTarget`, when that gave a unit and the slot is one to ask, the one candidate, the answer word 1. Refused: the slot's bit 0 is
+    cleared and the slot is done, with no `CanFire`. When the slot is a released one that no such `Attack_Chase` aims, targeting's CLEAR (kind 98) is first published
+    with the unit and the slot. Any other slot keeps its target, and orders ends the order in the same update of the unit, or once it is the unit's first;
   - `CanFire`, the answer word 1. Refused: the slot's bit 0 is cleared, `WeaponCanReachPos(u, &u.pos, &pos, w)` is
     asked as in step 8 and OUT_OF_REACH published on the unit when it gives 0, and the slot is done.
 - **`CanReachOutOfWater`**, in `WeaponCanReachUnit` with `waterWeapon` set, when either test of the target's height gives 0:

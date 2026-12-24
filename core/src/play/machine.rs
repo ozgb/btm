@@ -27,6 +27,7 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     #[cfg(feature = "mods")]
     v.extend([
         ("economy_mods", wasm_bytes!("economy_mods")),
+        ("features_mods", wasm_bytes!("features_mods")),
         ("orders_mods", wasm_bytes!("orders_mods")),
         ("scripts_mods", wasm_bytes!("scripts_mods")),
         ("targeting_mods", wasm_bytes!("targeting_mods")),
@@ -79,6 +80,7 @@ fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8
 pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
         "economy" => Some(wasm_bytes!("economy_mods")),
+        "features" => Some(wasm_bytes!("features_mods")),
         "orders" => Some(wasm_bytes!("orders_mods")),
         "scripts" => Some(wasm_bytes!("scripts_mods")),
         "targeting" => Some(wasm_bytes!("targeting_mods")),
@@ -1478,7 +1480,7 @@ mod tests {
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         Machine::build(true, true, false).map(|_| ()).unwrap();
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
-        assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), 6);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
@@ -1533,7 +1535,7 @@ mod tests {
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
-    /// The mods builds of economy, orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
+    /// The mods builds of economy, features, orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
     /// g_modRegion and g_hookWords and no import the plain ones lack but hooks.Raise, and the plain builds have no such word.
     #[cfg(feature = "mods")]
     #[test]
@@ -1542,6 +1544,7 @@ mod tests {
         crate::mods::hooks::declare(&mut core);
         let mods = |n: &str| match n {
             "economy" => Some(wasm_bytes!("economy_mods")),
+            "features" => Some(wasm_bytes!("features_mods")),
             "orders" => Some(wasm_bytes!("orders_mods")),
             "targeting" => Some(wasm_bytes!("targeting_mods")),
             "units" => Some(wasm_bytes!("units_mods")),
@@ -1557,7 +1560,7 @@ mod tests {
             .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
             .collect();
         let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
-        for name in ["economy", "orders", "targeting", "units", "weapons"] {
+        for name in ["economy", "features", "orders", "targeting", "units", "weapons"] {
             let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
             assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_hookWords");
             let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));

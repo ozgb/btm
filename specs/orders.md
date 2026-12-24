@@ -347,6 +347,7 @@ pending bits from `subFlags` and sets `flags` to 0; the run then sets `flags` to
 | bit 22 (4194304) | the order has started its unit's building script: "stop the building script" and the end of the order stop it. |
 | 0x800000 | set by result 9 of `RunOrders`. Movement reads it in the block. |
 | 0x1000000 | (table) the engine slots number the saved kinds without it. |
+| 0x2000000 | only in a build with the `mods` feature, and with a handler of `CanTarget`: the unit gave itself this attack order (section 4, "The hooks"). |
 
 **The order type table** (`SimGlobals.g_missionOrderTableVec`): a block vector of `OrderTableEntry` records
 (`kit:layout.json` `OrderTableEntry`, 25 bytes, packed: no padding, so `flags` and `name` are not aligned): `value` (0, the kind's status text), `notify` (4, the kind's run, a code
@@ -1018,7 +1019,17 @@ this section states.
     `WeaponCanReachUnit` has answered not 0; in `Follow_Ground` and in `VTOL_Follow`'s defence, before the attack order (A, 1)
     or (X, 1). Refused, the attack order isn't made, and the rules go on as if it had answered 0;
   - for slot *i*, in the free weapons of ATTACKED, `Follow_Ground` and `VTOL_Follow`, once the reach import (where it is asked)
-    and the `commandFire` test have passed and before `targeting.GetWeaponTargetUnit`. Refused, the weapon is passed over.
+    and the `commandFire` test have passed and before `targeting.GetWeaponTargetUnit`. Refused, the weapon is passed over;
+  - for the first slot that has a weapon again, with the target of a marked order (below) as the candidate: at the start of `RunOrders`, before its
+    first pass, when the unit's first order is marked, has a target and is no `VTOL_SeekAttack`; refused, that order is deleted ("deleting an order") and the same is
+    asked of the order that is first then. A `VTOL_SeekAttack` order stays, and goes on to search for another target. And in
+    `VTOL_SeekAttack`, state 0, before the attack order (T, 0), when the `VTOL_SeekAttack` order is marked; refused, the rules go on as if the attack order had answered 0.
+- **The mark of a unit's own attack order** is `flags_42` bit 0x2000000. It raises nothing itself. "The attack order (V, forced)" sets it on the order
+  of kind K that it makes, with one exception: when the order whose run makes it has V as its own target, the new order takes that order's bit. The
+  `VTOL_SeekAttack` order that an air attack kind adds at the tail, and the `VTOL_Evade` order that `AirToAir` puts in front of itself, take the bit of the
+  order that adds them, so a unit that seeks a player's target again still obeys the player. Nothing else sets the bit, and no order that a unit makes from another unit's order (`Follow_Ground`, `VTOL_Follow`) has it: those two follow
+  only orders of a build kind (`flags_42` bit 0x100000). The bit is set only
+  while `CanTarget`'s hook-active word is not 0, whatever the weapons' own bits are, since a later slot's weapon may be the one with a handler.
 - `CanReachOutOfWater`, in `GetOrderType` mode 3, with the weapon's ID as the subject and the answer word 2: at each of the two tests that
   answer 0 to a unit whose `flags1` has 0x1000 (`canhover`), for a target that is not below the water, because of the `waterWeapon` in slot
   0 or in slot 1. Allowed, that test doesn't answer and the next is made. A slot without a weapon raises nothing.

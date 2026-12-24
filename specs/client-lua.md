@@ -111,7 +111,7 @@ unit the order, were it selected alone, else 0. It changes nothing else.
 
 | Mode | The interface could give it |
 | --- | --- |
-| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
+| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it or it is a contact, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
 | 10 | the unit's type has `canstop`, so the stop button is not gray |
 | 14 | *type* is a building, a build page of the unit's type has its button, and the unit is finished and mobile |
 | 0 | *type* is not a building, a build page of the unit's type has its button, and the unit is finished |
@@ -705,12 +705,15 @@ shadow too, so a model has no thing for it.
 | 7, 8, 9, 10 | a smoke, flame, nano or wake particle | a number of the presentation's, another for each particle |
 
 **What the core adds.** A thing gets an **id**, the same in every frame in a row that has it in the view, and never given to another thing in the match. A unit gets a new one when its number
-was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move up as others
-end, so the core follows them by what does not change in the row, and by where they were going. Two alike that are equally near can be taken for each other. A feature's id is of its type and cell.
-A thing gets its **type** also (a unit's, or that of the unit a piece is of, a feature's or a weapon's), a unit its number, and a projectile the place it started from.
+was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move as others
+end or start, but keep their order, so the core follows them by what does not change in the row, by that order and by where they were going. When one ends or starts, one like it nearby can be taken for it. A feature's id is of its type and cell.
+A thing gets its **type** also (a unit's, or that of the unit a piece is of, a feature's or a weapon's), a unit its number, and a projectile the place it started from, unless its weapon has `cruise`: the match keeps where that one flies to in that
+field (`specs/weapons.md`), and the scene must not tell it.
 
 **What it must not show.** The game draws explosions, flying pieces, wreckage and some smoke where the player sees nothing, and the fog drawn after them covers them. A host that draws more for a
 thing puts it under layer 5, or draws it only for things with flag 2, so that an effect shows no player what the game hides.
+Flag 2 is about the thing's own place only. The start of a projectile can be under the fog when the projectile is not, and so can parts of a unit, so what a host draws towards
+that start, or over a whole unit, goes under layer 5 in any case.
 
 ### 4.16 Shaders
 
@@ -752,9 +755,9 @@ A frame that the rasteriser draws has none: the menus, a covered view (section 4
 **The order.** The mods' effects run in the running order, and a mod's in the order of its parts, each on what the last one gave. A part whose `when` is false, and the parts of a mod that is
 switched off, are left out. A change in the mod menu counts from the next frame.
 
-**What an effect can't know.** The picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames that the player sees now (flag 2 of section 4.15).
-Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there.
-What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things the player doesn't see, and all of the layers 1, 3 and 4.
+**What an effect can't know.** The picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames with flag 2 of section 4.15. That flag is about a thing's own place, so a unit with only an edge in sight gives none.
+Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
+What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things without flag 2, and all of the layers 1, 3 and 4.
 
 **A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, uses `discard`, an optional WGSL feature or a
 resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with

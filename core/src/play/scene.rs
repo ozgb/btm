@@ -66,7 +66,7 @@ pub struct Thing {
     /// The number that a unit has in the match, as the scripts know it.
     pub unit: Option<u16>,
     pub at: [i32; 3],
-    /// Where a shot started; a beam runs from there to `at`.
+    /// Where a shot started; a beam runs from there to `at`. `seen` doesn't cover it: it can be under the fog. None for a `cruise` weapon.
     pub from: Option<[i32; 3]>,
 }
 

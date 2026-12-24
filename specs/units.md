@@ -201,11 +201,11 @@ the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_O
 `mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
 
 With the `mods` feature its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
-section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises seven hooks, as `specs/hooks.md`, section
+section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises nine hooks, as `specs/hooks.md`, section
 4.9, defines them, and no other: `DeathWeapon` in Death and in `Apply`'s KILL (section 4, "The `DeathWeapon` hook"), `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
 `AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). `GameFrame`,
-`UnitFinished`, `UnitDestroyed` and `UnitTransfer` are section 4, "The event hooks". The hooking build's entry differs from the one above in these only:
-`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer"]`.
+`UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `GameStart` and `PlayerDefeated` are section 4, "The event hooks". The hooking build's entry differs from the one above in these only:
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer", "GameStart", "PlayerDefeated"]`.
 
 ### Events
 
@@ -897,9 +897,11 @@ returns or writes, and with the base set, a word of 0 or a subject's bit 0 each 
 
 | Hook | Place | Subject |
 | --- | --- | --- |
+| `GameStart` | `UpdateAllUnits` when `Game.ticks` is 1, before its first write and before `GameFrame`. The subject is `mission.GetGameType()`, imported only when the hook-active word is not 0 | the game type |
 | `GameFrame` | `UpdateAllUnits`, before its first write | `Game.ticks` modulo 30 |
 | `UnitFinished` | Finish, at its end, when its first test passes: the unit finished and its builder | the finished unit's type |
 | `UnitDestroyed` | Death, before its first step, with `u.attacker` and *k* | the dying unit's type |
+| `PlayerDefeated` | Death, at the end of its step 14, when `P.unitCount` is now 0, `Game.netGameFlags` has bit 2 (the game is in progress), `P.active` is not 0, `P.type` is 1, 2 or 3 and `P.index` is not 10 | `u.playerIndex` |
 | `UnitTransfer` | `Apply`'s CAPTURE, at its end, when Create gives a unit: the new unit, then the old | the new unit's type |
 
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`

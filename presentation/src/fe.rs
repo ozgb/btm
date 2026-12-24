@@ -585,7 +585,7 @@ pub unsafe fn leave() {
     }
     f.gfx_pending = (f.gfx_done == 0) as i32;
     interface::LeaveMatch();
-    crate::d::match_end();
+    crate::d::match_end(); #[cfg(feature = "mp")] crate::screen::set(crate::screen::MENU_W, crate::screen::MENU_H); // on this line, so that the plain build's line numbers stay
     g().left = 1;
     f.mode = MODE_MENUS;
     f.stage = ST_MM_BLANK;

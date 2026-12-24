@@ -413,6 +413,7 @@ fn default_order(u: u32) {
 }
 
 pub fn run_orders(u: u32) {
+    crate::hooks::end_refused(u);
     loop {
         let o = first_order(u);
         if o != 0 && tick() >= r32(o + O_WAKE) {
