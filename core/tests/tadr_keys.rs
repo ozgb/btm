@@ -128,7 +128,8 @@ fn the_tadr_keys_mod_resolves() {
 }
 
 /// A unit of a state dump: its index, `unitDefIndex`, movement mode (`flags` AND 3), and for each weapon slot its weapon ID and
-/// its unit target's index, when it has them; and which slots are reloading.
+/// its unit target's index, when it has them; which slots are reloading; its position; its first order's kind (0 for none,
+/// `specs/orders.md`); and the index of that order's target, when it is an attack on a unit (kinds 2 to 8).
 struct Seen {
     index: u32,
     def: u16,
@@ -136,6 +137,8 @@ struct Seen {
     slots: [(Option<u32>, Option<u32>); 3],
     reloading: [bool; 3],
     pos: (i32, i32),
+    order: u8,
+    attack: Option<u32>,
 }
 
 /// The units of the state dump `CORE_STATEDUMP_DIR` wrote after `tick` (core/src/play/syncdiag.rs), read as `kit:layout.json` and
@@ -161,7 +164,12 @@ fn units_at(dir: &Path, tick: u32) -> Vec<Seen> {
             let (x, z) = (r16(s) as i16, r16(s + 2) as i16);
             (id, (z == -32768 && x != 0).then_some(x as u32))
         });
-        out.push(Seen { index: k, def, mode: word(&b, a + L::Unit::flags as usize) & 3, slots, reloading: [0, 1, 2].map(|w| r16(a + L::Unit::weapons as usize + 28 * w + L::UnitWeaponSlot::reloadTimer as usize) != 0), pos: (r16(a + L::Unit::xWhole as usize) as i16 as i32, r16(a + L::Unit::zWhole as usize) as i16 as i32) });
+        let order = word(&b, a + L::Unit::list as usize);
+        let o = (block + order) as usize;
+        let kind = if order != 0 { b[o + L::Order::kind as usize] } else { 0 };
+        let target = if (2..=8).contains(&kind) { word(&b, o + L::Order::target as usize) } else { 0 };
+        let attack = (target != 0).then(|| ((block + target) as usize - units) as u32 / L::Unit::SIZE);
+        out.push(Seen { order: kind, attack, index: k, def, mode: word(&b, a + L::Unit::flags as usize) & 3, slots, reloading: [0, 1, 2].map(|w| r16(a + L::Unit::weapons as usize + 28 * w + L::UnitWeaponSlot::reloadTimer as usize) != 0), pos: (r16(a + L::Unit::xWhole as usize) as i16 as i32, r16(a + L::Unit::zWhole as usize) as i16 as i32) });
     }
     out
 }
@@ -285,10 +293,11 @@ fn number(said: &str, line: &str, unit: &str) -> f64 {
 /// A mod of the tests, last in the set: it hears every hook of catalogue 1.1 for every subject and counts into its store, as
 /// 32-bit words: 0 to 6, the `VeterancyLevel` raises of each use that VeterancyThresholds has answered 3; 7 and 8, the
 /// `CanFire` raises and those refused; 9 and 10, the `CanReachOutOfWater` raises and those allowed; 11 and 12, the same of
-/// `ProjectileLeavesWater`; 13, the `DeathWeapon` raises of a carried unit; 14, those the keys gave ARMCOM's death weapon.
+/// `ProjectileLeavesWater`; 13, the `DeathWeapon` raises of a carried unit; 14, those the keys gave ARMCOM's death weapon;
+/// 15, the `CanFire` raises of a weapon with `nottoair` for a flying target.
 const PROBE: &str = r#"
 local n = {}
-for i = 0, 14 do n[i] = 0 end
+for i = 0, 15 do n[i] = 0 end
 local function count(i)
   n[i] = n[i] + 1
   Store.write(4 * i, string.pack("<i4", n[i]))
@@ -299,6 +308,8 @@ end)
 Mod.on("CanFire", function(unit, slot, weapon, target, current)
   count(7)
   if current == 0 then count(8) end
+  local def = WeaponDefs[weapon] -- none without a mod that names keys
+  if target >= 0 and def and def.custom.nottoair and Unit.flying(target) then count(15) end
 end)
 Mod.on("CanReachOutOfWater", function(unit, slot, weapon, target, current)
   count(9)
@@ -318,7 +329,7 @@ end)
 const PROBED: [&str; 5] = ["VeterancyLevel", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "DeathWeapon"];
 
 /// Plays `scenario` with the game files `parts` changed, TADR keys (or not) and the probe, replays it, and gives the probe's counts.
-fn probe(name: &str, scenario: &str, last: u32, parts: &[(String, Vec<u8>)], keys: bool) -> Option<[u32; 15]> {
+fn probe(name: &str, scenario: &str, last: u32, parts: &[(String, Vec<u8>)], keys: bool) -> Option<[u32; 16]> {
     let game = game()?;
     let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
     let dir = scratch(name);
@@ -445,6 +456,11 @@ fn nottoair_holds_when_a_target_takes_off_and_when_aircraft_attack() {
 
 /// Plays `text` with the game files `parts` changed and TADR keys, and gives the units at each of `ticks`.
 fn seen(name: &str, text: &str, parts: &[(String, Vec<u8>)], ticks: &[u32]) -> Option<Vec<Vec<Seen>>> {
+    seen_with(name, text, parts, ticks, put_tadr_keys)
+}
+
+/// As `seen`, with the mod that `put_mod` puts into the store in place of TADR keys.
+fn seen_with(name: &str, text: &str, parts: &[(String, Vec<u8>)], ticks: &[u32], put_mod: fn(&Path) -> String) -> Option<Vec<Vec<Seen>>> {
     let game = game()?;
     let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
     let dir = scratch(name);
@@ -452,9 +468,9 @@ fn seen(name: &str, text: &str, parts: &[(String, Vec<u8>)], ticks: &[u32]) -> O
     let store = dir.join("store");
     let list: Vec<String> = parts.iter().map(|(path, bytes)| format!(r#"{{"kind": "data", "digest": "{}", "path": "{path}"}}"#, put(&store, bytes))).collect();
     let data = put(&store, format!(r#"{{"format": 1, "name": "Keyed files", "version": "0.1", "parts": [{}]}}"#, list.join(", ")).as_bytes());
-    let tadr = put_tadr_keys(&store);
+    let hooks = put_mod(&store);
     let env = [("CORE_STATEDUMP_DIR", dir.join("dumps").display().to_string()), ("CORE_STATEDUMP_TICKS", ticks.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","))];
-    let run = play_env(&core, &game, &dir, "run", "", &mod_args(&store, &[&data, &tadr]), &env);
+    let run = play_env(&core, &game, &dir, "run", "", &mod_args(&store, &[&data, &hooks]), &env);
     assert!(run.said.contains("reached tick") && !run.said.contains("mods: "), "{}", run.said);
     let out = ticks.iter().map(|t| units_at(&dir.join("dumps"), *t)).collect();
     let _ = std::fs::remove_dir_all(&dir);
@@ -601,4 +617,180 @@ fn sync_ticks() {
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Replaces the values of the keys that `section` (lower case) of a game text file has.
+fn change(text: &mut Vec<u8>, section: &str, values: &[(&str, &str)]) {
+    // the end of `what` in `t` from `from` on, where no word goes on before it: `range=` isn't `noautorange=`
+    let find = |t: &[u8], from: usize, what: &str| (from..t.len()).find(|i| t[*i..].len() >= what.len() && t[*i..*i + what.len()].eq_ignore_ascii_case(what.as_bytes()) && (*i == 0 || !t[*i - 1].is_ascii_alphanumeric())).map(|i| i + what.len());
+    let Some(head) = find(text, 0, &format!("[{section}]")) else { return };
+    for (key, value) in values {
+        let end = head + text[head..].iter().position(|b| *b == b'}').unwrap();
+        if let Some(at) = find(text, head, &format!("{key}=")).filter(|at| *at < end) {
+            let end = at + text[at..].iter().position(|b| *b == b';').unwrap();
+            text.splice(at..end, value.bytes());
+        }
+    }
+}
+
+/// `units/<unit>.FBI` with the values of the keys that it has replaced.
+fn changed_unit(files: &files::vfs::GameFiles, unit: &str, values: &[(&str, &str)]) -> (String, Vec<u8>) {
+    let files::vfs::LoadOutcome::Data(mut fbi) = files.load(format!("units\\{unit}.FBI").as_bytes()) else { panic!("no units/{unit}.FBI") };
+    change(&mut fbi, "unitinfo", values);
+    (format!("units/{unit}.FBI"), fbi)
+}
+
+/// Game files in which the first weapon of each of `armed` has `nottoair` and the unit chases aircraft, which the game's own keeps some
+/// from, and none of `armed` and `others` dies.
+fn chaser_files(files: &files::vfs::GameFiles, armed: &[&str], others: &[&str]) -> Vec<(String, Vec<u8>)> {
+    let (_, mut parts) = weapons_with_key(files, armed, "nottoair");
+    for u in armed.iter().chain(others) {
+        parts.push(changed_unit(files, u, &[("nochasecategory", ""), ("wpri_badtargetcategory", ""), ("maxdamage", "30000")]));
+    }
+    parts
+}
+
+/// In how many of `dumps` unit number `unit` has an attack order as its first: on a landed or ground unit, and on a flying one.
+fn attacks(dumps: &[Vec<Seen>], unit: u32) -> (usize, usize) {
+    let on = |flying: bool| {
+        let hit = |d: &&Vec<Seen>| d.iter().any(|u| u.index == unit && u.attack.is_some_and(|t| d.iter().any(|v| v.index == t && (v.mode == 2) == flying)));
+        dumps.iter().filter(hit).count()
+    };
+    (on(false), on(true))
+}
+
+#[test]
+fn a_unit_ends_the_attack_it_gave_itself_when_the_target_takes_off() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let parts = chaser_files(&files, &["ARMPW", "ARMBRAWL"], &["CORVALK"]);
+    // units 2 to 5, each beside a landed transport that takes off at tick 400: a kbot standing by, one on patrol, a gunship, and a kbot with a player's order
+    let mut text = format!("ticks 700\nmap Painted Desert\n{HEAD}");
+    for (k, u) in ["ARMPW", "ARMPW", "ARMBRAWL", "ARMPW"].iter().enumerate() {
+        let z = 2000 + 1200 * k;
+        text.push_str(&format!("spawn 5 0 {u} 3000 {z}\nspawn 5 1 CORVALK 3060 {}\norder 400 1:CORVALK:{} patrol 3060 {}\n", z + 100, k + 1, z + 40));
+    }
+    text.push_str("order 10 0:ARMPW:2 patrol 3200 3200\norder 10 0:ARMPW:3 attack 1:CORVALK:4\n");
+    let dumps = seen("own", &text, &parts, &(40..700).step_by(5).collect::<Vec<_>>()).unwrap();
+    for (unit, what) in [(2, "standing by"), (3, "on patrol"), (4, "a gunship")] {
+        let (landed, flying) = attacks(&dumps, unit);
+        assert!(landed > 0, "{what}: the unit doesn't attack the landed transport");
+        assert_eq!(flying, 0, "{what}: the unit goes on attacking the transport that took off");
+    }
+    let (landed, flying) = attacks(&dumps, 5);
+    assert!(landed > 0 && flying > 20, "the player's order is dropped: {landed} dumps before the transport took off, {flying} after");
+}
+
+#[test]
+fn a_unit_ends_its_retaliation_when_the_attacker_takes_off() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let mut parts = chaser_files(&files, &["ARMPW", "CORAPE"], &[]);
+    // rockets so slow that the gunship lands before they hit, and a kbot that reaches it there
+    let rocket = [("weaponvelocity", "40"), ("startvelocity", "40"), ("weaponacceleration", "0")];
+    let changes = [("vtol_rocket", &rocket[..]), ("vtol_rocket2", &rocket[..]), ("emg", &[("range", "400")][..])];
+    for (_, tdf) in parts.iter_mut().filter(|p| p.0.starts_with("weapons/")) {
+        for (weapon, values) in changes {
+            change(tdf, weapon, values);
+        }
+    }
+    let text = format!("ticks 1200\nmap Painted Desert\n{HEAD}spawn 5 0 ARMPW 3000 3000\norder 10 0:ARMPW:1 firestate 1\nspawn 5 1 CORAPE 3000 3600\norder 10 1:CORAPE:1 firestate 0\norder 40 1:CORAPE:1 attack 0:ARMPW:1\norder 300 1:CORAPE:1 stop\norder 900 1:CORAPE:1 patrol 3000 3200\n");
+    let (landed, flying) = attacks(&seen("retaliate", &text, &parts, &(40..1200).step_by(5).collect::<Vec<_>>()).unwrap(), 2);
+    assert!(landed > 0, "the kbot doesn't attack the landed gunship that shot it");
+    assert_eq!(flying, 0, "the kbot goes on attacking the gunship that took off");
+}
+
+#[test]
+fn a_weapon_does_not_fire_at_its_units_target_once_that_took_off() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let mut parts = chaser_files(&files, &["ARMPW"], &["CORVALK"]);
+    // kbots that shoot landed transports on their own, which take off one after the other, with a weapon that is ready in the tick after
+    for (_, tdf) in &mut parts {
+        change(tdf, "emg", &[("reloadtime", "0.01")]);
+    }
+    let mut text = format!("ticks 700\nmap Painted Desert\n{HEAD}");
+    for k in 0..12 {
+        let (x, z) = (2000 + 700 * (k % 4), 2000 + 900 * (k / 4));
+        text.push_str(&format!("spawn 5 0 ARMPW {x} {z}\nspawn 5 1 CORVALK {x} {}\norder {} 1:CORVALK:{} patrol {x} {z}\n", z + 120, 300 + 7 * k, k + 1));
+    }
+    let n = probe("take-off", &text, 600, &parts, true).unwrap();
+    assert!(n[7] > 0 && n[15] == 0, "{} of {} questions to fire were for a flying target", n[15], n[7]);
+}
+
+/// A mod of the tests that refuses every candidate of `CanTarget` from tick 760 on.
+fn put_no_target(store: &Path) -> String {
+    let s = put(store, b"Mod.on(\"CanTarget\", function(shooter, slot, weapon, list)\n  if Game.tick() < 760 then return nil end\n  local no = {}\n  for i = 1, #list do no[i] = false end\n  return no\nend)\n");
+    put(store, format!(r#"{{"format": 1, "name": "No target", "version": "0.1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "digest": "{s}", "name": "no.lua"}}], "hooks": [{{"hook": "CanTarget", "part": "no.lua"}}], "lua_memory": 1048576}}"#).as_bytes())
+}
+
+/// A bomber's attack order that ends after its run looks for the target again (`VTOL_SeekAttack`), so the order this makes must know whose the first was.
+#[test]
+fn a_bomber_does_not_seek_the_target_it_was_refused() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    // bombs that reach far, so that the bomber finds a target while it circles
+    let (bombs, mut parts) = weapons_with_key(&files, &["ARMTHUND"], "nottoair");
+    for (_, tdf) in &mut parts {
+        change(tdf, &bombs[0], &[("range", "1900")]);
+    }
+    parts.extend([("ARMTHUND", "sightdistance", "2500"), ("CORAK", "maxdamage", "30000"), ("CORWIN", "maxdamage", "10")].map(|(u, k, v)| changed_unit(&files, u, &[(k, v)])));
+    // unit 2 bombs a wind generator for the player and then, on its own, the kbot that unit 3 sees; unit 4 bombs another kbot for the player
+    let mut text = format!("ticks 1500\nmap Painted Desert\n{HEAD}");
+    for line in [
+        "spawn 5 0 ARMTHUND 3000 3000",
+        "order 10 0:ARMTHUND:1 firestate 2",
+        "order 10 0:ARMTHUND:1 movestate 2",
+        "spawn 5 1 CORWIN 3000 3600",
+        "order 20 0:ARMTHUND:1 attack 1:CORWIN:1",
+        "spawn 5 1 CORAK 3000 3800",
+        "order 10 1:CORAK:1 firestate 0",
+        "spawn 5 0 ARMFLEA 3060 3860",
+        "order 10 0:ARMFLEA:1 firestate 0",
+        "spawn 5 0 ARMTHUND 5000 3000",
+        "spawn 5 1 CORAK 5000 3600",
+        "order 10 1:CORAK:2 firestate 0",
+        "order 20 0:ARMTHUND:2 attack 1:CORAK:2",
+    ] {
+        text.push_str(line);
+        text.push('\n');
+    }
+    let dumps = seen_with("bomber", &text, &parts, &(660..1500).step_by(5).collect::<Vec<_>>(), put_no_target).unwrap();
+    let (before, after) = dumps.split_at(20);
+    assert_eq!(attacks(before, 2).0, before.len(), "the bomber doesn't attack the kbot on its own");
+    assert_eq!(attacks(&after[1..], 2).0, 0, "the bomber goes on after its target was refused");
+    assert_eq!(attacks(after, 4).0, after.len(), "the player's order ended");
+    let seeks = after[1..].iter().filter(|d| d.iter().any(|u| u.index == 2 && u.order == 62)).count();
+    assert_eq!(seeks, after.len() - 1, "the bomber stopped searching for other targets");
+}
+
+/// A damaged gunship puts a landing on a repair pad in front of its attack order, and its weapon keeps the target on the way.
+#[test]
+fn a_gunship_on_its_way_to_repair_holds_its_fire_at_a_target_it_was_refused() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    // a weapon that reaches the kbot all the way, and is ready again at once, so that a unit that may fire is seen reloading
+    let (_, mut parts) = weapons_with_key(&files, &["ARMBRAWL", "CORMIST"], "nottoair");
+    for (_, tdf) in &mut parts {
+        change(tdf, "vtol_emg", &[("range", "3000"), ("reloadtime", "0.4"), ("tolerance", "32000")]);
+        change(tdf, "cortruck_missile", &[("range", "2500")]);
+    }
+    parts.extend([changed_unit(&files, "ARMBRAWL", &[("maxdamage", "1500"), ("sightdistance", "600"), ("maneuverleashlength", "30000")]), changed_unit(&files, "CORMIST", &[("maxdamage", "30000"), ("sightdistance", "2500")])]);
+    let mut text = format!("ticks 1200\nmap Painted Desert\n{HEAD}");
+    for k in 0..6 {
+        let z = 1000 + 700 * k;
+        text.push_str(&format!("spawn 5 0 ARMBRAWL 1000 {z}\norder 10 0:ARMBRAWL:{n} firestate 2\nspawn 5 1 CORMIST 1200 {z}\nspawn 5 0 ARMASP 3800 {z}\n", n = k + 1));
+    }
+    let dumps = seen_with("pad", &text, &parts, &(700..960).step_by(20).collect::<Vec<_>>(), put_no_target).unwrap();
+    // the gunships on their way to a pad (kind 53) with their target kept, and those of them that fired
+    let count = |dumps: &[Vec<Seen>], fired: bool| dumps.iter().flatten().filter(|u| u.order == 53 && u.slots[0].1.is_some() && (!fired || u.reloading[0])).count();
+    let (before, after) = dumps.split_at(3);
+    assert!(count(before, true) > 0, "no gunship fires on its way to a pad");
+    assert!(count(&after[2..], false) > 0, "no gunship is on its way to a pad when its target is refused");
+    assert_eq!(count(&after[2..], true), 0, "a gunship fires at its refused target on its way to a pad");
 }

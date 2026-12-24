@@ -551,14 +551,18 @@ May this weapon pick, or keep, this unit as its target on its own? One raise cov
   - guarding, when a guarding unit takes the attacker of the unit it guards as a target: at the same two places
     (`specs/orders.md`, "The hooks");
   - chasing, when a weapon that no order holds keeps a unit target that its unit's attack order doesn't aim it at: each tick that the weapon is ready
-    (`specs/weapons.md`, "The hooks"). A weapon that is reloading keeps its target unasked, and can't fire at it.
+    (`specs/weapons.md`, "The hooks"). A weapon that is reloading keeps its target unasked, and can't fire at it;
+  - a unit's own attack order, for as long as it lasts: each tick that a weapon the order aims is ready, with that weapon's slot
+    (`specs/weapons.md`, "The hooks"), and each tick the order is the unit's first, with the unit's first slot that has a weapon
+    (`specs/orders.md`, "The hooks"). Refused, the weapon doesn't fire, and the order ends.
 
   The module spec that owns each place states the exact point and what a refusal does there, which is what the
   engine's own refusal of that unit does at that point. Each place but the search raises with one candidate.
 - **A player's explicit order.** A target that a player's attack order names is not a candidate: `CanTarget` is not
-  raised for it, and the order is obeyed whatever a handler would answer. The engine keeps no mark of who gave an order, so an
-  attack order that a unit gave itself, in retaliation, in guarding or from a target its own search found (standing by or on
-  patrol), is asked about once, when its target is chosen, and not again for the slots the order aims while it lasts.
+  raised for it, and the order is obeyed whatever a handler would answer. An attack order that a unit gave itself, in
+  retaliation, in guarding or from a target its own search found (standing by or on patrol), carries a mark that tells it from a
+  player's (`specs/orders.md`, "`Order.flags_42`"), and its target is a candidate while the order lasts. Every other order counts as a player's: a computer
+  player's commands and the orders of a mission too.
 - **Up to date.** The search writes nothing before the raise. The shooter is as its slot call found it; other units
   are as the tick's order has left them (`kit:docs/schedule.md`, "Passes"), so some may have been updated in this
   tick and others not.

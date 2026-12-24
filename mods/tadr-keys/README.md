@@ -47,13 +47,11 @@ The scripts were written from the keys' descriptions, not from TADR's source, so
 against TADR: a `VeterancyThresholds` level is the number of thresholds reached, and serves every use but accuracy;
 "submerged" means the unit's whole model is under the water; and the cargo of a dying transport counts as carried.
 
-One case is not covered: a unit that gave itself an attack order while its target was landed, in retaliation, in guarding, standing by
-or on patrol, keeps shooting when the target takes off, since the engine can't tell the order from a player's.
-
 ## `nottoair`
 
 A weapon whose `nottoair` value reads as a number other than 0 (Lua's `tonumber`) answers no to every `CanTarget` candidate
-that `Unit.flying` gives as flying, so no search, retaliation or guard picks one, and a weapon drops one that takes off. A landed aircraft is not flying and stays a target.
+that `Unit.flying` gives as flying, so no search, retaliation or guard picks one, and a weapon drops one that takes off. An attack order that the unit gave itself ends
+when its target takes off. A landed aircraft is not flying and stays a target.
 Blast damage is unchanged, and a player's attack order naming a flying unit is obeyed, since `CanTarget` is not raised for it.
 Any other value, `0` or text, gives no opinion. The script registers with the key filter `{key = "nottoair"}`, so it is called
 only for weapons that have the key, and keeps each weapon's answer once read, since the custom keys don't change after the
