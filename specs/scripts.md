@@ -301,7 +301,7 @@ its bytes; a `Ref` inside it is copied as the offset it is.
 
 - `Game`: `playerIndex` (the player the machine views), `seaLevel` (the height the bubble effect
   rises to), `units` (the base of the unit table, indexed by a 16-bit unit id for unit values 9 to 11
-  and for the attach and drop operations) and `poolCount` (`WriteState`; section 4).
+  and for the attach and drop operations), `unitsEnd` (its last record: `Apply`) and `poolCount` (`WriteState`; section 4).
 - Each `Unit` a slot is given or reaches: `activateFlags`, `cell`, `footprint`, `id`, `cobStateFlags`,
   `cargo`, `cargoNext`, `carrier`, `bank`, `heading`, `pitch`, `flags`, `health`, `buildLeft`, `def`,
   `pos`, `script`, `state`.
@@ -343,7 +343,9 @@ an earlier one.
 The outcome is 0 and nothing changes when, in this order: `size` is below the 8 bytes of
 `ScriptsEventHeader`; `kind` is not 416 to 419; `size` is below the kind's record (76 bytes for
 START, 16 for each of the other three); the named object is null (the unit of START and DETACH_PIECE,
-the piece state of FREE_STATE and INIT_STATE); or, for START, `form` is not 0, 1 or 2. Otherwise the
+the piece state of FREE_STATE and INIT_STATE); the unit of START or DETACH_PIECE is not a unit (its offset is not
+`Game.units` + 280 *k* for a record *k* of the unit table, whose last record is at `Game.unitsEnd`: ozgb/btm#25, and no
+recording holds one); or, for START, `form` is not 0, 1 or 2. Otherwise the
 outcome is 1 and the kind's row applies:
 
 | Kind | Effects |
@@ -397,7 +399,8 @@ with nothing written, not even through the argument pointers, when it did not.
 state and for a piece outside 0 to `count`−1, and `GetPieceAngles` defines a piece of −1. Everything
 else is the caller's: the effect command's piece index, DETACH_PIECE's piece, INIT_STATE's feature
 index, a model with fewer vertices than a slot reads, and script data that does not describe
-its own counts are outside the contract. So are the faults of a
+its own counts are outside the contract, and so is a piece state of FREE_STATE or INIT_STATE that is not 0 and not a
+state, which nothing in the block tells apart from one. So are the faults of a
 script's code: a null model state given to `GetPieceAngles`, `UpdateObjectState` or DETACH_PIECE, a null model given to `CreateObjectState`, `CreatePlayerObjectState` or `ObjectStateSize`, or a feature whose model is null at INIT_STATE; an opcode's piece, axis or statics index out of range (EXPLODE_PIECE's and the effect command's piece included: whether the module publishes or drops one outside the model's piece count is not judged), a stack that underflows or
 overflows its 32 words, a `pc` outside `code`, and a script run while its model state is null or its
 state has no owner (the operations that touch the pieces, the unit, an effect or a unit value need

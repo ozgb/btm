@@ -314,7 +314,9 @@ pub fn resolve_econ(name: &str) -> Option<Native> {
             Ok(())
         },
         "UnitSlot" => |c, p, r| {
-            ret_i32(r, slot_of(host(c), au32(p, 0)));
+            let (h, u) = (host(c), au32(p, 0));
+            let whole = (u as i32).wrapping_sub(units_base(h) as i32) % UNIT as i32 == 0;
+            ret_i32(r, if whole { slot_of(h, u) } else { -1 });
             Ok(())
         },
         "UnitInfo" => |c, p, r| {

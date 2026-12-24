@@ -355,8 +355,8 @@ A size below 8 gives 0. An unknown kind (325 included) gives 0, and so does a si
 (section 2). Then the event's limits, which a malformed event fails, with outcome 0 and no change, without a trap
 (ozgb/btm#25):
 
-- a *unit* is valid when it is not 0, at least `Game.units`, below `Game.unitsEnd`, and a multiple of 280 bytes from
-  `Game.units`;
+- a *unit* is valid when it is not 0, at least `Game.units`, at most `Game.unitsEnd` (the last unit of the table), and a
+  multiple of 280 bytes from `Game.units`;
 - a *target* is valid when it is not 0, its record lies inside the block (the offset, unsigned, plus 4 is at most
   `block_max` of the manifest, 268435456, before its class word is read, and plus the record size of the kind that
   word names, section 3, after: ABI 2.1 and 16; the same bound holds wherever this spec says inside or outside the

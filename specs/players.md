@@ -318,8 +318,8 @@ the marker 0x12345678 until the centre is put on the ground (section 4).
 
 - `Game`: `ticks` (unsigned for every comparison; 0 at the load of every recorded match), `players`, `numPlayers` (unsigned 16 bits),
   `commanderDeath` (int: 2 is the respawn of a commander, "Deathmatch"), `baseX`, `baseY`, `width`, `height`
-  (ints), `seaLevel` (unsigned byte), `units` and `defs` (`Ref`s to the unit table, 280 bytes a unit, and the
-  unit types, 585 bytes a type), `sideDefs` (`SideDef[5]`, 562 bytes each; its `commander` is the name of the
+  (ints), `seaLevel` (unsigned byte), `units`, `unitsEnd` and `defs` (`Ref`s to the unit table, 280 bytes a unit, to its last
+  unit, and to the unit types, 585 bytes a type), `sideDefs` (`SideDef[5]`, 562 bytes each; its `commander` is the name of the
   side's commander type), `field_1df2` (16 bits at 7666, the same word as `Game.players[1].unitCount`),
   `SimGlobals.g_quirks.rankCompactionPerTick` (`kit:interfaces/quirks.h`; 0 in every recording).
 - `Player`: `active` (int), `type`, `index`, `rejectReason` (bytes), `info`, `unitsBegin`, `unitsEnd` (`Ref`s),
@@ -574,8 +574,10 @@ No class acts on `PLAYERS_UNIT_CREATED`.
 ### `Apply(event, size)`
 
 The result is the outcome. A `size` below 8, or below the size of the event's kind (section 2), gives 0 with
-no change and no import. *u* is the unit at block offset `event.unit` (null for 0), and *C* the conditions
-object. By kind:
+no change and no import. *u* is the unit at block offset `event.unit`, null for 0 and for an offset that is not a unit
+(not `Game.units` + 280 *k* for a record *k* of the unit table, whose last record is at `Game.unitsEnd`), and *C* the conditions
+object. The table's limits are those of ozgb/btm#25: the reference has no result for an offset that is not a unit, and no
+recording holds one. By kind:
 
 | Kind | Refused (outcome 0, no change) when | Effect, imports in order | Outcome |
 | --- | --- | --- | --- |

@@ -297,7 +297,7 @@ fn valid_unit(o: u32) -> bool {
     let g = game();
     let first = ru32(g + G_UNITS);
     let end = ru32(g + G_UNITS_END);
-    o >= first && o < end && (o - first) % UNIT_SIZE == 0
+    o >= first && o <= end && (o - first) % UNIT_SIZE == 0
 }
 
 fn seed_target(size: i32, class: u32, order: u32) -> u32 {

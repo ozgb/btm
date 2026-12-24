@@ -284,7 +284,7 @@ left there (Q3, Q4, Q5).
 | `Cell.unit` | the unit on a cell, 0 for none (map's) |
 | `Cell.height` | u8, the cell's height (map's) |
 | `Unit.playerIndex` | u8, the reclaiming unit's player: the only field of the unit that RECLAIM's behaviour uses (the recordings restore `Unit.cell` and `Unit.footprint` before the call too; they are inputs the module does not use) |
-| `Game.units`, `Game.unitsEnd` | block offsets: the unit table's first unit and its end, units of 280 bytes (`Unit`) |
+| `Game.units`, `Game.unitsEnd` | block offsets: the unit table's first unit and its last, units of 280 bytes (`Unit`) |
 
 The fields of a feature type (`Feature`, by `kit:layout.json`) that the slots of a tick read: `footprint` (two signed 16-bit numbers,
 x then z), `object` (the address of the type's model, load data, or 0), `seqburn`, `seqburnshad`, `seqdie`,
@@ -627,7 +627,7 @@ them.
 | PLACE 32 | `x` from 0 to `Game.width` - 1, `z` from 0 to `Game.height` - 1; `feature` below `Game.featureCount`, or 0xffff, or 0xfffc; `owner` from 0 to 10 | placing `feature` (its low 16 bits) on the cell at (`x`, `z`) (D1), with the position `pos` when `flags` has `FEATURES_HAS_POS` (1) and none otherwise, the rotation of the low 16 bits of each `rot` word when `flags` has `FEATURES_HAS_ROT` (2) and none otherwise, and `owner` (D9). When a spot was placed and `flags` has `FEATURES_SINK` (4): the spot's `vel.y` becomes -11468 and its `vel.z` 0; `vel.x` stays (Q3) | 1 when a spot was placed, 0 otherwise (Q12) |
 | REMOVE 33 | `x`, `z` on the map, as for PLACE | removing the feature of the cell at (`x`, `z`) (D8), forced when `force` is not 0 and plain when it is 0 | D8's result |
 | DAMAGE 34 | `x`, `z` on the map; `weapon` from 0 to 255 | the hit on (`x`, `z`) by `weapon` (D14) | D14's result |
-| RECLAIM 35 | `unit` not 0, at least `Game.units`, below `Game.unitsEnd`, and a multiple of 280 bytes from `Game.units` | the reclaim by that unit at (`pos[0]`, `pos[1]`, `pos[2]`) (D15) | D15's result |
+| RECLAIM 35 | `unit` not 0, at least `Game.units`, at most `Game.unitsEnd` (the last unit), and a multiple of 280 bytes from `Game.units` | the reclaim by that unit at (`pos[0]`, `pos[1]`, `pos[2]`) (D15) | D15's result |
 | REMOVE_ALL 36 | none | for each cell of `Game.cells` in index order whose `Cell.feature` is below 0xfffb or is 0xfffe, as the cell is when it is visited: a forced remove of that cell (D8) | 1 |
 
 ### `Place(place)`

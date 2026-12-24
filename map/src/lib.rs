@@ -201,6 +201,12 @@ impl Env {
     fn off(&self, off: u32) -> u32 {
         self.base.wrapping_add(off)
     }
+    /// Whether a block offset is a record of the unit table.
+    fn is_unit(&self, off: u32) -> bool {
+        let first = r32(self.game + G_UNITS);
+        let d = off.wrapping_sub(first);
+        off != 0 && d.is_multiple_of(UNIT_SIZE) && d <= r32(self.game + G_UNITS_END).wrapping_sub(first)
+    }
     #[inline(always)]
     fn ticks(&self) -> u32 {
         r32(self.game + G_TICKS)
@@ -858,7 +864,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         _ => {}
     }
     let uo = r32(ev + 4);
-    if uo == 0 {
+    if !e.is_unit(uo) {
         return 0;
     }
     let u = e.off(uo);

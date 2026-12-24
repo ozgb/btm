@@ -141,6 +141,7 @@ const HEIGHT: u32 = 82487;
 const SEA: u32 = 82559;
 const MAP_FLAGS: u32 = 82561;
 const UNITS: u32 = 82775;
+const UNITS_END: u32 = 82779;
 const DEFS: u32 = 82843;
 const CMD_DEATH: u32 = 229110;
 const UI_OPT: u32 = 229167;
@@ -279,6 +280,16 @@ unsafe fn rf_ref(off: u32) -> u32 {
         0
     } else {
         base().wrapping_add(off)
+    }
+}
+/// The unit at a block offset, null for one that isn't a record of the unit table.
+unsafe fn unit_ref(off: u32) -> u32 {
+    let first = gr32(UNITS);
+    let d = off.wrapping_sub(first);
+    if d.is_multiple_of(280) && d <= gr32(UNITS_END).wrapping_sub(first) {
+        rf_ref(off)
+    } else {
+        0
     }
 }
 #[inline(always)]
@@ -1212,7 +1223,8 @@ pub unsafe extern "C" fn Apply(event: u32, size: i32) -> i32 {
     if size < event_size(kind) {
         return 0;
     }
-    let u = rf_ref(r32(event + 4));
+    // null for an offset that isn't a unit, too
+    let u = unit_ref(r32(event + 4));
     let cs = conds();
     match kind {
         192 => {
