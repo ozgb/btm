@@ -11,7 +11,7 @@ fuel and sandbox, and named by its digest in the resolved module set, so a repla
 module. It holds one Lua state per mod, in an arena of the shared memory, loads each mod's scripts at the match load,
 and runs a script's function when the engine calls one of the mod's Lua handlers (`specs/hooks.md`, section 4.3). The
 language is Lua 5.4, as PUC Lua 5.4.9 implements it, with the configuration of section 5 so that every machine gives
-the same results. A script reads unit and weapon definitions and a little unit state, answers hooks, sends effects,
+the same results. A script reads the match's records (`specs/lua-read.md`), answers hooks, sends effects,
 and reads and writes its mod's store, and nothing else: it has no files, no clock, no output and no host random
 source.
 
@@ -169,6 +169,7 @@ whole and the trapped mod's as the trap left it (section 4.6).
 - **The map**, through `g_game`: `width`, `height`, `seaLevel` and the cells' heights, as `specs/map.md` reads them for
   `GetGroundHeight`.
 - **The weapons' names** of `Game.weapons`.
+- **The fields of `Read`**, of the records that `specs/lua-read.md` lists, through `g_game` and `g_simGlobals`.
 - **The custom-key tables** of section 2, read only, each time a script reads an entry of `UnitDefs` or `WeaponDefs`
   (section 4.7).
 - **The mod's settings words**, through `g_modRegion` and the mod's entry of the mod table (`specs/mods.md`, sections
@@ -208,7 +209,7 @@ Makes the mod's Lua state in the arena, in this order:
 4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
    `math.randomseed(d1, d2)` seeds it, each draw read as a signed 32-bit value.
 5. The globals of section 4.7 are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
-   `Weapon`, `Store` and `Mod`.
+   `Weapon`, `Store` and `Mod`, and `Read` and `Feature` of `specs/lua-read.md`.
 
 The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
 
@@ -407,6 +408,8 @@ is not a slot of the unit pool. Three more take no unit number:
 | `Game.size()` | two integers, the map's width and height in the units of `Unit.position`: 16 times `Game.width` and `Game.height` |
 | `Game.sea()` | `Game.seaLevel` |
 | `Player.energy(p)`, `Player.metal(p)` | two floats: what player *p* has of the resource, and its capacity; one `nil` when *p* is not an active player, 0 to 9 |
+
+**`Read`** and **`Feature`**, readers of any allowed field of a record by its name, are in `specs/lua-read.md`.
 
 **`Store`**, the stores of `specs/hooks.md`, section 4.8, as Lua strings of bytes (`string.pack` and
 `string.unpack` read and write numbers in them):
