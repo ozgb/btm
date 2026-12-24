@@ -6,6 +6,7 @@ This guide is for people who know a little Lua and want to change btm. You need 
 - [Start from a starter mod](#start-from-a-starter-mod)
 - [Walkthrough: your first match mod](#walkthrough-your-first-match-mod)
 - [I want to...](#i-want-to)
+- [Showing what a match script knows](#showing-what-a-match-script-knows)
 - [Testing a mod](#testing-a-mod)
 - [What makes a match go out of sync](#what-makes-a-match-go-out-of-sync)
 - [What isn't possible yet](#what-isnt-possible-yet)
@@ -174,6 +175,7 @@ In a client mod:
 | change where a building or an order goes | `Client.on("site", ...)`, `Client.on("point", ...)` | [Snap](../mods/snap/main.lua) |
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
+| show what the mod's match script keeps | `Store.load` | [below](#showing-what-a-match-script-knows) |
 
 In a match mod:
 
@@ -245,6 +247,36 @@ So plan for about 3,000 units in the whole match: 1500 each for two players, or 
 
 A limit above 1638 also takes more memory, up to 576 MiB at 6553.
 
+## Showing what a match script knows
+
+A match mod can have a client script too, as a part with `"synced": false`. Everyone who plays the match gets both. The client script can read the store that the match script writes, and so show it on the screen. It can't write it.
+
+This one shows how many units you destroyed since the last payday of the walkthrough. Save it as `panel.lua` in the folder `payday`:
+
+```lua
+local kills, seen = {}, -1
+
+Client.on("frame", function()
+  if Client.tick() == seen then return end -- there can be more pictures than ticks
+  seen = Client.tick()
+  kills = Store.load() or {}
+end)
+
+Client.on("drawscreen", function()
+  Draw.text(UI.state().screenW - 160, 60, "Destroyed: " .. (kills[View.player()] or 0), 255)
+end)
+```
+
+Then add it to the `parts` in `mod.json`, and start btm again:
+
+```json
+{"kind": "lua", "name": "panel.lua", "synced": false}
+```
+
+- A client script reads the store of its own mod only. In a mod that you load with `--client-mod` there is none, and `Store.load` gives `nil`.
+- **The store holds no secrets.** Every computer in the match has the whole store. This script shows you your own number, but one that shows the others' is as easy to write.
+- To send something the other way, from a client script to a match script, isn't possible yet.
+
 ## Testing a mod
 
 **Load it from its folder.** `--mod-dir FOLDER` loads a mod of either kind, with no store and no digests. It can be repeated, and goes together with `--mod-set` and `--client-mod`. While you play alone, client scripts start again when you save a file, and **Ctrl+F12** starts the match again with the match scripts as they are now.
@@ -302,7 +334,7 @@ These are ideas with an open issue. None is promised.
 
 | Not possible yet | Issue |
 | --- | --- |
-| Messages between a client script and a match script, such as a button that changes the match, or a client script that reads the match script's store | [#289](https://github.com/ozgb/btm/issues/289) |
+| Messages from a client script to a match script, such as a button that changes the match | [#289](https://github.com/ozgb/btm/issues/289) |
 | Watching the changes that btm itself makes, beyond the hooks | [#21](https://github.com/ozgb/btm/issues/21) |
 | Giving one unit other numbers than the rest of its type | [#429](https://github.com/ozgb/btm/issues/429) |
 | Client scripts in the menus | [#289](https://github.com/ozgb/btm/issues/289) |

@@ -13,7 +13,7 @@ Two small mods to copy and change. The [mod guide](../../docs/modding.md) explai
 
 To give a mod to others, [put it in the mod store](../../docs/modding.md#5-put-it-in-the-mod-store).
 
-There is no starter for a mod with both a client and a match script that talk to each other, because that isn't possible yet ([#289](https://github.com/ozgb/btm/issues/289)).
+There is no starter for a mod with both a client and a match script. The client script can show [what the match script knows](../../docs/modding.md#showing-what-a-match-script-knows), but it can't tell it anything yet ([#289](https://github.com/ozgb/btm/issues/289)).
 
 Their settings:
 

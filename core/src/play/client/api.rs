@@ -1,6 +1,7 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use super::{draw, ground, map_size, offered, read_file, running, say, spend, test_sites, word, Cost, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use crate::mods::hooks::store_of;
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -72,6 +73,35 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Client.held", |c, a, o| {
         let k = int(a, 0)?;
         o.bool(usize::try_from(k).ok().and_then(|k| running(host(c)).0.held.get(k).copied()).unwrap_or(false));
+        Ok(())
+    }),
+    ("Store.size", |c, a, o| {
+        match store(c, a, 0)? {
+            Some((_, n)) => o.int(n),
+            None => o.nil(),
+        };
+        Ok(())
+    }),
+    ("Store.read", |c, a, o| {
+        let own = store(c, a, 2)?;
+        let (from, n) = (int(a, 0)?, int(a, 1)?);
+        let Some((at, _)) = own.filter(|(_, size)| from >= 0 && n >= 0 && from as u64 + n as u64 <= *size as u64) else {
+            o.nil();
+            return Ok(());
+        };
+        spend(c, Cost::Store, n as usize)?;
+        o.str(&host(c).mem.read(at + from as u32, n as usize));
+        Ok(())
+    }),
+    ("Store.load", |c, a, o| {
+        let Some((at, size)) = store(c, a, 0)? else {
+            o.nil();
+            return Ok(());
+        };
+        // no more of it than the length at its start says
+        let n = if size < 4 { size } else { host(c).mem.r32(at).saturating_add(4).min(size) };
+        spend(c, Cost::Store, n as usize)?;
+        o.stored(&host(c).mem.read(at, n as usize));
         Ok(())
     }),
     ("View.units", units),
@@ -368,6 +398,18 @@ pub fn unit_type(c: C, a: &[Arg], i: usize) -> Out<i32> {
     } else {
         bad(format!("argument {} is not a unit type", i + 1))
     }
+}
+
+/// The store of the running mod's match part, its address and size, or None when it has none. Match Lua's functions of the same names
+/// take a mod's index; `args` is how many arguments this one takes, and one past them is refused rather than taken for something else.
+fn store(c: C, a: &[Arg], args: usize) -> Out<Option<(u32, u32)>> {
+    if a.iter().skip(args).any(|x| *x != Arg::Nil) {
+        return bad("too many arguments: a client script reads the store of its own mod only, and names none");
+    }
+    let h = host(c);
+    let cl = running(h).0;
+    let index = cl.mods[cl.cur].def.index;
+    Ok(index.and_then(|i| store_of(h, i as i32)).filter(|(_, size)| *size > 0))
 }
 
 // ---- the view

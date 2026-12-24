@@ -513,7 +513,7 @@ draws are exactly those of the module specs.
 - **Reading.** Any mod's handlers may read any store, at the address `Store(mod)` gives, for `StoreSize(mod)`
   bytes. Only `StoreWrite` writes a store: a write through that address is outside these rules, and the sync hash,
   which reads each store's digest, doesn't see it, since a digest changes only after a `StoreWrite` to its store
-  (`specs/mods.md`, section 3.5).
+  (`specs/mods.md`, section 3.5). A mod's client scripts read its own store, and no other (`specs/client-lua.md`, section 4.5).
 - **Writing.** `StoreWrite(offset, src, size)` copies `size` bytes from `src` to the calling mod's store at
   `offset`, and returns 1, when `offset` and `size` are not negative and `offset` + `size` is at most the store's
   size; otherwise it writes nothing and returns 0. When `src` runs past the module memory the import refuses the
@@ -849,8 +849,8 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
   custom keys (a COB value number, a tick's phase, a player's number, a game type, a feature type).
 
 Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook of this spec calls it, and it can't call `Send`
-or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and version 1 of that API reads no
-store.
+or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and of the stores it reads only its own
+mod's.
 
 ### 4.11 The questions of #199
 

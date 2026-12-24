@@ -538,7 +538,7 @@ fn find_mod(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), cr
 }
 
 /// Mod `m`'s store: its address and size, None when `m` is no index.
-fn store_of(h: &Host, m: i32) -> Option<(u32, u32)> {
+pub fn store_of(h: &Host, m: i32) -> Option<(u32, u32)> {
     let reg = h.mod_region.as_deref()?;
     let a = reg.layout.mods.get(usize::try_from(m).ok()?)?;
     Some((reg.base + a.store, a.store_size))

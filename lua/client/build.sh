@@ -8,7 +8,8 @@ STACK_SIZE=${STACK_SIZE:-1048576}
 obj=$PWD/work/client-obj
 . ./common.sh
 out=client/lua_client.wasm
-for f in src/arena src/unwind src/libc client/client; do
+# Of store.c the module has only the decoder: the linker drops what nothing here calls, and the check of the imports below says so.
+for f in src/arena src/unwind src/libc src/store client/client; do
   # shellcheck disable=SC2086
   "$CC" $cflags -Wall -Wextra -c "$f.c" -o "$obj/btm_$(basename "$f").o" & pids="$pids $!"
 done

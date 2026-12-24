@@ -352,7 +352,7 @@ The main keys of the manifest are:
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
 | `sends` | no | The names of the changes that the mod's scripts may make, such as `["ECONOMY_INCOME"]` ([list](docs/modding-reference.md#match-scripts-changes)). Their numbers work too. Without it they can make none |
-| `store` | no | How many bytes the mod's scripts can keep during a match, up to 1048576. Without it they can keep none |
+| `store` | no | How many bytes the mod's match scripts can keep during a match, up to 1048576. Its client scripts can read them. Without it they can keep none |
 | `lua_memory` | no | The memory of the mod's match scripts in bytes, from 1048576 to 67108864, a multiple of 65536. Without it they have 4194304 |
 | `data_keys` | no | New keys in unit and weapon files that the mod's scripts can read, such as `{"unit": ["mykey"]}` |
 

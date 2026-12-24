@@ -27,6 +27,8 @@ pub struct Session {
 pub struct ScriptMod {
     pub digest: Digest,
     pub name: String,
+    /// Its index in the mod set: None for a client mod of the player's.
+    pub index: Option<u32>,
     /// The player has the mod's unsynced parts switched on.
     pub on: bool,
     /// In the manifest's order.
@@ -211,7 +213,7 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
     }
     let values_of = |digest: &Digest, m: &Manifest| args.client_values(digest, m);
     let mut script_mods = Vec::new();
-    let mut add = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
+    let mut add = |digest: &Digest, index: Option<u32>, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
         let scripts = resolve::unsynced_scripts(m, files);
         if scripts.is_empty() {
             return;
@@ -226,13 +228,13 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
             };
             Setting { name: s.name.clone(), kind: s.kind.clone(), word: v.word(), change }
         };
-        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), on, scripts, settings: m.setting_order.iter().map(setting).collect() });
+        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), index, on, scripts, settings: m.setting_order.iter().map(setting).collect() });
     };
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate() {
-        add(&m.digest, &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);
+        add(&m.digest, Some(i as u32), &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);
     }
     for (d, m, files) in client {
-        add(d, m, files, true, &[], &values_of(d, m)?);
+        add(d, None, m, files, true, &[], &values_of(d, m)?);
     }
     let mut out = Files::new();
     for (d, m, files) in client.iter().rev() {

@@ -75,6 +75,7 @@ void open_read(lua_State *L);
 void make_filter_bits(int which, const char *key, size_t len, unsigned char *bits, uint32_t range);
 int store_save(lua_State *L);
 int store_load(lua_State *L);
+void store_decode(lua_State *L, const unsigned char *base, uint32_t size);
 int mod_change(lua_State *L);
 int mod_log(lua_State *L);
 /* An integer argument for a 32-bit import: -1, "no index", when it is outside the 32-bit range. */
