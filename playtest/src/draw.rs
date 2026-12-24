@@ -141,7 +141,7 @@ impl Drawer {
         let shaders = p.scene.as_ref().map_or(&[][..], |s| &s.shaders);
         if !shaders.is_empty() {
             #[cfg(feature = "gpu-renderer")]
-            let why = (!self.gpu.as_ref().is_some_and(|g| g.runs_shaders())).then_some("they need --gpu-renderer and --mod-shaders");
+            let why = (!self.gpu.as_ref().is_some_and(|g| g.runs_shaders())).then_some("they need the GPU renderer and --mod-shaders");
             #[cfg(not(feature = "gpu-renderer"))]
             let why = Some("this btm is built without the GPU renderer");
             if let Some(why) = why {
