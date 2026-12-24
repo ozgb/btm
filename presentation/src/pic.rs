@@ -3,7 +3,7 @@
 //! a position `c`. Only where each picture lies matters to the items: a picture lost to a later one reads `n` at its next item.
 
 use crate::formats::{walk_parents, Tdo};
-use crate::math::{s16, turn3, whole};
+use crate::math::{s16, turn_by, turn_sincos, whole};
 use crate::mem::*;
 
 const CAP: usize = 1 << 16;
@@ -292,49 +292,101 @@ unsafe fn parents(p: &Posed, out: usize) {
     });
 }
 
-/// The posed vertex `v` of the item's piece `q`: `(whole(p.x), whole(p.y), whole(-p.z))` after the turns and moves of the piece and of
-/// every piece above it (4.C.6a, "The size of a kept picture"); `par` holds each piece's parent.
-unsafe fn pose_point(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32) {
-    let pt = pose_full(p, par, q, v);
-    (whole(pt.0), whole(pt.1), whole(pt.2.wrapping_neg()))
+/// The turns and moves of a piece and of every piece above it, found once for all the piece's vertices: `STEPS` steps at most, each
+/// the sine and cosine of its bank, pitch and heading (doubles), its move (3 words) and which of the turns are not 0 (bits 0 to 2).
+struct Chain {
+    at: usize,
+    n: usize,
 }
 
-/// The posed vertex `v` of the item's piece `q` as the 16.16 words the pose gives (x, y, z).
+const STEP: usize = 64;
+const STEPS: usize = 65;
+
+/// Room for a `Chain` in the temporary arena.
+unsafe fn chain_room() -> usize {
+    tmp_alloc(STEPS * STEP)
+}
+
+/// The chain of the item's piece `q`, written at `at` (`chain_room`); `par` holds each piece's parent.
 #[inline(never)]
-unsafe fn pose_full(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32) {
+unsafe fn chain(p: &Posed, par: usize, q: usize, at: usize) -> Chain {
     let (ax, ay, az) = (ri32(p.it + 28), ri32(p.it + 32), ri32(p.it + 36));
-    let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
-    let (x, y, z) = piece.vertex(v);
-    let mut pt = (x.wrapping_neg(), y, z.wrapping_neg());
+    let mut n = 0;
     let mut cur = q as u32;
-    let mut guard = 0;
-    loop {
+    for _ in 0..STEPS {
         let ec = p.it + I_SIZE + cur as usize * PC;
         let (tx, ty, tz) = (ri32(ec + 36), ri32(ec + 40), ri32(ec + 44));
         let parent = r32(par + cur as usize * 4);
-        let (bank, heading, pitch) = if parent == NONE {
-            (s16(tz.wrapping_add(ax)), s16(ty.wrapping_add(ay)), s16(tx.wrapping_add(az)))
+        let turns = if parent == NONE {
+            [tz.wrapping_add(ax), tx.wrapping_add(az), ty.wrapping_add(ay)]
         } else {
-            (tz, ty, tx)
+            [tz, tx, ty]
         };
-        pt = turn3(pt, bank, heading, pitch);
         let o = crate::formats::Piece { off: r32(p.pose + cur as usize * 4) as usize, tdo: p.tdo }.offset();
         let (mx, my, mz) = (ri32(ec + 48), ri32(ec + 52), ri32(ec + 56));
-        pt = (
-            pt.0.wrapping_add(mx.wrapping_sub(o.0)),
-            pt.1.wrapping_add(my.wrapping_add(o.1)),
-            pt.2.wrapping_add(mz.wrapping_sub(o.2)),
-        );
+        let mv = [mx.wrapping_sub(o.0), my.wrapping_add(o.1), mz.wrapping_sub(o.2)];
+        let mut st = at + n * STEP;
+        let mut set = 0;
+        for (i, a) in turns.into_iter().enumerate() {
+            if s16(a) != 0 {
+                let (s, c) = turn_sincos(s16(a));
+                *((st + i * 16) as *mut f64) = s;
+                *((st + i * 16 + 8) as *mut f64) = c;
+                set |= 1 << i;
+            }
+        }
+        if set == 0 && n > 0 {
+            // no turn: its move is one with the last step's
+            st -= STEP;
+            for (i, m) in mv.into_iter().enumerate() {
+                wi32(st + 48 + i * 4, ri32(st + 48 + i * 4).wrapping_add(m));
+            }
+        } else {
+            for (i, m) in mv.into_iter().enumerate() {
+                wi32(st + 48 + i * 4, m);
+            }
+            w32(st + 60, set);
+            n += 1;
+        }
         if parent == NONE {
             break;
         }
         cur = parent;
-        guard += 1;
-        if guard > 64 {
-            break;
-        }
     }
-    pt
+    Chain { at, n }
+}
+
+/// The vertex `v` of `piece` after the turns and moves of its chain (4.C.6a, "The size of a kept picture"), as the 16.16 words the
+/// pose gives (x, y, z).
+#[inline(always)]
+unsafe fn pose_full(ch: &Chain, piece: &crate::formats::Piece, v: usize) -> (i32, i32, i32) {
+    let (x, y, z) = piece.vertex(v);
+    let (mut x, mut y, mut z) = (x.wrapping_neg(), y, z.wrapping_neg());
+    for k in 0..ch.n {
+        let st = ch.at + k * STEP;
+        let sc = |i: usize| (*((st + i * 16) as *const f64), *((st + i * 16 + 8) as *const f64));
+        let set = r32(st + 60);
+        if set & 1 != 0 {
+            (x, y) = turn_by(sc(0), x, y);
+        }
+        if set & 2 != 0 {
+            (y, z) = turn_by(sc(1), y, z);
+        }
+        if set & 4 != 0 {
+            (x, z) = turn_by(sc(2), x, z);
+        }
+        x = x.wrapping_add(ri32(st + 48));
+        y = y.wrapping_add(ri32(st + 52));
+        z = z.wrapping_add(ri32(st + 56));
+    }
+    (x, y, z)
+}
+
+/// The same vertex in whole units: `(whole(p.x), whole(p.y), whole(-p.z))`.
+#[inline(always)]
+unsafe fn pose_point(ch: &Chain, piece: &crate::formats::Piece, v: usize) -> (i32, i32, i32) {
+    let pt = pose_full(ch, piece, v);
+    (whole(pt.0), whole(pt.1), whole(pt.2.wrapping_neg()))
 }
 
 /// The extent of the picture points of every shown piece's vertices, starting from 0: `(min x, min y, max x, max y)`. The picture
@@ -343,13 +395,15 @@ unsafe fn pose_full(p: &Posed, par: usize, q: usize, v: usize) -> (i32, i32, i32
 unsafe fn extent(p: &Posed, par: usize, shadow: bool) -> (i32, i32, i32, i32) {
     let mut min = (0i32, 0i32);
     let mut max = (0i32, 0i32);
+    let room = chain_room();
     for q in 0..p.n {
         if r32(p.it + I_SIZE + q * PC + 32) & 1 == 0 {
             continue;
         }
         let piece = crate::formats::Piece { off: r32(p.pose + q * 4) as usize, tdo: p.tdo };
+        let ch = chain(p, par, q, room);
         for v in 0..piece.vertex_count().max(0) as usize {
-            let (px, py, pz) = pose_point(p, par, q, v);
+            let (px, py, pz) = pose_point(&ch, &piece, v);
             let (qx, qy) = if shadow { (px + (py >> 2), pz - (py >> 2)) } else { (px, pz - (py >> 1)) };
             min.0 = min.0.min(qx);
             min.1 = min.1.min(qy);
@@ -496,6 +550,7 @@ unsafe fn texture_scan(name: &[u8]) -> bool {
 /// `corner(px, py, pz)`.
 #[inline(never)]
 unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: usize, w: i32, h: i32, corner: &dyn Fn(i32, i32, i32) -> (i32, i32)) {
+    let room = chain_room();
     for q in 0..p.n {
         let fl = r32(p.it + I_SIZE + q * PC + 32);
         let ok = if any_visible { fl & 1 != 0 } else { fl & need == need };
@@ -508,8 +563,9 @@ unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: 
             continue;
         }
         let pv = tmp_alloc(vc * 8);
+        let ch = chain(p, par, q, room);
         for v in 0..vc {
-            let (px, py, pz) = pose_point(p, par, q, v);
+            let (px, py, pz) = pose_point(&ch, &piece, v);
             let (x, y) = corner(px, py, pz);
             wi32(pv + v * 8, x);
             wi32(pv + v * 8 + 4, y);
@@ -591,8 +647,9 @@ unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: 
         let tm = tmp_mark();
         let pvf = tmp_alloc(vc * 12);
         let pvw = tmp_alloc(vc * 12);
+        let ch = chain(p, par, q, chain_room());
         for v in 0..vc {
-            let f = pose_full(p, par, q, v);
+            let f = pose_full(&ch, &piece, v);
             wi32(pvf + v * 12, f.0);
             wi32(pvf + v * 12 + 4, f.1);
             wi32(pvf + v * 12 + 8, f.2);
