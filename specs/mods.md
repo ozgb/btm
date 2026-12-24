@@ -123,7 +123,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.4) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (version 1.5) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
@@ -176,7 +176,7 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
 the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (22 at version
-1.4, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+1.5, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -210,7 +210,7 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.4 they take at most 20992
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.5 they take at most 20992
 bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
@@ -855,6 +855,51 @@ A warning doesn't refuse the set. `{"kind": "match_text", "bytes": B, "max": M}`
 the *M* a match between people may have, so the set can only be played alone; just under *M*, the rest of the match text may still not fit. `{"kind": "data_overlap", "path": P, "mods": [N, ...]}` is a path, folded as section 4.4 says, that more than one mod of the set
 supplies for this player: the last mod's file is used. An unsynced part that is off (section 4.17, or its `when`) doesn't count.
 
+### 4.20 What btm tells the maker of a mod
+
+Nothing of this section is part of a match. It changes no state, record, match text, digest or hash, no script and no module can
+tell whether it is on, and one player may use it in a match where nobody else does.
+
+**Errors.** A script's error is told to the player on whose machine it was raised, a synced script's on every machine:
+
+- on the error stream, as one line with the mod's name and the error's text, which begins with the script's name and the line: `mods: ` first for a
+  synced script and a handler module, and nothing first for an unsynced one (`specs/client-lua.md`, section 4.8);
+- over the battle view, below its top edge at the left, as `NAME: TEXT` with the first line of the text, for 450 frames in which the
+  battle is drawn. The last 4 are shown at once, each cut at the edge of the view.
+
+Only the first of a run of the same error is told: an error of a mod with the text of the one that was told last for it isn't told again, and an unsynced script's
+is told once for each text. A handler module's trap is told too, once, since it drops the mod. The lines of a client mod leave the screen when its scripts start anew, and every line when the match ends.
+
+**`Mod.log`** and the `Log` import of handler modules (`specs/hooks.md`, section 2) write a line of a mod's own on the error stream:
+`NAME: tick T: TEXT`, with *T* the match's tick, 0 while the scripts load.
+
+**What a mod costs.** With `--mod-costs` a table is over the battle view, at the right, in a match with a mod or a client mod. It has a line
+for each mod with a synced side that has handlers, then one for each running mod (`specs/client-lua.md`), with two numbers over the last 150
+ticks or frames: the average and the most.
+
+- For a synced side, the **steps** of all its handler calls in a tick: the fuel they used, one step for each function entered and each pass of a loop in the
+  module that runs them (`kit:docs/module-abi.md`, section 11). For a script that module is the Lua runtime, which spends one for each instruction at
+  least and more in a library function that loops. A mod's limits are in the same steps, so the number shows how near it is.
+- For client scripts, the time in all its callbacks of a frame, in milliseconds on this machine.
+
+What a mod spends while its scripts load isn't in either. Costs are measured only while the table is on. When it is on as a
+match ends, a line for each mod on the error stream has the average and the most of all the ticks or frames that were measured: `cost: NAME: 1200 steps a tick on average, 5400 at most, over 9000 ticks`,
+or `cost: NAME: 0.80 ms a frame on average, ...`.
+
+**The applied changes.** `--log-changes` writes a line on the error stream for every event that a publisher of the match sent
+and the engine took to the module that owns it (`specs/engine-core.md`), when that module is done with it, so that one it caused at once stands before it:
+`change: tick T: KIND by WHO: unit N applied`.
+
+- *T* is the match's tick and *KIND* the event's name in the interface headers (`kit:interfaces/`), or `kind K` for one without.
+- *WHO* is the module that published it by its name, or the name of the mod that sent it.
+- `unit N` is the number of the first unit the event names; an event that names none has no such part.
+- The last word is what the outcome of a mod's ticket would be (`specs/hooks.md`, section 4.5): `refused` when the `Apply` of the module that owns the kind
+  returned 0, as for a target that is gone already, and `applied` otherwise.
+
+It is off by default, for its lines are many.
+
+**The exit status.** With `--headless`, `btm-playtest` ends with 1 in place of 0 when a script, a handler module or the load of one raised an error, in a match that otherwise ran to its end. Any other status stays.
+
 ## 5. Exactness
 
 Every integer is little-endian. A **string** is its byte length as a 32-bit unsigned integer, then its bytes.
@@ -915,7 +960,7 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.4 (*N* = 22, so *P* = 192): the hook-active words are at
+   handler, on `CanTarget` with no filter, at catalogue version 1.5 (*N* = 22, so *P* = 192): the hook-active words are at
    128, and the directory at 320 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
    464. The mod table is at 512 (64 bytes), the settings at 576 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store

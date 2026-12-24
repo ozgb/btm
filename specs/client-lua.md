@@ -436,11 +436,11 @@ what the one before it left. They don't run for an order that a script gives.
   A load counts as a frame of its own.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
-  each different message.
+  each different message, and over the battle view (`specs/mods.md`, section 4.20).
 - **A "selection" callback that fails** isn't called again in that frame, so a frame counts at most one error of it however
   many units are selected. The boxes of the units left are the game's own, unless another mod stands for them.
 - **A dropped mod** is called no more for the rest of the match, unless the player sets it anew in the mod menu (section 4.10): its covering ends, its images are freed, and one line on
-  the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
+  the error stream and over the battle view names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
   match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.
 - **Time.** On the machine the mods are measured on, a megamap over 1000 units and 1000 other rows keeps all its callbacks
   of one frame within 4 ms. It is a goal for the runtime and the mods, not a limit that is enforced.

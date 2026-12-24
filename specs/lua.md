@@ -85,6 +85,7 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | `hooks.FindMod` | `Mod.find` |
 | `hooks.Store`, `hooks.StoreSize` | `Store.read`, `Store.load` and `Store.size` |
 | `hooks.StoreWrite` | `Store.write` and `Store.save` |
+| `hooks.Log` | `Mod.log` |
 
   The runtime imports no `services` name, no interface group, no WASI name and no `hooks.Raise`. A `Start` or
   `Load` call acts for the mod it loads, for every `hooks` import but `Send` (`specs/hooks.md`, section 2), so those
@@ -461,6 +462,7 @@ only a canonical encoding loads.
 | `Mod.send(effect)` | `hooks.Send(effect, #effect)` with the string's bytes: the ticket, or `nil` when it gives 0. Only inside a handler call; during a `Load` it raises an error |
 | `Mod.outcome(ticket)` | `hooks.Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied, −1 no such ticket |
 | `Mod.setting(n)` | the word of the mod's own setting number *n*, counted from 1 in declaration order (`specs/mods.md`, section 4.7), as an integer: 0 or 1 for a boolean, the integer for an integer, the choice's index from 0 for a choice; `nil` when the mod has no setting *n*. A non-integer *n* raises an error |
+| `Mod.log(text)` | `hooks.Log(text, #text)`: writes *text*, a string or a number, as a line on the error stream with the mod's name and the tick, and returns nothing. In a load and in a handler call; of one text at most 1024 bytes and in one tick at most 100 lines are written (`specs/hooks.md`, section 2). A *text* of another type raises an error |
 
 **A handler's filter** (`specs/hooks.md`, section 3.5) is the third argument of `Mod.on`:
 

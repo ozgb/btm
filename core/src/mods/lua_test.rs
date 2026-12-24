@@ -99,6 +99,27 @@ end)
 }
 
 #[test]
+fn a_script_logs_while_it_loads_and_in_a_handler_that_fails() {
+    use crate::mods::{author, hooks};
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-log");
+    let script = "Mod.log('load') Mod.on('CobSetValue', function(_, _, v) for i = 1, v do Mod.log('line ' .. i) end error('no') end)";
+    let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Logs", script, &["CobSetValue"])]));
+    let logged = |m: &Machine| m.store.data().hooks.as_ref().unwrap().logged[0];
+    assert_eq!(logged(&m), 1);
+    author::set_costs(true);
+    set(&mut m, 5000, 200);
+    assert_eq!(logged(&m), 201);
+    hooks::new_tick(m.store.data_mut());
+    author::set_costs(false);
+    assert_eq!(logged(&m), 0);
+    assert!(!dropped(&m, 0));
+    let spent = m.store.data().hooks.as_ref().unwrap().costs[0].total;
+    assert!(spent > 200 * 5, "{spent}");
+    assert!(author::failed());
+}
+
+#[test]
 fn a_trap_drops_only_its_mod_and_the_runtime_runs_on() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let ts = TestStore::new("lua-trap");

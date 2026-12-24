@@ -223,6 +223,10 @@ impl<F: Front> Live<'_, F> {
         }
         let out = s.draw(c, tick, steps, view, ev)?;
         #[cfg(feature = "mods")]
+        if view {
+            crate::mods::author::draw(host(c));
+        }
+        #[cfg(feature = "mods")]
         let scene = super::super::client::scene::take(host(c));
         #[cfg(not(feature = "mods"))]
         let scene = None;
@@ -461,7 +465,13 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
                 return Ok(());
             }
         }
-        if !live.play(c, &msc, &st, &mut ms)? {
+        let goes_on = live.play(c, &msc, &st, &mut ms)?;
+        #[cfg(feature = "mods")]
+        {
+            crate::mods::author::tell_costs(host(c));
+            crate::mods::author::forget(None);
+        }
+        if !goes_on {
             return Ok(());
         }
         #[cfg(feature = "mods")]
@@ -815,6 +825,11 @@ impl<F: Front> Live<'_, F> {
             }
         }
         let why = self.play_net(c, &sc, &st, &mut s, ls, m)?;
+        #[cfg(feature = "mods")]
+        {
+            crate::mods::author::tell_costs(host(c));
+            crate::mods::author::forget(None);
+        }
         Ok((why, s.frame))
     }
 }

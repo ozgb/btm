@@ -28,6 +28,7 @@ Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. Th
 | `Mod.setting(n)` | The value of the mod's *n*th setting, from 1: a number, 1 or 0 for a `bool`, and for a `choice` its place in the list, from 0 |
 | `Mod.send(bytes)` | Asks for a [change](#match-scripts-changes). Gives a ticket, or `nil` when it was refused at once. Only inside a hook's function |
 | `Mod.outcome(ticket)` | What became of a change: 1 done, 0 refused, 2 still waiting, -1 no such ticket. The answer is there in a later call, not in the one that sent it |
+| `Mod.log(text)` | Writes a line in the terminal that btm was started from, with the mod's name and the tick. While the script loads and inside a hook's function. A line has at most 1024 bytes, and a mod at most 100 lines in a tick. It gives nothing back |
 | `Mod.index` | The mod's own place in the match's list of mods, from 0. A number, not a function |
 | `Mod.find(name)` | Another mod's place in the list, by the `name` of its manifest, or `nil` |
 | `Store.save(value)` | Puts one value, such as a table, in the mod's store, in place of what was there |

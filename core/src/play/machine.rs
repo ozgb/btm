@@ -760,6 +760,30 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     })
 }
 
+/// `apply_event` for an event that `by` sent, with a line in the log of changes when that is on (`specs/mods.md`, section 4.20).
+#[cfg(feature = "mods")]
+pub fn apply_from<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8], by: &str) -> Result<i32, crate::wasm::Error> {
+    use crate::mods::author;
+    if !author::changes() {
+        return apply_event(c, m, ev);
+    }
+    let word = |at: usize| ev.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let kind = word(0);
+    // the unit's number as it is before the change, which may free it
+    let field = super::unit_refs_gen::UNIT_REF_FIELDS.iter().find(|(k, _)| *k == kind);
+    let first = host(c).g32(super::layout_gen::Game::units);
+    let unit = field.and_then(|(_, at)| word(*at).checked_sub(first)).filter(|_| first != 0).map(|n| n / 280);
+    let void = host(c).mods[m as usize].funcs.get("Apply").cloned().is_some_and(|f| crate::wasm::result_type(&f, &*c).is_none());
+    let got = apply_event(c, m, ev)?;
+    author::change(host(c).tick, kind, by, unit, void || got != 0);
+    Ok(got)
+}
+
+#[cfg(not(feature = "mods"))]
+fn apply_from<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8], _: &str) -> Result<i32, crate::wasm::Error> {
+    apply_event(c, m, ev)
+}
+
 /// The engine's handler of pathfinding's inbox: PATHFINDING_SET_SEARCH (`steps`, `hasScale`, `scale`).
 fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Result<i32, crate::wasm::Error> {
     let kind = ev.get(0..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
@@ -781,8 +805,8 @@ pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Resu
     loop {
         let ev = host(c).inbox[m as usize].pop_front();
         match ev {
-            Some(ev) => {
-                apply_event(c, m, &ev)?;
+            Some((by, ev)) => {
+                apply_from(c, m, &ev, by.name())?;
             }
             None => return Ok(()),
         }
@@ -831,12 +855,12 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
                 let sub = row.subscriber;
                 if immediate {
                     deliver_inbox(c, sub)?;
-                    apply_event(c, sub, &bytes)?;
+                    apply_from(c, sub, &bytes, publisher.name())?;
                 } else {
                     if host(c).inbox[sub as usize].len() >= INBOX_CAP {
                         deliver_inbox(c, sub)?;
                     }
-                    host(c).inbox[sub as usize].push_back(bytes);
+                    host(c).inbox[sub as usize].push_back((publisher, bytes));
                 }
             }
             Built::Slot { name, args } => {
@@ -844,6 +868,10 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
                 if let Target::Slot { .. } = row.target {
                     deliver_inbox(c, row.subscriber)?;
                     invoke_raw(c, row.subscriber, name, &a, &mut [])?;
+                    #[cfg(feature = "mods")]
+                    if crate::mods::author::changes() {
+                        crate::mods::author::change(host(c).tick, kind, publisher.name(), None, true);
+                    }
                 }
             }
         }
@@ -1316,6 +1344,10 @@ impl Machine {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
             };
+            let fuel_get = match instance.get_export(&mut self.store, "__fuel_get") {
+                Some(Extern::Func(f)) => Some(f),
+                _ => None,
+            };
             for call in crate::mods::handler_module::LOAD_CALLS {
                 let Some(Extern::Func(f)) = instance.get_export(&mut self.store, call) else { continue };
                 if let Some((g, top)) = stack {
@@ -1328,7 +1360,7 @@ impl Machine {
                 };
                 run.map_err(|e| format!("{who} traps in {call}: {e}"))?;
             }
-            modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_budget: *fuel_budget as i64, stack });
+            modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_get, fuel_budget: *fuel_budget as i64, stack });
             loaded.push((mod_index, part, funcs));
         }
         let mut handlers = Vec::new();

@@ -594,7 +594,8 @@ void open_api(lua_State *L) {
   luaL_newlib(L, store);
   lua_setglobal(L, "Store");
   static const luaL_Reg mod[] = {{"find", mod_find},       {"on", mod_on},           {"send", mod_send},
-                                 {"outcome", mod_outcome}, {"setting", mod_setting}, {NULL, NULL}};
+                                 {"outcome", mod_outcome}, {"setting", mod_setting}, {"log", mod_log},
+                                 {NULL, NULL}};
   luaL_newlib(L, mod);
   lua_pushinteger(L, book_of(L)->index);
   lua_setfield(L, -2, "index");

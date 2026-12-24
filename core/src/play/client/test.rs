@@ -663,6 +663,40 @@ fn starting_failing_mods_again_uses_bounded_memory() {
     assert_eq!((g.client().traps[1], g.runs(1)), (MAX_TRAPS, false));
 }
 
+#[test]
+fn errors_and_costs_are_drawn_over_the_battle() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() end)"]);
+    author::forget(None);
+    let drawn = |g: &mut Game| {
+        g.input(&[]);
+        let h = g.m.store.data_mut();
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        author::draw(h);
+        h.present.as_deref_mut().unwrap().disp.live.take().unwrap().len()
+    };
+    assert_eq!(drawn(&mut g), 0);
+    author::error("", "M0", "main.lua:1: no");
+    let line = drawn(&mut g);
+    assert!(line > 0);
+    // the lines that are shown at once are four
+    (0..9).for_each(|_| author::error("", "M0", "again"));
+    assert!((line + 1..=4 * line).contains(&drawn(&mut g)));
+    author::forget(Some("M1"));
+    assert!(drawn(&mut g) > line);
+    author::forget(Some("M0"));
+    assert_eq!(drawn(&mut g), 0);
+    author::error("", "M0", "for a while");
+    assert_eq!((0..500).filter(|_| drawn(&mut g) > 0).count(), 450);
+    author::set_costs(true);
+    let table = drawn(&mut g);
+    let measured = g.client().costs().map(|(n, t)| (n.to_string(), t.periods)).collect::<Vec<_>>();
+    author::set_costs(false);
+    assert!(table > 0);
+    assert_eq!(measured, [("M0".to_string(), 1)]);
+    assert_eq!(drawn(&mut g), 0);
+}
+
 /// Draws `n` operations.
 fn draw_ops(h: &mut Host, n: usize) {
     h.present.as_deref_mut().unwrap().disp.live.as_mut().unwrap().extend((0..n).map(|_| LiveOp::Line("x".into())));
