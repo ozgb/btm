@@ -100,7 +100,7 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | 1 | An order to units, at *x*, *z* or for *target* | a unit | 1 a plain click, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 10 stop, 11 teleport, 12 reclaim, 13 capture, 0 any other order | a stance's number |
 | 2 | To build at *x*, *z* | -1 | the type of the building | 1 |
 | 3 | To change what a factory is to build | -1 | the type, -1 for a stockpiled weapon | how many more, or fewer below 0 |
-| 4 | To cancel an order | -1 | -1 | 0 |
+| 4 | To cancel an order, also by queueing the same one again | as for 1 and 2 | -1 | 0 |
 | 5 | To give a unit away | the player who gets it | -1 | 0 |
 | 6 | To give energy or metal away | the player who gets it | 0 energy, 1 metal | how much |
 | 7 | To share the map | the player who gets it | -1 | 0 |

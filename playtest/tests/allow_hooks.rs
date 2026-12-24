@@ -195,6 +195,40 @@ at_end(tell)
     assert_eq!(said, expected);
 }
 
+#[test]
+fn a_queued_order_given_again_is_cancelled_and_not_given() {
+    // the mod refuses the building, by command 2, and may not keep the player from taking an earlier one back
+    let script = r#"
+local builds = 0
+Mod.on("AllowCommand", function(_, command, x, z, target, what, amount, queued, units)
+  local list = {}
+  for i, u in ipairs(units) do list[i] = name(u[1]) .. ":" .. u[2] end
+  say(command, x, z, target, what == -1 and what or Unit.typeName(what), amount, queued, table.concat(list, " "))
+  if command == 2 then builds = builds + 1 end
+  return {command ~= 2 or builds < 3}
+end)
+at_end(tell)
+"#;
+    let orders = r#"
+  local boss = units("REDBOSS")
+  if t == 20 then
+    Order.build(boss, kind("REDPIT"), 30, 60, false)
+    Order.build(boss, kind("REDPIT"), 34, 60, true)
+  end
+  if t == 22 then Order.build(boss, kind("REDPIT"), 34, 60, true) end
+  if t == 24 then Order.build(boss, kind("REDPIT"), 30, 66, true) end
+"#;
+    let said = Dir::new("again").play(PEOPLE, orders, "AllowCommand", script);
+    let expected = [
+        "2 496 976 -1 REDPIT 1 0 REDBOSS:25",
+        "2 560 976 -1 REDPIT 1 1 REDBOSS:25",
+        "4 560 976 -1 -1 0 1 REDBOSS:25",
+        "2 496 1072 -1 REDPIT 1 1 REDBOSS:25",
+        "REDBOSS 1, REDPIT 1",
+    ];
+    assert_eq!(said, expected);
+}
+
 /// The example of `docs/modding.md`.
 #[test]
 fn a_mod_limits_the_units_of_a_type() {

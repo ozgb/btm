@@ -809,7 +809,7 @@ A feature (a tree, a rock, a wreck) is destroyed.
 
 May this player give this command? Batched: for an order to a group, each unit has an answer of its own.
 
-- **Raised** when a player's command is carried out, on every machine in the same tick, before anything of it is done. The
+- **Raised** when a player's command is carried out, on every machine in the same tick, before anything of it is done but the finding of each unit's order. The
   commands, and the words that say more of each:
 
 | Command | It is | Target | What | Amount | Order |
@@ -817,19 +817,22 @@ May this player give this command? Batched: for an order to a group, each unit h
 | 1 | an order to units | the unit it is about | the mode: 1 a click with no order picked, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 10 stop, 11 teleport, 12 reclaim, 13 capture; 0 an order given by its kind, as a stance or a self-destruction | the order's first parameter, as a stance's number | the kind of the order that this unit gets, which one mode makes different for different units |
 | 2 | to build at a place | −1 | the `unitDefIndex` of the building | 1 | `MobileBuild` (25), `VTOL_MobileBuild` (54) for an aircraft |
 | 3 | to change what a factory is to build | −1 | the `unitDefIndex`, −1 for a stockpiled weapon | how many more; fewer when below 0 | `BuildingBuild` (12), `BuildWeapon` (13) for a stockpiled weapon, `MobileBuild` (25) for a unit that moves |
-| 4 | to cancel an order | −1 | −1 | 0 | the kind that is taken out |
+| 4 | to cancel an order | as for 1 and 2 | −1 | 0 | the kind that is taken out |
 | 5 | to give a unit away | the receiving player's number | −1 | 0 | 0 |
 | 6 | to give a resource away | the receiving player's number | 0 energy, 1 metal | how much, in whole units | 0 |
 | 7 | to share the map | the receiving player's number | −1 | 0 | 0 |
 
 - The place is a command's of 1 and 2 that has one. The target is a unit number for command 1, and the unit of the item is −1 for 6 and 7. The
   *player* is the unit's, or the one that gives.
-- Orders raises 1 and 2, in `ExpandGroupCommand` (`specs/orders.md`, "The hooks"), one raise for a command, whose units are those that would get
-  an order. A command names units of 512 slots, so an order to more is several commands. The engine raises 3 to 7 (section 4.2, "A raise by the
+- An order that a player gives a second time while queueing takes the first one out (`specs/orders.md`, "The command rule"). For the units that lose an order so, it is
+  a command 4 and not a 1 or 2: with its place and target, and 1 for queued. The interface's own cancel has none of these.
+- Orders raises 1 and 2, and 4 for them, in `ExpandGroupCommand` (`specs/orders.md`, "The hooks"): one raise for the units that would get an order, and one for those that
+  would lose one. A command names units of 512 slots, so an order to more is several commands. The engine raises 3 to 7 (section 4.2, "A raise by the
   engine"), before it publishes the event: ORDERS_QUEUE_BUILD, ORDERS_CANCEL, PLAYERS_GIVE_UNIT, PLAYERS_TRANSFER and LOS_RADAR_SHARE_MAP. It
   raises nothing when the event names no unit where it needs one, or a unit type that isn't there: such a command does nothing.
+- Every unit of an item is there. One that died between the command and its tick is left out.
 - **The engine's answer** is allowed, for each item. Refused, a unit of 1 or 2 gets no order and keeps those it has, and one of 3 to 7 is
-  dropped whole. Nothing says so on the screen.
+  dropped whole. Nothing on the screen says so; the order panel shows what the units really have.
 - It is not raised for what is no player's command: a computer player's orders, the orders that units give themselves, the effects of mods, a mission's
   initial orders, and the share of its income that a player passes on to its allies. Nor for a player's squads, a pause, the speed or leaving the match. The
   scripted commands of a scenario file count as a player's.
