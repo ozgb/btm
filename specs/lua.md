@@ -553,7 +553,8 @@ An integer may be a float whose value is an integer; a string is never read as a
 **Two ranges** are narrower or wider than the word: `steps` of `PATHFINDING_SET_SEARCH` is at most 100000, the most that
 `options.search_steps` takes (`specs/mods.md`), because the search takes its steps in every tick whether or not a unit waits for a
 path, so a number near the word's limit keeps the match from going on; and `group` of `UNITS_SET_STANCE` may be −1, which is a
-unit in no group.
+unit in no group. An `ORDERS_ADD` or `ORDERS_COMMAND` of order type 13, `BuildWeapon`, whose first `params` is not a weapon slot from
+0 to 2 raises an error, because no other slot is specified (`specs/orders.md`). The other orders' `params` are not checked.
 
 **The words the runtime fills in**: `resources` of the economy kinds has bit 0 when `energy` is given and bit 1 when `metal` is; `flags` of
 `FEATURES_PLACE` gets bit 0 when `pos` is given and bit 1 when `rot` is, beside the bit 2 a script may give; `hasPos` is 1 when `pos` is

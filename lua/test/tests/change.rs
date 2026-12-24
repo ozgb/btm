@@ -84,6 +84,7 @@ fn fields<R: Runtime>(t: T<R>) {
     assert_eq!(sent(&mut t, "'ORDERS_COMMAND', {unit = 3, type = 9, queue = false, target = 4}"), [295, u3, 9, 0, u4, 0, 0, 0, 0, 0, 0]);
     let order = [295, u3, 9, 1, 0, 1, 1 << 16, 2 << 16, 3 << 16, 7, int(-8)];
     assert_eq!(sent(&mut t, "'ORDERS_COMMAND', {unit = 3, type = 9, queue = true, pos = {1, 2, 3}, params = {7, -8}}"), order);
+    assert_eq!(sent(&mut t, "'ORDERS_ADD', {unit = 3, type = 13, queue = false, params = {2, 5}}"), [288, u3, 13, 0, 0, 0, 0, 0, 0, 2, 5]);
     assert_eq!(sent(&mut t, "'UNITS_SET_STANCE', {unit = 3, fireOrder = 2}"), [362, u3, 2, 0, 2, 0]);
     // -1 is a unit in no group
     assert_eq!(sent(&mut t, "'UNITS_SET_STANCE', {unit = 3, group = -1}"), [362, u3, 4, 0, 0, u32::MAX]);
@@ -166,6 +167,9 @@ fn errors<R: Runtime>(t: T<R>) {
         ("'WIND_METEORS_START\\0x'", "no kind named 'WIND_METEORS_START'"),
         // the search takes its steps every tick, so a huge number would stop the match
         ("'PATHFINDING_SET_SEARCH', {steps = 100001}", "PATHFINDING_SET_SEARCH: steps must be an integer from 0 to 100000"),
+        // a stockpile order reads the weapon slot it is given, and a unit has three
+        ("'ORDERS_ADD', {unit = 3, type = 13, queue = false, params = {3, 1}}", "ORDERS_ADD: params: order type 13 takes a weapon slot from 0 to 2 first"),
+        ("'ORDERS_COMMAND', {unit = 3, type = 13, queue = false, params = {-1, 1}}", "ORDERS_COMMAND: params: order type 13 takes a weapon slot from 0 to 2 first"),
         ("'UNITS_SET_STANCE', {unit = 3, group = -2}", "UNITS_SET_STANCE: group must be an integer from -1 to 255"),
     ] {
         assert_eq!(refused(&mut t, call), why, "{call}");

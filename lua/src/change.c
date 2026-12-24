@@ -73,6 +73,9 @@ static const struct row rows[] = {
     {.name = NULL, .type = T_KIND}};
 
 #define SCRIPTS_START_KIND 416
+#define ORDERS_ADD_KIND 288
+#define ORDERS_COMMAND_KIND 295
+#define BUILD_WEAPON 13
 
 /* The payload being made, and the kind it is of. */
 struct change {
@@ -278,6 +281,13 @@ static void put_form(lua_State *L, struct change *c) {
   lua_pop(L, 3);
 }
 
+/* Whether the change gives a BuildWeapon order for a weapon slot other than 0 to 2, for which orders specifies nothing
+ * (specs/orders.md, "BuildWeapon"): it would read past the unit's slots. */
+static int is_bad_slot(const struct change *c) {
+  int gives = c->kind->lo == ORDERS_ADD_KIND || c->kind->lo == ORDERS_COMMAND_KIND;
+  return gives && word(c, 8) == BUILD_WEAPON && word(c, 36) > 2;
+}
+
 /* Whether the mod's sends of this tick are at the limit, the one refusal of hooks.Send that no error names. */
 static int at_limit(const struct book *b) {
   uint32_t r = g_modRegion, n = r ? rd32(r + R_SECTIONS) : 0, dir = r ? r + rd32(r + R_DIRECTORY) : 0;
@@ -318,6 +328,7 @@ int mod_change(lua_State *L) {
     lua_pop(L, 1);
   }
   if (c.kind->lo == SCRIPTS_START_KIND) put_form(L, &c);
+  if (is_bad_slot(&c)) return luaL_error(L, "Mod.change: %s: params: order type 13 takes a weapon slot from 0 to 2 first", name);
   int32_t ticket = hooks_send(c.bytes, c.kind->at);
   if (ticket) {
     lua_pushinteger(L, ticket);
