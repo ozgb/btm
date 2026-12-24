@@ -879,14 +879,14 @@ Does this projectile go off now?
 
 #### `WorkAmount`
 
-How much of a step of its work does this unit do? A unit that builds or repairs makes a step in each tick, and one that heals itself in each eighth.
+How fast does this unit do its work? A unit that builds or repairs makes a step in each tick, and one that heals itself in each eighth.
 
 - **Raised** by units' building and repair (`specs/units.md`, "The `WorkAmount` hook"), before the step is paid for: for a builder, a factory and each
   unit that helps, for repairs by a unit or a repair pad, and for a unit that heals itself, one that is still being built included. Not for a step on a unit that needs no more, for
   a building that decays because its builder has gone, or for reclaiming and capturing.
-- **The engine's answer** is 1000. **The result**, in thousandths and held to 0 to 1000000, scales the step: 500 is half the speed and 2000 twice. What the
-  step costs scales with it, so the whole costs the same. With 0 the step isn't made and nothing is asked for: the unit keeps its order and tries again in
-  the next tick, as when resources run out.
+- **The engine's answer** is 1000, one step. **The result** is in thousandths of a step and held to 0 to 1000000. Whole steps are made, by the tick's number: 500 makes
+  one in every second tick, 1500 one and two in turn, 2000 two in each. Each step costs what it does without the hook, so the whole costs the same. With 0 no step is
+  made and nothing is asked for: the unit keeps its order and asks again in the next tick, as when resources run out.
 - **Up to date.** The match as the orders and units before this one, of the same tick, have left it.
 
 #### Deferred points

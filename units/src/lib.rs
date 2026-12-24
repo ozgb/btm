@@ -789,10 +789,11 @@ unsafe fn build(b: u32, u: u32, x: f32) -> i32 {
     }
     #[cfg(feature = "mods")]
     let x = if x > 0.0 {
-        match work_amount(b, u, 0) {
-            0 => return 0,
-            1000 => x,
-            v => x * v as f32 / 1000.0,
+        match work_steps(b, u, 0) {
+            None => return 0,
+            Some(0) => return (economy_request_granted(of(b) as i32, 3) != 0) as i32,
+            Some(1) => x,
+            Some(n) => x * n as f32,
         }
     } else {
         x
@@ -854,10 +855,14 @@ unsafe fn repair(b: u32, u: u32, x: f32) -> i32 {
     #[cfg(not(feature = "mods"))]
     let energy = n2 as f32;
     #[cfg(feature = "mods")]
-    let (n1, energy) = match work_amount(b, u, if b == u { 2 } else { 1 }) {
-        0 => return 0,
-        1000 => (n1, n2 as f32),
-        v => (repair_points(n1, v, b == u), n2 as f32 * v as f32 / 1000.0),
+    let (n1, energy) = match work_steps(b, u, if b == u { 2 } else { 1 }) {
+        None => return 0,
+        Some(0) => return (economy_request_granted(of(b) as i32, 1) != 0) as i32,
+        // a step heals one point at most, and none is paid for that the unit doesn't need
+        Some(n) => {
+            let n = n.min(dm - health(u));
+            (n1 * n, (n2 * n) as f32)
+        }
     };
     let g = economy_request_granted(of(b) as i32, 1);
     econ_request(b, 1, energy, 0.0);
@@ -1723,27 +1728,22 @@ unsafe fn unit_created(u: u32) {
     }
 }
 
-/// How much of a step of work the builder does, in thousandths (`WorkAmount`): *work* 0 to build, 1 to repair, 2 for a unit that heals itself.
+/// How many steps of its work the builder makes now (`WorkAmount`), None when a mod has it wait: *work* 0 to build, 1 to repair, 2 for a
+/// unit that heals itself. The answer is in thousandths of a step for each time it works, and the parts go by the tick, so none is lost.
 #[cfg(feature = "mods")]
-unsafe fn work_amount(b: u32, u: u32, work: u32) -> i32 {
+unsafe fn work_steps(b: u32, u: u32, work: u32) -> Option<i32> {
     const WORK_AMOUNT: u32 = 26;
     let ty = r16(b + U_DEFINDEX);
     if !hook_wanted(WORK_AMOUNT, ty as i32, 65536) {
-        return 1000;
+        return Some(1);
     }
     let args = [unit_number(b), unit_number(u), ty, work];
     let mut answer = [1000];
     hooks_raise(WORK_AMOUNT as i32, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
-    read_volatile(&answer[0]).clamp(0, 1_000_000)
-}
-
-/// The points of a repair step that heals `n` points, times `v` thousandths. The fraction goes by the count of steps, so over time none is lost.
-#[cfg(feature = "mods")]
-unsafe fn repair_points(n: i32, v: i32, itself: bool) -> i32 {
+    let v = read_volatile(&answer[0]).clamp(0, 1_000_000) as u64;
     // a unit heals itself in each eighth tick
-    let step = (tick() >> if itself { 3 } else { 0 }) as u64;
-    let total = |k: u64| k * n.max(0) as u64 * v as u64 / 1000;
-    (total(step + 1) - total(step)) as i32
+    let k = (tick() >> if work == 2 { 3 } else { 0 }) as u64;
+    (v > 0).then(|| ((k + 1) * v / 1000 - k * v / 1000) as i32)
 }
 
 /// `CanReclaim`'s `AllowReclaim` raise (specs/units.md): the answer word `Raise` wrote back, or None when nothing is raised.

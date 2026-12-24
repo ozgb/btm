@@ -610,14 +610,14 @@ is of kind 10 (Terms), and the recordings show its subscriber's write as an `m U
 **The `WorkAmount` hook.** In a build with the `mods` feature, Build with *x* > 0, where it would work out *N*, and Repair, where it would ask
 `RequestGranted`, make the test of `specs/hooks.md`, section 4.1, for `WorkAmount`, with *b*'s type as the subject. When it passes they raise the hook once,
 with the unit numbers of *b* and *u*, *b*'s `unitDefIndex` and the work (0 in Build; in Repair 2 when *b* is *u*, else 1), and the answer word 1000. With *v*
-the answer word `Raise` wrote back, held to 0 to 1000000:
+the answer word `Raise` wrote back, held to 0 to 1000000, and *k* `Game.ticks`, for work 2 `Game.ticks` div 8, the number of steps made is
+*s* = (*k* + 1) × *v* div 1000 − *k* × *v* div 1000, in 64 bits. So the parts of a step that one tick leaves out come in later ones:
 
-- *v* = 1000: everything is as above.
 - *v* = 0: the result is 0, with no import and no other write.
-- any other, in Build: *x* becomes (*x* × *v*) ÷ 1000, each operation rounded to single.
-- any other, in Repair: the energy asked for is (float(*n2*) × *v*) ÷ 1000, each operation rounded to single, and the damage is *P*(*k* + 1) − *P*(*k*) in place of
-  *n1*, where *P*(*k*) = *k* × max(*n1*, 0) × *v* div 1000 in 64 bits, and *k* is `Game.ticks`, for work 2 `Game.ticks` div 8. So the
-  parts of a point that one step leaves out come in later ones.
+- otherwise, *s* = 0: the result is 1 when `RequestGranted(b, 3)` in Build, or `RequestGranted(b, 1)` in Repair, gives non-zero, else 0, with no other import or write.
+- otherwise, in Build: *x* × *s*, rounded to single, takes the place of *x*. With *s* = 1 everything is as above.
+- otherwise, in Repair: with *m* = min(*s*, *D* − `health`), *n1* × *m* and *n2* × *m* take the places of *n1* and *n2*. As *n1* is at most 1, no
+  energy is asked for a point that the unit doesn't need. With *s* = 1 everything is as above.
 
 With the base set, a word of 0 or the type's bit 0, both are exactly as above.
 
