@@ -42,12 +42,14 @@ fn btm_count() -> i32 {
     return btm_sent.count;
 }
 
+// The index stays inside the list even where it isn't used: a compiler for DX12 refuses a constant one that doesn't.
 fn btm_data(i: i32) -> vec4<f32> {
     if (i < 0 || i >= btm_sent.count) { return vec4<f32>(0.0); }
-    return btm_sent.values[i];
+    return btm_sent.values[clamp(i, 0, 255)];
 }
 
 fn btm_setting(n: i32) -> i32 {
     if (n < 1 || n > 64) { return 0; }
-    return btm_own.settings[(n - 1) / 4][(n - 1) % 4];
+    let k = clamp(n - 1, 0, 63);
+    return btm_own.settings[k / 4][k % 4];
 }

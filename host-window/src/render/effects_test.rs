@@ -125,7 +125,7 @@ fn an_effect_changes_the_world_and_leaves_the_interface() {
 fn effects_run_in_order_with_their_own_settings() {
     let Some(mut s) = Stage::new() else { return };
     let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }";
-    let set = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) + vec3<f32>(f32(btm_setting(2)), f32(btm_setting(3)), btm_view.time * 10.0) / 255.0; }";
+    let set = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) + vec3<f32>(f32(btm_setting(2) + btm_setting(0) + btm_setting(-7) + btm_setting(65) + btm_setting(300)), f32(btm_setting(3)), btm_view.time * 10.0) / 255.0; }";
     let (mut a, mut b) = (files("A", &[INVERT, half, set]), files("B", &[set]));
     a.2 = vec![0, 20];
     b.2 = vec![0, 40, 60];
@@ -142,16 +142,25 @@ fn effects_run_in_order_with_their_own_settings() {
 #[test]
 fn the_rasteriser_goes_on_from_the_world_without_effects() {
     let Some(mut s) = Stage::new() else { return };
-    let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * (0.3 + btm_height(at) / 400.0); }";
+    // black on the left, as the part of the interface that is drawn there
+    let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * select(0.0, 0.3 + btm_height(at) / 400.0, at.x > 200.0); }";
+    let interface = |s: &mut Stage| {
+        s.item("fill screen 300 200 340 220 77");
+        s.item("fill screen 140 100 160 120 0");
+    };
     // one pass, two, and enough that each picture of the world is drawn twice
     for (scale, n) in [(1, 1), (2, 2), (1, 5)] {
         let left = [vec![], vec![half; n]].map(|texts| {
             let m = files("Half", &texts);
             s.frame(scale, &[(&m, true)], |s| s.item("fill screen 140 300 160 320 30"));
-            s.g.leave(&mut s.r);
+            let kept = s.g.without_effects();
+            assert_eq!(kept.is_some(), !texts.is_empty());
+            interface(&mut s);
+            s.g.leave(&mut s.r, kept);
             s.r.targets["screen"].pix.clone()
         });
-        assert_eq!((left[0][100 * 640 + 200], left[0][310 * 640 + 150], left[0][210 * 640 + 320], left[0][5]), (50, 30, 77, 200));
+        let at = |x: usize, y: usize| left[1][y * 640 + x];
+        assert_eq!((at(200, 100), at(150, 310), at(320, 210), at(150, 110), at(5, 0)), (50, 30, 77, 0, 200));
         assert!(left[0] == left[1], "{n} at {scale}");
         s.g.enter(&mut s.r, &s.g.palette.clone(), scale);
     }

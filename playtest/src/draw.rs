@@ -3,7 +3,7 @@ use btm_raster::formats::Picture;
 use btm_raster::raster::{Renderer, Target};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{Became, Frame, GpuRenderer, ModEffects, ModShader, Shows, World};
+use host_window::render::{Became, Frame, GpuRenderer, Kept, ModEffects, ModShader, Shows, World};
 #[cfg(feature = "gpu-renderer")]
 use engine_core::play::scene::{Kind, Layer, Scene};
 use engine_core::play::scene::ShaderState;
@@ -66,6 +66,9 @@ pub struct Drawer {
     /// A match was loaded since it drew one.
     #[cfg(feature = "gpu-renderer")]
     new_match: bool,
+    /// The operations of the last frame, if mods' shaders ran in it, and the first one after them.
+    #[cfg(feature = "gpu-renderer")]
+    over: Option<(Vec<LiveOp>, usize)>,
     /// The player was told that a mod's shaders don't run.
     told: bool,
 }
@@ -85,6 +88,8 @@ impl Drawer {
             on_gpu: false,
             #[cfg(feature = "gpu-renderer")]
             new_match: false,
+            #[cfg(feature = "gpu-renderer")]
+            over: None,
             told: false,
         })
     }
@@ -102,13 +107,15 @@ impl Drawer {
     }
 
     pub fn draw(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
+        #[cfg(feature = "gpu-renderer")]
+        let kept = if self.on_gpu && !for_gpu(&p.ops) { self.without_effects() } else { None };
         self.start(p);
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
             match (std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops)), self.on_gpu) {
                 (true, true) => g.begin(&mut self.r, how.scale),
                 (false, true) => g.enter(&mut self.r, &self.palette, how.scale),
-                (true, false) => g.leave(&mut self.r),
+                (true, false) => g.leave(&mut self.r, kept),
                 (false, false) => {}
             }
             if self.on_gpu {
@@ -208,6 +215,23 @@ impl Drawer {
         if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
             w.before(g, ops.len(), p.tick);
         }
+        #[cfg(feature = "gpu-renderer")]
+        {
+            self.over = world.and_then(|w| w.ran).map(|i| (ops, i));
+        }
+    }
+
+    /// The last frame with the world as it was before the mods' shaders, where they ran: what stays when the rasteriser goes on from it.
+    #[cfg(feature = "gpu-renderer")]
+    fn without_effects(&mut self) -> Option<Kept> {
+        let (ops, from) = self.over.take()?;
+        let kept = self.gpu.as_mut()?.without_effects()?;
+        for i in from..ops.len() {
+            if let LiveOp::Line(l) = &ops[i] {
+                self.line(l, self.r.tick, &ops[i + 1..]);
+            }
+        }
+        Some(kept)
     }
 
     /// The rasteriser is about to read this target.
@@ -341,19 +365,21 @@ struct Around<'a> {
     layer: usize,
     /// The end of the last layer that is not the interface's.
     end: Option<usize>,
+    /// The operation before which the shaders ran.
+    ran: Option<usize>,
 }
 
 #[cfg(feature = "gpu-renderer")]
 impl<'a> Around<'a> {
     fn new(scene: &'a Scene) -> Around<'a> {
         let end = scene.layers.iter().rfind(|(l, _)| *l != Layer::Interface).map(|(_, r)| r.end);
-        Around { scene, thing: 0, layer: 0, end: end.filter(|_| scene.view.target == "screen") }
+        Around { scene, thing: 0, layer: 0, ran: None, end: end.filter(|_| scene.view.target == "screen") }
     }
 
     /// The operation `i` is next.
     fn before(&mut self, g: &mut GpuRenderer, i: usize, tick: u32) {
         if self.end == Some(i) {
-            self.end = None;
+            (self.end, self.ran) = (None, Some(i));
             g.run_effects(&World { rect: self.scene.view.rect, camera: self.scene.view.camera, time: tick as f32 / 30.0 });
         }
         g.shows(self.shows(i));
@@ -416,7 +442,7 @@ mod tests {
         let fog = lines.len();
         lines.extend(["fill screen 200 280 300 380 0", "fill screen 400 300 420 320 77"]);
         let layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..fog), (Layer::Fog, fog..fog + 1), (Layer::Interface, fog + 1..fog + 2)];
-        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), on: true }], settings: vec![] }];
+        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), on: true, data: vec![], shown: Default::default() }], settings: vec![] }];
         let view = Place { target: "screen".into(), rect: [128, 32, 640, 448], camera: (0, 0) };
         Packet {
             frame: 1,
@@ -490,6 +516,15 @@ mod tests {
         assert!(draw(&heights, true) == pic);
         let colours = shader("btm_world(at)");
         assert!(draw(&colours, false) == draw(&colours, true));
+
+        // when the rasteriser goes on, the world is as it was before the shader, under the interface
+        let dark = shader("btm_world(at) * 0.5");
+        assert!(at(&draw(&dark, false), 160, 305).abs_diff(15) <= 1);
+        d.draw(&mut Packet { ops: vec![], scene: None, ..packet(&dark, false) }, OnGpu::default());
+        let left = &d.r.targets["screen"].pix;
+        for (x, y, want) in [(160, 305, 30u8), (300, 200, 50), (250, 340, 0), (410, 310, 77), (5, 5, 9)] {
+            assert_eq!(left[y * 640 + x], want, "{x} {y}");
+        }
         assert_eq!(host_window::gpu::take_failure(), None);
     }
 }

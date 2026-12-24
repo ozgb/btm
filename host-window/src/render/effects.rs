@@ -9,7 +9,7 @@ use wgpu::naga;
 use super::bytes::Bytes;
 use super::draw::cut;
 use super::heights::Heights;
-use super::{onto, read_texture, texture, GpuRenderer, Screen, COLOUR, HEIGHT};
+use super::{onto, read_texture, texture, GpuRenderer, COLOUR, HEIGHT};
 
 /// The largest shader file, and the largest value in one, in bytes.
 const LARGEST_FILE: usize = 65536;
@@ -50,7 +50,6 @@ pub enum Became {
 }
 
 /// What a frame shows of the world.
-#[derive(Clone)]
 pub struct World {
     /// x0, y0, x1, y1 in the frame, the last two exclusive.
     pub rect: [i32; 4],
@@ -58,6 +57,12 @@ pub struct World {
     pub camera: (i32, i32),
     /// The match's time in seconds.
     pub time: f32,
+}
+
+/// A frame with effects as it was shown, and where they ran.
+pub struct Kept {
+    pub(super) shown: Vec<u8>,
+    pub(super) rect: [i32; 4],
 }
 
 /// A file that may run: with btm's part, and whether it reads the heights.
@@ -226,8 +231,8 @@ pub(super) struct Effects {
     nothing_sent: wgpu::Buffer,
     /// The world as large as it is shown: first as it was before the effects, then the ones that they draw and read by turns.
     worlds: Vec<wgpu::Texture>,
-    /// What they ran on in the last frame.
-    ran: Option<(World, i32)>,
+    /// Where they ran in the last frame, and the world there before them: the first of `worlds`.
+    ran: Option<([i32; 4], wgpu::Texture)>,
     mods: Vec<Mod>,
     /// What to tell the player.
     said: Vec<String>,
@@ -507,41 +512,24 @@ impl GpuRenderer {
         let sea = self.terrain.as_ref().map_or(0, |t| t.map.sea);
         if let Some(a) = fx.draw((&self.device, &self.queue), &self.screen.flat, self.scale, heights.as_ref(), world, sea) {
             self.drew(a);
-            fx.ran = Some((world.clone(), sea));
+            fx.ran = Some((a, fx.worlds[0].clone()));
         }
         self.effects = Some(fx);
     }
 
-    /// The last frame with the world as it was before the shaders ran, where they did: what stays on the screen when the rasteriser
-    /// goes on from it. What was drawn over the world since shows where the frame isn't what the shaders give, so they run again here.
-    pub(super) fn without_effects(&mut self) -> Option<Vec<u8>> {
-        let (world, sea) = self.effects.as_mut()?.ran.take()?;
+    /// Puts the world as it was before the shaders ran in the last frame back in it, where they did, and gives what is to be kept of
+    /// the frame for `leave`. What was drawn over the world since is to be drawn again.
+    pub fn without_effects(&mut self) -> Option<Kept> {
+        let (rect, before) = self.effects.as_mut()?.ran.take()?;
         self.flush();
-        let mut fx = self.effects.take()?;
-        let (device, queue, s) = (&self.device, &self.queue, self.scale);
-        let mut shown = read_texture(device, queue, &self.screen.flat);
-        let before = read_texture(device, queue, &fx.worlds[0]);
-        let again = Screen::frame(device, (self.screen.flat.width(), self.screen.flat.height()));
-        let rect = cut(world.rect, [0, 0, self.size.0 as i32, self.size.1 as i32]).map(|v| v as u32 * s);
-        let mut enc = device.create_command_encoder(&Default::default());
-        let to = wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: rect[0], y: rect[1], z: 0 }, ..again.as_image_copy() };
-        enc.copy_texture_to_texture(fx.worlds[0].as_image_copy(), to, fx.worlds[0].size());
-        queue.submit([enc.finish()]);
-        let heights = self.heights.as_ref().filter(|_| self.with_heights).map(Heights::view);
-        fx.draw((device, queue), &again, s, heights.as_ref(), &world, sea);
-        let after = read_texture(device, queue, &again);
-        self.effects = Some(fx);
-        let (across, wide) = (4 * self.screen.flat.width() as usize, 4 * (rect[2] - rect[0]) as usize);
-        for (y, row) in before.chunks_exact(wide).enumerate() {
-            let at = (rect[1] as usize + y) * across + 4 * rect[0] as usize;
-            let (shown, after) = (&mut shown[at..at + wide], &after[at..at + wide]);
-            for ((s, a), b) in shown.as_chunks_mut::<4>().0.iter_mut().zip(after.as_chunks::<4>().0).zip(row.as_chunks::<4>().0) {
-                if s == a {
-                    s.copy_from_slice(b);
-                }
-            }
-        }
-        Some(shown)
+        let shown = read_texture(&self.device, &self.queue, &self.screen.flat);
+        let s = self.scale;
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        let to = wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: rect[0] as u32 * s, y: rect[1] as u32 * s, z: 0 }, ..self.screen.flat.as_image_copy() };
+        enc.copy_texture_to_texture(before.as_image_copy(), to, before.size());
+        self.queue.submit([enc.finish()]);
+        self.drew(rect);
+        Some(Kept { shown, rect })
     }
 }
 

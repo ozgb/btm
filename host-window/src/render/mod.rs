@@ -25,7 +25,7 @@ use bytes::Bytes;
 use mesh::Meshes;
 use pipelines::{Kind, Pipelines};
 
-pub use effects::{Became, ModEffects, ModShader, World};
+pub use effects::{Became, Kept, ModEffects, ModShader, World};
 pub use heights::Shows;
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -257,11 +257,20 @@ impl GpuRenderer {
         self.put_screen_back(r);
     }
 
-    /// The rasteriser draws from here on, on what is drawn so far.
-    pub fn leave(&mut self, r: &mut Renderer) {
-        match self.without_effects() {
-            Some(rgba) => self.give_screen(r, &rgba),
-            None => self.read_screen(r),
+    /// The rasteriser draws from here on, on what is drawn so far; outside its rectangle on what is `kept`.
+    pub fn leave(&mut self, r: &mut Renderer, kept: Option<Kept>) {
+        if let Some(Kept { mut shown, rect }) = kept {
+            self.flush();
+            let now = read_texture(&self.device, &self.queue, &self.screen.flat);
+            let [x0, y0, x1, y1] = rect.map(|v| v as usize * self.scale as usize);
+            let across = self.screen.flat.width() as usize;
+            for y in y0..y1 {
+                let row = 4 * (y * across + x0)..4 * (y * across + x1);
+                shown[row.clone()].copy_from_slice(&now[row]);
+            }
+            self.give_screen(r, &shown);
+        } else {
+            self.read_screen(r);
         }
         // the models' pictures are of before this one drew them
         r.kept.clear();
