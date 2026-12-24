@@ -20,6 +20,7 @@ const ALL_LIVE: u32 = 64;
 const ALL_KEPT: u32 = 128;
 const KEPT_ONLY: u32 = 256;
 const WIRE: u32 = 512;
+const SMOOTH: u32 = 1024;
 
 /// Below every height: no water.
 const DRY: f32 = -1e9;
@@ -209,6 +210,9 @@ impl GpuRenderer {
         if structure && build {
             base.bits |= ALL_KEPT;
         }
+        if structure && !it.has('a') {
+            base.bits |= SMOOTH;
+        }
         if hover && !path.no_depth {
             base.bits |= HOVER;
         }
@@ -271,7 +275,7 @@ impl GpuRenderer {
             item.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
             item.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
             (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
-            item.bits = base.bits & !(ALL_KEPT | ALL_LIVE);
+            item.bits = base.bits & !(ALL_KEPT | ALL_LIVE | SMOOTH);
             if no_depth {
                 item.alpha = 1.0;
             }

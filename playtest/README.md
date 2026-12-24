@@ -40,7 +40,8 @@ either; only the picture differs.
 It draws in true colour at the frame's size, which the window scales up as it does the rasteriser's frame. `--sharp-units`, or
 `sharp_units = true`, draws at the least whole number of times the frame's size that covers the window instead, so models are
 sharper than the ground and the pictures around them when the window is larger than the frame. It is close to the rasteriser's picture and not equal to it: smoke, shadows
-and cloaked units mix colours and not palette entries. The rasteriser still draws what is not the screen itself, such as
+and cloaked units mix colours and not palette entries. The game's Antialias option smooths the textures of buildings, as with the
+rasteriser, but not their edges. The rasteriser still draws what is not the screen itself, such as
 the minimap's picture, and every frame without a battle straight on the screen: the menus, the end of a game, and a battle view that
 a client mod scales. An adapter that cannot do it leaves the rasteriser in place, with a warning.
 

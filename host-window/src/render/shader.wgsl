@@ -214,6 +214,7 @@ const ALL_LIVE: u32 = 64u;
 const ALL_KEPT: u32 = 128u;
 const KEPT_ONLY: u32 = 256u;
 const WIRE: u32 = 512u;
+const SMOOTH: u32 = 1024u;
 
 const NONE: u32 = 0xffffffffu;
 
@@ -233,6 +234,7 @@ struct MeshOut {
     @location(3) @interpolate(flat) rect: vec4<u32>,
     @location(4) @interpolate(flat) item: u32,
     @location(5) @interpolate(flat) order: f32,
+    @location(6) @interpolate(flat) smoothed: u32,
 }
 
 struct MeshPixel {
@@ -271,6 +273,8 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     if ((it.bits & SKEWED) != 0u) { s = vec2<f32>(p.x + p.y * 0.25, -p.z - p.y * 0.25); }
     o.z = p.y + it.z_add;
     o.uv = v.uv;
+    // The game builds these at twice the size and shrinks them; at a larger scale there is nothing to make up for.
+    o.smoothed = u32(kept && (it.bits & SMOOTH) != 0u && g.scale < 2.0);
     o.light = 1.0;
     if (it.light != NONE && kept) { o.light = lights[it.light + v.at.z] * 0.06875; }
 
@@ -283,10 +287,10 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     return o;
 }
 
-fn mesh_index(m: MeshOut) -> u32 {
+fn mesh_index(m: MeshOut, uv: vec2<f32>) -> u32 {
     if (m.rect.y == NONE) { return m.rect.x; }
     let size = vec2<f32>(m.rect.zw);
-    let c = clamp(floor(m.uv * size), vec2<f32>(0.0), size - 1.0);
+    let c = clamp(floor(uv * size), vec2<f32>(0.0), size - 1.0);
     let at = vec2<u32>(m.rect.x & 0xffffu, m.rect.x >> 16u) + vec2<u32>(c);
     return textureLoad(kept_pages, vec2<i32>(at), i32(m.rect.y), 0).r;
 }
@@ -294,24 +298,48 @@ fn mesh_index(m: MeshOut) -> u32 {
 @fragment
 fn mesh_fs(m: MeshOut) -> MeshPixel {
     let it = items[m.item];
+    let dx = dpdx(m.uv) * 0.25;
+    let dy = dpdy(m.uv) * 0.25;
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
-    var index = mesh_index(m);
+    let under = m.z <= it.water;
+    var index = mesh_index(m, m.uv);
+    var plain = g.pal[index].rgb;
+    var wet = g.tint[index].rgb;
     // Index 1 is the key of the pictures the game draws its models on.
-    if (index == 1u && (it.bits & NO_DEPTH) == 0u) { discard; }
+    var hole = index == 1u;
+    if (m.smoothed != 0u && m.rect.y != NONE) {
+        var at = array<vec2<f32>, 4>(m.uv - dx - dy, m.uv + dx - dy, m.uv - dx + dy, m.uv + dx + dy);
+        var n = 0.0;
+        plain = vec3<f32>(0.0);
+        wet = vec3<f32>(0.0);
+        for (var i = 0; i < 4; i++) {
+            let one = mesh_index(m, at[i]);
+            if (one != 1u) {
+                plain += g.pal[one].rgb;
+                wet += g.tint[one].rgb;
+                n += 1.0;
+            }
+        }
+        hole = n == 0.0;
+        plain /= max(n, 1.0);
+        wet /= max(n, 1.0);
+    }
+    if (hole && (it.bits & NO_DEPTH) == 0u) { discard; }
     var light = m.light;
     if ((it.bits & BUILDING) != 0u) {
         var act = it.between;
         if (m.z < it.low) { act = it.below; } else if (m.z >= it.level) { act = it.above; }
         if (act == -2) { discard; }
         if (act >= 0) {
-            index = u32(act);
+            plain = g.pal[act].rgb;
+            wet = g.tint[act].rgb;
             light = 1.0;
         }
     }
-    var c = lit(g.pal[index].rgb, light);
-    if (m.z <= it.water) {
+    var c = lit(plain, light);
+    if (under) {
         if ((it.bits & TINTED) == 0u) { discard; }
-        c = lit(g.tint[index].rgb, light);
+        c = lit(wet, light);
     }
     if ((it.bits & HOVER) != 0u && m.z <= 125.0) { discard; }
     // The game compares whole heights, and of two faces at one height the later one shows: faces lie a fraction above others.
