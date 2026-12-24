@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.3 those are targeting, units, scripts, orders, weapons and economy. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.4 those are targeting, units, scripts, orders, weapons, economy and features. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.3
+### The `hooks` import group, version 1.4
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,12 +188,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 19 at version 1.3 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 22 at version 1.4 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 19 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 22 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -247,7 +247,9 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`, `DamageAmount` | the unit's type, its `unitDefIndex`, fixed word 2 | 65536 |
 | `WeaponFired` | the weapon's ID, fixed word 3 | 256 |
 | `WeaponSlotsForOrder` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
-| `ResourceIncome` | the player's number, fixed word 1 | 32 |
+| `ResourceIncome`, `PlayerDefeated` | the player's number, fixed word 1 | 32 |
+| `GameStart` | the game type, fixed word 1; it is 1, 2 or 3 | 32 |
+| `FeatureDestroyed` | the feature type's number, fixed word 1 | 65536 |
 
 A subject below 0 or at or above *R* is **out of range**.
 
@@ -499,7 +501,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.3 of the group has these hooks; version 1.2 had the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.4 of the group has these hooks; version 1.3 had the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -523,6 +525,9 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 17 | `WeaponFired` | Event | 4: the unit's unit number, weapon slot (0 to 2), the weapon's ID, the target's unit number (−1 when the slot aims at a ground position) | 0 | weapons |
 | 18 | `WeaponSlotsForOrder` | Allow | 3: the unit's unit number, the order's kind (`specs/orders.md`), the unit's `unitDefIndex` | 0 | orders |
 | 19 | `ResourceIncome` | Value | 3: the player's number, its `controller`, the match's difficulty (`econworld.Difficulty`) | 0 | economy |
+| 20 | `GameStart` | Event | 1: the game type (`mission.GetGameType`: 1 campaign, 2 skirmish, 3 multiplayer) | 0 | units |
+| 21 | `PlayerDefeated` | Event | 1: the player's number | 0 | units |
+| 22 | `FeatureDestroyed` | Event | 6: the feature type's number (its index in `Game.features`), the column and the row of the feature's origin cell, the cause (below), the weapon's ID (−1 none), the reclaiming unit's unit number (−1 none) | 0 | features |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -736,9 +741,54 @@ What share of its income does this player get, in thousandths?
 - **The result**, when it isn't the engine's, is held to 0 to 1000000, and the handicap is that number ÷ 1000.
 - **Up to date.** The units settled before this one have been.
 
+#### `GameStart`
+
+The match begins.
+
+- **Raised** by units' `UpdateAllUnits` in the match's first tick, the one whose number (`Game.ticks`) is 1, before everything else of the
+  call and so before that tick's `GameFrame`. It is raised once in a match: a saved game goes on from its own tick.
+- It is not the first call a mod gets. A script's `Load` runs before the start units are made (section 3.5), and the units the match load
+  creates raise `UnitCreated`; `GameStart` is the first point at which every start unit exists and a handler may send effects for them. A command
+  given before the first tick may also raise hooks earlier.
+- **Up to date.** The match as its load left it, with the tick's number.
+
+#### `PlayerDefeated`
+
+A player has lost its last unit.
+
+- **Raised** by units' Death, at its end, when the dying unit was the last its player had (`unitCount` is now 0) and the player *plays*
+  (`specs/players.md`, section 3, "Words used here"). So it is told of the player who is from then on no longer *still in*, by the rule the
+  players module has for every player. That module's own defeat, with its countdown, watch mode and respawn, is for the local player alone, who
+  differs from machine to machine, and raises nothing.
+- It follows the units, whatever takes the last one: a kill, a capture, a commander's death that takes its player's units with it, or a player who
+  leaves a network match, whose units are destroyed. A player that gets units again, by a respawn or a gift, is still in again, and is defeated again
+  when it loses them.
+- In a campaign mission it says only that the player has no unit left: the mission's own conditions decide who wins it.
+- The last unit's `UnitDestroyed` comes before it. The match goes on, for some seconds at least.
+- **Up to date.** The unit is gone, and the player's counts have its death.
+
+#### `FeatureDestroyed`
+
+A feature (a tree, a rock, a wreck) is destroyed.
+
+- **Raised** by features when it is certain that the feature goes, before anything of that is written (`specs/features.md`, "The hook"), once for each
+  feature. A tree that falls or fades in an animation is raised when the animation begins.
+
+| Cause | The feature | Weapon | Unit |
+| --- | --- | --- | --- |
+| 0 | has taken more damage than it stands, by a hit of the weapon | the weapon's ID | −1 |
+| 1 | has burnt out. A fire that is lit raises nothing | −1 | −1 |
+| 2 | is reclaimed by the unit | −1 | the unit |
+
+- It is not raised for a feature that is taken away without being destroyed: one that another feature is placed over, a wreck that
+  is resurrected, and the console's removals. Nor for an indestructible one, which stays.
+- What the feature leaves behind, as a wreck its heap, is a new feature with a type of its own, and is destroyed in its turn.
+- The cell is in the map's cells of 16 units: column × 16 and row × 16 are the *x* and *z* of `Unit.position` (`specs/lua.md`).
+- **Up to date.** The feature is still on the map. A reclaim's energy and metal are on their way.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.3. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.4. Each gets an id, its words and
 its raise when its spec is written:
 
 - Does this projectile hit this unit.
@@ -761,7 +811,7 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
 - a handler names a WASM export its module's entry does not list, or a Lua script the mod does not have;
 - a module lists a hook in `raises` and does not import `hooks.Raise`;
 - a WASM handler's `filter` lists a subject outside its hook's range, or gives a key for a hook whose subject has no
-  custom keys (a COB value number, a tick's phase).
+  custom keys (a COB value number, a tick's phase, a player's number, a game type, a feature type).
 
 Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook of this spec calls it, and it can't call `Send`
 or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and version 1 of that API reads no
@@ -835,5 +885,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.3, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.4, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

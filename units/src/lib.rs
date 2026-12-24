@@ -1357,6 +1357,8 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
         if game_type() == 2 {
             event(13, 0, &[r8(p + P_INDEX)]);
         }
+        #[cfg(feature = "mods")]
+        player_defeated(p, r8(u + U_PINDEX));
     }
 }
 
@@ -1658,6 +1660,31 @@ unsafe fn tell_unit<const N: usize>(hook: u32, u: u32, rest: [u32; N]) {
     }
 }
 
+/// The `GameStart` raise of the match's first tick (specs/units.md, "The event hooks"). The hook-active word is tested before the game
+/// type is asked for: an unused hook makes no import.
+#[cfg(feature = "mods")]
+unsafe fn game_start() {
+    if tick() != 1 || r32(read_volatile(&raw const g_hookWords) + 4 * 20) == 0 {
+        return;
+    }
+    let ty = game_type();
+    if hook_wanted(20, ty, 32) {
+        let args = [ty];
+        hooks_raise(20, args.as_ptr() as u32, 1, 0);
+    }
+}
+
+/// The `PlayerDefeated` raise when the player `slot`, whose record is `p`, has lost its last unit. A slot that doesn't play (specs/players.md,
+/// "Words used here") raises nothing.
+#[cfg(feature = "mods")]
+unsafe fn player_defeated(p: u32, slot: u32) {
+    let plays = r32(p + P_ACTIVE) != 0 && (1..=3).contains(&r8(p + P_TYPE)) && r8(p + P_INDEX) != 10;
+    if plays && hook_wanted(21, slot as i32, 32) {
+        let args = [slot];
+        hooks_raise(21, args.as_ptr() as u32, 1, 0);
+    }
+}
+
 #[cfg(feature = "mods")]
 unsafe fn game_frame() {
     let phase = tick() % 30;
@@ -1949,7 +1976,10 @@ pub unsafe extern "C" fn CreateUnit(player: u32, ty: u32, pos: u32, fin: i32, mo
 #[no_mangle]
 pub unsafe extern "C" fn UpdateAllUnits() {
     #[cfg(feature = "mods")]
-    game_frame();
+    {
+        game_start();
+        game_frame();
+    }
     let g = game();
     w32(g + G_F14353, 0);
     let mut i = 0;

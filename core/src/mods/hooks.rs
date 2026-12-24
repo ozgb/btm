@@ -58,6 +58,9 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "WeaponFired", kind: Kind::Event, fixed: 4, item: 0, subject: 2, range: 256 },
     Point { name: "WeaponSlotsForOrder", kind: Kind::Allow, fixed: 3, item: 0, subject: 2, range: 65536 },
     Point { name: "ResourceIncome", kind: Kind::Value, fixed: 3, item: 0, subject: 0, range: 32 },
+    Point { name: "GameStart", kind: Kind::Event, fixed: 1, item: 0, subject: 0, range: 32 },
+    Point { name: "PlayerDefeated", kind: Kind::Event, fixed: 1, item: 0, subject: 0, range: 32 },
+    Point { name: "FeatureDestroyed", kind: Kind::Event, fixed: 6, item: 0, subject: 0, range: 65536 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {

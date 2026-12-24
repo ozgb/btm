@@ -160,7 +160,11 @@ zero-extended (ABI 7).
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading a whole file into a buffer of the load region |
 | `files.FindFirst`, `files.FindNext`, `files.FindClose` | `[linear, linear, int, int] -> int`, `[int, linear] -> int`, `[int] -> int` | listing the feature files (`LoadFeatureFileList`) |
 
-- Hooks: every slot of `kit:interfaces/features.h` says "Hooks: none", and the module raises none.
+- Hooks: every slot of `kit:interfaces/features.h` says "Hooks: none", and the module raises none. With the `mods` feature its mods build,
+  the one that runs with a set other than the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1)
+  and raises `FeatureDestroyed` (section 4, "The hook"). Its entry differs from this one in these only: `majors` has `hooks` 1; `imports` has
+  `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last; and
+  `raises` is `["FeatureDestroyed"]`.
 
 ### Kit gaps
 
@@ -566,6 +570,20 @@ D13 finishes, with its PASS_MAPS, before the placement after it begins, and the 
 the placement does. A REMOVE_ALL (`Apply`) is a forced remove (D8) of each cell in turn, each publishing as it does
 alone. The `vel` words that a PLACE with `FEATURES_SINK` writes (`Apply`, PLACE) are written after the placement's
 PASS_MAPS.
+
+**The hook.** In a build with the `mods` feature, each of these places makes the test of `specs/hooks.md`, section 4.1, for
+`FeatureDestroyed`, with *t*, the number of the feature's type, as the subject. When it passes and the type lacks the indestructible bit, it
+raises the hook once with *t*, the origin's cell position, the cause, the weapon and the unit. A raise changes nothing that
+the place returns or writes, and with the base set, a word of 0 or the type's bit 0 each place is exactly as the definitions state it.
+
+| Place | Cause | Weapon | Unit |
+| --- | --- | --- | --- |
+| D11, in its two cases that fell the feature (a spot is taken, or D12 is made), after its `GetMapCell`s and before its next import or write, reached from D14 | 0 | *w* | −1 |
+| the same, reached from D15 | 2 | −1 | the unit number of *u* |
+| D13, after its `GetMapCell`, when c is not 0 and `c.Cell.feature` is below 0xfffb | 1 | −1 | −1 |
+
+D11's cases that do nothing (no feature, or a full pool) raise nothing, although D14 and D15 give 1 then. The D12 that ends an animation
+raises nothing: its feature was raised when the animation began. A removal or placement on its own (REMOVE, REMOVE_ALL, PLACE) raises nothing.
 
 ### `UpdateFeatures()`
 
