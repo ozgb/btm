@@ -330,6 +330,7 @@ The main keys of the manifest are:
 | --- | --- | --- |
 | `format` | yes | `1` |
 | `name`, `version` | yes | What people see. The digest, not these, identifies the mod |
+| `readme` | no | The path of the mod's README in its folder, such as `README.md`. It is for programs that publish mods; btm doesn't read the file. btm 0.2.0 doesn't know this key and refuses a mod that has it |
 | `parts` | yes | The mod's files (below). It may be empty |
 | `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
 | `settings` | no | What players can set (below) |

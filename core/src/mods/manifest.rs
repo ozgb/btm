@@ -208,7 +208,7 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-pub const TOP: [&str; 13] = ["format", "name", "version", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 14] = ["format", "name", "version", "readme", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
 
 /// An option's integer, within the limits OPTIONS gives it.
 fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
@@ -229,6 +229,11 @@ fn check(v: &Json) -> Result<Manifest, String> {
     m.version = o.str_of("version", o.need("version")?)?.to_string();
     if !people_text(&m.version, 32) {
         return Err("key version is not 1 to 32 bytes of text".to_string());
+    }
+    if let Some(r) = o.get("readme") {
+        if !data_path(o.str_of("readme", r)?) {
+            return Err("key readme is not a path in the mod's folder".to_string());
+        }
     }
     for (i, p) in o.arr_of("parts", o.need("parts")?, 4096)?.iter().enumerate() {
         m.parts.push(part(&format!("parts[{i}]"), p)?);
@@ -705,6 +710,18 @@ mod tests {
         assert_eq!(b.who, Some(("TADR keys".into(), "0.1".into())));
         let b = read(br#"{"format": 1, "name": "", "version": "0.1", "parts": []}"#).unwrap_err();
         assert_eq!(b.who, None);
+    }
+
+    #[test]
+    fn a_readme_is_a_path_in_the_mods_folder() {
+        let with = |r: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "readme": {r}, "parts": [{{"kind": "lua", "digest": "{D}", "name": "a", "synced": false}}]}}"#);
+        for r in ["README.md".to_string(), "docs/read me.md".to_string(), "a".repeat(255)] {
+            assert!(ok(&with(&format!("\"{r}\""))).is_client_mod(), "{r}");
+        }
+        for r in ["", "/README.md", "../README.md", "./README.md", "docs//a.md", "docs/", "docs\\\\a.md", "C:a.md", "a.md ", "é.md", &"a".repeat(256)] {
+            assert_eq!(bad(&with(&format!("\"{r}\""))), "key readme is not a path in the mod's folder", "{r}");
+        }
+        assert_eq!(bad(&with("1")), "key readme is not a string");
     }
 
     #[test]
