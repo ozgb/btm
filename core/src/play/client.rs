@@ -9,6 +9,7 @@ use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
 use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
+use super::scene::ShaderState;
 use super::view::layout::PlayerView as PV;
 use crate::mods::session::{self, ScriptMod};
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
@@ -26,6 +27,8 @@ mod menu;
 mod motion;
 mod saves;
 mod sounds;
+pub mod scene;
+mod shader;
 #[cfg(test)]
 mod test;
 
@@ -100,13 +103,16 @@ struct State {
     selection: Vec<i32>,
 }
 
+/// The most units a selection holds: every unit of a player at the highest unit limit.
+const MAX_SELECTED: usize = crate::play::view::tables::MAX_LIMIT as usize;
+
 impl State {
     fn read(m: &Mem, at: u32) -> State {
         let mut s = State { w: [0; STATE_WORDS], selection: Vec::new() };
         for (i, w) in s.w.iter_mut().enumerate() {
             *w = m.r32(at + 4 * i as u32) as i32;
         }
-        let (n, a) = (s.w[word::SELECTION].clamp(0, 5000) as u32, s.w[word::SELECTION + 1] as u32);
+        let (n, a) = (s.w[word::SELECTION].clamp(0, MAX_SELECTED as i32) as u32, s.w[word::SELECTION + 1] as u32);
         s.selection = (0..n).map(|i| m.r32(a + 4 * i) as i32).collect();
         s
     }
@@ -173,13 +179,15 @@ struct RunMod {
     images: Vec<Option<draw::Image>>,
     /// The nano particles' colours it gives, and the turn it gave them in: the latest are used.
     nano: Option<(u32, Vec<i32>)>,
+    /// What its scripts gave each of its shaders for the next frame; empty when nothing.
+    sent: Vec<Vec<u8>>,
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
     banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
 }
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, sent: Vec::new(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; 5], false);
@@ -222,6 +230,7 @@ pub struct Client {
     scaled_by: [Option<usize>; 2],
     /// The battle is being drawn on `VIEW_TARGET`.
     scaled: bool,
+    scenes: scene::Scenes,
     /// The clip of the draw point that is running.
     layer: Option<[i32; 4]>,
     /// The commands lockstep still takes from this player, when a match between people has a limit.
@@ -263,6 +272,7 @@ pub fn declare(core: &mut serde_json::Value) {
         "Nano": [["int"], "int"],
         "View": [["int", "int"], "void"],
     });
+    scene::declare(core);
 }
 
 pub fn resolve(name: &str) -> Option<Native> {
@@ -404,6 +414,7 @@ impl Client {
             covered: false,
             scaled_by: [None; 2],
             scaled: false,
+            scenes: Default::default(),
             layer: None,
             room: None,
             pending: Vec::new(),
@@ -458,10 +469,12 @@ pub fn end_match(h: &mut Host) {
     cl.eat_chars = false;
     cl.room = None;
     cl.ground = Default::default();
-    (cl.blasts, cl.motion, cl.sounds) = Default::default();
+    (cl.blasts, cl.motion) = Default::default();
+    cl.sounds.end_match();
     cl.saves.close();
     cl.categories.clear();
     cl.feature_categories = None;
+    cl.scenes.end_match();
 }
 
 /// The client side, taken anew after each call into a mod, which can change it.
@@ -495,6 +508,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
     let Some(cl) = h.client.as_deref_mut() else { return };
     unscale(cl, i);
+    cl.sounds.stop(i, None);
     let Some(m) = cl.mods.get_mut(i) else { return };
     let inst = m.inst.take();
     if trapped {
@@ -530,6 +544,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
     }
     cl.traps = vec![0; cl.defs.len()];
     cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
+    cl.defs.iter().flat_map(|d| &d.shaders).for_each(|s| s.shown.set(ShaderState::Waiting));
     for i in 0..count(c) {
         start_mod(c, i)?;
     }
@@ -543,6 +558,7 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
     let cl = client(c);
     unscale(cl, i);
+    cl.sounds.stop(i, None);
     let def = cl.defs[i].clone();
     cl.spare.extend(cl.mods[i].inst.take());
     cl.mods[i] = RunMod::new(def.clone(), tick);
@@ -753,12 +769,12 @@ fn covers(h: &mut Host, state: u32) -> i32 {
     cl.covered as i32
 }
 
-/// The sounds that the scripts started in the frame (`specs/client-lua.md`, section 4.3).
-pub fn sounds(h: &mut Host) -> Vec<super::client_sound::ClientSound> {
+/// What the scripts wanted of the mixer in the frame (`specs/client-lua.md`, section 4.3).
+pub fn sounds(h: &mut Host) -> Vec<super::client_sound::SoundOrder> {
     h.client.as_deref_mut().map_or(Vec::new(), |cl| std::mem::take(&mut cl.sounds.now))
 }
 
-/// Their lines of the sound log.
+/// The started sounds' lines of the sound log.
 pub fn sound_lines(h: &mut Host) -> Vec<String> {
     h.client.as_deref_mut().map_or(Vec::new(), |cl| std::mem::take(&mut cl.sounds.lines))
 }

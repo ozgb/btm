@@ -11,7 +11,8 @@ use crate::mem::*;
 use crate::view::*;
 use crate::{cap, e, frame, interface, side};
 
-pub const MAX_SEL: usize = 5016;
+/// Room for every unit of the player.
+pub const MAX_SEL: usize = PLAYER_UNITS;
 pub const NK: usize = 29;
 pub const NQ: usize = 19;
 

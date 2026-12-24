@@ -2,8 +2,8 @@
 
 This spec is part of Milestone 3 ("Mods", #1): the issue "Mods: Unsynced Lua and client mods" (#289) and the
 presentation hooks of #336 that the four mods of section 4.12 need. It is behind the "mods" build feature: a build
-without it has nothing of this spec. With it, nothing here runs unless the player has a client mod with a "lua" part,
-or the mod set has a mod with an unsynced "lua" part that the player has not switched off (`specs/mods.md`, sections 4.16
+without it has nothing of this spec. With it, nothing here runs unless the player has a client mod with a "lua" or a "shader" part,
+or the mod set has a mod with a "shader" part or an unsynced "lua" part that the player has not switched off (`specs/mods.md`, sections 4.16
 and 4.17).
 
 ## 1. Role
@@ -19,7 +19,7 @@ Terms:
 
 - A **client script** is an unsynced "lua" part that is used: its "when", if it has one, is true for the player, and its
   mod's unsynced parts are not switched off. A **running mod** is a mod with at least one client script.
-- A **script mod** is a mod of the set or a client mod of the player's with an unsynced "lua" part, used or not. The mod
+- A **script mod** is a mod of the set or a client mod of the player's with an unsynced "lua" part or a "shader" part (section 4.16), used or not. The mod
   menu (section 4.10) can make it a running mod, and end that, during a match.
 - The **running order** is the order running mods are called in: the mods of the set, in load order, then the player's
   client mods, in the order of the player's list.
@@ -61,7 +61,7 @@ the two, by whether it plays with "mp", exactly when the session has at least on
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
-It adds to the plain manifest: "client" 1 to `majors`, the group below to `imports`, and `ClientTest` and `ClientOrders`
+It adds to the plain manifest: "client" 1 and "scene" 1 to `majors`, the group below and the group `scene` (section 4.15) to `imports`, and `ClientTest` and `ClientOrders`
 to `exports` and `slots`.
 
 | Import | Kinds | When the presentation calls it |
@@ -82,7 +82,7 @@ to `exports` and `slots`.
   consumed events out of the array in place, keeping the order of the others, and returns how many are left. The
   presentation then uses that count wherever it used the frame's.
 - `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
-  when none is queued. *size* is at least 24576. The presentation applies each action before it asks for the next.
+  when none is queued. *size* is at least 32768. The presentation applies each action before it asks for the next.
 - `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
 - `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer, 3 the ground layer, 4 the world layer.
 - `Selection(box)`: *box* is nine i32: the unit number, then x and y on the screen of the box's four corners, in the order of
@@ -111,7 +111,7 @@ unit the order, were it selected alone, else 0. It changes nothing else.
 
 | Mode | The interface could give it |
 | --- | --- |
-| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
+| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it or it is a contact, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
 | 10 | the unit's type has `canstop`, so the stop button is not gray |
 | 14 | *type* is a building, a build page of the unit's type has its button, and the unit is finished and mobile |
 | 0 | *type* is not a building, a build page of the unit's type has its button, and the unit is finished |
@@ -151,7 +151,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 
 | Kind | Words | The presentation's effect |
 | ---: | --- | --- |
-| 1 | unit numbers, at most 5000 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
+| 1 | unit numbers, at most 6553 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
 | 2 | x, z | the camera stops following and is placed with that world pixel at the battle rect's middle, inside the camera's limits |
 | 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing, nor does mode 11, which has no button. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
 | 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |
@@ -234,16 +234,17 @@ that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, b
 | `Client.time()` | milliseconds of a clock that never goes back, from 0 at the match's first frame with a view |
 | `Client.setting(n)` | the value of the mod's *n*th setting, from 1, in declaration order, as `Mod.setting` of `specs/lua.md` gives it; for a client setting, the player's value |
 | `Client.file(path)` | the bytes of a file of the player's namespace as a string, or `nil`. A mod's own icons and texts are unsynced "data" parts, read this way |
-| `Client.save(text)` | keeps a string of at most 4096 bytes, any bytes, for the mod on this machine, in place of the one before. `true` when it is kept; `false` when it is longer or this run keeps nothing (below) |
+| `Client.save(text)` | keeps a string of at most 1048576 bytes, any bytes, for the mod on this machine, in place of the one before. `true` when it is kept; `false` when it is longer or this run keeps nothing (below) |
 | `Client.saved()` | the string kept last, in this match or in an earlier one, or `nil` |
-| `Client.sound(path, volume[, x, z])` | plays a sound file of the player's namespace (below). `true` when it is played, `false` when it is not. *volume* is an amplitude, any finite number, held to 0 to 1; *x*, *z* a place in world pixels, both or neither |
+| `Client.sound(path, volume[, x, z])` | plays a sound file of the player's namespace (below). The result is the number of the sound, which is above 0, or `nil` when none is played. *volume* is an amplitude, any finite number, held to 0 to 1; *x*, *z* a place in world pixels, both or neither |
+| `Client.soundStop(sound)` | ends the sound of that number at once, if the mod started it and it still plays. Any other number does nothing |
 | `Client.log(text)` | writes one line, the mod's name first, on the error stream |
 
 **Kept texts.** Each mod has one, by its manifest's name, so a later version of the mod finds it. It is a file named from the name's letters and
 digits and a digest of the whole name, in the folder that the environment variable `BTM_CLIENT_SAVES` names when it is set and not empty,
 else in the folder `client-saves` beside the default mod store's `store` (`specs/mods.md`, section 4.2). Without the variable, a run with no
-player at it (a headless one, in real time or not) keeps nothing and reads nothing. A changed text is written beside the frames, at most once a second for a mod, and at the
-match's end; the file is replaced whole. A file that is missing, longer or can't be read counts as none, and one that can't be written
+player at it (a headless one, in real time or not) keeps nothing and reads nothing. A changed text is written beside the frames and at
+the match's end. Between two writes during a match there is at least a second, or a second for each whole 65536 bytes of the text when that is more; the file is replaced whole. A file that is missing, longer or can't be read counts as none, and one that can't be written
 is a line on the error stream: neither is an error of the script. The text is the player's own: no other machine is told of it, and it is in no
 hash, record or save of the match. A script that makes orders depend on it makes them as a player would.
 
@@ -251,13 +252,14 @@ hash, record or save of the match. A script that makes orders depend on it makes
 "fmt " chunk before its "data" chunk: format 1 (PCM), 1 or 2 channels, 8 or 16 bits a sample, 8000 to 48000 frames a second, and at least one frame. A
 "data" chunk that is cut short plays as far as it goes. It is played once from its start.
 
-- The result is `false`, and nothing plays, for a file that is missing or is not as above, when the scripts of all mods have started 8 sounds in this frame, and
+- The result is `nil`, and nothing plays, for a file that is missing or is not as above, when the scripts of all mods have started 8 sounds in this frame, and
   for a new path when 64 paths have been asked for in the match or the sounds kept would pass 16777216 samples. A path is read once a match, and that reading counts as one of `Client.file`.
 - The amplitude is *volume* times the player's volume of the game's effects. With a place, it is also panned and fainter with distance as a sound of the
   game's own in the positional sound mode is, whatever the player's sound mode: the place it is given has the ground's height there, or the sea's where that is higher, and is taken
   from the middle of the battle rect as `specs/presentation-sound.md`, section 4.5, does it.
 - At most 16 sounds of scripts play at once: one more cuts the oldest. They take none of the voices of the game's own sounds, which play as they do without
-  them, and they end when the game stops all of its sounds.
+  them, and they end when the game stops all of its sounds. A mod's sounds end when it is dropped, or started anew or switched off in the mod menu.
+- No two sounds that play have the same number, whichever mods started them. What a stopped sound leaves in the sound log is the line of its start.
 - Each sound played is a line of the frame's sound log, after those of the presentation: the tick, `client_sound`, the mod's name, `/` and the path (a byte that is not
   printable ASCII as `?`), the volume in thousandths, then x, `-` and z of the place from the middle, or three `-`. A run with no window logs it and plays nothing. The counts and
   digests of the presentation's own sound requests leave it out.
@@ -319,7 +321,7 @@ A unit's `y` is its own height, in the air for an aircraft. `heading`, `pitch` a
 `own` of a projectile is true for one that the player fired. A projectile's `kind` is its weapon's shot kind, 0 to 7 (`specs/presentation-battle.md`, section 4.D.5): 0 a beam, 1, 3 and 6 a model,
 2 a lens, 4 a shell, 5 a flame, 7 lightning. `startX`, `startY`, `startZ` are where it was fired from, the place of the weapon's muzzle piece, in world pixels, and `tick` the tick it was fired
 at. A start that is not in sight would tell of a unit the player doesn't see: `startSeen` is then false and the start is the
-projectile's own place. The start of a beam follows its end once the beam's `duration` is over (`specs/weapons.md`), so the muzzle is the start in the row's first ticks. `color` is the palette index that a beam or a lightning is drawn in, and -1 for the other kinds.
+projectile's own place. It is so too for every shot of a weapon with `cruise`, as the match keeps where that one flies to in its place. The start of a beam follows its end once the beam's `duration` is over (`specs/weapons.md`), so the muzzle is the start in the row's first ticks. `color` is the palette index that a beam or a lightning is drawn in, and -1 for the other kinds.
 
 An explosion is a row of the view's debris that has a picture and whose place is in sight by the test of
 `specs/presentation-battle.md`, section 4.B.7. The view holds the rows of unseen places too, and a script isn't given them. `id` is a
@@ -484,7 +486,7 @@ what the one before it left. They don't run for an order that a script gives.
   tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
   67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Image.pcx` and `Image.gaf`
   count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
-  GAF frame with those of its parts, or their runs where they are more. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
+  GAF frame with those of its parts, or their runs where they are more. `Client.save` and `Client.saved` count as reading a file of the text's length. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
   find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for,
   and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
   times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
@@ -522,7 +524,7 @@ doesn't pause the match.
 - **Rows.** For each script mod, in the running order: a row with its name and whether it is on, then a row for each of its
   settings of scope `client`, in declaration order, with its value. A mod whose scripts should run but which was dropped
   shows that instead. Its settings of scope `synced` are the match's, and aren't shown.
-- **Changing.** A left click on a mod's row switches its unsynced scripts on or off: for a mod of the set, the switch of
+- **Changing.** A left click on a mod's row switches its unsynced scripts and its shaders on or off: for a mod of the set, the switch of
   `specs/mods.md`, section 4.17. A click on a bool's row changes it. An int and a choice have a button on each side of the value:
   the number goes down or up by 1, by 10 with Shift, by 100 with Ctrl, and stops at `min` and `max`; a choice goes to the one before or
   after it, round from the last to the first.
@@ -547,7 +549,7 @@ section 2). A mod without it is run as one that needs version 1.
 
 What is added without changing what was there raises a minor version, which this spec alone names: it is 1.1. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of 1.1, as
-with `if Client.save then`, has all of 1.1. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
+with `if Client.save then`, has all of 1.1. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Client.soundStop`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
 columns `pitch`, `bank`, `moving`, `flying`, `speed` and `built` of `View.units` and all but `weapon`, `x`, `y` and `z` of `View.projectiles`, and
 the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth` and `modelLength` of
 `UnitDefs`, `kind`, `damage`, `velocity`, `shake`, `ballistic` and `startSmoke` of `WeaponDefs`, and `category`, `height`, `model` and `flammable` of
@@ -555,7 +557,7 @@ the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `m
 
 ### 4.12 The reference mods
 
-Five client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
+Six client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
 not part of the base game and run only when a player loads them, or a set lists them. They are written from the
 descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
 
@@ -669,11 +671,20 @@ bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `do
 | `wheel_zoom` | bool | false |
 | `keys` | bool | true |
 
+**Dusk** (`mods/dusk/`): one shader (section 4.16) that gives the world a low evening light. Dark colours turn blue and bright ones orange, the brightest stay, mist drifts over the
+ground near the sea's height, and glints move on the water. What is black stays black.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `strength` | int, 0 to 100 | 100 |
+| `mist` | int, 0 to 100 | 60 |
+
 ### 4.13 Known gaps
 
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
 - Keys can't be set freely: a setting is a bool, an integer or a choice.
-- A script keeps only one short text from one match to the next (`Client.save`).
+- A script keeps only one text from one match to the next (`Client.save`).
+- A sound of a script can't be changed while it plays, but for its end, and it plays once.
 - The option that turns the game's sounds off doesn't reach `Client.sound`, only the volume of the effects does: a mod with sounds has a setting of its own.
 - A mod's unsynced data parts can't be switched on or off during a match, and what the mod menu sets isn't kept when the
   program ends.
@@ -716,6 +727,125 @@ there at the window's own resolution instead (`specs/host-window.md`, section 4.
 banners, the game's menus and the mod menu are drawn on the screen, at the UI scale.
 
 **After the match** the screen keeps its size until something sets another, and the next match starts with both scales 1.
+
+### 4.15 The scene
+
+In a match with a script mod the core says with each battle frame **what the frame's draw operations show**: the *scene*. It is for a host's own
+renderer, which may use it for effects or leave it out. The operations are the same, in the same order, with it and without it, and it is in
+no command, record or hash. No script and no module can read it; a mod's shaders are given a part of it (section 4.16). The menus, and a match without a script mod, have none.
+
+The mods build of the presentation tells it through the import group `scene`, major 1. Each call is about the operations from there on:
+
+| Import | Kinds | Meaning |
+| --- | --- | --- |
+| `scene.View` | `[int, int, int, int, int, int] -> void` | *x0*, *y0*, *x1*, *y1*, *scroll x*, *scroll y*: a scene starts, whose world is drawn on the current target, in this rect (the last two exclusive), from this scroll position |
+| `scene.Layer` | `[int] -> void` | a layer starts, and the thing before it ends |
+| `scene.Thing` | `[int, int, int, int, int, int] -> void` | *kind*, *key*, *flags*, *x*, *y*, *z* (16.16): a thing starts, and the one before it ends |
+
+A number that is no layer or kind, and a *key* that names nothing in the view, starts nothing. A call before the frame's `View` does nothing. The
+frame's end ends both. A layer or thing with no operations is left out.
+
+**Layers.** Every operation from the first `Layer` to the end of the frame is in one layer, and a layer can come more than once.
+
+| Layer | What is drawn |
+| --- | --- |
+| 0 | the terrain |
+| 1 | what scripts draw on "drawground", and the map's debug marks |
+| 2 | the world: particles, features, units, projectiles and explosions, with their selection boxes |
+| 3 | the interface's marks in the world: the order lines and the hit point bars |
+| 4 | what scripts draw on "drawworld" |
+| 5 | the fog, and the black beyond the map's edges |
+| 6 | the interface: the panels, the drag box, what scripts draw on "draw" and "drawscreen", and all that lies over the view. In a frame whose view is covered (section 4.6), all of it |
+
+**Things** are in layer 2. *flags* has 1 when only the thing's shadow follows and 2 when the player sees the place now. A model's operation draws its
+shadow too, so a model has no thing for it.
+
+| Kind | Thing | Key |
+| --- | --- | --- |
+| 0 | a unit; a unit that it carries is a thing of its own | its number |
+| 1 | a selection box | the unit's number |
+| 2 | a feature | its row in the view |
+| 3 | a projectile | its row |
+| 4 | an explosion's picture, or the flame on a flying face | its row in the debris |
+| 5 | a flying face | its row in the debris |
+| 6 | a flying piece of a unit | its row |
+| 7, 8, 9, 10 | a smoke, flame, nano or wake particle | a number of the presentation's, another for each particle |
+
+**What the core adds.** A thing gets an **id**, the same in every frame in a row that has it in the view, and never given to another thing in the match. A unit gets a new one when its number
+was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move as others
+end or start, but keep their order, so the core follows them by what does not change in the row, by that order and by where they were going. When one ends or starts, one like it nearby can be taken for it. A feature's id is of its type and cell.
+A thing gets its **type** also (a unit's, or that of the unit a piece is of, a feature's or a weapon's), a unit its number, and a projectile the place it started from, unless its weapon has `cruise`: the match keeps where that one flies to in that
+field (`specs/weapons.md`), and the scene must not tell it.
+
+**What it must not show.** The game draws explosions, flying pieces, wreckage and some smoke where the player sees nothing, and the fog drawn after them covers them. A host that draws more for a
+thing puts it under layer 5, or draws it only for things with flag 2, so that an effect shows no player what the game hides.
+Flag 2 is about the thing's own place only. The start of a projectile can be under the fog when the projectile is not, and so can parts of a unit, so what a host draws towards
+that start, or over a whole unit, goes under layer 5 in any case.
+
+### 4.16 Shaders
+
+A mod's "shader" parts (`specs/mods.md`, section 2) are **effects** on the finished picture of the world: each reads that picture and gives another in its place. They are for a host with a
+renderer on the graphics adapter (`specs/host-window.md`, section 4.4). A host without one, or whose player hasn't allowed mod shaders, draws the
+normal picture and loads the mod all the same. An effect changes only what this player sees: no command, record or hash.
+
+**Allowing them.** Mod shaders are off until the player turns them on, with the renderer itself. A shader that never ends can't be stopped: the
+system may then reset the graphics adapter, and btm ends (`specs/host-window.md`, section 4.9). When a mod with shaders is loaded and they are off, the host says so once.
+
+**The version.** `requires` in the mod's manifest must have the key `shaders`, the major version of what this section gives a shader. It is 1. A mod with a shader and without the key, or with
+another version, is refused before the match as `specs/mods.md`, section 4.14, says. A later major is for a change that would break a shader; names added to this list
+are none, so a mod's own names must not start with `btm_`.
+
+**The file** is WGSL text in UTF-8, of at most 65536 bytes. It defines
+
+    fn effect(at: vec2<f32>) -> vec3<f32>
+
+which gives the new colour of the place `at`. It may have other functions, constants and types. It is used with these names, which btm adds after the file's own text:
+
+| Name | What it is |
+| --- | --- |
+| `btm_world(at: vec2<f32>) -> vec3<f32>` | the picture's colour at a place, blended between the four pixels around it; past the edge, the edge's |
+| `btm_height(at: vec2<f32>) -> f32` | how high what shows at a place is, in world pixels as the map's heights are; past the edge, the edge's |
+| `btm_view.camera: vec2<f32>` | the scroll position: the map's point (*x*, *y*, *z*) is at the place (*x*, *z* − *y* / 2) − `camera` |
+| `btm_view.size: vec2<f32>` | the size of the battle rect, in world pixels: a zoomed view (section 4.14) has its own |
+| `btm_view.time: f32` | the seconds the match has run: its tick / 30. It stands still in a pause |
+| `btm_view.sea: f32` | the height of the map's sea |
+| `btm_view.scale: f32` | the pixels drawn for each world pixel, each way: 1 or more, whole |
+| `btm_setting(n: i32) -> i32` | the value of the mod's setting *n*, as `Client.setting` gives it, from 1; a bool is 0 or 1 and a choice the number of its text from 0; 0 for none |
+| `btm_count() -> i32` | how many values the mod's script gave this shader for this frame: 0 to 256 |
+| `btm_data(i: i32) -> vec4<f32>` | the value *i* of them, from 0; zeros when there is none |
+
+A place is in world pixels from the battle rect's top left corner, so an effect looks the same at every scale; the middle of the first pixel is at (0.5, 0.5) at scale 1. A colour is
+red, green and blue from 0 to 1, as the palette has them, with no conversion. What `effect` gives is cut to that range: nothing is brighter than white. Every other name that starts with `btm_` is btm's own and may change.
+
+**Where they run.** After the last operation that is not the interface's (section 4.15) and before the first of the interface, on the battle rect and nothing else. A zoomed view (section 4.14) has them on its own surface, before the screen shows it. So an effect changes
+the terrain, the world, the order lines and hit point bars, what scripts draw on the world, and the fog; and never the panels, the mod menu, or what lies over the view, which it can't read either.
+A frame that the rasteriser draws has none: the menus, a covered view (section 4.6), and the end of a match, whose picture that stays is the last one without the effects.
+
+**The order.** The mods' effects run in the running order, and a mod's in the order of its parts, each on what the last one gave. A part whose `when` is false, and the parts of a mod that is
+switched off, are left out. A change in the mod menu counts from the next frame.
+
+**Numbers from a script.** The mod's own unsynced scripts have two functions, each with the `name` of one of the mod's shader parts first; another name is an error.
+
+- `Shader.send(name, bytes)`: the values of that shader's `btm_data` in the frame that is drawn next. *bytes* is a string of 32-bit little-endian floats, four for each value,
+  as `string.pack("<ffff", ...)` makes them; a length that isn't a multiple of 16, or over 4096, is an error. The last call before the frame counts, for that frame only: with none the count is 0.
+  A NaN becomes 0, and an infinity the largest float of its sign. The call counts one, and each value one, towards the things drawn of section 4.8. A script knows only what its player may see, so its numbers tell a shader no more.
+- `Shader.state(name)`: what became of the shader, as a string. `"off"`: the player has it switched off, or its `when` is false. `"waiting"`: no frame was drawn since the match began. `"on"`: it runs.
+  `"unavailable"`: the host runs no shaders, as with the software renderer or when the player hasn't allowed them. `"failed"` and `"slow"`: it was switched off as below. The host draws after the scripts have run, so a change
+  can take a few frames to show here. A frame that has no effects, as above, changes nothing in it. It differs between players, and enters nothing but what a client script may do anyway.
+
+**What an effect can't know.** The picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames with flag 2 of section 4.15. That flag is about a thing's own place, so a unit with only an edge in sight gives none.
+Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
+What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things without flag 2, and all of the layers 1, 3 and 4.
+
+**A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, uses `discard`, an optional WGSL feature or a
+resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with
+the file's line where it is known. The match and the other shaders go on. The same holds when the adapter reports an error while a mod's shaders run, for that mod, and when it can't make the pictures
+they work on, for the shaders that need them; that frame has no effects.
+
+**A slow one.** Where the adapter can, the host times each mod's effects on it. A mod is **slow** in a frame in which they took over 10 ms. When it has been slow for 3 seconds longer than it was not, counted from 0, its shaders are switched off,
+with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.
+
+**Limits.** A mod has 8 shaders, 64 settings, 256 values from its scripts for each shader and frame, and no texture or buffer of its own, so no mod takes another's share. The pictures between the effects are btm's and are shared: two, as large as the battle rect is drawn.
 
 ## 5. Exactness
 

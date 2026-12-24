@@ -776,6 +776,9 @@ pub(crate) fn begin_mods(h: &mut Host, game_seed: u32) {
 
 fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
     let r = load_steps_inner(c, sc, st, digest);
+    if r.is_ok() {
+        host(c).shrink_block();
+    }
     if r.is_err() && host(c).load_depth() != 0 {
         // a failed load still closes its bracket, so the next match starts from the mark
         load_end(c, crate::engine::LOAD_MATCH);

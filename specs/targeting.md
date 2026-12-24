@@ -216,7 +216,7 @@ A slot holds:
 
 - *no target* when TargetX = 0 and TargetZ = −32768;
 - a *unit target* when TargetZ = −32768 and TargetX ≠ 0: the unit at index
-  TargetX (read as signed 16-bit) of `Game.units`: its address is `g_blockBase` plus the block offset
+  TargetX (read as unsigned 16-bit; only a mod that raises the unit limit, `specs/engine-play.md`, 4.14, has an index above 32767) of `Game.units`: its address is `g_blockBase` plus the block offset
   `Game.units` (below) plus the index times 280, the size of `Unit` in `kit:layout.json` (the unit stride
   0x118 of `kit:docs/replay-format.md`). A unit's `id` equals its index, and the unit that a SET_UNIT stored
   by `id` is the one read back;
@@ -476,7 +476,7 @@ saves `save-midgame` and `save-targets` make in the same run).
   drawn as it stands: a *q* of 0 still makes the call `services.RandomInt(0)`, whose result is the import's
   (ABI section 9.3: a range below 2 gives 0 and leaves the generator alone). A *q* that wraps to a negative
   value is drawn as that negative bound, so its distance is 0 and the generator is left alone.
-- **Target fields:** TargetX and TargetZ are signed 16-bit. A SET_POS shifts the 32-bit `pos[0]` and
+- **Target fields:** TargetX and TargetZ are signed 16-bit, but a unit target's TargetX, an index, is unsigned. A SET_POS shifts the 32-bit `pos[0]` and
   `pos[2]` right by 16 with the sign kept, then keeps the low 16 bits. A LOAD keeps the low 16 bits of
   the 32-bit `xOrUnit` and `zOrSentinel`, with no shift. The header gives each as a 16-bit value, and
   `zOrSentinel` sign-extended to 32 bits (−32768 as 0xffff8000), so the low 16 bits are that value; a

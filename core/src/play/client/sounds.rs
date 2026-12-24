@@ -1,13 +1,13 @@
 //! The sounds that the client scripts play (`specs/client-lua.md`, section 4.3, `Client.sound`).
-use super::api::{bad, opt_int, text, Out};
+use super::api::{bad, int, opt_int, text, Out};
 use super::lua::{Arg, Enc};
 use super::{ground, read_file, running, word};
-use crate::play::client_sound::{ClientSound, Pcm};
+use crate::play::client_sound::{ClientSound, Pcm, SoundOrder, VOICES};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::view::layout::PlayerView as PV;
 use crate::wasm::Caller;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 /// The most sounds that all mods start in a frame, bytes of one file, and files and samples kept in a match.
@@ -20,14 +20,44 @@ const MAX_SAMPLES: usize = 16 << 20;
 pub struct Sounds {
     /// By path; None for a file that is missing or can't be played.
     files: HashMap<Vec<u8>, Option<Arc<Pcm>>>,
-    /// Those of this frame, for the window.
-    pub now: Vec<ClientSound>,
+    /// What the scripts want in this frame, for the window.
+    pub now: Vec<SoundOrder>,
+    /// The number of the sound started last. The numbers go on from match to match, as a sound may.
+    last: u32,
+    /// The sounds started last, each with its mod's place, but for the stopped ones. Any older one was cut.
+    recent: VecDeque<(u32, usize)>,
     /// Those of this frame, as lines of the sound log.
     pub lines: Vec<String>,
 }
 
-#[cfg(test)]
 impl Sounds {
+    fn play(&mut self, m: usize, sound: Arc<Pcm>, volume: f32, place: Option<(i32, i32)>) -> i32 {
+        self.last = self.last % i32::MAX as u32 + 1;
+        if self.recent.len() >= VOICES {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((self.last, m));
+        self.now.push(SoundOrder::Play(ClientSound { id: self.last, sound, volume, place }));
+        self.last as i32
+    }
+
+    /// Ends the sounds of the mod `m`: that of the number `id`, or all.
+    pub fn stop(&mut self, m: usize, id: Option<i32>) {
+        let now = &mut self.now;
+        self.recent.retain(|(i, of)| {
+            let ends = *of == m && id.is_none_or(|id| id == *i as i32);
+            if ends {
+                now.push(SoundOrder::Stop(*i));
+            }
+            !ends
+        });
+    }
+
+    pub fn end_match(&mut self) {
+        *self = Sounds { last: self.last, ..Default::default() };
+    }
+
+    #[cfg(test)]
     pub fn give(&mut self, path: &[u8], sound: Option<Arc<Pcm>>) {
         self.files.insert(path.to_vec(), sound);
     }
@@ -66,7 +96,7 @@ fn decode(b: &[u8]) -> Option<Pcm> {
     }
 }
 
-/// `Client.sound(path, volume[, x, z])`: whether it is played.
+/// `Client.sound(path, volume[, x, z])`: the number of the sound, or nil when none is played.
 pub fn sound(c: &mut Caller<'_, Host>, a: &[Arg], o: &mut Enc) -> Out {
     let path = text(a, 0)?.to_vec();
     let volume = match a.get(1) {
@@ -79,8 +109,8 @@ pub fn sound(c: &mut Caller<'_, Host>, a: &[Arg], o: &mut Enc) -> Out {
         (None, None) => None,
         _ => return bad("a place is both x and z"),
     };
-    if running(host(c)).0.sounds.now.len() >= MAX_STARTS {
-        o.bool(false);
+    if running(host(c)).0.sounds.now.iter().filter(|s| matches!(s, SoundOrder::Play(_))).count() >= MAX_STARTS {
+        o.nil();
         return Ok(());
     }
     let known = running(host(c)).0.sounds.files.get(&path).cloned();
@@ -89,7 +119,7 @@ pub fn sound(c: &mut Caller<'_, Host>, a: &[Arg], o: &mut Enc) -> Out {
         None => {
             let kept = &running(host(c)).0.sounds.files;
             if kept.len() >= MAX_FILES {
-                o.bool(false);
+                o.nil();
                 return Ok(());
             }
             let samples: usize = kept.values().flatten().map(|p| p.data.len()).sum();
@@ -99,7 +129,7 @@ pub fn sound(c: &mut Caller<'_, Host>, a: &[Arg], o: &mut Enc) -> Out {
         }
     };
     let Some(pcm) = pcm else {
-        o.bool(false);
+        o.nil();
         return Ok(());
     };
     let h = host(c);
@@ -116,8 +146,15 @@ pub fn sound(c: &mut Caller<'_, Host>, a: &[Arg], o: &mut Enc) -> Out {
     let name: String = [cl.mods[cl.cur].def.name.as_bytes(), b"/", &path].concat().iter().map(|b| if (0x20..0x7f).contains(b) { *b as char } else { '?' }).collect();
     let (x, z) = place.map_or(("-".into(), "-".into()), |(x, z)| (x.to_string(), z.to_string()));
     cl.sounds.lines.push(format!("{tick} client_sound {name} {} {x} - {z}", (volume * 1000.0).round() as i32));
-    cl.sounds.now.push(ClientSound { sound: pcm, volume, place });
-    o.bool(true);
+    o.int(cl.sounds.play(cl.cur, pcm, volume, place));
+    Ok(())
+}
+
+/// `Client.soundStop(sound)`
+pub fn stop(c: &mut Caller<'_, Host>, a: &[Arg], _: &mut Enc) -> Out {
+    let id = int(a, 0)?;
+    let cl = running(host(c)).0;
+    cl.sounds.stop(cl.cur, Some(id));
     Ok(())
 }
 

@@ -17,10 +17,10 @@ pub const DEFAULT_LIMIT: u32 = 250;
 pub const MIN_LIMIT: u32 = 20;
 /// The highest limit the kit's `PlayerView` holds: ten players' units and the unused slot 0.
 pub const STOCK_LIMIT: u32 = 500;
-/// The highest limit of a match: ten players' unit numbers stay below 32,768, since a weapon slot's target is a signed 16-bit number and a
-/// view cell's unit number has 15 bits.
-pub const MAX_LIMIT: u32 = 3200;
-const _: () = assert!(MAX_LIMIT * 10 + 1 < 0x7fff);
+/// The highest limit of a match: ten players' unit numbers are unsigned 16-bit in every record, and the view names a unit by its number
+/// plus one, so the table holds at most 65,535 of them, the unused slot 0 included.
+pub const MAX_LIMIT: u32 = 6553;
+const _: () = assert!(MAX_LIMIT == (0xffff - 1) / 10);
 
 /// The record after the `PlayerView`: the mark, the row counts of units, pieces and orders, then the six offsets in the order of `Tables`.
 pub const RECORD: usize = PV::SIZE;
@@ -32,6 +32,20 @@ pub const RECORD_WORDS: usize = 10;
 pub const FRAME_BYTES: u32 = 32 << 20;
 /// The radar arena with its header: the captures between two drains of the events.
 pub const ARENA_BYTES: u32 = 16 << 20;
+
+/// The block's bytes for each unit: its script, its model with a copy of the points, its orders and its movement, for a unit of a large
+/// model (a common one takes 5 to 8 KiB).
+const UNIT_BYTES: u64 = 12 << 10;
+/// What of the block's 256 MiB is left for units beside the map, the definitions and the match's other records.
+const BLOCK_FOR_UNITS: u64 = 192 << 20;
+
+/// The pages of the block's extension in a match of this limit: 0 when the block has room for ten players' units.
+pub fn extension_pages(limit: u32) -> u32 {
+    if limit <= DEFAULT_LIMIT {
+        return 0;
+    }
+    ((limit.min(MAX_LIMIT) as u64 * 10 + 1) * UNIT_BYTES).saturating_sub(BLOCK_FOR_UNITS).div_ceil(65536) as u32
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tables {
@@ -216,6 +230,14 @@ mod tests {
             assert!(at <= (LOAD_MORE_BASE + LOAD_MORE_SIZE - VIEW_BASE) as usize);
             assert!(far_base(l) >= LOAD_MORE_BASE);
         }
+    }
+
+    #[test]
+    fn a_block_too_small_for_every_unit_has_an_extension() {
+        assert_eq!([DEFAULT_LIMIT, STOCK_LIMIT, 1638].map(extension_pages), [0; 3]);
+        assert_eq!([1639, 3200, MAX_LIMIT].map(extension_pages), [2, 2929, 9216]);
+        // a block offset stays below 2^31, whose bit marks a refused candidate in the targeting module, with a mod region of 256 MiB
+        assert!((crate::play::host::HOST_PAGES as u64 + 4096 + extension_pages(MAX_LIMIT) as u64) * 65536 < 1 << 31);
     }
 
     #[test]

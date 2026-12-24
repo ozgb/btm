@@ -5,10 +5,15 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-pub const MAX_TEXT: usize = 4096;
+pub const MAX_TEXT: usize = 1 << 20;
 /// The variable that names the folder; without it only a run with a player at it keeps texts, in the player's own.
 const FOLDER: &str = "BTM_CLIENT_SAVES";
+/// Between two writes of a mod's text, for each started 64 KiB of it.
 const PAUSE: Duration = Duration::from_secs(1);
+
+fn pause(text: usize) -> Duration {
+    PAUSE * (text >> 16).max(1) as u32
+}
 
 #[derive(Default)]
 pub struct Saves {
@@ -49,7 +54,7 @@ fn write(path: &Path, text: &[u8]) {
 
 impl Saves {
     #[cfg(test)]
-    fn at(folder: &Path) -> Saves {
+    pub fn at(folder: &Path) -> Saves {
         let mut s = Saves::default();
         s.folder = Some(folder.to_path_buf());
         s
@@ -81,12 +86,12 @@ impl Saves {
 
     fn next(&mut self, all: bool) -> Option<(PathBuf, Vec<u8>)> {
         let folder = self.folder.as_ref()?;
-        let (name, t) = self.texts.iter_mut().find(|(_, t)| t.changed && (all || t.written.is_none_or(|w| w.elapsed() >= PAUSE)))?;
+        let (name, t) = self.texts.iter_mut().find(|(_, t)| t.changed && (all || t.written.is_none_or(|w| w.elapsed() >= pause(t.text.as_ref().map_or(0, Vec::len)))))?;
         (t.changed, t.written) = (false, Some(Instant::now()));
         Some((folder.join(file_name(name)), t.text.clone()?))
     }
 
-    /// Once a frame: starts writing a changed text, each mod's at most once a second.
+    /// Once a frame: starts writing a changed text, each mod's after its pause.
     pub fn frame(&mut self) {
         if self.writing.as_ref().is_some_and(|w| !w.is_finished()) {
             return;
@@ -141,7 +146,8 @@ mod tests {
     }
 
     #[test]
-    fn a_mods_text_is_written_once_a_second_at_most() {
+    fn a_mods_text_is_written_after_a_pause() {
+        assert_eq!([0, 1 << 17, MAX_TEXT].map(|n| pause(n).as_secs()), [1, 2, 16]);
         let store = crate::mods::store::TestStore::new("saves");
         let mut s = Saves::at(&store.dir);
         assert!(s.put("M", b"1"));

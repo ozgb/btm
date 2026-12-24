@@ -15,7 +15,11 @@ const U_LIST: u32 = 92;
 const O_KIND: u32 = 4;
 const O_TARGET: u32 = 22;
 const O_TICKS: u32 = 54;
+const O_FLAGS42: u32 = 66;
+const O_NEXT: u32 = 74;
 const ATTACK_CHASE: i32 = 6;
+/// The mark orders sets in `Order.flags_42` on an attack order the unit gave itself.
+const OWN_ATTACK: u32 = 0x200_0000;
 const CAN_TARGET: u32 = 1;
 const CAN_FIRE: u32 = 6;
 const CAN_REACH_OUT_OF_WATER: u32 = 7;
@@ -55,22 +59,27 @@ fn number(u: u32) -> i32 {
     if u == 0 { -1 } else { (u.wrapping_sub(units_base()) as i32) / U_SIZE as i32 }
 }
 
-/// Whether slot `w`, ready to fire, keeps its target (`CanTarget`, for a slot no order holds) and may act (`CanFire`).
+/// Whether slot `w`, ready to fire, keeps its target (`CanTarget`, unless a player's order gave it) and may act (`CanFire`).
 pub fn may_act(u: u32, w: u32, wd: u32, slot: u32, pos: &V3) -> bool {
     if r16u(slot + SL_RELOAD) != 0 {
         return true;
     }
     let id = weapon_index(wd);
-    let chase = r8(slot + SL_FLAGS) & 0x10 != 0 && wanted(CAN_TARGET, id, 256);
+    let released = r8(slot + SL_FLAGS) & 0x10 != 0;
+    let chase = wanted(CAN_TARGET, id, 256);
     let fire = wanted(CAN_FIRE, id, 256);
     if !chase && !fire {
         return true;
     }
     let target = unsafe { tg_target_unit(u, w as i32) };
     let t = number(target);
-    if chase && t >= 0 && !ordered(u, w, target) && ask(CAN_TARGET, [number(u), w as i32, id, t], 1) == 0 {
+    let free = released && !ordered(u, w, target);
+    if chase && t >= 0 && (free || own_attack(u, target)) && ask(CAN_TARGET, [number(u), w as i32, id, t], 1) == 0 {
         w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
-        emit_words([E_CLEAR, boff(u), w as i32]);
+        // the target an order gave stays until orders ends that order, later in the unit's update
+        if free {
+            emit_words([E_CLEAR, boff(u), w as i32]);
+        }
         return false;
     }
     if fire && ask(CAN_FIRE, [number(u), w as i32, id, t], 1) == 0 {
@@ -118,6 +127,15 @@ pub fn fired(u: u32, w: u32, wd: u32, target: u32) {
 fn ordered(u: u32, w: u32, target: u32) -> bool {
     let o = lin(r32(u + U_LIST));
     o != 0 && r8(o + O_KIND) == ATTACK_CHASE && ru32(o + O_TICKS) == w && lin(r32(o + O_TARGET)) == target
+}
+
+/// Whether the unit gave itself the order that names `target`, the first in its list that does: a landing may be in front of it.
+fn own_attack(u: u32, target: u32) -> bool {
+    let mut o = lin(r32(u + U_LIST));
+    while o != 0 && lin(r32(o + O_TARGET)) != target {
+        o = lin(r32(o + O_NEXT));
+    }
+    o != 0 && ru32(o + O_FLAGS42) & OWN_ATTACK != 0
 }
 
 /// Whether a water weapon reaches a target above the water, which the engine refuses.

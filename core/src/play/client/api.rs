@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{blasts, draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use super::{blasts, draw, ground, map_size, offered, read_file, running, say, shader, spend, test_sites, word, scene::CRUISE, Cost, State, BOXED, COVERED, DIALOG, FILE_COST, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -65,19 +65,24 @@ pub const NAMES: &[(&str, Api)] = &[
     }),
     ("Client.save", |c, a, o| {
         let t = text(a, 0)?;
+        spend(c, Cost::Files, FILE_COST + t.len())?;
         let cl = running(host(c)).0;
         o.bool(cl.saves.put(&cl.mods[cl.cur].def.name, t));
         Ok(())
     }),
     ("Client.saved", |c, _, o| {
+        spend(c, Cost::Files, FILE_COST)?;
         let cl = running(host(c)).0;
-        match cl.saves.get(&cl.mods[cl.cur].def.name) {
+        let t = cl.saves.get(&cl.mods[cl.cur].def.name);
+        spend(c, Cost::Files, t.as_ref().map_or(0, Vec::len))?;
+        match t {
             Some(t) => o.str(&t),
             None => o.nil(),
         };
         Ok(())
     }),
     ("Client.sound", super::sounds::sound),
+    ("Client.soundStop", super::sounds::stop),
     ("Client.log", |c, a, _| {
         let t = String::from_utf8_lossy(text(a, 0)?).replace(['\n', '\r'], " ");
         let cl = running(host(c)).0;
@@ -153,8 +158,8 @@ pub const NAMES: &[(&str, Api)] = &[
     }),
     ("UI.select", |c, a, _| {
         let list = ints(a, 0)?;
-        if list.len() > 5000 {
-            return bad("more than 5000 units");
+        if list.len() > MAX_SELECTED {
+            return bad(format!("more than {MAX_SELECTED} units"));
         }
         queue(c, 1, list)
     }),
@@ -299,6 +304,8 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.refresh", draw::image_refresh),
     ("Image.size", draw::image_size),
     ("Image.free", draw::image_free),
+    ("Shader.send", shader::send),
+    ("Shader.state", shader::state),
 ];
 
 // ---- the arguments
@@ -397,7 +404,7 @@ fn vw(m: &Mem, at: usize) -> i32 {
     m.r32(VIEW_BASE + at as u32) as i32
 }
 
-fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
+pub(super) fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
     let n = (vw(m, count).max(0) as usize).min(max);
     (0..n).map(|i| VIEW_BASE + (base + size * i) as u32).collect()
 }
@@ -412,7 +419,7 @@ fn tables(m: &Mem) -> Tables {
 const OWN_OR_CONTROLLED: u8 = 1 | 4;
 
 /// The view's units but those it marks unseen.
-pub fn unit_rows(m: &Mem) -> Vec<u32> {
+pub(super) fn unit_rows(m: &Mem) -> Vec<u32> {
     let t = tables(m);
     let mut v = rows(m, PV::unitCount, t.units_n, t.units, ViewUnit::SIZE);
     v.retain(|r| relation(m, *r) & UNSEEN == 0);
@@ -636,8 +643,9 @@ fn projectiles(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let place = |f: usize| move |r: u32| m.r32(r + f as u32) as i32 >> 16;
     use ViewProjectile as P;
     let weapon = |r: u32| m.r16(r + P::weaponIndex as u32);
-    let start_seen = |r: u32| point_seen(&m, [P::startX, P::startY, P::startZ].map(|f| m.r32(r + f as u32) as i32));
-    // a start out of sight would tell where a hidden unit stands
+    // a start out of sight would tell where a hidden unit stands, and what a cruise weapon's shot has in its place is where it flies to
+    let cruise = |r: u32| weapon(r) < 256 && m.r32(weapon_at(h, weapon(r) as u32) + L::WeaponDef::flags) & CRUISE != 0;
+    let start_seen = |r: u32| !cruise(r) && point_seen(&m, [P::startX, P::startY, P::startZ].map(|f| m.r32(r + f as u32) as i32));
     let start = |f: usize, own: usize| move |r: u32| place(if start_seen(r) { f } else { own })(r);
     let known: [Column; 12] = [
         ("own", true, &|r| (m.r8(r + P::owner as u32) == m.r8(VIEW_BASE + PV::viewer as u32)) as i32),

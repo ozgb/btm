@@ -1,7 +1,7 @@
 //! The sound table (host-display.md, "The sound table") and the sound requests.
 use files::tdf::Document;
 use files::vfs::{GameFiles, LoadOutcome};
-use engine_core::play::client_sound::{ClientSound, Pcm};
+use engine_core::play::client_sound::{Pcm, SoundOrder, VOICES};
 use host_window::requests;
 use host_window::sound::Sound;
 use std::sync::Arc;
@@ -95,7 +95,13 @@ impl Player {
     /// More than the core keeps in a match.
     const MOST: usize = 128;
 
-    pub fn play(&mut self, s: &ClientSound) {
+    pub fn follow(&mut self, order: &SoundOrder) {
+        // the scripts' side counts on the mixer to cut the oldest past so many
+        const { assert!(VOICES == host_window::mixer::CLIENT_VOICES) };
+        let s = match order {
+            SoundOrder::Play(s) => s,
+            SoundOrder::Stop(id) => return requests::client_sound_stop(*id),
+        };
         if self.0.len() >= Self::MOST {
             self.0.clear();
         }
@@ -104,7 +110,7 @@ impl Player {
             let p = &s.sound;
             (p.clone(), Arc::new(Sound { rate: p.rate, channels: p.channels, data: p.data.clone() }))
         });
-        requests::client_sound(sound.clone(), s.volume, s.place);
+        requests::client_sound(s.id, sound.clone(), s.volume, s.place);
     }
 }
 

@@ -93,7 +93,7 @@ pub struct Mixer {
     stream: Option<Voice>,
     plain: Option<Voice>,
     /// The sounds of the client scripts, the oldest first. They count for none of the rules of the game's own.
-    client: Vec<Voice>,
+    client: Vec<(u32, Voice)>,
     /// The effects and music master lines, each `value / 65535`.
     pub effects: f64,
     pub music_master: f64,
@@ -304,14 +304,20 @@ impl Mixer {
         self.client.clear();
     }
 
-    /// A sound of a client script, at an amplitude from 0 to 1 under the effects volume: past `CLIENT_VOICES` the oldest is cut.
-    pub fn client_play(&mut self, sound: Arc<Sound>, volume: f64, place: Option<(i32, i32)>) {
-        self.client.retain(|v| v.playing);
+    /// A sound of a client script, at an amplitude from 0 to 1 under the effects volume: past `CLIENT_VOICES` the oldest is cut. `id` is
+    /// for `client_stop`.
+    pub fn client_play(&mut self, id: u32, sound: Arc<Sound>, volume: f64, place: Option<(i32, i32)>) {
+        self.client.retain(|(_, v)| v.playing);
         if self.client.len() >= CLIENT_VOICES {
             self.client.remove(0);
         }
         let lr = place.map_or((1.0, 1.0), |(x, z)| placement(x, z, self.dmin, self.dmax));
-        self.client.push(Voice::new(sound, false, volume.clamp(0.0, 1.0), lr));
+        self.client.push((id, Voice::new(sound, false, volume.clamp(0.0, 1.0), lr)));
+    }
+
+    /// Ends the sound of a client script, if it still plays.
+    pub fn client_stop(&mut self, id: u32) {
+        self.client.retain(|(i, _)| *i != id);
     }
 
     pub fn stream_start(&mut self, sound: Arc<Sound>) {
@@ -413,7 +419,7 @@ impl Mixer {
         if let Some(v) = self.plain.as_mut() {
             mix(v, effects);
         }
-        for v in self.client.iter_mut() {
+        for (_, v) in self.client.iter_mut() {
             mix(v, effects);
         }
         if self.stream.as_ref().map(|v| !v.playing).unwrap_or(false) {
@@ -475,7 +481,7 @@ mod tests {
         game(&mut m);
         game(&mut alone);
         for i in 0..CLIENT_VOICES as i16 + 1 {
-            m.client_play(tone(if i == 0 { 9000 } else { 10 }), 0.5, None);
+            m.client_play(i as u32, tone(if i == 0 { 9000 } else { 10 }), 0.5, None);
         }
         assert_eq!((m.counted_starts(), m.voices_playing()), (1, 1));
         assert_eq!(render(&mut m, 1), [1080, 1080], "the oldest is cut, the others are at half their amplitude");
@@ -485,8 +491,11 @@ mod tests {
         m.effects = 1.0;
         m.stop_all();
         assert_eq!(render(&mut m, 1), [0, 0]);
-        m.client_play(tone(1000), 1.0, Some((100, 0)));
-        assert_eq!(render(&mut m, 1), [0, 1000], "to the right");
+        m.client_play(20, tone(1000), 1.0, Some((100, 0)));
+        m.client_play(21, tone(300), 1.0, None);
+        m.client_stop(21);
+        m.client_stop(3);
+        assert_eq!(render(&mut m, 1), [0, 1000], "to the right, and the stopped one is not heard");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use crate::play::view::layout::{ViewPlayer, ViewUnit};
 const STATE: u32 = super::super::host::SCRATCH_BASE as u32;
 const EVENTS: u32 = STATE + 4096;
 const BUFFER: u32 = STATE + 8192;
-const BUFFER_SIZE: i32 = 24576;
+const BUFFER_SIZE: i32 = 32768;
 
 struct Game {
     m: Machine,
@@ -81,7 +81,7 @@ impl Game {
 }
 
 fn script(text: &str, when: Option<usize>) -> Script {
-    Script { name: "main.lua".into(), text: Arc::new(text.as_bytes().to_vec()), when }
+    Script { name: "main.lua".into(), text: Arc::new(text.as_bytes().to_vec()), when, shown: Default::default() }
 }
 
 fn setting(name: &str, kind: SettingKind, word: u32) -> Setting {
@@ -445,7 +445,7 @@ fn the_costs_of_a_frame_have_caps() {
     let mut g = Game::new(&[
         "local s = {} for i = 1, 512 do s[i] = 5 end
          Client.on('frame', function() local n = 0 while pcall(Site.test, 1, s) do n = n + 1 end error(n .. ' ' .. select(2, pcall(Site.test, 1, s)), 0) end)",
-        "local u = {} for i = 1, 5000 do u[i] = i end
+        "local u = {} for i = 1, 6553 do u[i] = i end
          Client.on('frame', function() local n = 0 while pcall(UI.select, u) do n = n + 1 end error(n .. ' ' .. select(2, pcall(UI.select, u)), 0) end)",
     ]);
     g.m.store.data_mut().gw32(L::Game::unitDefCount, 2);
@@ -454,7 +454,7 @@ fn the_costs_of_a_frame_have_caps() {
         while !g.action().is_empty() {}
     }
     assert_eq!(g.said(0), ["64 Site.test: more than 16384 sites are tested in a frame"]);
-    assert_eq!(g.said(1), ["13 UI.select: more than 65536 numbers are queued in actions"]);
+    assert_eq!(g.said(1), ["9 UI.select: more than 65536 numbers are queued in actions"]);
 }
 
 #[test]
@@ -549,7 +549,7 @@ fn told(digest: u8) -> ScriptMod {
         Setting { change: Change::Never, ..setting("rules", SettingKind::Bool { default: true }, 1) },
     ];
     let main = "local size = Client.setting(2) Client.on('frame', function() n = (n or 0) + 1 UI.camera(size * 10 + Client.setting(3), extra or 0) UI.mode(n % 10 + 1) end)";
-    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], settings }
+    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], shaders: Vec::new(), settings }
 }
 
 #[test]
@@ -596,7 +596,7 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
 #[test]
 fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
     let _one = lock();
-    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
+    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], shaders: Vec::new(), settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
     let cover = ScriptMod { digest: [4; 32], name: "Cover".into(), on: true, scripts: vec![script("Client.on('frame', function() UI.cover(true) end)", None)], ..Default::default() };
     let mut g = Game::of(vec![broken, cover]);
     g.input(&[F10]);
@@ -630,7 +630,7 @@ fn a_mod_switched_off_gives_up_its_nano_colours() {
 fn a_menu_longer_than_the_view_scrolls() {
     let _one = lock();
     let int = |i: usize| setting(&format!("s{i}"), SettingKind::Bool { default: false }, 0);
-    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], settings: (0..40).map(int).collect() }]);
+    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], shaders: Vec::new(), settings: (0..40).map(int).collect() }]);
     let on = |g: &mut Game| -> Vec<usize> { g.client().defs[0].settings.iter().enumerate().filter(|(_, s)| s.word != 0).map(|(i, _)| i).collect() };
     // 416 - 16 - 44 pixels show 22 rows of 41
     let at = |line: i32| click(22, line, 100);
@@ -723,13 +723,15 @@ fn a_shots_start_out_of_sight_is_not_told() {
     end)"]);
     let h = g.m.store.data_mut();
     half_in_sight(h);
-    for (k, kind, colour) in [(3u32, 0u8, 9u8), (4, 4, 1)] {
+    for (k, kind, colour) in [(3u32, 0u8, 9u8), (4, 4, 1), (5, 1, 1)] {
         let w = h.game + L::Game::weapons + L::WeaponDef::SIZE * k;
         h.mem.w8(w + L::WeaponDef::shotKind, kind);
         h.mem.w8(w + L::WeaponDef::colour, colour);
+        // the last is a cruise weapon, whose shots have their aim point there
+        h.mem.w32(w + L::WeaponDef::flags, if k == 5 { 1 << 25 } else { 0 });
     }
-    h.mem.w32(VIEW_BASE + PV::projectileCount as u32, 3);
-    for (i, (weapon, start)) in (0u32..).zip([(3u16, 200), (3, 700), (4, 210)]) {
+    h.mem.w32(VIEW_BASE + PV::projectileCount as u32, 4);
+    for (i, (weapon, start)) in (0u32..).zip([(3u16, 200), (3, 700), (4, 210), (5, 220)]) {
         let r = VIEW_BASE + PV::projectiles as u32 + P::SIZE as u32 * i;
         h.mem.w16(r + P::weaponIndex as u32, weapon);
         for (f, v) in [(P::x, 100), (P::y, 10), (P::z, 90), (P::startX, start), (P::startY, 20), (P::startZ, 80)] {
@@ -738,7 +740,7 @@ fn a_shots_start_out_of_sight_is_not_told() {
         h.mem.w32(r + P::spawnTick as u32, 77);
     }
     g.input(&[]);
-    assert_eq!(g.said(0), ["0,100,200,20,80,true,77,9 0,100,100,10,90,false,77,9 4,100,210,20,80,true,77,-1 false"]);
+    assert_eq!(g.said(0), ["0,100,200,20,80,true,77,9 0,100,100,10,90,false,77,9 4,100,210,20,80,true,77,-1 1,100,100,10,90,false,77,-1 false"]);
 }
 
 #[test]
@@ -852,7 +854,8 @@ fn a_mods_sound_is_placed_in_the_view_and_logged() {
     let _one = lock();
     let mut g = Game::new(&["Client.on('frame', function()
         local t = {}
-        for i, v in ipairs{Client.sound('a.wav', 0.5), Client.sound('a.wav', 3, 700, 300), Client.sound('b.wav', 1)} do t[i] = tostring(v) end
+        local r = {Client.sound('a.wav', 0.5), Client.sound('a.wav', 3, 700, 300), Client.sound('b.wav', 1)}
+        for i = 1, 3 do t[i] = tostring(r[i]) end
         for i = 1, 7 do t[#t + 1] = tostring(Client.sound('a.wav', 1)) end
         t[#t + 1] = select(2, pcall(Client.sound, 'a.wav', 1, 5))
         error(table.concat(t, ' '), 0)
@@ -865,13 +868,76 @@ fn a_mods_sound_is_placed_in_the_view_and_logged() {
     g.client().sounds.give(b"a.wav", Some(pcm.clone()));
     g.client().sounds.give(b"b.wav", None);
     g.input(&[]);
-    assert_eq!(g.said(0), ["true true false true true true true true true false Client.sound: a place is both x and z"]);
+    assert_eq!(g.said(0), ["1 2 nil 3 4 5 6 7 8 nil Client.sound: a place is both x and z"]);
     let h = g.m.store.data_mut();
-    let (all, lines) = (sounds(h), sound_lines(h));
+    let (all, lines) = (started(h), sound_lines(h));
     assert_eq!((all.len(), all[0].volume, all[0].place), (8, 0.5, None));
     assert_eq!((all[1].volume, all[1].place, Arc::ptr_eq(&all[1].sound, &pcm)), (1.0, Some((344, -32)), true));
     assert_eq!(lines[..2], ["1 client_sound M0/a.wav 500 - - -", "1 client_sound M0/a.wav 1000 344 - -32"]);
     assert_eq!((sounds(h).len(), sound_lines(h).len()), (0, 0));
+}
+
+fn started(h: &mut Host) -> Vec<crate::play::client_sound::ClientSound> {
+    use crate::play::client_sound::SoundOrder;
+    sounds(h).into_iter().map(|s| if let SoundOrder::Play(s) = s { s } else { panic!("{s:?}") }).collect()
+}
+
+#[test]
+fn a_mod_stops_its_own_sounds_and_they_end_with_it() {
+    use crate::play::client_sound::{Pcm, SoundOrder};
+    let _one = lock();
+    let mut g = Game::new(&[
+        "local n, first = 0 Client.on('frame', function()
+           n = n + 1
+           if n == 1 then first = Client.sound('a.wav', 1) Client.sound('a.wav', 1) end
+           if n == 2 then for i = -1, 9 do Client.soundStop(i) end Client.soundStop(first) end
+         end)",
+        "local n = 0 Client.on('frame', function()
+           n = n + 1
+           if n == 1 then Client.sound('a.wav', 1) Client.sound('a.wav', 1) end
+           if n == 3 then while true do end end
+         end)",
+    ]);
+    g.client().sounds.give(b"a.wav", Some(Arc::new(Pcm { rate: 22050, channels: 1, data: vec![1] })));
+    let mut frame = |g: &mut Game| {
+        g.input(&[]);
+        let of = |s: SoundOrder| if let SoundOrder::Stop(id) = s { -(id as i32) } else if let SoundOrder::Play(s) = s { s.id as i32 } else { 0 };
+        sounds(g.m.store.data_mut()).into_iter().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(frame(&mut g), [1, 2, 3, 4]);
+    assert_eq!(frame(&mut g), [-1, -2]);
+    assert!(frame(&mut g).is_empty());
+    // the second mod is set anew
+    let mut defs = g.client().defs.clone();
+    defs[1].on = false;
+    g.client().defs = defs;
+    g.client().mods[1].stale = true;
+    assert_eq!(frame(&mut g), [-3, -4]);
+}
+
+#[test]
+fn a_long_text_is_kept() {
+    let _one = lock();
+    let store = crate::mods::store::TestStore::new("saves");
+    let mut g = Game::new(&["local n = 0 Client.on('frame', function()
+        n = n + 1
+        local t = ('x'):rep(1048575)
+        if n == 1 then error(tostring(Client.saved()) .. ' ' .. tostring(Client.save(t .. 'yz')) .. ' ' .. tostring(Client.save(t .. 'y')), 0) end
+        local calls = 0
+        while pcall(Client.saved) do calls = calls + 1 end
+        error(tostring(select(2, pcall(Client.saved))) .. ' ' .. calls, 0)
+      end)"]);
+    g.client().saves = saves::Saves::at(&store.dir);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["nil false true"]);
+    g.input(&[]);
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said[0], "Client.saved: more than 67108864 bytes of files are read in a frame 60");
+    end_match(g.m.store.data_mut());
+    let mut again = saves::Saves::at(&store.dir);
+    let kept = again.get("M0").unwrap();
+    assert_eq!((kept.len(), &kept[1048570..]), (1 << 20, &b"xxxxxy"[..]));
 }
 
 /// The client module counts instructions in place (lua/src/config.h): the count, the errors' places and coroutines are Lua's own.
@@ -949,4 +1015,166 @@ fn errors_unwind_from_any_depth() {
     let mut said = g.said(1);
     said.sort();
     assert_eq!(said, ["instruction limit reached", "still here"]);
+}
+
+/// Draws `n` operations.
+fn draw_ops(h: &mut Host, n: usize) {
+    h.present.as_deref_mut().unwrap().disp.live.as_mut().unwrap().extend((0..n).map(|_| LiveOp::Line("x".into())));
+}
+
+#[test]
+fn the_scene_tells_no_start_of_a_cruise_missile() {
+    use crate::play::layout_gen as L;
+    use crate::play::view::layout::ViewProjectile as VP;
+    let _one = lock();
+    let mut g = Game::new(&[""]);
+    let h = g.m.store.data_mut();
+    h.present.as_deref_mut().unwrap().disp.ensure();
+    let row = VIEW_BASE + PV::projectiles as u32;
+    h.mem.w32(VIEW_BASE + PV::projectileCount as u32, 1);
+    h.mem.w16(row + VP::weaponIndex as u32, 5);
+    h.mem.w32(row + VP::startX as u32, 7 << 16);
+    let flags = h.game + L::Game::weapons + 5 * L::WeaponDef::SIZE + L::WeaponDef::flags;
+    let mut from = |bits: u32| {
+        h.mem.w32(flags, bits);
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        scene::call(h, "Layer", &[2]);
+        scene::call(h, "Thing", &[3, 0, 2, 0, 0, 0]);
+        draw_ops(h, 1);
+        scene::take(h).unwrap().things[0].from
+    };
+    assert_eq!(from(0), Some([7 << 16, 0, 0]));
+    assert_eq!(from(1 << 25), None);
+}
+
+#[test]
+fn the_scene_covers_the_operations_and_tells_new_units_from_old() {
+    use crate::play::scene::{Kind, Layer};
+    let _one = lock();
+    let mut g = Game::new(&[""]);
+    let h = g.m.store.data_mut();
+    h.present.as_deref_mut().unwrap().disp.ensure();
+    let call = |h: &mut Host, name: &str, args: &[i32]| scene::call(h, name, args);
+    let frame = |h: &mut Host| {
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        draw_ops(h, 1);
+        call(h, "View", &[128, 32, 640, 448, 5, 6]);
+        call(h, "Layer", &[0]);
+        draw_ops(h, 1);
+        call(h, "Layer", &[2]);
+        // unit 9 is not in the view, and nothing is drawn of unit 1
+        for (unit, ops) in [(1, 0), (2, 2), (9, 1), (3, 1)] {
+            call(h, "Thing", &[0, unit, 2, unit, 0, 0]);
+            draw_ops(h, ops);
+        }
+        call(h, "Layer", &[5]);
+        call(h, "Layer", &[6]);
+        draw_ops(h, 3);
+        scene::take(h).unwrap()
+    };
+    let s = frame(h);
+    assert_eq!((s.view.target.as_str(), s.view.rect, s.view.camera), ("screen", [128, 32, 640, 448], (5, 6)));
+    assert_eq!(s.layers, [(Layer::Terrain, 1..2), (Layer::World, 2..6), (Layer::Interface, 6..9)]);
+    let things: Vec<_> = s.things.iter().map(|t| (t.kind, t.ops.clone(), t.unit, t.seen, t.shadow)).collect();
+    assert_eq!(things, [(Kind::Unit, 2..4, Some(2), true, false), (Kind::Unit, 5..6, Some(3), true, false)]);
+    let ids = |s: &crate::play::scene::Scene| s.things.iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(ids(&frame(h)), ids(&s));
+    // unit 2 is under construction again: another unit has its number
+    h.mem.w32(VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 + ViewUnit::buildLeft as u32, 1f32.to_bits());
+    let next = ids(&frame(h));
+    assert!(next[0] != ids(&s)[0] && next[1] == ids(&s)[1]);
+    assert!(scene::take(h).is_none());
+    // the next match starts with the same units
+    end_match(h);
+    let other = ids(&frame(h));
+    assert!(other.iter().all(|id| !ids(&s).contains(id) && !next.contains(id)));
+}
+
+#[test]
+fn the_scene_has_a_mods_shaders_as_the_menu_sets_them() {
+    let _one = lock();
+    let settings = vec![setting("haze", SettingKind::Bool { default: true }, 1), setting("strength", SettingKind::Int { default: 3, min: -9, max: 9 }, -3i32 as u32)];
+    let shaders = vec![script("a", None), script("b", Some(0))];
+    let dusk = ScriptMod { digest: [6; 32], name: "Dusk".into(), on: true, shaders, settings, ..Default::default() };
+    let mut g = Game::of(vec![told(7), dusk]);
+    let seen = |g: &mut Game| {
+        let h = g.m.store.data_mut();
+        h.present.as_deref_mut().unwrap().disp.ensure();
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        let s = scene::take(h).unwrap().shaders;
+        assert_eq!((s.len(), s[0].name.as_str()), (1, "Dusk"));
+        (s[0].shaders.iter().map(|s| s.on).collect::<Vec<_>>(), s[0].settings.clone())
+    };
+    g.input(&[F10]);
+    // a mod with no script runs none, and is no failed one
+    assert_eq!((g.runs(1), g.client().mods[1].errors, seen(&mut g)), (false, 0, (vec![true, true], vec![1, -3])));
+    // the rows: Told and four settings, then Dusk, haze and strength
+    let rows = 8;
+    g.input(&click(rows, rows - 2, 100));
+    assert_eq!(seen(&mut g), (vec![true, false], vec![0, -3]));
+    g.input(&click(rows, rows - 1, 350));
+    assert_eq!(seen(&mut g), (vec![true, false], vec![0, -2]));
+    g.input(&click(rows, rows - 3, 100));
+    assert_eq!(seen(&mut g).0, [false, false]);
+}
+
+#[test]
+fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
+    let _one = lock();
+    let named = |name: &str, when| Script { name: name.into(), ..script("fn effect", when) };
+    let main = "local n = 0
+        Client.on('frame', function()
+          n = n + 1
+          if n == 1 then Shader.send('b.wgsl', string.pack('<ffffffff', 1, 2, 3, 4, 0/0, 1/0, -1/0, -0.5)) end
+          if n == 2 then
+            Shader.send('a.wgsl', ('x'):rep(4096)) Shader.send('a.wgsl', '')
+            for _, bad in ipairs({{'c.wgsl', ''}, {'a.wgsl', ('x'):rep(4112)}, {'a.wgsl', ('x'):rep(12)}, {'a.wgsl', 1}, {'a.wgsl'}, {}}) do
+              assert(not pcall(Shader.send, bad[1], bad[2]))
+            end
+          end
+          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl'), 0)
+        end)";
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)] };
+    let mut g = Game::of(vec![m]);
+    let frame = |g: &mut Game, scene: bool| {
+        g.input(&[]);
+        let h = g.m.store.data_mut();
+        let disp = &mut h.present.as_deref_mut().unwrap().disp;
+        disp.ensure();
+        disp.live = Some(Vec::new());
+        if scene {
+            scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        }
+        scene::take(h).map(|mut s| s.shaders.remove(0).shaders)
+    };
+    let first = frame(&mut g, true).unwrap();
+    let floats: Vec<f32> = first[1].data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    assert_eq!((first[0].data.len(), floats), (0, vec![1.0, 2.0, 3.0, 4.0, 0.0, f32::MAX, f32::MIN, -0.5]));
+    first[0].shown.set(ShaderState::On);
+    first[1].shown.set(ShaderState::Slow);
+    // the numbers were for one frame, and an empty text is none
+    assert!(frame(&mut g, true).unwrap().iter().all(|s| s.data.is_empty()));
+    g.client().defs[0].settings[0].word = 0;
+    g.input(&[]);
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said, ["on off", "on slow", "waiting waiting"]);
+}
+
+#[test]
+fn numbers_for_a_frame_without_a_scene_are_gone() {
+    let _one = lock();
+    let main = "local n = 0 Client.on('frame', function() n = n + 1 if n == 1 then Shader.send('main.lua', ('x'):rep(16)) end end)";
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![script("fn effect", None)], ..Default::default() };
+    let mut g = Game::of(vec![m]);
+    g.input(&[]);
+    let h = g.m.store.data_mut();
+    let disp = &mut h.present.as_deref_mut().unwrap().disp;
+    disp.ensure();
+    disp.live = Some(Vec::new());
+    assert!(scene::take(h).is_none());
+    scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+    assert!(scene::take(h).unwrap().shaders[0].shaders[0].data.is_empty());
 }

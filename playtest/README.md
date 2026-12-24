@@ -31,6 +31,28 @@ sharp-bilinear: each pixel becomes a block of the whole step and only the blocks
 not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
+## The GPU renderer
+
+A build with `--features gpu-renderer`, as the releases are, can draw the frames on the graphics adapter in place of the software
+rasteriser: `--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the
+same with either; only the picture differs.
+
+It draws in true colour at the frame's size, which the window scales up as it does the rasteriser's frame. `--sharp-units`, or
+`sharp_units = true`, draws at the least whole number of times the frame's size that covers the window instead, so models are
+sharper than the ground and the pictures around them when the window is larger than the frame. It is close to the rasteriser's picture and not equal to it: smoke, shadows
+and cloaked units mix colours and not palette entries. The game's Antialias option smooths the textures of buildings, as with the
+rasteriser, but not their edges. The rasteriser still draws what is neither the screen nor a panel that is
+copied from it, such as the minimap's picture, and every frame without a battle: the menus and the end of a game. A battle view that a client mod scales is
+drawn at its own size and shown at the window's resolution, as with the rasteriser; sharp units draw it larger, as they do the frame. An adapter that cannot do it leaves the rasteriser in place, with a warning,
+and so does an error it reports later, which has the rasteriser draw that frame again. A lost adapter still ends the program, as the window needs it too.
+
+`--mod-shaders`, or `mod_shaders = true`, runs the shaders of the loaded mods on the world's picture (`specs/client-lua.md`, section 4.16;
+`mods/dusk/` is an example). It is off by default: btm checks a shader, times it and switches it off when it stays slow, but one that never ends hangs the adapter, and
+btm doesn't survive a lost one. With no such shader the renderer does the same work and draws the same picture as without the setting.
+
+With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size. Headless runs and the tests take
+wgpu's `WGPU_BACKEND` (`vulkan`, `dx12`, `metal`) and `WGPU_ADAPTER_NAME` (a part of the adapter's name) too.
+
 ## Settings
 
 `btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,
@@ -78,7 +100,8 @@ modules on Linux and only the crate on macOS.
 
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,
-`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. K is a
+`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. `<frame> scene`
+writes what the frame's draw operations show as `scene-<frame>.txt` beside the shots, in a match with client scripts. K is a
 letter, a digit, `shift`, `ctrl`, `alt`, `esc`, `f1` to `f12`, or a virtual-key code such as `0x9` for Tab.
 
 The run starts at the menus. With `--scenario FILE` it starts in a match instead, which one player plays alone at a tick a frame, on the

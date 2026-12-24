@@ -4,7 +4,7 @@ use crate::formats::Picture;
 use crate::raster::*;
 use std::rc::Rc;
 
-fn pair(s: &str) -> (i32, i32) {
+pub fn pair(s: &str) -> (i32, i32) {
     let mut it = s.splitn(2, ',');
     let x = it.next().map(pnum).unwrap_or(0);
     let y = it.next().map(pnum).unwrap_or(0);
