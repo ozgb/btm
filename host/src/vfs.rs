@@ -368,7 +368,7 @@ impl Vfs {
         Self::mount_with(&self.root, self.mods.clone(), self.hidden.clone())
     }
 
-    fn mount_with(root: &Path, mods: Vec<(Vec<Vec<u8>>, ModFile)>, hidden: Vec<Vec<Vec<u8>>>) -> Vfs {
+    pub(crate) fn mount_with(root: &Path, mods: Vec<(Vec<Vec<u8>>, ModFile)>, hidden: Vec<Vec<Vec<u8>>>) -> Vfs {
         let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new(), mods, hidden };
         // Each name with the host path it came from: on Windows the path cannot be made again from the name's bytes.
         let mut names: Vec<(String, PathBuf)> = match std::fs::read_dir(root) {

@@ -12,6 +12,9 @@ use std::sync::Arc;
 /// A texture's file and place in it, by its name.
 pub type TexIndex = HashMap<String, (String, usize)>;
 
+/// The stack of the reading thread: `Model::parse` goes as deep as a model's pieces are nested, up to 2048.
+const STACK: usize = 64 << 20;
+
 pub enum Loaded {
     Gaf(String, Option<Arc<Gaf>>),
     Index(TexIndex),
@@ -84,7 +87,7 @@ impl Renderer {
         let run = move || {
             read(vfs, |l| to.send(l).is_ok());
         };
-        if std::thread::Builder::new().name("read ahead".to_string()).spawn(run).is_ok() {
+        if std::thread::Builder::new().name("read ahead".to_string()).stack_size(STACK).spawn(run).is_ok() {
             self.ahead = Some(from);
         }
     }
@@ -153,6 +156,18 @@ mod tests {
         d
     }
 
+    /// A model whose pieces are each the child of the one before.
+    fn nested(pieces: usize) -> Vec<u8> {
+        let mut d = vec![0u8; 52 * pieces];
+        for i in 0..pieces {
+            d[52 * i + 12..52 * i + 16].copy_from_slice(&(-1i32).to_le_bytes());
+            if i + 1 < pieces {
+                d[52 * i + 48..52 * i + 52].copy_from_slice(&(52 * (i as i32 + 1)).to_le_bytes());
+            }
+        }
+        d
+    }
+
     #[test]
     fn what_is_read_ahead_is_what_a_frame_would_read() {
         let dir = std::env::temp_dir().join(format!("btm-raster-ahead-{}", std::process::id()));
@@ -170,11 +185,15 @@ mod tests {
             ("objects3d/two.3do", model("Logo")),
             ("objects3d/three.3do", model("nowhere")),
             ("objects3d/broken.3do", vec![1, 2, 3]),
+            // as deep as a model may be, and deeper
+            ("objects3d/deep.3do", nested(2049)),
+            ("objects3d/deeper.3do", nested(2050)),
         ];
         for (path, data) in &files {
             std::fs::write(dir.join(path), data).unwrap();
         }
-        let new = || Renderer::new(Vfs::mount(&dir), Tables::new(vec![0; 1024]));
+        // without the mods' files, which another test sets
+        let new = || Renderer::new(Vfs::mount_with(&dir, Vec::new(), Vec::new()), Tables::new(vec![0; 1024]));
         let (mut ahead, mut plain) = (new(), new());
         ahead.read_ahead();
         for _ in 0..1000 {
@@ -199,7 +218,8 @@ mod tests {
             let m = ahead.model(name).unwrap();
             assert_eq!((m.pieces.len(), m.pieces[0].prims.len()), (1, 1), "{name}");
         }
-        assert!(ahead.model("broken").is_none() && ahead.gafs["textures/broken.gaf"].is_none());
+        assert_eq!(ahead.model("deep").map(|m| m.pieces.len()), Some(2049));
+        assert!(ahead.models["deeper"].is_none() && ahead.model("broken").is_none() && ahead.gafs["textures/broken.gaf"].is_none());
         let mut keys: Vec<&String> = ahead.gaf_pics.keys().collect();
         keys.sort();
         assert_eq!(keys.len(), 11, "the first frame of one texture and the ten of a logo: {keys:?}");
