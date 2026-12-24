@@ -11,6 +11,7 @@ pub mod json;
 pub mod lua;
 pub mod manifest;
 pub mod region;
+pub mod reload;
 pub mod resolve;
 pub mod session;
 pub mod store;

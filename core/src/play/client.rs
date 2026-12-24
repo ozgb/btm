@@ -238,9 +238,9 @@ pub struct Client {
     categories: HashMap<u32, Vec<Vec<u8>>>,
 }
 
-/// Whether the live session's machines have the client side: it has script mods.
+/// Whether the live session's machines have the client side: it has script mods, or mod folders, which may get scripts.
 pub fn wanted() -> bool {
-    session::has_script_mods()
+    session::has_script_mods() || session::has_folders()
 }
 
 /// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
@@ -457,6 +457,36 @@ pub fn end_match(h: &mut Host) {
     cl.ground = Default::default();
     cl.categories.clear();
     cl.scenes.end_match();
+}
+
+/// Takes the script mods as they are now: one that is another than it was starts anew in the next frame, and with it every mod when
+/// they aren't the same ones. The names of those that do.
+pub fn renew(h: &mut Host, defs: Vec<ScriptMod>) -> Vec<String> {
+    let same = |cl: &Client| cl.defs.len() == defs.len() && cl.defs.iter().zip(&defs).all(|(a, b)| a.name == b.name);
+    if h.client.as_deref().is_none_or(|cl| !same(cl)) {
+        for i in 0..h.client.as_deref().map_or(0, |cl| cl.mods.len()) {
+            draw::free_all(h, i);
+        }
+        let Some(cl) = h.client.as_deref_mut() else { return Vec::new() };
+        (0..cl.mods.len()).for_each(|i| unscale(cl, i));
+        cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
+        (cl.started, cl.covered, cl.menu) = (false, false, Default::default());
+        cl.defs = defs;
+        return cl.defs.iter().map(|d| d.name.clone()).collect();
+    }
+    let Some(cl) = h.client.as_deref_mut() else { return Vec::new() };
+    let mut names = Vec::new();
+    for (i, new) in defs.into_iter().enumerate().filter(|(i, d)| d.digest != cl.defs[*i].digest).collect::<Vec<_>>() {
+        names.push(new.name.clone());
+        cl.defs[i] = new;
+        if let Some(m) = cl.mods.get_mut(i) {
+            m.stale = true;
+        }
+        if let Some(t) = cl.traps.get_mut(i) {
+            *t = 0;
+        }
+    }
+    names
 }
 
 /// The client side, taken anew after each call into a mod, which can change it.

@@ -873,7 +873,7 @@ is told once for each text. A handler module's trap is told too, once, since it 
 **`Mod.log`** and the `Log` import of handler modules (`specs/hooks.md`, section 2) write a line of a mod's own on the error stream:
 `NAME: tick T: TEXT`, with *T* the match's tick, 0 while the scripts load.
 
-**What a mod costs.** With `--mod-costs` a table is over the battle view, at the right, in a match with a mod or a client mod. It has a line
+**What a mod costs.** Ctrl+F11 shows and hides a table over the battle view, at the right, in a match with a mod or a client mod. It has a line
 for each mod with a synced side that has handlers, then one for each running mod (`specs/client-lua.md`), with two numbers over the last 150
 ticks or frames: the average and the most.
 
@@ -882,7 +882,7 @@ ticks or frames: the average and the most.
   least and more in a library function that loops. A mod's limits are in the same steps, so the number shows how near it is.
 - For client scripts, the time in all its callbacks of a frame, in milliseconds on this machine.
 
-What a mod spends while its scripts load isn't in either. Costs are measured only while the table is on. When it is on as a
+What a mod spends while its scripts load isn't in either. Costs are measured only while the table is on, and `--mod-costs` starts with it on. When it is on as a
 match ends, a line for each mod on the error stream has the average and the most of all the ticks or frames that were measured: `cost: NAME: 1200 steps a tick on average, 5400 at most, over 9000 ticks`,
 or `cost: NAME: 0.80 ms a frame on average, ...`.
 
@@ -897,6 +897,24 @@ and the engine took to the module that owns it (`specs/engine-core.md`), when th
   returned 0, as for a target that is gone already, and `applied` otherwise.
 
 It is off by default, for its lines are many.
+
+**A mod folder in a match that runs.** btm looks at the files of the folders of `--mod-dir` about four times a second while a match is played that nobody else
+plays: one from the menus, or one from a scenario with one person. A change of a file counts once two looks have found the files the same.
+Then the folders are read anew, whole, and the set is resolved with them:
+
+- The unsynced scripts start anew, in the same frame, of every mod whose folder changed, as they do after a change in the mod menu
+  (`specs/client-lua.md`, section 4.10), and count no error of before. What the player set in the mod menu stays. If the list of mods with such scripts is another
+  than before, all start anew.
+- What the match itself is played with doesn't change: synced scripts, handler modules, synced files, options and settings stay as the match was loaded.
+  A line on the screen says that they wait. Unsynced `data` parts are those of the new folder from then on, unless something for the match waits: the pictures are read anew at once, and what
+  else the presentation has read already it may keep until the match starts again.
+- A folder that can't be read, or a set that is refused, changes nothing: the line of section 4.14 is on the error stream and on the screen.
+
+**Ctrl+F12** starts such a match again with the folders as they are then, in a match with a folder. The match is the same one from its first tick: the same map, players, options and seeds, and the
+mods' set resolved anew, so with files that haven't changed it is played as the first time by the same commands. If the set is refused, the match that runs goes on. In a match between people, and in a replay, the key does nothing, no folder is read again during it, and
+a room reads the folders once, when the player opens or joins it.
+
+btm takes Ctrl+F11 and Ctrl+F12, their repeats and their release before any mod or the game is offered them, only while a battle is shown and only where they do something.
 
 **The exit status.** With `--headless`, `btm-playtest` ends with 1 in place of 0 when a script, a handler module or the load of one raised an error, in a match that otherwise ran to its end. Any other status stays.
 

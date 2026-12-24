@@ -49,6 +49,7 @@ impl View {
 }
 
 pub struct Drawer {
+    game: String,
     pub r: Renderer,
     pub view: Option<View>,
     pub palette: Vec<u8>,
@@ -67,6 +68,7 @@ impl Drawer {
         let r = make_renderer(game)?;
         let palette = r.tab.pal.to_vec();
         Some(Drawer {
+            game: game.to_string(),
             r,
             view: None,
             palette,
@@ -81,6 +83,23 @@ impl Drawer {
     /// The size of the frame last drawn.
     pub fn size(&self) -> (u32, u32) {
         (self.r.frame.0 as u32, self.r.frame.1 as u32)
+    }
+
+    /// The mods' files are other ones (`btm_raster::vfs::set_mod_files`): what was read of files is read anew. What was drawn stays.
+    fn read_anew(&mut self) {
+        let Some(new) = make_renderer(&self.game) else { return };
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(mut g) = self.gpu.take() {
+            if std::mem::take(&mut self.on_gpu) {
+                g.leave(&mut self.r);
+            }
+            self.gpu = Some(g.anew(&self.palette));
+        }
+        let old = std::mem::replace(&mut self.r, new);
+        self.r.frame = old.frame;
+        self.r.targets = old.targets;
+        self.r.pics = old.pics;
+        self.r.clock = old.clock;
     }
 
     fn keep(&mut self, keys: Vec<String>, p: Picture) {
@@ -110,6 +129,9 @@ impl Drawer {
     }
 
     fn start(&mut self, p: &Packet) {
+        if p.new_files {
+            self.read_anew();
+        }
         if let Some(m) = &p.map {
             self.map = m.replace('%', "%25").replace(' ', "%20");
         }

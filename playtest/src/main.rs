@@ -59,8 +59,9 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
  in a build with mods:
   --mod-set D1,D2,...  the match's mods, by digest, from the mod store (--mod-store DIR); --client-mod D  a client mod of this player's
   --mod-setting N:NAME=VALUE, --client-setting D:NAME=VALUE  a setting of a mod;  --mod-unsynced-off N  its client parts off
-  --mod-dir DIR    a mod of either kind from its folder, for its maker
-  --mod-costs      start with the mods' costs shown, and write them when a match ends
+  --mod-dir DIR    a mod of either kind from its folder, for its maker: its client scripts start anew when a file changes, and
+                   Ctrl+F12 starts the match again with the folder's files
+  --mod-costs      start with the mods' costs shown, and write them when a match ends; Ctrl+F11 switches
   --log-changes    write a line for each change of the match: its tick, its kind, who sent it, the unit and whether it was applied
   --mod-interfaces print what a mod may ask of this btm as JSON
   --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-dir DIR] [--mod-setting N:NAME=VALUE] ... [--json]
@@ -266,6 +267,10 @@ impl live::Front for Front {
         if let Some((w, h)) = p.ops.iter().rev().find_map(|o| if let LiveOp::Screen(w, h) = o { Some((*w, *h)) } else { None }) {
             self.screen = (w as u32, h as u32);
         }
+        #[cfg(feature = "mods")]
+        if p.new_files {
+            layer_mods();
+        }
         let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
         !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
@@ -301,6 +306,13 @@ impl live::Front for Front {
             *self.link.status.lock().unwrap() = Some(text.map(str::to_string));
         }
     }
+}
+
+/// Gives the drawing the active session's files, for the next mount.
+#[cfg(feature = "mods")]
+fn layer_mods() {
+    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
+    btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
 }
 
 /// A script's `wait` line: `wait phase N` (the menus' session is in phase N, menu.rs), `wait started` (the match is fixed or
@@ -976,10 +988,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
     #[cfg(feature = "mods")]
-    {
-        btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
-        btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
-    }
+    layer_mods();
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,
         Size::Pixels(w, h) => (w, h),
