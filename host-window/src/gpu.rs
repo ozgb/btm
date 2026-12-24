@@ -1075,11 +1075,12 @@ impl Screen {
             .ok_or_else(|| {
                 GpuError("the surface has no format that writes bytes as they are".into())
             })?;
-        let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
-            wgpu::PresentMode::Fifo
-        } else {
-            caps.present_modes[0]
-        };
+        // Mailbox where there is it: with Fifo a cursor that moves queues a picture for each refresh, and the game's next frame
+        // waits behind them.
+        let present_mode = [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Fifo]
+            .into_iter()
+            .find(|m| caps.present_modes.contains(m))
+            .unwrap_or(caps.present_modes[0]);
         let alpha_mode = caps.alpha_modes[0];
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
