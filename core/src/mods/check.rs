@@ -44,8 +44,19 @@ pub struct Overlap {
     pub mods: Vec<usize>,
 }
 
+/// Whether the program can show the shaders of mods, and which of the player's settings for it are on.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Renderer {
+    /// The build has the GPU renderer.
+    pub available: bool,
+    pub gpu_renderer: bool,
+    pub mod_shaders: bool,
+}
+
 pub struct Report {
     session: Session,
+    /// The program fills it in, when `has_shaders`.
+    pub renderer: Renderer,
     pub options: Vec<Largest>,
     /// The COB value sets that are on, each with the mods that turn it on.
     pub cob_value_sets: BTreeMap<u32, Vec<usize>>,
@@ -68,7 +79,7 @@ pub fn check(args: &LaunchArgs, max_text: usize) -> Result<Report, String> {
 }
 
 fn report(args: &LaunchArgs, session: Session) -> Result<Report, String> {
-    let mut r = Report { options: Vec::new(), cob_value_sets: BTreeMap::new(), overlaps: Vec::new(), too_long: None, session };
+    let mut r = Report { options: Vec::new(), cob_value_sets: BTreeMap::new(), overlaps: Vec::new(), too_long: None, renderer: Renderer::default(), session };
     let Some(set) = r.session.set.clone() else { return Ok(r) };
     r.options.extend(largest(&set, "max_units", |m| m.max_units));
     r.options.extend(largest(&set, "search_steps", |m| m.search_steps));
@@ -103,6 +114,29 @@ fn largest(set: &Resolved, name: &'static str, of: impl Fn(&Manifest) -> u32) ->
 }
 
 impl Report {
+    /// The mods with a shader that is on: the set's by their places, the player's client mods by their digests, and the names of all.
+    fn with_shaders(&self) -> (Vec<usize>, Vec<String>, Vec<&str>) {
+        let set = self.session.set.as_deref().map_or(&[][..], |s| &s.mods);
+        let (mut mods, mut client, mut names) = (Vec::new(), Vec::new(), Vec::new());
+        for m in self.session.script_mods.iter().filter(|m| m.shaders.iter().any(|s| m.uses(s))) {
+            match set.iter().position(|s| s.digest == m.digest) {
+                Some(i) => mods.push(i + 1),
+                None => client.push(hex(&m.digest)),
+            }
+            names.push(m.name.as_str());
+        }
+        (mods, client, names)
+    }
+
+    pub fn has_shaders(&self) -> bool {
+        !self.with_shaders().2.is_empty()
+    }
+
+    fn shaders_shown(&self) -> bool {
+        let r = self.renderer;
+        !self.has_shaders() || (r.available && r.gpu_renderer && r.mod_shaders)
+    }
+
     pub fn json(&self) -> Json {
         let set = self.session.set.as_deref();
         let mods: Vec<Json> = set
@@ -126,6 +160,10 @@ impl Report {
         let mut warnings: Vec<Json> = self.overlaps.iter().map(|o| json!({ "kind": "data_overlap", "path": o.path, "mods": o.mods })).collect();
         if let Some((bytes, max)) = self.too_long {
             warnings.push(json!({ "kind": "match_text", "bytes": bytes, "max": max }));
+        }
+        if !self.shaders_shown() {
+            let ((mods, client, _), r) = (self.with_shaders(), self.renderer);
+            warnings.push(json!({ "kind": "gpu_renderer", "mods": mods, "client_mods": client, "available": r.available, "enabled": r.gpu_renderer, "mod_shaders": r.mod_shaders }));
         }
         json!({ "schema": SCHEMA, "ok": true, "mod_set": set.map(|s| hex(&s.digest)), "mods": mods, "client_mods": client, "options": options, "warnings": warnings })
     }
@@ -162,6 +200,14 @@ impl Report {
         }
         if let Some((bytes, max)) = self.too_long {
             t.push_str(&format!("warning: the set takes {bytes} bytes of the match text, and a match between people has {max}: it can only be played alone\n"));
+        }
+        if !self.shaders_shown() {
+            let (names, r) = (self.with_shaders().2.join(", "), self.renderer);
+            let off: Vec<&str> = [(r.gpu_renderer, "gpu_renderer"), (r.mod_shaders, "mod_shaders")].iter().filter(|(on, _)| !on).map(|(_, k)| *k).collect();
+            match r.available {
+                true => t.push_str(&format!("warning: the effects of {names} don't show: turn on {}\n", off.join(" and "))),
+                false => t.push_str(&format!("warning: the effects of {names} don't show: they need a btm with the GPU renderer\n")),
+            }
         }
         t
     }

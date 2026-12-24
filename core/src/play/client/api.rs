@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use super::{draw, shader, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -133,8 +133,8 @@ pub const NAMES: &[(&str, Api)] = &[
     }),
     ("UI.select", |c, a, _| {
         let list = ints(a, 0)?;
-        if list.len() > 5000 {
-            return bad("more than 5000 units");
+        if list.len() > MAX_SELECTED {
+            return bad(format!("more than {MAX_SELECTED} units"));
         }
         queue(c, 1, list)
     }),
@@ -278,6 +278,8 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.refresh", draw::image_refresh),
     ("Image.size", draw::image_size),
     ("Image.free", draw::image_free),
+    ("Shader.send", shader::send),
+    ("Shader.state", shader::state),
 ];
 
 // ---- the arguments
@@ -376,7 +378,7 @@ fn vw(m: &Mem, at: usize) -> i32 {
     m.r32(VIEW_BASE + at as u32) as i32
 }
 
-fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
+pub(super) fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
     let n = (vw(m, count).max(0) as usize).min(max);
     (0..n).map(|i| VIEW_BASE + (base + size * i) as u32).collect()
 }
@@ -391,7 +393,7 @@ fn tables(m: &Mem) -> Tables {
 const OWN_OR_CONTROLLED: u8 = 1 | 4;
 
 /// The view's units but those it marks unseen.
-fn unit_rows(m: &Mem) -> Vec<u32> {
+pub(super) fn unit_rows(m: &Mem) -> Vec<u32> {
     let t = tables(m);
     let mut v = rows(m, PV::unitCount, t.units_n, t.units, ViewUnit::SIZE);
     v.retain(|r| relation(m, *r) & UNSEEN == 0);

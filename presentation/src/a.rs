@@ -808,7 +808,7 @@ unsafe fn selection_box(u: usize) {
 #[inline(never)]
 unsafe fn unit_items(u: usize) {
     let s = st();
-    if s.sel_boxes != 0 && selected(r16(u + U_ID)) {
+    if s.sel_boxes != 0 && selected(r16(u + U_ID)) { #[cfg(feature = "mods")] crate::mods::unit(crate::mods::BOX, u);
         selection_box(u);
     }
     if defs::has_script(r16(u + U_UNIT_DEF_INDEX)) {
@@ -844,7 +844,7 @@ pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
     let (sw, sh) = (crate::screen::w(), crate::screen::h()); let (bw, bh) = (crate::screen::bw(), crate::screen::bh());
-    display::Target(cs(b"screen")); #[cfg(feature = "mods")] crate::mods::view_start();
+    display::Target(cs(b"screen")); #[cfg(feature = "mods")] { crate::mods::view_start(); crate::mods::scene_start(); }
     display::Clip(128, 32, bw, bh - 32); #[cfg(feature = "mods")] if crate::mods::covered() { return draw_covered(sw, sh); }
     let sx = e::scroll_x();
     let sy = e::scroll_y();
@@ -907,7 +907,7 @@ pub unsafe fn draw_frame() {
         }
     }
     // 13. particle layer 8
-    d::draw_layer(8);
+    d::draw_layer(8); #[cfg(feature = "mods")] crate::mods::layer(crate::mods::MARKS);
     // 14. the order overlays
     if crate::shift_held() {
         crate::a_orders::draw();
@@ -915,11 +915,11 @@ pub unsafe fn draw_frame() {
     // 15. the hit point bars, then layer 9
     if s.dmg_bars != 0 {
         crate::a_orders::draw_bars();
-    }
+    } #[cfg(feature = "mods")] crate::mods::layer(crate::mods::WORLD);
     d::draw_layer(9); #[cfg(feature = "mods")] crate::mods::draw(4);
     // 17. the fog
     b::stage_fog();
-    off_map(bw, bh);
+    off_map(bw, bh); #[cfg(feature = "mods")] crate::mods::layer(crate::mods::INTERFACE);
     // 18. the drag box
     drag_box();
     #[cfg(feature = "mods")]

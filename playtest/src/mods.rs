@@ -1,6 +1,8 @@
 //! The commands for a program that manages mods, such as btm-lobby (`specs/mods.md`, section 4.19).
+use crate::config;
 use engine_core::mods::check;
 use engine_core::mods::input::LaunchArgs;
+use std::path::Path;
 
 /// Each starts the command line, and no match starts.
 pub const COMMANDS: [&str; 2] = ["--mod-interfaces", "--check-mods"];
@@ -31,13 +33,15 @@ pub fn command(argv: &[String]) -> Option<i32> {
 
 fn check_mods(rest: &[String]) -> Result<String, String> {
     let mut a = LaunchArgs::default();
-    let mut json = false;
+    let (mut json, mut config_file) = (false, None);
     let mut it = rest.iter();
     while let Some(k) = it.next() {
         if k == "--json" {
             json = true;
+        } else if k == "-c" || k == "--config" {
+            config_file = Some(it.next().ok_or_else(|| format!("{k} needs a value"))?);
         } else if !LaunchArgs::FLAGS.contains(&k.as_str()) {
-            return Err(format!("--check-mods takes the mod arguments and --json, not {k}"));
+            return Err(format!("--check-mods takes the mod arguments, --config FILE and --json, not {k}"));
         } else {
             a.take(k, it.next().map(String::as_str))?;
         }
@@ -45,6 +49,20 @@ fn check_mods(rest: &[String]) -> Result<String, String> {
     engine_core::play::machine::use_presentation_mp(true);
     // The stack of a match's thread: the modules are checked and loaded as for one.
     let checked = std::thread::Builder::new().stack_size(1 << 30).spawn(move || check::check(&a, btm_netplay::MAX_MATCH_TEXT)).map_err(|e| e.to_string())?;
-    let r = checked.join().map_err(|_| "the check panicked".to_string())??;
+    let mut r = checked.join().map_err(|_| "the check panicked".to_string())??;
+    if r.has_shaders() {
+        r.renderer = renderer(config::load(config_file.map(Path::new), config::default_path().as_deref())?);
+    }
     Ok(if json { format!("{:#}\n", r.json()) } else { r.text() })
+}
+
+/// What this build and the player's settings show of the mods' shaders.
+#[cfg(feature = "gpu-renderer")]
+fn renderer(set: config::Layer) -> check::Renderer {
+    check::Renderer { available: true, gpu_renderer: set.gpu_renderer == Some(true), mod_shaders: set.mod_shaders == Some(true) }
+}
+
+#[cfg(not(feature = "gpu-renderer"))]
+fn renderer(_: config::Layer) -> check::Renderer {
+    check::Renderer::default()
 }

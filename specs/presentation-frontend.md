@@ -817,7 +817,7 @@ For i = 0 to 99, in this order:
   3. If (D[p] AND 15) <= 12: the turn ends (two draws made).
   4. Otherwise active := 1; life := (draw + 1) mod 256 (8 bits); fuel := (draw AND 31) + 1; then, when life is odd: dy := -3 when y is odd, else 3, and dx := 0; when life is even: dx := -3 when x is odd, else 3, and dy := 0.
 
-After the step the layer is dirty. The step makes no display call and no sound; its draws are the only trace of the sparks in the recordings. **The count of draws of the first 21 steps of `frontend-skirmish` (and of `frontend-still-mouse`, which has the same `viewSeed` 3122 and the same menus) is 942** (338 in frame 3, then 110, 36, 30, 12, 27, 15, 28, 21, 40, 15, 40, 23, 15, 27, 35, 23, 23, 17, 43 and 24 in frame 23). The stored `1 view 943` is these 942 and the one draw of the match's tick 1 that picks a unit's speech line, which is another part's (the sound spec 4.6); the stored `2 view 945` adds the two draws of 4.A.6.4.
+After the step the layer is dirty. The step makes no display call (a run that a person plays shows the sparks all the same, 4.A.4.2) and no sound; its draws are the only trace of the sparks in the recordings. **The count of draws of the first 21 steps of `frontend-skirmish` (and of `frontend-still-mouse`, which has the same `viewSeed` 3122 and the same menus) is 942** (338 in frame 3, then 110, 36, 30, 12, 27, 15, 28, 21, 40, 15, 40, 23, 15, 27, 35, 23, 23, 17, 43 and 24 in frame 23). The stored `1 view 943` is these 942 and the one draw of the match's tick 1 that picks a unit's speech line, which is another part's (the sound spec 4.6); the stored `2 view 945` adds the two draws of 4.A.6.4.
 `frontend-endgame` makes the same 21 steps (frames 3 to 23, the same menus) with `viewSeed` 3498: its steps make **862** draws, and its stored `1 view 863` and `2 view 865` are that and the speech draw, then the two of 4.A.6.4.
 `frontend-menu-settings` (`viewSeed` 3601) and `frontend-endmission` (`viewSeed` 3602) make the same 21 steps in frames 3 to 23 (the same clicks on the main menu: moves, presses and releases at 188 402 in frames 21 to 23), and store `1 view 887` and `2 view 889`, and `1 view 909` and `2 view 911`. The count of each, by what draws:
 - **`frontend-menu-settings`**: the options panel and the screens of its visits draw nothing from the stream, so the stored 887 is the sparks' draws plus the one speech draw of the match's tick 1 (as in `frontend-skirmish`: 943 = 942 + 1), which makes the module's 21 steps **886** draws; the two draws of tick 2 (4.A.6.4) give 889. The 886 follow from 4.A.4.1 and the pixels of the decoded `FrontendX`; no other stored log shows them separately, so this count is judged only as stored (889 in all): a module whose steps make another number fails `interface`'s `View` record.
@@ -827,6 +827,15 @@ The first eight draws of `viewSeed` 3122 are 10233, 9812, 22045, 23846, 12, 1581
 The stream is the one the battle uses: the module's count of draws continues into the match, and across matches (the stream is never reseeded).
 
 The sparks step only while the main menu is the top layer and has its backdrop (a message box above it stops them, and they go on when it closes). When the main menu closes the sparks are dropped, and each opening starts with 100 inactive sparks.
+
+##### 4.A.4.2 The sparks on the player's screen
+
+The sparks are visible in the game: small dark green points that move over the dark parts of the backdrop. The original writes them straight into the layer's pixels (4.A.4.1), so its recordings hold no item of them.
+
+- **A run whose items are compared with a recording** draws no spark, as 4.A.4.1 says.
+- **A run that a person plays** shows them. After the backdrop's blit of each redraw of the main menu (4.A.3.2, item 1) and before its other items, the module draws, for each active spark in the order of i, one pixel at the spark's x and y in the colour 0xaa, as `fill MAINMENU.GUI x y (x+1) (y+1) 170`. The state and the draws of 4.A.4.1 are the same in both runs.
+
+The points drawn are those of the step before the redraw, so they show one frame later than in the original, and a button or a text always covers them. (Unrecorded: a spark that meets the pixels of a button or a text, 4.A.2.3; whether it can be seen there.)
 
 #### 4.A.5 The picture cache and the backdrop
 

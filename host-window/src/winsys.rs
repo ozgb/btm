@@ -34,6 +34,7 @@ pub struct Win {
     shown_serial: u64,
     /// Where the cursor's origin is in the cursor layer.
     shown_origin: (i32, i32),
+    shown_at: Instant,
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
@@ -61,6 +62,8 @@ static AGAIN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
 const RETRY_CAP_MS: u64 = 500;
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
+/// The window's inner size, width in the high half, for threads that may neither call on the window nor wait for it.
+static INNER: AtomicU64 = AtomicU64::new(0);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
 /// The window took a new size from the window system: the confinement is asked for again at the next pointer move inside the
 /// window, not at once. While someone drags the window's border the pointer is on the border, outside the inner area, and a
@@ -117,6 +120,20 @@ pub fn inner_size() -> Option<(u32, u32)> {
         let s = w.window.inner_size();
         (s.width, s.height)
     })
+}
+
+/// The device the window is shown with, for frames drawn on it.
+#[cfg(feature = "gpu-renderer")]
+pub fn device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    win().as_ref().map(|w| (w.gpu.adapter.clone(), w.gpu.device.clone(), w.gpu.queue.clone()))
+}
+
+/// How many times its size a frame of this size is shown.
+#[cfg(feature = "gpu-renderer")]
+pub fn shown_scale(frame: (u32, u32)) -> f32 {
+    let s = INNER.load(Ordering::Relaxed);
+    let shown = keys::Fit::new(frame, ((s >> 32) as u32, s as u32)).shown;
+    (shown.0 as f32 / frame.0 as f32).max(shown.1 as f32 / frame.1 as f32)
 }
 
 /// The size of the monitor the window is on, in physical pixels.
@@ -178,6 +195,7 @@ pub fn resize_frame(width: u32, height: u32) {
             #[cfg(target_os = "macos")]
             let now = now.or_else(|| Some(w.window.inner_size()));
             if let Some(now) = now {
+                set_inner(now.width, now.height);
                 w.screen.resize(&w.gpu, now.width, now.height);
                 regrab(w);
             }
@@ -242,6 +260,7 @@ pub fn open(title: &str) -> bool {
         platform::place(&window, &m, (640 * f + fw, 480 * f + fh));
     }
     let size = window.inner_size();
+    set_inner(size.width, size.height);
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
         Ok(x) => x,
         Err(e) => die(&e.to_string()),
@@ -255,6 +274,7 @@ pub fn open(title: &str) -> bool {
         hidden_pointer,
         shown_serial: u64::MAX,
         shown_origin: (0, 0),
+        shown_at: Instant::now(),
         grab_refused_logged: false,
         suppress: None,
         pointer: None,
@@ -317,6 +337,10 @@ pub fn redraw_presented() {
     redraw_from(true);
 }
 
+fn set_inner(width: u32, height: u32) {
+    INNER.store((width as u64) << 32 | height as u64, Ordering::Relaxed);
+}
+
 fn redraw_from(from_present: bool) {
     // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
     let mut guard = win();
@@ -325,11 +349,15 @@ fn redraw_from(from_present: bool) {
     show(w, snap, from_present, 0);
 }
 
+/// The least time from a picture to one that only moves the cursor. The game's next frame waits for such a picture, so one for
+/// every move of the pointer holds it up. A move that comes sooner is shown by a later pump.
+const CURSOR_PACE: Duration = Duration::from_millis(8);
+
 /// Draw a cursor that follows the pointer where the pointer is now.
 fn follow_pointer() {
     let pointer = lock(&shared().input).position();
-    let moved = win().as_ref().is_some_and(|w| w.shown_origin != pointer);
-    if moved && lock(&shared().display).cursor_follows_pointer() {
+    let due = win().as_ref().is_some_and(|w| w.shown_origin != pointer && w.shown_at.elapsed() >= CURSOR_PACE);
+    if due && lock(&shared().display).cursor_follows_pointer() {
         redraw();
     }
 }
@@ -357,9 +385,12 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     }
     if let Some(f) = snap.frame {
         w.gpu.resize(f.size);
-        w.gpu.upload_palette(&f.palette);
-        w.gpu.upload_frame(&f.pixels, f.under.as_deref());
-        w.gpu.convert_frame();
+        if f.drawn.is_none() {
+            w.gpu.upload_palette(&f.palette);
+            w.gpu.upload_frame(&f.pixels, f.under.as_deref());
+            w.gpu.convert_frame();
+        }
+        w.gpu.set_drawn(f.drawn);
         w.shown_serial = snap.serial;
     }
     if let Some(c) = snap.cursor {
@@ -381,6 +412,7 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
             }
         }
     }
+    w.shown_at = Instant::now();
     *lock(&AGAIN) = if done {
         None
     } else {
@@ -480,6 +512,7 @@ fn handle(event: WindowEvent) {
             redraw();
         }
         WindowEvent::Resized(size) => {
+            set_inner(size.width, size.height);
             {
                 let mut g = win();
                 if let Some(w) = g.as_mut() {

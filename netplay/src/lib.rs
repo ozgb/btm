@@ -1722,7 +1722,7 @@ pub struct NetHook {
     max_backlog: usize,
 }
 
-/// `NetHook::max_backlog` with such a mod: some keys' worth for an army of 3,200.
+/// `NetHook::max_backlog` with such a mod: some keys' worth for an army of 6,553.
 const MAX_BACKLOG: usize = btm_net::session::MAX_WAITING_COMMANDS / 2;
 
 /// Whether the match's mod set raises the unit limit above the game's.

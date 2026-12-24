@@ -251,7 +251,7 @@ pub extern "C" fn GetWeaponTargetUnit(u: u32, w: i32) -> u32 {
     if ru16(s + 2) != 0x8000 || x == 0 {
         return 0;
     }
-    base() + units_off() + (x as u16 as i16 as i32 as u32).wrapping_mul(UNIT_SIZE)
+    base() + units_off() + x.wrapping_mul(UNIT_SIZE)
 }
 
 // floor(sqrt(s)) of a double, rounded to nearest as a double and truncated, for an integer-valued s.
@@ -314,7 +314,7 @@ fn trunc_sqrt(s: f64) -> u64 {
         w32(pos + 8, z as u32);
         return 1;
     }
-    let t = base() + units_off() + (ru16(s) as u16 as i16 as i32 as u32).wrapping_mul(UNIT_SIZE);
+    let t = base() + units_off() + ru16(s).wrapping_mul(UNIT_SIZE);
     if ru16(t + U_DEFIDX) == 0 {
         clear_slot(s);
         publish_cleared(u, w as u32);
@@ -393,7 +393,7 @@ fn search(u: u32, w: u32, use_range: i32) -> u32 {
         k += 1;
         let i = unsafe { random_int(rem as i32) } as usize;
         let cand = unsafe { *list.add(i) };
-        // a candidate CanTarget refused carries bit 31: block offsets stay below 2^28
+        // a candidate CanTarget refused carries bit 31: block offsets stay below 2^31
         #[cfg(feature = "mods")]
         let (cand, refused) = (cand & 0x7fff_ffff, cand >> 31 != 0);
         unsafe { *list.add(i) = *list.add(rem - 1) };
