@@ -241,10 +241,22 @@ impl Drawer {
     fn without_effects(&mut self) -> Option<Kept> {
         let (ops, from) = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
+        // what is drawn on the rasteriser's targets is there already, but for those that got a copy of the picture
+        let mut copies = Vec::new();
         for i in from..ops.len() {
             match (&ops[i], &mut self.gpu) {
-                // what is drawn on the rasteriser's targets is there already
-                (LiveOp::Line(l), Some(g)) if l.split(' ').nth(1).is_some_and(|t| g.holds(t)) => self.line(l, self.r.tick, &ops[i + 1..]),
+                (LiveOp::Line(l), Some(g)) => {
+                    let mut words = l.split(' ').skip(1);
+                    let (on, source) = (words.next().unwrap_or(""), words.nth(4).unwrap_or(""));
+                    let source = source.strip_prefix("target:").unwrap_or(source);
+                    if !g.holds(on) && !copies.contains(&on) {
+                        if !g.holds(source) && !copies.contains(&source) {
+                            continue;
+                        }
+                        copies.push(on);
+                    }
+                    self.line(l, self.r.tick, &ops[i + 1..]);
+                }
                 (LiveOp::ShowView { view, from, to }, Some(g)) => g.show_view(view, *from, *to),
                 _ => {}
             }
@@ -565,14 +577,16 @@ mod tests {
         let mut p = packet(&dark, false);
         // a panel that is shifted on itself, which is done once
         d.r.target_mut("panel").pix.iter_mut().enumerate().for_each(|(i, c)| *c = i as u8);
-        p.ops.extend(["blit panel 0 0 600 10 panel 5 0", "blit screen 500 100 520 110 panel 0 0"].map(|l| LiveOp::Line(l.into())));
+        // and a dialog on a copy of the world
+        let more = ["blit panel 0 0 600 10 panel 5 0", "blit screen 500 100 520 110 panel 0 0", "blit dialog 0 0 640 480 screen 0 0", "blit screen 550 100 560 110 dialog 395 -205"];
+        p.ops.extend(more.map(|l| LiveOp::Line(l.into())));
         d.draw(&mut p, OnGpu::default());
         assert!(at(&d.gpu.as_ref().unwrap().read_shown(), 160, 305).abs_diff(15) <= 1);
         let panel = d.r.targets["panel"].pix.clone();
         d.draw(&mut Packet { ops: vec![], scene: None, ..packet(&dark, false) }, OnGpu::default());
         assert!(d.r.targets["panel"].pix == panel);
         let left = &d.r.targets["screen"].pix;
-        for (x, y, want) in [(160, 305, 30u8), (300, 200, 50), (250, 340, 0), (410, 310, 77), (5, 5, 9)] {
+        for (x, y, want) in [(160, 305, 30u8), (555, 102, 30), (300, 200, 50), (250, 340, 0), (410, 310, 77), (5, 5, 9)] {
             assert_eq!(left[y * 640 + x], want, "{x} {y}");
         }
         assert_eq!(host_window::gpu::take_failure(), None);

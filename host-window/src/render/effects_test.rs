@@ -104,7 +104,7 @@ fn an_effect_changes_the_world_and_leaves_the_interface() {
         let changed = s.frame(scale, &[(&invert, true)], |_| {});
         assert_eq!(plain.len(), changed.len());
         let k = scale as i32;
-        for (i, (a, b)) in plain.chunks_exact(4).zip(changed.chunks_exact(4)).enumerate() {
+        for (i, (a, b)) in plain.as_chunks::<4>().0.iter().zip(changed.as_chunks::<4>().0).enumerate() {
             let (x, y) = (i as i32 % (640 * k) / k, i as i32 / (640 * k) / k);
             let inside = |r: [i32; 4]| x >= r[0] && y >= r[1] && x < r[2] && y < r[3];
             if inside(WORLD) && !inside([300, 200, 340, 220]) {
