@@ -53,6 +53,10 @@ pub fn k_mobile_build(r: &Run) -> u32 {
                 wake(o, 30);
                 return 2;
             }
+            if !crate::hooks::can_build(u, o, ticks as u32 & 0xffff) {
+                speech(u, 7, 0);
+                return 8;
+            }
             crate::hooks::claim_for_work(r);
             let q = opos(o);
             unsafe { snap_world_pos_to_footprint(e, addr_of(&q)) };
@@ -768,6 +772,10 @@ pub fn k_resurrect(r: &Run) -> u32 {
         }
         5 => {
             let ticks = otick(o);
+            if !crate::hooks::can_build(u, o, ticks as u32 & 0xffff) {
+                speech(u, 7, 0);
+                return 8;
+            }
             let n = unsafe { create_unit(r8(u + U_PLAYER_INDEX) as i32, (ticks & 0xffff) as i32, o + O_POS, 0, 1, 0) };
             unsafe { unit_ref_set_unit(link, n) };
             if n == 0 {

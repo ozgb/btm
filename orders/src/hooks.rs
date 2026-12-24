@@ -78,6 +78,74 @@ mod raise {
         !wanted(18, ty, 65536) || ask(18, [number(u), kind as i32, ty], 1) != 0
     }
 
+    pub fn can_build(u: u32, o: u32, ty: u32) -> bool {
+        let at = |a: u32| ri32(o + a) >> 16;
+        !wanted(24, ty as i32, 65536) || ask(24, [r8(u + U_PLAYER_INDEX) as i32, number(u), ty as i32, at(O_POS_X), at(O_POS_Z)], 1) != 0
+    }
+
+    /// The words of one `AllowCommand` raise in the scratch space: the fixed words and two for each unit, then the answer words. The
+    /// kinds of the range's units, by their place in it, are at its end, which the orders given later leave alone.
+    const RANGE: usize = 512;
+    const FIXED: usize = 8;
+    const ANSWERS: usize = FIXED + 2 * RANGE;
+    const KINDS: usize = crate::ord::BIG_LEN - RANGE;
+    const _: () = assert!(ANSWERS + RANGE <= KINDS);
+
+    fn word(i: usize) -> *mut i32 {
+        unsafe { crate::ord::scratch_big().cast::<i32>().add(i) }
+    }
+
+    pub fn command(cmd: u32, n: i32, target: u32, kind_of: impl Fn(i32, u32) -> u32) -> bool {
+        let build = r32(cmd) == 298;
+        let what = if build { 2 } else { 1 };
+        if !wanted(23, what, 32) {
+            return false;
+        }
+        let (first, n) = (lin(r32(cmd + 4)), n.max(0) as usize);
+        let put = |i: usize, v: i32| unsafe { word(i).write(v) };
+        let (mut count, mut player) = (0, 0);
+        for i in 0..n {
+            let u = first + UNIT_SIZE * i as u32;
+            let k = kind_of(i as i32, u);
+            put(KINDS + i, k as i32);
+            if k != 0 {
+                player = r8(u + U_PLAYER_INDEX) as i32;
+                put(FIXED + 2 * count, number(u));
+                put(FIXED + 2 * count + 1, crate::gettype::canon(k) as i32);
+                put(ANSWERS + count, 1);
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return true;
+        }
+        let (has_pos, param) = (r32(cmd + 24) != 0, ri32(cmd + 40));
+        let at = |a: u32| if has_pos { ri32(cmd + a) >> 16 } else { -1 };
+        put(0, player);
+        put(1, what);
+        put(2, at(28));
+        put(3, at(36));
+        put(4, if target == 0 { -1 } else { number(target) });
+        put(5, if build { param & 0xffff } else { r32(cmd + 8) as i32 & 0xff });
+        put(6, if build { 1 } else { param });
+        put(7, (r32(cmd + 16) != 0) as i32);
+        unsafe { hooks_raise(23, word(0) as u32, count as i32, word(ANSWERS) as u32) };
+        let mut asked = 0;
+        for i in 0..n {
+            if unsafe { read_volatile(word(KINDS + i)) } != 0 {
+                if unsafe { read_volatile(word(ANSWERS + asked)) } == 0 {
+                    put(KINDS + i, 0);
+                }
+                asked += 1;
+            }
+        }
+        true
+    }
+
+    pub fn command_kind(i: i32) -> u32 {
+        unsafe { read_volatile(word(KINDS + i as usize)) as u32 }
+    }
+
     pub fn level(u: u32, use_: i32, engine: i32) -> i32 {
         let ty = r16(u + U_DEF_INDEX) as i32;
         if !wanted(9, ty, 65536) {
@@ -85,6 +153,33 @@ mod raise {
         }
         ask(9, [number(u), use_, ty], engine).clamp(0, 1000)
     }
+}
+
+/// Whether unit `u` may start a unit of type `ty` for its order `o`, at the order's position (`AllowBuild`).
+#[inline(always)]
+pub fn can_build(_u: u32, _o: u32, _ty: u32) -> bool {
+    #[cfg(feature = "mods")]
+    return raise::can_build(_u, _o, _ty);
+    #[cfg(not(feature = "mods"))]
+    true
+}
+
+/// Raises `AllowCommand` for the group command at `cmd`, whose range has `n` units: `kind_of(i, u)` is the order kind that unit *i* of the
+/// range, at `u`, is to get, 0 for none, and `target` the unit they are about, 0 for none. False when no handler hears it; otherwise `command_kind(i)` is the kind that is left to the unit.
+#[inline(always)]
+pub fn command_asked(_cmd: u32, _n: i32, _target: u32, _kind_of: impl Fn(i32, u32) -> u32) -> bool {
+    #[cfg(feature = "mods")]
+    return raise::command(_cmd, _n, _target, _kind_of);
+    #[cfg(not(feature = "mods"))]
+    false
+}
+
+#[inline(always)]
+pub fn command_kind(_i: i32) -> u32 {
+    #[cfg(feature = "mods")]
+    return raise::command_kind(_i);
+    #[cfg(not(feature = "mods"))]
+    0
 }
 
 /// Whether slot `w` may take `target`, which the engine chose (`CanTarget`).

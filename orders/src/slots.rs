@@ -348,15 +348,25 @@ pub fn expand_group_command(cmd: u32, size: u32) -> u32 {
         let ax = (sx / cnt).wrapping_mul(65536);
         let az = (sz / cnt).wrapping_mul(65536);
         let range = cnt.wrapping_mul(3000);
+        let kind_of = |u: u32| if mode == 0 { ty & 0xff } else { get_order_type(mode, u, x, cmd + 28) & 0xff };
+        let skips = |u: u32, k: u32| {
+            let d = unit_def(u);
+            k == 0 || (k == kid(43) && r8(d + D_FLAGS2) & 0x2 == 0) || (k == kid(44) && r8(d + D_FLAGS2) & 0x1 == 0)
+        };
+        let asked = crate::hooks::command_asked(cmd, n, x, |i, u| {
+            if !in_group(i) || u == x {
+                return 0;
+            }
+            let k = kind_of(u);
+            if skips(u, k) { 0 } else { k }
+        });
         i = 0;
         while i < n {
             if in_group(i) {
                 let u = f + UNIT_SIZE * i as u32;
                 if u != x {
-                    let k = if mode == 0 { ty & 0xff } else { get_order_type(mode, u, x, cmd + 28) & 0xff };
-                    let d = unit_def(u);
-                    let skip = k == 0 || (k == kid(43) && r8(d + D_FLAGS2) & 0x2 == 0) || (k == kid(44) && r8(d + D_FLAGS2) & 0x1 == 0);
-                    if !skip {
+                    let k = if asked { crate::hooks::command_kind(i) } else { kind_of(u) };
+                    if !skips(u, k) {
                         let mut ps = pos;
                         if has_pos && table_flags(k) & 0x2 != 0 {
                             let dx = ri32(u + U_POS_X).wrapping_sub(ax);
@@ -377,14 +387,22 @@ pub fn expand_group_command(cmd: u32, size: u32) -> u32 {
         return count;
     }
     if kind == 298 {
+        let kind_of = |f1: u32| if has(f1, 0x800) { kid(54) } else { kid(25) };
+        let asked = crate::hooks::command_asked(cmd, n, 0, |i, u| {
+            if !in_group(i) {
+                return 0;
+            }
+            let f1 = def_flags1(unit_def(u));
+            if has(f1, 0x40) { kind_of(f1) } else { 0 }
+        });
         let mut i = 0;
         while i < n {
             if in_group(i) {
                 let u = f + UNIT_SIZE * i as u32;
                 let d = unit_def(u);
                 let f1 = def_flags1(d);
-                if has(f1, 0x40) {
-                    let k = if has(f1, 0x800) { kid(54) } else { kid(25) };
+                if has(f1, 0x40) && !(asked && crate::hooks::command_kind(i) == 0) {
+                    let k = kind_of(f1);
                     let (hp, pp) = if has_pos { (true, pos) } else { (false, [0, 0, 0]) };
                     command(u, k, queue, 0, hp, pp, p0, p1);
                     count += 1;

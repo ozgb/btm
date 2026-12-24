@@ -190,6 +190,8 @@ In a match mod:
 | change the damage of a hit | `DamageAmount` | below |
 | change how much a player earns | `ResourceIncome` | [the reference](modding-reference.md#match-scripts-hooks) |
 | say what a weapon may shoot at | `CanTarget` and `CanFire` | [TADR keys](../mods/tadr-keys/nottoair.lua) |
+| say what may be built, where and when | `AllowBuild` | below |
+| refuse an order, or a gift to another player | `AllowCommand` | [the reference](modding-reference.md#the-commands-of-allowcommand) |
 | use a new key of my own in a unit's file | `data_keys` in the manifest, and `UnitDefs[type].custom` | [TADR keys](../mods/tadr-keys/mod.json) |
 
 This script halves all damage to commanders of the Arm and the Core. Its manifest lists the hook `DamageAmount`, and no `sends` or `store`:
@@ -208,6 +210,20 @@ end
 ```
 
 The filter matters. btm calls the function only for these two types, so the others cost no time. An empty list would mean every type, so the script checks for that.
+
+This one lets each player have three units of the types whose files have the key `limited`, and no more. Its manifest lists the hook `AllowBuild`, and `limited` in `data_keys`:
+
+```lua
+Mod.on("AllowBuild", function(player, builder, unitType)
+  local count = 0
+  for _, unit in ipairs(Unit.all(player)) do
+    if Unit.type(unit) == unitType then count = count + 1 end
+  end
+  return count < 3
+end, {key = "limited"})
+```
+
+btm asks when the building would begin, so the player can still place it. When the answer is no, the builder says that it can't and goes on to its next order.
 
 ### Choosing a unit limit
 
