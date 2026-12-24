@@ -82,7 +82,7 @@ to `exports` and `slots`.
   consumed events out of the array in place, keeping the order of the others, and returns how many are left. The
   presentation then uses that count wherever it used the frame's.
 - `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
-  when none is queued. *size* is at least 24576. The presentation applies each action before it asks for the next.
+  when none is queued. *size* is at least 32768. The presentation applies each action before it asks for the next.
 - `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
 - `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer, 3 the ground layer, 4 the world layer.
 - `Selection(box)`: *box* is nine i32: the unit number, then x and y on the screen of the box's four corners, in the order of
@@ -151,7 +151,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 
 | Kind | Words | The presentation's effect |
 | ---: | --- | --- |
-| 1 | unit numbers, at most 5000 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
+| 1 | unit numbers, at most 6553 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
 | 2 | x, z | the camera stops following and is placed with that world pixel at the battle rect's middle, inside the camera's limits |
 | 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing, nor does mode 11, which has no button. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
 | 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |

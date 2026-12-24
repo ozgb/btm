@@ -14,10 +14,21 @@ fn blk_valid_unit(off_: u32) -> bool {
 }
 
 /// `block_max` of the manifest entry: the block's largest extent.
-const BLOCK_SIZE: u32 = 268435456;
+const BLOCK_MAX: u64 = 268435456;
+
+/// Whether `n` bytes at the block offset `o` lie in the block, or in its extension in a match that has one (`specs/engine.md`, section 3,
+/// "The extension").
+fn in_block(o: u32, n: u32) -> bool {
+    let end = o as u64 + n as u64;
+    if end <= BLOCK_MAX {
+        return true;
+    }
+    let more = r32(base() + 0x3c);
+    more != 0 && o as u64 >= more as u64 + 16 && end <= more as u64 + 16 + r32(base() + more) as u64
+}
 
 fn valid_order(off_: u32) -> bool {
-    off_ != 0 && off_ <= BLOCK_SIZE - ORDER_SIZE && r32(base() + off_) == order_class_word()
+    off_ != 0 && in_block(off_, ORDER_SIZE) && r32(base() + off_) == order_class_word()
 }
 
 fn valid_type(t: u32) -> bool {

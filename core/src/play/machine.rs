@@ -1015,7 +1015,12 @@ impl Machine {
         #[cfg(not(feature = "mods"))]
         let table_extra = 0;
         #[cfg(feature = "mods")]
-        let pages = HOST_PAGES + region.as_ref().map_or(0, |(r, _)| r.pages());
+        let own = HOST_PAGES + region.as_ref().map_or(0, |(r, _)| r.pages());
+        // the block's extension, for a mod that raises the unit limit far enough, is after the mod region
+        #[cfg(feature = "mods")]
+        let extension = region.as_ref().map_or(0, |(_, o)| super::view::tables::extension_pages(o[crate::mods::resolve::OPTION_MAX_UNITS]));
+        #[cfg(feature = "mods")]
+        let pages = own + extension;
         #[cfg(not(feature = "mods"))]
         let pages = HOST_PAGES;
         let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
@@ -1026,6 +1031,7 @@ impl Machine {
         if let Some((r, options)) = region {
             r.write(&store.data().mem, &options);
             store.data_mut().mod_max_units = options[crate::mods::resolve::OPTION_MAX_UNITS];
+            store.data_mut().block_more = (own * 65536, extension * 65536);
             store.data_mut().mod_search_steps = options[crate::mods::resolve::OPTION_SEARCH_STEPS];
             store.data_mut().mod_region = Some(Box::new(r));
         }

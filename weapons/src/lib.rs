@@ -381,9 +381,21 @@ fn gb() -> u32 {
 const CLASS_WORDS: u32 = 0x1010_0000;
 const CLASS_AIM_CB: u32 = 48;
 const MEM_LIMIT: u32 = 421_134_336 + 268_435_456;
+/// Whether `n` bytes at `a`, past the block, lie in the block's extension, which a match of a mod with a high unit limit has after the
+/// host's other memory (`specs/engine.md`, section 3, "The extension").
+#[cold]
+#[inline(never)]
+fn in_extension(a: u32, n: u32) -> bool {
+    let b = gb();
+    let more = unsafe { read_unaligned((b + 0x3c) as *const u32) };
+    if more == 0 || a < b + more + 16 {
+        return false;
+    }
+    a as u64 + n as u64 <= (b + more + 16) as u64 + unsafe { read_unaligned((b + more) as *const u32) } as u64
+}
 #[inline(always)]
 fn r32(a: u32) -> i32 {
-    if a > MEM_LIMIT - 4 {
+    if a > MEM_LIMIT - 4 && !in_extension(a, 4) {
         return 0;
     }
     unsafe { read_unaligned(a as *const i32) }
@@ -394,7 +406,7 @@ fn ru32(a: u32) -> u32 {
 }
 #[inline(always)]
 fn r16(a: u32) -> i32 {
-    if a > MEM_LIMIT - 2 {
+    if a > MEM_LIMIT - 2 && !in_extension(a, 2) {
         return 0;
     }
     unsafe { read_unaligned(a as *const i16) as i32 }
@@ -405,7 +417,7 @@ fn r16u(a: u32) -> i32 {
 }
 #[inline(always)]
 fn r8(a: u32) -> i32 {
-    if a > MEM_LIMIT - 1 {
+    if a > MEM_LIMIT - 1 && !in_extension(a, 1) {
         return 0;
     }
     unsafe { *(a as *const u8) as i32 }
@@ -415,11 +427,11 @@ fn rf32(a: u32) -> f32 {
     f32::from_bits(r32(a) as u32)
 }
 /// A write may land in the state block (up to its ceiling, where the load data starts) or in the
-/// module's own window (ABI 2.2), nowhere else.
+/// module's own window (ABI 2.2), or in the block's extension, nowhere else.
 #[inline(always)]
 fn wok(a: u32, n: u32) -> bool {
     let end = a.wrapping_add(n);
-    end >= a && ((a >= gb() && end <= CLASS_WORDS) || (a >= WIN_BASE && end <= WIN_BASE + WIN_SIZE))
+    end >= a && ((a >= gb() && end <= CLASS_WORDS) || (a >= WIN_BASE && end <= WIN_BASE + WIN_SIZE) || (a >= MEM_LIMIT && in_extension(a, n)))
 }
 const WIN_BASE: u32 = 360448;
 const WIN_SIZE: u32 = 32768;
@@ -443,7 +455,7 @@ fn w8(a: u32, v: i32) {
 }
 #[inline(always)]
 fn copy(dst: u32, src: u32, n: u32) {
-    if n < MEM_LIMIT && wok(dst, n) && src <= MEM_LIMIT - n {
+    if n < MEM_LIMIT && wok(dst, n) && (src <= MEM_LIMIT - n || in_extension(src, n)) {
         unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, n as usize) }
     }
 }
@@ -966,7 +978,7 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
 
 #[inline(always)]
 fn inmem(a: u32, n: u32) -> bool {
-    a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a
+    (a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a) || (a >= MEM_LIMIT && in_extension(a, n))
 }
 
 /// Case-insensitive comparison of two zero-terminated strings: -1, 0 or 1.

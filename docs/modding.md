@@ -180,7 +180,7 @@ In a match mod:
 | I want to | Use | See |
 | --- | --- | --- |
 | change a unit, weapon or map | No script: a `data` part with the changed file | [the manifest](../USER_GUIDE.md#making-a-mod) |
-| raise the unit limit | No script: `options` in the manifest | [large-armies](../mods/examples/large-armies/manifest.json) |
+| raise the unit limit | No script: `options` in the manifest | [Choosing a unit limit](#choosing-a-unit-limit) |
 | do something every second | `GameFrame` with `{subjects = {0}}` | the walkthrough |
 | know something about a unit, a type, a player or the map | `Read`, by the [name of the field](modding-reference.md#match-scripts-fields) | below |
 | find the units near a place | `Read.cell` and `Read.unit`, with the game's own unit grid | [near-units](../mods/examples/near-units/main.lua) |
@@ -228,6 +228,22 @@ for i = 1, #units do
   -- units[i] is at xs[i], zs[i]
 end
 ```
+
+### Choosing a unit limit
+
+`"options": {"sizes": {"max_units": 1500}}` in the manifest lets each player have 1500 units, as [large-armies](../mods/examples/large-armies/manifest.json) does. The game's own limit is 250, and the highest a mod can set is 6553.
+
+**Pick the lowest number your mod needs.** What makes a match slow is the units of all players together. A tick has 33 ms at normal speed, and on one fast PC it took:
+
+| Units in the match | Time of a tick |
+| ---: | ---: |
+| 2,800, all fighting | about 27 ms |
+| 5,600, all fighting | about 57 ms |
+| 13,106, all marching | about 63 ms |
+
+So plan for about 3,000 units in the whole match: 1500 each for two players, or 750 each for four. A match with more still plays, but slower than normal, and a slower computer reaches that point sooner. In a match between people, everyone's computer has to keep up.
+
+A limit above 1638 also takes more memory, up to 576 MiB at 6553.
 
 ## Testing a mod
 
