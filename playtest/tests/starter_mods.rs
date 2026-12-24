@@ -1,4 +1,5 @@
-//! The starter mods of `mods/starters` load and do what `docs/modding.md` says, on made game data (`made-data`).
+//! The starter mods of `mods/starters` load and do what `docs/modding.md` says, on made game data (`made-data`), and so does the
+//! example `mods/pads`.
 #![cfg(all(feature = "mods", feature = "jit"))]
 use engine_core::mods::{hex, sha256};
 use std::path::{Path, PathBuf};
@@ -37,16 +38,20 @@ impl Dir {
         digest
     }
 
-    /// Puts a starter mod in the store as `tools/mod_store.py` does without `--fix`: its digests must be right.
-    fn starter(&self, name: &str) -> String {
-        let manifest = text(&format!("mods/starters/{name}/mod.json"));
+    /// Puts a mod of `mods` in the store as `tools/mod_store.py` does without `--fix`: its digests must be right.
+    fn add(&self, folder: &str) -> String {
+        let manifest = text(&format!("mods/{folder}/mod.json"));
         let v: serde_json::Value = serde_json::from_str(&manifest).unwrap();
         for part in v["parts"].as_array().unwrap() {
             let file = part["name"].as_str().unwrap();
-            let digest = self.put(text(&format!("mods/starters/{name}/{file}")).as_bytes());
-            assert_eq!(part["digest"], digest.as_str(), "{name}/{file}: run tools/mod_store.py --fix");
+            let digest = self.put(text(&format!("mods/{folder}/{file}")).as_bytes());
+            assert_eq!(part["digest"], digest.as_str(), "{folder}/{file}: run tools/mod_store.py --fix");
         }
         self.put(manifest.as_bytes())
+    }
+
+    fn starter(&self, name: &str) -> String {
+        self.add(&format!("starters/{name}"))
     }
 
     /// A client mod of one script, to look at a match with.
@@ -121,6 +126,47 @@ fn the_match_starter_pays_and_pays_more_for_kills() {
     let gains: Vec<(i32, i32)> = metal.windows(2).map(|w| (w[1].0, w[1].1 - w[0].1)).filter(|(_, gain)| *gain >= 50).collect();
     assert!(gains.iter().map(|g| g.0).eq((1..=6).map(|i| 60 * i)), "paid at the wrong ticks: {gains:?}");
     assert_eq!(gains.iter().filter(|g| g.1 >= 350).count(), 1, "one unit was destroyed: {gains:?}");
+}
+
+/// Says at each tick how much energy RED has and where its first two carts are, and sends the first away once it has been moved.
+const TRAVEL: &str = "local first
+Client.on('frame', function()
+  local units, energy = View.units({'id', 'type', 'own', 'x', 'z'}), View.players({'energy'}).energy[1]
+  local carts, line = {}, {Client.tick(), energy // 1}
+  for i = 1, units.n do
+    if units.own[i] and UnitDefs[units.type[i]].unitname == 'REDCART' then
+      carts[#carts + 1] = units.id[i]
+      line[#line + 1] = units.x[i] // 1
+      line[#line + 1] = units.z[i] // 1
+    end
+  end
+  if Client.tick() == 70 then Order.give({carts[1]}, 2, 1750, 0, 1433) end
+  Client.log(table.concat(line, ' '))
+end)";
+
+#[test]
+fn the_pads_move_a_unit_for_its_owners_energy() {
+    let dir = Dir::new("pads");
+    let (mods, probe) = (dir.add("pads"), dir.probe(TRAVEL));
+    // the made map is 2048 by 2048, so the pads are at 512, 614 and 1536, 1433
+    let scenario = "player0.energy 4000\nplayer0.energy_storage 5000\nspawn 5 0 REDCART 512 614\nspawn 65 0 REDCART 512 614\n";
+    let play = |run: &str, price: &str| -> Vec<Vec<i32>> {
+        let (said, _) = dir.play(run, scenario, "", &["--mod-set", &mods, "--mod-setting", price, "--mod-setting", "1:rest=5", "--client-mod", &probe]);
+        assert!(!said.contains("Pads"), "{said}");
+        said.lines().filter_map(|l| l.strip_prefix("Probe: ")).map(|l| l.split(' ').map(|n| n.parse().unwrap()).collect()).collect()
+    };
+    // the ticks at which a cart is at the second pad and was at the first one the tick before
+    let trips = |ticks: &[Vec<i32>], cart: usize| -> Vec<i32> {
+        let at = |t: &Vec<i32>| t.get(2 + 2 * cart..4 + 2 * cart).map(|p| (p[0], p[1]));
+        ticks.windows(2).filter(|w| at(&w[0]) == Some((512, 614)) && at(&w[1]) == Some((1536, 1433))).map(|w| w[1][0]).collect()
+    };
+    let ticks = play("run", "1:price=700");
+    assert_eq!(trips(&ticks, 0), [60], "a second after the first look");
+    assert_eq!(trips(&ticks, 1), [210], "when the pads have rested");
+    let paid: Vec<i32> = ticks.windows(2).filter(|w| w[0][1] - w[1][1] > 300).map(|w| w[1][0]).collect();
+    assert_eq!(paid.len(), 2, "each trip is paid once: {paid:?}");
+    let dear = play("dear", "1:price=100000");
+    assert!(trips(&dear, 0).is_empty() && trips(&dear, 1).is_empty(), "nobody can pay that");
 }
 
 #[test]

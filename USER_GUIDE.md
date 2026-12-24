@@ -274,6 +274,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
+| [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
 Each example's page has all of its keys and settings.
@@ -336,7 +337,7 @@ The main keys of the manifest are:
 | `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit |
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
-| `sends` | no | The numbers of the changes that the mod's scripts may send, such as `[4]` for income ([list](docs/modding-reference.md#match-scripts-changes)). Without it they can send none |
+| `sends` | no | The names of the changes that the mod's scripts may make, such as `["ECONOMY_INCOME"]` ([list](docs/modding-reference.md#match-scripts-changes)). Their numbers work too. Without it they can make none |
 | `store` | no | How many bytes the mod's scripts can keep during a match, up to 1048576. Without it they can keep none |
 | `lua_memory` | no | The memory of the mod's match scripts in bytes, from 1048576 to 67108864, a multiple of 65536. Without it they have 4194304 |
 | `data_keys` | no | New keys in unit and weapon files that the mod's scripts can read, such as `{"unit": ["mykey"]}` |
