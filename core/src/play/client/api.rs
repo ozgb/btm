@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use super::{draw, shader, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -278,6 +278,8 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.refresh", draw::image_refresh),
     ("Image.size", draw::image_size),
     ("Image.free", draw::image_free),
+    ("Shader.send", shader::send),
+    ("Shader.state", shader::state),
 ];
 
 // ---- the arguments

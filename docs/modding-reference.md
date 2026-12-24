@@ -9,6 +9,7 @@ Everything a mod's scripts can call, each hook, and each change a match script c
 - [Match scripts: changes](#match-scripts-changes)
 - [Client scripts: callbacks](#client-scripts-callbacks)
 - [Client scripts: functions](#client-scripts-functions)
+- [Shaders](#shaders)
 
 Words used below:
 
@@ -318,3 +319,24 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.map(w, h[, fog])`, `Image.refresh(image)` | A picture of the whole map, and the newest fog in it |
 | `Image.recolor(image, from, to)` | A copy with one colour changed |
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
+| `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
+| `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
+
+## Shaders
+
+A `shader` part is a WGSL file with a function `fn effect(at: vec2<f32>) -> vec3<f32>`. It gives the new colour of each place of the battle view, before the panels are drawn. [The user guide](../USER_GUIDE.md#shaders) has the manifest and a small example, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
+
+A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_`.
+
+| Name | What it is |
+| --- | --- |
+| `btm_world(at)` | The colour of the world at a place: a `vec3<f32>`, with the fog on it |
+| `btm_height(at)` | How high what shows there is: the ground, or a unit, shot, tree or explosion in sight. 0 where it is black |
+| `btm_view.camera` | The place of the view's corner on the map: a `vec2<f32>`. Add it to *at* for a pattern that stays on the ground |
+| `btm_view.size` | The size of the view |
+| `btm_view.time` | The match's time in seconds. It stands still in a pause |
+| `btm_view.sea` | The height of the water |
+| `btm_view.scale` | How many pixels are drawn for each pixel of the map, each way |
+| `btm_setting(n)` | The value of the mod's *n*th setting, as `Client.setting` gives it: an `i32` |
+| `btm_count()` | How many values the script gave with `Shader.send` for this frame: an `i32` |
+| `btm_data(i)` | One of them, from 0: a `vec4<f32>` |
