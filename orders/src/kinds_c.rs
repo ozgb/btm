@@ -987,7 +987,7 @@ pub fn k_vtol_seek_attack(r: &Run) -> u32 {
             }
             let t = tgt(o);
             if t != 0 {
-                if attack_order(r, t, false) {
+                if !crate::hooks::own_refused(u, o) && attack_order(r, t, false) {
                     set_oflags(o, 0);
                     return 0;
                 }

@@ -975,7 +975,6 @@ pub unsafe fn put_ground(p: (i32, i32, i32)) {
 }
 
 /// The height that `compute_cursor` gives a ground point there.
-#[cfg(feature = "mods")]
 pub unsafe fn ground_height(x: i32, z: i32) -> i32 {
     crate::defs::ground(x, z).max(ri32(g().view + V_SEA_LEVEL))
 }

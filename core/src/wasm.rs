@@ -117,7 +117,7 @@ mod imp {
         cfg.max_wasm_stack(WASM_STACK);
         // no call here is async; the runtime only wants this bound no smaller than the one above
         cfg.async_stack_size(WASM_STACK);
-        // the float results are already made canonical by the rewrite of `crate::nan`, in the module's own code
+        // the modules make their own NaNs canonical: each ships wrapped by its build, and `crate::nan` refuses one that is not
         cfg.cranelift_nan_canonicalization(false);
         #[cfg(feature = "guest-profile")]
         super::guestprof::configure(&mut cfg);
@@ -280,4 +280,54 @@ int_func! {
     I8 V8 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32, g: i32, h: i32);
     I9 V9 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32, g: i32, h: i32, i: i32);
     I10 V10 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32, g: i32, h: i32, i: i32, j: i32);
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use wasm_encoder as we;
+
+    /// A module whose `Run` adds 3 to each of the four integers of a vector and returns the sum of the first and the last, so that
+    /// `Run(x)` is `2 * x + 6`; `float` puts an `f32x4.add` before it, which the canonical-NaN rule refuses.
+    pub fn vector_module(float: bool) -> Vec<u8> {
+        use we::Instruction as I;
+        let mut types = we::TypeSection::new();
+        types.ty().function([we::ValType::I32], [we::ValType::I32]);
+        let mut funcs = we::FunctionSection::new();
+        funcs.function(0);
+        let mut exports = we::ExportSection::new();
+        exports.export("Run", we::ExportKind::Func, 0);
+        let mut f = we::Function::new([(1, we::ValType::V128)]);
+        if float {
+            for op in [I::V128Const(0), I::V128Const(0), I::F32x4Add, I::Drop] {
+                f.instruction(&op);
+            }
+        }
+        for op in [I::LocalGet(0), I::I32x4Splat, I::I32Const(3), I::I32x4Splat, I::I32x4Add, I::LocalTee(1)] {
+            f.instruction(&op);
+        }
+        for op in [I::I32x4ExtractLane(0), I::LocalGet(1), I::I32x4ExtractLane(3), I::I32Add, I::End] {
+            f.instruction(&op);
+        }
+        let mut code = we::CodeSection::new();
+        code.function(&f);
+        let mut m = we::Module::new();
+        m.section(&types).section(&funcs).section(&exports).section(&code);
+        m.finish()
+    }
+
+    /// The runtime of a play session, compiled or interpreted, takes a module whose only vector code is integer, as the refusal
+    /// does (`specs/engine-core.md`, section 4.9).
+    #[test]
+    fn integer_vector_code_runs() {
+        let wasm = vector_module(false);
+        assert_eq!(crate::nan::refusal(&wasm), None);
+        let engine = engine();
+        // not `module`, which would leave the compiled test module in the user's cache directory
+        let m = Module::new(&engine, &wasm[..]).expect(NAME);
+        let mut store = Store::new(&engine, ());
+        let instance = instantiate(&<Linker<()>>::new(&engine), &mut store, &m).unwrap();
+        let run = instance.get_typed_func::<i32, i32>(&mut store, "Run").unwrap();
+        assert_eq!(run.call(&mut store, 18).unwrap(), 42);
+    }
 }

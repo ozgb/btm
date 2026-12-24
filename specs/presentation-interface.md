@@ -2289,7 +2289,7 @@ unit's (the lab); frame 37, the update having set the hover again: `Warrior  M:1
 `ARMFLEA` since tick 40): `Flea  M:44 E:712` and `Fast Light Scout Kbot`.
 
 **A hover unit that is dead**, that is, not in `units` (`kit:docs/view.md`, "Units": a living unit has its row whether the viewer sees it
-or not): nothing more, so the panel is its tile alone. The draw (section 4.1, step 5) comes before the frame's input pass (step 6), so the
+or not; but another player's unit that the viewer doesn't see has none, so a contact, section 4.7, "Words used", gives the same panel): nothing more, so the panel is its tile alone. The draw (section 4.1, step 5) comes before the frame's input pass (step 6), so the
 hover unit is still the dead unit in the draw of the first frame whose view lacks it; the pass of that frame then sets the hover unit
 to none, the pointer being on the battle view and the unit not in the visible list (section 4.7, "The hover unit"). A hover unit
 missing from `units` counts as different from the last snapshot, which had its row, so that draw happens; the next frame's snapshot, with
@@ -2566,6 +2566,13 @@ Words used in this part (with those of section 4.1). The game types are those of
   in the visible list (section 4.7, "The visible list"), so the hover unit never is one, a click does not find it and
   Ctrl+S (code 188) passes over it. Selecting a unit while the controller is not the viewer queues no select speech
   (Unrecorded: no stored selection is made under such a controller).
+- **A contact** is a hover unit that has no row in `units` and one in `blips`: a live unit of another player that the minimap
+  shows, by radar or sonar say, and the viewer doesn't see. Only the minimap gives one (section 4.6, "The hover from the
+  minimap"). It is a target T of the order cursor like any other, with the owner and the position of its `ViewBlip`; it has no
+  type and no health, and the rules below say what they take it for. It is airborne when its uy is more than 16 above both the
+  map's ground height at its place and `seaLevel` (btm's own measure: the blip doesn't say). A click on it gives the order with
+  its id, as on any hover unit. (Unrecorded. That 3.1c shows the cursor of the order for a contact is taken from the order it
+  gives: by `specs/orders.md`, `GetOrderType`, a unit attacks an enemy target whether or not its player sees it.)
 - **The controller's range** is the slots of the unit table that belong to the controller: first slot F
   (`PlayerView.players[controller].firstUnit`) and M slots (its `unitSlots`). The stored scenarios have F = 1 for
   player 0.
@@ -2729,7 +2736,7 @@ The event's handling below may set it again. The cursor line of the next draw sh
 
 For a unit u of type D, a target T (or none) and the ground point P. **Friendly**: T exists and the controller is allied to
 T's owner: the `allied` entry of T's owner's row in `players` while the controller is the viewer, its `controllerAllied`
-entry while it is not (a player is allied with itself). **Enemy**: T exists and is not friendly.
+entry while it is not (a player is allied with itself). **Enemy**: T exists and is not friendly. A contact ("Words used") exists.
 **Mobile**: `immobile` is 0. **Airborne**: bits 0x3 of the unit's `flags` equal 2 (1 on the ground, 2 in the air),
 for every unit. **Top**: uy plus the type's model height. The FBI keys
 below are read as integers, 0 when absent.
@@ -2760,11 +2767,12 @@ The rows are tried in their order, and the first that applies gives the result.
   (z − floor shift(y, 1)) by 5, from P's 16.16 parts taken whole) lies inside `gridWidth` by `gridHeight` and its
   `sight`, read in the bits `VIEW_SIGHT_STATE_MASK` (the viewer's sight, whatever the controller's eye), is not
   `VIEW_SIGHT_HIDDEN` (Qi2).
-- **Can repair**: T exists; D has `canreclamate`; T's `health` is not T's type's `maxdamage`; T is not airborne; when
+- **Can repair**: T exists and is no contact; D has `canreclamate`; T's `health` is not T's type's `maxdamage`; T is not airborne; when
   D has `canfly` and not `amphibious`, T's top is at or above `seaLevel`; when D lacks `canfly`, T's top is at or above
   `seaLevel` minus D's `maxwaterdepth`.
-- **Can reclaim**: D has `canreclamate`, T is not airborne and T's type lacks `cancapture`.
-- **Can load**: T's type lacks `cantbetransported`; D has `canload`; fewer units than D's `transportcapacity` have
+- **Can reclaim**: D has `canreclamate`, T is not airborne and T's type lacks `cancapture`. A contact's type isn't known, so
+  for one the last condition is left out: the cursor can show 11 for an enemy commander that `units.CanReclaim` then refuses.
+- **Can load**: T is no contact; T's type lacks `cantbetransported`; D has `canload`; fewer units than D's `transportcapacity` have
   u's id plus one as their `carrier`; T is mobile; T's type's footprint x is at most D's `transportsize`; T is not
   airborne; when D lacks `canfly`, T's type's `minwaterdepth` is below 0; T's y plus T's model height (16.16) is above
   `seaLevel` × 65536; T's `buildLeft` is 0.
@@ -2774,7 +2782,8 @@ The footprint, `maxwaterdepth` and `minwaterdepth` of a type are those of its `m
 
 **Reach to a unit** (u's weapon W, target T; W's `range` R, default 32767): with dx and dz the differences of the
 16.16 x and z of T and u, the **distance test** is `(dx × dx >> 32) + (dz × dz >> 32) ≤ R × R` (64-bit products, each
-shifted sum part truncated to 32 bits).
+shifted sum part truncated to 32 bits). For a contact: no when W has `toairweapon` and T is not airborne; else "Reach to a
+point", with its position as P.
 
 - W has `waterweapon`: no when T's type lacks `floater` and T's uy is above `seaLevel`; no when T's type has
   `canhover` and floor shift(T's model height, 1) + T's uy is above `seaLevel`; else the distance test.
@@ -3953,6 +3962,10 @@ does not offer (2100 by 900, say) nothing is recorded and the module's choice is
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
 screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`kit:reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the five of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Its six items, in the stored order, are the pictures of the frontend spec's load screen: the `RADAR MAPPED` picture at (11, 0), 19 by 16, `bitmaps\loadgame2bg.PCX` at (0, 0) 640 by 480, `RADAR PICTURE` at (0, 0) 126 by 53, `RADAR FINAL` at (11, 0), 19 by 16, `ARMMAIN2.GUI` at (0, 0) 128 by 352 and `clear screen 0 0 640 480 0`: the other digests of The Pass (11 of its 102 scenarios) come from the settings of those matches, as at 640 by 480 (the frontend spec's 4.A.6 and the battle spec's 4.E.14 give the six items). Frames 1 to 3 are in the `frontend` scope (the display digest of each is the scope's digest), not in the `battle` or `interface` scope. **The screen of a module at another size.** `TargetCreate` of `screen` is legal in `Load`, outside a frame, as well as in a frame. No `screen` exists when `Load` runs: one made by a `TargetCreate` in `Load` has that size, and when the module has made none, the first frame makes it with the match's size (the host of a test-mode run takes the size from the load record). `TargetCreate` of it only grows it: a request that is bigger on neither axis does nothing, a request bigger on at least one axis takes the larger of each axis and clears the surface; it never shrinks it. The logged `clear` takes the size `screen` has at that moment, whatever the clip. Frames 1 and 2 are recorded at 640 by 480 (frame 1 of `screen-hover-1600`, `screen-options-1024` and `screen-panels-1024`: `clear screen 0 0 640 480 0`), so for a match at another size the module makes `screen` 640 by 480 in `Load`, before anything has drawn (no call at 640 by 480), and makes it the match's size (`TargetCreate` of `screen` at `W` by `H`) before frame 3's `clear`. A live host sets the size of `screen` exactly instead, so the same two calls give it 640 by 480 and then the match's size.
+**The way back to the menus.** On a live host, the one a person plays on, the module also makes `screen` 640 by 480 again (`TargetCreate`) when a match at another size is over: when it draws the first screen after the
+fade of the match's end (the frontend spec's 4.F.4, which forces 640 by 480), and in the frame of the click that leaves a match early (its 4.F.1), before that frame's blank. So the end screens and the menus fill the
+player's window or screen as they do before the first match, and the next match makes `screen` its size again in its own frame 3. It makes the call only when `screen` has another size. In a run whose items are compared with a
+recording it makes none of these calls, which would do nothing there. Both are the module's choice (Unrecorded: no stored scenario at another size reaches the menus).
 Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still

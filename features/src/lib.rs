@@ -1,8 +1,8 @@
 #![no_std]
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs)]
 
+mod hooks;
 mod load;
-
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
 #[panic_handler]
@@ -496,7 +496,7 @@ fn replace(x: i32, z: i32, r: i32) {
 }
 
 // D11
-fn fell(mut x: i32, mut z: i32, r: i32) {
+fn fell(mut x: i32, mut z: i32, r: i32, by: hooks::By) {
     let mut c = unsafe { get_map_cell(x, z) };
     if c == 0 {
         return;
@@ -527,6 +527,7 @@ fn fell(mut x: i32, mut z: i32, r: i32) {
         if c_flag0(c) || r32(pool_head(2)) == -1 {
             return;
         }
+        hooks::destroyed(c, x, z, by);
         let i = take_spot();
         let s = spot(i);
         unsafe { init_gaf_sequence(s + 4, anim as u32, 0) };
@@ -547,6 +548,7 @@ fn fell(mut x: i32, mut z: i32, r: i32) {
         w16(c + 10, i);
         set_flag0(c, true);
     } else {
+        hooks::destroyed(c, x, z, by);
         replace(x, z, r);
     }
 }
@@ -557,6 +559,7 @@ fn burn_out(s: u32) {
     if c == 0 {
         return;
     }
+    hooks::destroyed(c, r16s(s + 40), r16s(s + 42), hooks::By::Fire);
     remove(c, false);
     let burnt = r16(ftype(r16(s + 44)) + 246);
     if burnt != 0xffff {
@@ -779,7 +782,7 @@ fn hit(x: i32, z: i32, wpn: i32) -> i32 {
         if sum < tdmg {
             return 0;
         }
-        fell(sx, sz, 0);
+        fell(sx, sz, 0, hooks::By::Hit(wpn));
         if gt == 3 {
             unsafe { send_feature_killed(x, z) };
         }
@@ -790,7 +793,7 @@ fn hit(x: i32, z: i32, wpn: i32) -> i32 {
             w16(c + 10, sum as i32);
             return 0;
         }
-        fell(x, z, 0);
+        fell(x, z, 0, hooks::By::Hit(wpn));
         if gt == 3 {
             unsafe { send_feature_killed(x, z) };
         }
@@ -832,7 +835,7 @@ fn reclaim(u: u32, px: i32, pz: i32) -> i32 {
     let uoff = u.wrapping_sub(base()) as i32;
     emit_words(&[4, player, uoff, 1, r32(t + 236), 0]);
     emit_words(&[4, player, uoff, 2, 0, r32(t + 240)]);
-    fell(x, z, 1);
+    fell(x, z, 1, hooks::By::Reclaim(u));
     if unsafe { get_game_type() } == 3 {
         unsafe { send_feature_reclaimed(u, x, z) };
     }

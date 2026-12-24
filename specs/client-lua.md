@@ -111,7 +111,7 @@ unit the order, were it selected alone, else 0. It changes nothing else.
 
 | Mode | The interface could give it |
 | --- | --- |
-| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
+| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it or it is a contact, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
 | 10 | the unit's type has `canstop`, so the stop button is not gray |
 | 14 | *type* is a building, a build page of the unit's type has its button, and the unit is finished and mobile |
 | 0 | *type* is not a building, a build page of the unit's type has its button, and the unit is finished |
