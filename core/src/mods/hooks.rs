@@ -18,6 +18,8 @@ const _: () = assert!(OUT + 4 * MAX_ITEMS <= HOOK_BUFFER_END);
 const MAX_ITEMS: u32 = 8192;
 /// The sends a mod may make in one tick (section 4.5).
 const SENDS_PER_TICK: u32 = 1024;
+/// Above every kind of the interface headers, whose modules have 32 or 64 numbers each.
+pub(super) const KINDS_END: u32 = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -421,7 +423,7 @@ fn random(c: &mut Caller<'_, Host>, _: &[Val], r: &mut [Val]) -> Result<(), crat
 
 /// The kind's module (section 4.5), whose `Apply` takes it: the interface its name starts with, for a kind that is not an
 /// effect. Orders' group kinds are `ExpandGroupCommand`'s, and its `Apply` refuses them.
-fn apply_target(kind: u32) -> Option<Module> {
+pub(super) fn apply_target(kind: u32) -> Option<Module> {
     use crate::play::routes::kind;
     let name = crate::play::routes_gen::kind_name(kind)?;
     if name.contains("_EFFECT_") || kind == kind::ORDERS_GROUP_COMMAND || kind == kind::ORDERS_GROUP_BUILD {
@@ -431,6 +433,11 @@ fn apply_target(kind: u32) -> Option<Module> {
         .iter()
         .find(|m| name.starts_with(&format!("{}_", m.to_ascii_uppercase())))
         .and_then(|m| Module::from_name(m))
+}
+
+/// The kind of that name, when some module's `Apply` takes it: a manifest's `sends` may name it (`specs/mods.md`, section 2).
+pub fn kind_of(name: &str) -> Option<u32> {
+    (0..KINDS_END).find(|k| crate::play::routes_gen::kind_name(*k) == Some(name) && apply_target(*k).is_some())
 }
 
 fn send(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {

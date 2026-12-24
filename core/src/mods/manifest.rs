@@ -332,9 +332,15 @@ fn check(v: &Json) -> Result<Manifest, String> {
     }
     if let Some(s) = o.get("sends") {
         for n in o.arr_of("sends", s, 1024)? {
-            let k = o.int_of("sends", n, 0, i32::MAX as i64)? as i32;
+            let k = match n {
+                Json::Str(name) => super::hooks::kind_of(name).ok_or_else(|| format!("key sends names {name:?}, which is not a change a mod may send"))? as i32,
+                _ => o.int_of("sends", n, 0, i32::MAX as i64)? as i32,
+            };
             if m.sends.contains(&k) {
-                return Err(format!("key sends repeats the kind {k}"));
+                return Err(match n {
+                    Json::Str(name) => format!("key sends repeats the kind {name}"),
+                    _ => format!("key sends repeats the kind {k}"),
+                });
             }
             m.sends.push(k);
         }
@@ -683,6 +689,12 @@ mod tests {
         assert_eq!(bad(&base(&format!(r#", "sends": [{}]"#, many.join(",")))), "key sends has more than 1024 entries");
         assert_eq!(ok(&base(&format!(r#", "sends": [{}]"#, many[..1024].join(",")))).sends.len(), 1024);
         assert!(bad(&base(r#", "sends": [-1]"#)).contains("sends"));
+        assert_eq!(ok(&base(r#", "sends": ["PLAYERS_SET_STORE", 356, "UNITS_CREATE"]"#)).sends, [197, 356, 395]);
+        assert_eq!(bad(&base(r#", "sends": [197, "PLAYERS_SET_STORE"]"#)), "key sends repeats the kind PLAYERS_SET_STORE");
+        assert_eq!(bad(&base(r#", "sends": ["PLAYERS_SET_STORE", 197]"#)), "key sends repeats the kind 197");
+        for name in ["players_set_store", "UNITS", "", "UNITS_EFFECT_KILL", "PLAYERS_EFFECT_KILL_UNIT", "ORDERS_GROUP_COMMAND"] {
+            assert_eq!(bad(&base(&format!(r#", "sends": ["{name}"]"#))), format!("key sends names {name:?}, which is not a change a mod may send"));
+        }
         assert!(ok(&base("")).sends.is_empty());
         assert!(bad(&base(r#", "settings": [{"name": "m", "type": "choice", "default": "a", "choices": ["a", "b "]}]"#)).contains("doesn't end with a space"));
         assert!(bad(&base(r#", "settings": [{"name": "a", "type": "bool", "default": true, "min": 0}]"#)).contains("settings[0].min"));

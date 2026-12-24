@@ -82,7 +82,7 @@ top-level object:
 | `hides` | no | an array of at most 256 paths, each as a `data` part's `path`: the files and directories of the game's own data that the set doesn't see (section 4.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
-| `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused |
+| `sends` | no | an array of at most 1024 distinct effect kinds: those its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused. A kind is its number, an integer from 0 to 2147483647, or its name, a string, such as `"PLAYERS_SET_STORE"` for 197: the name, in capitals, of a kind of section 4.10 of `specs/lua.md` that some module's `Apply` takes, those not for scripts included. A name and its number are the same kind, so a list with both repeats it. The name is only another way to write the number |
 | `store` | no | an integer from 0 to 1048576: the bytes of the mod's store (`specs/hooks.md`, section 3.3); 0 when left out |
 | `lua_memory` | no | an integer: the bytes of the mod's Lua arena (section 3.4) |
 
@@ -285,7 +285,7 @@ calls reach only its own functions.
 module's static data and stack, always at offset 65536, so one Lua module with a fixed `data_base` fits every set. The
 module's `data_base` is its address, the region's start + 65536 (689635328 with this btm's manifest), and its
 `table_base` the manifest's `table_size`; it has 256 table slots, from `table_size` (560 to 815 with this btm's
-manifest), of which it uses 137. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
+manifest), of which it uses 160. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
 replace the manifest's `window` and `stack_size` for that entry only (`specs/lua.md`); the loader checks its window
 against those.
 
@@ -768,9 +768,9 @@ client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer s
 
 ### 4.18 The reference mods
 
-Three mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
-in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, and one of a higher unit limit, in
-`mods/examples/large-armies/`. They are not part of the
+Four mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, one of a higher unit limit, in
+`mods/examples/large-armies/`, and one of changes by name (`specs/lua.md`, section 4.10), in `mods/pads/`. They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
 key, or with a value that has no meaning below, gets the engine's rule.
