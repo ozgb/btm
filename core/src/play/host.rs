@@ -354,6 +354,14 @@ impl Host {
         (BLOCK_BASE + top.min(BLOCK_MAX)).min(self.mem.all().len() as u32)
     }
 
+    /// `CORE_SMALL_BLOCK=1` (test aid): the block of a match with an extension ends where its load ended, so that what the match allocates
+    /// from there on is in the extension. No log may say otherwise.
+    pub fn shrink_block(&mut self) {
+        if self.head(eng::HEAD_MORE) != 0 && std::env::var_os("CORE_SMALL_BLOCK").is_some() {
+            self.set_head(eng::HEAD_SIZE, self.head(0) + 64);
+        }
+    }
+
     /// The bytes of the block's extension in use, its header included: from its address on.
     pub fn block_more_used(&self) -> u32 {
         match self.head(eng::HEAD_MORE) {

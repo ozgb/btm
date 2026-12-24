@@ -219,7 +219,9 @@ offset still counts from the block's base. With an extension:
 - a request fails (4.3) only when neither can hold it, and a size up to the larger of the two is in the contract;
 - the last 16 bytes of the block's size may stay unused;
 - an address in the extension after its header is inside the block for `SimFree` and `SimRealloc`, and one between the block and the extension is not;
-- the message of a request that fails names the block's own size, as without one.
+- the message of a request that fails names the block's own size, as without one;
+- where the spec of any module says that a record lies inside the block, or tests an offset against `block_max`, a record that lies wholly in the
+  extension after its header is inside too. A match plays the same whichever of the two holds a record.
 
 ### The tick counter
 
