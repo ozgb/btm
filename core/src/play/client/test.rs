@@ -669,6 +669,32 @@ fn draw_ops(h: &mut Host, n: usize) {
 }
 
 #[test]
+fn the_scene_tells_no_start_of_a_cruise_missile() {
+    use crate::play::layout_gen as L;
+    use crate::play::view::layout::ViewProjectile as VP;
+    let _one = lock();
+    let mut g = Game::new(&[""]);
+    let h = g.m.store.data_mut();
+    h.present.as_deref_mut().unwrap().disp.ensure();
+    let row = VIEW_BASE + PV::projectiles as u32;
+    h.mem.w32(VIEW_BASE + PV::projectileCount as u32, 1);
+    h.mem.w16(row + VP::weaponIndex as u32, 5);
+    h.mem.w32(row + VP::startX as u32, 7 << 16);
+    let flags = h.game + L::Game::weapons + 5 * L::WeaponDef::SIZE + L::WeaponDef::flags;
+    let mut from = |bits: u32| {
+        h.mem.w32(flags, bits);
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        scene::call(h, "Layer", &[2]);
+        scene::call(h, "Thing", &[3, 0, 2, 0, 0, 0]);
+        draw_ops(h, 1);
+        scene::take(h).unwrap().things[0].from
+    };
+    assert_eq!(from(0), Some([7 << 16, 0, 0]));
+    assert_eq!(from(1 << 25), None);
+}
+
+#[test]
 fn the_scene_covers_the_operations_and_tells_new_units_from_old() {
     use crate::play::scene::{Kind, Layer};
     let _one = lock();

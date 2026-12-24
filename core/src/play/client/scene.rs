@@ -3,10 +3,12 @@
 use super::api::{rows, unit_rows};
 use super::Client;
 use crate::play::host::{Host, VIEW_BASE};
+use crate::play::layout_gen as L;
 use crate::play::machine::{ai32, host, Native};
 use crate::play::mem::Mem;
 use crate::play::scene::{Kind, Layer, Scene, Thing, View};
 use crate::play::view::layout::{PlayerView as PV, ViewDebris as VD, ViewExplodedPiece as VE, ViewFeature as VF, ViewProjectile as VP, ViewUnit as VU};
+use std::collections::HashMap;
 
 /// The bits of `Thing`'s flags.
 const SHADOW: i32 = 1;
@@ -19,6 +21,9 @@ const PARTICLE: u64 = 1 << 63;
 /// How far a piece or a shard may be from where it was going, for each tick, and still be the same one; and a shot, which is faster.
 const REACH: i64 = 64 << 16;
 const SHOT_REACH: i64 = 256 << 16;
+
+/// The bit of `WeaponDef.flags` for `cruise`: the match keeps such a shot's aim point where the others have their start.
+const CRUISE: u32 = 1 << 25;
 
 type Place = [i32; 3];
 
@@ -61,33 +66,82 @@ fn place(m: &Mem, at: u32) -> Place {
     [0, 4, 8].map(|o| m.r32(at + o) as i32)
 }
 
-/// The rows of now with the ids of the ones they were. The tables keep their order, so of several that fit equally the first is taken.
-fn follow(old: &mut Vec<Followed>, rows: impl Iterator<Item = Row>, steps: i64, reach: i64, last: &mut u64) {
-    let mut before: Vec<Option<Followed>> = std::mem::take(old).into_iter().map(Some).collect();
-    for row in rows {
-        let far = |f: &Followed| (0..3).map(|k| (row.at[k] as i64 - f.row.at[k] as i64 - f.step[k] * steps).abs()).max().unwrap_or(0);
-        let fits = |f: &Followed| {
-            f.row.key == row.key
-                && match (f.row.anim, row.anim) {
-                    // the picture of an explosion ends before its shadow does
-                    (Some(was), Some(is)) => f.row.at == row.at && (is.0 == 0xffff || (is.0 == was.0 && is.1 >= was.1)),
-                    (None, None) => far(f) <= reach,
-                    _ => false,
-                }
-        };
-        let found = before.iter().enumerate().filter_map(|(i, f)| f.as_ref().filter(|f| fits(f)).map(|f| (far(f), i))).min();
-        let was = found.and_then(|(_, i)| before[i].take());
-        old.push(match was {
-            Some(f) => {
-                let step = if steps > 0 { std::array::from_fn(|k| (row.at[k] as i64 - f.row.at[k] as i64) / steps) } else { f.step };
-                Followed { row, step, id: f.id }
-            }
-            None => {
-                *last += 1;
-                Followed { row, step: [0; 3], id: *last }
-            }
-        });
+/// How far a row is from where one of the last frame was going, if it can be the same thing.
+fn gap(f: &Followed, row: &Row, steps: i64, reach: i64) -> Option<i64> {
+    match (f.row.anim, row.anim) {
+        // the picture of an explosion ends before its shadow does
+        (Some(was), Some(is)) => (f.row.at == row.at && (is.0 == 0xffff || (is.0 == was.0 && is.1 >= was.1))).then_some(0),
+        (None, None) => {
+            let far = (0..3).map(|k| (row.at[k] as i64 - f.row.at[k] as i64 - f.step[k] * steps).abs()).max().unwrap_or(0);
+            (far <= reach).then_some(far)
+        }
+        _ => None,
     }
+}
+
+/// For each row the one of the last frame that it was, both of one key. The tables keep their order, though a new piece can come before
+/// older ones, so pairs never cross. A pair costs the root of its distance, so that rows that are just where they should be outweigh a
+/// shift of them all by one, and two rows left alone cost what a pair at `reach` does.
+fn pair(old: &[&Followed], rows: &[&Row], steps: i64, reach: i64) -> Vec<Option<usize>> {
+    let (n, w) = (old.len(), rows.len() + 1);
+    let alone = reach.isqrt();
+    // the least cost of what is left from old one i and row j on
+    let mut best = vec![0i64; (n + 1) * w];
+    let with = |best: &[i64], i: usize, j: usize| gap(old[i], rows[j], steps, reach).map(|d| best[(i + 1) * w + j + 1] + 2 * d.isqrt());
+    for i in (0..=n).rev() {
+        for j in (0..w).rev() {
+            best[i * w + j] = if i == n || j == w - 1 {
+                (n - i + w - 1 - j) as i64 * alone
+            } else {
+                let skip = best[(i + 1) * w + j].min(best[i * w + j + 1]) + alone;
+                with(&best, i, j).map_or(skip, |p| p.min(skip))
+            };
+        }
+    }
+    let mut was = vec![None; rows.len()];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < w - 1 {
+        let here = best[i * w + j];
+        if with(&best, i, j) == Some(here) {
+            was[j] = Some(i);
+            (i, j) = (i + 1, j + 1);
+        } else if best[(i + 1) * w + j] + alone == here {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    was
+}
+
+/// The rows of now with the ids of the ones they were.
+fn follow(old: &mut Vec<Followed>, rows: impl Iterator<Item = Row>, steps: i64, reach: i64, last: &mut u64) {
+    let rows: Vec<Row> = rows.collect();
+    let mut keys: HashMap<u64, (Vec<usize>, Vec<usize>)> = HashMap::new();
+    for (i, f) in old.iter().enumerate() {
+        keys.entry(f.row.key).or_default().0.push(i);
+    }
+    for (j, r) in rows.iter().enumerate() {
+        keys.entry(r.key).or_default().1.push(j);
+    }
+    let mut was = vec![None; rows.len()];
+    for (o, r) in keys.values().filter(|(o, r)| !o.is_empty() && !r.is_empty()) {
+        let found = pair(&o.iter().map(|i| &old[*i]).collect::<Vec<_>>(), &r.iter().map(|j| &rows[*j]).collect::<Vec<_>>(), steps, reach);
+        for (j, i) in r.iter().zip(found) {
+            was[*j] = i.map(|i| o[i]);
+        }
+    }
+    let now = rows.into_iter().zip(was).map(|(row, i)| match i.map(|i| &old[i]) {
+        Some(f) => {
+            let step = if steps > 0 { std::array::from_fn(|k| (row.at[k] as i64 - f.row.at[k] as i64) / steps) } else { f.step };
+            Followed { row, step, id: f.id }
+        }
+        None => {
+            *last += 1;
+            Followed { row, step: [0; 3], id: *last }
+        }
+    });
+    *old = now.collect();
 }
 
 impl Scenes {
@@ -179,6 +233,7 @@ fn layer(h: &mut Host, n: i32) {
 }
 
 fn thing(h: &mut Host, kind: i32, key: i32, flags: i32, at: Place) {
+    let weapons = h.game + L::Game::weapons;
     let Some((Scenes { ids, now: Some(s) }, m, start)) = scenes(h) else { return };
     close(s, start, false);
     let Some(&kind) = usize::try_from(kind).ok().and_then(|k| Kind::ALL.get(k)) else { return };
@@ -199,8 +254,10 @@ fn thing(h: &mut Host, kind: i32, key: i32, flags: i32, at: Place) {
         }),
         Kind::Shot => known(&ids.shots).inspect(|_| {
             let r = row(PV::projectiles, VP::SIZE);
-            of = Some(m.r16(r + VP::weaponIndex as u32));
-            from = Some(place(&m, r + VP::startX as u32));
+            let weapon = m.r16(r + VP::weaponIndex as u32);
+            of = Some(weapon);
+            let flags = m.r32(weapons + weapon as u32 * L::WeaponDef::SIZE + L::WeaponDef::flags);
+            from = (flags & CRUISE == 0).then(|| place(&m, r + VP::startX as u32));
         }),
         Kind::Blast | Kind::Shard => known(&ids.debris),
         Kind::Piece => known(&ids.pieces).inspect(|_| of = Some(m.r16(row(PV::explodedPieces, VE::SIZE) + VE::unitDefIndex as u32))),
@@ -279,10 +336,36 @@ mod tests {
         let mut see = |rows: &[Row]| ids(&mut old, &mut last, i64::MAX, rows);
         assert_eq!(see(&[moving(1, 0), moving(2, 10), moving(2, 50)]), [1, 2, 3]);
         assert_eq!(see(&[moving(2, 20), moving(2, 40)]), [2, 3]);
-        // they pass each other
+        // they pass each other, in the same rows
         assert_eq!(see(&[moving(2, 30), moving(2, 30)]), [2, 3]);
-        assert_eq!(see(&[moving(2, 20), moving(2, 40)]), [3, 2]);
+        assert_eq!(see(&[moving(2, 40), moving(2, 20)]), [2, 3]);
         assert_eq!(see(&[moving(1, 20)]), [4]);
+    }
+
+    #[test]
+    fn alike_rows_keep_their_order_from_their_second_frame_on() {
+        let (mut old, mut last) = (Vec::new(), 0);
+        let mut see = |rows: &[Row]| ids(&mut old, &mut last, SHOT_REACH, rows);
+        assert_eq!(see(&[moving(1, 0), moving(1, 10)]), [1, 2]);
+        // the first is now nearer to where the second was
+        assert_eq!(see(&[moving(1, 20), moving(1, 30)]), [1, 2]);
+        assert_eq!(see(&[moving(1, 50)]), [2]);
+    }
+
+    #[test]
+    fn a_new_piece_before_an_older_one_does_not_take_its_id() {
+        let (mut old, mut last) = (Vec::new(), 0);
+        let mut see = |rows: &[Row]| ids(&mut old, &mut last, REACH, rows);
+        assert_eq!(see(&[moving(1, 0)]), [1]);
+        assert_eq!(see(&[moving(1, 40), moving(1, 0)]), [2, 1]);
+    }
+
+    #[test]
+    fn an_end_and_a_start_in_one_frame_do_not_shift_the_others() {
+        let (mut old, mut last) = (Vec::new(), 0);
+        let mut see = |rows: &[Row]| ids(&mut old, &mut last, REACH, rows);
+        assert_eq!(see(&[moving(1, 0), moving(1, 20), moving(1, 40)]), [1, 2, 3]);
+        assert_eq!(see(&[moving(1, 20), moving(1, 40), moving(1, 60)]), [2, 3, 4]);
     }
 
     #[test]

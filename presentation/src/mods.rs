@@ -581,7 +581,9 @@ unsafe fn point(a: usize) -> Point {
 }
 
 pub unsafe fn unit(kind: i32, u: usize) {
-    thing(kind, r16(u + U_ID) as i32, true, point(u + U_X));
+    // the view has a unit when any corner of it is in sight
+    let p = point(u + U_X);
+    thing(kind, r16(u + U_ID) as i32, b::in_sight(p.0, p.1, p.2), p);
 }
 
 /// The feature row, whose footprint is `fx` by `fz` cells.

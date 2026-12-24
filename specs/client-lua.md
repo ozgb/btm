@@ -697,12 +697,15 @@ shadow too, so a model has no thing for it.
 | 7, 8, 9, 10 | a smoke, flame, nano or wake particle | a number of the presentation's, another for each particle |
 
 **What the core adds.** A thing gets an **id**, the same in every frame in a row that has it in the view, and never given to another thing in the match. A unit gets a new one when its number
-was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move up as others
-end, so the core follows them by what does not change in the row, and by where they were going. Two alike that are equally near can be taken for each other. A feature's id is of its type and cell.
-A thing gets its **type** also (a unit's, or that of the unit a piece is of, a feature's or a weapon's), a unit its number, and a projectile the place it started from.
+was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move as others
+end or start, but keep their order, so the core follows them by what does not change in the row, by that order and by where they were going. When one ends or starts, one like it nearby can be taken for it. A feature's id is of its type and cell.
+A thing gets its **type** also (a unit's, or that of the unit a piece is of, a feature's or a weapon's), a unit its number, and a projectile the place it started from, unless its weapon has `cruise`: the match keeps where that one flies to in that
+field (`specs/weapons.md`), and the scene must not tell it.
 
 **What it must not show.** The game draws explosions, flying pieces, wreckage and some smoke where the player sees nothing, and the fog drawn after them covers them. A host that draws more for a
 thing puts it under layer 5, or draws it only for things with flag 2, so that an effect shows no player what the game hides.
+Flag 2 is about the thing's own place only. The start of a projectile can be under the fog when the projectile is not, and so can parts of a unit, so what a host draws towards
+that start, or over a whole unit, goes under layer 5 in any case.
 
 ## 5. Exactness
 
