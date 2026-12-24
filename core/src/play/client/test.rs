@@ -416,6 +416,10 @@ fn a_player_is_shown_in_the_colour_given_last() {
     assert_eq!(g.said(2), ["refused"]);
     g.input(&[]);
     assert_eq!(player_colors(g.m.store.data()), only(Some([212, 255, 30])));
+    // the player leaves: a mod that starts anew can still give what is left of it a colour
+    g.m.store.data_mut().mem.w8(player + ViewPlayer::active as u32, 0);
+    start_mod(&mut g.m.store, 0).unwrap();
+    assert_eq!(player_colors(g.m.store.data()), only(Some([212, 255, 30])));
     drop_mod(g.m.store.data_mut(), 0, "a test", false);
     assert_eq!(player_colors(g.m.store.data()), only(None));
 }

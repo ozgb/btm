@@ -409,8 +409,10 @@ fn fake_seed() -> Option<u64> {
 
 /// The players' colours.
 pub const COLOURS: usize = 10;
-/// The entries of 2D pictures with a frame for each player's colour.
-const LOGOS: [(&str, &str); 3] = [("textures/logos.gaf", "32xlogos"), ("anims/fx.gaf", "radlogo"), ("anims/fx.gaf", "nuclogo")];
+/// The file whose entries of ten frames are the players' textures, and the entry of it that is their logo.
+const LOGOS: (&str, &str) = ("textures/logos.gaf", "32xlogos");
+/// The other entries with a frame for each player's colour: the dots of the minimap.
+const DOTS: (&str, [&str; 2]) = ("anims/fx.gaf", ["radlogo", "nuclogo"]);
 
 pub struct Renderer {
     /// The size of the screen, and of a target that an item names first.
@@ -630,7 +632,7 @@ impl Renderer {
         if let Some(p) = self.player_pics.get(&key) {
             return p.clone();
         }
-        let p = self.gaf(file).and_then(|g| {
+        let p = self.gaf(file).filter(|g| g.entries[entry].frames.len() == COLOURS).and_then(|g| {
             let frames: Vec<Picture> = (0..COLOURS).map(|c| g.frame(entry, c)).collect::<Option<_>>()?;
             replaced_picture(&frames, colour, keyed)
         });
@@ -640,7 +642,7 @@ impl Renderer {
 
     /// The palette index a player's logo of the first colour has most of: a replaced colour is shown as it is there.
     pub fn logo_index(&mut self) -> Option<u8> {
-        let (file, entry) = LOGOS[0];
+        let (file, entry) = LOGOS;
         let p = self.gaf_frame(file, entry, 0, None)?;
         let mut count = [0usize; 256];
         p.pix.iter().for_each(|&v| count[v as usize] += 1);
@@ -693,9 +695,10 @@ impl Renderer {
         let entry = p3.pop().unwrap();
         let file = name_str(&decode_name(file));
         let entry = name_str(&decode_name(entry));
-        if LOGOS.iter().any(|(f, e)| file.eq_ignore_ascii_case(f) && entry.eq_ignore_ascii_case(e)) {
+        let texture = file.eq_ignore_ascii_case(LOGOS.0);
+        if texture || file.eq_ignore_ascii_case(DOTS.0) && DOTS.1.iter().any(|e| entry.eq_ignore_ascii_case(e)) {
             let found = self.gaf(&file).and_then(|g| g.find(&entry));
-            if let Some(p) = found.and_then(|e| self.replaced_frame(&file, e, frame, !file.eq_ignore_ascii_case(LOGOS[0].0))) {
+            if let Some(p) = found.and_then(|e| self.replaced_frame(&file, e, frame, !texture)) {
                 let (xo, yo) = offs.unwrap_or((p.xo, p.yo));
                 return Some(if (xo, yo) == (p.xo, p.yo) { p } else { Rc::new(Picture { xo, yo, ..(*p).clone() }) });
             }

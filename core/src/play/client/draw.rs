@@ -2,7 +2,7 @@
 //! presentation's own drawing is made of.
 use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{is_covered, map_size, player_colors, read_bank, read_file, running, spend, test_sites, Cost};
+use super::{is_covered, map_size, note_colors, player_colors, read_bank, read_file, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -255,7 +255,7 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
 
 /// The red, green and blue a player's colour is shown in from now on; the game's own again without them.
 pub fn player_color(c: C, a: &[Arg], _: &mut Enc) -> Out {
-    let player = player_arg(a)?;
+    player_arg(a)?;
     let rgb = if matches!(a.get(1), None | Some(Arg::Nil)) {
         None
     } else {
@@ -266,12 +266,12 @@ pub fn player_color(c: C, a: &[Arg], _: &mut Enc) -> Out {
         Some(v.map(|v| v as u8))
     };
     let h = host(c);
-    let (active, color) = (h.mem.r8(player + ViewPlayer::active as u32) != 0, h.mem.r8(player + ViewPlayer::color as u32));
+    note_colors(h);
     let cl = running(h).0;
     cl.color_turn += 1;
     let given = rgb.map(|v| (cl.color_turn, v));
-    // a slot with nobody in it has colour 0, which is another player's
-    if let Some(slot) = cl.mods[cl.cur].player_colors.get_mut(color as usize).filter(|_| active) {
+    let color = cl.colors[int(a, 0)? as usize];
+    if let Some(slot) = color.and_then(|v| cl.mods[cl.cur].player_colors.get_mut(v as usize)) {
         *slot = given;
     }
     Ok(())

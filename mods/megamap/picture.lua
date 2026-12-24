@@ -92,11 +92,12 @@ function picture.forget()
   readAt, shotsAt, featuresAt = nil, nil, nil
 end
 
--- Reads the units when the tick or the selection has changed since the last read.
+-- Reads the units when the tick, the selection or a player's colour has changed since the last read.
 function picture.read()
   local tick, now = Client.tick(), UI.selection()
   local same = sameList(now, selection)
-  if same and tick == readAt then return end
+  local recoloured = icons.recoloured()
+  if same and tick == readAt and not recoloured then return end
   if not same then
     selection, chosen = now, {}
     for i = 1, #now do chosen[now[i]] = true end

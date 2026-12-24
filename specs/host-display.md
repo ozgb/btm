@@ -1253,7 +1253,7 @@ left, and the pixels from the start to the clip's right column exclusive take th
 A host can be given a red, green and blue in the place of any of the ten player colours (`specs/client-lua.md`, section 4.15). Without
 one nothing here applies, and no stored frame has one. With one, for a colour `c`:
 
-- **The pictures.** Frame `c` of a player texture, but for a projectile's, and frame `c` of the entries `32xlogos` of `textures/logos.gaf` and
+- **The pictures.** Frame `c` of a player texture, on a model but for a projectile's and as the picture of an item (`shard` and the logos of the panels), and frame `c` of the entries
   `radlogo` and `nuclogo` of `anims/fx.gaf`, are drawn with other cells. A cell that is the same in more than five of the entry's ten
   frames as in frame 0 stays as frame `c` has it, and so does a cell of `radlogo` and `nuclogo` that is transparent in either frame. Every other cell takes the index of frame 0 and is **owned** by `c`. Frames
   of an entry can differ in size: the picture has the size of frame `c`, and a frame has, for a cell beyond its last column or row, the cell

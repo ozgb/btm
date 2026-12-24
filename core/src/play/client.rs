@@ -9,7 +9,7 @@ use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
 use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
-use super::view::layout::PlayerView as PV;
+use super::view::layout::{PlayerView as PV, ViewPlayer};
 use crate::mods::session::{self, ScriptMod};
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
@@ -234,6 +234,8 @@ pub struct Client {
     nano_turn: u32,
     /// How many player colours the mods have given.
     color_turn: u32,
+    /// By player, the number of its colour when it was last seen active in this match: what it leaves behind keeps that colour.
+    colors: [Option<u8>; COLORS],
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
 }
@@ -407,6 +409,7 @@ impl Client {
             ground: Default::default(),
             nano_turn: 0,
             color_turn: 0,
+            colors: [None; COLORS],
             categories: HashMap::new(),
         })
     }
@@ -442,6 +445,7 @@ pub fn end_match(h: &mut Host) {
     (cl.playing, cl.started, cl.covered, cl.scaled) = (false, false, false, false);
     cl.menu = Default::default();
     cl.scaled_by = [None; 2];
+    cl.colors = [None; COLORS];
     cl.actions.clear();
     cl.held = [false; 256];
     cl.eaten = [false; 4];
@@ -604,6 +608,9 @@ fn count<C: AsContextMut<Data = Host>>(c: &mut C) -> usize {
 pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n: i32) -> Result<i32, Error> {
     let h = host(c);
     let mem = h.mem;
+    if h.client.as_deref().is_some_and(|cl| cl.playing) {
+        note_colors(h);
+    }
     let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.playing) else { return Ok(n) };
     cl.state = State::read(&mem, state);
     let w = cl.state.w;
@@ -833,6 +840,18 @@ fn nano(h: &Host, own: i32) -> i32 {
 pub fn player_colors(h: &Host) -> [Option<[u8; 3]>; COLORS] {
     let mods = h.client.as_deref().map_or(&[][..], |cl| &cl.mods);
     std::array::from_fn(|c| mods.iter().filter_map(|m| m.player_colors[c]).max_by_key(|v| v.0).map(|v| v.1))
+}
+
+/// Notes the colours of the players that are active. A slot that never had one has colour 0, which is another player's.
+fn note_colors(h: &mut Host) {
+    let m = h.mem;
+    let Some(cl) = h.client.as_deref_mut() else { return };
+    for (i, color) in cl.colors.iter_mut().enumerate() {
+        let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE * i) as u32;
+        if m.r8(player + ViewPlayer::active as u32) != 0 {
+            *color = Some(m.r8(player + ViewPlayer::color as u32));
+        }
+    }
 }
 
 fn hook_keys(t: &mut Enc, cl: &Client) {

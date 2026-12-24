@@ -674,7 +674,8 @@ record, command or hash. The unsynced script of a mod of the set runs on every p
 the same colours to all.
 
 - **Which.** The colour is that of the player of that index, from 0 to 9; another index is an error. It is kept by the player's number of
-  colour, so two players of one colour are both shown in the new one. For a slot that has no player it does nothing.
+  colour, so two players of one colour are both shown in the new one. A
+  player that has left the match keeps its colour, and can be given one. For a slot that has had no player in the match it does nothing.
 - **When.** From the frame of the call on. It stays until the mod gives another, gives it up, is dropped or starts anew (section 4.10),
   or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used.
   A script can give a new one each frame.
