@@ -154,7 +154,7 @@ fn picture_dims(name: &str) -> Option<(i32, i32)> {
 }
 
 pub fn pixels_of(r: &Renderer) -> Vec<u8> {
-    r.targets["screen"].pix.iter().map(|&p| p as u8).collect()
+    r.targets["screen"].pix.clone()
 }
 
 pub fn frame_file(r: &Renderer, tick: i32) -> Vec<u8> {

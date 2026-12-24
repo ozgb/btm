@@ -69,7 +69,7 @@ impl ListPlayer {
             .r
             .targets
             .get("screen")
-            .map(|t| t.pix.iter().map(|&p| p as u8).collect())
+            .map(|t| t.pix.clone())
             .unwrap_or_else(|| vec![0; 640 * 480]);
         let palette = self.run.r.tab.pal.to_vec();
         // The cursor line closes the frame: `cursor <picture> <x> <y>`, or `cursor - - -`.

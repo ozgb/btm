@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use btm_raster::raster::{decode_name, name_str, Px, Renderer, Target};
+use btm_raster::raster::{decode_name, name_str, px, Pixel, Renderer, Target};
 
 /// A made, unknown or target picture: one frame, named as it is.
 fn is_single(picture: &str) -> bool {
@@ -11,11 +11,11 @@ fn is_single(picture: &str) -> bool {
 
 /// The frames' durations of each cursor entry seen, and the two scratch frames the cursor is drawn on (kept between calls).
 #[derive(Default)]
-pub struct FrameCounts(HashMap<String, Vec<u16>>, [Vec<Px>; 2]);
+pub struct FrameCounts<P = u8>(HashMap<String, Vec<u16>>, [Vec<P>; 2]);
 
-impl FrameCounts {
+impl<P: Pixel> FrameCounts<P> {
     /// The durations of a GAF entry's frames, up to the first that cannot be read.
-    fn durations(&mut self, r: &mut Renderer, picture: &str) -> &[u16] {
+    fn durations(&mut self, r: &mut Renderer<P>, picture: &str) -> &[u16] {
         if !self.0.contains_key(picture) {
             let d = read_durations(r, picture).unwrap_or_default();
             // An entry with no frame is not kept: it may load later.
@@ -28,7 +28,7 @@ impl FrameCounts {
     }
 }
 
-fn read_durations(r: &mut Renderer, picture: &str) -> Option<Vec<u16>> {
+fn read_durations<P: Pixel>(r: &mut Renderer<P>, picture: &str) -> Option<Vec<u16>> {
     let (file, entry) = picture.rsplit_once(':')?;
     let gaf = r.gaf(&name_str(&decode_name(file)))?;
     let frames = &gaf
@@ -60,9 +60,9 @@ fn frame_at(durations: &[u16], t_ms: u32) -> usize {
 }
 
 /// The pixels of `picture` at `t_ms`, as `picture_pixels` gives them: of a GAF entry, the frame its durations put there.
-pub fn cursor_pixels(
-    r: &mut Renderer,
-    counts: &mut FrameCounts,
+pub fn cursor_pixels<P: Pixel>(
+    r: &mut Renderer<P>,
+    counts: &mut FrameCounts<P>,
     picture: &str,
     x: i32,
     y: i32,
@@ -83,9 +83,9 @@ pub fn cursor_pixels(
 }
 
 /// The pixels of `picture` at `t_ms` relative to its origin, for a cursor that is placed when it is shown.
-pub fn cursor_sprite(
-    r: &mut Renderer,
-    counts: &mut FrameCounts,
+pub fn cursor_sprite<P: Pixel>(
+    r: &mut Renderer<P>,
+    counts: &mut FrameCounts<P>,
     picture: &str,
     t_ms: u32,
 ) -> Vec<(i32, i32, u8)> {
@@ -104,9 +104,9 @@ pub fn cursor_sprite(
 ///
 /// The sprite is drawn twice, on a target filled with 0 and on one filled with 255: a pixel the sprite wrote is the same
 /// in both.
-pub fn picture_pixels(
-    r: &mut Renderer,
-    counts: &mut FrameCounts,
+pub fn picture_pixels<P: Pixel>(
+    r: &mut Renderer<P>,
+    counts: &mut FrameCounts<P>,
     pic: &str,
     x: i32,
     y: i32,
@@ -135,7 +135,7 @@ pub fn picture_pixels(
     for (k, fill) in [0, 255].into_iter().enumerate() {
         let mut pix = std::mem::take(&mut counts.1[k]);
         pix.clear();
-        pix.resize(size, fill);
+        pix.resize(size, px(fill));
         r.targets.insert(
             SCRATCH.to_string(),
             Target {
@@ -161,7 +161,7 @@ pub fn picture_pixels(
             for xx in bx0..bx1 {
                 let i = (yy * w + xx) as usize;
                 if a[i] == b[i] {
-                    out.push((xx, yy, a[i] as u8));
+                    out.push((xx, yy, a[i].index()));
                 }
             }
         }

@@ -22,7 +22,7 @@ enum SK {
     Erase(i32),
 }
 
-impl Renderer {
+impl<P: Pixel> Renderer<P> {
     /// A picture for a name, the target pictures included (read as the item is drawn).
     pub fn picture_or_target(&mut self, raw: &str) -> Option<Rc<Picture>> {
         if let Some(tn) = raw.strip_prefix("target:") {
@@ -67,14 +67,14 @@ impl Renderer {
         let arg = |i: usize| -> i32 { f.get(i).map(|s| pnum(s)).unwrap_or(0) };
         match kind {
             "clear" => {
-                let c = arg(0) as u8 as Px;
+                let c = px(arg(0) as u8);
                 let t = self.target_mut(tname);
                 for p in t.pix.iter_mut() {
                     *p = c;
                 }
             }
             "fill" => {
-                let c = arg(0) as u8 as Px;
+                let c = px(arg(0) as u8);
                 let t = self.target_mut(tname);
                 let (xa, xb) = (x0.max(0), x1.min(t.w));
                 for y in y0.max(0)..y1.min(t.h) {
@@ -84,7 +84,7 @@ impl Renderer {
                 }
             }
             "pixel" => {
-                let (x, y, c) = (arg(0), arg(1), arg(2) as u8 as Px);
+                let (x, y, c) = (arg(0), arg(1), px(arg(2) as u8));
                 if x >= x0 && x < x1 && y >= y0 && y < y1 {
                     self.target_mut(tname).set(x, y, c);
                 }
@@ -97,7 +97,7 @@ impl Renderer {
                 for y in y0.max(0)..y1.min(t.h) {
                     if xa < xb {
                         for p in &mut t.pix[(y * t.w + xa) as usize..(y * t.w + xb) as usize] {
-                            *p = g[index(*p)] as Px;
+                            *p = px(g[index(*p)]);
                         }
                     }
                 }
@@ -137,7 +137,7 @@ impl Renderer {
                         // a pixel X >= W of row y is the pixel X - W of row y + 1 (Q1.4); dropped on the last row
                         let i = y as i64 * tw as i64 + x as i64;
                         if (x.wrapping_add(y).wrapping_add(phase)) & 1 == 0 && i < tw as i64 * th as i64 {
-                            t.pix[i as usize] = 0;
+                            t.pix[i as usize] = P::default();
                         }
                     }
                 }
@@ -151,7 +151,7 @@ impl Renderer {
                 let lines = [(rx0, ry0, rx1, ry0), (rx1, ry0, rx1, ry1), (rx0, ry1, rx1, ry1), (rx0, ry0, rx0, ry1)];
                 for &(ax, ay, bx, by) in &lines {
                     if kind == "outline" {
-                        draw_line(t, &clip, ax, ay, bx, by, |t, x, y| t.set(x, y, a4 as u8 as Px));
+                        draw_line(t, &clip, ax, ay, bx, by, |t, x, y| t.set(x, y, px(a4 as u8)));
                     } else {
                         let row = (a4 as usize) & 31;
                         draw_line(t, &clip, ax, ay, bx, by, |t, x, y| {
@@ -164,12 +164,12 @@ impl Renderer {
                 }
             }
             "line" => {
-                let (ax, ay, bx, by, c) = (arg(0), arg(1), arg(2), arg(3), arg(4) as u8 as Px);
+                let (ax, ay, bx, by, c) = (arg(0), arg(1), arg(2), arg(3), px(arg(4) as u8));
                 let t = self.target_mut(tname);
                 draw_line(t, &clip, ax, ay, bx, by, |t, x, y| t.set(x, y, c));
             }
             "circle" => {
-                let (cx, cy, rad, c) = (arg(0), arg(1), arg(2), arg(3) as u8 as Px);
+                let (cx, cy, rad, c) = (arg(0), arg(1), arg(2), px(arg(3) as u8));
                 let st = self.sin_t.clone();
                 let t = self.target_mut(tname);
                 let (mut px, mut py) = (cx.wrapping_add(rad), cy);
@@ -183,7 +183,7 @@ impl Renderer {
                 }
             }
             "circle_dashed" => {
-                let (cx, cy, rad, c, dashes, start) = (arg(0), arg(1), arg(2), arg(3) as u8 as Px, arg(4), arg(5));
+                let (cx, cy, rad, c, dashes, start) = (arg(0), arg(1), arg(2), px(arg(3) as u8), arg(4), arg(5));
                 if dashes < 1 {
                     return;
                 }
@@ -209,7 +209,7 @@ impl Renderer {
                 }
             }
             "polygon" => {
-                let c = arg(0) as u8 as Px;
+                let c = px(arg(0) as u8);
                 let v: Vec<EV> = f[1.min(f.len())..]
                     .iter()
                     .map(|s| {
@@ -248,7 +248,7 @@ impl Renderer {
                 } else if let Some(s) = this.targets.get(src) {
                     blit_copy(&mut t, (x0, y0, x1, y1), &s.pix, s.w, s.h, bx, by);
                 } else {
-                    let z = vec![0; 640 * 480];
+                    let z = vec![P::default(); 640 * 480];
                     blit_copy(&mut t, (x0, y0, x1, y1), &z, 640, 480, bx, by);
                 }
                 });
@@ -256,9 +256,9 @@ impl Renderer {
             "copy" => {
                 let src = f.get(0).copied().unwrap_or("");
                 let (sx0, sy0, sx1, sy1, dx, dy) = (arg(1), arg(2), arg(3), arg(4), arg(5), arg(6));
-                let (sw, sh, spix): (i32, i32, Vec<Px>) = match self.targets.get(src) {
+                let (sw, sh, spix): (i32, i32, Vec<P>) = match self.targets.get(src) {
                     Some(s) => (s.w, s.h, s.pix.clone()),
-                    None => (640, 480, vec![0; 640 * 480]),
+                    None => (640, 480, vec![P::default(); 640 * 480]),
                 };
                 let t = self.target_mut(tname);
                 let (sx1, sy1) = (sx1 as i64, sy1 as i64);
@@ -268,7 +268,7 @@ impl Renderer {
                 for j in jlo..=jhi {
                     for i in ilo..=ihi {
                         let (sx, sy) = (sx0 + i, sy0 + j);
-                        let v = if sx >= 0 && sy >= 0 && sx < sw as i64 && sy < sh as i64 { spix[(sy * sw as i64 + sx) as usize] } else { 0 };
+                        let v = if sx >= 0 && sy >= 0 && sx < sw as i64 && sy < sh as i64 { spix[(sy * sw as i64 + sx) as usize] } else { P::default() };
                         t.set((dx + i) as i32, (dy + j) as i32, v);
                     }
                 }
@@ -370,7 +370,7 @@ impl Renderer {
                         if layered && l.compressed != 0 {
                             continue;
                         }
-                        draw_cells(&mut t, clip, l, x, y, |d, _| *d = gray[index(*d)] as Px);
+                        draw_cells(&mut t, clip, l, x, y, |d, _| *d = px(gray[index(*d)]));
                     }
                 }
             }
@@ -423,7 +423,7 @@ impl Renderer {
                             for tx in cl.max(ox).max(0)..(cr.wrapping_add(1)).min(ox.wrapping_add(l.w)).min(t.w) {
                                 let i = ((ty - oy) * l.w + (tx - ox)) as usize;
                                 if l.present(i) && ((tx + ty) & 1) == (parity & 1) {
-                                    t.pix[(ty * t.w + tx) as usize] = 0;
+                                    t.pix[(ty * t.w + tx) as usize] = P::default();
                                 }
                             }
                         }
@@ -472,7 +472,7 @@ impl Renderer {
             return;
         }
         let fname = name_str(&decode_name(f[0]));
-        let (fore, back, key) = (pnum(f[1]) as u8 as Px, pnum(f[2]) as u8 as Px, pnum(f[3]) as u8 as Px);
+        let (fore, back, key) = (px(pnum(f[1]) as u8), px(pnum(f[2]) as u8), px(pnum(f[3]) as u8));
         let (x, y) = (pnum(f[4]), pnum(f[5]));
         let raw = if f[6] == "-" { Vec::new() } else { decode_name(f[6]) };
         let font = match self.font(&fname) {
@@ -554,14 +554,14 @@ impl Renderer {
 }
 
 /// A row of `terrain` a pixel at a time (`sx` with the view's left edge taken off).
-fn terrain_cells(map: &crate::formats::Tnt, t: &mut Target, y: i32, xa: i32, xb: i32, sx: i32, my: i32) {
+fn terrain_cells<P: Pixel>(map: &crate::formats::Tnt, t: &mut Target<P>, y: i32, xa: i32, xb: i32, sx: i32, my: i32) {
     for x in xa..xb {
         let mx = sx.wrapping_add(x);
         if mx < 0 {
             continue;
         }
         let tile = map.tile_at(mx / 32, my / 32);
-        t.pix[(y * t.w + x) as usize] = map.tile_pixel(tile, (my % 32) as usize, (mx % 32) as usize) as Px;
+        t.pix[(y * t.w + x) as usize] = px(map.tile_pixel(tile, (my % 32) as usize, (mx % 32) as usize));
     }
 }
 
@@ -577,7 +577,7 @@ pub fn quad_offset(w: i32, u: i32, v: i32) -> i64 {
     }
 }
 
-fn blit_copy(t: &mut Target, a: (i32, i32, i32, i32), spix: &[Px], sw: i32, sh: i32, bx: i32, by: i32) {
+fn blit_copy<P: Pixel>(t: &mut Target<P>, a: (i32, i32, i32, i32), spix: &[P], sw: i32, sh: i32, bx: i32, by: i32) {
     let (xa, xb) = (a.0.max(0), a.2.min(t.w));
     // a row at a time when the source columns take no wrap and the source holds all its pixels
     let plain = xa >= xb
@@ -590,7 +590,7 @@ fn blit_copy(t: &mut Target, a: (i32, i32, i32, i32), spix: &[Px], sw: i32, sh: 
             let row = &mut t.pix[(y * t.w + xa) as usize..(y * t.w + xb) as usize];
             let sy = y.wrapping_sub(by);
             if sy < 0 || sy >= sh {
-                row.fill(0);
+                row.fill(P::default());
                 continue;
             }
             // the columns x - bx in 0..sw are copied, the others are 0
@@ -598,19 +598,19 @@ fn blit_copy(t: &mut Target, a: (i32, i32, i32, i32), spix: &[Px], sw: i32, sh: 
             let (c0, c1) = (sx0.max(0).min(sw as i64), sx1.max(0).min(sw as i64));
             let (lead, mid) = ((c0 - sx0).max(0) as usize, (c1 - c0).max(0) as usize);
             let len = row.len();
-            row[..lead.min(len)].fill(0);
+            row[..lead.min(len)].fill(P::default());
             if mid > 0 {
                 let from = (sy as i64 * sw as i64 + c0) as usize;
                 row[lead..lead + mid].copy_from_slice(&spix[from..from + mid]);
             }
-            row[(lead + mid).min(len)..].fill(0);
+            row[(lead + mid).min(len)..].fill(P::default());
         }
         return;
     }
     for y in a.1.max(0)..a.3.min(t.h) {
         for x in a.0.max(0)..a.2.min(t.w) {
             let (sx, sy) = (x - bx, y - by);
-            let v = if sx >= 0 && sy >= 0 && sx < sw && sy < sh { spix[(sy * sw + sx) as usize] } else { 0 };
+            let v = if sx >= 0 && sy >= 0 && sx < sw && sy < sh { spix[(sy * sw + sx) as usize] } else { P::default() };
             t.pix[(y * t.w + x) as usize] = v;
         }
     }

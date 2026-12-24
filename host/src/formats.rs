@@ -1,6 +1,6 @@
 //! GAF, 3DO, font and TNT readers.
 
-use crate::raster::{owner, Px};
+use crate::raster::{px, Pixel};
 
 #[derive(Clone, Default)]
 pub struct Picture {
@@ -12,7 +12,7 @@ pub struct Picture {
     pub compressed: u8,
     pub blend: u8,
     pub pix: Vec<u8>,
-    /// The player's colour each cell is in, as the high byte of a pixel has it (`raster::owned`); empty for none.
+    /// The player's colour each cell is in, as a pixel's owner has it (`raster::Pixel`); empty for none.
     pub owners: Vec<u8>,
     /// Present cells of a compressed picture (1 present); empty for an uncompressed one.
     pub mask: Vec<u8>,
@@ -22,19 +22,19 @@ pub struct Picture {
 impl Picture {
     /// A cell as a pixel of a target.
     #[inline]
-    pub fn px(&self, i: usize) -> Px {
-        self.get(i).unwrap_or(0)
+    pub fn px<P: Pixel>(&self, i: usize) -> P {
+        self.get(i).unwrap_or_default()
     }
     /// `px`, or None for a cell the picture hasn't.
     #[inline]
-    pub fn get(&self, i: usize) -> Option<Px> {
-        let owner = self.owners.get(i).copied().unwrap_or(0);
-        self.pix.get(i).map(|&v| v as Px | (owner as Px) << 8)
+    pub fn get<P: Pixel>(&self, i: usize) -> Option<P> {
+        let owner = if P::OWNED { self.owners.get(i).copied().unwrap_or(0) } else { 0 };
+        self.pix.get(i).map(|&v| P::new(v, owner))
     }
     /// A picture of a target's pixels.
-    pub fn of_pixels(w: i32, h: i32, pix: &[Px]) -> Picture {
-        let owners = if pix.iter().any(|&p| owner(p) != 0) { pix.iter().map(|&p| owner(p)).collect() } else { Vec::new() };
-        Picture { w, h, pix: pix.iter().map(|&p| p as u8).collect(), owners, ..Default::default() }
+    pub fn of_pixels<P: Pixel>(w: i32, h: i32, pix: &[P]) -> Picture {
+        let owners = if pix.iter().any(|p| p.owner() != 0) { pix.iter().map(|p| p.owner()).collect() } else { Vec::new() };
+        Picture { w, h, pix: pix.iter().map(|p| p.index()).collect(), owners, ..Default::default() }
     }
     #[inline]
     pub fn present(&self, i: usize) -> bool {
@@ -470,13 +470,13 @@ impl Tnt {
     }
 
     /// `out.len()` pixels of a tile's row `r` from column `c`, each as `tile_pixel` gives it.
-    pub fn tile_row(&self, tile: i32, r: usize, c: usize, out: &mut [Px]) {
+    pub fn tile_row<P: Pixel>(&self, tile: i32, r: usize, c: usize, out: &mut [P]) {
         let at = self.tileset.wrapping_add(1024usize.wrapping_mul(tile.max(0) as usize)).wrapping_add(r * 32).wrapping_add(c);
         match at.checked_add(out.len()).and_then(|end| self.data.get(at..end)) {
-            Some(s) => out.iter_mut().zip(s).for_each(|(o, &v)| *o = v as Px),
+            Some(s) => P::copy(out, s),
             None => {
                 for (i, o) in out.iter_mut().enumerate() {
-                    *o = self.data.get(at.wrapping_add(i)).copied().unwrap_or(0) as Px;
+                    *o = px(self.data.get(at.wrapping_add(i)).copied().unwrap_or(0));
                 }
             }
         }

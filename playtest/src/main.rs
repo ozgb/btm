@@ -603,7 +603,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     let mut n = 0;
     while let Ok((mut p, _, _)) = rx.recv() {
         let t = Instant::now();
-        let pix = d.draw(&mut p);
+        let f = d.draw(&mut p);
         drawing += t.elapsed();
         worst = worst.max(t.elapsed());
         n = p.frame;
@@ -612,7 +612,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         }
         if script.iter().any(|(f, t)| *f == n && t == "shot") {
             println!("shot of frame {n}, tick {}", p.tick);
-            shot(&a.shots, n, d.size(), &d.rgb(&pix))?;
+            shot(&a.shots, n, f.size, &f.rgb())?;
         }
         if n >= a.frames {
             break;
@@ -701,12 +701,7 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 
 /// A frame ready to be shown.
 struct Drawn {
-    pix: Vec<btm_raster::raster::Px>,
-    view: Option<draw::View>,
-    palette: Vec<u8>,
-    /// `Drawer::player_palettes`
-    player_palettes: Vec<u8>,
-    size: (u32, u32),
+    frame: draw::Frame,
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
     sounds: Vec<String>,
@@ -719,13 +714,12 @@ struct Drawn {
 /// Draws the game's frames until either end hangs up.
 fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
-    let mut counts = host_window::cursor::FrameCounts::default();
     while let Ok((mut p, cursor_at, work)) = rx.recv() {
         let t = Instant::now();
-        let pix = d.draw(&mut p);
+        let frame = d.draw(&mut p);
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
-        let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, view: d.view.take(), palette: d.palette.clone(), player_palettes: d.player_palettes(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let cursor = d.cursor(picture, now_ms());
+        let drawn = Drawn { frame, cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -774,20 +768,19 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
-        let is_scaled = f.view.is_some() && f.size != own;
-        if (f.size, is_scaled) != (size, scaled) {
-            (size, scaled) = (f.size, is_scaled);
+        let is_scaled = f.frame.view.is_some() && f.frame.size != own;
+        if (f.frame.size, is_scaled) != (size, scaled) {
+            (size, scaled) = (f.frame.size, is_scaled);
             host_window::keys::set_scaled(scaled);
             host_window::winsys::resize_frame(size.0, size.1);
             link.queues.lock().unwrap().resize(size);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
         // The counter shows the readings before this frame: presenting it is part of what it counts.
-        fps.draw(&mut f.pix, f.size, &f.palette);
+        fps.draw(&mut f.frame.pix.indices, &mut f.frame.pix.owners, size, &f.frame.palette);
         let t = Instant::now();
-        let (under, owners) = f.view.take().map(|v| v.under(&f.pix, f.size, !f.player_palettes.is_empty())).unzip();
-        let players = (!f.player_palettes.is_empty()).then(|| draw::players(f.player_palettes, &f.pix, owners.unwrap_or_default()));
-        host_window::listplayer::present_over(&draw::indices(&f.pix), &f.palette, f.cursor, f.cursor_at, under, players);
+        let (under, players) = f.frame.parts();
+        host_window::listplayer::present_over(&f.frame.pix.indices, &f.frame.palette, f.cursor, f.cursor_at, under, players);
         fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
         lock(&audio().mixer).frame_drawn(now_ms());
     }

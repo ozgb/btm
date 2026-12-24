@@ -16,53 +16,112 @@ pub struct Clip {
     pub b: i32, // inclusive
 }
 
-/// A pixel of a target: its palette index, and in the high byte 1 + the player's colour it is in when that colour is replaced
-/// (`specs/host-display.md`, "Replaced player colours"), else 0. The index alone is what the display list's rules give.
-pub type Px = u16;
+/// A pixel of a target: its palette index, and with room for it (`OWNED`), 1 + the player's colour it is in when that colour is
+/// replaced (`specs/host-display.md`, "Replaced player colours"), else 0. The index alone is what the display list's rules give.
+///
+/// The drawing is made for both kinds: `u8`, the index alone, while no colour is replaced, and `u16`, the owner in the high byte.
+pub trait Pixel: Copy + Default + PartialEq + std::fmt::Debug + 'static {
+    /// Whether it has an owner.
+    const OWNED: bool;
+    fn new(index: u8, owner: u8) -> Self;
+    fn index(self) -> u8;
+    fn owner(self) -> u8;
+    /// The pixels of `indices`, with no owner.
+    fn copy(out: &mut [Self], indices: &[u8]);
+    /// The indices of a frame, and its owners: empty for pixels that have none.
+    fn split(pix: &[Self]) -> (Vec<u8>, Vec<u8>);
+}
 
+impl Pixel for u8 {
+    const OWNED: bool = false;
+    #[inline]
+    fn new(index: u8, _: u8) -> u8 {
+        index
+    }
+    #[inline]
+    fn index(self) -> u8 {
+        self
+    }
+    #[inline]
+    fn owner(self) -> u8 {
+        0
+    }
+    #[inline]
+    fn copy(out: &mut [u8], indices: &[u8]) {
+        out.copy_from_slice(indices);
+    }
+    fn split(pix: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        (pix.to_vec(), Vec::new())
+    }
+}
+
+impl Pixel for u16 {
+    const OWNED: bool = true;
+    #[inline]
+    fn new(index: u8, owner: u8) -> u16 {
+        index as u16 | (owner as u16) << 8
+    }
+    #[inline]
+    fn index(self) -> u8 {
+        self as u8
+    }
+    #[inline]
+    fn owner(self) -> u8 {
+        (self >> 8) as u8
+    }
+    #[inline]
+    fn copy(out: &mut [u16], indices: &[u8]) {
+        out.iter_mut().zip(indices).for_each(|(o, &v)| *o = v as u16);
+    }
+    fn split(pix: &[u16]) -> (Vec<u8>, Vec<u8>) {
+        (pix.iter().map(|p| p.index()).collect(), pix.iter().map(|p| p.owner()).collect())
+    }
+}
+
+/// The index `v` as a pixel with no owner.
 #[inline]
-pub fn index(p: Px) -> usize {
-    (p & 255) as usize
+pub fn px<P: Pixel>(v: u8) -> P {
+    P::new(v, 0)
 }
 #[inline]
-pub fn owner(p: Px) -> u8 {
-    (p >> 8) as u8
+pub fn index<P: Pixel>(p: P) -> usize {
+    p.index() as usize
 }
 /// The index `v` in the player's colour that `p` is in.
 #[inline]
-pub fn owned(v: u8, p: Px) -> Px {
-    v as Px | p & 0xff00
+pub fn owned<P: Pixel>(v: u8, p: P) -> P {
+    P::new(v, p.owner())
 }
 /// The blend of `s` over `d`: in the player's colour of either, that of `s` first.
 #[inline]
-pub fn blended(blend: &[u8], s: Px, d: Px) -> Px {
-    owned(blend[index(s) * 256 + index(d)], if owner(s) != 0 { s } else { d })
+pub fn blended<P: Pixel>(blend: &[u8], s: P, d: P) -> P {
+    owned(blend[index(s) * 256 + index(d)], if s.owner() != 0 { s } else { d })
 }
 
-pub struct Target {
+pub struct Target<P = u8> {
     pub w: i32,
     pub h: i32,
-    pub pix: Vec<Px>,
+    pub pix: Vec<P>,
     /// Extent of the one `pixels` item that wrote the target from 0,0.
     pub ext: Option<(i32, i32)>,
 }
 
-impl Target {
-    pub fn new(w: i32, h: i32) -> Target {
-        Target { w, h, pix: vec![0; (w * h) as usize], ext: None }
+impl<P: Pixel> Target<P> {
+    pub fn new(w: i32, h: i32) -> Self {
+        Target { w, h, pix: vec![P::default(); (w * h) as usize], ext: None }
     }
     #[inline]
-    pub fn set(&mut self, x: i32, y: i32, c: Px) {
+    pub fn set(&mut self, x: i32, y: i32, c: P) {
         if x >= 0 && y >= 0 && x < self.w && y < self.h {
             self.pix[(y * self.w + x) as usize] = c;
         }
     }
     #[inline]
-    pub fn get(&self, x: i32, y: i32) -> Px {
+    pub fn get(&self, x: i32, y: i32) -> P {
         if x >= 0 && y >= 0 && x < self.w && y < self.h {
             self.pix[(y * self.w + x) as usize]
         } else {
-            0
+            P::default()
         }
     }
 }
@@ -141,7 +200,7 @@ pub fn clip_line(ax: i32, ay: i32, bx: i32, by: i32, c: &Clip) -> Option<(i32, i
     Some((x0, y0, x1, y1))
 }
 
-pub fn draw_line<F: FnMut(&mut Target, i32, i32)>(t: &mut Target, c: &Clip, ax: i32, ay: i32, bx: i32, by: i32, mut f: F) {
+pub fn draw_line<P: Pixel, F: FnMut(&mut Target<P>, i32, i32)>(t: &mut Target<P>, c: &Clip, ax: i32, ay: i32, bx: i32, by: i32, mut f: F) {
     let (x0, y0, x1, y1) = match clip_line(ax, ay, bx, by, c) {
         Some(v) => v,
         None => return,
@@ -376,26 +435,26 @@ impl Hasher for NameHasher {
 /// A map by name with the quick hash.
 pub type NameMap<V> = HashMap<String, V, BuildHasherDefault<NameHasher>>;
 
-pub struct Kept {
+pub struct Kept<P = u8> {
     pub w: i32,
     pub h: i32,
     pub xo: i32,
     pub yo: i32,
     /// The item's `colour`.
     pub player: i32,
-    pub color: Vec<Px>,
+    pub color: Vec<P>,
     pub depth: Vec<u8>,
     /// The picture was made on the depth-plane path (a `cargo` picture always was).
     pub has_depth: bool,
-    pub shadow: Option<Shadow>,
+    pub shadow: Option<Shadow<P>>,
 }
 
-pub struct Shadow {
+pub struct Shadow<P = u8> {
     pub w: i32,
     pub h: i32,
     pub xo: i32,
     pub yo: i32,
-    pub color: Vec<Px>,
+    pub color: Vec<P>,
 }
 
 #[cfg(feature = "testhooks")]
@@ -414,13 +473,13 @@ const LOGOS: (&str, &str) = ("textures/logos.gaf", "32xlogos");
 /// The other entries with a frame for each player's colour: the dots of the minimap.
 const DOTS: (&str, [&str; 2]) = ("anims/fx.gaf", ["radlogo", "nuclogo"]);
 
-pub struct Renderer {
+pub struct Renderer<P = u8> {
     /// The size of the screen, and of a target that an item names first.
     pub frame: (i32, i32),
     pub tab: Rc<Tables>,
     pub cur_map: Option<String>,
     pub vfs: Vfs,
-    pub targets: NameMap<Target>,
+    pub targets: NameMap<Target<P>>,
     pub pics: NameMap<Rc<Picture>>,
     pub gafs: HashMap<String, Option<Rc<Gaf>>>,
     pub gaf_pics: HashMap<String, Option<Rc<Picture>>>,
@@ -436,7 +495,7 @@ pub struct Renderer {
     pub tex_index: Option<HashMap<String, (String, usize)>>,
     /// A face's texture name as `tex_index` resolves it, by the name as the face gives it.
     pub tex_names: NameMap<Option<TexName>>,
-    pub kept: HashMap<String, Kept>,
+    pub kept: HashMap<String, Kept<P>>,
     pub sin_t: Vec<i32>,
     pub fake: Option<u64>,
     pub clock: u64,
@@ -497,7 +556,7 @@ pub fn pnum(s: &str) -> i32 {
     s.parse::<i64>().map(|v| v as i32).unwrap_or(0)
 }
 
-impl Renderer {
+impl<P: Pixel> Renderer<P> {
     /// The screen takes another size and is blank; a target made before holds at least a frame of that size.
     pub fn resize_screen(&mut self, w: i32, h: i32) {
         self.frame = (w, h);
@@ -513,7 +572,7 @@ impl Renderer {
         self.targets.insert("screen".to_string(), Target::new(w, h));
     }
 
-    pub fn new(vfs: Vfs, tab: Tables) -> Renderer {
+    pub fn new(vfs: Vfs, tab: Tables) -> Self {
         let mut targets = NameMap::default();
         targets.insert("screen".to_string(), Target::new(640, 480));
         Renderer {
@@ -553,7 +612,7 @@ impl Renderer {
     }
 
     /// Run `f` on the target `tname`, taken out of the map; it is put back also when `f` panics.
-    pub fn with_target<F: FnOnce(&mut Renderer, &mut Target)>(&mut self, tname: &str, f: F) {
+    pub fn with_target<F: FnOnce(&mut Self, &mut Target<P>)>(&mut self, tname: &str, f: F) {
         let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(self.frame.0, self.frame.1));
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut t)));
         self.targets.insert(tname.to_string(), t);
@@ -574,7 +633,7 @@ impl Renderer {
         let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(self.frame.0, self.frame.1));
         for y in y0.max(0)..y1.min(t.h) {
             for x in x0.max(0)..x1.min(t.w) {
-                let v = self.rnd() as Px;
+                let v = px(self.rnd());
                 t.pix[(y * t.w + x) as usize] = v;
             }
         }
@@ -610,7 +669,49 @@ impl Renderer {
         r
     }
 
-    /// Which colours are replaced from here on. The kept pictures of a colour that changes are made anew.
+    /// The renderer with all it holds, for targets of `Q`: an owner that `Q` has no room for is left out.
+    pub fn with_pixels<Q: Pixel>(self) -> Renderer<Q> {
+        let all = |v: Vec<P>| -> Vec<Q> { v.into_iter().map(|p| Q::new(p.index(), p.owner())).collect() };
+        let shadow = |s: Shadow<P>| Shadow { w: s.w, h: s.h, xo: s.xo, yo: s.yo, color: all(s.color) };
+        let kept = |k: Kept<P>| Kept {
+            w: k.w,
+            h: k.h,
+            xo: k.xo,
+            yo: k.yo,
+            player: k.player,
+            color: all(k.color),
+            depth: k.depth,
+            has_depth: k.has_depth,
+            shadow: k.shadow.map(shadow),
+        };
+        Renderer {
+            frame: self.frame,
+            tab: self.tab,
+            cur_map: self.cur_map,
+            vfs: self.vfs,
+            targets: self.targets.into_iter().map(|(n, t)| (n, Target { w: t.w, h: t.h, pix: all(t.pix), ext: t.ext })).collect(),
+            pics: self.pics,
+            gafs: self.gafs,
+            gaf_pics: self.gaf_pics,
+            named_pics: self.named_pics,
+            replaced: self.replaced,
+            player_pics: self.player_pics,
+            fonts: self.fonts,
+            maps: self.maps,
+            models: self.models,
+            tex_index: self.tex_index,
+            tex_names: self.tex_names,
+            kept: self.kept.into_iter().map(|(n, k)| (n, kept(k))).collect(),
+            sin_t: self.sin_t,
+            fake: self.fake,
+            clock: self.clock,
+            tick: self.tick,
+            scroll: self.scroll,
+            anim: self.anim,
+        }
+    }
+
+    /// Which colours are replaced from here on, for pixels with an owner. The kept pictures of a colour that changes are made anew.
     pub fn replace_colours(&mut self, replaced: [bool; COLOURS]) {
         let was = std::mem::replace(&mut self.replaced, replaced);
         if was != replaced {
@@ -625,7 +726,7 @@ impl Renderer {
     /// Its shades are the first colour's, whichever the colour: the darkest colours' frames have too few. `keyed`: it is drawn as a
     /// sprite, whose transparent cells stay so; a texture has none.
     pub fn replaced_frame(&mut self, file: &str, entry: usize, colour: usize, keyed: bool) -> Option<Rc<Picture>> {
-        if !*self.replaced.get(colour)? {
+        if !P::OWNED || !*self.replaced.get(colour)? {
             return None;
         }
         let key = (file.to_string(), entry, colour);
@@ -706,7 +807,7 @@ impl Renderer {
         self.gaf_frame(&file, &entry, frame, offs)
     }
 
-    pub fn target_mut(&mut self, name: &str) -> &mut Target {
+    pub fn target_mut(&mut self, name: &str) -> &mut Target<P> {
         if !self.targets.contains_key(name) {
             let (w, h) = self.frame;
             self.targets.insert(name.to_string(), Target::new(w, h));
@@ -779,20 +880,20 @@ fn replaced_picture(frames: &[Picture], colour: usize, keyed: bool) -> Option<Pi
 // ---------------------------------------------------------------- picture drawing
 
 /// Draw a one-piece picture: for each present cell inside the clip, `f(dst, src)`.
-pub fn draw_cells<F: FnMut(&mut Px, Px)>(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32, mut f: F) {
+pub fn draw_cells<P: Pixel, F: FnMut(&mut P, P)>(t: &mut Target<P>, c: &Clip, p: &Picture, x: i32, y: i32, mut f: F) {
     let tr = p.transparent;
     let rows = cell_rows(t, c, p, x, y, |dst, src, mask| match mask {
         Some(mask) => {
             for ((d, &s), &m) in dst.iter_mut().zip(src).zip(mask) {
                 if m != 0 {
-                    f(d, s as Px);
+                    f(d, px(s));
                 }
             }
         }
         None => {
             for (d, &s) in dst.iter_mut().zip(src) {
                 if s != tr {
-                    f(d, s as Px);
+                    f(d, px(s));
                 }
             }
         }
@@ -812,17 +913,17 @@ pub fn draw_cells<F: FnMut(&mut Px, Px)>(t: &mut Target, c: &Clip, p: &Picture, 
 }
 
 /// `draw_cells` with `*dst = src`, which the rows take as a whole.
-pub fn copy_cells(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32) {
+pub fn copy_cells<P: Pixel>(t: &mut Target<P>, c: &Clip, p: &Picture, x: i32, y: i32) {
     let tr = p.transparent;
     let rows = cell_rows(t, c, p, x, y, |dst, src, mask| match mask {
         Some(mask) => {
             for ((d, &s), &m) in dst.iter_mut().zip(src).zip(mask) {
-                *d = if m != 0 { s as Px } else { *d };
+                *d = if m != 0 { px(s) } else { *d };
             }
         }
         None => {
             for (d, &s) in dst.iter_mut().zip(src) {
-                *d = if s != tr { s as Px } else { *d };
+                *d = if s != tr { px(s) } else { *d };
             }
         }
     });
@@ -832,9 +933,9 @@ pub fn copy_cells(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32) {
 }
 
 /// The rows of a picture inside the clip, each as `row(target cells, picture cells, present mask of a compressed picture)`.
-/// A picture or target that holds fewer cells than its size, and a picture with owners, is not drawn: its bounds are given back (x0, x1, y0, y1, and the
+/// A picture or target that holds fewer cells than its size, and a picture with owners on a target that has them, is not drawn: its bounds are given back (x0, x1, y0, y1, and the
 /// picture's origin on the target) for a drawing a cell at a time.
-fn cell_rows<F: FnMut(&mut [Px], &[u8], Option<&[u8]>)>(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32, mut row: F) -> Option<(i32, i32, i32, i32, i32, i32)> {
+fn cell_rows<P: Pixel, F: FnMut(&mut [P], &[u8], Option<&[u8]>)>(t: &mut Target<P>, c: &Clip, p: &Picture, x: i32, y: i32, mut row: F) -> Option<(i32, i32, i32, i32, i32, i32)> {
     let ox = x.wrapping_sub(p.xo);
     let oy = y.wrapping_sub(p.yo);
     let x0 = c.l.max(ox).max(0);
@@ -845,7 +946,7 @@ fn cell_rows<F: FnMut(&mut [Px], &[u8], Option<&[u8]>)>(t: &mut Target, c: &Clip
         return None;
     }
     let cells = p.w as i64 * p.h as i64;
-    let whole = p.owners.is_empty() && (p.pix.len() as i64) >= cells && (p.compressed == 0 || p.mask.len() as i64 >= cells) && t.pix.len() as i64 >= t.w as i64 * t.h as i64;
+    let whole = (!P::OWNED || p.owners.is_empty()) && (p.pix.len() as i64) >= cells && (p.compressed == 0 || p.mask.len() as i64 >= cells) && t.pix.len() as i64 >= t.w as i64 * t.h as i64;
     if !whole {
         return Some((x0, x1, y0, y1, ox, oy));
     }
@@ -862,6 +963,28 @@ fn cell_rows<F: FnMut(&mut [Px], &[u8], Option<&[u8]>)>(t: &mut Target, c: &Clip
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_renderer_keeps_what_it_holds_when_its_pixels_change() {
+        let mut r: Renderer = Renderer::new(Vfs::mount(std::path::Path::new("no such directory")), Tables::new(vec![0; 1024]));
+        r.resize_screen(2, 1);
+        r.target_mut("screen").pix = vec![7, 8];
+        let kept = |player, c: u8| Kept { w: 1, h: 1, xo: 0, yo: 0, player, color: vec![c], depth: vec![3], has_depth: true, shadow: Some(Shadow { w: 1, h: 1, xo: 0, yo: 0, color: vec![c] }) };
+        r.kept.insert("a".into(), kept(0, 5));
+        r.kept.insert("b".into(), kept(1, 6));
+        let mut r = r.with_pixels::<u16>();
+        assert_eq!((r.frame, &r.targets["screen"].pix), ((2, 1), &vec![7, 8]));
+        // only the picture in the colour that is replaced is made anew
+        let mut replaced = [false; COLOURS];
+        replaced[1] = true;
+        r.replace_colours(replaced);
+        assert_eq!(r.kept.keys().collect::<Vec<_>>(), ["a"]);
+        r.target_mut("screen").set(1, 0, 8 | 2 << 8);
+        r.replace_colours([false; COLOURS]);
+        let r = r.with_pixels::<u8>();
+        assert_eq!(r.targets["screen"].pix, [7, 8]);
+        assert_eq!((&r.kept["a"].color, &r.kept["a"].shadow.as_ref().unwrap().color), (&vec![5], &vec![5]));
+    }
 
     #[test]
     fn a_replaced_colour_owns_what_differs_between_the_players() {
@@ -887,10 +1010,11 @@ mod tests {
     #[test]
     fn the_index_is_the_same_with_an_owner_and_without() {
         let blend: Vec<u8> = (0..65536).map(|i| (i * 7 % 251) as u8).collect();
-        let red = 3 << 8;
-        assert_eq!(blended(&blend, 20 | red, 40), blend[20 * 256 + 40] as Px | red);
-        assert_eq!(blended(&blend, 20, 40 | red), blend[20 * 256 + 40] as Px | red);
-        assert_eq!(blended(&blend, 20, 40), blend[20 * 256 + 40] as Px);
+        let red = 3u16 << 8;
+        assert_eq!(blended(&blend, 20 | red, 40), blend[20 * 256 + 40] as u16 | red);
+        assert_eq!(blended(&blend, 20, 40 | red), blend[20 * 256 + 40] as u16 | red);
+        assert_eq!(blended(&blend, 20u16, 40), blend[20 * 256 + 40] as u16);
+        assert_eq!(blended(&blend, 20u8, 40), blend[20 * 256 + 40]);
     }
 
     #[test]
@@ -906,9 +1030,16 @@ mod tests {
 
     #[test]
     fn a_picture_with_owners_is_drawn_with_them() {
-        let p = Picture::of_pixels(2, 1, &[5, 6 | 2 << 8]);
-        let mut t = Target::new(2, 1);
-        copy_cells(&mut t, &Clip { l: 0, t: 0, r: 1, b: 0 }, &Picture { transparent: 5, ..p }, 0, 0);
+        let p = Picture { transparent: 5, ..Picture::of_pixels(2, 1, &[5u16, 6 | 2 << 8]) };
+        let clip = Clip { l: 0, t: 0, r: 1, b: 0 };
+        let mut t = Target::<u16>::new(2, 1);
+        copy_cells(&mut t, &clip, &p, 0, 0);
         assert_eq!(t.pix, [0, 6 | 2 << 8]);
+        assert_eq!(u16::split(&t.pix), (vec![0, 6], vec![0, 2]));
+        // on a target that has none, the same index
+        let mut t = Target::<u8>::new(2, 1);
+        copy_cells(&mut t, &clip, &p, 0, 0);
+        assert_eq!(t.pix, [0, 6]);
+        assert_eq!(u8::split(&t.pix), (vec![0, 6], vec![]));
     }
 }

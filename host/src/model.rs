@@ -60,20 +60,20 @@ pub fn rot(v: [i32; 3], a0: i32, a1: i32, a2: i32) -> [i32; 3] {
     [x3, y2, z3]
 }
 
-pub struct Pic2 {
+pub struct Pic2<P> {
     pub w: i32,
     pub h: i32,
     pub xo: i32,
     pub yo: i32,
-    pub c: Vec<Px>,
+    pub c: Vec<P>,
     pub d: Vec<u8>,
 }
 
-impl Pic2 {
-    fn new(w: i32, h: i32, xo: i32, yo: i32, fill: Px) -> Pic2 {
+impl<P: Pixel> Pic2<P> {
+    fn new(w: i32, h: i32, xo: i32, yo: i32, fill: u8) -> Self {
         let (w, h) = if (w.max(0) as i64) * (h.max(0) as i64) > (1 << 26) { (0, 0) } else { (w, h) };
         let n = (w.max(0) * h.max(0)) as usize;
-        Pic2 { w, h, xo, yo, c: vec![fill; n], d: vec![0u8; n] }
+        Pic2 { w, h, xo, yo, c: vec![px(fill); n], d: vec![0u8; n] }
     }
 }
 
@@ -264,9 +264,9 @@ fn bounds(p: &Posed, pred: impl Fn(&PI) -> bool, f: impl Fn(i32, i32, i32) -> (i
 }
 
 #[derive(Clone)]
-enum Mode {
-    Flat(Px),
-    Shaded(Px),
+enum Mode<P> {
+    Flat(P),
+    Shaded(P),
     Tex(Rc<Picture>),
     LitTex(Rc<Picture>),
 }
@@ -290,7 +290,7 @@ fn tex_index(tw: i32, u: i32, v: i32) -> i64 {
     ((u >> 16).wrapping_add(t)) as i64
 }
 
-fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool) {
+fn fill_face<P: Pixel>(pic: &mut Pic2<P>, fv: &[FV], mode: &Mode<P>, shade: &[u8], nodepth: bool) {
     let n = fv.len();
     let tex = match mode {
         Mode::Tex(t) | Mode::LitTex(t) => Some(t.clone()),
@@ -327,14 +327,14 @@ fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool
                 }
                 c[idx] = match mode {
                     Mode::Flat(col) => *col,
-                    Mode::Shaded(col) => shade[((((a[1] >> 16) << 8) + *col as i32) as usize) & 8191] as Px,
+                    Mode::Shaded(col) => px(shade[((((a[1] >> 16) << 8) + index(*col) as i32) as usize) & 8191]),
                     Mode::Tex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
-                        if i >= 0 { t.px(i as usize) } else { 0 }
+                        if i >= 0 { t.px(i as usize) } else { P::default() }
                     }
                     Mode::LitTex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
-                        let texel = if i >= 0 { t.px(i as usize) } else { 0 };
+                        let texel = if i >= 0 { t.px(i as usize) } else { P::default() };
                         if nodepth { texel } else { owned(shade[(index(texel) as i32 + (a[1] >> 16) * 256) as usize & 8191], texel) }
                     }
                 };
@@ -373,7 +373,7 @@ fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
     [(c[0] as f64 / len) as f32, (c[1] as f64 / len) as f32, (c[2] as f64 / len) as f32]
 }
 
-impl Renderer {
+impl<P: Pixel> Renderer<P> {
     /// What a face's texture name stands for, kept by the name as the face gives it.
     fn tex_name(&mut self, name: &str) -> Option<&TexName> {
         if !self.tex_names.contains_key(name) {
@@ -486,13 +486,13 @@ impl Renderer {
         p
     }
 
-    fn face_mode(&mut self, tex: &Option<String>, colour_word: i32, colour: i32, live: bool) -> Result<(Mode, bool), ()> {
+    fn face_mode(&mut self, tex: &Option<String>, colour_word: i32, colour: i32, live: bool) -> Result<(Mode<P>, bool), ()> {
         // Ok((mode, flat)); Err: draws nothing (a textured face whose frame is missing)
         match tex {
-            None => Ok((Mode::Flat(colour_word as u8 as Px), true)),
+            None => Ok((Mode::Flat(px(colour_word as u8)), true)),
             Some(name) => {
                 if self.tex_name(name).is_none() {
-                    return Ok((Mode::Flat(209), true));
+                    return Ok((Mode::Flat(px(209)), true));
                 }
                 match self.texture(name, colour, live, true) {
                     Some(p) => Ok((Mode::Tex(p), false)),
@@ -503,7 +503,7 @@ impl Renderer {
     }
 
     /// Draw faces of the selected pieces, plain mode, into `pic` (origin taken from the picture).
-    fn draw_plain(&mut self, pic: &mut Pic2, m: &Model, ps: &Posed, sel: &dyn Fn(&PI) -> bool, bias: i32, colour: i32, live: bool, nodepth: bool) {
+    fn draw_plain(&mut self, pic: &mut Pic2<P>, m: &Model, ps: &Posed, sel: &dyn Fn(&PI) -> bool, bias: i32, colour: i32, live: bool, nodepth: bool) {
         let (xo, yo) = (pic.xo, pic.yo);
         for pi in ps.order.iter() {
             if !sel(pi) {
@@ -571,7 +571,7 @@ impl Renderer {
     }
 
     /// The kept picture of an item: lit or plain fills (`l`), doubled and shrunk or at its own size (`a`).
-    fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool, nodepth: bool) -> Pic2 {
+    fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool, nodepth: bool) -> Pic2<P> {
         let b = bounds(ps, |p| p.visible(), |px, py, pz| (px, pz - (py >> 1)));
         let (x0, y0) = (b.0 - 2, b.1 - 2);
         let w = b.2 - x0 + 2;
@@ -654,7 +654,7 @@ impl Renderer {
         pic
     }
 
-    fn make_shadow(m: &Model, ps: &Posed, kept: &Kept) -> Shadow {
+    fn make_shadow(m: &Model, ps: &Posed, kept: &Kept<P>) -> Shadow<P> {
         let b = bounds(ps, |p| p.visible(), |px, py, pz| (px + (py >> 2), pz - (py >> 2)));
         let (x0, y0) = (b.0 - 2, b.1 - 2);
         let w = b.2 - x0 + 2;
@@ -677,7 +677,7 @@ impl Renderer {
                         fv.push(FV { x: px + (py >> 2) + xo, y: pz - (py >> 2) + yo, z: py + 25, s: 0 });
                     }
                 }
-                fill_face(&mut pic, &fv, &Mode::Flat(0), &[], false);
+                fill_face(&mut pic, &fv, &Mode::Flat(px(0)), &[], false);
             }
         }
         // the kept picture cuts the shadow out
@@ -694,7 +694,7 @@ impl Renderer {
                     if index(kept.color[(r * kept.w + sc + i) as usize]) != 1 {
                         let lin = row as i64 * w as i64 + dc as i64 + i as i64;
                         if lin >= 0 && (lin as usize) < pic.c.len() {
-                            pic.c[lin as usize] = 1;
+                            pic.c[lin as usize] = px(1);
                         }
                     }
                 }
@@ -705,7 +705,7 @@ impl Renderer {
         Shadow { w, h, xo, yo, color: pic.c }
     }
 
-    fn build_effect(&self, pic: &mut Pic2, m: &Model, ps: &Posed, it: &MItem, bias: i32) {
+    fn build_effect(&self, pic: &mut Pic2<P>, m: &Model, ps: &Posed, it: &MItem, bias: i32) {
         let ticks = self.tick as u32;
         let id = it.id();
         let a = (id ^ 5).wrapping_add(ticks.wrapping_mul(33) / 30);
@@ -745,9 +745,9 @@ impl Renderer {
                 between
             };
             if act == -2 {
-                pic.c[i] = 1;
+                pic.c[i] = px(1);
             } else if act >= 0 {
-                pic.c[i] = act as u8 as Px;
+                pic.c[i] = px(act as u8);
             }
         }
         // the outline
@@ -779,7 +779,7 @@ impl Renderer {
                                 let idx = (y * pic.w + x) as usize;
                                 let zb = (z >> 16) as u8;
                                 if pic.d[idx] <= zb {
-                                    pic.c[idx] = c2 as Px;
+                                    pic.c[idx] = px(c2);
                                     pic.d[idx] = zb;
                                 }
                             }
@@ -845,10 +845,10 @@ impl Renderer {
             let sy = it.y.wrapping_add(wy >> 1).wrapping_sub(g >> 1);
             if it.has('h') && !noz {
                 let k = &this.kept[&key];
-                let mut c = vec![1; k.color.len()];
+                let mut c = vec![px::<P>(1); k.color.len()];
                 for i in 0..k.color.len() {
                     if index(k.color[i]) != 1 && k.depth[i] > 125 {
-                        c[i] = 0;
+                        c[i] = px(0);
                     }
                 }
                 blit_plane_blend(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
@@ -868,12 +868,12 @@ impl Renderer {
             } else if !it.has('v') {
                 let k = &this.kept[&key];
                 let d = sea - wy;
-                let mut c = vec![1; k.color.len()];
+                let mut c = vec![px::<P>(1); k.color.len()];
                 for i in 0..k.color.len() {
                     if index(k.color[i]) != 1 {
-                        c[i] = 0;
+                        c[i] = px(0);
                         if !noz && d > 0 && k.depth[i] <= ((d + bias) as u8) {
-                            c[i] = 1;
+                            c[i] = px(1);
                         }
                     }
                 }
@@ -1039,7 +1039,7 @@ impl Renderer {
                             comp.c[i] = owned(tint[index(comp.c[i])], comp.c[i]);
                         }
                     } else {
-                        comp.c[i] = 1;
+                        comp.c[i] = px(1);
                     }
                 }
             }
@@ -1047,7 +1047,7 @@ impl Renderer {
         if it.has('h') {
             for i in 0..comp.c.len() {
                 if comp.d[i] <= 125 {
-                    comp.c[i] = 1;
+                    comp.c[i] = px(1);
                 }
             }
         }
@@ -1061,7 +1061,7 @@ impl Renderer {
     }
 
     /// The visible live pieces (all visible pieces of a cargo) of a model without `z`, drawn on the target.
-    fn draw_live_noz(&mut self, t: &mut Target, clip: &Clip, m: &Model, ps: &Posed, it: &MItem, sx: i32, sy: i32, all: bool) {
+    fn draw_live_noz(&mut self, t: &mut Target<P>, clip: &Clip, m: &Model, ps: &Posed, it: &MItem, sx: i32, sy: i32, all: bool) {
         let (wx, wy, wz) = (it.w[0], it.w[1], it.w[2]);
         let live = it.has('m');
         for pi in ps.order.iter() {
@@ -1217,7 +1217,7 @@ impl Renderer {
     }
 }
 
-fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
+fn draw_screen_face<P: Pixel>(t: &mut Target<P>, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
     // Pixels off the plane are not in the frame: cut the area to it only to bound the work.
     let rows = clip.b.wrapping_sub(clip.t);
     let full = clip;
@@ -1225,7 +1225,7 @@ fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Optio
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();
-            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, c as Px));
+            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, px(c)));
         }
         (None, Some(p)) => {
             let ev: Vec<EV> = pts
@@ -1314,7 +1314,7 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
 }
 
 /// A plane drawn as a `sprite_blend` of key 1.
-fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[Px], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
+fn blit_plane_blend<P: Pixel>(t: &mut Target<P>, clip: &Clip, blend: &[u8], c: &[P], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
     for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
@@ -1329,7 +1329,7 @@ fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[Px], w: i32,
 }
 
 /// A plane drawn as a `sprite` of key 1.
-fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[Px], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
+fn blit_plane_copy<P: Pixel>(t: &mut Target<P>, clip: &Clip, c: &[P], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
     for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
