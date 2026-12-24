@@ -94,7 +94,8 @@ modules on Linux and only the crate on macOS.
 
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,
-`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. K is a
+`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. `<frame> scene`
+writes what the frame's draw operations show as `scene-<frame>.txt` beside the shots, in a match with client scripts. K is a
 letter, a digit, `shift`, `ctrl`, `alt`, `esc`, `f1` to `f12`, or a virtual-key code such as `0x9` for Tab.
 
 The run starts at the menus. With `--scenario FILE` it starts in a match instead, which one player plays alone at a tick a frame, on the

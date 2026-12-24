@@ -1,6 +1,7 @@
 {
   "majors": {
-    "client": 1
+    "client": 1,
+    "scene": 1
   },
   "exports": ["ClientTest", "ClientOrders"],
   "slots": {
@@ -19,6 +20,11 @@
       "Selection": [["linear"], "int"],
       "Nano": [["int"], "int"],
       "View": [["int", "int"], "void"]
+    },
+    "scene": {
+      "View": [["int", "int", "int", "int", "int", "int"], "void"],
+      "Layer": [["int"], "void"],
+      "Thing": [["int", "int", "int", "int", "int", "int"], "void"]
     }
   }
 }

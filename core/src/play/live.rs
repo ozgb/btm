@@ -1,6 +1,7 @@
 //! The live loop (engine-play.md 4.11): menus, a match paced by a clock, its end, and the menus again.
 use super::super::present::display::LiveOp;
 use super::super::routes::Module;
+use super::super::scene::Scene;
 use super::super::run::setup_game_record;
 use super::super::scenario;
 use super::*;
@@ -12,6 +13,8 @@ pub struct Packet {
     pub tick: u32,
     pub steps: u32,
     pub ops: Vec<LiveOp>,
+    /// What the operations show, in a frame of a battle played with client mods.
+    pub scene: Option<Box<Scene>>,
     pub cursor: String,
     /// Lines of the sound log.
     pub sounds: Vec<String>,
@@ -219,12 +222,17 @@ impl<F: Front> Live<'_, F> {
             st.scopes.clear();
         }
         let out = s.draw(c, tick, steps, view, ev)?;
+        #[cfg(feature = "mods")]
+        let scene = super::super::client::scene::take(host(c));
+        #[cfg(not(feature = "mods"))]
+        let scene = None;
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
             tick,
             steps,
             ops: st.disp.live.replace(Vec::new()).unwrap_or_default(),
+            scene,
             cursor: st.disp.frame.cursor.clone(),
             sounds: std::mem::take(&mut st.sound),
             map: self.map.take(),

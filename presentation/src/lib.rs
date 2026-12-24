@@ -309,7 +309,7 @@ unsafe extern "C" fn keep_all() {
     interface::keep();
     commands::keep();
     musicraw::keep();
-    files::keep(); #[cfg(feature = "mp")] netlobby::keep(); #[cfg(feature = "mods")] client::keep();
+    files::keep(); #[cfg(feature = "mp")] netlobby::keep(); #[cfg(feature = "mods")] { client::keep(); scene::keep(); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1717,4 +1717,11 @@ import_group!(client, "client", {
     Selection(a) -> i32;
     Nano(a) -> i32;
     View(a, b);
+});
+
+#[cfg(feature = "mods")]
+import_group!(scene, "scene", {
+    View(a, b, c, d, e, f);
+    Layer(a);
+    Thing(a, b, c, d, e, f);
 });
