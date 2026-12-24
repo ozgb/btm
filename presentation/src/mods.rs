@@ -10,7 +10,7 @@ use crate::ordercur::{own_selectable, row};
 use crate::screen::in_view;
 use crate::ui::{self, u};
 use crate::view::*;
-use crate::{client, defs, e, frame, gui, ordercur, screen, side, site, ui_mouse};
+use crate::{b, client, d, defs, e, frame, gui, ordercur, scene, screen, side, site, ui_mouse};
 
 const SITES_MAX: usize = 256;
 const ACTION_MAX: usize = 24576;
@@ -201,6 +201,7 @@ pub unsafe fn view_start() {
 
 /// Between the battle's surface and the screen, for a view that has one.
 pub unsafe fn view_target(battle: bool) {
+    layer(if battle { WORLD } else { INTERFACE });
     if VIEW.is_some() {
         crate::display::Target(if battle { cs(b"BATTLEVIEW") } else { cs(b"screen") });
     }
@@ -526,10 +527,126 @@ unsafe fn set_mode(mode: i32, ty: i32) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The scene (specs/client-lua.md, section 4.15): each call is about what is drawn from there on.
+
+pub const TERRAIN: i32 = 0;
+const GROUND: i32 = 1;
+pub const WORLD: i32 = 2;
+pub const MARKS: i32 = 3;
+const SCRIPTS: i32 = 4;
+const FOG: i32 = 5;
+pub const INTERFACE: i32 = 6;
+
+pub const UNIT: i32 = 0;
+pub const BOX: i32 = 1;
+const FEATURE: i32 = 2;
+const SHOT: i32 = 3;
+pub const BLAST: i32 = 4;
+pub const SHARD: i32 = 5;
+const PIECE: i32 = 6;
+const SMOKE: i32 = 7;
+const FLAME: i32 = 8;
+const NANO_PARTICLE: i32 = 9;
+const WAKE: i32 = 10;
+
+const SHADOW: i32 = 1;
+const SEEN: i32 = 2;
+
+type Point = (i32, i32, i32);
+/// The thing told last: kind, key, flags and place.
+static mut THING: (i32, i32, i32, Point) = (0, 0, 0, (0, 0, 0));
+
+pub unsafe fn scene_start() {
+    scene::View(128, 32, screen::bw(), screen::bh() - 32, e::scroll_x(), e::scroll_y());
+    layer(if COVERED { INTERFACE } else { TERRAIN });
+}
+
+pub unsafe fn layer(n: i32) {
+    scene::Layer(n);
+}
+
+unsafe fn thing(kind: i32, key: i32, seen: bool, p: Point) {
+    THING = (kind, key, seen as i32 * SEEN, p);
+    scene::Thing(kind, key, THING.2, p.0, p.1, p.2);
+}
+
+/// What is drawn from here on is the shadow of the thing told last, or no longer.
+pub unsafe fn shadow(on: bool) {
+    let (kind, key, flags, p) = THING;
+    scene::Thing(kind, key, flags | on as i32 * SHADOW, p.0, p.1, p.2);
+}
+
+unsafe fn point(a: usize) -> Point {
+    (ri32(a), ri32(a + 4), ri32(a + 8))
+}
+
+pub unsafe fn unit(kind: i32, u: usize) {
+    thing(kind, r16(u + U_ID) as i32, true, point(u + U_X));
+}
+
+/// The feature row, whose footprint is `fx` by `fz` cells.
+pub unsafe fn feature(f: usize, fx: i32, fz: i32) {
+    let v = g().view;
+    let p = if r8(f + F_MODEL) != 0 {
+        point(f + F_X)
+    } else {
+        let (cx, cz) = (r16(f + F_CELL_X) as i32, r16(f + F_CELL_Z) as i32);
+        let w = ri32(v + V_MAP_WIDTH);
+        let c = cz.wrapping_mul(w).wrapping_add(cx) as usize;
+        let sum = defs::cell_lin(c) + defs::cell_lin(c + 1) + defs::cell_lin(c + w as usize) + defs::cell_lin(c + w as usize + 1);
+        ((cx * 16 + fx * 8) << 16, (sum >> 3) << 17, (cz * 16 + fz * 8) << 16)
+    };
+    thing(FEATURE, ((f - v - V_FEATURES) / F_SIZE) as i32, b::in_sight(p.0, p.1, p.2), p);
+}
+
+/// Row `i` of the projectiles, at `p`. The view has only those in sight.
+pub unsafe fn shot(i: usize, p: usize) {
+    thing(SHOT, i as i32, true, point(p + PJ_X));
+}
+
+pub unsafe fn debris(kind: i32, i: usize, p: usize) {
+    let at = point(p + D_X);
+    thing(kind, i as i32, b::in_sight(at.0, at.1, at.2), at);
+}
+
+pub unsafe fn piece(i: usize, p: usize) {
+    let at = point(p + X_X);
+    thing(PIECE, i as i32, b::in_sight(at.0, at.1, at.2), at);
+}
+
+/// A particle, by the kind of its system and its number.
+pub unsafe fn particle(system: i32, n: i32, p: Point) {
+    let kind = match system {
+        d::K_SMOKE | d::K_PLUME => SMOKE,
+        d::K_NANO => NANO_PARTICLE,
+        d::K_WAKE => WAKE,
+        _ => FLAME,
+    };
+    // the others are drawn only where the player sees them
+    thing(kind, n, system != d::K_PLUME || b::in_sight(p.0, p.1, p.2), p);
+}
+
+static mut PARTICLES: i32 = 0;
+
+/// The number of a new particle.
+pub unsafe fn particle_number() -> i32 {
+    PARTICLES = PARTICLES.wrapping_add(1);
+    PARTICLES
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The draw points and the three interface hooks.
 
-pub unsafe fn draw(layer: i32) {
-    client::Draw(state(), layer);
+pub unsafe fn draw(point: i32) {
+    match point {
+        3 => layer(GROUND),
+        4 => layer(SCRIPTS),
+        _ => layer(INTERFACE),
+    }
+    client::Draw(state(), point);
+    if point == 4 {
+        layer(FOG);
+    }
 }
 
 /// The ground layer, the first draw point. The site is made before it, so that every draw point tells the one the preview shows.

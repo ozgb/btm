@@ -603,6 +603,29 @@ fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
         .collect()
 }
 
+/// Writes what a frame's operations show, a line for each layer and thing.
+fn scene(dir: &str, frame: u32, p: &live::Packet) -> Result<(), String> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    if let Some(s) = &p.scene {
+        let _ = writeln!(out, "{:?}", s.view);
+        for (l, ops) in &s.layers {
+            let _ = writeln!(out, "{l:?} {ops:?}");
+            for t in s.things.iter().filter(|t| ops.contains(&t.ops.start)) {
+                let [x, y, z] = t.at.map(|c| c as f32 / 65536.0);
+                let _ = write!(out, "  {:?} {:?} id {:x} at {x:.1} {y:.1} {z:.1}", t.kind, t.ops, t.id);
+                for (name, v) in [("of", t.of), ("unit", t.unit)] {
+                    let _ = v.map(|v| write!(out, " {name} {v}"));
+                }
+                let _ = t.from.map(|f| write!(out, " from {:?}", f.map(|c| c >> 16)));
+                let _ = writeln!(out, "{}{}", if t.shadow { " shadow" } else { "" }, if t.seen { "" } else { " unseen" });
+            }
+        }
+    }
+    let path = std::path::Path::new(dir).join(format!("scene-{frame:05}.txt"));
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, out)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn shot(dir: &str, frame: u32, (w, h): (u32, u32), rgb: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let f = std::fs::File::create(format!("{dir}/frame-{frame:05}.png")).map_err(|e| e.to_string())?;
@@ -669,6 +692,9 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
                 }
             };
             shot(&a.shots, n, size, &rgb)?;
+        }
+        if script.iter().any(|(f, t)| *f == n && t == "scene") {
+            scene(&a.shots, n, &p)?;
         }
         if n >= a.frames {
             break;

@@ -1,0 +1,89 @@
+//! What a frame's operations show: the scene beside `Packet::ops` (`specs/client-lua.md`, section 4.15). A renderer may use it or not;
+//! the operations are the same with and without it, and nothing here is read by the match, hashed or recorded.
+//!
+//! It describes only operations that are in the list. Places are the map's, 16.16.
+use std::ops::Range;
+
+/// A part of the frame, by what is drawn in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Terrain,
+    /// What client scripts draw on the ground.
+    Ground,
+    World,
+    /// The interface's marks in the world, under the fog: order lines and hit point bars.
+    Marks,
+    /// What client scripts draw over the world, under the fog.
+    Scripts,
+    /// The fog of war, and the black where the map ends.
+    Fog,
+    Interface,
+}
+
+impl Layer {
+    pub(super) const ALL: [Layer; 7] = [Layer::Terrain, Layer::Ground, Layer::World, Layer::Marks, Layer::Scripts, Layer::Fog, Layer::Interface];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Unit,
+    /// The box around a selected unit.
+    Selection,
+    Feature,
+    Shot,
+    /// The picture of an explosion or a splash.
+    Blast,
+    /// A flying face of a shattered piece; its flame is a `Blast` of the same `id`.
+    Shard,
+    /// A whole piece of a unit that flies off.
+    Piece,
+    Smoke,
+    Flame,
+    Nano,
+    /// Wakes and bubbles.
+    Wake,
+}
+
+impl Kind {
+    pub(super) const ALL: [Kind; 11] =
+        [Kind::Unit, Kind::Selection, Kind::Feature, Kind::Shot, Kind::Blast, Kind::Shard, Kind::Piece, Kind::Smoke, Kind::Flame, Kind::Nano, Kind::Wake];
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thing {
+    /// Its operations in `Packet::ops`, never none. One thing may have several entries.
+    pub ops: Range<usize>,
+    pub kind: Kind,
+    /// Only its shadow. A model draws its own shadow and has no entry for it.
+    pub shadow: bool,
+    /// The player sees the place now. The game draws explosions, wreckage and some smoke that the fog then hides.
+    pub seen: bool,
+    /// The same in each frame while the thing is in the player's view, and no other thing's before or after.
+    pub id: u64,
+    /// Its type: of a unit or a piece the unit type, of a feature the feature type, of a shot the weapon.
+    pub of: Option<u16>,
+    /// The number that a unit has in the match, as the scripts know it.
+    pub unit: Option<u16>,
+    pub at: [i32; 3],
+    /// Where a shot started; a beam runs from there to `at`.
+    pub from: Option<[i32; 3]>,
+}
+
+/// The place of the world in the frame. The map's point (x, y, z) is drawn at `rect`'s corner + (x, z - y / 2) - `camera`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    /// The target it is drawn on: the screen, or the surface of a scaled view.
+    pub target: String,
+    /// x0, y0, x1, y1, the last two exclusive.
+    pub rect: [i32; 4],
+    pub camera: (i32, i32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scene {
+    pub view: View,
+    /// In the order of the operations, without gaps from the first layer's start to the frame's end. A layer may come more than once.
+    pub layers: Vec<(Layer, Range<usize>)>,
+    /// In the order of the operations.
+    pub things: Vec<Thing>,
+}
