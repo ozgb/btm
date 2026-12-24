@@ -145,7 +145,7 @@ What the functions of `Read` can give, one table for each.
 | `target` | the unit it aims at; `nil` for none and for a place |
 | `targetX` | the x of the place it aims at, in world pixels; `nil` when it aims at a unit or at nothing |
 | `targetZ` | the z of the same place |
-| `heading` (trial) | the heading of its last aim, 0 to 65535 for a full turn |
+| `heading` (trial) | the heading of its last aim or shot, 65536 to a full turn: a turret's aim counts from its unit's `heading`, and after it fires, as for any other weapon, from where `heading` 0 is |
 | `pitch` (trial) | the pitch of its last aim, 65536 to a full turn |
 
 ### Read.order
@@ -409,7 +409,7 @@ What the functions of `Read` can give, one table for each.
 | `windMax` | the most `windSpeed` of the map |
 | `windSpeed` | the speed of the wind now, in the map's own numbers |
 | `windStrength` | the strength of the wind now, which `windGenerator` is multiplied by |
-| `windDirection` | the way the wind blows from, 0 to 65535 for a full turn |
+| `windDirection` | the way the wind blows to, as a unit's `heading`: 0 to 65535 for a full turn |
 | `unitSlots` | one more than the highest unit number there can be |
 | `unitsPerPlayer` | how many units a player can have |
 | `unitTypes` | one more than the highest unit type number |
@@ -465,7 +465,7 @@ What the functions of `Read` can give, one table for each.
 | `geothermal` | whether it is a geothermal vent |
 | `flammable` | whether it can burn (`flamable`) |
 | `burnWeapon` | the weapon its fire hits its surroundings with |
-| `burnTime` (trial) | how long it burns before the fire spreads |
+| `burnTime` (trial) | how long it burns before the fire spreads, in ticks (`sparktime`) |
 | `spreadChance` | how likely its fire spreads, in percent |
 | `seedChance` (trial) | how likely it makes a new one of itself (`reproduce`) |
 | `seedArea` (trial) | how far from it the new one stands (`reproducearea`) |

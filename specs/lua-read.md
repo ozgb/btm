@@ -206,7 +206,7 @@ unit of a square of 8 by 8 cells, and `Read.unit(u, "nextUnit")` the next one in
 | `target` | aimed unit | `UnitWeaponSlot.aimTargetXOrUnitId`, 0 | hash | the unit it aims at; `nil` for none and for a place |
 | `targetX` | aimed place | `UnitWeaponSlot.aimTargetXOrUnitId`, 0 | hash | the x of the place it aims at, in world pixels; `nil` when it aims at a unit or at nothing |
 | `targetZ` | aimed place | `UnitWeaponSlot.aimTargetZOrUnitSentinel`, 2 | hash | the z of the same place |
-| `heading` | u16 | `UnitWeaponSlot.fireHeading`, 22 | sim, trial | the heading of its last aim, 0 to 65535 for a full turn |
+| `heading` | u16 | `UnitWeaponSlot.fireHeading`, 22 | sim, trial | the heading of its last aim or shot, 65536 to a full turn: a turret's aim counts from its unit's `heading`, and after it fires, as for any other weapon, from where `heading` 0 is |
 | `pitch` | i16 | `UnitWeaponSlot.firePitch`, 24 | sim, trial | the pitch of its last aim, 65536 to a full turn |
 
 **`Read.order`**
@@ -470,7 +470,7 @@ unit of a square of 8 by 8 cells, and `Read.unit(u, "nextUnit")` the next one in
 | `windMax` | i32 | `Game.windSpeedMax`, 82527 | hash | the most `windSpeed` of the map |
 | `windSpeed` | i32 | `Game.windSpeed`, 229082 | hash | the speed of the wind now, in the map's own numbers |
 | `windStrength` | f32 | `Game.windStrength`, 229086 | hash | the strength of the wind now, which `windGenerator` is multiplied by |
-| `windDirection` | u16 | `Game.windDirection`, 229080 | hash | the way the wind blows from, 0 to 65535 for a full turn |
+| `windDirection` | u16 | `Game.windDirection`, 229080 | hash | the way the wind blows to, as a unit's `heading`: 0 to 65535 for a full turn |
 | `unitSlots` | u16 | `Game.poolCount`, 82769 | load | one more than the highest unit number there can be |
 | `unitsPerPlayer` | u16 | `Game.unitsPerPlayer`, 82767 | load | how many units a player can have |
 | `unitTypes` | i32 | `Game.unitDefCount`, 82831 | load | one more than the highest unit type number |
@@ -526,7 +526,7 @@ unit of a square of 8 by 8 cells, and `Read.unit(u, "nextUnit")` the next one in
 | `geothermal` | bit 5 | `Feature.geothermal`, 254 | load | whether it is a geothermal vent |
 | `flammable` | bit 4 | `Feature.flamable`, 254 | load | whether it can burn (`flamable`) |
 | `burnWeapon` | weapon or none | `Feature.burnweapon`, 228 | load | the weapon its fire hits its surroundings with |
-| `burnTime` | u16 | `Feature.burnTime`, 232 | load, trial | how long it burns before the fire spreads |
+| `burnTime` | u16 | `Feature.burnTime`, 232 | load, trial | how long it burns before the fire spreads, in ticks (`sparktime`) |
 | `spreadChance` | u8 | `Feature.spreadChance`, 251 | load | how likely its fire spreads, in percent |
 | `seedChance` | u8 | `Feature.seedChance`, 252 | load, trial | how likely it makes a new one of itself (`reproduce`) |
 | `seedArea` | u8 | `Feature.seedSpread`, 253 | load, trial | how far from it the new one stands (`reproducearea`) |
@@ -571,7 +571,11 @@ The results of `fixed` are exact: a float holds every 32-bit integer divided by 
 
 - Slots 0 to 2 of `Read.slot` and the shots 0 to 299 are numbered from 0, as the hooks give them; orders from 1, as a queue
   is counted.
-- A unit's number is used again after the unit is gone, and so is a shot's.
+- A unit's number is used again after the unit is gone, and so is a shot's. `attacker` of a unit, and `attacker` and
+  `target` of a shot, are not cleared when the unit they name dies: they then give `nil` while its slot is empty, and
+  the number of the next unit that takes the slot after that.
+- A field of a shot that its kind of weapon doesn't set, such as `targetX` of a dropped bomb, holds what an earlier
+  shot at the same number left there: the same on every machine, and of no meaning.
 - `Read.unit(u, "health")` is signed, as `Unit.health` gives it: a unit that just died may have less than 0.
 - `Read.order` has the queue of orders that a player gives. What a unit does by itself beside them (`Unit.list2`: its
   self-destruction and its weapons' stockpiling) is not in it.
