@@ -138,13 +138,13 @@ fn the_client_starter_draws_the_ranges_of_the_selected_units() {
     assert!(shown != play("hidden", "100 key down Q\n102 key up Q\n"), "Q changes nothing");
 }
 
-/// What the guide has the reader write is the starter mod, but for the digest that `mod_store.py --fix` fills in.
+/// What the guide has the reader write is the starter mod, but for the digest, which a mod in a folder doesn't need.
 #[test]
 fn the_walkthrough_ends_in_the_match_starter() {
     let guide = text("docs/modding.md");
     let manifest = text("mods/starters/match/mod.json");
-    let at = manifest.find("\"digest\": \"").unwrap() + 11;
-    let end = at + manifest[at..].find('"').unwrap();
+    let at = manifest.find(", \"digest\": \"").unwrap();
+    let end = at + manifest[at..].find('}').unwrap();
     for file in [text("mods/starters/match/main.lua"), format!("{}{}", &manifest[..at], &manifest[end..])] {
         assert!(guide.contains(&file), "docs/modding.md doesn't have this:\n{file}");
     }

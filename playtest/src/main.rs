@@ -57,8 +57,11 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --check-config [FILE]  print what is wrong with a settings file (default: as --config) and exit with 1, or say it is ok
   --config-schema  print the settings, their types, limits and defaults as JSON
  in a build with mods:
+  --mod-set D1,D2,...  the match's mods, by digest, from the mod store (--mod-store DIR); --client-mod D  a client mod of this player's
+  --mod-setting N:NAME=VALUE, --client-setting D:NAME=VALUE  a setting of a mod;  --mod-unsynced-off N  its client parts off
+  --mod-dir DIR    a mod of either kind from its folder, for its maker
   --mod-interfaces print what a mod may ask of this btm as JSON
-  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-setting N:NAME=VALUE] ... [--json]
+  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-dir DIR] [--mod-setting N:NAME=VALUE] ... [--json]
                    print what a mod set resolves to, or why it is refused, and start no match
  exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
  4 desync";
@@ -926,7 +929,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
-    let a = args(argv, config::default_path().as_deref()).map_err(|e| format!("{e}\n{USAGE}"))?;
+    let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus, and only its notice is installed, below
     engine_core::play::machine::use_presentation_mp(true);

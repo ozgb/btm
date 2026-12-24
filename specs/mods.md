@@ -414,9 +414,15 @@ that mod's settings). It comes from one of:
     for this player (section 4.17);
   - `--client-setting D:NAME=VALUE`, any number of times: this player's value of the setting `NAME`, of scope `client`, of
     the mod whose digest is `D`, a mod of the set or one of the player's client mods (section 4.7). Of one setting given
-    twice, the last value counts.
+    twice, the last value counts;
+  - `--mod-dir DIR`, any number of times: the mod in the folder `DIR` (section 4.2, "A mod folder"). A client mod is added
+    to the player's client mods, as `--client-mod` adds one, and any other mod to the list of the set, each in the order of the
+    arguments. Of several `--mod-set` the last counts, and the folders given before it stay before its mods. A folder's mod has
+    its position `N` in the list like any other, and after its `--mod-dir`, `--client-setting DIR:NAME=VALUE` sets a setting of it.
+    The same mod from two folders is an argument error.
 
-  A `--mod-setting` without `--mod-set`, or one whose `N` is not a position of the list, is an argument error.
+  A `--mod-setting` with neither `--mod-set` nor a mod of the set from a folder, or one whose `N` is not a position of the list, is
+  an argument error.
 - **The match text's keys**, in the scenario format (`kit:docs/scenario-format.md`): `mod D`, one line per mod, in load
   order (the order of the lines); `mod_setting N NAME VALUE`, with `N` counted from 1 over the `mod` lines and `VALUE` every byte of the
   line after the one space that follows `NAME`, to the end of the line, so a choice's text may hold spaces; and
@@ -454,6 +460,17 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   name counts as missing, and the message says it doesn't match.
 - **A missing file** refuses the set, naming the mod and the digest that is missing (section 4.14). btm never fetches a
   file and never writes the store.
+- **A mod folder** (`--mod-dir`) is a mod as its maker keeps it: the manifest, in a file with the name mod.json, and the file of each part, at the
+  part's `name`, or at its `path` for a `data` part without a name, under the folder. A part's place that leads out of the folder is
+  refused. btm reads all of them once, when it reads the argument, and works out the digest of each file; the digest that the manifest
+  gives a part counts for nothing, and may be left out. The mod's manifest is that file with these digests in the place of
+  those it has, and with `"digest": "D", ` straight after the opening brace of a part that has none, and no other byte changed: so a
+  program that puts a folder in the store by the same rule gives the mod the same digest. From then on it is a mod like
+  any other, looked up as if the store held its files, and everything of this spec holds for it. In a match between
+  people it goes by its digest like any mod: the set it is in must equal the other players' (section 4.11), and each of them
+  has it from its own store or folder. A record or a saved game names it by its digest, and needs it in the store, or the same
+  folder, to be played again. A folder that can't be read is refused with a line that names the file, and the line in it when
+  the manifest is not JSON. Section 4.20 says when a folder is read anew.
 - **The base modules** are resolved from the build, never from the store. A module digest that the build doesn't carry
   (in a record of another build) is looked up in the store like any other file.
 - With the base set, btm doesn't look for the store, and a missing store is not an error.
@@ -657,8 +674,8 @@ from carrying the declared lists, the join protocol doesn't change.
 
 Behind the `mods` cargo feature, and absent from a build without it:
 
-- the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off` and
-  `--client-setting`, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
+- the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off`,
+  `--client-setting` and `--mod-dir`, those of section 4.20, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
   doesn't know;
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
@@ -704,6 +721,7 @@ The causes, in the order of section 4.3:
 | a region larger than 1 GiB | the size |
 | a synced `lua` part whose name and file together are more than 327664 bytes (section 4.16) | the mod and the part: `mods: TADR keys 0.1 (9c1e05a7b3f2): lua part keys is too large (400000 bytes with its name; at most 327664)` |
 | a client mod that is in the mod set's list too, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
+| a mod folder that can't be read, whose manifest is not JSON or is refused by section 2, or a part of it whose file is not there (section 4.2) | the file, with the line in it where it stops being JSON: `mods: my-mod/mod.json:7: this is not JSON` |
 | a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
 | a `mod_set` key that the resolved digest doesn't equal, two lists that differ (section 4.1), or a saved game of another set | the first mod that differs, or the base modules |
 

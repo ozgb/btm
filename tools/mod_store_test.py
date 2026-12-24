@@ -33,6 +33,18 @@ class Fix(unittest.TestCase):
         text = self.fixed({"a.lua": "a"}, ["0"], ', "description": "0 \\"digest\\": 0"')
         self.assertEqual(text.replace(hashlib.sha256(b"a").hexdigest(), "0"), '{"name": "M", "description": "0 \\"digest\\": 0",\n "parts": [{"kind": "lua", "digest": "0",  "name": "a.lua"}]}\n')
 
+    def test_a_part_without_a_digest_gets_one_first(self):
+        (self.mod / "a.lua").write_text("a")
+        (self.mod / "b.lua").write_text("b")
+        a, b = (hashlib.sha256(t).hexdigest() for t in (b"a", b"b"))
+        text = '{"name": "M", "parts": [%s\n  {"kind": "lua", "name": "a.lua"}, {"name": "b.lua", "digest": "%s"}]}'
+        (self.mod / "mod.json").write_text(text % ("", "0"))
+        with self.assertRaises(SystemExit):
+            mod_store.add(Path(self.dir.name) / "store", self.mod, False)
+        mod_store.add(Path(self.dir.name) / "store", self.mod, True)
+        want = (text % ("", b)).replace('{"kind"', '{"digest": "%s", "kind"' % a)
+        self.assertEqual((self.mod / "mod.json").read_text(), want)
+
 
 if __name__ == "__main__":
     unittest.main()
