@@ -102,6 +102,13 @@ pub fn present(pixels: &[u8], palette: &[u8], cursor: Overlay) {
     present_at(pixels, palette, cursor, CursorAt::Fixed(0, 0));
 }
 
+/// `present_at` of a frame drawn on the window's device, a whole number of times the frame's size.
+#[cfg(feature = "gpu-renderer")]
+pub fn present_drawn(frame: std::sync::Arc<wgpu::Texture>, palette: &[u8], cursor: Overlay, at: CursorAt) {
+    lock(&shared().display).set_drawn(frame);
+    present_at(&[], palette, cursor, at);
+}
+
 /// `present` with the cursor's pixels relative to `at`.
 pub fn present_at(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt) {
     present_over(pixels, palette, cursor, at, None, None);

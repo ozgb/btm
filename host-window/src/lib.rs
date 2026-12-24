@@ -16,6 +16,8 @@ pub mod music;
 pub mod platform;
 pub mod player;
 mod recolour;
+#[cfg(feature = "gpu-renderer")]
+pub mod render;
 pub mod requests;
 pub mod settings;
 pub mod slots;

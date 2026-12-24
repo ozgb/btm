@@ -3,11 +3,31 @@ use btm_raster::formats::Picture;
 use btm_raster::owners::Owners;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
+#[cfg(feature = "gpu-renderer")]
+use host_window::render::{Frame, GpuRenderer};
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
 use host_window::display::{Owned, Players, Under};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+
+/// A frame as it was drawn.
+pub enum Shown {
+    /// In the drawer's palette.
+    Indexes(Vec<u8>),
+    #[cfg(feature = "gpu-renderer")]
+    Drawn(Frame),
+}
+
+/// How a frame is to be drawn on the graphics adapter.
+#[cfg(feature = "gpu-renderer")]
+#[derive(Default)]
+pub struct OnGpu {
+    /// How many times as large as the frame, at least 1.
+    pub scale: u32,
+    /// A picture on this frame alone, and its place.
+    pub overlay: Option<([i32; 2], Rc<Picture>)>,
+}
 
 /// A scaled battle view of the frame last drawn (`specs/client-lua.md`, section 4.14).
 pub struct View {
@@ -112,6 +132,12 @@ pub struct Drawer {
     colours: ([Option<[u8; 3]>; COLOURS], Vec<u8>, Vec<u8>),
     /// The match's map file: a campaign's `terrain` items carry the settings' map name instead.
     map: String,
+    /// Draws the screen in place of the rasteriser, which keeps the other targets.
+    #[cfg(feature = "gpu-renderer")]
+    pub gpu: Option<GpuRenderer>,
+    /// It drew the last frame.
+    #[cfg(feature = "gpu-renderer")]
+    on_gpu: bool,
 }
 
 /// The red, green and blue of each pixel.
@@ -132,7 +158,18 @@ impl Drawer {
     pub fn new(game: &str) -> Option<Drawer> {
         let r = make_renderer(game)?;
         let palette = r.tab.pal.to_vec();
-        Some(Drawer { r, view: None, palette, players: None, colours: Default::default(), map: String::new() })
+        Some(Drawer {
+            r,
+            view: None,
+            palette,
+            players: None,
+            colours: Default::default(),
+            map: String::new(),
+            #[cfg(feature = "gpu-renderer")]
+            gpu: None,
+            #[cfg(feature = "gpu-renderer")]
+            on_gpu: false,
+        })
     }
 
     /// The size of the frame last drawn.
@@ -147,7 +184,32 @@ impl Drawer {
         }
     }
 
-    pub fn draw(&mut self, p: &mut Packet) -> Vec<u8> {
+    pub fn draw(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
+        self.start(p);
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = &mut self.gpu {
+            g.set_players(&self.colours.2);
+            match (std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops)), self.on_gpu) {
+                (true, true) => g.begin(&mut self.r, how.scale),
+                (false, true) => g.enter(&mut self.r, &self.palette, how.scale),
+                (true, false) => g.leave(&mut self.r),
+                (false, false) => {}
+            }
+        }
+        self.ops(p);
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+            self.players = None;
+            return Shown::Drawn(g.finish(how.overlay));
+        }
+        self.players = (!self.colours.2.is_empty()).then(|| {
+            let s = &self.r.targets["screen"];
+            Players { frame: owned(s.own.as_deref(), [0, 0, s.w, s.h]), under: Owned::default(), palettes: self.colours.2.clone() }
+        });
+        Shown::Indexes(self.r.targets["screen"].pix.clone())
+    }
+
+    fn start(&mut self, p: &Packet) {
         if let Some(m) = &p.map {
             self.map = m.replace('%', "%25").replace(' ', "%20");
         }
@@ -157,6 +219,10 @@ impl Drawer {
         self.r.cur_map = None;
         self.view = None;
         self.r.replace_colours(p.player_colors.map(|c| c.is_some()));
+        self.replaced(p.player_colors);
+    }
+
+    fn ops(&mut self, p: &mut Packet) {
         let mut ops = std::mem::take(&mut p.ops);
         for i in 0..ops.len() {
             if let LiveOp::Line(l) = &ops[i] {
@@ -166,8 +232,21 @@ impl Drawer {
             // the operation is taken out: a line looks only at the operations after it
             match std::mem::replace(&mut ops[i], LiveOp::Screen(0, 0)) {
                 LiveOp::Line(_) => {}
-                LiveOp::Palette(b) => self.palette = b,
-                LiveOp::Screen(w, h) => self.r.resize_screen(w, h),
+                LiveOp::Palette(b) => {
+                    self.palette = b;
+                    self.replaced(p.player_colors);
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                        g.set_palette(&mut self.r, &self.palette, &self.colours.2);
+                    }
+                }
+                LiveOp::Screen(w, h) => {
+                    self.r.resize_screen(w, h);
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                        g.resize(w, h);
+                    }
+                }
                 LiveOp::View(name, w, h) => {
                     if self.r.targets.get(&name).is_none_or(|t| (t.w, t.h) != (w, h)) {
                         self.r.targets.insert(name, Target::new(w, h));
@@ -179,6 +258,7 @@ impl Drawer {
                 }
                 LiveOp::FromTarget { keys, target, rect } => {
                     let [x0, y0, x1, y1] = rect;
+                    self.reads(&target);
                     let t = self.r.target_mut(&target);
                     let mut pix = Vec::new();
                     for y in y0..=y1 {
@@ -191,22 +271,25 @@ impl Drawer {
                 }
             }
         }
-        self.players = self.replaced(p.player_colors);
-        self.r.targets["screen"].pix.clone()
     }
 
-    /// The owned pixels of the screen, and the palettes of the colours that replace the players'.
-    fn replaced(&mut self, colours: [Option<[u8; 3]>; COLOURS]) -> Option<Players> {
-        if colours.iter().all(Option::is_none) {
-            return None;
+    /// The rasteriser is about to read this target.
+    fn reads(&mut self, _target: &str) {
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu && _target == "screen") {
+            g.read_screen(&mut self.r);
         }
-        if (colours, &self.palette) != (self.colours.0, &self.colours.1) {
+    }
+
+    /// Makes the palettes of the colours that replace the players', where these or the palette changed.
+    fn replaced(&mut self, colours: [Option<[u8; 3]>; COLOURS]) {
+        if colours.iter().all(Option::is_none) {
+            self.colours = Default::default();
+        } else if (colours, &self.palette) != (self.colours.0, &self.colours.1) {
             let own = self.r.logo_index().unwrap_or(0);
             let palettes = colours.iter().flat_map(|c| c.map_or_else(|| self.palette.clone(), |rgb| player_palette(&self.palette, own, rgb))).collect();
             self.colours = (colours, self.palette.clone(), palettes);
         }
-        let s = &self.r.targets["screen"];
-        Some(Players { frame: owned(s.own.as_deref(), [0, 0, s.w, s.h]), under: Owned::default(), palettes: self.colours.2.clone() })
     }
 
     fn show_view(&mut self, view: &str, from: [i32; 4], to: [i32; 4]) {
@@ -279,27 +362,56 @@ impl Drawer {
         if tk[0] == "terrain" && tk.len() > 6 && !self.map.is_empty() {
             tk[6] = &self.map;
         }
+        let target = tk.get(1).copied().unwrap_or("screen");
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+            let r = &mut self.r;
+            if target == "screen" {
+                let _ = catch_unwind(AssertUnwindSafe(|| match tk[0] {
+                    "cargo" => {}
+                    "model" => g.model(r, &tk, tick, &cargos(rest)),
+                    _ => g.item(r, &tk),
+                }));
+                return;
+            }
+            if matches!(tk.get(6), Some(&"screen" | &"target:screen")) {
+                g.read_screen(r);
+            }
+            g.target_changed(target);
+        }
         let r = &mut self.r;
         let drawn = match tk[0] {
             "cargo" => return,
             "model" => {
-                let cargos: Vec<Vec<&str>> = rest
-                    .iter()
-                    .filter_map(|o| if let LiveOp::Line(l) = o { Some(l) } else { None })
-                    .take_while(|l| !l.starts_with("model "))
-                    .filter(|l| l.starts_with("cargo "))
-                    .map(|l| l.split(' ').collect())
-                    .collect();
+                let cargos = cargos(rest);
                 catch_unwind(AssertUnwindSafe(|| r.item_with_cargo(&tk, tick, &cargos)))
             }
             _ => catch_unwind(AssertUnwindSafe(|| r.item(&tk))),
         };
-        let target = tk.get(1).copied().unwrap_or("screen");
         if drawn.is_err() && !self.r.targets.contains_key(target) {
             self.r.targets.insert(target.to_string(), Target::new(self.r.frame.0, self.r.frame.1));
         }
     }
 }
+
+/// Whether the GPU renderer draws the frame: one with the battle straight on the screen. The rasteriser draws the others, as the
+/// end of a game changes the palette under a picture that stays, which only its indexes can follow, and a scaled battle view is
+/// drawn on a target of its own.
+#[cfg(feature = "gpu-renderer")]
+fn for_gpu(ops: &[LiveOp]) -> bool {
+    ops.iter().any(|o| matches!(o, LiveOp::Line(l) if l.starts_with("terrain screen ")))
+}
+
+/// The `cargo` lines of a `model` line, from the operations after it.
+fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
+    rest.iter()
+        .filter_map(|o| if let LiveOp::Line(l) = o { Some(l) } else { None })
+        .take_while(|l| !l.starts_with("model "))
+        .filter(|l| l.starts_with("cargo "))
+        .map(|l| l.split(' ').collect())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

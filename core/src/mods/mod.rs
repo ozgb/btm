@@ -28,9 +28,9 @@ mod resolve_test;
 
 pub type Digest = [u8; 32];
 
-/// The hook points of the `hooks` group, version 1.3 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
+/// The hook points of the `hooks` group, version 1.4 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
 /// subject, and whether the subject has custom keys.
-pub const HOOKS: [(&str, u32, u32, bool); 19] = [
+pub const HOOKS: [(&str, u32, u32, bool); 22] = [
     ("CanTarget", 1, 256, true),
     ("CobGetValue", 2, 65536, false),
     ("CobSetValue", 3, 65536, false),
@@ -50,6 +50,9 @@ pub const HOOKS: [(&str, u32, u32, bool); 19] = [
     ("WeaponFired", 17, 256, true),
     ("WeaponSlotsForOrder", 18, 65536, true),
     ("ResourceIncome", 19, 32, false),
+    ("GameStart", 20, 32, false),
+    ("PlayerDefeated", 21, 32, false),
+    ("FeatureDestroyed", 22, 65536, false),
 ];
 
 pub fn sha256(bytes: &[u8]) -> Digest {

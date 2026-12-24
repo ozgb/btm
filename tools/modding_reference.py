@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""docs/modding-reference.md against the code: the functions, fields, callbacks and hooks that scripts have must all be in it, with
+nothing else, and its list of changes is made here.
+
+usage: python3 -I tools/modding_reference.py            writes the list of changes, and checks the rest
+       python3 -I tools/modding_reference.py --check    checks all of it and writes nothing
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGE = "docs/modding-reference.md"
+BEGIN, END = "<!-- changes: made by tools/modding_reference.py -->\n", "<!-- end of changes -->"
+# as apply_target of core/src/mods/hooks.rs has them
+MODULES = ["wind_meteors", "los_radar", "economy", "features", "targeting", "map", "players", "ai", "weapons", "orders", "movement", "units", "scripts", "pathfinding"]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def body(text, start, end="\n}\n"):
+    """The code from `start` to the first `end` after it."""
+    at = text.index(start)
+    return text[at : text.index(end, at)]
+
+
+def match_functions():
+    c = body(read("lua/src/api.c"), "void open_api(")
+    names = {f"{t}[]" for t in re.findall(r'defs\(L, "(\w+)"', c)} | {"Mod.index"}
+    for entries, table in re.findall(r"static const luaL_Reg \w+\[\] = \{(.*?)\};.*?lua_setglobal\(L, \"(\w+)\"\)", c, re.S):
+        names |= {f"{table}.{n}" for n in re.findall(r'\{"(\w+)"', entries)}
+    return names
+
+
+def client_functions():
+    names = body(read("core/src/play/client/api.rs"), "pub const NAMES", "\n];")
+    return {"Client.on"} | {n.rstrip("=") for n in re.findall(r'^    \("([\w.]+(?:\[\]|=)?)", ', names, re.M)}
+
+
+def callbacks():
+    return set(re.findall(r'"(\w+)"', re.search(r"events\[\] = \{(.*?)\}", read("lua/client/client.c")).group(1)))
+
+
+def fields():
+    """The columns or fields of each function that gives a table of them, by its name in the page."""
+    api = read("core/src/play/client/api.rs")
+    out = {}
+    for f in ["units", "contacts", "projectiles", "features", "orders", "players"]:
+        out[f"View.{f}"] = set(re.findall(r'\("(\w+)", (?:false|true), ', body(api, f"\nfn {f}(")))
+    for f, name in [("unit_def", "UnitDefs[]"), ("weapon_def", "WeaponDefs[]"), ("feature_def", "FeatureDefs[]"), ("ui_state", "UI.state")]:
+        code = body(api, f"\nfn {f}(")
+        out[name] = set(re.findall(r'(?:key\(|^\s+\()"(\w+)"', code, re.M))
+        for listed in re.findall(r'name\) in \[("[^\]]*)\]', code):
+            out[name] |= set(re.findall(r'"(\w+)"', listed))
+        if "custom(h," in code:
+            out[name].add("custom")
+    return out
+
+
+def hooks():
+    points = re.findall(r'Point \{ name: "(\w+)", kind: Kind::(\w+), fixed: (\d+), item: (\d+), subject: (\d+)', read("core/src/mods/hooks.rs"))
+    return {n: (kind, int(fixed), int(item), int(subject)) for n, kind, fixed, item, subject in points}
+
+
+def changes():
+    gen = read("core/src/play/routes_gen.rs")
+    names = {}
+    for n, k in re.findall(r"^        (\d+) => Some\(\"(\w+)\"\)", body(gen, "pub fn kind_name("), re.M):
+        names[int(n)] = k
+    out = []
+    for n, listed in re.findall(r"^        (\d+) => Some\(&\[(.*)\]\),", body(gen, "pub fn fields_of("), re.M):
+        name = names[int(n)]
+        module = next((m for m in MODULES if name.startswith(m.upper() + "_")), None)
+        # as apply_target: neither an effect nor a group order, which no module takes
+        if not module or "_EFFECT_" in name or name.startswith("ORDERS_GROUP_"):
+            continue
+        all_fields = re.findall(r'\("([^"]+)", (\d+), (\d+)\)', listed)
+        shown = []
+        for f, _, size in all_fields[1:]:
+            if any(o.startswith(f + ".") for o, _, _ in all_fields) or re.search(r"\[\d+\]$", f):
+                continue
+            items = sum(1 for o, _, _ in all_fields if re.fullmatch(re.escape(f) + r"\[\d+\]", o))
+            shown.append(f"{f}[{items}]" if items else f if size == "4" else f"{f} ({size} bytes)")
+        out.append(f"| {n} | `{name}` | {', '.join(shown)} |")
+    return "| Number | Change | Fields |\n| --- | --- | --- |\n" + "\n".join(out) + "\n"
+
+
+def rows(page, heading):
+    part = page[page.index(f"\n## {heading}\n") + 1 :]
+    part = part[: part.find("\n## ") if "\n## " in part else None]
+    return [[c.strip() for c in line.strip("|").split(" | ")] for line in part.split("\n") if line.startswith("| `")]
+
+
+def named(cell):
+    """The functions a row is about: `Unit.type(unit)` is Unit.type, and `UnitDefs[type].custom` is UnitDefs[]."""
+    return [re.sub(r"\[.*", "[]", re.sub(r"\(.*", "", n)) for n in re.findall(r"`([^`]+)`", cell)]
+
+
+def problems(page):
+    out = []
+
+    def same(what, code, listed):
+        for n in sorted(set(code) - set(listed)):
+            out.append(f"{what}: {n} is in the code and not in the page")
+        for n in sorted(set(listed) - set(code)):
+            out.append(f"{what}: {n} is in the page and not in the code")
+
+    same("match functions", match_functions(), [n for r in rows(page, "Match scripts: functions") for n in named(r[0])])
+    client = rows(page, "Client scripts: functions")
+    same("client functions", client_functions(), [n for r in client for n in named(r[0])])
+    same("callbacks", callbacks(), [n for r in rows(page, "Client scripts: callbacks") for n in named(r[0])])
+    for name, code in fields().items():
+        text = next((r[1] for r in client if name in named(r[0])), "")
+        listed = re.split(r"(?:Columns|Fields): ", text)
+        same(name, code, re.findall(r"`(\w+)`", listed[1]) if len(listed) > 1 else [])
+    listed = {named(r[0])[0]: r for r in rows(page, "Match scripts: hooks")}
+    same("hooks", hooks(), listed)
+    for name, (kind, fixed, item, subject) in hooks().items():
+        if name not in listed:
+            continue
+        _, shown_kind, given = listed[name][:3]
+        given, last = given.split(", "), (item > 0) + (kind != "Event")
+        if shown_kind != kind + ", for a list" * (item > 0):
+            out.append(f"hooks: {name} is of the kind {kind}")
+        if len(given) != fixed + last:
+            out.append(f"hooks: {name}'s function gets {fixed + last} arguments")
+        if [i for i, g in enumerate(given) if g.startswith("**")] != [subject]:
+            out.append(f"hooks: {name} is filtered by argument {subject + 1}")
+    return out
+
+
+def main(args):
+    if args not in ([], ["--check"]):
+        sys.exit(__doc__)
+    page = read(PAGE)
+    start, end = page.index(BEGIN) + len(BEGIN), page.index(END)
+    made = changes()
+    wrong = problems(page)
+    if page[start:end] != made:
+        if args:
+            wrong.append("the list of changes is not the code's: run python3 -I tools/modding_reference.py")
+        else:
+            (ROOT / PAGE).write_text(page[:start] + made + page[end:], encoding="utf-8", newline="\n")
+    if wrong:
+        sys.exit("\n".join(f"{PAGE}: {w}" for w in wrong))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

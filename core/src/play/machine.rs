@@ -27,6 +27,7 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     #[cfg(feature = "mods")]
     v.extend([
         ("economy_mods", wasm_bytes!("economy_mods")),
+        ("features_mods", wasm_bytes!("features_mods")),
         ("orders_mods", wasm_bytes!("orders_mods")),
         ("scripts_mods", wasm_bytes!("scripts_mods")),
         ("targeting_mods", wasm_bytes!("targeting_mods")),
@@ -79,6 +80,7 @@ fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8
 pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
         "economy" => Some(wasm_bytes!("economy_mods")),
+        "features" => Some(wasm_bytes!("features_mods")),
         "orders" => Some(wasm_bytes!("orders_mods")),
         "scripts" => Some(wasm_bytes!("scripts_mods")),
         "targeting" => Some(wasm_bytes!("targeting_mods")),
@@ -1394,7 +1396,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" | "scene" => None,
         g => Module::from_name(g),
     }
 }
@@ -1424,6 +1426,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), SlotCel
         // only the presentation module's mods builds import it
         #[cfg(feature = "mods")]
         "client" => super::client::resolve(n),
+        #[cfg(feature = "mods")]
+        "scene" => super::client::scene::resolve(n),
         _ => None,
     };
     match native {
@@ -1476,7 +1480,7 @@ mod tests {
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         Machine::build(true, true, false).map(|_| ()).unwrap();
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
-        assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), 6);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
@@ -1487,8 +1491,8 @@ mod tests {
         }
     }
 
-    /// The presentation's two mods builds fit with the core's manifest and the client group's declaration, and the others do not import
-    /// the group.
+    /// The presentation's two mods builds fit with the core's manifest and the declarations of the client and scene groups, and the
+    /// others import neither.
     #[cfg(feature = "mods")]
     #[test]
     fn the_mods_presentations_fit() {
@@ -1496,12 +1500,13 @@ mod tests {
         for mp in [false, true] {
             assert!(Machine::build(true, mp, true).unwrap().store.data().client.is_some());
         }
-        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client").count();
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client" || g == "scene").count();
         let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
-        assert_eq!(all.map(imports), [0, 0, 10, 10]);
+        assert_eq!(all.map(imports), [0, 0, 13, 13]);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         super::super::client::declare(&mut core);
         assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));
+        assert!(core["signatures"]["scene"].as_object().unwrap().keys().all(|slot| super::super::client::scene::resolve(slot).is_some()));
     }
 
     /// The mods build of the scripts module fits in the plain set in place of the plain one, its import of the mission
@@ -1530,7 +1535,7 @@ mod tests {
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
-    /// The mods builds of economy, orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
+    /// The mods builds of economy, features, orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
     /// g_modRegion and g_hookWords and no import the plain ones lack but hooks.Raise, and the plain builds have no such word.
     #[cfg(feature = "mods")]
     #[test]
@@ -1539,6 +1544,7 @@ mod tests {
         crate::mods::hooks::declare(&mut core);
         let mods = |n: &str| match n {
             "economy" => Some(wasm_bytes!("economy_mods")),
+            "features" => Some(wasm_bytes!("features_mods")),
             "orders" => Some(wasm_bytes!("orders_mods")),
             "targeting" => Some(wasm_bytes!("targeting_mods")),
             "units" => Some(wasm_bytes!("units_mods")),
@@ -1554,7 +1560,7 @@ mod tests {
             .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
             .collect();
         let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
-        for name in ["economy", "orders", "targeting", "units", "weapons"] {
+        for name in ["economy", "features", "orders", "targeting", "units", "weapons"] {
             let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
             assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_hookWords");
             let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));

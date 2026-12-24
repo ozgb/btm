@@ -61,7 +61,7 @@ the two, by whether it plays with "mp", exactly when the session has at least on
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
-It adds to the plain manifest: "client" 1 to `majors`, the group below to `imports`, and `ClientTest` and `ClientOrders`
+It adds to the plain manifest: "client" 1 and "scene" 1 to `majors`, the group below and the group `scene` (section 4.15) to `imports`, and `ClientTest` and `ClientOrders`
 to `exports` and `slots`.
 
 | Import | Kinds | When the presentation calls it |
@@ -111,7 +111,7 @@ unit the order, were it selected alone, else 0. It changes nothing else.
 
 | Mode | The interface could give it |
 | --- | --- |
-| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
+| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it or it is a contact, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
 | 10 | the unit's type has `canstop`, so the stop button is not gray |
 | 14 | *type* is a building, a build page of the unit's type has its button, and the unit is finished and mobile |
 | 0 | *type* is not a building, a build page of the unit's type has its button, and the unit is finished |
@@ -372,7 +372,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour; of one that `Draw.playerColor` replaced, the index nearest to the new colour |
-| `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | not a drawing, and it can be called at any time: shows the player in that colour, each part an integer from 0 to 255; without one, gives up the mod's own (section 4.15) |
+| `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | not a drawing, and it can be called at any time: shows the player in that colour, each part an integer from 0 to 255; without one, gives up the mod's own (section 4.16) |
 | `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
@@ -666,7 +666,61 @@ banners, the game's menus and the mod menu are drawn on the screen, at the UI sc
 
 **After the match** the screen keeps its size until something sets another, and the next match starts with both scales 1.
 
-### 4.15 Player colours
+### 4.15 The scene
+
+In a match with a script mod the core says with each battle frame **what the frame's draw operations show**: the *scene*. It is for a host's own
+renderer, which may use it for effects or leave it out. The operations are the same, in the same order, with it and without it, and it is in
+no command, record or hash. No script and no module can read it. The menus, and a match without a script mod, have none.
+
+The mods build of the presentation tells it through the import group `scene`, major 1. Each call is about the operations from there on:
+
+| Import | Kinds | Meaning |
+| --- | --- | --- |
+| `scene.View` | `[int, int, int, int, int, int] -> void` | *x0*, *y0*, *x1*, *y1*, *scroll x*, *scroll y*: a scene starts, whose world is drawn on the current target, in this rect (the last two exclusive), from this scroll position |
+| `scene.Layer` | `[int] -> void` | a layer starts, and the thing before it ends |
+| `scene.Thing` | `[int, int, int, int, int, int] -> void` | *kind*, *key*, *flags*, *x*, *y*, *z* (16.16): a thing starts, and the one before it ends |
+
+A number that is no layer or kind, and a *key* that names nothing in the view, starts nothing. A call before the frame's `View` does nothing. The
+frame's end ends both. A layer or thing with no operations is left out.
+
+**Layers.** Every operation from the first `Layer` to the end of the frame is in one layer, and a layer can come more than once.
+
+| Layer | What is drawn |
+| --- | --- |
+| 0 | the terrain |
+| 1 | what scripts draw on "drawground", and the map's debug marks |
+| 2 | the world: particles, features, units, projectiles and explosions, with their selection boxes |
+| 3 | the interface's marks in the world: the order lines and the hit point bars |
+| 4 | what scripts draw on "drawworld" |
+| 5 | the fog, and the black beyond the map's edges |
+| 6 | the interface: the panels, the drag box, what scripts draw on "draw" and "drawscreen", and all that lies over the view. In a frame whose view is covered (section 4.6), all of it |
+
+**Things** are in layer 2. *flags* has 1 when only the thing's shadow follows and 2 when the player sees the place now. A model's operation draws its
+shadow too, so a model has no thing for it.
+
+| Kind | Thing | Key |
+| --- | --- | --- |
+| 0 | a unit; a unit that it carries is a thing of its own | its number |
+| 1 | a selection box | the unit's number |
+| 2 | a feature | its row in the view |
+| 3 | a projectile | its row |
+| 4 | an explosion's picture, or the flame on a flying face | its row in the debris |
+| 5 | a flying face | its row in the debris |
+| 6 | a flying piece of a unit | its row |
+| 7, 8, 9, 10 | a smoke, flame, nano or wake particle | a number of the presentation's, another for each particle |
+
+**What the core adds.** A thing gets an **id**, the same in every frame in a row that has it in the view, and never given to another thing in the match. A unit gets a new one when its number
+was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move as others
+end or start, but keep their order, so the core follows them by what does not change in the row, by that order and by where they were going. When one ends or starts, one like it nearby can be taken for it. A feature's id is of its type and cell.
+A thing gets its **type** also (a unit's, or that of the unit a piece is of, a feature's or a weapon's), a unit its number, and a projectile the place it started from, unless its weapon has `cruise`: the match keeps where that one flies to in that
+field (`specs/weapons.md`), and the scene must not tell it.
+
+**What it must not show.** The game draws explosions, flying pieces, wreckage and some smoke where the player sees nothing, and the fog drawn after them covers them. A host that draws more for a
+thing puts it under layer 5, or draws it only for things with flag 2, so that an effect shows no player what the game hides.
+Flag 2 is about the thing's own place only. The start of a projectile can be under the fog when the projectile is not, and so can parts of a unit, so what a host draws towards
+that start, or over a whole unit, goes under layer 5 in any case.
+
+### 4.16 Player colours
 
 A script can show a player in any red, green and blue, with `Draw.playerColor`. A match still has the game's ten colours, which the menus,
 the match's text and `View.players` give by their numbers; a script replaces how one is shown on its own player's machine, and changes no

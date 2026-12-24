@@ -138,6 +138,10 @@ pub struct Display {
     pal: [u8; 1024],
     shown: Vec<u8>,
     shown_pal: [u8; 1024],
+    /// The frame shown was drawn in true colour on the adapter: this in place of `shown`.
+    drawn: Option<Arc<wgpu::Texture>>,
+    /// The same of the next frame presented.
+    next_drawn: Option<Arc<wgpu::Texture>>,
     /// The cursor's pixels as `(x, y, index)` from `cursor_at`, drawn over the picture shown only.
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
@@ -161,6 +165,8 @@ impl Default for Display {
             pal: [0; 1024],
             shown: vec![0; W * H],
             shown_pal: [0; 1024],
+            drawn: None,
+            next_drawn: None,
             cursor: Vec::new(),
             cursor_at: CursorAt::Fixed(0, 0),
             under: None,
@@ -187,6 +193,8 @@ pub struct Snapshot {
 
 pub struct Frame {
     pub size: (u32, u32),
+    /// The frame as drawn on the adapter, a whole number of times its size; `pixels` is then empty.
+    pub drawn: Option<Arc<wgpu::Texture>>,
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
     pub under: Option<Arc<Under>>,
@@ -204,7 +212,8 @@ impl Display {
         let windowed = self.kind == Some(Kind::Windowed);
         let frame = (have != self.serial).then(|| Frame {
             size: (self.size.0 as u32, self.size.1 as u32),
-            pixels: self.shown.clone(),
+            pixels: if self.drawn.is_some() { Vec::new() } else { self.shown.clone() },
+            drawn: self.drawn.clone(),
             palette: self.shown_pal,
             under: self.under.clone(),
             players: self.players.clone(),
@@ -234,6 +243,11 @@ impl Display {
 
     pub fn cursor_follows_pointer(&self) -> bool {
         self.cursor_at == CursorAt::Pointer
+    }
+
+    /// The next frame presented is shown as this, and not as its indexes in its palette.
+    pub fn set_drawn(&mut self, t: Arc<wgpu::Texture>) {
+        self.next_drawn = Some(t);
     }
 
     /// The cursor's pixels for the frame last presented.
@@ -294,6 +308,7 @@ impl Display {
         self.under = None;
         self.players = None;
         self.cursor.clear();
+        (self.drawn, self.next_drawn) = (None, None);
         self.shown = vec![0; w * h];
         self.back = vec![0; if self.kind.is_some() { w * h } else { 0 }];
         self.front = vec![
@@ -316,6 +331,7 @@ impl Display {
         self.under = None;
         self.players = None;
         self.cursor.clear();
+        (self.drawn, self.next_drawn) = (None, None);
         self.shown.fill(0);
         self.shown_pal = [0; 1024];
         self.front_touched = false;
@@ -387,6 +403,7 @@ impl Display {
     fn remember(&mut self, from_back: bool) {
         let src = if from_back { &self.back } else { &self.front };
         self.shown.copy_from_slice(src);
+        self.drawn = self.next_drawn.take();
         self.shown_pal = self.pal;
         self.palette_dirty = false;
         self.front_touched = false;

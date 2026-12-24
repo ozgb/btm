@@ -146,11 +146,24 @@ impl Fps {
         ]
     }
 
-    /// Draws the text at the frame's top right, on a dark box, in whole steps of the 8 by 8 font as the frame is larger than
-    /// 640x480, so that it reads the same at any match size.
-    pub fn draw(&self, pix: &mut [u8], players: Option<&mut Players>, (w, h): (u32, u32), palette: &[u8]) {
+    /// Draws the counter at the frame's top right.
+    pub fn draw(&self, pix: &mut [u8], players: Option<&mut Players>, size: (u32, u32), palette: &[u8]) {
+        let Some((bw, bh, text)) = self.picture(size, palette) else { return };
+        let w = size.0 as usize;
+        // the counter is in no player's colour
+        if let Some(p) = players {
+            p.frame.free([(w - bw) as u32, 0, bw as u32, bh as u32]);
+        }
+        for (row, t) in pix.chunks_exact_mut(w).zip(text.chunks_exact(bw)) {
+            row[w - bw..].copy_from_slice(t);
+        }
+    }
+
+    /// The text on a dark box, in whole steps of the 8 by 8 font as the frame is larger than 640x480, so that it reads the same
+    /// at any match size: its width, its height and its pixels.
+    pub fn picture(&self, (w, h): (u32, u32), palette: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
         if !self.shown {
-            return;
+            return None;
         }
         let lines = self.lines();
         let (w, h) = (w as usize, h as usize);
@@ -158,32 +171,27 @@ impl Fps {
         let (pad, step) = (2 * s, 9 * s);
         let len = lines.iter().map(|(t, _)| t.len()).max().unwrap_or(0);
         let (bw, bh) = (len * 8 * s + 2 * pad, lines.len() * step - s + 2 * pad);
-        if bw > w || bh > h || pix.len() < w * h {
-            return;
+        if bw > w || bh > h {
+            return None;
         }
-        // the counter is in no player's colour
-        if let Some(p) = players {
-            p.frame.free([(w - bw) as u32, 0, bw as u32, bh as u32]);
-        }
-        let (x0, back) = (w - bw, nearest(palette, [0, 0, 0], |_| true));
+        let back = nearest(palette, [0, 0, 0], |_| true);
         let shade = |i: u8| &palette[i as usize * 4..i as usize * 4 + 3];
         let ink = |l: Level| nearest(palette, l.rgb(), |e| contrast(e, shade(back)) >= CONTRAST);
-        for y in 0..bh {
-            pix[y * w + x0..y * w + w].fill(back);
-        }
+        let mut pix = vec![back; bw * bh];
         for (l, (line, level)) in lines.iter().enumerate() {
             let ink = ink(*level);
             for (n, &ch) in line.as_bytes().iter().enumerate() {
                 for (row, bits) in host_window::font::glyph(ch).iter().enumerate() {
                     for col in (0..8).filter(|c| bits >> c & 1 == 1) {
-                        let (gx, gy) = (x0 + pad + (n * 8 + col) * s, pad + l * step + row * s);
+                        let (gx, gy) = (pad + (n * 8 + col) * s, pad + l * step + row * s);
                         for y in gy..gy + s {
-                            pix[y * w + gx..y * w + gx + s].fill(ink);
+                            pix[y * bw + gx..y * bw + gx + s].fill(ink);
                         }
                     }
                 }
             }
         }
+        Some((bw, bh, pix))
     }
 }
 

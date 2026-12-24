@@ -4,10 +4,10 @@ use crate::formats::{Model, Picture};
 use crate::raster::*;
 use std::rc::Rc;
 
-const K_TURN: f64 = f64::from_bits(0x3F1921FB54442C5A);
+pub const K_TURN: f64 = f64::from_bits(0x3F1921FB54442C5A);
 
 #[inline]
-fn whole(v: i32) -> i32 {
+pub fn whole(v: i32) -> i32 {
     (v >> 16) as i16 as i32
 }
 
@@ -122,10 +122,10 @@ pub struct MItem {
 }
 
 impl MItem {
-    fn has(&self, c: char) -> bool {
+    pub fn has(&self, c: char) -> bool {
         self.draw.contains(c)
     }
-    fn id(&self) -> u32 {
+    pub fn id(&self) -> u32 {
         if self.key.starts_with('f') {
             0
         } else {
@@ -175,9 +175,9 @@ pub fn parse_mitem(f: &[&str]) -> Option<MItem> {
 
 /// A piece of the item, in drawing order (last field first).
 #[derive(Clone, Copy)]
-struct PI {
-    mi: usize,
-    flags: i32,
+pub struct PI {
+    pub mi: usize,
+    pub flags: i32,
 }
 
 impl PI {
@@ -189,12 +189,12 @@ impl PI {
     }
 }
 
-struct Posed {
-    verts: Vec<Vec<[i32; 3]>>,
-    order: Vec<PI>,
+pub struct Posed {
+    pub verts: Vec<Vec<[i32; 3]>>,
+    pub order: Vec<PI>,
 }
 
-fn pose(m: &Model, it: &MItem) -> Posed {
+pub fn pose(m: &Model, it: &MItem) -> Posed {
     let n = m.pieces.len();
     let mut fld: Vec<Option<&PField>> = vec![None; n];
     for f in &it.pieces {
@@ -411,9 +411,50 @@ fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
     [(c[0] as f64 / len) as f32, (c[1] as f64 / len) as f32, (c[2] as f64 / len) as f32]
 }
 
+/// What a build effect draws at each height of a model (`-2` nothing, `-1` the model's own colour), and its outline's colour.
+pub struct BuildBands {
+    pub level: u8,
+    pub low: u8,
+    pub above: i32,
+    pub below: i32,
+    pub between: i32,
+    pub outline: u8,
+}
+
+impl BuildBands {
+    pub fn new(it: &MItem, tick: i32) -> BuildBands {
+        let (ticks, id) = (tick as u32, it.id());
+        let a = (id ^ 5).wrapping_add(ticks.wrapping_mul(33) / 30);
+        let b = (id ^ 9).wrapping_add(ticks.wrapping_mul(57) / 30);
+        let cc = |v: u32| -> u8 {
+            if v & 16 != 0 {
+                (0xAF - (v & 15)) as u8
+            } else {
+                (0xA0 + (v & 15)) as u8
+            }
+        };
+        let (c1, c2) = (cc(a), cc(b));
+        let alpha = trunc_i32((it.build * 255.0f32) as f64);
+        // actions: -2 key, -1 unchanged
+        let (level, above, below, between): (u8, i32, i32, i32) = if alpha > 235 {
+            ((((alpha - 235) * 255) / 20) as u8, -2, -2, c1 as i32)
+        } else if alpha > 200 {
+            ((((alpha - 200) * 255) / 35) as u8, -2, -2, c1 as i32)
+        } else if alpha > 115 {
+            (((((115 - alpha) * 255) / 85) - 1) as u8, -2, c1 as i32, c2 as i32)
+        } else if alpha > 30 {
+            (((((30 - alpha) * 255) / 85) - 1) as u8, c1 as i32, -1, c2 as i32)
+        } else {
+            (((alpha * 255) / 30) as u8, -1, -1, c1 as i32)
+        };
+        let low = if level < 4 { 0 } else { level - 4 };
+        BuildBands { level, low, above, below, between, outline: c2 }
+    }
+}
+
 impl Renderer {
     /// What a face's texture name stands for, kept by the name as the face gives it.
-    fn tex_name(&mut self, name: &str) -> Option<&TexName> {
+    pub fn tex_name(&mut self, name: &str) -> Option<&TexName> {
         if !self.tex_names.contains_key(name) {
             let t = self.tex_lookup(name).map(|(file, entry)| {
                 let gaf = self.gaf(&file);
@@ -445,7 +486,7 @@ impl Renderer {
     }
 
     /// The frame of an animated texture at the clock; None once a non-looping entry has ended.
-    fn anim_frame(&mut self, file: &str, entry: usize) -> Option<usize> {
+    pub fn anim_frame(&mut self, file: &str, entry: usize) -> Option<usize> {
         let g = self.gaf(file)?;
         let e = &g.entries[entry];
         let key = (file.to_string(), entry);
@@ -572,7 +613,7 @@ impl Renderer {
         }
     }
 
-    fn shade_rows(&self, m: &Model, ps: &Posed, pi: &PI, light: [f32; 3]) -> Vec<u8> {
+    pub fn shade_rows(&self, m: &Model, ps: &Posed, pi: &PI, light: [f32; 3]) -> Vec<u8> {
         let piece = &m.pieces[pi.mi];
         let nv = piece.verts.len();
         if pi.flags & 4 == 0 {
@@ -749,32 +790,7 @@ impl Renderer {
     }
 
     fn build_effect(&self, pic: &mut Pic2, m: &Model, ps: &Posed, it: &MItem, bias: i32) {
-        let ticks = self.tick as u32;
-        let id = it.id();
-        let a = (id ^ 5).wrapping_add(ticks.wrapping_mul(33) / 30);
-        let b = (id ^ 9).wrapping_add(ticks.wrapping_mul(57) / 30);
-        let cc = |v: u32| -> u8 {
-            if v & 16 != 0 {
-                (0xAF - (v & 15)) as u8
-            } else {
-                (0xA0 + (v & 15)) as u8
-            }
-        };
-        let (c1, c2) = (cc(a), cc(b));
-        let alpha = trunc_i32((it.build * 255.0f32) as f64);
-        // actions: -2 key, -1 unchanged
-        let (level, above, below, between): (u8, i32, i32, i32) = if alpha > 235 {
-            ((((alpha - 235) * 255) / 20) as u8, -2, -2, c1 as i32)
-        } else if alpha > 200 {
-            ((((alpha - 200) * 255) / 35) as u8, -2, -2, c1 as i32)
-        } else if alpha > 115 {
-            (((((115 - alpha) * 255) / 85) - 1) as u8, -2, c1 as i32, c2 as i32)
-        } else if alpha > 30 {
-            (((((30 - alpha) * 255) / 85) - 1) as u8, c1 as i32, -1, c2 as i32)
-        } else {
-            (((alpha * 255) / 30) as u8, -1, -1, c1 as i32)
-        };
-        let low = if level < 4 { 0 } else { level - 4 };
+        let BuildBands { level, low, above, below, between, outline: c2 } = BuildBands::new(it, self.tick);
         for i in 0..pic.c.len() {
             if pic.c[i] == 1 {
                 continue;

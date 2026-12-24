@@ -1,7 +1,7 @@
 //! The channel between the multiplayer build of the presentation module and the host program's network side
 //! (docs/multiplayer-implementation.md, section 10.3): the import group `netlobby`, which only that build imports.
 //!
-//! The host program installs a backend (`install`); with none installed every call answers "multiplayer is not available": `State`
+//! The host program installs a backend (`install`); with none installed every other call answers "multiplayer is not available": `State`
 //! gives no record, `Act` refuses, the clipboard is empty. Nothing here runs in `core play` or any path with the plain module: the plain
 //! module imports nothing of this group, and no backend is installed there.
 //!
@@ -12,6 +12,7 @@
 //! | `State(buf, cap) -> len` | the session as the module must show it, one record (its layout is the backend's and the module's: see `btm-netplay`'s `menu.rs`). The length of the whole record; it is written only when it fits `cap` |
 //! | `Act(kind, a, b, ptr, len) -> ok` | asks the backend to do something (host, join, set the map, start, ...) |
 //! | `ClipboardGet(buf, cap) -> len`, `ClipboardSet(ptr, len) -> ok` | the system clipboard as text |
+//! | `MusicKeep(ptr, len) -> ok`, `MusicKept(buf, cap) -> len` | the music options, which the menus' module and a match's pass on to each other. The core's own, with or without a backend; the bytes are the module's |
 use super::host::Host;
 use super::lockstep_hook::Lockstep;
 use super::machine::{ai32, au32, ret_i32, Native};
@@ -27,6 +28,8 @@ pub fn declare(core: &mut serde_json::Value) {
         "Act": [["int", "int", "int", "linear", "int"], "int"],
         "ClipboardGet": [["linear", "int"], "int"],
         "ClipboardSet": [["linear", "int"], "int"],
+        "MusicKeep": [["linear", "int"], "int"],
+        "MusicKept": [["linear", "int"], "int"],
     });
 }
 
@@ -59,6 +62,17 @@ pub trait NetLobby: Send {
 }
 
 static LOBBY: Mutex<Option<Box<dyn NetLobby>>> = Mutex::new(None);
+
+static MUSIC: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+/// The music options the presentation module gave last; empty before its first frame.
+pub fn music_options() -> Vec<u8> {
+    MUSIC.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub fn keep_music_options(options: Vec<u8>) {
+    *MUSIC.lock().unwrap_or_else(|e| e.into_inner()) = options;
+}
 
 /// Installs the backend for every session of this process that loads the multiplayer build of the presentation module.
 pub fn install(b: Box<dyn NetLobby>) {
@@ -115,6 +129,22 @@ pub fn resolve(name: &str) -> Option<Native> {
             let t = String::from_utf8_lossy(&text).into_owned();
             let ok = with(|b| b.clipboard_set(&t)).unwrap_or(false);
             ret_i32(r, ok as i32);
+            Ok(())
+        },
+        "MusicKeep" => |c, p, r| {
+            let options = read(c, au32(p, 0), au32(p, 1).min(4096));
+            ret_i32(r, !options.is_empty() as i32);
+            keep_music_options(options);
+            Ok(())
+        },
+        "MusicKept" => |c, p, r| {
+            let (buf, cap) = (au32(p, 0), au32(p, 1));
+            let options = music_options();
+            let h = c.data();
+            if !options.is_empty() && options.len() <= cap as usize && h.mem.ok(buf, options.len()) {
+                h.mem.write(buf, &options);
+            }
+            ret_i32(r, options.len() as i32);
             Ok(())
         },
         _ => return None,

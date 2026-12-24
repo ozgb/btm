@@ -379,7 +379,7 @@ impl<T: 'static> Loader<T> {
         let sigs = Binary::read(wasm).funcs;
         let type_fault = export_type_fault(manifest, entry, &sigs);
         // the module as its file holds it: after the validation above and before it is instantiated (so before its start function runs); the
-        // runtime's own compile follows, because wasmi has no vector instructions and the refusal of a vector float operation must not be `compile`
+        // runtime's own compile follows, because wasmi takes fewer features than the validation and a module that breaks the rule must not be `compile`
         if let Some(why) = crate::nan::refusal(wasm) {
             if std::env::var("CORE_DEBUG").is_ok() {
                 eprintln!("nan_unwrapped {name}: {why}");
@@ -691,4 +691,28 @@ pub fn run(calls: &[Call]) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wasm::tests::vector_module;
+
+    fn loader() -> Loader<()> {
+        let mut l = Loader::new(());
+        let manifest = r#"{"memory_pages": 1, "table_size": 4, "window": 32768, "table_slots": 4,
+            "modules": [{"name": "m", "data_base": 0, "table_base": 0, "exports": ["Run"], "data": []}]}"#;
+        l.set_manifest(manifest.as_bytes()).unwrap();
+        l.create_memory().unwrap();
+        l
+    }
+
+    /// The canonical-NaN refusal takes a vector float operation and no other vector instruction (`specs/engine-core.md`, section 4.9).
+    #[test]
+    fn integer_vector_code_loads_and_float_vector_code_does_not() {
+        let mut l = loader();
+        l.load("m", &vector_module(false), false, |_| Ok(())).unwrap();
+        assert_eq!(l.call("m", "Run", &[18]).unwrap(), Some(42));
+        assert_eq!(loader().load("m", &vector_module(true), false, |_| Ok(())).unwrap_err().class, "nan_unwrapped");
+    }
 }

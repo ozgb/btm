@@ -22,6 +22,7 @@ mod api;
 mod draw;
 mod lua;
 mod menu;
+pub mod scene;
 #[cfg(test)]
 mod test;
 
@@ -222,6 +223,7 @@ pub struct Client {
     scaled_by: [Option<usize>; 2],
     /// The battle is being drawn on `VIEW_TARGET`.
     scaled: bool,
+    scenes: scene::Scenes,
     /// The clip of the draw point that is running.
     layer: Option<[i32; 4]>,
     /// The commands lockstep still takes from this player, when a match between people has a limit.
@@ -261,6 +263,7 @@ pub fn declare(core: &mut serde_json::Value) {
         "Nano": [["int"], "int"],
         "View": [["int", "int"], "void"],
     });
+    scene::declare(core);
 }
 
 pub fn resolve(name: &str) -> Option<Native> {
@@ -402,6 +405,7 @@ impl Client {
             covered: false,
             scaled_by: [None; 2],
             scaled: false,
+            scenes: Default::default(),
             layer: None,
             room: None,
             pending: Vec::new(),
@@ -453,6 +457,7 @@ pub fn end_match(h: &mut Host) {
     cl.room = None;
     cl.ground = Default::default();
     cl.categories.clear();
+    cl.scenes.end_match();
 }
 
 /// The client side, taken anew after each call into a mod, which can change it.

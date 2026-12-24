@@ -22,12 +22,17 @@ mod raise {
     const G_WEAPONS: u32 = 11507;
     const WEAPON_SIZE: u32 = 277;
 
+    /// Whether any handler has the hook: its hook-active word.
+    pub fn active(hook: u32) -> bool {
+        r32(unsafe { read_volatile(&raw const g_hookWords) } + 4 * hook) != 0
+    }
+
     /// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
     fn wanted(hook: u32, subject: i32, range: u32) -> bool {
-        let words = unsafe { read_volatile(&raw const g_hookWords) };
-        if r32(words + 4 * hook) == 0 {
+        if !active(hook) {
             return false;
         }
+        let words = unsafe { read_volatile(&raw const g_hookWords) };
         if subject < 0 || subject as u32 >= range {
             return true;
         }
@@ -102,6 +107,53 @@ pub fn can_attack(_u: u32, _target: u32) -> bool {
     };
     #[cfg(not(feature = "mods"))]
     true
+}
+
+/// The bit of `Order.flags_42` that marks an attack order the unit gave itself; the engine uses it for nothing.
+#[cfg(feature = "mods")]
+const OWN_ATTACK: u32 = 0x200_0000;
+
+/// Gives order `o` the mark of order `from`.
+#[inline(always)]
+pub fn carry_mark(_o: u32, _from: u32) {
+    #[cfg(feature = "mods")]
+    crate::ord::set42(_o, crate::ord::flags42(_o) | crate::ord::flags42(_from) & OWN_ATTACK);
+}
+
+/// Marks the attack order `o` against `v` that the run of order `from` (0 for none) made. Against the target `from` itself names it
+/// takes `from`'s mark: VTOL_SeekAttack goes on with the target of the attack order before it, which may be a player's.
+/// Without a handler of `CanTarget` no order is marked, so the match stays the one without the mod.
+#[inline(always)]
+pub fn mark_attack(_o: u32, _from: u32, _v: u32) {
+    #[cfg(feature = "mods")]
+    if _from != 0 && tgt(_from) == _v {
+        carry_mark(_o, _from);
+    } else if raise::active(1) {
+        crate::ord::set42(_o, crate::ord::flags42(_o) | OWN_ATTACK);
+    }
+}
+
+/// Whether the target of order `o`, when it has the mark, is refused now.
+#[inline(always)]
+pub fn own_refused(_u: u32, _o: u32) -> bool {
+    #[cfg(feature = "mods")]
+    return _o != 0 && crate::ord::flags42(_o) & OWN_ATTACK != 0 && tgt(_o) != 0 && !can_attack(_u, tgt(_o));
+    #[cfg(not(feature = "mods"))]
+    false
+}
+
+/// Ends the unit's first order while that is an attack order it gave itself, or the evasion of one, and its target is refused now.
+/// VTOL_SeekAttack stays: it goes on to search for another target.
+#[inline(always)]
+pub fn end_refused(_u: u32) {
+    #[cfg(feature = "mods")]
+    loop {
+        let o = first_order(_u);
+        if !own_refused(_u, o) || r8(o + O_KIND) == crate::gettype::kid(crate::kinds_a::K_VTOL_SEEKATTACK) {
+            return;
+        }
+        crate::ord::delete_order(_u, o);
+    }
 }
 
 /// Whether slot `w`'s water weapon may be ordered at a target above the water (`CanReachOutOfWater`), which the engine refuses a
