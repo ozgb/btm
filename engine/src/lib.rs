@@ -35,6 +35,7 @@ const H_ARENA: u32 = 0x30;
 // btm's own (specs/engine.md, section 3): 0 for the kit's sizes
 const H_QUEUE_RECORDS: u32 = 0x34;
 const H_ARENA_BYTES: u32 = 0x38;
+const H_MORE: u32 = 0x3c; // the block offset of the extension, 0 for none
 
 // The data records (kit:layout.json)
 const GAME_TICKS: u32 = 232007;
@@ -50,7 +51,8 @@ const BLOCK_CEILING: u32 = 268_435_456;
 // the chunk's address while it is live, the next free chunk) and the payload. The head's words 0x00 and 0x04 are the bump offset
 // and the large free list; the free chunks of up to MAX_SMALL bytes are in 128 lists, one for each size, whose heads follow the head.
 // After them comes the live map: a bit for every 8 bytes of the block, set while a live allocation's address is there. The tag cannot
-// answer whether an address is live, because the bytes before an address inside an allocation are the caller's.
+// answer whether an address is live, because the bytes before an address inside an allocation are the caller's. An extension has a map
+// of its own for its bytes, at its start and before its chunks, so that neither the block nor the gap between the two is spent on it.
 const BINS: u32 = 64;
 const NBINS: u32 = 128;
 const LIVE_MAP: u32 = BINS + 4 * NBINS;
@@ -277,6 +279,39 @@ fn defrag(b: u32) {
     wr(b + H_MERGED, 1);
 }
 
+/// The block offsets of the extension's live map, its first chunk and its end, all 0 without one. It starts with a header whose first
+/// word is the bytes after it; the map of those bytes is first among them.
+fn more(b: u32) -> (u32, u32, u32) {
+    match rd(b + H_MORE) {
+        0 => (0, 0, 0),
+        m => {
+            let (map, n) = (m + HEADER, rd(b + m));
+            (map, map + round8(n / 64 + 1) as u32, map + n)
+        }
+    }
+}
+
+/// Where a new chunk of `want` bytes goes when the bump offset is `top`: there, or at the start of the extension when the block has no
+/// room for it, or 0. With an extension the block always keeps room for the header of the chunk that stands for what lies between them.
+fn place(b: u32, top: u32, want: u64) -> u32 {
+    let size = rd(b + H_SIZE) as u64;
+    let (_, start, end) = more(b);
+    let (room, keep) = if start == 0 {
+        (size, 0)
+    } else if top >= start {
+        (end as u64, 0)
+    } else {
+        (size, HEADER as u64)
+    };
+    if top as u64 + want + keep <= room {
+        top
+    } else if top < start && start as u64 + want <= end as u64 {
+        start
+    } else {
+        0
+    }
+}
+
 fn alloc(size: u32) -> u32 {
     let b = base();
     if rd(b + H_TOP) == 0 {
@@ -286,20 +321,20 @@ fn alloc(size: u32) -> u32 {
     }
     let payload = round8(size).max(8);
     let want = payload + HEADER as u64;
-    let limit = rd(b + H_SIZE) as u64;
-    if want > limit {
+    let (_, start, end) = more(b);
+    if want > rd(b + H_SIZE).max(end - start) as u64 {
         fail_out_of_memory(b);
         return 0;
     }
     let want = want as u32;
     let mut c = take_free(b, want);
-    if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
+    if c == 0 && place(b, rd(b + H_TOP), want as u64) == 0 {
         // with nothing freed since the last pass there is nothing to merge
         if rd(b + H_MERGED) == 0 {
             defrag(b);
             c = take_free(b, want);
         }
-        if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
+        if c == 0 && place(b, rd(b + H_TOP), want as u64) == 0 {
             c = take_larger(b, want);
         }
     }
@@ -312,12 +347,21 @@ fn alloc(size: u32) -> u32 {
         }
     } else {
         let top = rd(b + H_TOP);
-        if top as u64 + want as u64 > limit {
+        let at = place(b, top, want as u64);
+        if at == 0 {
             fail_out_of_memory(b);
             return 0;
         }
-        c = b + top;
-        wr(b + H_TOP, top + want);
+        if at != top {
+            // a chunk that is neither live nor free stands for the rest of the block and what lies before the extension, so that the
+            // chunks still lie one after the other
+            wr(b + top, at - top);
+            wr(b + top + 4, 0);
+            wr(b + top + 8, 0);
+            wr(b + top + 12, 0);
+        }
+        c = b + at;
+        wr(b + H_TOP, at + want);
     }
     wr(c, held);
     wr(c + 4, size);
@@ -329,10 +373,12 @@ fn alloc(size: u32) -> u32 {
     c + HEADER
 }
 
-/// The byte and the bit of the live map for an address of the block that is a multiple of 8.
+/// The byte and the bit of the live map, the block's or the extension's, for an address inside either that is a multiple of 8.
 fn live_bit(b: u32, p: u32) -> (u32, u8) {
-    let unit = (p - b) / 8;
-    (b + LIVE_MAP + unit / 8, 1 << (unit % 8))
+    let (start, _, _) = more(b);
+    let off = p - b;
+    let (map, unit) = if start != 0 && off >= start { (b + start, (off - start) / 8) } else { (b + LIVE_MAP, off / 8) };
+    (map + unit / 8, 1 << (unit % 8))
 }
 
 /// The chunk of a live allocation, or 0 for an address that is none.
@@ -358,7 +404,9 @@ fn live_chunk(b: u32, p: u32) -> u32 {
 }
 
 fn outside(b: u32, p: u32) -> bool {
-    p < b || p as u64 >= b as u64 + rd(b + H_SIZE) as u64
+    // all of the extension after its header is inside, its map included, where no address is live
+    let (start, _, end) = more(b);
+    p < b || (p - b >= rd(b + H_SIZE) && !(start..end).contains(&(p - b)))
 }
 
 fn release(b: u32, c: u32) {
@@ -456,7 +504,7 @@ pub extern "C" fn SimRealloc(p: u32, size: u32) -> u32 {
     let top = rd(b + H_TOP);
     if c + held == b + top {
         // the last chunk grows into the bump space
-        if want <= rd(b + H_SIZE) as u64 && top as u64 - held as u64 + want <= rd(b + H_SIZE) as u64 {
+        if place(b, top - held, want) == top - held {
             let new = want as u32;
             wr(b + H_TOP, top - held + new);
             wr(c, new);

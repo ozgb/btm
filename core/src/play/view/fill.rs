@@ -6,7 +6,7 @@ use super::layout::{self as lay, PlayerView as PV};
 use super::rd::{Rd, Wr};
 use super::tables::{self, Tables};
 use super::ViewCtl;
-use crate::play::host::{BLOCK_BASE, LOAD_MORE_BASE, VIEW_BASE};
+use crate::play::host::{BLOCK_BASE, HOST_PAGES, LOAD_MORE_BASE, VIEW_BASE};
 use crate::play::layout_gen as G;
 use std::collections::HashMap;
 
@@ -212,6 +212,16 @@ fn fill_sight(out: &mut [u8], vis: &[u8], vexp: &[u8], cexp: &[u8], eye: bool, b
     }
 }
 
+/// The 15 bits a view cell has for its unit: the number's low 15, and for 32768, which has none of them, 256: a cell that holds a unit is
+/// never 0. The presentation module asks a cell only whether it holds a unit, and for the low byte of the number (its debug grid).
+fn cell_unit(id: u16) -> u16 {
+    if id == 0x8000 {
+        0x100
+    } else {
+        id & 0x7fff
+    }
+}
+
 /// One pass over the occupancy grid (13 bytes a cell): the unit and the flag of each cell into `out`, two bytes a cell, and the numbers
 /// of the cells whose feature is below `limit` (at most 0xfffb) into `at`, in order. Most of a frame's fill is this pass, over a few
 /// megabytes on a large map, so where the processor is known to have it eight cells are read at a time.
@@ -222,7 +232,7 @@ fn scan_cells(cells: &[u8], out: &mut [u8], limit: u16, at: &mut Vec<u32>) {
     let done = 0;
     let (cells, out) = (cells[13 * done..].chunks_exact(13), out[2 * done..].chunks_exact_mut(2));
     for (i, (c, o)) in cells.zip(out).enumerate() {
-        let unit = u16::from_le_bytes([c[0], c[1]]) & 0x7fff;
+        let unit = cell_unit(u16::from_le_bytes([c[0], c[1]]));
         let flag = if c[12] & 2 != 0 { lay::C::VIEW_CELL_FLAG as u16 } else { 0 };
         o.copy_from_slice(&(unit | flag).to_le_bytes());
         if u16::from_le_bytes([c[8], c[9]]) < limit {
@@ -255,7 +265,10 @@ fn scan_cells_by_eight(cells: &[u8], out: &mut [u8], limit: u16, at: &mut Vec<u3
             let unit = _mm_unpacklo_epi64(_mm_unpacklo_epi32(low[0], low[1]), _mm_unpacklo_epi32(low[2], low[3]));
             let feature = _mm_unpacklo_epi64(_mm_unpacklo_epi32(high[0], high[1]), _mm_unpacklo_epi32(high[2], high[3]));
             let flags = _mm_unpacklo_epi64(_mm_unpackhi_epi32(high[0], high[1]), _mm_unpackhi_epi32(high[2], high[3]));
-            let v = _mm_or_si128(_mm_and_si128(unit, _mm_set1_epi16(0x7fff)), _mm_slli_epi16::<15>(_mm_srli_epi16::<1>(flags)));
+            // `cell_unit` of each
+            let bare = _mm_and_si128(_mm_cmpeq_epi16(unit, _mm_set1_epi16(i16::MIN)), _mm_set1_epi16(0x100));
+            let unit = _mm_or_si128(_mm_and_si128(unit, _mm_set1_epi16(0x7fff)), bare);
+            let v = _mm_or_si128(unit, _mm_slli_epi16::<15>(_mm_srli_epi16::<1>(flags)));
             _mm_storeu_si128(o.as_mut_ptr().cast(), v);
             // limit - feature, 0 when it would be below 0: 0 for a cell with no feature
             let none = _mm_cmpeq_epi16(_mm_subs_epu16(limit, feature), _mm_setzero_si128());
@@ -282,11 +295,13 @@ impl ViewCtl {
         let (hi, more) = above.split_at_mut(above.len().min((LOAD_MORE_BASE - VIEW_BASE) as usize));
         let g = env.game;
         // above the stock unit limit the view's larger tables are at the end of the second region
-        let limit = Rd { b: &*lo, more: &*more }.r16(g + G::Game::maxUnits) as u32;
+        let limit = Rd { b: &*lo, more: &*more, rest: &[] }.r16(g + G::Game::maxUnits) as u32;
         let tab = Tables::of_limit(limit);
         let far_at = tables::far_base(limit) - VIEW_BASE;
         let (more, far) = more.split_at_mut(more.len().min((tables::far_base(limit) - LOAD_MORE_BASE) as usize));
-        let rd = Rd { b: lo, more };
+        // the block's extension, which holds units' state too, is after the tables and the mod region
+        let (far, rest) = far.split_at_mut(far.len().min((HOST_PAGES as u64 * 65536 - tables::far_base(limit) as u64) as usize));
+        let rd = Rd { b: lo, more, rest };
         let mut w = Wr { b: hi, far, far_at: far_at as usize };
         let mut truncated: u16 = 0;
 
@@ -1250,13 +1265,21 @@ mod grid_tests {
                     2 => c[8..10].copy_from_slice(&((i % 60) as u16).to_le_bytes()),
                     _ => {}
                 }
+                // the numbers about the 15 bits: 32768 has none of the low ones
+                match i % 11 {
+                    3 => c[..2].copy_from_slice(&0x8000u16.to_le_bytes()),
+                    7 => c[..2].copy_from_slice(&(0x7fff + (i % 3) as u16).to_le_bytes()),
+                    _ => {}
+                }
             }
             for count in [0u32, 1, 40, 0xfffa, 0xfffb, 0xfffc, 0x10000, u32::MAX] {
                 let (mut out, mut at) = (vec![0xaau8; 2 * n], Vec::new());
                 scan_cells(&cells, &mut out, count.min(0xfffb) as u16, &mut at);
                 let (mut want, mut want_at) = (Vec::new(), Vec::new());
                 for (i, c) in cells.chunks_exact(13).enumerate() {
-                    let unit = u16::from_le_bytes([c[0], c[1]]) & 0x7fff;
+                    let id = u16::from_le_bytes([c[0], c[1]]);
+                    let unit = if id == 0x8000 { 0x100 } else { id & 0x7fff };
+                    assert_eq!(unit == 0, id == 0);
                     let v = unit | if c[12] & 2 != 0 { lay::C::VIEW_CELL_FLAG as u16 } else { 0 };
                     want.extend_from_slice(&v.to_le_bytes());
                     let feature = u16::from_le_bytes([c[8], c[9]]) as u32;

@@ -61,7 +61,7 @@ the two, by whether it plays with "mp", exactly when the session has at least on
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
-It adds to the plain manifest: "client" 1 to `majors`, the group below to `imports`, and `ClientTest` and `ClientOrders`
+It adds to the plain manifest: "client" 1 and "scene" 1 to `majors`, the group below and the group `scene` (section 4.15) to `imports`, and `ClientTest` and `ClientOrders`
 to `exports` and `slots`.
 
 | Import | Kinds | When the presentation calls it |
@@ -82,7 +82,7 @@ to `exports` and `slots`.
   consumed events out of the array in place, keeping the order of the others, and returns how many are left. The
   presentation then uses that count wherever it used the frame's.
 - `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
-  when none is queued. *size* is at least 24576. The presentation applies each action before it asks for the next.
+  when none is queued. *size* is at least 32768. The presentation applies each action before it asks for the next.
 - `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
 - `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer, 3 the ground layer, 4 the world layer.
 - `Selection(box)`: *box* is nine i32: the unit number, then x and y on the screen of the box's four corners, in the order of
@@ -111,7 +111,7 @@ unit the order, were it selected alone, else 0. It changes nothing else.
 
 | Mode | The interface could give it |
 | --- | --- |
-| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
+| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it or it is a contact, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
 | 10 | the unit's type has `canstop`, so the stop button is not gray |
 | 14 | *type* is a building, a build page of the unit's type has its button, and the unit is finished and mobile |
 | 0 | *type* is not a building, a build page of the unit's type has its button, and the unit is finished |
@@ -151,7 +151,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 
 | Kind | Words | The presentation's effect |
 | ---: | --- | --- |
-| 1 | unit numbers, at most 5000 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
+| 1 | unit numbers, at most 6553 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
 | 2 | x, z | the camera stops following and is placed with that world pixel at the battle rect's middle, inside the camera's limits |
 | 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing, nor does mode 11, which has no button. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
 | 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |
@@ -652,6 +652,60 @@ there at the window's own resolution instead (`specs/host-window.md`, section 4.
 banners, the game's menus and the mod menu are drawn on the screen, at the UI scale.
 
 **After the match** the screen keeps its size until something sets another, and the next match starts with both scales 1.
+
+### 4.15 The scene
+
+In a match with a script mod the core says with each battle frame **what the frame's draw operations show**: the *scene*. It is for a host's own
+renderer, which may use it for effects or leave it out. The operations are the same, in the same order, with it and without it, and it is in
+no command, record or hash. No script and no module can read it. The menus, and a match without a script mod, have none.
+
+The mods build of the presentation tells it through the import group `scene`, major 1. Each call is about the operations from there on:
+
+| Import | Kinds | Meaning |
+| --- | --- | --- |
+| `scene.View` | `[int, int, int, int, int, int] -> void` | *x0*, *y0*, *x1*, *y1*, *scroll x*, *scroll y*: a scene starts, whose world is drawn on the current target, in this rect (the last two exclusive), from this scroll position |
+| `scene.Layer` | `[int] -> void` | a layer starts, and the thing before it ends |
+| `scene.Thing` | `[int, int, int, int, int, int] -> void` | *kind*, *key*, *flags*, *x*, *y*, *z* (16.16): a thing starts, and the one before it ends |
+
+A number that is no layer or kind, and a *key* that names nothing in the view, starts nothing. A call before the frame's `View` does nothing. The
+frame's end ends both. A layer or thing with no operations is left out.
+
+**Layers.** Every operation from the first `Layer` to the end of the frame is in one layer, and a layer can come more than once.
+
+| Layer | What is drawn |
+| --- | --- |
+| 0 | the terrain |
+| 1 | what scripts draw on "drawground", and the map's debug marks |
+| 2 | the world: particles, features, units, projectiles and explosions, with their selection boxes |
+| 3 | the interface's marks in the world: the order lines and the hit point bars |
+| 4 | what scripts draw on "drawworld" |
+| 5 | the fog, and the black beyond the map's edges |
+| 6 | the interface: the panels, the drag box, what scripts draw on "draw" and "drawscreen", and all that lies over the view. In a frame whose view is covered (section 4.6), all of it |
+
+**Things** are in layer 2. *flags* has 1 when only the thing's shadow follows and 2 when the player sees the place now. A model's operation draws its
+shadow too, so a model has no thing for it.
+
+| Kind | Thing | Key |
+| --- | --- | --- |
+| 0 | a unit; a unit that it carries is a thing of its own | its number |
+| 1 | a selection box | the unit's number |
+| 2 | a feature | its row in the view |
+| 3 | a projectile | its row |
+| 4 | an explosion's picture, or the flame on a flying face | its row in the debris |
+| 5 | a flying face | its row in the debris |
+| 6 | a flying piece of a unit | its row |
+| 7, 8, 9, 10 | a smoke, flame, nano or wake particle | a number of the presentation's, another for each particle |
+
+**What the core adds.** A thing gets an **id**, the same in every frame in a row that has it in the view, and never given to another thing in the match. A unit gets a new one when its number
+was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move as others
+end or start, but keep their order, so the core follows them by what does not change in the row, by that order and by where they were going. When one ends or starts, one like it nearby can be taken for it. A feature's id is of its type and cell.
+A thing gets its **type** also (a unit's, or that of the unit a piece is of, a feature's or a weapon's), a unit its number, and a projectile the place it started from, unless its weapon has `cruise`: the match keeps where that one flies to in that
+field (`specs/weapons.md`), and the scene must not tell it.
+
+**What it must not show.** The game draws explosions, flying pieces, wreckage and some smoke where the player sees nothing, and the fog drawn after them covers them. A host that draws more for a
+thing puts it under layer 5, or draws it only for things with flag 2, so that an effect shows no player what the game hides.
+Flag 2 is about the thing's own place only. The start of a projectile can be under the fog when the projectile is not, and so can parts of a unit, so what a host draws towards
+that start, or over a whole unit, goes under layer 5 in any case.
 
 ## 5. Exactness
 

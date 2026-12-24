@@ -17,6 +17,8 @@ pub const HEAD_ARENA: u32 = 0x30;
 /// btm's own (`specs/engine.md`, section 3): the queue's records and the arena's bytes, 0 for the kit's sizes.
 pub const HEAD_QUEUE_RECORDS: u32 = 0x34;
 pub const HEAD_ARENA_BYTES: u32 = 0x38;
+/// btm's own too: the block offset of the block's extension, 0 for none.
+pub const HEAD_MORE: u32 = 0x3c;
 
 pub const LOAD_PROCESS: i32 = 0;
 pub const LOAD_MATCH: i32 = 1;
@@ -340,6 +342,106 @@ mod tests {
         }
         let big = slot(&mut l, "SimAlloc", &[26 << 20]) as u32;
         assert!(big != 0 && big as i32 != ps[26]);
+    }
+
+    #[test]
+    fn a_full_block_goes_on_in_its_extension() {
+        let mut l = rig();
+        let bb = l.store.data().eng.block_base;
+        // the block ends 4 KiB after its first allocations, and the extension of 64 KiB lies 1 MiB further on, inside the rig's memory
+        let first = slot(&mut l, "SimAlloc", &[64]) as u32;
+        let size = first - bb + 4096;
+        wr32(&mut l.store, bb + HEAD_SIZE, size);
+        let more = size.next_multiple_of(16) + (1 << 20);
+        wr32(&mut l.store, bb + more, 65536);
+        wr32(&mut l.store, bb + HEAD_MORE, more);
+        let ps: Vec<u32> = (0..40).map(|_| slot(&mut l, "SimAlloc", &[1000]) as u32).collect();
+        let (low, high): (Vec<u32>, Vec<u32>) = ps.iter().partition(|p| **p < bb + size);
+        assert!(!low.is_empty() && !high.is_empty());
+        assert!(low.iter().all(|p| p + 1000 <= bb + size) && high.iter().all(|p| *p >= bb + more + 32 && p + 1000 <= bb + more + 16 + 65536));
+        // an allocation of the extension grows where it is, moves, is freed and is served again
+        for p in &ps {
+            wr32(&mut l.store, *p, *p);
+        }
+        let last = *ps.last().unwrap();
+        assert_eq!(slot(&mut l, "SimRealloc", &[last as i32, 3000]) as u32, last);
+        let moved = slot(&mut l, "SimRealloc", &[high[0] as i32, 5000]) as u32;
+        assert!(moved != high[0] && rd32(&mut l.store, moved) == high[0]);
+        assert_eq!(slot(&mut l, "SimRealloc", &[high[0] as i32, 8]), 0, "it is not live");
+        for p in ps.iter().filter(|p| **p != high[0]) {
+            assert_eq!(rd32(&mut l.store, *p), *p);
+            slot(&mut l, "SimFree", &[*p as i32]);
+        }
+        slot(&mut l, "SimFree", &[moved as i32]);
+        // the free space of both is merged, each on its own: the extension takes a request as large as itself, the block one it has room for
+        let big = slot(&mut l, "SimAlloc", &[65536 - 1032 - 16]) as u32;
+        // after the extension's header, its live map of 1/64 of it and the chunk's header
+        assert_eq!(big, bb + more + 16 + 1032 + 16);
+        assert!((slot(&mut l, "SimAlloc", &[3000]) as u32) < bb + size);
+        // what lies between them is outside, and a request neither holds ends the run
+        assert!(failure(&mut l, "SimFree", &[(bb + size + 64) as i32]).contains("outside the sim block"));
+        assert!(failure(&mut l, "SimAlloc", &[8000]).starts_with("sim block: out of memory"));
+    }
+
+    /// A block filled up to its last 1,000 bytes, with an extension of 64 KiB `gap` bytes after it: the block's base, the extension's
+    /// offset and the range the block's allocations lie in.
+    fn full_block(l: &mut Loader<Group>, gap: u32) -> (u32, u32, std::ops::Range<usize>) {
+        let (bb, size) = with_eng(&mut l.store, |e| (e.block_base, 33554432u32));
+        let low = slot(l, "SimAlloc", &[64]) as u32;
+        // 0 is the end of the block's size: the live map of the block was sized for it, and stays so
+        let more = size + gap;
+        wr32(&mut l.store, bb + more, 65536);
+        wr32(&mut l.store, bb + HEAD_MORE, more);
+        let top = rd32(&mut l.store, bb);
+        let n = size - top - 16 - 1000;
+        let big = slot(l, "SimAlloc", &[n as i32]) as u32;
+        bytes(&mut l.store)[big as usize..(big + n) as usize].fill(0x5a);
+        let game = with_eng(&mut l.store, |e| e.game);
+        assert!(low < big);
+        (bb, more, game as usize - 16..(big + n) as usize)
+    }
+
+    #[test]
+    fn liveness_is_exact_in_the_extension() {
+        for gap in [4096, 64 << 20] {
+            let mut l = rig();
+            let (bb, more, block) = full_block(&mut l, gap);
+            let before = bytes(&mut l.store)[block.clone()].to_vec();
+            let p = slot(&mut l, "SimAlloc", &[2000]) as u32;
+            assert!(p > bb + more + 16 && p + 2000 <= bb + more + 16 + 65536);
+            assert!(bytes(&mut l.store)[block.clone()] == before[..], "an allocation in the extension wrote into the block");
+            bytes(&mut l.store)[p as usize..p as usize + 2000].fill(7);
+            // bad addresses: inside an allocation, with the header of a chunk copied before them, and the start of the extension
+            let inner = p + 128;
+            let head = [80, 64, rd32(&mut l.store, p - 8) ^ (p - 16) ^ (inner - 16), 0];
+            for (i, w) in head.iter().enumerate() {
+                wr32(&mut l.store, inner - 16 + 4 * i as u32, *w);
+            }
+            for bad in [inner, p + 4, p + 8, bb + more + 16] {
+                slot(&mut l, "SimFree", &[bad as i32]);
+                assert_eq!(slot(&mut l, "SimRealloc", &[bad as i32, 8]), 0, "{bad:#x}");
+            }
+            // live: it stays where it is, moves with its bytes, and the old address is dead
+            assert_eq!(slot(&mut l, "SimRealloc", &[p as i32, 2000]) as u32, p);
+            let next = slot(&mut l, "SimAlloc", &[1000]) as u32;
+            let q = slot(&mut l, "SimRealloc", &[p as i32, 5000]) as u32;
+            assert!(q != p && q > next && bytes(&mut l.store)[q as usize..q as usize + 100] == [7; 100]);
+            assert_eq!(slot(&mut l, "SimRealloc", &[p as i32, 8]), 0);
+            for at in [q, next] {
+                slot(&mut l, "SimFree", &[at as i32]);
+                slot(&mut l, "SimFree", &[at as i32]);
+                assert_eq!(slot(&mut l, "SimRealloc", &[at as i32, 8]), 0);
+            }
+            assert!(bytes(&mut l.store)[block] == before[..]);
+        }
+    }
+
+    #[test]
+    fn without_an_extension_the_blocks_map_is_all_the_allocator_keeps() {
+        let mut l = rig();
+        // the first record lies after the head, the lists and the map of 1/64 of the block, and its chunk's header
+        let (bb, game) = with_eng(&mut l.store, |e| (e.block_base, e.game));
+        assert_eq!(game, bb + (576 + 33554432 / 64 + 1u32).next_multiple_of(8) + 16);
     }
 
     #[test]

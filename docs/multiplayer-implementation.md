@@ -226,8 +226,8 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 
 | Bound | Value |
 | --- | --- |
-| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message. With a mod that raises the unit limit (`specs/engine-play.md`, 4.14), up to 8192 more first wait on the guest until there is room |
-| commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 16384, since a control group of 3,200 units is 3,200 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
+| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message. With a mod that raises the unit limit (`specs/engine-play.md`, 4.14), up to 16384 more first wait on the guest until there is room |
+| commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 32768, since a control group of 6,553 units is 6,553 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
 | commands of one slot in one bundle | 64; the rest go to the next tick |
 | bytes of commands in one bundle | 1000, so that any bundle fits one datagram |
 | bundles a guest holds ahead of its tick | 900 (30 s); more ends the match for that guest |
@@ -900,7 +900,8 @@ and reports which bytes of the state differ, named by record and field.
 module loaded and a script of mouse and key input. Each player's order is in the record; the records are equal
 as far as both go; the pause key pauses and releases both, with the notice on both; players at different sizes
 have equal records; and the host's record replays in the headless core with no presentation module, so the
-windowed loop computes the match the headless loop computes.
+windowed loop computes the match the headless loop computes. With `--mods`, for a build with the feature mods, players
+with other values of a mod's client setting have equal records too.
 
 ### 9.8 The screens
 
@@ -954,7 +955,7 @@ line of text for a wait. The module's own pause request draws nothing then: any 
   added or removed line in those files changes the plain binary. The screens are in
   `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
-  `netlobby`'s major and its four imports). `build-modules.sh` merges it into the plain manifest and embeds
+  `netlobby`'s major and its six imports). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
 - With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
   the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
@@ -977,6 +978,8 @@ backend. The calls are pull style, so that text of any length passes:
 | `Act(kind, a, b, ptr, len) -> ok` | asks the backend to do something; the text is at most 4096 bytes |
 | `ClipboardGet(buf, cap) -> len` | the clipboard's text |
 | `ClipboardSet(ptr, len) -> ok` | puts text on the clipboard |
+| `MusicKeep(ptr, len) -> ok` | the module, at each frame's end: its music options. The core keeps them itself, with no backend |
+| `MusicKept(buf, cap) -> len` | the module, at `Load` and at each frame's start: the options kept last, by the menus' module or a match's; 0 when there are none |
 
 The backend is `MenuLobby` in `netplay/src/menu.rs`. It is the lobby of `connect` (5.7) driven by calls:
 `connect` runs on a thread of its own, the host's lobby commands and a guest's seat changes are sent to it as

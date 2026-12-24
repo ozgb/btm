@@ -11,7 +11,7 @@ as for every module) and ends with the `--check` of the canonical-NaN pass. The 
 
 The module keeps everything in the block: the streams at 0x10 and 0x14 (stepped by `GameRand` only), the generator's word in
 `SimGlobals.g_randomSeed`, the load words at 0x20 to 0x28, the queue and the arena at the offsets the host wrote at 0x2c and 0x30.
-The sizes of the queue and the arena are the head's words 0x34 and 0x38 when they are not 0 (btm's own: `specs/engine.md`, section 3, "Larger sizes").
+The sizes of the queue and the arena are the head's words 0x34 and 0x38 when they are not 0 (btm's own: `specs/engine.md`, section 3, "Larger sizes"). With an extension (word 0x3c) a chunk that is neither live nor free stands for what lies between the block and it, so the walk of `defrag` still goes from chunk to chunk.
 The allocator uses the head's own words 0x00 (the bump offset, 0 until the first call), 0x04 (the head of the list of large free
 chunks), 0x08 (1 after a merging pass until the next free) and 0x0c (the block offset of the first chunk), 128 lists of free chunks of
 one size each (from 24 to 1040 bytes) in the 512 bytes at block offset 64, the live map after them, and a header of 16
@@ -19,7 +19,7 @@ bytes before each allocation: the chunk's size, the size last asked for, a tag t
 and the next free chunk. The live map has a bit for every 8 bytes of the block (1/64 of the block size, 4 MiB of a block of
 268435456 bytes), set while a live allocation's address is there. An address is live when its bit is set: `free` and `realloc` first check
 that the address is 8-byte aligned, above the map and below the bump offset, and then also that the chunk's tag and size are sane, so that a
-header the caller has written over is left alone. The chunk before the bump offset goes back
+header the caller has written over is left alone. An extension has a map of its own, a bit for every 8 of the bytes after its header, at the start of those bytes; its chunks start after it (rounded up to 8), and the filler chunk before them covers it too, so `defrag` passes over it. So the map costs nothing without an extension and nothing for the gap before one, and the extension serves 1/64 less than its size (the core makes it that much larger). A bit of the extension is set only while its allocation is live, and the bump offset never goes back below the extension's first chunk once past it, so the map is 0 whenever the extension holds nothing; like the block's map it relies on the host giving zeroed memory. The chunk before the bump offset goes back
 to it when freed; other free chunks stay on their lists; when a request finds no room, one pass merges every run of neighbouring free chunks (and returns the last to the bump offset) and the request is tried again; when it still finds none, it takes the smallest chunk of the 128 lists that is larger than it asks for. A realloc grows a chunk in place when it is the last one.
 
 ## Build

@@ -2126,7 +2126,7 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
     target_of(l);
     if l.has_bd != 0 {
         // 4.A.5.2: a layer with a backing picture starts every redraw with its blit, whatever the open mode
-        display::Blit(cs(cstr_at(l.backdrop.as_ptr() as usize)), 0, 0);
+        display::Blit(cs(cstr_at(l.backdrop.as_ptr() as usize)), 0, 0); #[cfg(feature = "mp")] crate::fe_main::draw_sparks(l);
     } else if bg {
         draw_background(l, None);
     }

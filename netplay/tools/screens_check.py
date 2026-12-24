@@ -523,6 +523,13 @@ def guestleave_case(a):
     return leave_case(a, "guest")
 
 
+def same_menu(a, b):
+    """Whether two shots are of the main menu's same picture, but for its at most 100 sparks (specs/presentation-frontend.md, 4.A.4.2), each a pixel."""
+    if a is None or b is None or a[:2] != b[:2]:
+        return False
+    return sum(r[i:i + 3] != q[i:i + 3] for r, q in zip(a[2], b[2]) if r != q for i in range(0, len(r), 3)) <= 200
+
+
 def exit_match(a, who, item):
     """`who` leaves a match the menus started by the options menu's Exit, then `item` ("menu" or "game") and Yes."""
     c = Case(a, "exit%s-%s" % (item, who))
@@ -545,7 +552,7 @@ def exit_match(a, who, item):
                 return png_rgb(os.path.join(c.dir, who, "shots", "frame-%05d.png" % f))
             except OSError:
                 return None
-        res = [("%s: Exit to Menu leaves the match for the main menu" % who, left and shot(700) is not None and shot(700) == shot(55), "exit %s" % codes[who])]
+        res = [("%s: Exit to Menu leaves the match for the main menu" % who, left and same_menu(shot(55), shot(700)), "exit %s" % codes[who])]
     else:
         res = [("%s: Exit Game leaves the match and ends the program" % who, left and not c.shot(who, 700), "exit %s" % codes[who])]
     if who == "host":

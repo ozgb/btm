@@ -22,6 +22,7 @@ mod api;
 mod draw;
 mod lua;
 mod menu;
+pub mod scene;
 #[cfg(test)]
 mod test;
 
@@ -96,13 +97,16 @@ struct State {
     selection: Vec<i32>,
 }
 
+/// The most units a selection holds: every unit of a player at the highest unit limit.
+const MAX_SELECTED: usize = crate::play::view::tables::MAX_LIMIT as usize;
+
 impl State {
     fn read(m: &Mem, at: u32) -> State {
         let mut s = State { w: [0; STATE_WORDS], selection: Vec::new() };
         for (i, w) in s.w.iter_mut().enumerate() {
             *w = m.r32(at + 4 * i as u32) as i32;
         }
-        let (n, a) = (s.w[word::SELECTION].clamp(0, 5000) as u32, s.w[word::SELECTION + 1] as u32);
+        let (n, a) = (s.w[word::SELECTION].clamp(0, MAX_SELECTED as i32) as u32, s.w[word::SELECTION + 1] as u32);
         s.selection = (0..n).map(|i| m.r32(a + 4 * i) as i32).collect();
         s
     }
@@ -218,6 +222,7 @@ pub struct Client {
     scaled_by: [Option<usize>; 2],
     /// The battle is being drawn on `VIEW_TARGET`.
     scaled: bool,
+    scenes: scene::Scenes,
     /// The clip of the draw point that is running.
     layer: Option<[i32; 4]>,
     /// The commands lockstep still takes from this player, when a match between people has a limit.
@@ -253,6 +258,7 @@ pub fn declare(core: &mut serde_json::Value) {
         "Nano": [["int"], "int"],
         "View": [["int", "int"], "void"],
     });
+    scene::declare(core);
 }
 
 pub fn resolve(name: &str) -> Option<Native> {
@@ -394,6 +400,7 @@ impl Client {
             covered: false,
             scaled_by: [None; 2],
             scaled: false,
+            scenes: Default::default(),
             layer: None,
             room: None,
             pending: Vec::new(),
@@ -442,6 +449,7 @@ pub fn end_match(h: &mut Host) {
     cl.room = None;
     cl.ground = Default::default();
     cl.categories.clear();
+    cl.scenes.end_match();
 }
 
 /// The client side, taken anew after each call into a mod, which can change it.

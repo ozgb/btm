@@ -68,6 +68,8 @@ fps = false
 | `whole_steps` | `true` or `false` | `false` | Scales the menus and 640x480 matches only by whole steps, unfiltered, with a border |
 | `keep_running` | `true` or `false` | `false` | Keeps the game going while its window has no focus |
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
+| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
+| `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -83,6 +85,8 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--size WxH`, `--size native` | The size matches run at; `native` is your monitor's |
 | `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps` | Turn on the setting of that name |
 | `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
+| `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
+| `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
@@ -269,6 +273,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, and reclaim orders to the wreck near it. Hold Alt to place exactly |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
+| [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
 Each example's page has all of its keys and settings.
@@ -293,6 +298,8 @@ What you change holds until you close the program. To keep it, give it at the st
 An on/off setting is `1` or `0` on the command line.
 
 ## Making a mod
+
+To make your first mod, follow [Making mods](docs/modding.md). It has a walkthrough, [starter mods](mods/starters/README.md) to copy, and how to test. The [mod reference](docs/modding-reference.md) lists every function, hook and change. This section is about the manifest.
 
 A mod is a folder with a manifest, `mod.json`, and the files it names. This one is a client mod with one script and one setting:
 
@@ -323,12 +330,17 @@ The main keys of the manifest are:
 | --- | --- | --- |
 | `format` | yes | `1` |
 | `name`, `version` | yes | What people see. The digest, not these, identifies the mod |
+| `readme` | no | The path of the mod's README in its folder, such as `README.md`. It is for programs that publish mods; btm doesn't read the file. btm 0.2.0 doesn't know this key and refuses a mod that has it |
 | `parts` | yes | The mod's files (below). It may be empty |
 | `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
 | `settings` | no | What players can set (below) |
 | `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit |
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
+| `sends` | no | The numbers of the changes that the mod's scripts may send, such as `[4]` for income ([list](docs/modding-reference.md#match-scripts-changes)). Without it they can send none |
+| `store` | no | How many bytes the mod's scripts can keep during a match, up to 1048576. Without it they can keep none |
+| `lua_memory` | no | The memory of the mod's match scripts in bytes, from 1048576 to 67108864, a multiple of 65536. Without it they have 4194304 |
+| `data_keys` | no | New keys in unit and weapon files that the mod's scripts can read, such as `{"unit": ["mykey"]}` |
 
 btm refuses a manifest with a key it doesn't know.
 

@@ -1,0 +1,320 @@
+# Mod reference
+
+Everything a mod's scripts can call, each hook, and each change a match script can send. The [mod guide](modding.md) shows how to use them.
+
+`tools/modding_reference.py` checks this page against btm's code, so a function, field or hook can't be missing from it. The exact rules are in [lua.md](../specs/lua.md), [hooks.md](../specs/hooks.md) and [client-lua.md](../specs/client-lua.md).
+
+- [Match scripts: functions](#match-scripts-functions)
+- [Match scripts: hooks](#match-scripts-hooks)
+- [Match scripts: changes](#match-scripts-changes)
+- [Client scripts: callbacks](#client-scripts-callbacks)
+- [Client scripts: functions](#client-scripts-functions)
+
+Words used below:
+
+- A **unit** is a unit's number in the match. A number is used again after its unit is gone, so don't keep one for long.
+- A **unit type** or **weapon** is its number too. `Unit.typeName` and `Unit.findType` go between a type's number and its name, such as `ARMCOM`, and `Weapon.name` and `Weapon.find` do so for weapons.
+- A **player** is 0 to 9.
+- **x** goes east, **z** south and **y** up, in pixels of the map. A **cell** is a square of 16 by 16 of them.
+- A **tick** is one step of the match, 30 a second at normal speed.
+
+## Match scripts: functions
+
+Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. There is no `print`, `require`, `io`, `os` or `debug`.
+
+| Function | What it does |
+| --- | --- |
+| `Mod.on(hook, fn[, filter])` | Has *fn* called for a [hook](#match-scripts-hooks). Only while the script loads, once for each hook in a script |
+| `Mod.setting(n)` | The value of the mod's *n*th setting, from 1: a number, 1 or 0 for a `bool`, and for a `choice` its place in the list, from 0 |
+| `Mod.send(bytes)` | Asks for a [change](#match-scripts-changes). Gives a ticket, or `nil` when it was refused at once. Only inside a hook's function |
+| `Mod.outcome(ticket)` | What became of a change: 1 done, 0 refused, 2 still waiting, -1 no such ticket. The answer is there in a later call, not in the one that sent it |
+| `Mod.index` | The mod's own place in the match's list of mods, from 0. A number, not a function |
+| `Mod.find(name)` | Another mod's place in the list, by the `name` of its manifest, or `nil` |
+| `Store.save(value)` | Puts one value, such as a table, in the mod's store, in place of what was there |
+| `Store.load([mod])` | The value that `Store.save` put there, or `nil`. With a *mod* it reads that mod's store |
+| `Store.size([mod])`, `Store.read(mod, offset, size)`, `Store.write(offset, bytes)` | The store as plain bytes, for `string.pack` and `string.unpack`. Don't mix them with `Store.save` in one store |
+| `Unit.all([player])` | A list of the units there are, or of one player's |
+| `Unit.type(unit)` | Its unit type, or `nil` when there is no such unit |
+| `Unit.player(unit)` | Its owner |
+| `Unit.position(unit)` | Its x, y and z: three results |
+| `Unit.heading(unit)` | The way it faces, 0 to 65535 for a full turn |
+| `Unit.health(unit)` | Its health and its type's full health: two results |
+| `Unit.finished(unit)` | `false` while it is being built |
+| `Unit.kills(unit)` | How many units it destroyed |
+| `Unit.reload(unit, slot)` | The ticks until weapon slot *slot* (0 to 2) can fire again, or `nil` when there is no weapon in it |
+| `Unit.flying(unit)` | Whether it is in the air. A landed aircraft isn't |
+| `Unit.height(unit)`, `Unit.ground(unit)` | Its y, and the height of the ground under it |
+| `Unit.overwater(unit)`, `Unit.submerged(unit)` | Whether there is water under it, and whether it is wholly under water |
+| `Unit.typeName(type)`, `Unit.findType(name)` | A unit type's name, and the type with a name |
+| `Weapon.name(weapon)`, `Weapon.find(name)` | A weapon's name, and the weapon with a name |
+| `UnitDefs[type].custom`, `WeaponDefs[weapon].custom` | The keys a mod added to the unit's or weapon's file, as texts (`data_keys` in the manifest). The game's own keys, such as `maxdamage`, aren't there |
+| `Player.metal(player)`, `Player.energy(player)` | What the player has, and the room for it: two results, or `nil` when there is no such player |
+| `Game.tick()` | The tick of the match |
+| `Game.size()` | The map's width and height in pixels: two results |
+| `Game.sea()` | The height of the water |
+
+The functions of `Unit` give `nil` when there is no unit with that number, and stop with an error for something that can't be a unit's number.
+
+## Match scripts: hooks
+
+What the function should give back depends on the kind:
+
+- **Event:** nothing. Something happened.
+- **Allow:** `true`, `false`, or nothing for "no opinion". One `false` from any mod refuses. A `true` can only turn a refusal around where the table says so. The last argument, *answer*, is what the game says so far, as a number: 1 yes, 0 no, 2 no but `true` turns it around. In Lua all three count as true, so compare it: `answer == 1`.
+- **Value:** a whole number, or nothing to leave it as it is. The function gets the value so far as its last argument.
+
+The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hook on a unit type or a weapon also takes `{key = "name"}`, for the types or weapons whose files have that custom key. An empty list of subjects means all of them.
+
+| Hook | Kind | The function gets | When |
+| --- | --- | --- | --- |
+| `GameFrame` | Event | tick, **phase** | Every tick, before the units move. *phase* is the tick modulo 30, so `{subjects = {0}}` means once a second |
+| `GameStart` | Event | **gameType** | The match's first tick, before its `GameFrame`. Not again for a loaded game. *gameType* is 1 for the campaign, 2 a skirmish, 3 multiplayer |
+| `UnitCreated` | Event | unit, **type**, player | A unit was made, also one whose building has just begun, and the units a match starts with |
+| `UnitFinished` | Event | unit, **type**, player, builder | A unit was built to its end |
+| `UnitDestroyed` | Event | unit, **type**, player, attacker, killType | A unit is about to go. *attacker* is the last unit that hit it, or -1. *killType* is 1 for damage, 3 self-destruction, 4 captured or given away, 5 reclaimed, 6 lost with its transport |
+| `UnitTransfer` | Event | unit, **type**, player, oldUnit, oldPlayer | A unit changed owner. It is a new unit with a new number; the old one is destroyed after it |
+| `PlayerDefeated` | Event | **player** | The player's last unit is gone. It comes again if the player gets new units and loses those too |
+| `UnitDamaged` | Event | unit, **type**, amount, attacker, damageKind | A unit is about to lose *amount* health. *attacker* is -1 when there is none |
+| `WeaponFired` | Event | unit, slot, **weapon**, target | A weapon fired. *target* is -1 for a place on the ground |
+| `FeatureDestroyed` | Event | **type**, x, z, cause, weapon, unit | A tree, rock or wreck is destroyed. *x* and *z* are its cell. *cause* is 0 for a hit by *weapon*, 1 burnt out, 2 reclaimed by *unit*; the others are -1 |
+| `DamageAmount` | Value | unit, **type**, attacker, damageKind, amount | How much health a hit takes, 0 to 29999. For a paralysing hit (*damageKind* 2) it is the paralysis. A repair isn't asked about |
+| `ResourceIncome` | Value | **player**, controller, difficulty, income | The player's income, in thousandths: 1000 is all of it. *controller* is 1 for a person and 2 for the computer |
+| `VeterancyLevel` | Value | unit, use, **type**, level | How much a unit gains from its kills. The seven uses are in [hooks.md](../specs/hooks.md#veterancylevel) |
+| `DeathWeapon` | Value | unit, selfDestruct, carried, **type**, weapon | The weapon that a dying unit sets off, -1 for none |
+| `CobGetValue` | Value | unit, **number**, a, b, c, d, value | A unit's script (COB) reads a unit value that the game doesn't have. For numbers above 20 |
+| `CobSetValue` | Event | unit, **number**, value | A unit's script sets such a value |
+| `CanTarget` | Allow, for a list | unit, slot, **weapon**, targets, answers | Which of these units a weapon may pick by itself. *targets* is a list of units and *answers* a list of numbers, and the function gives back a list of answers in the same order. A player's own attack order isn't asked about |
+| `CanFire` | Allow | unit, slot, **weapon**, target, answer | Whether a loaded weapon with a target may fire now, by a player's order too |
+| `CanReachOutOfWater` | Allow | unit, slot, **weapon**, target, answer | Whether a water weapon may attack a target above the water. The game says no, and `true` turns it around |
+| `ProjectileLeavesWater` | Allow | unit, **weapon**, target, answer | Whether a torpedo flies on above the water. The game says no, and `true` turns it around |
+| `AllowReclaim` | Allow | unit, target, **type**, answer | Whether a unit may reclaim another. `true` turns most refusals around, but not the one for a flying target |
+| `WeaponSlotsForOrder` | Allow | unit, order, **type**, answer | Whether an order to build, repair, reclaim or capture keeps the unit's weapons from picking targets |
+
+## Match scripts: changes
+
+`Mod.send` takes the bytes of one change, made with `string.pack`. The manifest's `sends` must list the change's number. btm makes the change after the hook's function has ended, and checks it first.
+
+These don't need to name a unit, so a script can send them today:
+
+| Change | The bytes |
+| --- | --- |
+| Pay a player | `string.pack("<I4I4I4I4ff", 4, player, 0, resources, energy, metal)`. *resources* is 1 for energy, 2 for metal, 3 for both. It counts as income |
+| Add to a player's store, or set it | `string.pack("<I4I4I4I4I4f", 197, 0, player, resource, add, amount)`. *resource* is 0 for energy and 1 for metal. *add* is 1 to add, and then the amount may be below 0, or 0 to set |
+| Make a finished unit | `string.pack("<I4I4I4I4i4i4i4", 395, 0, player, type, x << 16, y << 16, z << 16)` |
+| Set off a weapon's explosion at a place | `string.pack("<I4I4I4i4i4i4", 265, 0, weapon, x << 16, y << 16, z << 16)` |
+
+A change to a unit names it by its place in btm's memory, which no function gives yet ([#427](https://github.com/ozgb/btm/issues/427)). So a script can't move, heal, kill or give orders to a unit that is there.
+
+All the numbers follow, to look one up. What each change does is in its module's spec, under `Apply`. Most of them are btm's own housekeeping: a match script that sends one can break the match. Never send `PLAYERS_SET_CONTROL` or `PLAYERS_SET_VIEW`, which say who is playing on this computer.
+
+A field takes 4 bytes, in this order, after the number itself; `[3]` is three fields and `(32 bytes)` a text.
+
+<!-- changes: made by tools/modding_reference.py -->
+| Number | Change | Fields |
+| --- | --- | --- |
+| 0 | `ECONOMY_RESET` | player, unit |
+| 1 | `ECONOMY_LOAD` | player, unit, account.energy.make, account.energy.use, account.energy.usePaid, account.energy.stall, account.energy.makePrev, account.energy.usePrev, account.metal.make, account.metal.use, account.metal.usePaid, account.metal.stall, account.metal.makePrev, account.metal.usePrev |
+| 2 | `ECONOMY_REQUEST` | player, unit, resources, energy, metal |
+| 3 | `ECONOMY_SPEND` | player, unit, resources, energy, metal |
+| 4 | `ECONOMY_INCOME` | player, unit, resources, energy, metal |
+| 32 | `FEATURES_PLACE` | x, z, feature, flags, owner, pos[3], rot[3] |
+| 33 | `FEATURES_REMOVE` | x, z, force |
+| 34 | `FEATURES_DAMAGE` | x, z, weapon |
+| 35 | `FEATURES_RECLAIM` | unit, pos[3] |
+| 36 | `FEATURES_REMOVE_ALL` |  |
+| 64 | `WIND_METEORS_ENABLE` |  |
+| 65 | `WIND_METEORS_DISABLE` |  |
+| 66 | `WIND_METEORS_PARAMS` | params.weapon (32 bytes), params.radius, params.density, params.duration, params.interval |
+| 67 | `WIND_METEORS_START` |  |
+| 68 | `WIND_METEORS_LIMITS` | min, max |
+| 69 | `WIND_METEORS_RESET` |  |
+| 96 | `TARGETING_SET_UNIT` | unit, weapon, target |
+| 97 | `TARGETING_SET_POS` | unit, weapon, pos[3] |
+| 98 | `TARGETING_CLEAR` | unit, weapon |
+| 99 | `TARGETING_RESET` | unit, weapon |
+| 100 | `TARGETING_LOAD` | unit, weapon, xOrUnit, zOrSentinel |
+| 128 | `LOS_RADAR_UPDATE_UNIT` | unit |
+| 129 | `LOS_RADAR_REMOVE_UNIT` | unit |
+| 130 | `LOS_RADAR_REVEAL_UNIT` | unit |
+| 131 | `LOS_RADAR_ADD_EYEBALL` | pos[3], sightDistance, eyeHeight, lifetime |
+| 132 | `LOS_RADAR_CELL_HEIGHTS` | cell[2], size[2] |
+| 133 | `LOS_RADAR_RECALCULATE` | reset |
+| 134 | `LOS_RADAR_SHARE_MAPPING` | player |
+| 135 | `LOS_RADAR_SHARE_RADAR` | player |
+| 136 | `LOS_RADAR_SHARE_MAP` | from, to |
+| 137 | `LOS_RADAR_SIGHT_RESET` | unit |
+| 138 | `LOS_RADAR_SIGHT_LOAD` | unit, cell, frameIdx |
+| 139 | `LOS_RADAR_SET_MODE` | clear, set |
+| 160 | `MAP_ADD_UNIT` | unit |
+| 161 | `MAP_REMOVE_UNIT` | unit |
+| 162 | `MAP_CLEAR_UNIT` | unit |
+| 163 | `MAP_RECLAIM_FOOTPRINT` | unit |
+| 164 | `MAP_SET_YARD` | unit, open |
+| 165 | `MAP_BUCKET_UNLINK` | unit |
+| 166 | `MAP_BUCKET_PREPEND` | unit |
+| 168 | `MAP_PASS_MAPS` | unit, cell[2], size[2] |
+| 169 | `MAP_LOAD_PATH_LOCK_STAMP` | unit, stamp |
+| 170 | `MAP_SET_SEA_LEVEL` | unit, level |
+| 171 | `MAP_SET_EDGE` | unit, x, z |
+| 192 | `PLAYERS_GIVE_UNIT` | unit, player, record.present, record.hitPoints, record.buildPercent, record.angles[3], record.stockpiles[3] |
+| 193 | `PLAYERS_KILL_UNITS` | unit, player |
+| 194 | `PLAYERS_UNIT_CREATED` | unit |
+| 195 | `PLAYERS_UNIT_DIED` | unit |
+| 196 | `PLAYERS_TRANSFER` | unit, from, to, resource, amount, announce |
+| 197 | `PLAYERS_SET_STORE` | unit, player, resource, add, amount |
+| 198 | `PLAYERS_SET_TYPE` | unit, player, type |
+| 199 | `PLAYERS_END_GAME` | unit, victory |
+| 200 | `PLAYERS_DEACTIVATE_CONDITIONS` | unit |
+| 201 | `PLAYERS_SET_CHEATS` | unit, clear, set |
+| 202 | `PLAYERS_LEAVE_GAME` | unit |
+| 203 | `PLAYERS_SET_CONTROL` | unit, player |
+| 204 | `PLAYERS_SET_VIEW` | unit, player |
+| 205 | `PLAYERS_COMPACT_RANKS` | unit |
+| 206 | `PLAYERS_SET_WATCHING` | unit, player, watching |
+| 224 | `AI_REACT_TO_ATTACK` | unit, attacker, damage |
+| 226 | `AI_SET_SQUAD` | unit, squad |
+| 227 | `AI_PLAN` | unit, difficulties |
+| 228 | `AI_WEIGHT` | unit, scale, fix, types[16] |
+| 229 | `AI_LIMIT` | unit, limit, fix, types[16] |
+| 230 | `AI_RELOAD_PROFILES` | unit |
+| 256 | `WEAPONS_DAMAGE` | unit, source, amount, damageKind, direction |
+| 257 | `WEAPONS_REMOTE_DAMAGE` | unit, source, amount, damageKind, direction |
+| 258 | `WEAPONS_DETONATE` | unit, selfDestruct |
+| 259 | `WEAPONS_RELEASE` | unit, weapon |
+| 260 | `WEAPONS_CLAIM` | unit, weapon |
+| 261 | `WEAPONS_INIT_SLOTS` | unit |
+| 262 | `WEAPONS_REMOVE_PROJECTILES` | unit |
+| 263 | `WEAPONS_AIM_DONE` | unit, callback, result |
+| 264 | `WEAPONS_EXPLODE_PIECE` | unit, piece, flags |
+| 265 | `WEAPONS_AREA_DAMAGE` | unit, weapon, pos[3] |
+| 266 | `WEAPONS_SPAWN` | unit, weapon, pos[3], vel[3], announce |
+| 267 | `WEAPONS_SET_STOCKPILES` | unit, stockpiles[3] |
+| 269 | `WEAPONS_ADD_STOCKPILE` | unit, weapon |
+| 288 | `ORDERS_ADD` | unit, type, queue, target, hasPos, pos[3], params[2] |
+| 289 | `ORDERS_QUEUE_BUILD` | unit, count, name (32 bytes) |
+| 290 | `ORDERS_STOP` | unit, all |
+| 291 | `ORDERS_BE_CARRIED` | unit |
+| 292 | `ORDERS_STATUS_FLAGS` | unit, order, flags |
+| 293 | `ORDERS_ATTACKED` | unit, attacker |
+| 294 | `ORDERS_PARALYZE` | unit, ticks |
+| 295 | `ORDERS_COMMAND` | unit, type, queue, target, hasPos, pos[3], params[2] |
+| 296 | `ORDERS_CANCEL` | unit, type |
+| 320 | `MOVEMENT_NEW` | unit |
+| 321 | `MOVEMENT_DESTROY` | unit |
+| 322 | `MOVEMENT_LOAD` | unit, state.velocity[3], state.smoothedAcceleration[3], state.speed, state.turn, state.mode, state.flag |
+| 323 | `MOVEMENT_SET_MODE` | unit, mode |
+| 324 | `MOVEMENT_SET_SPEED` | unit, speed |
+| 326 | `MOVEMENT_SET_TARGET` | unit, target |
+| 327 | `MOVEMENT_DESTROY_TARGET` | unit, target |
+| 328 | `MOVEMENT_SET_FLIGHT_MODE` | unit, mode |
+| 329 | `MOVEMENT_SET_ALTITUDE` | unit, target, value |
+| 330 | `MOVEMENT_SET_APPROACH_RADIUS` | unit, target, value |
+| 331 | `MOVEMENT_SET_HEADING` | unit, target, value |
+| 352 | `UNITS_SET_STATE_BITS` | unit, mask, set |
+| 353 | `UNITS_SET_FLAGS` | unit, clear, set |
+| 354 | `UNITS_SET_NET_DIRTY` | unit, clear, set |
+| 355 | `UNITS_SET_WORK_TIME` | unit, until |
+| 356 | `UNITS_SET_POSITION` | unit, pos[3], mode |
+| 357 | `UNITS_ATTACH_TO_PIECE` | unit, target, piece, mode |
+| 358 | `UNITS_FINISH_CONSTRUCTION` | unit, builder |
+| 359 | `UNITS_BUILD_DECAY` | unit, ticks |
+| 360 | `UNITS_REPAIR` | unit, builder, amount |
+| 361 | `UNITS_UNLINK` | unit, ref |
+| 362 | `UNITS_SET_STANCE` | unit, fields, moveOrder, fireOrder, group |
+| 363 | `UNITS_SET_ANGLES` | unit, fields, bank, heading, pitch |
+| 364 | `UNITS_SET_BUILD_STATE` | unit, buildLeft, health |
+| 365 | `UNITS_TURN` | unit, delta |
+| 366 | `UNITS_MOVE` | unit, pos[3] |
+| 367 | `UNITS_CHANGE_CELL` | unit, pos[3], cell[2], mode |
+| 384 | `UNITS_SET_MOVED` | unit, moved |
+| 385 | `UNITS_SFX_OCCUPY` | unit |
+| 386 | `UNITS_SCRIPT_VALUE` | unit, which, value |
+| 387 | `UNITS_NOTIFY_REFS` | unit, event |
+| 388 | `UNITS_ATTACKED_SPEECH` | unit |
+| 389 | `UNITS_MARK_DAMAGED` | unit |
+| 390 | `UNITS_DAMAGE_RECORD` | unit, damageKind, attacker |
+| 391 | `UNITS_SET_HEALTH` | unit, health, dying |
+| 392 | `UNITS_KILL` | unit, selfDestruct |
+| 393 | `UNITS_SEND` | unit, player |
+| 394 | `UNITS_CAPTURE` | unit, player, present, hitPoints, buildPercent, angles[3], stockpiles[3] |
+| 395 | `UNITS_CREATE` | unit, player, type, pos[3] |
+| 396 | `UNITS_KILL_ALL` | unit |
+| 397 | `UNITS_RELOAD_TYPE` | unit, type |
+| 398 | `UNITS_FORGET_ATTACKER` | unit |
+| 416 | `SCRIPTS_START` | unit, form, index, name (32 bytes), callback, update, count, args[4] |
+| 417 | `SCRIPTS_DETACH_PIECE` | unit, piece, pose |
+| 418 | `SCRIPTS_FREE_STATE` | unit, state, feature |
+| 419 | `SCRIPTS_INIT_STATE` | unit, state, feature |
+| 448 | `PATHFINDING_SET_SEARCH` | steps, hasScale, scale |
+<!-- end of changes -->
+
+## Client scripts: callbacks
+
+`Client.on(name, fn)` has *fn* called. A second one of the same name in a mod takes the first one's place.
+
+| Name | When | The function gets, and gives back |
+| --- | --- | --- |
+| `frame` | Once for each picture on the screen | Nothing |
+| `input` | A key, a mouse button or the wheel | A table: `type` ("keydown", "keyup", "char", "move", "down", "up" or "wheel"), `x`, `y`, `screenX`, `screenY`, `shift`, `ctrl`, `alt`; `key` (a [virtual-key code](https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes), the capital letter's code for a letter) and `repeated`; `char`; `button` (1 left, 2 right, 3 middle); `steps`. Give back `true` to keep it from the game |
+| `drawground` | Drawing, on the ground under the units | Nothing |
+| `drawworld` | Drawing, over the units and under the fog | Nothing |
+| `draw` | Drawing, over the battle and under the panels | Nothing |
+| `drawscreen` | Drawing, over everything but the pointer | Nothing |
+| `selection` | For each selected unit's box | A table: `unit`, `corners`, `x`, `y`, `radius`. Give back `true` to draw something in the box's place |
+| `site` | A building is being placed | A table: `type`, `cx`, `cz`, `shift`, `ctrl`, `alt`, `covered`. Give back another cell to move it |
+| `point` | An order is about to be given at a place | A table: `mode`, `x`, `y`, `z`, `hover`, `hoverFeature`, `shift`, `ctrl`, `alt`, `covered`. Give back another x and z to move it |
+| `count` | A click on a build button adds units to a factory, or takes them out | A table: `type`, `count`, `shift`, `ctrl`, `alt`. Give back another count |
+
+## Client scripts: functions
+
+The same Lua as match scripts. A place on the screen is in **view coordinates**, as `UI.toScreen` gives them; only `drawscreen` uses the screen's own. The colours are the game's 256, by number. Functions that take *columns* take a list of names, such as `{"id", "x"}`, and give a table with a list for each and their length as `n`.
+
+| Function | What it does |
+| --- | --- |
+| `Client.on(name, fn)` | Has *fn* called for a [callback](#client-scripts-callbacks) |
+| `Client.setting(n)` | The value of the mod's *n*th setting, as `Mod.setting` gives it |
+| `Client.log(text)` | Writes a line in the terminal that btm was started from |
+| `Client.held(key)` | Whether a key is held down |
+| `Client.tick()`, `Client.time()` | The match's tick, and milliseconds since the match began on this screen |
+| `Client.startTick`, `Client.late` | The tick the script started at, and whether that was after the match's start. Values, not functions |
+| `Client.file(path)` | The bytes of a file of the game or of a mod, or `nil` |
+| `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` |
+| `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
+| `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z` |
+| `View.features(columns)` | Trees, rocks, wrecks and the like, where the player has been. Columns: `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` |
+| `View.orders(unit, columns)` | The orders of an own unit. Columns: `kind`, `type`, `target`, `x`, `y`, `z` |
+| `View.players(columns)` | The players; the metal and energy of others are 0. Columns: `index`, `color`, `allied`, `metal`, `energy` |
+| `View.player()` | The player's own number |
+| `View.sight(x, z)`, `View.sightGrid()` | 0 for a place never seen, 1 seen before, 2 in sight; and the same for the whole map as a string of bytes |
+| `Map.size()` | The map's width and height in cells, and the height of the water: three results |
+| `Map.height(x, z)` | The height of the ground at a place |
+| `Map.metal(cx, cz, w, h)` | The metal in each cell of a rectangle, as a string of bytes |
+| `UnitDefs[type]` | A unit type. Fields: `custom`, `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons`, `categories` |
+| `WeaponDefs[weapon]` | A weapon. Fields: `custom`, `name`, `range`, `coverage`, `area`, `reload`, `targetable`, `interceptor` |
+| `FeatureDefs[type]` | A tree, rock or wreck. Fields: `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+| `UI.state()` | What the player's screen shows now. Fields: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover`, `hoverFeature`, `x`, `y`, `z`, `siteX`, `siteZ`, `siteValid`, `scale`, `zoom`, `screenX`, `screenY`, `covered`, `rightClick`, `dialog`, `typing`, `minimap`, `box` |
+| `UI.selection()`, `UI.select(units)` | The selected units, and selects others |
+| `UI.camera(x, z)` | Moves the view. *z* is the place's z less half its y |
+| `UI.mode(mode[, type])` | Picks an order, or a building to place: 1 none, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 12 reclaim, 13 capture, 14 build |
+| `UI.toScreen(x, y, z)` | Where a place of the map is on the screen: two results |
+| `UI.scale(s)`, `UI.zoom(z[, x, y])` | The size of the panels, and of the battle view |
+| `UI.cover(on[, x, y, w, h])`, `UI.pointAt(x, y, z[, unit])` | Puts a picture of the mod's own in place of the battle view, and says what place is under the pointer there. Megamap is the example |
+| `Order.give(units, mode, x, y, z, target, queue)` | Gives an order. *units* is a list, or `nil` for the selection; *mode* as for `UI.mode`; *target* is a unit or `nil`; *queue* is `true` to add it after the others |
+| `Order.stop(units)` | Tells units to stop |
+| `Order.build(units, type, cx, cz, queue)` | Tells units to build at a cell |
+| `Order.produce(unit, type, count)` | Adds units to a factory's queue, or takes them out |
+| `Site.test(type, sites)` | Whether a building fits at places: a flat list cx1, cz1, cx2, cz2... of up to 256. Gives a list of booleans and one of heights |
+| `Draw.line(x0, y0, x1, y1, color)`, `Draw.rect(x0, y0, x1, y1, color)`, `Draw.fill(x0, y0, x1, y1, color)` | A line, the outline of a rectangle, and a filled one |
+| `Draw.circle(x, y, radius, color[, dashes])` | A circle, dashed when *dashes* is given |
+| `Draw.text(x, y, text, color[, font])` | A text. *font* is "small" or "normal" |
+| `Draw.dots(xs, ys, colors, size)` | Many small squares at once |
+| `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | A picture, at one place or many |
+| `Draw.site(type, cx, cz, color)` | The outline of a building at a cell |
+| `Draw.clip(x0, y0, x1, y1)` | Draws only inside a rectangle from now on; with no numbers, everywhere again |
+| `Draw.color(player)` | Draws nothing: the number of a player's colour |
+| `Draw.nano(colors)` | The colours of the nano spray |
+| `Image.pcx(path[, transparent])`, `Image.gaf(path, entry, frame)` | A picture from a file of the game or a mod, or `nil` |
+| `Image.pixels(w, h, bytes[, transparent])` | A picture from colour numbers, row by row |
+| `Image.map(w, h[, fog])`, `Image.refresh(image)` | A picture of the whole map, and the newest fog in it |
+| `Image.recolor(image, from, to)` | A copy with one colour changed |
+| `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |

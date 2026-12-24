@@ -25,6 +25,8 @@ default = ["jit"]
 # the modules compiled to machine code and not interpreted (docs/performance.md); --no-default-features interprets them
 jit = ["engine-core/jit", "btm-netplay/jit"]
 mods = ["engine-core/mods", "btm-netplay/mods"]
+# --gpu-renderer: the frames drawn on the graphics adapter (README.md, "The GPU renderer")
+gpu-renderer = ["btm-host-window/gpu-renderer"]
 
 [profile.release.package.core]
 overflow-checks = false

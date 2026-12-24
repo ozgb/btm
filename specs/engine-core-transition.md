@@ -134,7 +134,8 @@ at each drain, and at each match's start sets the queue's head, tail and dropped
 
 - **The block size** the host writes is the scenario's `block_bytes` when it is not 0: a multiple of 65536 from `block_size` to `block_max` of the manifest, and any other
   value but 0 is refused when the scenario is read (the text is Unrecorded). A request over it ends the run with the text of `specs/engine.md`, section 4.3, also where a larger block would
-  hold it. With 0 the size is what the modules need (`kit:docs/module-abi.md`, section 19, "The block size").
+  hold it. With a block extension (`specs/engine.md`, section 3, "Larger sizes") it ends the run only when neither the block nor the extension can hold it; the extension's size is worked out for a block of
+  `block_max`, so a smaller block holds fewer units than the unit limit allows. With 0 the size is what the modules need (`kit:docs/module-abi.md`, section 19, "The block size").
 - **An address outside the module memory** (`kit:docs/module-abi.md`, section 7.2) is refused before the slot runs, with `import <name>: pointer argument <n> is outside the module memory`, for every
   argument of kind `linear` that the host passes to a slot: also the tag of `SimAllocTagged` (argument 0), which no slot gets, the origin and the aim of `SendWeaponFire` (3 and 4) and
   of `SendWeaponFireAt` (1 and 2), and the text of `SendScriptCallByName` (1), which the slots do not read.
