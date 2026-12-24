@@ -498,3 +498,33 @@ fn near_units<R: Runtime>(t: T<R>) {
     assert!(near > 20.0 && near <= 58.0, "{near}");
 }
 both!(the_units_near_a_place, one(), near_units);
+
+/// Any arguments to any function, over a match with no records and over one with them, end in values or a Lua error, never a
+/// trap.
+fn hostile<R: Runtime>(t: T<R>) {
+    let mut t = t.started();
+    let body = "local odd = {false, 0, -1, 1, 2, 3, 23, 24, 255, 256, 299, 300, 1 << 31, 1 << 32, (1 << 32) + 2, math.maxinteger, \
+        math.mininteger, 1.5, -0.0, 2.0, 1 / 0, -1 / 0, 0 / 0, 'x', '2', '', 'type\\0', {}, {'x'}, {{}}, {n = 1}, \
+        setmetatable({}, {__index = function() error('no') end, __len = function() return 65 end}), print}\n\
+        local lasts, fns = {'x', 'type', 'name', 'metal', 'moveX', 'kind', 'weapon', 'feature', 'nosuch'}, {}\n\
+        for _, f in pairs(Read) do fns[#fns + 1] = f end\n\
+        for _, f in pairs(Feature) do fns[#fns + 1] = f end\n\
+        local calls, seed = 0, 1\n\
+        local function pick(t) seed = (seed * 1103515245 + 12345) & 0x7fffffff return t[(seed >> 8) % #t + 1] end\n\
+        for _, f in ipairs(fns) do\n\
+          for i = 1, 150 do\n\
+            local a, b, c, d, e = pick(odd), pick(odd), pick(odd), pick(odd), pick(lasts)\n\
+            if i % 3 == 0 then b = pick(lasts) elseif i % 3 == 1 then c = pick(lasts) end\n\
+            pcall(f) pcall(f, nil) pcall(f, a) pcall(f, a, b) pcall(f, a, b, c) pcall(f, a, b, c, d) pcall(f, a, b, c, d, e)\n\
+            calls = calls + 1\n\
+          end\n\
+        end\n\
+        return calls > 2000, (Read.game('tick'))";
+    assert_eq!(t.probe(0, body), "true 0");
+    world(&mut t);
+    t.l.set_unit(2, 1, 1);
+    put(&mut t, unit(2) + 4 + 27, [2]);
+    put32(&mut t, GAME + 82419, 300);
+    assert_eq!(t.probe(0, body), "true 77");
+}
+both!(any_arguments_are_refused_or_answered, one(), hostile);
