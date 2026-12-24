@@ -300,7 +300,7 @@ import_group!(files, "files", {
     CountDirectoryEntries(a, b) -> i32;
 });
 
-static mut KEEP: u32 = 0; #[cfg(feature = "mp")] import_group!(netlobby, "netlobby", { State(a, b) -> i32; Act(a, b, c, d, e) -> i32; ClipboardGet(a, b) -> i32; ClipboardSet(a, b) -> i32; }); // the multiplayer build only (docs/multiplayer-implementation.md, 10.3): the host program's network side, as fe_net.rs asks it
+static mut KEEP: u32 = 0; #[cfg(feature = "mp")] import_group!(netlobby, "netlobby", { State(a, b) -> i32; Act(a, b, c, d, e) -> i32; ClipboardGet(a, b) -> i32; ClipboardSet(a, b) -> i32; MusicKeep(a, b) -> i32; MusicKept(a, b) -> i32; }); // the multiplayer build only (docs/multiplayer-implementation.md, 10.3): the host program's network side, as fe_net.rs asks it
 static TABLE: [unsafe extern "C" fn(); 1] = [keep_all];
 
 unsafe extern "C" fn keep_all() {
@@ -309,7 +309,7 @@ unsafe extern "C" fn keep_all() {
     interface::keep();
     commands::keep();
     musicraw::keep();
-    files::keep(); #[cfg(feature = "mp")] netlobby::keep(); #[cfg(feature = "mods")] client::keep();
+    files::keep(); #[cfg(feature = "mp")] netlobby::keep(); #[cfg(feature = "mods")] { client::keep(); scene::keep(); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1527,7 +1527,7 @@ unsafe fn find_prev_row(id: u32) -> Option<(u32, bool, u32)> {
 pub(crate) unsafe fn battle_load_frame() {
     let gg = mem::g();
     let (w, h) = fe_opt::display_size();
-    screen::set_logical(w, h);
+    #[cfg(feature = "mods")] mods::scale_start(); screen::set_logical(w, h);
     gg.tables = 0;
     gg.in_match = 0;
     mem::perm_reset(mem::R_ARENA);
@@ -1628,7 +1628,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     CLICK_ADDS = [0; 8];
     ui::load();
     gui::w().drop_keys = AT_MENUS as i32;
-    dlg::load();
+    dlg::load(); #[cfg(feature = "mp")] music::take_options();
     side::keep_page_bits(*load.add(7 + 64 + 1) as usize, *load.add(7 + 64 + 2) as usize);
     a::load();
     panels::load();
@@ -1673,7 +1673,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     #[cfg(feature = "mods")]
     mods::frame_start();
     frame::note_time();
-    music::frame_start();
+    #[cfg(feature = "mp")] music::take_options(); music::frame_start();
 
     if match_event == 1 && mem::g().tables != 0 {
         LOADED = false;
@@ -1687,7 +1687,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         save_prev_units(view);
     }
     e::menus_sync();
-    music::frame_end();
+    music::frame_end(); #[cfg(feature = "mp")] music::keep_options();
     display::FrameEnd();
     // 4.8.4: the module is done in the frame that handles the yes of the exit question
     (ui::quitting() || fe::quitting()) as i32
@@ -1716,4 +1716,12 @@ import_group!(client, "client", {
     BuildCount(a, b, c) -> i32;
     Selection(a) -> i32;
     Nano(a) -> i32;
+    View(a, b);
+});
+
+#[cfg(feature = "mods")]
+import_group!(scene, "scene", {
+    View(a, b, c, d, e, f);
+    Layer(a);
+    Thing(a, b, c, d, e, f);
 });

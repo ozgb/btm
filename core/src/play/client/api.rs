@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
+use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -139,6 +139,15 @@ pub const NAMES: &[(&str, Api)] = &[
         queue(c, 1, list)
     }),
     ("UI.camera", |c, a, _| queue(c, 2, &[int(a, 0)?, int(a, 1)?])),
+    ("UI.scale", |c, a, _| scale(c, SCALE, &[thousandths(a, 0)?])),
+    ("UI.zoom", |c, a, _| {
+        let z = thousandths(a, 0)?;
+        match (opt_int(a, 1)?, opt_int(a, 2)?) {
+            (Some(x), Some(y)) => scale(c, ZOOM, &[z, x, y]),
+            (None, None) => scale(c, ZOOM, &[z]),
+            _ => bad("a place needs both x and y"),
+        }
+    }),
     ("UI.mode", |c, a, _| {
         let mode = mode(a, 0)?;
         let ty = opt_int(a, 1)?.unwrap_or(0);
@@ -281,6 +290,16 @@ fn number(a: &Arg) -> Option<i64> {
     }
 }
 
+/// A scale, which the presentation brings into what it can show.
+fn thousandths(a: &[Arg], i: usize) -> Out<i32> {
+    let v = match a.get(i) {
+        Some(Arg::Int(v)) => *v as f64,
+        Some(Arg::Float(v)) => *v,
+        _ => return bad(format!("argument {} is not a number", i + 1)),
+    };
+    if v > 0.0 { Ok((v * 1000.0).round().clamp(1.0, 1e6) as i32) } else { bad("a scale is above 0") }
+}
+
 pub fn int(a: &[Arg], i: usize) -> Out<i32> {
     match a.get(i).and_then(number).map(i32::try_from) {
         Some(Ok(v)) => Ok(v),
@@ -357,7 +376,7 @@ fn vw(m: &Mem, at: usize) -> i32 {
     m.r32(VIEW_BASE + at as u32) as i32
 }
 
-fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
+pub(super) fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32> {
     let n = (vw(m, count).max(0) as usize).min(max);
     (0..n).map(|i| VIEW_BASE + (base + size * i) as u32).collect()
 }
@@ -372,7 +391,7 @@ fn tables(m: &Mem) -> Tables {
 const OWN_OR_CONTROLLED: u8 = 1 | 4;
 
 /// The view's units but those it marks unseen.
-fn unit_rows(m: &Mem) -> Vec<u32> {
+pub(super) fn unit_rows(m: &Mem) -> Vec<u32> {
     let t = tables(m);
     let mut v = rows(m, PV::unitCount, t.units_n, t.units, ViewUnit::SIZE);
     v.retain(|r| relation(m, *r) & UNSEEN == 0);
@@ -834,9 +853,13 @@ fn ui_state(c: C, _: &[Arg], o: &mut Enc) -> Out {
         ("buildType", word::BUILD_TYPE),
         ("siteX", word::SITE),
         ("siteZ", word::SITE + 1),
+        ("screenX", word::SCREEN_POINTER),
+        ("screenY", word::SCREEN_POINTER + 1),
     ] {
         t.key(name).int(w[i]);
     }
+    t.key("scale").float(w[word::SCALE] as f64 / 1000.0);
+    t.key("zoom").float(w[word::ZOOM] as f64 / 1000.0);
     for (name, on) in [
         ("left", w[word::BUTTONS] & 1 != 0),
         ("right", w[word::BUTTONS] & 2 != 0),
@@ -868,6 +891,13 @@ fn ui_state(c: C, _: &[Arg], o: &mut Enc) -> Out {
         t.key("box").ints(&[b[0], b[1], b[2] - b[0], b[3] - b[1]]);
     }
     t.end(o)
+}
+
+fn scale(c: C, kind: i32, words: &[i32]) -> Out {
+    queue(c, kind, words)?;
+    let cl = running(host(c)).0;
+    cl.scaled_by[(kind - SCALE) as usize] = Some(cl.cur);
+    Ok(())
 }
 
 fn queue(c: C, kind: i32, words: &[i32]) -> Out {

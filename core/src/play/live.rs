@@ -1,6 +1,7 @@
 //! The live loop (engine-play.md 4.11): menus, a match paced by a clock, its end, and the menus again.
 use super::super::present::display::LiveOp;
 use super::super::routes::Module;
+use super::super::scene::Scene;
 use super::super::run::setup_game_record;
 use super::super::scenario;
 use super::*;
@@ -12,6 +13,8 @@ pub struct Packet {
     pub tick: u32,
     pub steps: u32,
     pub ops: Vec<LiveOp>,
+    /// What the operations show, in a frame of a battle played with client mods.
+    pub scene: Option<Box<Scene>>,
     pub cursor: String,
     /// Lines of the sound log.
     pub sounds: Vec<String>,
@@ -38,7 +41,8 @@ pub trait Front {
     /// The state of a match between people, in a few words for the player ("paused by a player"), or None when there is nothing to
     /// say. Called when it changes; a front with nowhere to show it ignores it.
     fn status(&mut self, _text: Option<&str>) {}
-    /// The music player of a session that starts at the menus, asked for once, before the module's `Load`. None: nothing plays.
+    /// The session's music player, asked for before each `Load` of a presentation module: every call gives the same player, which the
+    /// menus' machine and a match between people use in turn. None: nothing plays.
     fn music(&mut self) -> Option<Box<dyn present::MusicPlayer>> {
         None
     }
@@ -185,6 +189,12 @@ impl<F: Front> Live<'_, F> {
         if !self.front.wait_active() {
             return false;
         }
+        self.wait_frame();
+        true
+    }
+
+    /// The wait of `pace`, whether or not the window has the focus.
+    fn wait_frame(&mut self) {
         if self.front.realtime() {
             let now = Instant::now();
             if now < self.next {
@@ -195,7 +205,6 @@ impl<F: Front> Live<'_, F> {
             self.next += UNIT;
         }
         self.front.paced();
-        true
     }
 
     fn frame<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, s: &mut Sess, tick: u32, steps: u32, view: bool, ev: i32) -> Result<Next, String> {
@@ -213,12 +222,17 @@ impl<F: Front> Live<'_, F> {
             st.scopes.clear();
         }
         let out = s.draw(c, tick, steps, view, ev)?;
+        #[cfg(feature = "mods")]
+        let scene = super::super::client::scene::take(host(c));
+        #[cfg(not(feature = "mods"))]
+        let scene = None;
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
             tick,
             steps,
             ops: st.disp.live.replace(Vec::new()).unwrap_or_default(),
+            scene,
             cursor: st.disp.frame.cursor.clone(),
             sounds: std::mem::take(&mut st.sound),
             map: self.map.take(),
@@ -511,15 +525,7 @@ impl<F: Front> Live<'_, F> {
                 said = notice;
             }
             // a match between people does not stop while the window has no focus (engine-play.md, the live loop): the others play on
-            if self.front.realtime() {
-                let now = Instant::now();
-                if now < self.next {
-                    std::thread::sleep(self.next - now);
-                } else if now - self.next > UNIT * 3 {
-                    self.next = now;
-                }
-                self.next += UNIT;
-            }
+            self.wait_frame();
             let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
@@ -663,6 +669,7 @@ impl<F: Front> Live<'_, F> {
                         }
                         self.next = Instant::now() + UNIT;
                     }
+                    self.front.paced();
                     // the others' hashes of the last ticks may come after the end: a desync they show undoes the result
                     if let Some(t) = ls.desync() {
                         self.decided = false;
@@ -705,6 +712,10 @@ impl<F: Front> Live<'_, F> {
     fn net_match(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
         (self.decided, self.left) = (false, false);
         let r = self.net_match_on(game, m, ls, frame);
+        // a match that ends early (a desync, the host gone) asks for no stop of its own
+        if let Some(mut p) = self.front.music() {
+            p.stop();
+        }
         // the viewer handling was this match's: the thread goes back to the menus, whose next match may be a single-player one
         viewer::disable();
         // what the player was told of the match (paused, waiting) is over with it
@@ -755,6 +766,11 @@ impl<F: Front> Live<'_, F> {
             let p = host(c).present.get_or_insert_with(Default::default);
             p.sides = st.sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
             p.disp.live = Some(Vec::new());
+            p.music = self.front.music();
+            // what the menus' module played or faded is not this module's: its end must not reach this one
+            if let Some(m) = &mut p.music {
+                m.stop();
+            }
         }
         let (width, height) = self.front.display_size();
         let rec = LoadRecord {

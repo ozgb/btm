@@ -8,11 +8,12 @@ mod mods;
 mod music;
 mod sounds;
 
-use draw::Drawer;
+use draw::{Drawer, Shown};
 use fps::Fps;
 use engine_core::play::frame_types::FInput;
 use engine_core::play::present::MusicPlayer;
 use engine_core::play::client_kind;
+use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
 use host_window::input as hi;
@@ -32,6 +33,9 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
                    --no-fullscreen, --no-whole-steps, --no-keep-running and --no-fps turn off what the settings file turns on
+ in a build with gpu-renderer:
+  --gpu-renderer   draw the game on the graphics adapter; --no-gpu-renderer turns it off
+  --sharp-units    with it, draw units at the window's resolution; --no-sharp-units turns it off
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
@@ -63,6 +67,8 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
 /// event and one key press a frame.
 #[derive(Default)]
 struct Queues {
+    /// The size of the frame the mouse events are of.
+    size: (u32, u32),
     /// The button events, never a move ("The latest move and the queue").
     mouse: VecDeque<FInput>,
     /// By button, left, right and middle: the queue has taken its press and not its release.
@@ -80,7 +86,24 @@ struct Queues {
     alt: bool,
 }
 
+/// The mouse event of a frame of one size as an event of another's.
+fn of_size(e: FInput, from: (u32, u32), to: (u32, u32)) -> FInput {
+    if from == to || from.0 == 0 || from.1 == 0 || to.0 == 0 || to.1 == 0 || !(4..=8).contains(&e.kind) {
+        return e;
+    }
+    let of = |v: i32, from: u32, to: u32| (v as i64 * to as i64 / from as i64).min(to as i64 - 1) as i32;
+    FInput { kind: e.kind, a: of(e.a, from.0, to.0), b: of(e.b, from.1, to.1) }
+}
+
 impl Queues {
+    /// The window's frame takes another size: the waiting events keep their place in proportion.
+    fn resize(&mut self, to: (u32, u32)) {
+        let from = std::mem::replace(&mut self.size, to);
+        for e in self.mouse.iter_mut().chain(self.latest_move.iter_mut()) {
+            *e = of_size(*e, from, to);
+        }
+    }
+
     fn push(&mut self, kind: i32, a: i32, b: i32) {
         let e = FInput { kind, a, b };
         if kind <= 3 {
@@ -193,6 +216,8 @@ struct Front {
     work_from: Instant,
     /// The pointer's position as the game was last told it.
     pointer: Option<(i32, i32)>,
+    /// The size of the game's own screen, which the window has only when it shows the frame.
+    screen: (u32, u32),
     script: Option<Vec<(u32, String)>>,
     realtime: bool,
     size: (u32, u32),
@@ -224,7 +249,8 @@ impl live::Front for Front {
             self.link.quit.store(true, Ordering::SeqCst);
         }
         let mut q = self.link.queues.lock().unwrap();
-        let (m, w, k) = (q.take_mouse(), q.take_wheel(), q.take_keys());
+        let from = q.size;
+        let (m, w, k) = (q.take_mouse().map(|e| of_size(e, from, self.screen)), q.take_wheel(), q.take_keys());
         if let Some(m) = m.as_ref().filter(|m| (4..=8).contains(&m.kind)) {
             self.pointer = Some((m.a, m.b));
         }
@@ -232,6 +258,9 @@ impl live::Front for Front {
         k.into_iter().chain(m).chain(w).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
+        if let Some((w, h)) = p.ops.iter().rev().find_map(|o| if let LiveOp::Screen(w, h) = o { Some((*w, *h)) } else { None }) {
+            self.screen = (w as u32, h as u32);
+        }
         let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
         !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
@@ -354,6 +383,10 @@ struct Args {
     whole_steps: bool,
     keep_running: bool,
     fps: bool,
+    #[cfg(feature = "gpu-renderer")]
+    gpu_renderer: bool,
+    #[cfg(feature = "gpu-renderer")]
+    sharp_units: bool,
     headless: bool,
     realtime: bool,
     script: Option<String>,
@@ -384,6 +417,10 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         whole_steps: false,
         keep_running: false,
         fps: false,
+        #[cfg(feature = "gpu-renderer")]
+        gpu_renderer: false,
+        #[cfg(feature = "gpu-renderer")]
+        sharp_units: false,
         headless: false,
         realtime: false,
         script: None,
@@ -488,6 +525,11 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     a.whole_steps = set.whole_steps.unwrap_or(a.whole_steps);
     a.keep_running = set.keep_running.unwrap_or(a.keep_running);
     a.fps = set.fps.unwrap_or(a.fps);
+    #[cfg(feature = "gpu-renderer")]
+    {
+        a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
+        a.sharp_units = set.sharp_units.unwrap_or(a.sharp_units);
+    }
     a.net_out = n.out.clone();
     check_net_flags(&a, &n)?;
     if !std::path::Path::new(&a.game).is_dir() {
@@ -561,24 +603,78 @@ fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
         .collect()
 }
 
-fn shot(dir: &str, frame: u32, (w, h): (u32, u32), pix: &[u8], pal: &[u8]) -> Result<(), String> {
+/// Writes what a frame's operations show, a line for each layer and thing.
+fn scene(dir: &str, frame: u32, p: &live::Packet) -> Result<(), String> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    if let Some(s) = &p.scene {
+        let _ = writeln!(out, "{:?}", s.view);
+        for (l, ops) in &s.layers {
+            let _ = writeln!(out, "{l:?} {ops:?}");
+            for t in s.things.iter().filter(|t| ops.contains(&t.ops.start)) {
+                let [x, y, z] = t.at.map(|c| c as f32 / 65536.0);
+                let _ = write!(out, "  {:?} {:?} id {:x} at {x:.1} {y:.1} {z:.1}", t.kind, t.ops, t.id);
+                for (name, v) in [("of", t.of), ("unit", t.unit)] {
+                    let _ = v.map(|v| write!(out, " {name} {v}"));
+                }
+                let _ = t.from.map(|f| write!(out, " from {:?}", f.map(|c| c >> 16)));
+                let _ = writeln!(out, "{}{}", if t.shadow { " shadow" } else { "" }, if t.seen { "" } else { " unseen" });
+            }
+        }
+    }
+    let path = std::path::Path::new(dir).join(format!("scene-{frame:05}.txt"));
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, out)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn shot(dir: &str, frame: u32, (w, h): (u32, u32), rgb: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let f = std::fs::File::create(format!("{dir}/frame-{frame:05}.png")).map_err(|e| e.to_string())?;
     let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
     e.set_color(png::ColorType::Rgb);
     e.set_depth(png::BitDepth::Eight);
-    let rgb: Vec<u8> = pix.iter().flat_map(|&i| pal[i as usize * 4..i as usize * 4 + 3].to_vec()).collect();
-    e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())
+    e.write_header().and_then(|mut w| w.write_image_data(rgb)).map_err(|e| e.to_string())
+}
+
+fn colours(pix: &[u8], pal: &[u8]) -> Vec<u8> {
+    pix.iter().flat_map(|&i| pal[i as usize * 4..i as usize * 4 + 3].to_vec()).collect()
+}
+
+/// Has the frames drawn on the adapter when that is asked for; the rasteriser draws them where the adapter cannot.
+#[cfg(feature = "gpu-renderer")]
+fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_window::render::Device, host_window::render::Queue), String>) {
+    use host_window::render::GpuRenderer;
+    let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
+        None => match host_window::gpu::scoped_failure(|| GpuRenderer::new(device, queue, &d.palette)) {
+            (g, None) => Ok(g),
+            (_, Some(why)) => Err(why),
+        },
+        Some(why) => Err(why),
+    });
+    match made {
+        Ok(g) => d.gpu = Some(g),
+        Err(e) => eprintln!("btm-playtest: warning: no GPU renderer: {e}"),
+    }
 }
 
 fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: &[(u32, String)]) -> Result<(), String> {
     let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    #[cfg(feature = "gpu-renderer")]
+    if a.gpu_renderer {
+        use_gpu(&mut d, host_window::render::windowless());
+    }
+    // test knob: how many times the frame's size the GPU renderer draws
+    #[cfg(feature = "gpu-renderer")]
+    let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok());
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
     while let Ok((mut p, _, _)) = rx.recv() {
         let t = Instant::now();
-        let pix = d.draw(&mut p);
+        let shown = d.draw(
+            &mut p,
+            #[cfg(feature = "gpu-renderer")]
+            draw::OnGpu { scale, overlay: None },
+        );
         drawing += t.elapsed();
         worst = worst.max(t.elapsed());
         n = p.frame;
@@ -587,7 +683,18 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         }
         if script.iter().any(|(f, t)| *f == n && t == "shot") {
             println!("shot of frame {n}, tick {}", p.tick);
-            shot(&a.shots, n, d.size(), &pix, &d.palette)?;
+            let (size, rgb) = match &shown {
+                Shown::Indexes(pix) => (d.size(), colours(pix, &d.palette)),
+                #[cfg(feature = "gpu-renderer")]
+                Shown::Drawn(f) => {
+                    let rgba = d.gpu.as_ref().map(|g| g.read_shown()).unwrap_or_default();
+                    ((f.texture.width(), f.texture.height()), rgba.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect())
+                }
+            };
+            shot(&a.shots, n, size, &rgb)?;
+        }
+        if script.iter().any(|(f, t)| *f == n && t == "scene") {
+            scene(&a.shots, n, &p)?;
         }
         if n >= a.frames {
             break;
@@ -676,7 +783,8 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 
 /// A frame ready to be shown.
 struct Drawn {
-    pix: Vec<u8>,
+    shown: Shown,
+    view: Option<draw::View>,
     palette: Vec<u8>,
     size: (u32, u32),
     cursor: Vec<(i32, i32, u8)>,
@@ -688,16 +796,31 @@ struct Drawn {
     draw: Duration,
 }
 
+/// The frame-rate counter for the GPU renderer's next frame, whose pixels are out of the window's thread's reach.
+#[cfg(feature = "gpu-renderer")]
+type Counter = Arc<Mutex<Option<([i32; 2], btm_raster::formats::Picture)>>>;
+
 /// Draws the game's frames until either end hangs up.
-fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
+fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>, #[cfg(feature = "gpu-renderer")] sharp: bool, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    #[cfg(feature = "gpu-renderer")]
+    if on_gpu.is_some() {
+        use_gpu(&mut d, host_window::winsys::device().ok_or("the window is closed".into()));
+    }
     let mut counts = host_window::cursor::FrameCounts::default();
     while let Ok((mut p, cursor_at, work)) = rx.recv() {
         let t = Instant::now();
-        let pix = d.draw(&mut p);
+        let shown = d.draw(
+            &mut p,
+            #[cfg(feature = "gpu-renderer")]
+            draw::OnGpu {
+                scale: sharp.then(|| host_window::winsys::shown_scale(d.size())),
+                overlay: on_gpu.as_ref().and_then(|c| lock(c).clone()).map(|(at, p)| (at, std::rc::Rc::new(p))),
+            },
+        );
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { shown, view: d.view.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -712,16 +835,38 @@ fn follow_session() {
     host_window::winsys::set_scripts(engine_core::play::client::wanted());
 }
 
-fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
+/// `own`: the size the matches are shown at.
+fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link, own: (u32, u32)) -> Result<(), String> {
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
     let mut size = MIN_SIZE;
+    let mut scaled = false;
+    link.queues.lock().unwrap().resize(size);
     let mut switching = false;
     let mut fps = Fps::new(a.fps);
     let (tx, drawn) = sync_channel(1);
     let game = a.game.clone();
     // Apart from the window's thread, so that the cursor moves while a frame is drawn.
-    let drawer = std::thread::Builder::new().stack_size(64 << 20).spawn(move || draw_frames(&game, rx, tx)).map_err(|e| e.to_string())?;
+    #[cfg(feature = "gpu-renderer")]
+    let counter = a.gpu_renderer.then(Counter::default);
+    #[cfg(feature = "gpu-renderer")]
+    let for_drawer = counter.clone();
+    #[cfg(feature = "gpu-renderer")]
+    let sharp = a.sharp_units;
+    let drawer = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            draw_frames(
+                &game,
+                #[cfg(feature = "gpu-renderer")]
+                for_drawer,
+                #[cfg(feature = "gpu-renderer")]
+                sharp,
+                rx,
+                tx,
+            )
+        })
+       .map_err(|e| e.to_string())?;
     loop {
         #[cfg(feature = "mods")]
         follow_session();
@@ -743,16 +888,43 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
-        if f.size != size {
-            size = f.size;
+        let has_view = match &f.shown {
+            Shown::Indexes(_) => f.view.is_some(),
+            #[cfg(feature = "gpu-renderer")]
+            Shown::Drawn(frame) => frame.view.is_some(),
+        };
+        let is_scaled = has_view && f.size != own;
+        if (f.size, is_scaled) != (size, scaled) {
+            (size, scaled) = (f.size, is_scaled);
+            host_window::keys::set_scaled(scaled);
             host_window::winsys::resize_frame(size.0, size.1);
+            link.queues.lock().unwrap().resize(size);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
         // The counter shows the readings before this frame: presenting it is part of what it counts.
-        fps.draw(&mut f.pix, f.size, &f.palette);
-        let t = Instant::now();
-        host_window::listplayer::present_at(&f.pix, &f.palette, f.cursor, f.cursor_at);
+        let t = match f.shown {
+            Shown::Indexes(mut pix) => {
+                fps.draw(&mut pix, f.size, &f.palette);
+                let t = Instant::now();
+                let under = f.view.take().map(|v| v.under(&pix, f.size));
+                host_window::listplayer::present_over(&pix, &f.palette, f.cursor, f.cursor_at, under);
+                t
+            }
+            #[cfg(feature = "gpu-renderer")]
+            Shown::Drawn(frame) => {
+                let t = Instant::now();
+                host_window::listplayer::present_drawn(frame, &f.palette, f.cursor, f.cursor_at);
+                t
+            }
+        };
         fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(c) = &counter {
+            *lock(c) = fps.picture(f.size, &f.palette).map(|(w, h, pix)| {
+                let p = btm_raster::formats::Picture { w: w as i32, h: h as i32, pix, ..Default::default() };
+                ([f.size.0 as i32 - p.w, 0], p)
+            });
+        }
         lock(&audio().mixer).frame_drawn(now_ms());
     }
 }
@@ -807,7 +979,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         engine_core::play::netlobby::install(Box::new(btm_netplay::menu::MatchNotice::new(&c.shared, link.notice.clone())));
     }
     let (tx, rx) = sync_channel(1);
-    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
+    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = match net {
@@ -846,7 +1018,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         }
     }
     .map_err(|e| e.to_string())?;
-    let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link) };
+    let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link, size) };
     link.quit.store(true, Ordering::SeqCst);
     let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
     // the program closes in a room of the menus: the others are told at once (a host's guests that it closed the game, a guest's
@@ -873,7 +1045,7 @@ mod tests {
 
     fn front(link: &Arc<Link>) -> (Front, Receiver<(live::Packet, CursorAt, Duration)>) {
         let (tx, rx) = sync_channel(1);
-        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: None, realtime: false, size: (640, 480), headless: false };
+        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: None, realtime: false, size: (640, 480), headless: false };
         (f, rx)
     }
 
@@ -912,6 +1084,27 @@ mod tests {
         assert_eq!(q.take_wheel(), Some(FInput { kind: client_kind::WHEEL, a: 28, b: 0 }));
         assert_eq!(q.take_wheel(), None);
         assert_eq!(mouse(&mut q), [5, 6]);
+    }
+
+    #[test]
+    fn a_mouse_event_keeps_its_place_when_the_screen_takes_another_size() {
+        use live::Front as _;
+        let link = Arc::new(Link::default());
+        let (mut f, _rx) = front(&link);
+        let push = |x, y| {
+            let mut q = link.queues.lock().unwrap();
+            q.resize((1920, 1080));
+            q.push(5, x, y);
+            q.push(client_kind::WHEEL, 3, 0);
+        };
+        push(960, 1079);
+        // the game has changed its size, and the window not yet
+        f.screen = (1280, 720);
+        assert_eq!(f.input(1, true), [FInput { kind: 5, a: 640, b: 719 }, FInput { kind: client_kind::WHEEL, a: 3, b: 0 }]);
+        push(960, 540);
+        link.queues.lock().unwrap().resize((1280, 720));
+        assert_eq!(f.input(2, true)[0], FInput { kind: 5, a: 640, b: 360 });
+        assert_eq!(f.pointer, Some((640, 360)));
     }
 
     #[test]
