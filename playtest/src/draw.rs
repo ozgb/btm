@@ -191,6 +191,10 @@ impl Drawer {
                     self.palette = b
                 }
                 LiveOp::Screen(w, h) => {
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                        g.give_all_back(&mut self.r);
+                    }
                     self.r.resize_screen(w, h);
                     #[cfg(feature = "gpu-renderer")]
                     if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
@@ -214,7 +218,10 @@ impl Drawer {
                 }
                 LiveOp::FromTarget { keys, target, rect } => {
                     let [x0, y0, x1, y1] = rect;
-                    self.reads(&target);
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                        g.read_part(&mut self.r, &target, [x0, y0, x1.saturating_add(1), y1.saturating_add(1)]);
+                    }
                     let t = self.r.target_mut(&target);
                     let mut pix = Vec::new();
                     for y in y0..=y1 {
@@ -241,7 +248,7 @@ impl Drawer {
     fn without_effects(&mut self) -> Option<Kept> {
         let (ops, from) = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
-        // what is drawn on the rasteriser's targets is there already, but for those that got a copy of the picture
+        // what is drawn on other targets is there already, but for those that got a copy of the picture
         let mut copies = Vec::new();
         for i in from..ops.len() {
             match (&ops[i], &mut self.gpu) {
@@ -249,8 +256,8 @@ impl Drawer {
                     let mut words = l.split(' ').skip(1);
                     let (on, source) = (words.next().unwrap_or(""), words.nth(4).unwrap_or(""));
                     let source = source.strip_prefix("target:").unwrap_or(source);
-                    if !g.holds(on) && !copies.contains(&on) {
-                        if !g.holds(source) && !copies.contains(&source) {
+                    if !g.is_shown(on) && !copies.contains(&on) {
+                        if !g.is_shown(source) && !copies.contains(&source) {
                             continue;
                         }
                         copies.push(on);
@@ -262,14 +269,6 @@ impl Drawer {
             }
         }
         Some(kept)
-    }
-
-    /// The rasteriser is about to read this target.
-    fn reads(&mut self, _target: &str) {
-        #[cfg(feature = "gpu-renderer")]
-        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
-            g.read(&mut self.r, _target);
-        }
     }
 
     fn show_view(&mut self, view: &str, from: [i32; 4], to: [i32; 4]) {
@@ -334,6 +333,9 @@ impl Drawer {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
             let r = &mut self.r;
+            if matches!(tk[0], "blit" | "copy") && tk.get(6).is_some_and(|source| g.holds(source)) {
+                g.take(r, target);
+            }
             if g.holds(target) {
                 g.draw_on(target);
                 let _ = catch_unwind(AssertUnwindSafe(|| match tk[0] {
@@ -580,11 +582,20 @@ mod tests {
         // and a dialog on a copy of the world
         let more = ["blit panel 0 0 600 10 panel 5 0", "blit screen 500 100 520 110 panel 0 0", "blit dialog 0 0 640 480 screen 0 0", "blit screen 550 100 560 110 dialog 395 -205"];
         p.ops.extend(more.map(|l| LiveOp::Line(l.into())));
+        // and a panel on a copy of the frame before, which the GPU keeps, shifted once too
+        let mut before = packet(&dark, false);
+        before.ops.push(LiveOp::Line("blit kept 0 0 640 480 screen 0 0".into()));
+        d.draw(&mut before, OnGpu::default());
+        p.ops.push(LiveOp::Line("blit kept 0 0 640 480 kept 5 0".into()));
         d.draw(&mut p, OnGpu::default());
         assert!(at(&d.gpu.as_ref().unwrap().read_shown(), 160, 305).abs_diff(15) <= 1);
         let panel = d.r.targets["panel"].pix.clone();
+        assert!(d.gpu.as_ref().unwrap().holds("kept"));
+        d.gpu.as_mut().unwrap().read(&mut d.r, "kept");
+        let kept = d.r.targets["kept"].pix.clone();
         d.draw(&mut Packet { ops: vec![], scene: None, ..packet(&dark, false) }, OnGpu::default());
         assert!(d.r.targets["panel"].pix == panel);
+        assert!(d.r.targets["kept"].pix == kept);
         let left = &d.r.targets["screen"].pix;
         for (x, y, want) in [(160, 305, 30u8), (555, 102, 30), (300, 200, 50), (250, 340, 0), (410, 310, 77), (5, 5, 9)] {
             assert_eq!(left[y * 640 + x], want, "{x} {y}");

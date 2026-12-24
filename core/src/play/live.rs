@@ -127,6 +127,7 @@ impl Fresh {
         let used = h.load_used();
         // the two streams run on across matches: their words are in the block's head
         let streams = (h.head(crate::engine::HEAD_MAIN), h.head(crate::engine::HEAD_LOAD));
+        h.mem.fill(h.block_more.0, h.block_more_used() as usize, 0);
         h.mem.fill(BLOCK_BASE, (h.block_extent() - BLOCK_BASE) as usize, 0);
         for (a, n) in used {
             h.mem.fill(a, n as usize, 0);

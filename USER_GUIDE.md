@@ -68,7 +68,7 @@ fps = false
 | `whole_steps` | `true` or `false` | `false` | Scales the menus and 640x480 matches only by whole steps, unfiltered, with a border |
 | `keep_running` | `true` or `false` | `false` | Keeps the game going while its window has no focus |
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
-| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. Only in a build with the `gpu-renderer` feature, which the releases are not |
+| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
 | `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm |
 
@@ -86,9 +86,9 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--size WxH`, `--size native` | The size matches run at; `native` is your monitor's |
 | `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps` | Turn on the setting of that name |
 | `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
-| `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer`, in a build with that feature |
-| `--sharp-units`, `--no-sharp-units` | The same for `sharp_units`, in a build with that feature |
-| `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders`, in a build with that feature |
+| `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
+| `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
+| `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders` |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
@@ -275,7 +275,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, and reclaim orders to the wreck near it. Hold Alt to place exactly |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
-| [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders`, in a build with the `gpu-renderer` feature |
+| [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
@@ -333,6 +333,7 @@ The main keys of the manifest are:
 | --- | --- | --- |
 | `format` | yes | `1` |
 | `name`, `version` | yes | What people see. The digest, not these, identifies the mod |
+| `readme` | no | The path of the mod's README in its folder, such as `README.md`. It is for programs that publish mods; btm doesn't read the file. btm 0.2.0 doesn't know this key and refuses a mod that has it |
 | `parts` | yes | The mod's files (below). It may be empty |
 | `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
 | `settings` | no | What players can set (below) |

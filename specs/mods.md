@@ -62,7 +62,7 @@ mods, the mod set, the game data) are always SHA-256.
 
 A mod is one manifest file. The **mod digest** is the digest of the manifest's bytes. The manifest lists every other
 file of the mod by its digest, so a change to one byte of any file of a mod changes that file's digest, the manifest's
-bytes and so the mod digest.
+bytes and so the mod digest. The README that `readme` names (below) is the exception: it has no digest there.
 
 The manifest is a JSON text (RFC 8259, https://www.rfc-editor.org/rfc/rfc8259), encoded in UTF-8 without a byte order
 mark, whose value is an object. The mod is refused (section 4.14) when the text is not that, when an object holds the
@@ -75,6 +75,7 @@ top-level object:
 | `format` | yes | the integer 1: the version of this manifest format |
 | `name` | yes | the mod's name for people: 1 to 64 bytes, no byte below 0x20 and no 0x7f |
 | `version` | yes | the mod's version for people: 1 to 32 bytes, the same bytes allowed. The digest, not the name or version, identifies the mod |
+| `readme` | no | a string: the path of the mod's README from the manifest's folder, under the rules of a `data` part's `path` (below). It is for programs that publish or list mods and has no effect on the match. The key makes the file no part: it needn't be in the store, and btm never reads it or reports it missing. The key counts in the mod digest, as part of the manifest's bytes; the README's text doesn't, so it can be corrected without making another mod |
 | `parts` | yes | an array of part objects (below), at most 4096, in the mod's own load order. It may be empty |
 | `requires` | no | an object: the versions the mod was built for (below) |
 | `options` | no | an object: the built-in options it turns on (section 4.6) |
@@ -245,7 +246,7 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 0 | `optionsVersion` | 1, kept for a later version of the record: no module reads or checks it |
 | 1 | `cobValuesSet1` | 1 when COB value set 1 is on: the numbers 32 and 69 to 75 of #201 part 1; else 0 |
 | 2 | `cobValuesSet2` | 1 when COB value set 2 is on: the read-only numbers of #201 part 2; else 0 |
-| 3 | `maxUnits` | the most units each player can have, 250 to 3200 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
+| 3 | `maxUnits` | the most units each player can have, 250 to 6553 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
 | 4 to 10 | | reserved for the other table sizes of #200, which are deferred: 0, the stock size |
 | 11 | `searchSteps` | the pathfinding steps of a tick, 1333 to 100000; 0, the stock number |
 | 12 to 15 | | reserved: 0 |
@@ -555,7 +556,7 @@ on. The options record (section 3.3) is the union over the set: `cobValuesSet1` 
 
 It may also hold these keys, whose word of the options record is the largest value a mod of the set gives, or 0 when none gives one:
 
-- `sizes`, an object with the key `max_units`, an integer from 250 to 3200: the most units each player can have (`maxUnits`);
+- `sizes`, an object with the key `max_units`, an integer from 250 to 6553: the most units each player can have (`maxUnits`);
 - `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`).
 
 They change a match as `specs/engine-play.md`, section 4.14, says, and nothing else can: no key of the match text, launch argument or option of

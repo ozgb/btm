@@ -10,7 +10,7 @@ mist over low ground and glints on the water. The panels and the menus stay as t
 
 Both can be changed during a match in the mod menu (F10).
 
-It needs a btm built with the `gpu-renderer` feature, started with `--gpu-renderer` and `--mod-shaders`. Without them the
+It needs btm started with `--gpu-renderer` and `--mod-shaders`. Without them the
 world looks as it does without the mod.
 
 To play it, put it in a mod store and name the digest D that the tool prints in `--mod-store STORE --client-mod D`:

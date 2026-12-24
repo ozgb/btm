@@ -87,6 +87,18 @@ fn a_set_too_long_for_a_match_between_people_is_warned_of() {
 }
 
 #[test]
+fn a_readme_need_not_be_in_the_store() {
+    assert!(interfaces("")["keys"].as_array().unwrap().contains(&"readme".into()));
+    let t = TestStore::new("check-readme");
+    let readme = r#", "readme": "README.md""#;
+    let set = t.put(manifest("A", "", readme).as_bytes());
+    let lua = format!(r#"{{"kind": "lua", "digest": "{}", "name": "m", "synced": false}}"#, hex(&t.put(b"")));
+    let client = t.put(manifest("B", &lua, readme).as_bytes());
+    let v = checked(&args(&t, &[set], &[("--client-mod", &hex(&client))])).unwrap();
+    assert_eq!((&v["mods"][0]["name"], &v["client_mods"][0]["name"], &v["warnings"]), (&"A".into(), &"B".into(), &serde_json::json!([])));
+}
+
+#[test]
 fn unsynced_files_count_only_when_the_player_has_them_on() {
     let t = TestStore::new("check-unsynced");
     let d = hex(&t.put(b"x"));
