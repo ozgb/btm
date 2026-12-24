@@ -675,7 +675,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     }
     // test knob: how many times the frame's size the GPU renderer draws
     #[cfg(feature = "gpu-renderer")]
-    let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok());
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
@@ -699,7 +699,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
                 #[cfg(feature = "gpu-renderer")]
                 Shown::Drawn(f) => {
                     let rgba = d.gpu.as_ref().map(|g| g.read_shown()).unwrap_or_default();
-                    ((f.width(), f.height()), rgba.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect())
+                    ((f.texture.width(), f.texture.height()), rgba.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect())
                 }
             };
             shot(&a.shots, n, size, &rgb)?;
@@ -825,7 +825,7 @@ fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Count
             &mut p,
             #[cfg(feature = "gpu-renderer")]
             draw::OnGpu {
-                scale: if sharp { host_window::winsys::shown_scale(d.size()) } else { 1 },
+                scale: sharp.then(|| host_window::winsys::shown_scale(d.size())),
                 overlay: on_gpu.as_ref().and_then(|c| lock(c).clone()).map(|(at, p)| (at, std::rc::Rc::new(p))),
             },
         );
@@ -899,7 +899,12 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
-        let is_scaled = f.view.is_some() && f.size != own;
+        let has_view = match &f.shown {
+            Shown::Indexes(_) => f.view.is_some(),
+            #[cfg(feature = "gpu-renderer")]
+            Shown::Drawn(frame) => frame.view.is_some(),
+        };
+        let is_scaled = has_view && f.size != own;
         if (f.size, is_scaled) != (size, scaled) {
             (size, scaled) = (f.size, is_scaled);
             host_window::keys::set_scaled(scaled);

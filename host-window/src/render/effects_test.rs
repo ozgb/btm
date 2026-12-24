@@ -69,10 +69,10 @@ impl Stage {
 
     /// A frame of the map with its corner 384 pixels in, what `world` draws on it, the shaders, and an interface.
     fn frame(&mut self, scale: u32, mods: &[(&Files, bool)], world: impl FnOnce(&mut Stage)) -> Vec<u8> {
-        self.g.begin(&mut self.r, scale);
+        self.g.begin(&mut self.r, scale, 1);
         let shaders = |m: &'static str, on, data| move |t| ModShader { name: m, text: t, on, data };
         let mods: Vec<_> = mods.iter().map(|(m, on)| ModEffects { name: m.0, settings: &m.2, shaders: m.1.iter().map(shaders("a.wgsl", *on, &m.3[..])).collect() }).collect();
-        self.g.set_effects(&mods, false);
+        self.g.set_effects(&mods, false, "screen");
         self.item("fill screen 0 0 640 480 200");
         self.item("terrain screen 128 32 640 448 m 384 0");
         world(self);
@@ -122,6 +122,56 @@ fn an_effect_changes_the_world_and_leaves_the_interface() {
 }
 
 #[test]
+fn an_effect_on_a_zoomed_view_changes_the_view_alone() {
+    let Some(mut s) = Stage::new() else { return };
+    // the heights too, which are as large as the view and not as the screen
+    let (invert, heights) = (files("Invert", &[INVERT]), files("Heights", &[HEIGHT_SEEN]));
+    // half as large as the screen's battle rect, so each of its pixels shows on 2 by 2
+    let view = [128, 32, 384, 240];
+    let mut zoomed = |scale, m: Option<&Files>| {
+        let f = |m: &Files| m.1.clone();
+        let texts = m.map(f).unwrap_or_default();
+        let mods: Vec<_> = m.iter().map(|m| ModEffects { name: m.0, settings: &[], shaders: texts.iter().map(|t| ModShader { name: "a.wgsl", text: t, on: true, data: &[] }).collect() }).collect();
+        s.g.begin(&mut s.r, 1, scale);
+        s.g.set_effects(&mods, false, "view");
+        s.item("fill screen 0 0 640 480 200");
+        s.g.view("view", 384, 272);
+        s.g.draw_on("view");
+        s.item("terrain view 128 32 384 240 m 384 0");
+        // the game draws its panels before the world is done
+        s.g.draw_on("screen");
+        s.item("fill screen 10 10 20 20 60");
+        s.g.draw_on("view");
+        s.g.shows(Shows::Thing(90));
+        s.item("fill view 200 100 220 120 30");
+        s.g.shows(Shows::Other);
+        s.g.run_effects(&World { rect: view, camera: (384, 0), time: 2.0 });
+        s.item("fill view 250 100 270 120 77");
+        s.g.show_view("view", view, WORLD);
+        s.item("fill screen 300 200 340 220 77");
+        s.g.finish(None);
+        let shown = s.g.read_shown();
+        assert_eq!(s.g.messages(), Vec::<String>::new());
+        shown
+    };
+    for scale in [1, 2] {
+        let (plain, changed, high) = (zoomed(scale, None), zoomed(scale, Some(&invert)), zoomed(scale, Some(&heights)));
+        // the panels, what scripts draw on the view after the effects, and what lies on the screen's battle rect
+        for (x, y) in [(5, 5), (15, 15), (400, 180), (310, 210)] {
+            assert_eq!(at(&plain, 1, x, y), at(&changed, 1, x, y), "{x} {y}");
+            assert_eq!(at(&plain, 1, x, y), at(&high, 1, x, y), "{x} {y}");
+        }
+        // the ground and the thing on it
+        for (x, y) in [(200, 300), (290, 190)] {
+            assert!(near(at(&plain, 1, x, y).map(|c| 255 - c), at(&changed, 1, x, y)), "{x} {y}");
+        }
+        assert_ne!(at(&high, 1, 200, 300), at(&high, 1, 290, 190));
+        assert_eq!(at(&high, 1, 290, 190)[0], 90);
+    }
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
 fn effects_run_in_order_with_their_own_settings() {
     let Some(mut s) = Stage::new() else { return };
     let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }";
@@ -162,7 +212,7 @@ fn the_rasteriser_goes_on_from_the_world_without_effects() {
         let at = |x: usize, y: usize| left[1][y * 640 + x];
         assert_eq!((at(200, 100), at(150, 310), at(320, 210), at(150, 110), at(5, 0)), (50, 30, 77, 0, 200));
         assert!(left[0] == left[1], "{n} at {scale}");
-        s.g.enter(&mut s.r, &s.g.palette.clone(), scale);
+        s.g.enter(&mut s.r, &s.g.palette.clone(), scale, 1);
     }
     assert_eq!(crate::gpu::take_failure(), None);
 }
@@ -261,7 +311,7 @@ fn an_error_while_a_shader_runs_switches_off_its_mod_alone() {
         s.g.drop_heights("no memory");
         let mut fx = s.g.effects.take().unwrap();
         fx.worlds.clear();
-        assert_eq!(fx.draw((&s.g.device, &s.g.queue), &s.g.screen.flat, 1, None, &World { rect: WORLD, camera: (384, 0), time: 2.0 }, 0), Ok(None));
+        assert_eq!(fx.draw((&s.g.device, &s.g.queue), &s.g.on.screen.flat, 1, None, &World { rect: WORLD, camera: (384, 0), time: 2.0 }, 0), Ok(None));
         s.g.effects = Some(fx);
         assert_eq!(s.g.messages(), ["mod Heights: the shader a.wgsl is off: no memory"; 2]);
         assert!(s.frame(1, &[(&heights, on), (&heights, true)], |_| {}) == plain);

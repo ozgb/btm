@@ -25,8 +25,9 @@ pub enum Shown {
 #[cfg(feature = "gpu-renderer")]
 #[derive(Default)]
 pub struct OnGpu {
-    /// How many times as large as the frame, at least 1.
-    pub scale: u32,
+    /// With sharp units, how many times its size the frame is to be shown: it is drawn at the whole number of times that is no
+    /// smaller. `None` draws it, and a scaled view, at their own sizes.
+    pub scale: Option<f32>,
     /// A picture on this frame alone, and its place.
     pub overlay: Option<([i32; 2], Rc<Picture>)>,
 }
@@ -112,9 +113,11 @@ impl Drawer {
         self.start(p);
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
-            match (std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops)), self.on_gpu) {
-                (true, true) => g.begin(&mut self.r, how.scale),
-                (false, true) => g.enter(&mut self.r, &self.palette, how.scale),
+            let was = std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops));
+            let (scale, view_scale) = scales(&p.ops, how.scale);
+            match (was, self.on_gpu) {
+                (true, true) => g.begin(&mut self.r, scale, view_scale),
+                (false, true) => g.enter(&mut self.r, &self.palette, scale, view_scale),
                 (true, false) => g.leave(&mut self.r, kept),
                 (false, false) => {}
             }
@@ -171,6 +174,12 @@ impl Drawer {
                 self.line(l, p.tick as i32, &ops[i + 1..]);
                 continue;
             }
+            // this one too is kept, for `without_effects`
+            #[cfg(feature = "gpu-renderer")]
+            if let (LiveOp::ShowView { view, from, to }, Some(g)) = (&ops[i], self.gpu.as_mut().filter(|_| self.on_gpu)) {
+                g.show_view(view, *from, *to);
+                continue;
+            }
             // the operation is taken out: a line looks only at the operations after it
             match std::mem::replace(&mut ops[i], LiveOp::Screen(0, 0)) {
                 LiveOp::Line(_) => {}
@@ -186,6 +195,12 @@ impl Drawer {
                     #[cfg(feature = "gpu-renderer")]
                     if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
                         g.resize(w, h);
+                    }
+                }
+                #[cfg(feature = "gpu-renderer")]
+                LiveOp::View(name, w, h) if self.on_gpu && self.gpu.is_some() => {
+                    if let Some(g) = &mut self.gpu {
+                        g.view(&name, w, h);
                     }
                 }
                 LiveOp::View(name, w, h) => {
@@ -227,11 +242,11 @@ impl Drawer {
         let (ops, from) = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
         for i in from..ops.len() {
-            // what is drawn on other targets is there already
-            if let LiveOp::Line(l) = &ops[i] {
-                if l.split(' ').nth(1) == Some("screen") {
-                    self.line(l, self.r.tick, &ops[i + 1..]);
-                }
+            match (&ops[i], &mut self.gpu) {
+                // what is drawn on the rasteriser's targets is there already
+                (LiveOp::Line(l), Some(g)) if l.split(' ').nth(1).is_some_and(|t| g.holds(t)) => self.line(l, self.r.tick, &ops[i + 1..]),
+                (LiveOp::ShowView { view, from, to }, Some(g)) => g.show_view(view, *from, *to),
+                _ => {}
             }
         }
         Some(kept)
@@ -240,8 +255,8 @@ impl Drawer {
     /// The rasteriser is about to read this target.
     fn reads(&mut self, _target: &str) {
         #[cfg(feature = "gpu-renderer")]
-        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu && _target == "screen") {
-            g.read_screen(&mut self.r);
+        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+            g.read(&mut self.r, _target);
         }
     }
 
@@ -307,7 +322,8 @@ impl Drawer {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
             let r = &mut self.r;
-            if target == "screen" {
+            if g.holds(target) {
+                g.draw_on(target);
                 let _ = catch_unwind(AssertUnwindSafe(|| match tk[0] {
                     "cargo" => {}
                     "model" => g.model(r, &tk, tick, &cargos(rest)),
@@ -315,8 +331,8 @@ impl Drawer {
                 }));
                 return;
             }
-            if matches!(tk.get(6), Some(&"screen" | &"target:screen")) {
-                g.read_screen(r);
+            if let Some(source) = tk.get(6) {
+                g.read(r, source.strip_prefix("target:").unwrap_or(source));
             }
             g.target_changed(target);
         }
@@ -343,7 +359,7 @@ fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
         settings: &m.settings,
         shaders: m.shaders.iter().map(|s| ModShader { name: &s.name, text: &s.text, on: s.on, data: &s.data }).collect(),
     });
-    g.set_effects(&mods.collect::<Vec<_>>(), new_match);
+    g.set_effects(&mods.collect::<Vec<_>>(), new_match, scene.map_or("screen", |s| &s.view.target));
     for m in g.messages() {
         eprintln!("btm-playtest: warning: {m}");
     }
@@ -376,7 +392,7 @@ struct Around<'a> {
 impl<'a> Around<'a> {
     fn new(scene: &'a Scene) -> Around<'a> {
         let end = scene.layers.iter().rfind(|(l, _)| *l != Layer::Interface).map(|(_, r)| r.end);
-        Around { scene, thing: 0, layer: 0, ran: None, end: end.filter(|_| scene.view.target == "screen") }
+        Around { scene, thing: 0, layer: 0, ran: None, end }
     }
 
     /// The operation `i` is next.
@@ -408,12 +424,29 @@ fn solid(k: Kind) -> bool {
     matches!(k, Kind::Unit | Kind::Feature | Kind::Shot | Kind::Blast | Kind::Shard | Kind::Piece | Kind::Flame)
 }
 
-/// Whether the GPU renderer draws the frame: one with the battle straight on the screen. The rasteriser draws the others, as the
-/// end of a game changes the palette under a picture that stays, which only its indexes can follow, and a scaled battle view is
-/// drawn on a target of its own.
+/// Whether the GPU renderer draws the frame: one with the battle, on the screen or on the target of a scaled view. The rasteriser
+/// draws the others, as the end of a game changes the palette under a picture that stays, which only its indexes can follow.
 #[cfg(feature = "gpu-renderer")]
 fn for_gpu(ops: &[LiveOp]) -> bool {
-    ops.iter().any(|o| matches!(o, LiveOp::Line(l) if l.starts_with("terrain screen ")))
+    let views: Vec<&str> = ops.iter().filter_map(|o| if let LiveOp::View(name, ..) = o { Some(name.as_str()) } else { None }).collect();
+    ops.iter().any(|o| match o {
+        LiveOp::Line(l) => l.strip_prefix("terrain ").and_then(|l| l.split(' ').next()).is_some_and(|t| t == "screen" || views.contains(&t)),
+        _ => false,
+    })
+}
+
+/// How many times their sizes the screen and the view are drawn for a frame of sharp units shown `shown` times its size. With a
+/// scaled view the screen has no models, which are all that a larger drawing makes sharper.
+#[cfg(feature = "gpu-renderer")]
+fn scales(ops: &[LiveOp], shown: Option<f32>) -> (u32, u32) {
+    let Some(shown) = shown else { return (1, 1) };
+    // a scale that is whole but for its rounding is taken as whole
+    let whole = |s: f32| (s - 0.001).ceil().max(1.0) as u32;
+    let view = ops.iter().find_map(|o| if let LiveOp::ShowView { from, to, .. } = o { Some((from, to)) } else { None });
+    view.map_or((whole(shown), 1), |(from, to)| {
+        let larger = |i: usize| (to[i + 2] - to[i]) as f32 / (from[i + 2] - from[i]).max(1) as f32;
+        (1, whole(shown * larger(0).max(larger(1))))
+    })
 }
 
 /// The `cargo` lines of a `model` line, from the operations after it.
@@ -470,26 +503,25 @@ mod tests {
         s.things[0].shadow = true;
         s.things[2].seen = true;
         assert_eq!(shows(s)[2..5], [Other, Other, Thing(222)]);
-        // the same thing among the marks has none, and a view on a target of its own has no effects
+        // the same thing among the marks has none
         s.layers[1].0 = Layer::Marks;
-        s.view.target = "view".into();
-        assert_eq!((shows(s)[4], Around::new(s).end), (Other, None));
+        assert_eq!(shows(s)[4], Other);
     }
 
-    #[test]
-    fn a_blast_under_the_fog_changes_no_colour_and_no_height() {
-        let dir = std::env::temp_dir().join(format!("btm-playtest-draw-{}", std::process::id()));
+    /// With the GPU renderer, where there is an adapter for it, and the map "flat". `name` is the test's.
+    fn drawer(name: &str) -> Option<Drawer> {
+        let dir = std::env::temp_dir().join(format!("btm-playtest-draw-{name}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("palettes")).unwrap();
         std::fs::write(dir.join("palettes/PALETTE.PAL"), (0..=255u8).flat_map(|i| [i, i / 2, i / 3, 0]).collect::<Vec<_>>()).unwrap();
         let mut d = Drawer::new(dir.to_str().unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let Ok((adapter, device, queue)) = host_window::render::windowless() else {
             eprintln!("no graphics adapter: not checked");
-            return;
+            return None;
         };
         if let Some(why) = GpuRenderer::refusal(&adapter) {
             eprintln!("{why}: not checked");
-            return;
+            return None;
         }
         let mut g = GpuRenderer::new(device, queue, &d.palette);
         g.allow_shaders();
@@ -503,10 +535,18 @@ mod tests {
         m.extend([40, 0, 0, 0].repeat(4096));
         m.extend([50; 1024]);
         d.r.maps.insert("flat".into(), Tnt::parse(m).map(Rc::new));
+        Some(d)
+    }
 
-        let shader = |of: &str| Arc::new(format!("fn effect(at: vec2<f32>) -> vec3<f32> {{ return {of}; }}").into_bytes());
+    fn shader(of: &str) -> Arc<Vec<u8>> {
+        Arc::new(format!("fn effect(at: vec2<f32>) -> vec3<f32> {{ return {of}; }}").into_bytes())
+    }
+
+    #[test]
+    fn a_blast_under_the_fog_changes_no_colour_and_no_height() {
+        let Some(mut d) = drawer("blast") else { return };
         let mut draw = |text: &Arc<Vec<u8>>, with| {
-            d.draw(&mut packet(text, with), OnGpu { scale: 1, overlay: None });
+            d.draw(&mut packet(text, with), OnGpu::default());
             d.gpu.as_ref().unwrap().read_shown()
         };
         let at = |p: &[u8], x: usize, y: usize| p[(y * 640 + x) * 4];
@@ -526,7 +566,7 @@ mod tests {
         // a panel that is shifted on itself, which is done once
         d.r.target_mut("panel").pix.iter_mut().enumerate().for_each(|(i, c)| *c = i as u8);
         p.ops.extend(["blit panel 0 0 600 10 panel 5 0", "blit screen 500 100 520 110 panel 0 0"].map(|l| LiveOp::Line(l.into())));
-        d.draw(&mut p, OnGpu { scale: 1, overlay: None });
+        d.draw(&mut p, OnGpu::default());
         assert!(at(&d.gpu.as_ref().unwrap().read_shown(), 160, 305).abs_diff(15) <= 1);
         let panel = d.r.targets["panel"].pix.clone();
         d.draw(&mut Packet { ops: vec![], scene: None, ..packet(&dark, false) }, OnGpu::default());
@@ -536,5 +576,54 @@ mod tests {
             assert_eq!(left[y * 640 + x], want, "{x} {y}");
         }
         assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn the_rasteriser_goes_on_from_a_zoomed_view_without_effects() {
+        let Some(mut d) = drawer("zoomed") else { return };
+        // the battle on a view twice as large as the screen's, which shows it whole
+        let zoomed = |on: bool| {
+            let mut p = packet(&shader("btm_world(at) * 0.5"), false);
+            let s = p.scene.as_mut().unwrap();
+            (s.view.target, s.view.rect) = ("view".into(), [128, 32, 1152, 864]);
+            s.shaders[0].shaders[0].on = on;
+            let line = |l: &str| LiveOp::Line(l.into());
+            p.ops = vec![
+                LiveOp::View("view".into(), 1152, 896),
+                line("terrain view 128 32 1152 864 any 0 0"),
+                line("fill view 150 300 170 320 30"),
+                line("fill screen 0 0 128 480 9"),
+                line("fill view 200 280 300 380 0"),
+                // what a script draws, and the interface on the screen
+                line("fill view 800 500 840 540 20"),
+                LiveOp::ShowView { view: "view".into(), from: [128, 32, 1152, 864], to: [128, 32, 640, 448] },
+                line("fill screen 400 300 420 320 77"),
+            ];
+            s.things.truncate(1);
+            s.layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..3), (Layer::Interface, 3..4), (Layer::Fog, 4..5), (Layer::Interface, 5..8)];
+            p
+        };
+        let mut left = [false, true].map(|on| {
+            d.draw(&mut zoomed(on), OnGpu::default());
+            let shown = d.gpu.as_ref().unwrap().read_shown();
+            // the unit is at half its place in the view
+            let unit = shown[((32 + (310 - 32) / 2) * 640 + 128 + (160 - 128) / 2) * 4];
+            assert!(unit.abs_diff(if on { 15 } else { 30 }) <= 1, "{on}: {unit}");
+            d.draw(&mut Packet { ops: vec![], scene: None, map: None, ..zoomed(on) }, OnGpu::default());
+            d.r.targets["screen"].pix.clone()
+        });
+        assert!(left[0] == left[1]);
+        assert_eq!([(144, 171), (474, 275), (410, 310), (5, 5)].map(|(x, y)| std::mem::take(&mut left[1][y * 640 + x])), [30, 20, 77, 9]);
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn only_sharp_units_draw_a_frame_or_its_view_larger() {
+        let zoomed = [LiveOp::ShowView { view: "BATTLEVIEW".into(), from: [0, 0, 100, 100], to: [128, 32, 303, 207] }];
+        assert_eq!(scales(&zoomed, None), (1, 1));
+        assert_eq!(scales(&zoomed, Some(1.0)), (1, 2));
+        assert_eq!(scales(&zoomed, Some(2.5)), (1, 5));
+        assert_eq!(scales(&[], None), (1, 1));
+        assert_eq!(scales(&[], Some(1.5)), (2, 1));
     }
 }

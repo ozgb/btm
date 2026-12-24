@@ -9,7 +9,7 @@ use wgpu::naga;
 use super::bytes::Bytes;
 use super::draw::cut;
 use super::heights::Heights;
-use super::{onto, read_texture, texture, GpuRenderer, COLOUR, HEIGHT};
+use super::{onto, texture, GpuRenderer, COLOUR, HEIGHT};
 
 /// The largest shader file, and the largest value in one, in bytes.
 const LARGEST_FILE: usize = 65536;
@@ -458,7 +458,7 @@ impl GpuRenderer {
     }
 
     /// The shaders of the frame that has begun, in the order they run. New ones are checked and compiled here, in use or not.
-    pub fn set_effects(&mut self, mods: &[ModEffects], new_match: bool) {
+    pub fn set_effects(&mut self, mods: &[ModEffects], new_match: bool, on: &str) {
         let Some(mut fx) = self.effects.take() else { return };
         fx.ran = None;
         let same = |m: &Mod, n: &ModEffects| m.name == n.name && m.shaders.len() == n.shaders.len() && m.shaders.iter().zip(&n.shaders).all(|(a, b)| Arc::ptr_eq(&a.text, b.text));
@@ -499,6 +499,7 @@ impl GpuRenderer {
                 (m.off, m.slow) = (false, Slow::default());
             }
         }
+        self.world_on = on.to_string();
         self.with_heights = fx.mods.iter().flat_map(Mod::running).any(|s| s.heights);
         if let Some(h) = &mut self.heights {
             h.blank = true;
@@ -536,14 +537,16 @@ impl GpuRenderer {
 
     /// Runs the mods' shaders on the world, which is drawn so far in the frame.
     pub fn run_effects(&mut self, world: &World) {
-        if !self.has_effects() {
+        let on = self.world_on.clone();
+        if !self.has_effects() || !self.holds(&on) {
             return;
         }
+        self.draw_on(&on);
         self.flush();
         let Some(mut fx) = self.effects.take() else { return };
-        let heights = self.heights.as_ref().filter(|_| self.with_heights).map(Heights::view);
+        let heights = self.heights.as_ref().filter(|_| self.has_heights()).map(Heights::view);
         let sea = self.terrain.as_ref().map_or(0, |t| t.map.sea);
-        match fx.draw((&self.device, &self.queue), &self.screen.flat, self.scale, heights.as_ref(), world, sea) {
+        match fx.draw((&self.device, &self.queue), &self.on.screen.flat, self.on.scale, heights.as_ref(), world, sea) {
             Ok(None) => {}
             Ok(Some(a)) => {
                 self.drew(a);
@@ -558,11 +561,15 @@ impl GpuRenderer {
     /// the frame for `leave`. What was drawn over the world since is to be drawn again.
     pub fn without_effects(&mut self) -> Option<Kept> {
         let (rect, before) = self.effects.as_mut()?.ran.take()?;
+        self.draw_on("screen");
         self.flush();
-        let shown = read_texture(&self.device, &self.queue, &self.screen.flat);
-        let s = self.scale;
+        let shown = self.read_shown();
+        let on = self.world_on.clone();
+        self.draw_on(&on);
+        self.flush();
+        let s = self.on.scale;
         let mut enc = self.device.create_command_encoder(&Default::default());
-        let to = wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: rect[0] as u32 * s, y: rect[1] as u32 * s, z: 0 }, ..self.screen.flat.as_image_copy() };
+        let to = wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: rect[0] as u32 * s, y: rect[1] as u32 * s, z: 0 }, ..self.on.screen.flat.as_image_copy() };
         enc.copy_texture_to_texture(before.as_image_copy(), to, before.size());
         self.queue.submit([enc.finish()]);
         self.drew(rect);

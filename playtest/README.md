@@ -42,8 +42,8 @@ It draws in true colour at the frame's size, which the window scales up as it do
 sharper than the ground and the pictures around them when the window is larger than the frame. It is close to the rasteriser's picture and not equal to it: smoke, shadows
 and cloaked units mix colours and not palette entries. The game's Antialias option smooths the textures of buildings, as with the
 rasteriser, but not their edges. The rasteriser still draws what is not the screen itself, such as
-the minimap's picture, and every frame without a battle straight on the screen: the menus, the end of a game, and a battle view that
-a client mod scales. An adapter that cannot do it leaves the rasteriser in place, with a warning.
+the minimap's picture, and every frame without a battle: the menus and the end of a game. A battle view that a client mod scales is
+drawn at its own size and shown at the window's resolution, as with the rasteriser; sharp units draw it larger, as they do the frame. An adapter that cannot do it leaves the rasteriser in place, with a warning.
 
 `--mod-shaders`, or `mod_shaders = true`, runs the shaders of the loaded mods on the world's picture (`specs/client-lua.md`, section 4.16;
 `mods/dusk/` is an example). It is off by default: btm checks a shader, times it and switches it off when it stays slow, but one that never ends hangs the adapter, and

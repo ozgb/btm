@@ -68,7 +68,7 @@ fps = false
 | `whole_steps` | `true` or `false` | `false` | Scales the menus and 640x480 matches only by whole steps, unfiltered, with a border |
 | `keep_running` | `true` or `false` | `false` | Keeps the game going while its window has no focus |
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
-| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus, and a battle view that a mod zooms, look as without it. Only in a build with the `gpu-renderer` feature, which the releases are not |
+| `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. Only in a build with the `gpu-renderer` feature, which the releases are not |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
 | `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm |
 

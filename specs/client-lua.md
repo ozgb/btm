@@ -739,7 +739,7 @@ which gives the new colour of the place `at`. It may have other functions, const
 | `btm_world(at: vec2<f32>) -> vec3<f32>` | the picture's colour at a place, blended between the four pixels around it; past the edge, the edge's |
 | `btm_height(at: vec2<f32>) -> f32` | how high what shows at a place is, in world pixels as the map's heights are; past the edge, the edge's |
 | `btm_view.camera: vec2<f32>` | the scroll position: the map's point (*x*, *y*, *z*) is at the place (*x*, *z* − *y* / 2) − `camera` |
-| `btm_view.size: vec2<f32>` | the size of the battle rect |
+| `btm_view.size: vec2<f32>` | the size of the battle rect, in world pixels: a zoomed view (section 4.14) has its own |
 | `btm_view.time: f32` | the seconds the match has run: its tick / 30. It stands still in a pause |
 | `btm_view.sea: f32` | the height of the map's sea |
 | `btm_view.scale: f32` | the pixels drawn for each world pixel, each way: 1 or more, whole |
@@ -750,9 +750,9 @@ which gives the new colour of the place `at`. It may have other functions, const
 A place is in world pixels from the battle rect's top left corner, so an effect looks the same at every scale; the middle of the first pixel is at (0.5, 0.5) at scale 1. A colour is
 red, green and blue from 0 to 1, as the palette has them, with no conversion. What `effect` gives is cut to that range: nothing is brighter than white. Every other name that starts with `btm_` is btm's own and may change.
 
-**Where they run.** After the last operation that is not the interface's (section 4.15) and before the first of the interface, on the battle rect and nothing else. So an effect changes
+**Where they run.** After the last operation that is not the interface's (section 4.15) and before the first of the interface, on the battle rect and nothing else. A zoomed view (section 4.14) has them on its own surface, before the screen shows it. So an effect changes
 the terrain, the world, the order lines and hit point bars, what scripts draw on the world, and the fog; and never the panels, the mod menu, or what lies over the view, which it can't read either.
-A frame that the rasteriser draws has none: the menus, a covered view (section 4.6), a zoomed one (section 4.14), and the end of a match, whose picture that stays is the last one without the effects.
+A frame that the rasteriser draws has none: the menus, a covered view (section 4.6), and the end of a match, whose picture that stays is the last one without the effects.
 
 **The order.** The mods' effects run in the running order, and a mod's in the order of its parts, each on what the last one gave. A part whose `when` is false, and the parts of a mod that is
 switched off, are left out. A change in the mod menu counts from the next frame.

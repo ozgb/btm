@@ -101,9 +101,14 @@ impl GpuRenderer {
         self.shows = what;
     }
 
+    /// Whether what is drawn now has heights: the world's surface has them, when a shader reads them.
+    pub(super) fn has_heights(&self) -> bool {
+        self.with_heights && self.on.name == self.world_on
+    }
+
     /// The height that a quad puts in the heights. One that lets the world through leaves them as they are.
     pub(super) fn quad_height(&self, kind: Kind, alpha: f32) -> u32 {
-        if !self.with_heights || kind != Kind::Over || alpha != 1.0 {
+        if !self.has_heights() || kind != Kind::Over || alpha != 1.0 {
             return 0;
         }
         match self.shows {
@@ -116,16 +121,17 @@ impl GpuRenderer {
     /// The upper half of a model's bits: what is added to the heights of its pieces.
     pub(super) fn model_height(&self, add: i32) -> u32 {
         match self.shows {
-            Shows::Thing(_) if self.with_heights => code(add) << 16,
+            Shows::Thing(_) if self.has_heights() => code(add) << 16,
             _ => 0,
         }
     }
 
     /// The heights of the ground in this area, whose pixel (x, y) shows the map's (x + sx, y + sy).
     pub(super) fn ground(&mut self, a: [i32; 4], sx: i32, sy: i32) {
-        let (Some(h), Some(t)) = (self.heights.as_mut().filter(|_| self.with_heights), &self.terrain) else { return };
+        let with_heights = self.has_heights();
+        let (Some(h), Some(t)) = (self.heights.as_mut().filter(|_| with_heights), &self.terrain) else { return };
         let map = t.map.clone();
-        let a = cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]);
+        let a = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         let cell = |v: i32, by: i32| v.saturating_add(by).div_euclid(16);
         // a cell is drawn up to 255 / 2 pixels above its place
         let first = [cell(a[0], sx).max(0), cell(a[1], sy).max(0)];
