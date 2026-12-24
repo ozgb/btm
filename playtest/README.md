@@ -43,7 +43,7 @@ sharper than the ground and the pictures around them when the window is larger t
 and cloaked units mix colours and not palette entries. The game's Antialias option smooths the textures of buildings, as with the
 rasteriser, but not their edges. The rasteriser still draws what is not the screen itself, such as
 the minimap's picture, and every frame without a battle: the menus and the end of a game. A battle view that a client mod scales is
-drawn at its own size and shown at the window's resolution, as with the rasteriser; sharp units draw it larger, as they do the frame. A player's colour that a client mod replaces is shown with either. An adapter that cannot do it leaves the rasteriser in place, with a warning.
+drawn at its own size and shown at the window's resolution, as with the rasteriser; sharp units draw it larger, as they do the frame. A player's colour that a client mod or `--player-colors` replaces is shown with either. An adapter that cannot do it leaves the rasteriser in place, with a warning.
 
 With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size.
 
