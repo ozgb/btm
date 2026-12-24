@@ -495,7 +495,7 @@ impl GpuRenderer {
         for (y, row) in before.chunks_exact(wide).enumerate() {
             let at = (rect[1] as usize + y) * across + 4 * rect[0] as usize;
             let (shown, after) = (&mut shown[at..at + wide], &after[at..at + wide]);
-            for ((s, a), b) in shown.chunks_exact_mut(4).zip(after.chunks_exact(4)).zip(row.chunks_exact(4)) {
+            for ((s, a), b) in shown.as_chunks_mut::<4>().0.iter_mut().zip(after.as_chunks::<4>().0).zip(row.as_chunks::<4>().0) {
                 if s == a {
                     s.copy_from_slice(b);
                 }

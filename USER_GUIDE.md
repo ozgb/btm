@@ -138,7 +138,7 @@ These do one thing and exit. Each stands alone on the command line:
 | `--client-mod D` | A client mod of your own, by digest. It can be repeated, up to 16 mods |
 | `--client-setting D:NAME=VALUE` | Your value of a client setting of the mod with digest `D`. It can be repeated |
 | `--mod-unsynced-off N` | Turns off, for you only, the client parts of the `N`th mod of `--mod-set`. It can be repeated |
-| `--check-mods` | Checks the mod flags that follow it, says what they load, and exits. `--json` prints it as JSON |
+| `--check-mods` | Checks the mod flags that follow it, says what they load, and exits. It also says when a mod's shaders won't show with your settings, from your settings file or the one `--config FILE` names. `--json` prints it as JSON |
 | `--mod-interfaces` | Prints what a mod may ask of this build, as JSON, and exits |
 
 `--check-mods` and `--mod-interfaces` must come first on the command line.

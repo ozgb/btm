@@ -824,7 +824,7 @@ refused, for another rule of section 2 or for what only its files show: `--check
 A release has this object as a file beside each archive, `<archive's name without its ending>-mods.json`, so that a program knows which mods a
 build plays before it downloads the build.
 
-**`--check-mods`**, with the launch arguments of section 4.1 and optionally `--json`, resolves the session as a start with these arguments
+**`--check-mods`**, with the launch arguments of section 4.1 and optionally `--config FILE` and `--json`, resolves the session as a start with these arguments
 does, client mods included, and loads it: the modules, the handler modules and the Lua runtimes. It doesn't run a script, which a match does only after the map is loaded, so it
 says nothing of an error in one. It exits with 0 when the set can be played. Otherwise it exits with 1 and writes the line of section 4.14 on the
 error stream; an error in the arguments is written there too. Without `--json` it prints the same facts as text for a person. With it, it prints:
@@ -841,6 +841,10 @@ less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods tha
 A warning doesn't refuse the set. `{"kind": "match_text", "bytes": B, "max": M}` says that the set's lines of the match text (section 4.8) take *B* bytes, more than
 the *M* a match between people may have, so the set can only be played alone; just under *M*, the rest of the match text may still not fit. `{"kind": "data_overlap", "path": P, "mods": [N, ...]}` is a path, folded as section 4.4 says, that more than one mod of the set
 supplies for this player: the last mod's file is used. An unsynced part that is off (section 4.17, or its `when`) doesn't count.
+`{"kind": "gpu_renderer", "mods": [N, ...], "client_mods": [D, ...], "available": A, "enabled": E, "mod_shaders": S}` says that the shaders of these mods (`specs/client-lua.md`, section 4.16), the set's by
+place and the player's client mods by digest, don't show: *A* is whether this build has the GPU renderer, and *E* and *S* are the settings `gpu_renderer` and `mod_shaders` of
+the player's settings file, the one `--config` names or else the default one, both false where *A* is. It is there when one of the three is false and a shader is on;
+a shader that is off, as above, doesn't count. The mods load all the same. A program shows the effects by starting btm with `--gpu-renderer --mod-shaders`. The settings file is read for this warning only.
 
 ## 5. Exactness
 

@@ -142,7 +142,7 @@ fn effects_run_in_order_with_their_own_settings() {
 #[test]
 fn the_rasteriser_goes_on_from_the_world_without_effects() {
     let Some(mut s) = Stage::new() else { return };
-    let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }";
+    let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * (0.3 + btm_height(at) / 400.0); }";
     // one pass, two, and enough that each picture of the world is drawn twice
     for (scale, n) in [(1, 1), (2, 2), (1, 5)] {
         let left = [vec![], vec![half; n]].map(|texts| {

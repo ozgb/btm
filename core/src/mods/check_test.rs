@@ -100,6 +100,43 @@ fn unsynced_files_count_only_when_the_player_has_them_on() {
 }
 
 #[test]
+fn shaders_that_the_renderer_does_not_show_are_warned_of() {
+    let t = TestStore::new("check-shaders");
+    let d = hex(&t.put(b"fn effect"));
+    let part = |more: &str| format!(r#"{{"kind": "shader", "digest": "{d}", "name": "a.wgsl"{more}}}"#);
+    let requires = r#", "requires": {"shaders": 1}"#;
+    let plain = t.put(manifest("Plain", "", "").as_bytes());
+    let bloom = t.put(manifest("Bloom", &part(""), requires).as_bytes());
+    let on = r#", "settings": [{"name": "on", "type": "bool", "scope": "client", "default": true}]"#;
+    let haze = t.put(manifest("Haze", &part(r#", "when": "on""#), &format!("{requires}{on}")).as_bytes());
+    let report = |more: &[(&str, &str)], r: Renderer| {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = check(&args(&t, &[plain, bloom], more), 1 << 20).unwrap();
+        c.renderer = r;
+        let said = c.text().lines().filter_map(|l| l.strip_prefix("warning: ").map(str::to_string)).collect::<Vec<_>>();
+        (c.json()["warnings"].clone(), said)
+    };
+    let client = ("--client-mod", &*hex(&haze));
+    let warned = |mods: &[usize], client: &[Digest], available: bool, enabled: bool, mod_shaders: bool| {
+        let client: Vec<String> = client.iter().map(|d| hex(d)).collect();
+        serde_json::json!([{"kind": "gpu_renderer", "mods": mods, "client_mods": client, "available": available, "enabled": enabled, "mod_shaders": mod_shaders}])
+    };
+    let (none, off) = (Renderer::default(), Renderer { available: true, ..Renderer::default() });
+    let (json, said) = report(&[client], none);
+    assert_eq!((json, said), (warned(&[2], &[haze], false, false, false), vec!["the effects of Bloom, Haze don't show: they need a btm with the GPU renderer".to_string()]));
+    let (json, said) = report(&[], off);
+    assert_eq!((json, said), (warned(&[2], &[], true, false, false), vec!["the effects of Bloom don't show: turn on gpu_renderer and mod_shaders".to_string()]));
+    let gpu = Renderer { gpu_renderer: true, ..off };
+    let (json, said) = report(&[], gpu);
+    assert_eq!((json, said), (warned(&[2], &[], true, true, false), vec!["the effects of Bloom don't show: turn on mod_shaders".to_string()]));
+    let nothing = (serde_json::json!([]), vec![]);
+    assert_eq!(report(&[client], Renderer { mod_shaders: true, ..gpu }), nothing);
+    // a shader that is off doesn't count
+    let haze_off = format!("{}:on=0", hex(&haze));
+    assert_eq!(report(&[client, ("--client-setting", &haze_off), ("--mod-unsynced-off", "2")], none), nothing);
+}
+
+#[test]
 fn a_set_is_loaded_and_not_only_resolved() {
     let t = TestStore::new("check-load");
     // resolves, as it has the export, and is no module that btm loads
