@@ -157,4 +157,6 @@ jobs:
           path: core/modules
       - name: Test
         working-directory: playtest
-        run: cargo test --locked
+        run: cargo test --locked --features mods
+      - name: Check the mod reference against the code
+        run: python3 -I tools/modding_reference.py --check
