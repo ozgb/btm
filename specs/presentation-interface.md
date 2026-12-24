@@ -3949,6 +3949,10 @@ menu and the share dialog opened and closed in turn). W and H of this chapter ar
 480, 800 by 600, 1024 by 768, 1280 by 1024 and 1600 by 1200. Every rule below that names a recording is recorded at the sizes of
 that recording only; the same rules are the module's own choice at 800 by 600 and 1280 by 1024 (Unrecorded). At a size 3.1c
 does not offer (2100 by 900, say) nothing is recorded and the module's choice is its own.
+A width under 640 counts as 640 and a height under 480 as 480, so W and H are never less. When either of `PresentationLoad` is under
+that, the module makes `screen` 640 by 480 in `Load`, whether the session starts in a match or at the menus: else the first frame would
+make it at the size of the record, smaller than what the module draws ("The screen of a module at another size" below). Frame 3 makes it
+W by H, as at any other size. 3.1c offers no such size and no stored scenario has one (Unrecorded).
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load

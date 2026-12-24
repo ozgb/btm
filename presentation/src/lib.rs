@@ -1636,7 +1636,9 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     e::load();
     build_named();
     fe::load();
-    if !AT_MENUS && fe_opt::display_size() != (screen::MENU_W, screen::MENU_H) {
+    // a size under 640 by 480 is that of the menus too: the host's first frame would make `screen` that small (interface spec 4.11)
+    let small = (*load.add(1) as i32) < screen::MENU_W || (*load.add(2) as i32) < screen::MENU_H;
+    if small || (!AT_MENUS && fe_opt::display_size() != (screen::MENU_W, screen::MENU_H)) {
         screen::loading_size();
     }
     0
