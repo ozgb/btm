@@ -75,6 +75,36 @@ struct Hole {
 /// The most targets that are drawn here because the screen was copied to them. At 3840 by 2160 each takes 32 MB.
 const MOST_TAKEN: usize = 4;
 
+/// What the rasteriser goes on from when the adapter reports an error for the frame that is drawn: its targets as they were before.
+struct Before {
+    screen: ScreenBefore,
+    /// Of the texture colours in this.
+    palette: Vec<u8>,
+    /// The targets that were taken then, or have been since.
+    taken: HashMap<String, TakenBefore>,
+}
+
+enum ScreenBefore {
+    /// Its own pixels.
+    Kept(Target),
+    /// The frame given last, how many times its size it is drawn, and what its overlay lies on.
+    Given { frame: Frame, scale: u32, overlaid: Option<Overlaid> },
+}
+
+enum TakenBefore {
+    /// The rasteriser's own, if it had one.
+    Kept(Option<Target>),
+    /// The texture, and how many times the target's size it is.
+    Drawn(Arc<wgpu::Texture>, u32),
+}
+
+/// Where a frame has an overlay, cut to the frame, and what is under it.
+#[derive(Clone)]
+struct Overlaid {
+    area: [i32; 4],
+    under: wgpu::Texture,
+}
+
 /// A target that is drawn here and not by the rasteriser.
 struct Surface {
     name: String,
@@ -93,8 +123,8 @@ struct Surface {
     started: bool,
     /// An area drawn over before anything reads it: nothing of the frame before is needed there.
     covered: [i32; 4],
-    /// Where the last frame shown has an overlay; `behind` holds what is under it.
-    overlaid: Option<[i32; 4]>,
+    /// The overlay of the last frame shown.
+    overlaid: Option<Overlaid>,
     /// The rasteriser's target of this name holds what is drawn.
     read_back: bool,
     hole: Option<Hole>,
@@ -143,6 +173,7 @@ pub struct GpuRenderer {
     palette: Vec<u8>,
     /// The entry each entry is under water.
     tint: Vec<u8>,
+    before: Option<Before>,
     kept: Atlas,
     frame: Atlas,
     kept_slots: HashMap<*const Picture, (Rc<Picture>, Option<Slot>)>,
@@ -254,6 +285,7 @@ impl GpuRenderer {
             queue,
             palette: palette.to_vec(),
             tint: (0..=255).collect(),
+            before: None,
             kept_slots: HashMap::new(),
             glyphs: HashMap::new(),
             frame_slots: HashMap::new(),
@@ -318,6 +350,9 @@ impl GpuRenderer {
         let most = self.device.limits().max_texture_dimension_2d.min(atlas::PAGE) as i32;
         if self.holds(name) || w < 1 || h < 1 || w > most || h > most {
             return;
+        }
+        if let Some(b) = &mut self.before {
+            b.taken.entry(name.to_string()).or_insert_with(|| TakenBefore::Kept(r.targets.get(name).map(same)));
         }
         let was = self.on.name.clone();
         self.draw_on("screen");
@@ -405,6 +440,45 @@ impl GpuRenderer {
     /// Starts a frame, drawn `scale` times its size where the adapter's textures can be that large, and its battle view, when it is
     /// scaled, `view_scale` times its own.
     pub fn begin(&mut self, r: &mut Renderer, scale: u32, view_scale: u32) {
+        self.make_ready(r, scale, view_scale);
+    }
+
+    /// Holds on to the frame given last and the taken targets, for `fall_back`: the renderer is still in use, so they had no error.
+    /// Called before each frame after one drawn here. A taken target is drawn on in place, so one that `by_what_is_there` is true of,
+    /// which would not come out the same if the frame were drawn on it twice, is copied. When the adapter can't, that error is given,
+    /// and nothing is to be drawn before `fall_back`.
+    pub fn keep_given(&mut self, by_what_is_there: impl Fn(&str) -> bool) -> Result<(), String> {
+        self.draw_on("screen");
+        let (mut taken, mut failed) = (HashMap::new(), None);
+        for s in self.aside.iter().filter(|s| s.taken) {
+            let mut kept = s.screen.flat.clone();
+            if by_what_is_there(&s.name) {
+                let (copy, error) = crate::gpu::own_errors(|| {
+                    let copy = Screen::frame(&self.device, (kept.width(), kept.height()));
+                    let mut enc = self.device.create_command_encoder(&Default::default());
+                    enc.copy_texture_to_texture(kept.as_image_copy(), copy.as_image_copy(), kept.size());
+                    self.queue.submit([enc.finish()]);
+                    copy
+                });
+                match error {
+                    None => kept = copy,
+                    why => failed = failed.or(why),
+                }
+            }
+            taken.insert(s.name.clone(), TakenBefore::Drawn(kept, s.scale));
+        }
+        let screen = ScreenBefore::Given { frame: self.given(), scale: self.on.scale, overlaid: self.on.overlaid.clone() };
+        self.before = Some(Before { screen, palette: self.palette.clone(), taken });
+        failed.map_or(Ok(()), Err)
+    }
+
+    fn given(&self) -> Frame {
+        let area = |a: [i32; 4]| (a[0] as u32, a[1] as u32, (a[2] - a[0]) as u32, (a[3] - a[1]) as u32);
+        let view = self.on.hole.as_ref().map(|h| crate::gpu::FrameView { texture: h.view.clone(), part: area(h.part), rect: area(h.rect) });
+        Frame { texture: self.on.screen.flat.clone(), view }
+    }
+
+    fn make_ready(&mut self, r: &mut Renderer, scale: u32, view_scale: u32) {
         self.draw_on("screen");
         self.shows_view = false;
         self.view_scale = view_scale;
@@ -462,12 +536,13 @@ impl GpuRenderer {
 
     /// The first frame after ones the rasteriser drew, on what it left on its screen.
     pub fn enter(&mut self, r: &mut Renderer, palette: &[u8], scale: u32, view_scale: u32) {
+        self.before = r.targets.get("screen").map(|t| Before { screen: ScreenBefore::Kept(same(t)), palette: Vec::new(), taken: HashMap::new() });
         self.resize(r.frame.0, r.frame.1);
         self.palette = palette.to_vec();
         self.nearest.clear();
         self.has_depth.clear();
         self.on.read_back = true;
-        self.begin(r, scale, view_scale);
+        self.make_ready(r, scale, view_scale);
         self.put_screen_back(r);
     }
 
@@ -495,6 +570,44 @@ impl GpuRenderer {
         self.give_all_back(r);
         // the models' pictures are of before this one drew them
         r.kept.clear();
+    }
+
+    /// The adapter reported an error for the frame begun last: the rasteriser's screen and the taken targets are as they were before
+    /// that frame, to draw it again. False when one cannot be read, which leaves it blank.
+    pub fn fall_back(self, r: &mut Renderer) -> bool {
+        // the models' pictures are of before this one drew them
+        r.kept.clear();
+        let GpuRenderer { device, queue, before, .. } = self;
+        let Some(Before { screen, palette, taken }) = before else { return false };
+        let mut whole = true;
+        let mut read = |frame: &Frame, scale, overlaid| {
+            let (t, error) = crate::gpu::own_errors(|| given_indexes(&device, &queue, frame, scale, &palette, overlaid));
+            if error.is_none() {
+                return t;
+            }
+            whole = false;
+            Target::new(t.w, t.h)
+        };
+        for (name, t) in taken {
+            let t = match t {
+                TakenBefore::Kept(None) => {
+                    r.targets.remove(&name);
+                    continue;
+                }
+                TakenBefore::Kept(Some(t)) => t,
+                TakenBefore::Drawn(texture, scale) => {
+                    let ext = r.targets.get(&name).and_then(|t| t.ext);
+                    Target { ext, ..read(&Frame { texture, view: None }, scale, None) }
+                }
+            };
+            r.targets.insert(name, t);
+        }
+        let screen = match screen {
+            ScreenBefore::Kept(t) => t,
+            ScreenBefore::Given { frame, scale, overlaid } => read(&frame, scale, overlaid),
+        };
+        r.targets.insert("screen".to_string(), screen);
+        whole
     }
 
     /// The screen takes another size and is blank.
@@ -605,9 +718,14 @@ impl GpuRenderer {
         if let Some(([x, y], p)) = overlay {
             if let Some(slot) = self.frame_slot(&p) {
                 let mut enc = self.device.create_command_encoder(&Default::default());
-                let under = [x, y, x + p.w, y + p.h];
-                self.copy(&mut enc, &self.on.screen.flat, &self.on.screen.behind, under);
-                self.on.overlaid = Some(under);
+                let area = draw::cut([x, y, x + p.w, y + p.h], [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
+                if area[0] < area[2] && area[1] < area[3] {
+                    let usage = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+                    let size = ((area[2] - area[0]) as u32 * self.on.scale, (area[3] - area[1]) as u32 * self.on.scale);
+                    let under = texture(&self.device, "under the overlay", size, COLOUR, usage);
+                    enc.copy_texture_to_texture(self.corner(&self.on.screen.flat, area), under.as_image_copy(), under.size());
+                    self.on.overlaid = Some(Overlaid { area, under });
+                }
                 self.put_picture(slot, true, true, [x, y, x + p.w, y + p.h], [x, y, x + p.w, y + p.h], [1.0, 1.0, 0.0, 0.0]);
                 let steps = std::mem::take(&mut self.steps);
                 let group = self.send();
@@ -636,9 +754,12 @@ impl GpuRenderer {
             }
         }
         self.on.started = false;
-        let area = |a: [i32; 4]| (a[0] as u32, a[1] as u32, (a[2] - a[0]) as u32, (a[3] - a[1]) as u32);
-        let view = self.on.hole.as_ref().map(|h| crate::gpu::FrameView { texture: h.view.clone(), part: area(h.part), rect: area(h.rect) });
-        Frame { texture: self.on.screen.flat.clone(), view }
+        self.given()
+    }
+
+    /// Where an area of the frame begins on a texture of it.
+    fn corner<'a>(&self, texture: &'a wgpu::Texture, a: [i32; 4]) -> wgpu::TexelCopyTextureInfo<'a> {
+        wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: a[0] as u32 * self.on.scale, y: a[1] as u32 * self.on.scale, z: 0 }, ..texture.as_image_copy() }
     }
 
     /// Copies an area of the frame, which is cut to it.
@@ -667,8 +788,8 @@ impl GpuRenderer {
         for a in [[0, 0, w, t], [0, b, w, h], [0, t, l, b], [r, t, w, b]] {
             self.copy(enc, &old, new, a);
         }
-        if let Some(a) = over {
-            self.copy(enc, &self.on.screen.behind, new, a);
+        if let Some(o) = over {
+            enc.copy_texture_to_texture(o.under.as_image_copy(), self.corner(new, o.area), o.under.size());
         }
     }
 
@@ -916,12 +1037,65 @@ impl GpuRenderer {
     }
 
     fn index_of(&mut self, c: [u8; 3]) -> u8 {
-        let palette = &self.palette;
-        *self.nearest.entry(c).or_insert_with(|| {
-            let far = |e: &[u8; 4]| (0..3).map(|k| (e[k] as i32 - c[k] as i32).pow(2)).sum::<i32>();
-            palette.as_chunks::<4>().0.iter().take(256).enumerate().min_by_key(|(_, e)| far(e)).map_or(0, |(i, _)| i as u8)
-        })
+        *self.nearest.entry(c).or_insert_with(|| nearest_index(&self.palette, c))
     }
+}
+
+fn same(t: &Target) -> Target {
+    Target { w: t.w, h: t.h, pix: t.pix.clone(), ext: t.ext }
+}
+
+fn nearest_index(palette: &[u8], c: [u8; 3]) -> u8 {
+    let far = |e: &[u8; 4]| (0..3).map(|k| (e[k] as i32 - c[k] as i32).pow(2)).sum::<i32>();
+    palette.as_chunks::<4>().0.iter().take(256).enumerate().min_by_key(|(_, e)| far(e)).map_or(0, |(i, _)| i as u8)
+}
+
+/// A given frame with its view and without its overlay, as its palette's nearest colours.
+fn given_indexes(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, scale: u32, palette: &[u8], overlaid: Option<Overlaid>) -> Target {
+    // a few rows at a time: the adapter may have little memory left
+    const ROWS: u32 = 64;
+    // the middle texel of each of the frame's pixels
+    let texels = |t: &wgpu::Texture, y: u32, rows: u32| -> Vec<[u8; 4]> {
+        let s = scale as usize;
+        let rgba = read_texture_part(device, queue, t, [0, y * scale, t.width(), (y + rows) * scale]);
+        rgba.as_chunks::<4>().0.chunks_exact(t.width() as usize).skip(s / 2).step_by(s).flat_map(|row| row.iter().skip(s / 2).step_by(s).copied()).collect()
+    };
+    let (w, h) = (frame.texture.width() / scale, frame.texture.height() / scale);
+    let under = overlaid.map(|o| (o.area.map(|v| v as u32), texels(&o.under, 0, o.under.height() / scale)));
+    let mut nearest = HashMap::new();
+    let mut pix = Vec::with_capacity((w * h) as usize);
+    for top in (0..h).step_by(ROWS as usize) {
+        let end = h.min(top + ROWS);
+        let mut part = texels(&frame.texture, top, end - top);
+        let at = |x: u32, y: u32| ((y - top) * w + x) as usize;
+        if let Some(([x0, y0, x1, y1], under)) = &under {
+            for y in top.max(*y0)..end.min(*y1) {
+                let row = ((y - y0) * (x1 - x0)) as usize;
+                part[at(*x0, y)..at(*x1, y)].copy_from_slice(&under[row..row + (x1 - x0) as usize]);
+            }
+        }
+        if let Some(v) = &frame.view {
+            let ((px, py, pw, ph), (l, t, vw, vh)) = (v.part, v.rect);
+            let (first, last) = (top.max(t), end.min(t + vh));
+            if first < last {
+                let from = |i: u32, of: u32, n: u32| ((i as u64 * 2 + 1) * of as u64 / (2 * n as u64)) as u32;
+                let from_y = |y: u32| py + from(y - t, ph, vh);
+                let view = read_texture_part(device, queue, &v.texture, [0, from_y(first), v.texture.width(), from_y(last - 1) + 1]);
+                for (x, y) in (first..last).flat_map(|y| (l..l + vw).map(move |x| (x, y))) {
+                    let c = &mut part[at(x, y)];
+                    let through = 255 - c[3] as u32;
+                    if through != 0 {
+                        let i = ((from_y(y) - from_y(first)) * v.texture.width() + px + from(x - l, pw, vw)) as usize * 4;
+                        for k in 0..3 {
+                            c[k] = (c[k] as u32 + (view[i + k] as u32 * through + 127) / 255).min(255) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        pix.extend(part.iter().map(|c| *nearest.entry([c[0], c[1], c[2]]).or_insert_with_key(|&c| nearest_index(palette, c))));
+    }
+    Target { pix, ..Target::new(w as i32, h as i32) }
 }
 
 pub use wgpu::{Adapter, Device, Queue};
@@ -1125,6 +1299,71 @@ mod tests {
         g.leave(&mut r, None);
         assert!(!g.holds("UNDER") && g.holds("screen"));
         assert_eq!([pix(&r, "UNDER", 0, 0), pix(&r, "UNDER", 4, 0), pix(&r, "MORE0", 4, 3)], [6, 5, 5]);
+        assert_eq!(crate::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn after_an_error_the_rasteriser_has_its_screen_as_it_was_before_the_frame() {
+        let Ok((adapter, device, queue)) = windowless() else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        if let Some(why) = GpuRenderer::refusal(&adapter) {
+            eprintln!("{why}: not checked");
+            return;
+        }
+        let mut palette = vec![0u8; 1024];
+        palette[5 * 4..5 * 4 + 3].copy_from_slice(&[90, 30, 60]);
+        palette[6 * 4..6 * 4 + 3].copy_from_slice(&[200, 10, 20]);
+        let mut r = Renderer::new(Vfs::mount(std::path::Path::new("no such directory")), Tables::new(palette.clone()));
+        let mut start = |frames: &[&str], more: &dyn Fn(&mut GpuRenderer, &mut Renderer)| {
+            r.resize_screen(8, 70);
+            r.target_mut("screen").pix.fill(6);
+            let mut g = GpuRenderer::new(device.clone(), queue.clone(), &palette);
+            g.enter(&mut r, &palette, 2, 1);
+            for (i, f) in frames.iter().enumerate() {
+                if i > 0 {
+                    g.keep_given(|_| false).unwrap();
+                    g.begin(&mut r, 2, 1);
+                }
+                for item in f.split(';') {
+                    let tk: Vec<&str> = item.split(' ').collect();
+                    match tk[0] {
+                        "view" => g.view("V", 16, 80),
+                        "show" => g.show_view("V", [4, 4, 12, 76], [2, 1, 6, 69]),
+                        _ => {
+                            g.draw_on(tk[1]);
+                            g.item(&mut r, &tk);
+                        }
+                    }
+                }
+                g.draw_on("screen");
+                if i + 1 == frames.len() {
+                    more(&mut g, &mut r);
+                }
+                g.finish(Some(([6, 0], Rc::new(Picture { w: 4, h: 2, pix: vec![0; 8], ..Default::default() }))));
+            }
+            assert!(g.fall_back(&mut r));
+            r.targets["screen"].pix.clone()
+        };
+        // the frame reads the screen, takes another scale and another palette, which are all undone
+        let more = |g: &mut GpuRenderer, r: &mut Renderer| {
+            g.read_screen(r);
+            g.make_ready(r, 1, 1);
+            g.set_palette(r, &[9; 1024]);
+        };
+        assert_eq!(start(&["fill screen 0 0 8 70 5"], &more), [6; 8 * 70]);
+        let left_half: Vec<u8> = (0..8 * 70).map(|i| if i % 8 < 4 { 5 } else { 6 }).collect();
+        assert_eq!(start(&["fill screen 0 0 4 70 5", "fill screen 0 0 8 70 5"], &more), left_half);
+        // the view that shows through the frame before, on both sides of what is read at once, with what lies on it
+        let pix = start(&["view;clear V 0 0 16 80 5;show;fill screen 3 65 4 66 6", "fill screen 0 0 8 70 5"], &more);
+        let expected: Vec<u8> = (0..70).flat_map(|y| (0..8).map(move |x| if (2..6).contains(&x) && (1..69).contains(&y) && (x, y) != (3, 65) { 5 } else { 6 })).collect();
+        assert_eq!(pix, expected);
+        assert_eq!(crate::gpu::take_failure(), None);
+
+        let bad = || texture(&device, "too large", (1 << 30, 1), COLOUR, wgpu::TextureUsages::COPY_DST);
+        let (inner, outer) = crate::gpu::own_errors(|| crate::gpu::own_errors(bad).1);
+        assert!(inner.is_some() && outer.is_none());
         assert_eq!(crate::gpu::take_failure(), None);
     }
 }

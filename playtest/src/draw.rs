@@ -10,6 +10,8 @@ use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
 use host_window::display::Under;
+#[cfg(feature = "gpu-renderer")]
+use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
@@ -103,20 +105,46 @@ impl Drawer {
     }
 
     /// The mods' files are other ones (`btm_raster::vfs::set_mod_files`): what was read of files is read anew. What was drawn stays.
-    fn read_anew(&mut self, #[cfg(feature = "gpu-renderer")] kept: Option<Kept>) {
+    fn read_anew(&mut self) {
         let Some(new) = make_renderer(&self.game) else { return };
         #[cfg(feature = "gpu-renderer")]
-        if let Some(mut g) = self.gpu.take() {
-            if std::mem::take(&mut self.on_gpu) {
-                g.leave(&mut self.r, kept);
-            }
-            self.gpu = Some(g.anew(&self.palette));
-        }
+        self.gpu_anew();
         let old = std::mem::replace(&mut self.r, new);
         self.r.frame = old.frame;
         self.r.targets = old.targets;
         self.r.pics = old.pics;
         self.r.clock = old.clock;
+    }
+
+    /// The rasteriser takes what the GPU renderer has drawn, and another one that has read no file draws from here on.
+    #[cfg(feature = "gpu-renderer")]
+    fn gpu_anew(&mut self) {
+        let drew = self.on_gpu;
+        let (new, error) = host_window::gpu::own_errors(|| {
+            if let Some(g) = self.gpu.as_mut().filter(|_| drew) {
+                g.keep_given(|_| true)?;
+                let kept = self.without_effects();
+                if let Some(g) = &mut self.gpu {
+                    g.leave(&mut self.r, kept);
+                }
+            }
+            Ok(self.gpu.as_ref().map(|g| g.anew(&self.palette)))
+        });
+        match (new, error) {
+            (Ok(new), None) => (self.gpu, self.on_gpu) = (new, false),
+            (Err(why), _) | (_, Some(why)) => self.gpu_stopped(&why, drew),
+        }
+    }
+
+    /// The adapter reported an error: the rasteriser draws from here on, on what there was before the frame if the renderer had `begun` one.
+    #[cfg(feature = "gpu-renderer")]
+    fn gpu_stopped(&mut self, why: &str, begun: bool) {
+        eprintln!("btm-playtest: warning: the GPU renderer stopped, and the software renderer draws from here on: {why}");
+        (self.on_gpu, self.over) = (false, None);
+        let whole = self.gpu.take().is_none_or(|g| !begun || g.fall_back(&mut self.r));
+        if !whole {
+            eprintln!("btm-playtest: warning: the last picture is lost: parts of the screen stay black until the game draws them again");
+        }
     }
 
     fn keep(&mut self, keys: Vec<String>, p: Picture) {
@@ -127,15 +155,57 @@ impl Drawer {
     }
 
     pub fn draw(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
-        #[cfg(feature = "gpu-renderer")]
-        let mut kept = if self.on_gpu && (p.new_files || !for_gpu(&p.ops)) { self.without_effects() } else { None };
         if p.new_files {
-            self.read_anew(
-                #[cfg(feature = "gpu-renderer")]
-                kept.take(),
-            );
+            self.read_anew();
+        }
+        #[cfg(feature = "gpu-renderer")]
+        if self.gpu.is_some() && (self.on_gpu || for_gpu(&p.ops)) {
+            let ops = p.ops.clone();
+            let twice = not_drawn_twice(&ops);
+            let held = |name: &str| self.gpu.as_ref().is_some_and(|g| g.holds(name));
+            let now = |name: &str| self.r.targets.get(name).map(|t| Target { w: t.w, h: t.h, pix: t.pix.clone(), ext: t.ext });
+            let others: Vec<_> = twice.iter().filter(|name| !held(name)).map(|name| (name.to_string(), now(name))).collect();
+            let (shown, error) = host_window::gpu::own_errors(|| {
+                let mut kept = None;
+                if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                    if let Err(why) = g.keep_given(|name| twice.contains(name)) {
+                        self.start(p);
+                        return Err(why);
+                    }
+                    if !for_gpu(&ops) {
+                        kept = self.without_effects();
+                    }
+                }
+                self.start(p);
+                Ok(self.draw_ops(p, how, kept))
+            });
+            let why = match (shown, error) {
+                (Ok(shown), None) => return shown,
+                (Err(why), _) | (_, Some(why)) => why,
+            };
+            self.gpu_stopped(&why, true);
+            for (name, t) in others {
+                match t {
+                    Some(t) => self.r.targets.insert(name, t),
+                    None => self.r.targets.remove(&name),
+                };
+            }
+            // the whole frame again, as the game counts on all of it being drawn
+            p.ops = ops;
+            self.start_ops();
+            return self.draw_ops(p, OnGpu::default(), None);
         }
         self.start(p);
+        self.draw_ops(
+            p,
+            #[cfg(feature = "gpu-renderer")]
+            how,
+            #[cfg(feature = "gpu-renderer")]
+            None,
+        )
+    }
+
+    fn draw_ops(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu, #[cfg(feature = "gpu-renderer")] kept: Option<Kept>) -> Shown {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
             let was = std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops));
@@ -181,6 +251,10 @@ impl Drawer {
         }
         self.r.clock += p.steps as u64;
         self.r.tick = p.tick as i32;
+        self.start_ops();
+    }
+
+    fn start_ops(&mut self) {
         self.r.scroll = (0, 0);
         self.r.cur_map = None;
         self.view = None;
@@ -390,6 +464,43 @@ impl Drawer {
     }
 }
 
+/// The targets but the screen that would not come out the same if these operations were drawn twice: those drawn on that an
+/// operation changes by what is there, or takes a copy from.
+#[cfg(feature = "gpu-renderer")]
+fn not_drawn_twice(ops: &[LiveOp]) -> HashSet<&str> {
+    // models have shadows, and a sprite's layers may blend
+    const BY_WHAT_IS_THERE: [&str; 10] =
+        ["gray", "fade", "outline_lit", "sprite_blend", "sprite_gray", "sprite_shadow", "sprite_lit", "model", "sprite", "sprite_opaque"];
+    let (mut drawn, mut needed, mut on_screen) = (HashSet::new(), HashSet::new(), HashSet::new());
+    for o in ops {
+        match o {
+            LiveOp::Line(l) => {
+                let mut words = l.split(' ');
+                let (kind, on) = (words.next().unwrap_or(""), words.next().unwrap_or("screen"));
+                if on == "screen" {
+                    on_screen.extend(words.nth(4).map(|source| source.strip_prefix("target:").unwrap_or(source)));
+                    continue;
+                }
+                drawn.insert(on);
+                // the screen shows it as it was before this
+                if BY_WHAT_IS_THERE.contains(&kind) || on_screen.contains(on) {
+                    needed.insert(on);
+                }
+                if let Some(source) = words.nth(4) {
+                    needed.insert(source.strip_prefix("target:").unwrap_or(source));
+                }
+            }
+            LiveOp::FromTarget { target, .. } => {
+                needed.insert(target.as_str());
+            }
+            _ => {}
+        }
+    }
+    // a view is drawn whole in each frame
+    ops.iter().for_each(|o| if let LiveOp::View(name, ..) = o { drawn.remove(name.as_str()); });
+    drawn.intersection(&needed).copied().collect()
+}
+
 /// Gives the renderer the mods' shaders as they are set in this frame, and the player what it says of them.
 #[cfg(feature = "gpu-renderer")]
 fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
@@ -528,6 +639,7 @@ mod tests {
             cursor: String::new(),
             sounds: vec![],
             map: Some("flat".into()),
+            new_files: false,
         }
     }
 
@@ -547,11 +659,17 @@ mod tests {
         assert_eq!(shows(s)[4], Other);
     }
 
-    /// With the GPU renderer, where there is an adapter for it, and the map "flat". `name` is the test's.
-    fn drawer(name: &str) -> Option<Drawer> {
+    /// The game's folder of a test, with a palette alone.
+    fn folder(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("btm-playtest-draw-{name}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("palettes")).unwrap();
         std::fs::write(dir.join("palettes/PALETTE.PAL"), (0..=255u8).flat_map(|i| [i, i / 2, i / 3, 0]).collect::<Vec<_>>()).unwrap();
+        dir
+    }
+
+    /// With the GPU renderer, where there is an adapter for it, and the map "flat". `name` is the test's.
+    fn drawer(name: &str) -> Option<Drawer> {
+        let dir = folder(name);
         let mut d = Drawer::new(dir.to_str().unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let Ok((adapter, device, queue)) = host_window::render::windowless() else {
@@ -665,6 +783,103 @@ mod tests {
         assert!(left[0] == left[1]);
         assert_eq!([(144, 171), (474, 275), (410, 310), (5, 5)].map(|(x, y)| std::mem::take(&mut left[1][y * 640 + x])), [30, 20, 77, 9]);
         assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn after_an_error_a_panel_on_the_adapter_is_as_the_rasteriser_draws_it() {
+        let Some(mut d) = drawer("error") else { return };
+        let Some(mut soft) = drawer("error-soft") else { return };
+        soft.gpu = None;
+        let line = |l: &str| LiveOp::Line(l.into());
+        let frame = |more: &[&str], bad: bool| {
+            let mut p = packet(&shader("btm_world(at) * 0.5"), false);
+            p.ops.extend(more.iter().map(|l| line(l)));
+            if bad {
+                // too large for a texture
+                p.ops.push(LiveOp::View("large".into(), 1 << 20, 1));
+            }
+            p
+        };
+        let same = |d: &Drawer, soft: &Drawer, names: &[&str]| names.iter().for_each(|n| assert!(d.r.targets[*n].pix == soft.r.targets[*n].pix, "{n}"));
+        let both = |d: &mut Drawer, soft: &mut Drawer, more: &[&str], bad| {
+            d.draw(&mut frame(more, bad), OnGpu::default());
+            soft.draw(&mut frame(more, bad), OnGpu::default());
+        };
+        // the rasteriser's own picture under a part that is copied from the screen
+        for d in [&mut d, &mut soft] {
+            d.r.target_mut("late").pix.fill(9);
+        }
+        // no shader on the panels: they are copied before it runs
+        let open = ["fill kept 0 0 640 480 3", "blit kept 0 0 300 200 kept 0 0"];
+        both(&mut d, &mut soft, &open, false);
+        let gpu = d.gpu.as_mut().unwrap();
+        gpu.take(&mut d.r, "kept");
+        gpu.take(&mut d.r, "still");
+        // what is on them on the adapter alone
+        for on in ["still", "kept"] {
+            let fill = ["fill", on, "10", "10", "90", "90", "7"];
+            gpu.draw_on(on);
+            gpu.item(&mut d.r, &fill);
+            soft.r.item(&fill);
+        }
+        gpu.draw_on("screen");
+        // drawn on by what is there, drawn on after the screen got a copy, and taken in the frame of the error
+        let more = ["fill kept 4 0 9 480 60", "blit kept 0 0 640 480 kept 5 0", "fill screen 0 0 640 480 6", "blit screen 0 0 100 100 still 0 0", "fill still 20 20 30 30 8", "blit late 0 0 20 20 screen 0 0"];
+        both(&mut d, &mut soft, &more, true);
+        assert!(d.gpu.is_none() && !d.on_gpu);
+        same(&d, &soft, &["screen", "kept", "still", "late"]);
+        assert_eq!(host_window::gpu::take_failure(), None);
+
+        // the frame after goes on in software
+        both(&mut d, &mut soft, &["blit kept 0 0 640 480 kept 5 0"], false);
+        same(&d, &soft, &["screen", "kept", "still", "late"]);
+    }
+
+    #[test]
+    fn what_was_drawn_stays_when_the_files_are_read_anew() {
+        let Some(mut d) = drawer("anew") else { return };
+        let dark = shader("btm_world(at) * 0.5");
+        let mut frame = packet(&dark, false);
+        // a dialog on a copy of the world, and one the adapter alone has
+        frame.ops.extend(["blit dialog 0 0 640 480 screen 0 0", "fill kept 0 0 640 480 3", "blit kept 0 0 300 200 kept 0 0"].map(|l| LiveOp::Line(l.into())));
+        let maps = d.r.maps.clone();
+        let left = [false, true].map(|new_files| {
+            d.draw(&mut Packet { ops: frame.ops.clone(), ..packet(&dark, false) }, OnGpu::default());
+            let g = d.gpu.as_mut().unwrap();
+            g.take(&mut d.r, "kept");
+            g.draw_on("kept");
+            g.item(&mut d.r, &["fill", "kept", "10", "10", "90", "90", "7"]);
+            g.draw_on("screen");
+            let dir = folder("anew");
+            d.draw(&mut Packet { ops: vec![], scene: None, new_files, ..packet(&dark, false) }, OnGpu::default());
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(!d.on_gpu && d.gpu.as_ref().is_some_and(|g| g.runs_shaders()));
+            ["screen", "dialog", "kept"].map(|n| d.r.targets[n].pix.clone())
+        });
+        assert!(left[0] == left[1]);
+        assert_eq!((left[1][0][305 * 640 + 160], left[1][2][50 * 640 + 50]), (30, 7));
+        // the fresh renderer draws with the shader, also when the files change under a battle
+        for new_files in [false, true] {
+            d.r.maps = maps.clone();
+            let dir = folder("anew");
+            d.draw(&mut Packet { new_files, ..packet(&dark, false) }, OnGpu::default());
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(d.on_gpu && d.gpu.as_ref().unwrap().has_effects());
+        }
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn what_would_not_come_out_the_same_twice_is_known() {
+        let of = |lines: &[&str]| {
+            let ops: Vec<_> = lines.iter().map(|l| LiveOp::Line((*l).into())).collect();
+            let mut names: Vec<String> = not_drawn_twice(&ops).into_iter().map(String::from).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(of(&["fill a 0 0 9 9 3", "blit screen 0 0 9 9 a 0 0", "blit b 0 0 9 9 screen 0 0"]), [""; 0]);
+        assert_eq!(of(&["blit screen 0 0 9 9 a 0 0", "fill a 0 0 9 9 3"]), ["a"]);
+        assert_eq!(of(&["gray a 0 0 9 9", "sprite b 0 0 x 0", "model c 0 0 x", "blit d 0 0 9 9 d 1 0", "fill e 0 0 9 9 3"]), ["a", "b", "c", "d"]);
     }
 
     #[test]
