@@ -14,6 +14,7 @@ pub const K_SELFDESTRUCT: u32 = 38;
 /// A copy of the order's position, to pass by address.
 fn seek_attack_tail(r: &Run, t: u32, p: V3) {
     let o = new_order(kid(K_VTOL_SEEKATTACK), t, Some(p), 0, 0, 0);
+    crate::hooks::carry_mark(o, r.o);
     add_tail(r.u, o);
 }
 
@@ -232,6 +233,7 @@ pub fn k_air_to_air(r: &Run) -> u32 {
             } else {
                 release(r);
                 let e = new_order(kid(K_VTOL_EVADE), t, None, 0, 0, 0);
+                crate::hooks::carry_mark(e, o);
                 insert_front(u, e);
                 set_ticks(o, 0);
                 set_oflags(o, 0);
