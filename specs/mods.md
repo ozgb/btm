@@ -62,7 +62,7 @@ mods, the mod set, the game data) are always SHA-256.
 
 A mod is one manifest file. The **mod digest** is the digest of the manifest's bytes. The manifest lists every other
 file of the mod by its digest, so a change to one byte of any file of a mod changes that file's digest, the manifest's
-bytes and so the mod digest.
+bytes and so the mod digest. The README that `readme` names (below) is the exception: it has no digest there.
 
 The manifest is a JSON text (RFC 8259, https://www.rfc-editor.org/rfc/rfc8259), encoded in UTF-8 without a byte order
 mark, whose value is an object. The mod is refused (section 4.14) when the text is not that, when an object holds the
@@ -76,6 +76,7 @@ top-level object:
 | `name` | yes | the mod's name for people: 1 to 64 bytes, no byte below 0x20 and no 0x7f |
 | `version` | yes | the mod's version for people: 1 to 32 bytes, the same bytes allowed. The digest, not the name or version, identifies the mod |
 | `description` | no | a string of 1 to 500 Unicode code points and no control characters (as `version`): what the mod does, for people and for programs that list mods. It has no effect on the match; as part of the manifest's bytes it counts in the mod digest |
+| `readme` | no | a string: the path of the mod's README from the manifest's folder, under the rules of a `data` part's `path` (below). It is for programs that publish or list mods and has no effect on the match. The key makes the file no part: it needn't be in the store, and btm never reads it or reports it missing. The key counts in the mod digest, as part of the manifest's bytes; the README's text doesn't, so it can be corrected without making another mod |
 | `parts` | yes | an array of part objects (below), at most 4096, in the mod's own load order. It may be empty |
 | `requires` | no | an object: the versions the mod was built for (below) |
 | `options` | no | an object: the built-in options it turns on (section 4.6) |
