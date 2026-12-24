@@ -9,7 +9,7 @@
 //!
 //! A picture under the frame (`Under`) is converted to a texture of its own. The frame's index texture then has a second byte a
 //! pixel, not 0 where the picture shows; the frame texture has alpha 0 there, and the scaling step draws the picture at its own
-//! scale behind it.
+//! scale behind it. A frame drawn on the adapter (`Frame`) can come with such a picture too, as a texture.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,7 +28,9 @@ struct Params {
     cursor: i32,
     filtered: i32,
     under: i32,
+    // Where the picture under the frame lies, in the frame texture's pixels, and the part of its texture that is the picture.
     rect: vec4<i32>,
+    part: vec4<i32>,
 }
 
 @group(0) @binding(0) var index_tex: texture_2d<u32>;
@@ -55,12 +57,13 @@ fn convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(f32(c.r), f32(c.g), f32(c.b), 255.0) / 255.0;
 }
 
-// A pixel of the picture shown: the frame's, or the cursor's where the cursor has one. The cursor is laid over the frame here,
+// A pixel of the picture shown: the frame's, or the cursor's where the cursor has one (its layer has the frame's own size, where
+// the frame's picture may be drawn larger). The cursor is laid over the frame here,
 // before the scaling, so that it is made larger as the frame is (filtered too, at a scale that is not whole).
 fn shown_texel(i: vec2<i32>) -> vec4<f32> {
     var c = textureLoad(frame_tex, i, 0);
     if (params.cursor != 0) {
-        let k = textureLoad(cursor_tex, i, 0);
+        let k = textureLoad(cursor_tex, i * vec2<i32>(textureDimensions(cursor_tex)) / vec2<i32>(textureDimensions(frame_tex)), 0);
         if (k.a > 0.5) {
             c = vec4<f32>(k.rgb, 1.0);
         }
@@ -90,7 +93,8 @@ fn sharp_bilinear(p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
 
 // The picture under the frame at a window pixel: sharp-bilinear when it is made larger, the mean of its pixels when smaller.
 fn under_at(p: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
-    let size = vec2<i32>(textureDimensions(under_tex));
+    let size = params.part.zw;
+    let first = params.part.xy;
     let top = size - 1;
     let to = vec2<f32>(size) / vec2<f32>(params.rect.zw);
     let pace = vec2<f32>(dims) / vec2<f32>(params.shown) * to;
@@ -101,7 +105,7 @@ fn under_at(p: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
         for (var y = 0; y < n.y; y++) {
             for (var x = 0; x < n.x; x++) {
                 let q = corner + (vec2<f32>(f32(x), f32(y)) + 0.5) / vec2<f32>(n) * pace;
-                sum += textureLoad(under_tex, clamp(vec2<i32>(floor(q)), vec2<i32>(0), top), 0).rgb;
+                sum += textureLoad(under_tex, first + clamp(vec2<i32>(floor(q)), vec2<i32>(0), top), 0).rgb;
             }
         }
         return sum / f32(n.x * n.y);
@@ -114,10 +118,10 @@ fn under_at(p: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
     let at = base + (d - clamp(d, -r, r)) * k;
     let i0 = vec2<i32>(floor(at));
     let t = at - floor(at);
-    let a = textureLoad(under_tex, clamp(i0, vec2<i32>(0), top), 0).rgb;
-    let b = textureLoad(under_tex, clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), top), 0).rgb;
-    let e = textureLoad(under_tex, clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), top), 0).rgb;
-    let g = textureLoad(under_tex, clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), top), 0).rgb;
+    let a = textureLoad(under_tex, first + clamp(i0, vec2<i32>(0), top), 0).rgb;
+    let b = textureLoad(under_tex, first + clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), top), 0).rgb;
+    let e = textureLoad(under_tex, first + clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), top), 0).rgb;
+    let g = textureLoad(under_tex, first + clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), top), 0).rgb;
     return mix(mix(a, b, t.x), mix(e, g, t.x), t.y);
 }
 
@@ -139,10 +143,15 @@ fn scale(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(c.rgb, 1.0);
 }
+
+@fragment
+fn copy(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(frame_tex, vec2<i32>(pos.xy), 0);
+}
 "#;
 
 /// The bytes of the shader's `Params`.
-const PARAMS_SIZE: u64 = 64;
+const PARAMS_SIZE: u64 = 80;
 
 /// The colour of the border and the letterbox (free).
 const BORDER: [f32; 4] = [0.05, 0.05, 0.08, 1.0];
@@ -157,6 +166,27 @@ impl std::fmt::Display for GpuError {
 }
 
 static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+thread_local! {
+    /// The first error in this thread's `own_errors`, while it is in one.
+    static OWN: std::cell::RefCell<Option<Option<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f`, and returns the first error the adapter reported for what `f` itself asked of it, which is then no failure of the
+/// device. An error is reported on the thread that made the call. A lost device stays a failure.
+pub fn own_errors<T>(f: impl FnOnce() -> T) -> (T, Option<String>) {
+    let outer = OWN.replace(Some(None));
+    let out = f();
+    (out, OWN.replace(outer).flatten())
+}
+
+fn report(e: wgpu::Error) {
+    let why = format!("the graphics adapter reported an error: {e}");
+    let own = OWN.with_borrow_mut(|o| o.as_mut().map(|first| first.get_or_insert_with(|| why.clone())).is_some());
+    if !own {
+        fail(why);
+    }
+}
 
 /// Record the first failure of the device.
 pub fn fail(why: String) {
@@ -239,6 +269,39 @@ struct UnderTex {
     src_group: wgpu::BindGroup,
 }
 
+/// A frame drawn on the adapter.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    /// A whole number of times the frame's size, its colours multiplied by their alpha. The view shows where that is below 1.
+    pub texture: Arc<wgpu::Texture>,
+    pub view: Option<FrameView>,
+}
+
+/// A battle view of its own resolution behind a frame drawn on the adapter.
+#[derive(Clone, Debug)]
+pub struct FrameView {
+    pub texture: Arc<wgpu::Texture>,
+    /// The part of the texture that is shown: x, y, width and height.
+    pub part: (u32, u32, u32, u32),
+    /// Where it lies, in the frame's pixels.
+    pub rect: (u32, u32, u32, u32),
+}
+
+/// A frame drawn on the adapter, shown in place of the frame texture.
+struct Drawn {
+    frame: Frame,
+    group: wgpu::BindGroup,
+}
+
+/// The window's picture without the cursor. The scaling shader is too slow over a whole window for every move of the pointer at a
+/// high refresh rate, so a move copies this and runs the shader only where the cursor is.
+struct Scaled {
+    texture: wgpu::Texture,
+    group: wgpu::BindGroup,
+    /// The shader's parameters it was made with; `None` when the frame has changed since.
+    params: Option<Vec<u8>>,
+}
+
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -246,6 +309,8 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     size: (u32, u32),
     sized: Sized,
+    drawn: Option<Drawn>,
+    scaled: Option<Scaled>,
     /// Where the picture under the frame lies.
     rect: (u32, u32, u32, u32),
     palette_tex: wgpu::Texture,
@@ -255,12 +320,15 @@ pub struct Gpu {
     shader: wgpu::ShaderModule,
     pipe_layout_scale: wgpu::PipelineLayout,
     convert: wgpu::RenderPipeline,
-    scale: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    /// The scaling and the copying pipeline for each format of a target.
+    scale: HashMap<wgpu::TextureFormat, [wgpu::RenderPipeline; 2]>,
     /// Whether the cursor layer holds anything.
     cursor_on: bool,
     cursor_layer: Vec<u8>,
     /// The rows `[from, to)` of the layer that hold the cursor last put.
     cursor_rows: (u32, u32),
+    /// The columns `[from, to)` of it.
+    cursor_columns: (u32, u32),
 }
 
 fn tex(
@@ -285,6 +353,39 @@ fn tex(
         usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
+    })
+}
+
+fn shade_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    frame: &wgpu::Texture,
+    cursor: &wgpu::Texture,
+    params: &wgpu::Buffer,
+    under: &wgpu::Texture,
+) -> wgpu::BindGroup {
+    let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("scale"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view(frame)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&view(cursor)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&view(under)),
+            },
+        ],
     })
 }
 
@@ -369,30 +470,8 @@ impl Sized {
             U::TEXTURE_BINDING | U::COPY_DST,
         );
         let src_group = group(&index_tex);
-        let shade_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scale"),
-            layout: shade_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(&frame_tex)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(&cursor_tex)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&view(
-                        under.as_ref().map_or(&frame_tex, |u| &u.colour_tex),
-                    )),
-                },
-            ],
-        });
+        let behind = under.as_ref().map_or(&frame_tex, |u| &u.colour_tex);
+        let shade_group = shade_group(device, shade_layout, &frame_tex, &cursor_tex, params_buf, behind);
         Sized {
             index_tex,
             frame_tex,
@@ -410,15 +489,25 @@ impl Gpu {
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Gpu, GpuError> {
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
-            force_fallback_adapter: false,
-            compatible_surface: surface,
-            apply_limit_buckets: false,
-        }))
-        .map_err(|e| GpuError(format!("no graphics adapter can show the window: {e}")))?;
+        // test knob: a windowless device of the adapter that has this in its name
+        let adapter = match std::env::var("WGPU_ADAPTER_NAME") {
+            Ok(name) if surface.is_none() => pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+                .into_iter()
+                .find(|a| a.get_info().name.to_lowercase().contains(&name.to_lowercase()))
+                .ok_or_else(|| GpuError(format!("no graphics adapter has {name} in its name")))?,
+            _ => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::default(),
+                force_fallback_adapter: false,
+                compatible_surface: surface,
+                apply_limit_buckets: false,
+            }))
+            .map_err(|e| GpuError(format!("no graphics adapter can show the window: {e}")))?,
+        };
+        // the GPU renderer times the shaders of mods
+        let timed = if cfg!(feature = "gpu-renderer") { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("host-window"),
+            required_features: timed,
             ..Default::default()
         }))
         .map_err(|e| GpuError(format!("the graphics adapter gave no device: {e}")))?;
@@ -434,9 +523,7 @@ impl Gpu {
         use wgpu::TextureFormat as F;
         // An error that no scope takes and a lost device are kept for the window code to end the program (section 4.9): the
         // default handler would panic, and the callbacks may run on any thread.
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| {
-            fail(format!("the graphics adapter reported an error: {e}"))
-        }));
+        device.on_uncaptured_error(Arc::new(report));
         device.set_device_lost_callback(|reason, why| {
             if reason != wgpu::DeviceLostReason::Destroyed {
                 fail(format!("the graphics device is lost: {why}"));
@@ -524,13 +611,15 @@ impl Gpu {
             &params_buf,
             None,
         );
-        let g = Gpu {
+        let mut g = Gpu {
             instance,
             adapter,
             device,
             queue,
             size,
             sized,
+            drawn: None,
+            scaled: None,
             rect: (0, 0, 0, 0),
             palette_tex,
             params_buf,
@@ -543,6 +632,7 @@ impl Gpu {
             cursor_on: false,
             cursor_layer: Vec::new(),
             cursor_rows: (0, 0),
+            cursor_columns: (0, 0),
         };
         g.upload_palette(&[0u8; 1024]);
         g.upload_indices(&vec![0u8; (W * H) as usize]);
@@ -608,8 +698,26 @@ impl Gpu {
             &self.params_buf,
             under,
         );
+        self.drawn = None;
+        self.scaled = None;
         self.cursor_on = false;
         self.cursor_layer = Vec::new();
+    }
+
+    fn frame_changed(&mut self) {
+        if let Some(s) = &mut self.scaled {
+            s.params = None;
+        }
+    }
+
+    /// Shows a frame drawn on this device in place of the frame's indexes (`None`: those again).
+    pub fn set_drawn(&mut self, f: Option<Frame>) {
+        self.frame_changed();
+        self.drawn = f.map(|frame| {
+            let under = frame.view.as_ref().map_or(&frame.texture, |v| &v.texture);
+            let group = shade_group(&self.device, &self.shade_layout, &frame.texture, &self.sized.cursor_tex, &self.params_buf, under);
+            Drawn { frame, group }
+        });
     }
 
     /// Send the frame up with the picture under it, if any. A change of that picture's size takes the cursor away.
@@ -676,7 +784,8 @@ impl Gpu {
     }
 
     /// The conversion step: the indices and the palette into the frame texture, and into that of the picture under it.
-    pub fn convert_frame(&self) {
+    pub fn convert_frame(&mut self) {
+        self.frame_changed();
         self.convert_into(&self.sized.frame_tex, &self.sized.src_group);
         if let Some(u) = &self.sized.under {
             self.convert_into(&u.colour_tex, &u.src_group);
@@ -737,12 +846,15 @@ impl Gpu {
             self.cursor_layer[i..i + (w * 4) as usize].fill(0);
         }
         let (mut n0, mut n1) = (h, 0);
+        let (mut x0, mut x1) = (w, 0);
         for &(x, y, c) in pixels {
             if x >= 0 && y >= 0 && (x as u32) < w && (y as u32) < h {
                 let i = ((y as u32 * w + x as u32) * 4) as usize;
                 self.cursor_layer[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
                 n0 = n0.min(y as u32);
                 n1 = n1.max(y as u32 + 1);
+                x0 = x0.min(x as u32);
+                x1 = x1.max(x as u32 + 1);
             }
         }
         y0 = y0.min(n0);
@@ -767,24 +879,12 @@ impl Gpu {
             );
         }
         self.cursor_rows = (n0.min(n1), n1);
+        self.cursor_columns = (x0.min(x1), x1);
         self.cursor_on = true;
     }
 
-    fn scale_pipeline(&mut self, format: wgpu::TextureFormat) -> &wgpu::RenderPipeline {
-        let (device, shader, layout) = (&self.device, &self.shader, &self.pipe_layout_scale);
-        self.scale
-            .entry(format)
-            .or_insert_with(|| Self::pipeline(device, shader, layout, "scale", format))
-    }
-
-    /// The scaling step: the frame texture (and the cursor) into `target`, at the size and offset of `fit`.
-    pub fn scale_into(
-        &mut self,
-        target: &wgpu::TextureView,
-        format: wgpu::TextureFormat,
-        fit: Fit,
-        cursor: bool,
-    ) {
+    /// The scaling shader's parameters.
+    fn params(&self, fit: Fit, cursor: bool) -> Vec<u8> {
         let mut p = Vec::with_capacity(PARAMS_SIZE as usize);
         for v in [fit.offset.0, fit.offset.1, fit.shown.0, fit.shown.1] {
             p.extend_from_slice(&(v as i32).to_le_bytes());
@@ -792,43 +892,100 @@ impl Gpu {
         for c in BORDER {
             p.extend_from_slice(&c.to_le_bytes());
         }
-        p.extend_from_slice(&((cursor && self.cursor_on) as i32).to_le_bytes());
-        p.extend_from_slice(&(!fit.is_whole() as i32).to_le_bytes());
-        p.extend_from_slice(&(self.sized.under.is_some() as i32).to_le_bytes());
+        p.extend_from_slice(&(cursor as i32).to_le_bytes());
+        // a picture drawn at the size it is shown at, or shown at whole steps of its own, needs no filter
+        let whole = match &self.drawn {
+            Some(d) => fit.shown.0.is_multiple_of(d.frame.texture.width()) && fit.shown.1.is_multiple_of(d.frame.texture.height()),
+            None => fit.is_whole(),
+        };
+        p.extend_from_slice(&(!whole as i32).to_le_bytes());
+        let under = match (&self.drawn, &self.sized.under) {
+            (Some(d), _) => d.frame.view.as_ref().map(|v| {
+                let k = d.frame.texture.width() / self.size.0;
+                ((v.rect.0 * k, v.rect.1 * k, v.rect.2 * k, v.rect.3 * k), v.part)
+            }),
+            (None, Some(u)) => Some((self.rect, (0, 0, u.size.0, u.size.1))),
+            (None, None) => None,
+        };
+        p.extend_from_slice(&(under.is_some() as i32).to_le_bytes());
         // the uniform's rect is aligned to 16 bytes
         p.resize(48, 0);
-        for v in [self.rect.0, self.rect.1, self.rect.2, self.rect.3] {
+        let (rect, part) = under.unwrap_or_default();
+        for v in [rect.0, rect.1, rect.2, rect.3, part.0, part.1, part.2, part.3] {
             p.extend_from_slice(&(v as i32).to_le_bytes());
         }
-        self.queue.write_buffer(&self.params_buf, 0, &p);
-        self.scale_pipeline(format);
-        let pipe = &self.scale[&format];
-        let mut enc = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("scale"),
-            });
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scale"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+        p
+    }
+
+    /// The part of a target of `window` pixels that the cursor can change: x, y, width and height, `None` when that is nothing.
+    fn cursor_area(&self, fit: &Fit, window: (u32, u32)) -> Option<[u32; 4]> {
+        // the filter reaches one frame pixel past the cursor's own
+        let along = |(from, to): (u32, u32), offset: u32, shown: u32, frame: u32, window: u32| {
+            let a = offset as u64 + from.saturating_sub(1) as u64 * shown as u64 / frame as u64;
+            let b = offset as u64 + ((to + 1) as u64 * shown as u64).div_ceil(frame as u64);
+            let b = b.min(window as u64);
+            (from < to && a < b).then(|| (a as u32, (b - a) as u32))
+        };
+        let (x, w) = along(self.cursor_columns, fit.offset.0, fit.shown.0, self.size.0, window.0)?;
+        let (y, h) = along(self.cursor_rows, fit.offset.1, fit.shown.1, self.size.1, window.1)?;
+        Some([x, y, w, h])
+    }
+
+    /// The scaling step: the frame texture (and the cursor) into `target`, which has `window` pixels, at the size and offset of
+    /// `fit`.
+    pub fn scale_into(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat, window: (u32, u32), fit: Fit, cursor: bool) {
+        if !self.scale.contains_key(&format) {
+            let pipe = |entry| Self::pipeline(&self.device, &self.shader, &self.pipe_layout_scale, entry, format);
+            let pipes = [pipe("scale"), pipe("copy")];
+            self.scale.insert(format, pipes);
+        }
+        let [scale, copy] = &self.scale[&format];
+        let from = self.drawn.as_ref().map_or(&self.sized.shade_group, |d| &d.group);
+        let kept = self.scaled.take().filter(|s| (s.texture.width(), s.texture.height()) == window && s.texture.format() == format);
+        let mut kept = kept.unwrap_or_else(|| {
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let texture = tex(&self.device, "scaled", window.0, window.1, format, usage);
+            let group = shade_group(&self.device, &self.shade_layout, &texture, &self.sized.cursor_tex, &self.params_buf, &texture);
+            Scaled { texture, group, params: None }
+        });
+        let params = self.params(fit, false);
+        if kept.params.as_ref() != Some(&params) {
+            self.queue.write_buffer(&self.params_buf, 0, &params);
+            let view = kept.texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.scale_pass(&view, &[(scale, from, None)]);
+            kept.params = Some(params);
+        }
+        let mut draws = vec![(copy, &kept.group, None)];
+        if let Some(area) = self.cursor_area(&fit, window).filter(|_| cursor && self.cursor_on) {
+            self.queue.write_buffer(&self.params_buf, 0, &self.params(fit, true));
+            draws.push((scale, from, Some(area)));
+        }
+        self.scale_pass(target, &draws);
+        self.scaled = Some(kept);
+    }
+
+    /// Draws over `target` with each pipeline and its textures, in the area given or in all of it.
+    fn scale_pass(&self, target: &wgpu::TextureView, draws: &[(&wgpu::RenderPipeline, &wgpu::BindGroup, Option<[u32; 4]>)]) {
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scale") });
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scale"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        for (pipe, group, area) in draws {
+            if let Some([x, y, w, h]) = *area {
+                pass.set_scissor_rect(x, y, w, h);
+            }
             pass.set_pipeline(pipe);
-            pass.set_bind_group(1, &self.sized.shade_group, &[]);
+            pass.set_bind_group(1, *group, &[]);
             pass.draw(0..3, 0..1);
         }
+        drop(pass);
         self.queue.submit([enc.finish()]);
     }
 
@@ -845,7 +1002,11 @@ impl Gpu {
 
     /// The frame texture drawn through the scaling pass into an off-screen target of `window` pixels, placed by
     /// `Fit::with(.., fill)`, read back as 4 bytes a pixel.
-    pub fn scaled_to(&mut self, (w, h): (u32, u32), fill: bool) -> Vec<u8> {
+    pub fn scaled_to(&mut self, window: (u32, u32), fill: bool) -> Vec<u8> {
+        self.scaled_with(window, fill, false)
+    }
+
+    fn scaled_with(&mut self, (w, h): (u32, u32), fill: bool, cursor: bool) -> Vec<u8> {
         let target = tex(
             &self.device,
             "offscreen",
@@ -856,7 +1017,7 @@ impl Gpu {
         );
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let fit = Fit::with(self.size, (w, h), fill);
-        self.scale_into(&view, wgpu::TextureFormat::Rgba8Unorm, fit, false);
+        self.scale_into(&view, wgpu::TextureFormat::Rgba8Unorm, (w, h), fit, cursor);
         self.read_texture(&target, w, h)
     }
 
@@ -943,11 +1104,12 @@ impl Screen {
             .ok_or_else(|| {
                 GpuError("the surface has no format that writes bytes as they are".into())
             })?;
-        let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
-            wgpu::PresentMode::Fifo
-        } else {
-            caps.present_modes[0]
-        };
+        // Mailbox where there is it: with Fifo a cursor that moves queues a picture for each refresh, and the game's next frame
+        // waits behind them.
+        let present_mode = [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Fifo]
+            .into_iter()
+            .find(|m| caps.present_modes.contains(m))
+            .unwrap_or(caps.present_modes[0]);
         let alpha_mode = caps.alpha_modes[0];
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1052,7 +1214,7 @@ impl Screen {
         let view = st
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        gpu.scale_into(&view, self.format, fit, cursor);
+        gpu.scale_into(&view, self.format, (self.config.width, self.config.height), fit, cursor);
         gpu.queue.present(st);
         Shown::Done
     }
@@ -1125,5 +1287,100 @@ mod tests {
         assert!((122..=123).contains(&out[2 * 8 + 3]));
         g.upload_frame(&[7; 48], None);
         assert!(red(&mut g, (16, 12)).iter().all(|&c| c == 7));
+    }
+
+    #[cfg(feature = "gpu-renderer")]
+    #[test]
+    fn a_drawn_frame_of_the_frames_size_is_scaled_as_the_rasterisers_is() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(mut g) = Gpu::new(instance, None) else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        g.resize((8, 6));
+        let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i.wrapping_mul(7), 255 - i, 0]).collect();
+        g.upload_palette(&palette);
+        let pixels: Vec<u8> = (0..48).map(|i| i * 5).collect();
+        g.upload_frame(&pixels, None);
+        g.convert_frame();
+        let windows = [(16, 12), (12, 9), (21, 16)];
+        let want = windows.map(|w| g.scaled_to(w, true));
+        let size = wgpu::Extent3d { width: 8, height: 6, depth_or_array_layers: 1 };
+        let t = g.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let rgba: Vec<u8> = pixels.iter().flat_map(|&i| [i, i.wrapping_mul(7), 255 - i, 255]).collect();
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(32), rows_per_image: None };
+        g.queue.write_texture(t.as_image_copy(), &rgba, layout, size);
+        g.set_drawn(Some(Frame { texture: Arc::new(t), view: None }));
+        assert_eq!(windows.map(|w| g.scaled_to(w, true)), want);
+        assert_eq!(take_failure(), None);
+
+        // with a view: the same picture as the rasteriser's frame with the view's pixels under it
+        let clear: Vec<u8> = (0..16).map(|i| (i % 5 != 0) as u8).collect();
+        let under = Under { size: (6, 6), pixels: (100..136).collect(), rect: (2, 1, 4, 4), clear: clear.clone() };
+        g.set_drawn(None);
+        g.upload_frame(&pixels, Some(&under));
+        g.convert_frame();
+        let want = windows.map(|w| g.scaled_to(w, true));
+        let colour = |i: u8| [i, i.wrapping_mul(7), 255 - i, 255];
+        let texture = |(w, h): (u32, u32), rgba: &[u8]| {
+            let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+            let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+            let t = tex(&g.device, "drawn", w, h, wgpu::TextureFormat::Rgba8Unorm, usage);
+            g.queue.write_texture(t.as_image_copy(), rgba, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, size);
+            Arc::new(t)
+        };
+        let shows = |i: usize| (2..6).contains(&(i % 8)) && (1..5).contains(&(i / 8)) && clear[(i / 8 - 1) * 4 + i % 8 - 2] != 0;
+        let screen: Vec<u8> = pixels.iter().enumerate().flat_map(|(i, &p)| if shows(i) { [0; 4] } else { colour(p) }).collect();
+        // the view is a part of its texture
+        let view: Vec<u8> = (0..80u8).flat_map(|i| if i % 8 >= 1 && i % 8 < 7 && i / 8 >= 2 && i / 8 < 8 { colour(100 + (i / 8 - 2) * 6 + i % 8 - 1) } else { [9; 4] }).collect();
+        let view = FrameView { texture: texture((8, 10), &view), part: (1, 2, 6, 6), rect: (2, 1, 4, 4) };
+        let frame = Frame { texture: texture((8, 6), &screen), view: Some(view) };
+        g.set_drawn(Some(frame));
+        assert_eq!(windows.map(|w| g.scaled_to(w, true)), want);
+        assert_eq!(take_failure(), None);
+    }
+
+    #[test]
+    fn the_cursor_over_the_kept_picture_is_as_the_shader_draws_it_over_the_whole_window() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(mut g) = Gpu::new(instance, None) else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        let (w, h) = (24, 18);
+        g.resize((w, h));
+        let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i.wrapping_mul(7), 255 - i, 0]).collect();
+        g.upload_palette(&palette);
+        let cursor = |x: i32, y: i32| [(x, y, [255, 0, 0]), (x + 1, y, [0, 255, 0]), (x, y + 2, [0, 0, 255])];
+        for window in [(48, 36), (61, 47), (90, 40), (17, 13)] {
+            for shade in [3u8, 5] {
+                g.upload_frame(&(0..w * h).map(|i| (i as u8).wrapping_mul(shade)).collect::<Vec<_>>(), None);
+                g.convert_frame();
+                let plain = g.scaled_with(window, true, false);
+                for (x, y) in [(9, 7), (10, 7), (0, 0), (-1, 0), (22, 16), (23, 17)] {
+                    g.set_cursor(&cursor(x, y));
+                    let got = g.scaled_with(window, true, true);
+                    assert_ne!(got, plain, "{window:?} {x},{y}");
+                    let (rows, columns) = (g.cursor_rows, g.cursor_columns);
+                    (g.cursor_rows, g.cursor_columns) = ((0, h), (0, w));
+                    assert_eq!(got, g.scaled_with(window, true, true), "{window:?} {x},{y}");
+                    (g.cursor_rows, g.cursor_columns) = (rows, columns);
+                }
+                g.set_cursor(&cursor(-9, -9));
+                assert_eq!(g.scaled_with(window, true, true), plain);
+                g.set_cursor(&[]);
+            }
+        }
+        assert_eq!(take_failure(), None);
     }
 }

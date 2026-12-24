@@ -87,6 +87,18 @@ fn a_set_too_long_for_a_match_between_people_is_warned_of() {
 }
 
 #[test]
+fn a_readme_need_not_be_in_the_store() {
+    assert!(interfaces("")["keys"].as_array().unwrap().contains(&"readme".into()));
+    let t = TestStore::new("check-readme");
+    let readme = r#", "readme": "README.md""#;
+    let set = t.put(manifest("A", "", readme).as_bytes());
+    let lua = format!(r#"{{"kind": "lua", "digest": "{}", "name": "m", "synced": false}}"#, hex(&t.put(b"")));
+    let client = t.put(manifest("B", &lua, readme).as_bytes());
+    let v = checked(&args(&t, &[set], &[("--client-mod", &hex(&client))])).unwrap();
+    assert_eq!((&v["mods"][0]["name"], &v["client_mods"][0]["name"], &v["warnings"]), (&"A".into(), &"B".into(), &serde_json::json!([])));
+}
+
+#[test]
 fn unsynced_files_count_only_when_the_player_has_them_on() {
     let t = TestStore::new("check-unsynced");
     let d = hex(&t.put(b"x"));
@@ -97,6 +109,43 @@ fn unsynced_files_count_only_when_the_player_has_them_on() {
     assert_eq!(warnings(&[]), 1);
     assert_eq!(warnings(&[("--client-setting", &format!("{}:on=0", hex(&b)))]), 0);
     assert_eq!(warnings(&[("--mod-unsynced-off", "1")]), 0);
+}
+
+#[test]
+fn shaders_that_the_renderer_does_not_show_are_warned_of() {
+    let t = TestStore::new("check-shaders");
+    let d = hex(&t.put(b"fn effect"));
+    let part = |more: &str| format!(r#"{{"kind": "shader", "digest": "{d}", "name": "a.wgsl"{more}}}"#);
+    let requires = r#", "requires": {"shaders": 1}"#;
+    let plain = t.put(manifest("Plain", "", "").as_bytes());
+    let bloom = t.put(manifest("Bloom", &part(""), requires).as_bytes());
+    let on = r#", "settings": [{"name": "on", "type": "bool", "scope": "client", "default": true}]"#;
+    let haze = t.put(manifest("Haze", &part(r#", "when": "on""#), &format!("{requires}{on}")).as_bytes());
+    let report = |more: &[(&str, &str)], r: Renderer| {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = check(&args(&t, &[plain, bloom], more), 1 << 20).unwrap();
+        c.renderer = r;
+        let said = c.text().lines().filter_map(|l| l.strip_prefix("warning: ").map(str::to_string)).collect::<Vec<_>>();
+        (c.json()["warnings"].clone(), said)
+    };
+    let client = ("--client-mod", &*hex(&haze));
+    let warned = |mods: &[usize], client: &[Digest], available: bool, enabled: bool, mod_shaders: bool| {
+        let client: Vec<String> = client.iter().map(|d| hex(d)).collect();
+        serde_json::json!([{"kind": "gpu_renderer", "mods": mods, "client_mods": client, "available": available, "enabled": enabled, "mod_shaders": mod_shaders}])
+    };
+    let (none, off) = (Renderer::default(), Renderer { available: true, ..Renderer::default() });
+    let (json, said) = report(&[client], none);
+    assert_eq!((json, said), (warned(&[2], &[haze], false, false, false), vec!["the effects of Bloom, Haze don't show: they need a btm with the GPU renderer".to_string()]));
+    let (json, said) = report(&[], off);
+    assert_eq!((json, said), (warned(&[2], &[], true, false, false), vec!["the effects of Bloom don't show: turn on gpu_renderer and mod_shaders".to_string()]));
+    let gpu = Renderer { gpu_renderer: true, ..off };
+    let (json, said) = report(&[], gpu);
+    assert_eq!((json, said), (warned(&[2], &[], true, true, false), vec!["the effects of Bloom don't show: turn on mod_shaders".to_string()]));
+    let nothing = (serde_json::json!([]), vec![]);
+    assert_eq!(report(&[client], Renderer { mod_shaders: true, ..gpu }), nothing);
+    // a shader that is off doesn't count
+    let haze_off = format!("{}:on=0", hex(&haze));
+    assert_eq!(report(&[client, ("--client-setting", &haze_off), ("--mod-unsynced-off", "2")], none), nothing);
 }
 
 #[test]

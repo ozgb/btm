@@ -361,7 +361,8 @@ A size below 8 gives 0. An unknown kind (325 included) gives 0, and so does a si
   `block_max` of the manifest, 268435456, before its class word is read, and plus the record size of the kind that
   word names, section 3, after: ABI 2.1 and 16; the same bound holds wherever this spec says inside or outside the
   block for an offset an event gives), and its class word is one of the five
-  target kinds' (section 3); a module reads nothing outside the block to decide it;
+  target kinds' (section 3); a module reads nothing outside the block to decide it (a record in the block's extension is inside: `specs/engine.md`,
+  section 3, "The extension");
 - for DESTROY_TARGET, SET_ALTITUDE, SET_APPROACH_RADIUS and SET_HEADING, `target` must be valid, and `unit` is not
   looked at; for the others, `unit` must be valid and, but for NEW, have a motion; SET_TARGET's `target` must be 0
   or valid;

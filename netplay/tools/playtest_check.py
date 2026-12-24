@@ -23,16 +23,21 @@ presentation module loaded and a script of mouse input: each player selects its 
   * two sizes: the host at `--size 1280x960`, the guest at `800x600`. Each screenshot has its own size and the middle of the battle
     view is drawn (a match between people once ignored the size: drawn at 640 by 480 with the camera placed for the size asked), and
     the two records are equal (the size is no part of what the machines must agree on).
+  * with `--mods`, for a btm-playtest built with the feature mods: the two play with one mod set and another value each of its client
+    setting (`--client-setting`). Each player's client script has that player's value and draws by it, the match script hears the
+    match's start and its defeat, and the two records are equal.
 
 The host is given `--auto-start`: it starts the match when the guest has joined, with nobody at its terminal.
 
 Every socket is on the loopback address.
 
-    playtest_check.py --playtest btm-playtest.exe --netplay btm-netplay.exe --game TA_DIR --out DIR
+    playtest_check.py --playtest btm-playtest.exe --netplay btm-netplay.exe --game TA_DIR --out DIR [--mods]
 
 Exit status 0 when every check passes.
 """
 import argparse
+import hashlib
+import json
 import os
 import re
 import socket
@@ -193,9 +198,10 @@ def size_case(a, out):
     return res
 
 
-def quick_pair(a, out, name, ticks, console, tick_ms, frames):
+def quick_pair(a, out, name, ticks, console, tick_ms, frames, more=None):
     """Starts a host and a guest, each a btm-playtest whose frames are paced as in a window, on `decided` with another last tick and
-    another console line. `frames` is by "host" and "guest". Returns the directories and the processes."""
+    another console line. `frames`, and `more`, each one's further arguments, are by "host" and "guest". Returns the directories and
+    the processes."""
     out = os.path.join(out, name)
     dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
     for d in dirs.values():
@@ -212,7 +218,7 @@ def quick_pair(a, out, name, ticks, console, tick_ms, frames):
     how = {"host": ["--host", "--scenario", scenario, "--advertise", "127.0.0.1", "--port", str(port), "--auto-start"], "guest": ["--join", "127.0.0.1:%d" % port]}
     procs = {}
     for k in ("host", "guest"):
-        cmd = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--realtime", "--frames", str(frames[k]), "--tick-ms", str(tick_ms), "--net-out", dirs[k], "--secret", "0123456789"]
+        cmd = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--realtime", "--frames", str(frames[k]), "--tick-ms", str(tick_ms), "--net-out", dirs[k], "--secret", "0123456789"] + (more or {}).get(k, [])
         with open(os.path.join(dirs[k], "log.txt"), "w") as log:
             procs[k] = subprocess.Popen(cmd + how[k], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=out)
         time.sleep(0.5)
@@ -273,6 +279,86 @@ def last_tick_case(a, out):
     last = {k: lines_of(dirs[k], "lockstep")[-1] for k in dirs}
     want = "lockstep: the match is over after tick 1000; still in: slot 0"
     return [("a decided match ends at the scenario's last tick", all(codes[k] == 0 and last[k].startswith(want) for k in dirs), "%s / %s" % (last["host"], last["guest"]))]
+
+
+# what it heard is in the store, which the sync hash covers
+MATCH_SCRIPT = """
+local heard = {}
+local function hear(name)
+  Mod.on(name, function(n)
+    heard[#heard + 1] = name .. " " .. n .. " at " .. Game.tick()
+    Store.save(heard)
+    if name == "PlayerDefeated" then error(table.concat(heard, ", "), 0) end
+  end)
+end
+hear("GameStart")
+hear("PlayerDefeated")
+"""
+CLIENT_SCRIPT = """
+local size = Client.setting(1)
+Client.log("size " .. size)
+Client.on("draw", function() Draw.fill(200, 100, 200 + size, 100 + size, 255) end)
+"""
+
+
+def drawn_size(path):
+    """The width of the white square CLIENT_SCRIPT drew in the screenshot; None without PIL, 0 with no screenshot."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        im = Image.open(path).convert("RGB")
+    except OSError:
+        return 0
+    return next(x for x in range(200, 400) if im.getpixel((x, 100)) != (255, 255, 255)) - 200
+
+
+def client_settings_case(a, out):
+    """`decided` with a mod set of a match script and a client script, whose client setting is 10 for the host and 90 for the guest."""
+    store = os.path.join(out, "client-settings", "store")
+
+    def put(b):
+        h = hashlib.sha256(b).hexdigest()
+        os.makedirs(os.path.join(store, "blobs", h[:2]), exist_ok=True)
+        with open(os.path.join(store, "blobs", h[:2], h), "wb") as f:
+            f.write(b)
+        return h
+
+    parts = [{"kind": "lua", "digest": put(MATCH_SCRIPT.encode()), "name": "match.lua"},
+             {"kind": "lua", "digest": put(CLIENT_SCRIPT.encode()), "name": "client.lua", "synced": False}]
+    digest = put(json.dumps({"format": 1, "name": "Sizes", "version": "1", "requires": {"hooks": 1, "lua": 1, "client_lua": 1}, "store": 256, "parts": parts,
+                             "hooks": [{"hook": h, "part": "match.lua"} for h in ("GameStart", "PlayerDefeated")],
+                             "settings": [{"name": "size", "type": "int", "scope": "client", "default": 1, "min": 1, "max": 100}]}).encode())
+    sizes = {"host": 10, "guest": 90}
+    script = os.path.join(out, "client-settings", "script.txt")
+    with open(script, "w", newline="\n") as f:
+        f.write("120 shot\n")
+    more = {k: ["--mod-store", store, "--mod-set", digest, "--client-setting", "%s:size=%d" % (digest, v), "--script", script,
+                "--shots", os.path.join(out, "client-settings", k, "shots")] for k, v in sizes.items()}
+    dirs, procs = quick_pair(a, out, "client-settings", 3000, "console 900 +kill 1", 5, {"host": 930, "guest": 930}, more)
+    codes = {k: finish(p) for k, p in procs.items()}
+    last = {k: lines_of(dirs[k], "lockstep")[-1] for k in dirs}
+    want = "lockstep: the match is over after tick 1050; still in: slot 0"
+    res = [("players with different client settings end their match at the same tick", all(codes[k] == 0 and last[k].startswith(want) for k in dirs), "%s / %s" % (last["host"], last["guest"]))]
+    recs = {}
+    for k in dirs:
+        with open(os.path.join(dirs[k], "log.txt")) as f:
+            log = f.read()
+        res.append(("the %s's client script has its own value" % k, re.findall(r"Sizes: size (\d+)", log) == [str(sizes[k])], ""))
+        size = drawn_size(os.path.join(dirs[k], "shots", "frame-00120.png"))
+        res.append(("and draws by it", size in (None, sizes[k]), "no PIL" if size is None else "%d pixels" % size))
+        res.append(("the %s's match script heard the start and the one defeat" % k, re.findall(r"mods: Sizes: (.*)", log) == ["GameStart 2 at 1, PlayerDefeated 1 at 900"], "".join(l for l in lines_of(dirs[k], "mods: "))))
+        try:
+            with open(os.path.join(dirs[k], "record.txt")) as f:
+                path = f.read().strip()
+            with open(path) as f:
+                recs[k] = [l for l in f if l[:2] in ("c ", "h ")]
+        except OSError:
+            recs[k] = []
+    hashes = sum(1 for l in recs["host"] if l[0] == "h")
+    res.append(("and their records are equal", recs["host"] == recs["guest"] and hashes >= 5, "%d lines, %d sync hashes" % (len(recs["host"]), hashes)))
+    return res
 
 
 def scenario_of(d):
@@ -341,6 +427,7 @@ def main():
     ap.add_argument("--game", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--scenario", default="ai")
+    ap.add_argument("--mods", action="store_true", help="btm-playtest is built with the feature mods: also the cases with mods")
     # the frames are not paced: a fast machine needs many for the ticks of five sync hashes
     ap.add_argument("--frames", type=int, default=8000)
     a = ap.parse_args()
@@ -420,6 +507,8 @@ def main():
     res += size_case(a, out)
     res += pause_shown_case(a, out)
     res += pause_shown_case(a, out, "host")
+    if a.mods:
+        res += client_settings_case(a, out)
     bad = 0
     for what, ok, detail in res:
         print("%s %-52s %s" % ("pass" if ok else "FAIL", what, detail), flush=True)

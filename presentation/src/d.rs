@@ -19,12 +19,12 @@ const FX_NAME: usize = 24;
 const TEX_CACHE: usize = 48;
 const TEX_MAX: usize = 8192;
 
-const K_SMOKE: i32 = 1;
-const K_PLUME: i32 = 2;
-const K_NANO: i32 = 3;
-const K_TELEPORT: i32 = 4;
-const K_THRUST: i32 = 5;
-const K_WAKE: i32 = 6;
+pub const K_SMOKE: i32 = 1;
+pub const K_PLUME: i32 = 2;
+pub const K_NANO: i32 = 3;
+pub const K_TELEPORT: i32 = 4;
+pub const K_THRUST: i32 = 5;
+pub const K_WAKE: i32 = 6;
 
 /// A system: its kind, deadline and the values its kind keeps.
 #[repr(C)]
@@ -73,7 +73,7 @@ struct Rec {
     frame: i32,
     timer: i32,
     lim: i32,
-    cnt: i32,
+    cnt: i32, #[cfg(feature = "mods")] number: i32,
 }
 
 #[repr(C)]
@@ -319,14 +319,14 @@ unsafe fn add_rec(slot: usize, r: Rec) -> bool {
     if s.n as usize >= REC_CAP {
         return false;
     }
-    *rec_of(slot, s.n as usize) = r;
+    *rec_of(slot, s.n as usize) = r; #[cfg(feature = "mods")] { rec_of(slot, s.n as usize).number = crate::mods::particle_number(); }
     s.n += 1;
     true
 }
 
 type V3 = (i32, i32, i32);
 
-const REC0: Rec = Rec { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, end: 0, val: 0, frame: 0, timer: 0, lim: 0, cnt: 0 };
+const REC0: Rec = Rec { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, end: 0, val: 0, frame: 0, timer: 0, lim: 0, cnt: 0, #[cfg(feature = "mods")] number: 0 };
 
 /// Removes the records for which `keep` says false, in place, keeping the order.
 #[inline(never)]
@@ -771,7 +771,7 @@ pub unsafe fn draw_layer(n: u32) {
             (s.kind, s.anim, s.n as usize)
         };
         for i in 0..nrec {
-            let r = *rec_of(slot, i);
+            let r = *rec_of(slot, i); #[cfg(feature = "mods")] crate::mods::particle(kind, r.number, (r.x, r.y, r.z));
             match kind {
                 K_PLUME => {
                     let (x, y) = (sx_of(r.x, scx), sy_of(r.y, r.z, scy));
@@ -883,7 +883,7 @@ pub unsafe fn draw_projectiles() {
     }
     let n = r32(view + V_PROJECTILE_COUNT) as usize;
     for i in 0..n {
-        let p = view + V_PROJECTILES + i * PJ_SIZE;
+        let p = view + V_PROJECTILES + i * PJ_SIZE; #[cfg(feature = "mods")] crate::mods::shot(i, p);
         if !draw_projectile(p) {
             return;
         }
@@ -942,8 +942,8 @@ unsafe fn draw_projectile(p: usize) -> bool {
                 display::Line(x1, y1, x2, y2, c1);
             }
         }
-        1 | 3 | 6 => {
-            display::SpriteBlend(fx_pic(FX_SHADOW, 0), sx, shadow_sy);
+        1 | 3 | 6 => { #[cfg(feature = "mods")] crate::mods::shadow(true);
+            display::SpriteBlend(fx_pic(FX_SHADOW, 0), sx, shadow_sy); #[cfg(feature = "mods")] crate::mods::shadow(false);
             let model = match tdf.get(node, b"model") {
                 Some(m) => m,
                 None => return true,
@@ -982,8 +982,8 @@ unsafe fn draw_projectile(p: usize) -> bool {
             let color = tdf.int(node, b"color");
             if color >= 255 {
                 return true;
-            }
-            display::SpriteBlend(fx_pic(FX_SHADOW, 0), sx, shadow_sy);
+            } #[cfg(feature = "mods")] crate::mods::shadow(true);
+            display::SpriteBlend(fx_pic(FX_SHADOW, 0), sx, shadow_sy); #[cfg(feature = "mods")] crate::mods::shadow(false);
             let which = match color {
                 0 => FX_SHELL,
                 1 => FX_SHELL + 1,
@@ -1132,7 +1132,7 @@ pub unsafe fn draw_explosions() {
     // 1. the exploded pieces
     let n = r32(view + V_EXPLODED_PIECE_COUNT) as usize;
     for i in 0..n {
-        let p = view + V_EXPLODED_PIECES + i * X_SIZE;
+        let p = view + V_EXPLODED_PIECES + i * X_SIZE; #[cfg(feature = "mods")] crate::mods::piece(i, p);
         let (px, py, pz) = (ri32(p + X_X), ri32(p + X_Y), ri32(p + X_Z));
         let ox = px.wrapping_sub(scx.wrapping_shl(16));
         let oz = pz.wrapping_sub(scy.wrapping_shl(16));
@@ -1172,7 +1172,7 @@ pub unsafe fn draw_explosions() {
             continue;
         }
         let fr = r16(p + D_SHADOW_FRAME) as usize;
-        if let Some(nm) = shadow_name(sh as usize, fr) {
+        if let Some(nm) = shadow_name(sh as usize, fr) { #[cfg(feature = "mods")] { crate::mods::debris(crate::mods::BLAST, i, p); crate::mods::shadow(true); }
             display::SpriteShadow(nm, x, y);
         }
     }
@@ -1183,13 +1183,13 @@ pub unsafe fn draw_explosions() {
         if !in_view(x, y) {
             continue;
         }
-        if r32(p + D_VERTEX_COUNT) != 0 {
+        if r32(p + D_VERTEX_COUNT) != 0 { #[cfg(feature = "mods")] crate::mods::debris(crate::mods::SHARD, i, p);
             draw_shard(p, scx, scy);
         }
         let sp = r16(p + D_SPRITE);
         if sp != 0xffff {
             let nm = explosion_pic(sp, r16(p + D_FRAME) as i32);
-            if nm != 0 {
+            if nm != 0 { #[cfg(feature = "mods")] crate::mods::debris(crate::mods::BLAST, i, p);
                 display::Sprite(nm, x, y);
             }
         }

@@ -10,6 +10,7 @@ on:
     # Not evaluated for tags.
     paths: &build-paths
       - "playtest/**"
+      - "tools/notices.py"
       - ".github/workflows/release.yml"
   # Builds the head of the branch it is run from.
   workflow_dispatch:
@@ -150,12 +151,20 @@ jobs:
         with:
           name: modules
           path: core/modules
+      # The files need Lua's and wasi-libc's own notices. The step fails if a crate has no licence text.
+      - name: Write the licences of the code of others
+        run: |
+          set -eu
+          git submodule update --init --depth 1 lua/vendor/lua lua/vendor/wasi-libc
+          mkdir -p "dist/$NAME"
+          python3 -I tools/notices.py --out "dist/$NAME/LICENSES-dependencies.txt" ${TARGETS//,/ }
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "dist/$NAME/LICENSES-rust-library.html"
       - name: Build btm-playtest
         working-directory: playtest
         run: |
           set -eu
           # The default features run the modules compiled (wasmtime), several times faster than interpreted; the traces are the same.
-          for t in ${TARGETS//,/ }; do cargo build --release --locked --features mods --target "$t"; done
+          for t in ${TARGETS//,/ }; do cargo build --release --locked --features mods,gpu-renderer --target "$t"; done
       - name: Package
         run: |
           set -eu
@@ -168,7 +177,7 @@ jobs:
             Linux) cp "playtest/target/$TARGETS/release/btm-playtest" "$out/" ;;
           esac
           # The game's data stays off public runners: this checks only that the program starts.
-          said=$("$out/btm-playtest" --game no-such-directory 2>&1) && exit 1
+          said=$("$out/btm-playtest" --gpu-renderer --game no-such-directory 2>&1) && exit 1
           grep -F "no game directory no-such-directory" <<< "$said"
           version=$("$out/btm-playtest" --version)
           echo "$version"

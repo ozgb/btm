@@ -25,9 +25,9 @@ pub const BYE_WAIT_MS: u64 = 500;
 pub const END_WAIT_MS: u64 = 500;
 /// The most commands a guest may have unacknowledged.
 pub const MAX_PENDING_COMMANDS: usize = 256;
-/// The most commands of a guest that wait at the host for a bundle in a match of large armies (`Host::max_waiting`): a control group of 3,200 units is a command for each, a bundle takes
+/// The most commands of a guest that wait at the host for a bundle in a match of large armies (`Host::max_waiting`): a control group of 6,553 units is a command for each, a bundle takes
 /// 64, and none is closed while the match is paused.
-pub const MAX_WAITING_COMMANDS: usize = 16384;
+pub const MAX_WAITING_COMMANDS: usize = 32768;
 /// The most bundles a guest holds ahead of its tick, and the most the host keeps for a guest that does not acknowledge.
 pub const MAX_AHEAD: usize = 900;
 /// The most sync hashes waiting for an acknowledgement: more than five ticks a frame make in `DROP_MS`, so that only a host that is heard
