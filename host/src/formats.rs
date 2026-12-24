@@ -1,7 +1,5 @@
 //! GAF, 3DO, font and TNT readers.
 
-use crate::raster::{px, Pixel};
-
 #[derive(Clone, Default)]
 pub struct Picture {
     pub w: i32,
@@ -12,7 +10,7 @@ pub struct Picture {
     pub compressed: u8,
     pub blend: u8,
     pub pix: Vec<u8>,
-    /// The player's colour each cell is in, as a pixel's owner has it (`raster::Pixel`); empty for none.
+    /// Each cell's owner, as `owners::Owners` has them; empty for none.
     pub owners: Vec<u8>,
     /// Present cells of a compressed picture (1 present); empty for an uncompressed one.
     pub mask: Vec<u8>,
@@ -20,21 +18,10 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// A cell as a pixel of a target.
+    /// The cell's owner, or 0.
     #[inline]
-    pub fn px<P: Pixel>(&self, i: usize) -> P {
-        self.get(i).unwrap_or_default()
-    }
-    /// `px`, or None for a cell the picture hasn't.
-    #[inline]
-    pub fn get<P: Pixel>(&self, i: usize) -> Option<P> {
-        let owner = if P::OWNED { self.owners.get(i).copied().unwrap_or(0) } else { 0 };
-        self.pix.get(i).map(|&v| P::new(v, owner))
-    }
-    /// A picture of a target's pixels.
-    pub fn of_pixels<P: Pixel>(w: i32, h: i32, pix: &[P]) -> Picture {
-        let owners = if pix.iter().any(|p| p.owner() != 0) { pix.iter().map(|p| p.owner()).collect() } else { Vec::new() };
-        Picture { w, h, pix: pix.iter().map(|p| p.index()).collect(), owners, ..Default::default() }
+    pub fn owner(&self, i: usize) -> u8 {
+        self.owners.get(i).copied().unwrap_or(0)
     }
     #[inline]
     pub fn present(&self, i: usize) -> bool {
@@ -470,13 +457,13 @@ impl Tnt {
     }
 
     /// `out.len()` pixels of a tile's row `r` from column `c`, each as `tile_pixel` gives it.
-    pub fn tile_row<P: Pixel>(&self, tile: i32, r: usize, c: usize, out: &mut [P]) {
+    pub fn tile_row(&self, tile: i32, r: usize, c: usize, out: &mut [u8]) {
         let at = self.tileset.wrapping_add(1024usize.wrapping_mul(tile.max(0) as usize)).wrapping_add(r * 32).wrapping_add(c);
         match at.checked_add(out.len()).and_then(|end| self.data.get(at..end)) {
-            Some(s) => P::copy(out, s),
+            Some(s) => out.copy_from_slice(s),
             None => {
                 for (i, o) in out.iter_mut().enumerate() {
-                    *o = px(self.data.get(at.wrapping_add(i)).copied().unwrap_or(0));
+                    *o = self.data.get(at.wrapping_add(i)).copied().unwrap_or(0);
                 }
             }
         }

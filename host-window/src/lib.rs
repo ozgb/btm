@@ -15,6 +15,7 @@ pub mod mixer;
 pub mod music;
 pub mod platform;
 pub mod player;
+mod recolour;
 pub mod requests;
 pub mod settings;
 pub mod slots;

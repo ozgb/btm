@@ -1,138 +1,143 @@
 //! Draws a frame's operations with the gate host's rasteriser.
 use btm_raster::formats::Picture;
-use btm_raster::raster::{player_palette, Pixel, Renderer, Target, COLOURS};
+use btm_raster::owners::Owners;
+use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
-use host_window::cursor::{cursor_sprite, FrameCounts};
-use host_window::display::{Players, Under};
+use host_window::display::{Owned, Players, Under};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
-
-/// The palette index of each pixel, and by pixel its owner (`btm_raster::raster::Pixel`) in a frame with replaced player colours:
-/// empty in any other.
-pub struct Pixels {
-    pub indices: Vec<u8>,
-    pub owners: Vec<u8>,
-}
-
-impl Pixels {
-    fn of<P: Pixel>(pix: &[P]) -> Pixels {
-        let (indices, owners) = P::split(pix);
-        Pixels { indices, owners }
-    }
-}
 
 /// A scaled battle view of the frame last drawn (`specs/client-lua.md`, section 4.14).
 pub struct View {
     size: (u32, u32),
-    pix: Pixels,
+    pix: Vec<u8>,
     /// Where the frame shows it: x, y, width and height.
     rect: (u32, u32, u32, u32),
     /// The frame's pixels there as the view alone made them.
-    alone: Pixels,
+    alone: Vec<u8>,
+    /// The owned pixels of the view, and those of the frame's pixels there as the view alone made them.
+    own: Owned,
+    own_alone: Owned,
+}
+
+/// What is drawn over a view can differ from it in the owners alone. `clear` is 0 in those pixels then.
+fn covered(alone: &Owned, frame: &Owned, (x, y, w, h): (u32, u32, u32, u32), clear: &mut [u8]) {
+    // the frame's owners in the view's rectangle, until the view's are found to be the same
+    let mut other = vec![0u8; clear.len()];
+    for ([l, t, aw, _], cells) in frame.parts() {
+        for (row, cells) in (t..).zip(cells.chunks_exact(aw as usize)).filter(|(r, _)| (y..y + h).contains(r)) {
+            let (from, to) = (l.max(x), (l + aw).min(x + w));
+            if from < to {
+                let at = ((row - y) * w + from - x) as usize;
+                other[at..at + (to - from) as usize].copy_from_slice(&cells[(from - l) as usize..(to - l) as usize]);
+            }
+        }
+    }
+    for ([l, t, aw, _], cells) in alone.parts() {
+        for (row, cells) in (t..).zip(cells.chunks_exact(aw as usize)) {
+            let at = (row * w + l) as usize;
+            for ((o, c), &a) in other[at..].iter_mut().zip(&mut clear[at..]).zip(cells) {
+                *c &= (*o == a) as u8;
+                *o = 0;
+            }
+        }
+    }
+    for ([l, t, aw, ah], _) in frame.parts() {
+        for row in t.max(y)..(t + ah).min(y + h) {
+            for col in l.max(x)..(l + aw).min(x + w) {
+                let i = ((row - y) * w + col - x) as usize;
+                clear[i] &= (other[i] == 0) as u8;
+            }
+        }
+    }
+}
+
+/// The owned pixels of a picture made of `own`'s with these columns and rows of it.
+fn stretched(own: &Owned, columns: &[usize], rows: &[usize]) -> Owned {
+    let mut to = Owned::default();
+    for ([l, t, w, h], cells) in own.parts() {
+        let part = |of: &[usize], from: u32, n: u32| {
+            let at = |v: u32| of.partition_point(|&c| c < v as usize) as u32;
+            (at(from), at(from + n) - at(from))
+        };
+        let ((x, n), (y, m)) = (part(columns, l, w), part(rows, t, h));
+        if n > 0 && m > 0 {
+            to.areas.push([x, y, n, m]);
+            for &row in &rows[y as usize..(y + m) as usize] {
+                let row = &cells[(row - t as usize) * w as usize..][..w as usize];
+                to.cells.extend(columns[x as usize..(x + n) as usize].iter().map(|&c| row[c - l as usize]));
+            }
+        }
+    }
+    to
+}
+
+/// The owned pixels of an area of a target, for the window.
+fn owned(o: Option<&Owners>, [l, t, r, b]: [i32; 4]) -> Owned {
+    let mut to = Owned::default();
+    for [x0, y0, x1, y1] in o.iter().flat_map(|o| o.areas()) {
+        let [x0, y0, x1, y1] = [x0.max(l), y0.max(t), x1.min(r), y1.min(b)];
+        if x0 < x1 && y0 < y1 {
+            to.areas.push([x0 - l, y0 - t, x1 - x0, y1 - y0].map(|c| c as u32));
+            o.iter().for_each(|o| (y0..y1).for_each(|y| to.cells.extend_from_slice(o.run(x0, y, (x1 - x0) as usize))));
+        }
+    }
+    to
 }
 
 impl View {
-    /// The view for the window and its pixels' owners. The window shows it at the screen's own resolution where nothing is drawn over it in `frame`.
-    pub fn under(self, frame: &Pixels, (w, _): (u32, u32)) -> (Under, Vec<u8>) {
+    /// The view for the window, which shows it at the screen's own resolution where nothing is drawn over it in `pix`. `players`
+    /// takes its owned pixels.
+    pub fn under(self, pix: &[u8], players: Option<&mut Players>, (w, _): (u32, u32)) -> Under {
         let (x, y, rw, _) = self.rect;
-        let same = |alone: &[u8], frame: &[u8]| -> Vec<u8> {
-            let rows = frame.chunks_exact(w as usize).skip(y as usize).map(|r| &r[x as usize..(x + rw) as usize]);
-            alone.chunks_exact(rw as usize).zip(rows).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a == b) as u8)).collect()
-        };
-        let mut clear = same(&self.alone.indices, &frame.indices);
-        if !frame.owners.is_empty() {
-            clear.iter_mut().zip(same(&self.alone.owners, &frame.owners)).for_each(|(c, o)| *c &= o);
+        let rows = pix.chunks_exact(w as usize).skip(y as usize).map(|r| &r[x as usize..(x + rw) as usize]);
+        let mut clear: Vec<u8> = self.alone.chunks_exact(rw as usize).zip(rows).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a == b) as u8)).collect();
+        if let Some(p) = players {
+            covered(&self.own_alone, &p.frame, self.rect, &mut clear);
+            p.under = self.own;
         }
-        (Under { size: self.size, pixels: self.pix.indices, rect: self.rect, clear }, self.pix.owners)
+        Under { size: self.size, pixels: self.pix, rect: self.rect, clear }
     }
 }
 
-/// A frame as drawn.
-pub struct Frame {
-    pub pix: Pixels,
+pub struct Drawer {
+    pub r: Renderer,
     pub view: Option<View>,
-    pub size: (u32, u32),
     pub palette: Vec<u8>,
-    /// The palettes of the replaced player colours, one after the other by colour; empty when none is replaced.
-    pub player_palettes: Vec<u8>,
+    /// The replaced player colours of the frame last drawn, for the window: `None` when there are none.
+    pub players: Option<Players>,
+    /// The colours that replace the players', by colour, with the palette they were made with and their own palettes.
+    colours: ([Option<[u8; 3]>; COLOURS], Vec<u8>, Vec<u8>),
+    /// The match's map file: a campaign's `terrain` items carry the settings' map name instead.
+    map: String,
 }
 
-impl Frame {
-    /// The red, green and blue of each pixel.
-    pub fn rgb(&self) -> Vec<u8> {
-        let palettes = [&self.palette[..], &self.player_palettes].concat();
-        let owner = |i: usize| self.pix.owners.get(i).copied().unwrap_or(0);
-        self.pix.indices.iter().enumerate().flat_map(|(i, &p)| palettes[(owner(i) as usize * 256 + p as usize) * 4..][..3].to_vec()).collect()
+/// The red, green and blue of each pixel.
+pub fn rgb(pix: &[u8], w: u32, palette: &[u8], players: Option<&Players>) -> Vec<u8> {
+    let of = |p: &[u8], i: u8| [p[i as usize * 4], p[i as usize * 4 + 1], p[i as usize * 4 + 2]];
+    let mut out: Vec<u8> = pix.iter().flat_map(|&i| of(palette, i)).collect();
+    for ([l, t, aw, _], cells) in players.iter().flat_map(|p| p.frame.parts()) {
+        for (k, &o) in cells.iter().enumerate().filter(|(_, o)| **o != 0) {
+            let i = (t as usize + k / aw as usize) * w as usize + l as usize + k % aw as usize;
+            let own = players.map_or(palette, |p| &p.palettes[(o as usize - 1) * 1024..]);
+            out[i * 3..i * 3 + 3].copy_from_slice(&of(own, pix[i]));
+        }
     }
-
-    /// The view under the frame, and what the window needs of the replaced player colours.
-    pub fn parts(&mut self) -> (Option<Under>, Option<Players>) {
-        let (under, owners) = self.view.take().map(|v| v.under(&self.pix, self.size)).unzip();
-        let palettes = std::mem::take(&mut self.player_palettes);
-        let players = (!palettes.is_empty()).then(|| Players { owners: std::mem::take(&mut self.pix.owners), under: owners.unwrap_or_default(), palettes });
-        (under, players)
-    }
-}
-
-/// Draws the frames: in pixels that are palette indices, and in ones that have an owner too while a player's colour is replaced.
-/// The second kind takes longer to draw.
-pub struct Drawer(Option<Kind>);
-
-enum Kind {
-    Plain(Of<u8>),
-    Owned(Of<u16>),
+    out
 }
 
 impl Drawer {
     pub fn new(game: &str) -> Option<Drawer> {
         let r = make_renderer(game)?;
         let palette = r.tab.pal.to_vec();
-        Some(Drawer(Some(Kind::Plain(Of { r, view: None, palette, colours: [None; COLOURS], map: String::new(), counts: FrameCounts::default() }))))
+        Some(Drawer { r, view: None, palette, players: None, colours: Default::default(), map: String::new() })
     }
 
-    pub fn draw(&mut self, p: &mut Packet) -> Frame {
-        let replaced = p.player_colors.iter().any(Option::is_some);
-        // it is taken out only here, and put back at once
-        self.0 = self.0.take().map(|k| match k {
-            Kind::Plain(d) if replaced => Kind::Owned(d.with_pixels()),
-            Kind::Owned(mut d) if !replaced => {
-                d.r.replace_colours([false; COLOURS]);
-                Kind::Plain(d.with_pixels())
-            }
-            k => k,
-        });
-        match self.0.as_mut().expect("the drawer was put back") {
-            Kind::Plain(d) => d.draw(p),
-            Kind::Owned(d) => d.draw(p),
-        }
-    }
-
-    /// The pixels of a cursor picture at `t_ms` relative to its origin.
-    pub fn cursor(&mut self, picture: &str, t_ms: u32) -> Vec<(i32, i32, u8)> {
-        match self.0.as_mut().expect("the drawer was put back") {
-            Kind::Plain(d) => cursor_sprite(&mut d.r, &mut d.counts, picture, t_ms),
-            Kind::Owned(d) => cursor_sprite(&mut d.r, &mut d.counts, picture, t_ms),
-        }
-    }
-}
-
-/// The drawer for one kind of pixel.
-struct Of<P> {
-    r: Renderer<P>,
-    view: Option<View>,
-    palette: Vec<u8>,
-    /// The colours that replace the players', by colour.
-    colours: [Option<[u8; 3]>; COLOURS],
-    /// The match's map file: a campaign's `terrain` items carry the settings' map name instead.
-    map: String,
-    counts: FrameCounts<P>,
-}
-
-impl<P: Pixel> Of<P> {
-    fn with_pixels<Q: Pixel>(self) -> Of<Q> {
-        Of { r: self.r.with_pixels(), view: None, palette: self.palette, colours: self.colours, map: self.map, counts: FrameCounts::default() }
+    /// The size of the frame last drawn.
+    pub fn size(&self) -> (u32, u32) {
+        (self.r.frame.0 as u32, self.r.frame.1 as u32)
     }
 
     fn keep(&mut self, keys: Vec<String>, p: Picture) {
@@ -142,17 +147,7 @@ impl<P: Pixel> Of<P> {
         }
     }
 
-    fn player_palettes(&mut self) -> Vec<u8> {
-        if self.colours.iter().all(Option::is_none) {
-            return Vec::new();
-        }
-        let own = self.r.logo_index().unwrap_or(0);
-        self.colours.iter().flat_map(|c| c.map_or_else(|| self.palette.clone(), |rgb| player_palette(&self.palette, own, rgb))).collect()
-    }
-
-    fn draw(&mut self, p: &mut Packet) -> Frame {
-        self.colours = p.player_colors;
-        self.r.replace_colours(self.colours.map(|c| c.is_some()));
+    pub fn draw(&mut self, p: &mut Packet) -> Vec<u8> {
         if let Some(m) = &p.map {
             self.map = m.replace('%', "%25").replace(' ', "%20");
         }
@@ -161,6 +156,7 @@ impl<P: Pixel> Of<P> {
         self.r.scroll = (0, 0);
         self.r.cur_map = None;
         self.view = None;
+        self.r.replace_colours(p.player_colors.map(|c| c.is_some()));
         let mut ops = std::mem::take(&mut p.ops);
         for i in 0..ops.len() {
             if let LiveOp::Line(l) = &ops[i] {
@@ -190,17 +186,27 @@ impl<P: Pixel> Of<P> {
                             pix.push(t.get(x, y));
                         }
                     }
-                    self.keep(keys, Picture::of_pixels(x1 - x0 + 1, y1 - y0 + 1, &pix))
+                    let owners = t.owners([x0, y0, x1 + 1, y1 + 1]);
+                    self.keep(keys, Picture { w: x1 - x0 + 1, h: y1 - y0 + 1, pix, owners, ..Default::default() })
                 }
             }
         }
-        Frame {
-            pix: Pixels::of(&self.r.targets["screen"].pix),
-            view: self.view.take(),
-            size: (self.r.frame.0 as u32, self.r.frame.1 as u32),
-            palette: self.palette.clone(),
-            player_palettes: self.player_palettes(),
+        self.players = self.replaced(p.player_colors);
+        self.r.targets["screen"].pix.clone()
+    }
+
+    /// The owned pixels of the screen, and the palettes of the colours that replace the players'.
+    fn replaced(&mut self, colours: [Option<[u8; 3]>; COLOURS]) -> Option<Players> {
+        if colours.iter().all(Option::is_none) {
+            return None;
         }
+        if (colours, &self.palette) != (self.colours.0, &self.colours.1) {
+            let own = self.r.logo_index().unwrap_or(0);
+            let palettes = colours.iter().flat_map(|c| c.map_or_else(|| self.palette.clone(), |rgb| player_palette(&self.palette, own, rgb))).collect();
+            self.colours = (colours, self.palette.clone(), palettes);
+        }
+        let s = &self.r.targets["screen"];
+        Some(Players { frame: owned(s.own.as_deref(), [0, 0, s.w, s.h]), under: Owned::default(), palettes: self.colours.2.clone() })
     }
 
     fn show_view(&mut self, view: &str, from: [i32; 4], to: [i32; 4]) {
@@ -224,12 +230,24 @@ impl<P: Pixel> Of<P> {
             let row = &pix[nearest(y, vh, h) * vw as usize..][..vw as usize];
             alone.extend(columns.iter().map(|&x| row[x]));
         }
+        let own = owned(v.own.as_deref(), from);
+        let rows: Vec<usize> = (0..h).map(|y| nearest(y, vh, h)).collect();
+        let own_alone = stretched(&own, &columns, &rows);
         let s = self.r.target_mut("screen");
         for (y, row) in alone.chunks_exact(w as usize).enumerate() {
             let at = (to[1] as usize + y) * s.w as usize + to[0] as usize;
             s.pix[at..at + w as usize].copy_from_slice(row);
         }
-        self.view = Some(View { size: (vw as u32, vh as u32), pix: Pixels::of(&pix), rect: (to[0] as u32, to[1] as u32, w as u32, h as u32), alone: Pixels::of(&alone) });
+        s.wipe(to);
+        for (a, cells) in own_alone.parts() {
+            let [x, y, n, m] = a.map(|c| c as i32);
+            let (x, y) = (to[0] + x, to[1] + y);
+            let o = s.own([x, y, x + n, y + m]);
+            for (y, row) in (y..).zip(cells.chunks_exact(n as usize)) {
+                o.row(x, y, n as usize).copy_from_slice(row);
+            }
+        }
+        self.view = Some(View { size: (vw as u32, vh as u32), pix, rect: (to[0] as u32, to[1] as u32, w as u32, h as u32), alone, own, own_alone });
     }
 
     /// A backing picture that the module makes a target for and sends no pixels of (`bitmaps\Skirmsetup4x.PCX`,
@@ -243,9 +261,7 @@ impl<P: Pixel> Of<P> {
         let file = target.replace("%20", " ").replace("%25", "%").replace('\\', "/");
         let t = match self.r.vfs.read(&file).and_then(|d| files::pcx::Pcx::parse(&d).ok()) {
             Some(p) if p.pixels.len() == p.width as usize * p.height as usize => {
-                let mut t = Target::new(p.width as i32, p.height as i32);
-                P::copy(&mut t.pix, &p.pixels);
-                t
+                Target { w: p.width as i32, h: p.height as i32, pix: p.pixels, ext: None, own: None }
             }
             // Asked for once: a picture that cannot be read stays blank.
             _ => Target::new(640, 480),
@@ -284,34 +300,37 @@ impl<P: Pixel> Of<P> {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A frame of 2 by 2 whose bottom row shows a view, with something drawn over its last pixel.
-    fn frame<P: Pixel>(own: u8, over: P) -> Frame {
-        let own = |i| P::new(i, own);
-        let view = View { size: (2, 1), pix: Pixels::of(&[own(3), own(3)]), rect: (0, 1, 2, 1), alone: Pixels::of(&[own(3), own(3)]) };
-        let palettes = if P::OWNED { [vec![0; 1024], vec![9; 1024]].concat() } else { Vec::new() };
-        Frame { pix: Pixels::of(&[P::new(1, 0), P::new(2, 0), own(3), over]), view: Some(view), size: (2, 2), palette: vec![4; 1024], player_palettes: palettes }
+    fn owned_at(area: [u32; 4], cells: &[u8]) -> Owned {
+        Owned { areas: vec![area], cells: cells.to_vec() }
     }
 
     #[test]
-    fn a_frame_with_replaced_colours_has_their_owners_and_any_other_none() {
-        let mut f = frame(0, 5u8);
-        assert_eq!(f.rgb(), [4; 12]);
-        let (under, players) = f.parts();
-        let under = under.unwrap();
-        assert_eq!((under.pixels, under.clear, players), (vec![3, 3], vec![1, 0], None));
+    fn what_is_drawn_over_a_view_in_another_colour_alone_hides_it_too() {
+        // a frame of 3 by 2 whose bottom right shows a view of 2 by 1, both pixels owned by 2; the last is drawn over in no colour
+        let view = |own: Owned| View { size: (2, 1), pix: vec![3, 3], rect: (1, 1, 2, 1), alone: vec![3, 3], own: own.clone(), own_alone: own };
+        let mut p = Players { frame: owned_at([0, 0, 3, 2], &[0, 0, 0, 0, 2, 0]), under: Owned::default(), palettes: [[0; 1024], [9; 1024]].concat() };
+        let pix = [1, 2, 1, 4, 3, 3];
+        assert_eq!(rgb(&pix, 3, &[4; 1024], Some(&p)), [[4; 3], [4; 3], [4; 3], [4; 3], [9; 3], [4; 3]].concat());
+        assert_eq!(rgb(&pix, 3, &[4; 1024], None), [4; 18]);
+        let under = view(owned_at([0, 0, 2, 1], &[2, 2])).under(&pix, Some(&mut p), (3, 2));
+        assert_eq!((under.pixels, under.clear, p.under.cells.as_slice()), (vec![3, 3], vec![1, 0], &[2, 2][..]));
+        // drawn over in a colour where the view has none, and with a view that no player owns any pixel of
+        let under = view(Owned::default()).under(&pix, Some(&mut p), (3, 2));
+        assert_eq!(under.clear, [0, 1]);
+        assert_eq!(view(Owned::default()).under(&pix, None, (3, 2)).clear, [1, 1]);
+    }
 
-        // the same index drawn over the view in no player's colour hides it too
-        let mut f = frame(2, 3u16);
-        assert_eq!(f.rgb(), [4, 4, 4, 4, 4, 4, 9, 9, 9, 4, 4, 4]);
-        let (under, players) = f.parts();
-        let (under, players) = (under.unwrap(), players.unwrap());
-        assert_eq!((under.pixels, under.clear), (vec![3, 3], vec![1, 0]));
-        assert_eq!((players.owners, players.under, players.palettes.len()), (vec![0, 0, 2, 0], vec![2, 2], 2048));
-        assert_eq!(f.pix.indices, [1, 2, 3, 3]);
+    #[test]
+    fn a_stretched_view_keeps_whose_each_pixel_is() {
+        let own = owned_at([1, 0, 2, 2], &[1, 2, 3, 4]);
+        let same = stretched(&own, &[0, 1, 2, 3], &[0, 1]);
+        assert_eq!((&same.areas, &same.cells), (&own.areas, &own.cells));
+        let double = stretched(&own, &[0, 0, 1, 1, 2, 2], &[1, 1]);
+        assert_eq!((double.areas, double.cells), (vec![[2, 0, 4, 2]], vec![3, 3, 4, 4, 3, 3, 4, 4]));
+        assert!(stretched(&own, &[0, 3], &[0]).areas.is_empty());
     }
 }

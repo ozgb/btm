@@ -603,7 +603,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     let mut n = 0;
     while let Ok((mut p, _, _)) = rx.recv() {
         let t = Instant::now();
-        let f = d.draw(&mut p);
+        let pix = d.draw(&mut p);
         drawing += t.elapsed();
         worst = worst.max(t.elapsed());
         n = p.frame;
@@ -612,7 +612,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         }
         if script.iter().any(|(f, t)| *f == n && t == "shot") {
             println!("shot of frame {n}, tick {}", p.tick);
-            shot(&a.shots, n, f.size, &f.rgb())?;
+            shot(&a.shots, n, d.size(), &draw::rgb(&pix, d.size().0, &d.palette, d.players.as_ref()))?;
         }
         if n >= a.frames {
             break;
@@ -701,7 +701,11 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 
 /// A frame ready to be shown.
 struct Drawn {
-    frame: draw::Frame,
+    pix: Vec<u8>,
+    view: Option<draw::View>,
+    players: Option<host_window::display::Players>,
+    palette: Vec<u8>,
+    size: (u32, u32),
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
     sounds: Vec<String>,
@@ -714,12 +718,13 @@ struct Drawn {
 /// Draws the game's frames until either end hangs up.
 fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    let mut counts = host_window::cursor::FrameCounts::default();
     while let Ok((mut p, cursor_at, work)) = rx.recv() {
         let t = Instant::now();
-        let frame = d.draw(&mut p);
+        let pix = d.draw(&mut p);
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
-        let cursor = d.cursor(picture, now_ms());
-        let drawn = Drawn { frame, cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
+        let drawn = Drawn { pix, view: d.view.take(), players: d.players.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -768,19 +773,19 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
-        let is_scaled = f.frame.view.is_some() && f.frame.size != own;
-        if (f.frame.size, is_scaled) != (size, scaled) {
-            (size, scaled) = (f.frame.size, is_scaled);
+        let is_scaled = f.view.is_some() && f.size != own;
+        if (f.size, is_scaled) != (size, scaled) {
+            (size, scaled) = (f.size, is_scaled);
             host_window::keys::set_scaled(scaled);
             host_window::winsys::resize_frame(size.0, size.1);
             link.queues.lock().unwrap().resize(size);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
         // The counter shows the readings before this frame: presenting it is part of what it counts.
-        fps.draw(&mut f.frame.pix.indices, &mut f.frame.pix.owners, size, &f.frame.palette);
+        fps.draw(&mut f.pix, f.players.as_mut(), f.size, &f.palette);
         let t = Instant::now();
-        let (under, players) = f.frame.parts();
-        host_window::listplayer::present_over(&f.frame.pix.indices, &f.frame.palette, f.cursor, f.cursor_at, under, players);
+        let under = f.view.take().map(|v| v.under(&f.pix, f.players.as_mut(), f.size));
+        host_window::listplayer::present_over(&f.pix, &f.palette, f.cursor, f.cursor_at, under, f.players);
         fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
         lock(&audio().mixer).frame_drawn(now_ms());
     }

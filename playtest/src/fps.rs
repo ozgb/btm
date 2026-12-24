@@ -4,6 +4,7 @@
 //! The frames shown a second are capped at 30 by the game's pacing, so the time each frame's work takes is shown too, without
 //! the wait: the game's (its ticks and the modules' frame) and the drawing's (rasterising and presenting). They run on
 //! threads of their own, so a frame is dropped only when one of them passes the 33 ms of a frame.
+use host_window::display::Players;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -147,7 +148,7 @@ impl Fps {
 
     /// Draws the text at the frame's top right, on a dark box, in whole steps of the 8 by 8 font as the frame is larger than
     /// 640x480, so that it reads the same at any match size.
-    pub fn draw(&self, pix: &mut [u8], owners: &mut [u8], (w, h): (u32, u32), palette: &[u8]) {
+    pub fn draw(&self, pix: &mut [u8], players: Option<&mut Players>, (w, h): (u32, u32), palette: &[u8]) {
         if !self.shown {
             return;
         }
@@ -160,15 +161,15 @@ impl Fps {
         if bw > w || bh > h || pix.len() < w * h {
             return;
         }
+        // the counter is in no player's colour
+        if let Some(p) = players {
+            p.frame.free([(w - bw) as u32, 0, bw as u32, bh as u32]);
+        }
         let (x0, back) = (w - bw, nearest(palette, [0, 0, 0], |_| true));
         let shade = |i: u8| &palette[i as usize * 4..i as usize * 4 + 3];
         let ink = |l: Level| nearest(palette, l.rgb(), |e| contrast(e, shade(back)) >= CONTRAST);
         for y in 0..bh {
             pix[y * w + x0..y * w + w].fill(back);
-            // the counter is in no player's colour
-            if let Some(o) = owners.get_mut(y * w + x0..y * w + w) {
-                o.fill(0);
-            }
         }
         for (l, (line, level)) in lines.iter().enumerate() {
             let ink = ink(*level);
@@ -300,10 +301,10 @@ mod tests {
         let (w, h) = (640usize, 480usize);
         let mut pix = vec![1u8; w * h];
         let mut f = Fps::new(false);
-        f.draw(&mut pix, &mut [], (w as u32, h as u32), &palette());
+        f.draw(&mut pix, None, (w as u32, h as u32), &palette());
         assert!(pix.iter().all(|&c| c == 1));
         f.toggle();
-        f.draw(&mut pix, &mut [], (w as u32, h as u32), &palette());
+        f.draw(&mut pix, None, (w as u32, h as u32), &palette());
         let (bw, bh) = (23 * 8 + 4, 3 * 9 - 1 + 4);
         for y in 0..h {
             for x in 0..w {
@@ -321,15 +322,26 @@ mod tests {
     #[test]
     fn a_larger_frame_draws_it_in_whole_steps() {
         let (w, h) = (1920usize, 1080usize);
-        let (mut pix, mut owners) = (vec![1u8; w * h], vec![2u8; w * h]);
+        let mut pix = vec![1u8; w * h];
         let f = Fps::new(true);
-        f.draw(&mut pix, &mut owners, (w as u32, h as u32), &palette());
+        f.draw(&mut pix, None, (w as u32, h as u32), &palette());
         let (bw, bh) = (23 * 8 * 2 + 8, (3 * 9 - 1) * 2 + 8);
-        // the box is in no player's colour, and what is beside it keeps its own
-        assert_eq!((owners[w - bw], owners[bh * w - 1], owners[w - bw - 1], owners[bh * w + w - 1]), (0, 0, 2, 2));
         assert_eq!(pix[w - bw], 9);
         assert_eq!(pix[w - bw - 1], 1);
         assert_eq!(pix[bh * w + w - 1], 1);
         assert_eq!(pix[(bh - 1) * w + w - 1], 9);
+    }
+
+    #[test]
+    fn the_counter_is_in_no_players_colour() {
+        let f = Fps::new(true);
+        let (w, h) = (400usize, 60usize);
+        let mut players = Players { frame: host_window::display::Owned { areas: vec![[0, 0, 400, 60]], cells: vec![2; w * h] }, under: Default::default(), palettes: vec![0; 2048] };
+        let mut pix = vec![1u8; w * h];
+        f.draw(&mut pix, Some(&mut players), (w as u32, h as u32), &palette());
+        let own = players.frame.cells;
+        let drawn = |i: usize| pix[i] != 1;
+        assert!(drawn(w - 1) && (0..w * h).all(|i| !drawn(i) || own[i] == 0));
+        assert_eq!((own[0], own[w * h - 1]), (2, 2));
     }
 }

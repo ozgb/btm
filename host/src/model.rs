@@ -60,20 +60,40 @@ pub fn rot(v: [i32; 3], a0: i32, a1: i32, a2: i32) -> [i32; 3] {
     [x3, y2, z3]
 }
 
-pub struct Pic2<P> {
+pub struct Pic2 {
     pub w: i32,
     pub h: i32,
     pub xo: i32,
     pub yo: i32,
-    pub c: Vec<P>,
+    pub c: Vec<u8>,
     pub d: Vec<u8>,
+    /// Each pixel's owner, as `Owners` has them; empty while none can have one.
+    pub own: Vec<u8>,
 }
 
-impl<P: Pixel> Pic2<P> {
-    fn new(w: i32, h: i32, xo: i32, yo: i32, fill: u8) -> Self {
+impl Pic2 {
+    fn new(w: i32, h: i32, xo: i32, yo: i32, fill: u8) -> Pic2 {
         let (w, h) = if (w.max(0) as i64) * (h.max(0) as i64) > (1 << 26) { (0, 0) } else { (w, h) };
         let n = (w.max(0) * h.max(0)) as usize;
-        Pic2 { w, h, xo, yo, c: vec![px(fill); n], d: vec![0u8; n] }
+        Pic2 { w, h, xo, yo, c: vec![fill; n], d: vec![0u8; n], own: Vec::new() }
+    }
+    /// Has room for owners, if there are to be any.
+    fn owning(mut self, any: bool) -> Pic2 {
+        if any {
+            self.own = vec![0; self.c.len()];
+        }
+        self
+    }
+    /// The pixel was drawn in no player's colour.
+    #[inline]
+    fn free(&mut self, i: usize) {
+        if let Some(o) = self.own.get_mut(i) {
+            *o = 0;
+        }
+    }
+    /// The owners, none if no pixel has one.
+    fn owners(&mut self) -> Vec<u8> {
+        if self.own.iter().all(|&o| o == 0) { Vec::new() } else { std::mem::take(&mut self.own) }
     }
 }
 
@@ -264,9 +284,9 @@ fn bounds(p: &Posed, pred: impl Fn(&PI) -> bool, f: impl Fn(i32, i32, i32) -> (i
 }
 
 #[derive(Clone)]
-enum Mode<P> {
-    Flat(P),
-    Shaded(P),
+enum Mode {
+    Flat(u8),
+    Shaded(u8),
     Tex(Rc<Picture>),
     LitTex(Rc<Picture>),
 }
@@ -290,7 +310,16 @@ fn tex_index(tw: i32, u: i32, v: i32) -> i64 {
     ((u >> 16).wrapping_add(t)) as i64
 }
 
-fn fill_face<P: Pixel>(pic: &mut Pic2<P>, fv: &[FV], mode: &Mode<P>, shade: &[u8], nodepth: bool) {
+fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool) {
+    if pic.own.is_empty() {
+        fill_face_in::<false>(pic, fv, mode, shade, nodepth)
+    } else {
+        fill_face_in::<true>(pic, fv, mode, shade, nodepth)
+    }
+}
+
+/// `OWN`: the picture has owners, and each pixel drawn takes the one of its texel.
+fn fill_face_in<const OWN: bool>(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool) {
     let n = fv.len();
     let tex = match mode {
         Mode::Tex(t) | Mode::LitTex(t) => Some(t.clone()),
@@ -311,7 +340,7 @@ fn fill_face<P: Pixel>(pic: &mut Pic2<P>, fv: &[FV], mode: &Mode<P>, shade: &[u8
     }
     let clip = Clip { l: 0, t: 0, r: pic.w - 1, b: pic.h - 1 };
     let w = pic.w;
-    let (c, d) = (&mut pic.c, &mut pic.d);
+    let (c, d, own) = (&mut pic.c, &mut pic.d, &mut pic.own);
     // a texture 128 wide into a picture with no depth plane: every span twice, the second time 64 wide (Q5.6)
     let passes: &[i32] = match &tex {
         Some(t) if nodepth && t.w == 128 => &[128, 64],
@@ -327,17 +356,26 @@ fn fill_face<P: Pixel>(pic: &mut Pic2<P>, fv: &[FV], mode: &Mode<P>, shade: &[u8
                 }
                 c[idx] = match mode {
                     Mode::Flat(col) => *col,
-                    Mode::Shaded(col) => px(shade[((((a[1] >> 16) << 8) + index(*col) as i32) as usize) & 8191]),
+                    Mode::Shaded(col) => shade[((((a[1] >> 16) << 8) + *col as i32) as usize) & 8191],
                     Mode::Tex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
-                        if i >= 0 { t.px(i as usize) } else { P::default() }
+                        if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 }
                     }
                     Mode::LitTex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
-                        let texel = if i >= 0 { t.px(i as usize) } else { P::default() };
-                        if nodepth { texel } else { owned(shade[(index(texel) as i32 + (a[1] >> 16) * 256) as usize & 8191], texel) }
+                        let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
+                        if nodepth { texel } else { shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191] }
                     }
                 };
+                if OWN {
+                    own[idx] = match &tex {
+                        Some(t) => {
+                            let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
+                            if i >= 0 { t.owner(i as usize) } else { 0 }
+                        }
+                        None => 0,
+                    };
+                }
             }
         });
     }
@@ -373,7 +411,7 @@ fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
     [(c[0] as f64 / len) as f32, (c[1] as f64 / len) as f32, (c[2] as f64 / len) as f32]
 }
 
-impl<P: Pixel> Renderer<P> {
+impl Renderer {
     /// What a face's texture name stands for, kept by the name as the face gives it.
     fn tex_name(&mut self, name: &str) -> Option<&TexName> {
         if !self.tex_names.contains_key(name) {
@@ -486,13 +524,13 @@ impl<P: Pixel> Renderer<P> {
         p
     }
 
-    fn face_mode(&mut self, tex: &Option<String>, colour_word: i32, colour: i32, live: bool) -> Result<(Mode<P>, bool), ()> {
+    fn face_mode(&mut self, tex: &Option<String>, colour_word: i32, colour: i32, live: bool) -> Result<(Mode, bool), ()> {
         // Ok((mode, flat)); Err: draws nothing (a textured face whose frame is missing)
         match tex {
-            None => Ok((Mode::Flat(px(colour_word as u8)), true)),
+            None => Ok((Mode::Flat(colour_word as u8), true)),
             Some(name) => {
                 if self.tex_name(name).is_none() {
-                    return Ok((Mode::Flat(px(209)), true));
+                    return Ok((Mode::Flat(209), true));
                 }
                 match self.texture(name, colour, live, true) {
                     Some(p) => Ok((Mode::Tex(p), false)),
@@ -503,7 +541,7 @@ impl<P: Pixel> Renderer<P> {
     }
 
     /// Draw faces of the selected pieces, plain mode, into `pic` (origin taken from the picture).
-    fn draw_plain(&mut self, pic: &mut Pic2<P>, m: &Model, ps: &Posed, sel: &dyn Fn(&PI) -> bool, bias: i32, colour: i32, live: bool, nodepth: bool) {
+    fn draw_plain(&mut self, pic: &mut Pic2, m: &Model, ps: &Posed, sel: &dyn Fn(&PI) -> bool, bias: i32, colour: i32, live: bool, nodepth: bool) {
         let (xo, yo) = (pic.xo, pic.yo);
         for pi in ps.order.iter() {
             if !sel(pi) {
@@ -571,7 +609,7 @@ impl<P: Pixel> Renderer<P> {
     }
 
     /// The kept picture of an item: lit or plain fills (`l`), doubled and shrunk or at its own size (`a`).
-    fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool, nodepth: bool) -> Pic2<P> {
+    fn build_kept(&mut self, m: &Model, ps: &Posed, it: &MItem, bias: i32, only_kept: bool, nodepth: bool) -> Pic2 {
         let b = bounds(ps, |p| p.visible(), |px, py, pz| (px, pz - (py >> 1)));
         let (x0, y0) = (b.0 - 2, b.1 - 2);
         let w = b.2 - x0 + 2;
@@ -587,13 +625,13 @@ impl<P: Pixel> Renderer<P> {
         }
         let sel = move |p: &PI| p.visible() && (!only_kept || p.kept());
         if !lit && !doubled {
-            let mut pic = Pic2::new(w, h, xo, yo, 1);
+            let mut pic = Pic2::new(w, h, xo, yo, 1).owning(self.replaces(it.colour));
             self.draw_plain(&mut pic, m, ps, &sel, bias, it.colour, false, nodepth);
             return pic;
         }
         // the fills are lit or plain (`l`), the picture is built at twice the size and shrunk or at its own size (`a`)
         let f = if doubled { 2 } else { 1 };
-        let mut big = Pic2::new(f * w, f * h, f * xo, f * yo, 1);
+        let mut big = Pic2::new(f * w, f * h, f * xo, f * yo, 1).owning(self.replaces(it.colour));
         for pi in ps.order.iter() {
             if !sel(pi) {
                 continue;
@@ -637,24 +675,29 @@ impl<P: Pixel> Renderer<P> {
         if !doubled {
             return big;
         }
-        let mut pic = Pic2::new(w, h, xo, yo, 1);
+        let mut pic = Pic2::new(w, h, xo, yo, 1).owning(!big.own.is_empty());
         let bw = big.w;
         for y in 0..h {
             for x in 0..w {
-                let a = big.c[((2 * y) * bw + 2 * x) as usize];
-                let b2 = big.c[((2 * y) * bw + 2 * x + 1) as usize];
-                let c = big.c[((2 * y + 1) * bw + 2 * x) as usize];
-                let d = big.c[((2 * y + 1) * bw + 2 * x + 1) as usize];
-                let p1 = blended(&self.tab.blend, a, b2);
-                let p2 = blended(&self.tab.blend, c, d);
-                pic.c[(y * w + x) as usize] = blended(&self.tab.blend, p1, p2);
+                let a = big.c[((2 * y) * bw + 2 * x) as usize] as usize;
+                let b2 = big.c[((2 * y) * bw + 2 * x + 1) as usize] as usize;
+                let c = big.c[((2 * y + 1) * bw + 2 * x) as usize] as usize;
+                let d = big.c[((2 * y + 1) * bw + 2 * x + 1) as usize] as usize;
+                let p1 = self.tab.blend[256 * a + b2] as usize;
+                let p2 = self.tab.blend[256 * c + d] as usize;
+                pic.c[(y * w + x) as usize] = self.tab.blend[256 * p1 + p2];
                 pic.d[(y * w + x) as usize] = big.d[((2 * y) * bw + 2 * x) as usize];
             }
+        }
+        // the blends leave the first owner of the four
+        for (i, o) in pic.own.iter_mut().enumerate() {
+            let at = |dx, dy| big.own[((2 * (i as i32 / w) + dy) * bw + 2 * (i as i32 % w) + dx) as usize];
+            *o = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)].into_iter().find(|&o| o != 0).unwrap_or(0);
         }
         pic
     }
 
-    fn make_shadow(m: &Model, ps: &Posed, kept: &Kept<P>) -> Shadow<P> {
+    fn make_shadow(m: &Model, ps: &Posed, kept: &Kept) -> Shadow {
         let b = bounds(ps, |p| p.visible(), |px, py, pz| (px + (py >> 2), pz - (py >> 2)));
         let (x0, y0) = (b.0 - 2, b.1 - 2);
         let w = b.2 - x0 + 2;
@@ -677,7 +720,7 @@ impl<P: Pixel> Renderer<P> {
                         fv.push(FV { x: px + (py >> 2) + xo, y: pz - (py >> 2) + yo, z: py + 25, s: 0 });
                     }
                 }
-                fill_face(&mut pic, &fv, &Mode::Flat(px(0)), &[], false);
+                fill_face(&mut pic, &fv, &Mode::Flat(0), &[], false);
             }
         }
         // the kept picture cuts the shadow out
@@ -691,10 +734,10 @@ impl<P: Pixel> Renderer<P> {
         while r < kept.h && row < h {
             for i in 0..n.max(0) {
                 if r >= 0 && sc + i >= 0 && sc + i < kept.w {
-                    if index(kept.color[(r * kept.w + sc + i) as usize]) != 1 {
+                    if kept.color[(r * kept.w + sc + i) as usize] != 1 {
                         let lin = row as i64 * w as i64 + dc as i64 + i as i64;
                         if lin >= 0 && (lin as usize) < pic.c.len() {
-                            pic.c[lin as usize] = px(1);
+                            pic.c[lin as usize] = 1;
                         }
                     }
                 }
@@ -705,7 +748,7 @@ impl<P: Pixel> Renderer<P> {
         Shadow { w, h, xo, yo, color: pic.c }
     }
 
-    fn build_effect(&self, pic: &mut Pic2<P>, m: &Model, ps: &Posed, it: &MItem, bias: i32) {
+    fn build_effect(&self, pic: &mut Pic2, m: &Model, ps: &Posed, it: &MItem, bias: i32) {
         let ticks = self.tick as u32;
         let id = it.id();
         let a = (id ^ 5).wrapping_add(ticks.wrapping_mul(33) / 30);
@@ -733,7 +776,7 @@ impl<P: Pixel> Renderer<P> {
         };
         let low = if level < 4 { 0 } else { level - 4 };
         for i in 0..pic.c.len() {
-            if index(pic.c[i]) == 1 {
+            if pic.c[i] == 1 {
                 continue;
             }
             let dp = pic.d[i];
@@ -745,9 +788,11 @@ impl<P: Pixel> Renderer<P> {
                 between
             };
             if act == -2 {
-                pic.c[i] = px(1);
+                pic.c[i] = 1;
+                pic.free(i);
             } else if act >= 0 {
-                pic.c[i] = px(act as u8);
+                pic.c[i] = act as u8;
+                pic.free(i);
             }
         }
         // the outline
@@ -779,7 +824,8 @@ impl<P: Pixel> Renderer<P> {
                                 let idx = (y * pic.w + x) as usize;
                                 let zb = (z >> 16) as u8;
                                 if pic.d[idx] <= zb {
-                                    pic.c[idx] = px(c2);
+                                    pic.c[idx] = c2;
+                                    pic.free(idx);
                                     pic.d[idx] = zb;
                                 }
                             }
@@ -817,10 +863,10 @@ impl<P: Pixel> Renderer<P> {
         };
         let key = if it.cache == b'-' { "\u{0}-".to_string() } else { it.key.clone() };
         if !nokept && (it.cache == b'n' || it.cache == b'-' || !self.kept.contains_key(&key)) {
-            let pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
+            let mut pic = self.build_kept(&m, &ps, &it, bias, !build, noz);
             self.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, player: it.colour, color: pic.c, depth: pic.d, has_depth: !noz, shadow: None },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, player: it.colour, own: pic.owners(), color: pic.c, depth: pic.d, has_depth: !noz, shadow: None },
             );
         }
         let wy = whole(it.w[1]);
@@ -845,10 +891,10 @@ impl<P: Pixel> Renderer<P> {
             let sy = it.y.wrapping_add(wy >> 1).wrapping_sub(g >> 1);
             if it.has('h') && !noz {
                 let k = &this.kept[&key];
-                let mut c = vec![px::<P>(1); k.color.len()];
+                let mut c = vec![1u8; k.color.len()];
                 for i in 0..k.color.len() {
-                    if index(k.color[i]) != 1 && k.depth[i] > 125 {
-                        c[i] = px(0);
+                    if k.color[i] != 1 && k.depth[i] > 125 {
+                        c[i] = 0;
                     }
                 }
                 blit_plane_blend(&mut t, clip, blend, &c, k.w, k.h, k.xo, k.yo, sx, sy);
@@ -868,12 +914,12 @@ impl<P: Pixel> Renderer<P> {
             } else if !it.has('v') {
                 let k = &this.kept[&key];
                 let d = sea - wy;
-                let mut c = vec![px::<P>(1); k.color.len()];
+                let mut c = vec![1u8; k.color.len()];
                 for i in 0..k.color.len() {
-                    if index(k.color[i]) != 1 {
-                        c[i] = px(0);
+                    if k.color[i] != 1 {
+                        c[i] = 0;
                         if !noz && d > 0 && k.depth[i] <= ((d + bias) as u8) {
-                            c[i] = px(1);
+                            c[i] = 1;
                         }
                     }
                 }
@@ -882,11 +928,11 @@ impl<P: Pixel> Renderer<P> {
         }
         // `p`: the kept picture of the key is made again from this item, the shadow picture is kept
         if it.has('p') && !nokept {
-            let pic = this.build_kept(&m, &ps, &it, bias, !build, noz);
+            let mut pic = this.build_kept(&m, &ps, &it, bias, !build, noz);
             let shadow = this.kept.get_mut(&key).and_then(|k| k.shadow.take());
             this.kept.insert(
                 key.clone(),
-                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, player: it.colour, color: pic.c, depth: pic.d, has_depth: !noz, shadow },
+                Kept { w: pic.w, h: pic.h, xo: pic.xo, yo: pic.yo, player: it.colour, own: pic.owners(), color: pic.c, depth: pic.d, has_depth: !noz, shadow },
             );
         }
         // cargo items
@@ -919,6 +965,7 @@ impl<P: Pixel> Renderer<P> {
                 } else {
                     blit_plane_copy(&mut t, clip, &k.color, k.w, k.h, k.xo, k.yo, it.x, it.y);
                 }
+                own_plane(t, clip, &k.color, &k.own, k.w, k.h, k.xo, k.yo, it.x, it.y, it.cloak);
             }
             let (sx, sy) = this.scroll;
             this.draw_live_noz(&mut t, clip, &m, &ps, &it, sx, sy, nokept);
@@ -945,12 +992,16 @@ impl<P: Pixel> Renderer<P> {
         if (cw.max(0) as i64) * (ch.max(0) as i64) > (1 << 26) {
             return;
         }
-        let mut comp = Pic2::new(cw, ch, -rect.0, -rect.1, 1);
+        let owned = this.replaces(it.colour) || cgs.iter().any(|c| this.replaces(c.it.colour)) || !k.own.is_empty();
+        let mut comp = Pic2::new(cw, ch, -rect.0, -rect.1, 1).owning(owned);
         {
             let (kx, ky) = (comp.xo - k.xo, comp.yo - k.yo);
             if cw == k.w && ch == k.h {
                 comp.c.copy_from_slice(&k.color);
                 comp.d.copy_from_slice(&k.depth);
+                if !k.own.is_empty() {
+                    comp.own.copy_from_slice(&k.own);
+                }
             } else {
                 for y in 0..k.h {
                     for x in 0..k.w {
@@ -959,8 +1010,11 @@ impl<P: Pixel> Renderer<P> {
                             continue;
                         }
                         let (si, di) = ((y * k.w + x) as usize, (dy * cw + dx) as usize);
-                        if index(k.color[si]) != 1 {
+                        if k.color[si] != 1 {
                             comp.c[di] = k.color[si];
+                            if !k.own.is_empty() {
+                                comp.own[di] = k.own[si];
+                            }
                         }
                         if k.depth[si] != 1 {
                             comp.d[di] = k.depth[si];
@@ -988,11 +1042,11 @@ impl<P: Pixel> Renderer<P> {
                 let e = Pic2::new(0, 0, 0, 0, 1);
                 this.kept.insert(
                     cg.it.key.clone(),
-                    Kept { w: 0, h: 0, xo: 0, yo: 0, player: cg.it.colour, color: e.c, depth: e.d, has_depth: true, shadow: None },
+                    Kept { w: 0, h: 0, xo: 0, yo: 0, player: cg.it.colour, own: Vec::new(), color: e.c, depth: e.d, has_depth: true, shadow: None },
                 );
                 continue;
             }
-            let mut cp = Pic2::new(w, h, -x0, -y0, 1);
+            let mut cp = Pic2::new(w, h, -x0, -y0, 1).owning(owned);
             let sel = |p: &PI| p.visible();
             let cbias = if cg.it.has('h') { 125 } else { 50 };
             this.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, cbias, cg.it.colour, false, false);
@@ -1007,7 +1061,7 @@ impl<P: Pixel> Renderer<P> {
             for j in 0..if skip { 0 } else { cp.h } {
                 for i in 0..cp.w {
                     let si = (j * cp.w + i) as usize;
-                    if index(cp.c[si]) == 1 {
+                    if cp.c[si] == 1 {
                         continue;
                     }
                     let (dx, dy) = (i + ex, j + ey);
@@ -1018,6 +1072,9 @@ impl<P: Pixel> Renderer<P> {
                     let sum = cp.d[si] as i32 + ddy;
                     if comp.d[di] as i32 <= sum {
                         comp.c[di] = cp.c[si];
+                        if owned {
+                            comp.own[di] = cp.own[si];
+                        }
                         comp.d[di] = sum as u8;
                     }
                 }
@@ -1025,7 +1082,7 @@ impl<P: Pixel> Renderer<P> {
             // the cargo's picture becomes the kept picture of its key, drawn or not (Q5.2)
             this.kept.insert(
                 cg.it.key.clone(),
-                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, player: cg.it.colour, color: cp.c, depth: cp.d, has_depth: true, shadow: None },
+                Kept { w: cp.w, h: cp.h, xo: cp.xo, yo: cp.yo, player: cg.it.colour, own: cp.owners(), color: cp.c, depth: cp.d, has_depth: true, shadow: None },
             );
         }
         // 6. the water
@@ -1035,11 +1092,11 @@ impl<P: Pixel> Renderer<P> {
             for i in 0..comp.c.len() {
                 if comp.d[i] <= level {
                     if it.has('t') {
-                        if index(comp.c[i]) != 1 {
-                            comp.c[i] = owned(tint[index(comp.c[i])], comp.c[i]);
+                        if comp.c[i] != 1 {
+                            comp.c[i] = tint[comp.c[i] as usize];
                         }
                     } else {
-                        comp.c[i] = px(1);
+                        comp.c[i] = 1;
                     }
                 }
             }
@@ -1047,7 +1104,7 @@ impl<P: Pixel> Renderer<P> {
         if it.has('h') {
             for i in 0..comp.c.len() {
                 if comp.d[i] <= 125 {
-                    comp.c[i] = px(1);
+                    comp.c[i] = 1;
                 }
             }
         }
@@ -1057,11 +1114,12 @@ impl<P: Pixel> Renderer<P> {
         } else {
             blit_plane_copy(&mut t, clip, &comp.c, comp.w, comp.h, comp.xo, comp.yo, it.x, it.y);
         }
+        own_plane(t, clip, &comp.c, &comp.own, comp.w, comp.h, comp.xo, comp.yo, it.x, it.y, it.cloak);
         });
     }
 
     /// The visible live pieces (all visible pieces of a cargo) of a model without `z`, drawn on the target.
-    fn draw_live_noz(&mut self, t: &mut Target<P>, clip: &Clip, m: &Model, ps: &Posed, it: &MItem, sx: i32, sy: i32, all: bool) {
+    fn draw_live_noz(&mut self, t: &mut Target, clip: &Clip, m: &Model, ps: &Posed, it: &MItem, sx: i32, sy: i32, all: bool) {
         let (wx, wy, wz) = (it.w[0], it.w[1], it.w[2]);
         let live = it.has('m');
         for pi in ps.order.iter() {
@@ -1217,7 +1275,7 @@ impl<P: Pixel> Renderer<P> {
     }
 }
 
-fn draw_screen_face<P: Pixel>(t: &mut Target<P>, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
+fn draw_screen_face(t: &mut Target, clip: &Clip, pts: &[(i32, i32)], flat: Option<u8>, tex: Option<&Picture>) {
     // Pixels off the plane are not in the frame: cut the area to it only to bound the work.
     let rows = clip.b.wrapping_sub(clip.t);
     let full = clip;
@@ -1225,7 +1283,7 @@ fn draw_screen_face<P: Pixel>(t: &mut Target<P>, clip: &Clip, pts: &[(i32, i32)]
     match (flat, tex) {
         (Some(c), _) => {
             let ev: Vec<EV> = pts.iter().map(|&(x, y)| EV { x, y, a: [0; 4] }).collect();
-            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, px(c)));
+            fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, _| t.set(x, y, c));
         }
         (None, Some(p)) => {
             let ev: Vec<EV> = pts
@@ -1244,8 +1302,8 @@ fn draw_screen_face<P: Pixel>(t: &mut Target<P>, clip: &Clip, pts: &[(i32, i32)]
             fill_spans_x(&ev, if (0..=1 << 16).contains(&rows) { full } else { clip }, clip.l, clip.r, |x, y, a| {
                 let i = tex_index(p.w, a[2], a[3]);
                 if i >= 0 {
-                    if let Some(b) = p.get(i as usize) {
-                        t.set(x, y, b);
+                    if let Some(&b) = p.pix.get(i as usize) {
+                        t.put(x, y, b, p.owner(i as usize));
                     }
                 }
             });
@@ -1314,31 +1372,46 @@ fn edge_walk<F: FnMut(i32, i32, i32, i32, i32)>(v: &[EV], mut f: F) {
 }
 
 /// A plane drawn as a `sprite_blend` of key 1.
-fn blit_plane_blend<P: Pixel>(t: &mut Target<P>, clip: &Clip, blend: &[u8], c: &[P], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
+fn blit_plane_blend(t: &mut Target, clip: &Clip, blend: &[u8], c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
     for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
         for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
-            if index(s) != 1 {
+            if s != 1 {
                 let di = (ty * t.w + tx) as usize;
-                t.pix[di] = blended(blend, s, t.pix[di]);
+                t.pix[di] = blend[s as usize * 256 + t.pix[di] as usize];
             }
         }
     }
 }
 
 /// A plane drawn as a `sprite` of key 1.
-fn blit_plane_copy<P: Pixel>(t: &mut Target<P>, clip: &Clip, c: &[P], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
+fn blit_plane_copy(t: &mut Target, clip: &Clip, c: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32) {
     let ox = x.wrapping_sub(xo);
     let oy = y.wrapping_sub(yo);
     for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(h)).min(t.h) {
         for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(w)).min(t.w) {
             let s = c[((ty - oy) * w + (tx - ox)) as usize];
-            if index(s) != 1 {
+            if s != 1 {
                 t.pix[(ty * t.w + tx) as usize] = s;
             }
         }
     }
 }
 
+/// The owners of the pixels that `blit_plane_copy` drew on, or `blit_plane_blend` (`mix`), of a plane whose own are `own`.
+fn own_plane(t: &mut Target, clip: &Clip, c: &[u8], own: &[u8], w: i32, h: i32, xo: i32, yo: i32, x: i32, y: i32, mix: bool) {
+    let (ox, oy) = (x.wrapping_sub(xo), y.wrapping_sub(yo));
+    let area = [clip.l.max(ox), clip.t.max(oy), clip.r.wrapping_add(1).min(ox.wrapping_add(w)), clip.b.wrapping_add(1).min(oy.wrapping_add(h))];
+    own_area(t, area, !own.is_empty(), mix, |x, y, d| {
+        let from = ((y - oy) * w + (x - ox)) as usize;
+        let c = &c[from..from + d.len()];
+        if own.is_empty() {
+            return d.iter_mut().zip(c).for_each(|(d, &c)| *d = if c != 1 { 0 } else { *d });
+        }
+        for ((d, &c), &o) in d.iter_mut().zip(c).zip(&own[from..from + c.len()]) {
+            *d = if (c != 1) & (!mix | (o != 0)) { o } else { *d };
+        }
+    });
+}

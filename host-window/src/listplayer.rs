@@ -107,7 +107,7 @@ pub fn present_at(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt) 
     present_over(pixels, palette, cursor, at, None, None);
 }
 
-/// `present_at` with a picture under the frame, and with players' colours of its own.
+/// `present_at` with a picture under the frame, and with replaced player colours.
 pub fn present_over(
     pixels: &[u8],
     palette: &[u8],

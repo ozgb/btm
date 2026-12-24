@@ -60,14 +60,59 @@ impl Under {
     }
 }
 
+/// The owners of a picture's pixels: which replaced player colour each is in, from 1, or 0 for none. Few pixels have one.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Owned {
+    /// The left, top, width and height of areas that hold all the pixels with an owner. No two overlap.
+    pub areas: Vec<[u32; 4]>,
+    /// The areas' owners, one area after the other.
+    pub cells: Vec<u8>,
+}
+
+impl Owned {
+    /// Each area with its owners.
+    pub fn parts(&self) -> impl Iterator<Item = ([u32; 4], &[u8])> {
+        let mut rest = &self.cells[..];
+        self.areas.iter().map(move |&a| {
+            let (part, after) = rest.split_at(a[2] as usize * a[3] as usize);
+            rest = after;
+            (a, part)
+        })
+    }
+
+    /// The pixels of this area have no owner.
+    pub fn free(&mut self, [x, y, w, h]: [u32; 4]) {
+        let mut at = 0;
+        for &[l, t, aw, ah] in &self.areas {
+            let (from, to) = (l.max(x), (l + aw).min(x + w));
+            for row in t.max(y)..(t + ah).min(y + h) {
+                if from < to {
+                    let i = at + ((row - t) * aw) as usize;
+                    self.cells[i + (from - l) as usize..i + (to - l) as usize].fill(0);
+                }
+            }
+            at += aw as usize * ah as usize;
+        }
+    }
+
+    fn fits(&self, (w, h): (u32, u32), palettes: usize) -> bool {
+        let inside = |&[x, y, aw, ah]: &[u32; 4]| {
+            aw > 0 && ah > 0 && aw <= w && ah <= h && x <= w - aw && y <= h - ah
+        };
+        self.areas.iter().all(inside)
+            && self.areas.iter().map(|a| a[2] as u64 * a[3] as u64).sum::<u64>()
+                == self.cells.len() as u64
+            && self.cells.iter().all(|&o| o as usize <= palettes)
+    }
+}
+
 /// The pixels in a player's colour that is replaced (specs/host-window.md, section 4.4, "Replaced player colours").
 #[derive(PartialEq, Eq, Debug)]
 pub struct Players {
-    /// A byte for each pixel of the frame: 0, or the number of the palette it is shown in, from 1.
-    pub owners: Vec<u8>,
-    /// The same of the picture under the frame; empty for none.
-    pub under: Vec<u8>,
-    /// Those palettes, one after the other.
+    pub frame: Owned,
+    /// Those of the picture under the frame.
+    pub under: Owned,
+    /// The palettes that the owners number, one after the other.
     pub palettes: Vec<u8>,
 }
 
@@ -76,16 +121,12 @@ impl Players {
     pub const MOST: usize = 10;
 
     /// Whether its parts fit a frame and the picture under it.
-    pub fn fits(&self, frame: usize, under: Option<&Under>) -> bool {
+    pub fn fits(&self, frame: (u32, u32), under: Option<&Under>) -> bool {
         let palettes = self.palettes.len() / 1024;
         self.palettes.len().is_multiple_of(1024)
             && (1..=Self::MOST).contains(&palettes)
-            && self.owners.len() == frame
-            && self.under.len() == under.map_or(0, |u| u.pixels.len())
-            && [&self.owners, &self.under]
-                .into_iter()
-                .flatten()
-                .all(|&o| o as usize <= palettes)
+            && self.frame.fits(frame, palettes)
+            && self.under.fits(under.map_or((0, 0), |u| u.size), palettes)
     }
 }
 
@@ -212,7 +253,7 @@ impl Display {
     /// The replaced player colours of the frames from here on, unless they don't fit them and the picture under them, which is
     /// set first.
     pub fn set_players(&mut self, players: Option<Players>) {
-        let frame = self.size.0 * self.size.1;
+        let frame = (self.size.0 as u32, self.size.1 as u32);
         self.players = players
             .filter(|p| p.fits(frame, self.under.as_deref()))
             .map(Arc::new);
