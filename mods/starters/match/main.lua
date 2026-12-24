@@ -5,8 +5,6 @@ local PAY, BONUS, SECONDS = Mod.setting(1), Mod.setting(2), Mod.setting(3)
 
 local TICKS = 30        -- ticks in a second at normal speed
 local DAMAGE = 1        -- the kill type of a unit that was shot or blown up
-local INCOME = 4        -- the change ECONOMY_INCOME, which mod.json lists in "sends"
-local METAL = 2         -- its "resources": 1 energy, 2 metal, 3 both
 
 -- The units each player destroyed are kept in the mod's store.
 local function load() return Store.load() or {} end
@@ -26,9 +24,7 @@ Mod.on("GameFrame", function(tick)
   local kills = load()
   for player = 0, 9 do
     if Player.metal(player) then
-      local metal = PAY + BONUS * (kills[player] or 0)
-      -- kind, player, unit (0: the pay is the player's own), resources, energy, metal
-      Mod.send(string.pack("<I4I4I4I4ff", INCOME, player, 0, METAL, 0, metal))
+      Mod.change("ECONOMY_INCOME", {player = player, metal = PAY + BONUS * (kills[player] or 0)})
     end
   end
   Store.save({})

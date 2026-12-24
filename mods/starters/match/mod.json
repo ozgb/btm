@@ -4,13 +4,13 @@
   "version": "0.1",
   "requires": {"hooks": 1, "lua": 1},
   "parts": [
-    {"kind": "lua", "name": "main.lua", "digest": "9edf1319fed34e1ec884b5e15988d4eb12672f3687a221c69cf60f2b51d90c6b"}
+    {"kind": "lua", "name": "main.lua", "digest": "b1f4472b3ab2b0501b1674e9d002c20373ac6c2a573b986f039de4aa419b00d6"}
   ],
   "hooks": [
     {"hook": "UnitDestroyed", "part": "main.lua"},
     {"hook": "GameFrame", "part": "main.lua"}
   ],
-  "sends": [4],
+  "sends": ["ECONOMY_INCOME"],
   "store": 1024,
   "settings": [
     {"name": "pay", "type": "int", "default": 50, "min": 0, "max": 1000},

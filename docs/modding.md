@@ -58,7 +58,7 @@ Make an empty folder, `payday`. Put a file `mod.json` in it:
     {"hook": "UnitDestroyed", "part": "main.lua"},
     {"hook": "GameFrame", "part": "main.lua"}
   ],
-  "sends": [4],
+  "sends": ["ECONOMY_INCOME"],
   "store": 1024,
   "settings": [
     {"name": "pay", "type": "int", "default": 50, "min": 0, "max": 1000},
@@ -70,7 +70,7 @@ Make an empty folder, `payday`. Put a file `mod.json` in it:
 
 - `parts` names the script. Leave the digest empty: the tool fills it in.
 - `hooks` lists the moments that btm calls the script at. A hook that isn't listed here can't be used.
-- `sends` lists the changes that the script may make. Number 4 is income. The [reference](modding-reference.md#match-scripts-changes) has the numbers.
+- `sends` lists the changes that the script may make, by name. The [reference](modding-reference.md#match-scripts-changes) has them all.
 - `store` is how many bytes the script may keep during a match.
 - `settings` are the numbers that people can choose.
 
@@ -86,8 +86,6 @@ local PAY, BONUS, SECONDS = Mod.setting(1), Mod.setting(2), Mod.setting(3)
 
 local TICKS = 30        -- ticks in a second at normal speed
 local DAMAGE = 1        -- the kill type of a unit that was shot or blown up
-local INCOME = 4        -- the change ECONOMY_INCOME, which mod.json lists in "sends"
-local METAL = 2         -- its "resources": 1 energy, 2 metal, 3 both
 
 -- The units each player destroyed are kept in the mod's store.
 local function load() return Store.load() or {} end
@@ -107,9 +105,7 @@ Mod.on("GameFrame", function(tick)
   local kills = load()
   for player = 0, 9 do
     if Player.metal(player) then
-      local metal = PAY + BONUS * (kills[player] or 0)
-      -- kind, player, unit (0: the pay is the player's own), resources, energy, metal
-      Mod.send(string.pack("<I4I4I4I4ff", INCOME, player, 0, METAL, 0, metal))
+      Mod.change("ECONOMY_INCOME", {player = player, metal = PAY + BONUS * (kills[player] or 0)})
     end
   end
   Store.save({})
@@ -117,7 +113,7 @@ end, {subjects = {0}})
 ```
 
 - The script runs once when a match loads. It only tells btm which functions to call, with `Mod.on`.
-- A script can't change the match directly. It sends a change with `Mod.send`, and btm makes it. `string.pack` turns the change into bytes, and the reference says which.
+- A script can't change the match directly. It asks for a change with `Mod.change`, by its name and a table of its fields, and btm makes it after the function has ended.
 - What the script must remember goes in the store, with `Store.save` and `Store.load`.
 
 ### 4. Put it in the mod store
@@ -183,7 +179,9 @@ In a match mod:
 | raise the unit limit | No script: `options` in the manifest | [large-armies](../mods/examples/large-armies/manifest.json) |
 | do something every second | `GameFrame` with `{subjects = {0}}` | the walkthrough |
 | know when a unit is made, built or lost | `UnitCreated`, `UnitFinished`, `UnitDestroyed` | the walkthrough |
-| give metal, energy or a unit | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
+| give metal, energy or a unit | `Mod.change` with `ECONOMY_INCOME` or `UNITS_CREATE` | [the reference](modding-reference.md#match-scripts-changes) |
+| make a player pay for something | `Player.energy` or `Player.metal` to see whether they can, and `Mod.change` with `ECONOMY_REQUEST` | [Pads](../mods/pads/main.lua) |
+| move, heal, destroy or order a unit | `Mod.change` with `UNITS_SET_POSITION`, `UNITS_SET_HEALTH`, `UNITS_KILL` or `ORDERS_COMMAND` | [Pads](../mods/pads/main.lua) |
 | keep a value during a match | `store` in the manifest, `Store.save` and `Store.load` | the walkthrough |
 | let people choose a number for the match | `settings` in the manifest, and `Mod.setting` | the walkthrough |
 | change the damage of a hit | `DamageAmount` | below |
@@ -244,7 +242,7 @@ btm keeps you from most of the causes:
 What is left to you:
 
 - **Keep what you remember in the store**, not in a variable. btm compares the stores more often than the variables, so it finds a difference sooner.
-- **Send only changes that you understand.** The ones with an example in the reference are safe. Many of the others are btm's own.
+- **Send only changes that you understand.** The ones in the reference's first table are safe. Many of the others are btm's own.
 - **Don't do too much.** A function that takes too long is stopped. It is stopped at the same point for everyone, but your mod then misses that call. When the time went into heavy `string` or `table` work, btm can drop the whole mod for the rest of the match.
 
 A client mod can't cause a desync, because it can only do what its player could.
@@ -259,7 +257,6 @@ These are ideas with an open issue. None is promised.
 | --- | --- |
 | Messages between a client script and a match script, such as a button that changes the match, or a client script that reads the match script's store | [#289](https://github.com/ozgb/btm/issues/289) |
 | Reading everything about a unit in a match script. Today there are only the functions of the reference | [#426](https://github.com/ozgb/btm/issues/426) |
-| Moving, healing, destroying or ordering a certain unit from a match script, and sending changes by name | [#427](https://github.com/ozgb/btm/issues/427) |
 | Watching the changes that btm itself makes, beyond the hooks | [#21](https://github.com/ozgb/btm/issues/21) |
 | Giving one unit other numbers than the rest of its type | [#429](https://github.com/ozgb/btm/issues/429) |
 | Client scripts in the menus | [#289](https://github.com/ozgb/btm/issues/289) |
