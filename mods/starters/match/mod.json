@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "Payday",
+  "version": "0.1",
+  "requires": {"hooks": 1, "lua": 1},
+  "parts": [
+    {"kind": "lua", "name": "main.lua", "digest": "b0d426609b9e9cf6c6d1e957f2a35d50d096430a286483761a46344f789c2535"}
+  ],
+  "hooks": [
+    {"hook": "UnitDestroyed", "part": "main.lua"},
+    {"hook": "GameFrame", "part": "main.lua"}
+  ],
+  "sends": [4],
+  "store": 1024,
+  "settings": [
+    {"name": "pay", "type": "int", "default": 50, "min": 0, "max": 1000},
+    {"name": "bonus", "type": "int", "default": 25, "min": 0, "max": 1000},
+    {"name": "seconds", "type": "int", "default": 10, "min": 1, "max": 600}
+  ]
+}
