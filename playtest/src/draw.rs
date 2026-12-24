@@ -223,6 +223,11 @@ impl Drawer {
         self.r.scroll = (0, 0);
         self.r.cur_map = None;
         self.view = None;
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = self.gpu.as_mut().filter(|_| p.player_colors != self.colours.0) {
+            // the copies of the screen that it keeps are in the colours of before, and show the new ones once they are drawn anew
+            g.give_all_back(&mut self.r);
+        }
         self.r.replace_colours(p.player_colors.map(|c| c.is_some()));
         self.replaced(p.player_colors);
     }
@@ -246,6 +251,10 @@ impl Drawer {
                     }
                 }
                 LiveOp::Screen(w, h) => {
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                        g.give_all_back(&mut self.r);
+                    }
                     self.r.resize_screen(w, h);
                     #[cfg(feature = "gpu-renderer")]
                     if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
@@ -275,7 +284,10 @@ impl Drawer {
                 }
                 LiveOp::FromTarget { keys, target, rect } => {
                     let [x0, y0, x1, y1] = rect;
-                    self.reads(&target);
+                    #[cfg(feature = "gpu-renderer")]
+                    if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                        g.read_part(&mut self.r, &target, [x0, y0, x1.saturating_add(1), y1.saturating_add(1)]);
+                    }
                     let t = self.r.target_mut(&target);
                     let mut pix = Vec::new();
                     for y in y0..=y1 {
@@ -287,14 +299,6 @@ impl Drawer {
                     self.keep(keys, Picture { w: x1 - x0 + 1, h: y1 - y0 + 1, pix, owners, ..Default::default() })
                 }
             }
-        }
-    }
-
-    /// The rasteriser is about to read this target.
-    fn reads(&mut self, _target: &str) {
-        #[cfg(feature = "gpu-renderer")]
-        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
-            g.read(&mut self.r, _target);
         }
     }
 
@@ -383,6 +387,9 @@ impl Drawer {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
             let r = &mut self.r;
+            if matches!(tk[0], "blit" | "copy") && tk.get(6).is_some_and(|source| g.holds(source)) {
+                g.take(r, target);
+            }
             if g.holds(target) {
                 g.draw_on(target);
                 let _ = catch_unwind(AssertUnwindSafe(|| match tk[0] {

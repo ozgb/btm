@@ -33,16 +33,16 @@ fits, unfiltered, with a border.
 
 ## The GPU renderer
 
-A build with `--features gpu-renderer` can draw the frames on the graphics adapter in place of the software rasteriser:
-`--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the same with
-either; only the picture differs.
+A build with `--features gpu-renderer`, as the releases are, can draw the frames on the graphics adapter in place of the software
+rasteriser: `--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the
+same with either; only the picture differs.
 
 It draws in true colour at the frame's size, which the window scales up as it does the rasteriser's frame. `--sharp-units`, or
 `sharp_units = true`, draws at the least whole number of times the frame's size that covers the window instead, so models are
 sharper than the ground and the pictures around them when the window is larger than the frame. It is close to the rasteriser's picture and not equal to it: smoke, shadows
 and cloaked units mix colours and not palette entries. The game's Antialias option smooths the textures of buildings, as with the
-rasteriser, but not their edges. The rasteriser still draws what is not the screen itself, such as
-the minimap's picture, and every frame without a battle: the menus and the end of a game. A battle view that a client mod scales is
+rasteriser, but not their edges. The rasteriser still draws what is neither the screen nor a panel that is
+copied from it, such as the minimap's picture, and every frame without a battle: the menus and the end of a game. A battle view that a client mod scales is
 drawn at its own size and shown at the window's resolution, as with the rasteriser; sharp units draw it larger, as they do the frame. A player's colour that a client mod replaces is shown with either. An adapter that cannot do it leaves the rasteriser in place, with a warning.
 
 With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size.

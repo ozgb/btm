@@ -61,8 +61,9 @@ struct TexRef {
 @group(0) @binding(9) var<storage, read> texrefs: array<TexRef>;
 @group(0) @binding(10) var<storage, read> lights: array<f32>;
 @group(0) @binding(11) var view: texture_2d<f32>;
+@group(0) @binding(12) var source: texture_2d<f32>;
 // Per player's colour that can be replaced: the colours its pixels have for the indexes, and those under water.
-@group(0) @binding(12) var<storage, read> players: array<vec4<f32>>;
+@group(0) @binding(13) var<storage, read> players: array<vec4<f32>>;
 
 // A cell is its index, and whose it is: 0 no player's, else one more than the player's colour.
 fn colour(cell: vec2<u32>) -> vec3<f32> {
@@ -89,6 +90,7 @@ const DARKEN: u32 = 4u;
 const LIGHTEN_ROWS: u32 = 5u;
 const HOLE: u32 = 6u;
 const VIEW: u32 = 7u;
+const SURFACE: u32 = 8u;
 
 const FRAME_PAGE: u32 = 0x100u;
 const WHOLE: u32 = 0x200u;
@@ -209,6 +211,9 @@ fn over_fs(q: QuadOut) -> @location(0) vec4<f32> {
         }
         case VIEW: {
             return view_at(q);
+        }
+        case SURFACE: {
+            return vec4<f32>(textureLoad(source, vec2<i32>(clamp(floor(q.uv), q.cells.xy, q.cells.zw)), 0).rgb, 1.0);
         }
         default: {}
     }

@@ -33,6 +33,13 @@ class Fix(unittest.TestCase):
         text = self.fixed({"a.lua": "a"}, ["0"], ', "description": "0 \\"digest\\": 0"')
         self.assertEqual(text.replace(hashlib.sha256(b"a").hexdigest(), "0"), '{"name": "M", "description": "0 \\"digest\\": 0",\n "parts": [{"kind": "lua", "digest": "0",  "name": "a.lua"}]}\n')
 
+    def test_a_readme_is_not_stored(self):
+        (self.mod / "README.md").write_text("read me")
+        text = self.fixed({"a.lua": "a"}, ["0"], ', "readme": "README.md"')
+        self.assertEqual(json.loads(text)["readme"], "README.md")
+        stored = {p.name for p in (Path(self.dir.name) / "store").rglob("*") if p.is_file()}
+        self.assertEqual(stored, {hashlib.sha256(b).hexdigest() for b in (b"a", text.encode())})
+
 
 if __name__ == "__main__":
     unittest.main()

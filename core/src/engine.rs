@@ -17,6 +17,8 @@ pub const HEAD_ARENA: u32 = 0x30;
 /// btm's own (`specs/engine.md`, section 3): the queue's records and the arena's bytes, 0 for the kit's sizes.
 pub const HEAD_QUEUE_RECORDS: u32 = 0x34;
 pub const HEAD_ARENA_BYTES: u32 = 0x38;
+/// btm's own too: the block offset of the block's extension, 0 for none.
+pub const HEAD_MORE: u32 = 0x3c;
 
 pub const LOAD_PROCESS: i32 = 0;
 pub const LOAD_MATCH: i32 = 1;
@@ -304,6 +306,44 @@ mod tests {
         }
         let big = slot(&mut l, "SimAlloc", &[26 << 20]) as u32;
         assert!(big != 0 && big as i32 != ps[26]);
+    }
+
+    #[test]
+    fn a_full_block_goes_on_in_its_extension() {
+        let mut l = rig();
+        let bb = l.store.data().eng.block_base;
+        // the block ends 4 KiB after its first allocations, and the extension of 64 KiB lies 1 MiB further on, inside the rig's memory
+        let first = slot(&mut l, "SimAlloc", &[64]) as u32;
+        let size = first - bb + 4096;
+        wr32(&mut l.store, bb + HEAD_SIZE, size);
+        let more = size.next_multiple_of(16) + (1 << 20);
+        wr32(&mut l.store, bb + more, 65536);
+        wr32(&mut l.store, bb + HEAD_MORE, more);
+        let ps: Vec<u32> = (0..40).map(|_| slot(&mut l, "SimAlloc", &[1000]) as u32).collect();
+        let (low, high): (Vec<u32>, Vec<u32>) = ps.iter().partition(|p| **p < bb + size);
+        assert!(!low.is_empty() && !high.is_empty());
+        assert!(low.iter().all(|p| p + 1000 <= bb + size) && high.iter().all(|p| *p >= bb + more + 32 && p + 1000 <= bb + more + 16 + 65536));
+        // an allocation of the extension grows where it is, moves, is freed and is served again
+        for p in &ps {
+            wr32(&mut l.store, *p, *p);
+        }
+        let last = *ps.last().unwrap();
+        assert_eq!(slot(&mut l, "SimRealloc", &[last as i32, 3000]) as u32, last);
+        let moved = slot(&mut l, "SimRealloc", &[high[0] as i32, 5000]) as u32;
+        assert!(moved != high[0] && rd32(&mut l.store, moved) == high[0]);
+        assert_eq!(slot(&mut l, "SimRealloc", &[high[0] as i32, 8]), 0, "it is not live");
+        for p in ps.iter().filter(|p| **p != high[0]) {
+            assert_eq!(rd32(&mut l.store, *p), *p);
+            slot(&mut l, "SimFree", &[*p as i32]);
+        }
+        slot(&mut l, "SimFree", &[moved as i32]);
+        // the free space of both is merged, each on its own: the extension takes a request as large as itself, the block one it has room for
+        let big = slot(&mut l, "SimAlloc", &[65536 - 16]) as u32;
+        assert_eq!(big, bb + more + 32);
+        assert!((slot(&mut l, "SimAlloc", &[3000]) as u32) < bb + size);
+        // what lies between them is outside, and a request neither holds ends the run
+        assert!(failure(&mut l, "SimFree", &[(bb + size + 64) as i32]).contains("outside the sim block"));
+        assert!(failure(&mut l, "SimAlloc", &[8000]).starts_with("sim block: out of memory"));
     }
 
     #[test]

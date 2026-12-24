@@ -11,7 +11,7 @@ use crate::play::view::layout::{ViewPlayer, ViewUnit};
 const STATE: u32 = super::super::host::SCRATCH_BASE as u32;
 const EVENTS: u32 = STATE + 4096;
 const BUFFER: u32 = STATE + 8192;
-const BUFFER_SIZE: i32 = 24576;
+const BUFFER_SIZE: i32 = 32768;
 
 struct Game {
     m: Machine,
@@ -482,7 +482,7 @@ fn the_costs_of_a_frame_have_caps() {
     let mut g = Game::new(&[
         "local s = {} for i = 1, 512 do s[i] = 5 end
          Client.on('frame', function() local n = 0 while pcall(Site.test, 1, s) do n = n + 1 end error(n .. ' ' .. select(2, pcall(Site.test, 1, s)), 0) end)",
-        "local u = {} for i = 1, 5000 do u[i] = i end
+        "local u = {} for i = 1, 6553 do u[i] = i end
          Client.on('frame', function() local n = 0 while pcall(UI.select, u) do n = n + 1 end error(n .. ' ' .. select(2, pcall(UI.select, u)), 0) end)",
     ]);
     g.m.store.data_mut().gw32(L::Game::unitDefCount, 2);
@@ -491,7 +491,7 @@ fn the_costs_of_a_frame_have_caps() {
         while !g.action().is_empty() {}
     }
     assert_eq!(g.said(0), ["64 Site.test: more than 16384 sites are tested in a frame"]);
-    assert_eq!(g.said(1), ["13 UI.select: more than 65536 numbers are queued in actions"]);
+    assert_eq!(g.said(1), ["10 UI.select: more than 65536 numbers are queued in actions"]);
 }
 
 #[test]
