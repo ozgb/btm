@@ -911,12 +911,13 @@ Then the folders are read anew, whole, and the set is resolved with them:
   than before, all start anew.
 - What the match itself is played with doesn't change: synced scripts, handler modules, synced files, options and settings stay as the match was loaded.
   A line on the screen says that they wait. Unsynced `data` parts are those of the new folder from then on, unless something for the match waits: the pictures are read anew at once, and what
-  else the presentation has read already it may keep until the match starts again.
+  else the presentation has read already it may keep until the match starts again. The sounds are read anew with the pictures, and those that play then stop.
 - A folder that can't be read, or a set that is refused, changes nothing: the line of section 4.14 is on the error stream and on the screen.
 
 **Ctrl+F12** starts such a match again with the folders as they are then, in a match with a folder. The match is the same one from its first tick: the same map, players, options and seeds, and the
 mods' set resolved anew, so with files that haven't changed it is played as the first time by the same commands. If the set is refused, the match that runs goes on. If the match can't be loaded with it, the match starts again with the mods as they were. In a match between people, and in a replay, the key does nothing, no folder is read again during it, and
-a room reads the folders once, when the player opens or joins it.
+a room reads the folders once, when the player opens or joins it. They are its own: after its match, or when it comes to none, the menus and their next match go on with the folders
+as they were read before it, and a change since then is told in that match as any other.
 
 btm takes Ctrl+F11 and Ctrl+F12, their repeats and their release before any mod or the game is offered them, only while a battle is shown and only where they do something.
 

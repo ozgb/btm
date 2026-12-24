@@ -530,19 +530,38 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
     }
     loop {
         let same = again.take();
+        #[cfg(feature = "mods")]
+        let mods = author::MenuMods::now();
         let menus = match &same {
             Some(a) => Some(Menus::Start(a.rec.clone())),
             None => live.menus(c, &mut s, last_tick)?,
         };
         let rec = match menus {
             None => return Ok(None),
-            Some(Menus::Start(rec)) => rec,
+            Some(Menus::Start(rec)) => {
+                #[cfg(feature = "mods")]
+                if same.is_none() {
+                    mods.back();
+                }
+                rec
+            }
             Some(Menus::Net(n)) => {
                 // a match between people, from the multiplayer build's menus: played by a machine of its own, made as `run_match`
                 // makes one, so that it is the match every peer and the record's replay compute; this machine and its menus wait
                 let mut hook = n.hook;
                 let m = NetMatch { scenario: n.scenario, hash_every: n.hash_every, dump_dir: n.dump_dir };
+                #[cfg(feature = "mods")]
+                let other_files = mods.differ();
+                #[cfg(feature = "mods")]
+                {
+                    live.author.new_files |= other_files;
+                }
                 let r = live.net_match(game, &m, hook.as_mut(), s.frame);
+                #[cfg(feature = "mods")]
+                {
+                    mods.back();
+                    live.author.new_files |= other_files;
+                }
                 let status = hook.status();
                 // the hook says goodbye and the network thread ends before the backend is told
                 drop(hook);

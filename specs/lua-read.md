@@ -125,7 +125,7 @@ its record, and "Class" why every machine has the same value (section 5).
 | players | a new table with the keys 0 to 9, a player's number each: `true` when that player's byte is not 0, else `false` |
 | motion | fixed, of the record at `Unit.motion`; `nil` when the unit has none |
 | info | u8, of the record at `Player.info`; `nil` when the player has none |
-| aimed unit | when the slot's `aimTargetZOrUnitSentinel` is −32768 and the word is above 0, the word as a unit number; else `nil` |
+| aimed unit | when the slot's `aimTargetZOrUnitSentinel` is −32768 and the word isn't 0, the word, unsigned, as a unit number; else `nil` |
 | aimed place | `nil` when `aimTargetZOrUnitSentinel` is −32768, else the 16 signed bits as a float |
 | order name | the name of the order's kind in the table of `specs/orders.md`, as `Move_Ground`; empty for kind 0 |
 | ordered type | for the kinds 12, 25 and 54, which build, the low 16 bits as an integer; else `nil` |

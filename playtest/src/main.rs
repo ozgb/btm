@@ -840,6 +840,12 @@ fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Count
     }
     let mut counts = host_window::cursor::FrameCounts::default();
     while let Ok((mut p, cursor_at, work)) = rx.recv() {
+        // the window's sounds are of the mods' files too
+        #[cfg(feature = "mods")]
+        if p.new_files {
+            host_window::requests::set_game_dir(std::path::Path::new(game));
+            sounds::set_table(game);
+        }
         let t = Instant::now();
         let shown = d.draw(
             &mut p,

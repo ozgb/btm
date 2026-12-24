@@ -312,7 +312,7 @@ static void push_field(lua_State *L, const struct field *f, uint32_t record) {
       if (v) lua_pushinteger(L, rd8(v + f->offset));
       else lua_pushnil(L);
       break;
-    case K_SLOT_UNIT: push_unit_id(L, rds16(record + SLOT_Z) == SLOT_NO_PLACE ? rds16(record + SLOT_X) : 0); break;
+    case K_SLOT_UNIT: push_unit_id(L, rds16(record + SLOT_Z) == SLOT_NO_PLACE ? (int32_t)rd16(record + SLOT_X) : 0); break;
     case K_SLOT_PLACE:
       if (rds16(record + SLOT_Z) == SLOT_NO_PLACE) lua_pushnil(L);
       else lua_pushnumber(L, rds16(at));

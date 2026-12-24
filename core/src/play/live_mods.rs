@@ -5,7 +5,7 @@ use super::super::super::frame_types::FInput;
 use super::super::super::host::Host;
 use crate::mods::input::LaunchArgs;
 use crate::mods::reload::{self, Renewed, Watch};
-use crate::mods::session::Session;
+use crate::mods::session::{Files, Session};
 use crate::mods::{author, session};
 
 const CTRL: i32 = 17;
@@ -97,6 +97,36 @@ impl Author {
     }
 }
 
+/// The launch arguments and the session of the menus' machine, and the files that are drawn with it. A room of the menus reads the mod
+/// folders again and makes a session of its own the active one, for its match only.
+pub struct MenuMods {
+    args: LaunchArgs,
+    session: Option<Session>,
+    files: (Files, Vec<Vec<u8>>),
+}
+
+impl MenuMods {
+    pub fn now() -> MenuMods {
+        MenuMods { args: session::launch(), session: session::active_session(), files: files() }
+    }
+
+    /// Whether the active session has other files to draw.
+    pub fn differ(&self) -> bool {
+        self.files != files()
+    }
+
+    /// The room is over, or came to no match: the menus' machine goes on with what it was made with, and what changed in a folder since
+    /// is told in its next match.
+    pub fn back(self) {
+        session::set_launch(self.args);
+        session::activate(self.session);
+    }
+}
+
+fn files() -> (Files, Vec<Vec<u8>>) {
+    (session::view_files(), session::hidden())
+}
+
 /// Takes the client side of a session with the folders as they are now. The match keeps its own mods. Whether the files that only this
 /// player reads are other ones.
 fn scripts_anew(h: &mut Host, r: Renewed) -> bool {
@@ -128,6 +158,32 @@ fn scripts_anew(h: &mut Host, r: Renewed) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menus_get_back_what_a_room_took() {
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let of = |digest: u8, text: &[u8]| {
+            let view = vec![(b"units/a.fbi".to_vec(), std::sync::Arc::new(text.to_vec()))];
+            let mut args = LaunchArgs::default();
+            args.client_mods.push([digest; 32]);
+            (args, Session { view: Some(view), client_mods: vec![([digest; 32], Default::default())], ..Default::default() })
+        };
+        let take = |(args, s): (LaunchArgs, Session)| {
+            session::set_launch(args);
+            session::activate(Some(s));
+        };
+        take(of(1, b"old"));
+        let menus = MenuMods::now();
+        take(of(2, b"old"));
+        assert!(!menus.differ(), "the same files under another digest");
+        take(of(2, b"new"));
+        assert!(menus.differ());
+        menus.back();
+        assert_eq!((session::launch().client_mods, session::active_session().unwrap().client_mods[0].0), (vec![[1; 32]], [1; 32]));
+        assert_eq!(session::view_files()[0].1.as_slice(), b"old");
+        session::set_launch(LaunchArgs::default());
+        session::activate(None);
+    }
 
     #[test]
     fn only_a_press_with_ctrl_in_a_battle_with_mods_is_taken() {

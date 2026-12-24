@@ -65,9 +65,16 @@ pub fn renew(text: Option<&str>) -> Result<Renewed, String> {
     };
     let mut new = session::start(&args, text.as_deref(), None)?;
     let old = session::active_session().unwrap_or_default().script_mods;
-    for m in &mut new.script_mods {
-        let place = args.folders.iter().position(|f| f.digest == m.digest);
-        let before = place.and_then(|i| old.iter().find(|o| o.digest == was.folders[i].digest));
+    keep_choices(&mut new.script_mods, &old, &was.folders, &args.folders);
+    Ok(Renewed { args, session: new, text })
+}
+
+/// Gives the mods what the player chose for them in the mod menu: `folders` are those at the places of `was`, read anew.
+fn keep_choices(new: &mut [ScriptMod], old: &[ScriptMod], was: &[Folder], folders: &[Folder]) {
+    for m in new {
+        session::recall(m);
+        let place = folders.iter().position(|f| f.digest == m.digest);
+        let before = place.and_then(|i| old.iter().find(|o| o.digest == was[i].digest));
         if let Some(o) = before.filter(|o| o.digest != m.digest && session::is_chosen(&o.digest)) {
             let mut o = o.clone();
             session::recall(&mut o);
@@ -75,7 +82,6 @@ pub fn renew(text: Option<&str>) -> Result<Renewed, String> {
             session::choose(m);
         }
     }
-    Ok(Renewed { args, session: new, text })
 }
 
 /// Gives a mod the switch of the one it takes the place of, and the settings that are still there.
@@ -175,6 +181,15 @@ mod tests {
         follow(&old, &mut new);
         assert!(!new.on);
         assert_eq!(new.settings.iter().map(|s| s.word).collect::<Vec<_>>(), [6, 1, 1], "one with other limits is a new setting, and data is the match's");
+    }
+
+    #[test]
+    fn a_mod_whose_folder_did_not_change_keeps_them_too() {
+        let mod_of = |on| ScriptMod { digest: [0x5c; 32], name: "Other".to_string(), on, ..Default::default() };
+        session::choose(&mod_of(false));
+        let mut new = [mod_of(true), ScriptMod { digest: [0x5d; 32], on: true, ..Default::default() }];
+        keep_choices(&mut new, &[mod_of(false)], &[], &[]);
+        assert_eq!(new.map(|m| m.on), [false, true]);
     }
 
     #[test]
