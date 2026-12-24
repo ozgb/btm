@@ -70,6 +70,7 @@ fps = false
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
 | `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
+| `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -87,6 +88,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
 | `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
 | `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
+| `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders` |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
@@ -137,7 +139,7 @@ These do one thing and exit. Each stands alone on the command line:
 | `--client-mod D` | A client mod of your own, by digest. It can be repeated, up to 16 mods |
 | `--client-setting D:NAME=VALUE` | Your value of a client setting of the mod with digest `D`. It can be repeated |
 | `--mod-unsynced-off N` | Turns off, for you only, the client parts of the `N`th mod of `--mod-set`. It can be repeated |
-| `--check-mods` | Checks the mod flags that follow it, says what they load, and exits. `--json` prints it as JSON |
+| `--check-mods` | Checks the mod flags that follow it, says what they load, and exits. It also says when a mod's shaders won't show with your settings, from your settings file or the one `--config FILE` names. `--json` prints it as JSON |
 | `--mod-interfaces` | Prints what a mod may ask of this build, as JSON, and exits |
 
 `--check-mods` and `--mod-interfaces` must come first on the command line.
@@ -275,6 +277,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
+| [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
@@ -282,9 +285,9 @@ Each example's page has all of its keys and settings.
 
 ### The mod menu
 
-**F10** in a match opens the mod menu, when at least one mod with client scripts is loaded. The match goes on behind it.
+**F10** in a match opens the mod menu, when at least one mod with client scripts or shaders is loaded. The match goes on behind it.
 
-- Click a mod to switch its scripts on or off.
+- Click a mod to switch its scripts and shaders on or off.
 - Click an on/off setting to change it. Click `<` and `>` to change a number or a choice; Shift changes a number by 10, and Ctrl by 100.
 - Turn the wheel when the list is longer than the panel.
 - F10, Escape or the cross closes it.
@@ -332,6 +335,7 @@ The main keys of the manifest are:
 | --- | --- | --- |
 | `format` | yes | `1` |
 | `name`, `version` | yes | What people see. The digest, not these, identifies the mod |
+| `description` | no | What the mod does, in one line of up to 500 characters. btm-lobby shows it to players. btm 0.2.0 doesn't know this key and refuses a mod that has it |
 | `readme` | no | The path of the mod's README in its folder, such as `README.md`. It is for programs that publish mods; btm doesn't read the file. btm 0.2.0 doesn't know this key and refuses a mod that has it |
 | `parts` | yes | The mod's files (below). It may be empty |
 | `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
@@ -350,11 +354,38 @@ btm refuses a manifest with a key it doesn't know.
 
 - `data` is a game file. Its `path` is where the game looks for it, such as `units/ARMCOM.FBI`, and it replaces the game's file there. In the mod's folder the file is at the same path.
 - `lua` is a script, with a `name`.
+- `shader` is a [shader](#shaders), with a `name`.
 - `module` is a WebAssembly module that answers hooks, with a `name`, a `fuel_budget` and its `imports` ([mods.md](specs/mods.md), section 2).
 
-`"synced": false` makes a `data` or `lua` part a client part, which only affects the player who has it. A mod for `--client-mod` has only such parts, and only settings of scope `client`. Files that decide the match, such as units, weapons and maps, can't be client parts.
+`"synced": false` makes a `data` or `lua` part a client part, which only affects the player who has it. A `shader` part always is one, and has no `synced`. A mod for `--client-mod` has only such parts, and only settings of scope `client`. Files that decide the match, such as units, weapons and maps, can't be client parts.
 
 **A setting** has a `name`, a `type` and a `default`. The type is `bool`, `int` (with `min` and `max`) or `choice` (with `choices`, a list of texts). With `"scope": "client"` each player sets it for themselves, and it is in the mod menu. Without it, it belongs to the match and is given with `--mod-setting`.
+
+### Shaders
+
+A mod can change how the world looks with shaders, which are WGSL files:
+
+```json
+  "requires": {"shaders": 1},
+  "parts": [
+    {"kind": "shader", "name": "gray.wgsl", "digest": ""}
+  ]
+```
+
+`requires` must name the version of the interface, which is `1`. A mod has at most 8 shaders. A `shader` part may have a `when`, the name of an on/off setting of scope `client` that turns it on.
+
+Each file has a function `effect`, which gives the new colour of a place in the battle view. This one takes the colours out:
+
+```wgsl
+fn effect(at: vec2<f32>) -> vec3<f32> {
+    let c = btm_world(at);
+    return vec3<f32>((c.r + c.g + c.b) / 3.0);
+}
+```
+
+It can also read the height of what shows, the camera, the match's time, the mod's settings, and numbers that a script of the mod sends it for each frame ([client-lua.md](specs/client-lua.md), section 4.16). It never changes or reads the panels and menus. [Dusk](mods/dusk/README.md) is an example.
+
+Shaders run only with `--gpu-renderer --mod-shaders`; without them the mod loads and the picture is the normal one. A shader with a mistake is switched off, with a message in the terminal, and the match goes on. So are the shaders of a mod that takes too long to draw, where the graphics adapter can time it.
 
 The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [client-lua.md](specs/client-lua.md) for client scripts, and [hooks.md](specs/hooks.md) and [lua.md](specs/lua.md) for scripts that change the match. The [example mods](#example-mods) show both kinds.
 
@@ -363,8 +394,9 @@ The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [cli
 - **"no game directory"**: check `--game`, `TA_DIR` or `game_dir`. The directory must exist.
 - **A setting has no effect**: run `--check-config`, and look for a flag that overrides it.
 - **A mod doesn't load**: run `--check-mods` with the same mod flags. It names the mod and what is wrong.
-- **F10 does nothing**: no mod with client scripts is loaded, or a dialog or the chat line is open.
+- **F10 does nothing**: no mod with client scripts or shaders is loaded, or a dialog or the chat line is open.
 - **A mod is "Stopped by an error"** in the mod menu: its errors are in the terminal that btm was started from. Switch it off and on to start it again.
+- **A mod's shader does nothing**: it needs `--gpu-renderer` and `--mod-shaders`. The terminal that btm was started from says when a shader is off, and why.
 - **A match between people fails**: see [docs/multiplayer.md](docs/multiplayer.md#if-something-goes-wrong).
 
 When you report a problem, include the line that `--version` prints.

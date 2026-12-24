@@ -36,6 +36,7 @@ struct Item {
     pieces: u32,
     light: u32,
     colour: u32,
+    /// The upper half is what is added to the pieces' heights for the world's (`heights::code`).
     bits: u32,
     water: f32,
     faces: u32,
@@ -228,6 +229,8 @@ impl GpuRenderer {
         }
         if it.cloak {
             base.alpha = 0.5;
+        } else {
+            base.bits |= self.model_height(wy - bias);
         }
         // a structure has no shadow under it, which shows where the effect leaves the structure out
         let cuts = see_through && structure;
@@ -281,9 +284,12 @@ impl GpuRenderer {
             item.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
             item.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
             (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
-            item.bits = base.bits & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
+            item.bits = base.bits & 0xffff & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
             if no_depth {
                 item.alpha = 1.0;
+            }
+            if item.alpha == 1.0 {
+                item.bits |= self.model_height(whole(ci.w[1]) - item.z_add as i32);
             }
             self.has_depth.insert(ci.key.clone(), true);
             let bands = (!no_depth && ci.build.to_bits() != 0).then(|| BuildBands::new(&ci, tick));
@@ -323,7 +329,7 @@ impl GpuRenderer {
             light: NONE,
             colour: colour as u32,
             // a projectile is in the game's own colour
-            bits: NO_DEPTH | ALL_LIVE | if kind == "debris" { replaced(r, colour) } else { 0 },
+            bits: NO_DEPTH | ALL_LIVE | self.model_height(0) | if kind == "debris" { replaced(r, colour) } else { 0 },
             water: DRY,
             faces: mesh.face_count[i],
             alpha: 1.0,

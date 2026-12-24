@@ -36,6 +36,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
  in a build with gpu-renderer:
   --gpu-renderer   draw the game on the graphics adapter; --no-gpu-renderer turns it off
   --sharp-units    with it, draw units at the window's resolution; --no-sharp-units turns it off
+  --mod-shaders    with it, run the shaders of the loaded mods; --no-mod-shaders turns it off
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
@@ -60,7 +61,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --config-schema  print the settings, their types, limits and defaults as JSON
  in a build with mods:
   --mod-interfaces print what a mod may ask of this btm as JSON
-  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-setting N:NAME=VALUE] ... [--json]
+  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-setting N:NAME=VALUE] ... [--config FILE] [--json]
                    print what a mod set resolves to, or why it is refused, and start no match
  exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
  4 desync";
@@ -389,6 +390,8 @@ struct Args {
     gpu_renderer: bool,
     #[cfg(feature = "gpu-renderer")]
     sharp_units: bool,
+    #[cfg(feature = "gpu-renderer")]
+    mod_shaders: bool,
     headless: bool,
     realtime: bool,
     script: Option<String>,
@@ -424,6 +427,8 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         gpu_renderer: false,
         #[cfg(feature = "gpu-renderer")]
         sharp_units: false,
+        #[cfg(feature = "gpu-renderer")]
+        mod_shaders: false,
         headless: false,
         realtime: false,
         script: None,
@@ -534,6 +539,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     {
         a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
         a.sharp_units = set.sharp_units.unwrap_or(a.sharp_units);
+        a.mod_shaders = set.mod_shaders.unwrap_or(a.mod_shaders);
     }
     a.net_out = n.out.clone();
     check_net_flags(&a, &n)?;
@@ -643,7 +649,7 @@ fn shot(dir: &str, frame: u32, (w, h): (u32, u32), rgb: &[u8]) -> Result<(), Str
 
 /// Has the frames drawn on the adapter when that is asked for; the rasteriser draws them where the adapter cannot.
 #[cfg(feature = "gpu-renderer")]
-fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_window::render::Device, host_window::render::Queue), String>) {
+fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_window::render::Device, host_window::render::Queue), String>, mod_shaders: bool) {
     use host_window::render::GpuRenderer;
     let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
         None => match host_window::gpu::scoped_failure(|| GpuRenderer::new(device, queue, &d.palette)) {
@@ -653,7 +659,12 @@ fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_wi
         Some(why) => Err(why),
     });
     match made {
-        Ok(g) => d.gpu = Some(g),
+        Ok(mut g) => {
+            if mod_shaders {
+                g.allow_shaders();
+            }
+            d.gpu = Some(g);
+        }
         Err(e) => eprintln!("btm-playtest: warning: no GPU renderer: {e}"),
     }
 }
@@ -662,7 +673,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     #[cfg(feature = "gpu-renderer")]
     if a.gpu_renderer {
-        use_gpu(&mut d, host_window::render::windowless());
+        use_gpu(&mut d, host_window::render::windowless(), a.mod_shaders);
     }
     // test knob: how many times the frame's size the GPU renderer draws
     #[cfg(feature = "gpu-renderer")]
@@ -804,11 +815,11 @@ struct Drawn {
 type Counter = Arc<Mutex<Option<([i32; 2], btm_raster::formats::Picture)>>>;
 
 /// Draws the game's frames until either end hangs up.
-fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>, #[cfg(feature = "gpu-renderer")] sharp: bool, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
+fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>, #[cfg(feature = "gpu-renderer")] (sharp, mod_shaders): (bool, bool), rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     #[cfg(feature = "gpu-renderer")]
     if on_gpu.is_some() {
-        use_gpu(&mut d, host_window::winsys::device().ok_or("the window is closed".into()));
+        use_gpu(&mut d, host_window::winsys::device().ok_or("the window is closed".into()), mod_shaders);
     }
     let mut counts = host_window::cursor::FrameCounts::default();
     while let Ok((mut p, cursor_at, work)) = rx.recv() {
@@ -855,7 +866,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
     #[cfg(feature = "gpu-renderer")]
     let for_drawer = counter.clone();
     #[cfg(feature = "gpu-renderer")]
-    let sharp = a.sharp_units;
+    let how = (a.sharp_units, a.mod_shaders);
     let drawer = std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -864,7 +875,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
                 #[cfg(feature = "gpu-renderer")]
                 for_drawer,
                 #[cfg(feature = "gpu-renderer")]
-                sharp,
+                how,
                 rx,
                 tx,
             )

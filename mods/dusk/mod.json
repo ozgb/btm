@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "Dusk",
+  "version": "1",
+  "parts": [
+    {"kind": "shader", "digest": "3fc89fd04418c87715cdbf833df4008a2baffb8b4440c047194865a635562d0b", "name": "dusk.wgsl"}
+  ],
+  "requires": {"shaders": 1},
+  "settings": [
+    {"name": "strength", "type": "int", "default": 100, "min": 0, "max": 100, "scope": "client"},
+    {"name": "mist", "type": "int", "default": 60, "min": 0, "max": 100, "scope": "client"}
+  ]
+}

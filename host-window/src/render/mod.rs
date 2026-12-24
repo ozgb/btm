@@ -10,6 +10,8 @@
 mod atlas;
 mod bytes;
 mod draw;
+mod effects;
+mod heights;
 mod mesh;
 mod models;
 mod pipelines;
@@ -26,8 +28,13 @@ use bytes::Bytes;
 use mesh::Meshes;
 use pipelines::{Kind, Pipelines};
 
+pub use effects::{Became, Kept, ModEffects, ModShader, World};
+pub use heights::Shows;
+
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Of the heights of what shows.
+const HEIGHT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// The bytes of a quad.
 const QUAD: u64 = 128;
 /// More models than this in one pass would leave the depth buffer too coarse.
@@ -39,6 +46,8 @@ const LARGEST: u32 = 8192;
 enum Step {
     Quads(Kind, std::ops::Range<u32>),
     Mesh(Kind, std::ops::Range<u32>, u32),
+    /// The heights of this many cells of the map.
+    Ground(u32),
     /// What is drawn so far is copied, for the grays to read, which are in these areas.
     Copy(Vec<[i32; 4]>),
 }
@@ -73,6 +82,8 @@ struct Surface {
     taken: bool,
     /// The area that something was drawn in. The rest of a taken target is index 0.
     used: [i32; 4],
+    /// Mods' shaders gave some of its colours, which can be near a replaced player colour and be no player's.
+    altered: bool,
     /// When it was last drawn on or shown, as `GpuRenderer::uses` counts.
     last_use: u64,
     size: (u32, u32),
@@ -97,6 +108,7 @@ impl Surface {
             name: name.to_string(),
             taken: false,
             used: [0; 4],
+            altered: false,
             last_use: 0,
             size,
             scale,
@@ -162,9 +174,18 @@ pub struct GpuRenderer {
     blacks: Vec<draw::Quad>,
     /// Whether an item's picture kept by its key has a depth plane, as the rasteriser's `kept` says.
     has_depth: HashMap<String, bool>,
-    /// The index nearest to a colour, and the owner of the palette that is of.
-    nearest: HashMap<[u8; 3], (u8, u8)>,
+    /// The index nearest to a colour, and the owner of the palette that is of. Per colour, and whether it is of an altered surface.
+    nearest: HashMap<([u8; 3], bool), (u8, u8)>,
     buffers: Vec<(wgpu::Buffer, wgpu::BufferUsages)>,
+    /// The mods' shaders, when the player has them on.
+    effects: Option<Box<effects::Effects>>,
+    /// Made when a mod's shader first reads the heights.
+    heights: Option<heights::Heights>,
+    /// A shader reads this frame's heights.
+    with_heights: bool,
+    /// The target that the world is drawn on, and that the shaders run on.
+    world_on: String,
+    shows: Shows,
 }
 
 fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -179,6 +200,11 @@ fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu:
         view_formats: &[],
         texture_binding_view_dimension: None,
     })
+}
+
+/// A pass's target.
+fn onto(view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
+    Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })
 }
 
 impl Screen {
@@ -257,6 +283,11 @@ impl GpuRenderer {
             has_depth: HashMap::new(),
             nearest: HashMap::new(),
             buffers: Vec::new(),
+            effects: None,
+            heights: None,
+            with_heights: false,
+            world_on: "screen".to_string(),
+            shows: Shows::Other,
         }
     }
 
@@ -269,6 +300,11 @@ impl GpuRenderer {
     /// Whether this target is drawn here.
     pub fn holds(&self, name: &str) -> bool {
         self.on.name == name || self.aside.iter().any(|s| s.name == name)
+    }
+
+    /// Whether this target is drawn here in each frame anew: the screen, or a scaled view. The taken ones keep what is on them.
+    pub fn is_shown(&self, name: &str) -> bool {
+        [&self.on].into_iter().chain(&self.aside).any(|s| s.name == name && !s.taken)
     }
 
     /// What is drawn from here on goes on this target, one that `holds` is true of.
@@ -362,7 +398,7 @@ impl GpuRenderer {
         self.flush();
         let inside = |a: [i32; 4], (w, h): (u32, u32)| a[0] >= 0 && a[1] >= 0 && a[2] <= w as i32 && a[3] <= h as i32 && a[0] < a[2] && a[1] < a[3];
         let (part, fits) = (from.map(|v| v.saturating_mul(self.on.scale as i32)), inside(from, self.on.size));
-        let view = self.on.screen.flat.clone();
+        let (view, altered) = (self.on.screen.flat.clone(), self.on.altered);
         self.draw_on("screen");
         // A drawing on it after this goes on another texture. Set once it is aside: leaving a surface that is not started copies it.
         if let Some(s) = self.aside.iter_mut().find(|s| s.name == name) {
@@ -371,6 +407,7 @@ impl GpuRenderer {
         if !fits || !inside(to, self.on.size) {
             return;
         }
+        self.on.altered |= altered;
         self.on.hole = Some(Hole { view, part, rect: to, filled: Vec::new() });
         self.shows_view = true;
         self.punch(to);
@@ -450,10 +487,27 @@ impl GpuRenderer {
         self.put_screen_back(r);
     }
 
-    /// The rasteriser draws from here on, on what is drawn so far.
-    pub fn leave(&mut self, r: &mut Renderer) {
+    /// The rasteriser draws from here on, on what is drawn so far; where mods' shaders ran in the last frame, on what is `kept` of
+    /// it outside the world.
+    pub fn leave(&mut self, r: &mut Renderer, kept: Option<Kept>) {
         self.draw_on("screen");
-        self.read_screen(r);
+        if let Some(Kept { mut shown, rect }) = kept {
+            self.flush();
+            let now = self.read_shown();
+            // a scaled view shows the world in another place
+            let rect = self.on.hole.as_ref().map_or(rect, |h| h.rect);
+            let [x0, y0, x1, y1] = rect.map(|v| v as usize * self.on.scale as usize);
+            let across = self.on.screen.flat.width() as usize;
+            for y in y0..y1 {
+                let row = 4 * (y * across + x0)..4 * (y * across + x1);
+                shown[row.clone()].copy_from_slice(&now[row]);
+            }
+            let all = [0, 0, self.on.size.0 as i32, self.on.size.1 as i32];
+            self.give_area(r, &shown, all, all);
+            self.on.read_back = true;
+        } else {
+            self.read_screen(r);
+        }
         self.give_all_back(r);
         // the models' pictures are of before this one drew them
         r.kept.clear();
@@ -744,6 +798,16 @@ impl GpuRenderer {
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.start(&mut enc);
         let flat = self.on.screen.flat.create_view(&Default::default());
+        let size = (self.on.screen.flat.width(), self.on.screen.flat.height());
+        let with_heights = self.has_heights();
+        let mut blank = match self.heights.as_mut().filter(|_| with_heights).map(|h| h.fit(&self.device, size)) {
+            Some(Err(e)) => {
+                self.drop_heights(&e);
+                false
+            }
+            fits => fits.is_some_and(|b| b == Ok(true)),
+        };
+        let heights = self.heights.as_ref().filter(|_| with_heights).map(|h| (h, h.view()));
         let mut rest = &steps[..];
         loop {
             let n = rest.iter().position(|s| matches!(s, Step::Copy(_))).unwrap_or(rest.len());
@@ -754,14 +818,14 @@ impl GpuRenderer {
                 a: 1.0,
             };
             let load = if std::mem::take(&mut self.on.fresh) { wgpu::LoadOp::Clear(colour) } else { wgpu::LoadOp::Load };
+            let mut targets = vec![onto(&flat, load)];
+            if let Some((_, view)) = &heights {
+                targets.push(onto(view, if std::mem::take(&mut blank) { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }));
+            }
+            let pipe = |k: Kind| heights.as_ref().map_or_else(|| self.pipes.of(k), |(h, _)| h.pipes.of(k));
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &flat,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-                })],
+                color_attachments: &targets,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.on.screen.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
@@ -774,7 +838,7 @@ impl GpuRenderer {
             for s in &rest[..n] {
                 match s {
                     Step::Quads(k, n) => {
-                        pass.set_pipeline(self.pipes.of(*k));
+                        pass.set_pipeline(pipe(*k));
                         if mesh_bound != Some(false) {
                             pass.set_vertex_buffer(0, self.buffers[0].0.slice(..));
                             mesh_bound = Some(false);
@@ -783,13 +847,18 @@ impl GpuRenderer {
                     }
                     Step::Mesh(k, faces, item) => {
                         let Some((vertices, indices)) = &self.mesh_buffers else { continue };
-                        pass.set_pipeline(self.pipes.of(*k));
+                        pass.set_pipeline(pipe(*k));
                         if mesh_bound != Some(true) {
                             pass.set_vertex_buffer(0, vertices.slice(..));
                             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                             mesh_bound = Some(true);
                         }
                         pass.draw_indexed(faces.clone(), 0, *item..*item + 1);
+                    }
+                    Step::Ground(cells) => {
+                        if let Some((h, _)) = &heights {
+                            h.draw_ground(&mut pass, *cells);
+                        }
                     }
                     Step::Copy(_) => {}
                 }
@@ -848,16 +917,27 @@ impl GpuRenderer {
         // the part of the texture that is read
         let from = if self.on.hole.is_some() { [0, 0, w, h] } else { a };
         let rgba = if self.on.hole.is_some() { self.read_shown() } else { read_texture_part(&self.device, &self.queue, &self.on.screen.flat, a.map(|v| v as u32 * s as u32)) };
+        self.give_area(r, &rgba, from, a);
+    }
+
+    /// Gives the rasteriser's target the part `a` of a picture of the part `from`.
+    fn give_area(&mut self, r: &mut Renderer, rgba: &[u8], from: [i32; 4], a: [i32; 4]) {
+        let (w, h, s) = (self.on.size.0 as i32, self.on.size.1 as i32, self.on.scale as usize);
+        let name = self.on.name.clone();
         let row = (from[2] - from[0]) as usize * s;
-        let mut last = ([0; 3], self.index_of([0; 3]));
+        let altered = self.on.altered;
+        let mut last = ([0; 3], self.index_of([0; 3], altered));
         let t = r.target_mut(&name);
+        if (t.w, t.h) != (w, h) {
+            (t.w, t.h, t.pix, t.own) = (w, h, vec![0; w as usize * h as usize], None);
+        }
         t.wipe(a);
         for y in a[1]..a[3] {
             for x in a[0]..a[2] {
                 let at = (((y - from[1]) as usize * s + s / 2) * row + (x - from[0]) as usize * s + s / 2) * 4;
                 let c = [rgba[at], rgba[at + 1], rgba[at + 2]];
                 if c != last.0 {
-                    last = (c, self.index_of(c));
+                    last = (c, self.index_of(c, altered));
                 }
                 let (index, owner) = last.1;
                 if owner == 0 {
@@ -869,17 +949,18 @@ impl GpuRenderer {
         }
     }
 
-    fn index_of(&mut self, c: [u8; 3]) -> (u8, u8) {
-        *self.nearest.entry(c).or_insert_with(|| nearest_index(&self.palette, &self.players, c))
+    fn index_of(&mut self, c: [u8; 3], altered: bool) -> (u8, u8) {
+        *self.nearest.entry((c, altered)).or_insert_with(|| nearest_index(&self.palette, &self.players, c, altered))
     }
 }
 
-/// The index nearest to a colour and whose it is: a player's only where that is nearer than any in the palette.
-fn nearest_index(palette: &[u8], players: &[u8], c: [u8; 3]) -> (u8, u8) {
+/// The index nearest to a colour and whose it is: a player's only where that is nearer than any in the palette, and `altered` only
+/// where it is that very colour.
+fn nearest_index(palette: &[u8], players: &[u8], c: [u8; 3], altered: bool) -> (u8, u8) {
     let far = |e: &[u8; 4]| (0..3).map(|k| (e[k] as i32 - c[k] as i32).pow(2)).sum::<i32>();
     let palettes = std::iter::once(palette).chain(players.as_chunks::<1024>().0.iter().map(|p| p.as_slice()));
     let entries = palettes.enumerate().flat_map(|(owner, p)| p.as_chunks::<4>().0.iter().take(256).enumerate().map(move |(i, e)| ((i as u8, owner as u8), e)));
-    entries.min_by_key(|(_, e)| far(e)).map_or((0, 0), |(of, _)| of)
+    entries.filter(|((_, owner), e)| !altered || *owner == 0 || far(e) == 0).min_by_key(|(_, e)| far(e)).map_or((0, 0), |(of, _)| of)
 }
 
 pub use wgpu::{Adapter, Device, Queue};
@@ -888,7 +969,8 @@ pub use crate::gpu::Frame;
 
 /// A device with no window, for frames that are only read back.
 pub fn windowless() -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    // test knobs of wgpu's: WGPU_BACKEND here, and WGPU_ADAPTER_NAME in `Gpu::new`
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let gpu = crate::gpu::Gpu::new(instance, None).map_err(|e| e.to_string())?;
     Ok((gpu.adapter.clone(), gpu.device.clone(), gpu.queue.clone()))
 }
@@ -1125,7 +1207,7 @@ mod tests {
         }
         assert!(!g.holds("PANEL") && g.holds("UNDER"));
         assert_eq!([pix(&r, "PANEL", 0, 0), pix(&r, "PANEL", 4, 0), pix(&r, "PANEL", 0, 7), pix(&r, "PANEL", 9, 0), pix(&r, "PANEL", 31, 15)], [7, 5, 6, 0, 9]);
-        g.leave(&mut r);
+        g.leave(&mut r, None);
         assert!(!g.holds("UNDER") && g.holds("screen"));
         assert_eq!([pix(&r, "UNDER", 0, 0), pix(&r, "UNDER", 4, 0), pix(&r, "MORE0", 4, 3)], [6, 5, 5]);
         assert_eq!(crate::gpu::take_failure(), None);
