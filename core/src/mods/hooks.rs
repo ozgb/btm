@@ -70,7 +70,7 @@ pub fn id_of(name: &str) -> Option<u32> {
 }
 
 /// The names of the group and their kinds, as the game manifest's `signatures` table writes them (section 2).
-pub const SIGNATURES: [(&str, &[&str], &str); 9] = [
+pub const SIGNATURES: [(&str, &[&str], &str); 10] = [
     ("Raise", &["int", "linear", "int", "linear"], "int"),
     ("Random", &[], "int"),
     ("Send", &["linear", "int"], "int"),
@@ -80,6 +80,7 @@ pub const SIGNATURES: [(&str, &[&str], &str); 9] = [
     ("Store", &["int"], "linear"),
     ("StoreSize", &["int"], "int"),
     ("StoreWrite", &["int", "linear", "int"], "int"),
+    ("Log", &["linear", "int"], "void"),
 ];
 
 /// Declares the group, major 1, in a game manifest, as a machine with a mod set loads the hooking builds that import it.
@@ -115,6 +116,7 @@ pub struct HandlerModule {
     pub name: String,
     pub data_words: Vec<(String, u32)>,
     pub fuel_set: Option<Func>,
+    pub fuel_get: Option<Func>,
     pub fuel_budget: i64,
     /// Its imported `__stack_pointer` and the window's end, to which it is set before every call: a trap leaves it lowered.
     pub stack: Option<(crate::wasm::Global, u32)>,
@@ -148,13 +150,22 @@ pub struct Hooks {
     delivering: bool,
     /// The raises that reached the dispatch, for the tests.
     pub raised: u64,
+    /// Per mod: the steps its handlers' calls took, while the costs are measured, and its lines of `Log` in this tick.
+    pub costs: Vec<super::author::Track>,
+    pub logged: Vec<u32>,
     /// The Lua runtime, when the set has it.
     pub lua: Option<Box<super::lua::Lua>>,
 }
 
 impl Hooks {
     pub fn new(names: Vec<String>, sends: Vec<Vec<i32>>) -> Hooks {
-        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0, lua: None }
+        let (costs, logged) = (vec![Default::default(); names.len()], vec![0; names.len()]);
+        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0, costs, logged, lua: None }
+    }
+
+    /// The name of mod `m`.
+    pub fn name(&self, m: u32) -> &str {
+        self.names.get(m as usize).map_or("", String::as_str)
     }
 }
 
@@ -200,6 +211,7 @@ pub fn resolve(name: &str) -> Option<Native> {
         "Store" => store as Native,
         "StoreSize" => store_size as Native,
         "StoreWrite" => store_write as Native,
+        "Log" => log as Native,
         _ => return None,
     })
 }
@@ -353,9 +365,9 @@ fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out
     k.running = Some(Running { mod_index: m, may_send: true, tickets: Vec::new() });
     let called = match answer {
         Some((module, func)) => {
-            let (words, fuel_set, budget, stack) = {
+            let (words, fuel_set, fuel_get, budget, stack) = {
                 let hm = &k.modules[module];
-                (hm.data_words.clone(), hm.fuel_set, hm.fuel_budget, hm.stack)
+                (hm.data_words.clone(), hm.fuel_set, hm.fuel_get, hm.fuel_budget, hm.stack)
             };
             for (n, a) in &words {
                 h.mem.w32(*a, data_word(h, n));
@@ -364,7 +376,7 @@ fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out
                 crate::wasm::set_global_i32(&mut *c, &g, top as i32).map_err(crate::wasm::error)?;
             }
             let mut res = [Val::I32(0)];
-            match fuel_set {
+            let called = match fuel_set {
                 Some(f) => f.call(&mut *c, &[Val::I64(budget)], &mut []),
                 None => Ok(()),
             }
@@ -372,7 +384,9 @@ fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out
             .map(|_| match res[0] {
                 Val::I32(v) => v,
                 _ => 1,
-            })
+            });
+            spent(c, m, fuel_get, budget);
+            called
         }
         None => super::lua::handler(c, m, script, hook, point.kind, HOOK_BUFFER, count, cur, out),
     };
@@ -388,15 +402,31 @@ fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out
     discard(h, m, &tickets);
     match (&called, answer) {
         (Err(e), None) => super::lua::trapped(c, m, e)?,
-        (Err(_), Some(_)) => {
+        (Err(e), Some((module, _))) => {
             if let Some(r) = h.mod_region.as_deref() {
                 h.mem.w32(record(r, m), 1);
+            }
+            if let Some(k) = h.hooks.as_deref() {
+                super::author::error("mods: ", k.name(m), &format!("dropped: module {} trapped in {}: {}", k.modules[module].name, point.name, crate::wasm::cause(e)));
             }
         }
         (Ok(_), None) => super::lua::failed(h, m),
         (Ok(_), Some(_)) => {}
     }
     Ok(None)
+}
+
+/// Counts the steps of a call for mod `m` that had `budget` of them, while the costs are measured.
+pub fn spent<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, fuel_get: Option<Func>, budget: i64) {
+    let Some(f) = fuel_get.filter(|_| super::author::costs()) else { return };
+    let mut left = [Val::I64(0)];
+    if f.call(&mut *c, &[], &mut left).is_err() {
+        return;
+    }
+    let [Val::I64(left)] = left else { return };
+    if let Some(t) = host(c).hooks.as_deref_mut().and_then(|k| k.costs.get_mut(m as usize)) {
+        t.add((budget - left.max(0)).max(0) as u64);
+    }
 }
 
 /// Takes a failed handler's sends off the queue: their outcomes become 0, refused.
@@ -553,6 +583,36 @@ fn store_write(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(),
     Ok(())
 }
 
+/// `Log`: a line of the calling mod on the error stream, which nothing in the match can read back.
+fn log(c: &mut Caller<'_, Host>, p: &[Val], _: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    use super::author::{LOG_BYTES, LOG_LINES};
+    let (at, size) = (ai32(p, 0) as u32, ai32(p, 1));
+    let h = host(c);
+    let m = running(h, "Log")?;
+    if size < 0 || !reaches(h, at, size as u64) {
+        return refuse("Log", "the text runs past the module memory");
+    }
+    let (tick, text) = (h.tick, h.mem.read(at, (size as usize).min(LOG_BYTES)));
+    let Some(k) = h.hooks.as_deref_mut() else { return Ok(()) };
+    let name = k.names[m as usize].clone();
+    k.logged[m as usize] = k.logged[m as usize].saturating_add(1);
+    match k.logged[m as usize] {
+        n if n <= LOG_LINES => eprintln!("{name}: tick {tick}: {}", log_line(&text, size as usize > LOG_BYTES)),
+        n if n == LOG_LINES + 1 => eprintln!("{name}: tick {tick}: more than {LOG_LINES} lines in a tick: the others are left out"),
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A text as one line: its control characters are spaces, and a character that the limit cut in two is gone.
+pub(super) fn log_line(t: &[u8], cut: bool) -> String {
+    let whole = match std::str::from_utf8(t) {
+        Err(e) if cut && e.error_len().is_none() => &t[..e.valid_up_to()],
+        _ => t,
+    };
+    String::from_utf8_lossy(whole).replace(char::is_control, " ")
+}
+
 /// Runs `f` as mod `m`'s handler for every import but `Send`, as the Lua runtime's `Start` and `Load` calls at the match load
 /// do (section 2). The Lua integration calls it around each of them.
 pub fn as_loading_mod<C: AsContextMut<Data = Host>, T>(c: &mut C, m: u32, f: impl FnOnce(&mut C) -> T) -> T {
@@ -569,6 +629,11 @@ pub fn as_loading_mod<C: AsContextMut<Data = Host>, T>(c: &mut C, m: u32, f: imp
 /// The mods' load point (section 3.5): after row 13 of the match load and before row 14. The Lua runtime's `Start` and
 /// `Load` calls, then the handler filter records, a Lua handler's written by its `Filter` call, then the interest bitsets.
 pub fn load_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    // a session's next match on the same machine counts from nothing
+    if let Some(k) = host(c).hooks.as_deref_mut() {
+        k.costs.iter_mut().for_each(|t| *t = Default::default());
+        k.logged.fill(0);
+    }
     super::lua::load(c)?;
     let h = host(c);
     let Some(r) = h.mod_region.as_deref() else { return Ok(()) };
@@ -595,8 +660,14 @@ pub fn load_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String>
     Ok(())
 }
 
-/// At the tick counter's increment: every mod's `tickFirst` becomes its `sent` (section 4.5).
-pub fn new_tick(h: &Host) {
+/// At the tick counter's increment: every mod's `tickFirst` becomes its `sent` (section 4.5), and its lines of `Log` are counted anew.
+pub fn new_tick(h: &mut Host) {
+    if let Some(k) = h.hooks.as_deref_mut() {
+        k.logged.fill(0);
+        if super::author::costs() {
+            k.costs.iter_mut().for_each(super::author::Track::close);
+        }
+    }
     let Some(r) = h.mod_region.as_deref() else { return };
     for a in &r.layout.mods {
         let rec = r.base + a.record;
@@ -625,7 +696,8 @@ fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::was
         let Some(q) = host(c).hooks.as_deref_mut().and_then(|k| k.queue.pop_front()) else { return Ok(()) };
         let apply = host(c).mods[q.target as usize].funcs.get("Apply").cloned();
         let void = apply.is_some_and(|f| crate::wasm::result_type(&f, &*c).is_none());
-        let got = crate::play::machine::apply_event(c, q.target, &q.effect)?;
+        let by = host(c).hooks.as_deref().map_or(String::new(), |k| k.name(q.mod_index).to_string());
+        let got = crate::play::machine::apply_from(c, q.target, &q.effect, &by)?;
         let h = host(c);
         if let Some(reg) = h.mod_region.as_deref() {
             h.mem.w8(record(reg, q.mod_index) + 24 + (q.ticket - 1) % 1024, (void || got != 0) as u8);

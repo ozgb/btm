@@ -30,6 +30,7 @@ Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. Th
 | `Mod.change(name[, fields])` | Asks for a [change](#match-scripts-changes), such as `Mod.change("UNITS_KILL", {unit = unit, selfDestruct = false})`. Gives a ticket, or `nil` when the mod has asked for 1024 in this tick. Stops with an error that says what is wrong, such as a field that is missing. Only inside a hook's function |
 | `Mod.send(bytes)` | The same with the bytes of the change, made with `string.pack`. Gives `nil` for whatever is wrong |
 | `Mod.outcome(ticket)` | What became of a change: 1 done, 0 refused, 2 still waiting, -1 no such ticket. The answer is there in a later call, not in the one that sent it |
+| `Mod.log(text)` | Writes a line in the terminal that btm was started from, with the mod's name and the tick. While the script loads and inside a hook's function. A line has at most 1024 bytes, and a mod at most 100 lines in a tick. It gives nothing back |
 | `Mod.index` | The mod's own place in the match's list of mods, from 0. A number, not a function |
 | `Mod.find(name)` | Another mod's place in the list, by the `name` of its manifest, or `nil` |
 | `Store.save(value)` | Puts one value, such as a table, in the mod's store, in place of what was there |

@@ -99,8 +99,8 @@ pub struct Host {
     pub arena_stock: u32,
     /// Where the areas of a match above the default unit limit start (`view/tables.rs`); the end of the second region when it has none.
     pub far_base: u32,
-    // inboxes by Module index
-    pub inbox: Vec<VecDeque<Vec<u8>>>,
+    // inboxes by Module index: each event with the module that published it
+    pub inbox: Vec<VecDeque<(Module, Vec<u8>)>>,
     pub delivering: bool,
     // calls
     pub stack: Vec<(Module, &'static str)>,

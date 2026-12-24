@@ -132,16 +132,19 @@ These do one thing and exit. Each stands alone on the command line:
 | --- | --- |
 | `--mod-store DIR` | The folder mods are read from |
 | `--mod-set D1,D2,...` | The match's mods by digest, in load order, at most 64 |
-| `--mod-setting N:NAME=VALUE` | A setting of the `N`th mod of `--mod-set`, counted from 1. It can be repeated |
+| `--mod-dir DIR` | A mod of either kind from its folder, for people who make mods ([Testing a mod](docs/modding.md#testing-a-mod)). It can be repeated |
+| `--mod-setting N:NAME=VALUE` | A setting of the `N`th match mod, counted from 1. It can be repeated |
 | `--client-mod D` | A client mod of your own, by digest. It can be repeated, up to 16 mods |
 | `--client-setting D:NAME=VALUE` | Your value of a client setting of the mod with digest `D`. It can be repeated |
-| `--mod-unsynced-off N` | Turns off, for you only, the client parts of the `N`th mod of `--mod-set`. It can be repeated |
+| `--mod-unsynced-off N` | Turns off, for you only, the client parts of the `N`th match mod. It can be repeated |
+| `--mod-costs` | Shows what each mod costs from the start, and writes it in the terminal when a match ends |
+| `--log-changes` | Writes a line in the terminal for each change of a match: its tick, who sent it and the unit |
 | `--check-mods` | Checks the mod flags that follow it, says what they load, and exits. `--json` prints it as JSON |
 | `--mod-interfaces` | Prints what a mod may ask of this build, as JSON, and exits |
 
 `--check-mods` and `--mod-interfaces` must come first on the command line.
 
-The flags for scripted runs with no window, such as `--headless`, are in [playtest/README.md](playtest/README.md).
+The flags for scripted runs with no window, such as `--headless`, are in [playtest/README.md](playtest/README.md). A `--headless` run ends with exit code 1 when a mod's script raised an error, and with 0 when all went well.
 
 ## Keys
 
@@ -218,6 +221,8 @@ A mod changes the game's data, its rules, or what you see and can do. There are 
 
 A client mod can only give orders that you could give yourself. A match mod may have client parts too, which each player can switch off.
 
+In a match with mods, **Ctrl+F11** shows what each one costs: the time in a frame for client scripts, and the steps in a tick for match scripts. An error of a mod is on the screen for a while, and in the terminal that btm was started from.
+
 Without mod flags the game plays as Total Annihilation 3.1c does.
 
 ### Managing mods with btm-lobby
@@ -228,7 +233,7 @@ The rest of this section is for loading mods by hand, which client mods need.
 
 ### The mod store
 
-btm reads mods only from a **mod store**, a folder on your disk, and never downloads one itself. In the store each file is named by its digest, the SHA-256 hash of its content, and a mod is named by the digest of its manifest. So a digest always means exactly the same mod.
+btm reads mods from a **mod store**, a folder on your disk, and never downloads one itself. In the store each file is named by its digest, the SHA-256 hash of its content, and a mod is named by the digest of its manifest. So a digest always means exactly the same mod.
 
 btm looks for the store in this order: `--mod-store`, then `BTM_MOD_STORE` in the environment, then:
 
@@ -311,7 +316,7 @@ A mod is a folder with a manifest, `mod.json`, and the files it names. This one 
   "version": "0.1",
   "requires": {"client_lua": 1},
   "parts": [
-    {"kind": "lua", "name": "main.lua", "digest": "", "synced": false}
+    {"kind": "lua", "name": "main.lua", "synced": false}
   ],
   "settings": [
     {"name": "radius", "type": "int", "scope": "client", "default": 3, "min": 0, "max": 10}
@@ -319,7 +324,15 @@ A mod is a folder with a manifest, `mod.json`, and the files it names. This one 
 }
 ```
 
-`mod_store.py --fix` fills in the digests, then puts the mod in the store. Run it again after each change; the mod's digest changes too. Use your system's store path, as in [Loading a mod](#loading-a-mod).
+Load it straight from the folder while you work on it:
+
+```sh
+./btm-playtest --game /path/to/totala --mod-dir my-mod
+```
+
+btm works out the digests by itself. While you play alone, client scripts start again when a file changes, and **Ctrl+F12** starts the match again with all of the new files.
+
+To share the mod, `mod_store.py --fix` fills in the digests and puts it in the store. Run it again after each change; the mod's digest changes too. Use your system's store path, as in [Loading a mod](#loading-a-mod).
 
 ```sh
 python3 -I tools/mod_store.py --fix ~/.local/share/btm/store my-mod
@@ -344,7 +357,7 @@ The main keys of the manifest are:
 
 btm refuses a manifest with a key it doesn't know.
 
-**A part** has a `kind` and its file's `digest`:
+**A part** has a `kind` and, in the store, its file's `digest`:
 
 - `data` is a game file. Its `path` is where the game looks for it, such as `units/ARMCOM.FBI`, and it replaces the game's file there. In the mod's folder the file is at the same path.
 - `lua` is a script, with a `name`.
@@ -362,7 +375,7 @@ The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [cli
 - **A setting has no effect**: run `--check-config`, and look for a flag that overrides it.
 - **A mod doesn't load**: run `--check-mods` with the same mod flags. It names the mod and what is wrong.
 - **F10 does nothing**: no mod with client scripts is loaded, or a dialog or the chat line is open.
-- **A mod is "Stopped by an error"** in the mod menu: its errors are in the terminal that btm was started from. Switch it off and on to start it again.
+- **A mod is "Stopped by an error"** in the mod menu: its errors were on the screen, and are in the terminal that btm was started from. Switch it off and on to start it again.
 - **A match between people fails**: see [docs/multiplayer.md](docs/multiplayer.md#if-something-goes-wrong).
 
 When you report a problem, include the line that `--version` prints.

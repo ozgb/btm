@@ -663,6 +663,67 @@ fn starting_failing_mods_again_uses_bounded_memory() {
     assert_eq!((g.client().traps[1], g.runs(1)), (MAX_TRAPS, false));
 }
 
+/// Nothing of a mod's state is left when its folder changed, and the other mods run on.
+#[test]
+fn a_mod_that_is_another_than_it_was_starts_anew() {
+    let _one = lock();
+    let one = |digest: u8, name: &str, text: &str| ScriptMod { digest: [digest; 32], name: name.into(), on: true, scripts: vec![script(text, None)], ..Default::default() };
+    let counts = "n = 0 Client.on('frame', function() n = n + 1 UI.cover(n > 1) end)";
+    let covered = |g: &mut Game| {
+        g.input(&[]);
+        (g.runs(0), covers(g.m.store.data_mut(), STATE))
+    };
+    let mut g = Game::of(vec![one(1, "A", "error('no')"), one(2, "B", counts)]);
+    assert_eq!((covered(&mut g), covered(&mut g)), ((false, 0), (false, 1)));
+    assert!(author::failed());
+    assert_eq!(renew(g.m.store.data_mut(), vec![one(9, "A", ""), one(2, "B", counts)]), ["A"]);
+    assert_eq!(covered(&mut g), (true, 1));
+    assert_eq!(renew(g.m.store.data_mut(), vec![one(9, "A", ""), one(8, "B", counts)]), ["B"]);
+    assert_eq!((covered(&mut g), covered(&mut g)), ((true, 0), (true, 1)));
+    assert!(renew(g.m.store.data_mut(), vec![one(9, "A", ""), one(8, "B", counts)]).is_empty());
+    // another list of mods: all of them
+    assert_eq!(renew(g.m.store.data_mut(), vec![one(8, "B", counts)]), ["B"]);
+    assert_eq!((covered(&mut g), covered(&mut g)), ((true, 0), (true, 1)));
+    assert_eq!(g.client().mods.len(), 1);
+}
+
+#[test]
+fn errors_and_costs_are_drawn_over_the_battle() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() end)"]);
+    author::forget(None);
+    let drawn = |g: &mut Game| {
+        g.input(&[]);
+        let h = g.m.store.data_mut();
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        author::draw(h);
+        h.present.as_deref_mut().unwrap().disp.live.take().unwrap().len()
+    };
+    assert_eq!(drawn(&mut g), 0);
+    author::error("", "M0", "main.lua:1: no");
+    let line = drawn(&mut g);
+    assert!(line > 0);
+    // the lines that are shown at once are four
+    (0..9).for_each(|_| author::error("", "M0", "again"));
+    assert!((line + 1..=4 * line).contains(&drawn(&mut g)));
+    author::forget(Some("M1"));
+    assert!(drawn(&mut g) > line);
+    author::forget(Some("M0"));
+    assert_eq!(drawn(&mut g), 0);
+    author::error("", "M0", "for a while");
+    assert_eq!((0..500).filter(|_| drawn(&mut g) > 0).count(), 450);
+    author::set_costs(true);
+    assert_eq!(drawn(&mut g), 0, "no table in a match without mods");
+    activate(Some(Session { client_mods: vec![([1; 32], Default::default())], ..Default::default() }));
+    let table = drawn(&mut g);
+    activate(None);
+    let measured = g.client().costs().map(|(n, t)| (n.to_string(), t.periods)).collect::<Vec<_>>();
+    author::set_costs(false);
+    assert!(table > 0);
+    assert_eq!(measured, [("M0".to_string(), 2)]);
+    assert_eq!(drawn(&mut g), 0);
+}
+
 /// Draws `n` operations.
 fn draw_ops(h: &mut Host, n: usize) {
     h.present.as_deref_mut().unwrap().disp.live.as_mut().unwrap().extend((0..n).map(|_| LiveOp::Line("x".into())));

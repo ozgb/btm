@@ -35,13 +35,7 @@ The [example mods](../USER_GUIDE.md#example-mods) do more, and are longer.
 
 The mod pays each player metal every ten seconds, and more for the units of other players they destroyed. An ally's units count too, to keep the script short. `Read.player(by, "allied")[owner]` would tell them apart.
 
-### 1. Get the tool
-
-Download "Source code" from the page of [your release](https://github.com/ozgb/btm/releases) and unpack it. Open a terminal in that folder. All the commands below run there.
-
-On Windows, Python's command may be `py` or `python` instead of `python3`.
-
-### 2. Make the folder and the manifest
+### 1. Make the folder and the manifest
 
 Make an empty folder, `payday`. Put a file `mod.json` in it:
 
@@ -52,7 +46,7 @@ Make an empty folder, `payday`. Put a file `mod.json` in it:
   "version": "0.1",
   "requires": {"hooks": 1, "lua": 1},
   "parts": [
-    {"kind": "lua", "name": "main.lua", "digest": ""}
+    {"kind": "lua", "name": "main.lua"}
   ],
   "hooks": [
     {"hook": "UnitDestroyed", "part": "main.lua"},
@@ -68,13 +62,13 @@ Make an empty folder, `payday`. Put a file `mod.json` in it:
 }
 ```
 
-- `parts` names the script. Leave the digest empty: the tool fills it in.
+- `parts` names the script.
 - `hooks` lists the moments that btm calls the script at. A hook that isn't listed here can't be used.
 - `sends` lists the changes that the script may make, by name. The [reference](modding-reference.md#match-scripts-changes) has them all.
 - `store` is how many bytes the script may keep during a match.
 - `settings` are the numbers that people can choose.
 
-### 3. Write the script
+### 2. Write the script
 
 Put a file `main.lua` beside it:
 
@@ -116,7 +110,32 @@ end, {subjects = {0}})
 - A script can't change the match directly. It asks for a change with `Mod.change`, by its name and a table of its fields, and btm makes it after the function has ended.
 - What the script must remember goes in the store, with `Store.save` and `Store.load`.
 
-### 4. Put it in the mod store
+### 3. Check it and play
+
+Run these in the folder that btm is in:
+
+```sh
+./btm-playtest --check-mods --mod-dir path/to/payday
+./btm-playtest --game /path/to/totala --mod-dir path/to/payday
+```
+
+The first command says whether the mod can be loaded. The second starts the game. Begin a skirmish and build something, because a full store can't take more metal. Every ten seconds your metal goes up by 50.
+
+To try other numbers, name the mod by its place in the set, from 1:
+
+```sh
+./btm-playtest --game /path/to/totala --mod-dir path/to/payday --mod-setting 1:pay=500 --mod-setting 1:seconds=2
+```
+
+### 4. Change it
+
+Leave the game open, and change a file. A line on the screen says that the mod has changed. Press **Ctrl+F12**: the match starts again from its beginning, with the new files.
+
+A client mod is even quicker: its scripts start again by themselves in the match that runs, as soon as you save a file.
+
+### 5. Put it in the mod store
+
+When the mod is ready for others, put it in the [mod store](../USER_GUIDE.md#the-mod-store). The tool for that is in btm's source: download "Source code" from the page of [your release](https://github.com/ozgb/btm/releases), unpack it, and open a terminal in that folder. On Windows, Python's command may be `py` or `python` instead of `python3`.
 
 On Linux:
 
@@ -132,28 +151,13 @@ python3 -I tools/mod_store.py --fix "$env:LOCALAPPDATA\btm\store" payday
 
 On macOS the store is `~/Library/Application\ Support/btm/store`.
 
-The tool prints the mod's digest, 64 letters and numbers. btm knows the mod by it.
-
-### 5. Check it and play
-
-Use your digest in place of `DIGEST`, and run these in the folder that btm is in:
+The tool prints the mod's digest, 64 letters and numbers. btm knows the mod by it. Use it in place of `DIGEST`:
 
 ```sh
-./btm-playtest --check-mods --mod-set DIGEST
 ./btm-playtest --game /path/to/totala --mod-set DIGEST
 ```
 
-The first command says whether the mod can be loaded. The second starts the game. Begin a skirmish and build something, because a full store can't take more metal. Every ten seconds your metal goes up by 50.
-
-To try other numbers, name the mod by its place in the set, from 1:
-
-```sh
-./btm-playtest --game /path/to/totala --mod-set DIGEST --mod-setting 1:pay=500 --mod-setting 1:seconds=2
-```
-
-### 6. Change it
-
-After each change to a file, run the tool of step 4 again. **The digest changes too**, so use the new one. Then start btm again.
+After each change to a file, run the tool again. **The digest changes too**, so use the new one.
 
 ## I want to...
 
@@ -227,17 +231,23 @@ end
 
 ## Testing a mod
 
-**Look at the terminal.** Start btm from a terminal and watch it. A script's error is there, with the mod, the file and the line. An error while a match script loads leaves the mod out of that match, so look there first when a mod does nothing.
+**Load it from its folder.** `--mod-dir FOLDER` loads a mod of either kind, with no store and no digests. It can be repeated, and goes together with `--mod-set` and `--client-mod`. While you play alone, client scripts start again when you save a file, and **Ctrl+F12** starts the match again with the match scripts as they are now.
+
+**Look at the screen and the terminal.** A script's error is on the screen for a while, with the mod, the file and the line. It is in the terminal too, the one that you started btm from. An error that comes again and again is told only the first time. An error while a match script loads leaves the mod out of that match, so look there first when a mod does nothing.
 
 **Check first.** `--check-mods` finds a wrong manifest or a missing file. It doesn't run the scripts, so it finds no mistake in them.
 
-**See a value.** In a client mod, `Client.log(text)` writes to the terminal. A match script has no such function yet. While you test, stop it with an error that has the value: `error("kills " .. n)`. The changes that this call sent are then lost, so take the line out again.
+**See a value.** `Client.log(text)` in a client mod and `Mod.log(text)` in a match mod write to the terminal: `Mod.log("kills " .. n)`. `Mod.log` adds the tick. Everyone in a match has the lines of its match mods, so take them out again when you are done.
+
+**See what changes.** `--log-changes` writes a line in the terminal for each change of the match: the tick, the change by name, who sent it, the number of the unit, and `applied` or `refused`, which is what `Mod.outcome` gives. When a `Mod.send` seems to do nothing, look for your mod's name there.
+
+**See what it costs.** **Ctrl+F11** in a match shows what each mod costs. For client scripts it is the time in a frame. For match scripts it is the steps in a tick, and each Lua instruction takes one step or more: a call may take at most 110000000. `--mod-costs` shows it from the start, and writes the average and the most in the terminal when a match ends.
 
 **Watch a match from a client mod.** Load a client mod beside your match mod, with `--client-mod`, and let it log what `View.players` or `View.units` say. It sees only what you see: another player's metal is 0 there.
 
 **Look up a name.** A unit's name in `Unit.findType` is its `unitname`, such as `ARMCOM`, not the name that players see. When there is no such unit, you get `nil`.
 
-**Without a window.** `--headless` plays a match from a script of keys and clicks, and writes pictures of it. It is good for trying the same thing again after each change. [playtest/README.md](../playtest/README.md) shows how, and `--scenario` starts it in a match with the units you want.
+**Without a window.** `--headless` plays a match from a script of keys and clicks, and writes pictures of it. It is good for trying the same thing again after each change. [playtest/README.md](../playtest/README.md) shows how, and `--scenario` starts it in a match with the units you want. The program ends with the exit code 1 when a script raised an error, so a test can tell.
 
 **With two players.** Do this before you give a match mod to others. One computer is enough, with two terminals and the same mod flags in both:
 
@@ -245,6 +255,8 @@ end
 ./btm-playtest --game /path/to/totala --host --lan --map "Painted Desert" --mod-set DIGEST
 ./btm-playtest --game /path/to/totala --join --mod-set DIGEST
 ```
+
+`--mod-dir` works here too, when both have the same files. A folder is then read once, when the room opens, and not again during the match.
 
 The first prints a code, which the second asks for. Type `start` in the first when the second has joined. [multiplayer.md](multiplayer.md) has the rest. Fight for some minutes, so that all of your script runs.
 
@@ -282,7 +294,6 @@ These are ideas with an open issue. None is promised.
 | Sharing Lua files between mods, and reading files in a match script | [#431](https://github.com/ozgb/btm/issues/431) |
 | Saving a match and going back to it | [#432](https://github.com/ozgb/btm/issues/432) |
 | More than three weapons on a unit | [#433](https://github.com/ozgb/btm/issues/433) |
-| Loading a mod straight from its folder, and seeing its errors in the game | [#434](https://github.com/ozgb/btm/issues/434) |
 | Replacing one of btm's modules | [#11](https://github.com/ozgb/btm/issues/11) |
 | Player colours other than the game's ten | [#421](https://github.com/ozgb/btm/pull/421) |
 | Effects and sounds from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |

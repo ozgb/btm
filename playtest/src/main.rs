@@ -57,11 +57,17 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --check-config [FILE]  print what is wrong with a settings file (default: as --config) and exit with 1, or say it is ok
   --config-schema  print the settings, their types, limits and defaults as JSON
  in a build with mods:
+  --mod-set D1,D2,...  the match's mods, by digest, from the mod store (--mod-store DIR); --client-mod D  a client mod of this player's
+  --mod-setting N:NAME=VALUE, --client-setting D:NAME=VALUE  a setting of a mod;  --mod-unsynced-off N  its client parts off
+  --mod-dir DIR    a mod of either kind from its folder, for its maker: its client scripts start anew when a file changes, and
+                   Ctrl+F12 starts the match again with the folder's files
+  --mod-costs      start with the mods' costs shown, and write them when a match ends; Ctrl+F11 switches
+  --log-changes    write a line for each change of the match: its tick, its kind, who sent it, the unit and whether it was applied
   --mod-interfaces print what a mod may ask of this btm as JSON
-  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-setting N:NAME=VALUE] ... [--json]
+  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-dir DIR] [--mod-setting N:NAME=VALUE] ... [--json]
                    print what a mod set resolves to, or why it is refused, and start no match
- exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
- 4 desync";
+ exit status: 0 the match ended (decided, or a player left), 1 an error (with --headless, also one that a mod's script raised),
+  2 the match never started, 3 the connection was lost, 4 desync";
 
 /// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
 /// event and one key press a frame.
@@ -261,6 +267,10 @@ impl live::Front for Front {
         if let Some((w, h)) = p.ops.iter().rev().find_map(|o| if let LiveOp::Screen(w, h) = o { Some((*w, *h)) } else { None }) {
             self.screen = (w as u32, h as u32);
         }
+        #[cfg(feature = "mods")]
+        if p.new_files {
+            layer_mods();
+        }
         let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
         !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
@@ -296,6 +306,13 @@ impl live::Front for Front {
             *self.link.status.lock().unwrap() = Some(text.map(str::to_string));
         }
     }
+}
+
+/// Gives the drawing the active session's files, for the next mount.
+#[cfg(feature = "mods")]
+fn layer_mods() {
+    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
+    btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
 }
 
 /// A script's `wait` line: `wait phase N` (the menus' session is in phase N, menu.rs), `wait started` (the match is fixed or
@@ -407,6 +424,12 @@ struct Args {
     commander_death: u32,
     #[cfg(feature = "mods")]
     mods: engine_core::mods::input::LaunchArgs,
+    /// Start with the mods' costs shown, and write them when a match ends.
+    #[cfg(feature = "mods")]
+    mod_costs: bool,
+    /// Write a line for each applied change of the match.
+    #[cfg(feature = "mods")]
+    log_changes: bool,
 }
 
 fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<Args, String> {
@@ -438,6 +461,10 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         commander_death: 1,
         #[cfg(feature = "mods")]
         mods: Default::default(),
+        #[cfg(feature = "mods")]
+        mod_costs: false,
+        #[cfg(feature = "mods")]
+        log_changes: false,
     };
     let mut n = btm_netplay::Args::new();
     n.out = NET_OUT.into();
@@ -508,6 +535,10 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--script" => a.script = Some(v()?),
             "--shots" => a.shots = v()?,
             "--frames" => a.frames = v()?.parse().map_err(|_| "--frames needs a number")?,
+            #[cfg(feature = "mods")]
+            "--mod-costs" => a.mod_costs = true,
+            #[cfg(feature = "mods")]
+            "--log-changes" => a.log_changes = true,
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -931,13 +962,15 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
-    let a = args(argv, config::default_path().as_deref()).map_err(|e| format!("{e}\n{USAGE}"))?;
+    let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus, and only its notice is installed, below
     engine_core::play::machine::use_presentation_mp(true);
     #[cfg(feature = "mods")]
     {
-        use engine_core::mods::session;
+        use engine_core::mods::{author, session};
+        author::set_costs(a.mod_costs);
+        author::set_changes(a.log_changes);
         session::set_launch(a.mods.clone());
         if a.net.is_none() {
             session::activate(Some(session::start(&a.mods, None, None)?));
@@ -960,10 +993,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
     #[cfg(feature = "mods")]
-    {
-        btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
-        btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
-    }
+    layer_mods();
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,
         Size::Pixels(w, h) => (w, h),
@@ -1028,7 +1058,13 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         engine_core::play::netlobby::with(|l| l.act(11, 0, 0, &[]));
         std::thread::sleep(Duration::from_millis(300));
     }
-    shown.and(played)
+    let code = shown.and(played)?;
+    #[cfg(feature = "mods")]
+    if code == 0 && a.headless && engine_core::mods::author::failed() {
+        eprintln!("mods: a script raised an error");
+        return Ok(btm_netplay::Outcome::Error.code());
+    }
+    Ok(code)
 }
 
 #[cfg(test)]

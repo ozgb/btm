@@ -314,6 +314,11 @@ impl GpuRenderer {
         self.meshes.animate(r);
     }
 
+    /// A renderer on the same adapter that has kept nothing of the game's files.
+    pub fn anew(&self, palette: &[u8]) -> GpuRenderer {
+        GpuRenderer::new(self.device.clone(), self.queue.clone(), palette)
+    }
+
     /// The first frame after ones the rasteriser drew, on what it left on its screen.
     pub fn enter(&mut self, r: &mut Renderer, palette: &[u8], scale: u32, view_scale: u32) {
         self.resize(r.frame.0, r.frame.1);

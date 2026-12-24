@@ -200,7 +200,8 @@ Within one call, only the order of import calls is observable.
   order, its state is made and its scripts run, in the manifest's order, in that one state.
 - A script that raises an error, doesn't compile, or reaches a limit while it loads drops its mod (section 4.8).
 - A match loaded from a saved game starts them the same way, with `Client.startTick` the tick it starts at.
-- A mod that the mod menu changes starts anew during the match (section 4.10), in the same way.
+- A mod that the mod menu changes starts anew during the match (section 4.10), in the same way. So does one from a mod folder of which a file
+  changed (`specs/mods.md`, section 4.20).
 - They end when the match is left or its last frame is shown. The menus and the screens after a match have none.
 - **Nothing runs** in a replay of a record, in a headless match with no presentation, or in a run that is judged against
   the kit.
@@ -209,7 +210,8 @@ Within one call, only the order of import calls is observable.
 
 In a frame with a view, in this order:
 
-1. The host offers each input event, in order, to the mod menu (section 4.10), then to the "input" callbacks (section 4.4).
+1. The host offers each input event, in order, to the mod menu (section 4.10), then to the "input" callbacks (section 4.4). The keys of
+   `specs/mods.md`, section 4.20, are the host's before that.
 2. The mods that the mod menu changed in step 1 start anew, in the running order. Then the "frame" callbacks run, once each.
 3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
 4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
@@ -436,11 +438,11 @@ what the one before it left. They don't run for an order that a script gives.
   A load counts as a frame of its own.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
-  each different message.
+  each different message, and over the battle view (`specs/mods.md`, section 4.20).
 - **A "selection" callback that fails** isn't called again in that frame, so a frame counts at most one error of it however
   many units are selected. The boxes of the units left are the game's own, unless another mod stands for them.
 - **A dropped mod** is called no more for the rest of the match, unless the player sets it anew in the mod menu (section 4.10): its covering ends, its images are freed, and one line on
-  the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
+  the error stream and over the battle view names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
   match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.
 - **Time.** On the machine the mods are measured on, a megamap over 1000 units and 1000 other rows keeps all its callbacks
   of one frame within 4 ms. It is a goal for the runtime and the mods, not a limit that is enforced.

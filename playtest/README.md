@@ -130,6 +130,12 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
 
 `--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
 
+`--mod-dir FOLDER` loads a mod of either kind from its folder (`specs/mods.md`, sections 4.2 and 4.20). In a match that nobody else plays, client scripts start anew
+when a file of the folder changes, and Ctrl+F12 starts the match again with the folder's files. Ctrl+F11 shows what each mod costs, as `--mod-costs` does
+from the start, and `--log-changes` writes a line for each applied change of the match.
+
+With `--headless` the program ends with 1 when a script raised an error, in place of 0.
+
 F10 in a match opens the mod menu, where each mod with client scripts and its client settings can be switched without leaving the match. What
 is set there holds until the program ends; `--client-setting DIGEST:NAME=VALUE` sets a value from the start.
 

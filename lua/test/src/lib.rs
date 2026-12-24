@@ -140,6 +140,8 @@ pub struct Host {
     pub outcomes: Vec<i32>,
     /// Send refuses every effect, as it does one that the manifest's sends doesn't list.
     pub refuses: bool,
+    /// What Log was given: the mod and the text.
+    pub lines: Vec<(usize, Vec<u8>)>,
     /// Every import call, in order.
     pub log: Vec<String>,
 }
@@ -232,6 +234,13 @@ impl Host {
             (a + off as u32) as usize,
         );
         Ok(1)
+    }
+    pub fn log_line(&mut self, mem: &[u8], p: i32, n: i32) -> Result<(), String> {
+        let m = self.mod_of("Log")?;
+        self.log.push(format!("Log {n}"));
+        self.lines
+            .push((m, mem[p as usize..p as usize + n as usize].to_vec()));
+        Ok(())
     }
 }
 
@@ -761,6 +770,16 @@ macro_rules! hooks_imports {
                 move |mut c: $Caller<'_, Host>, o: i32, s: i32, n: i32| {
                     let (d, h) = m.data_and_store_mut(&mut c);
                     h.store_write(d, o, s, n).map_err($err)
+                },
+            )
+            .unwrap();
+        $linker
+            .func_wrap(
+                "hooks",
+                "Log",
+                move |mut c: $Caller<'_, Host>, p: i32, n: i32| {
+                    let (d, h) = m.data_and_store_mut(&mut c);
+                    h.log_line(d, p, n).map_err($err)
                 },
             )
             .unwrap();
