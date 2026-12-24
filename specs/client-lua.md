@@ -2,8 +2,8 @@
 
 This spec is part of Milestone 3 ("Mods", #1): the issue "Mods: Unsynced Lua and client mods" (#289) and the
 presentation hooks of #336 that the four mods of section 4.12 need. It is behind the "mods" build feature: a build
-without it has nothing of this spec. With it, nothing here runs unless the player has a client mod with a "lua" part,
-or the mod set has a mod with an unsynced "lua" part that the player has not switched off (`specs/mods.md`, sections 4.16
+without it has nothing of this spec. With it, nothing here runs unless the player has a client mod with a "lua" or a "shader" part,
+or the mod set has a mod with a "shader" part or an unsynced "lua" part that the player has not switched off (`specs/mods.md`, sections 4.16
 and 4.17).
 
 ## 1. Role
@@ -19,7 +19,7 @@ Terms:
 
 - A **client script** is an unsynced "lua" part that is used: its "when", if it has one, is true for the player, and its
   mod's unsynced parts are not switched off. A **running mod** is a mod with at least one client script.
-- A **script mod** is a mod of the set or a client mod of the player's with an unsynced "lua" part, used or not. The mod
+- A **script mod** is a mod of the set or a client mod of the player's with an unsynced "lua" part or a "shader" part (section 4.16), used or not. The mod
   menu (section 4.10) can make it a running mod, and end that, during a match.
 - The **running order** is the order running mods are called in: the mods of the set, in load order, then the player's
   client mods, in the order of the player's list.
@@ -372,7 +372,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour; of one that `Draw.playerColor` replaced, the index nearest to the new colour but for 9, which pictures are transparent in |
-| `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | not a drawing, and it can be called at any time: shows the player in that colour, each part an integer from 0 to 255; without one, gives up the mod's own (section 4.16) |
+| `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | not a drawing, and it can be called at any time: shows the player in that colour, each part an integer from 0 to 255; without one, gives up the mod's own (section 4.17) |
 | `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
@@ -468,7 +468,7 @@ doesn't pause the match.
 - **Rows.** For each script mod, in the running order: a row with its name and whether it is on, then a row for each of its
   settings of scope `client`, in declaration order, with its value. A mod whose scripts should run but which was dropped
   shows that instead. Its settings of scope `synced` are the match's, and aren't shown.
-- **Changing.** A left click on a mod's row switches its unsynced scripts on or off: for a mod of the set, the switch of
+- **Changing.** A left click on a mod's row switches its unsynced scripts and its shaders on or off: for a mod of the set, the switch of
   `specs/mods.md`, section 4.17. A click on a bool's row changes it. An int and a choice have a button on each side of the value:
   the number goes down or up by 1, by 10 with Shift, by 100 with Ctrl, and stops at `min` and `max`; a choice goes to the one before or
   after it, round from the last to the first.
@@ -493,7 +493,7 @@ section 2). A mod without it is run as one that needs version 1.
 
 ### 4.12 The reference mods
 
-Six client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
+Seven client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
 not part of the base game and run only when a player loads them, or a set lists them. They are written from the
 descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
 
@@ -616,6 +616,14 @@ player of index 0.
 | `player1` to `player10` | choice: game, volt (212, 255, 30), orange (255, 128, 0), pink (255, 105, 180), teal (0, 200, 180), lime (170, 255, 0), magenta (220, 0, 200), cyan (0, 220, 255), brown (139, 69, 19), olive (128, 128, 0), lavender (200, 170, 255), peach (255, 190, 150), crimson (150, 0, 40), pine (0, 90, 70), custom | game |
 | `custom_red`, `custom_green`, `custom_blue` | int, 0 to 255 | 255 |
 
+**Dusk** (`mods/dusk/`): one shader (section 4.16) that gives the world a low evening light. Dark colours turn blue and bright ones orange, the brightest stay, mist drifts over the
+ground near the sea's height, and glints move on the water. What is black stays black.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `strength` | int, 0 to 100 | 100 |
+| `mist` | int, 0 to 100 | 60 |
+
 ### 4.13 Known gaps
 
 - **True colours in drawings.** The draw functions and images take palette indices, so what a script draws in a replaced player colour is in
@@ -670,7 +678,7 @@ banners, the game's menus and the mod menu are drawn on the screen, at the UI sc
 
 In a match with a script mod the core says with each battle frame **what the frame's draw operations show**: the *scene*. It is for a host's own
 renderer, which may use it for effects or leave it out. The operations are the same, in the same order, with it and without it, and it is in
-no command, record or hash. No script and no module can read it. The menus, and a match without a script mod, have none.
+no command, record or hash. No script and no module can read it; a mod's shaders are given a part of it (section 4.16). The menus, and a match without a script mod, have none.
 
 The mods build of the presentation tells it through the import group `scene`, major 1. Each call is about the operations from there on:
 
@@ -720,7 +728,72 @@ thing puts it under layer 5, or draws it only for things with flag 2, so that an
 Flag 2 is about the thing's own place only. The start of a projectile can be under the fog when the projectile is not, and so can parts of a unit, so what a host draws towards
 that start, or over a whole unit, goes under layer 5 in any case.
 
-### 4.16 Player colours
+### 4.16 Shaders
+
+A mod's "shader" parts (`specs/mods.md`, section 2) are **effects** on the finished picture of the world: each reads that picture and gives another in its place. They are for a host with a
+renderer on the graphics adapter (`specs/host-window.md`, section 4.4). A host without one, or whose player hasn't allowed mod shaders, draws the
+normal picture and loads the mod all the same. An effect changes only what this player sees: no command, record or hash.
+
+**Allowing them.** Mod shaders are off until the player turns them on, with the renderer itself. A shader that never ends can't be stopped: the
+system may then reset the graphics adapter, and btm ends (`specs/host-window.md`, section 4.9). When a mod with shaders is loaded and they are off, the host says so once.
+
+**The version.** `requires` in the mod's manifest must have the key `shaders`, the major version of what this section gives a shader. It is 1. A mod with a shader and without the key, or with
+another version, is refused before the match as `specs/mods.md`, section 4.14, says. A later major is for a change that would break a shader; names added to this list
+are none, so a mod's own names must not start with `btm_`.
+
+**The file** is WGSL text in UTF-8, of at most 65536 bytes. It defines
+
+    fn effect(at: vec2<f32>) -> vec3<f32>
+
+which gives the new colour of the place `at`. It may have other functions, constants and types. It is used with these names, which btm adds after the file's own text:
+
+| Name | What it is |
+| --- | --- |
+| `btm_world(at: vec2<f32>) -> vec3<f32>` | the picture's colour at a place, blended between the four pixels around it; past the edge, the edge's |
+| `btm_height(at: vec2<f32>) -> f32` | how high what shows at a place is, in world pixels as the map's heights are; past the edge, the edge's |
+| `btm_view.camera: vec2<f32>` | the scroll position: the map's point (*x*, *y*, *z*) is at the place (*x*, *z* − *y* / 2) − `camera` |
+| `btm_view.size: vec2<f32>` | the size of the battle rect, in world pixels: a zoomed view (section 4.14) has its own |
+| `btm_view.time: f32` | the seconds the match has run: its tick / 30. It stands still in a pause |
+| `btm_view.sea: f32` | the height of the map's sea |
+| `btm_view.scale: f32` | the pixels drawn for each world pixel, each way: 1 or more, whole |
+| `btm_setting(n: i32) -> i32` | the value of the mod's setting *n*, as `Client.setting` gives it, from 1; a bool is 0 or 1 and a choice the number of its text from 0; 0 for none |
+| `btm_count() -> i32` | how many values the mod's script gave this shader for this frame: 0 to 256 |
+| `btm_data(i: i32) -> vec4<f32>` | the value *i* of them, from 0; zeros when there is none |
+
+A place is in world pixels from the battle rect's top left corner, so an effect looks the same at every scale; the middle of the first pixel is at (0.5, 0.5) at scale 1. A colour is
+red, green and blue from 0 to 1, as the palette has them, with no conversion. What `effect` gives is cut to that range: nothing is brighter than white. Every other name that starts with `btm_` is btm's own and may change.
+
+**Where they run.** After the last operation that is not the interface's (section 4.15) and before the first of the interface, on the battle rect and nothing else. A zoomed view (section 4.14) has them on its own surface, before the screen shows it. So an effect changes
+the terrain, the world, the order lines and hit point bars, what scripts draw on the world, and the fog; and never the panels, the mod menu, or what lies over the view, which it can't read either.
+A frame that the rasteriser draws has none: the menus, a covered view (section 4.6), and the end of a match, whose picture that stays is the last one without the effects.
+
+**The order.** The mods' effects run in the running order, and a mod's in the order of its parts, each on what the last one gave. A part whose `when` is false, and the parts of a mod that is
+switched off, are left out. A change in the mod menu counts from the next frame.
+
+**Numbers from a script.** The mod's own unsynced scripts have two functions, each with the `name` of one of the mod's shader parts first; another name is an error.
+
+- `Shader.send(name, bytes)`: the values of that shader's `btm_data` in the frame that is drawn next. *bytes* is a string of 32-bit little-endian floats, four for each value,
+  as `string.pack("<ffff", ...)` makes them; a length that isn't a multiple of 16, or over 4096, is an error. The last call before the frame counts, for that frame only: with none the count is 0.
+  A NaN becomes 0, and an infinity the largest float of its sign. The call counts one, and each value one, towards the things drawn of section 4.8. A script knows only what its player may see, so its numbers tell a shader no more.
+- `Shader.state(name)`: what became of the shader, as a string. `"off"`: the player has it switched off, or its `when` is false. `"waiting"`: no frame was drawn since the match began. `"on"`: it runs.
+  `"unavailable"`: the host runs no shaders, as with the software renderer or when the player hasn't allowed them. `"failed"` and `"slow"`: it was switched off as below. The host draws after the scripts have run, so a change
+  can take a few frames to show here. A frame that has no effects, as above, changes nothing in it. It differs between players, and enters nothing but what a client script may do anyway.
+
+**What an effect can't know.** The picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames with flag 2 of section 4.15. That flag is about a thing's own place, so a unit with only an edge in sight gives none.
+Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
+What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things without flag 2, and all of the layers 1, 3 and 4.
+
+**A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, uses `discard`, an optional WGSL feature or a
+resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with
+the file's line where it is known. The match and the other shaders go on. The same holds when the adapter reports an error while a mod's shaders run, for that mod, and when it can't make the pictures
+they work on, for the shaders that need them; that frame has no effects.
+
+**A slow one.** Where the adapter can, the host times each mod's effects on it. A mod is **slow** in a frame in which they took over 10 ms. When it has been slow for 3 seconds longer than it was not, counted from 0, its shaders are switched off,
+with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.
+
+**Limits.** A mod has 8 shaders, 64 settings, 256 values from its scripts for each shader and frame, and no texture or buffer of its own, so no mod takes another's share. The pictures between the effects are btm's and are shared: two, as large as the battle rect is drawn.
+
+### 4.17 Player colours
 
 A script can show a player in any red, green and blue, with `Draw.playerColor`. A match still has the game's ten colours, which the menus,
 the match's text and `View.players` give by their numbers; a script replaces how one is shown on its own player's machine, and changes no
@@ -737,6 +810,7 @@ the same colours to all.
 - **What.** Everything the game draws in the player's colour: the player textures of units, buildings and their debris, the logos of the
   panels and the score panel, and the dots of the minimap. A replaced colour keeps the shades that light and texture give it (`specs/host-display.md`, "Replaced player
   colours").
+  A mod's effects (section 4.16) read the world in the replaced colours. A picture that stays when the match ends is in the game's own.
 
 ## 5. Exactness
 

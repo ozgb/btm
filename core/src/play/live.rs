@@ -20,7 +20,7 @@ pub struct Packet {
     pub sounds: Vec<String>,
     /// The map of a match that has just been loaded.
     pub map: Option<String>,
-    /// By a player's colour, the red, green and blue that a client script shows it in (`specs/client-lua.md`, section 4.16).
+    /// By a player's colour, the red, green and blue that a client script shows it in (`specs/client-lua.md`, section 4.17).
     pub player_colors: [Option<[u8; 3]>; 10],
 }
 

@@ -53,6 +53,7 @@ pub(super) struct Quad {
     clip: Area,
     /// The first and the last cell of the picture on its page.
     cells: [f32; 4],
+    /// The kind and its bits, the page, the colour and the height of what it shows (`heights::code`).
     what: [u32; 4],
     how: [f32; 4],
 }
@@ -78,7 +79,8 @@ fn faces_viewer(at: &[[f32; 2]; 4]) -> bool {
 }
 
 impl GpuRenderer {
-    fn quad(&mut self, kind: Kind, q: Quad) {
+    fn quad(&mut self, kind: Kind, mut q: Quad) {
+        q.what[3] = self.quad_height(kind, q.how[1]);
         if kind == Kind::Lighten {
             self.fill_hole(q.clip);
         }
@@ -131,10 +133,11 @@ impl GpuRenderer {
 
     /// A quad of black cells. Black over gray is black and so is the gray of black, so among grays it waits for the last of them:
     /// the fog has a black edge beside every few grays, and each would have the next gray copy the screen again.
-    fn black(&mut self, q: Quad) {
+    fn black(&mut self, mut q: Quad) {
         if self.since_copy.is_none() {
             return self.quad(Kind::Over, q);
         }
+        q.what[3] = self.quad_height(Kind::Over, q.how[1]);
         self.on.read_back = false;
         self.blacks.push(q);
     }
@@ -304,7 +307,9 @@ impl GpuRenderer {
         let Some(s) = self.aside.iter_mut().find(|s| s.name == source) else { return };
         self.uses += 1;
         s.last_use = self.uses;
-        let (texture, from) = (s.screen.flat.clone(), from.map(|v| v * s.scale as i32));
+        let (texture, altered, from) = (s.screen.flat.clone(), s.altered, from.map(|v| v * s.scale as i32));
+        let all = at == [0, 0, self.on.size.0 as i32, self.on.size.1 as i32];
+        self.on.altered = altered || self.on.altered && !all;
         if self.source.as_ref().is_some_and(|t| !std::sync::Arc::ptr_eq(t, &texture)) {
             self.flush();
         }
@@ -431,6 +436,7 @@ impl GpuRenderer {
             self.on.covered = if empty(a) { [0; 4] } else { a };
         }
         self.shape(Kind::Over, a, [TERRAIN, 0, 0, 0], [sx.wrapping_sub(128) as f32, sy.wrapping_sub(32) as f32, 0.0, 0.0]);
+        self.ground(a, sx.wrapping_sub(128), sy.wrapping_sub(32));
     }
 
     fn send_terrain(&self, map: Rc<Tnt>) -> Option<Terrain> {
