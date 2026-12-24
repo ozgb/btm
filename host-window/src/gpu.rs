@@ -167,6 +167,27 @@ impl std::fmt::Display for GpuError {
 
 static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+thread_local! {
+    /// The first error in this thread's `own_errors`, while it is in one.
+    static OWN: std::cell::RefCell<Option<Option<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f`, and returns the first error the adapter reported for what `f` itself asked of it, which is then no failure of the
+/// device. An error is reported on the thread that made the call. A lost device stays a failure.
+pub fn own_errors<T>(f: impl FnOnce() -> T) -> (T, Option<String>) {
+    let outer = OWN.replace(Some(None));
+    let out = f();
+    (out, OWN.replace(outer).flatten())
+}
+
+fn report(e: wgpu::Error) {
+    let why = format!("the graphics adapter reported an error: {e}");
+    let own = OWN.with_borrow_mut(|o| o.as_mut().map(|first| first.get_or_insert_with(|| why.clone())).is_some());
+    if !own {
+        fail(why);
+    }
+}
+
 /// Record the first failure of the device.
 pub fn fail(why: String) {
     let mut f = FAILURE.lock().unwrap_or_else(|e| e.into_inner());
@@ -502,9 +523,7 @@ impl Gpu {
         use wgpu::TextureFormat as F;
         // An error that no scope takes and a lost device are kept for the window code to end the program (section 4.9): the
         // default handler would panic, and the callbacks may run on any thread.
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| {
-            fail(format!("the graphics adapter reported an error: {e}"))
-        }));
+        device.on_uncaptured_error(Arc::new(report));
         device.set_device_lost_callback(|reason, why| {
             if reason != wgpu::DeviceLostReason::Destroyed {
                 fail(format!("the graphics device is lost: {why}"));

@@ -10,6 +10,8 @@ use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
 use host_window::display::Under;
+#[cfg(feature = "gpu-renderer")]
+use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
@@ -109,8 +111,57 @@ impl Drawer {
 
     pub fn draw(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
         #[cfg(feature = "gpu-renderer")]
-        let kept = if self.on_gpu && !for_gpu(&p.ops) { self.without_effects() } else { None };
+        if self.gpu.is_some() && (self.on_gpu || for_gpu(&p.ops)) {
+            let ops = p.ops.clone();
+            let twice = not_drawn_twice(&ops);
+            let held = |name: &str| self.gpu.as_ref().is_some_and(|g| g.holds(name));
+            let now = |name: &str| self.r.targets.get(name).map(|t| Target { w: t.w, h: t.h, pix: t.pix.clone(), ext: t.ext });
+            let others: Vec<_> = twice.iter().filter(|name| !held(name)).map(|name| (name.to_string(), now(name))).collect();
+            let (shown, error) = host_window::gpu::own_errors(|| {
+                let mut kept = None;
+                if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+                    if let Err(why) = g.keep_given(|name| twice.contains(name)) {
+                        self.start(p);
+                        return Err(why);
+                    }
+                    if !for_gpu(&ops) {
+                        kept = self.without_effects();
+                    }
+                }
+                self.start(p);
+                Ok(self.draw_ops(p, how, kept))
+            });
+            let why = match (shown, error) {
+                (Ok(shown), None) => return shown,
+                (Err(why), _) | (_, Some(why)) => why,
+            };
+            eprintln!("btm-playtest: warning: the GPU renderer stopped, and the software renderer draws from here on: {why}");
+            (self.on_gpu, self.over) = (false, None);
+            if !self.gpu.take().is_some_and(|g| g.fall_back(&mut self.r)) {
+                eprintln!("btm-playtest: warning: the last picture is lost: parts of the screen stay black until the game draws them again");
+            }
+            for (name, t) in others {
+                match t {
+                    Some(t) => self.r.targets.insert(name, t),
+                    None => self.r.targets.remove(&name),
+                };
+            }
+            // the whole frame again, as the game counts on all of it being drawn
+            p.ops = ops;
+            self.start_ops();
+            return self.draw_ops(p, OnGpu::default(), None);
+        }
         self.start(p);
+        self.draw_ops(
+            p,
+            #[cfg(feature = "gpu-renderer")]
+            how,
+            #[cfg(feature = "gpu-renderer")]
+            None,
+        )
+    }
+
+    fn draw_ops(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu, #[cfg(feature = "gpu-renderer")] kept: Option<Kept>) -> Shown {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
             let was = std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops));
@@ -156,6 +207,10 @@ impl Drawer {
         }
         self.r.clock += p.steps as u64;
         self.r.tick = p.tick as i32;
+        self.start_ops();
+    }
+
+    fn start_ops(&mut self) {
         self.r.scroll = (0, 0);
         self.r.cur_map = None;
         self.view = None;
@@ -363,6 +418,43 @@ impl Drawer {
             self.r.targets.insert(target.to_string(), Target::new(self.r.frame.0, self.r.frame.1));
         }
     }
+}
+
+/// The targets but the screen that would not come out the same if these operations were drawn twice: those drawn on that an
+/// operation changes by what is there, or takes a copy from.
+#[cfg(feature = "gpu-renderer")]
+fn not_drawn_twice(ops: &[LiveOp]) -> HashSet<&str> {
+    // models have shadows, and a sprite's layers may blend
+    const BY_WHAT_IS_THERE: [&str; 10] =
+        ["gray", "fade", "outline_lit", "sprite_blend", "sprite_gray", "sprite_shadow", "sprite_lit", "model", "sprite", "sprite_opaque"];
+    let (mut drawn, mut needed, mut on_screen) = (HashSet::new(), HashSet::new(), HashSet::new());
+    for o in ops {
+        match o {
+            LiveOp::Line(l) => {
+                let mut words = l.split(' ');
+                let (kind, on) = (words.next().unwrap_or(""), words.next().unwrap_or("screen"));
+                if on == "screen" {
+                    on_screen.extend(words.nth(4).map(|source| source.strip_prefix("target:").unwrap_or(source)));
+                    continue;
+                }
+                drawn.insert(on);
+                // the screen shows it as it was before this
+                if BY_WHAT_IS_THERE.contains(&kind) || on_screen.contains(on) {
+                    needed.insert(on);
+                }
+                if let Some(source) = words.nth(4) {
+                    needed.insert(source.strip_prefix("target:").unwrap_or(source));
+                }
+            }
+            LiveOp::FromTarget { target, .. } => {
+                needed.insert(target.as_str());
+            }
+            _ => {}
+        }
+    }
+    // a view is drawn whole in each frame
+    ops.iter().for_each(|o| if let LiveOp::View(name, ..) = o { drawn.remove(name.as_str()); });
+    drawn.intersection(&needed).copied().collect()
 }
 
 /// Gives the renderer the mods' shaders as they are set in this frame, and the player what it says of them.
@@ -640,6 +732,69 @@ mod tests {
         assert!(left[0] == left[1]);
         assert_eq!([(144, 171), (474, 275), (410, 310), (5, 5)].map(|(x, y)| std::mem::take(&mut left[1][y * 640 + x])), [30, 20, 77, 9]);
         assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn after_an_error_a_panel_on_the_adapter_is_as_the_rasteriser_draws_it() {
+        let Some(mut d) = drawer("error") else { return };
+        let Some(mut soft) = drawer("error-soft") else { return };
+        soft.gpu = None;
+        let line = |l: &str| LiveOp::Line(l.into());
+        let frame = |more: &[&str], bad: bool| {
+            let mut p = packet(&shader("btm_world(at) * 0.5"), false);
+            p.ops.extend(more.iter().map(|l| line(l)));
+            if bad {
+                // too large for a texture
+                p.ops.push(LiveOp::View("large".into(), 1 << 20, 1));
+            }
+            p
+        };
+        let same = |d: &Drawer, soft: &Drawer, names: &[&str]| names.iter().for_each(|n| assert!(d.r.targets[*n].pix == soft.r.targets[*n].pix, "{n}"));
+        let both = |d: &mut Drawer, soft: &mut Drawer, more: &[&str], bad| {
+            d.draw(&mut frame(more, bad), OnGpu::default());
+            soft.draw(&mut frame(more, bad), OnGpu::default());
+        };
+        // the rasteriser's own picture under a part that is copied from the screen
+        for d in [&mut d, &mut soft] {
+            d.r.target_mut("late").pix.fill(9);
+        }
+        // no shader on the panels: they are copied before it runs
+        let open = ["fill kept 0 0 640 480 3", "blit kept 0 0 300 200 kept 0 0"];
+        both(&mut d, &mut soft, &open, false);
+        let gpu = d.gpu.as_mut().unwrap();
+        gpu.take(&mut d.r, "kept");
+        gpu.take(&mut d.r, "still");
+        // what is on them on the adapter alone
+        for on in ["still", "kept"] {
+            let fill = ["fill", on, "10", "10", "90", "90", "7"];
+            gpu.draw_on(on);
+            gpu.item(&mut d.r, &fill);
+            soft.r.item(&fill);
+        }
+        gpu.draw_on("screen");
+        // drawn on by what is there, drawn on after the screen got a copy, and taken in the frame of the error
+        let more = ["fill kept 4 0 9 480 60", "blit kept 0 0 640 480 kept 5 0", "fill screen 0 0 640 480 6", "blit screen 0 0 100 100 still 0 0", "fill still 20 20 30 30 8", "blit late 0 0 20 20 screen 0 0"];
+        both(&mut d, &mut soft, &more, true);
+        assert!(d.gpu.is_none() && !d.on_gpu);
+        same(&d, &soft, &["screen", "kept", "still", "late"]);
+        assert_eq!(host_window::gpu::take_failure(), None);
+
+        // the frame after goes on in software
+        both(&mut d, &mut soft, &["blit kept 0 0 640 480 kept 5 0"], false);
+        same(&d, &soft, &["screen", "kept", "still", "late"]);
+    }
+
+    #[test]
+    fn what_would_not_come_out_the_same_twice_is_known() {
+        let of = |lines: &[&str]| {
+            let ops: Vec<_> = lines.iter().map(|l| LiveOp::Line((*l).into())).collect();
+            let mut names: Vec<String> = not_drawn_twice(&ops).into_iter().map(String::from).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(of(&["fill a 0 0 9 9 3", "blit screen 0 0 9 9 a 0 0", "blit b 0 0 9 9 screen 0 0"]), [""; 0]);
+        assert_eq!(of(&["blit screen 0 0 9 9 a 0 0", "fill a 0 0 9 9 3"]), ["a"]);
+        assert_eq!(of(&["gray a 0 0 9 9", "sprite b 0 0 x 0", "model c 0 0 x", "blit d 0 0 9 9 d 1 0", "fill e 0 0 9 9 3"]), ["a", "b", "c", "d"]);
     }
 
     #[test]

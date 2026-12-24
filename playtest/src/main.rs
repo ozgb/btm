@@ -650,7 +650,7 @@ fn colours(pix: &[u8], pal: &[u8]) -> Vec<u8> {
 fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_window::render::Device, host_window::render::Queue), String>, mod_shaders: bool) {
     use host_window::render::GpuRenderer;
     let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
-        None => match host_window::gpu::scoped_failure(|| GpuRenderer::new(device, queue, &d.palette)) {
+        None => match host_window::gpu::own_errors(|| GpuRenderer::new(device, queue, &d.palette)) {
             (g, None) => Ok(g),
             (_, Some(why)) => Err(why),
         },
@@ -672,6 +672,10 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     #[cfg(feature = "gpu-renderer")]
     if a.gpu_renderer {
         use_gpu(&mut d, host_window::render::windowless(), a.mod_shaders);
+        // no window needs the device
+        if let Some(why) = host_window::gpu::take_failure().filter(|_| d.gpu.take().is_some()) {
+            eprintln!("btm-playtest: warning: no GPU renderer: {why}");
+        }
     }
     // test knob: how many times the frame's size the GPU renderer draws
     #[cfg(feature = "gpu-renderer")]
@@ -680,6 +684,8 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
     while let Ok((mut p, _, _)) = rx.recv() {
+        #[cfg(feature = "gpu-renderer")]
+        let on_adapter = d.gpu.is_some();
         let t = Instant::now();
         let shown = d.draw(
             &mut p,
@@ -688,6 +694,11 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         );
         drawing += t.elapsed();
         worst = worst.max(t.elapsed());
+        // the window's code looks for it when there is a window
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(why) = host_window::gpu::take_failure().filter(|_| on_adapter) {
+            return Err(format!("the graphics adapter is lost: {why}"));
+        }
         n = p.frame;
         for s in &p.sounds {
             println!("frame {n} sound {s}");
@@ -698,7 +709,10 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
                 Shown::Indexes(pix) => (d.size(), colours(pix, &d.palette)),
                 #[cfg(feature = "gpu-renderer")]
                 Shown::Drawn(f) => {
-                    let rgba = d.gpu.as_ref().map(|g| g.read_shown()).unwrap_or_default();
+                    let (rgba, error) = host_window::gpu::own_errors(|| d.gpu.as_ref().map(|g| g.read_shown()).unwrap_or_default());
+                    if let Some(why) = error.or_else(host_window::gpu::take_failure) {
+                        return Err(format!("no shot of frame {n}: {why}"));
+                    }
                     ((f.texture.width(), f.texture.height()), rgba.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect())
                 }
             };
