@@ -14,7 +14,7 @@ Two small mods to copy and change. The [mod guide](../../docs/modding.md) explai
 
 Do steps 3 and 4 again after each change, because the digest changes too.
 
-There is no starter for a mod with both a client and a match script that talk to each other, because that isn't possible yet ([#289](https://github.com/ozgb/btm/issues/289)).
+There is no starter for a mod with both a client and a match script. The client script can show [what the match script knows](../../docs/modding.md#showing-what-a-match-script-knows), but it can't tell it anything yet ([#289](https://github.com/ozgb/btm/issues/289)).
 
 Their settings:
 
