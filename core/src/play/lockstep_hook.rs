@@ -662,9 +662,11 @@ pub struct Ending {
     stand: Standing,
     /// the scenario's last tick
     last: u32,
-    /// what the mods answered at the last check
+    /// what the mods answered when they were last asked, and the engine's own results then
     #[cfg(feature = "mods")]
     said: [Option<i32>; 10],
+    #[cfg(feature = "mods")]
+    asked: [Option<i32>; 10],
     /// whether the match's end was told
     #[cfg(feature = "mods")]
     told: bool,
@@ -679,6 +681,8 @@ impl Ending {
             last,
             #[cfg(feature = "mods")]
             said: [None; 10],
+            #[cfg(feature = "mods")]
+            asked: [None; 10],
             #[cfg(feature = "mods")]
             told: false,
         }
@@ -715,13 +719,16 @@ fn is_check(n: u32) -> bool {
     n == 1 || n % 30 == 0
 }
 
-/// Finds after tick `n`'s logic whether the match ends at it, asks the mods at a check, and tells them the end.
+/// Finds after tick `n`'s logic whether the match ends at it, asks the mods at a check and when its own
+/// results have changed, and tells them the end.
 pub fn judge<C: AsContextMut<Data = Host>>(c: &mut C, ending: &mut Ending, n: u32) -> Result<bool, crate::wasm::Error> {
     let stand = standing(host(c));
     #[cfg(feature = "mods")]
     let stand = {
-        if is_check(n) || n >= ending.last {
-            ending.said = crate::mods::result::ask(c, &stand.results())?;
+        let engine = stand.results();
+        if is_check(n) || n >= ending.last || engine != ending.asked {
+            ending.said = crate::mods::result::ask(c, &engine)?;
+            ending.asked = engine;
         }
         let with = stand.with(&ending.said);
         // where a mod says that the match goes on, the wait starts anew when it is decided again

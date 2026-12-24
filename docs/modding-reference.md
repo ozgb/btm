@@ -120,7 +120,7 @@ end, {key = "ghost"})
 
 ### Who wins
 
-btm asks `MatchResult` once a second for each player who plays, computer players too. *result* is what the game says: a player with no units left has lost, and the others have won when all of them are allied. In a match of one person it asks only for that person, and in the campaign the game's answer follows the mission's goals.
+btm asks `MatchResult` once a second for each player who plays, computer players too, and again when its own answer changes. *result* is what the game says: a player with no units left has lost, and the others have won when all of them are allied. In a match of one person it asks only for that person, and in the campaign the game's answer follows the mission's goals.
 
 The match ends when nobody's result is 0, about five seconds later. So a mod that ends it answers for everyone:
 

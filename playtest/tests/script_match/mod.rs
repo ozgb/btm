@@ -87,8 +87,7 @@ impl Dir {
 
     /// As `play`, with the tick that the match ended at. The script may set off explosions, destroy a player's units and set alliances.
     pub fn watch(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str) -> (Vec<String>, Option<u32>) {
-        let part = self.put(format!("{CLIENT}{orders}\nend)").as_bytes());
-        let client = self.put(format!(r#"{{"format": 1, "name": "Orders", "version": "1", "requires": {{"client_lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}", "synced": false}}]}}"#).as_bytes());
+        let client = self.client_mod(orders);
         let set = self.match_mod(hooks, script);
         self.scenario(scenario);
         let done = self
@@ -104,6 +103,11 @@ impl Dir {
 
     fn at(&self, file: &str) -> String {
         self.0.join(file).to_str().unwrap().to_string()
+    }
+
+    fn client_mod(&self, orders: &str) -> String {
+        let part = self.put(format!("{CLIENT}{orders}\nend)").as_bytes());
+        self.put(format!(r#"{{"format": 1, "name": "Orders", "version": "1", "requires": {{"client_lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}", "synced": false}}]}}"#).as_bytes())
     }
 
     /// The set of one match mod with this script, which has handlers on `hooks` and `GameFrame`.
@@ -128,13 +132,15 @@ impl Dir {
         c
     }
 
-    /// Plays a match between two copies of btm on this machine, for at most `frames` frames of each: what the script said on each, and how the match ended there.
-    pub fn pair(&self, hooks: &[&str], script: &str, frames: [u32; 2]) -> [(Vec<String>, String); 2] {
+    /// Plays a match between two copies of btm on this machine, for at most `frames` frames of each, `orders` being each player's: what the
+    /// script said on each, and how the match ended there.
+    pub fn pair(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str, frames: [u32; 2]) -> [(Vec<String>, String); 2] {
         let set = self.match_mod(hooks, script);
-        self.scenario(PEOPLE);
+        let client = self.client_mod(orders);
+        self.scenario(&(PEOPLE.to_string() + scenario));
         let start = |frames: u32, out: &str, args: &[&str]| {
             let mut c = self.command("8", frames);
-            c.args(["--mod-set", &set, "--no-stun", "--net-out", &self.at(out)]).args(args);
+            c.args(["--mod-set", &set, "--client-mod", &client, "--no-stun", "--net-out", &self.at(out)]).args(args);
             Running(Some(c.stdout(Stdio::null()).stderr(std::fs::File::create(self.at(&format!("{out}.txt"))).unwrap()).spawn().unwrap()))
         };
         let host = start(frames[0], "host", &["--host", "--scenario", &self.at("scenario.txt"), "--advertise", "127.0.0.1", "--auto-start"]);

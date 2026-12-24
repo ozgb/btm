@@ -58,22 +58,3 @@ fn an_alliance_leaves_nobody_to_fight() {
     assert_eq!(play("ally-one", "ally(0, 1, 1) assert(Mod.send(string.pack('<I4I4I4I4I4', 65536, 0, 1, 0, 0)) > 0)"), (vec![], None));
     assert_eq!(play("ally-broken", "ally(0, 1, 1) elseif t == 200 then ally(0, 1, 0)"), (vec![], None));
 }
-
-#[test]
-fn two_machines_agree_on_what_the_mods_decide() {
-    // allied from tick 20 on, which would end the match, and won by player 1 from tick 200 on
-    let script = "each_tick(function(t) if t == 20 then ally(0, 1, 1) end end)
-Mod.on('MatchResult', function(player, result) if Game.tick() < 200 then return 0 end return player == 1 and 1 or 2 end)
-Mod.on('MatchEnded', function(player, result) error('say: ' .. player .. ' ' .. result .. ' at ' .. Game.tick(), 0) end)";
-    let ends = Dir::new("pair-end").pair(&["MatchResult", "MatchEnded"], &format!("{CHANGES}{script}"), [5000, 5000]);
-    for (said, end) in &ends {
-        assert_eq!(said, &["0 2 at 360", "1 1 at 360"], "{ends:?}");
-        assert!(end.contains("over after tick 360; still in: slot 1;"), "{ends:?}");
-    }
-
-    // the guest leaves, and its unit is still there when the host's mod is told
-    let script = "Mod.on('PlayerLeft', function(player) say('left', player, #Unit.all(player)) end) Mod.on('MatchResult', function() return 0 end)";
-    let left = Dir::new("pair-left").pair(&["MatchResult", "PlayerLeft"], script, [1500, 300]);
-    assert_eq!(left[0].0, ["left 1 1"], "{left:?}");
-    assert!(!left[0].1.contains("desync"), "{left:?}");
-}

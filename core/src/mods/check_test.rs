@@ -32,6 +32,8 @@ fn manifest(name: &str, parts: &str, more: &str) -> String {
 #[test]
 fn what_is_published_is_what_a_manifest_may_ask() {
     let v = interfaces("btm-playtest 1.2.3 (abc1234)");
+    // every hook of the catalogue, also the one that only the engine raises
+    assert_eq!(v["hooks"].as_array().unwrap().len(), super::HOOKS.len());
     assert_eq!((&v["schema"], &v["version"]), (&1.into(), &"btm-playtest 1.2.3 (abc1234)".into()));
     let take = |more: String| {
         let text = manifest("x", &format!(r#"{{"kind": "lua", "digest": "{}", "name": "m"}}"#, hex(&sha256(b""))), &more).replace(r#""format": 1"#, &format!(r#""format": {}"#, v["format"]));

@@ -815,7 +815,7 @@ changes when a key's meaning does; a reader ignores a key it doesn't know.
 | `requires` | each key `requires` may have, with the version this btm supports |
 | `options` | each option this btm supports, an option inside another as `sizes.max_units`, with the `min` and `max` of its integers |
 | `keys` | the top-level keys a manifest may have |
-| `hooks` | the names of the hook points that a module of this build raises, in the order of the catalogue |
+| `hooks` | the names of the hook points that a module of this build or its engine raises, in the order of the catalogue |
 | `imports` | the names `imports` of a handler module may list |
 | `replaces` | the base modules a `module` part may replace: none in this version, whose loader doesn't run a replacement |
 

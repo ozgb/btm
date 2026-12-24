@@ -272,6 +272,12 @@ Mod.on("MatchEnded", function(player, result, more) assert(player == 0 and more 
     assert_eq!(store_bytes(&m, 0, 1), [0]);
     assert_eq!(checks(&mut m), (Some(5), LOST), "the load's check began the wait, as it does without mods");
 
+    // a loss that only the mod sees ends the match, too, where a lost commander comes back
+    let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Lost", r#"Mod.on("MatchResult", function() return 2 end)"#, &["MatchResult"])]));
+    two_players(&mut m, 2, [3, 3]);
+    m.store.data().gw32(L::Game::commanderDeath, 2);
+    assert_eq!(checks(&mut m), (Some(6), LOST));
+
     // with no handler the module's own rule stands
     let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "None", r#"Mod.on("GameFrame", function() end)"#, &["GameFrame"])]));
     two_players(&mut m, 2, [3, 0]);
@@ -306,9 +312,11 @@ fn a_player_who_leaves_is_told_before_its_units_are_destroyed() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let ts = TestStore::new("raise-left");
     use crate::play::lockstep_hook::{apply, Cmd, Command};
-    let script = r#"Mod.on("PlayerLeft", function(player, more)
+    let script = r#"local n = 0
+Mod.on("PlayerLeft", function(player, more)
   assert(more == nil)
-  Store.write(0, string.pack("<I4I4", player + 100, #Unit.all(1)))
+  n = n + 100
+  Store.write(0, string.pack("<I4I4", n + player, #Unit.all(1)))
 end)"#;
     let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Left", script, &["PlayerLeft"])]));
     let us = units(&mut m);
@@ -326,4 +334,55 @@ end)"#;
     assert_eq!(words(&m), [0, 0]);
     apply(&mut m.store, &Command { slot: 1, cmd: Cmd::Leave }).unwrap();
     assert_eq!(words(&m), [101, 2]);
+    // a guest who leaves by the menu has a second one, from the host
+    apply(&mut m.store, &Command { slot: 1, cmd: Cmd::Leave }).unwrap();
+    assert_eq!(words(&m), [101, 2]);
+}
+
+#[test]
+fn a_handler_without_an_answer_takes_no_win_away() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("raise-judge");
+    use crate::play::lockstep_hook::{judge, Ending};
+    let script = r#"local n = 0
+Mod.on("MatchResult", function(player, result) n = n + 1 Store.write(0, string.pack("<I4I4I4", n, player, result)) end)"#;
+    let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Judge", script, &["MatchResult"])]));
+    two_players(&mut m, 3, [2, 2]);
+    let heard = |m: &Machine| [0, 4, 8].map(|i| u32::from_le_bytes(store_bytes(m, 0, 12)[i..i + 4].try_into().unwrap()));
+    let mut ending = Ending::new(100_000);
+    for n in 1..30 {
+        assert!(!judge(&mut m.store, &mut ending, n).unwrap());
+        assert_eq!((heard(&m), ending.waiting()), ([2, 1, 0], false), "tick {n}");
+    }
+    // decided between two checks: the mods are asked at once, so that the host may go right after
+    let a = player(&m, 1);
+    m.store.data().mem.w16(a + L::Player::unitCount, 0);
+    for n in 31..60 {
+        assert!(!judge(&mut m.store, &mut ending, n).unwrap());
+        assert_eq!((heard(&m), ending.waiting()), ([4, 1, 2], true), "tick {n}");
+    }
+}
+
+#[test]
+fn the_end_of_game_change_tells_nobody_in_a_match_between_people() {
+    use crate::play::viewer;
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("raise-end-game");
+    let told = |people: bool| {
+        let script = r#"Mod.on("MatchEnded", function(player, result) Store.write(0, string.pack("<I4", 10 * player + result)) end)"#;
+        let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "End", script, &["MatchEnded"])]));
+        two_players(&mut m, 2, [2, 2]);
+        if people {
+            viewer::enable(0, viewer::NOBODY, viewer::NOBODY);
+        }
+        let ev = crate::play::machine::sim_alloc(&mut m.store, 12).unwrap();
+        for (i, w) in [199, 0, 1].into_iter().enumerate() {
+            m.store.data().mem.w32(ev + 4 * i as u32, w);
+        }
+        let done = call_i(&mut m.store, Module::Players, "Apply", &[ev as i32, 12]);
+        viewer::disable();
+        assert_eq!(done.unwrap(), 1);
+        store_bytes(&m, 0, 1)[0]
+    };
+    assert_eq!((told(false), told(true)), (1, 0));
 }

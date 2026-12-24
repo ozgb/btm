@@ -37,8 +37,11 @@ pub fn ended<C: AsContextMut<Data = Host>>(c: &mut C, results: &[Option<i32>; 10
     Ok(())
 }
 
-/// Tells that player `p` leaves, before its units are destroyed: what the handlers send is applied first.
+/// Tells that player `p` leaves, before its units are destroyed: what the handlers send is applied first. Once a match for each player.
 pub fn left<C: AsContextMut<Data = Host>>(c: &mut C, p: u8) -> Result<(), Error> {
+    if !hooks::leaves(host(c), p) {
+        return Ok(());
+    }
     tell(c, PLAYER_LEFT, p as i32, &[p as i32])
 }
 

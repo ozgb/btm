@@ -353,7 +353,8 @@ changed.
 the handlers of a dropped mod don't count in it, then the calls of section 4.3 with one item, and its result by section 4.4.
 No module's `Raise` is called and no module is running, so the effects the handlers sent are applied when the decision has
 been carried out (section 4.5). For `PlayerLeft`, `MatchResult` and `MatchEnded` they are applied when the hook's last handler has returned, for
-`MatchResult` after the last player asked about.
+`MatchResult` after the last player asked about. In a match between people the engine's raises of `MatchResult` and `MatchEnded` are the only ones: a module's `Raise` of
+either calls no handler there and returns 0.
 
 ### 4.3 Calling the handlers
 
@@ -906,10 +907,11 @@ What has the match come to for this player: 0 it goes on, 1 the player has won, 
 
 - **In a match with a local player**, a skirmish or a campaign mission, players raises it at each of the local player's checks from tick 1 on, every 30 ticks, and for no other player (`specs/players.md`, "The hooks").
   The engine's answer is 1 or 2 when its own victory or defeat check is met, else 0.
-- **In a match between people** the engine raises it itself, for each player that plays, a computer player too, in slot order, after the logic of tick 1, of each tick divisible by 30, and of
-  the scenario's last tick (`specs/engine-play.md`, 4.8, "A match between people"). The engine's answer is 2 for a player that is out, 1 for the others when the match is decided, and else 0.
+- **In a match between people** the engine raises it itself, for each player that plays, a computer player too, in slot order, after the logic of tick 1, of each tick divisible by 30, of the
+  scenario's last tick, and of a tick in which the engine's answer for some player has changed (`specs/engine-play.md`, 4.8, "A match between people"). The engine's answer is 2 for a player that is out, 1 for the others when the match is decided, and else 0.
 - **The result** is 0, 1 or 2, and any other value counts as 0. The match ends by the countdown that the engine's own end has, so some seconds after the answer. In a match between people that is when no
   player's result is 0, and with these results. Where a handler's result is 0 and the match isn't decided, the countdown is taken back, so a wait that is broken off starts anew.
+- In a match with a local player a 2 where the engine's answer isn't 2 ends the match, too, where a player who loses its last unit would get a new commander or watch on.
 - An answer doesn't change what the player has or may do: one who has lost by it and still has units plays on until the match ends.
 - **Up to date.** In a match between people the tick is complete. In one with a local player, as the players pass has left it.
 
@@ -917,7 +919,7 @@ What has the match come to for this player: 0 it goes on, 1 the player has won, 
 
 A player leaves a match between people, or the connection to it is lost.
 
-- **Raised** by the engine, for a player that plays, when it delivers the player's `Leave`, before the tick of the command. The player's units are destroyed right after, so what the
+- **Raised** by the engine, for a player that plays, when it delivers the player's first `Leave`, before the tick of the command. The player's units are destroyed right after, so what the
   handlers send comes first: a unit given to another player stays.
 - It is not raised in a match with a local player, whose end it would be, nor when the host's leaving breaks the session off.
 - **Up to date.** The match as the commands before this one, of the same tick, have left it.

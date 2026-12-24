@@ -711,7 +711,7 @@ imports: for *g* = 1, 1 when *V* is 1, else 2 when *D* is 1, else 0; for *g* ≠
 | *r* | Effect |
 | --- | --- |
 | 1 | advance the countdown with 1 |
-| 2, with *g* = 1 or the flag case | advance the countdown with 0 |
+| 2, with *g* = 1 or the flag case, or with *e* ≠ 2 | advance the countdown with 0 |
 | 2, any other case | what the table's rows for *D* = 1 do, by the countdown |
 | 0 or any other value | the countdown becomes −1 |
 

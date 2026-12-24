@@ -59,7 +59,8 @@ pub unsafe fn decided(l: u32, g: i32) -> bool {
     hooks_raise(MATCH_RESULT as i32, args.as_ptr(), 1, answer.as_mut_ptr());
     match read_volatile(&answer[0]) {
         WON => advance(1),
-        LOST if g == 1 || watches => advance(0),
+        // the engine's own defeat may bring the commander back or go on to watching; one that only a mod sees ends the match
+        LOST if g == 1 || watches || engine != LOST => advance(0),
         LOST => defeat(l),
         _ => set_countdown(-1),
     }

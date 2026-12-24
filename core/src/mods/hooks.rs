@@ -153,6 +153,8 @@ pub struct Hooks {
     running: Option<Running>,
     queue: VecDeque<Queued>,
     delivering: bool,
+    /// Bit *p* when player *p*'s `Leave` was delivered: a guest who leaves by the menu has two.
+    left: u16,
     /// The raises that reached the dispatch, for the tests.
     pub raised: u64,
     /// The Lua runtime, when the set has it.
@@ -161,7 +163,7 @@ pub struct Hooks {
 
 impl Hooks {
     pub fn new(names: Vec<String>, sends: Vec<Vec<i32>>) -> Hooks {
-        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0, lua: None }
+        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, left: 0, raised: 0, lua: None }
     }
 }
 
@@ -257,7 +259,9 @@ fn raise(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate
     if point.kind == Kind::Allow && engine.iter().any(|w| *w > 2) {
         return refuse("Raise", "an Allow answer word is not 0, 1 or 2");
     }
-    if count == 0 {
+    // in a match between people the engine raises these itself, for every player
+    let engines = matches!(point.name, "MatchResult" | "MatchEnded") && crate::play::viewer::on();
+    if count == 0 || engines {
         ret_i32(r, 0);
         return Ok(());
     }
@@ -296,6 +300,15 @@ pub fn allowed<C: AsContextMut<Data = Host>>(c: &mut C, hook: u32, words: &[i32]
 pub fn value<C: AsContextMut<Data = Host>>(c: &mut C, hook: u32, words: &[i32], engine: i32) -> Result<i32, crate::wasm::Error> {
     let list: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     Ok(dispatch(c, hook, &list, 1, &[engine as u32])?.first().map_or(engine, |v| *v as i32))
+}
+
+/// Notes that player `p` leaves the match; whether it is the first time.
+pub fn leaves(h: &mut Host, p: u8) -> bool {
+    parts(h).is_some_and(|(_, k)| {
+        let first = k.left >> p & 1 == 0;
+        k.left |= 1 << p;
+        first
+    })
 }
 
 /// Raises an Event hook from the engine's own code. Effects as for `allowed`.
