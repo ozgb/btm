@@ -30,7 +30,7 @@ full recordings of `tests/replay/wind_meteors/`.
   fixtures. Pure Rust, links statically with musl, and reports trap codes, which the gate's error classes need.
   Engine fuel is off: metering is the module's own (`__fuel_set`, `__fuel_get`).
 - `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` once rewrote a module at load (removed, see "Canonical NaNs at build time" below);
-  it now only scans code, and the crates are still used by `linkcheck.rs` and `play/fastimports.rs`.
+  it now only scans code, and the crates are still used by `linkcheck.rs` (`wasm-encoder` by its tests only).
 - `serde_json` 1: the manifest (a number with a fraction or an exponent, or above 2147483647, is refused as invalid
   JSON) and nothing else.
 
@@ -211,7 +211,7 @@ needs), `ENGINE-DUTIES.md` (every duty the specs give the engine, with the sourc
 | `machine.rs`, `host.rs`, `mem.rs`, `services.rs`, `files_svc.rs` | the wasmi store, one shared memory, the imports of every module, publishing and delivery of effects |
 | `tick.rs`, `cmds.rs`, `scenario.rs`, `events_digest.rs` | the tick (schedule.md), the scripted lines, the scenario format, the events digest |
 | `present.rs`, `present/`, `view.rs`, `view/` | the presentation host: the load record, frames, the logs, the view filler |
-| `worlds.rs` | the `econworld`, `pathworld` and `network` imports |
+| `worlds.rs` | the world view calls the host keeps: `Emit`, `BeginSearch`, `EndSearch` (the engine module answers the rest) |
 
 Crates: unchanged from the gate groups (wasmi, wasm-encoder/wasmparser, serde_json) plus `btm-files` (`/work/files`, path dependency) for the
 game files. No other crate.
@@ -649,3 +649,47 @@ req4 (core of the review-fix commit, sha256 17112c0a...): groups commands, conso
 
 Renamed the test variable `GAME` to `game_base` in src/play/fastimports.rs (non-snake-case lint). No behaviour change. `cargo clippy --all-targets --target x86_64-unknown-linux-musl -- -D warnings` prints no error. Gate verdict of this build: see below.
 Verdict of req1 (clippy fix): `commands`, `console`, `events`, `fuel`, `hash`, `host` (64), `loader` (165), `rand` equal; `files`, `raster`, `raster-made` failed (no game, as baseline); `play`: `commands` and `setup` equal, `display`, `sound`, `ui` differ, `events`, `trace` failed, the same per-kind statuses as the baseline; nothing worse.
+
+## The engine module's world views (`impl/engine-world-views`)
+
+### The baseline (req1: the core `main` 998be25 builds, no change at all; sha256 096323e5...)
+
+The gate ran it against `interfaces-v258` and `reference-traces-v121`: commands 9, console 19, events 19, fuel 12, hash 9, host 64, loader 165, rand 34, runtime 41 vectors, all equal; files (52), raster (65) and raster-made (46) failed ("cannot read --game", btm#318). `play`, 167 scenarios, 929 equal, 58 differ, 10 failed in all; per kind: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal.
+The scenarios with a kind that is not equal in the baseline (28): allied-victory, frontend-console-music, frontend-endgame, frontend-endmission, frontend-krogoth-glamour, frontend-menu-settings, frontend-music-orders, frontend-music-undo, frontend-skirmish, frontend-still-mouse, long-great-divide-2p, mission-kill-of-type, orders-air, orders-air-fights, orders-immediate, screen-chat-1024, screen-hover-1600, screen-options-1024, screen-options-1600, screen-panels-1024, ui-chat-right-click, ui-watch-speed, units-transport, view-acid-plants, view-fleet, view-los-off-shots, view-mars-burn, view-steps (the five `screen-*` fail with no trace or events). The baseline's gate had none of the world view vectors of the newer kit (its `host` group has 64 vectors, the kit of this machine 123).
+
+### What was changed
+
+- **The engine module** (`/work/engine`, see its notes) has the 26 world view slots after `LoadEnd`; its manifest entry has them as exports and slots and the majors `econworld` 5 and `pathworld` 4. `core/src/play/manifest.json` is `tools/manifest.py combine`'s output again (`compare` with the kit's `wasm/modules.json` lists only the 12 parser slots, `files`, and the differences it listed before).
+- **Play** (`machine.rs`): each import of `econworld` and `pathworld` of a module but `Emit`, `BeginSearch` and `EndSearch` is defined as the engine instance's own exported function of the same name, so the call goes from module to module and never crosses to the host (docs/module-abi.md 9.2: an import with no host check may be bound to the slot itself; none of the 23 had a check in the native code either). That is what `fastimports.rs` did for the unit walk alone; the file is gone, with the host word `GAME_WORD` it read. Since the host then writes the engine's data words only before a call it makes itself, `start_block` writes them once the game and globals records exist. `worlds.rs` keeps only what the host answers: `Emit` (the services' own), `BeginSearch` and `EndSearch`; every native read of the block (the 30 functions, their closures, the test tool of the recordings) is deleted, and so is the diagnostic `note_uinfo`. `pathfinding_search_steps` of `Host` is gone: `load_steps` and the `PATHFINDING_SET_SEARCH` event write the head word 0x1c, which `SearchStepLimit` reads.
+- **The `host` group** (`src/host/world.rs`, new): the replay of a recording of `subsystem economy` or `subsystem pathfinding` against `economy_walk.wasm`, `economy_world.wasm` or `pathfinding_world.wasm`. `r` lines set the fields of the world in the block (the objects they name are made through the engine module's `SimAlloc`: `Game.units`, `Game.defs`, `Game.cells`, a table when a line first needs one, a linked object such as `PlayerInfo#1` at its first mention), the calls give the fixtures' arguments, the fifth argument of the call is the search steps word at 0x1c, and a fixture's import is answered as the transition spec says past a recording's lines: the unit walk (`FirstUnit`, `LastUnit`, `NextUnit` of either group) and `econworld.UnitInfo` by the replay itself, every other one by a call of the engine module's slot. The value lists the `i` line of each import (a unit as `Unit#k`, a class as `MovementClass#n`, an out pointer left out) and `o result N`; the first call's `w region [16]...` is the region's bytes after `Init`. `engine::call` returns a float result as its bits.
+- Not changed: the loader (`loader.rs` already gives a table entry only to slots below `table_slots`; the vector `table_slots_past_range` is equal on the core of `main` here too), the other module crates, `files`.
+
+### Checks made here
+
+- The 15 `host` vectors (the 3 walks, the 12 world queries) are equal on this machine against the stored files of `/data/reference/core/host.json`, run with a runner of mine (`CORE host CALLS OUT` in `/data/reference/core`); the other vectors of the group give the same answers as on the core of `main` (the kit of this machine has more of them than the baseline's gate ran; 33 of 123 differ from the stored value on both cores, the parsers, the `weapon_fire_*` refusals and some allocator vectors of the newer kit, which are not this change's).
+- All 178 reference scenarios on the synthetic game directory (`tools/fakegame.py --all-maps`) wrote the same `trace.txt`, `events.txt`, `display.txt`, `sound.txt`, `ui.txt` and `commands.txt` byte for byte with the baseline core and with this one (the scenarios that need retail data stop the same way in both).
+- `bench/duel.txt`, the simulation alone (`CORE_NOPRES=1 CORE_TIMES=1`), compiled, five runs each alternating on this machine: the core of `main` 1.48 to 1.87 s, this core 1.73 to 1.94 s, about 5% more (the median of the five: 1.77 s and 1.90 s; see "Speed").
+
+### Speed
+
+What keeps the crossing small: no world view read goes to the host. A module's import is the engine instance's function, so the call is a wasm to wasm call with no host frame, no slot bookkeeping (stack push, data words, fuel, scratch mark) and no argument vector; each answer is one to a few loads of the block, with no allocation. The 2,660 walk calls of a tick were already module to module (the generated unit-walk module of `fastimports.rs`); the engine module is metered (rule v1: one decrement and test of its fuel counter at the entry of each slot, `docs/module-abi.md` section 11) and the generated module was not, and that prologue is what the measured loss of about 5% is. The slot bodies have no branch or loop that costs more than it. `UnitInfo`, `UnitState`, `PlayerInfo` and the others were host functions and are wasm functions now, which a compiled module calls without leaving its code.
+
+### Verdicts in order
+
+- req1: the baseline above.
+- req2 (the core of ee3b91c's tree, sha256 00c0bc38...): against the same kit as the baseline (`interfaces-v258`, `reference-traces-v121`, so none of the new `host` vectors is in it): every group as in the baseline (commands 9, console 19, events 19, fuel 12, hash 9, host 64, loader 165, rand 34, runtime 41 equal; files 52, raster 65, raster-made 46 failed, btm#318). `play`: 934 equal, 53 differ, 10 failed (the baseline: 929, 58, 10); commands 162 equal; trace 147 equal, 15 differ, 5 failed; events 155 equal, 7 differ, 5 failed; display 147 equal, 15 differ; sound 157 equal, 5 differ; ui 156 equal, 11 differ; setup 10 equal. Compared vector by vector with req1 (1532 each): the only changes are five, all better: `long-great-divide-2p` is now equal in display, events, sound, trace and ui (it differed at tick 40920 in the baseline); nothing is worse and no `differs` has another tick, field or line. The 15 vectors the task names (3 walks, 12 world queries) and `table_slots_past_range` are in the newer kit; the first 15 are equal here against the stored files, the loader vector was equal on the core of `main` already.
+
+### Where the specs or the kit were unclear
+
+- Who answers the unit walk and `econworld.UnitInfo` in a replay: the transition spec says the core answers every world view call but five past a recording's lines "from the block as `specs/engine.md` states", the task says the replay answers those four itself and the rest are the module's. Done as the task says; the answers are the same.
+- The mode of a replay (`TestMode`), which `world_scalars` fixes at 0; see NONCONFORMANT.md.
+- What a replay does with a world view `i` line a recording has (no recording of the kit's `host` group has one).
+- The kit that judges: the gate here ran `interfaces-v258`, so the new `host` vectors and `table_slots_past_range` could be checked only against the stored files of the v267 kit with a runner of mine.
+
+## Round 2: CI fixes
+
+- `engine` (`lib.rs`, line of walk `step_x`/`step_y`): the late initialisation became one tuple `let` (clippy `needless_late_init`); same answers.
+- `Cargo.toml`: `wasm-encoder` is back in `[dependencies]` as on `main`, so the lock files of `netplay` and `playtest` (which depend on the core crate) need no update; `cargo metadata --locked` passes in both.
+- `the_core_provides_what_it_declares`: the test now skips the `econworld`/`pathworld` slots other than `Emit`, `BeginSearch`, `EndSearch`, which the engine module answers (machine.rs, "A world view answered by a module").
+- Run here: the engine crate's `cargo clippy --target wasm32-unknown-unknown -- -D warnings` and `sh build.sh` (exit 0); that test (with `RUSTFLAGS="-C target-feature=-crt-static"`, since the default musl target cannot build proc macros). Not run: clippy of core/netplay/playtest and the full test suites (too slow / no gnu target here).
+- Verdict of the round-2 submission (req1, v267): 1362 equal, 118 differ, 173 failed — the same counts as the head 95ecb73, nothing worse than the baseline.

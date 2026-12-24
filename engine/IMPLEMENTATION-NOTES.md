@@ -2,8 +2,8 @@
 
 ## What was built
 
-`src/lib.rs`: a `no_std` Rust module following `specs/engine.md`: the 32 slots of `EngineEntries` (`GameRand`, `RandomInt`, `SimAlloc`,
-`SimFree`, `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network stubs, `LoadBegin`, `LoadEnd`), the data words
+`src/lib.rs`: a `no_std` Rust module following `specs/engine.md`: the first 58 slots of `EngineEntries` (`GameRand`, `RandomInt`, `SimAlloc`,
+`SimFree`, `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network stubs, `LoadBegin`, `LoadEnd`, and the 26 world view slots), the data words
 `g_game`, `g_simGlobals`, `g_blockBase`, and the three `engine_host` imports (`Fail`, `Log`, `TestMode`). `build.sh` links at data base
 163840 and table base 16 with the stack after the data, wraps the NaNs (`tools/wasm_nan.py`), meters (`tools/wasm_fuel.py`), embeds
 `manifest.json` (the kit's entry named `engine` less its placement: `data_base`, `table_base`, `blocked`, which `core/manifest.json` holds
@@ -19,9 +19,19 @@ and the next free chunk. An address is live when its chunk's tag says so: the mo
 the lists and below the bump offset, that the tag matches and that the chunk's size is sane. The chunk before the bump offset goes back
 to it when freed; other free chunks stay on their lists; when a request finds no room, one pass merges every run of neighbouring free chunks (and returns the last to the bump offset) and the request is tried again; when it still finds none, it takes the smallest chunk of the 128 lists that is larger than it asks for. A realloc grows a chunk in place when it is the last one.
 
+## The world views (section 4.9)
+
+The 26 slots after `LoadEnd` read the block through the offsets of the table in 4.9 (constants `G_*`, `P_*`, `U_*`, `C_*` at the head of the section) and write only the buffers their arguments point to; none allocates, keeps a word or calls an import but `SharingEnabled`, which asks `TestMode` and only when the network flag is clear. A block offset is turned into an address with `g_blockBase` (`at`), the game and globals records come from `g_game` and `g_simGlobals`; floats (`Wind`, `Tide`, the ten of `TypeInfo`, `buildLeft`, `extraction`) are copied as words or loaded and returned as `f32` with no arithmetic, so the NaN pass wraps nothing in them. The slot bodies have no loop but `SharingEnabled`'s player scan, `LineOfSight`'s and `TerrainPass`'s, so each costs the fuel prologue and a few loads.
+
+- `UnitState` writes `PathUnitState` as 6 fields: the heading as 16 bits, not the two bytes after it. `player` is the player's index from `Unit.player`'s block offset, 0 when it is 0.
+- `IsPlaying` and `Seen` and `InBounds` and `Pass` follow 4.9 to the letter, `Seen` and `Pass` reading no bound (their cells are in the contract).
+- `MoveClass`: 0 when the index is outside 0 to 31 or the record's `name` word is 0.
+- `LineOfSight`: both end cells and every cell crossed must be in the class's pass map and have a value of at least 1; the crossings are decided with integers (the k-th column line at t = (2k - 1) / (2 nx), the j-th row line at (2j - 1) / (2 ny)), a tie being the corner, where the two side cells are tested and the walk goes on diagonally.
+- `TerrainPass`: the footprint value of `specs/map.md` with the cell's pass value taken from the terrain and the features alone (`Cell.feature` rules of "The feature tests", sea level and the class's `PassMap` limits, slope `(high - low) mod 256`). The class's footprint is the `PassMap`'s `footprintX`/`footprintZ`, its limits the record's own bytes.
+
 ## Build
 
-`sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 7480 -> 7480 bytes`
+`sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 12432 -> 12432 bytes`
 (the `--check` that follows it prints nothing when the file keeps the rule).
 
 ## Unclear in specs/engine.md
@@ -43,3 +53,12 @@ to it when freed; other free chunks stay on their lists; when a request finds no
 
 - Fragmentation (review 4): `alloc` runs `defrag` once when no free chunk and no bump space holds a request; a block with room in pieces now holds what it has room for. Other calls are as before. The large list is still scanned linearly per miss (first fit); that cost is the module's own and not judged.
 - `LoadBegin`'s volatile read of `KEEP` (review 11) is kept: it keeps the table import and the element segment that ABI 9.1 requires, and a change of the module for no behaviour has its own risk with the fuel pass.
+
+## Unclear in specs/engine.md (the world views)
+
+- `SharingEnabled` in a replay: 4.9 and `world_scalars` give 0 with a type 3 player in a replay, which holds only when `TestMode` answers 0 there; the spec does not say what the mode of a recording's replay is. The core answers 0 for the world view fixtures.
+- Which `Player.type` a "remote slot" is: 3, as the spec says, whether or not the slot is active (the spec marks it Unrecorded).
+- Whether `IsPlaying` and `PlayerInfo` take a player of 10 (the eleven allied bytes include 10): both are given 0 to 9 only.
+- `UnitState`'s two bytes after the heading: "which the slot does not write", so the slot writes two bytes there not at all; the native code wrote a whole word.
+- `MoveClass`'s "unused" (a `name` of 0) and the exact reading of `LineOfSight`'s corner rule and `TerrainPass`'s feature test have no vector; see the core's NONCONFORMANT.md.
+- 4.9 says the walk and `UnitSlot` take a unit that is a record of the table; `NextUnit(0)` is 280 here (no test against 0), where the old native walk kept 0 at 0.

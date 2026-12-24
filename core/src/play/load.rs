@@ -794,8 +794,7 @@ fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: 
         h.in_tick = false;
         // the scenario's search steps (`search_steps`, applies at load): the head word the module reads, 0 for its own default
         let steps = if h.mod_search_steps != 0 { h.mod_search_steps } else { sc.search_steps };
-        h.pathfinding_search_steps = steps;
-        h.set_head(0x1c, steps);
+        h.set_head(crate::engine::HEAD_STEPS, steps);
         h.gw16(L::Game::gameSpeed, 10);
         h.gw16(L::Game::effectiveGameSpeed, 10);
         h.gw16(L::Game::maxUnits, st.max_units as u16);

@@ -238,6 +238,16 @@ fn data_word(h: &Host, mi: &ModInfo, word: Word) -> u32 {
     }
 }
 
+/// The value of a data word of the engine module, by its name.
+fn data_word_named(h: &Host, name: &str) -> Option<u32> {
+    match name {
+        "g_game" => Some(h.game),
+        "g_simGlobals" => Some(h.sim),
+        "g_blockBase" => Some(BLOCK_BASE),
+        _ => None,
+    }
+}
+
 /// What a call of a slot does besides calling it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Extra {
@@ -663,7 +673,6 @@ pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
     }
     let game = sim_alloc(c, super::layout_gen::Game::SIZE)?;
     host(c).game = game;
-    host(c).mem.w32(GAME_WORD, game);
     let sim = sim_alloc(c, super::layout_gen::SimGlobals::SIZE)?;
     host(c).sim = sim;
     let queue = sim_alloc(c, eng::QUEUE_BYTES)?;
@@ -673,6 +682,12 @@ pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
     h.arena_stock = arena - BLOCK_BASE;
     h.set_head(eng::HEAD_QUEUE, h.queue_stock);
     h.set_head(eng::HEAD_ARENA, h.arena_stock);
+    // the engine module's data words now hold the records: the world view imports of the other modules are its slots, called without the
+    // host, which writes the words only before a call it makes itself
+    let words: Vec<(u32, u32)> = h.mods[Module::Engine as usize].data_words.iter().filter_map(|(n, a)| Some((*a, data_word_named(h, n)?))).collect();
+    for (a, v) in words {
+        h.mem.w32(a, v);
+    }
     Ok(())
 }
 
@@ -769,9 +784,8 @@ fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Resu
     let (so, _) = routes::field(kind, "steps").unwrap_or((8, 4));
     let steps = ev.get(so..so + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
     if steps != 0 {
-        host(c).pathfinding_search_steps = steps;
-        // the block header's word of the search steps (0x1c): the host's, which the module never reads
-        host(c).set_head(0x1c, steps);
+        // the block header's word of the search steps (0x1c): the host's, which `pathworld.SearchStepLimit` returns
+        host(c).set_head(eng::HEAD_STEPS, steps);
     }
     Ok(1)
 }
@@ -1076,8 +1090,8 @@ impl Machine {
         let mut infos: Vec<Option<ModInfo>> = (0..17).map(|_| None).collect();
         let mut once: HashMap<(Module, String), SlotCell> = HashMap::new();
         let mut instances: Vec<(Module, crate::wasm::Instance, Vec<String>, Vec<String>)> = Vec::new();
-        // the unit walk of the world views, module to module (fastimports.rs); `CORE_HOST_WALK=1` keeps the host functions
-        let walk = if std::env::var_os("CORE_HOST_WALK").is_none() { super::fastimports::instantiate(&self.engine, &mut self.store, self.memory)? } else { Vec::new() };
+        // the engine module's slots, which the world view imports of the modules after it are bound to
+        let mut engine_funcs: HashMap<String, crate::wasm::Func> = HashMap::new();
         for (e, own) in entries.iter().zip(&checked) {
             let name = e["name"].as_str().unwrap_or("").to_string();
             let module = match Module::from_name(&name) {
@@ -1119,8 +1133,11 @@ impl Machine {
                 let ety = imp.ty();
                 let Some(fty) = ety.func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
                 let adapted = own.adapted.get(&(group.to_string(), n.to_string()));
-                if adapted.is_none() && super::fastimports::answers(group, n) && crate::wasm::is_i32_to_i32(fty) {
-                    if let Some((_, f)) = walk.iter().find(|(k, _)| *k == n) {
+                // a world view import is the engine module's slot of the same name (docs/module-abi.md, 9.2, "A world view answered by a
+                // module"), called from module to module: no crossing to the host, no host check (none of the calls has one), the engine
+                // module's own fuel. The three the host keeps (`Emit`, `BeginSearch`, `EndSearch`) are the engine's no slot.
+                if adapted.is_none() && matches!(group, "econworld" | "pathworld") {
+                    if let Some(f) = engine_funcs.get(n) {
                         crate::wasm::define(&mut linker, &self.store, group, n, *f).map_err(|e| format!("{name}: {e}"))?;
                         continue;
                     }
@@ -1156,6 +1173,9 @@ impl Machine {
                     }
                     _ => return Err(format!("{name}: missing data word {d}")),
                 }
+            }
+            if module == Module::Engine {
+                engine_funcs = funcs.clone();
             }
             // free table entries of the module's range take its slots
             for (i, ex) in exports.iter().enumerate() {
@@ -1588,6 +1608,10 @@ mod tests {
         let core: Value = serde_json::from_str(MANIFEST).unwrap();
         for (group, slots) in core["signatures"].as_object().unwrap() {
             for slot in slots.as_object().unwrap().keys() {
+                // a world view import is the engine module's slot; the host keeps only these three
+                if matches!(group.as_str(), "econworld" | "pathworld") && !matches!(slot.as_str(), "Emit" | "BeginSearch" | "EndSearch") {
+                    continue;
+                }
                 let d = ImportDesc { group: group.clone(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
                 let target = resolve_import(&d, &mut HashMap::new());
                 assert!(matches!(target, Ok(Target2::Native(_))), "{group}.{slot}");

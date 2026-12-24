@@ -42,7 +42,6 @@ pub mod netlobby;
 #[cfg(feature = "mods")]
 pub mod client;
 pub mod client_kind;
-pub mod fastimports;
 
 pub fn run(args: &[String]) -> i32 {
     let child = std::thread::Builder::new().name("match".to_string()).stack_size(1 << 30).spawn({

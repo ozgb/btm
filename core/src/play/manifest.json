@@ -915,6 +915,165 @@
      "int"
     ],
     "void"
+   ],
+   "Tick": [
+    [],
+    "int"
+   ],
+   "Difficulty": [
+    [],
+    "int"
+   ],
+   "SharingEnabled": [
+    [],
+    "int"
+   ],
+   "Wind": [
+    [],
+    "f32"
+   ],
+   "Tide": [
+    [],
+    "f32"
+   ],
+   "PlayerInfo": [
+    [
+     "int",
+     "linear"
+    ],
+    "void"
+   ],
+   "Allied": [
+    [
+     "int",
+     "int"
+    ],
+    "int"
+   ],
+   "FirstUnit": [
+    [
+     "int"
+    ],
+    "int"
+   ],
+   "LastUnit": [
+    [
+     "int"
+    ],
+    "int"
+   ],
+   "NextUnit": [
+    [
+     "int"
+    ],
+    "int"
+   ],
+   "UnitSlot": [
+    [
+     "int"
+    ],
+    "int"
+   ],
+   "UnitInfo": [
+    [
+     "int",
+     "linear"
+    ],
+    "int"
+   ],
+   "TypeInfo": [
+    [
+     "int",
+     "linear"
+    ],
+    "void"
+   ],
+   "CellMetal": [
+    [
+     "int",
+     "int"
+    ],
+    "int"
+   ],
+   "SearchStepLimit": [
+    [],
+    "int"
+   ],
+   "PlayerCount": [
+    [],
+    "int"
+   ],
+   "IsPlaying": [
+    [
+     "int"
+    ],
+    "int"
+   ],
+   "UnitsPerPlayer": [
+    [],
+    "int"
+   ],
+   "UnitState": [
+    [
+     "int",
+     "linear"
+    ],
+    "int"
+   ],
+   "MoveClass": [
+    [
+     "int"
+    ],
+    "int"
+   ],
+   "InBounds": [
+    [
+     "int",
+     "int",
+     "int"
+    ],
+    "int"
+   ],
+   "Pass": [
+    [
+     "int",
+     "int",
+     "int"
+    ],
+    "int"
+   ],
+   "SeenSize": [
+    [
+     "linear",
+     "linear"
+    ],
+    "void"
+   ],
+   "Seen": [
+    [
+     "int",
+     "int",
+     "int"
+    ],
+    "int"
+   ],
+   "LineOfSight": [
+    [
+     "int",
+     "int",
+     "int",
+     "int",
+     "int"
+    ],
+    "int"
+   ],
+   "TerrainPass": [
+    [
+     "int",
+     "int",
+     "int"
+    ],
+    "int"
    ]
   },
   "engine_host": {
@@ -2982,7 +3141,9 @@
    "interface": "engine",
    "majors": {
     "engine": 1,
-    "engine_host": 1
+    "engine_host": 1,
+    "econworld": 5,
+    "pathworld": 4
    },
    "layout": 1,
    "exports": [
@@ -3017,7 +3178,33 @@
     "BroadcastPlayerEconomy",
     "SendUnitStates",
     "LoadBegin",
-    "LoadEnd"
+    "LoadEnd",
+    "Tick",
+    "Difficulty",
+    "SharingEnabled",
+    "Wind",
+    "Tide",
+    "PlayerInfo",
+    "Allied",
+    "FirstUnit",
+    "LastUnit",
+    "NextUnit",
+    "UnitSlot",
+    "UnitInfo",
+    "TypeInfo",
+    "CellMetal",
+    "SearchStepLimit",
+    "PlayerCount",
+    "IsPlaying",
+    "UnitsPerPlayer",
+    "UnitState",
+    "MoveClass",
+    "InBounds",
+    "Pass",
+    "SeenSize",
+    "Seen",
+    "LineOfSight",
+    "TerrainPass"
    ],
    "data": [
     "g_game",
@@ -3261,6 +3448,165 @@
       "int"
      ],
      "void"
+    ],
+    "Tick": [
+     [],
+     "int"
+    ],
+    "Difficulty": [
+     [],
+     "int"
+    ],
+    "SharingEnabled": [
+     [],
+     "int"
+    ],
+    "Wind": [
+     [],
+     "f32"
+    ],
+    "Tide": [
+     [],
+     "f32"
+    ],
+    "PlayerInfo": [
+     [
+      "int",
+      "linear"
+     ],
+     "void"
+    ],
+    "Allied": [
+     [
+      "int",
+      "int"
+     ],
+     "int"
+    ],
+    "FirstUnit": [
+     [
+      "int"
+     ],
+     "int"
+    ],
+    "LastUnit": [
+     [
+      "int"
+     ],
+     "int"
+    ],
+    "NextUnit": [
+     [
+      "int"
+     ],
+     "int"
+    ],
+    "UnitSlot": [
+     [
+      "int"
+     ],
+     "int"
+    ],
+    "UnitInfo": [
+     [
+      "int",
+      "linear"
+     ],
+     "int"
+    ],
+    "TypeInfo": [
+     [
+      "int",
+      "linear"
+     ],
+     "void"
+    ],
+    "CellMetal": [
+     [
+      "int",
+      "int"
+     ],
+     "int"
+    ],
+    "SearchStepLimit": [
+     [],
+     "int"
+    ],
+    "PlayerCount": [
+     [],
+     "int"
+    ],
+    "IsPlaying": [
+     [
+      "int"
+     ],
+     "int"
+    ],
+    "UnitsPerPlayer": [
+     [],
+     "int"
+    ],
+    "UnitState": [
+     [
+      "int",
+      "linear"
+     ],
+     "int"
+    ],
+    "MoveClass": [
+     [
+      "int"
+     ],
+     "int"
+    ],
+    "InBounds": [
+     [
+      "int",
+      "int",
+      "int"
+     ],
+     "int"
+    ],
+    "Pass": [
+     [
+      "int",
+      "int",
+      "int"
+     ],
+     "int"
+    ],
+    "SeenSize": [
+     [
+      "linear",
+      "linear"
+     ],
+     "void"
+    ],
+    "Seen": [
+     [
+      "int",
+      "int",
+      "int"
+     ],
+     "int"
+    ],
+    "LineOfSight": [
+     [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int"
+     ],
+     "int"
+    ],
+    "TerrainPass": [
+     [
+      "int",
+      "int",
+      "int"
+     ],
+     "int"
     ]
    },
    "imports": {
