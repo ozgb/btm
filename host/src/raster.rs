@@ -17,6 +17,7 @@ pub struct Clip {
     pub b: i32, // inclusive
 }
 
+#[derive(Clone)]
 pub struct Target {
     pub w: i32,
     pub h: i32,

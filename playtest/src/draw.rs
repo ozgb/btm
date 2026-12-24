@@ -186,13 +186,17 @@ impl Drawer {
         self.start(p);
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
-            g.set_players(&self.colours.2);
             match (std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops)), self.on_gpu) {
                 (true, true) => g.begin(&mut self.r, how.scale),
                 (false, true) => g.enter(&mut self.r, &self.palette, how.scale),
-                (true, false) => g.leave(&mut self.r),
+                (true, false) => {
+                    g.set_players(&self.colours.2);
+                    g.leave(&mut self.r);
+                }
                 (false, false) => {}
             }
+            // only now: the frame before has the colours it was drawn in
+            g.set_players(&self.colours.2);
         }
         self.ops(p);
         #[cfg(feature = "gpu-renderer")]
