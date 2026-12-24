@@ -102,6 +102,7 @@ impl Owned {
         self.areas.iter().all(inside)
             && self.areas.iter().map(|a| a[2] as u64 * a[3] as u64).sum::<u64>()
                 == self.cells.len() as u64
+            && self.cells.len() as u64 <= w as u64 * h as u64
             && self.cells.iter().all(|&o| o as usize <= palettes)
     }
 }

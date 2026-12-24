@@ -67,7 +67,7 @@ pub struct Pic2 {
     pub yo: i32,
     pub c: Vec<u8>,
     pub d: Vec<u8>,
-    /// Each pixel's owner, as `Owners` has them; empty while none can have one.
+    /// Each pixel's owner, as `Owners` has them; empty until something that has one is drawn.
     pub own: Vec<u8>,
 }
 
@@ -77,12 +77,11 @@ impl Pic2 {
         let n = (w.max(0) * h.max(0)) as usize;
         Pic2 { w, h, xo, yo, c: vec![fill; n], d: vec![0u8; n], own: Vec::new() }
     }
-    /// Has room for owners, if there are to be any.
-    fn owning(mut self, any: bool) -> Pic2 {
-        if any {
+    /// Has room for owners from here on, if something with `any` is drawn.
+    fn owning(&mut self, any: bool) {
+        if any && self.own.is_empty() {
             self.own = vec![0; self.c.len()];
         }
-        self
     }
     /// The pixel was drawn in no player's colour.
     #[inline]
@@ -311,15 +310,17 @@ fn tex_index(tw: i32, u: i32, v: i32) -> i64 {
 }
 
 fn fill_face(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool) {
-    if pic.own.is_empty() {
-        fill_face_in::<false>(pic, fv, mode, shade, nodepth)
-    } else {
-        fill_face_in::<true>(pic, fv, mode, shade, nodepth)
+    let owned = matches!(mode, Mode::Tex(t) | Mode::LitTex(t) if !t.owners.is_empty());
+    pic.owning(owned);
+    match (pic.own.is_empty(), owned) {
+        (true, _) => fill_face_in::<false, false>(pic, fv, mode, shade, nodepth),
+        (_, false) => fill_face_in::<true, false>(pic, fv, mode, shade, nodepth),
+        _ => fill_face_in::<true, true>(pic, fv, mode, shade, nodepth),
     }
 }
 
-/// `OWN`: the picture has owners, and each pixel drawn takes the one of its texel.
-fn fill_face_in<const OWN: bool>(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool) {
+/// `OWN`: the picture has owners. `TEX`: so has the texture, and each pixel drawn takes the one of its texel.
+fn fill_face_in<const OWN: bool, const TEX: bool>(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: &[u8], nodepth: bool) {
     let n = fv.len();
     let tex = match mode {
         Mode::Tex(t) | Mode::LitTex(t) => Some(t.clone()),
@@ -354,27 +355,28 @@ fn fill_face_in<const OWN: bool>(pic: &mut Pic2, fv: &[FV], mode: &Mode, shade: 
                 if !nodepth {
                     d[idx] = zb;
                 }
+                let mut owner = 0;
                 c[idx] = match mode {
                     Mode::Flat(col) => *col,
                     Mode::Shaded(col) => shade[((((a[1] >> 16) << 8) + *col as i32) as usize) & 8191],
                     Mode::Tex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
+                        if TEX && i >= 0 {
+                            owner = t.owner(i as usize);
+                        }
                         if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 }
                     }
                     Mode::LitTex(t) => {
                         let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
+                        if TEX && i >= 0 {
+                            owner = t.owner(i as usize);
+                        }
                         let texel = if i >= 0 { t.pix.get(i as usize).copied().unwrap_or(0) } else { 0 };
                         if nodepth { texel } else { shade[(texel as i32 + (a[1] >> 16) * 256) as usize & 8191] }
                     }
                 };
                 if OWN {
-                    own[idx] = match &tex {
-                        Some(t) => {
-                            let i = tex_index(if tw_over != 0 { tw_over } else { t.w }, a[2], a[3]);
-                            if i >= 0 { t.owner(i as usize) } else { 0 }
-                        }
-                        None => 0,
-                    };
+                    own[idx] = owner;
                 }
             }
         });
@@ -459,7 +461,7 @@ impl Renderer {
             let t = self.tex_lookup(name).map(|(file, entry)| {
                 let gaf = self.gaf(&file);
                 let n = gaf.as_ref().map(|g| g.entries[entry].frames.len()).unwrap_or(0);
-                TexName { file: file.into(), entry, gaf, frames: vec![None; n] }
+                TexName { file: file.into(), entry, gaf, frames: vec![None; if n == COLOURS { 2 * n } else { n }] }
             });
             self.tex_names.insert(name.to_string(), t);
         }
@@ -531,17 +533,14 @@ impl Renderer {
         let t = self.tex_name(name)?;
         let (file, entry, g) = (t.file.clone(), t.entry, t.gaf.clone()?);
         let nf = g.entries[entry].frames.len();
+        let mut replaced = false;
         let frame = if nf == 1 {
             0
         } else if nf == 10 && file.ends_with("/logos.gaf") {
             if colour < 0 || colour >= 10 {
                 return None;
             }
-            if owned {
-                if let Some(p) = self.replaced_frame(&file, entry, colour as usize, false) {
-                    return Some(p);
-                }
-            }
+            replaced = owned && self.replaces(colour);
             colour as usize
         } else if nf >= 2 {
             if live {
@@ -552,14 +551,15 @@ impl Renderer {
         } else {
             return None;
         };
-        if let Some(Some(p)) = self.tex_names.get(name).and_then(|t| t.as_ref()?.frames.get(frame)) {
+        let slot = if replaced { nf + frame } else { frame };
+        if let Some(Some(p)) = self.tex_names.get(name).and_then(|t| t.as_ref()?.frames.get(slot)) {
             return p.clone();
         }
-        let ename = g.entries[entry].name.clone();
-        let p = self.gaf_frame(&file, &ename, frame, None);
+        let own = if replaced { self.replaced_frame(&file, entry, frame, false) } else { None };
+        let p = own.or_else(|| self.gaf_frame(&file, &g.entries[entry].name, frame, None));
         if let Some(Some(t)) = self.tex_names.get_mut(name) {
-            if let Some(slot) = t.frames.get_mut(frame) {
-                *slot = Some(p.clone());
+            if let Some(kept) = t.frames.get_mut(slot) {
+                *kept = Some(p.clone());
             }
         }
         p
@@ -666,13 +666,13 @@ impl Renderer {
         }
         let sel = move |p: &PI| p.visible() && (!only_kept || p.kept());
         if !lit && !doubled {
-            let mut pic = Pic2::new(w, h, xo, yo, 1).owning(self.replaces(it.colour));
+            let mut pic = Pic2::new(w, h, xo, yo, 1);
             self.draw_plain(&mut pic, m, ps, &sel, bias, it.colour, false, nodepth);
             return pic;
         }
         // the fills are lit or plain (`l`), the picture is built at twice the size and shrunk or at its own size (`a`)
         let f = if doubled { 2 } else { 1 };
-        let mut big = Pic2::new(f * w, f * h, f * xo, f * yo, 1).owning(self.replaces(it.colour));
+        let mut big = Pic2::new(f * w, f * h, f * xo, f * yo, 1);
         for pi in ps.order.iter() {
             if !sel(pi) {
                 continue;
@@ -716,7 +716,8 @@ impl Renderer {
         if !doubled {
             return big;
         }
-        let mut pic = Pic2::new(w, h, xo, yo, 1).owning(!big.own.is_empty());
+        let mut pic = Pic2::new(w, h, xo, yo, 1);
+        pic.owning(!big.own.is_empty());
         let bw = big.w;
         for y in 0..h {
             for x in 0..w {
@@ -1008,8 +1009,8 @@ impl Renderer {
         if (cw.max(0) as i64) * (ch.max(0) as i64) > (1 << 26) {
             return;
         }
-        let owned = this.replaces(it.colour) || cgs.iter().any(|c| this.replaces(c.it.colour)) || !k.own.is_empty();
-        let mut comp = Pic2::new(cw, ch, -rect.0, -rect.1, 1).owning(owned);
+        let mut comp = Pic2::new(cw, ch, -rect.0, -rect.1, 1);
+        comp.owning(!k.own.is_empty());
         {
             let (kx, ky) = (comp.xo - k.xo, comp.yo - k.yo);
             if cw == k.w && ch == k.h {
@@ -1028,14 +1029,18 @@ impl Renderer {
                         let (si, di) = ((y * k.w + x) as usize, (dy * cw + dx) as usize);
                         if k.color[si] != 1 {
                             comp.c[di] = k.color[si];
-                            if !k.own.is_empty() {
-                                comp.own[di] = k.own[si];
-                            }
                         }
                         if k.depth[si] != 1 {
                             comp.d[di] = k.depth[si];
                         }
                     }
+                }
+                let (l, r) = ((-kx).max(0), k.w.min(cw - kx));
+                for y in if k.own.is_empty() || l >= r { 0..0 } else { (-ky).max(0)..k.h.min(ch - ky) } {
+                    let (si, di) = ((y * k.w + l) as usize, ((y + ky) * cw + l + kx) as usize);
+                    let n = (r - l) as usize;
+                    let cells = k.color[si..si + n].iter().zip(&k.own[si..si + n]);
+                    comp.own[di..di + n].iter_mut().zip(cells).for_each(|(d, (&c, &o))| *d = if c != 1 { o } else { *d });
                 }
             }
         }
@@ -1062,7 +1067,7 @@ impl Renderer {
                 );
                 continue;
             }
-            let mut cp = Pic2::new(w, h, -x0, -y0, 1).owning(owned);
+            let mut cp = Pic2::new(w, h, -x0, -y0, 1);
             let sel = |p: &PI| p.visible();
             let cbias = if cg.it.has('h') { 125 } else { 50 };
             this.draw_plain(&mut cp, &cg.m, &cg.ps, &sel, cbias, cg.it.colour, false, false);
@@ -1074,6 +1079,7 @@ impl Renderer {
             let ex = comp.xo - cp.xo + ddx;
             let ey = comp.yo - cp.yo + (ddz - (ddy >> 1));
             let skip = ex < 0 || ey < 0;
+            comp.owning(!cp.own.is_empty());
             for j in 0..if skip { 0 } else { cp.h } {
                 for i in 0..cp.w {
                     let si = (j * cp.w + i) as usize;
@@ -1088,8 +1094,8 @@ impl Renderer {
                     let sum = cp.d[si] as i32 + ddy;
                     if comp.d[di] as i32 <= sum {
                         comp.c[di] = cp.c[si];
-                        if owned {
-                            comp.own[di] = cp.own[si];
+                        if let Some(o) = comp.own.get_mut(di) {
+                            *o = cp.own.get(si).copied().unwrap_or(0);
                         }
                         comp.d[di] = sum as u8;
                     }

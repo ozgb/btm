@@ -303,40 +303,6 @@ fn tex(
     })
 }
 
-pub fn pipeline(
-    device: &wgpu::Device,
-    shader: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    entry: &str,
-    format: wgpu::TextureFormat,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(entry),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
 fn shade_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -569,12 +535,13 @@ impl Gpu {
             bind_group_layouts: &[None, Some(&shade_layout)],
             immediate_size: 0,
         });
-        let convert = pipeline(
+        let convert = Self::pipeline(
             &device,
             &shader,
             &pipe_layout_convert,
             "convert",
             F::Rgba8Unorm,
+            &[],
         );
         let size = (W, H);
         let sized = Sized::new(
@@ -612,6 +579,41 @@ impl Gpu {
         g.upload_indices(&vec![0u8; (W * H) as usize]);
         g.convert_frame();
         g
+    }
+
+    pub(crate) fn pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        entry: &str,
+        format: wgpu::TextureFormat,
+        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(entry),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
     }
 
     /// The frame's size in pixels.
@@ -849,7 +851,7 @@ impl Gpu {
         let (device, shader, layout) = (&self.device, &self.shader, &self.pipe_layout_scale);
         self.scale
             .entry(format)
-            .or_insert_with(|| pipeline(device, shader, layout, "scale", format))
+            .or_insert_with(|| Self::pipeline(device, shader, layout, "scale", format, &[]))
     }
 
     /// The scaling step: the frame texture (and the cursor) into `target`, at the size and offset of `fit`.

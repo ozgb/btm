@@ -471,7 +471,7 @@ pub struct Renderer {
 }
 
 /// A texture name of a model's face: its GAF file and entry, and the frames of the entry as `gaf_frame` gives them by the
-/// entry's name (filled as they are asked for).
+/// entry's name (filled as they are asked for). An entry of a frame a colour has the replaced colours' after them.
 pub struct TexName {
     pub file: Rc<str>,
     pub entry: usize,

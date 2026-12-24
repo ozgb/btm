@@ -96,15 +96,13 @@ fn stretched(own: &Owned, columns: &[usize], rows: &[usize]) -> Owned {
 
 /// The owned pixels of an area of a target, for the window.
 fn owned(o: Option<&Owners>, [l, t, r, b]: [i32; 4]) -> Owned {
-    let mut to = Owned::default();
-    for [x0, y0, x1, y1] in o.iter().flat_map(|o| o.areas()) {
-        let [x0, y0, x1, y1] = [x0.max(l), y0.max(t), x1.min(r), y1.min(b)];
-        if x0 < x1 && y0 < y1 {
-            to.areas.push([x0 - l, y0 - t, x1 - x0, y1 - y0].map(|c| c as u32));
-            o.iter().for_each(|o| (y0..y1).for_each(|y| to.cells.extend_from_slice(o.run(x0, y, (x1 - x0) as usize))));
-        }
+    let Some(o) = o else { return Owned::default() };
+    let areas: Vec<_> = o.areas().map(|a| [a[0].max(l), a[1].max(t), a[2].min(r), a[3].min(b)]).filter(|a| a[0] < a[2] && a[1] < a[3]).collect();
+    let mut cells = Vec::with_capacity(areas.iter().map(|a| ((a[2] - a[0]) * (a[3] - a[1])) as usize).sum());
+    for &[x0, y0, x1, y1] in &areas {
+        (y0..y1).for_each(|y| cells.extend_from_slice(o.run(x0, y, (x1 - x0) as usize)));
     }
-    to
+    Owned { areas: areas.iter().map(|a| [a[0] - l, a[1] - t, a[2] - a[0], a[3] - a[1]].map(|c| c as u32)).collect(), cells }
 }
 
 impl View {

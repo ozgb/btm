@@ -6,7 +6,8 @@
 /// An area: left, top, right and bottom, the last two not in it.
 pub type Rect = [i32; 4];
 
-/// The rows of a band, and the least columns of a stretch, as a power of two.
+/// The rows of a band, and the least columns of a stretch, as powers of two.
+const BAND: u32 = 4;
 const STEP: u32 = 5;
 
 /// The owner of each pixel of a target: 1 + the player's colour, or 0.
@@ -28,7 +29,7 @@ impl Owners {
         while w >> step >= 128 {
             step += 1;
         }
-        Owners { w, h, cells: vec![0; w as usize * h as usize], marks: vec![0; (h as usize).div_ceil(1 << STEP)], step }
+        Owners { w, h, cells: vec![0; w as usize * h as usize], marks: vec![0; (h as usize).div_ceil(1 << BAND)], step }
     }
 
     fn cut(&self, [l, t, r, b]: Rect) -> Option<Rect> {
@@ -47,21 +48,21 @@ impl Owners {
     pub fn any(&self, a: Rect) -> bool {
         let Some([l, t, r, b]) = self.cut(a) else { return false };
         let bits = self.bits(l, r);
-        self.marks[(t >> STEP) as usize..=((b - 1) >> STEP) as usize].iter().any(|m| m & bits != 0)
+        self.marks[(t >> BAND) as usize..=((b - 1) >> BAND) as usize].iter().any(|m| m & bits != 0)
     }
 
     /// An owned pixel may be put in this area.
     pub fn mark(&mut self, a: Rect) {
         let Some([l, t, r, b]) = self.cut(a) else { return };
         let bits = self.bits(l, r);
-        self.marks[(t >> STEP) as usize..=((b - 1) >> STEP) as usize].iter_mut().for_each(|m| *m |= bits);
+        self.marks[(t >> BAND) as usize..=((b - 1) >> BAND) as usize].iter_mut().for_each(|m| *m |= bits);
     }
 
     /// The pixel of cell `i` takes no owner.
     #[inline]
     pub fn free(&mut self, i: usize) {
         let (x, y) = (i % self.w as usize, i / self.w as usize);
-        if self.marks[y >> STEP] >> (x >> self.step) & 1 != 0 {
+        if self.marks[y >> BAND] >> (x >> self.step) & 1 != 0 {
             self.cells[i] = 0;
         }
     }
@@ -76,18 +77,18 @@ impl Owners {
     pub fn wipe(&mut self, a: Rect) {
         let Some([l, t, r, b]) = self.cut(a) else { return };
         let (w, step) = (self.w, self.step);
-        for band in t >> STEP..=(b - 1) >> STEP {
+        for band in t >> BAND..=(b - 1) >> BAND {
             let marks = self.marks[band as usize] & self.bits(l, r);
             if marks == 0 {
                 continue;
             }
-            let (top, bottom) = (t.max(band << STEP), b.min((band + 1) << STEP));
+            let (top, bottom) = (t.max(band << BAND), b.min((band + 1) << BAND));
             let (from, to) = (l.max((marks.trailing_zeros() << step) as i32), r.min(((128 - marks.leading_zeros()) << step) as i32));
             for y in top..bottom {
                 self.cells[(y * w + from) as usize..(y * w + to) as usize].fill(0);
             }
             // the stretches that are in the area as a whole
-            if top == band << STEP && bottom == ((band + 1) << STEP).min(self.h) {
+            if top == band << BAND && bottom == ((band + 1) << BAND).min(self.h) {
                 let first = (l + (1 << step) - 1) >> step;
                 let last = if r == w { (w - 1) >> step } else { (r >> step) - 1 };
                 if first <= last {
@@ -97,12 +98,21 @@ impl Owners {
         }
     }
 
-    /// Areas that hold all the owned pixels: one for each band of rows that may have some.
+    /// Areas that hold all the owned pixels: runs of marked stretches in each band of rows. No two overlap.
     pub fn areas(&self) -> impl Iterator<Item = Rect> + '_ {
-        self.marks.iter().enumerate().filter(|(_, m)| **m != 0).map(|(band, m)| {
-            let band = band as i32;
-            let right = ((128 - m.leading_zeros() as i32) << self.step).min(self.w);
-            [(m.trailing_zeros() << self.step) as i32, band << STEP, right, ((band + 1) << STEP).min(self.h)]
+        self.marks.iter().enumerate().flat_map(move |(band, &marks)| {
+            // a gap of one stretch costs less than another area
+            let mut left = marks | (marks << 1 & marks >> 1);
+            let (top, bottom) = ((band as i32) << BAND, ((band as i32 + 1) << BAND).min(self.h));
+            std::iter::from_fn(move || {
+                let first = left.trailing_zeros();
+                if first == 128 {
+                    return None;
+                }
+                let n = (!(left >> first)).trailing_zeros();
+                left &= if first + n == 128 { 0 } else { u128::MAX << (first + n) };
+                Some([(first << self.step) as i32, top, (((first + n) << self.step) as i32).min(self.w), bottom])
+            })
         })
     }
 

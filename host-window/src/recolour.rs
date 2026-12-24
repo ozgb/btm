@@ -9,16 +9,27 @@ const SHADER: &str = r#"
 @group(0) @binding(1) var owner_tex: texture_2d<u32>;
 @group(0) @binding(2) var palettes: texture_2d<u32>;
 
+struct Area {
+    @builtin(position) pos: vec4<f32>,
+    // The left, top, width and height of the area, and where its owners start.
+    @location(0) @interpolate(flat) area: vec4<u32>,
+    @location(1) @interpolate(flat) first: u32,
+}
+
 @vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+fn vs(@builtin(vertex_index) i: u32, @location(0) area: vec4<u32>, @location(1) first: u32) -> Area {
+    let corner = vec2<u32>(select(0u, 1u, i == 1u || i == 2u || i == 4u), select(0u, 1u, i == 2u || i >= 4u));
+    let p = vec2<f32>(area.xy + corner * area.zw) / vec2<f32>(textureDimensions(index_tex));
+    return Area(vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0), area, first);
 }
 
 @fragment
-fn recolour(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let at = vec2<i32>(pos.xy);
-    let owner = textureLoad(owner_tex, at, 0).r;
+fn recolour(a: Area) -> @location(0) vec4<f32> {
+    let at = vec2<u32>(a.pos.xy);
+    // the areas' owners follow one another
+    let n = a.first + (at.y - a.area.y) * a.area.z + at.x - a.area.x;
+    let wide = textureDimensions(owner_tex).x;
+    let owner = textureLoad(owner_tex, vec2<u32>(n % wide, n / wide), 0).r;
     let i = textureLoad(index_tex, at, 0);
     // the second byte is set where the picture under the frame shows
     if (owner == 0u || i.g != 0u) { discard; }
@@ -27,12 +38,16 @@ fn recolour(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// A picture's pixels with an owner. The texture holds them in `areas` alone; the rest of it is of earlier frames.
+/// A picture's pixels with an owner: the texture holds those of its areas one after the other, and the buffer the areas.
 pub struct Layer {
     owners: wgpu::Texture,
     group: wgpu::BindGroup,
-    areas: Vec<[u32; 4]>,
+    areas: wgpu::Buffer,
+    count: u32,
 }
+
+/// The bytes of an area in the buffer.
+const AREA: u64 = 20;
 
 pub struct Recolour {
     layout: wgpu::BindGroupLayout,
@@ -67,7 +82,7 @@ impl Recolour {
     pub fn new(device: &wgpu::Device) -> Recolour {
         let entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Uint,
                 view_dimension: wgpu::TextureViewDimension::D2,
@@ -78,7 +93,9 @@ impl Recolour {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("recolour"), entries: &[entry(0), entry(1), entry(2)] });
         let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("recolour"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("recolour"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-        let pipeline = crate::gpu::pipeline(device, &shader, &pipe_layout, "recolour", wgpu::TextureFormat::Rgba8Unorm);
+        let attributes = wgpu::vertex_attr_array![0 => Uint32x4, 1 => Uint32];
+        let areas = wgpu::VertexBufferLayout { array_stride: AREA, step_mode: wgpu::VertexStepMode::Instance, attributes: &attributes };
+        let pipeline = crate::gpu::Gpu::pipeline(device, &shader, &pipe_layout, "recolour", wgpu::TextureFormat::Rgba8Unorm, &[Some(areas)]);
         let palettes = texture(device, "player palettes", 256, Players::MOST as u32, wgpu::TextureFormat::Rgba8Uint);
         Recolour { layout, pipeline, palettes }
     }
@@ -90,7 +107,7 @@ impl Recolour {
     /// Sends the owners of a picture, whose layer is made at its first ones.
     pub fn send(&self, device: &wgpu::Device, queue: &wgpu::Queue, layer: &mut Option<Layer>, index: &wgpu::Texture, owned: &Owned) {
         if owned.areas.is_empty() {
-            layer.iter_mut().for_each(|l| l.areas.clear());
+            layer.iter_mut().for_each(|l| l.count = 0);
             return;
         }
         let l = layer.get_or_insert_with(|| {
@@ -99,20 +116,42 @@ impl Recolour {
             let views = [view(index), view(&owners), view(&self.palettes)];
             let entries: Vec<_> = (0..).zip(&views).map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }).collect();
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("recolour"), layout: &self.layout, entries: &entries });
-            Layer { owners, group, areas: Vec::new() }
+            Layer { owners, group, areas: areas_buffer(device, 256), count: 0 }
         });
-        l.areas.clone_from(&owned.areas);
-        for (a, cells) in owned.parts() {
-            write(queue, &l.owners, a, 1, cells);
+        let mut areas = Vec::with_capacity(owned.areas.len() * AREA as usize);
+        let mut first = 0;
+        for a in &owned.areas {
+            areas.extend(a.iter().chain([&first]).flat_map(|v| v.to_le_bytes()));
+            first += a[2] * a[3];
+        }
+        l.count = owned.areas.len() as u32;
+        if l.areas.size() < areas.len() as u64 {
+            l.areas = areas_buffer(device, l.count.next_power_of_two());
+        }
+        queue.write_buffer(&l.areas, 0, &areas);
+        // they never are more than the picture's pixels
+        let w = index.width();
+        let (rows, rest) = owned.cells.split_at(owned.cells.len() - owned.cells.len() % w as usize);
+        for (y, n, cells) in [(0, w, rows), (rows.len() as u32 / w, rest.len() as u32, rest)] {
+            if !cells.is_empty() {
+                write(queue, &l.owners, [0, y, n, cells.len() as u32 / n], 1, cells);
+            }
         }
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, layer: &Layer) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &layer.group, &[]);
-        for &[x, y, w, h] in &layer.areas {
-            pass.set_scissor_rect(x, y, w, h);
-            pass.draw(0..3, 0..1);
-        }
+        pass.set_vertex_buffer(0, layer.areas.slice(..));
+        pass.draw(0..6, 0..layer.count);
     }
+}
+
+fn areas_buffer(device: &wgpu::Device, areas: u32) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("owned areas"),
+        size: areas as u64 * AREA,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
