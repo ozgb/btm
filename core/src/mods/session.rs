@@ -22,7 +22,7 @@ pub struct Session {
     pub script_mods: Vec<ScriptMod>,
 }
 
-/// A mod with unsynced scripts, whether or not any is used.
+/// A mod with unsynced scripts or with shaders, whether or not any is used.
 #[derive(Clone, Debug, Default)]
 pub struct ScriptMod {
     pub digest: Digest,
@@ -31,10 +31,13 @@ pub struct ScriptMod {
     pub on: bool,
     /// In the manifest's order.
     pub scripts: Vec<Script>,
+    /// Its WGSL files, in the manifest's order.
+    pub shaders: Vec<Script>,
     /// In declaration order.
     pub settings: Vec<Setting>,
 }
 
+/// A script, or a shader.
 #[derive(Clone, Debug)]
 pub struct Script {
     pub name: String,
@@ -64,7 +67,12 @@ pub enum Change {
 impl ScriptMod {
     /// The scripts that the switch and the settings turn on.
     pub fn used(&self) -> impl Iterator<Item = &Script> {
-        self.scripts.iter().filter(|s| self.on && s.when.is_none_or(|k| self.settings[k].word != 0))
+        self.scripts.iter().filter(|s| self.uses(s))
+    }
+
+    /// Whether the switch and the settings turn this script or shader of the mod on.
+    pub fn uses(&self, s: &Script) -> bool {
+        self.on && s.when.is_none_or(|k| self.settings[k].word != 0)
     }
 }
 
@@ -197,8 +205,8 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
     let values_of = |digest: &Digest, m: &Manifest| args.client_values(digest, m);
     let mut script_mods = Vec::new();
     let mut add = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
-        let scripts = resolve::unsynced_scripts(m, files);
-        if scripts.is_empty() {
+        let (scripts, shaders) = resolve::unsynced_scripts(m, files);
+        if scripts.is_empty() && shaders.is_empty() {
             return;
         }
         let setting = |(client, i): &(bool, usize)| {
@@ -211,7 +219,7 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
             };
             Setting { name: s.name.clone(), kind: s.kind.clone(), word: v.word(), change }
         };
-        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), on, scripts, settings: m.setting_order.iter().map(setting).collect() });
+        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), on, scripts, shaders, settings: m.setting_order.iter().map(setting).collect() });
     };
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate() {
         add(&m.digest, &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);

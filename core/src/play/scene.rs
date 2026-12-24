@@ -3,6 +3,7 @@
 //!
 //! It describes only operations that are in the list. Places are the map's, 16.16.
 use std::ops::Range;
+use std::sync::Arc;
 
 /// A part of the frame, by what is drawn in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,4 +87,25 @@ pub struct Scene {
     pub layers: Vec<(Layer, Range<usize>)>,
     /// In the order of the operations.
     pub things: Vec<Thing>,
+    /// The mods that have shaders, in the running order.
+    pub shaders: Vec<ModShaders>,
+}
+
+/// A mod's shaders, for a renderer that runs them on the world (`specs/client-lua.md`, section 4.16).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModShaders {
+    pub name: String,
+    /// In the manifest's order.
+    pub shaders: Vec<Shader>,
+    /// Its settings' values now, in declaration order.
+    pub settings: Vec<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shader {
+    pub name: String,
+    /// The file. It is the same `Arc` as long as the mod is loaded.
+    pub text: Arc<Vec<u8>>,
+    /// The player has it switched on.
+    pub on: bool,
 }

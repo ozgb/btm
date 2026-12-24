@@ -549,7 +549,7 @@ fn told(digest: u8) -> ScriptMod {
         Setting { change: Change::Never, ..setting("rules", SettingKind::Bool { default: true }, 1) },
     ];
     let main = "local size = Client.setting(2) Client.on('frame', function() n = (n or 0) + 1 UI.camera(size * 10 + Client.setting(3), extra or 0) UI.mode(n % 10 + 1) end)";
-    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], settings }
+    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], shaders: Vec::new(), settings }
 }
 
 #[test]
@@ -596,7 +596,7 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
 #[test]
 fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
     let _one = lock();
-    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
+    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], shaders: Vec::new(), settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
     let cover = ScriptMod { digest: [4; 32], name: "Cover".into(), on: true, scripts: vec![script("Client.on('frame', function() UI.cover(true) end)", None)], ..Default::default() };
     let mut g = Game::of(vec![broken, cover]);
     g.input(&[F10]);
@@ -630,7 +630,7 @@ fn a_mod_switched_off_gives_up_its_nano_colours() {
 fn a_menu_longer_than_the_view_scrolls() {
     let _one = lock();
     let int = |i: usize| setting(&format!("s{i}"), SettingKind::Bool { default: false }, 0);
-    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], settings: (0..40).map(int).collect() }]);
+    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], shaders: Vec::new(), settings: (0..40).map(int).collect() }]);
     let on = |g: &mut Game| -> Vec<usize> { g.client().defs[0].settings.iter().enumerate().filter(|(_, s)| s.word != 0).map(|(i, _)| i).collect() };
     // 416 - 16 - 44 pixels show 22 rows of 41
     let at = |line: i32| click(22, line, 100);
@@ -709,4 +709,33 @@ fn the_scene_covers_the_operations_and_tells_new_units_from_old() {
     end_match(h);
     let other = ids(&frame(h));
     assert!(other.iter().all(|id| !ids(&s).contains(id) && !next.contains(id)));
+}
+
+#[test]
+fn the_scene_has_a_mods_shaders_as_the_menu_sets_them() {
+    let _one = lock();
+    let settings = vec![setting("haze", SettingKind::Bool { default: true }, 1), setting("strength", SettingKind::Int { default: 3, min: -9, max: 9 }, -3i32 as u32)];
+    let shaders = vec![script("a", None), script("b", Some(0))];
+    let dusk = ScriptMod { digest: [6; 32], name: "Dusk".into(), on: true, shaders, settings, ..Default::default() };
+    let mut g = Game::of(vec![told(7), dusk]);
+    let seen = |g: &mut Game| {
+        let h = g.m.store.data_mut();
+        h.present.as_deref_mut().unwrap().disp.ensure();
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        let s = scene::take(h).unwrap().shaders;
+        assert_eq!((s.len(), s[0].name.as_str()), (1, "Dusk"));
+        (s[0].shaders.iter().map(|s| s.on).collect::<Vec<_>>(), s[0].settings.clone())
+    };
+    g.input(&[F10]);
+    // a mod with no script runs none, and is no failed one
+    assert_eq!((g.runs(1), g.client().mods[1].errors, seen(&mut g)), (false, 0, (vec![true, true], vec![1, -3])));
+    // the rows: Told and four settings, then Dusk, haze and strength
+    let rows = 8;
+    g.input(&click(rows, rows - 2, 100));
+    assert_eq!(seen(&mut g), (vec![true, false], vec![0, -3]));
+    g.input(&click(rows, rows - 1, 350));
+    assert_eq!(seen(&mut g), (vec![true, false], vec![0, -2]));
+    g.input(&click(rows, rows - 3, 100));
+    assert_eq!(seen(&mut g).0, [false, false]);
 }

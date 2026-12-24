@@ -29,6 +29,7 @@ struct Item {
     pieces: u32,
     light: u32,
     colour: u32,
+    // The upper half is for heights.wgsl.
     bits: u32,
     water: f32,
     faces: f32,
@@ -141,6 +142,10 @@ fn lit(c: vec3<f32>, by: f32) -> vec3<f32> {
 // Source over: the colour comes premultiplied.
 @fragment
 fn over_fs(q: QuadOut) -> @location(0) vec4<f32> {
+    return over_pixel(q);
+}
+
+fn over_pixel(q: QuadOut) -> vec4<f32> {
     let f = floor(q.pos.xy / g.scale);
     if (cut(f, q.clip)) { discard; }
     if ((q.what.x & CHECKED) != 0u && ((i32(f.x) + i32(f.y) + i32(q.how.z)) & 1) != 0) { discard; }
@@ -298,6 +303,10 @@ fn mesh_index(m: MeshOut, uv: vec2<f32>) -> u32 {
 
 @fragment
 fn mesh_fs(m: MeshOut) -> MeshPixel {
+    return mesh_pixel(m);
+}
+
+fn mesh_pixel(m: MeshOut) -> MeshPixel {
     let it = items[m.item];
     let dx = dpdx(m.uv) * 0.25;
     let dy = dpdy(m.uv) * 0.25;

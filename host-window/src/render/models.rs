@@ -34,6 +34,7 @@ struct Item {
     pieces: u32,
     light: u32,
     colour: u32,
+    /// The upper half is what is added to the pieces' heights for the world's (`heights::code`).
     bits: u32,
     water: f32,
     faces: u32,
@@ -217,6 +218,7 @@ impl GpuRenderer {
             base.bits |= HOVER;
         }
         base.water = water;
+        base.bits |= self.model_height(wy - bias);
         if it.has('t') {
             base.bits |= TINTED;
         }
@@ -275,7 +277,7 @@ impl GpuRenderer {
             item.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
             item.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
             (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
-            item.bits = base.bits & !(ALL_KEPT | ALL_LIVE | SMOOTH);
+            item.bits = base.bits & 0xffff & !(ALL_KEPT | ALL_LIVE | SMOOTH) | self.model_height(whole(ci.w[1]) - item.z_add as i32);
             if no_depth {
                 item.alpha = 1.0;
             }
@@ -316,7 +318,7 @@ impl GpuRenderer {
             pieces: pieces.wrapping_sub(i as u32),
             light: NONE,
             colour: colour as u32,
-            bits: NO_DEPTH | ALL_LIVE,
+            bits: NO_DEPTH | ALL_LIVE | self.model_height(0),
             water: DRY,
             faces: mesh.face_count[i],
             alpha: 1.0,

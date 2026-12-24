@@ -429,15 +429,25 @@ impl Gpu {
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Gpu, GpuError> {
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
-            force_fallback_adapter: false,
-            compatible_surface: surface,
-            apply_limit_buckets: false,
-        }))
-        .map_err(|e| GpuError(format!("no graphics adapter can show the window: {e}")))?;
+        // test knob: a windowless device of the adapter that has this in its name
+        let adapter = match std::env::var("WGPU_ADAPTER_NAME") {
+            Ok(name) if surface.is_none() => pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+                .into_iter()
+                .find(|a| a.get_info().name.to_lowercase().contains(&name.to_lowercase()))
+                .ok_or_else(|| GpuError(format!("no graphics adapter has {name} in its name")))?,
+            _ => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::default(),
+                force_fallback_adapter: false,
+                compatible_surface: surface,
+                apply_limit_buckets: false,
+            }))
+            .map_err(|e| GpuError(format!("no graphics adapter can show the window: {e}")))?,
+        };
+        // the GPU renderer times the shaders of mods
+        let timed = if cfg!(feature = "gpu-renderer") { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("host-window"),
+            required_features: timed,
             ..Default::default()
         }))
         .map_err(|e| GpuError(format!("the graphics adapter gave no device: {e}")))?;

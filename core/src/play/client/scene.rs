@@ -5,7 +5,8 @@ use super::Client;
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::{ai32, host, Native};
 use crate::play::mem::Mem;
-use crate::play::scene::{Kind, Layer, Scene, Thing, View};
+use crate::mods::session::ScriptMod;
+use crate::play::scene::{Kind, Layer, ModShaders, Scene, Shader, Thing, View};
 use crate::play::view::layout::{PlayerView as PV, ViewDebris as VD, ViewExplodedPiece as VE, ViewFeature as VF, ViewProjectile as VP, ViewUnit as VU};
 
 /// The bits of `Thing`'s flags.
@@ -150,7 +151,7 @@ fn view(h: &mut Host, rect: [i32; 4], camera: (i32, i32)) {
     let (target, steps) = (d.cur_name(), d.frame.steps as i64);
     let Some((s, m, _)) = scenes(h) else { return };
     s.ids.see(&m, steps);
-    s.now = Some(Box::new(Scene { view: View { target, rect, camera }, layers: Vec::new(), things: Vec::new() }));
+    s.now = Some(Box::new(Scene { view: View { target, rect, camera }, layers: Vec::new(), things: Vec::new(), shaders: Vec::new() }));
 }
 
 /// Ends what is open at the operation `at`, and leaves out what drew nothing.
@@ -216,7 +217,18 @@ pub fn take(h: &mut Host) -> Option<Box<Scene>> {
     let (s, _, at) = scenes(h)?;
     let mut now = s.now.take()?;
     close(&mut now, at, true);
+    let defs = h.client.as_deref().map_or(&[][..], |cl| &cl.defs);
+    now.shaders = defs.iter().filter(|d| !d.shaders.is_empty()).map(shaders_of).collect();
     Some(now)
+}
+
+/// A mod's shaders as the player has them set now.
+fn shaders_of(d: &ScriptMod) -> ModShaders {
+    ModShaders {
+        name: d.name.clone(),
+        shaders: d.shaders.iter().map(|s| Shader { name: s.name.clone(), text: s.text.clone(), on: d.uses(s) }).collect(),
+        settings: d.settings.iter().map(|s| s.word as i32).collect(),
+    }
 }
 
 /// A call of the group as the presentation makes it.

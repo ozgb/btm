@@ -1,0 +1,256 @@
+//! The shaders of mods, on made pictures. The tests of the drawing need a graphics adapter and say so where there is none;
+//! WGPU_BACKEND and WGPU_ADAPTER_NAME choose it.
+use std::rc::Rc;
+use std::sync::Arc;
+
+use btm_raster::formats::Tnt;
+use btm_raster::raster::Renderer;
+use btm_raster::{tables::Tables, vfs::Vfs};
+
+use super::super::{windowless, GpuRenderer, Shows};
+use super::*;
+
+const WORLD: [i32; 4] = [128, 32, 640, 448];
+const INVERT: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return 1.0 - btm_world(at); }";
+const SAME: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at); }";
+const HEIGHT_SEEN: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return vec3<f32>(btm_height(at) / 255.0); }";
+
+/// A map of 64 by 64 cells, of one tile of colour 50, 40 high and from cell 32 on 120.
+fn map() -> Tnt {
+    let (cells, tiles) = (64 * 64, 32 * 32);
+    let mut d = vec![0u8; 64 + 2 * tiles + 4 * cells];
+    let at = [0x2000, 64, 64, 64, 64 + 2 * tiles, d.len(), 0, 0, 0, 75];
+    for (i, v) in at.iter().enumerate() {
+        d[4 * i..4 * i + 4].copy_from_slice(&(*v as i32).to_le_bytes());
+    }
+    for i in 0..cells {
+        d[64 + 2 * tiles + 4 * i] = if i % 64 < 32 { 40 } else { 120 };
+    }
+    d.extend([50; 1024]);
+    Tnt::parse(d).unwrap()
+}
+
+struct Stage {
+    g: GpuRenderer,
+    r: Renderer,
+}
+
+/// A mod with these files and settings.
+struct Files(&'static str, Vec<Arc<Vec<u8>>>, Vec<i32>);
+
+fn files(name: &'static str, texts: &[&str]) -> Files {
+    Files(name, texts.iter().map(|t| Arc::new(t.as_bytes().to_vec())).collect(), vec![])
+}
+
+impl Stage {
+    fn new() -> Option<Stage> {
+        let Ok((adapter, device, queue)) = windowless() else {
+            eprintln!("no graphics adapter: not checked");
+            return None;
+        };
+        if let Some(why) = GpuRenderer::refusal(&adapter) {
+            eprintln!("{why}: not checked");
+            return None;
+        }
+        let i = adapter.get_info();
+        eprintln!("on {} with {}", i.name, i.backend);
+        // index 0 is black, and no other
+        let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i / 2, i.wrapping_mul(7), 0]).collect();
+        let mut r = Renderer::new(Vfs::mount(std::path::Path::new("no-such-directory")), Tables::new(palette.clone()));
+        r.maps.insert("m".into(), Some(Rc::new(map())));
+        let mut g = GpuRenderer::new(device, queue, &palette);
+        g.allow_shaders();
+        Some(Stage { g, r })
+    }
+
+    fn item(&mut self, line: &str) {
+        self.g.item(&mut self.r, &line.split(' ').collect::<Vec<_>>());
+    }
+
+    /// A frame of the map with its corner 384 pixels in, what `world` draws on it, the shaders, and an interface.
+    fn frame(&mut self, scale: u32, mods: &[(&Files, bool)], world: impl FnOnce(&mut Stage)) -> Vec<u8> {
+        self.g.begin(&mut self.r, scale);
+        let shaders = |m: &'static str, on| move |t| ModShader { name: m, text: t, on };
+        let mods: Vec<_> = mods.iter().map(|(m, on)| ModEffects { name: m.0, settings: &m.2, shaders: m.1.iter().map(shaders("a.wgsl", *on)).collect() }).collect();
+        self.g.set_effects(&mods, false);
+        self.item("fill screen 0 0 640 480 200");
+        self.item("terrain screen 128 32 640 448 m 384 0");
+        world(self);
+        self.g.shows(Shows::Other);
+        self.g.run_effects(&World { rect: WORLD, camera: (384, 0), time: 2.0 });
+        self.item("fill screen 300 200 340 220 77");
+        self.g.finish(None);
+        self.g.read_shown()
+    }
+}
+
+/// The colour of a frame's pixel.
+fn at(rgba: &[u8], scale: usize, x: usize, y: usize) -> [u8; 3] {
+    let i = (y * scale * 640 * scale + x * scale) * 4;
+    [rgba[i], rgba[i + 1], rgba[i + 2]]
+}
+
+/// Adapters may round differently.
+fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2)
+}
+
+#[test]
+fn an_effect_changes_the_world_and_leaves_the_interface() {
+    let Some(mut s) = Stage::new() else { return };
+    let (invert, same) = (files("Invert", &[INVERT]), files("Same", &[SAME]));
+    for scale in [1, 2] {
+        let plain = s.frame(scale, &[], |_| {});
+        let changed = s.frame(scale, &[(&invert, true)], |_| {});
+        assert_eq!(plain.len(), changed.len());
+        let k = scale as i32;
+        for (i, (a, b)) in plain.chunks_exact(4).zip(changed.chunks_exact(4)).enumerate() {
+            let (x, y) = (i as i32 % (640 * k) / k, i as i32 / (640 * k) / k);
+            let inside = |r: [i32; 4]| x >= r[0] && y >= r[1] && x < r[2] && y < r[3];
+            if inside(WORLD) && !inside([300, 200, 340, 220]) {
+                assert!(near([255 - a[0], 255 - a[1], 255 - a[2]], [b[0], b[1], b[2]]), "{x} {y}: {a:?} {b:?}");
+            } else {
+                assert_eq!(a, b, "{x} {y}");
+            }
+        }
+        // off, and with one that changes nothing, the picture is the same to the byte
+        assert!(s.frame(scale, &[(&invert, false)], |_| {}) == plain);
+        assert!(s.frame(scale, &[(&same, true)], |_| {}) == plain);
+    }
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn effects_run_in_order_with_their_own_settings() {
+    let Some(mut s) = Stage::new() else { return };
+    let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }";
+    let set = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) + vec3<f32>(f32(btm_setting(2)), f32(btm_setting(3)), btm_view.time * 10.0) / 255.0; }";
+    let (mut a, mut b) = (files("A", &[INVERT, half, set]), files("B", &[set]));
+    a.2 = vec![0, 20];
+    b.2 = vec![0, 40, 60];
+    let pic = s.frame(1, &[(&a, true), (&b, true)], |_| {});
+    // the ground is (50, 25, 94)
+    let want = [(255 - 50) / 2 + 20 + 40, (255 - 25) / 2 + 60, (255 - 94) / 2 + 20 + 20];
+    assert!(near(at(&pic, 1, 200, 100), want), "{:?} {want:?}", at(&pic, 1, 200, 100));
+    let place = files("P", &["fn effect(at: vec2<f32>) -> vec3<f32> { return vec3<f32>(at.x / 512.0, (btm_view.camera.x + at.x) / 1024.0, at.y / btm_view.size.y); }"]);
+    let pic = s.frame(2, &[(&place, true)], |_| {});
+    assert!(near(at(&pic, 2, 256, 240), [64, 128, 128]), "{:?}", at(&pic, 2, 256, 240));
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn a_file_is_checked_before_it_runs() {
+    let why = |text: &str| check(text.as_bytes()).unwrap_err();
+    assert!(!check(INVERT.as_bytes()).unwrap().heights);
+    assert!(check(include_bytes!("../../../mods/dusk/dusk.wgsl")).unwrap().heights);
+    assert!(check(HEIGHT_SEEN.as_bytes()).unwrap().heights);
+    // through a function of the mod's, and with the byte order mark an editor may leave
+    let through = "\u{feff}fn h(p: vec2<f32>) -> f32 { return btm_height(p); }\nfn effect(at: vec2<f32>) -> vec3<f32> { return vec3<f32>(h(at)); }";
+    assert!(check(through.as_bytes()).unwrap().heights);
+    assert!(why("// one\nfn effect(at: vec2<f32>) -> vec3<f32> {\n return vec3<f32>(at, oops);\n}").starts_with("line 3: "));
+    assert!(why("fn effect(at: vec2<f32>) -> vec3<f32> { return at; }").starts_with("line 1: "));
+    let missing = "it has no fn effect(at: vec2<f32>) -> vec3<f32>";
+    assert_eq!(why("fn effekt(at: vec2<f32>) -> vec3<f32> { return btm_world(at); }"), missing);
+    assert_eq!(why("fn effect(at: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }"), missing);
+    assert_eq!(why(""), missing);
+    assert!(why("fn effect(at: vec2<f32>) -> vec3<f32> { if (at.x > 9.0) { discard; } return btm_world(at); }").contains("discard"));
+    let large = "var<private> a: array<f32, 100000>;\nfn effect(at: vec2<f32>) -> vec3<f32> { return vec3<f32>(a[i32(at.x)]); }";
+    assert!(why(large).contains("larger than 65536 bytes"), "{}", why(large));
+    assert!(why(&" ".repeat(65537)).contains("larger than"));
+    assert_eq!(check(&[0xff]).unwrap_err(), "the file is not UTF-8 text");
+}
+
+#[test]
+fn a_broken_shader_is_off_with_a_message_and_the_others_run() {
+    let Some(mut s) = Stage::new() else { return };
+    let plain = s.frame(1, &[], |_| {});
+    // the first is no WGSL; only the adapter refuses the second, which asks for a picture that btm doesn't give
+    let own = "@group(0) @binding(9) var mine: texture_2d<f32>;\nfn effect(at: vec2<f32>) -> vec3<f32> { return textureLoad(mine, vec2<i32>(at), 0).rgb; }";
+    let (broken, asks, invert) = (files("Broken", &["fn effect("]), files("Asks", &[own]), files("Invert", &[INVERT]));
+    assert!(s.frame(1, &[(&broken, true), (&asks, true)], |_| {}) == plain);
+    let said = s.g.messages();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].starts_with("mod Broken: the shader a.wgsl is off: after its last line: "), "{said:?}");
+    assert!(said[1].starts_with("mod Asks: the shader a.wgsl is off: the graphics adapter refuses it: "), "{said:?}");
+    let good = s.frame(1, &[(&invert, true)], |_| {});
+    assert!(good != plain);
+    assert!(s.frame(1, &[(&broken, true), (&invert, true)], |_| {}) == good);
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn the_heights_tell_nothing_that_the_fog_hides() {
+    let Some(mut s) = Stage::new() else { return };
+    let (heights, same) = (files("Heights", &[HEIGHT_SEEN]), files("Same", &[SAME]));
+    let gray = |v: u8| [v; 3];
+    // a thing at a height of 90, and one that the player doesn't see
+    let things = |s: &mut Stage, unseen: bool| {
+        s.g.shows(Shows::Thing(90));
+        s.item("fill screen 140 300 160 320 30");
+        // over the edge of the black
+        s.item("fill screen 190 300 210 320 30");
+        if unseen {
+            s.g.shows(Shows::Other);
+            s.item("fill screen 210 330 230 350 30");
+            s.item("fill screen 410 330 430 350 30");
+        }
+        s.g.shows(Shows::Fog);
+        s.item("fill screen 200 280 300 380 0");
+        s.item("gray screen 400 280 500 380");
+    };
+    let pic = s.frame(1, &[(&heights, true)], |s| things(s, false));
+    // the cells before 32 are 40 high and the ones after are 120
+    assert!(near(at(&pic, 1, 170, 150), gray(40)) && near(at(&pic, 1, 600, 150), gray(120)), "{:?}", at(&pic, 1, 600, 150));
+    assert!(near(at(&pic, 1, 150, 310), gray(90)) && near(at(&pic, 1, 195, 310), gray(90)));
+    assert_eq!((at(&pic, 1, 205, 310), at(&pic, 1, 250, 330)), (gray(0), gray(0)));
+    assert!(near(at(&pic, 1, 450, 330), gray(120)));
+    let hidden = s.frame(1, &[(&heights, true)], |s| things(s, true));
+    assert!(hidden == pic);
+    // under the black, the colours don't tell either
+    let colours = [false, true].map(|unseen| s.frame(1, &[(&same, true)], |s| things(s, unseen)));
+    let black = |p: &[u8]| (280..380).flat_map(|y| (200..300).map(move |x| (x, y))).all(|(x, y)| at(p, 1, x, y) == gray(0));
+    assert!(black(&colours[0]) && black(&colours[1]));
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn only_the_mod_that_stays_slow_is_switched_off() {
+    let ms = Duration::from_millis;
+    let mut slow = Slow::default();
+    // one slow frame in two never adds up, and a long pause counts as a short one
+    assert!((0..1000).all(|i| !slow.measured(ms(if i % 2 == 0 { 50 } else { 1 }), SLOW, ms(33))));
+    assert!(!slow.measured(ms(50), SLOW, ms(60000)));
+    let mut slow = Slow::default();
+    let frames = (1..).find(|_| slow.measured(ms(11), SLOW, ms(33))).unwrap();
+    assert_eq!(frames, 91);
+
+    let Some(mut s) = Stage::new() else { return };
+    let (a, b) = (files("A", &[INVERT]), files("B", &["fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }"]));
+    let both = s.frame(1, &[(&a, true), (&b, true)], |_| {});
+    let only_b = s.frame(1, &[(&a, false), (&b, true)], |_| {});
+    s.frame(1, &[(&a, true), (&b, true)], |_| {});
+    let fx = s.g.effects.as_mut().unwrap();
+    if fx.mods[0].timer.is_none() {
+        eprintln!("the adapter has no timestamps: not checked");
+        return;
+    }
+    // any time is too long now, and A was slow for long already
+    fx.limit = Duration::ZERO;
+    fx.mods[0].slow = Slow(SUSTAINED);
+    let mut said = Vec::new();
+    for _ in 0..100 {
+        s.frame(1, &[(&a, true), (&b, true)], |_| {});
+        said.extend(s.g.messages());
+        if !said.is_empty() {
+            break;
+        }
+    }
+    assert!(said.len() == 1 && said[0].starts_with("mod A: its shaders are off"), "{said:?}");
+    s.g.effects.as_mut().unwrap().limit = SLOW;
+    assert!(s.frame(1, &[(&a, true), (&b, true)], |_| {}) == only_b);
+    // switched off and on again, it runs
+    s.frame(1, &[(&a, false), (&b, true)], |_| {});
+    assert!(s.frame(1, &[(&a, true), (&b, true)], |_| {}) == both);
+    assert_eq!(crate::gpu::take_failure(), None);
+}

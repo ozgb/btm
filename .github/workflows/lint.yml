@@ -157,4 +157,7 @@ jobs:
           path: core/modules
       - name: Test
         working-directory: playtest
-        run: cargo test --locked
+        run: |
+          set -eu
+          cargo test --locked
+          cargo test --locked --features gpu-renderer --bins

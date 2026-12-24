@@ -3,7 +3,9 @@ use btm_raster::formats::Picture;
 use btm_raster::raster::{Renderer, Target};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{Frame, GpuRenderer};
+use host_window::render::{Frame, GpuRenderer, ModEffects, ModShader, Shows, World};
+#[cfg(feature = "gpu-renderer")]
+use engine_core::play::scene::{Kind, Layer, Scene};
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
 use host_window::display::Under;
@@ -60,6 +62,11 @@ pub struct Drawer {
     /// It drew the last frame.
     #[cfg(feature = "gpu-renderer")]
     on_gpu: bool,
+    /// A match was loaded since it drew one.
+    #[cfg(feature = "gpu-renderer")]
+    new_match: bool,
+    /// The player was told that a mod's shaders don't run.
+    told: bool,
 }
 
 impl Drawer {
@@ -75,6 +82,9 @@ impl Drawer {
             gpu: None,
             #[cfg(feature = "gpu-renderer")]
             on_gpu: false,
+            #[cfg(feature = "gpu-renderer")]
+            new_match: false,
+            told: false,
         })
     }
 
@@ -100,6 +110,9 @@ impl Drawer {
                 (true, false) => g.leave(&mut self.r),
                 (false, false) => {}
             }
+            if self.on_gpu {
+                set_effects(g, p.scene.as_deref(), std::mem::take(&mut self.new_match));
+            }
         }
         self.ops(p);
         #[cfg(feature = "gpu-renderer")]
@@ -112,6 +125,20 @@ impl Drawer {
     fn start(&mut self, p: &Packet) {
         if let Some(m) = &p.map {
             self.map = m.replace('%', "%25").replace(' ', "%20");
+            #[cfg(feature = "gpu-renderer")]
+            {
+                self.new_match = true;
+            }
+        }
+        if !self.told && p.scene.as_ref().is_some_and(|s| !s.shaders.is_empty()) {
+            self.told = true;
+            #[cfg(feature = "gpu-renderer")]
+            let why = (!self.gpu.as_ref().is_some_and(|g| g.runs_shaders())).then_some("they need --gpu-renderer and --mod-shaders");
+            #[cfg(not(feature = "gpu-renderer"))]
+            let why = Some("this btm is built without the GPU renderer");
+            if let Some(why) = why {
+                eprintln!("btm-playtest: the loaded mods' shaders are off: {why}");
+            }
         }
         self.r.clock += p.steps as u64;
         self.r.tick = p.tick as i32;
@@ -122,7 +149,13 @@ impl Drawer {
 
     fn ops(&mut self, p: &mut Packet) {
         let mut ops = std::mem::take(&mut p.ops);
+        #[cfg(feature = "gpu-renderer")]
+        let mut world = p.scene.as_deref().filter(|_| self.on_gpu && self.gpu.as_ref().is_some_and(|g| g.has_effects())).map(Around::new);
         for i in 0..ops.len() {
+            #[cfg(feature = "gpu-renderer")]
+            if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
+                w.before(g, i, p.tick);
+            }
             if let LiveOp::Line(l) = &ops[i] {
                 self.line(l, p.tick as i32, &ops[i + 1..]);
                 continue;
@@ -166,6 +199,10 @@ impl Drawer {
                     self.keep(keys, Picture { w: x1 - x0 + 1, h: y1 - y0 + 1, pix, ..Default::default() })
                 }
             }
+        }
+        #[cfg(feature = "gpu-renderer")]
+        if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
+            w.before(g, ops.len(), p.tick);
         }
     }
 
@@ -267,6 +304,67 @@ impl Drawer {
     }
 }
 
+/// Gives the renderer the mods' shaders as they are set in this frame, and the player what it says of them.
+#[cfg(feature = "gpu-renderer")]
+fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
+    let mods = scene.map_or(&[][..], |s| &s.shaders).iter().map(|m| ModEffects {
+        name: &m.name,
+        settings: &m.settings,
+        shaders: m.shaders.iter().map(|s| ModShader { name: &s.name, text: &s.text, on: s.on }).collect(),
+    });
+    g.set_effects(&mods.collect::<Vec<_>>(), new_match);
+    for m in g.messages() {
+        eprintln!("btm-playtest: warning: {m}");
+    }
+}
+
+/// Tells the renderer, along a frame's operations, what they show, and runs the mods' shaders where the world is done.
+#[cfg(feature = "gpu-renderer")]
+struct Around<'a> {
+    scene: &'a Scene,
+    /// The first thing and the first layer that don't end before the operation.
+    thing: usize,
+    layer: usize,
+    /// The end of the last layer that is not the interface's.
+    end: Option<usize>,
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl<'a> Around<'a> {
+    fn new(scene: &'a Scene) -> Around<'a> {
+        let end = scene.layers.iter().rfind(|(l, _)| *l != Layer::Interface).map(|(_, r)| r.end);
+        Around { scene, thing: 0, layer: 0, end: end.filter(|_| scene.view.target == "screen") }
+    }
+
+    /// The operation `i` is next.
+    fn before(&mut self, g: &mut GpuRenderer, i: usize, tick: u32) {
+        if self.end == Some(i) {
+            self.end = None;
+            g.run_effects(&World { rect: self.scene.view.rect, camera: self.scene.view.camera, time: tick as f32 / 30.0 });
+        }
+        g.shows(self.shows(i));
+    }
+
+    /// What the operation shows. They are asked for in their order.
+    fn shows(&mut self, i: usize) -> Shows {
+        let (things, layers) = (&self.scene.things, &self.scene.layers);
+        self.thing += things[self.thing..].iter().take_while(|t| t.ops.end <= i).count();
+        self.layer += layers[self.layer..].iter().take_while(|(_, r)| r.end <= i).count();
+        let layer = layers.get(self.layer).filter(|(_, r)| r.contains(&i)).map(|(l, _)| *l);
+        match (layer, things.get(self.thing).filter(|t| t.ops.contains(&i))) {
+            (Some(Layer::Fog), _) => Shows::Fog,
+            // what the game draws under the fog, or that has no place of its own, gives no height
+            (Some(Layer::World), Some(t)) if t.seen && !t.shadow && solid(t.kind) => Shows::Thing(t.at[1] >> 16),
+            _ => Shows::Other,
+        }
+    }
+}
+
+#[cfg(feature = "gpu-renderer")]
+fn solid(k: Kind) -> bool {
+    matches!(k, Kind::Unit | Kind::Feature | Kind::Shot | Kind::Blast | Kind::Shard | Kind::Piece | Kind::Flame)
+}
+
 /// Whether the GPU renderer draws the frame: one with the battle straight on the screen. The rasteriser draws the others, as the
 /// end of a game changes the palette under a picture that stays, which only its indexes can follow, and a scaled battle view is
 /// drawn on a target of its own.
@@ -283,4 +381,101 @@ fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
         .filter(|l| l.starts_with("cargo "))
         .map(|l| l.split(' ').collect())
         .collect()
+}
+
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod tests {
+    use super::*;
+    use btm_raster::formats::Tnt;
+    use engine_core::play::scene::{ModShaders, Shader, Thing, View as Place};
+    use std::sync::Arc;
+
+    /// A frame of a flat map 40 high, `with` a blast under the fog that the player doesn't see. The shader is `text`.
+    fn packet(text: &Arc<Vec<u8>>, with: bool) -> Packet {
+        let mut lines = vec!["fill screen 0 0 640 480 9", "terrain screen 128 32 640 448 any 0 0", "fill screen 150 300 170 320 30", "line screen 128 32 640 448 160 310 200 310 7"];
+        let thing = |ops, kind, seen, at| Thing { ops, kind, shadow: false, seen, id: 1, of: None, unit: None, at: [0, at << 16, 0], from: None };
+        let mut things = vec![thing(2..3, Kind::Unit, true, 90), thing(3..4, Kind::Smoke, true, 200)];
+        if with {
+            lines.push("fill screen 210 330 230 350 30");
+            things.push(thing(4..5, Kind::Blast, false, 222));
+        }
+        let fog = lines.len();
+        lines.extend(["fill screen 200 280 300 380 0", "fill screen 400 300 420 320 77"]);
+        let layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..fog), (Layer::Fog, fog..fog + 1), (Layer::Interface, fog + 1..fog + 2)];
+        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), on: true }], settings: vec![] }];
+        let view = Place { target: "screen".into(), rect: [128, 32, 640, 448], camera: (0, 0) };
+        Packet {
+            frame: 1,
+            tick: 60,
+            steps: 1,
+            ops: lines.into_iter().map(|l| LiveOp::Line(l.into())).collect(),
+            scene: Some(Box::new(Scene { view, layers, things, shaders })),
+            cursor: String::new(),
+            sounds: vec![],
+            map: Some("flat".into()),
+        }
+    }
+
+    #[test]
+    fn the_scene_says_what_has_a_height() {
+        let mut p = packet(&Arc::new(vec![]), true);
+        let s = p.scene.as_mut().unwrap();
+        let shows = |s: &Scene| (0..7).map({ let mut a = Around::new(s); move |i| a.shows(i) }).collect::<Vec<_>>();
+        use Shows::*;
+        assert_eq!(shows(s), [Other, Other, Thing(90), Other, Other, Fog, Other]);
+        assert_eq!(Around::new(s).end, Some(6));
+        s.things[0].shadow = true;
+        s.things[2].seen = true;
+        assert_eq!(shows(s)[2..5], [Other, Other, Thing(222)]);
+        // the same thing among the marks has none, and a view on a target of its own has no effects
+        s.layers[1].0 = Layer::Marks;
+        s.view.target = "view".into();
+        assert_eq!((shows(s)[4], Around::new(s).end), (Other, None));
+    }
+
+    #[test]
+    fn a_blast_under_the_fog_changes_no_colour_and_no_height() {
+        let dir = std::env::temp_dir().join(format!("btm-playtest-draw-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("palettes")).unwrap();
+        std::fs::write(dir.join("palettes/PALETTE.PAL"), (0..=255u8).flat_map(|i| [i, i / 2, i / 3, 0]).collect::<Vec<_>>()).unwrap();
+        let mut d = Drawer::new(dir.to_str().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let Ok((adapter, device, queue)) = host_window::render::windowless() else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        if let Some(why) = GpuRenderer::refusal(&adapter) {
+            eprintln!("{why}: not checked");
+            return;
+        }
+        let mut g = GpuRenderer::new(device, queue, &d.palette);
+        g.allow_shaders();
+        d.gpu = Some(g);
+        // 64 by 64 cells, 40 high, and one tile
+        let mut m = vec![0u8; 64];
+        for (i, v) in [0x2000, 64, 64, 64, 64 + 2048, 64 + 2048 + 4 * 4096].into_iter().enumerate() {
+            m[4 * i..4 * i + 4].copy_from_slice(&i32::to_le_bytes(v));
+        }
+        m.extend([0; 2048]);
+        m.extend([40, 0, 0, 0].repeat(4096));
+        m.extend([50; 1024]);
+        d.r.maps.insert("flat".into(), Tnt::parse(m).map(Rc::new));
+
+        let shader = |of: &str| Arc::new(format!("fn effect(at: vec2<f32>) -> vec3<f32> {{ return {of}; }}").into_bytes());
+        let mut draw = |text: &Arc<Vec<u8>>, with| {
+            d.draw(&mut packet(text, with), OnGpu { scale: 1, overlay: None });
+            d.gpu.as_ref().unwrap().read_shown()
+        };
+        let at = |p: &[u8], x: usize, y: usize| p[(y * 640 + x) * 4];
+        let heights = shader("vec3<f32>(btm_height(at) / 255.0)");
+        let pic = draw(&heights, false);
+        // the unit, the ground, the ground behind the smoke, the black, and the interface over all
+        for (x, y, want) in [(160, 305, 90u8), (300, 200, 40), (190, 310, 40), (250, 340, 0), (410, 310, 77), (5, 5, 9)] {
+            assert!(at(&pic, x, y).abs_diff(want) <= 1, "{x} {y}: {}", at(&pic, x, y));
+        }
+        assert!(draw(&heights, true) == pic);
+        let colours = shader("btm_world(at)");
+        assert!(draw(&colours, false) == draw(&colours, true));
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
 }
