@@ -61,6 +61,8 @@ static AGAIN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
 const RETRY_CAP_MS: u64 = 500;
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
+/// The window's inner size, width in the high half, for threads that may neither call on the window nor wait for it.
+static INNER: AtomicU64 = AtomicU64::new(0);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
 /// The window took a new size from the window system: the confinement is asked for again at the next pointer move inside the
 /// window, not at once. While someone drags the window's border the pointer is on the border, outside the inner area, and a
@@ -117,6 +119,20 @@ pub fn inner_size() -> Option<(u32, u32)> {
         let s = w.window.inner_size();
         (s.width, s.height)
     })
+}
+
+/// The device the window is shown with, for frames drawn on it.
+#[cfg(feature = "gpu-renderer")]
+pub fn device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    win().as_ref().map(|w| (w.gpu.adapter.clone(), w.gpu.device.clone(), w.gpu.queue.clone()))
+}
+
+/// The least whole number of times a frame of this size is to be drawn larger, to be no smaller than it is shown.
+#[cfg(feature = "gpu-renderer")]
+pub fn shown_scale(frame: (u32, u32)) -> u32 {
+    let s = INNER.load(Ordering::Relaxed);
+    let shown = keys::Fit::new(frame, ((s >> 32) as u32, s as u32)).shown;
+    shown.0.div_ceil(frame.0).max(shown.1.div_ceil(frame.1)).max(1)
 }
 
 /// The size of the monitor the window is on, in physical pixels.
@@ -178,6 +194,7 @@ pub fn resize_frame(width: u32, height: u32) {
             #[cfg(target_os = "macos")]
             let now = now.or_else(|| Some(w.window.inner_size()));
             if let Some(now) = now {
+                set_inner(now.width, now.height);
                 w.screen.resize(&w.gpu, now.width, now.height);
                 regrab(w);
             }
@@ -242,6 +259,7 @@ pub fn open(title: &str) -> bool {
         platform::place(&window, &m, (640 * f + fw, 480 * f + fh));
     }
     let size = window.inner_size();
+    set_inner(size.width, size.height);
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
         Ok(x) => x,
         Err(e) => die(&e.to_string()),
@@ -317,6 +335,10 @@ pub fn redraw_presented() {
     redraw_from(true);
 }
 
+fn set_inner(width: u32, height: u32) {
+    INNER.store((width as u64) << 32 | height as u64, Ordering::Relaxed);
+}
+
 fn redraw_from(from_present: bool) {
     // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
     let mut guard = win();
@@ -357,9 +379,12 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     }
     if let Some(f) = snap.frame {
         w.gpu.resize(f.size);
-        w.gpu.upload_palette(&f.palette);
-        w.gpu.upload_frame(&f.pixels, f.under.as_deref());
-        w.gpu.convert_frame();
+        if f.drawn.is_none() {
+            w.gpu.upload_palette(&f.palette);
+            w.gpu.upload_frame(&f.pixels, f.under.as_deref());
+            w.gpu.convert_frame();
+        }
+        w.gpu.set_drawn(f.drawn);
         w.shown_serial = snap.serial;
     }
     if let Some(c) = snap.cursor {
@@ -480,6 +505,7 @@ fn handle(event: WindowEvent) {
             redraw();
         }
         WindowEvent::Resized(size) => {
+            set_inner(size.width, size.height);
             {
                 let mut g = win();
                 if let Some(w) = g.as_mut() {

@@ -35,8 +35,12 @@ for crate; do
     presentation) lint $args --features mp; lint $args --features mods; lint $args --features mp,mods ;;
     economy | features | orders | scripts | targeting | units | weapons) lint $args --features mods ;;
     # the interpreter, which builds for the architectures Cranelift lacks use
-    core | playtest) lint $args --no-default-features; lint $args --features mods; lint $args --no-default-features --features mods ;;
+    core | playtest)
+      lint $args --no-default-features; lint $args --features mods; lint $args --no-default-features --features mods
+      [ "$crate" = core ] || lint $args --features gpu-renderer
+      ;;
     host) lint $args --features testhooks ;;
+    host-window) lint $args --features gpu-renderer ;;
   esac
 done
 [ -z "$failed" ] || { echo "clippy failed:$failed" >&2; exit 1; }
