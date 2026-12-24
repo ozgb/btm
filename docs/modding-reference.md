@@ -319,6 +319,8 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.map(w, h[, fog])`, `Image.refresh(image)` | A picture of the whole map, and the newest fog in it |
 | `Image.recolor(image, from, to)` | A copy with one colour changed |
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
+| `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
+| `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
 
 ## Shaders
 
@@ -336,3 +338,5 @@ A place is in pixels of the map from the view's top left corner. Colours go from
 | `btm_view.sea` | The height of the water |
 | `btm_view.scale` | How many pixels are drawn for each pixel of the map, each way |
 | `btm_setting(n)` | The value of the mod's *n*th setting, as `Client.setting` gives it: an `i32` |
+| `btm_count()` | How many values the script gave with `Shader.send` for this frame: an `i32` |
+| `btm_data(i)` | One of them, from 0: a `vec4<f32>` |

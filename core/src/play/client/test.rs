@@ -81,7 +81,7 @@ impl Game {
 }
 
 fn script(text: &str, when: Option<usize>) -> Script {
-    Script { name: "main.lua".into(), text: Arc::new(text.as_bytes().to_vec()), when }
+    Script { name: "main.lua".into(), text: Arc::new(text.as_bytes().to_vec()), when, shown: Default::default() }
 }
 
 fn setting(name: &str, kind: SettingKind, word: u32) -> Setting {
@@ -764,4 +764,63 @@ fn the_scene_has_a_mods_shaders_as_the_menu_sets_them() {
     assert_eq!(seen(&mut g), (vec![true, false], vec![0, -2]));
     g.input(&click(rows, rows - 3, 100));
     assert_eq!(seen(&mut g).0, [false, false]);
+}
+
+#[test]
+fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
+    let _one = lock();
+    let named = |name: &str, when| Script { name: name.into(), ..script("fn effect", when) };
+    let main = "local n = 0
+        Client.on('frame', function()
+          n = n + 1
+          if n == 1 then Shader.send('b.wgsl', string.pack('<ffffffff', 1, 2, 3, 4, 0/0, 1/0, -1/0, -0.5)) end
+          if n == 2 then
+            Shader.send('a.wgsl', ('x'):rep(4096)) Shader.send('a.wgsl', '')
+            for _, bad in ipairs({{'c.wgsl', ''}, {'a.wgsl', ('x'):rep(4112)}, {'a.wgsl', ('x'):rep(12)}, {'a.wgsl', 1}, {'a.wgsl'}, {}}) do
+              assert(not pcall(Shader.send, bad[1], bad[2]))
+            end
+          end
+          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl'), 0)
+        end)";
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)] };
+    let mut g = Game::of(vec![m]);
+    let frame = |g: &mut Game, scene: bool| {
+        g.input(&[]);
+        let h = g.m.store.data_mut();
+        let disp = &mut h.present.as_deref_mut().unwrap().disp;
+        disp.ensure();
+        disp.live = Some(Vec::new());
+        if scene {
+            scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        }
+        scene::take(h).map(|mut s| s.shaders.remove(0).shaders)
+    };
+    let first = frame(&mut g, true).unwrap();
+    let floats: Vec<f32> = first[1].data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    assert_eq!((first[0].data.len(), floats), (0, vec![1.0, 2.0, 3.0, 4.0, 0.0, f32::MAX, f32::MIN, -0.5]));
+    first[0].shown.set(ShaderState::On);
+    first[1].shown.set(ShaderState::Slow);
+    // the numbers were for one frame, and an empty text is none
+    assert!(frame(&mut g, true).unwrap().iter().all(|s| s.data.is_empty()));
+    g.client().defs[0].settings[0].word = 0;
+    g.input(&[]);
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said, ["on off", "on slow", "waiting waiting"]);
+}
+
+#[test]
+fn numbers_for_a_frame_without_a_scene_are_gone() {
+    let _one = lock();
+    let main = "local n = 0 Client.on('frame', function() n = n + 1 if n == 1 then Shader.send('main.lua', ('x'):rep(16)) end end)";
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![script("fn effect", None)], ..Default::default() };
+    let mut g = Game::of(vec![m]);
+    g.input(&[]);
+    let h = g.m.store.data_mut();
+    let disp = &mut h.present.as_deref_mut().unwrap().disp;
+    disp.ensure();
+    disp.live = Some(Vec::new());
+    assert!(scene::take(h).is_none());
+    scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+    assert!(scene::take(h).unwrap().shaders[0].shaders[0].data.is_empty());
 }

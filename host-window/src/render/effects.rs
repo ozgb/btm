@@ -16,6 +16,8 @@ const LARGEST_FILE: usize = 65536;
 const LARGEST_VALUE: u32 = 65536;
 /// The settings a shader can read: all that a mod can have.
 const SETTINGS: usize = 64;
+/// The most a script gives a shader for a frame, in bytes: 256 `vec4<f32>`.
+const SENT: usize = 4096;
 /// A mod whose shaders take longer than this in a frame is slow, and is switched off once it was slow for this much longer than not.
 const SLOW: Duration = Duration::from_millis(10);
 const SUSTAINED: Duration = Duration::from_secs(3);
@@ -35,6 +37,16 @@ pub struct ModShader<'a> {
     /// The same `Arc` in each frame.
     pub text: &'a Arc<Vec<u8>>,
     pub on: bool,
+    /// What the mod's script gives it for this frame: `vec4<f32>`s.
+    pub data: &'a [u8],
+}
+
+/// What became of a shader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Became {
+    Runs,
+    Failed,
+    Slow,
 }
 
 /// What a frame shows of the world.
@@ -109,6 +121,9 @@ struct Loaded {
     pipe: Option<wgpu::RenderPipeline>,
     heights: bool,
     own: wgpu::Buffer,
+    data: Vec<u8>,
+    /// Where the data goes, once there was any.
+    sent: Option<wgpu::Buffer>,
     on: bool,
 }
 
@@ -207,6 +222,8 @@ pub(super) struct Effects {
     view: wgpu::Buffer,
     /// In the place of the heights when no shader reads them.
     no_heights: wgpu::TextureView,
+    /// In the place of a script's numbers when it gave none: a count of 0.
+    nothing_sent: wgpu::Buffer,
     /// The world as large as it is shown: first as it was before the effects, then the ones that they draw and read by turns.
     worlds: Vec<wgpu::Texture>,
     /// What they ran on in the last frame.
@@ -221,7 +238,7 @@ impl Effects {
     fn new(device: &wgpu::Device) -> Effects {
         let picture = |filterable| wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
         let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
-        let types = [picture(true), picture(false), wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), uniform, uniform];
+        let types = [picture(true), picture(false), wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), uniform, uniform, uniform];
         let entries: Vec<_> = types.into_iter().enumerate().map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None }).collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("effect"), entries: &entries });
         Effects {
@@ -229,6 +246,7 @@ impl Effects {
             layout,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor { label: Some("effect"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
             view: uniform_buffer(device, 32),
+            nothing_sent: uniform_buffer(device, 16 + SENT as u64),
             no_heights: texture(device, "no heights", (1, 1), HEIGHT, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default()),
             worlds: Vec::new(),
             ran: None,
@@ -308,6 +326,12 @@ impl Effects {
                 b.f32s(&corner);
                 b.u32s(&std::array::from_fn::<u32, SETTINGS, _>(|k| m.settings.get(k).map_or(0, |v| *v as u32)));
                 queue.write_buffer(&e.own, 0, &b.0);
+                if let Some(sent) = e.sent.as_ref().filter(|_| !e.data.is_empty()) {
+                    let mut b = Bytes::default();
+                    b.u32s(&[(e.data.len() / 16) as u32, 0, 0, 0]);
+                    b.0.extend(&e.data);
+                    queue.write_buffer(sent, 0, &b.0);
+                }
                 let v = wgpu::BindingResource::TextureView;
                 let all = [
                     v(&worlds[if done == 0 { 0 } else { 2 - done % 2 }]),
@@ -315,6 +339,7 @@ impl Effects {
                     wgpu::BindingResource::Sampler(&self.sampler),
                     self.view.as_entire_binding(),
                     e.own.as_entire_binding(),
+                    e.sent.as_ref().filter(|_| !e.data.is_empty()).unwrap_or(&self.nothing_sent).as_entire_binding(),
                 ];
                 let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("effect"), layout: &self.layout, entries: &entries });
@@ -387,6 +412,16 @@ impl GpuRenderer {
         self.effects.as_ref().is_some_and(|fx| fx.mods.iter().any(|m| m.running().next().is_some()))
     }
 
+    /// What became of the shader `i` of the mod `m` that `set_effects` was given.
+    pub fn became(&self, m: usize, i: usize) -> Option<Became> {
+        let m = self.effects.as_ref()?.mods.get(m)?;
+        Some(match m.shaders.get(i)?.pipe {
+            None => Became::Failed,
+            Some(_) if m.off => Became::Slow,
+            Some(_) => Became::Runs,
+        })
+    }
+
     /// What there is to tell the player of the mods' shaders since the last call.
     pub fn messages(&mut self) -> Vec<String> {
         self.effects.as_mut().map_or(Vec::new(), |fx| std::mem::take(&mut fx.said))
@@ -408,6 +443,11 @@ impl GpuRenderer {
             m.settings = now.settings.to_vec();
             for (s, now) in m.shaders.iter_mut().zip(&now.shaders) {
                 s.on = now.on;
+                s.data.clear();
+                s.data.extend(&now.data[..now.data.len().min(SENT)]);
+                if s.sent.is_none() && !s.data.is_empty() {
+                    s.sent = Some(uniform_buffer(&self.device, 16 + SENT as u64));
+                }
             }
             let running = m.running().next().is_some();
             if let Some(t) = &mut m.timer {
@@ -451,7 +491,7 @@ impl GpuRenderer {
                 fx.said.push(format!("mod {}: the shader {} is off: {e}", m.name, s.name));
             }
             let heights = matches!(made, Ok((_, true)));
-            shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), pipe: made.ok().map(|p| p.0), heights, own: uniform_buffer(&self.device, 16 + 4 * SETTINGS as u64), on: false });
+            shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), pipe: made.ok().map(|p| p.0), heights, own: uniform_buffer(&self.device, 16 + 4 * SETTINGS as u64), data: Vec::new(), sent: None, on: false });
         }
         Mod { name: m.name.to_string(), shaders, settings: Vec::new(), timer: Timer::new(&self.device), slow: Slow::default(), off: false }
     }

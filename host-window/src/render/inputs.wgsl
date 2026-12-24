@@ -17,11 +17,17 @@ struct BtmOwn {
     settings: array<vec4<i32>, 16>,
 }
 
+struct BtmSent {
+    count: i32,
+    values: array<vec4<f32>, 256>,
+}
+
 @group(0) @binding(0) var btm_world_picture: texture_2d<f32>;
 @group(0) @binding(1) var btm_depth_picture: texture_2d<f32>;
 @group(0) @binding(2) var btm_sampler: sampler;
 @group(0) @binding(3) var<uniform> btm_view: BtmView;
 @group(0) @binding(4) var<uniform> btm_own: BtmOwn;
+@group(0) @binding(5) var<uniform> btm_sent: BtmSent;
 
 fn btm_world(at: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(btm_world_picture, btm_sampler, at / btm_view.size, 0.0).rgb;
@@ -30,6 +36,15 @@ fn btm_world(at: vec2<f32>) -> vec3<f32> {
 fn btm_height(at: vec2<f32>) -> f32 {
     let p = clamp(floor(at * btm_view.scale), vec2<f32>(0.0), btm_view.size * btm_view.scale - 1.0);
     return textureLoad(btm_depth_picture, vec2<i32>(p + btm_own.corner), 0).r;
+}
+
+fn btm_count() -> i32 {
+    return btm_sent.count;
+}
+
+fn btm_data(i: i32) -> vec4<f32> {
+    if (i < 0 || i >= btm_sent.count) { return vec4<f32>(0.0); }
+    return btm_sent.values[i];
 }
 
 fn btm_setting(n: i32) -> i32 {

@@ -35,11 +35,11 @@ struct Stage {
     r: Renderer,
 }
 
-/// A mod with these files and settings.
-struct Files(&'static str, Vec<Arc<Vec<u8>>>, Vec<i32>);
+/// A mod with these files and settings, and what its script sends each file.
+struct Files(&'static str, Vec<Arc<Vec<u8>>>, Vec<i32>, Vec<u8>);
 
 fn files(name: &'static str, texts: &[&str]) -> Files {
-    Files(name, texts.iter().map(|t| Arc::new(t.as_bytes().to_vec())).collect(), vec![])
+    Files(name, texts.iter().map(|t| Arc::new(t.as_bytes().to_vec())).collect(), vec![], vec![])
 }
 
 impl Stage {
@@ -70,8 +70,8 @@ impl Stage {
     /// A frame of the map with its corner 384 pixels in, what `world` draws on it, the shaders, and an interface.
     fn frame(&mut self, scale: u32, mods: &[(&Files, bool)], world: impl FnOnce(&mut Stage)) -> Vec<u8> {
         self.g.begin(&mut self.r, scale);
-        let shaders = |m: &'static str, on| move |t| ModShader { name: m, text: t, on };
-        let mods: Vec<_> = mods.iter().map(|(m, on)| ModEffects { name: m.0, settings: &m.2, shaders: m.1.iter().map(shaders("a.wgsl", *on)).collect() }).collect();
+        let shaders = |m: &'static str, on, data| move |t| ModShader { name: m, text: t, on, data };
+        let mods: Vec<_> = mods.iter().map(|(m, on)| ModEffects { name: m.0, settings: &m.2, shaders: m.1.iter().map(shaders("a.wgsl", *on, &m.3[..])).collect() }).collect();
         self.g.set_effects(&mods, false);
         self.item("fill screen 0 0 640 480 200");
         self.item("terrain screen 128 32 640 448 m 384 0");
@@ -181,6 +181,32 @@ fn a_file_is_checked_before_it_runs() {
 }
 
 #[test]
+fn a_shader_reads_what_a_script_sent_it_for_the_frame() {
+    let Some(mut s) = Stage::new() else { return };
+    // the count, the sum of the values, and what is past them on both sides
+    let sum = "fn effect(at: vec2<f32>) -> vec3<f32> {
+        var all = btm_data(-1) + btm_data(btm_count()) + btm_data(256);
+        for (var i = 0; i < btm_count(); i++) { all += btm_data(i); }
+        return vec3<f32>(f32(btm_count()), all.x + all.y, all.z + all.w) / 255.0;
+    }";
+    let mut m = files("Sum", &[sum]);
+    let see = |s: &mut Stage, m: &Files| {
+        let pic = s.frame(1, &[(m, true)], |_| {});
+        at(&pic, 1, 200, 100)
+    };
+    let buffers = |s: &Stage| s.g.effects.as_ref().unwrap().mods[0].shaders.iter().filter(|s| s.sent.is_some()).count();
+    assert_eq!((see(&mut s, &m), buffers(&s)), ([0; 3], 0));
+    m.3 = [1.0f32, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert!(near(see(&mut s, &m), [2, 33, 77]));
+    m.3 = [0.25f32; 1024].iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_eq!(see(&mut s, &m), [255, 128, 128]);
+    m.3.clear();
+    assert_eq!(see(&mut s, &m), [0; 3]);
+    assert_eq!((s.g.became(0, 0), s.g.became(0, 1)), (Some(Became::Runs), None));
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
 fn a_broken_shader_is_off_with_a_message_and_the_others_run() {
     let Some(mut s) = Stage::new() else { return };
     let plain = s.frame(1, &[], |_| {});
@@ -190,6 +216,7 @@ fn a_broken_shader_is_off_with_a_message_and_the_others_run() {
     assert!(s.frame(1, &[(&broken, true), (&asks, true)], |_| {}) == plain);
     let said = s.g.messages();
     assert_eq!(said.len(), 2, "{said:?}");
+    assert_eq!((s.g.became(0, 0), s.g.became(1, 0)), (Some(Became::Failed), Some(Became::Failed)));
     assert!(said[0].starts_with("mod Broken: the shader a.wgsl is off: after its last line: "), "{said:?}");
     assert!(said[1].starts_with("mod Asks: the shader a.wgsl is off: the graphics adapter refuses it: "), "{said:?}");
     let good = s.frame(1, &[(&invert, true)], |_| {});
@@ -303,6 +330,7 @@ fn only_the_mod_that_stays_slow_is_switched_off() {
         }
     }
     assert!(said.len() == 1 && said[0].starts_with("mod A: its shaders are off"), "{said:?}");
+    assert_eq!((s.g.became(0, 0), s.g.became(1, 0)), (Some(Became::Slow), Some(Became::Runs)));
     s.g.effects.as_mut().unwrap().limit = SLOW;
     assert!(s.frame(1, &[(&a, true), (&b, true)], |_| {}) == only_b);
     // switched off and on again, it runs

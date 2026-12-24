@@ -5,6 +5,7 @@ use super::manifest::{self, Manifest, PartKind, SettingKind};
 use super::session::Script;
 use super::store::Store;
 use super::{label, sha256, short, Digest, HOOKS};
+use crate::play::scene::Status;
 use std::sync::Arc;
 
 /// A setting's value for the match.
@@ -167,7 +168,7 @@ pub fn unsynced_scripts(m: &Manifest, files: &[Arc<Vec<u8>>]) -> (Vec<Script>, V
             PartKind::Shader { name } => (name, &mut shaders),
             _ => continue,
         };
-        list.push(Script { name: name.clone(), text: f.clone(), when: p.when.as_ref().and_then(place) });
+        list.push(Script { name: name.clone(), text: f.clone(), when: p.when.as_ref().and_then(place), shown: Status::default() });
     }
     (scripts, shaders)
 }

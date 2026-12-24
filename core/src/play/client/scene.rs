@@ -1,13 +1,12 @@
 //! The import group `scene` (`specs/client-lua.md`, section 4.15): the presentation's mods builds say what they are about to draw, and the
 //! core adds what tells one thing from another between frames.
 use super::api::{rows, unit_rows};
-use super::Client;
+use super::{shader, Client};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{ai32, host, Native};
 use crate::play::mem::Mem;
-use crate::mods::session::ScriptMod;
-use crate::play::scene::{Kind, Layer, ModShaders, Scene, Shader, Thing, View};
+use crate::play::scene::{Kind, Layer, Scene, Thing, View};
 use crate::play::view::layout::{PlayerView as PV, ViewDebris as VD, ViewExplodedPiece as VE, ViewFeature as VF, ViewProjectile as VP, ViewUnit as VU};
 use std::collections::HashMap;
 
@@ -272,20 +271,13 @@ fn thing(h: &mut Host, kind: i32, key: i32, flags: i32, at: Place) {
 /// The scene of the frame that is over, before its operations are taken.
 pub fn take(h: &mut Host) -> Option<Box<Scene>> {
     let (s, _, at) = scenes(h)?;
-    let mut now = s.now.take()?;
-    close(&mut now, at, true);
-    let defs = h.client.as_deref().map_or(&[][..], |cl| &cl.defs);
-    now.shaders = defs.iter().filter(|d| !d.shaders.is_empty()).map(shaders_of).collect();
-    Some(now)
-}
-
-/// A mod's shaders as the player has them set now.
-fn shaders_of(d: &ScriptMod) -> ModShaders {
-    ModShaders {
-        name: d.name.clone(),
-        shaders: d.shaders.iter().map(|s| Shader { name: s.name.clone(), text: s.text.clone(), on: d.uses(s) }).collect(),
-        settings: d.settings.iter().map(|s| s.word as i32).collect(),
+    let mut now = s.now.take();
+    if let Some(now) = &mut now {
+        close(now, at, true);
     }
+    // what a script sent for a frame with no scene is gone with it
+    let shaders = h.client.as_deref_mut().map_or(Vec::new(), shader::of_frame);
+    now.map(|s| Box::new(Scene { shaders, ..*s }))
 }
 
 /// A call of the group as the presentation makes it.

@@ -5,6 +5,7 @@ use super::manifest::{Manifest, PartKind, SettingKind};
 use super::resolve::{self, build_base, decode, first_difference, read_mod, resolve, Resolved, Source};
 use super::store::Store;
 use super::{hex, label, short, Digest};
+use crate::play::scene::Status;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -44,6 +45,8 @@ pub struct Script {
     pub text: Arc<Vec<u8>>,
     /// The place in the mod's settings of the one that the script is used with.
     pub when: Option<usize>,
+    /// What became of a shader.
+    pub shown: Status,
 }
 
 #[derive(Clone, Debug)]

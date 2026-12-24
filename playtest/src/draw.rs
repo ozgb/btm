@@ -3,9 +3,10 @@ use btm_raster::formats::Picture;
 use btm_raster::raster::{Renderer, Target};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{Frame, GpuRenderer, ModEffects, ModShader, Shows, World};
+use host_window::render::{Became, Frame, GpuRenderer, ModEffects, ModShader, Shows, World};
 #[cfg(feature = "gpu-renderer")]
 use engine_core::play::scene::{Kind, Layer, Scene};
+use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
 use host_window::display::Under;
@@ -130,14 +131,17 @@ impl Drawer {
                 self.new_match = true;
             }
         }
-        if !self.told && p.scene.as_ref().is_some_and(|s| !s.shaders.is_empty()) {
-            self.told = true;
+        let shaders = p.scene.as_ref().map_or(&[][..], |s| &s.shaders);
+        if !shaders.is_empty() {
             #[cfg(feature = "gpu-renderer")]
             let why = (!self.gpu.as_ref().is_some_and(|g| g.runs_shaders())).then_some("they need --gpu-renderer and --mod-shaders");
             #[cfg(not(feature = "gpu-renderer"))]
             let why = Some("this btm is built without the GPU renderer");
             if let Some(why) = why {
-                eprintln!("btm-playtest: the loaded mods' shaders are off: {why}");
+                if !std::mem::replace(&mut self.told, true) {
+                    eprintln!("btm-playtest: the loaded mods' shaders are off: {why}");
+                }
+                shaders.iter().flat_map(|m| &m.shaders).for_each(|s| s.shown.set(ShaderState::Unavailable));
             }
         }
         self.r.clock += p.steps as u64;
@@ -310,11 +314,21 @@ fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
     let mods = scene.map_or(&[][..], |s| &s.shaders).iter().map(|m| ModEffects {
         name: &m.name,
         settings: &m.settings,
-        shaders: m.shaders.iter().map(|s| ModShader { name: &s.name, text: &s.text, on: s.on }).collect(),
+        shaders: m.shaders.iter().map(|s| ModShader { name: &s.name, text: &s.text, on: s.on, data: &s.data }).collect(),
     });
     g.set_effects(&mods.collect::<Vec<_>>(), new_match);
     for m in g.messages() {
         eprintln!("btm-playtest: warning: {m}");
+    }
+    for (k, m) in scene.map_or(&[][..], |s| &s.shaders).iter().enumerate() {
+        for (i, s) in m.shaders.iter().enumerate() {
+            match g.became(k, i) {
+                Some(Became::Runs) => s.shown.set(ShaderState::On),
+                Some(Became::Failed) => s.shown.set(ShaderState::Failed),
+                Some(Became::Slow) => s.shown.set(ShaderState::Slow),
+                None => {}
+            }
+        }
     }
 }
 

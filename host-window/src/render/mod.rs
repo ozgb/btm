@@ -25,7 +25,7 @@ use bytes::Bytes;
 use mesh::Meshes;
 use pipelines::{Kind, Pipelines};
 
-pub use effects::{ModEffects, ModShader, World};
+pub use effects::{Became, ModEffects, ModShader, World};
 pub use heights::Shows;
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

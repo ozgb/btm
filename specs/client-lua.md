@@ -744,6 +744,8 @@ which gives the new colour of the place `at`. It may have other functions, const
 | `btm_view.sea: f32` | the height of the map's sea |
 | `btm_view.scale: f32` | the pixels drawn for each world pixel, each way: 1 or more, whole |
 | `btm_setting(n: i32) -> i32` | the value of the mod's setting *n*, as `Client.setting` gives it, from 1; a bool is 0 or 1 and a choice the number of its text from 0; 0 for none |
+| `btm_count() -> i32` | how many values the mod's script gave this shader for this frame: 0 to 256 |
+| `btm_data(i: i32) -> vec4<f32>` | the value *i* of them, from 0; zeros when there is none |
 
 A place is in world pixels from the battle rect's top left corner, so an effect looks the same at every scale; the middle of the first pixel is at (0.5, 0.5) at scale 1. A colour is
 red, green and blue from 0 to 1, as the palette has them, with no conversion. What `effect` gives is cut to that range: nothing is brighter than white. Every other name that starts with `btm_` is btm's own and may change.
@@ -754,6 +756,15 @@ A frame that the rasteriser draws has none: the menus, a covered view (section 4
 
 **The order.** The mods' effects run in the running order, and a mod's in the order of its parts, each on what the last one gave. A part whose `when` is false, and the parts of a mod that is
 switched off, are left out. A change in the mod menu counts from the next frame.
+
+**Numbers from a script.** The mod's own unsynced scripts have two functions, each with the `name` of one of the mod's shader parts first; another name is an error.
+
+- `Shader.send(name, bytes)`: the values of that shader's `btm_data` in the frame that is drawn next. *bytes* is a string of 32-bit little-endian floats, four for each value,
+  as `string.pack("<ffff", ...)` makes them; a length that isn't a multiple of 16, or over 4096, is an error. The last call before the frame counts, for that frame only: with none the count is 0.
+  A NaN becomes 0, and an infinity the largest float of its sign. The call counts one, and each value one, towards the things drawn of section 4.8. A script knows only what its player may see, so its numbers tell a shader no more.
+- `Shader.state(name)`: what became of the shader, as a string. `"off"`: the player has it switched off, or its `when` is false. `"waiting"`: no frame was drawn since the match began. `"on"`: it runs.
+  `"unavailable"`: the host runs no shaders, as with the software renderer or when the player hasn't allowed them. `"failed"` and `"slow"`: it was switched off as below. The host draws after the scripts have run, so a change
+  can take a few frames to show here. A frame that has no effects, as above, changes nothing in it. It differs between players, and enters nothing but what a client script may do anyway.
 
 **What an effect can't know.** The picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames with flag 2 of section 4.15. That flag is about a thing's own place, so a unit with only an edge in sight gives none.
 Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
@@ -766,7 +777,7 @@ the file's line where it is known. The match and the other shaders go on.
 **A slow one.** Where the adapter can, the host times each mod's effects on it. A mod is **slow** in a frame in which they took over 10 ms. When it has been slow for 3 seconds longer than it was not, counted from 0, its shaders are switched off,
 with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.
 
-**Limits.** A mod has 8 shaders, 64 settings, and no texture or buffer of its own, so no mod takes another's share. The pictures between the effects are btm's and are shared: two, as large as the battle rect is drawn.
+**Limits.** A mod has 8 shaders, 64 settings, 256 values from its scripts for each shader and frame, and no texture or buffer of its own, so no mod takes another's share. The pictures between the effects are btm's and are shared: two, as large as the battle rect is drawn.
 
 ## 5. Exactness
 
