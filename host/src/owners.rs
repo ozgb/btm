@@ -11,7 +11,6 @@ const BAND: u32 = 4;
 const STEP: u32 = 5;
 
 /// The owner of each pixel of a target: 1 + the player's colour, or 0.
-#[derive(Clone)]
 pub struct Owners {
     w: i32,
     h: i32,
@@ -20,6 +19,18 @@ pub struct Owners {
     marks: Vec<u128>,
     /// The columns of a stretch, as a power of two.
     step: u32,
+}
+
+/// The areas that may have an owned pixel are few, and the memory of the others is not touched.
+impl Clone for Owners {
+    fn clone(&self) -> Owners {
+        let mut to = Owners { w: self.w, h: self.h, cells: vec![0; self.cells.len()], marks: self.marks.clone(), step: self.step };
+        for [l, t, r, b] in self.areas() {
+            let n = (r - l) as usize;
+            (t..b).for_each(|y| to.row(l, y, n).copy_from_slice(self.run(l, y, n)));
+        }
+        to
+    }
 }
 
 impl Owners {
@@ -200,6 +211,7 @@ mod tests {
                     }),
                 }
                 check(&o, &plain);
+                check(&o.clone(), &plain);
             }
             o.wipe([0, 0, w, h]);
             assert!(!o.any([0, 0, w, h]) && o.areas().next().is_none());
