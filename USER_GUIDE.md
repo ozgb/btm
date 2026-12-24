@@ -112,6 +112,7 @@ These do one thing and exit. Each stands alone on the command line:
 | `--sides ARM,CORE` | Host: the side of each seat |
 | `--teams 1,2` | Host: the team of each seat, 1 to 4, or 0 for none |
 | `--colors 0,1` | Host: the colour of each seat, 0 to 9, all different |
+| `--player-colors D4FF1E,-` | Host: any red, green and blue to show each seat in, as six hex digits, or `-` for the game's own colour. Every player sees them, but a client mod that sets player colours wins on its own player's screen |
 | `--ai 2,3` | Host: the seats of computer players, counted from 0 |
 | `--commander-death 0` or `1` | Host: whether a player whose commander dies is out (1, the default) |
 | `--auto-start` | Host: starts as soon as every person has joined, without typing `start` |

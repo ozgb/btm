@@ -1023,7 +1023,7 @@ impl NetLobby for MenuLobby {
         let c = *c;
         let names = names_of(&c.shared);
         self.playing = Some(Playing { inner: c.hook.inner.clone(), net: Some(c.net), names });
-        Some(NetStart { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(self.out.clone()), hook: Box::new(c.hook) })
+        Some(NetStart { scenario: format!("{}local_player {}\n", c.shared, c.slot), player_colors: c.player_colors, hash_every: c.hash_every, dump_dir: Some(self.out.clone()), hook: Box::new(c.hook) })
     }
 
     fn match_over(&mut self, why: &str, failed: bool) {

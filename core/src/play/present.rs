@@ -196,6 +196,8 @@ pub struct PresentState {
     pub end_tick: u32,
     /// the names of the game's sides in the game's own spelling (side data order); empty: `["Arm", "Core"]`
     pub sides: Vec<String>,
+    /// By the game's colour, the red, green and blue the match's host gave in its place.
+    pub player_colors: [Option<[u8; 3]>; 10],
     /// Decides whether the core accepts a `StartMatch` whose basic checks (4.7: null names, bytes, slot count, side names, not while a
     /// match is loaded or pending) passed. The lead supplies the data checks (the map, the mission and the campaign exist, enough start
     /// positions) and, for the gate, the comparison of `MatchRecord.setup` with the scenario's. None: accept.

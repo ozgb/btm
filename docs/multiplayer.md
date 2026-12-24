@@ -74,6 +74,7 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | `--sides ARM,CORE` | the side of each seat, in the order of their slots (default: ARM and CORE in turn) |
 | `--teams 1,2` | the team of each seat, in slot order: 0 is no team, 1 to 4 a team (default: no teams) |
 | `--colors 0,1` | the colour of each seat, in slot order, 0 to 9, each different (default: the slot's number) |
+| `--player-colors D4FF1E,-` | any red, green and blue to show each seat in, in slot order, as six hex digits; `-` keeps the game's colour. All players see them, and they change nothing in the match |
 | `--ai 2,3` | the seats of computer players (not slot 0, which is yours) |
 | `--commander-death 0` or `1` | 1 (the default): a player whose commander dies is out. 0: the match goes on |
 | `--name NAME` | your name, shown in the lobby and on the score screen (for a guest too) |

@@ -428,6 +428,28 @@ fn a_player_is_shown_in_the_colour_given_last() {
     assert_eq!(player_colors(g.m.store.data()), only(None));
 }
 
+#[test]
+fn a_mods_player_colour_wins_over_the_hosts() {
+    let _one = lock();
+    let mut g = Game::new(&["local n = 0 Client.on('frame', function() n = n + 1 if n == 1 then Draw.playerColor(1, 1, 2, 3) else Draw.playerColor(1) end end)"]);
+    let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE) as u32;
+    let h = g.m.store.data_mut();
+    h.mem.w8(player + ViewPlayer::active as u32, 1);
+    h.mem.w8(player + ViewPlayer::type_ as u32, 1);
+    h.mem.w8(player + ViewPlayer::color as u32, 4);
+    let given = &mut h.present.get_or_insert_with(Default::default).player_colors;
+    (given[4], given[6]) = (Some([212, 255, 30]), Some([9, 9, 9]));
+    let shown = |g: &Game| {
+        let c = player_colors(g.m.store.data());
+        (c[4], c[6], c.iter().flatten().count())
+    };
+    assert_eq!(shown(&g), (Some([212, 255, 30]), Some([9, 9, 9]), 2));
+    g.input(&[]);
+    assert_eq!(shown(&g), (Some([1, 2, 3]), Some([9, 9, 9]), 2));
+    g.input(&[]);
+    assert_eq!(shown(&g), (Some([212, 255, 30]), Some([9, 9, 9]), 2));
+}
+
 /// Calls the presentation's own fuel export.
 fn fuel(g: &mut Game, set: Option<i64>) -> i64 {
     let i = g.m.store.data().mods[Module::Presentation as usize].instance.unwrap();
