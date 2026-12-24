@@ -187,6 +187,9 @@ In a match mod:
 | give metal, energy or a unit | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
 | keep a value during a match | `store` in the manifest, `Store.save` and `Store.load` | the walkthrough |
 | let people choose a number for the match | `settings` in the manifest, and `Mod.setting` | the walkthrough |
+| say who wins, and when the match ends | `MatchResult` | [who wins](modding-reference.md#who-wins) |
+| make players allies or enemies | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
+| do something when a player leaves, such as give their units away | `PlayerLeft` | [the reference](modding-reference.md#match-scripts-hooks) |
 | change the damage of a hit | `DamageAmount` | below |
 | change how much a player earns | `ResourceIncome` | [the reference](modding-reference.md#match-scripts-hooks) |
 | say what a weapon may shoot at | `CanTarget` and `CanFire` | [TADR keys](../mods/tadr-keys/nottoair.lua) |

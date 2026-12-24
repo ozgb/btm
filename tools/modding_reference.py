@@ -91,6 +91,8 @@ def changes():
             items = sum(1 for o, _, _ in all_fields if re.fullmatch(re.escape(f) + r"\[\d+\]", o))
             shown.append(f"{f}[{items}]" if items else f if size == "4" else f"{f} ({size} bytes)")
         out.append(f"| {n} | `{name}` | {', '.join(shown)} |")
+    for n, name, listed in re.findall(r'\((\d+), "(\w+)", &\[([^\]]*)\], Module::', read("core/src/mods/hooks.rs")):
+        out.append(f"| {n} | `{name}` | {', '.join(re.findall(r'[a-z]+', listed))} |")
     return "| Number | Change | Fields |\n| --- | --- | --- |\n" + "\n".join(out) + "\n"
 
 

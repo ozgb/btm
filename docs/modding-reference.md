@@ -75,11 +75,14 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `UnitDestroyed` | Event | unit, **type**, player, attacker, killType | A unit is about to go. *attacker* is the last unit that hit it, or -1. *killType* is 1 for damage, 3 self-destruction, 4 captured or given away, 5 reclaimed, 6 lost with its transport |
 | `UnitTransfer` | Event | unit, **type**, player, oldUnit, oldPlayer | A unit changed owner. It is a new unit with a new number; the old one is destroyed after it |
 | `PlayerDefeated` | Event | **player** | The player's last unit is gone. It comes again if the player gets new units and loses those too |
+| `PlayerLeft` | Event | **player** | A player leaves a match between people. Their units are still there and are destroyed right after, but for those that the function gives away |
+| `MatchEnded` | Event | **player**, result | The match ends now. Once for each player: *result* is 1 for one who has won and 2 for one who has lost. In a match of one person only for that person |
 | `UnitDamaged` | Event | unit, **type**, amount, attacker, damageKind | A unit is about to lose *amount* health. *attacker* is -1 when there is none |
 | `WeaponFired` | Event | unit, slot, **weapon**, target | A weapon fired. *target* is -1 for a place on the ground |
 | `FeatureDestroyed` | Event | **type**, x, z, cause, weapon, unit | A tree, rock or wreck is destroyed. *x* and *z* are its cell. *cause* is 0 for a hit by *weapon*, 1 burnt out, 2 reclaimed by *unit*; the others are -1 |
 | `DamageAmount` | Value | unit, **type**, attacker, damageKind, amount | How much health a hit takes, 0 to 29999. For a paralysing hit (*damageKind* 2) it is the paralysis. A repair isn't asked about |
 | `WorkAmount` | Value | unit, target, **type**, work, amount | How fast a unit works, in thousandths: 1000 is as always, 500 half the speed, 2000 twice, and 0 makes it wait. The cost follows, so the whole costs the same. Whole steps are made: at 500 there is one in every second tick. *work* is 0 to build, 1 to repair, 2 when a unit heals itself (*target* is the unit then). Factories, helpers and repair pads are asked too; reclaiming and capturing aren't |
+| `MatchResult` | Value | **player**, result | What the match has come to for a player: 0 it goes on, 1 won, 2 lost. See [who wins](#who-wins) |
 | `ResourceIncome` | Value | **player**, controller, difficulty, income | The player's income, in thousandths: 1000 is all of it. *controller* is 1 for a person and 2 for the computer |
 | `VeterancyLevel` | Value | unit, use, **type**, level | How much a unit gains from its kills. The seven uses are in [hooks.md](../specs/hooks.md#veterancylevel) |
 | `DeathWeapon` | Value | unit, selfDestruct, carried, **type**, weapon | The weapon that a dying unit sets off, -1 for none |
@@ -115,6 +118,23 @@ Mod.on("ProjectileHit", function(unit, weapon, target, cause)
 end, {key = "ghost"})
 ```
 
+### Who wins
+
+btm asks `MatchResult` once a second for each player who plays, computer players too. *result* is what the game says: a player with no units left has lost, and the others have won when all of them are allied. In a match of one person it asks only for that person, and in the campaign the game's answer follows the mission's goals.
+
+The match ends when nobody's result is 0, about five seconds later. So a mod that ends it answers for everyone:
+
+```lua
+local winner -- set by the mod's own rule
+
+Mod.on("MatchResult", function(player, result)
+  if not winner then return 0 end -- the match goes on, whatever units are left
+  return player == winner and 1 or 2
+end)
+```
+
+With `return 0`, a match in which everyone is allied goes on too. A player who loses all units can go on, and a mod may give them new ones.
+
 ### The commands of `AllowCommand`
 
 | *command* | It is | *target* | *what* | *amount* |
@@ -140,6 +160,7 @@ These don't need to name a unit, so a script can send them today:
 | Pay a player | `string.pack("<I4I4I4I4ff", 4, player, 0, resources, energy, metal)`. *resources* is 1 for energy, 2 for metal, 3 for both. It counts as income |
 | Add to a player's store, or set it | `string.pack("<I4I4I4I4I4f", 197, 0, player, resource, add, amount)`. *resource* is 0 for energy and 1 for metal. *add* is 1 to add, and then the amount may be below 0, or 0 to set |
 | Make a finished unit | `string.pack("<I4I4I4I4i4i4i4", 395, 0, player, type, x << 16, y << 16, z << 16)` |
+| Make a player another's ally, or no longer | `string.pack("<I4I4I4I4I4", 65536, 0, from, to, allied)`. *allied* is 1 or 0. It says how *from* treats *to*: send it both ways for an alliance |
 | Set off a weapon's explosion at a place | `string.pack("<I4I4I4i4i4i4", 265, 0, weapon, x << 16, y << 16, z << 16)` |
 
 A change to a unit names it by its place in btm's memory, which no function gives yet ([#427](https://github.com/ozgb/btm/issues/427)). So a script can't move, heal, kill or give orders to a unit that is there.
@@ -285,6 +306,7 @@ A field takes 4 bytes, in this order, after the number itself; `[3]` is three fi
 | 418 | `SCRIPTS_FREE_STATE` | unit, state, feature |
 | 419 | `SCRIPTS_INIT_STATE` | unit, state, feature |
 | 448 | `PATHFINDING_SET_SEARCH` | steps, hasScale, scale |
+| 65536 | `PLAYERS_SET_ALLIED` | unit, from, to, allied |
 <!-- end of changes -->
 
 ## Client scripts: callbacks

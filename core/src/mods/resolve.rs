@@ -307,7 +307,7 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
     for (i, m) in mods.iter().enumerate() {
         for (k, h) in m.manifest.hooks.iter().enumerate() {
             let &(_, id, ..) = HOOKS.iter().find(|(n, ..)| *n == h.hook).expect("checked with the manifest");
-            if !base.iter().any(|b| b.raises.contains(&h.hook)) {
+            if !super::ENGINE_RAISES.contains(&h.hook.as_str()) && !base.iter().any(|b| b.raises.contains(&h.hook)) {
                 return refuse(format!("{}: hook {} is raised by no module of the set", m.label(), h.hook));
             }
             if let Some(export) = &h.export {

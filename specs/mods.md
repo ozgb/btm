@@ -126,7 +126,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.6) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.7) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
 | `shaders` | what a `shader` part is given and gives, `specs/client-lua.md`, section 4.16 | 1 |
@@ -179,8 +179,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 ### 3.2 The layout
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
-the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (26 at version
-1.6, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (29 at version
+1.7, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -214,7 +214,7 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.6 they take at most 21056
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.7 they take at most 21056
 bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
@@ -474,7 +474,7 @@ failure refuses the set (section 4.14):
    `hooks`, `settings`, `sends`, `store` and `lua_memory`; then the settings the list gives it (section 4.7).
 2. **The data namespace** is formed (section 4.4).
 3. **The module set** is formed (section 4.5), and the checks of `specs/hooks.md`, section 4.10, are made: a handler
-   whose hook no module of the set lists in its `raises`, or whose `export` its module doesn't have, refuses the set.
+   whose hook no module of the set lists in its `raises` and the engine doesn't raise, or whose `export` its module doesn't have, refuses the set.
 4. **The hook handler order** is every handler of every mod, in load order, and within a mod in the order of its
    `hooks` array. Lua and module handlers are treated alike. A mod that is dropped during the match keeps its place,
    and its handlers are skipped (`specs/hooks.md`).
@@ -530,7 +530,7 @@ The module set is every module that plays the logic or answers hooks, each by na
 
 - the base modules of the build: the modules of the modules' manifest other than `presentation`, each with the digest
   of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons,
-  targeting, orders, economy and features are the ones that run, and the module set names their digests: each is the module's build with the
+  targeting, orders, economy, features and players are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
   The base set names the plain modules;
@@ -699,7 +699,7 @@ The causes, in the order of section 4.3:
 | a `shader` part in a mod whose `requires` has no `shaders` (section 2) | the mod, and that the version is missing |
 | two `data` parts of one mod, both synced or both unsynced, with the same folded path | the mod and the path |
 | an option this btm doesn't support | the mod and the option |
-| a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that no module of the set raises (`specs/hooks.md`, section 4.10) | the mod and the hook |
+| a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that neither a module of the set nor the engine raises (`specs/hooks.md`, section 4.10) | the mod and the hook |
 | a setting, of either scope, that section 4.7 refuses | the mod and the setting |
 | a handler's `filter` that section 2 or `specs/hooks.md`, section 4.10, refuses | the mod and the hook |
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
@@ -908,14 +908,14 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.6 (*N* = 26, so *P* = 256): the hook-active words are at
+   handler, on `CanTarget` with no filter, at catalogue version 1.7 (*N* = 29, so *P* = 256): the hook-active words are at
    128, and the directory at 384 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
    528. The mod table is at 576 (64 bytes), the settings at 640 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
-   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 27 is 689670272, the bitset's address. The mod
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 30 is 689670272, the bitset's address. The mod
    table's entry has the settings offset 640 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
    689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`
