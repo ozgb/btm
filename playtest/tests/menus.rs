@@ -103,7 +103,8 @@ impl Script {
         let ticks = text.lines().filter(|l| l.starts_with("shot of frame ")).map(|l| l.rsplit(' ').next().unwrap().parse().unwrap()).collect();
         let mut files: Vec<PathBuf> = std::fs::read_dir(&shots).unwrap().map(|f| f.unwrap().path()).collect();
         files.sort();
-        Played { matches, ticks, sizes: files.iter().map(|f| png_size(f)).collect(), text }
+        let pictures = files.iter().map(|f| std::fs::read(f).unwrap()).collect();
+        Played { matches, ticks, pictures, sizes: files.iter().map(|f| png_size(f)).collect(), text }
     }
 }
 
@@ -117,6 +118,8 @@ fn png_size(file: &std::path::Path) -> (i32, i32) {
 struct Played {
     matches: Vec<String>,
     ticks: Vec<i32>,
+    /// The shots' files.
+    pictures: Vec<Vec<u8>>,
     sizes: Vec<(i32, i32)>,
     text: String,
 }
@@ -223,4 +226,16 @@ fn a_match_after_one_left_at_another_scale_is_played() {
     });
     assert!(!played.text.contains("not scaled"), "{}", played.text);
     played.two_new_matches();
+}
+
+/// #388: the sparks behind the main menu were worked out and never drawn. Nothing else on it moves.
+#[test]
+fn the_sparks_of_the_main_menu_move() {
+    let mut s = Script::default();
+    s.wait(40);
+    s.shot();
+    s.shot();
+    let played = s.play("sparks");
+    let [first, second] = &played.pictures[..] else { panic!("{}", played.text) };
+    assert!(first != second, "{}", played.text);
 }
