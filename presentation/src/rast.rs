@@ -429,7 +429,7 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
         w16(out, b);
         w16(out + sel as usize * 2, a);
     }
-    // a place has 16 bits
+    // a primitive's number has 16 bits here
     if np < 3 || np > 0x10000 {
         return np;
     }
@@ -449,45 +449,24 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
         }
         sum / n
     };
-    // a primitive's key: its height, then its place, which keeps the order of equal heights; each height is worked out once
+    // a row for each primitive but the first: its height, worked out once, and the primitive
     let tm = tmp_mark();
-    let keys = core::slice::from_raw_parts_mut(tmp_alloc(np * 8) as *mut u64, np - 1);
-    for (k, key) in keys.iter_mut().enumerate() {
-        let prim = r16(out + (k + 1) * 2);
-        *key = ((height(prim as usize) as u32 ^ 0x8000_0000) as u64) << 32 | (k as u64) << 16 | prim as u64;
+    let rows = tmp_alloc((np - 1) * 8);
+    for k in 1..np {
+        let prim = r16(out + k * 2);
+        wi32(rows + (k - 1) * 8, height(prim as usize));
+        w32(rows + (k - 1) * 8 + 4, prim);
     }
-    sort_keys(keys);
-    for (k, key) in keys.iter().enumerate() {
-        w16(out + (k + 1) * 2, *key as u32 & 0xffff);
+    sort_rows(rows, 8, np - 1, higher);
+    for k in 1..np {
+        w16(out + k * 2, r32(rows + (k - 1) * 8 + 4));
     }
     tmp_release(tm);
     np
 }
 
-/// Sorts in place, in the time of n log n for any order and with no memory of its own: a model may have thousands of primitives.
-fn sort_keys(keys: &mut [u64]) {
-    let n = keys.len();
-    for step in 0..n + n / 2 {
-        // first a heap is made, from its last parent up; then its largest key goes to the end, one after the other
-        let (mut at, end) = if step < n / 2 { (n / 2 - 1 - step, n) } else { (0, n + n / 2 - 1 - step) };
-        if step >= n / 2 {
-            keys.swap(0, end);
-        }
-        loop {
-            let mut child = 2 * at + 1;
-            if child >= end {
-                break;
-            }
-            if child + 1 < end && keys[child + 1] > keys[child] {
-                child += 1;
-            }
-            if keys[at] >= keys[child] {
-                break;
-            }
-            keys.swap(at, child);
-            at = child;
-        }
-    }
+unsafe fn higher(a: usize, b: usize) -> bool {
+    ri32(a) > ri32(b)
 }
 
 /// The shade row of every vertex of a piece with the lit bit: `rows` gets one byte for each vertex. `pv` holds the posed vertices as
