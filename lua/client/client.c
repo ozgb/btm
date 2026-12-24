@@ -20,7 +20,7 @@ CLIENT_IMPORT("Seed") int32_t api_seed(void);
 static const char *const events[] = {"input", "frame", "draw", "drawscreen", "site", "point", "count", "drawground", "drawworld", "selection"};
 #define EVENTS (int)(sizeof events / sizeof events[0])
 
-enum { T_NIL, T_BOOL, T_INT, T_FLOAT, T_STRING, T_INTS, T_BOOLS, T_MAP, T_ERROR, T_LIST, T_STRINGS, T_OTHER };
+enum { T_NIL, T_BOOL, T_INT, T_FLOAT, T_STRING, T_INTS, T_BOOLS, T_MAP, T_ERROR, T_LIST, T_STRINGS, T_OTHER, T_STORE };
 
 /* An argument for the host, or a callback's result. T_BOOL and the lists have their value or count in n. */
 struct val {
@@ -116,6 +116,9 @@ static const unsigned char *push(lua_State *L, const unsigned char *p, int depth
       lua_rawseti(L, -2, (lua_Integer)i + 1);
     }
     return p;
+  case T_STORE:
+    store_decode(L, p, n);
+    return p + ((n + 3) & ~3u);
   case T_ERROR:
     lua_pushlstring(L, (const char *)p, n);
     luaL_error(L, "%s", lua_tostring(L, -1));

@@ -143,8 +143,9 @@ enum Cost {
     Items,
     Pixels,
     Files,
+    Store,
 }
-const CAPS: [(usize, &str); 5] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made"), (67_108_864, "bytes of files are read")];
+const CAPS: [(usize, &str); 6] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made"), (67_108_864, "bytes of files are read"), (67_108_864, "bytes of the store are read")];
 /// What reading a file counts beside its bytes, so that small and missing files count too.
 const FILE_COST: usize = 65536;
 
@@ -161,7 +162,7 @@ struct RunMod {
     /// The count hook's firings and the commands of this frame.
     tally: u32,
     commands: u32,
-    spent: [usize; 5],
+    spent: [usize; CAPS.len()],
     /// Its "selection" callback failed in this frame. It runs once a unit, so one fault would else count as many errors.
     selection_failed: bool,
     cover: bool,
@@ -176,10 +177,10 @@ struct RunMod {
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
-        (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; 5], false);
+        (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; CAPS.len()], false);
         self.banks.clear();
     }
 }

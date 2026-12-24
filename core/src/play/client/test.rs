@@ -3,6 +3,7 @@ use super::*;
 use crate::mods::machine_test::ONE_AT_A_TIME;
 use crate::mods::manifest::SettingKind;
 use crate::mods::session::{activate, Change, Script, Session, Setting};
+use crate::mods::store::TestStore;
 use crate::play::machine::Machine;
 use crate::play::present::display::LiveOp;
 use crate::play::present::Request;
@@ -24,11 +25,16 @@ impl Game {
         Game::of(scripts.iter().enumerate().map(|(i, s)| ScriptMod { name: format!("M{i}"), on: true, scripts: vec![script(s, None)], settings: vec![int(1), int(7)], ..Default::default() }).collect())
     }
     fn of(script_mods: Vec<ScriptMod>) -> Game {
-        activate(Some(Session { script_mods, ..Default::default() }));
+        Game::in_session(Session { script_mods, ..Default::default() })
+    }
+    fn in_session(s: Session) -> Game {
+        activate(Some(s));
         let m = Machine::new_live();
         activate(None);
         let mut g = Game { m: m.expect("the machine") };
         g.m.init_state();
+        crate::play::load::begin_mods(g.m.store.data_mut(), 7);
+        crate::mods::hooks::load_point(&mut g.m.store).unwrap();
         let h = g.m.store.data_mut();
         h.present = Some(Default::default());
         let put = |at: usize, v: u32| h.mem.w32(VIEW_BASE + at as u32, v);
@@ -439,6 +445,166 @@ fn files_read_have_a_cap_though_none_is_found() {
     assert_eq!(g.said(0), ["2000 1023 false"]);
 }
 
+/// A match of a set, each mod with a store of that size (0 for none), a script of its match part and a client script; and of the
+/// player's own client mods.
+fn with_stores(set: &[(u32, &str, &str)], own: &[&str]) -> Game {
+    let ts = TestStore::new("client-store");
+    let hex = |b: &[u8]| crate::mods::hex(&ts.put(b));
+    let client = |s: &str| format!(r#"{{"kind": "lua", "name": "client.lua", "digest": "{}", "synced": false}}"#, hex(s.as_bytes()));
+    let mut args = crate::mods::input::LaunchArgs::default();
+    args.store = Some(ts.dir.to_string_lossy().into_owned());
+    let list = set.iter().enumerate().map(|(i, (size, script, view))| {
+        let (part, store) = (hex(script.as_bytes()), if *size > 0 { format!(r#", "store": {size}"#) } else { String::new() });
+        let m = format!(r#"{{"format": 1, "name": "S{i}", "version": "1", "parts": [{{"kind": "lua", "name": "match.lua", "digest": "{part}"}}, {}], "lua_memory": 16777216{store}}}"#, client(view));
+        ts.put(m.as_bytes())
+    });
+    args.mod_set = Some(list.collect());
+    args.client_mods = own.iter().enumerate().map(|(i, s)| ts.put(format!(r#"{{"format": 1, "name": "C{i}", "version": "1", "parts": [{}]}}"#, client(s)).as_bytes())).collect();
+    let s = session::start(&args, None, None).unwrap();
+    Game::in_session(s)
+}
+
+/// Puts bytes at the start of the store of the set's mod `i`.
+fn put_store(g: &Game, i: i32, bytes: &[u8]) {
+    let h = g.m.store.data();
+    h.mem.write(crate::mods::hooks::store_of(h, i).unwrap().0, bytes);
+}
+
+/// Gives what `f` returns as the text of an error, a frame's.
+const SAY: &str = "local function say(f) Client.on('frame', function() local t = table.pack(f()) for i = 1, t.n do t[i] = tostring(t[i]) end error(table.concat(t, ' '), 0) end) end ";
+
+#[test]
+fn a_script_reads_the_store_of_its_own_mod() {
+    let _one = lock();
+    let reads = format!("{SAY} loaded = Store.load() say(function()
+        local v = Store.load()
+        return loaded.who, v.who, v[1], v[2][1.5], v[true], v[2].deep.x, math.type(v.f), Store.size(), string.unpack('<I4', Store.read(0, 4)), #Store.read(0, Store.size()),
+          Store.read(Store.size(), 0) == '', Store.read(1, Store.size()), Store.read(-1, 1), Store.read(0, -1), Store.write, Store.save
+      end)");
+    let none = format!("{SAY} say(function() return Store.size(), Store.read(0, 0), Store.load() end)");
+    let asks = format!("{SAY} say(function()
+        local function why(f, ...) local ok, e = pcall(f, ...) return tostring(ok) .. ' ' .. e .. ';' end
+        return why(Store.load, 0), why(Store.size, 0), why(Store.read, 0, 0, 4), why(Store.read, 'x', 4), why(Store.read, 1.5, 4), Store.load(nil), Store.read(0.0, 4.0) == ('\\0'):rep(4)
+      end)");
+    let write = |who: &str| format!("Store.save({{'one', {{[1.5] = 'half', deep = {{x = 'y'}}}}, [true] = false, f = 2.0, who = '{who}'}})");
+    let mut g = with_stores(&[(200, &write("A"), &reads), (300, &write("BB"), &reads), (0, "", &none), (8, "", &asks)], &[&none]);
+    g.input(&[]);
+    let nils = "true nil nil nil nil nil";
+    assert_eq!(g.said(0), [format!("A A one half false y float 200 111 200 {nils}")]);
+    assert_eq!(g.said(1), [format!("BB BB one half false y float 300 112 300 {nils}")]);
+    assert_eq!(g.said(2), ["nil nil nil"]);
+    let past = "too many arguments: a client script reads the store of its own mod only, and names none;";
+    let int = "is not a 32-bit integer;";
+    assert_eq!(g.said(3), [format!("false Store.load: {past} false Store.size: {past} false Store.read: {past} false Store.read: argument 1 {int} false Store.read: argument 1 {int} nil true")]);
+    assert_eq!(g.said(4), ["nil nil nil"]);
+}
+
+#[test]
+fn a_frame_reads_the_store_as_the_match_left_it() {
+    let _one = lock();
+    let mut g = with_stores(&[(64, "Store.save('one')", &format!("{SAY} say(function() local v = Store.load() if v ~= last then last = v return v end end)"))], &[]);
+    g.input(&[]);
+    put_store(&g, 0, b"\x08\0\0\0\x05\x03\0\0\0two");
+    g.input(&[]);
+    // the scripts read it while they load too, when they start late
+    put_store(&g, 0, b"\x0a\0\0\0\x05\x05\0\0\0three");
+    g.client().defs[0].scripts[0].text = Arc::new(b"error(Store.load(), 0)".to_vec());
+    g.client().mods[0].stale = true;
+    let said = g.said(0);
+    g.input(&[]);
+    assert!(said.contains(&"one".to_string()) && said.contains(&"two".to_string()), "{said:?}");
+    assert!(!g.runs(0));
+}
+
+/// The match's own runtime and a client script's read the same bytes alike, those that hold no value too.
+#[test]
+fn a_store_is_read_as_in_the_match() {
+    const SIZE: u32 = 1024;
+    let _one = lock();
+    let holds = |len: u32, bytes: &[u8]| [&len.to_le_bytes()[..], bytes].concat();
+    let broken = "false bad store encoding";
+    let cases = [
+        (holds(0, b""), "true nil"),
+        (holds(1, b"\0"), "true nil"),
+        (holds(1, b"\x02"), "true true"),
+        (holds(9, b"\x04\0\0\0\0\0\0\0\x80"), "true -0.0"),
+        (holds(7, b"\x06\x01\0\0\0\x01\x02"), "true table"),
+        (holds(1, b"\x07"), broken),                                 // no such tag
+        (holds(2, b"\x02\x02"), broken),                             // bytes left over
+        (holds(SIZE - 4, b"\x02"), broken),                          // as many as the store has
+        (holds(SIZE - 3, b"\x02"), broken),                          // more than the store has
+        (holds(u32::MAX, b"\x02"), broken),
+        (holds(5, b"\x05\x01\0\0\0"), broken),                       // a string that is cut off
+        (holds(9, b"\x06\x02\0\0\0\x02\x02\x02\x02"), broken),       // a key twice
+        (holds(9, b"\x06\x02\0\0\0\x02\x02\x01\x02"), broken),       // keys out of order
+        (holds(7, b"\x06\x01\0\0\0\0\x02"), broken),                 // nil as a key
+        (holds(7, b"\x06\x01\0\0\0\x02\0"), broken),                 // nil as a value
+        (holds(14, b"\x06\x01\0\0\0\x04\0\0\0\0\0\0\xf0\x3f"), broken), // 1.0 as a key
+    ];
+    let texts: Vec<String> = cases.iter().map(|(b, _)| format!("'{}'", b.iter().map(|x| format!("\\{x:03}")).collect::<String>())).collect();
+    const LOAD: &str = "local function load() local ok, v = pcall(Store.load) return tostring(ok) .. ' ' .. (type(v) == 'table' and 'table' or tostring(v)) end ";
+    let in_match = format!("{LOAD} local all = {{}} for i, b in ipairs({{{}}}) do Store.write(0, b) all[i] = load() end Store.write(256, table.concat(all, ';'))", texts.join(", "));
+    let mut g = with_stores(&[(SIZE, &in_match, &format!("{SAY} {LOAD} say(load)"))], &[]);
+    let at = crate::mods::hooks::store_of(g.m.store.data(), 0).unwrap().0;
+    let want: Vec<&str> = cases.iter().map(|c| c.1).collect();
+    let answers = g.m.store.data().mem.read(at + 256, SIZE as usize - 256);
+    assert_eq!(String::from_utf8_lossy(&answers).trim_end_matches('\0'), want.join(";"));
+    for (i, (bytes, want)) in cases.iter().enumerate() {
+        put_store(&g, 0, bytes);
+        g.input(&[]);
+        assert_eq!(g.said(0), [*want], "case {i}");
+        g.client().mods[0].said.clear();
+    }
+}
+
+/// The largest store that a manifest can give, full of what costs the most to read, is read in one call of a callback.
+#[test]
+fn a_full_store_is_read_within_a_callbacks_fuel() {
+    const SIZE: usize = 1_048_576;
+    let _one = lock();
+    let table = |n: usize, pair: &dyn Fn(usize) -> Vec<u8>| {
+        let mut b = [&b"\0\0\0\0\x06"[..], &(n as u32).to_le_bytes()].concat();
+        (0..n).for_each(|i| b.extend(pair(i)));
+        let len = b.len() as u32 - 4;
+        b[..4].copy_from_slice(&len.to_le_bytes());
+        b
+    };
+    let key = |i: usize| [&b"\x03"[..], &(i as u64 + 1).to_le_bytes()].concat();
+    let name = |i: usize| [&b"\x05\x03\0\0\0"[..], &[1 + (i >> 14) as u8, 1 + (i >> 7 & 127) as u8, 1 + (i & 127) as u8]].concat();
+    let stores = [
+        (table(104_800, &|i| [&key(i)[..], b"\x02"].concat()), "104800"),
+        (table(116_500, &|i| [&name(i)[..], b"\x02"].concat()), "116500"),
+        (table(74_890, &|i| [&key(i)[..], b"\x06\0\0\0\0"].concat()), "74890"),
+    ];
+    // more than one goes past what a frame's callbacks may take, so a mod each
+    let count = format!("{SAY} say(function() local n, v = 0, Store.load() for _ in next, v do n = n + 1 end v = nil return n end)");
+    let set = vec![(SIZE as u32, "", count.as_str()); stores.len()];
+    let mut g = with_stores(&set, &[]);
+    for (i, (b, _)) in stores.iter().enumerate() {
+        assert!(b.len() <= SIZE && b.len() > SIZE - 1024, "{}", b.len());
+        put_store(&g, i as i32, b);
+    }
+    g.input(&[]);
+    for (i, (_, want)) in stores.iter().enumerate() {
+        assert_eq!(g.said(i), [*want]);
+    }
+}
+
+#[test]
+fn the_bytes_read_of_a_store_have_a_cap() {
+    let _one = lock();
+    let script = format!("{SAY} say(function()
+        local n = 0
+        while pcall(Store.read, 0, Store.size()) do n = n + 1 end
+        return n, Store.read(0, 0) == '', select(2, pcall(Store.load))
+      end)");
+    let mut g = with_stores(&[(1_048_576, "Store.save('x')", &script)], &[]);
+    for _ in 0..2 {
+        g.input(&[]);
+        assert_eq!(g.said(0), ["64 true Store.load: more than 67108864 bytes of the store are read in a frame"]);
+    }
+}
+
 #[test]
 fn the_costs_of_a_frame_have_caps() {
     let _one = lock();
@@ -549,7 +715,7 @@ fn told(digest: u8) -> ScriptMod {
         Setting { change: Change::Never, ..setting("rules", SettingKind::Bool { default: true }, 1) },
     ];
     let main = "local size = Client.setting(2) Client.on('frame', function() n = (n or 0) + 1 UI.camera(size * 10 + Client.setting(3), extra or 0) UI.mode(n % 10 + 1) end)";
-    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], settings }
+    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], settings, ..Default::default() }
 }
 
 #[test]
@@ -596,7 +762,7 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
 #[test]
 fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
     let _one = lock();
-    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
+    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], settings: vec![setting("run", SettingKind::Bool { default: true }, 1)], ..Default::default() };
     let cover = ScriptMod { digest: [4; 32], name: "Cover".into(), on: true, scripts: vec![script("Client.on('frame', function() UI.cover(true) end)", None)], ..Default::default() };
     let mut g = Game::of(vec![broken, cover]);
     g.input(&[F10]);
@@ -630,7 +796,7 @@ fn a_mod_switched_off_gives_up_its_nano_colours() {
 fn a_menu_longer_than_the_view_scrolls() {
     let _one = lock();
     let int = |i: usize| setting(&format!("s{i}"), SettingKind::Bool { default: false }, 0);
-    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], settings: (0..40).map(int).collect() }]);
+    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], settings: (0..40).map(int).collect(), ..Default::default() }]);
     let on = |g: &mut Game| -> Vec<usize> { g.client().defs[0].settings.iter().enumerate().filter(|(_, s)| s.word != 0).map(|(i, _)| i).collect() };
     // 416 - 16 - 44 pixels show 22 rows of 41
     let at = |line: i32| click(22, line, 100);

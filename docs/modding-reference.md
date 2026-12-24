@@ -278,6 +278,8 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.tick()`, `Client.time()` | The match's tick, and milliseconds since the match began on this screen |
 | `Client.startTick`, `Client.late` | The tick the script started at, and whether that was after the match's start. Values, not functions |
 | `Client.file(path)` | The bytes of a file of the game or of a mod, or `nil` |
+| `Store.load()` | The value that the mod's match script last saved with `Store.save`, or `nil`. Every player's computer has all of it, so it is no place for a secret |
+| `Store.size()`, `Store.read(offset, size)` | The size of the same store, and bytes of it as they are. All three give `nil` in a mod without a store, as every client mod is |
 | `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z` |
