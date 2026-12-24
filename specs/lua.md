@@ -470,9 +470,9 @@ only a canonical encoding loads.
   (0 to 255 for a weapon ID, 0 to 65535 for a value number, a unit type or a feature type, 0 to 31 for `GameFrame`'s phase, a player's number, a game type or a command), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
-  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater` and `WeaponFired`, the weapon's list; for `UnitCreated`,
+  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater`, `WeaponFired` and `ProjectileHit`, the weapon's list; for `UnitCreated`,
   `AllowReclaim`, `VeterancyLevel`, `DeathWeapon`, `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`,
-  `DamageAmount`, `WeaponSlotsForOrder` and `AllowBuild`, the unit type's list (`specs/units.md` and
+  `DamageAmount`, `WeaponSlotsForOrder`, `AllowBuild` and `WorkAmount`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).

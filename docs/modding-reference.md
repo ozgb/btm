@@ -79,6 +79,7 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `WeaponFired` | Event | unit, slot, **weapon**, target | A weapon fired. *target* is -1 for a place on the ground |
 | `FeatureDestroyed` | Event | **type**, x, z, cause, weapon, unit | A tree, rock or wreck is destroyed. *x* and *z* are its cell. *cause* is 0 for a hit by *weapon*, 1 burnt out, 2 reclaimed by *unit*; the others are -1 |
 | `DamageAmount` | Value | unit, **type**, attacker, damageKind, amount | How much health a hit takes, 0 to 29999. For a paralysing hit (*damageKind* 2) it is the paralysis. A repair isn't asked about |
+| `WorkAmount` | Value | unit, target, **type**, work, amount | How much of a step of its work a unit does, in thousandths: 1000 is all of it, 500 half the speed, 2000 twice, and 0 makes it wait. The cost follows, so the whole costs the same. *work* is 0 to build, 1 to repair, 2 when a unit heals itself (*target* is the unit then). Factories, helpers and repair pads are asked too; reclaiming and capturing aren't |
 | `ResourceIncome` | Value | **player**, controller, difficulty, income | The player's income, in thousandths: 1000 is all of it. *controller* is 1 for a person and 2 for the computer |
 | `VeterancyLevel` | Value | unit, use, **type**, level | How much a unit gains from its kills. The seven uses are in [hooks.md](../specs/hooks.md#veterancylevel) |
 | `DeathWeapon` | Value | unit, selfDestruct, carried, **type**, weapon | The weapon that a dying unit sets off, -1 for none |
@@ -88,10 +89,31 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `CanFire` | Allow | unit, slot, **weapon**, target, answer | Whether a loaded weapon with a target may fire now, by a player's order too |
 | `CanReachOutOfWater` | Allow | unit, slot, **weapon**, target, answer | Whether a water weapon may attack a target above the water. The game says no, and `true` turns it around |
 | `ProjectileLeavesWater` | Allow | unit, **weapon**, target, answer | Whether a torpedo flies on above the water. The game says no, and `true` turns it around |
+| `ProjectileHit` | Allow | unit, **weapon**, target, cause, x, y, z, player, answer | Whether a shot goes off now. *unit* fired it, or -1; *target* is the unit it met, or -1. The [causes](#the-causes-of-projectilehit), and what `false` does for each, are below |
 | `AllowReclaim` | Allow | unit, target, **type**, answer | Whether a unit may reclaim another. `true` turns most refusals around, but not the one for a flying target |
 | `WeaponSlotsForOrder` | Allow | unit, order, **type**, answer | Whether an order to build, repair, reclaim or capture keeps the unit's weapons from picking targets |
 | `AllowBuild` | Allow | player, builder, **type**, x, z, answer | Whether a unit may start to build one of this type, just before it begins. Computer players are asked too. When refused, the builder goes on to its next order, and a factory drops the rest of that type |
 | `AllowCommand` | Allow, for a list | player, **command**, x, z, target, what, amount, queued, units, answers | Whether a player's command is carried out. Each entry of *units* is a list of a unit and the number of the order that it would get, and the function gives back a list of answers in the same order. The [commands](#the-commands-of-allowcommand) are below. Computer players aren't asked |
+
+### The causes of `ProjectileHit`
+
+| Cause | The shot would go off | With `false` |
+| --- | --- | --- |
+| 0 | on the unit it met | it flies on through the unit |
+| 1 | on the ground | it is gone, with no blast |
+| 2 | on a tree, rock or wreck | it flies on through it |
+| 3 | on the sea | it goes on under the water |
+| 4 | because its time is up | it is gone, with no blast |
+| 5 | because it can't turn to its target | it flies on |
+| 6 | near the shot it was sent to stop | it flies on |
+
+A shot that passes through a unit is asked about in every tick that it is inside. Units that only the blast reaches aren't asked about: `DamageAmount` is for those. With this, the shots of a weapon with the key `ghost` pass through units of the type that fired them:
+
+```lua
+Mod.on("ProjectileHit", function(unit, weapon, target, cause)
+  if cause == 0 and unit ~= -1 and Unit.type(target) == Unit.type(unit) then return false end
+end, {key = "ghost"})
+```
 
 ### The commands of `AllowCommand`
 

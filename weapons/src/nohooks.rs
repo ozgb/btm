@@ -41,3 +41,20 @@ pub fn reload_level(u: u32) -> i32 {
 pub fn accuracy_level(u: u32) -> i32 {
     r16u(u + U_KILLS) / 12
 }
+
+pub const UNIT: i32 = 0;
+pub const GROUND: i32 = 1;
+pub const FEATURE: i32 = 2;
+pub const SEA: i32 = 3;
+pub const TIME: i32 = 4;
+pub const TURN: i32 = 5;
+pub const SHOT: i32 = 6;
+
+#[inline(always)]
+pub fn goes_off(_p: u32, _hit: u32, _why: i32) -> bool {
+    true
+}
+#[inline(always)]
+pub fn end(p: u32, _why: i32) {
+    detonate(p, 0);
+}

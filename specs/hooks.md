@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.5 those are targeting, units, scripts, orders, weapons, economy and features. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.6 those are targeting, units, scripts, orders, weapons, economy and features. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.5
+### The `hooks` import group, version 1.6
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,12 +188,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 24 at version 1.5 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 26 at version 1.6 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 24 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 26 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -252,6 +252,8 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `FeatureDestroyed` | the feature type's number, fixed word 1 | 65536 |
 | `AllowCommand` | the command, fixed word 2; it is 1 to 7 | 32 |
 | `AllowBuild` | the type of the unit to be built, its `unitDefIndex`, fixed word 3 | 65536 |
+| `ProjectileHit` | the weapon's ID, fixed word 2 | 256 |
+| `WorkAmount` | the working unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 
 A subject below 0 or at or above *R* is **out of range**.
 
@@ -510,7 +512,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.5 of the group has these hooks; version 1.4 had the first twenty-two, version 1.3 had the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.6 of the group has these hooks; version 1.5 had the first twenty-four, version 1.4 the first twenty-two, version 1.3 had the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -539,6 +541,8 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 22 | `FeatureDestroyed` | Event | 6: the feature type's number (its index in `Game.features`), the column and the row of the feature's origin cell, the cause (below), the weapon's ID (−1 none), the reclaiming unit's unit number (−1 none) | 0 | features |
 | 23 | `AllowCommand` | Allow, batched | 8: the player's number, the command (1 to 7, below), a place's *x* and *z* in whole world units (−1 and −1 none), the target (−1 none), what the command is about (−1 nothing), an amount, 1 when the orders are queued behind the unit's others else 0 | 2: the unit's unit number (−1 none), the order's kind (`specs/orders.md`; 0 none) | orders, the engine |
 | 24 | `AllowBuild` | Allow | 5: the player's number, the builder's unit number, the `unitDefIndex` of the unit to be built, the *x* and *z* of its place in whole world units | 0 | orders |
+| 25 | `ProjectileHit` | Allow | 8: the unit number of the unit that fired it (−1 none), the weapon's ID, the unit number of the unit it met (−1 none), the cause (0 to 6, below), the projectile's *x*, *y* and *z* in whole world units, the number of the player it belongs to | 0 | weapons |
+| 26 | `WorkAmount` | Value | 4: the working unit's unit number, the unit number of the unit it works on, the working unit's `unitDefIndex`, the work: 0 to build, 1 to repair, 2 when a unit heals itself | 0 | units |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -850,17 +854,51 @@ builder, a computer player's too.
   ends with all that it still had to build of that type. The unit goes on to its next order.
 - **Up to date.** As the order's run found the unit. Nothing is paid yet.
 
+#### `ProjectileHit`
+
+Does this projectile go off now?
+
+- **Raised** by weapons' projectile update, right before a projectile would go off (`specs/weapons.md`, "The hooks"). The causes, and what a refusal does:
+
+| Cause | It would go off | Refused |
+| --- | --- | --- |
+| 0 | on the unit it met | it flies on through the unit |
+| 1 | at the ground | it is gone, without going off |
+| 2 | at a feature | it flies on through the feature |
+| 3 | at the sea | it goes on under the water |
+| 4 | because its time is over | it is gone, without going off |
+| 5 | because it can't turn to what it follows | it flies on |
+| 6 | near the projectile it was sent to stop | it flies on |
+
+- A projectile that flies on is asked about again in the next tick that has a reason: a unit it passes through is several ticks long. A
+  projectile whose weapon has `noExplode` goes off and flies on as it is, so it is asked about each time, and a refusal of causes 1 and 4 doesn't end it.
+- It is not raised for a projectile that ends without going off (one with no `burnBlow` whose time is over, or that leaves the map), for one that
+  bounces off the ground, for one that another's blast sets off, for the units a blast reaches, or for the weapon a death sets off.
+- **The engine's answer** is allowed. The place is where the projectile is, which for cause 0 is inside the unit.
+- **Up to date.** The projectiles before this one, in the order of the table, have made their step of the tick, and their damage is done.
+
+#### `WorkAmount`
+
+How much of a step of its work does this unit do? A unit that builds or repairs makes a step in each tick, and one that heals itself in each eighth.
+
+- **Raised** by units' building and repair (`specs/units.md`, "The `WorkAmount` hook"), before the step is paid for: for a builder, a factory and each
+  unit that helps, for repairs by a unit or a repair pad, and for a unit that heals itself, one that is still being built included. Not for a step on a unit that needs no more, for
+  a building that decays because its builder has gone, or for reclaiming and capturing.
+- **The engine's answer** is 1000. **The result**, in thousandths and held to 0 to 1000000, scales the step: 500 is half the speed and 2000 twice. What the
+  step costs scales with it, so the whole costs the same. With 0 the step isn't made and nothing is asked for: the unit keeps its order and tries again in
+  the next tick, as when resources run out.
+- **Up to date.** The match as the orders and units before this one, of the same tick, have left it.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.5. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.6. Each gets an id, its words and
 its raise when its spec is written:
 
-- Does this projectile hit this unit.
 - What work a patrolling builder may look for.
 - Does this unit give sight.
 - AI decisions.
-- `UnitWaterState`, `SelfHeal`.
-- `AllowCloak`, `RepairAmount`, `StatsAccumulate`,
+- `UnitWaterState`.
+- `AllowCloak`, `StatsAccumulate`,
   `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSpread`, `ProjectileExpired`.
 - `GuardResponse` and other points whose answer is richer than the three kinds, such as a chosen action.
 - Hooks that do not affect the simulation, such as the interface's, are not of this spec: `specs/client-lua.md` has them.
@@ -949,5 +987,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.5, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.6, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.
