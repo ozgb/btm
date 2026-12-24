@@ -96,6 +96,11 @@ impl Atlas {
         self.full = false;
     }
 
+    #[cfg(test)]
+    pub fn fill_up(&mut self) {
+        self.shelves = Shelves { shelves: Vec::new(), used: vec![PAGE; self.most as usize] };
+    }
+
     /// Packs the cells of `p`, each with whether it is present. `None` for an empty picture and when there is no room.
     pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, p: &Picture) -> Option<Slot> {
         let (w, h) = (p.w.max(0) as u32, p.h.max(0) as u32);
