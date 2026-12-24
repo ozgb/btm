@@ -26,7 +26,8 @@ Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. Th
 | --- | --- |
 | `Mod.on(hook, fn[, filter])` | Has *fn* called for a [hook](#match-scripts-hooks). Only while the script loads, once for each hook in a script |
 | `Mod.setting(n)` | The value of the mod's *n*th setting, from 1: a number, 1 or 0 for a `bool`, and for a `choice` its place in the list, from 0 |
-| `Mod.send(bytes)` | Asks for a [change](#match-scripts-changes). Gives a ticket, or `nil` when it was refused at once. Only inside a hook's function |
+| `Mod.change(name[, fields])` | Asks for a [change](#match-scripts-changes), such as `Mod.change("UNITS_KILL", {unit = unit, selfDestruct = false})`. Gives a ticket, or `nil` when the mod has asked for 1024 in this tick. Stops with an error that says what is wrong, such as a field that is missing. Only inside a hook's function |
+| `Mod.send(bytes)` | The same with the bytes of the change, made with `string.pack`. Gives `nil` for whatever is wrong |
 | `Mod.outcome(ticket)` | What became of a change: 1 done, 0 refused, 2 still waiting, -1 no such ticket. The answer is there in a later call, not in the one that sent it |
 | `Mod.index` | The mod's own place in the match's list of mods, from 0. A number, not a function |
 | `Mod.find(name)` | Another mod's place in the list, by the `name` of its manifest, or `nil` |
@@ -92,160 +93,189 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 
 ## Match scripts: changes
 
-`Mod.send` takes the bytes of one change, made with `string.pack`. The manifest's `sends` must list the change's number. btm makes the change after the hook's function has ended, and checks it first.
+A script asks for a change with `Mod.change`: its name, and a table of its fields. The manifest's `sends` must list the name.
 
-These don't need to name a unit, so a script can send them today:
+```lua
+Mod.change("UNITS_SET_POSITION", {unit = unit, pos = {x, y, z}, mode = 1})
+```
 
-| Change | The bytes |
+btm makes the change after the hook's function has ended, in the same tick and in the order of asking, and checks it first. `Mod.outcome` says in a later call whether it was made. When the function stops with an error, none of the changes it asked for in that call are made. [hooks.md](../specs/hooks.md) has the exact moment for each hook.
+
+These are the ones that most mods need:
+
+| To | Use | Good to know |
+| --- | --- | --- |
+| pay a player | `ECONOMY_INCOME` | It counts as income |
+| make a player pay | `ECONOMY_REQUEST` | It counts as spending, and is refused while the player has nothing left. See with `Player.energy` first |
+| set a player's store, or add to it | `PLAYERS_SET_STORE` | *resource* is 0 for energy and 1 for metal. It is done at once and counts as neither income nor spending. With *add* the amount may be below 0, and then the store can go below 0 too |
+| make a unit | `UNITS_CREATE` | It is finished at once |
+| move a unit | `UNITS_SET_POSITION` | *mode* is 1 on the ground and 2 in the air. A unit on the ground gets the ground's height by itself. btm doesn't look whether the place is free |
+| heal or hurt a unit | `UNITS_SET_HEALTH`, `WEAPONS_DAMAGE` | `UNITS_SET_HEALTH` with *dying* `false` only sets the number. `WEAPONS_DAMAGE` is a hit, from *source* |
+| destroy a unit | `UNITS_KILL` | |
+| give a unit to another player | `UNITS_CAPTURE` | The new owner gets a new unit with a new number |
+| give an order | `ORDERS_COMMAND`, `ORDERS_STOP` | *type* is the order's number in the order type table of [orders.md](../specs/orders.md), such as 26 to move on the ground to *pos* |
+| set off a weapon at a place | `WEAPONS_AREA_DAMAGE`, `WEAPONS_SPAWN` | `WEAPONS_SPAWN` makes a shot, with *vel* as its speed |
+
+Below are all of them. What each one does is in the spec of its module, the first word of its name, under `Apply`. Many are btm's own housekeeping, such as those of `MAP` and `MOVEMENT`: a script that uses one without knowing what it does can break the match. The ones marked "not for scripts" can't be sent with `Mod.change`.
+
+A field with `?` may be left out. One with `*` is needed when `present` is `true`, and is an error otherwise. A field in brackets is filled in by btm. `until` is a word of Lua itself, so write that field as `["until"] = tick`. What a field takes:
+
+| Type | Give |
 | --- | --- |
-| Pay a player | `string.pack("<I4I4I4I4ff", 4, player, 0, resources, energy, metal)`. *resources* is 1 for energy, 2 for metal, 3 for both. It counts as income |
-| Add to a player's store, or set it | `string.pack("<I4I4I4I4I4f", 197, 0, player, resource, add, amount)`. *resource* is 0 for energy and 1 for metal. *add* is 1 to add, and then the amount may be below 0, or 0 to set |
-| Make a finished unit | `string.pack("<I4I4I4I4i4i4i4", 395, 0, player, type, x << 16, y << 16, z << 16)` |
-| Set off a weapon's explosion at a place | `string.pack("<I4I4I4i4i4i4", 265, 0, weapon, x << 16, y << 16, z << 16)` |
+| `0 to 9`, `integer` | A whole number, in that range when there is one |
+| `number` | Any number |
+| `flag` | `true` or `false` |
+| `unit` | A unit's number. When the field may be left out, 0 or -1 means no unit |
+| `unit type`, `unit types` | A unit type's number, or a list of them |
+| `point` | A place: a list of x, y and z, in pixels as `Unit.position` gives them. It may have a fraction |
+| `fixed` | A number from -32768 to 32768, which may have a fraction |
+| `angle` | -32768 to 65535. A full turn is 65536 |
+| `text` | A text of at most 31 bytes |
+| `piece` | The number of a piece of the unit's model, from 0 |
+| `bits`, `bits of 0x7` | A whole number whose bits each mean something, with no others than those |
+| `3 of ...`, `up to 4 of ...` | A list of so many |
 
-A change to a unit names it by its place in btm's memory, which no function gives yet ([#427](https://github.com/ozgb/btm/issues/427)). So a script can't move, heal, kill or give orders to a unit that is there.
+The numbers are for `Mod.send`, and `sends` takes them too. Its bytes are the change's number and then the fields in this order, each 4 bytes: `<i4` for a whole number and for a `fixed`, which is multiplied by 65536, and `<f` for a `number`. A `text` has 32 bytes, `unit types` 64, and a list all its places. A unit is given by its place in btm's memory there, which only `Mod.change` knows.
 
-All the numbers follow, to look one up. What each change does is in its module's spec, under `Apply`. Most of them are btm's own housekeeping: a match script that sends one can break the match. Never send `PLAYERS_SET_CONTROL` or `PLAYERS_SET_VIEW`, which say who is playing on this computer.
-
-A field takes 4 bytes, in this order, after the number itself; `[3]` is three fields and `(32 bytes)` a text.
-
-<!-- changes: made by tools/modding_reference.py -->
+<!-- changes: a made table -->
 | Number | Change | Fields |
 | --- | --- | --- |
-| 0 | `ECONOMY_RESET` | player, unit |
-| 1 | `ECONOMY_LOAD` | player, unit, account.energy.make, account.energy.use, account.energy.usePaid, account.energy.stall, account.energy.makePrev, account.energy.usePrev, account.metal.make, account.metal.use, account.metal.usePaid, account.metal.stall, account.metal.makePrev, account.metal.usePrev |
-| 2 | `ECONOMY_REQUEST` | player, unit, resources, energy, metal |
-| 3 | `ECONOMY_SPEND` | player, unit, resources, energy, metal |
-| 4 | `ECONOMY_INCOME` | player, unit, resources, energy, metal |
-| 32 | `FEATURES_PLACE` | x, z, feature, flags, owner, pos[3], rot[3] |
-| 33 | `FEATURES_REMOVE` | x, z, force |
-| 34 | `FEATURES_DAMAGE` | x, z, weapon |
-| 35 | `FEATURES_RECLAIM` | unit, pos[3] |
-| 36 | `FEATURES_REMOVE_ALL` |  |
-| 64 | `WIND_METEORS_ENABLE` |  |
-| 65 | `WIND_METEORS_DISABLE` |  |
-| 66 | `WIND_METEORS_PARAMS` | params.weapon (32 bytes), params.radius, params.density, params.duration, params.interval |
-| 67 | `WIND_METEORS_START` |  |
-| 68 | `WIND_METEORS_LIMITS` | min, max |
-| 69 | `WIND_METEORS_RESET` |  |
-| 96 | `TARGETING_SET_UNIT` | unit, weapon, target |
-| 97 | `TARGETING_SET_POS` | unit, weapon, pos[3] |
-| 98 | `TARGETING_CLEAR` | unit, weapon |
-| 99 | `TARGETING_RESET` | unit, weapon |
-| 100 | `TARGETING_LOAD` | unit, weapon, xOrUnit, zOrSentinel |
-| 128 | `LOS_RADAR_UPDATE_UNIT` | unit |
-| 129 | `LOS_RADAR_REMOVE_UNIT` | unit |
-| 130 | `LOS_RADAR_REVEAL_UNIT` | unit |
-| 131 | `LOS_RADAR_ADD_EYEBALL` | pos[3], sightDistance, eyeHeight, lifetime |
-| 132 | `LOS_RADAR_CELL_HEIGHTS` | cell[2], size[2] |
-| 133 | `LOS_RADAR_RECALCULATE` | reset |
-| 134 | `LOS_RADAR_SHARE_MAPPING` | player |
-| 135 | `LOS_RADAR_SHARE_RADAR` | player |
-| 136 | `LOS_RADAR_SHARE_MAP` | from, to |
-| 137 | `LOS_RADAR_SIGHT_RESET` | unit |
-| 138 | `LOS_RADAR_SIGHT_LOAD` | unit, cell, frameIdx |
-| 139 | `LOS_RADAR_SET_MODE` | clear, set |
-| 160 | `MAP_ADD_UNIT` | unit |
-| 161 | `MAP_REMOVE_UNIT` | unit |
-| 162 | `MAP_CLEAR_UNIT` | unit |
-| 163 | `MAP_RECLAIM_FOOTPRINT` | unit |
-| 164 | `MAP_SET_YARD` | unit, open |
-| 165 | `MAP_BUCKET_UNLINK` | unit |
-| 166 | `MAP_BUCKET_PREPEND` | unit |
-| 168 | `MAP_PASS_MAPS` | unit, cell[2], size[2] |
-| 169 | `MAP_LOAD_PATH_LOCK_STAMP` | unit, stamp |
-| 170 | `MAP_SET_SEA_LEVEL` | unit, level |
-| 171 | `MAP_SET_EDGE` | unit, x, z |
-| 192 | `PLAYERS_GIVE_UNIT` | unit, player, record.present, record.hitPoints, record.buildPercent, record.angles[3], record.stockpiles[3] |
-| 193 | `PLAYERS_KILL_UNITS` | unit, player |
-| 194 | `PLAYERS_UNIT_CREATED` | unit |
-| 195 | `PLAYERS_UNIT_DIED` | unit |
-| 196 | `PLAYERS_TRANSFER` | unit, from, to, resource, amount, announce |
-| 197 | `PLAYERS_SET_STORE` | unit, player, resource, add, amount |
-| 198 | `PLAYERS_SET_TYPE` | unit, player, type |
-| 199 | `PLAYERS_END_GAME` | unit, victory |
-| 200 | `PLAYERS_DEACTIVATE_CONDITIONS` | unit |
-| 201 | `PLAYERS_SET_CHEATS` | unit, clear, set |
-| 202 | `PLAYERS_LEAVE_GAME` | unit |
-| 203 | `PLAYERS_SET_CONTROL` | unit, player |
-| 204 | `PLAYERS_SET_VIEW` | unit, player |
-| 205 | `PLAYERS_COMPACT_RANKS` | unit |
-| 206 | `PLAYERS_SET_WATCHING` | unit, player, watching |
-| 224 | `AI_REACT_TO_ATTACK` | unit, attacker, damage |
-| 226 | `AI_SET_SQUAD` | unit, squad |
-| 227 | `AI_PLAN` | unit, difficulties |
-| 228 | `AI_WEIGHT` | unit, scale, fix, types[16] |
-| 229 | `AI_LIMIT` | unit, limit, fix, types[16] |
-| 230 | `AI_RELOAD_PROFILES` | unit |
-| 256 | `WEAPONS_DAMAGE` | unit, source, amount, damageKind, direction |
-| 257 | `WEAPONS_REMOTE_DAMAGE` | unit, source, amount, damageKind, direction |
-| 258 | `WEAPONS_DETONATE` | unit, selfDestruct |
-| 259 | `WEAPONS_RELEASE` | unit, weapon |
-| 260 | `WEAPONS_CLAIM` | unit, weapon |
-| 261 | `WEAPONS_INIT_SLOTS` | unit |
-| 262 | `WEAPONS_REMOVE_PROJECTILES` | unit |
-| 263 | `WEAPONS_AIM_DONE` | unit, callback, result |
-| 264 | `WEAPONS_EXPLODE_PIECE` | unit, piece, flags |
-| 265 | `WEAPONS_AREA_DAMAGE` | unit, weapon, pos[3] |
-| 266 | `WEAPONS_SPAWN` | unit, weapon, pos[3], vel[3], announce |
-| 267 | `WEAPONS_SET_STOCKPILES` | unit, stockpiles[3] |
-| 269 | `WEAPONS_ADD_STOCKPILE` | unit, weapon |
-| 288 | `ORDERS_ADD` | unit, type, queue, target, hasPos, pos[3], params[2] |
-| 289 | `ORDERS_QUEUE_BUILD` | unit, count, name (32 bytes) |
-| 290 | `ORDERS_STOP` | unit, all |
-| 291 | `ORDERS_BE_CARRIED` | unit |
-| 292 | `ORDERS_STATUS_FLAGS` | unit, order, flags |
-| 293 | `ORDERS_ATTACKED` | unit, attacker |
-| 294 | `ORDERS_PARALYZE` | unit, ticks |
-| 295 | `ORDERS_COMMAND` | unit, type, queue, target, hasPos, pos[3], params[2] |
-| 296 | `ORDERS_CANCEL` | unit, type |
-| 320 | `MOVEMENT_NEW` | unit |
-| 321 | `MOVEMENT_DESTROY` | unit |
-| 322 | `MOVEMENT_LOAD` | unit, state.velocity[3], state.smoothedAcceleration[3], state.speed, state.turn, state.mode, state.flag |
-| 323 | `MOVEMENT_SET_MODE` | unit, mode |
-| 324 | `MOVEMENT_SET_SPEED` | unit, speed |
-| 326 | `MOVEMENT_SET_TARGET` | unit, target |
-| 327 | `MOVEMENT_DESTROY_TARGET` | unit, target |
-| 328 | `MOVEMENT_SET_FLIGHT_MODE` | unit, mode |
-| 329 | `MOVEMENT_SET_ALTITUDE` | unit, target, value |
-| 330 | `MOVEMENT_SET_APPROACH_RADIUS` | unit, target, value |
-| 331 | `MOVEMENT_SET_HEADING` | unit, target, value |
-| 352 | `UNITS_SET_STATE_BITS` | unit, mask, set |
-| 353 | `UNITS_SET_FLAGS` | unit, clear, set |
-| 354 | `UNITS_SET_NET_DIRTY` | unit, clear, set |
-| 355 | `UNITS_SET_WORK_TIME` | unit, until |
-| 356 | `UNITS_SET_POSITION` | unit, pos[3], mode |
-| 357 | `UNITS_ATTACH_TO_PIECE` | unit, target, piece, mode |
-| 358 | `UNITS_FINISH_CONSTRUCTION` | unit, builder |
-| 359 | `UNITS_BUILD_DECAY` | unit, ticks |
-| 360 | `UNITS_REPAIR` | unit, builder, amount |
-| 361 | `UNITS_UNLINK` | unit, ref |
-| 362 | `UNITS_SET_STANCE` | unit, fields, moveOrder, fireOrder, group |
-| 363 | `UNITS_SET_ANGLES` | unit, fields, bank, heading, pitch |
-| 364 | `UNITS_SET_BUILD_STATE` | unit, buildLeft, health |
-| 365 | `UNITS_TURN` | unit, delta |
-| 366 | `UNITS_MOVE` | unit, pos[3] |
-| 367 | `UNITS_CHANGE_CELL` | unit, pos[3], cell[2], mode |
-| 384 | `UNITS_SET_MOVED` | unit, moved |
-| 385 | `UNITS_SFX_OCCUPY` | unit |
-| 386 | `UNITS_SCRIPT_VALUE` | unit, which, value |
-| 387 | `UNITS_NOTIFY_REFS` | unit, event |
-| 388 | `UNITS_ATTACKED_SPEECH` | unit |
-| 389 | `UNITS_MARK_DAMAGED` | unit |
-| 390 | `UNITS_DAMAGE_RECORD` | unit, damageKind, attacker |
-| 391 | `UNITS_SET_HEALTH` | unit, health, dying |
-| 392 | `UNITS_KILL` | unit, selfDestruct |
-| 393 | `UNITS_SEND` | unit, player |
-| 394 | `UNITS_CAPTURE` | unit, player, present, hitPoints, buildPercent, angles[3], stockpiles[3] |
-| 395 | `UNITS_CREATE` | unit, player, type, pos[3] |
-| 396 | `UNITS_KILL_ALL` | unit |
-| 397 | `UNITS_RELOAD_TYPE` | unit, type |
-| 398 | `UNITS_FORGET_ATTACKER` | unit |
-| 416 | `SCRIPTS_START` | unit, form, index, name (32 bytes), callback, update, count, args[4] |
-| 417 | `SCRIPTS_DETACH_PIECE` | unit, piece, pose |
-| 418 | `SCRIPTS_FREE_STATE` | unit, state, feature |
-| 419 | `SCRIPTS_INIT_STATE` | unit, state, feature |
-| 448 | `PATHFINDING_SET_SEARCH` | steps, hasScale, scale |
+| 0 | `ECONOMY_RESET` | player: 0 to 9, unit?: unit |
+| 1 | `ECONOMY_LOAD` | not for scripts: it is for loading a saved game |
+| 2 | `ECONOMY_REQUEST` | player: 0 to 9, unit?: unit, (resources), energy?: number, metal?: number |
+| 3 | `ECONOMY_SPEND` | not for scripts: the economy never takes it as a change: ECONOMY_REQUEST is the one that spends |
+| 4 | `ECONOMY_INCOME` | player: 0 to 9, unit?: unit, (resources), energy?: number, metal?: number |
+| 32 | `FEATURES_PLACE` | x: 0 to 32767, z: 0 to 32767, feature: 0 to 65535, flags?: bits of 0x4, owner: 0 to 10, pos?: point, rot?: 3 of angle |
+| 33 | `FEATURES_REMOVE` | x: 0 to 32767, z: 0 to 32767, force: flag |
+| 34 | `FEATURES_DAMAGE` | x: 0 to 32767, z: 0 to 32767, weapon: 0 to 255 |
+| 35 | `FEATURES_RECLAIM` | unit: unit, pos: point |
+| 36 | `FEATURES_REMOVE_ALL` | none |
+| 64 | `WIND_METEORS_ENABLE` | none |
+| 65 | `WIND_METEORS_DISABLE` | none |
+| 66 | `WIND_METEORS_PARAMS` | weapon: text, radius: integer, density: number, duration: number, interval: number |
+| 67 | `WIND_METEORS_START` | none |
+| 68 | `WIND_METEORS_LIMITS` | min: integer, max: integer |
+| 69 | `WIND_METEORS_RESET` | none |
+| 96 | `TARGETING_SET_UNIT` | unit: unit, weapon: 0 to 2, target: unit |
+| 97 | `TARGETING_SET_POS` | unit: unit, weapon: 0 to 2, pos: point |
+| 98 | `TARGETING_CLEAR` | unit: unit, weapon: 0 to 2 |
+| 99 | `TARGETING_RESET` | unit: unit, weapon: 0 to 2 |
+| 100 | `TARGETING_LOAD` | not for scripts: it is for loading a saved game |
+| 128 | `LOS_RADAR_UPDATE_UNIT` | unit: unit |
+| 129 | `LOS_RADAR_REMOVE_UNIT` | unit: unit |
+| 130 | `LOS_RADAR_REVEAL_UNIT` | unit: unit |
+| 131 | `LOS_RADAR_ADD_EYEBALL` | not for scripts: it gives sight to the player this machine shows, who is not the same on every machine |
+| 132 | `LOS_RADAR_CELL_HEIGHTS` | cell: 2 of -32768 to 32767, size: 2 of 0 to 32767 |
+| 133 | `LOS_RADAR_RECALCULATE` | reset: flag |
+| 134 | `LOS_RADAR_SHARE_MAPPING` | player: 0 to 9 |
+| 135 | `LOS_RADAR_SHARE_RADAR` | player: 0 to 9 |
+| 136 | `LOS_RADAR_SHARE_MAP` | from: 0 to 9, to: 0 to 9 |
+| 137 | `LOS_RADAR_SIGHT_RESET` | unit: unit |
+| 138 | `LOS_RADAR_SIGHT_LOAD` | not for scripts: it is for loading a saved game |
+| 139 | `LOS_RADAR_SET_MODE` | clear: bits of 0x7, set: bits of 0x7 |
+| 160 | `MAP_ADD_UNIT` | unit: unit |
+| 161 | `MAP_REMOVE_UNIT` | unit: unit |
+| 162 | `MAP_CLEAR_UNIT` | unit: unit |
+| 163 | `MAP_RECLAIM_FOOTPRINT` | unit: unit |
+| 164 | `MAP_SET_YARD` | unit: unit, open: flag |
+| 165 | `MAP_BUCKET_UNLINK` | unit: unit |
+| 166 | `MAP_BUCKET_PREPEND` | unit: unit |
+| 168 | `MAP_PASS_MAPS` | unit?: unit, cell: 2 of -32768 to 32767, size: 2 of 0 to 32767 |
+| 169 | `MAP_LOAD_PATH_LOCK_STAMP` | not for scripts: it is for loading a saved game |
+| 170 | `MAP_SET_SEA_LEVEL` | unit?: unit, level: 0 to 255 |
+| 171 | `MAP_SET_EDGE` | unit?: unit, x: integer, z: integer |
+| 192 | `PLAYERS_GIVE_UNIT` | unit: unit, player: 0 to 9, present?: flag, hitPoints*: -32768 to 32767, buildPercent*: 0 to 1, angles*: 3 of angle, stockpiles*: 3 of 0 to 255 |
+| 193 | `PLAYERS_KILL_UNITS` | unit?: unit, player: 0 to 10 |
+| 194 | `PLAYERS_UNIT_CREATED` | unit: unit |
+| 195 | `PLAYERS_UNIT_DIED` | unit: unit |
+| 196 | `PLAYERS_TRANSFER` | unit?: unit, from: 0 to 10, to: 0 to 10, resource: 0 to 1, amount: number, announce: flag |
+| 197 | `PLAYERS_SET_STORE` | unit?: unit, player: 0 to 9, resource: 0 to 1, add: flag, amount: number |
+| 198 | `PLAYERS_SET_TYPE` | unit?: unit, player: 0 to 9, type: 0 to 255 |
+| 199 | `PLAYERS_END_GAME` | unit?: unit, victory: flag |
+| 200 | `PLAYERS_DEACTIVATE_CONDITIONS` | unit?: unit |
+| 201 | `PLAYERS_SET_CHEATS` | unit?: unit, clear: bits of 0x788, set: bits of 0x788 |
+| 202 | `PLAYERS_LEAVE_GAME` | unit?: unit |
+| 203 | `PLAYERS_SET_CONTROL` | not for scripts: it sets which player this machine plays |
+| 204 | `PLAYERS_SET_VIEW` | not for scripts: it sets which player this machine shows |
+| 205 | `PLAYERS_COMPACT_RANKS` | unit?: unit |
+| 206 | `PLAYERS_SET_WATCHING` | unit?: unit, player: 0 to 9, watching: flag |
+| 224 | `AI_REACT_TO_ATTACK` | unit: unit, attacker?: unit, damage?: integer |
+| 226 | `AI_SET_SQUAD` | unit: unit, squad: -1 to 9 |
+| 227 | `AI_PLAN` | unit?: unit, difficulties: bits of 0xf |
+| 228 | `AI_WEIGHT` | unit?: unit, scale: number, fix: flag, types: unit types |
+| 229 | `AI_LIMIT` | unit?: unit, limit: integer, fix: flag, types: unit types |
+| 230 | `AI_RELOAD_PROFILES` | unit?: unit |
+| 256 | `WEAPONS_DAMAGE` | unit: unit, source?: unit, amount: integer, damageKind: 0 to 255, direction?: angle |
+| 257 | `WEAPONS_REMOTE_DAMAGE` | unit: unit, source?: unit, amount: 0 to 65535, damageKind: 0 to 255, direction?: angle |
+| 258 | `WEAPONS_DETONATE` | unit: unit, selfDestruct: 0 to 257 |
+| 259 | `WEAPONS_RELEASE` | unit: unit, weapon: 0 to 3 |
+| 260 | `WEAPONS_CLAIM` | unit: unit, weapon: 0 to 3 |
+| 261 | `WEAPONS_INIT_SLOTS` | unit: unit |
+| 262 | `WEAPONS_REMOVE_PROJECTILES` | unit: unit |
+| 263 | `WEAPONS_AIM_DONE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 264 | `WEAPONS_EXPLODE_PIECE` | unit: unit, piece: piece, flags: bits |
+| 265 | `WEAPONS_AREA_DAMAGE` | unit?: unit, weapon: 0 to 255, pos: point |
+| 266 | `WEAPONS_SPAWN` | unit?: unit, weapon: 0 to 255, pos: point, vel: point, announce: flag |
+| 267 | `WEAPONS_SET_STOCKPILES` | unit: unit, stockpiles: 3 of 0 to 255 |
+| 269 | `WEAPONS_ADD_STOCKPILE` | unit: unit, weapon: 0 to 2 |
+| 288 | `ORDERS_ADD` | unit: unit, type: 0 to 255, queue: flag, target?: unit, (hasPos), pos?: point, params?: 2 of integer |
+| 289 | `ORDERS_QUEUE_BUILD` | unit: unit, count: integer, name: text |
+| 290 | `ORDERS_STOP` | unit: unit, all: flag |
+| 291 | `ORDERS_BE_CARRIED` | unit: unit |
+| 292 | `ORDERS_STATUS_FLAGS` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 293 | `ORDERS_ATTACKED` | unit: unit, attacker?: unit |
+| 294 | `ORDERS_PARALYZE` | unit: unit, ticks: integer |
+| 295 | `ORDERS_COMMAND` | unit: unit, type: 0 to 255, queue: flag, target?: unit, (hasPos), pos?: point, params?: 2 of integer |
+| 296 | `ORDERS_CANCEL` | unit: unit, type: 0 to 255 |
+| 297 | `ORDERS_GROUP_COMMAND` | not for scripts: no module takes it as a change: send ORDERS_COMMAND for each unit |
+| 298 | `ORDERS_GROUP_BUILD` | not for scripts: no module takes it as a change: send ORDERS_COMMAND for each unit |
+| 320 | `MOVEMENT_NEW` | unit: unit |
+| 321 | `MOVEMENT_DESTROY` | unit: unit |
+| 322 | `MOVEMENT_LOAD` | not for scripts: it is for loading a saved game |
+| 323 | `MOVEMENT_SET_MODE` | unit: unit, mode: 0 to 3 |
+| 324 | `MOVEMENT_SET_SPEED` | unit: unit, speed: fixed |
+| 326 | `MOVEMENT_SET_TARGET` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 327 | `MOVEMENT_DESTROY_TARGET` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 328 | `MOVEMENT_SET_FLIGHT_MODE` | unit: unit, mode: 0 to 3 |
+| 329 | `MOVEMENT_SET_ALTITUDE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 330 | `MOVEMENT_SET_APPROACH_RADIUS` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 331 | `MOVEMENT_SET_HEADING` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 352 | `UNITS_SET_STATE_BITS` | unit: unit, mask: bits of 0xff, set: flag |
+| 353 | `UNITS_SET_FLAGS` | unit: unit, clear: bits, set: bits |
+| 354 | `UNITS_SET_NET_DIRTY` | unit: unit, clear: bits of 0xffff, set: bits of 0xffff |
+| 355 | `UNITS_SET_WORK_TIME` | unit: unit, until: integer |
+| 356 | `UNITS_SET_POSITION` | unit: unit, pos: point, mode: 0 to 3 |
+| 357 | `UNITS_ATTACH_TO_PIECE` | unit: unit, target?: unit, piece: piece or -1, mode: 0 to 3 |
+| 358 | `UNITS_FINISH_CONSTRUCTION` | unit: unit, builder: unit |
+| 359 | `UNITS_BUILD_DECAY` | unit: unit, ticks: integer |
+| 360 | `UNITS_REPAIR` | unit: unit, builder: unit, amount: number |
+| 361 | `UNITS_UNLINK` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 362 | `UNITS_SET_STANCE` | unit: unit, (fields), moveOrder?: 0 to 3, fireOrder?: 0 to 3, group?: 0 to 255 |
+| 363 | `UNITS_SET_ANGLES` | unit: unit, (fields), bank?: angle, heading?: angle, pitch?: angle |
+| 364 | `UNITS_SET_BUILD_STATE` | unit: unit, buildLeft: number, health: -32768 to 32767 |
+| 365 | `UNITS_TURN` | unit: unit, delta: angle |
+| 366 | `UNITS_MOVE` | unit: unit, pos: point |
+| 367 | `UNITS_CHANGE_CELL` | unit: unit, pos: point, cell: 2 of -32768 to 32767, mode: 0 to 3 |
+| 384 | `UNITS_SET_MOVED` | unit: unit, moved: flag |
+| 385 | `UNITS_SFX_OCCUPY` | unit: unit |
+| 386 | `UNITS_SCRIPT_VALUE` | unit: unit, which: 1 to 20, value: integer |
+| 387 | `UNITS_NOTIFY_REFS` | unit: unit, event: bits |
+| 388 | `UNITS_ATTACKED_SPEECH` | unit: unit |
+| 389 | `UNITS_MARK_DAMAGED` | unit: unit |
+| 390 | `UNITS_DAMAGE_RECORD` | unit: unit, damageKind: 0 to 255, attacker?: unit |
+| 391 | `UNITS_SET_HEALTH` | unit: unit, health: -32768 to 32767, dying: flag |
+| 392 | `UNITS_KILL` | unit: unit, selfDestruct: flag |
+| 393 | `UNITS_SEND` | not for scripts: it hands the unit to another machine of a kind of match btm doesn't have, and here only ends it: send UNITS_CAPTURE |
+| 394 | `UNITS_CAPTURE` | unit: unit, player: 0 to 9, present?: flag, hitPoints*: -32768 to 32767, buildPercent*: 0 to 1, angles*: 3 of angle, stockpiles*: 3 of 0 to 255 |
+| 395 | `UNITS_CREATE` | unit?: unit, player: 0 to 10, type: unit type, pos: point |
+| 396 | `UNITS_KILL_ALL` | unit?: unit |
+| 397 | `UNITS_RELOAD_TYPE` | unit?: unit, type: unit type |
+| 398 | `UNITS_FORGET_ATTACKER` | unit: unit |
+| 416 | `SCRIPTS_START` | unit: unit, (form), index?: 0 to 65535, name?: text, (callback), update?: flag, (count), args?: up to 4 of integer |
+| 417 | `SCRIPTS_DETACH_PIECE` | unit: unit, piece: piece, pose: flag |
+| 418 | `SCRIPTS_FREE_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 419 | `SCRIPTS_INIT_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 2147483647, (hasScale), scale?: fixed |
 <!-- end of changes -->
 
 ## Client scripts: callbacks

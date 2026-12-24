@@ -73,6 +73,7 @@ void open_api(lua_State *L);
 void make_filter_bits(int which, const char *key, size_t len, unsigned char *bits, uint32_t range);
 int store_save(lua_State *L);
 int store_load(lua_State *L);
+int mod_change(lua_State *L);
 /* An integer argument for a 32-bit import: -1, "no index", when it is outside the 32-bit range. */
 int32_t arg_i32(lua_State *L, int i);
 lua_Integer arg_integer(lua_State *L, int i, const char *what);
