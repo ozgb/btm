@@ -48,5 +48,6 @@ xattr -d com.apple.quarantine btm-playtest 2>/dev/null
 | `--size native` | Runs matches at your monitor's size. |
 | `--fullscreen` | Starts in full screen. Alt+Enter (Option+Return on a Mac) switches at any time. |
 | `--keep-running` | Keeps the game going while its window has no focus; otherwise it pauses. |
+| `--gpu-renderer` | Draws the game on the graphics card, in true colour. Off by default. |
 
 The menus are always 640x480, scaled up by whole steps. Matches are scaled to fill the window without changing shape.

@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -133,8 +133,8 @@ pub const NAMES: &[(&str, Api)] = &[
     }),
     ("UI.select", |c, a, _| {
         let list = ints(a, 0)?;
-        if list.len() > 5000 {
-            return bad("more than 5000 units");
+        if list.len() > MAX_SELECTED {
+            return bad(format!("more than {MAX_SELECTED} units"));
         }
         queue(c, 1, list)
     }),

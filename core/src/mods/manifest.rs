@@ -643,10 +643,10 @@ mod tests {
         let of = |o: &str| read(format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [], "options": {o}}}"#).as_bytes());
         let m = of("{}").unwrap();
         assert_eq!((m.max_units, m.search_steps), (0, 0));
-        let m = of(r#"{"sizes": {"max_units": 3200}, "search_steps": 6665}"#).unwrap();
-        assert_eq!((m.max_units, m.search_steps), (3200, 6665));
+        let m = of(r#"{"sizes": {"max_units": 6553}, "search_steps": 6665}"#).unwrap();
+        assert_eq!((m.max_units, m.search_steps), (6553, 6665));
         assert!(m.check_rest().is_ok());
-        for bad in [r#"{"sizes": {"max_units": 249}}"#, r#"{"sizes": {"max_units": 3201}}"#, r#"{"sizes": 1500}"#, r#"{"search_steps": 1332}"#, r#"{"search_steps": 100001}"#] {
+        for bad in [r#"{"sizes": {"max_units": 249}}"#, r#"{"sizes": {"max_units": 6554}}"#, r#"{"sizes": 1500}"#, r#"{"search_steps": 1332}"#, r#"{"search_steps": 100001}"#] {
             assert!(of(bad).is_err(), "{bad}");
         }
     }

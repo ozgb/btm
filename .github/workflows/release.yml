@@ -164,7 +164,7 @@ jobs:
         run: |
           set -eu
           # The default features run the modules compiled (wasmtime), several times faster than interpreted; the traces are the same.
-          for t in ${TARGETS//,/ }; do cargo build --release --locked --features mods --target "$t"; done
+          for t in ${TARGETS//,/ }; do cargo build --release --locked --features mods,gpu-renderer --target "$t"; done
       - name: Package
         run: |
           set -eu
@@ -177,7 +177,7 @@ jobs:
             Linux) cp "playtest/target/$TARGETS/release/btm-playtest" "$out/" ;;
           esac
           # The game's data stays off public runners: this checks only that the program starts.
-          said=$("$out/btm-playtest" --game no-such-directory 2>&1) && exit 1
+          said=$("$out/btm-playtest" --gpu-renderer --game no-such-directory 2>&1) && exit 1
           grep -F "no game directory no-such-directory" <<< "$said"
           version=$("$out/btm-playtest" --version)
           echo "$version"
