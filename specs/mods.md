@@ -243,7 +243,7 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 0 | `optionsVersion` | 1, kept for a later version of the record: no module reads or checks it |
 | 1 | `cobValuesSet1` | 1 when COB value set 1 is on: the numbers 32 and 69 to 75 of #201 part 1; else 0 |
 | 2 | `cobValuesSet2` | 1 when COB value set 2 is on: the read-only numbers of #201 part 2; else 0 |
-| 3 | `maxUnits` | the most units each player can have, 250 to 3200 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
+| 3 | `maxUnits` | the most units each player can have, 250 to 6553 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
 | 4 to 10 | | reserved for the other table sizes of #200, which are deferred: 0, the stock size |
 | 11 | `searchSteps` | the pathfinding steps of a tick, 1333 to 100000; 0, the stock number |
 | 12 to 15 | | reserved: 0 |
@@ -553,7 +553,7 @@ on. The options record (section 3.3) is the union over the set: `cobValuesSet1` 
 
 It may also hold these keys, whose word of the options record is the largest value a mod of the set gives, or 0 when none gives one:
 
-- `sizes`, an object with the key `max_units`, an integer from 250 to 3200: the most units each player can have (`maxUnits`);
+- `sizes`, an object with the key `max_units`, an integer from 250 to 6553: the most units each player can have (`maxUnits`);
 - `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`).
 
 They change a match as `specs/engine-play.md`, section 4.14, says, and nothing else can: no key of the match text, launch argument or option of

@@ -15,7 +15,7 @@ const DL_MAX: usize = 3000;
 /// A download entry: UNITMENU (63 characters and NUL), MENU, BUTTON, UNITNAME (31 and NUL).
 const DL_E: usize = 104;
 /// The page bits of a saved game: the count, then 4 bytes for each unit.
-const PB_ADDR: usize = R_UI + 0x6_0000;
+const PB_ADDR: usize = R_UI + 0x6_6000;
 const PB_LEN: usize = 4 + 4 * NID;
 const _: () = assert!(R_SIDE + core::mem::size_of::<S>() <= PB_ADDR && PB_ADDR + PB_LEN <= R_UI + 0xB_0000);
 
@@ -39,7 +39,8 @@ pub struct S {
     pub seen_n: i32,
     pub page_open: [u8; NID],
     pub page: [u8; NID],
-    pub live: [u8; NID],
+    /// A bit for each unit number, set while the unit is live.
+    pub live: [u8; NID / 8],
     pub frame_seen: i32,
     /// The unit whose count texts are to be written once the frame's view holds the order just sent (id + 1, 0 none).
     pub counts_unit: i32,
@@ -88,7 +89,7 @@ pub unsafe fn match_start() {
     t.has0 = [-1; 1025];
     t.page_open = [0; NID];
     t.page = [0; NID];
-    t.live = [0; NID];
+    t.live = [0; NID / 8];
     t.req = [0; 4];
     t.frame_seen = 0;
     t.counts_unit = 0;
@@ -274,8 +275,8 @@ pub unsafe fn page_state_update() {
     let t = s();
     let n = r32(v + V_UNIT_COUNT) as usize;
     // the ids live in this frame
-    let live_now = tmp_alloc(NID);
-    zero(live_now, NID);
+    let live_now = tmp_alloc(NID / 8);
+    zero(live_now, NID / 8);
     let from_save = g().from_save != 0;
     for i in 0..n {
         let ur = v + V_UNITS + i * U_SIZE;
@@ -287,8 +288,9 @@ pub unsafe fn page_state_update() {
         if def == 0 {
             continue;
         }
-        w8(live_now + id, 1);
-        if t.live[id] == 0 {
+        let (at, bit) = (id / 8, 1u8 << (id % 8));
+        w8(live_now + at, r8(live_now + at) | bit as u32);
+        if t.live[at] & bit == 0 {
             // first appears live
             let mut done = false;
             if from_save {
@@ -309,7 +311,7 @@ pub unsafe fn page_state_update() {
             }
         }
     }
-    copy(t.live.as_mut_ptr() as usize, live_now, NID);
+    copy(t.live.as_mut_ptr() as usize, live_now, NID / 8);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

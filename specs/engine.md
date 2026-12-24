@@ -199,17 +199,27 @@ the arena"). The module never allocates, moves or frees them, and a call of `Sim
 
 ### Larger sizes (btm's own)
 
-Two head words that the kit leaves unused let the host give a match a larger queue and arena (`specs/engine-play.md`, section 4.14). The host
+Three head words that the kit leaves unused let the host give a match a larger queue and arena, and a block that goes on elsewhere (`specs/engine-play.md`, section 4.14). The host
 writes them, and the module only reads them:
 
 | Word | Holds | 0 means |
 | --- | --- | --- |
 | 0x34 | the queue's records, a power of two | 4096 |
 | 0x38 | the arena's bytes after its header, a multiple of 8 | 2097152 |
+| 0x3c | the block offset of the block's extension, a multiple of 16 at or above the word at 0x18 | no extension |
 
 Where this spec says 4096 records or 2097152 bytes of the arena, a word that is not 0 takes that number's place, in the ring's indices too. The
-offsets at 0x2c and 0x30 may then name memory after the block. The host leaves both words 0 in every match without a mod that raises the unit
+offsets at 0x2c and 0x30 may then name memory after the block. The host leaves the three words 0 in every match without a mod that raises the unit
 limit, so the module there does what the kit says.
+
+**The extension** is memory after the block that `SimAlloc` and `SimRealloc` take from when the block has no room. Its first 16 bytes are a header
+whose first word, which the host writes, is the number of bytes after it. An allocation lies wholly in the block or wholly in the extension, and its
+offset still counts from the block's base. With an extension:
+
+- a request fails (4.3) only when neither can hold it, and a size up to the larger of the two is in the contract;
+- the last 16 bytes of the block's size may stay unused;
+- an address in the extension after its header is inside the block for `SimFree` and `SimRealloc`, and one between the block and the extension is not;
+- the message of a request that fails names the block's own size, as without one.
 
 ### The tick counter
 
@@ -335,7 +345,7 @@ module memory").
 - Otherwise the size is `bytes` rounded up to a multiple of 8. When `used` plus that size is at most 2097152, the call zeroes
   the size's bytes at the arena's offset `used`, writes `used` to the word at `offset`, adds the size to `used`, and returns the
   address of the first of those bytes: the block's base plus the arena's block offset plus 16 plus the old `used`. The arena's
-  third and fourth header words are the module's own (section 19), and the head words 0x34 to 0x3c are left as they are ("Larger sizes" of section 3 reads the first two).
+  third and fourth header words are the module's own (section 19), and the head words 0x34 to 0x3c are left as they are ("Larger sizes" of section 3 reads them).
 - When it does not fit, nothing is reserved and the call asks `engine_host.TestMode`: in a test-mode run it ends the run with
   `Fail` and the message section 19 gives for a full arena; in a live run it adds 1 to the arena's `dropped`, writes nothing and
   returns 0.

@@ -494,6 +494,9 @@ struct Env<'a> {
     maps: Option<Maps>,
 }
 
+/// The most orders, and order effects, a walk takes before it holds the state for broken: 64 for each unit of the highest unit limit.
+const MOST_ORDERS: u32 = 1 << 22;
+
 fn arr(a: u32, base: u32, stride: u64, count: u64, tag: u8) -> (u8, u32) {
     if base != 0 && a >= base {
         let d = (a - base) as u64;
@@ -869,8 +872,8 @@ impl<'a, 's> Walk<'a, 's> {
                 return Ok(());
             }
             let id = mp.fx_list.len() as u32;
-            if id >= 65536 {
-                return Err("more than 65536 order effects".into());
+            if id >= MOST_ORDERS {
+                return Err(format!("more than {MOST_ORDERS} order effects"));
             }
             mp.fx.insert(f, id);
             mp.fx_list.push(f);
@@ -886,8 +889,8 @@ impl<'a, 's> Walk<'a, 's> {
                 let mut o = e.ref_at(u + chain_off)?;
                 let mut steps = 0;
                 while o != 0 && steps < 4096 {
-                    if order_count >= 65536 {
-                        return Err("more than 65536 orders".into());
+                    if order_count >= MOST_ORDERS {
+                        return Err(format!("more than {MOST_ORDERS} orders"));
                     }
                     mp.order.insert(o, order_count);
                     order_count += 1;

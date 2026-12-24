@@ -96,13 +96,16 @@ struct State {
     selection: Vec<i32>,
 }
 
+/// The most units a selection holds: every unit of a player at the highest unit limit.
+const MAX_SELECTED: usize = crate::play::view::tables::MAX_LIMIT as usize;
+
 impl State {
     fn read(m: &Mem, at: u32) -> State {
         let mut s = State { w: [0; STATE_WORDS], selection: Vec::new() };
         for (i, w) in s.w.iter_mut().enumerate() {
             *w = m.r32(at + 4 * i as u32) as i32;
         }
-        let (n, a) = (s.w[word::SELECTION].clamp(0, 5000) as u32, s.w[word::SELECTION + 1] as u32);
+        let (n, a) = (s.w[word::SELECTION].clamp(0, MAX_SELECTED as i32) as u32, s.w[word::SELECTION + 1] as u32);
         s.selection = (0..n).map(|i| m.r32(a + 4 * i) as i32).collect();
         s
     }

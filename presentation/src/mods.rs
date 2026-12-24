@@ -13,7 +13,9 @@ use crate::view::*;
 use crate::{client, defs, e, frame, gui, ordercur, screen, side, site, ui_mouse};
 
 const SITES_MAX: usize = 256;
-const ACTION_MAX: usize = 24576;
+/// Room for the longest action, a selection of every unit of a player.
+const ACTION_MAX: usize = 32768;
+const _: () = assert!(ui::MAX_SEL * 4 + 8 <= ACTION_MAX);
 // The parts of the one block the host is given addresses in. It is of the permanent arena: the host may read it while the temporary
 // arena is in use on both sides of a raise.
 const STATE: usize = 0;
