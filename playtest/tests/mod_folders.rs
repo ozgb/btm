@@ -205,3 +205,38 @@ fn a_match_starts_again_with_the_files_of_its_folder() {
     let same: Vec<bool> = p.shots.iter().filter_map(|(tick, a)| Some(*a == fresh.shots.iter().find(|(t, _)| t == tick)?.1)).collect();
     assert!(same.len() > 20 && same.iter().all(|s| *s), "{same:?}: {} {}", p.said, fresh.said);
 }
+
+/// From the menus, with new files that no match can be loaded with: the match starts again with the mod as it was.
+#[test]
+fn a_match_that_cannot_be_loaded_again_is_played_as_it_was() {
+    let dir = Dir::new("back");
+    let folder = dir.match_mod("Own", "Mod.on('GameFrame', function(t) if t == 9 then Mod.log('here') end end)");
+    // the buttons that start a skirmish, as `menus.rs` has them
+    let (mut frame, mut steps) = (6, String::new());
+    let mut step = |what: &str| {
+        frame += 2;
+        steps += &format!("{frame} {what}\n");
+    };
+    for (x, y) in [(308, 210), (320, 220), (540, 410)] {
+        for what in ["move", "left down", "left up"] {
+            step(&format!("mouse {what} {x} {y}"));
+        }
+        (0..3).for_each(|_| step("mouse move 0 0"));
+    }
+    (0..30).for_each(|_| step("mouse move 0 0"));
+    step(&format!("wait file {}", dir.path("changed")));
+    for key in ["down ctrl", "down f12", "up f12", "up ctrl"] {
+        step(&format!("key {key}"));
+    }
+    let mut told = false;
+    let p = dir.play("back", false, &steps, 250, &["--mod-dir", &folder], |line| {
+        if line == "Own: tick 9: here" && !std::mem::replace(&mut told, true) {
+            let manifest = std::fs::read_to_string(dir.path("Own/mod.json")).unwrap();
+            dir.write("Own/mod.json", &manifest.replacen('{', r#"{"hides": ["maps"], "#, 1));
+            dir.write("changed", "");
+        }
+    });
+    assert!(p.said.contains("the match starts again with the mods as they were"), "{}", p.said);
+    assert_eq!(p.lines("Own: tick 9: "), ["Own: tick 9: here"; 2], "{}", p.said);
+    assert_eq!(p.code, Some(0), "{}", p.said);
+}

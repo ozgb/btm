@@ -913,7 +913,7 @@ Then the folders are read anew, whole, and the set is resolved with them:
 - A folder that can't be read, or a set that is refused, changes nothing: the line of section 4.14 is on the error stream and on the screen.
 
 **Ctrl+F12** starts such a match again with the folders as they are then, in a match with a folder. The match is the same one from its first tick: the same map, players, options and seeds, and the
-mods' set resolved anew, so with files that haven't changed it is played as the first time by the same commands. If the set is refused, the match that runs goes on. In a match between people, and in a replay, the key does nothing, no folder is read again during it, and
+mods' set resolved anew, so with files that haven't changed it is played as the first time by the same commands. If the set is refused, the match that runs goes on. If the match can't be loaded with it, the match starts again with the mods as they were. In a match between people, and in a replay, the key does nothing, no folder is read again during it, and
 a room reads the folders once, when the player opens or joins it.
 
 btm takes Ctrl+F11 and Ctrl+F12, their repeats and their release before any mod or the game is offered them, only while a battle is shown and only where they do something.

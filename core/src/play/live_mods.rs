@@ -29,6 +29,12 @@ pub struct Author {
 }
 
 impl Author {
+    /// A loaded match is about to be played. A press of the match before, in its last frame, asks nothing of this one.
+    pub fn begin(&mut self, alone: bool) {
+        self.alone = alone;
+        self.asked = false;
+    }
+
     /// Takes the presses of a battle's frame that are for the maker of a mod.
     pub fn take(&mut self, inputs: &mut Vec<FInput>, battle: bool) {
         let shows = battle && session::has_mods();
@@ -147,6 +153,10 @@ mod tests {
         // no folders: the match can't start again
         let restart = [e(1, CTRL), e(1, F12), e(2, F12)];
         assert_eq!(left(&mut a, &restart, true), restart);
+        // what was asked of a match that is over is not asked of the next
+        a.asked = true;
+        a.begin(true);
+        assert!(a.alone && !a.asked);
         author::set_costs(false);
         session::activate(None);
     }
