@@ -57,7 +57,7 @@ Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. Th
 | `Read.slot(unit, slot, field, ...)` | A field of a unit's weapon slot, 0 to 2 |
 | `Read.order(unit, n, field, ...)` | A field of a unit's *n*th order. 1 is the one it carries out now, and past the last you get `nil` |
 | `Read.piece(unit, piece, field, ...)` | A field of a piece of a unit's model, by the piece's number or name |
-| `Read.shot(shot, field, ...)` | A field of a shot in the air, 0 to 299 |
+| `Read.shot(shot, field, ...)` | A field of a shot in the air, 0 to 299. A shot's number changes when an earlier shot ends, so don't keep it for the next tick |
 | `Read.unitType(type, field, ...)`, `Read.weapon(weapon, field, ...)`, `Read.featureType(type, field, ...)` | A field of a unit type, of a weapon, and of a type of tree, rock or wreck: mostly the keys of its file |
 | `Read.player(player, field, ...)` | A field of a player |
 | `Read.game(field, ...)` | A field of the match |

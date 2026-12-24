@@ -571,9 +571,11 @@ The results of `fixed` are exact: a float holds every 32-bit integer divided by 
 
 - Slots 0 to 2 of `Read.slot` and the shots 0 to 299 are numbered from 0, as the hooks give them; orders from 1, as a queue
   is counted.
-- A unit's number is used again after the unit is gone, and so is a shot's. `attacker` of a unit, and `attacker` and
-  `target` of a shot, are not cleared when the unit they name dies: they then give `nil` while its slot is empty, and
-  the number of the next unit that takes the slot after that.
+- A unit's number is used again after the unit is gone. `attacker` of a unit, and `target` of a shot, are not cleared
+  when the unit they name dies: they then give `nil` while its slot is empty, and after that the number of the next
+  unit that takes the slot. A unit's shots are removed when it dies.
+- A shot's number is its place in the table of shots, and it changes while the shot flies: the table is packed as
+  shots end (`specs/weapons.md`, "Compacting the projectile table"), and each shot after the one that ended moves down.
 - A field of a shot that its kind of weapon doesn't set, such as `targetX` of a dropped bomb, holds what an earlier
   shot at the same number left there: the same on every machine, and of no meaning.
 - `Read.unit(u, "health")` is signed, as `Unit.health` gives it: a unit that just died may have less than 0.
