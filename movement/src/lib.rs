@@ -281,13 +281,24 @@ fn target_size(kind: i32) -> u32 {
     }
 }
 
+/// Whether `n` bytes at the block offset `o` lie in the block, or in its extension in a match that has one (`specs/engine.md`, section 3,
+/// "The extension").
+fn in_block(o: u32, n: u32) -> bool {
+    let end = o as u64 + n as u64;
+    if end <= BLOCK_MAX {
+        return true;
+    }
+    let more = ru32(base() + 0x3c);
+    more != 0 && o as u64 >= more as u64 + 16 && end <= more as u64 + 16 + ru32(base() + more) as u64
+}
+
 /// A target offset that is not 0, whose record lies inside the block and whose class word is a target kind's.
 fn valid_target(o: u32) -> bool {
-    if o == 0 || (o as u64) + 4 > BLOCK_MAX {
+    if o == 0 || !in_block(o, 4) {
         return false;
     }
     let k = target_kind(base().wrapping_add(o));
-    k != 0 && (o as u64) + target_size(k) as u64 <= BLOCK_MAX
+    k != 0 && in_block(o, target_size(k))
 }
 
 fn valid_unit(o: u32) -> bool {
@@ -1353,7 +1364,7 @@ pub extern "C" fn ApplyPathEvent(ev: u32, size: u32, waypoints: u32) {
         return;
     }
     let go = ru32(ev + 8);
-    if go == 0 || (go as u64) + 101 > BLOCK_MAX {
+    if go == 0 || !in_block(go, 101) {
         return;
     }
     let g = base().wrapping_add(go);
