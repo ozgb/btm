@@ -1396,7 +1396,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" | "scene" => None,
         g => Module::from_name(g),
     }
 }
@@ -1426,6 +1426,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), SlotCel
         // only the presentation module's mods builds import it
         #[cfg(feature = "mods")]
         "client" => super::client::resolve(n),
+        #[cfg(feature = "mods")]
+        "scene" => super::client::scene::resolve(n),
         _ => None,
     };
     match native {
@@ -1489,8 +1491,8 @@ mod tests {
         }
     }
 
-    /// The presentation's two mods builds fit with the core's manifest and the client group's declaration, and the others do not import
-    /// the group.
+    /// The presentation's two mods builds fit with the core's manifest and the declarations of the client and scene groups, and the
+    /// others import neither.
     #[cfg(feature = "mods")]
     #[test]
     fn the_mods_presentations_fit() {
@@ -1498,12 +1500,13 @@ mod tests {
         for mp in [false, true] {
             assert!(Machine::build(true, mp, true).unwrap().store.data().client.is_some());
         }
-        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client").count();
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client" || g == "scene").count();
         let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
-        assert_eq!(all.map(imports), [0, 0, 10, 10]);
+        assert_eq!(all.map(imports), [0, 0, 13, 13]);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         super::super::client::declare(&mut core);
         assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));
+        assert!(core["signatures"]["scene"].as_object().unwrap().keys().all(|slot| super::super::client::scene::resolve(slot).is_some()));
     }
 
     /// The mods build of the scripts module fits in the plain set in place of the plain one, its import of the mission
