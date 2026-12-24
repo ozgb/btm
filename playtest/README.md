@@ -45,7 +45,12 @@ rasteriser, but not their edges. The rasteriser still draws what is neither the 
 copied from it, such as the minimap's picture, and every frame without a battle: the menus and the end of a game. A battle view that a client mod scales is
 drawn at its own size and shown at the window's resolution, as with the rasteriser; sharp units draw it larger, as they do the frame. An adapter that cannot do it leaves the rasteriser in place, with a warning.
 
-With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size.
+`--mod-shaders`, or `mod_shaders = true`, runs the shaders of the loaded mods on the world's picture (`specs/client-lua.md`, section 4.16;
+`mods/dusk/` is an example). It is off by default: btm checks a shader, times it and switches it off when it stays slow, but one that never ends hangs the adapter, and
+btm doesn't survive a lost one. With no such shader the renderer does the same work and draws the same picture as without the setting.
+
+With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size. Headless runs and the tests take
+wgpu's `WGPU_BACKEND` (`vulkan`, `dx12`, `metal`) and `WGPU_ADAPTER_NAME` (a part of the adapter's name) too.
 
 ## Settings
 
@@ -130,7 +135,7 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
 
 `--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
 
-`--mod-dir FOLDER` loads a mod of either kind from its folder (`specs/mods.md`, sections 4.2 and 4.20). In a match that nobody else plays, client scripts start anew
+`--mod-dir FOLDER` loads a mod of either kind from its folder (`specs/mods.md`, sections 4.2 and 4.20). In a match that nobody else plays, client scripts and shaders start anew
 when a file of the folder changes, and Ctrl+F12 starts the match again with the folder's files. Ctrl+F11 shows what each mod costs, as `--mod-costs` does
 from the start, and `--log-changes` writes a line for each applied change of the match.
 

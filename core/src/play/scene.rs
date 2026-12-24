@@ -3,6 +3,8 @@
 //!
 //! It describes only operations that are in the list. Places are the map's, 16.16.
 use std::ops::Range;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
 /// A part of the frame, by what is drawn in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,4 +88,68 @@ pub struct Scene {
     pub layers: Vec<(Layer, Range<usize>)>,
     /// In the order of the operations.
     pub things: Vec<Thing>,
+    /// The mods that have shaders, in the running order.
+    pub shaders: Vec<ModShaders>,
 }
+
+/// A mod's shaders, for a renderer that runs them on the world (`specs/client-lua.md`, section 4.16).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModShaders {
+    pub name: String,
+    /// In the manifest's order.
+    pub shaders: Vec<Shader>,
+    /// Its settings' values now, in declaration order.
+    pub settings: Vec<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shader {
+    pub name: String,
+    /// The file. It is the same `Arc` as long as the mod is loaded.
+    pub text: Arc<Vec<u8>>,
+    /// The player has it switched on.
+    pub on: bool,
+    /// What the mod's script sent it for this frame: little-endian `vec4<f32>`, at most 256, with no NaN and no infinity.
+    pub data: Vec<u8>,
+    /// Where the renderer says what became of it.
+    pub shown: Status,
+}
+
+/// What became of a shader, as the renderer that was given it last said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShaderState {
+    /// No frame was drawn yet.
+    Waiting,
+    /// It runs on the frames it is for.
+    On,
+    /// The renderer runs none.
+    Unavailable,
+    /// It is not valid, or the graphics adapter refused it.
+    Failed,
+    /// The mod's shaders took too long and were switched off.
+    Slow,
+}
+
+/// A place for `ShaderState` that the match and the renderer share, each on its own thread.
+#[derive(Clone, Debug, Default)]
+pub struct Status(Arc<AtomicU8>);
+
+impl Status {
+    const ALL: [ShaderState; 5] = [ShaderState::Waiting, ShaderState::On, ShaderState::Unavailable, ShaderState::Failed, ShaderState::Slow];
+
+    pub fn get(&self) -> ShaderState {
+        Status::ALL[self.0.load(Ordering::Relaxed) as usize]
+    }
+
+    pub fn set(&self, s: ShaderState) {
+        self.0.store(s as u8, Ordering::Relaxed);
+    }
+}
+
+impl PartialEq for Status {
+    fn eq(&self, other: &Status) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for Status {}

@@ -17,6 +17,8 @@ pub struct Layer {
     pub gpu_renderer: Option<bool>,
     #[cfg(feature = "gpu-renderer")]
     pub sharp_units: Option<bool>,
+    #[cfg(feature = "gpu-renderer")]
+    pub mod_shaders: Option<bool>,
 }
 
 enum Kind {
@@ -46,6 +48,8 @@ const SETTINGS: &[Setting] = &[
     Setting { key: "gpu_renderer", label: "GPU renderer", help: "Draw the game on the graphics adapter.", kind: Kind::Switch(|l| &mut l.gpu_renderer) },
     #[cfg(feature = "gpu-renderer")]
     Setting { key: "sharp_units", label: "Sharp units", help: "With the GPU renderer: draw units at the window's resolution, sharper than the ground and the pictures around them.", kind: Kind::Switch(|l| &mut l.sharp_units) },
+    #[cfg(feature = "gpu-renderer")]
+    Setting { key: "mod_shaders", label: "Mod shaders", help: "With the GPU renderer: run the shaders of the loaded mods. A faulty one can hang the graphics adapter, which ends btm.", kind: Kind::Switch(|l| &mut l.mod_shaders) },
 ];
 
 pub const DEFAULT_SIZE: Size = Size::Pixels(MIN_SIZE.0, MIN_SIZE.1);
@@ -83,6 +87,8 @@ impl Layer {
             gpu_renderer: self.gpu_renderer.or(below.gpu_renderer),
             #[cfg(feature = "gpu-renderer")]
             sharp_units: self.sharp_units.or(below.sharp_units),
+            #[cfg(feature = "gpu-renderer")]
+            mod_shaders: self.mod_shaders.or(below.mod_shaders),
         }
     }
 }
@@ -249,7 +255,7 @@ mod tests {
         let (l, problems) = parse(&default_text());
         assert_eq!(problems, Vec::<String>::new());
         let off = Some(false);
-        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off });
+        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off, #[cfg(feature = "gpu-renderer")] mod_shaders: off });
     }
 
     #[test]

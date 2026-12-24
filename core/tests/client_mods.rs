@@ -9,7 +9,7 @@ fn manifests() {
     for dir in std::fs::read_dir(mods).unwrap().map(|e| e.unwrap().path()) {
         let Ok(manifest) = std::fs::read(dir.join("mod.json")) else { continue };
         let m: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
-        if m["requires"].get("client_lua").is_none() {
+        if ["client_lua", "shaders"].iter().all(|k| m["requires"].get(k).is_none()) {
             continue;
         }
         let mut names = Vec::new();
@@ -21,12 +21,12 @@ fn manifests() {
         }
         for e in std::fs::read_dir(&dir).unwrap() {
             let name = e.unwrap().file_name().to_string_lossy().into_owned();
-            assert!(!name.ends_with(".lua") || names.contains(&name), "{}/{name} is not a part of the mod", dir.display());
+            assert!(!(name.ends_with(".lua") || name.ends_with(".wgsl")) || names.contains(&name), "{}/{name} is not a part of the mod", dir.display());
         }
         // one with a match script too is the match's mod, whose client part each player may switch off
         let client = m["requires"].get("lua").is_none();
         assert_eq!(engine_core::mods::manifest::read(&manifest).ok().unwrap().is_client_mod(), client, "{}", dir.display());
         checked += client as u32;
     }
-    assert!(checked >= 4);
+    assert!(checked >= 5);
 }

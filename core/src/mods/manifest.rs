@@ -7,6 +7,8 @@ use super::{Digest, HOOKS};
 pub enum PartKind {
     Data { path: String, synced: bool },
     Lua { name: String, synced: bool },
+    /// A WGSL file for the host's renderer (`specs/client-lua.md`, section 4.16), which only the player's own machine uses.
+    Shader { name: String },
     Module { name: String, replaces: Option<String>, fuel_budget: u32, imports: Vec<String> },
 }
 
@@ -20,13 +22,13 @@ pub struct Part {
 
 impl Part {
     pub fn synced(&self) -> bool {
-        !matches!(self.kind, PartKind::Data { synced: false, .. } | PartKind::Lua { synced: false, .. })
+        !matches!(self.kind, PartKind::Data { synced: false, .. } | PartKind::Lua { synced: false, .. } | PartKind::Shader { .. })
     }
 
-    /// The name of a `lua` or `module` part.
+    /// The name of a `lua`, `shader` or `module` part.
     pub fn name(&self) -> Option<&str> {
         match &self.kind {
-            PartKind::Lua { name, .. } | PartKind::Module { name, .. } => Some(name),
+            PartKind::Lua { name, .. } | PartKind::Shader { name } | PartKind::Module { name, .. } => Some(name),
             PartKind::Data { .. } => None,
         }
     }
@@ -104,7 +106,9 @@ pub const FORMAT: i64 = 1;
 /// The options a mod may set, each with the least and the largest value it takes.
 pub const OPTIONS: [(&str, i64, i64); 3] =
     [("cob_value_sets", 1, 2), ("sizes.max_units", DEFAULT_LIMIT as i64, MAX_LIMIT as i64), ("search_steps", STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)];
-pub const SUPPORTED: [(&str, i64); 5] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1)];
+pub const SUPPORTED: [(&str, i64); 6] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1), ("shaders", 1)];
+/// The shader parts a mod may have.
+const MAX_SHADERS: usize = 8;
 pub const IMPORTS: [&str; 9] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite", "Log"];
 
 fn people_text(s: &str, max: usize) -> bool {
@@ -208,7 +212,7 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-pub const TOP: [&str; 14] = ["format", "name", "version", "readme", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 15] = ["format", "name", "version", "description", "readme", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
 
 /// An option's integer, within the limits OPTIONS gives it.
 fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
@@ -230,6 +234,12 @@ fn check(v: &Json) -> Result<Manifest, String> {
     if !people_text(&m.version, 32) {
         return Err("key version is not 1 to 32 bytes of text".to_string());
     }
+    if let Some(d) = o.get("description") {
+        let d = o.str_of("description", d)?;
+        if d.chars().count() > 500 || !people_text(d, 2000) {
+            return Err("key description is not 1 to 500 characters of text".to_string());
+        }
+    }
     if let Some(r) = o.get("readme") {
         if !data_path(o.str_of("readme", r)?) {
             return Err("key readme is not a path in the mod's folder".to_string());
@@ -246,6 +256,9 @@ fn check(v: &Json) -> Result<Manifest, String> {
             }
             names.push(n);
         }
+    }
+    if m.shaders() > MAX_SHADERS {
+        return Err(format!("key parts has more than {MAX_SHADERS} shader parts"));
     }
     if let Some(r) = o.get("requires") {
         let Json::Obj(fields) = r else { return Err("key requires is not an object".to_string()) };
@@ -370,9 +383,10 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
     let allowed: &[&str] = match (kind, replaces) {
         ("data", _) => &["kind", "digest", "path", "synced", "when"],
         ("lua", _) => &["kind", "digest", "name", "synced", "when"],
+        ("shader", _) => &["kind", "digest", "name", "when"],
         ("module", true) => &["kind", "digest", "name", "replaces"],
         ("module", false) => &["kind", "digest", "name", "fuel_budget", "imports"],
-        _ => return Err(format!("key {at}.kind is not data, lua or module")),
+        _ => return Err(format!("key {at}.kind is not data, lua, shader or module")),
     };
     let o = Obj::new(at, v, allowed)?;
     let digest = parse_digest(o.str_of("digest", o.need("digest")?)?).ok_or_else(|| format!("key {at}.digest is not 64 lower-case hexadecimal digits"))?;
@@ -385,7 +399,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
         }
     };
     let synced = match o.get("synced") {
-        None => true,
+        None => kind != "shader",
         Some(Json::Bool(b)) => *b,
         Some(_) => return Err(format!("key {at}.synced is not true or false")),
     };
@@ -406,6 +420,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             PartKind::Data { path: p.to_string(), synced }
         }
         "lua" => PartKind::Lua { name: name(&o)?, synced },
+        "shader" => PartKind::Shader { name: name(&o)? },
         _ if replaces => {
             let r = o.str_of("replaces", o.need("replaces")?)?;
             PartKind::Module { name: name(&o)?, replaces: Some(r.to_string()), fuel_budget: 0, imports: Vec::new() }
@@ -533,6 +548,10 @@ impl Manifest {
         self.parts.iter().any(|p| matches!(p.kind, PartKind::Lua { synced: true, .. }))
     }
 
+    fn shaders(&self) -> usize {
+        self.parts.iter().filter(|p| matches!(p.kind, PartKind::Shader { .. })).count()
+    }
+
     /// A mod a player may load as its own (section 4.16): at least one part, only unsynced parts, only settings of scope
     /// `client`, and none of the keys a synced part uses.
     pub fn is_client_mod(&self) -> bool {
@@ -558,6 +577,9 @@ impl Manifest {
                 Some((_, have)) => return Err(format!("needs {k} version {n}; this btm has {k} version {have}")),
                 None => return Err(format!("needs {k} version {n}; this btm has no {k}")),
             }
+        }
+        if self.shaders() > 0 && !self.requires.iter().any(|(k, _)| k == "shaders") {
+            return Err("has a shader part, and its requires doesn't name the shaders version".to_string());
         }
         Ok(())
     }
@@ -725,6 +747,18 @@ mod tests {
     }
 
     #[test]
+    fn a_description_is_one_line_for_people() {
+        let with = |d: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "description": {d}, "parts": []}}"#);
+        ok(&with(&format!("\"{}\"", "é".repeat(500))));
+        for d in [format!("\"{}\"", "e".repeat(501)), r#""""#.into(), r#""a\nb""#.into()] {
+            assert_eq!(bad(&with(&d)), "key description is not 1 to 500 characters of text", "{d}");
+        }
+        assert_eq!(bad(&with("1")), "key description is not a string");
+        let m = ok(&format!(r#"{{"format": 1, "name": "x", "version": "1", "description": "d", "parts": [{{"kind": "lua", "digest": "{D}", "name": "a", "synced": false}}]}}"#));
+        assert!(m.is_client_mod());
+    }
+
+    #[test]
     fn a_readme_is_a_path_in_the_mods_folder() {
         let with = |r: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "readme": {r}, "parts": [{{"kind": "lua", "digest": "{D}", "name": "a", "synced": false}}]}}"#);
         for r in ["README.md".to_string(), "docs/read me.md".to_string(), "a".repeat(255)] {
@@ -796,6 +830,22 @@ mod tests {
         assert_eq!(m(r#", "when": "snow""#, client).unwrap_err(), "key parts[0].when is on a synced part");
         assert!(m(r#", "synced": false, "when": "snow""#, "").unwrap_err().contains("not a bool setting of scope client"));
         assert_eq!(m("", r#", "scope": "mine""#).unwrap_err(), "key settings[0].scope is not synced or client");
+    }
+
+    #[test]
+    fn a_shader_part_is_unsynced_and_names_its_version() {
+        let m = |parts: &str, requires: &str| read(format!(r#"{{"format": 1, "name": "Dusk", "version": "1", "parts": [{parts}], "requires": {requires}, "settings": [{{"name": "haze", "type": "bool", "default": true, "scope": "client"}}]}}"#).as_bytes()).map_err(|b| b.what);
+        let part = |name: &str, more: &str| format!(r#"{{"kind": "shader", "digest": "{D}", "name": "{name}"{more}}}"#);
+        let own = m(&part("a.wgsl", r#", "when": "haze""#), r#"{"shaders": 1}"#).unwrap();
+        assert!(own.is_client_mod() && own.check_requires().is_ok() && own.check_rest().is_ok());
+        let version = |requires: &str| m(&part("a.wgsl", ""), requires).unwrap().check_requires().unwrap_err();
+        assert_eq!(version(r#"{"shaders": 2}"#), "needs shaders version 2; this btm has shaders version 1");
+        assert_eq!(version("{}"), "has a shader part, and its requires doesn't name the shaders version");
+        assert_eq!(m(&part("a.wgsl", r#", "synced": false"#), "{}").unwrap_err(), "key parts[0].synced is not a key of parts[0]");
+        assert!(m(&[part("a", ""), part("a", "")].join(","), "{}").unwrap_err().contains("repeats the name a"));
+        let many = |n: usize| (0..n).map(|i| part(&i.to_string(), "")).collect::<Vec<_>>().join(",");
+        assert!(m(&many(8), "{}").is_ok());
+        assert_eq!(m(&many(9), "{}").unwrap_err(), "key parts has more than 8 shader parts");
     }
 
     #[test]

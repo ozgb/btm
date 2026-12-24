@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""docs/modding-reference.md against the code: the functions, fields, callbacks and hooks that scripts have must all be in it, with
+"""docs/modding-reference.md against the code: the functions, fields, callbacks and hooks that scripts and shaders have must all be in it, with
 nothing else. Its list of changes, which is specs/lua.md's too, is made here, and so are its tables of the fields of Read, and those of
 specs/lua-read.md.
 
@@ -43,6 +43,13 @@ def client_functions():
 
 def callbacks():
     return set(re.findall(r'"(\w+)"', re.search(r"events\[\] = \{(.*?)\}", read("lua/client/client.c")).group(1)))
+
+
+def shader_names():
+    code = read("host-window/src/render/inputs.wgsl")
+    names = set(re.findall(r"^fn (btm_\w+)", code, re.M))
+    view = re.findall(r"^    (\w+):", body(code, "struct BtmView {", "\n}\n"), re.M)
+    return names | {f"btm_view.{f}" for f in view if not f.startswith("btm_")}
 
 
 def fields():
@@ -172,6 +179,7 @@ def problems(page):
         text = next((r[1] for r in client if name in named(r[0])), "")
         listed = re.split(r"(?:Columns|Fields): ", text)
         same(name, code, re.findall(r"`(\w+)`", listed[1]) if len(listed) > 1 else [])
+    same("shaders", shader_names(), [n for r in rows(page, "Shaders") for n in named(r[0])])
     listed = {named(r[0])[0]: r for r in rows(page, "Match scripts: hooks")}
     same("hooks", hooks(), listed)
     for name, (kind, fixed, item, subject) in hooks().items():

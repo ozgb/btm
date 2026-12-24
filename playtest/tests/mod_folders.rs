@@ -174,12 +174,29 @@ fn client_scripts_follow_the_files_of_their_folder() {
         }
         v
     });
-    let anew = "mods: Own: a file of its folder changed: its client scripts start anew";
+    let anew = "mods: Own: a file of its folder changed: its client side starts anew";
     let json = format!("mods: not taken: {}:1: this is not JSON", dir.0.join("Own").join("mod.json").display());
     let dropped = "Own: dropped until it is set anew in the mod menu, or the match ends: ";
     assert_eq!(own[..5], ["Own: one", anew, "Own: two", &json, anew], "{}", p.said);
     assert!(own[5].starts_with(dropped) && own[5].contains("main.lua:1: soon"), "{}", p.said);
     assert_eq!(p.code, Some(1), "{}", p.said);
+}
+
+/// A mod of a shader alone: its folder loads, and starts anew when the shader changes.
+#[test]
+fn a_shader_follows_the_file_of_its_folder() {
+    let dir = Dir::new("shader");
+    dir.write("Mist/mod.json", r#"{"format": 1, "name": "Mist", "version": "1", "requires": {"shaders": 1}, "parts": [{"kind": "shader", "name": "mist.wgsl"}]}"#);
+    dir.write("Mist/mist.wgsl", "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at); }");
+    let steps = format!("40 wait file {}\n41 wait ms 300\n42 wait ms 300\n", dir.path("changed"));
+    let p = dir.play("follow", true, &steps, 60, &["--mod-dir", &dir.path("Mist")], |line| {
+        if line.contains("the loaded mods' shaders are off") {
+            dir.write("Mist/mist.wgsl", "fn effect(at: vec2<f32>) -> vec3<f32> { return 1.0 - btm_world(at); }");
+            dir.write("changed", "");
+        }
+    });
+    assert_eq!(p.lines("mods: "), ["mods: Mist: a file of its folder changed: its client side starts anew"], "{}", p.said);
+    assert_eq!(p.code, Some(0), "{}", p.said);
 }
 
 /// Ctrl+F12 in the first match; the shots are of ticks of the second one.

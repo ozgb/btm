@@ -176,6 +176,7 @@ In a client mod:
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
 | show what the mod's match script keeps | `Store.load` | [below](#showing-what-a-match-script-knows) |
+| change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [the reference](modding-reference.md#shaders) |
 
 In a match mod:
 
@@ -279,7 +280,7 @@ Then add it to the `parts` in `mod.json`, and start btm again:
 
 ## Testing a mod
 
-**Load it from its folder.** `--mod-dir FOLDER` loads a mod of either kind, with no store and no digests. It can be repeated, and goes together with `--mod-set` and `--client-mod`. While you play alone, client scripts start again when you save a file, and **Ctrl+F12** starts the match again with the match scripts as they are now.
+**Load it from its folder.** `--mod-dir FOLDER` loads a mod of either kind, with no store and no digests. It can be repeated, and goes together with `--mod-set` and `--client-mod`. While you play alone, client scripts and shaders start again when you save a file, and **Ctrl+F12** starts the match again with the match scripts as they are now.
 
 **Look at the screen and the terminal.** A script's error is on the screen for a while, with the mod, the file and the line. It is in the terminal too, the one that you started btm from. An error that comes again and again is told only the first time. An error while a match script loads leaves the mod out of that match, so look there first when a mod does nothing.
 

@@ -30,3 +30,34 @@ fn a_refused_set_exits_with_1_and_says_why() {
     assert_eq!((code, &v["ok"]), (Some(0), &true.into()));
     assert_eq!(run(&["--check-mods", "--game", "."]).0, Some(1));
 }
+
+#[test]
+fn a_mod_with_shaders_is_warned_of_as_the_settings_file_says() {
+    let dir = std::env::temp_dir().join(format!("btm-playtest-shaders-{}", std::process::id()));
+    let (store, file) = (dir.join("store"), dir.join("c.toml"));
+    let (store, file) = (store.to_str().unwrap(), file.to_str().unwrap());
+    let blobs = dir.join("store").join("blobs");
+    let put = |bytes: &[u8]| {
+        let d = engine_core::mods::hex(&engine_core::mods::sha256(bytes));
+        std::fs::create_dir_all(blobs.join(&d[..2])).unwrap();
+        std::fs::write(blobs.join(&d[..2]).join(&d), bytes).unwrap();
+        d
+    };
+    let shader = put(b"fn effect");
+    let digest = put(format!(r#"{{"format": 1, "name": "Bloom", "version": "1", "requires": {{"shaders": 1}}, "parts": [{{"kind": "shader", "digest": "{shader}", "name": "a.wgsl"}}]}}"#).as_bytes());
+    let warnings = |settings: &str| {
+        std::fs::write(file, settings).unwrap();
+        let (code, out, err) = run(&["--check-mods", "--mod-store", store, "--client-mod", &digest, "--config", file, "--json"]);
+        assert_eq!(code, Some(0), "{err}");
+        serde_json::from_str::<serde_json::Value>(&out).unwrap()["warnings"].clone()
+    };
+    let warned = |available: bool, enabled: bool| serde_json::json!([{"kind": "gpu_renderer", "mods": [], "client_mods": [digest], "available": available, "enabled": enabled, "mod_shaders": false}]);
+    let built = cfg!(feature = "gpu-renderer");
+    assert_eq!(warnings(""), warned(built, false));
+    assert_eq!(warnings("gpu_renderer = true\n"), warned(built, built));
+    let all = warnings("gpu_renderer = true\nmod_shaders = true\n");
+    assert_eq!(all, if built { serde_json::json!([]) } else { warned(false, false) });
+    let missing = dir.join("missing.toml");
+    assert_eq!(run(&["--check-mods", "--mod-store", store, "--client-mod", &digest, "--config", missing.to_str().unwrap()]).0, Some(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}

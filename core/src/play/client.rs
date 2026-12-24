@@ -9,6 +9,7 @@ use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
 use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
+use super::scene::ShaderState;
 use super::view::layout::PlayerView as PV;
 use crate::mods::author::{self, Track};
 use crate::mods::session::{self, ScriptMod};
@@ -24,6 +25,7 @@ mod draw;
 mod lua;
 mod menu;
 pub mod scene;
+mod shader;
 #[cfg(test)]
 mod test;
 pub use draw::{spell, NO_BACKGROUND};
@@ -176,13 +178,15 @@ struct RunMod {
     images: Vec<Option<draw::Image>>,
     /// The nano particles' colours it gives, and the turn it gave them in: the latest are used.
     nano: Option<(u32, Vec<i32>)>,
+    /// What its scripts gave each of its shaders for the next frame; empty when nothing.
+    sent: Vec<Vec<u8>>,
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
     banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
 }
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, sent: Vec::new(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; CAPS.len()], false);
@@ -419,7 +423,7 @@ impl Client {
 
     /// Each mod of the match and what it has cost.
     pub fn costs(&self) -> impl Iterator<Item = (&str, &Track)> {
-        self.mods.iter().map(|m| m.def.name.as_str()).zip(&self.costs)
+        self.mods.iter().zip(&self.costs).filter(|(m, _)| !m.def.scripts.is_empty()).map(|(m, t)| (m.def.name.as_str(), t))
     }
 
     fn modifiers(&self) -> [bool; 3] {
@@ -565,6 +569,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
     cl.traps = vec![0; cl.defs.len()];
     cl.costs = vec![Track::default(); cl.defs.len()];
     cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
+    cl.defs.iter().flat_map(|d| &d.shaders).for_each(|s| s.shown.set(ShaderState::Waiting));
     for i in 0..count(c) {
         start_mod(c, i)?;
     }

@@ -390,3 +390,15 @@ fn a_script_mod_is_kept_with_its_scripts_off() {
     let all: Vec<(String, u32, Change)> = mods(&[])[0].settings.iter().map(|s| (s.name.clone(), s.word, s.change)).collect();
     assert_eq!(all, [("rules".to_string(), 1, Change::Never), ("snow".to_string(), 0, Change::BeforeMatch), ("more".to_string(), 0, Change::Any)]);
 }
+
+#[test]
+fn a_mod_of_shaders_alone_is_a_script_mod() {
+    let t = TestStore::new("shader-mod");
+    let part = format!(r#"{{"kind": "shader", "digest": "{}", "name": "dusk.wgsl"}}"#, hex(&t.put(b"fn")));
+    let m = |requires: &str| hex(&t.put(format!(r#"{}, "requires": {{{requires}}}}}"#, manifest("Dusk", &part)).as_bytes()));
+    let start = |d: &str| super::session::start(&launch(&t, &[("--client-mod", d.to_string())]), None, None);
+    let s = start(&m(r#""shaders": 1"#)).unwrap().script_mods;
+    assert_eq!((s.len(), s[0].scripts.len(), s[0].shaders[0].name.as_str(), s[0].shaders[0].text.as_slice()), (1, 0, "dusk.wgsl", &b"fn"[..]));
+    assert!(start(&m(r#""shaders": 9"#)).unwrap_err().ends_with("needs shaders version 9; this btm has shaders version 1"));
+    assert!(start(&m("")).unwrap_err().ends_with("doesn't name the shaders version"));
+}

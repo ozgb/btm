@@ -147,7 +147,7 @@ fn scripts_anew(h: &mut Host, r: Renewed) -> bool {
     session::set_launch(r.args);
     session::activate(Some(s));
     for name in started {
-        eprintln!("mods: {name}: a file of its folder changed: its client scripts start anew");
+        eprintln!("mods: {name}: a file of its folder changed: its client side starts anew");
     }
     for name in waiting {
         author::notice(&name, "a file for the match changed: Ctrl+F12 starts the match again with it");
