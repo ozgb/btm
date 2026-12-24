@@ -21,6 +21,8 @@ const ARENAS: u32 = STORES + STORE_ROOM * MAX_MODS;
 /// Outside the region: the block, the hook buffer and a scratch area for names, texts and messages.
 pub const BLOCK_BASE: u32 = 16 << 20;
 pub const GAME: u32 = BLOCK_BASE + 0x1000;
+/// The SimGlobals record.
+pub const SIM: u32 = BLOCK_BASE + 0x8_0000;
 /// kit:layout.json: Game.units and Game.unitsEnd, Unit's size, unitDefIndex and flags.
 const G_UNITS: u32 = 82775;
 const G_UNITSEND: u32 = 82779;
@@ -378,7 +380,7 @@ impl<R: Runtime> Lua<R> {
             "g_blockBase",
             "g_modRegion",
         ];
-        let values = [GAME, 0, 0, BLOCK_BASE, REGION];
+        let values = [GAME, SIM, 0, BLOCK_BASE, REGION];
         let words = names
             .iter()
             .zip(values)
