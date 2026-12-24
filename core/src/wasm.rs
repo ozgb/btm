@@ -31,6 +31,7 @@ mod imp {
     }
 
     /// Why a call trapped, in one line.
+    #[cfg(feature = "mods")]
     pub fn cause(e: &Error) -> String {
         e.to_string()
     }
@@ -138,6 +139,7 @@ mod imp {
     }
 
     /// Why a call trapped, in one line: the error itself only says where, by the numbers of the module's functions.
+    #[cfg(feature = "mods")]
     pub fn cause(e: &Error) -> String {
         e.root_cause().to_string()
     }
