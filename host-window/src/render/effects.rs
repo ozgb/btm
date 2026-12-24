@@ -239,6 +239,9 @@ pub(super) struct Effects {
     pub(super) limit: Duration,
 }
 
+/// The mod that an error is of, when it is of one alone, and the error.
+type Fault = (Option<usize>, String);
+
 impl Effects {
     fn new(device: &wgpu::Device) -> Effects {
         let picture = |filterable| wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
@@ -286,11 +289,22 @@ impl Effects {
         Ok((pipe, checked.heights))
     }
 
-    /// Runs them on the world in `target`, which is drawn `s` times its size, and gives the part of it that may have changed.
-    fn draw(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), target: &wgpu::Texture, s: u32, heights: Option<&wgpu::TextureView>, world: &World, sea: i32) -> Option<[i32; 4]> {
+    /// Switches off, for as long as their mods are loaded, the shaders in use that `which` says, by the mod's place and the shader.
+    fn fail(&mut self, e: &str, which: impl Fn(usize, &Loaded) -> bool) {
+        for (i, m) in self.mods.iter_mut().enumerate().filter(|(_, m)| !m.off) {
+            for s in m.shaders.iter_mut().filter(|s| s.on && s.pipe.is_some() && which(i, s)) {
+                s.pipe = None;
+                self.said.push(format!("mod {}: the shader {} is off: {e}", m.name, s.name));
+            }
+        }
+    }
+
+    /// Runs them on the world in `target`, which is drawn `s` times its size, and gives the part of it that may have changed. After an
+    /// error it is as it was.
+    fn draw(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), target: &wgpu::Texture, s: u32, heights: Option<&wgpu::TextureView>, world: &World, sea: i32) -> Result<Option<[i32; 4]>, Fault> {
         let rect = cut(world.rect, [0, 0, (target.width() / s) as i32, (target.height() / s) as i32]);
         if rect[0] >= rect[2] || rect[1] >= rect[3] {
-            return None;
+            return Ok(None);
         }
         let [x, y, w, h] = [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]].map(|v| v as u32);
         let size = (w * s, h * s);
@@ -300,7 +314,8 @@ impl Effects {
         }
         use wgpu::TextureUsages as U;
         while self.worlds.len() < count.min(3) {
-            self.worlds.push(texture(device, "world", size, COLOUR, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST | U::COPY_SRC));
+            let made = scoped(device, || texture(device, "world", size, COLOUR, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST | U::COPY_SRC));
+            self.worlds.push(made.map_err(|e| (None, e))?);
         }
 
         // a view whose corner is cut off starts that much further in the map
@@ -318,67 +333,73 @@ impl Effects {
         let frame = target.create_view(&Default::default());
         let worlds: Vec<_> = self.worlds.iter().map(|t| t.create_view(&Default::default())).collect();
         let mut done = 0;
-        let mut timed = Vec::new();
-        for m in &self.mods {
+        let mut copied = Some(enc);
+        for (k, m) in self.mods.iter().enumerate().filter(|(_, m)| m.running().next().is_some()) {
+            // each mod's passes are sent by themselves, so that an error is known to be its own
+            let mut enc = copied.take().unwrap_or_else(|| device.create_command_encoder(&Default::default()));
             let timer = m.timer.as_ref().filter(|t| t.state.load(Ordering::Acquire) == IDLE);
             let passes = m.running().count();
-            for (i, e) in m.running().enumerate() {
-                // the last one draws in the frame, whose other parts it leaves alone
-                let last = done + 1 == count;
-                let corner = [(x * s) as f32, (y * s) as f32];
-                let mut b = Bytes::default();
-                b.f32s(&if last { corner } else { [0.0; 2] });
-                b.f32s(&corner);
-                b.u32s(&std::array::from_fn::<u32, SETTINGS, _>(|k| m.settings.get(k).map_or(0, |v| *v as u32)));
-                queue.write_buffer(&e.own, 0, &b.0);
-                if let Some(sent) = e.sent.as_ref().filter(|_| !e.data.is_empty()) {
+            scoped(device, || {
+                for (i, e) in m.running().enumerate() {
+                    // the last one draws in the frame, whose other parts it leaves alone
+                    let last = done + 1 == count;
+                    let corner = [(x * s) as f32, (y * s) as f32];
                     let mut b = Bytes::default();
-                    b.u32s(&[(e.data.len() / 16) as u32, 0, 0, 0]);
-                    b.0.extend(&e.data);
-                    queue.write_buffer(sent, 0, &b.0);
+                    b.f32s(&if last { corner } else { [0.0; 2] });
+                    b.f32s(&corner);
+                    b.u32s(&std::array::from_fn::<u32, SETTINGS, _>(|k| m.settings.get(k).map_or(0, |v| *v as u32)));
+                    queue.write_buffer(&e.own, 0, &b.0);
+                    if let Some(sent) = e.sent.as_ref().filter(|_| !e.data.is_empty()) {
+                        let mut b = Bytes::default();
+                        b.u32s(&[(e.data.len() / 16) as u32, 0, 0, 0]);
+                        b.0.extend(&e.data);
+                        queue.write_buffer(sent, 0, &b.0);
+                    }
+                    let v = wgpu::BindingResource::TextureView;
+                    let all = [
+                        v(&worlds[if done == 0 { 0 } else { 2 - done % 2 }]),
+                        v(heights.unwrap_or(&self.no_heights)),
+                        wgpu::BindingResource::Sampler(&self.sampler),
+                        self.view.as_entire_binding(),
+                        e.own.as_entire_binding(),
+                        e.sent.as_ref().filter(|_| !e.data.is_empty()).unwrap_or(&self.nothing_sent).as_entire_binding(),
+                    ];
+                    let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
+                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("effect"), layout: &self.layout, entries: &entries });
+                    let (first, end) = (i == 0, i + 1 == passes);
+                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some(&e.name),
+                        color_attachments: &[onto(if last { &frame } else { &worlds[1 + done % 2] }, wgpu::LoadOp::Load)],
+                        timestamp_writes: timer.filter(|_| first || end).map(|t| wgpu::RenderPassTimestampWrites {
+                            query_set: &t.set,
+                            beginning_of_pass_write_index: first.then_some(0),
+                            end_of_pass_write_index: end.then_some(1),
+                        }),
+                        ..Default::default()
+                    });
+                    if last {
+                        pass.set_viewport(corner[0], corner[1], size.0 as f32, size.1 as f32, 0.0, 1.0);
+                        pass.set_scissor_rect(x * s, y * s, size.0, size.1);
+                    }
+                    if let Some(p) = &e.pipe {
+                        pass.set_pipeline(p);
+                    }
+                    pass.set_bind_group(0, &group, &[]);
+                    pass.draw(0..3, 0..1);
+                    done += 1;
                 }
-                let v = wgpu::BindingResource::TextureView;
-                let all = [
-                    v(&worlds[if done == 0 { 0 } else { 2 - done % 2 }]),
-                    v(heights.unwrap_or(&self.no_heights)),
-                    wgpu::BindingResource::Sampler(&self.sampler),
-                    self.view.as_entire_binding(),
-                    e.own.as_entire_binding(),
-                    e.sent.as_ref().filter(|_| !e.data.is_empty()).unwrap_or(&self.nothing_sent).as_entire_binding(),
-                ];
-                let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("effect"), layout: &self.layout, entries: &entries });
-                let (first, end) = (i == 0, i + 1 == passes);
-                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some(&e.name),
-                    color_attachments: &[onto(if last { &frame } else { &worlds[1 + done % 2] }, wgpu::LoadOp::Load)],
-                    timestamp_writes: timer.filter(|_| first || end).map(|t| wgpu::RenderPassTimestampWrites {
-                        query_set: &t.set,
-                        beginning_of_pass_write_index: first.then_some(0),
-                        end_of_pass_write_index: end.then_some(1),
-                    }),
-                    ..Default::default()
-                });
-                if last {
-                    pass.set_viewport(corner[0], corner[1], size.0 as f32, size.1 as f32, 0.0, 1.0);
-                    pass.set_scissor_rect(x * s, y * s, size.0, size.1);
+                if let Some(t) = timer {
+                    enc.resolve_query_set(&t.set, 0..2, &t.resolved, 0);
+                    enc.copy_buffer_to_buffer(&t.resolved, 0, &t.read, 0, 16);
                 }
-                if let Some(p) = &e.pipe {
-                    pass.set_pipeline(p);
-                }
-                pass.set_bind_group(0, &group, &[]);
-                pass.draw(0..3, 0..1);
-                done += 1;
-            }
-            if let Some(t) = timer.filter(|_| passes > 0) {
-                enc.resolve_query_set(&t.set, 0..2, &t.resolved, 0);
-                enc.copy_buffer_to_buffer(&t.resolved, 0, &t.read, 0, 16);
-                timed.push(t);
+                queue.submit([enc.finish()]);
+            })
+            .map_err(|e| (Some(k), e))?;
+            if let Some(t) = timer {
+                t.ask();
             }
         }
-        queue.submit([enc.finish()]);
-        timed.iter().for_each(|t| t.ask());
-        Some(rect)
+        Ok(Some(rect))
     }
 }
 
@@ -387,7 +408,7 @@ fn uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 }
 
 /// Makes something on the device, whose errors are then this call's and not the program's. A compiler that panics is an error too.
-fn scoped<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, String> {
+pub(super) fn scoped<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, String> {
     let filters = [wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory, wgpu::ErrorFilter::Validation];
     let mut scopes: Vec<_> = filters.map(|f| device.push_error_scope(f)).into();
     let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make));
@@ -501,6 +522,14 @@ impl GpuRenderer {
         Mod { name: m.name.to_string(), shaders, settings: Vec::new(), timer: Timer::new(&self.device), slow: Slow::default(), off: false }
     }
 
+    /// The adapter can't draw the heights: the shaders that read them are off.
+    pub(super) fn drop_heights(&mut self, e: &str) {
+        (self.with_heights, self.heights) = (false, None);
+        if let Some(fx) = &mut self.effects {
+            fx.fail(e, |_, s| s.heights);
+        }
+    }
+
     /// Runs the mods' shaders on the world, which is drawn so far in the frame.
     pub fn run_effects(&mut self, world: &World) {
         if !self.has_effects() {
@@ -510,9 +539,13 @@ impl GpuRenderer {
         let Some(mut fx) = self.effects.take() else { return };
         let heights = self.heights.as_ref().filter(|_| self.with_heights).map(Heights::view);
         let sea = self.terrain.as_ref().map_or(0, |t| t.map.sea);
-        if let Some(a) = fx.draw((&self.device, &self.queue), &self.screen.flat, self.scale, heights.as_ref(), world, sea) {
-            self.drew(a);
-            fx.ran = Some((a, fx.worlds[0].clone()));
+        match fx.draw((&self.device, &self.queue), &self.screen.flat, self.scale, heights.as_ref(), world, sea) {
+            Ok(None) => {}
+            Ok(Some(a)) => {
+                self.drew(a);
+                fx.ran = Some((a, fx.worlds[0].clone()));
+            }
+            Err((of, e)) => fx.fail(&e, |i, _| of.is_none_or(|k| k == i)),
         }
         self.effects = Some(fx);
     }

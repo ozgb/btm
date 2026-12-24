@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use btm_raster::formats::Tnt;
 
+use super::effects::scoped;
 use super::bytes::Bytes;
 use super::draw::cut;
 use super::pipelines::{Kind, Pipelines, WithHeights};
@@ -48,12 +49,12 @@ impl Heights {
     }
 
     /// Makes the target as large as the frame. True when it is to be cleared.
-    pub fn fit(&mut self, device: &wgpu::Device, size: (u32, u32)) -> bool {
+    pub fn fit(&mut self, device: &wgpu::Device, size: (u32, u32)) -> Result<bool, String> {
         if self.target.as_ref().is_none_or(|t| (t.width(), t.height()) != size) {
-            self.target = Some(texture(device, "heights", size, HEIGHT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING));
+            self.target = Some(scoped(device, || texture(device, "heights", size, HEIGHT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING))?);
             self.blank = true;
         }
-        std::mem::take(&mut self.blank)
+        Ok(std::mem::take(&mut self.blank))
     }
 
     /// The target, which `fit` has made.

@@ -504,7 +504,13 @@ impl GpuRenderer {
         self.start(&mut enc);
         let flat = self.screen.flat.create_view(&Default::default());
         let size = (self.screen.flat.width(), self.screen.flat.height());
-        let mut blank = self.heights.as_mut().is_some_and(|h| self.with_heights && h.fit(&self.device, size));
+        let mut blank = match self.heights.as_mut().filter(|_| self.with_heights).map(|h| h.fit(&self.device, size)) {
+            Some(Err(e)) => {
+                self.drop_heights(&e);
+                false
+            }
+            fits => fits.is_some_and(|b| b == Ok(true)),
+        };
         let heights = self.heights.as_ref().filter(|_| self.with_heights).map(|h| (h, h.view()));
         let mut rest = &steps[..];
         loop {

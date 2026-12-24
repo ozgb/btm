@@ -772,7 +772,8 @@ What has no height leaves the one behind it: shadows, smoke, nano and wake parti
 
 **A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, uses `discard`, an optional WGSL feature or a
 resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with
-the file's line where it is known. The match and the other shaders go on.
+the file's line where it is known. The match and the other shaders go on. The same holds when the adapter reports an error while a mod's shaders run, for that mod, and when it can't make the pictures
+they work on, for the shaders that need them; that frame has no effects.
 
 **A slow one.** Where the adapter can, the host times each mod's effects on it. A mod is **slow** in a frame in which they took over 10 ms. When it has been slow for 3 seconds longer than it was not, counted from 0, its shaders are switched off,
 with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.

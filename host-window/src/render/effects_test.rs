@@ -235,6 +235,34 @@ fn a_broken_shader_is_off_with_a_message_and_the_others_run() {
 }
 
 #[test]
+fn an_error_while_a_shader_runs_switches_off_its_mod_alone() {
+    let Some(mut s) = Stage::new() else { return };
+    let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }";
+    let (invert, half, heights) = (files("Invert", &[INVERT]), files("Half", &[half]), files("Heights", &[HEIGHT_SEEN]));
+    let only_half = s.frame(1, &[(&half, true)], |_| {});
+    let plain = s.frame(1, &[], |_| {});
+    // first and last of the two: a buffer that is gone stands for any fault of the adapter
+    for faulty in 0..2 {
+        let mods = if faulty == 0 { [(&invert, true), (&half, true)] } else { [(&half, true), (&invert, true)] };
+        s.frame(1, &[], |_| {});
+        s.frame(1, &mods, |_| {});
+        s.g.effects.as_mut().unwrap().mods[faulty].shaders[0].own.destroy();
+        assert!(s.frame(1, &mods, |_| {}) == plain);
+        let said = s.g.messages();
+        assert!(said.len() == 1 && said[0].starts_with("mod Invert: the shader a.wgsl is off: the graphics adapter "), "{said:?}");
+        assert!(s.frame(1, &mods, |_| {}) == only_half);
+        assert_eq!((s.g.became(faulty, 0), s.g.became(1 - faulty, 0)), (Some(Became::Failed), Some(Became::Runs)));
+    }
+    // a picture of the heights that the adapter can't make
+    let both = [(&heights, true), (&half, true)];
+    s.frame(1, &both, |_| {});
+    s.g.drop_heights("no memory");
+    assert!(s.frame(1, &both, |_| {}) == only_half);
+    assert_eq!(s.g.messages(), ["mod Heights: the shader a.wgsl is off: no memory"]);
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
 fn the_heights_tell_nothing_that_the_fog_hides() {
     let Some(mut s) = Stage::new() else { return };
     let (heights, same) = (files("Heights", &[HEIGHT_SEEN]), files("Same", &[SAME]));
