@@ -14,8 +14,8 @@ impl Bytes {
 
     /// Writes over what is at this byte.
     pub fn put(&mut self, at: usize, v: &[u32]) {
-        for (to, x) in self.0[at..].chunks_exact_mut(4).zip(v) {
-            to.copy_from_slice(&x.to_le_bytes());
+        for (to, x) in self.0[at..].as_chunks_mut::<4>().0.iter_mut().zip(v) {
+            *to = x.to_le_bytes();
         }
     }
 

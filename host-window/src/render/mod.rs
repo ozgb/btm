@@ -594,10 +594,10 @@ impl GpuRenderer {
 
     /// The index nearest to a colour and whose it is: a player's only where that is nearer than any in the palette.
     fn index_of(&mut self, c: [u8; 3]) -> (u8, u8) {
-        let palettes = [&self.palette[..1024]].into_iter().chain(self.players.chunks_exact(1024));
+        let palettes = [self.palette.as_slice()].into_iter().chain(self.players.as_chunks::<1024>().0.iter().map(|p| p.as_slice()));
         *self.nearest.entry(c).or_insert_with(|| {
             let far = |e: &[u8; 4]| (0..3).map(|k| (e[k] as i32 - c[k] as i32).pow(2)).sum::<i32>();
-            let entries = palettes.enumerate().flat_map(|(owner, p)| p.as_chunks::<4>().0.iter().enumerate().map(move |(i, e)| ((i as u8, owner as u8), e)));
+            let entries = palettes.enumerate().flat_map(|(owner, p)| p.as_chunks::<4>().0.iter().take(256).enumerate().map(move |(i, e)| ((i as u8, owner as u8), e)));
             entries.min_by_key(|(_, e)| far(e)).map_or((0, 0), |(of, _)| of)
         })
     }
