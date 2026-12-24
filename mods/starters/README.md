@@ -5,7 +5,7 @@ Two small mods to copy and change. The [mod guide](../../docs/modding.md) explai
 | Folder | Flag | What it does |
 | --- | --- | --- |
 | [client](client/main.lua) (Ranges) | `--client-mod` | Draws the weapon ranges of the selected units. Q shows and hides them |
-| [match](match/main.lua) (Payday) | `--mod-set` | Pays each player metal every ten seconds, and more for the enemy units they destroyed |
+| [match](match/main.lua) (Payday) | `--mod-set` | Pays each player metal every ten seconds, and more for the units of other players they destroyed |
 
 1. Copy the folder and give the copy a name of its own.
 2. Change `name` in `mod.json`, and what you like in `main.lua`.

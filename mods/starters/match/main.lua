@@ -1,4 +1,4 @@
--- Payday: every few seconds each player is paid metal, and more for the enemy units they destroyed since the last payday.
+-- Payday: every few seconds each player is paid metal, and more for the units of others they destroyed since the last payday.
 
 -- The settings of mod.json, by their place in its list.
 local PAY, BONUS, SECONDS = Mod.setting(1), Mod.setting(2), Mod.setting(3)

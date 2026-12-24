@@ -60,7 +60,7 @@ The functions of `Unit` give `nil` when there is no unit with that number, and s
 What the function should give back depends on the kind:
 
 - **Event:** nothing. Something happened.
-- **Allow:** `true`, `false`, or nothing for "no opinion". One `false` from any mod refuses. A `true` can only turn a refusal around where the table says so.
+- **Allow:** `true`, `false`, or nothing for "no opinion". One `false` from any mod refuses. A `true` can only turn a refusal around where the table says so. The last argument, *answer*, is what the game says so far, as a number: 1 yes, 0 no, 2 no but `true` turns it around. In Lua all three count as true, so compare it: `answer == 1`.
 - **Value:** a whole number, or nothing to leave it as it is. The function gets the value so far as its last argument.
 
 The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hook on a unit type or a weapon also takes `{key = "name"}`, for the types or weapons whose files have that custom key. An empty list of subjects means all of them.
@@ -80,7 +80,7 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `DeathWeapon` | Value | unit, selfDestruct, carried, **type**, weapon | The weapon that a dying unit sets off, -1 for none |
 | `CobGetValue` | Value | unit, **number**, a, b, c, d, value | A unit's script (COB) reads a unit value that the game doesn't have. For numbers above 20 |
 | `CobSetValue` | Event | unit, **number**, value | A unit's script sets such a value |
-| `CanTarget` | Allow, for a list | unit, slot, **weapon**, targets, answers | Which of these units a weapon may pick by itself. *targets* is a list of units, and the function gives back a list of answers in the same order. A player's own attack order isn't asked about |
+| `CanTarget` | Allow, for a list | unit, slot, **weapon**, targets, answers | Which of these units a weapon may pick by itself. *targets* is a list of units and *answers* a list of numbers, and the function gives back a list of answers in the same order. A player's own attack order isn't asked about |
 | `CanFire` | Allow | unit, slot, **weapon**, target, answer | Whether a loaded weapon with a target may fire now, by a player's order too |
 | `CanReachOutOfWater` | Allow | unit, slot, **weapon**, target, answer | Whether a water weapon may attack a target above the water. The game says no, and `true` turns it around |
 | `ProjectileLeavesWater` | Allow | unit, **weapon**, target, answer | Whether a torpedo flies on above the water. The game says no, and `true` turns it around |

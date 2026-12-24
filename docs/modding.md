@@ -33,7 +33,7 @@ The [example mods](../USER_GUIDE.md#example-mods) do more, and are longer.
 
 ## Walkthrough: your first match mod
 
-The mod pays each player metal every ten seconds, and more for the enemy units they destroyed.
+The mod pays each player metal every ten seconds, and more for the units of other players they destroyed. An ally's units count too: a match script can't ask who is allied.
 
 ### 1. Get the tool
 
@@ -79,7 +79,7 @@ Make an empty folder, `payday`. Put a file `mod.json` in it:
 Put a file `main.lua` beside it:
 
 ```lua
--- Payday: every few seconds each player is paid metal, and more for the enemy units they destroyed since the last payday.
+-- Payday: every few seconds each player is paid metal, and more for the units of others they destroyed since the last payday.
 
 -- The settings of mod.json, by their place in its list.
 local PAY, BONUS, SECONDS = Mod.setting(1), Mod.setting(2), Mod.setting(3)
@@ -172,6 +172,7 @@ In a client mod:
 | know what a unit or a weapon is like | `UnitDefs`, `WeaponDefs` | [the client starter](../mods/starters/client/main.lua) |
 | select units or give orders | `UI.select`, `Order` | [Hook](../mods/hook/main.lua) |
 | change where a building or an order goes | `Client.on("site", ...)`, `Client.on("point", ...)` | [Snap](../mods/snap/main.lua) |
+| let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
 
 In a match mod:
@@ -183,6 +184,8 @@ In a match mod:
 | do something every second | `GameFrame` with `{subjects = {0}}` | the walkthrough |
 | know when a unit is made, built or lost | `UnitCreated`, `UnitFinished`, `UnitDestroyed` | the walkthrough |
 | give metal, energy or a unit | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
+| keep a value during a match | `store` in the manifest, `Store.save` and `Store.load` | the walkthrough |
+| let people choose a number for the match | `settings` in the manifest, and `Mod.setting` | the walkthrough |
 | change the damage of a hit | `DamageAmount` | below |
 | change how much a player earns | `ResourceIncome` | [the reference](modding-reference.md#match-scripts-hooks) |
 | say what a weapon may shoot at | `CanTarget` and `CanFire` | [TADR keys](../mods/tadr-keys/nottoair.lua) |
@@ -191,14 +194,19 @@ In a match mod:
 This script halves all damage to commanders of the Arm and the Core. Its manifest lists the hook `DamageAmount`, and no `sends` or `store`:
 
 ```lua
-local ARM, CORE = Unit.findType("ARMCOM"), Unit.findType("CORCOM")
+local types = {}
+for _, name in ipairs({"ARMCOM", "CORCOM"}) do
+  types[#types + 1] = Unit.findType(name) -- adds nothing when the game has no such unit
+end
 
-Mod.on("DamageAmount", function(unit, unitType, attacker, damageKind, amount)
-  return amount // 2
-end, {subjects = {ARM, CORE}})
+if #types > 0 then
+  Mod.on("DamageAmount", function(unit, unitType, attacker, damageKind, amount)
+    return amount // 2
+  end, {subjects = types})
+end
 ```
 
-The filter matters. btm calls the function only for these two types, so the others cost no time.
+The filter matters. btm calls the function only for these two types, so the others cost no time. An empty list would mean every type, so the script checks for that.
 
 ## Testing a mod
 
@@ -237,7 +245,7 @@ What is left to you:
 
 - **Keep what you remember in the store**, not in a variable. btm compares the stores more often than the variables, so it finds a difference sooner.
 - **Send only changes that you understand.** The ones with an example in the reference are safe. Many of the others are btm's own.
-- **Don't do too much.** A function that takes too long is stopped. It is stopped at the same point for everyone, but your mod then misses that call.
+- **Don't do too much.** A function that takes too long is stopped. It is stopped at the same point for everyone, but your mod then misses that call. When the time went into heavy `string` or `table` work, btm can drop the whole mod for the rest of the match.
 
 A client mod can't cause a desync, because it can only do what its player could.
 
