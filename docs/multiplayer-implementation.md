@@ -900,7 +900,8 @@ and reports which bytes of the state differ, named by record and field.
 module loaded and a script of mouse and key input. Each player's order is in the record; the records are equal
 as far as both go; the pause key pauses and releases both, with the notice on both; players at different sizes
 have equal records; and the host's record replays in the headless core with no presentation module, so the
-windowed loop computes the match the headless loop computes.
+windowed loop computes the match the headless loop computes. With `--mods`, for a build with the feature mods, players
+with other values of a mod's client setting have equal records too.
 
 ### 9.8 The screens
 

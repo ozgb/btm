@@ -67,3 +67,56 @@ Mod.on("DamageAmount", function() n = n + 1 Store.write(0, string.pack("<I4", n)
         assert_eq!(store_bytes(&m, 0, 4), u32::to_le_bytes(asked), "flags {flags:#x}");
     }
 }
+
+#[test]
+fn a_feature_that_is_going_already_is_not_destroyed_again() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("raise-feature");
+    let count = r#"local n = 0
+Mod.on("FeatureDestroyed", function(kind, x, z, cause, weapon, unit)
+  assert(kind == 0 and x == 1 and z == 1 and cause == 2 and weapon == -1 and unit == 1)
+  n = n + 1
+  Store.write(0, string.pack("<I4", n))
+end)"#;
+    // the origin's cell has no spot, a spot that burns, or one whose death animation runs: the last has been raised before
+    for (flag, burns, raised) in [(0, 0, 1), (1, 1, 1), (1, 0, 0)] {
+        let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Count", count, &["FeatureDestroyed"])]));
+        let us = units(&mut m);
+        let [cells, kind, spot, ev] = [16 * L::Cell::SIZE, L::Feature::SIZE, L::FeatureSpot::SIZE, 20].map(|n| crate::play::machine::sim_alloc(&mut m.store, n).unwrap());
+        let h = m.store.data_mut();
+        for (field, v) in [(L::Game::width, 4), (L::Game::height, 4), (L::Game::featureCount, 1), (L::Game::cells, h.off(cells)), (L::Game::features, h.off(kind))] {
+            h.gw32(field, v);
+        }
+        // the pool: its one spot, and the heads of its three lists
+        for (i, v) in [h.off(spot), 1, 0, u32::MAX, u32::MAX].into_iter().enumerate() {
+            h.gw32(82443 + 4 * i as u32, v);
+        }
+        h.mem.fill(spot, 4, 0xff);
+        h.mem.w16(spot + 40, 1);
+        h.mem.w16(spot + 42, 1);
+        h.mem.w8(spot + L::FeatureSpot::spotFlags, burns);
+        // a sprite two cells wide that leaves nothing, with a death animation and none for a reclaim
+        h.mem.w16(kind + L::Feature::footprintX, 2);
+        h.mem.w16(kind + L::Feature::footprintZ, 1);
+        h.mem.w32(kind + L::Feature::death, 64);
+        h.mem.w16(kind + L::Feature::flags, 1);
+        for f in [L::Feature::dead, L::Feature::burnt, L::Feature::reclamate] {
+            h.mem.w16(kind + f, 0xffff);
+        }
+        for i in 0..16 {
+            h.mem.w16(cells + i * L::Cell::SIZE + L::Cell::feature, 0xffff);
+        }
+        let (origin, covered) = (cells + 5 * L::Cell::SIZE, cells + 6 * L::Cell::SIZE);
+        h.mem.w16(origin + L::Cell::feature, 0);
+        h.mem.w8(origin + L::Cell::flags, flag);
+        h.mem.w16(covered + L::Cell::feature, 0xfffe);
+        h.mem.w8(covered + L::Cell::offsetX, 1);
+        // unit 1 reclaims it by the covered cell
+        for (i, w) in [35, h.off(us[1]), 2 << 20, 0, 1 << 20].into_iter().enumerate() {
+            h.mem.w32(ev + 4 * i as u32, w);
+        }
+        assert_eq!(call_i(&mut m.store, Module::Features, "Apply", &[ev as i32, 20]).unwrap(), 1);
+        assert_eq!(m.store.data().mem.r16(origin + L::Cell::feature), 0xffff, "it is gone");
+        assert_eq!(store_bytes(&m, 0, 4), u32::to_le_bytes(raised), "flag {flag}, burns {burns}");
+    }
+}
