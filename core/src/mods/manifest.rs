@@ -208,7 +208,7 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-pub const TOP: [&str; 14] = ["format", "name", "version", "readme", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 15] = ["format", "name", "version", "readme", "tags", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
 
 /// An option's integer, within the limits OPTIONS gives it.
 fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
@@ -233,6 +233,19 @@ fn check(v: &Json) -> Result<Manifest, String> {
     if let Some(r) = o.get("readme") {
         if !data_path(o.str_of("readme", r)?) {
             return Err("key readme is not a path in the mod's folder".to_string());
+        }
+    }
+    if let Some(t) = o.get("tags") {
+        let mut tags: Vec<&str> = Vec::new();
+        for t in o.arr_of("tags", t, 10)? {
+            let Json::Str(s) = t else { return Err("key tags holds a value that is not a string".to_string()) };
+            if !(1..=32).contains(&s.len()) || !s.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-')) {
+                return Err(format!("key tags holds {s:?}, which is not 1 to 32 of a-z, 0-9 and -"));
+            }
+            if tags.contains(&s.as_str()) {
+                return Err(format!("key tags repeats the tag {s}"));
+            }
+            tags.push(s);
         }
     }
     for (i, p) in o.arr_of("parts", o.need("parts")?, 4096)?.iter().enumerate() {
@@ -722,6 +735,22 @@ mod tests {
             assert_eq!(bad(&with(&format!("\"{r}\""))), "key readme is not a path in the mod's folder", "{r}");
         }
         assert_eq!(bad(&with("1")), "key readme is not a string");
+    }
+
+    #[test]
+    fn tags_are_a_few_distinct_lowercase_words() {
+        let with = |t: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "tags": {t}, "parts": [{{"kind": "lua", "digest": "{D}", "name": "a", "synced": false}}]}}"#);
+        let many = |n: usize| format!("[{}]", (0..n).map(|i| format!("\"t{i}\"")).collect::<Vec<_>>().join(", "));
+        for t in ["[]".to_string(), r#"["ui", "quality-of-life", "1v1"]"#.to_string(), format!("[\"{}\"]", "a".repeat(32)), many(10)] {
+            assert!(ok(&with(&t)).is_client_mod(), "{t}");
+        }
+        for t in ["", "UI", "two words", "a_b", "é", &"a".repeat(33)] {
+            assert_eq!(bad(&with(&format!("[\"{t}\"]"))), format!("key tags holds {t:?}, which is not 1 to 32 of a-z, 0-9 and -"));
+        }
+        assert_eq!(bad(&with(&many(11))), "key tags has more than 10 entries");
+        assert_eq!(bad(&with(r#"["ui", "ui"]"#)), "key tags repeats the tag ui");
+        assert_eq!(bad(&with("[1]")), "key tags holds a value that is not a string");
+        assert!(read(with(r#""ui""#).as_bytes()).is_err());
     }
 
     #[test]
