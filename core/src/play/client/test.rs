@@ -765,6 +765,8 @@ fn explosions_keep_their_numbers_and_unseen_ones_are_left_out() {
     h.gw32(L::Game::src1 + 4 * 3, sequence);
     let w = h.game + L::Game::weapons + L::WeaponDef::SIZE * 2;
     h.mem.w32(w + L::WeaponDef::splash, sequence);
+    h.gw32(L::Game::net, 0x45_0000);
+    let (mem, lava) = (h.mem, h.blk(0x45_0000) + L::Mission::lavaWorld);
     let mut told = |tick: u32, rows: &[(u16, u16, u32)]| -> String {
         let h = g.m.store.data_mut();
         h.mem.w32(VIEW_BASE + PV::tick as u32, tick);
@@ -793,6 +795,34 @@ fn explosions_keep_their_numbers_and_unseen_ones_are_left_out() {
     assert_eq!(told(3, &[(3, 1, 100), (3, 0, 100)]), "3,100,1,44,false 4,100,0,44,false");
     // a picture goes on by a frame a tick at the most
     assert_eq!(told(5, &[(3, 4, 100)]), "5,100,4,44,false");
+    // the weapon's splash has the same picture, so over water it is taken for one, but not over lava
+    mem.w32(VIEW_BASE + PV::seaLevel as u32, 20);
+    assert_eq!(told(6, &[(3, 5, 100)]), "5,100,5,44,true");
+    mem.w32(lava, 1);
+    assert_eq!(told(7, &[(3, 6, 100)]), "5,100,6,44,false");
+}
+
+#[test]
+fn an_explosion_after_a_pause_in_the_reads_has_a_new_number() {
+    use crate::play::view::layout::ViewDebris as D;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() if Client.tick() % 30 == 1 then error(tostring(View.explosions({'id'}).id[1]), 0) end end)"]);
+    half_in_sight(g.m.store.data_mut());
+    let row = VIEW_BASE + PV::debris as u32;
+    for tick in 1..=31u32 {
+        let mem = g.m.store.data().mem;
+        mem.w32(VIEW_BASE + PV::tick as u32, tick);
+        // one for three ticks, and another in its place later
+        mem.w32(VIEW_BASE + PV::debrisCount as u32, (tick < 4 || tick > 28) as u32);
+        mem.w16(row + D::sprite as u32, 3);
+        mem.w32(row + D::x as u32, 100 << 16);
+        mem.w32(row + D::z as u32, 100 << 16);
+        mem.w16(row + D::frame as u32, if tick < 4 { tick } else { tick.saturating_sub(29) } as u16);
+        g.input(&[]);
+    }
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said, ["1", "2"]);
 }
 
 #[test]
@@ -882,37 +912,44 @@ fn started(h: &mut Host) -> Vec<crate::play::client_sound::ClientSound> {
     sounds(h).into_iter().map(|s| if let SoundOrder::Play(s) = s { s } else { panic!("{s:?}") }).collect()
 }
 
+/// The frame's orders to the mixer: a number of a sound, one less than 0 for the end of it, and `end M` for all of a mod's.
+fn sound_orders(g: &mut Game) -> String {
+    use crate::play::client_sound::SoundOrder;
+    g.input(&[]);
+    let of = |s| match s {
+        SoundOrder::Play(s) => format!("{}:{}", s.by, s.id),
+        SoundOrder::Stop { by, id: Some(id) } => format!("{by}:-{id}"),
+        SoundOrder::Stop { by, id: None } => format!("end {by}"),
+        SoundOrder::StopAll => "end".into(),
+    };
+    sounds(g.m.store.data_mut()).into_iter().map(of).collect::<Vec<_>>().join(" ")
+}
+
 #[test]
 fn a_mod_stops_its_own_sounds_and_they_end_with_it() {
-    use crate::play::client_sound::{Pcm, SoundOrder};
     let _one = lock();
     let mut g = Game::new(&[
-        "local n, first = 0 Client.on('frame', function()
+        "local n, first = 0, Client.sound('a.wav', 1) Client.on('frame', function()
            n = n + 1
-           if n == 1 then first = Client.sound('a.wav', 1) Client.sound('a.wav', 1) end
-           if n == 2 then for i = -1, 9 do Client.soundStop(i) end Client.soundStop(first) end
+           if n == 2 then for i = 1, 3 do Client.soundStop(first) end Client.soundStop(0) Client.soundStop(-1) Client.soundStop(4) end
          end)",
         "local n = 0 Client.on('frame', function()
            n = n + 1
            if n == 1 then Client.sound('a.wav', 1) Client.sound('a.wav', 1) end
-           if n == 3 then while true do end end
+           if n == 3 then error(string.rep('x', 10) .. n) end
          end)",
     ]);
-    g.client().sounds.give(b"a.wav", Some(Arc::new(Pcm { rate: 22050, channels: 1, data: vec![1] })));
-    let mut frame = |g: &mut Game| {
-        g.input(&[]);
-        let of = |s: SoundOrder| if let SoundOrder::Stop(id) = s { -(id as i32) } else if let SoundOrder::Play(s) = s { s.id as i32 } else { 0 };
-        sounds(g.m.store.data_mut()).into_iter().map(of).collect::<Vec<_>>()
-    };
-    assert_eq!(frame(&mut g), [1, 2, 3, 4]);
-    assert_eq!(frame(&mut g), [-1, -2]);
-    assert!(frame(&mut g).is_empty());
-    // the second mod is set anew
-    let mut defs = g.client().defs.clone();
-    defs[1].on = false;
-    g.client().defs = defs;
+    g.client().sounds.give(b"a.wav", Some(Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })));
+    // the first is started while its script loads
+    assert_eq!([sound_orders(&mut g), sound_orders(&mut g), sound_orders(&mut g)], ["0:1 end 1 1:2 1:3", "0:-1", ""]);
+    // the second mod is switched off
+    g.client().defs[1].on = false;
     g.client().mods[1].stale = true;
-    assert_eq!(frame(&mut g), [-3, -4]);
+    assert_eq!(sound_orders(&mut g), "end 1");
+    // the numbers go on in the next match
+    begin_match(g.m.store.data_mut(), "", false);
+    g.client().sounds.give(b"a.wav", Some(Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })));
+    assert_eq!(sound_orders(&mut g), "end 0 0:4 end 1");
 }
 
 #[test]

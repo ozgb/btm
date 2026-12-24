@@ -675,12 +675,18 @@ fn explosions(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let all = blasts::explosions(h);
     let h: &Host = h;
     let m = h.mem;
-    let lava = blasts::lava(h);
+    let sea = m.r32(VIEW_BASE + PV::seaLevel as u32) as i32;
+    let uses = std::cell::RefCell::new(std::collections::HashMap::new());
     let ids: std::collections::HashMap<u32, i32> = all.iter().copied().collect();
     let rows: Vec<u32> = all.iter().map(|b| b.0).collect();
     use ViewDebris as D;
     let half = |f: usize| move |r: u32| m.r16(r + f as u32);
     let place = |f: usize| move |r: u32| m.r32(r + f as u32) as i32 >> 16;
+    // where a picture is of splashes and of explosions, one over the water is taken for a splash
+    let splash = |r: u32| match *uses.borrow_mut().entry(half(D::sprite)(r)).or_insert_with_key(|s| blasts::uses(h, *s)) {
+        (true, true) => ground(h, place(D::x)(r), place(D::z)(r)) < sea,
+        (splash, _) => splash,
+    };
     let known: [Column; 7] = [
         ("id", false, &|r| ids[&r]),
         ("x", false, &place(D::x)),
@@ -688,7 +694,7 @@ fn explosions(c: C, a: &[Arg], o: &mut Enc) -> Out {
         ("z", false, &place(D::z)),
         ("frame", false, &|r| half(D::frame)(r) as i32),
         ("size", false, &|r| blasts::picture_size(h, half(D::sprite)(r), half(D::frame)(r))),
-        ("splash", true, &|r| blasts::is_splash(half(D::sprite)(r), lava) as i32),
+        ("splash", true, &|r| splash(r) as i32),
     ];
     columns(at(a, 0), &rows, &known, o)
 }
@@ -982,7 +988,7 @@ fn weapon_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
 /// The category, in lower case, of the feature type at `d`, or nothing when no file has it: the match's table of types doesn't hold it. The
 /// files are read when one is first asked for, and the first record of a name counts, as the game takes it.
 fn feature_category(h: &mut Host, d: u32) -> Vec<u8> {
-    let name = cstr(&h.mem, d + L::Feature::name, 32).to_ascii_lowercase();
+    let name = cstr(&h.mem, d + L::Feature::name, L::Feature::name_SZ as usize).to_ascii_lowercase();
     if h.client.as_deref().is_some_and(|cl| cl.feature_categories.is_none()) {
         let mut all = std::collections::HashMap::new();
         let paths = h.files.as_mut().map_or(Vec::new(), |f| {
@@ -1013,7 +1019,7 @@ fn feature_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let m = h.mem;
     let mut t = Table::default();
     t.key("category").str(&feature_category(h, d));
-    t.key("name").str(&cstr(&m, d + F::name, 32));
+    t.key("name").str(&cstr(&m, d + F::name, F::name_SZ as usize));
     t.key("height").int(m.r8(d + F::height) as i32);
     t.key("model").bool(m.r16(d + F::flags16) & 1 == 0);
     t.key("flammable").bool(m.r16(d + F::flags16) & 1 << 4 != 0);

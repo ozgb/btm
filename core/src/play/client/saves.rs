@@ -19,14 +19,16 @@ fn pause(text: usize) -> Duration {
 pub struct Saves {
     folder: Option<PathBuf>,
     texts: HashMap<String, Text>,
-    /// A write goes on beside the frames, one at a time.
-    writing: Option<JoinHandle<()>>,
+    /// A write goes on beside the frames, one at a time, of the text of the mod of this name.
+    writing: Option<(String, JoinHandle<std::io::Result<()>>)>,
 }
 
 struct Text {
     text: Option<Vec<u8>>,
     changed: bool,
     written: Option<Instant>,
+    /// The player was told that it can't be written.
+    told: bool,
 }
 
 /// The file of a mod: letters and digits of its name to tell it by, and a digest that no other name has.
@@ -43,13 +45,13 @@ fn read(path: &Path) -> Option<Vec<u8>> {
 }
 
 /// Writes the file whole or leaves the one that is there.
-fn write(path: &Path, text: &[u8]) {
+fn write(path: &Path, text: &[u8]) -> std::io::Result<()> {
     let part = path.with_extension(format!("{}.tmp", std::process::id()));
     let done = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&part, text)).and_then(|_| std::fs::rename(&part, path));
-    if let Err(e) = done {
+    if done.is_err() {
         let _ = std::fs::remove_file(&part);
-        eprintln!("mods: {} is not written: {e}", path.display());
     }
+    done
 }
 
 impl Saves {
@@ -68,7 +70,7 @@ impl Saves {
 
     fn of(&mut self, name: &str) -> Option<&mut Text> {
         let folder = self.folder.as_ref()?;
-        Some(self.texts.entry(name.to_string()).or_insert_with(|| Text { text: read(&folder.join(file_name(name))), changed: false, written: None }))
+        Some(self.texts.entry(name.to_string()).or_insert_with(|| Text { text: read(&folder.join(file_name(name))), changed: false, written: None, told: false }))
     }
 
     pub fn get(&mut self, name: &str) -> Option<Vec<u8>> {
@@ -84,30 +86,61 @@ impl Saves {
         true
     }
 
-    fn next(&mut self, all: bool) -> Option<(PathBuf, Vec<u8>)> {
+    fn next(&mut self, all: bool) -> Option<(String, PathBuf, Vec<u8>)> {
         let folder = self.folder.as_ref()?;
         let (name, t) = self.texts.iter_mut().find(|(_, t)| t.changed && (all || t.written.is_none_or(|w| w.elapsed() >= pause(t.text.as_ref().map_or(0, Vec::len)))))?;
         (t.changed, t.written) = (false, Some(Instant::now()));
-        Some((folder.join(file_name(name)), t.text.clone()?))
+        Some((name.clone(), folder.join(file_name(name)), t.text.clone()?))
+    }
+
+    /// A text that was not written is written again later.
+    fn wrote(&mut self, name: &str, done: std::io::Result<()>) {
+        let (Some(folder), Some(t)) = (&self.folder, self.texts.get_mut(name)) else { return };
+        match done {
+            Ok(()) => t.told = false,
+            Err(e) => {
+                t.changed = true;
+                if !std::mem::replace(&mut t.told, true) {
+                    eprintln!("mods: {} is not written: {e}", folder.join(file_name(name)).display());
+                }
+            }
+        }
+    }
+
+    fn join(&mut self) {
+        if let Some((name, w)) = self.writing.take() {
+            let done = w.join().unwrap_or_else(|_| Err(std::io::Error::other("the write ended early")));
+            self.wrote(&name, done);
+        }
     }
 
     /// Once a frame: starts writing a changed text, each mod's after its pause.
     pub fn frame(&mut self) {
-        if self.writing.as_ref().is_some_and(|w| !w.is_finished()) {
+        if self.writing.as_ref().is_some_and(|(_, w)| !w.is_finished()) {
             return;
         }
-        if let Some((path, text)) = self.next(false) {
-            self.writing = std::thread::Builder::new().spawn(move || write(&path, &text)).ok();
+        self.join();
+        if let Some((name, path, text)) = self.next(false) {
+            match std::thread::Builder::new().spawn(move || write(&path, &text)) {
+                Ok(w) => self.writing = Some((name, w)),
+                Err(e) => self.wrote(&name, Err(e)),
+            }
         }
     }
 
     /// Writes all that is changed, and forgets it: another process may write before the next match.
     pub fn close(&mut self) {
-        if let Some(w) = self.writing.take() {
-            let _ = w.join();
-        }
-        while let Some((path, text)) = self.next(true) {
-            write(&path, &text);
+        self.join();
+        // another program may have a file open for a moment
+        for again in 0..3 {
+            if again > 0 && self.texts.values().any(|t| t.changed) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let left: Vec<_> = std::iter::from_fn(|| self.next(true)).collect();
+            for (name, path, text) in left {
+                let done = write(&path, &text);
+                self.wrote(&name, done);
+            }
         }
         self.texts.clear();
         self.folder = None;
@@ -154,8 +187,26 @@ mod tests {
         assert!(s.next(false).is_some());
         assert!(s.put("M", b"2"));
         assert!(s.next(false).is_none());
-        assert_eq!(s.next(true).unwrap().1, b"2");
+        assert_eq!(s.next(true).unwrap().2, b"2");
         assert!(s.put("M", b"2") && s.next(true).is_none());
+    }
+
+    #[test]
+    fn a_text_that_was_not_written_is_written_later() {
+        let store = crate::mods::store::TestStore::new("saves");
+        // a file is where the folder is to be
+        let folder = store.dir.join("saves");
+        std::fs::write(&folder, "").unwrap();
+        let mut s = Saves::at(&folder);
+        assert!(s.put("M", b"1"));
+        s.frame();
+        s.join();
+        assert!(s.texts["M"].changed && s.texts["M"].told);
+        // the same text again is still to be written, after the pause
+        assert!(s.put("M", b"1") && s.next(false).is_none());
+        std::fs::remove_file(&folder).unwrap();
+        s.close();
+        assert_eq!(Saves::at(&folder).get("M"), Some(b"1".to_vec()));
     }
 
     #[test]

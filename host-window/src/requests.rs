@@ -126,13 +126,13 @@ pub fn sound_request(
     }
 }
 
-/// A sound of a client script (`specs/client-lua.md`, section 4.3): its number, samples, amplitude and place from the view's middle.
-pub fn client_sound(id: u32, sound: Arc<Sound>, volume: f32, place: Option<(i32, i32)>) {
-    lock(&audio().mixer).client_play(id, sound, volume as f64, place);
+/// A sound of a client script (`specs/client-lua.md`, section 4.3): its mod and number, samples, amplitude and place from the view's middle.
+pub fn client_sound(of: (usize, u32), sound: Arc<Sound>, volume: f32, place: Option<(i32, i32)>) {
+    lock(&audio().mixer).client_play(of, sound, volume as f64, place);
 }
 
-pub fn client_sound_stop(id: u32) {
-    lock(&audio().mixer).client_stop(id);
+pub fn client_sound_stop(ends: impl Fn((usize, u32)) -> bool) {
+    lock(&audio().mixer).client_stop(ends);
 }
 
 /// The stream request: play the file as the mission data names it, at the effects master, once. A stream replaces another.

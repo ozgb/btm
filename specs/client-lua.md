@@ -245,7 +245,7 @@ digits and a digest of the whole name, in the folder that the environment variab
 else in the folder `client-saves` beside the default mod store's `store` (`specs/mods.md`, section 4.2). Without the variable, a run with no
 player at it (a headless one, in real time or not) keeps nothing and reads nothing. A changed text is written beside the frames and at
 the match's end. Between two writes during a match there is at least a second, or a second for each whole 65536 bytes of the text when that is more; the file is replaced whole. A file that is missing, longer or can't be read counts as none, and one that can't be written
-is a line on the error stream: neither is an error of the script. The text is the player's own: no other machine is told of it, and it is in no
+is a line on the error stream, once until it is written, and is tried again after the pause and at the match's end: neither is an error of the script. The text is the player's own: no other machine is told of it, and it is in no
 hash, record or save of the match. A script that makes orders depend on it makes them as a player would.
 
 **Sounds.** *path* is as in `Client.file`, so a mod's own sounds are unsynced "data" parts. The file is a RIFF WAVE file of at most 1048576 bytes with a
@@ -258,7 +258,7 @@ hash, record or save of the match. A script that makes orders depend on it makes
   game's own in the positional sound mode is, whatever the player's sound mode: the place it is given has the ground's height there, or the sea's where that is higher, and is taken
   from the middle of the battle rect as `specs/presentation-sound.md`, section 4.5, does it.
 - At most 16 sounds of scripts play at once: one more cuts the oldest. They take none of the voices of the game's own sounds, which play as they do without
-  them, and they end when the game stops all of its sounds. A mod's sounds end when it is dropped, or started anew or switched off in the mod menu.
+  them, and they end when the game stops all of its sounds. A mod's sounds end when it is dropped, or started anew or switched off in the mod menu, and all of them when the match does.
 - No two sounds that play have the same number, whichever mods started them. What a stopped sound leaves in the sound log is the line of its start.
 - Each sound played is a line of the frame's sound log, after those of the presentation: the tick, `client_sound`, the mod's name, `/` and the path (a byte that is not
   printable ASCII as `?`), the volume in thousandths, then x, `-` and z of the place from the middle, or three `-`. A run with no window logs it and plays nothing. The counts and
@@ -328,7 +328,7 @@ An explosion is a row of the view's debris that has a picture and whose place is
 number from 1 that stays with the explosion and is not used again in the match. It is given when the explosion is first
 read in sight, so an `id` that a script hasn't seen is a new explosion, and the numbers tell nothing of those that nobody saw. `frame` is the
 number of its picture's frame, from 0, and `size` that frame's longer side in pixels, 0 when it isn't known. `splash` is true for a splash
-of water.
+of water: the picture is the game's own (index 0 of `specs/presentation-battle.md`, section 4.D.6.1), or a weapon's water explosion on a map without lava. One that is also the picture of an explosion counts where the ground is below the water.
 
 | Function | Result |
 | --- | --- |

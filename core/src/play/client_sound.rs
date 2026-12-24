@@ -10,21 +10,22 @@ pub struct Pcm {
     pub data: Vec<i16>,
 }
 
-/// How many sounds of the scripts play at once: one more cuts the oldest.
-pub const VOICES: usize = 16;
-
 /// What the scripts want of the mixer in a frame, in their order, in `Packet::client_sounds`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SoundOrder {
     Play(ClientSound),
-    /// The sound of this number ends, if it still plays.
-    Stop(u32),
+    /// A mod's sound of this number ends, or all of the mod's, if they still play.
+    Stop { by: usize, id: Option<u32> },
+    /// Those of every mod end.
+    StopAll,
 }
 
-/// A sound that a script starts. `id` is a number that no other sound has while it plays. `volume` is an amplitude from 0 to 1, under the player's volume of
+/// A sound that a script of the mod `by` starts, which is the mod's place among those that run. `id` is a number that no other sound has while
+/// it plays. `volume` is an amplitude from 0 to 1, under the player's volume of
 /// the effects; `place` is from the view's middle, as the x and z of a `play` line of the sound log.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClientSound {
+    pub by: usize,
     pub id: u32,
     pub sound: Arc<Pcm>,
     pub volume: f32,

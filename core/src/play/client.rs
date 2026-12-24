@@ -508,7 +508,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
     let Some(cl) = h.client.as_deref_mut() else { return };
     unscale(cl, i);
-    cl.sounds.stop(i, None);
+    cl.sounds.end_mod(i);
     let Some(m) = cl.mods.get_mut(i) else { return };
     let inst = m.inst.take();
     if trapped {
@@ -558,7 +558,7 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
     let cl = client(c);
     unscale(cl, i);
-    cl.sounds.stop(i, None);
+    cl.sounds.end_mod(i);
     let def = cl.defs[i].clone();
     cl.spare.extend(cl.mods[i].inst.take());
     cl.mods[i] = RunMod::new(def.clone(), tick);
@@ -639,14 +639,15 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     if std::mem::replace(&mut cl.screen, screen) != screen {
         cl.pointer = (w[word::SCREEN_POINTER], w[word::SCREEN_POINTER + 1]);
     }
+    cl.sounds.new_frame();
     if !cl.started {
         start(c)?;
     }
     let cl = client(c);
     cl.saves.frame();
-    cl.sounds.now.clear();
     cl.mods.iter_mut().for_each(RunMod::new_frame);
     motion::update(host(c));
+    blasts::update(host(c));
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
         let at = events + 12 * k;

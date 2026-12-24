@@ -2,12 +2,12 @@
 use super::api::{bad, int, opt_int, text, Out};
 use super::lua::{Arg, Enc};
 use super::{ground, read_file, running, word};
-use crate::play::client_sound::{ClientSound, Pcm, SoundOrder, VOICES};
+use crate::play::client_sound::{ClientSound, Pcm, SoundOrder};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::view::layout::PlayerView as PV;
 use crate::wasm::Caller;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// The most sounds that all mods start in a frame, bytes of one file, and files and samples kept in a match.
@@ -24,8 +24,8 @@ pub struct Sounds {
     pub now: Vec<SoundOrder>,
     /// The number of the sound started last. The numbers go on from match to match, as a sound may.
     last: u32,
-    /// The sounds started last, each with its mod's place, but for the stopped ones. Any older one was cut.
-    recent: VecDeque<(u32, usize)>,
+    /// The stops of this frame, so that each is wanted of the mixer once.
+    stopped: HashSet<(usize, u32)>,
     /// Those of this frame, as lines of the sound log.
     pub lines: Vec<String>,
 }
@@ -33,24 +33,28 @@ pub struct Sounds {
 impl Sounds {
     fn play(&mut self, m: usize, sound: Arc<Pcm>, volume: f32, place: Option<(i32, i32)>) -> i32 {
         self.last = self.last % i32::MAX as u32 + 1;
-        if self.recent.len() >= VOICES {
-            self.recent.pop_front();
-        }
-        self.recent.push_back((self.last, m));
-        self.now.push(SoundOrder::Play(ClientSound { id: self.last, sound, volume, place }));
+        self.now.push(SoundOrder::Play(ClientSound { by: m, id: self.last, sound, volume, place }));
         self.last as i32
     }
 
-    /// Ends the sounds of the mod `m`: that of the number `id`, or all.
-    pub fn stop(&mut self, m: usize, id: Option<i32>) {
-        let now = &mut self.now;
-        self.recent.retain(|(i, of)| {
-            let ends = *of == m && id.is_none_or(|id| id == *i as i32);
-            if ends {
-                now.push(SoundOrder::Stop(*i));
-            }
-            !ends
-        });
+    /// Ends the sound `id` of the mod `m`, if it still plays.
+    fn stop(&mut self, m: usize, id: i32) {
+        if let Some(id) = u32::try_from(id).ok().filter(|id| (1..=self.last).contains(id) && self.stopped.insert((m, *id))) {
+            self.now.push(SoundOrder::Stop { by: m, id: Some(id) });
+        }
+    }
+
+    /// The mod `m` ends or starts anew.
+    pub fn end_mod(&mut self, m: usize) {
+        if self.last > 0 {
+            self.now.push(SoundOrder::Stop { by: m, id: None });
+        }
+    }
+
+    /// A frame starts. What the last one wanted was taken, but in a run that has no use for it.
+    pub fn new_frame(&mut self) {
+        self.now.clear();
+        self.stopped.clear();
     }
 
     pub fn end_match(&mut self) {
@@ -154,7 +158,7 @@ pub fn sound(c: &mut Caller<'_, Host>, a: &[Arg], o: &mut Enc) -> Out {
 pub fn stop(c: &mut Caller<'_, Host>, a: &[Arg], _: &mut Enc) -> Out {
     let id = int(a, 0)?;
     let cl = running(host(c)).0;
-    cl.sounds.stop(cl.cur, Some(id));
+    cl.sounds.stop(cl.cur, id);
     Ok(())
 }
 

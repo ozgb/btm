@@ -10,6 +10,8 @@ use crate::play::view::layout::{PlayerView as PV, ViewDebris};
 /// place, since a row keeps its place in the order and doesn't move.
 #[derive(Default)]
 pub struct Blasts {
+    /// A script asks for the explosions: nothing is numbered before.
+    watched: bool,
     tick: Option<i32>,
     last: i32,
     known: Vec<Blast>,
@@ -43,8 +45,16 @@ fn blast_rows(m: &Mem) -> Vec<Blast> {
         .collect()
 }
 
+/// A frame starts: the numbers follow each frame, whether or not a script reads the explosions in it, or one could be taken for another.
+pub fn update(h: &mut Host) {
+    let m = h.mem;
+    if let Some(b) = h.client.as_deref_mut().map(|cl| &mut cl.blasts).filter(|b| b.watched) {
+        b.update(&m);
+    }
+}
+
 impl Blasts {
-    pub fn update(&mut self, m: &Mem) {
+    fn update(&mut self, m: &Mem) {
         let tick = m.r32(VIEW_BASE + PV::tick as u32) as i32;
         if self.tick == Some(tick) {
             return;
@@ -72,13 +82,24 @@ impl Blasts {
 pub fn explosions(h: &mut Host) -> Vec<(u32, i32)> {
     let m = h.mem;
     let b = &mut running(h).0.blasts;
+    b.watched = true;
     b.update(&m);
     b.known.iter().filter(|b| b.seen).map(|b| (b.row, b.id)).collect()
 }
 
-/// Whether the picture of the catalogue (`specs/presentation-battle.md`, 4.D.6.1) is a splash of water.
-pub fn is_splash(sprite: u16, lava: bool) -> bool {
-    sprite == 0 || !lava && sprite != NO_SPRITE && sprite >= 9 && (sprite - 9) % 2 == 0
+/// Whether the picture of the catalogue (`specs/presentation-battle.md`, 4.D.6.1) is a splash of water, and whether it is an explosion. It can be
+/// both: things with one animation have one index, that of the first of them.
+pub fn uses(h: &Host, sprite: u16) -> (bool, bool) {
+    let (mut splash, mut explosion) = (sprite == 0, (1..=8).contains(&sprite));
+    let of = sequence(h, sprite);
+    if of != 0 {
+        let (water, first) = (!lava(h), h.game + L::Game::weapons);
+        for w in (0..256).map(|i| first + L::WeaponDef::SIZE * i) {
+            splash |= water && h.mem.r32(w + L::WeaponDef::splash) == of;
+            explosion |= h.mem.r32(w + L::WeaponDef::explosionSeq) == of;
+        }
+    }
+    (splash, explosion)
 }
 
 /// The sequence the match has loaded for a picture of the catalogue, or 0.
@@ -109,15 +130,4 @@ pub fn picture_size(h: &Host, sprite: u16, frame: u16) -> i32 {
 /// Whether the map's sea is lava.
 pub fn lava(h: &Host) -> bool {
     h.mem.r32(h.blk(h.g32(L::Game::net)) + L::Mission::lavaWorld) != 0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn water_splashes_are_told_from_explosions() {
-        assert_eq!([0, 1, 2, 9, 10, 11, NO_SPRITE].map(|s| is_splash(s, false)), [true, false, false, true, false, true, false]);
-        assert_eq!([0, 1, 9, 10].map(|s| is_splash(s, true)), [true, false, false, false]);
-    }
 }
