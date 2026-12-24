@@ -713,11 +713,14 @@ fn errors_and_costs_are_drawn_over_the_battle() {
     author::error("", "M0", "for a while");
     assert_eq!((0..500).filter(|_| drawn(&mut g) > 0).count(), 450);
     author::set_costs(true);
+    assert_eq!(drawn(&mut g), 0, "no table in a match without mods");
+    activate(Some(Session { client_mods: vec![([1; 32], Default::default())], ..Default::default() }));
     let table = drawn(&mut g);
+    activate(None);
     let measured = g.client().costs().map(|(n, t)| (n.to_string(), t.periods)).collect::<Vec<_>>();
     author::set_costs(false);
     assert!(table > 0);
-    assert_eq!(measured, [("M0".to_string(), 1)]);
+    assert_eq!(measured, [("M0".to_string(), 2)]);
     assert_eq!(drawn(&mut g), 0);
 }
 

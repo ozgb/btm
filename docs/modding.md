@@ -222,7 +222,7 @@ The filter matters. btm calls the function only for these two types, so the othe
 
 **See a value.** `Client.log(text)` in a client mod and `Mod.log(text)` in a match mod write to the terminal: `Mod.log("kills " .. n)`. `Mod.log` adds the tick. Everyone in a match has the lines of its match mods, so take them out again when you are done.
 
-**See what changes.** `--log-changes` writes a line in the terminal for each change of the match: the tick, the change by name, who sent it, the number of the unit, and whether it was made. When a `Mod.send` seems to do nothing, look for your mod's name there.
+**See what changes.** `--log-changes` writes a line in the terminal for each change of the match: the tick, the change by name, who sent it, the number of the unit, and `applied` or `refused`, which is what `Mod.outcome` gives. When a `Mod.send` seems to do nothing, look for your mod's name there.
 
 **See what it costs.** **Ctrl+F11** in a match shows what each mod costs. For client scripts it is the time in a frame. For match scripts it is the steps in a tick, and each Lua instruction takes one step or more: a call may take at most 110000000. `--mod-costs` shows it from the start, and writes the average and the most in the terminal when a match ends.
 

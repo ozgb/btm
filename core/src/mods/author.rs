@@ -215,8 +215,9 @@ fn text(d: &mut Display, files: Option<&files::vfs::GameFiles>, (x, y, end): (i3
     d.text(files, FONT, [color, NO_BACKGROUND, NO_BACKGROUND], x, y, &spell(&t.as_bytes()[..n]));
 }
 
-/// Draws the errors and the costs over the frame of a battle that has just been drawn.
+/// Draws the errors and, in a match with mods, the costs over the frame of a battle that has just been drawn.
 pub fn draw(h: &mut Host) {
+    let costs = costs() && crate::mods::session::has_mods();
     let lines: Vec<(String, bool)> = {
         let mut shown = lock(&SHOWN);
         shown.iter_mut().for_each(|s| s.left -= 1);
@@ -224,14 +225,14 @@ pub fn draw(h: &mut Host) {
         shown.retain(|s| s.left > 0);
         v
     };
-    let table: Vec<[String; 4]> = match costs() {
+    let table: Vec<[String; 4]> = match costs {
         true => tracks(h).into_iter().map(|(name, synced, t)| {
             let (average, most) = t.recent();
             [name, if synced { "steps a tick" } else { "time a frame" }.to_string(), amount(synced, average), amount(synced, most)]
         }).collect(),
         false => Vec::new(),
     };
-    if lines.is_empty() && !costs() {
+    if lines.is_empty() && !costs {
         return;
     }
     let Some(p) = h.present.as_deref_mut() else { return };
@@ -250,7 +251,7 @@ pub fn draw(h: &mut Host) {
         text(d, files, (r[0] + MARGIN, y + 1, r[2]), line, c.plain);
         y += LINE;
     }
-    if costs() {
+    if costs {
         let w = 380.min(area[2] - area[0]);
         let r: Rect = [area[2] - w, y, area[2], y + LINE * (table.len().max(1) as i32 + 1)];
         d.add("fill", r, &c.back.to_string(), None);

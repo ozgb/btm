@@ -894,7 +894,8 @@ and the engine took to the module that owns it (`specs/engine-core.md`), when th
 - *WHO* is the module that published it by its name, or the name of the mod that sent it.
 - `unit N` is the number of the first unit the event names; an event that names none has no such part.
 - The last word is what the outcome of a mod's ticket would be (`specs/hooks.md`, section 4.5): `refused` when the `Apply` of the module that owns the kind
-  returned 0, as for a target that is gone already, and `applied` otherwise.
+  returned 0, and `applied` otherwise. Most return 0 when they did nothing, as for a target that is gone already, but it is the module's
+  word: features returns 0 also for a hit that a feature withstands.
 
 It is off by default, for its lines are many.
 
