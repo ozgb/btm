@@ -750,7 +750,7 @@ red, green and blue from 0 to 1, as the palette has them, with no conversion. Wh
 
 **Where they run.** After the last operation that is not the interface's (section 4.15) and before the first of the interface, on the battle rect and nothing else. So an effect changes
 the terrain, the world, the order lines and hit point bars, what scripts draw on the world, and the fog; and never the panels, the mod menu, or what lies over the view, which it can't read either.
-A frame that the rasteriser draws has none: the menus, a covered view (section 4.6), a zoomed one (section 4.14), and the end of a match.
+A frame that the rasteriser draws has none: the menus, a covered view (section 4.6), a zoomed one (section 4.14), and the end of a match, whose picture that stays is the last one without the effects.
 
 **The order.** The mods' effects run in the running order, and a mod's in the order of its parts, each on what the last one gave. A part whose `when` is false, and the parts of a mod that is
 switched off, are left out. A change in the mod menu counts from the next frame.

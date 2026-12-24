@@ -259,7 +259,10 @@ impl GpuRenderer {
 
     /// The rasteriser draws from here on, on what is drawn so far.
     pub fn leave(&mut self, r: &mut Renderer) {
-        self.read_screen(r);
+        match self.without_effects() {
+            Some(rgba) => self.give_screen(r, &rgba),
+            None => self.read_screen(r),
+        }
         // the models' pictures are of before this one drew them
         r.kept.clear();
     }
@@ -567,6 +570,11 @@ impl GpuRenderer {
             return;
         }
         let rgba = read_texture(&self.device, &self.queue, &self.screen.flat);
+        self.give_screen(r, &rgba);
+    }
+
+    fn give_screen(&mut self, r: &mut Renderer, rgba: &[u8]) {
+        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
         let s = self.scale as usize;
         let mut pix = Vec::with_capacity(w * h);
         let mut last = ([0; 3], self.index_of([0; 3]));

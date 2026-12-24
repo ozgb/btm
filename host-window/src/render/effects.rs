@@ -9,7 +9,7 @@ use wgpu::naga;
 use super::bytes::Bytes;
 use super::draw::cut;
 use super::heights::Heights;
-use super::{onto, texture, GpuRenderer, COLOUR, HEIGHT};
+use super::{onto, read_texture, texture, GpuRenderer, Screen, COLOUR, HEIGHT};
 
 /// The largest shader file, and the largest value in one, in bytes.
 const LARGEST_FILE: usize = 65536;
@@ -38,6 +38,7 @@ pub struct ModShader<'a> {
 }
 
 /// What a frame shows of the world.
+#[derive(Clone)]
 pub struct World {
     /// x0, y0, x1, y1 in the frame, the last two exclusive.
     pub rect: [i32; 4],
@@ -206,8 +207,10 @@ pub(super) struct Effects {
     view: wgpu::Buffer,
     /// In the place of the heights when no shader reads them.
     no_heights: wgpu::TextureView,
-    /// The world as large as it is shown, which the effects read and draw by turns.
+    /// The world as large as it is shown: first as it was before the effects, then the ones that they draw and read by turns.
     worlds: Vec<wgpu::Texture>,
+    /// What they ran on in the last frame.
+    ran: Option<(World, i32)>,
     mods: Vec<Mod>,
     /// What to tell the player.
     said: Vec<String>,
@@ -228,6 +231,7 @@ impl Effects {
             view: uniform_buffer(device, 32),
             no_heights: texture(device, "no heights", (1, 1), HEIGHT, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default()),
             worlds: Vec::new(),
+            ran: None,
             mods: Vec::new(),
             said: Vec::new(),
             limit: SLOW,
@@ -272,8 +276,8 @@ impl Effects {
             self.worlds.clear();
         }
         use wgpu::TextureUsages as U;
-        while self.worlds.len() < count.min(2) {
-            self.worlds.push(texture(device, "world", size, COLOUR, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST));
+        while self.worlds.len() < count.min(3) {
+            self.worlds.push(texture(device, "world", size, COLOUR, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST | U::COPY_SRC));
         }
 
         // a view whose corner is cut off starts that much further in the map
@@ -306,7 +310,7 @@ impl Effects {
                 queue.write_buffer(&e.own, 0, &b.0);
                 let v = wgpu::BindingResource::TextureView;
                 let all = [
-                    v(&worlds[done % 2]),
+                    v(&worlds[if done == 0 { 0 } else { 2 - done % 2 }]),
                     v(heights.unwrap_or(&self.no_heights)),
                     wgpu::BindingResource::Sampler(&self.sampler),
                     self.view.as_entire_binding(),
@@ -317,7 +321,7 @@ impl Effects {
                 let (first, end) = (i == 0, i + 1 == passes);
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(&e.name),
-                    color_attachments: &[onto(if last { &frame } else { &worlds[(done + 1) % 2] }, wgpu::LoadOp::Load)],
+                    color_attachments: &[onto(if last { &frame } else { &worlds[1 + done % 2] }, wgpu::LoadOp::Load)],
                     timestamp_writes: timer.filter(|_| first || end).map(|t| wgpu::RenderPassTimestampWrites {
                         query_set: &t.set,
                         beginning_of_pass_write_index: first.then_some(0),
@@ -391,6 +395,7 @@ impl GpuRenderer {
     /// The shaders of the frame that has begun, in the order they run. New ones are checked and compiled here, in use or not.
     pub fn set_effects(&mut self, mods: &[ModEffects], new_match: bool) {
         let Some(mut fx) = self.effects.take() else { return };
+        fx.ran = None;
         let same = |m: &Mod, n: &ModEffects| m.name == n.name && m.shaders.len() == n.shaders.len() && m.shaders.iter().zip(&n.shaders).all(|(a, b)| Arc::ptr_eq(&a.text, b.text));
         if fx.mods.len() != mods.len() || !fx.mods.iter().zip(mods).all(|(m, n)| same(m, n)) {
             fx.mods = mods.iter().map(|m| self.load(&mut fx, m)).collect();
@@ -462,8 +467,41 @@ impl GpuRenderer {
         let sea = self.terrain.as_ref().map_or(0, |t| t.map.sea);
         if let Some(a) = fx.draw((&self.device, &self.queue), &self.screen.flat, self.scale, heights.as_ref(), world, sea) {
             self.drew(a);
+            fx.ran = Some((world.clone(), sea));
         }
         self.effects = Some(fx);
+    }
+
+    /// The last frame with the world as it was before the shaders ran, where they did: what stays on the screen when the rasteriser
+    /// goes on from it. What was drawn over the world since shows where the frame isn't what the shaders give, so they run again here.
+    pub(super) fn without_effects(&mut self) -> Option<Vec<u8>> {
+        let (world, sea) = self.effects.as_mut()?.ran.take()?;
+        self.flush();
+        let mut fx = self.effects.take()?;
+        let (device, queue, s) = (&self.device, &self.queue, self.scale);
+        let mut shown = read_texture(device, queue, &self.screen.flat);
+        let before = read_texture(device, queue, &fx.worlds[0]);
+        let again = Screen::frame(device, (self.screen.flat.width(), self.screen.flat.height()));
+        let rect = cut(world.rect, [0, 0, self.size.0 as i32, self.size.1 as i32]).map(|v| v as u32 * s);
+        let mut enc = device.create_command_encoder(&Default::default());
+        let to = wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: rect[0], y: rect[1], z: 0 }, ..again.as_image_copy() };
+        enc.copy_texture_to_texture(fx.worlds[0].as_image_copy(), to, fx.worlds[0].size());
+        queue.submit([enc.finish()]);
+        let heights = self.heights.as_ref().filter(|_| self.with_heights).map(Heights::view);
+        fx.draw((device, queue), &again, s, heights.as_ref(), &world, sea);
+        let after = read_texture(device, queue, &again);
+        self.effects = Some(fx);
+        let (across, wide) = (4 * self.screen.flat.width() as usize, 4 * (rect[2] - rect[0]) as usize);
+        for (y, row) in before.chunks_exact(wide).enumerate() {
+            let at = (rect[1] as usize + y) * across + 4 * rect[0] as usize;
+            let (shown, after) = (&mut shown[at..at + wide], &after[at..at + wide]);
+            for ((s, a), b) in shown.chunks_exact_mut(4).zip(after.chunks_exact(4)).zip(row.chunks_exact(4)) {
+                if s == a {
+                    s.copy_from_slice(b);
+                }
+            }
+        }
+        Some(shown)
     }
 }
 

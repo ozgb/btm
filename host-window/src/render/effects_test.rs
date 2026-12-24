@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use btm_raster::formats::Tnt;
+use btm_raster::formats::{Model, Tnt};
 use btm_raster::raster::Renderer;
 use btm_raster::{tables::Tables, vfs::Vfs};
 
@@ -140,6 +140,25 @@ fn effects_run_in_order_with_their_own_settings() {
 }
 
 #[test]
+fn the_rasteriser_goes_on_from_the_world_without_effects() {
+    let Some(mut s) = Stage::new() else { return };
+    let half = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }";
+    // one pass, two, and enough that each picture of the world is drawn twice
+    for (scale, n) in [(1, 1), (2, 2), (1, 5)] {
+        let left = [vec![], vec![half; n]].map(|texts| {
+            let m = files("Half", &texts);
+            s.frame(scale, &[(&m, true)], |s| s.item("fill screen 140 300 160 320 30"));
+            s.g.leave(&mut s.r);
+            s.r.targets["screen"].pix.clone()
+        });
+        assert_eq!((left[0][100 * 640 + 200], left[0][310 * 640 + 150], left[0][210 * 640 + 320], left[0][5]), (50, 30, 77, 200));
+        assert!(left[0] == left[1], "{n} at {scale}");
+        s.g.enter(&mut s.r, &s.g.palette.clone(), scale);
+    }
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
 fn a_file_is_checked_before_it_runs() {
     let why = |text: &str| check(text.as_bytes()).unwrap_err();
     assert!(!check(INVERT.as_bytes()).unwrap().heights);
@@ -211,6 +230,43 @@ fn the_heights_tell_nothing_that_the_fog_hides() {
     let colours = [false, true].map(|unseen| s.frame(1, &[(&same, true)], |s| things(s, unseen)));
     let black = |p: &[u8]| (280..380).flat_map(|y| (200..300).map(move |x| (x, y))).all(|(x, y)| at(p, 1, x, y) == gray(0));
     assert!(black(&colours[0]) && black(&colours[1]));
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+/// A model of one flat face 40 pixels wide and 20 high above its place, seen from both sides.
+fn flat_model() -> btm_raster::formats::Model {
+    let mut d = vec![0u8; 52];
+    let words = |at: &[(usize, i32)], d: &mut Vec<u8>| at.iter().for_each(|(o, v)| d[*o..*o + 4].copy_from_slice(&v.to_le_bytes()));
+    let (vertices, faces, corners) = (52, 100, 164);
+    words(&[(0, 1), (4, 4), (8, 2), (12, -1), (28, 180), (36, vertices), (40, faces)], &mut d);
+    for [x, z] in [[-20, -20], [20, -20], [20, 20], [-20, 20]] {
+        d.extend([x, 20, z].iter().flat_map(|v: &i32| (v << 16).to_le_bytes()));
+    }
+    for i in 0..2 {
+        d.extend([30, 4, 0, corners + 8 * i, 0, 0, 0, 1].iter().flat_map(|v: &i32| v.to_le_bytes()));
+    }
+    d.extend([0u16, 1, 2, 3, 3, 2, 1, 0].iter().flat_map(|v| v.to_le_bytes()));
+    d.extend(*b"p\0");
+    Model::parse(&d).unwrap()
+}
+
+#[test]
+fn a_model_gives_the_height_of_its_surface_unless_it_is_cloaked() {
+    let Some(mut s) = Stage::new() else { return };
+    s.r.models.insert("flat".into(), Some(Rc::new(flat_model())));
+    let heights = files("Heights", &[HEIGHT_SEEN]);
+    let model = |s: &mut Stage, cloak: u8| {
+        s.g.shows(Shows::Thing(60));
+        let (up, key) = (60 << 16, format!("u{cloak}"));
+        let line = format!("model screen 128 32 640 448 x flat 200 200 0 {up} 0 0 0 0 0 0 {cloak} 0,3f800000,0 {key} n z p,1,0,0,0,0,0,0");
+        let tk: Vec<&str> = line.split(' ').collect();
+        s.g.model(&mut s.r, &tk, 0, &[]);
+    };
+    let solid = s.frame(1, &[(&heights, true)], |s| model(s, 0));
+    let cloaked = s.frame(1, &[(&heights, true)], |s| model(s, 1));
+    // the face is drawn half its height above its place
+    assert!(near(at(&solid, 1, 200, 190), [80; 3]), "{:?}", at(&solid, 1, 200, 190));
+    assert!(near(at(&cloaked, 1, 200, 190), [40; 3]), "{:?}", at(&cloaked, 1, 200, 190));
     assert_eq!(crate::gpu::take_failure(), None);
 }
 
