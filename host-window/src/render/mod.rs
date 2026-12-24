@@ -1,8 +1,10 @@
 //! A frame's draw operations drawn on the graphics adapter, in the place of the rasteriser (`btm_raster`).
 //!
 //! The screen is drawn in true colour, larger than the frame when the window is, with the models as geometry: it looks close to
-//! the rasteriser's picture and is not the same. The operations on every other target stay the rasteriser's, and what they
-//! draw is sent up when the screen takes it. An operation that reads the screen gets it as the palette's nearest colours.
+//! the rasteriser's picture and is not the same. So is the target of a scaled battle view, which the screen has a hole for: the
+//! window shows the view through it at the window's own resolution. The operations on every other target stay the rasteriser's,
+//! and what they draw is sent up when the screen takes it. An operation that reads the screen or the view gets it as the
+//! palette's nearest colours.
 
 mod atlas;
 mod bytes;
@@ -49,6 +51,53 @@ struct Screen {
     behind: wgpu::Texture,
 }
 
+/// The battle view that shows through the screen, where the screen's alpha is below 1.
+struct Hole {
+    view: Arc<wgpu::Texture>,
+    /// The part of the view that shows, in the texture's pixels.
+    part: [i32; 4],
+    /// Where on the screen, in the frame's pixels.
+    rect: [i32; 4],
+    /// The areas of it that have the view drawn into the screen.
+    filled: Vec<[i32; 4]>,
+}
+
+/// A target that is drawn here and not by the rasteriser.
+struct Surface {
+    name: String,
+    size: (u32, u32),
+    scale: u32,
+    screen: Screen,
+    /// The screen's contents are undefined until the first pass.
+    fresh: bool,
+    /// The frame has its texture, with what it keeps of the frame before.
+    started: bool,
+    /// An area drawn over before anything reads it: nothing of the frame before is needed there.
+    covered: [i32; 4],
+    /// Where the last frame shown has an overlay; `behind` holds what is under it.
+    overlaid: Option<[i32; 4]>,
+    /// The rasteriser's target of this name holds what is drawn.
+    read_back: bool,
+    hole: Option<Hole>,
+}
+
+impl Surface {
+    fn new(device: &wgpu::Device, name: &str, size: (u32, u32), scale: u32) -> Surface {
+        Surface {
+            name: name.to_string(),
+            size,
+            scale,
+            screen: Screen::new(device, size, scale),
+            fresh: true,
+            started: true,
+            covered: [0; 4],
+            overlaid: None,
+            read_back: false,
+            hole: None,
+        }
+    }
+}
+
 struct Terrain {
     map: Rc<Tnt>,
     tile_map: wgpu::TextureView,
@@ -59,8 +108,13 @@ pub struct GpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipes: Pipelines,
-    size: (u32, u32),
-    scale: u32,
+    /// The surface that is drawn on, and the other one: the screen and the target of a scaled battle view.
+    on: Surface,
+    aside: Surface,
+    /// The frame shows the view.
+    shows_view: bool,
+    /// How many times its size the view is drawn.
+    view_scale: u32,
     palette: Vec<u8>,
     /// The entry each entry is under water.
     tint: Vec<u8>,
@@ -68,15 +122,6 @@ pub struct GpuRenderer {
     players: Vec<u8>,
     /// `players` or what it goes by changed since it was sent.
     players_changed: bool,
-    screen: Screen,
-    /// The screen's contents are undefined until the first pass.
-    fresh: bool,
-    /// The frame has its texture, with what it keeps of the frame before.
-    started: bool,
-    /// An area drawn over before anything reads it: nothing of the frame before is needed there.
-    covered: [i32; 4],
-    /// Where the last frame shown has an overlay; `behind` holds what is under it.
-    overlaid: Option<[i32; 4]>,
     kept: Atlas,
     frame: Atlas,
     kept_slots: HashMap<*const Picture, (Rc<Picture>, Option<Slot>)>,
@@ -101,8 +146,6 @@ pub struct GpuRenderer {
     blacks: Vec<draw::Quad>,
     /// Whether an item's picture kept by its key has a depth plane, as the rasteriser's `kept` says.
     has_depth: HashMap<String, bool>,
-    /// The rasteriser's screen holds what is drawn.
-    read_back: bool,
     /// The index nearest to a colour, and the owner of the palette that is of.
     nearest: HashMap<[u8; 3], (u8, u8)>,
     buffers: Vec<(wgpu::Buffer, wgpu::BufferUsages)>,
@@ -164,22 +207,19 @@ impl GpuRenderer {
         let no_terrain = texture(&device, "no terrain", (32, 32), wgpu::TextureFormat::R16Uint, wgpu::TextureUsages::TEXTURE_BINDING);
         GpuRenderer {
             pipes: Pipelines::new(&device),
-            screen: Screen::new(&device, size, 1),
+            on: Surface::new(&device, "screen", size, 1),
+            aside: Surface::new(&device, "", (1, 1), 1),
+            shows_view: false,
+            view_scale: 1,
             kept: Atlas::new(&device, "kept pictures", 16),
             frame: Atlas::new(&device, "frame pictures", 8),
             no_terrain: no_terrain.create_view(&Default::default()),
             device,
             queue,
-            size,
-            scale: 1,
             palette: palette.to_vec(),
             tint: (0..=255).collect(),
             players: Vec::new(),
             players_changed: false,
-            fresh: true,
-            started: true,
-            covered: [0; 4],
-            overlaid: None,
             kept_slots: HashMap::new(),
             glyphs: HashMap::new(),
             frame_slots: HashMap::new(),
@@ -197,14 +237,68 @@ impl GpuRenderer {
             since_copy: None,
             blacks: Vec::new(),
             has_depth: HashMap::new(),
-            read_back: false,
             nearest: HashMap::new(),
             buffers: Vec::new(),
         }
     }
 
-    /// Starts a frame, drawn `scale` times its size where the adapter's textures can be that large.
-    pub fn begin(&mut self, r: &mut Renderer, scale: u32) {
+    /// The largest scale up to this one that the adapter's textures can hold a surface of that size at.
+    fn scale_for(&self, size: (u32, u32), scale: u32) -> u32 {
+        let most = LARGEST.min(self.device.limits().max_texture_dimension_2d) / size.0.max(size.1);
+        scale.clamp(1, most.max(1))
+    }
+
+    /// Whether this target is drawn here.
+    pub fn holds(&self, name: &str) -> bool {
+        self.on.name == name || self.aside.name == name
+    }
+
+    /// What is drawn from here on goes on this target, one that `holds` is true of.
+    pub fn draw_on(&mut self, name: &str) {
+        if self.on.name != name && self.aside.name == name {
+            self.flush();
+            std::mem::swap(&mut self.on, &mut self.aside);
+        }
+    }
+
+    /// The target of a scaled battle view, of this size, is drawn on from here on.
+    pub fn view(&mut self, name: &str, w: i32, h: i32) {
+        self.draw_on("screen");
+        let size = (w.max(1) as u32, h.max(1) as u32);
+        let scale = self.scale_for(size, self.view_scale);
+        if (self.aside.name.as_str(), self.aside.size, self.aside.scale) != (name, size, scale) {
+            self.aside = Surface::new(&self.device, name, size, scale);
+        }
+        self.draw_on(name);
+    }
+
+    /// The rect `to` of the screen shows the rect `from` of the view, and the screen is drawn on from here on.
+    pub fn show_view(&mut self, name: &str, from: [i32; 4], to: [i32; 4]) {
+        if !self.holds(name) {
+            return;
+        }
+        self.draw_on(name);
+        self.flush();
+        let inside = |a: [i32; 4], (w, h): (u32, u32)| a[0] >= 0 && a[1] >= 0 && a[2] <= w as i32 && a[3] <= h as i32 && a[0] < a[2] && a[1] < a[3];
+        let (part, fits) = (from.map(|v| v.saturating_mul(self.on.scale as i32)), inside(from, self.on.size));
+        let view = self.on.screen.flat.clone();
+        self.draw_on("screen");
+        // A drawing on it after this goes on another texture. Set once it is aside: leaving a surface that is not started copies it.
+        self.aside.started = false;
+        if !fits || !inside(to, self.on.size) {
+            return;
+        }
+        self.on.hole = Some(Hole { view, part, rect: to, filled: Vec::new() });
+        self.shows_view = true;
+        self.punch(to);
+    }
+
+    /// Starts a frame, drawn `scale` times its size where the adapter's textures can be that large, and its battle view, when it is
+    /// scaled, `view_scale` times its own.
+    pub fn begin(&mut self, r: &mut Renderer, scale: u32, view_scale: u32) {
+        self.draw_on("screen");
+        self.shows_view = false;
+        self.view_scale = view_scale;
         if self.tint != r.tab.tint {
             self.tint.clone_from(&r.tab.tint);
             self.players_changed = true;
@@ -218,14 +312,13 @@ impl GpuRenderer {
             self.glyphs.clear();
             self.meshes = Meshes::default();
         }
-        let most = LARGEST.min(self.device.limits().max_texture_dimension_2d) / self.size.0.max(self.size.1);
-        let scale = scale.clamp(1, most.max(1));
-        if scale != self.scale {
+        let scale = self.scale_for(self.on.size, scale);
+        if scale != self.on.scale {
             self.read_screen(r);
-            self.scale = scale;
-            self.screen = Screen::new(&self.device, self.size, scale);
-            self.fresh = true;
-            self.overlaid = None;
+            self.on.scale = scale;
+            self.on.screen = Screen::new(&self.device, self.on.size, scale);
+            self.on.fresh = true;
+            self.on.overlaid = None;
             self.put_screen_back(r);
         }
         self.meshes.animate(r);
@@ -243,18 +336,19 @@ impl GpuRenderer {
     }
 
     /// The first frame after ones the rasteriser drew, on what it left on its screen.
-    pub fn enter(&mut self, r: &mut Renderer, palette: &[u8], scale: u32) {
+    pub fn enter(&mut self, r: &mut Renderer, palette: &[u8], scale: u32, view_scale: u32) {
         self.resize(r.frame.0, r.frame.1);
         self.palette = palette.to_vec();
         self.nearest.clear();
         self.has_depth.clear();
-        self.read_back = true;
-        self.begin(r, scale);
+        self.on.read_back = true;
+        self.begin(r, scale, view_scale);
         self.put_screen_back(r);
     }
 
     /// The rasteriser draws from here on, on what is drawn so far.
     pub fn leave(&mut self, r: &mut Renderer) {
+        self.draw_on("screen");
         self.read_screen(r);
         // the models' pictures are of before this one drew them
         r.kept.clear();
@@ -262,21 +356,23 @@ impl GpuRenderer {
 
     /// The screen takes another size and is blank.
     pub fn resize(&mut self, w: i32, h: i32) {
+        self.draw_on("screen");
         let size = (w.max(1) as u32, h.max(1) as u32);
         self.drop_steps();
-        if size != self.size {
-            self.size = size;
-            let most = LARGEST.min(self.device.limits().max_texture_dimension_2d) / size.0.max(size.1);
-            self.scale = self.scale.clamp(1, most.max(1));
-            self.screen = Screen::new(&self.device, size, self.scale);
+        if size != self.on.size {
+            self.on.size = size;
+            self.on.scale = self.scale_for(size, self.on.scale);
+            self.on.screen = Screen::new(&self.device, size, self.on.scale);
         }
-        self.fresh = true;
-        self.covered = [0; 4];
-        self.read_back = false;
+        self.on.fresh = true;
+        self.on.covered = [0; 4];
+        self.on.overlaid = None;
+        self.on.read_back = false;
+        self.on.hole = None;
     }
 
     pub fn size(&self) -> (u32, u32) {
-        self.size
+        self.on.size
     }
 
     /// The colours of the indexes change, those of the screen's too, and with them the palettes of the replaced player colours.
@@ -284,7 +380,14 @@ impl GpuRenderer {
         if palette == self.palette || palette.len() < 1024 {
             return;
         }
-        let blank = self.fresh && self.steps.is_empty();
+        let was = self.on.name.clone();
+        self.draw_on("screen");
+        self.recolour(r, palette, players);
+        self.draw_on(&was);
+    }
+
+    fn recolour(&mut self, r: &mut Renderer, palette: &[u8], players: &[u8]) {
+        let blank = self.on.fresh && self.steps.is_empty();
         if !blank {
             self.read_screen(r);
         }
@@ -298,11 +401,13 @@ impl GpuRenderer {
 
     /// Draws the rasteriser's screen over the whole of this one.
     fn put_screen_back(&mut self, r: &mut Renderer) {
-        let all = [0, 0, self.size.0 as i32, self.size.1 as i32];
-        self.target_slots.remove("screen");
-        self.blit(r, all, "screen", 0, 0);
-        self.target_slots.remove("screen");
-        self.read_back = true;
+        let all = [0, 0, self.on.size.0 as i32, self.on.size.1 as i32];
+        let name = self.on.name.clone();
+        self.target_slots.remove(&name);
+        self.blit(r, all, &name, 0, 0);
+        self.target_slots.remove(&name);
+        self.on.read_back = true;
+        self.on.hole = None;
     }
 
     fn drop_steps(&mut self) {
@@ -316,24 +421,53 @@ impl GpuRenderer {
         self.blacks.clear();
     }
 
-    /// What `finish` gave last, 4 bytes a pixel.
+    /// What `finish` gave last, 4 bytes a pixel, with the view in its place at the screen's resolution.
     pub fn read_shown(&self) -> Vec<u8> {
-        read_texture(&self.device, &self.queue, &self.screen.flat)
+        let mut rgba = read_texture(&self.device, &self.queue, &self.on.screen.flat);
+        let Some(h) = &self.on.hole else { return rgba };
+        let view = read_texture(&self.device, &self.queue, &h.view);
+        let s = self.on.scale as i32;
+        let [l, t, right, b] = h.rect.map(|v| v * s);
+        // the middle of each pixel, as the module maps the pointer
+        let nearest = |i: i32, of: i32, n: i32| ((i as i64 * 2 + 1) * of as i64 / (2 * n as i64)) as i32;
+        for y in t..b {
+            let from_y = h.part[1] + nearest(y - t, h.part[3] - h.part[1], b - t);
+            for x in l..right {
+                let at = (y as usize * self.on.screen.flat.width() as usize + x as usize) * 4;
+                let through = 255 - rgba[at + 3] as u32;
+                if through != 0 {
+                    let from_x = h.part[0] + nearest(x - l, h.part[2] - h.part[0], right - l);
+                    let from = (from_y as usize * h.view.width() as usize + from_x as usize) * 4;
+                    for k in 0..3 {
+                        rgba[at + k] = (rgba[at + k] as u32 + (view[from + k] as u32 * through + 127) / 255).min(255) as u8;
+                    }
+                    rgba[at + 3] = 255;
+                }
+            }
+        }
+        rgba
     }
 
     /// Ends the frame: the picture to show, with `overlay` (its place, its size and its indexes) on it alone.
     pub fn finish(&mut self, overlay: Option<([i32; 2], Rc<Picture>)>) -> Frame {
+        self.draw_on("screen");
+        if !self.shows_view && self.on.hole.is_some() {
+            self.fill_hole([0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
+        }
         self.flush();
+        if !self.shows_view {
+            self.on.hole = None;
+        }
         if let Some(([x, y], p)) = overlay {
             if let Some(slot) = self.frame_slot(&p) {
                 let mut enc = self.device.create_command_encoder(&Default::default());
                 let under = [x, y, x + p.w, y + p.h];
-                self.copy(&mut enc, &self.screen.flat, &self.screen.behind, under);
-                self.overlaid = Some(under);
+                self.copy(&mut enc, &self.on.screen.flat, &self.on.screen.behind, under);
+                self.on.overlaid = Some(under);
                 self.put_picture(slot, true, true, [x, y, x + p.w, y + p.h], [x, y, x + p.w, y + p.h], [1.0, 1.0, 0.0, 0.0]);
                 let steps = std::mem::take(&mut self.steps);
                 let group = self.send();
-                let target = self.screen.flat.create_view(&Default::default());
+                let target = self.on.screen.flat.create_view(&Default::default());
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("overlay"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -357,13 +491,15 @@ impl GpuRenderer {
                 self.drop_steps();
             }
         }
-        self.started = false;
-        self.screen.flat.clone()
+        self.on.started = false;
+        let area = |a: [i32; 4]| (a[0] as u32, a[1] as u32, (a[2] - a[0]) as u32, (a[3] - a[1]) as u32);
+        let view = self.on.hole.as_ref().map(|h| crate::gpu::FrameView { texture: h.view.clone(), part: area(h.part), rect: area(h.rect) });
+        Frame { texture: self.on.screen.flat.clone(), view }
     }
 
     /// Copies an area of the frame, which is cut to it.
     fn copy(&self, enc: &mut wgpu::CommandEncoder, from: &wgpu::Texture, to: &wgpu::Texture, a: [i32; 4]) {
-        let [x0, y0, x1, y1] = draw::cut(a, [0, 0, self.size.0 as i32, self.size.1 as i32]).map(|c| c as u32 * self.scale);
+        let [x0, y0, x1, y1] = draw::cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]).map(|c| c as u32 * self.on.scale);
         if x0 >= x1 || y0 >= y1 {
             return;
         }
@@ -373,29 +509,29 @@ impl GpuRenderer {
 
     /// Gives the frame its texture, with what it keeps of the frame before.
     fn start(&mut self, enc: &mut wgpu::CommandEncoder) {
-        if self.started {
+        if self.on.started {
             return;
         }
-        self.started = true;
-        let old = self.screen.next(&self.device);
-        let ([l, t, r, b], over) = (std::mem::take(&mut self.covered), self.overlaid.take());
-        if self.fresh {
+        self.on.started = true;
+        let old = self.on.screen.next(&self.device);
+        let ([l, t, r, b], over) = (std::mem::take(&mut self.on.covered), self.on.overlaid.take());
+        if self.on.fresh {
             return;
         }
-        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
-        let new = &self.screen.flat;
+        let (w, h) = (self.on.size.0 as i32, self.on.size.1 as i32);
+        let new = &self.on.screen.flat;
         for a in [[0, 0, w, t], [0, b, w, h], [0, t, l, b], [r, t, w, b]] {
             self.copy(enc, &old, new, a);
         }
         if let Some(a) = over {
-            self.copy(enc, &self.screen.behind, new, a);
+            self.copy(enc, &self.on.screen.behind, new, a);
         }
     }
 
     /// Copies the parts of the frame these areas are in.
     fn copy_behind(&self, enc: &mut wgpu::CommandEncoder, areas: &[[i32; 4]]) {
         const PART: i32 = 128;
-        let (w, h) = (self.size.0.div_ceil(PART as u32) as i32, self.size.1.div_ceil(PART as u32) as i32);
+        let (w, h) = (self.on.size.0.div_ceil(PART as u32) as i32, self.on.size.1.div_ceil(PART as u32) as i32);
         let mut parts = vec![false; (w * h) as usize];
         for &[x0, y0, x1, y1] in areas {
             for y in y0 / PART..=(y1 - 1) / PART {
@@ -409,7 +545,7 @@ impl GpuRenderer {
             for run in row.chunk_by(|a, b| a == b) {
                 let end = x + run.len() as i32 * PART;
                 if run[0] {
-                    self.copy(enc, &self.screen.flat, &self.screen.behind, [x, y, end, y + PART]);
+                    self.copy(enc, &self.on.screen.flat, &self.on.screen.behind, [x, y, end, y + PART]);
                 }
                 x = end;
             }
@@ -446,7 +582,7 @@ impl GpuRenderer {
             }
         }
         let mut globals = Bytes::default();
-        globals.f32s(&[self.size.0 as f32, self.size.1 as f32, self.scale as f32, 1.0 / (self.slices + 1) as f32]);
+        globals.f32s(&[self.on.size.0 as f32, self.on.size.1 as f32, self.on.scale as f32, 1.0 / (self.slices + 1) as f32]);
         let colours = self.palette.as_chunks::<4>().0;
         for c in colours.iter().take(256).chain(self.tint.iter().map(|&i| &colours[i as usize])) {
             globals.f32s(&[c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
@@ -478,11 +614,13 @@ impl GpuRenderer {
             self.mesh_buffers = Some((make(U::VERTEX, &self.meshes.vertices), make(U::INDEX, &self.meshes.indices)));
             self.meshes.changed = false;
         }
-        let (kept, frame, behind) = (self.kept.view(), self.frame.view(), self.screen.behind.create_view(&Default::default()));
+        let (kept, frame, behind) = (self.kept.view(), self.frame.view(), self.on.screen.behind.create_view(&Default::default()));
+        // any texture serves where there is no hole: nothing reads it
+        let view = self.on.hole.as_ref().map_or(&self.on.screen.behind, |h| &*h.view).create_view(&Default::default());
         let (tile_map, tiles) = self.terrain.as_ref().map_or((&self.no_terrain, &self.no_terrain), |t| (&t.tile_map, &t.tiles));
         let v = wgpu::BindingResource::TextureView;
         let b = |i: usize| self.buffers[i].0.as_entire_binding();
-        let all = [b(1), v(&kept), v(&frame), v(tile_map), v(tiles), v(&behind), b(2), b(3), b(4), b(5), b(6), b(7)];
+        let all = [b(1), v(&kept), v(&frame), v(tile_map), v(tiles), v(&behind), b(2), b(3), b(4), b(5), b(6), v(&view), b(7)];
         let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
         self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("frame"), layout: &self.pipes.layout, entries: &entries })
     }
@@ -490,14 +628,14 @@ impl GpuRenderer {
     /// Draws what was asked for so far.
     fn flush(&mut self) {
         self.put_blacks();
-        if self.steps.is_empty() && !self.fresh && self.started {
+        if self.steps.is_empty() && !self.on.fresh && self.on.started {
             return;
         }
         let group = self.send();
         let steps = std::mem::take(&mut self.steps);
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.start(&mut enc);
-        let flat = self.screen.flat.create_view(&Default::default());
+        let flat = self.on.screen.flat.create_view(&Default::default());
         let mut rest = &steps[..];
         loop {
             let n = rest.iter().position(|s| matches!(s, Step::Copy(_))).unwrap_or(rest.len());
@@ -507,7 +645,7 @@ impl GpuRenderer {
                 b: self.palette[2] as f64 / 255.0,
                 a: 1.0,
             };
-            let load = if std::mem::take(&mut self.fresh) { wgpu::LoadOp::Clear(colour) } else { wgpu::LoadOp::Load };
+            let load = if std::mem::take(&mut self.on.fresh) { wgpu::LoadOp::Clear(colour) } else { wgpu::LoadOp::Load };
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -517,7 +655,7 @@ impl GpuRenderer {
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.screen.depth,
+                    view: &self.on.screen.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
@@ -557,16 +695,27 @@ impl GpuRenderer {
         self.drop_steps();
     }
 
-    /// Gives the rasteriser's screen what is drawn, as the palette's nearest colours.
-    pub fn read_screen(&mut self, r: &mut Renderer) {
+    /// Gives the rasteriser's target of this name what is drawn on it here, if it is.
+    pub fn read(&mut self, r: &mut Renderer, name: &str) {
+        if self.holds(name) {
+            let was = self.on.name.clone();
+            self.draw_on(name);
+            self.read_screen(r);
+            self.draw_on(&was);
+        }
+    }
+
+    /// Gives the rasteriser's target what is drawn, as the palette's nearest colours.
+    fn read_screen(&mut self, r: &mut Renderer) {
         self.flush();
-        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
-        let t = r.target_mut("screen");
-        if self.read_back && t.w as usize == w && t.h as usize == h {
+        let (w, h) = (self.on.size.0 as usize, self.on.size.1 as usize);
+        let name = self.on.name.clone();
+        let t = r.target_mut(&name);
+        if self.on.read_back && t.w as usize == w && t.h as usize == h {
             return;
         }
-        let rgba = read_texture(&self.device, &self.queue, &self.screen.flat);
-        let s = self.scale as usize;
+        let rgba = self.read_shown();
+        let s = self.on.scale as usize;
         let (mut pix, mut owned) = (Vec::with_capacity(w * h), Vec::new());
         let mut last = ([0; 3], self.index_of([0; 3]));
         for y in 0..h {
@@ -583,13 +732,13 @@ impl GpuRenderer {
                 pix.push(index);
             }
         }
-        let t = r.target_mut("screen");
+        let t = r.target_mut(&name);
         (t.w, t.h, t.pix, t.own) = (w as i32, h as i32, pix, None);
         for (x, y, index, owner) in owned {
             t.put(x, y, index, owner);
         }
-        self.target_slots.remove("screen");
-        self.read_back = true;
+        self.target_slots.remove(&name);
+        self.on.read_back = true;
     }
 
     fn index_of(&mut self, c: [u8; 3]) -> (u8, u8) {
@@ -607,8 +756,7 @@ fn nearest_index(palette: &[u8], players: &[u8], c: [u8; 3]) -> (u8, u8) {
 
 pub use wgpu::{Adapter, Device, Queue};
 
-/// What is drawn: the frame, a whole number of times its size.
-pub type Frame = Arc<wgpu::Texture>;
+pub use crate::gpu::Frame;
 
 /// A device with no window, for frames that are only read back.
 pub fn windowless() -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
@@ -668,7 +816,7 @@ mod tests {
         // the palette of the player of colour c has no red, and green for its indexes
         let players = |green: u8| (0..COLOURS as u8).flat_map(|c| (0..=255u8).flat_map(move |i| [0, i, green + c, 0])).collect::<Vec<u8>>();
         g.set_players(&players(100));
-        g.enter(&mut r, &grays(1), 1);
+        g.enter(&mut r, &grays(1), 1, 1);
         let p = Picture { w: 4, h: 1, transparent: 9, pix: vec![50, 60, 9, 70], owners: vec![0, 3, 0, 1], ..Default::default() };
         r.pics.insert("@p".into(), Rc::new(p));
         g.item(&mut r, &["sprite_opaque", "screen", "0", "0", "4", "1", "@p", "0", "0"]);
@@ -682,6 +830,62 @@ mod tests {
         let t = &r.targets["screen"];
         assert_eq!((t.pix.as_slice(), t.owners([0, 0, 4, 1])), (&[50, 60, 9, 70][..], vec![0, 3, 0, 1]));
         assert_eq!(shown(&mut g), [[50, 50, 25], [0, 60, 152], [9, 9, 4], [0, 70, 150]]);
+        assert_eq!(crate::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn a_scaled_view_shows_through_the_screen_and_under_what_changes_its_colours() {
+        let Ok((adapter, device, queue)) = windowless() else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        if let Some(why) = GpuRenderer::refusal(&adapter) {
+            eprintln!("{why}: not checked");
+            return;
+        }
+        let mut palette = vec![0u8; 1024];
+        palette[5 * 4..5 * 4 + 3].copy_from_slice(&[90, 30, 60]);
+        palette[6 * 4..6 * 4 + 3].copy_from_slice(&[200, 10, 20]);
+        palette[7 * 4..7 * 4 + 3].copy_from_slice(&[0, 0, 240]);
+        let mut r = Renderer::new(Vfs::mount(std::path::Path::new("no such directory")), Tables::new(palette.clone()));
+        r.resize_screen(32, 16);
+        let mut g = GpuRenderer::new(device, queue, &palette);
+        g.enter(&mut r, &palette, 1, 1);
+        let mut item = |g: &mut GpuRenderer, s: &str| {
+            let tk: Vec<&str> = s.split(' ').collect();
+            g.draw_on(tk[1]);
+            g.item(&mut r, &tk);
+        };
+        item(&mut g, "clear screen 0 0 32 16 6");
+        // the view's left half is 5 and its right half 7, in a target with an edge that isn't shown
+        g.view("V", 40, 20);
+        item(&mut g, "clear V 0 0 40 20 6");
+        item(&mut g, "fill V 8 4 24 20 5");
+        item(&mut g, "fill V 24 4 40 20 7");
+        g.show_view("V", [8, 4, 40, 20], [8, 4, 24, 12]);
+        item(&mut g, "fill screen 8 4 10 6 6");
+        item(&mut g, "gray screen 10 4 12 6");
+        item(&mut g, "fade screen 12 4 14 6 15");
+        item(&mut g, "fade screen 14 4 16 6 -32");
+        let f = g.finish(None);
+        let v = f.view.as_ref().expect("the frame has its view");
+        assert_eq!((v.part, v.rect), ((8, 4, 32, 16), (8, 4, 16, 8)));
+        let raw = read_texture(&g.device, &g.queue, &f.texture);
+        let alpha = |x: usize, y: usize| raw[(y * 32 + x) * 4 + 3];
+        // the hole is left open but where something is drawn
+        assert_eq!([(0, 0), (8, 4), (10, 4), (12, 4), (14, 4), (16, 4), (23, 11), (24, 11)].map(|(x, y)| alpha(x, y)), [255, 255, 255, 255, 255, 0, 0, 255]);
+        let shown = g.read_shown();
+        let at = |x: usize, y: usize| <[u8; 3]>::try_from(&shown[(y * 32 + x) * 4..][..3]).unwrap();
+        assert_eq!([at(0, 0), at(8, 4), at(10, 4), at(12, 4), at(14, 4)], [[200, 10, 20], [200, 10, 20], [60; 3], [135, 45, 90], [0; 3]]);
+        assert_eq!([at(15, 8), at(16, 8), at(23, 11)], [[90, 30, 60], [0, 0, 240], [0, 0, 240]]);
+
+        // the next frame keeps the screen's own pixels, and one with no view has none of the hole left
+        g.begin(&mut r, 1, 1);
+        let f = g.finish(None);
+        assert!(f.view.is_none());
+        let raw = read_texture(&g.device, &g.queue, &f.texture);
+        assert!(raw.as_chunks::<4>().0.iter().all(|c| c[3] == 255));
+        assert_eq!(raw[(8 * 32 + 20) * 4..][..3], [0, 0, 240]);
         assert_eq!(crate::gpu::take_failure(), None);
     }
 }

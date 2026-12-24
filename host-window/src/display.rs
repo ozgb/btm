@@ -140,9 +140,9 @@ pub struct Display {
     shown: Vec<u8>,
     shown_pal: [u8; 1024],
     /// The frame shown was drawn in true colour on the adapter: this in place of `shown`.
-    drawn: Option<Arc<wgpu::Texture>>,
+    drawn: Option<crate::gpu::Frame>,
     /// The same of the next frame presented.
-    next_drawn: Option<Arc<wgpu::Texture>>,
+    next_drawn: Option<crate::gpu::Frame>,
     /// The cursor's pixels as `(x, y, index)` from `cursor_at`, drawn over the picture shown only.
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
@@ -195,7 +195,7 @@ pub struct Snapshot {
 pub struct Frame {
     pub size: (u32, u32),
     /// The frame as drawn on the adapter, a whole number of times its size; `pixels` is then empty.
-    pub drawn: Option<Arc<wgpu::Texture>>,
+    pub drawn: Option<crate::gpu::Frame>,
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
     pub under: Option<Arc<Under>>,
@@ -247,8 +247,8 @@ impl Display {
     }
 
     /// The next frame presented is shown as this, and not as its indexes in its palette.
-    pub fn set_drawn(&mut self, t: Arc<wgpu::Texture>) {
-        self.next_drawn = Some(t);
+    pub fn set_drawn(&mut self, f: crate::gpu::Frame) {
+        self.next_drawn = Some(f);
     }
 
     /// The cursor's pixels for the frame last presented.
