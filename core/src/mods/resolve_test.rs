@@ -193,7 +193,7 @@ fn the_example_of_the_unit_grid_is_a_mod() {
     let t = TestStore::new("near-units");
     let script = t.put(include_bytes!("../../../mods/examples/near-units/main.lua"));
     let example = t.put(include_bytes!("../../../mods/examples/near-units/manifest.json"));
-    let r = resolve(&[entry(example)], &t.store(), &base(&[]), None).unwrap_or_else(|e| panic!("{e}: main.lua is {}", hex(&script)));
+    let r = resolve(&[entry(example)], &t.store(), &base(&[("units", "GameFrame")]), None).unwrap_or_else(|e| panic!("{e}: main.lua is {}", hex(&script)));
     assert!(r.has_lua);
 }
 
