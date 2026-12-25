@@ -222,7 +222,7 @@ A client mod can only give orders that you could give yourself. A match mod may 
 
 Without mod flags the game plays as Total Annihilation 3.1c does.
 
-A client mod's own sounds follow the game's effects volume. What a client mod keeps between matches is in the folder `client-saves`, beside the [mod store](#the-mod-store). You can delete it.
+A client mod's own sounds follow the game's effects volume. A client mod can also silence or change the game's sounds and unit messages, and keep the map's walls on the screen out of sight. What a client mod keeps between matches is in the folder `client-saves`, beside the [mod store](#the-mod-store). You can delete it.
 
 ### Managing mods with btm-lobby
 

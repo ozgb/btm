@@ -217,6 +217,10 @@ impl Sess<'_> {
         }
         self.since_tick += 1;
         let parts = if with_view { self.view.fill_frame(c, tick, steps)? } else { self.view.take_parts() };
+        #[cfg(feature = "mods")]
+        if with_view {
+            super::client::walls::frame(host(c));
+        }
         let pending = std::mem::take(&mut self.pending_inputs);
         let mut input_ticks: Vec<i32> = pending.iter().map(|p| p.1).collect();
         let mut inputs: Vec<FInput> = pending.into_iter().map(|p| p.0).collect();
