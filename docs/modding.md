@@ -170,10 +170,13 @@ In a client mod:
 | do something at a key | `Client.on("input", ...)` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know the units in sight | `View.units` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know what a unit or a weapon is like | `UnitDefs`, `WeaponDefs` | [the client starter](../mods/starters/client/main.lua) |
+| show the match's time, the wind and the tides | `Client.tick`, `View.wind`, `Map.windRange`, `Map.tidal` | [Weather](../mods/examples/weather/main.lua) |
 | select units or give orders | `UI.select`, `Order` | [Hook](../mods/hook/main.lua) |
 | change where a building or an order goes | `Client.on("site", ...)`, `Client.on("point", ...)` | [Snap](../mods/snap/main.lua) |
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
+| play a sound | `Client.sound`, with the WAV file as a `data` part with `"synced": false` | [the reference](modding-reference.md#client-scripts-functions) |
+| keep something for the next match | `Client.save`, `Client.saved` | [the reference](modding-reference.md#client-scripts-functions) |
 | change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [the reference](modding-reference.md#shaders) |
 
 In a match mod:
@@ -182,6 +185,7 @@ In a match mod:
 | --- | --- | --- |
 | change a unit, weapon or map | No script: a `data` part with the changed file | [the manifest](../USER_GUIDE.md#making-a-mod) |
 | raise the unit limit | No script: `options` in the manifest | [Choosing a unit limit](#choosing-a-unit-limit) |
+| hold back a dead unit's number, or stop allies' jamming | No script: `options` in the manifest | [Rules in the manifest](#rules-in-the-manifest) |
 | do something every second | `GameFrame` with `{subjects = {0}}` | the walkthrough |
 | know when a unit is made, built or lost | `UnitCreated`, `UnitFinished`, `UnitDestroyed` | the walkthrough |
 | give metal, energy or a unit | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
@@ -224,6 +228,20 @@ The filter matters. btm calls the function only for these two types, so the othe
 So plan for about 3,000 units in the whole match: 1500 each for two players, or 750 each for four. A match with more still plays, but slower than normal, and a slower computer reaches that point sooner. In a match between people, everyone's computer has to keep up.
 
 A limit above 1638 also takes more memory, up to 576 MiB at 6553.
+
+### Rules in the manifest
+
+Two rules of the game need no script:
+
+```json
+"requires": {"options": 1},
+"options": {"unit_number_delay": 150, "no_allied_jamming": 1}
+```
+
+- `unit_number_delay` is for how many ticks (30 a second) the number of a dead unit stays unused, from 0 to 18000. The game gives the next new unit the lowest free number of its player, so without this a number can be taken again at once. When every free number is still held back, the new unit gets the one that has been free longest: the unit limit stays what it was.
+- `no_allied_jamming`: with 1, an ally's radar or sonar jammer no longer hides anything from your radar and sonar. An enemy's still does, and your own never did.
+
+Everyone in a match has the same numbers, as with all match mods. When two mods set one, the larger counts.
 
 ## Testing a mod
 
@@ -287,4 +305,4 @@ These are ideas with an open issue. None is promised.
 | Loading a mod straight from its folder, and seeing its errors in the game | [#434](https://github.com/ozgb/btm/issues/434) |
 | Replacing one of btm's modules | [#11](https://github.com/ozgb/btm/issues/11) |
 | Player colours other than the game's ten | [#421](https://github.com/ozgb/btm/pull/421) |
-| Effects and sounds from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |
+| Effects such as smoke and light from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |

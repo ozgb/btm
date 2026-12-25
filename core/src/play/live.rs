@@ -1,4 +1,5 @@
 //! The live loop (engine-play.md 4.11): menus, a match paced by a clock, its end, and the menus again.
+use super::super::client_sound::SoundOrder;
 use super::super::present::display::LiveOp;
 use super::super::routes::Module;
 use super::super::scene::Scene;
@@ -22,6 +23,8 @@ pub struct Packet {
     pub map: Option<String>,
     /// By a player's colour, the red, green and blue that a client script (`specs/client-lua.md`, section 4.17) or the match's host shows it in.
     pub player_colors: [Option<[u8; 3]>; 10],
+    /// The sounds the client scripts start and stop; each started one has its line in `sounds` too, of the kind `client_sound`.
+    pub client_sounds: Vec<SoundOrder>,
 }
 
 pub trait Front {
@@ -34,6 +37,11 @@ pub trait Front {
     fn wait_active(&mut self) -> bool;
     /// False runs as fast as it can, one tick a frame.
     fn realtime(&self) -> bool;
+    /// A player sits at it, so the client mods keep their texts in the player's own folder (`specs/client-lua.md`, section 4.3); false for a
+    /// run by a script.
+    fn player(&self) -> bool {
+        false
+    }
     /// The wait for the frame's thirtieth of a second is over: its work starts.
     fn paced(&mut self) {}
     /// The first value of the display size option, which the matches are shown at; the menus are 640 by 480.
@@ -171,6 +179,8 @@ struct Live<'f, F: Front> {
     left: bool,
     /// The session ends: the window was closed, or the player left a match for the desktop.
     closed: bool,
+    /// For the mixer with the next frame, before the scripts' own.
+    sound_orders: Vec<SoundOrder>,
 }
 
 /// What the menus' frames ended with.
@@ -240,7 +250,10 @@ impl<F: Front> Live<'_, F> {
             sounds: std::mem::take(&mut st.sound),
             map: self.map.take(),
             player_colors,
+            client_sounds: std::mem::take(&mut self.sound_orders),
         };
+        #[cfg(feature = "mods")]
+        let p = Packet { client_sounds: [p.client_sounds, super::super::client::sounds(host(c))].concat(), ..p };
         if !self.front.present(p) {
             self.closed = true;
             return Ok(Next::Quit);
@@ -384,7 +397,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
     let (width, height) = front.display_size();
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
     present::load(c, &rec)?;
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false };
+    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false, sound_orders: Vec::new() };
     let mut s = live_sess(&sc);
     let mut last_tick = 0;
     let mut played = false;
@@ -457,7 +470,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         let mut ms = live_sess(&msc);
         ms.frame = s.frame;
         #[cfg(feature = "mods")]
-        super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""));
+        super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""), live.front.player());
         live.map = map;
         ms.push_outside(c, Outside::Load);
         for _ in 0..2 {
@@ -470,6 +483,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         }
         #[cfg(feature = "mods")]
         super::super::client::end_match(host(c));
+        live.sound_orders = vec![SoundOrder::StopAll];
         last_tick = host(c).tick;
         s = live_sess(&sc);
         s.frame = ms.frame;
@@ -711,7 +725,7 @@ impl<F: Front> Live<'_, F> {
 /// Plays one match between people against the game in `game`, with no menus: the match is the scenario every machine agreed on, and
 /// `ls` carries the players' commands. Returns why the match ended.
 pub fn run_match<F: Front>(game: &str, front: &mut F, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep) -> Result<String, String> {
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false };
+    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false, sound_orders: Vec::new() };
     live.net_match(game, m, ls, 0).map(|(why, _)| why)
 }
 
@@ -728,6 +742,8 @@ impl<F: Front> Live<'_, F> {
         }
         // the viewer handling was this match's: the thread goes back to the menus, whose next match may be a single-player one
         viewer::disable();
+        // the machine that had the scripts is gone, and their sounds end with it
+        self.sound_orders = vec![SoundOrder::StopAll];
         // what the player was told of the match (paused, waiting) is over with it
         self.front.status(None);
         r
@@ -819,7 +835,7 @@ impl<F: Front> Live<'_, F> {
         load::load_match(c, &sc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
         #[cfg(feature = "mods")]
-        super::super::client::begin_match(host(c), sc.map.as_deref().unwrap_or(""));
+        super::super::client::begin_match(host(c), sc.map.as_deref().unwrap_or(""), self.front.player());
         self.map = sc.map.clone();
         s.push_outside(c, Outside::Load);
         for _ in 0..2 {

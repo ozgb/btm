@@ -279,20 +279,28 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.tick()`, `Client.time()` | The match's tick, and milliseconds since the match began on this screen |
 | `Client.startTick`, `Client.late` | The tick the script started at, and whether that was after the match's start. Values, not functions |
 | `Client.file(path)` | The bytes of a file of the game or of a mod, or `nil` |
-| `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` |
+| `Client.save(text)`, `Client.saved()` | Keeps one text for the mod on this computer, up to 1 MiB, also for later matches; and gives it back, or `nil`. `string.pack` makes a text of numbers. `Client.save` gives `false` when the text isn't kept |
+| `Client.sound(path, volume[, x, z])` | Plays a WAV file of the mod, a `data` part with `"synced": false`. *volume* is 0 to 1; with a place it is heard from there. Gives the sound's number, or `nil` when it isn't played |
+| `Client.soundStop(sound)` | Ends a sound of the mod by its number |
+| `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order`. `speed` is in pixels a second, and `built` is 1000 for a finished unit |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
-| `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z` |
+| `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own`. Without `startSeen` the start is the shot's own place |
+| `View.explosions(columns)` | The explosions in sight. Columns: `id`, `x`, `y`, `z`, `frame`, `size`, `splash`. An `id` you haven't seen is a new explosion |
 | `View.features(columns)` | Trees, rocks, wrecks and the like, where the player has been. Columns: `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` |
 | `View.orders(unit, columns)` | The orders of an own unit. Columns: `kind`, `type`, `target`, `x`, `y`, `z` |
 | `View.players(columns)` | The players; the metal and energy of others are 0. Columns: `index`, `color`, `allied`, `metal`, `energy` |
 | `View.player()` | The player's own number |
+| `View.wind()` | The wind now: speed, strength from 0 to 1, and x and z, the direction smoke drifts in: four results. A wind generator makes strength times its `windgenerator` |
 | `View.sight(x, z)`, `View.sightGrid()` | 0 for a place never seen, 1 seen before, 2 in sight; and the same for the whole map as a string of bytes |
 | `Map.size()` | The map's width and height in cells, and the height of the water: three results |
+| `Map.lava()` | Whether the map's water is lava |
+| `Map.windRange()` | The map's least and greatest wind speed: two results |
+| `Map.tidal()` | The map's tidal strength. A tidal generator makes it times its `tidalgenerator` |
 | `Map.height(x, z)` | The height of the ground at a place |
 | `Map.metal(cx, cz, w, h)` | The metal in each cell of a rectangle, as a string of bytes |
-| `UnitDefs[type]` | A unit type. Fields: `custom`, `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons`, `categories` |
-| `WeaponDefs[weapon]` | A weapon. Fields: `custom`, `name`, `range`, `coverage`, `area`, `reload`, `targetable`, `interceptor` |
-| `FeatureDefs[type]` | A tree, rock or wreck. Fields: `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+| `UnitDefs[type]` | A unit type. Fields: `custom`, `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `needsGeothermal` (built only on a geothermal vent), `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons`, `categories` |
+| `WeaponDefs[weapon]` | A weapon. Fields: `custom`, `name`, `range`, `coverage`, `area`, `reload`, `kind`, `damage`, `velocity`, `shake`, `ballistic`, `startSmoke`, `targetable`, `interceptor` |
+| `FeatureDefs[type]` | A tree, rock or wreck. Fields: `name`, `category`, `height`, `model`, `flammable`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 | `UI.state()` | What the player's screen shows now. Fields: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover`, `hoverFeature`, `x`, `y`, `z`, `siteX`, `siteZ`, `siteValid`, `scale`, `zoom`, `screenX`, `screenY`, `covered`, `rightClick`, `dialog`, `typing`, `minimap`, `box` |
 | `UI.selection()`, `UI.select(units)` | The selected units, and selects others |
 | `UI.camera(x, z)` | Moves the view. *z* is the place's z less half its y |
@@ -314,6 +322,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Draw.clip(x0, y0, x1, y1)` | Draws only inside a rectangle from now on; with no numbers, everywhere again |
 | `Draw.color(player)` | Draws nothing: the number of a player's colour |
 | `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | Shows a player in any colour, each part from 0 to 255, and gives that up. It draws nothing, and can be called at any time |
+| `Draw.rgb(color)` | Draws nothing: the red, green and blue of a colour, three results from 0 to 1 |
 | `Draw.nano(colors)` | The colours of the nano spray |
 | `Image.pcx(path[, transparent])`, `Image.gaf(path, entry, frame)` | A picture from a file of the game or a mod, or `nil` |
 | `Image.pixels(w, h, bytes[, transparent])` | A picture from colour numbers, row by row |

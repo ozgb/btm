@@ -1,15 +1,22 @@
-local METAL_RADIUS, WRECK_RADIUS = Client.setting(1), Client.setting(2)
+local METAL_RADIUS, WRECK_RADIUS, GEO_RADIUS = Client.setting(1), Client.setting(2), Client.setting(3)
 local RECLAIM = 12
 local MAX_SITES = 256
 
-local extractors = {}
+local snapped = {}
 
-local function extractor(type)
-  local e = extractors[type]
+-- What the site of a type snaps to: its footprint and whether that is a vent, or false for nothing. An older btm has no
+-- needsGeothermal, and the site of a plant on a vent then stays where it is.
+local function snapping(type)
+  local e = snapped[type]
   if e == nil then
     local d = UnitDefs[type]
-    e = d and d.extractsMetal > 0 and {w = d.footprintX, h = d.footprintZ} or false
-    extractors[type] = e
+    e = false
+    if d and d.extractsMetal > 0 then
+      if METAL_RADIUS > 0 then e = {w = d.footprintX, h = d.footprintZ, radius = METAL_RADIUS} end
+    elseif d and d.needsGeothermal and GEO_RADIUS > 0 then
+      e = {w = d.footprintX, h = d.footprintZ, radius = GEO_RADIUS, vent = true}
+    end
+    snapped[type] = e
   end
   return e
 end
@@ -17,7 +24,7 @@ end
 -- The sites around (cx, cz) with metal, best first. Each is packed as metal, distance, north, west from the high bits
 -- down, so that a plain integer sort gives the order.
 local function ranked(e, cx, cz)
-  local r = METAL_RADIUS
+  local r = e.radius
   local w, h = e.w + 2 * r, e.h + 2 * r
   local bytes = Map.metal(cx - r, cz - r, w, h)
   local sums, stride = {}, w + 1
@@ -56,6 +63,46 @@ local function ranked(e, cx, cz)
   return sites
 end
 
+-- The sites around (cx, cz), the one with its middle nearest a vent's first: packed as that distance, the distance from
+-- the pointer's site, north and west. Empty when no vent is near enough to be under a building there.
+local function vented(e, cx, cz)
+  local r = e.radius
+  local f, middles = View.features({"type", "cx", "cz"}), {}
+  for i = 1, f.n do
+    local d = FeatureDefs[f.type[i]]
+    if d and d.geothermal then
+      -- the site that has its middle on the vent's
+      local x, z = f.cx[i] + (d.footprintX - e.w) // 2, f.cz[i] + (d.footprintZ - e.h) // 2
+      if math.abs(x - cx) <= r + e.w and math.abs(z - cz) <= r + e.h then middles[#middles + 1] = {x, z} end
+    end
+  end
+  if #middles == 0 then return {} end
+
+  local mapW, mapH = Map.size()
+  local keys = {}
+  for z = 0, 2 * r do
+    for x = 0, 2 * r do
+      local sx, sz = cx - r + x, cz - r + z
+      if sx >= 0 and sz >= 0 and sx + e.w <= mapW and sz + e.h <= mapH then
+        local near
+        for _, m in ipairs(middles) do
+          local d = (sx - m[1]) * (sx - m[1]) + (sz - m[2]) * (sz - m[2])
+          if not near or d < near then near = d end
+        end
+        local dx, dz = x - r, z - r
+        keys[#keys + 1] = near << 32 | (dx * dx + dz * dz) << 16 | z << 8 | x
+      end
+    end
+  end
+  table.sort(keys)
+
+  local sites = {}
+  for i, k in ipairs(keys) do
+    sites[2 * i - 1], sites[2 * i] = cx - r + (k & 255), cz - r + (k >> 8 & 255)
+  end
+  return sites
+end
+
 local function firstValid(type, sites)
   for from = 1, #sites, 2 * MAX_SITES do
     local batch = table.move(sites, from, math.min(from + 2 * MAX_SITES - 1, #sites), 1, {})
@@ -68,15 +115,16 @@ end
 
 local site = {}
 
-if METAL_RADIUS > 0 then
+if METAL_RADIUS > 0 or GEO_RADIUS > 0 then
   Client.on("site", function(t)
     if t.alt or t.covered then return end
-    local e = extractor(t.type)
+    local e = snapping(t.type)
     if not e then return end
-    if site.type ~= t.type or site.cx ~= t.cx or site.cz ~= t.cz then
-      site = {type = t.type, cx = t.cx, cz = t.cz, sites = ranked(e, t.cx, t.cz)}
-    end
     local tick = Client.tick()
+    -- metal is where it was, but a vent can be explored while the pointer rests
+    if site.type ~= t.type or site.cx ~= t.cx or site.cz ~= t.cz or e.vent and site.tick ~= tick then
+      site = {type = t.type, cx = t.cx, cz = t.cz, sites = (e.vent and vented or ranked)(e, t.cx, t.cz)}
+    end
     if site.tick ~= tick then
       site.x, site.z = firstValid(t.type, site.sites)
       site.tick = tick
