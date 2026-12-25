@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.8 those are targeting, units, scripts, orders, weapons, economy, features and players. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.9 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.8
+### The `hooks` import group, version 1.9
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,12 +188,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 30 at version 1.8 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 33 at version 1.9 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 26 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 33 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -254,6 +254,9 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `AllowBuild` | the type of the unit to be built, its `unitDefIndex`, fixed word 3 | 65536 |
 | `ProjectileHit`, `ProjectileCreated` | the weapon's ID, fixed word 2 | 256 |
 | `WorkAmount` | the working unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AIBuildRating` | the type that is rated, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AIBuilderLimit` | the player's number, fixed word 1 | 32 |
+| `AIStockpile` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 
 A subject below 0 or at or above *R* is **out of range**.
 
@@ -523,7 +526,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.8 of the group has these hooks; version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.9 of the group has these hooks; version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -558,6 +561,9 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 28 | `PlayerLeft` | Event | 1: the player's number | 0 | the engine |
 | 29 | `MatchEnded` | Event | 2: the player's number, the result: 1 won, 2 lost | 0 | players, the engine |
 | 30 | `ProjectileCreated` | Event | 8: the unit number of the unit that fired it (−1 none), the weapon's ID, the unit number of its target unit (−1 none), the projectile's number, its *x*, *y* and *z* in whole world units, the number of the player it belongs to (10 for nobody) | 0 | weapons |
+| 31 | `AIBuildRating` | Value | 3: the player's number, the builder's unit number, the `unitDefIndex` of the type that is rated | 0 | ai |
+| 32 | `AIBuilderLimit` | Value | 2: the player's number, its number of units that build | 0 | ai |
+| 33 | `AIStockpile` | Value | 5: the player's number, the unit's unit number, its `unitDefIndex`, weapon slot (0 to 2), the rounds it holds | 0 | ai |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -950,14 +956,51 @@ The match ends, with this result for the player: 1 won, 2 lost.
   raises nothing there.
 - **Up to date.** The match's last tick, complete.
 
+#### `AIBuildRating`
+
+How much does a computer player want this type next?
+
+- **Raised** by ai in the build choice (`specs/ai.md`, "The hooks"): for each entry of a factory's or a building unit's build list, when the choice is made.
+- **The engine's answer** is the type's build rating, 0 when the player is short of energy or metal or has as many as its profile allows.
+- **The result.** Above 0 the type is a candidate, and its chance is the result against the others' ratings; 0 leaves it out. A result that isn't the engine's is held
+  to 0 to 1000000. A type of another side than the builder's is still dropped.
+- **Draws.** The choice draws `RandomInt` once for each candidate, so an answer that makes a type a candidate, or takes one out, adds or takes away a draw, and one that
+  changes a rating changes the ranges of this draw and the later ones of the same choice.
+- **Up to date.** The player's resources and unit counts as `UpdatePlayerAI` and the match left them.
+
+#### `AIBuilderLimit`
+
+A computer player's commander, the unit whose definition can capture, builds while the player has fewer than this many units that can build. From that many on, it builds no more and moves
+with the scout squad.
+
+- **Raised** by ai at the start of each run of a player's `ScoutTimer`, every 90 ticks, whether or not the squad has such a unit. One answer serves the whole run.
+- **The engine's answer** is 5.
+- **Draws.** A commander that builds makes the build choice and the search for a place, with their draws, and one that moves may draw a direction. So another answer can change the draws of
+  the run.
+
+#### `AIStockpile`
+
+How many more rounds does a computer player order for this weapon? By its own rules it orders none for the launchers of the game's data: it orders only unit types that a unit's build list holds, and those launchers have no list. So its
+nuclear missile and anti-missile launchers never fire unless a mod has it order rounds.
+
+- **Raised** by ai in the assignment pass, every 30 ticks, for each finished unit of a computer player that may be selected and each of its weapon slots whose weapon has `stockpile`
+  and has no order to make rounds (`specs/ai.md`, "The hooks"). While such an order lasts it isn't raised for the slot.
+- **The engine's answer** is 0, none.
+- **The result** is held to 0 to 200. Above 0, ai gives the unit an order for that many rounds, `BuildWeapon` (`specs/orders.md`), which makes them one after another and charges the
+  player as a person's does. The handler is told the rounds held, so one that answers *most* − held, at 0 or more, keeps about *most* at hand: a round fired while the order lasts
+  is made up by the next order.
+- **Draws.** None: the order draws nothing from any stream when it is added.
+- **Firing** needs no hook: a computer player's armed units fire at will and are given targets as `specs/ai.md`, "Retargeting one slot", says, stockpiled weapons among them.
+- **Building** the launcher is another matter. A stock profile sets the launchers' limit to 0, which a mod changes in its data or overrules with `AIBuildRating`.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.8. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.9. Each gets an id, its words and
 its raise when its spec is written:
 
 - What work a patrolling builder may look for.
 - Does this unit give sight.
-- AI decisions.
+- The other decisions of computer players than `AIBuildRating`, `AIBuilderLimit` and `AIStockpile`.
 - `UnitWaterState`.
 - `AllowCloak`, `StatsAccumulate`,
   `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSpread`, `ProjectileExpired`.
@@ -1048,5 +1091,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.8, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.9, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

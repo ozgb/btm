@@ -3,6 +3,12 @@
 
 use core::ptr::{copy_nonoverlapping, read_unaligned, read_volatile, write_bytes, write_unaligned};
 
+#[cfg(feature = "mods")]
+mod hooks;
+#[cfg(not(feature = "mods"))]
+#[path = "nohooks.rs"]
+mod hooks;
+
 #[link(wasm_import_module = "orders")]
 extern "C" {
     #[link_name = "GetOrderType"]
@@ -931,7 +937,7 @@ fn build_choice(pl: u32, a: u32, unit: u32) -> i32 {
     let mut i = 0;
     while i < count {
         let ty = ru16(ids + 2 * i as u32) as i32;
-        let r = build_rating(pl, a, ty);
+        let r = hooks::build_rating(pl, unit, ty, build_rating(pl, a, ty));
         if r > 0 {
             total = total.wrapping_add(r);
             if rnd(total) < r {
@@ -1217,6 +1223,8 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
     let mut base = [r32(a + A_CENTRE), r32(a + A_CENTRE + 4), r32(a + A_CENTRE + 8)];
     let g = gm();
     let n = squad_len(sq);
+    // below how many units that build a capture unit builds: one answer for both passes
+    let limit = hooks::builder_limit(pl, r32(a + A_BUILDERS));
     // pass 1: build
     let mut i = 0;
     while i < n {
@@ -1227,7 +1235,7 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
             continue;
         }
         let capture = ru32(d + D_FLAGS2) & 0x1000 != 0;
-        if capture && !(r32(a + A_BUILDERS) < 5 && ticks() >= ru32(m + M_NEXTACTION)) {
+        if capture && !(r32(a + A_BUILDERS) < limit && ticks() >= ru32(m + M_NEXTACTION)) {
             continue;
         }
         if order_flagged(u) {
@@ -1267,7 +1275,7 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
         let capture = ru32(d + D_FLAGS2) & 0x1000 != 0;
         let list = ad(ru32(u + U_LIST));
         let idle = list == 0 || ru32(list + O_FLAGS42) & 0x4000 != 0;
-        if !idle || (capture && r32(a + A_BUILDERS) < 5) {
+        if !idle || (capture && r32(a + A_BUILDERS) < limit) {
             continue;
         }
         let up = upos(u);
@@ -1606,6 +1614,7 @@ fn assign_pass(pl: u32) {
             let f1 = ru32(d + D_FLAGS1);
             let mv = if ru32(d + D_FLAGS2) & 0x1000 != 0 { 1 } else { 2 };
             eff_set_states(u, mv, 2);
+            hooks::stockpile(pl, u);
             if r32(u + U_GROUP) == 0 {
                 let sq = if f & F_IMMOBILE != 0 {
                     if f & F_ARMED != 0 {

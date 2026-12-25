@@ -71,6 +71,9 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "PlayerLeft", kind: Kind::Event, fixed: 1, item: 0, subject: 0, range: 32 },
     Point { name: "MatchEnded", kind: Kind::Event, fixed: 2, item: 0, subject: 0, range: 32 },
     Point { name: "ProjectileCreated", kind: Kind::Event, fixed: 8, item: 0, subject: 1, range: 256 },
+    Point { name: "AIBuildRating", kind: Kind::Value, fixed: 3, item: 0, subject: 2, range: 65536 },
+    Point { name: "AIBuilderLimit", kind: Kind::Value, fixed: 2, item: 0, subject: 0, range: 32 },
+    Point { name: "AIStockpile", kind: Kind::Value, fixed: 5, item: 0, subject: 2, range: 65536 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {
@@ -147,7 +150,7 @@ pub struct Hooks {
     pub handlers: Vec<Handler>,
     pub modules: Vec<HandlerModule>,
     /// Per raising module (by `Module` index), bit *h* when its manifest entry lists hook *h* in `raises`.
-    pub raises: [u32; N as usize],
+    pub raises: [u64; N as usize],
     /// Per mod: its manifest name and its `sends` list.
     pub names: Vec<String>,
     pub sends: Vec<Vec<i32>>,
