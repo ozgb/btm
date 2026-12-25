@@ -121,7 +121,8 @@ pub unsafe fn host_size() -> (i32, i32) {
     (gg.scr_w, gg.scr_h)
 }
 
-/// `Load` of a session that starts in a match at another size: the host's `screen` is made 640 by 480, the loading screens' size.
+/// `Load` of a session that starts in a match at another size, or that is given one under 640 by 480: the host's `screen` is made
+/// 640 by 480, the size of the loading screens and the menus.
 /// This relies on 4.11: no `screen` exists when `Load` runs, so this call gives it that size (a host whose `screen` already had the
 /// match's size would ignore it, as it only grows). `scr_w` and `scr_h` are the size the host's `screen` has.
 #[inline(never)]

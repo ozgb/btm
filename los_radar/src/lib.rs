@@ -1369,7 +1369,7 @@ pub extern "C" fn UpdateSensorRadarAndCloak() {
         let j = unit_at(k);
         k += 1;
         if ru32(j + U_FLAGS) & ALIVE == 0
-            || ru8(j + U_PLAYERINDEX) == pidx
+            || ru8(j + U_PLAYERINDEX) == pidx || allied_jammer(j, pidx)
             || ru8(j + U_ACTIVATE) & 1 == 0
             || ru32(j + U_DEF) == 0
         {
@@ -2362,4 +2362,25 @@ fn d2i(d: f64) -> i32 {
 pub extern "C" fn InitRadar() {
     let a = gm(G_FLAGS142F1);
     w16(a, (ru16(a) & !1) | 4);
+}
+
+// ---------------------------------------------------------------- the rule of a mod, at the file's end so that the plain build's
+// panic lines, and so its bytes, stay as they are
+
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_modRegion: u32 = 0;
+
+/// Whether pass 3 leaves the jammer `j` out because its player has allied the viewing player, of index `pidx`: the options
+/// record's `noAlliedJamming` (specs/mods.md, section 3.3).
+#[cfg(feature = "mods")]
+fn allied_jammer(j: u32, pidx: u32) -> bool {
+    let region = unsafe { read_volatile(&raw const g_modRegion) };
+    let p = ru32(j + U_PLAYER);
+    region != 0 && ru32(region + 64 + 4 * 13) != 0 && p != 0 && ru8(base() + p + P_ALLIED + pidx) != 0
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn allied_jammer(_j: u32, _pidx: u32) -> bool {
+    false
 }
