@@ -182,6 +182,7 @@ In a match mod:
 | --- | --- | --- |
 | change a unit, weapon or map | No script: a `data` part with the changed file | [the manifest](../USER_GUIDE.md#making-a-mod) |
 | raise the unit limit | No script: `options` in the manifest | [Choosing a unit limit](#choosing-a-unit-limit) |
+| hold back a dead unit's number, or stop allies' jamming | No script: `options` in the manifest | [Rules in the manifest](#rules-in-the-manifest) |
 | do something every second | `GameFrame` with `{subjects = {0}}` | the walkthrough |
 | know when a unit is made, built or lost | `UnitCreated`, `UnitFinished`, `UnitDestroyed` | the walkthrough |
 | give metal, energy or a unit | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
@@ -245,6 +246,20 @@ btm asks when the building would begin, so the player can still place it. When t
 So plan for about 3,000 units in the whole match: 1500 each for two players, or 750 each for four. A match with more still plays, but slower than normal, and a slower computer reaches that point sooner. In a match between people, everyone's computer has to keep up.
 
 A limit above 1638 also takes more memory, up to 576 MiB at 6553.
+
+### Rules in the manifest
+
+Two rules of the game need no script:
+
+```json
+"requires": {"options": 1},
+"options": {"unit_number_delay": 150, "no_allied_jamming": 1}
+```
+
+- `unit_number_delay` is for how many ticks (30 a second) the number of a dead unit stays unused, from 0 to 18000. The game gives the next new unit the lowest free number of its player, so without this a number can be taken again at once. When every free number is still held back, the new unit gets the one that has been free longest: the unit limit stays what it was.
+- `no_allied_jamming`: with 1, an ally's radar or sonar jammer no longer hides anything from your radar and sonar. An enemy's still does, and your own never did.
+
+Everyone in a match has the same numbers, as with all match mods. When two mods set one, the larger counts.
 
 ## Testing a mod
 
