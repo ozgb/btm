@@ -456,8 +456,9 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   `--leave-out` imports the other files and lists the ones left out.
 - **Renaming and hiding at import.** A game program that was changed may read its own directory where the game reads
   another. `--rename FROM=TO`, which may be given more than once, imports the files under the root directory `FROM` of
-  the archive with `TO` in its place, both compared after folding (section 4.4). The archive's own files under `TO` are
-  then not imported, and are listed, unless another rename takes them elsewhere. The import is refused, and nothing is
+  the archive with `TO` in its place, both compared after folding (section 4.4). The archive's own files under `TO`, and a
+  file at its root that folds like `TO`, are then not imported, and are listed; files under `TO` that another rename
+  takes elsewhere are imported there. The import is refused, and nothing is
   written, when the archive has no file under `FROM`, when `FROM` and `TO` fold alike, when two renames have the same
   `FROM` or the same `TO`, or when either is not the name of one directory that a part's path can have. Renames are made
   together, so two directories can trade names. `--hide PATH`, which may be given more than once, at most 256 times,

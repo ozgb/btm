@@ -251,6 +251,35 @@ fn a_renamed_directory_takes_the_place_of_the_games_and_a_hidden_one_is_gone() {
 }
 
 #[test]
+fn a_renamed_file_is_named_as_the_archive_has_it_and_a_root_file_in_its_way_is_listed() {
+    let dir = TempDir::new();
+    let files = [
+        ("weapons", ""),
+        ("weaponp\\GOOD.TDF", "good"),
+        ("weaponp\\ZBAD.TDF", "damaged"),
+    ]
+    .map(|(p, d)| ArchiveFile::new(p, d));
+    let mut data = authored_archive(&files, true);
+    let at = data.windows(4).rposition(|w| w == b"SQSH").unwrap();
+    data[at] = b'X';
+    let patch = dir.join("patch.ufo");
+    write_file(&patch, data);
+    let mut options = ImportOptions {
+        rename: vec![("weaponp".to_string(), "weapons".to_string())],
+        ..Default::default()
+    };
+    let refused = import(&patch, &dir.join("store"), &options).unwrap_err();
+    assert!(refused.contains("weaponp/ZBAD.TDF"), "{refused}");
+    options.leave_out = true;
+    let made = import(&patch, &dir.join("store"), &options).unwrap();
+    assert_eq!(made.unread, ["weapons"]);
+    assert_eq!(made.left_out.len(), 1);
+    assert!(made.left_out[0].starts_with("weaponp/ZBAD.TDF"));
+    let paths: Vec<Vec<u8>> = parts(&dir, &made).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(paths, [b"weapons/GOOD.TDF"]);
+}
+
+#[test]
 fn renames_that_would_lose_files_are_refused() {
     let dir = TempDir::new();
     let patch = archive(

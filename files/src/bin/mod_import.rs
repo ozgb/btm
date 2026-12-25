@@ -44,7 +44,9 @@ fn main() -> ExitCode {
     match import(&archive, &store, &options) {
         Ok(made) => {
             for path in &made.left_out {
-                eprintln!("left out, so the game's own file is used if it has one: {path}");
+                eprintln!(
+                    "left out, so the game's own file is used if it has one and the mod doesn't hide it: {path}"
+                );
             }
             for path in &made.unread {
                 eprintln!("not imported, as a renamed directory takes its place: {path}");

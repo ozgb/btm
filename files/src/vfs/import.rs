@@ -86,7 +86,11 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     for (components, record) in found {
         match data_path(&components) {
             Some(path) => files.push((path, record)),
-            None => left_out.push(components.join(&b'/').escape_ascii().to_string()),
+            None => left_out.push(
+                in_archive(&components.join(&b'/'), &options.rename)
+                    .escape_ascii()
+                    .to_string(),
+            ),
         }
     }
     if !left_out.is_empty() && !options.leave_out {
@@ -108,7 +112,8 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     files.retain(|(path, record)| match unpack(*record) {
         Ok(_) => true,
         Err(e) => {
-            damaged.push(format!("{path}: {e}"));
+            let path = in_archive(path.as_bytes(), &options.rename);
+            damaged.push(format!("{}: {e}", path.escape_ascii()));
             false
         }
     });
@@ -201,13 +206,31 @@ fn rename(
             }
             return true;
         }
-        let taken = names.iter().any(|(_, to)| under(path, to));
+        // A file at the root with the name of a directory that is renamed to can't be beside it.
+        let taken = names.iter().any(|(_, to)| {
+            path.first()
+                .is_some_and(|c| c.eq_ignore_ascii_case(to.as_bytes()))
+        });
         if taken {
             unread.push(path.join(&b'/').escape_ascii().to_string());
         }
         !taken
     });
     Ok(unread)
+}
+
+/// The path in the archive of the file that a rename put at `path`.
+fn in_archive(path: &[u8], names: &[(String, String)]) -> Vec<u8> {
+    let mut components: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
+    if let [first, _, ..] = components.as_mut_slice() {
+        if let Some((from, _)) = names
+            .iter()
+            .find(|(_, to)| first.eq_ignore_ascii_case(to.as_bytes()))
+        {
+            *first = from.as_bytes();
+        }
+    }
+    components.join(&b'/')
 }
 
 /// Whether a manifest can hold `path`, written with `/`.
