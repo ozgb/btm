@@ -535,6 +535,10 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     // after the counts above, which are of the presentation's own requests
     #[cfg(feature = "mods")]
     let st = {
+        let mut own = std::mem::take(&mut state(h).sound);
+        let from = state(h).sound_lines_at_start;
+        super::client::rules::sounds(h, &mut own, from);
+        state(h).sound = own;
         let lines = super::client::sound_lines(h);
         let st = state(h);
         st.sound.extend(lines);
