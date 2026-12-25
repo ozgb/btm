@@ -250,7 +250,9 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 3 | `maxUnits` | the most units each player can have, 250 to 6553 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
 | 4 to 10 | | reserved for the other table sizes of #200, which are deferred: 0, the stock size |
 | 11 | `searchSteps` | the pathfinding steps of a tick, 1333 to 100000; 0, the stock number |
-| 12 to 15 | | reserved: 0 |
+| 12 | `unitNumberDelay` | the ticks a dead unit's number stays unused, 1 to 18000 (`specs/units.md`, "The unit number delay"); 0, none |
+| 13 | `noAlliedJamming` | 1 when allies' jammers don't act on the viewing player's sensors (`specs/los_radar.md`, `UpdateSensorRadarAndCloak`); else 0 |
+| 14 to 15 | | reserved: 0 |
 
 What each set answers is `specs/scripts.md`. With the base set both toggles are off: there is no region, and a module
 that finds `g_modRegion` 0 behaves as if every word of this record but `optionsVersion` were 0.
@@ -530,7 +532,7 @@ The module set is every module that plays the logic or answers hooks, each by na
 
 - the base modules of the build: the modules of the modules' manifest other than `presentation`, each with the digest
   of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons,
-  targeting, orders, economy, features and players are the ones that run, and the module set names their digests: each is the module's build with the
+  targeting, orders, economy, features, los_radar, players and ai are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
   The base set names the plain modules;
@@ -558,9 +560,12 @@ on. The options record (section 3.3) is the union over the set: `cobValuesSet1` 
 It may also hold these keys, whose word of the options record is the largest value a mod of the set gives, or 0 when none gives one:
 
 - `sizes`, an object with the key `max_units`, an integer from 250 to 6553: the most units each player can have (`maxUnits`);
-- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`).
+- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`);
+- `unit_number_delay`, an integer from 0 to 18000: the ticks a dead unit's number stays unused (`unitNumberDelay`);
+- `no_allied_jamming`, 0 or 1: 1 keeps allies' radar and sonar jammers from acting on your sensors (`noAlliedJamming`).
 
-They change a match as `specs/engine-play.md`, section 4.14, says, and nothing else can: no key of the match text, launch argument or option of
+They change a match as `specs/engine-play.md`, section 4.14, `specs/units.md`, "The unit number delay", and
+`specs/los_radar.md`, `UpdateSensorRadarAndCloak`, say, and nothing else can: no key of the match text, launch argument or option of
 the battle room sets them, so a match of the base set always has 3.1c's. Any other key, of `options` or of `sizes`, makes the mod refused, as an
 option this btm doesn't support. `mods/examples/large-armies/` is an example.
 
@@ -836,7 +841,7 @@ error stream; an error in the arguments is written there too. Without `--json` i
   `client_mods`: the player's, each with `digest`, `name` and `version`; `options` and `warnings`, below;
 - when it is refused, `ok`: `false` and `error`: the line.
 
-A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units` and `search_steps` are each
+A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units`, `search_steps`, `unit_number_delay` and `no_allied_jamming` are each
 `{"value": V, "from": N, "overrides": [{"mod": M, "value": W}, ...]}`, with the value the match has, the first mod that asks for it, and every mod that asks for
 less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods that turn each set on.
 
