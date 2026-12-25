@@ -550,7 +550,7 @@ fn told(digest: u8) -> ScriptMod {
         Setting { change: Change::Never, ..setting("rules", SettingKind::Bool { default: true }, 1) },
     ];
     let main = "local size = Client.setting(2) Client.on('frame', function() n = (n or 0) + 1 UI.camera(size * 10 + Client.setting(3), extra or 0) UI.mode(n % 10 + 1) end)";
-    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], shaders: Vec::new(), settings }
+    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], shaders: Vec::new(), libraries: Vec::new(), settings }
 }
 
 #[test]
@@ -597,7 +597,7 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
 #[test]
 fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
     let _one = lock();
-    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], shaders: Vec::new(), settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
+    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], shaders: Vec::new(), libraries: Vec::new(), settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
     let cover = ScriptMod { digest: [4; 32], name: "Cover".into(), on: true, scripts: vec![script("Client.on('frame', function() UI.cover(true) end)", None)], ..Default::default() };
     let mut g = Game::of(vec![broken, cover]);
     g.input(&[F10]);
@@ -616,6 +616,21 @@ fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
 }
 
 #[test]
+fn a_client_script_requires_a_library_and_a_new_start_runs_it_again() {
+    let _one = lock();
+    let library = Script { name: "size".into(), ..script("local n = Client.setting(1) return {twice = function() n = n * 2 return n end}", None) };
+    let main = "local size = require('size') Client.on('frame', function() UI.camera(size.twice(), require('size').twice()) end)";
+    let of = |digest: u8, libraries: Vec<Script>| ScriptMod { digest: [digest; 32], name: "Sized".into(), on: true, scripts: vec![script(main, None)], libraries, settings: vec![setting("n", SettingKind::Int { default: 3, min: 0, max: 9 }, 3)], ..Default::default() };
+    let mut g = Game::of(vec![of(9, vec![library]), of(10, Vec::new())]);
+    g.input(&[]);
+    assert_eq!(g.action()[2..4], [6, 12]);
+    assert!(g.runs(0) && !g.runs(1), "the second mod has no such library");
+    begin_match(g.m.store.data_mut(), "Nowhere");
+    g.input(&[]);
+    assert_eq!(g.action()[2..4], [6, 12]);
+}
+
+#[test]
 fn a_mod_switched_off_gives_up_its_nano_colours() {
     let _one = lock();
     let mut g = Game::of(vec![ScriptMod { digest: [8; 32], name: "Nano".into(), on: true, scripts: vec![script("Draw.nano({5})", None)], ..Default::default() }]);
@@ -631,7 +646,7 @@ fn a_mod_switched_off_gives_up_its_nano_colours() {
 fn a_menu_longer_than_the_view_scrolls() {
     let _one = lock();
     let int = |i: usize| setting(&format!("s{i}"), SettingKind::Bool { default: false }, 0);
-    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], shaders: Vec::new(), settings: (0..40).map(int).collect() }]);
+    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], shaders: Vec::new(), libraries: Vec::new(), settings: (0..40).map(int).collect() }]);
     let on = |g: &mut Game| -> Vec<usize> { g.client().defs[0].settings.iter().enumerate().filter(|(_, s)| s.word != 0).map(|(i, _)| i).collect() };
     // 416 - 16 - 44 pixels show 22 rows of 41
     let at = |line: i32| click(22, line, 100);
@@ -1174,7 +1189,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
           end
           error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl'), 0)
         end)";
-    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)] };
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], libraries: Vec::new(), shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)] };
     let mut g = Game::of(vec![m]);
     let frame = |g: &mut Game, scene: bool| {
         g.input(&[]);

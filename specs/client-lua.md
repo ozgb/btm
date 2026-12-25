@@ -197,7 +197,7 @@ Within one call, only the order of import calls is observable.
 ### 4.1 Starting and ending
 
 - The running mods start in the first frame of a match that has a view, before that frame's input: for each, in the running
-  order, its state is made and its scripts run, in the manifest's order, in that one state.
+  order, its state is made, its libraries are compiled, and its scripts run, each in the manifest's order, in that one state.
 - A script that raises an error, doesn't compile, or reaches a limit while it loads drops its mod (section 4.8).
 - A match loaded from a saved game starts them the same way, with `Client.startTick` the tick it starts at.
 - A mod that the mod menu changes starts anew during the match (section 4.10), in the same way.
@@ -223,7 +223,7 @@ it takes the same tick as a command the presentation sends in that frame.
 ### 4.3 Script API: `Client`
 
 The libraries are those of `specs/lua.md`, section 4.5, with one difference: `math.random` is seeded by the host from a source
-that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, but `UnitDefs` and `WeaponDefs`, which section
+that is not the match's. `require` is that of `specs/lua.md`, section 4.10, for the mod's libraries, synced and unsynced. The API of `specs/lua.md`, section 4.7, is not there, but `UnitDefs` and `WeaponDefs`, which section
 4.5 here extends. Globals a script makes are seen by its mod's other scripts only.
 
 | Name | What it is |

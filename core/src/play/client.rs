@@ -586,12 +586,12 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     };
     client(c).mods[i].inst = Some(inst.clone());
     let mut r = inst.start(c);
-    for s in def.used() {
+    for (s, library) in def.libraries.iter().map(|s| (s, true)).chain(def.used().map(|s| (s, false))) {
         if r.is_err() {
             break;
         }
         client(c).script = (s.text.clone(), 0);
-        r = inst.load(c, &s.name, LIMIT_LOAD);
+        r = inst.load(c, &s.name, library, LIMIT_LOAD);
     }
     match r {
         Ok(()) => {}

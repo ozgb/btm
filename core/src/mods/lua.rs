@@ -31,8 +31,13 @@ fn message_fuel() -> i64 {
 
 /// A mod's synced Lua scripts, in the order of its parts: each name and text.
 pub fn scripts(m: &Mod) -> impl Iterator<Item = (&str, &[u8])> {
-    m.manifest.parts.iter().zip(&m.files).filter_map(|(p, f)| match &p.kind {
-        PartKind::Lua { name, synced: true } => Some((name.as_str(), f.as_slice())),
+    synced_lua(m, false)
+}
+
+/// Its synced libraries, or its scripts.
+pub fn synced_lua(m: &Mod, libraries: bool) -> impl Iterator<Item = (&str, &[u8])> {
+    m.manifest.parts.iter().zip(&m.files).filter_map(move |(p, f)| match &p.kind {
+        PartKind::Lua { name, synced: true, library } if *library == libraries => Some((name.as_str(), f.as_slice())),
         _ => None,
     })
 }
@@ -99,7 +104,8 @@ pub struct Lua {
     funcs: Funcs,
     /// Per mod in load order: its arena's address and size, 0 and 0 without one.
     arenas: Vec<(u32, u32)>,
-    scripts: Vec<Vec<(String, Vec<u8>)>>,
+    /// Per mod, its libraries and then its scripts: the number `Load` gets, −1 for a library, the name and the text.
+    scripts: Vec<Vec<(i32, String, Vec<u8>)>>,
     /// The mods whose calls failed since the last report, with the trap's text for a trap.
     failed: Vec<(u32, Option<String>)>,
     /// Per mod: the last error text reported.
@@ -135,7 +141,10 @@ impl Lua {
     /// Instantiates the module into its window, zeroed first, with the imports `linker` defines.
     pub fn new<C: AsContextMut<Data = Host>>(c: &mut C, module: Module, linker: Linker<Host>, window: (u32, u32), mods: &[Mod], arenas: Vec<(u32, u32)>) -> Result<Lua, String> {
         let funcs = instantiate(c, &module, &linker, window)?;
-        let scripts = mods.iter().map(|m| scripts(m).map(|(n, t)| (n.to_string(), t.to_vec())).collect()).collect();
+        let scripts = mods.iter().map(|m| {
+            let numbered = synced_lua(m, true).map(|l| (-1, l)).chain((0..).zip(synced_lua(m, false)));
+            numbered.map(|(i, (n, t))| (i, n.to_string(), t.to_vec())).collect()
+        }).collect();
         Ok(Lua { module, linker, window, funcs, arenas, scripts, failed: Vec::new(), reported: vec![Vec::new(); mods.len()], trapped: vec![false; mods.len()] })
     }
 }
@@ -222,7 +231,7 @@ pub fn handler<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, script: u32, hoo
     call(c, f, FUEL_CALL, &[a as i32, script as i32, hook as i32, args as i32, count as i32, current as i32, out as i32])
 }
 
-/// `Start`, then `Load` for each of its scripts, for each mod with an arena in load order, at the mods' load point
+/// `Start`, then `Load` for each of its libraries and then of its scripts, for each mod with an arena in load order, at the mods' load point
 /// (`specs/lua.md`, sections 4.1 and 4.2). A mod whose call fails or traps is dropped and loads no more scripts.
 pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let Some(n) = lua(host(c)).map(|l| l.arenas.len()) else { return Ok(()) };
@@ -236,7 +245,7 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
             continue;
         }
         let scripts = lua(host(c)).map(|l| l.scripts[m as usize].clone()).unwrap_or_default();
-        for (i, (name, text)) in scripts.iter().enumerate() {
+        for (number, name, text) in &scripts {
             let h = host(c);
             let mark = h.scratch_top;
             let room = (SCRATCH_BASE + SCRATCH_SIZE).saturating_sub((mark + 7) & !7) as usize;
@@ -246,7 +255,7 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
                 return Err(format!("mods: script {name} is {} bytes with its name, more than the {room} the scratch area has left at the mods' load point", bytes.len()));
             };
             let at_text = at_name + name.len() as u32;
-            let args = [a as i32, i as i32, at_name as i32, name.len() as i32, at_text as i32, text.len() as i32];
+            let args = [a as i32, *number, at_name as i32, name.len() as i32, at_text as i32, text.len() as i32];
             let loaded = as_loading_mod(c, m, |c| call(c, LOAD, FUEL_LOAD, &args));
             let h = host(c);
             h.mem.fill(at_name, bytes.len(), 0);

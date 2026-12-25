@@ -21,10 +21,11 @@ Words used below:
 
 ## Match scripts: functions
 
-Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. There is no `print`, `require`, `io`, `os` or `debug`.
+Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. There is no `print`, `io`, `os` or `debug`.
 
 | Function | What it does |
 | --- | --- |
+| `require(name)` | The value of a [library](modding.md#sharing-code-between-scripts-and-mods) of the mod. The first call runs it |
 | `Mod.on(hook, fn[, filter])` | Has *fn* called for a [hook](#match-scripts-hooks). Only while the script loads, once for each hook in a script |
 | `Mod.setting(n)` | The value of the mod's *n*th setting, from 1: a number, 1 or 0 for a `bool`, and for a `choice` its place in the list, from 0 |
 | `Mod.send(bytes)` | Asks for a [change](#match-scripts-changes). Gives a ticket, or `nil` when it was refused at once. Only inside a hook's function |
@@ -288,6 +289,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 
 | Function | What it does |
 | --- | --- |
+| `require(name)` | The value of a [library](modding.md#sharing-code-between-scripts-and-mods) of the mod. The first call runs it |
 | `Client.on(name, fn)` | Has *fn* called for a [callback](#client-scripts-callbacks) |
 | `Client.setting(n)` | The value of the mod's *n*th setting, as `Mod.setting` gives it |
 | `Client.log(text)` | Writes a line in the terminal that btm was started from |
