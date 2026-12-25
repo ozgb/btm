@@ -348,7 +348,7 @@ unsafe fn state() -> i32 {
     }
     let map = e::minimap_rect();
     let building = s.omode == 14;
-    let site = if building { [s.site_cell[0], s.site_cell[1], s.site_h, s.site_valid] } else { [0; 4] };
+    let site = if building { [s.site_cell[0], s.site_cell[1], s.site_h, s.site_valid.min(1)] } else { [0; 4] };
     let (bx, by) = screen::to_battle(x, y);
     let words = [
         1,
@@ -782,4 +782,13 @@ pub unsafe extern "C" fn ClientOrders(order: i32, mode: i32, ty: i32, count: i32
         wi32(at, offered as i32);
     }
     tmp_release(m);
+}
+/// The text the message log gets for `text`, as the client mods' rules leave it: empty for no message.
+pub unsafe fn message(text: &[u8]) -> &'static [u8] {
+    static mut TEXT: [u8; 63] = [0; 63];
+    let buf = &mut *core::ptr::addr_of_mut!(TEXT);
+    let n = text.len().min(buf.len());
+    buf[..n].copy_from_slice(&text[..n]);
+    let n = client::Message(buf.as_mut_ptr() as i32, n as i32);
+    &buf[..(n.max(0) as usize).min(63)]
 }

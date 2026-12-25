@@ -2,6 +2,12 @@
 
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
+#[cfg(feature = "mods")]
+mod hooks;
+#[cfg(not(feature = "mods"))]
+#[path = "nohooks.rs"]
+mod hooks;
+
 #[link(wasm_import_module = "mission")]
 extern "C" {
     #[link_name = "GetGameType"]
@@ -367,6 +373,7 @@ unsafe fn set_countdown(v: i32) {
     w16(region(), v as u32)
 }
 unsafe fn end_match(v: u32) {
+    hooks::ended(v != 0);
     let f = r16(game() + END_FLAGS) | 4 | if v != 0 { 0x20 } else { 0x40 };
     w16(game() + END_FLAGS, f);
     w8(game() + END_VICT, v);
@@ -866,12 +873,31 @@ unsafe fn watch_mode(l: u32) {
             w8(game() + END_VICT, 0);
         }
     } else {
+        hooks::ended(false);
         let mut f = r16(game() + END_FLAGS) | 4;
         if r8(la + P_REJECT) == 0 {
             f |= 0x40;
         }
         w16(game() + END_FLAGS, f);
         w8(game() + END_VICT, 0);
+    }
+}
+
+/// A check that finds the local player defeated, outside a campaign.
+#[inline(always)]
+unsafe fn defeat(l: u32) {
+    let c = countdown();
+    if c < 0 {
+        set_countdown(4);
+    } else if c >= 1 {
+        set_countdown(c - 1);
+    } else {
+        set_countdown(-1);
+        if r32(game() + CMD_DEATH) == 2 {
+            respawn(l);
+        } else {
+            watch_mode(l);
+        }
     }
 }
 
@@ -949,7 +975,7 @@ pub unsafe extern "C" fn UpdatePlayerHead(pl: i32) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn UpdatePlayerBody(pl: i32, _stream: i32) -> i32 {
+pub unsafe extern "C" fn UpdatePlayerBody(pl: i32, stream: i32) -> i32 {
     let p = pl as u32 & 0xff;
     if p > 9 {
         return 0;
@@ -962,7 +988,9 @@ pub unsafe extern "C" fn UpdatePlayerBody(pl: i32, _stream: i32) -> i32 {
     let l = r8(game() + LOCAL);
     if p == l {
         let g = get_game_type();
-        if g == 1 {
+        // not in the load's pass: there every machine still has its own local player
+        if stream == 0 && hooks::decided(l, g) {
+        } else if g == 1 {
             if check(true, l) {
                 advance(1);
             } else if check(false, l) {
@@ -977,19 +1005,7 @@ pub unsafe extern "C" fn UpdatePlayerBody(pl: i32, _stream: i32) -> i32 {
                 advance(1);
             }
         } else {
-            let c = countdown();
-            if c < 0 {
-                set_countdown(4);
-            } else if c >= 1 {
-                set_countdown(c - 1);
-            } else {
-                set_countdown(-1);
-                if r32(game() + CMD_DEATH) == 2 {
-                    respawn(l);
-                } else {
-                    watch_mode(l);
-                }
-            }
+            defeat(l);
         }
     }
     if still_in(p) && matches!(r8(player(p) + P_TYPE), 1 | 2) && r16(game() + END_FLAGS) & 4 == 0 && countdown() < 0 {
@@ -1017,7 +1033,7 @@ pub unsafe extern "C" fn UpdatePlayersFinish() {
     if r32(sg() + RANK_QUIRK) != 0 {
         rank_pass();
     }
-    if get_game_type() == 3 && r32(game() + CMD_DEATH) != 2 && count_combat() == 0 {
+    if get_game_type() == 3 && r32(game() + CMD_DEATH) != 2 && !hooks::decides() && count_combat() == 0 {
         advance(0);
     }
 }
@@ -1330,7 +1346,7 @@ pub unsafe extern "C" fn Apply(event: u32, size: i32) -> i32 {
             broadcast_player_info();
             1
         }
-        _ => 0,
+        _ => hooks::apply(kind, event, size),
     }
 }
 

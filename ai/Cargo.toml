@@ -1,11 +1,15 @@
 [package]
 name = "ai"
-version = "0.3.0"
+version = "0.3.1"
 license = "MIT"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib"]
+
+[features]
+# The hooks of specs/hooks.md and the data words they need (manifest_mods.json).
+mods = []
 
 [profile.release]
 panic = "abort"

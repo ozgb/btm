@@ -5,7 +5,7 @@
 #include "arena.h"
 #include <stdint.h>
 
-#define HOOKS 24
+#define HOOKS 36
 /* The handler table's key of a script's handler on a hook. */
 #define HANDLER_KEY(script, hook) ((lua_Integer)(script) * (HOOKS + 1) + (hook))
 #define ERROR_RECORD 1024
@@ -23,6 +23,8 @@ struct book {
   uint32_t tally, limit;
   /* Registry references: the handler table, keyed by HANDLER_KEY. */
   int handlers;
+  /* The libraries that aren't run yet or were, compiled, by name (specs/lua.md, section 4.10). */
+  int libraries;
   uint32_t error_length;
   char error[ERROR_RECORD];
 };

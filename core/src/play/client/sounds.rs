@@ -31,9 +31,9 @@ pub struct Sounds {
 }
 
 impl Sounds {
-    fn play(&mut self, m: usize, sound: Arc<Pcm>, volume: f32, place: Option<(i32, i32)>) -> i32 {
+    fn play(&mut self, m: usize, sound: Arc<Pcm>, volume: f32, place: Option<(i32, i32)>, keep: bool) -> i32 {
         self.last = self.last % i32::MAX as u32 + 1;
-        self.now.push(SoundOrder::Play(ClientSound { by: m, id: self.last, sound, volume, place }));
+        self.now.push(SoundOrder::Play(ClientSound { by: m, id: self.last, sound, volume, place, keep }));
         self.last as i32
     }
 
@@ -146,11 +146,12 @@ pub fn sound(c: &mut Caller<'_, Host>, a: &[Arg], o: &mut Enc) -> Out {
         (x.wrapping_sub(middle(2, 0)), middle(3, 1).wrapping_add(y >> 1).wrapping_sub(z))
     });
     let tick = h.mem.r32(VIEW_BASE + PV::tick as u32);
+    let keep = super::api::result(h).is_some();
     let cl = running(h).0;
     let name: String = [cl.mods[cl.cur].def.name.as_bytes(), b"/", &path].concat().iter().map(|b| if (0x20..0x7f).contains(b) { *b as char } else { '?' }).collect();
     let (x, z) = place.map_or(("-".into(), "-".into()), |(x, z)| (x.to_string(), z.to_string()));
     cl.sounds.lines.push(format!("{tick} client_sound {name} {} {x} - {z}", (volume * 1000.0).round() as i32));
-    o.int(cl.sounds.play(cl.cur, pcm, volume, place));
+    o.int(cl.sounds.play(cl.cur, pcm, volume, place, keep));
     Ok(())
 }
 

@@ -142,7 +142,7 @@ pub unsafe fn test(def: u32, cx: i32, cz: i32) -> (bool, i32) {
         }
     }
     let gl = if hh < l { (sea - draft) & 255 } else { l };
-    let mut valid = true;
+    let mut valid = true; #[cfg(feature = "mods")] read_rule();
     // 2. sight
     let tx = (8 * (fx + 2 * cx)) >> 5;
     let ty = (8 * (fz + 2 * cz) - (hc(cx, cz) >> 1)) >> 5;
@@ -183,7 +183,7 @@ pub unsafe fn test(def: u32, cx: i32, cz: i32) -> (bool, i32) {
                     valid = false;
                     break 'outer;
                 }
-                if m & 0x06 != 0 && unit != 0 && eye_s == 1 {
+                if m & 0x06 != 0 && unit != 0 && eye_s == 1 && !leaves(unit as u32, x, y) {
                     valid = false;
                     break 'outer;
                 }
@@ -267,7 +267,7 @@ pub unsafe fn values(p: (i32, i32, i32)) {
     let (valid, h) = test(def, cx, cz);
     s.box_start = [16 * cx, 16 * cz, h];
     s.box_end = [16 * (cx + fx), 16 * (cz + fz), h];
-    s.site_valid = valid as i32;
+    s.site_valid = marked(valid);
     s.site_h = h;
     s.site_cell = [cx, cz];
 }
@@ -284,7 +284,7 @@ unsafe fn click_site(def: u32, d: &defs::UnitDef) {
     let to = crate::mods::build_site(def, from.0, from.1);
     if to != from {
         let (valid, h) = test(def, to.0, to.1);
-        s.site_valid = valid as i32;
+        s.site_valid = marked(valid);
         s.site_h = h;
     }
     s.site_cell = [to.0, to.1];
@@ -319,4 +319,65 @@ pub unsafe fn click(shift: bool) {
     } else {
         crate::request_named(b"notoktobuild", -585);
     }
+}
+
+// The rule of the match's set that a building may be placed over mobile units of the player's own (`specs/client-lua.md`, section 4.7).
+
+/// Without mods no unit on a site leaves for it, and a valid site has no mark.
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn leaves(_unit: u32, _x: i32, _y: i32) -> bool {
+    false
+}
+
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn marked(valid: bool) -> i32 {
+    valid as i32
+}
+
+/// The rule, and whether the last test let a unit of the player's own be on the site.
+#[cfg(feature = "mods")]
+static mut RULE: bool = false;
+#[cfg(feature = "mods")]
+static mut OVER_OWN: bool = false;
+
+#[cfg(feature = "mods")]
+unsafe fn read_rule() {
+    RULE = crate::client::SiteRule() != 0;
+    OVER_OWN = false;
+}
+
+/// The site value of a test's answer: 2 for a valid site that units of the player's own stand on.
+#[cfg(feature = "mods")]
+unsafe fn marked(valid: bool) -> i32 {
+    valid as i32 + (valid && OVER_OWN) as i32
+}
+
+/// The entry that a view cell has for a unit of the number: its low 15 bits, and 256 for 32768, which has none of them.
+#[cfg(feature = "mods")]
+fn cell_entry(id: u32) -> u32 {
+    if id == 0x8000 { 0x100 } else { id & 0x7fff }
+}
+
+/// Whether the view cell's unit is one that can leave the site: under the rule, a finished mobile unit of the controller's that stands near
+/// the cell. A cell has only the low bits of the unit's number, so that the place is what tells apart two units alike in those. Another
+/// player's unit is none, whatever is known of it.
+#[cfg(feature = "mods")]
+unsafe fn leaves(unit: u32, x: i32, y: i32) -> bool {
+    if !RULE {
+        return false;
+    }
+    let v = g().view;
+    let found = (0..r32(v + V_UNIT_COUNT) as usize).any(|i| {
+        let u = v + V_UNITS + i * U_SIZE;
+        cell_entry(r16(u + U_ID) as u32) == unit
+            && r8(u + U_OWNER) == r8(v + V_CONTROLLER)
+            && r8(u + U_IMMOBILE) == 0
+            && r32(u + U_BUILD_LEFT) == 0
+            && ((ri32(u + U_X) >> 20) - x).abs() <= 8
+            && ((ri32(u + U_Z) >> 20) - y).abs() <= 8
+    });
+    OVER_OWN |= found;
+    found
 }

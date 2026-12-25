@@ -97,7 +97,8 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
 7. What the player asks in a frame goes to `Lockstep::submit` instead of being applied: a `Send` payload as it
    is, `Pause`, `Speed` (also for `RestoreSpeed`), and `Leave` in the place of `PLAYERS_LEAVE_GAME`. A
    console line is dropped.
-8. The clock-driven pacer of a single-player match does not run. The loop does not stop while the window has
+8. The clock-driven pacer of a single-player match does not run. Before each frame the loop asks `Lockstep::frame_start`
+   when to start it, and moves the clock of `frameTime` by as much (4.2). The loop does not stop while the window has
    no focus.
 9. While the other players join and load, frames are drawn with no view, so the window lives and can be closed.
 10. `Lockstep::notice` is passed to the front when it changes. `btm-playtest` shows it in the window's title
@@ -175,7 +176,11 @@ when the host leaves; there is no host migration and no rejoin of a match that h
 - The host closes at most 5 ticks in one pass of its network thread, none while it stalls for a guest (4.5),
   and none while 300 closed bundles wait to be played by its own match. A clock more than 30 ticks late is set
   to now instead of running to catch up.
-- A guest has no jitter buffer: it plays each bundle as soon as it has it, at most 5 a frame.
+- A guest holds no bundle back: a frame plays every bundle that has come, at most 5. So that each frame finds one, a
+  guest starts its frames just after their ticks are expected (`net/src/playout.rs`; the rule is in
+  `specs/engine-play.md`, 4.11, "The frames of a guest"). The host's own frames keep their own clock.
+- `BTM_NET_PACING=FILE` writes a line for each frame of a guest: its start, last tick, ticks played, the longest wait
+  of a tick for it, the margin, and whether the frames follow the ticks.
 - The first tick is 1.
 
 ### 4.3 Messages

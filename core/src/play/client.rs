@@ -25,12 +25,14 @@ mod draw;
 mod lua;
 mod menu;
 mod motion;
+pub mod rules;
 mod saves;
 mod sounds;
 pub mod scene;
 mod shader;
 #[cfg(test)]
 mod test;
+pub mod walls;
 
 const LIMIT_LOAD: u32 = 10000;
 const LIMIT_CALL: u32 = 1000;
@@ -174,6 +176,10 @@ struct RunMod {
     /// Its "selection" callback failed in this frame. It runs once a unit, so one fault would else count as many errors.
     selection_failed: bool,
     cover: bool,
+    /// What its scripts have the game play and write in place of its own.
+    rules: rules::Rules,
+    /// Its scripts have the map's walls shown out of sight.
+    map_features: bool,
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
     images: Vec<Option<draw::Image>>,
@@ -187,7 +193,7 @@ struct RunMod {
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, sent: Vec::new(), banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, sent: Vec::new(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; 5], false);
@@ -245,6 +251,9 @@ pub struct Client {
     motion: motion::Motion,
     saves: saves::Saves,
     sounds: sounds::Sounds,
+    /// By a sound's name as rules compare it, the tick it was last asked for.
+    asked: HashMap<Vec<u8>, u32>,
+    walls: walls::Walls,
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
     /// By a feature's name in lower case, its file's category key.
@@ -264,8 +273,10 @@ pub fn declare(core: &mut serde_json::Value) {
         "Input": [["linear", "linear", "int"], "int"],
         "Actions": [["linear", "int"], "int"],
         "Covers": [["linear"], "int"],
+        "Message": [["linear", "int"], "int"],
         "Draw": [["linear", "int"], "void"],
         "BuildSite": [["linear", "int", "linear"], "int"],
+        "SiteRule": [[], "int"],
         "OrderPoint": [["linear", "int", "linear"], "int"],
         "BuildCount": [["linear", "int", "int"], "int"],
         "Selection": [["linear"], "int"],
@@ -291,11 +302,19 @@ pub fn resolve(name: &str) -> Option<Native> {
             ret_i32(r, n);
             Ok(())
         },
+        "Message" => |c, p, r| {
+            ret_i32(r, rules::message(host(c), au32(p, 0), ai32(p, 1)));
+            Ok(())
+        },
         "Covers" => |c, p, r| {
             ret_i32(r, covers(host(c), au32(p, 0)));
             Ok(())
         },
         "Draw" => |c, p, _| draw_layer(c, au32(p, 0), ai32(p, 1)),
+        "SiteRule" => |_, _, r| {
+            ret_i32(r, session::builds_over_own_units() as i32);
+            Ok(())
+        },
         "BuildSite" => |c, p, r| {
             let v = build_site(c, au32(p, 0), ai32(p, 1), au32(p, 2))?;
             ret_i32(r, v);
@@ -425,6 +444,8 @@ impl Client {
             motion: Default::default(),
             saves: Default::default(),
             sounds: Default::default(),
+            asked: HashMap::new(),
+            walls: Default::default(),
             categories: HashMap::new(),
             feature_categories: None,
         })
@@ -444,7 +465,9 @@ impl Client {
 /// player sits at it, not a script.
 pub fn begin_match(h: &mut Host, map: &str, player: bool) {
     end_match(h);
+    let walls = if h.client.is_some() { walls::Walls::of(h) } else { Default::default() };
     if let Some(cl) = h.client.as_deref_mut() {
+        cl.walls = walls;
         cl.playing = true;
         cl.saves.open(player);
         cl.map = map.to_string();
@@ -471,6 +494,8 @@ pub fn end_match(h: &mut Host) {
     cl.ground = Default::default();
     (cl.blasts, cl.motion) = Default::default();
     cl.sounds.end_match();
+    cl.asked.clear();
+    cl.walls = Default::default();
     cl.saves.close();
     cl.categories.clear();
     cl.feature_categories = None;
@@ -518,6 +543,8 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     }
     m.nano = None;
     m.cover = false;
+    m.rules = Default::default();
+    m.map_features = false;
     eprintln!("mods: client mod {} is dropped until it is set anew in the mod menu, or the match ends: {why}", m.def.name);
 }
 
@@ -586,12 +613,12 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     };
     client(c).mods[i].inst = Some(inst.clone());
     let mut r = inst.start(c);
-    for s in def.used() {
+    for (s, library) in def.libraries.iter().map(|s| (s, true)).chain(def.used().map(|s| (s, false))) {
         if r.is_err() {
             break;
         }
         client(c).script = (s.text.clone(), 0);
-        r = inst.load(c, &s.name, LIMIT_LOAD);
+        r = inst.load(c, &s.name, library, LIMIT_LOAD);
     }
     match r {
         Ok(()) => {}

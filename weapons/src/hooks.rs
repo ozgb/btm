@@ -28,6 +28,29 @@ const VETERANCY_LEVEL: u32 = 9;
 const UNIT_DAMAGED: u32 = 15;
 const DAMAGE_AMOUNT: u32 = 16;
 const WEAPON_FIRED: u32 = 17;
+const PROJECTILE_HIT: u32 = 25;
+const PROJECTILE_CREATED: u32 = 30;
+const SET_PROJECTILE: i32 = 65537;
+const END_PROJECTILE: i32 = 65538;
+/// The parts of a projectile that `WEAPONS_SET_PROJECTILE` sets: the bits of `what`.
+const PLACE: u32 = 1;
+const VELOCITY: u32 = 2;
+const TARGET: u32 = 4;
+const TARGET_PLACE: u32 = 8;
+const TICKS_LEFT: u32 = 16;
+const OWNER: u32 = 32;
+/// The most ticks a projectile can be given.
+const MOST_TICKS: i32 = 1 << 20;
+/// The number given last, then the number of each entry of the projectile table.
+static mut NUMBERS: [i32; 301] = [0; 301];
+/// The causes of `ProjectileHit`.
+pub const UNIT: i32 = 0;
+pub const GROUND: i32 = 1;
+pub const FEATURE: i32 = 2;
+pub const SEA: i32 = 3;
+pub const TIME: i32 = 4;
+pub const TURN: i32 = 5;
+pub const SHOT: i32 = 6;
 
 /// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
 fn wanted(hook: u32, subject: i32, range: u32) -> bool {
@@ -148,6 +171,157 @@ pub fn reaches_out_of_water(u: u32, w: u32, wd: u32, target: u32) -> bool {
 pub fn leaves_water(p: u32, wd: u32) -> bool {
     let id = weapon_index(wd);
     wanted(PROJECTILE_LEAVES_WATER, id, 256) && ask(PROJECTILE_LEAVES_WATER, [number(lin(r32(p + P_ATTACKER))), id, number(lin(r32(p + P_TARGET_UNIT)))], 2) != 0
+}
+
+/// Whether the projectile `p` goes off, for the cause `why`, on unit `hit` when it met one (`ProjectileHit`).
+pub fn goes_off(p: u32, hit: u32, why: i32) -> bool {
+    let id = weapon_index(lin(r32(p + P_TYPE)));
+    if !wanted(PROJECTILE_HIT, id, 256) {
+        return true;
+    }
+    let at = |k: u32| r32(p + P_POS + 4 * k) >> 16;
+    let shot = unsafe { read_volatile(number_at(p)) };
+    ask(PROJECTILE_HIT, [number(lin(r32(p + P_ATTACKER))), id, number(hit), why, at(0), at(1), at(2), r8(p + P_OWNER), shot], 1) != 0
+}
+
+/// Where the number of the table's entry `p` is.
+fn number_at(p: u32) -> *mut i32 {
+    (&raw const NUMBERS as u32 + 4 + 4 * ((p - proj_base()) / P_SIZE)) as *mut i32
+}
+
+/// Empties the projectile table, for a match that is being loaded: its first projectile has the number 1, whatever this module played before.
+pub fn no_projectiles() {
+    w32(game(G_PROJ_COUNT), 0);
+    unsafe { write_volatile(&raw mut NUMBERS as *mut i32, 0) };
+}
+
+/// Gives the entry `p`, just allocated, the next number.
+pub fn numbered(p: u32) -> u32 {
+    unsafe {
+        let last = &raw mut NUMBERS as *mut i32;
+        let next = read_volatile(last).wrapping_add(1).max(1);
+        write_volatile(last, next);
+        write_volatile(number_at(p), next);
+    }
+    p
+}
+
+/// Moves the entry `from` down to `to`, with its number.
+pub fn move_down(to: u32, from: u32) {
+    copy(to, from, P_SIZE);
+    unsafe { write_volatile(number_at(to), read_volatile(number_at(from))) };
+}
+
+/// Tells of the projectile `p`, which has all that it starts with (`ProjectileCreated`). An entry that only fires a burst isn't one.
+pub fn created(p: u32) -> bool {
+    let id = weapon_index(lin(r32(p + P_TYPE)));
+    if r16(p + P_ACTIVE) == 0 && wanted(PROJECTILE_CREATED, id, 256) {
+        let at = |k: u32| r32(p + P_POS + 4 * k) >> 16;
+        let shot = unsafe { read_volatile(number_at(p)) };
+        tell(PROJECTILE_CREATED, [number(lin(r32(p + P_ATTACKER))), id, number(lin(r32(p + P_TARGET_UNIT))), shot, at(0), at(1), at(2), r8(p + P_OWNER)]);
+    }
+    true
+}
+
+/// The projectile with this number, 0 for none that is in flight.
+fn projectile(shot: i32) -> u32 {
+    (0..r32(game(G_PROJ_COUNT)).min(300))
+        .map(proj_at)
+        .find(|p| unsafe { read_volatile(number_at(*p)) } == shot && !is_dead(*p) && r16(*p + P_ACTIVE) == 0)
+        .unwrap_or(0)
+}
+
+/// The unit with this number, 0 for one that isn't alive.
+fn living(n: i32) -> u32 {
+    if n < 0 || n >= r16u(game(G_POOL_COUNT)) {
+        return 0;
+    }
+    let u = units_base() + n as u32 * U_SIZE;
+    if ru32(u + U_FLAGS) & UF_ALIVE != 0 { u } else { 0 }
+}
+
+/// The changes that only this build takes: `WEAPONS_SET_PROJECTILE` and `WEAPONS_END_PROJECTILE`.
+pub fn apply(kind: i32, event: u32, size: u32) -> i32 {
+    match kind {
+        SET_PROJECTILE if size >= 64 => set(event) as i32,
+        END_PROJECTILE if size >= 16 => finish(projectile(r32(event + 8)), r32(event + 12)) as i32,
+        _ => 0,
+    }
+}
+
+fn set(event: u32) -> bool {
+    let p = projectile(r32(event + 8));
+    let what = ru32(event + 12);
+    let (place, velocity) = (rd3(event + 16), rd3(event + 28));
+    let (target, ticks_left, owner) = (r32(event + 40), r32(event + 56), r32(event + 60));
+    let speed = len3(velocity[0], velocity[1], velocity[2]);
+    let unit_or_none = |n: i32| n == -1 || living(n) != 0;
+    if p == 0
+        || what == 0
+        || what > 63
+        || what & VELOCITY != 0 && speed >= 2147483648.0
+        || what & TARGET != 0 && !unit_or_none(target)
+        || what & TICKS_LEFT != 0 && !(0..=MOST_TICKS).contains(&ticks_left)
+        || what & OWNER != 0 && !unit_or_none(owner)
+    {
+        return false;
+    }
+    if what & PLACE != 0 {
+        // a beam is drawn from its start, which comes along
+        let (from, start) = (rd3(p + P_POS), rd3(p + P_START));
+        wr3(p + P_START, &core::array::from_fn(|k| start[k].wrapping_add(place[k].wrapping_sub(from[k]))));
+        wr3(p + P_POS, &place);
+    }
+    if what & VELOCITY != 0 {
+        let [x, y, z] = velocity;
+        wr3(p + P_DIR, &velocity);
+        w32(p + P_SPEED, truncate(speed));
+        w16(p + P_PITCH, heading(y, truncate(distance(x, z))));
+        // straight up or down it keeps its heading
+        if x != 0 || z != 0 {
+            w16(p + P_HEADING, heading(x.wrapping_neg(), z.wrapping_neg()));
+        }
+    }
+    if what & TARGET != 0 {
+        w32(p + P_TARGET_UNIT, boff(living(target)));
+        w32(p + P_INTERCEPT, 0);
+    }
+    if what & TARGET_PLACE != 0 {
+        wr3(p + P_TARGET, &rd3(event + 44));
+    }
+    if what & TICKS_LEFT != 0 {
+        w32(p + P_TIME, ticks().wrapping_add(ticks_left));
+    }
+    if what & OWNER != 0 {
+        let u = living(owner);
+        w32(p + P_ATTACKER, boff(u));
+        w8(p + P_OWNER, if u != 0 { r8(u + U_PLAYER_INDEX) } else { 10 });
+    }
+    true
+}
+
+/// Ends the projectile `p`, with what it does when it goes off or without.
+fn finish(p: u32, goes_off: i32) -> bool {
+    if p == 0 || !(0..=1).contains(&goes_off) {
+        return false;
+    }
+    if goes_off != 0 {
+        detonate(p, 0);
+    }
+    if !is_dead(p) {
+        untrack(p);
+    }
+    compact();
+    true
+}
+
+/// Ends the projectile `p` at the ground or its time: it goes off, or is gone without that. One that outlives its detonation stays.
+pub fn end(p: u32, why: i32) {
+    if goes_off(p, 0, why) {
+        detonate(p, 0);
+    } else if wflags(lin(r32(p + P_TYPE))) & WF_NO_EXPLODE == 0 {
+        untrack(p);
+    }
 }
 
 /// The weapon a dying unit sets off (specs/weapons.md, DETONATE): from 2 on, `select` is a weapon's ID plus 2.
