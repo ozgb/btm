@@ -174,6 +174,12 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
   (`kit:docs/replay-format.md`, the paragraph on `--check` at its start): the module may call it in any order and
   any number of times, with the arguments the recordings have answers for.
 
+### The mods build
+
+With btm's `mods` feature and a set other than the base set, the module that runs is its **mods build**
+(`specs/mods.md`, section 4.5), whose `data` also has `g_modRegion` last. It differs only in pass 3 of
+`UpdateSensorRadarAndCloak`, when a mod sets the option `no_allied_jamming`.
+
 ### Arguments outside the block
 
 All of these are in the caller's memory (`linear`), read or written in place, little-endian.
@@ -679,7 +685,10 @@ five passes in order. "The units" are slots 1 to the slot of `Game.unitsEnd`; *a
 3. Each alive unit *j* of the units with *j*.`playerIndex` ≠ *pl*.`index` and switched on: when its def's
    `radardistancejam` ≠ 0, each unit in range of *j*.`pos` within that × 65536 has 0x100 cleared and 0x400
    set; then, when `sonardistancejam` ≠ 0, each in range within that × 65536 has 0x200 cleared and 0x400 set
-   (every unit the import gives, the jammer and its own side's included: Q11).
+   (every unit the import gives, the jammer and its own side's included: Q11). Only the viewing player's own jammers are
+   left out: an ally's takes enemy units within its range off this player's radar and sonar, and takes shared allied units
+   off them too. In the mods build, when the options record's `noAlliedJamming` (`specs/mods.md`, section 3.3) is 1, a jammer
+   *j* with *j*.`player`.`allied`[*pl*.`index`] ≠ 0 is left out as well: nothing of it is cleared or set.
 4. Each alive unit *c* whose player has `active` ≠ 0 and `type` 1 or 2, and whose def's `flags2` bit 13 is
    set: when a ready unit of entry *c*.`playerIndex`'s `visible` has the distance from *c*.`pos` ≤
    def.`mincloakdistance` squared (32-bit), `workTime` = `Game.ticks` + 90 and 0x1000 is set.
