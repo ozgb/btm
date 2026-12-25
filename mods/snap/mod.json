@@ -4,10 +4,11 @@
   "version": "0.1",
   "requires": {"client_lua": 1},
   "parts": [
-    {"kind": "lua", "digest": "61067c251dfbd34088ede29a5f542bb705a738ac24b153663cb282ea74532e71", "name": "main.lua", "synced": false}
+    {"kind": "lua", "digest": "7277aa73417f7d4dd45abf65409502ac7ef731c6e6e78b18fa1d82c72d12bd06", "name": "main.lua", "synced": false}
   ],
   "settings": [
     {"name": "metal_radius", "type": "int", "scope": "client", "default": 3, "min": 0, "max": 10},
-    {"name": "wreck_radius", "type": "int", "scope": "client", "default": 1, "min": 0, "max": 10}
+    {"name": "wreck_radius", "type": "int", "scope": "client", "default": 1, "min": 0, "max": 10},
+    {"name": "geo_radius", "type": "int", "scope": "client", "default": 3, "min": 0, "max": 10}
   ]
 }

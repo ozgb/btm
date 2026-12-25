@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "Weather",
+  "version": "1.0",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "2147f28964fe1e1784d47a4456e0600e74585bd1b6cc24120678417efbc60874", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "corner", "type": "choice", "scope": "client", "choices": ["top left", "top right", "bottom left", "bottom right"], "default": "top right"}
+  ]
+}
