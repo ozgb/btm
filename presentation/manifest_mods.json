@@ -15,6 +15,7 @@
       "Covers": [["linear"], "int"],
       "Draw": [["linear", "int"], "void"],
       "BuildSite": [["linear", "int", "linear"], "int"],
+      "SiteRule": [[], "int"],
       "OrderPoint": [["linear", "int", "linear"], "int"],
       "BuildCount": [["linear", "int", "int"], "int"],
       "Selection": [["linear"], "int"],

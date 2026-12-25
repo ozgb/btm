@@ -348,7 +348,7 @@ unsafe fn state() -> i32 {
     }
     let map = e::minimap_rect();
     let building = s.omode == 14;
-    let site = if building { [s.site_cell[0], s.site_cell[1], s.site_h, s.site_valid] } else { [0; 4] };
+    let site = if building { [s.site_cell[0], s.site_cell[1], s.site_h, s.site_valid.min(1)] } else { [0; 4] };
     let (bx, by) = screen::to_battle(x, y);
     let words = [
         1,

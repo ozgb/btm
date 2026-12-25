@@ -2,7 +2,7 @@
 //! has: every kind that isn't an effect is in it, under its name and number, with its size and each of its fields where it lies.
 //! And changes sent through the runtime in a machine.
 use super::hex;
-use super::hooks::{apply_target, kind_of, KINDS_END};
+use super::hooks::{apply_target, kind_of, name_of, KINDS_END, OWN_KINDS};
 use super::hooks_test::{get, machine, run_cob, set, store_bytes, units, POP_LOCAL, PUSH, RETURN};
 use super::input::Entry;
 use super::lua_test::set_of;
@@ -76,13 +76,15 @@ fn size_of(rest: &str) -> usize {
 fn every_kind_is_listed() {
     let all = listed();
     let numbers: Vec<u32> = all.iter().map(|k| k.kind).collect();
-    let engine: Vec<u32> = (0..KINDS_END).filter(|k| kind_name(*k).is_some_and(|n| !n.contains("_EFFECT_"))).collect();
+    let kit = (0..KINDS_END).filter(|k| kind_name(*k).is_some_and(|n| !n.contains("_EFFECT_")));
+    let engine: Vec<u32> = kit.chain(OWN_KINDS.iter().map(|k| k.0)).collect();
     assert_eq!(numbers, engine);
     assert!((KINDS_END..65536).all(|k| kind_name(k).is_none()));
     let most: usize = CODE.lines().find_map(|l| l.strip_prefix("#define MAX_SIZE ")).unwrap().parse().unwrap();
     for k in &all {
-        assert_eq!(kind_name(k.kind), Some(k.name));
-        assert_eq!(payload_size(k.kind), Some(k.size), "{}", k.name);
+        assert_eq!(name_of(k.kind), Some(k.name));
+        let own = OWN_KINDS.iter().find(|o| o.0 == k.kind).map(|o| 4 + 4 * o.2.len());
+        assert_eq!(own.or_else(|| payload_size(k.kind)), Some(k.size), "{}", k.name);
         match k.refused {
             Some(why) => assert!(!why.is_empty(), "{}", k.name),
             None => {
@@ -96,7 +98,7 @@ fn every_kind_is_listed() {
 
 #[test]
 fn every_field_lies_where_the_engine_has_it() {
-    for k in listed().iter().filter(|k| k.refused.is_none()) {
+    for k in listed().iter().filter(|k| k.refused.is_none() && k.kind < KINDS_END) {
         let engine = fields_of(k.kind).unwrap();
         assert_eq!(engine[0], ("kind", 0, 4), "{}", k.name);
         let inner = |n: &str| engine.iter().any(|(o, _, _)| o.strip_prefix(n).is_some_and(|r| r.starts_with('.')));
@@ -125,6 +127,29 @@ fn every_field_lies_where_the_engine_has_it() {
     }
 }
 
+/// btm's own kinds have no layout in the kit: their words are `OWN_KINDS`'s, and a place is one field for three of them.
+#[test]
+fn every_field_of_btms_own_kinds_is_one_of_its_words() {
+    let all = listed();
+    for (kind, name, words, _) in OWN_KINDS {
+        let k = all.iter().find(|k| k.kind == kind).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!((k.name, kind_of(name)), (name, Some(kind)));
+        let mut next = 0;
+        for f in &k.fields {
+            assert_eq!(f.offset, 4 + 4 * next, "{name}.{}", f.name);
+            let want = match f.name {
+                "pos" => "x",
+                "vel" => "vx",
+                "targetPos" => "tx",
+                n => n,
+            };
+            assert_eq!(words[next], want, "{name}.{}", f.name);
+            next += size_of(f.rest) / 4;
+        }
+        assert_eq!(next, words.len(), "{name}");
+    }
+}
+
 /// A mod of one script that hears a unit script's values, with the `sends` given.
 fn mod_of(ts: &TestStore, script: &str, sends: &str) -> Entry {
     let s = ts.put(script.as_bytes());
@@ -149,7 +174,7 @@ fn sample(rest: &str) -> String {
         "NUMBER" | "FIXED" => "1.5".into(),
         "TEXT" => "'Go'".into(),
         "PIECE" => "0".into(),
-        "UNIT_OR_NONE" => "2".into(),
+        "UNIT_OR_NONE" | "UNIT_NUMBER" => "2".into(),
         "TYPES" => "{1, 3}".into(),
         "POINT" => "{1, 2.5, 3}".into(),
         "UNIT" | "TYPE" | "WHOLE" | "ANGLE" => "1".into(),

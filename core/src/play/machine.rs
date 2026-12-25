@@ -26,10 +26,12 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     #[cfg(feature = "mods")]
     v.extend([
+        ("ai_mods", wasm_bytes!("ai_mods")),
         ("economy_mods", wasm_bytes!("economy_mods")),
         ("features_mods", wasm_bytes!("features_mods")),
         ("los_radar_mods", wasm_bytes!("los_radar_mods")),
         ("orders_mods", wasm_bytes!("orders_mods")),
+        ("players_mods", wasm_bytes!("players_mods")),
         ("scripts_mods", wasm_bytes!("scripts_mods")),
         ("targeting_mods", wasm_bytes!("targeting_mods")),
         ("units_mods", wasm_bytes!("units_mods")),
@@ -80,10 +82,12 @@ fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8
 #[cfg(feature = "mods")]
 pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
+        "ai" => Some(wasm_bytes!("ai_mods")),
         "economy" => Some(wasm_bytes!("economy_mods")),
         "features" => Some(wasm_bytes!("features_mods")),
         "los_radar" => Some(wasm_bytes!("los_radar_mods")),
         "orders" => Some(wasm_bytes!("orders_mods")),
+        "players" => Some(wasm_bytes!("players_mods")),
         "scripts" => Some(wasm_bytes!("scripts_mods")),
         "targeting" => Some(wasm_bytes!("targeting_mods")),
         "units" => Some(wasm_bytes!("units_mods")),
@@ -979,7 +983,8 @@ impl Machine {
     /// A machine that a player plays on: with the presentation, and with the client mods the session runs.
     pub fn new_live() -> Result<Machine, String> {
         #[cfg(feature = "mods")]
-        let client = super::client::wanted();
+        // the rule of building over one's own units is in the mods build of the presentation, like the client mods
+        let client = super::client::wanted() || crate::mods::session::builds_over_own_units();
         #[cfg(not(feature = "mods"))]
         let client = false;
         Machine::build(true, PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), client)
@@ -1230,7 +1235,7 @@ impl Machine {
             #[cfg(feature = "mods")]
             if let (Some(k), Some(raises)) = (self.store.data_mut().hooks.as_deref_mut(), own.manifest["raises"].as_array()) {
                 for id in raises.iter().filter_map(|n| n.as_str().and_then(crate::mods::hooks::id_of)) {
-                    k.raises[module as usize] |= 1 << id;
+                    k.raises[module as usize] |= 1u64 << id;
                 }
             }
             instances.push((module, instance, exports, data));
@@ -1542,7 +1547,7 @@ mod tests {
         }
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client" || g == "scene").count();
         let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
-        assert_eq!(all.map(imports), [0, 0, 13, 13]);
+        assert_eq!(all.map(imports), [0, 0, 14, 14]);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         super::super::client::declare(&mut core);
         assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));
@@ -1575,7 +1580,7 @@ mod tests {
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
-    /// The mods builds of economy, features, orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
+    /// The mods builds of ai, economy, features, orders, players, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
     /// g_modRegion and g_hookWords and no import the plain ones lack but hooks.Raise, and the plain builds have no such word.
     #[cfg(feature = "mods")]
     #[test]
@@ -1583,9 +1588,11 @@ mod tests {
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         crate::mods::hooks::declare(&mut core);
         let mods = |n: &str| match n {
+            "ai" => Some(wasm_bytes!("ai_mods")),
             "economy" => Some(wasm_bytes!("economy_mods")),
             "features" => Some(wasm_bytes!("features_mods")),
             "orders" => Some(wasm_bytes!("orders_mods")),
+            "players" => Some(wasm_bytes!("players_mods")),
             "targeting" => Some(wasm_bytes!("targeting_mods")),
             "units" => Some(wasm_bytes!("units_mods")),
             "weapons" => Some(wasm_bytes!("weapons_mods")),
@@ -1600,7 +1607,7 @@ mod tests {
             .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
             .collect();
         let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
-        for name in ["economy", "features", "orders", "targeting", "units", "weapons"] {
+        for name in ["ai", "economy", "features", "orders", "players", "targeting", "units", "weapons"] {
             let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
             assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_hookWords");
             let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));

@@ -765,6 +765,9 @@ machine shares, so that all of them end the match at the same tick:
 - A match that is decided at the scenario's last tick (`ticks`) ends at that tick, whatever is left of the countdown.
 - The match ends with the standing of its last tick: a player that plays and is not out has won, any other has lost. A player
   who leaves loses every unit, so one who leaves before the end has not won.
+- With a handler of `MatchResult` (`specs/hooks.md`, section 4.9), the results of a match are the handlers'. At each tick the countdown is checked at, at the scenario's last, and at one after which the engine's own results below aren't those of the last raise, the core raises it for
+  each player that plays, with 2 for one that is out, else 1 when the match is decided, else 0. The results hold until the next raise; a player whom no handler hears it for has the engine's, of the tick. A player with the result 2 is then
+  out, and the match is decided when every player that plays has the result 1 or 2. While it isn't, and some handler was heard, the countdown is not running.
 - When the host leaves, or the connection to it is lost, while the match is decided, the match ends at the last tick played, with
   that result. A session that breaks off for any other reason gives no result, and neither does a desync.
 

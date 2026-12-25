@@ -88,7 +88,7 @@ def shown(rest):
     if word == "PIECE":
         return "piece" + " or -1" * (given[1] == "-1")
     return {"WHOLE": "integer", "FLAG": "flag", "ANGLE": "angle", "NUMBER": "number", "FIXED": "fixed", "POINT": "point", "TEXT": "text",
-            "UNIT": "unit", "UNIT_OR_NONE": "unit", "TYPE": "unit type", "TYPES": "unit types"}[word]
+            "UNIT": "unit", "UNIT_OR_NONE": "unit", "UNIT_NUMBER": "unit or -1", "TYPE": "unit type", "TYPES": "unit types"}[word]
 
 
 def changes():

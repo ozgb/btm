@@ -197,10 +197,18 @@ In a match mod:
 | move, heal, destroy or order a unit | `Mod.change` with `UNITS_SET_POSITION`, `UNITS_SET_HEALTH`, `UNITS_KILL` or `ORDERS_COMMAND` | [Pads](../mods/pads/main.lua) |
 | keep a value during a match | `store` in the manifest, `Store.save` and `Store.load` | the walkthrough |
 | let people choose a number for the match | `settings` in the manifest, and `Mod.setting` | the walkthrough |
+| say who wins, and when the match ends | `MatchResult` | [who wins](modding-reference.md#who-wins) |
+| make players allies or enemies | `Mod.change` with `PLAYERS_SET_ALLIED` | [the reference](modding-reference.md#match-scripts-changes) |
+| do something when a player leaves, such as give their units away | `PlayerLeft` | [the reference](modding-reference.md#match-scripts-hooks) |
 | change the damage of a hit | `DamageAmount` | below |
 | change how much a player earns | `ResourceIncome` | [the reference](modding-reference.md#match-scripts-hooks) |
 | say what a weapon may shoot at | `CanTarget` and `CanFire` | [TADR keys](../mods/tadr-keys/nottoair.lua) |
 | say what may be built, where and when | `AllowBuild` | below |
+| let shots pass through a unit, or end without going off | `ProjectileHit` | [the reference](modding-reference.md#the-causes-of-projectilehit) |
+| turn, move or end a shot in the air | `ProjectileCreated` and `Mod.send` | [the reference](modding-reference.md#steering-a-shot) |
+| change how fast a unit builds, repairs or heals | `WorkAmount` | [the reference](modding-reference.md#match-scripts-hooks) |
+| steer what computer players build, and have them stockpile nuclear missiles | `AIBuildRating`, `AIBuilderLimit` and `AIStockpile` | [the reference](modding-reference.md#computer-players) |
+| say what patrolling builders look for, whether guards follow, and whether idle units leave a building site | `AllowPatrolWork`, `AllowGuardMove`, `AllowSiteClearing` | [the reference](modding-reference.md#builders) |
 | refuse an order, or a gift to another player | `AllowCommand` | [the reference](modding-reference.md#the-commands-of-allowcommand) |
 | use a new key of my own in a unit's file | `data_keys` in the manifest, and `UnitDefs[type].custom` | [TADR keys](../mods/tadr-keys/mod.json) |
 
@@ -251,6 +259,10 @@ for i = 1, #units do
   -- units[i] is at xs[i], zs[i]
 end
 ```
+
+### Building over your own units
+
+`"options": {"build_over_own_units": 1}` in the manifest lets a player place a building where only their own mobile units stand. The placement box is yellow there, and the units make room when the builder arrives. See [builders](modding-reference.md#builders).
 
 ### Choosing a unit limit
 

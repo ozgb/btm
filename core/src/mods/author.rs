@@ -104,7 +104,7 @@ pub fn set_changes(on: bool) {
 
 /// A line of the log of changes: the event of `kind` that `by` sent about `unit` was applied, or refused by the module that owns it.
 pub fn change(tick: u32, kind: u32, by: &str, unit: Option<u32>, applied: bool) {
-    let name = crate::play::routes_gen::kind_name(kind).map_or_else(|| format!("kind {kind}"), str::to_string);
+    let name = super::hooks::name_of(kind).map_or_else(|| format!("kind {kind}"), str::to_string);
     let unit = unit.map_or(String::new(), |u| format!(" unit {u}"));
     eprintln!("change: tick {tick}: {name} by {by}:{unit} {}", if applied { "applied" } else { "refused" });
 }

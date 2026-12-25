@@ -480,9 +480,9 @@ only a canonical encoding loads.
   (0 to 255 for a weapon ID, 0 to 65535 for a value number, a unit type or a feature type, 0 to 31 for `GameFrame`'s phase, a player's number, a game type or a command), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
-  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater` and `WeaponFired`, the weapon's list; for `UnitCreated`,
+  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater`, `WeaponFired`, `ProjectileHit` and `ProjectileCreated`, the weapon's list; for `UnitCreated`,
   `AllowReclaim`, `VeterancyLevel`, `DeathWeapon`, `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`,
-  `DamageAmount`, `WeaponSlotsForOrder` and `AllowBuild`, the unit type's list (`specs/units.md` and
+  `DamageAmount`, `WeaponSlotsForOrder`, `AllowBuild`, `WorkAmount`, `AllowPatrolWork`, `AllowGuardMove`, `AllowSiteClearing`, `AIBuildRating` and `AIStockpile`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
@@ -491,7 +491,7 @@ A bad *filter* raises an error: a value that is neither `nil` nor a table; a tab
 neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
 an integer, or a subject outside the hook's range, or more than 4096 of them; a `key` that is not a string of the bytes
 above; and a `key` on a hook whose subject has no custom keys: `CobGetValue`, `CobSetValue`, `GameFrame`, `ResourceIncome`, `GameStart`,
-`PlayerDefeated`, `FeatureDestroyed` or `AllowCommand`.
+`PlayerDefeated`, `FeatureDestroyed`, `AllowCommand`, `MatchResult`, `PlayerLeft`, `MatchEnded` or `AIBuilderLimit`.
 
 ### 4.8 `Message(arena, buffer, size)`
 
@@ -547,6 +547,7 @@ word that the runtime fills in (below), which no script gives.
 | `point` | a list of 3 `fixed`: *x*, *y* and *z* | as `fixed` | as a list of 3 `fixed` |
 | `text` | a string of at most 31 bytes, none of them 0 | its bytes, then 0 bytes to 32 | `a string of at most 31 bytes, none of them 0` |
 | `unit` | the number of a unit: a slot of the unit pool, from 1, whose `unitDefIndex` is not 0. Where the field may be left out, 0 or −1 is no unit too | the block offset of its record, 0 for none | `a unit's number`, and `, or 0 or nil for none` where the field may be left out. For an integer from 1 that is no unit's number, the error of step 7 |
+| `unit or -1` | the number of a unit, as `unit`; 0, −1 or nil is no unit | the number itself, −1 for no unit | `a unit's number, or -1 for none`. For an integer from 1 that is no unit's number, the error of step 7 |
 | `unit type` | an integer from 1 to `Game.unitDefCount` − 1 | it | `a unit type from 1 to n` |
 | `unit types` | a list of unit types, each below 512 too: a table with them at keys 1 on and no other key | bit *k* mod 8 of byte *k* div 8 set for each type *k* | `a list of unit types from 1 to n` |
 | `piece` | a piece of the unit in a field before it (`target` for `UNITS_ATTACH_TO_PIECE`, else `unit`): an integer from 0 to its model state's count − 1; `or -1`: −1 too | it, as 32 bits | `a piece of the unit, from a to n`, or `a piece of the unit, which has none` |
@@ -561,7 +562,13 @@ path, so a number near the word's limit keeps the match from going on; and `grou
 unit in no group. An `ORDERS_ADD` or `ORDERS_COMMAND` of order type 13, `BuildWeapon`, whose first `params` is not a weapon slot from
 0 to 2 raises an error, because no other slot is specified (`specs/orders.md`). The other orders' `params` are not checked.
 
-**The words the runtime fills in**: `resources` of the economy kinds has bit 0 when `energy` is given and bit 1 when `metal` is; `flags` of
+**btm's own kinds**, those from 65536 on (`specs/hooks.md`, section 4.5), are in the table too. Their names are not from the kit: `from` and `to`
+of `PLAYERS_SET_ALLIED` are players, and `shot` is a shot's number. The places of `WEAPONS_SET_PROJECTILE`, three words each in `hooks.md`, are
+one `point` each here: `pos` for `x`, `y`, `z`, `vel` for `vx`, `vy`, `vz` and `targetPos` for `tx`, `ty`, `tz`. A field of that kind that is given sets its part, and the
+others stay.
+
+**The words the runtime fills in**: `unit` of btm's own kinds is 0; `what` of `WEAPONS_SET_PROJECTILE` has bits 0 to 5 for `pos`, `vel`, `target`,
+`targetPos`, `ticks` and `owner`, those that are given; `resources` of the economy kinds has bit 0 when `energy` is given and bit 1 when `metal` is; `flags` of
 `FEATURES_PLACE` gets bit 0 when `pos` is given and bit 1 when `rot` is, beside the bit 2 a script may give; `hasPos` is 1 when `pos` is
 given; `fields` of `UNITS_SET_STANCE` has bits 0, 1 and 2 for `moveOrder`, `fireOrder` and `group`, and of `UNITS_SET_ANGLES` for `bank`, `heading` and
 `pitch`; `hasScale` is 1 when `scale` is given; for `SCRIPTS_START`, `count` is the number of `args`, `form` is 2 when `index` is given, else 1 when `args` has a
@@ -732,6 +739,9 @@ The table:
 | 418 | `SCRIPTS_FREE_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
 | 419 | `SCRIPTS_INIT_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
 | 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 100000, (hasScale), scale?: fixed |
+| 65536 | `PLAYERS_SET_ALLIED` | (unit), from: 0 to 9, to: 0 to 9, allied: flag |
+| 65537 | `WEAPONS_SET_PROJECTILE` | (unit), shot: integer, (what), pos?: point, vel?: point, target?: unit or -1, targetPos?: point, ticks?: integer, owner?: unit or -1 |
+| 65538 | `WEAPONS_END_PROJECTILE` | (unit), shot: integer, explode: flag |
 <!-- end of changes -->
 
 ## 5. Exactness

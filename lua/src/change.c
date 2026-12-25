@@ -31,7 +31,7 @@
 #define TYPE_SET 512
 
 enum type { T_KIND, T_REFUSED, T_FILLED, T_INT, T_BITS, T_FLAG, T_ANGLE, T_NUMBER, T_FIXED, T_TEXT, T_UNIT, T_UNIT_OR_NONE,
-            T_TYPE, T_TYPES, T_PIECE };
+            T_UNIT_NUMBER,            T_TYPE, T_TYPES, T_PIECE };
 enum need { NEEDED, N_MAY, N_SETS, N_WITH };
 
 /* A kind, or a field of the kind before it. */
@@ -59,6 +59,8 @@ struct row {
 #define TEXT(size) .type = T_TEXT, .hi = size
 #define UNIT .type = T_UNIT
 #define UNIT_OR_NONE .type = T_UNIT_OR_NONE, .need = N_MAY
+/* A unit's number, kept as the number (btm's own kinds take numbers), or -1 for none. */
+#define UNIT_NUMBER .type = T_UNIT_NUMBER
 #define TYPE .type = T_TYPE
 #define TYPES .type = T_TYPES
 #define PIECE(of, least) .type = T_PIECE, .other = of, .lo = least
@@ -132,6 +134,7 @@ static const char *wanted(lua_State *L, const struct change *c, const struct row
   case T_TEXT: return lua_pushfstring(L, "a string of at most %d bytes, none of them 0", (int)f->hi - 1);
   case T_UNIT: return lua_pushliteral(L, "a unit's number");
   case T_UNIT_OR_NONE: return lua_pushliteral(L, "a unit's number, or 0 or nil for none");
+  case T_UNIT_NUMBER: return lua_pushliteral(L, "a unit's number, or -1 for none");
   case T_TYPE: return lua_pushfstring(L, "a unit type from 1 to %d", (int)type_count() - 1);
   case T_TYPES: {
     int last = (int)type_count() - 1;
@@ -225,6 +228,12 @@ static int put(lua_State *L, struct change *c, const struct row *f, uint32_t at)
       v = unit_offset(k);
       if (!v) return luaL_error(L, "Mod.change: %s: %s: there is no unit with the number %I", c->kind->name, key_of(f), k);
     } else v = 0;
+    break;
+  case T_UNIT_NUMBER:
+    if (!integer_at(L, -1, -1, INT64_MAX, &v)) return 0;
+    if (v > 0 && !unit_offset(v))
+      return luaL_error(L, "Mod.change: %s: %s: there is no unit with the number %I", c->kind->name, key_of(f), v);
+    if (v == 0) v = -1;
     break;
   case T_TYPE:
     if (!integer_at(L, -1, 1, (lua_Integer)type_count() - 1, &v)) return 0;
