@@ -978,7 +978,7 @@ unsafe fn custom_keys(a: crate::ckeys::Area) -> u32 {
 pub extern "C" fn AllocWeaponArray() {
     let p = unsafe { sim_alloc_tagged(b"WEAPON ARRAY\0".as_ptr() as u32, 32100) };
     w32(game(G_PROJS), boff(p));
-    w32(game(G_PROJ_COUNT), 0);
+    hooks::no_projectiles();
 }
 
 #[no_mangle]

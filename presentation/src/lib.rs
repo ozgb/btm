@@ -1714,7 +1714,7 @@ import_group!(client, "client", {
     Covers(a) -> i32;
     Message(a, b) -> i32;
     Draw(a, b);
-    BuildSite(a, b, c) -> i32;
+    BuildSite(a, b, c) -> i32; SiteRule() -> i32;
     OrderPoint(a, b, c) -> i32;
     BuildCount(a, b, c) -> i32;
     Selection(a) -> i32;

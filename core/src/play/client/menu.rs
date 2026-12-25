@@ -52,6 +52,10 @@ fn place(state: &State, n: usize) -> (Rect, usize) {
 
 /// Takes a press, or a turn of the wheel, that is the menu's.
 pub fn take(cl: &mut Client, kind: i32, a: i32, repeated: bool) -> bool {
+    // the client side runs with no script mod under the option `build_over_own_units`: there is no menu then
+    if cl.defs.is_empty() {
+        return false;
+    }
     let [shift, ctrl, alt] = cl.modifiers();
     if kind == 1 {
         let menu = &mut cl.menu;

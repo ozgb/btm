@@ -57,7 +57,7 @@ program. **Side B** is the presentation's mods build. The boundary between them 
 ### The presentation's mods build
 
 The same source as the plain presentation built with the feature "mods", or with "mods" and "mp". A machine loads one of
-the two, by whether it plays with "mp", exactly when the session has at least one script mod; every other machine loads
+the two, by whether it plays with "mp", exactly when the session has at least one script mod, or its set has the option `build_over_own_units` (`specs/mods.md`, section 4.6), which with no script mod has no mod menu; every other machine loads
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
@@ -74,6 +74,7 @@ to `exports` and `slots`.
 | `client.Selection` | `[linear] -> int` | for each selection box the battle view has (section 4.6), before its lines are made |
 | `client.Nano` | `[int] -> int` | seven times a frame, before `Covers`: once for each colour of a nano particle, 161 to 167 |
 | `client.BuildSite` | `[linear, int, linear] -> int` | section 4.7 |
+| `client.SiteRule` | `[] -> int` | at the start of each build site test: 1 when the set has the option `build_over_own_units`, else 0 |
 | `client.OrderPoint` | `[linear, int, linear] -> int` | section 4.7 |
 | `client.BuildCount` | `[linear, int, int] -> int` | section 4.7 |
 | `client.View` | `[int, int] -> void` | twice a frame while a scale is not 1: before it draws the battle, and after the battle layer (section 4.14) |
@@ -498,6 +499,25 @@ what the one before it left. They don't run for an order that a script gives.
 - The preview and the click use the same replaced site, and its test is made after the replacement.
 - An answer that is not of integers, or a cell or place outside the map, counts as no change and as an error of the mod.
 - A replaced point keeps the unit under the pointer: an order on a unit stays on that unit.
+
+#### Building over your own units
+
+This is a rule of the match's set, not of a client mod: the option `build_over_own_units` (`specs/mods.md`, section 4.6), so that every player of a match has it
+alike. It takes a set with the option; no script is needed.
+
+**The test.** In step 3 of the build site test (`specs/presentation-interface.md`, 4.4.7) a cell that would fail for its unit (an open or closed yard cell, a unit
+not 0, *S* 1) passes when the unit is **the player's own and can leave**: a row of `PlayerView.units` whose `owner` is `PlayerView.controller`, `immobile` 0 and
+`buildLeft` 0.0, whose number has the cell's entry as its low 15 bits (the entry 256 for the number 32768) and whose `x` and `z` are within 8 cells of the cell along each axis. Any other unit fails the
+cell as before, whatever the player knows of it, so that the test tells nothing the game did not. Every other step is unchanged. The test is the one of the preview,
+the click, `Site.test`, `Order.build` and `Draw.site`.
+
+**The box.** Where the site is valid and a cell passed by this rule, the placement box (`specs/presentation-battle.md`, 4.A.5) has the colour `UiColour[14]`, yellow.
+The state record's validity (section 4.4, what `UI.state().siteValid` gives) is 1 there, as for any valid site.
+
+**The arrival.** The builder's order clears the site as `specs/hooks.md`, `AllowSiteClearing`, says: under this option the engine's answer is yes. It sends off
+units that are idle. The builder tries again every 30 ticks and gives up after about eleven tries, with what it says without this rule, when a unit does not leave:
+one that has an order of its own and stays by it, one that a handler of `AllowSiteClearing` holds back, one that cannot move (paralysed, or walled in). A unit that
+leaves by its own order before the last try lets the building begin. A carried unit holds no cell. Computer players' own site tests are the game's, unchanged.
 
 ### 4.8 Limits, errors and dropped mods
 

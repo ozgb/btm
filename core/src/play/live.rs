@@ -583,6 +583,7 @@ impl<F: Front> Live<'_, F> {
                     lh::apply(c, cmd).map_err(|e| err(c, e))?;
                 }
                 tick::logic(c, &mut digest).map_err(|e| err(c, e))?;
+                let over = lh::judge(c, &mut ending, n).map_err(|e| err(c, e))?;
                 tick::drain(c, &mut digest, "sharing");
                 crate::play::lockstep::end_of_tick(c, n)?;
                 let (recs, radar) = take_collected(c);
@@ -592,7 +593,6 @@ impl<F: Front> Live<'_, F> {
                     i.set(k + 1);
                     radar.get(k).cloned().unwrap_or_default()
                 });
-                let over = ending.after_tick(n, lh::standing(host(c)));
                 if lockstep::is_sync_tick(n, every) || over {
                     let v = lockstep::sync_hash(c)?;
                     ls.hash(n, v);

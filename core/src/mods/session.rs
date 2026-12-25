@@ -273,6 +273,11 @@ pub fn active_session() -> Option<Session> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Whether the active session's set lets a building be placed where only the player's own mobile units stand.
+pub fn builds_over_own_units() -> bool {
+    active().is_some_and(|r| r.options[super::resolve::OPTION_BUILD_OVER_OWN_UNITS] != 0)
+}
+
 /// Whether the active session has script mods.
 pub fn has_script_mods() -> bool {
     lock(&ACTIVE).as_ref().is_some_and(|s| !s.script_mods.is_empty())
