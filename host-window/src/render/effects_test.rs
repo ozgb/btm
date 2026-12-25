@@ -432,3 +432,11 @@ fn only_the_mod_that_stays_slow_is_switched_off() {
     assert!(s.frame(1, &[(&a, true), (&b, true)], |_| {}) == both);
     assert_eq!(crate::gpu::take_failure(), None);
 }
+
+#[test]
+fn a_renderer_made_anew_runs_shaders_as_the_one_before() {
+    let Some(mut s) = Stage::new() else { return };
+    assert!(s.g.runs_shaders() && s.g.anew(&[0; 1024]).runs_shaders());
+    s.g.effects = None;
+    assert!(!s.g.anew(&[0; 1024]).runs_shaders());
+}

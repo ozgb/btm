@@ -40,6 +40,7 @@ HOOKS_IMPORT("FindMod") int32_t hooks_find_mod(const char *name);
 HOOKS_IMPORT("Store") uint32_t hooks_store(int32_t mod);
 HOOKS_IMPORT("StoreSize") int32_t hooks_store_size(int32_t mod);
 HOOKS_IMPORT("StoreWrite") int32_t hooks_store_write(int32_t offset, const void *src, int32_t size);
+HOOKS_IMPORT("Log") void hooks_log(const char *text, int32_t size);
 
 /* The data words (kit:docs/module-abi.md, section 8.2, and specs/mods.md), written by the engine before each call. */
 extern uint32_t g_game, g_simGlobals, g_extTdf, g_blockBase, g_modRegion;
@@ -72,9 +73,13 @@ uint32_t custom_list(int which, lua_Integer k);
 int custom_has(uint32_t list, const char *name, size_t len);
 
 void open_api(lua_State *L);
+void open_read(lua_State *L);
 void make_filter_bits(int which, const char *key, size_t len, unsigned char *bits, uint32_t range);
 int store_save(lua_State *L);
 int store_load(lua_State *L);
+void store_decode(lua_State *L, const unsigned char *base, uint32_t size);
+int mod_change(lua_State *L);
+int mod_log(lua_State *L);
 /* An integer argument for a 32-bit import: -1, "no index", when it is outside the 32-bit range. */
 int32_t arg_i32(lua_State *L, int i);
 lua_Integer arg_integer(lua_State *L, int i, const char *what);

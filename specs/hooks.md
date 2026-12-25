@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.10 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.11 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.10
+### The `hooks` import group, version 1.11
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -65,7 +65,8 @@ writes them:
   "FindMod": [["linear"], "int"],
   "Store": [["int"], "linear"],
   "StoreSize": [["int"], "int"],
-  "StoreWrite": [["int", "linear", "int"], "int"]
+  "StoreWrite": [["int", "linear", "int"], "int"],
+  "Log": [["linear", "int"], "void"]
 }
 ```
 
@@ -80,15 +81,22 @@ writes them:
 | `Store(mod)` | a handler module and the Lua runtime | the address of mod *mod*'s store, 0 when *mod* is no index or its store has size 0 (section 4.8) |
 | `StoreSize(mod)` | a handler module and the Lua runtime | the size of mod *mod*'s store in bytes, 0 when *mod* is no index |
 | `StoreWrite(offset, src, size)` | a handler module and the Lua runtime | writing the calling mod's own store (section 4.8) |
+| `Log(text, size)` | a handler module and the Lua runtime | a line of the calling mod's on the error stream (below) |
 
 An import list is exact (ABI section 9.1), so a module imports only the names it uses. The loader refuses a
 handler module, or the Lua runtime, that imports `Raise`, and a raising module that imports any other name of the
 group (`manifest`, `kit:docs/module-abi.md`, section 5.2). Every import but `Raise` acts for the mod whose handler is
 running. The Lua runtime's `Start` and `Load` calls for a mod at the match load (`specs/lua.md`, sections 4.1 and 4.2)
 count as a handler of that mod running for every import but `Send`: `Random`, `Self`, `FindMod`, `Store`, `StoreSize`,
-`StoreWrite` and `Outcome` act for the mod being loaded, and `Send` refuses the call there. Called when no handler is
+`StoreWrite`, `Outcome` and `Log` act for the mod being loaded, and `Send` refuses the call there. Called when no handler is
 running, each of them refuses the call (a trap with the text of `kit:docs/module-abi.md`, section 13,
 `import <name>: no handler is running`).
+
+**`Log`** writes the `size` bytes at *text*, as UTF-8, on the error stream of the program, on every machine that plays the match: one line, with the
+mod's name and the tick (`specs/mods.md`, section 4.20). A control character in it is written as a space, and a byte that isn't UTF-8 as U+FFFD. It is written at once, so
+a call that fails or traps later has its lines still. Of a text only the first 1024 bytes are written, and of a mod only the first
+100 lines of a tick, with one line more that says that the others are left out. It gives nothing back, changes no state, and does the same for the
+caller whatever is written, so nothing in a match can depend on it. A negative `size`, or a text that runs past the module memory, refuses the call.
 
 ### A raising module's manifest entry
 
@@ -188,7 +196,7 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 36 at version 1.10 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 36 at version 1.11 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
@@ -445,10 +453,29 @@ receiving `Apply` checks the effect against the state as it is when it is applie
 (section 7, example 3). Sent effects take no route of the route table and do not pass through an inbox; they reach only the one
 `Apply`.
 
+**When that is in the tick.** Each phase of a tick is a module run of its own (`specs/engine-play.md`), and what happens inside the phase is part
+of that run: the orders, unit scripts, movement and fire of every unit are inside the units pass, and so are the events it
+delivers. An event that a phase leaves in an inbox, and that is delivered after it, is a run of its own. So a sent effect is applied:
+
+| Its hook is raised by | Among them | Applied |
+| --- | --- | --- |
+| the units pass | `GameStart`, `GameFrame`, and what a unit's own turn raises: `CanTarget`, `CanFire`, `WeaponFired`, `CobGetValue`, `CobSetValue`, `AllowReclaim`, `UnitFinished` | in the same tick, after the last unit's turn and before the projectiles move |
+| the projectiles' or the explosions' pass | what a projectile and its hit raise: `ProjectileLeavesWater`, `DamageAmount`, `UnitDamaged` | in the same tick, right after that pass |
+| the players' pass | `ResourceIncome` of a settlement | in the same tick, right after that pass |
+| the features' pass | `FeatureDestroyed` of a feature that has burnt out | in the same tick, right after that pass |
+| an event delivered between two phases, or a console's or scenario's command | whatever the event does, as the death of a unit | right after that `Apply` |
+| an effect of a mod that is being applied | whatever it does, as `UnitCreated` for `UNITS_CREATE` | in the same delivery, after every effect queued before it (Recursion, below) |
+| a slot of the match load | `UnitCreated` of the start units | right after that slot, before the first tick |
+
+A hook that is raised in more than one place, as `UnitDamaged` and `UnitDestroyed` are, follows the place it was raised in. No effect waits for
+another tick, and effects sent in one run are applied in the order they were sent, whatever their kinds. For the rest of its call, a handler
+sees the match without what it sent.
+
 **A refusal** is learned through `Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied. It gives −1 for a
 ticket that is 0, above `sent`, or more than 1024 below `sent` + 1 (its byte has been reused). A handler's effects
 are applied after the run of the module that raised the hook, so the handler learns the outcome in a later call.
-An effect discarded because its handler failed (section 4.3) has outcome 0.
+An effect discarded because its handler failed (section 4.3) has outcome 0. That is every effect the failed call sent, those before the failure
+included; what other calls sent, in the same run too, stays queued. The discarded sends keep their tickets and count towards the tick's 1024.
 
 **Recursion.** Applying an effect is a module run, and it may raise hooks. Effects their handlers send join the end
 of the same queue, and are applied in the same delivery, after every effect queued before them. A hook raised
@@ -513,7 +540,7 @@ draws are exactly those of the module specs.
 - **Reading.** Any mod's handlers may read any store, at the address `Store(mod)` gives, for `StoreSize(mod)`
   bytes. Only `StoreWrite` writes a store: a write through that address is outside these rules, and the sync hash,
   which reads each store's digest, doesn't see it, since a digest changes only after a `StoreWrite` to its store
-  (`specs/mods.md`, section 3.5).
+  (`specs/mods.md`, section 3.5). A mod's client scripts read its own store, and no other (`specs/client-lua.md`, section 4.5).
 - **Writing.** `StoreWrite(offset, src, size)` copies `size` bytes from `src` to the calling mod's store at
   `offset`, and returns 1, when `offset` and `size` are not negative and `offset` + `size` is at most the store's
   size; otherwise it writes nothing and returns 0. When `src` runs past the module memory the import refuses the
@@ -528,7 +555,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.10 of the group has these hooks; version 1.9 had the first thirty-three, version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.10 of the group has these hooks, and version 1.11 the same with the import `Log`; version 1.9 had the first thirty-three, version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -1047,7 +1074,7 @@ nuclear missile and anti-missile launchers never fire unless a mod has it order 
 
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.10. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.11. Each gets an id, its words and
 its raise when its spec is written:
 
 - Does this unit give sight.
@@ -1071,8 +1098,8 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
   custom keys (a COB value number, a tick's phase, a player's number, a game type, a feature type, a command).
 
 Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook of this spec calls it, and it can't call `Send`
-or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and version 1 of that API reads no
-store.
+or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and of the stores it reads only its own
+mod's.
 
 ### 4.11 The questions of #199
 
@@ -1142,5 +1169,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.10, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.11, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

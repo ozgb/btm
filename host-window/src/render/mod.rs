@@ -501,6 +501,15 @@ impl GpuRenderer {
         self.meshes.animate(r);
     }
 
+    /// A renderer on the same adapter that has kept nothing of the game's files or of the mods' shaders, which it runs if this one does.
+    pub fn anew(&self, palette: &[u8]) -> GpuRenderer {
+        let mut g = GpuRenderer::new(self.device.clone(), self.queue.clone(), palette);
+        if self.runs_shaders() {
+            g.allow_shaders();
+        }
+        g
+    }
+
     fn clear_kept(&mut self) {
         self.kept.clear();
         self.kept_slots.clear();

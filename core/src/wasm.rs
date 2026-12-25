@@ -30,6 +30,12 @@ mod imp {
         Error::new(msg)
     }
 
+    /// Why a call trapped, in one line.
+    #[cfg(feature = "mods")]
+    pub fn cause(e: &Error) -> String {
+        e.to_string()
+    }
+
     pub fn func_type(_engine: &Engine, params: Vec<ValType>, results: Vec<ValType>) -> FuncType {
         FuncType::new(params, results)
     }
@@ -130,6 +136,12 @@ mod imp {
 
     pub fn error(msg: String) -> Error {
         Error::msg(msg)
+    }
+
+    /// Why a call trapped, in one line: the error itself only says where, by the numbers of the module's functions.
+    #[cfg(feature = "mods")]
+    pub fn cause(e: &Error) -> String {
+        e.root_cause().to_string()
     }
 
     pub fn func_type(engine: &Engine, params: Vec<ValType>, results: Vec<ValType>) -> FuncType {

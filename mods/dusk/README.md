@@ -17,5 +17,8 @@ To play it, put it in a mod store and name the digest D that the tool prints in 
 
     python3 -I tools/mod_store.py STORE mods/dusk
 
+To try a change to the shader, load the folder itself, with `--mod-dir mods/dusk` in place of these two flags: the shader
+starts anew each time its file is saved.
+
 A setting is given as `--client-setting D:mist=20`. After a change to the shader, run the tool with `--fix` before STORE,
 which corrects the digest in `mod.json`.

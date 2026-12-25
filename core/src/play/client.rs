@@ -11,6 +11,7 @@ use super::present::set_fuel;
 use super::routes::Module;
 use super::scene::ShaderState;
 use super::view::layout::PlayerView as PV;
+use crate::mods::author::{self, Track};
 use crate::mods::session::{self, ScriptMod};
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
@@ -32,6 +33,7 @@ pub mod scene;
 mod shader;
 #[cfg(test)]
 mod test;
+pub use draw::{spell, NO_BACKGROUND};
 pub mod walls;
 
 const LIMIT_LOAD: u32 = 10000;
@@ -154,8 +156,9 @@ enum Cost {
     Items,
     Pixels,
     Files,
+    Store,
 }
-const CAPS: [(usize, &str); 5] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made"), (67_108_864, "bytes of files are read")];
+const CAPS: [(usize, &str); 6] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made"), (67_108_864, "bytes of files are read"), (67_108_864, "bytes of the store are read")];
 /// What reading a file counts beside its bytes, so that small and missing files count too.
 const FILE_COST: usize = 65536;
 
@@ -172,7 +175,7 @@ struct RunMod {
     /// The count hook's firings and the commands of this frame.
     tally: u32,
     commands: u32,
-    spent: [usize; 5],
+    spent: [usize; CAPS.len()],
     /// Its "selection" callback failed in this frame. It runs once a unit, so one fault would else count as many errors.
     selection_failed: bool,
     cover: bool,
@@ -193,10 +196,10 @@ struct RunMod {
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, sent: Vec::new(), banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, sent: Vec::new(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
-        (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; 5], false);
+        (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; CAPS.len()], false);
         self.banks.clear();
     }
 }
@@ -210,6 +213,8 @@ pub struct Client {
     mods: Vec<RunMod>,
     /// How often each mod has trapped in this match.
     traps: Vec<u32>,
+    /// The microseconds each mod's callbacks took, by frame, while the costs are measured.
+    costs: Vec<Track>,
     menu: menu::Menu,
     /// Instances of the matches before, to use again: a store keeps an instance's memory for as long as it lives.
     spare: Vec<Inst>,
@@ -260,9 +265,9 @@ pub struct Client {
     feature_categories: Option<HashMap<Vec<u8>, Vec<u8>>>,
 }
 
-/// Whether the live session's machines have the client side: it has script mods.
+/// Whether the live session's machines have the client side: it has script mods, or mod folders, which may get scripts.
 pub fn wanted() -> bool {
-    session::has_script_mods()
+    session::has_script_mods() || session::has_folders()
 }
 
 /// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
@@ -416,6 +421,7 @@ impl Client {
             defs,
             mods: Vec::new(),
             traps: Vec::new(),
+            costs: Vec::new(),
             menu: Default::default(),
             spare: Vec::new(),
             playing: false,
@@ -449,6 +455,11 @@ impl Client {
             categories: HashMap::new(),
             feature_categories: None,
         })
+    }
+
+    /// Each mod of the match and what it has cost.
+    pub fn costs(&self) -> impl Iterator<Item = (&str, &Track)> {
+        self.mods.iter().zip(&self.costs).filter(|(m, _)| !m.def.scripts.is_empty()).map(|(m, t)| (m.def.name.as_str(), t))
     }
 
     fn modifiers(&self) -> [bool; 3] {
@@ -502,6 +513,37 @@ pub fn end_match(h: &mut Host) {
     cl.scenes.end_match();
 }
 
+/// Takes the script mods as they are now: one that is another than it was starts anew in the next frame, and with it every mod when
+/// they aren't the same ones. The names of those that do.
+pub fn renew(h: &mut Host, defs: Vec<ScriptMod>) -> Vec<String> {
+    let same = |cl: &Client| cl.defs.len() == defs.len() && cl.defs.iter().zip(&defs).all(|(a, b)| a.name == b.name);
+    if h.client.as_deref().is_none_or(|cl| !same(cl)) {
+        for i in 0..h.client.as_deref().map_or(0, |cl| cl.mods.len()) {
+            draw::free_all(h, i);
+        }
+        let Some(cl) = h.client.as_deref_mut() else { return Vec::new() };
+        (0..cl.mods.len()).for_each(|i| unscale(cl, i));
+        (0..cl.mods.len()).for_each(|i| cl.sounds.end_mod_between_frames(i));
+        cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
+        (cl.started, cl.covered, cl.menu) = (false, false, Default::default());
+        cl.defs = defs;
+        return cl.defs.iter().map(|d| d.name.clone()).collect();
+    }
+    let Some(cl) = h.client.as_deref_mut() else { return Vec::new() };
+    let mut names = Vec::new();
+    for (i, new) in defs.into_iter().enumerate().filter(|(i, d)| d.digest != cl.defs[*i].digest).collect::<Vec<_>>() {
+        names.push(new.name.clone());
+        cl.defs[i] = new;
+        if let Some(m) = cl.mods.get_mut(i) {
+            m.stale = true;
+        }
+        if let Some(t) = cl.traps.get_mut(i) {
+            *t = 0;
+        }
+    }
+    names
+}
+
 /// The client side, taken anew after each call into a mod, which can change it.
 fn client<'a, C: AsContextMut<Data = Host>>(c: &'a mut C) -> &'a mut Client {
     host(c).client.as_deref_mut().expect("the machine runs client mods")
@@ -517,6 +559,11 @@ fn enter(h: &mut Host, state: u32) -> Option<&mut Client> {
 
 fn say(name: &str, text: &str) {
     eprintln!("{name}: {text}");
+}
+
+/// Tells of mod `i`'s fault, on the error stream and the screen.
+fn tell(m: &RunMod, text: &str) {
+    author::error("", &m.def.name, text);
 }
 
 /// The scales mod `i` gave are 1 again.
@@ -545,14 +592,14 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     m.cover = false;
     m.rules = Default::default();
     m.map_features = false;
-    eprintln!("mods: client mod {} is dropped until it is set anew in the mod menu, or the match ends: {why}", m.def.name);
+    tell(m, &format!("dropped until it is set anew in the mod menu, or the match ends: {why}"));
 }
 
 fn note_error(h: &mut Host, i: usize, text: String) {
     let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
     m.errors += 1;
     if !m.said.contains(&text) {
-        say(&m.def.name, &text);
+        tell(m, &text);
         m.said.insert(text);
     }
     if m.errors >= MAX_ERRORS {
@@ -570,6 +617,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
         cl.held[16 + k] = w[word::MODIFIERS] & (1 << k) != 0;
     }
     cl.traps = vec![0; cl.defs.len()];
+    cl.costs = vec![Track::default(); cl.defs.len()];
     cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
     cl.defs.iter().flat_map(|d| &d.shaders).for_each(|s| s.shown.set(ShaderState::Waiting));
     for i in 0..count(c) {
@@ -636,8 +684,12 @@ fn raise<C: AsContextMut<Data = Host>>(c: &mut C, i: usize, event: u32, value: &
     let Some(inst) = m.inst.clone().filter(|x| x.has(event)) else { return Ok(None) };
     let limit = LIMIT_CALL.min(LIMIT_FRAME.saturating_sub(m.tally)).max(1);
     cl.cur = i;
+    let began = author::costs().then(Instant::now);
     let (tally, r) = inst.event(c, event, value, limit);
     let h = host(c);
+    if let (Some(began), Some(t)) = (began, h.client.as_deref_mut().and_then(|cl| cl.costs.get_mut(i))) {
+        t.add(began.elapsed().as_micros() as u64);
+    }
     if let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) {
         m.tally += tally;
         m.selection_failed |= event == SELECTION && r.is_err();
@@ -673,6 +725,9 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     let cl = client(c);
     cl.saves.frame();
     cl.mods.iter_mut().for_each(RunMod::new_frame);
+    if author::costs() {
+        cl.costs.iter_mut().for_each(Track::close);
+    }
     motion::update(host(c));
     blasts::update(host(c));
     let mut left = 0;
@@ -688,6 +743,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     }
     for i in 0..count(c) {
         if client(c).mods[i].stale {
+            author::forget(Some(&client(c).mods[i].def.name));
             start_mod(c, i)?;
             client(c).mods[i].new_frame();
         }

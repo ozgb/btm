@@ -102,8 +102,8 @@ pub struct Host {
     pub far_base: u32,
     /// The block's extension, which a match of many units goes on in when the block is full: its address and its bytes, 0 for none.
     pub block_more: (u32, u32),
-    // inboxes by Module index
-    pub inbox: Vec<VecDeque<Vec<u8>>>,
+    // inboxes by Module index: each event with the module that published it
+    pub inbox: Vec<VecDeque<(Module, Vec<u8>)>>,
     pub delivering: bool,
     // calls
     pub stack: Vec<(Module, &'static str)>,

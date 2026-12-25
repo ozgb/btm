@@ -1,10 +1,14 @@
 //! The local store (`specs/mods.md`, section 4.2): a folder btm only reads, each file at `blobs/<2 hex>/<64 hex>`.
 use super::{hex, sha256, Digest};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Store {
     pub root: Option<PathBuf>,
+    /// The mod folders of the launch arguments, whose files are looked for before the store's.
+    pub folders: Vec<Arc<BTreeMap<Digest, Vec<u8>>>>,
 }
 
 /// Why a file of the store can't be read.
@@ -32,16 +36,16 @@ impl Store {
     /// The store: `--mod-store`, else `BTM_MOD_STORE`, else the per-user data folder of the system.
     pub fn locate(arg: Option<&str>) -> Store {
         if let Some(a) = arg {
-            return Store { root: Some(PathBuf::from(a)) };
+            return Store::at(a);
         }
         if let Some(e) = env("BTM_MOD_STORE") {
-            return Store { root: Some(PathBuf::from(e)) };
+            return Store::at(e);
         }
-        Store { root: default_root() }
+        Store { root: default_root(), ..Default::default() }
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> Store {
-        Store { root: Some(dir.into()) }
+        Store { root: Some(dir.into()), ..Default::default() }
     }
 
     pub fn path_of(&self, d: &Digest) -> Option<PathBuf> {
@@ -51,6 +55,9 @@ impl Store {
 
     /// The file of digest `d`, its digest checked.
     pub fn read(&self, d: &Digest) -> Result<Vec<u8>, Missing> {
+        if let Some(b) = self.folders.iter().find_map(|f| f.get(d)) {
+            return Ok(b.clone());
+        }
         let p = self.path_of(d).ok_or(Missing::NotThere)?;
         let b = std::fs::read(p).map_err(|_| Missing::NotThere)?;
         if sha256(&b) != *d {

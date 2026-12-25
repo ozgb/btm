@@ -43,6 +43,43 @@ pub fn parse(bytes: &[u8]) -> Result<Json, JsonError> {
     Ok(v)
 }
 
+/// The line of a text's first error, from 1; None when it is one JSON value.
+pub fn error_line(bytes: &[u8]) -> Option<usize> {
+    let mut p = Parser { b: bytes, i: 0, depth: 0 };
+    p.ws();
+    let ok = p.value().is_ok();
+    p.ws();
+    (!ok || p.i != bytes.len()).then(|| 1 + bytes[..p.i.min(bytes.len())].iter().filter(|b| **b == b'\n').count())
+}
+
+/// Where the value of the object's key or of the array at the start of `b` is, for each: its key (empty in an array) and its bytes.
+/// `b` holds a value that has been parsed.
+pub fn places(b: &[u8]) -> Vec<(String, std::ops::Range<usize>)> {
+    let mut p = Parser { b, i: 0, depth: 0 };
+    let mut out = Vec::new();
+    p.ws();
+    let object = p.peek() == Some(b'{');
+    p.i += 1;
+    loop {
+        p.ws();
+        let mut key = String::new();
+        if object {
+            let Ok(k) = p.string() else { return out };
+            key = k;
+            p.ws();
+            p.i += 1;
+            p.ws();
+        }
+        let from = p.i;
+        if p.value().is_err() {
+            return out;
+        }
+        out.push((key, from..p.i));
+        p.ws();
+        p.i += 1;
+    }
+}
+
 struct Parser<'a> {
     b: &'a [u8],
     i: usize,
