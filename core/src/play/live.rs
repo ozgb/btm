@@ -63,6 +63,12 @@ impl Clock {
         (self.start.elapsed().as_millis() as u64) * 30 / 1000
     }
 
+    /// The frame meant for `from` starts at `to`: the clock moves with it, or a frame a little short would now and then have a
+    /// `frameTime` of 0, and the one after it 2, which shows in the scrolling.
+    fn shift(&mut self, from: Instant, to: Instant) {
+        self.start = if to >= from { self.start + (to - from) } else { self.start.checked_sub(from - to).unwrap_or(self.start) };
+    }
+
     fn ticks<C: AsContextMut<Data = Host>>(&mut self, c: &mut C) -> u32 {
         let now = self.units();
         let d = now - self.last_pace;
@@ -91,6 +97,18 @@ impl Clock {
         }
         n as u32
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_clock_moves_with_the_frames() {
+    let ms = Duration::from_millis;
+    let start = Instant::now() - ms(10_000);
+    let mut c = Clock { start, last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 };
+    c.shift(start + ms(50), start + ms(52));
+    assert_eq!(c.start, start + ms(2));
+    c.shift(start + ms(50), start + ms(49));
+    assert_eq!(c.start, start + ms(1));
 }
 
 /// The session of a live match or of its menus.
@@ -210,7 +228,7 @@ impl<F: Front> Live<'_, F> {
 
     fn frame<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, s: &mut Sess, tick: u32, steps: u32, view: bool, ev: i32) -> Result<Next, String> {
         let now = self.clock.units();
-        s.frame_time = if self.front.realtime() { (now - self.clock.last_frame).min(30) as i32 } else { 1 };
+        s.frame_time = if self.front.realtime() { now.saturating_sub(self.clock.last_frame).min(30) as i32 } else { 1 };
         self.clock.last_frame = now;
         let inputs = self.front.input(s.frame + 1, view && ev != 2);
         s.pending_inputs.extend(inputs.into_iter().map(|e| (e, 0)));
@@ -524,6 +542,11 @@ impl<F: Front> Live<'_, F> {
             if notice != said {
                 self.front.status(notice.as_deref());
                 said = notice;
+            }
+            if self.front.realtime() {
+                let at = ls.frame_start(n + 1, self.next);
+                self.clock.shift(self.next, at);
+                self.next = at;
             }
             // a match between people does not stop while the window has no focus (engine-play.md, the live loop): the others play on
             self.wait_frame();

@@ -44,6 +44,11 @@ pub trait Lockstep {
         usize::MAX
     }
     fn gate(&mut self, next_tick: u32) -> Gate;
+    /// When the live loop starts the frame it meant to start at `at`, whose first tick is `next_tick`: a little earlier or later, for
+    /// the frames to follow the ticks of another machine. Asked before each frame of a loop that runs in real time.
+    fn frame_start(&mut self, _next_tick: u32, at: std::time::Instant) -> std::time::Instant {
+        at
+    }
     /// The sync hash after `tick`.
     fn hash(&mut self, tick: u32, sync: u64);
     /// Whether the hook needs the sync hash after `tick` even when the interval gives none there.
