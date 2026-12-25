@@ -222,6 +222,8 @@ A client mod can only give orders that you could give yourself. A match mod may 
 
 Without mod flags the game plays as Total Annihilation 3.1c does.
 
+A client mod's own sounds follow the game's effects volume. What a client mod keeps between matches is in the folder `client-saves`, beside the [mod store](#the-mod-store). You can delete it.
+
 ### Managing mods with btm-lobby
 
 The recommended way to manage match mods is [btm-lobby](https://github.com/ozgb/btm-lobby/releases) too. It finds and downloads mods into the mod store, and checks before a match that everyone in the room has the same ones. This needs a version of btm-lobby later than 0.1.0, which has no mods.
@@ -272,7 +274,8 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | --- | --- | --- |
 | [Megamap](mods/megamap/README.md) | `--client-mod` | Tab or the mouse wheel shows the whole map, to select and give orders on. In a match between people, the game's own Tab menu moves to Shift+Tab; in other matches, use F2 for the options menu |
 | [Hook](mods/hook/README.md) | `--client-mod` | With a building picked, hold X and drag to build a line, with Ctrl for rows. Hold X and press on a building to ring it |
-| [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, and reclaim orders to the wreck near it. Hold Alt to place exactly |
+| [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, geothermal plants onto the vent near it, and reclaim orders to the wreck near it. Hold Alt to place exactly |
+| [Weather](mods/examples/weather/main.lua) | `--client-mod` | The match's time, the wind and the tidal strength in a corner of the screen. The corner is a setting in the [mod menu](#the-mod-menu) |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
@@ -339,7 +342,7 @@ The main keys of the manifest are:
 | `parts` | yes | The mod's files (below). It may be empty |
 | `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
 | `settings` | no | What players can set (below) |
-| `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit |
+| `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit, or the [rules in the manifest](docs/modding.md#rules-in-the-manifest) |
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
 | `sends` | no | The numbers of the changes that the mod's scripts may send, such as `[4]` for income ([list](docs/modding-reference.md#match-scripts-changes)). Without it they can send none |
