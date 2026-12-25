@@ -28,6 +28,7 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     v.extend([
         ("economy_mods", wasm_bytes!("economy_mods")),
         ("features_mods", wasm_bytes!("features_mods")),
+        ("los_radar_mods", wasm_bytes!("los_radar_mods")),
         ("orders_mods", wasm_bytes!("orders_mods")),
         ("players_mods", wasm_bytes!("players_mods")),
         ("scripts_mods", wasm_bytes!("scripts_mods")),
@@ -82,6 +83,7 @@ pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
         "economy" => Some(wasm_bytes!("economy_mods")),
         "features" => Some(wasm_bytes!("features_mods")),
+        "los_radar" => Some(wasm_bytes!("los_radar_mods")),
         "orders" => Some(wasm_bytes!("orders_mods")),
         "players" => Some(wasm_bytes!("players_mods")),
         "scripts" => Some(wasm_bytes!("scripts_mods")),

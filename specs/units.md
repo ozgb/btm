@@ -631,7 +631,8 @@ with nothing written and no import, when:
 - *id* is 0 and every record of *Pl*'s slice holds a unit;
 - *id* is not 0 and record *id* is outside *Pl*'s slice, or holds a unit.
 
-Otherwise *u* is the record *id*, or for *id* 0 the first record of *Pl*'s slice that holds no unit. *f* is
+Otherwise *u* is the record *id*, or for *id* 0 the first record of *Pl*'s slice that holds no unit (but see "The unit
+number delay", below). *f* is
 *d*.`origin`, *S* the address *d*.`data` holds, which is the unit type's compiled script in scripts' own layout (units
 only tests it for 0; scripts reads it from the type, ABI section 18.7), and *M* the unit type's model, the
 address `Game.types[ty]` holds (both load data, addresses of the shared memory: ABI section 7.1). The stages below come in
@@ -668,6 +669,21 @@ of its stage and of the stages before it. A bit of `flags` not named keeps its v
 11. LOS_REVEAL(u); *Pl*'s `unitCount` and `unitsCreated` each add 1; CREATED(u).
 
 The result is *u*.
+
+**The unit number delay** (btm's own, reached only through a mod). In a build with the `mods` feature, when the options
+record's `unitNumberDelay` (`specs/mods.md`, section 3.3) is *D* > 0, a dead unit's number stays unused for *D* ticks
+where the slice allows it:
+
+- Death's step 14 also makes `workTime` `Game.ticks` + *D* (wrapping). Nothing reads the `workTime` of a record that holds
+  no unit otherwise, and Create's stage 1 makes it 0 again. So the hold is part of the unit table: the same on every
+  machine of a match, and kept and hashed with it. A record that never held a unit has 0.
+- For *id* 0, *u* is the first record of *Pl*'s slice that holds no unit and whose `workTime` is at most `Game.ticks`
+  (unsigned). When every record that holds no unit has a later one, *u* is the one of them with the least `workTime`, the
+  first of equals: the number that has been free longest.
+
+So Create gives 0 in the same cases as without the delay: the unit limit, a computer player's count of its units and
+a transfer's new unit are as without it. A Create with an *id* other than 0 takes that record whatever its `workTime`.
+SET_WORK_TIME for a record that holds no unit writes nothing when *D* > 0, so a late one leaves the hold as it is.
 
 **Death(u, k)**, unit *u* dies with kill type *k* (Terms), with the severity *v*, the wreck level *w* and the
 network id *e* that Kill gives it. *A* is `u.attacker`, and *C* is Commander(u). In order:

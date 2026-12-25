@@ -188,6 +188,17 @@ fn the_largest_unit_limit_and_search_steps_of_the_set_count() {
 }
 
 #[test]
+fn the_largest_number_delay_counts_and_any_mod_turns_allied_jamming_off() {
+    let t = TestStore::new("rules");
+    let b = base(&[]);
+    let put = |name: &str, options: &str| t.put(format!(r#"{}, "options": {options}}}"#, manifest(name, "")).as_bytes());
+    let short = put("Short", r#"{"unit_number_delay": 30, "no_allied_jamming": 1}"#);
+    let long = put("Long", r#"{"unit_number_delay": 150, "no_allied_jamming": 0}"#);
+    let r = resolve(&[entry(long), entry(short)], &t.store(), &b, None).unwrap();
+    assert_eq!((r.options[OPTION_UNIT_NUMBER_DELAY], r.options[OPTION_NO_ALLIED_JAMMING]), (150, 1));
+}
+
+#[test]
 fn the_encoding_reads_back_and_the_mod_set_key_is_checked() {
     let t = TestStore::new("decode");
     let m = t.put(format!(r#"{}, "settings": [{{"name": "on", "type": "bool", "default": false}}, {{"name": "mode", "type": "choice", "default": "a", "choices": ["a", "b c"]}}, {{"name": "n", "type": "int", "default": -3, "min": -5, "max": 5}}]}}"#, manifest("S", "")).as_bytes());
