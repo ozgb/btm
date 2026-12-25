@@ -1,6 +1,7 @@
 //! Mods (`specs/mods.md`): the manifest, the local store, resolving a list of mods into the resolved mod set, its digest,
 //! the mod region and the sync hash with mods. Everything here is behind the `mods` feature.
 pub mod check;
+pub mod command;
 pub mod gamedata;
 pub mod handler_module;
 pub mod hooks;
@@ -16,6 +17,8 @@ pub mod store;
 #[cfg(test)]
 mod check_test;
 #[cfg(test)]
+mod command_test;
+#[cfg(test)]
 mod hooks_test;
 #[cfg(test)]
 mod lua_test;
@@ -28,9 +31,9 @@ mod resolve_test;
 
 pub type Digest = [u8; 32];
 
-/// The hook points of the `hooks` group, version 1.4 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
+/// The hook points of the `hooks` group, version 1.5 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
 /// subject, and whether the subject has custom keys.
-pub const HOOKS: [(&str, u32, u32, bool); 22] = [
+pub const HOOKS: [(&str, u32, u32, bool); 24] = [
     ("CanTarget", 1, 256, true),
     ("CobGetValue", 2, 65536, false),
     ("CobSetValue", 3, 65536, false),
@@ -53,6 +56,8 @@ pub const HOOKS: [(&str, u32, u32, bool); 22] = [
     ("GameStart", 20, 32, false),
     ("PlayerDefeated", 21, 32, false),
     ("FeatureDestroyed", 22, 65536, false),
+    ("AllowCommand", 23, 32, false),
+    ("AllowBuild", 24, 65536, true),
 ];
 
 pub fn sha256(bytes: &[u8]) -> Digest {
