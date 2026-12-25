@@ -1,13 +1,14 @@
 # Snap
 
 A client mod (`specs/client-lua.md`, section 4.12) that moves a metal extractor's build site to the best metal near the
-pointer, and a reclaim order to the wreck near it. The preview shows where the building goes. Hold Alt to place it
-exactly under the pointer.
+pointer, the site of a building that needs a geothermal vent onto the vent near it, and a reclaim order to the wreck near
+it. The preview shows where the building goes. Hold Alt to place it exactly under the pointer.
 
 | Setting | Default | What it is |
 | --- | --- | --- |
 | `metal_radius` | 3 | how many cells away the site may move, 0 to 10; 0 switches it off |
 | `wreck_radius` | 1 | how many cells from the pointer a wreck may be, as it is seen on the screen, 0 to 10; 0 switches it off |
+| `geo_radius` | 3 | how many cells away the site of a building that needs a vent may move, 0 to 10; 0 switches it off |
 
 It does nothing over a covered battle view (the megamap). Queued sites aren't known to it: with Shift, a second click
 near the same metal gives the same site again until the first building stands.

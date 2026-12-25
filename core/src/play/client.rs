@@ -20,9 +20,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod api;
+mod blasts;
 mod draw;
 mod lua;
 mod menu;
+mod motion;
+mod saves;
+mod sounds;
 pub mod scene;
 mod shader;
 #[cfg(test)]
@@ -237,8 +241,14 @@ pub struct Client {
     ground: draw::Ground,
     /// How many lists of nano colours the mods have given.
     nano_turn: u32,
+    blasts: blasts::Blasts,
+    motion: motion::Motion,
+    saves: saves::Saves,
+    sounds: sounds::Sounds,
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
+    /// By a feature's name in lower case, its file's category key.
+    feature_categories: Option<HashMap<Vec<u8>, Vec<u8>>>,
 }
 
 /// Whether the live session's machines have the client side: it has script mods.
@@ -416,7 +426,12 @@ impl Client {
             script: Default::default(),
             ground: Default::default(),
             nano_turn: 0,
+            blasts: Default::default(),
+            motion: Default::default(),
+            saves: Default::default(),
+            sounds: Default::default(),
             categories: HashMap::new(),
+            feature_categories: None,
         })
     }
 
@@ -430,11 +445,13 @@ impl Client {
     }
 }
 
-/// A match is loaded: its mods start in its first frame with a view. `map` is the map's file name without its ending.
-pub fn begin_match(h: &mut Host, map: &str) {
+/// A match is loaded: its mods start in its first frame with a view. `map` is the map's file name without its ending; `player`: a
+/// player sits at it, not a script.
+pub fn begin_match(h: &mut Host, map: &str, player: bool) {
     end_match(h);
     if let Some(cl) = h.client.as_deref_mut() {
         cl.playing = true;
+        cl.saves.open(player);
         cl.map = map.to_string();
         cl.defs.iter_mut().for_each(session::recall);
         draw::prepare(h);
@@ -457,7 +474,11 @@ pub fn end_match(h: &mut Host) {
     cl.eat_chars = false;
     cl.room = None;
     cl.ground = Default::default();
+    (cl.blasts, cl.motion) = Default::default();
+    cl.sounds.end_match();
+    cl.saves.close();
     cl.categories.clear();
+    cl.feature_categories = None;
     cl.scenes.end_match();
 }
 
@@ -492,6 +513,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
     let Some(cl) = h.client.as_deref_mut() else { return };
     unscale(cl, i);
+    cl.sounds.end_mod(i);
     let Some(m) = cl.mods.get_mut(i) else { return };
     let inst = m.inst.take();
     if trapped {
@@ -541,6 +563,7 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
     let cl = client(c);
     unscale(cl, i);
+    cl.sounds.end_mod(i);
     let def = cl.defs[i].clone();
     cl.spare.extend(cl.mods[i].inst.take());
     cl.mods[i] = RunMod::new(def.clone(), tick);
@@ -621,10 +644,15 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     if std::mem::replace(&mut cl.screen, screen) != screen {
         cl.pointer = (w[word::SCREEN_POINTER], w[word::SCREEN_POINTER + 1]);
     }
+    cl.sounds.new_frame();
     if !cl.started {
         start(c)?;
     }
-    client(c).mods.iter_mut().for_each(RunMod::new_frame);
+    let cl = client(c);
+    cl.saves.frame();
+    cl.mods.iter_mut().for_each(RunMod::new_frame);
+    motion::update(host(c));
+    blasts::update(host(c));
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
         let at = events + 12 * k;
@@ -745,6 +773,16 @@ fn covers(h: &mut Host, state: u32) -> i32 {
     let Some(cl) = enter(h, state) else { return 0 };
     cl.covered = cl.mods.iter().any(|m| m.cover);
     cl.covered as i32
+}
+
+/// What the scripts wanted of the mixer in the frame (`specs/client-lua.md`, section 4.3).
+pub fn sounds(h: &mut Host) -> Vec<super::client_sound::SoundOrder> {
+    h.client.as_deref_mut().map_or(Vec::new(), |cl| std::mem::take(&mut cl.sounds.now))
+}
+
+/// The started sounds' lines of the sound log.
+pub fn sound_lines(h: &mut Host) -> Vec<String> {
+    h.client.as_deref_mut().map_or(Vec::new(), |cl| std::mem::take(&mut cl.sounds.lines))
 }
 
 /// `client.View`: the battle is drawn on a surface of that size from here on; or, with a size of 0, it is drawn and the screen
