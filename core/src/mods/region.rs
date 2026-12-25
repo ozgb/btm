@@ -59,7 +59,7 @@ pub struct ModAt {
     pub arena_digest: u32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     pub size: u32,
     pub directory: u32,
