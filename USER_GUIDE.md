@@ -240,6 +240,25 @@ btm looks for the store in this order: `--mod-store`, then `BTM_MOD_STORE` in th
 | Windows | `%LOCALAPPDATA%\btm\store` |
 | macOS | `~/Library/Application Support/btm/store` |
 
+### Making a mod of an archive
+
+A mod that comes as an archive (`.hpi`, `.ufo`, `.ccx` or `.gp3`) can be made into a mod in your store with `btm-mod-import`. It isn't in the release's archive: download "Source code" of your release, and with [Rust](https://rustup.rs) installed run this in its `files` folder:
+
+```sh
+cargo run --release --features mods --bin btm-mod-import -- /path/to/mod.ufo --store /path/to/store
+```
+
+It prints the mod's digest, to give to `--mod-set`. Every player who imports the same archive with the same arguments gets the same digest.
+
+| Argument | What it does |
+| --- | --- |
+| `--name NAME`, `--version VERSION` | The mod's name and version, in place of the archive's file name and a part of its digest |
+| `--leave-out` | Imports the rest when some files can't be, in place of refusing the archive |
+| `--rename FROM=TO` | Imports the archive's folder `FROM` as `TO`, for a mod whose own program reads `FROM` where the game reads `TO`. The archive's own files in `TO` are not imported, and are listed |
+| `--hide PATH` | Takes a file or folder of the game's own data out of the game, as `hides` in a manifest does |
+
+`--rename` and `--hide` can each be given more than once.
+
 ### Loading a mod
 
 You need the mod's folder, the one with `mod.json` in it, and the tool that fills the store. The tool is in btm's source, not in the program's archive: download "Source code" from the same release, and run it with Python 3 in that folder:

@@ -201,6 +201,96 @@ fn only_the_files_that_are_imported_count_against_the_limit() {
 }
 
 #[test]
+fn a_renamed_directory_takes_the_place_of_the_games_and_a_hidden_one_is_gone() {
+    let dir = TempDir::new();
+    let patch = archive(
+        &dir,
+        "patch.gp3",
+        &[
+            ("weaponp\\NEW.TDF", "new"),
+            ("weapons\\UNREAD.TDF", "unread"),
+            ("units\\A.FBI", "a"),
+        ],
+    );
+    archive(
+        &dir,
+        "stock/base.hpi",
+        &[
+            ("weapons\\OLD.TDF", "old"),
+            ("download\\OLD.TDF", "old"),
+            ("units\\B.FBI", "b"),
+        ],
+    );
+    let options = ImportOptions {
+        rename: vec![("WeaponP".to_string(), "weapons".to_string())],
+        hide: vec!["weapons".to_string(), "download".to_string()],
+        ..Default::default()
+    };
+    let made = import(&patch, &dir.join("store"), &options).unwrap();
+    assert_eq!(made.unread, ["weapons/UNREAD.TDF"]);
+    assert!(made.left_out.is_empty());
+    let manifest = String::from_utf8(blob(&dir, &made.digest)).unwrap();
+    assert!(
+        manifest.contains(r#""hides": ["weapons", "download"],"#),
+        "{manifest}"
+    );
+    let parts = parts(&dir, &made);
+    let paths: Vec<&[u8]> = parts.iter().map(|(p, _)| p.as_slice()).collect();
+    assert_eq!(paths, [b"units/A.FBI".as_slice(), b"weapons/NEW.TDF"]);
+
+    let mut modded = GameFiles::new(dir.join("stock"));
+    modded.mount();
+    modded.set_mod_files(parts);
+    modded.set_hidden(options.hide.iter().map(|p| p.as_bytes().to_vec()).collect());
+    let list = |search: &[u8]| modded.list(search, false);
+    assert_eq!(list(b"weapons\\*.tdf"), [b"NEW.TDF"]);
+    assert_eq!(list(b"units\\*"), [b"A.FBI", b"B.FBI"]);
+    assert!(list(b"download\\*").is_empty());
+    assert_eq!(modded.length_by_name(b"Weapons\\old.tdf"), 0);
+    assert_eq!(modded.length_by_name(b"units\\b.fbi"), 1);
+}
+
+#[test]
+fn renames_that_would_lose_files_are_refused() {
+    let dir = TempDir::new();
+    let patch = archive(
+        &dir,
+        "patch.gp3",
+        &[("weaponp\\NEW.TDF", "new"), ("weapons\\OLD.TDF", "old")],
+    );
+    let store = dir.join("store");
+    let renamed = |pairs: &[(&str, &str)]| {
+        let options = ImportOptions {
+            rename: pairs
+                .iter()
+                .map(|(from, to)| (from.to_string(), to.to_string()))
+                .collect(),
+            ..Default::default()
+        };
+        import(&patch, &store, &options)
+    };
+    for refused in [
+        &[("nope", "weapons")][..],
+        &[("Weapons", "weapons")],
+        &[("weaponp", "guis"), ("weapons", "GUIS")],
+        &[("weaponp", "guis"), ("weaponp", "ai")],
+        &[("weaponp", "")],
+        &[("weaponp", "a/b")],
+    ] {
+        assert!(renamed(refused).is_err(), "{refused:?}");
+    }
+    assert!(!store.exists());
+    let swapped = renamed(&[("weaponp", "weapons"), ("weapons", "weaponp")]).unwrap();
+    assert_eq!((swapped.parts, swapped.unread.len()), (2, 0));
+
+    let options = ImportOptions {
+        hide: vec!["weapons\\".to_string()],
+        ..Default::default()
+    };
+    assert!(import(&patch, &store, &options).is_err());
+}
+
+#[test]
 fn a_file_that_is_no_archive_and_a_bad_name_are_refused() {
     let dir = TempDir::new();
     write_file(dir.join("no.ufo"), "not an archive at all, only some text");
