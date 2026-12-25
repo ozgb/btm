@@ -21,42 +21,66 @@ local function snapping(type)
   return e
 end
 
--- The sites around (cx, cz) with metal, best first. Each is packed as metal, distance, north, west from the high bits
--- down, so that a plain integer sort gives the order.
+-- The sum over a footprint w cells wide, from the sums at the corners of its north edge (a) and its south edge (b).
+local function under(sums, a, b, w)
+  return sums[b + w] - sums[a + w] - sums[b] + sums[a]
+end
+
+-- The sites with metal up to one cell past the radius around (cx, cz), best first: the most metal, then the metal most in the
+-- middle, then the nearest. Each is packed as metal, distance of the metal's middle from the site's, distance from (cx, cz),
+-- north and west from the high bits down, so that a plain integer sort gives the order. By a site's place, metals has its metal
+-- and rich how many of its cells have more than the ground, which is the poorest cell of the map that was looked at.
 local function ranked(e, cx, cz)
-  local r = e.radius
+  local r = e.radius + 1
   local w, h = e.w + 2 * r, e.h + 2 * r
   local bytes = Map.metal(cx - r, cz - r, w, h)
-  local sums, stride = {}, w + 1
-  for i = 1, stride do sums[i] = 0 end
-  for z = 1, h do
-    local row, at = 0, z * stride + 1
-    sums[at] = 0
-    for x = 1, w do
-      row = row + bytes:byte((z - 1) * w + x)
-      sums[at + x] = sums[at + x - stride] + row
+  local mapW, mapH = Map.size()
+  local ground = 255
+  for z = math.max(r - cz, 0), math.min(mapH - cz + r, h) - 1 do
+    for x = math.max(r - cx, 0), math.min(mapW - cx + r, w) - 1 do
+      ground = math.min(ground, bytes:byte(z * w + x + 1))
     end
   end
 
-  local mapW, mapH = Map.size()
-  local keys = {}
+  -- the sums north-west of each corner: of the metal, of the metal times twice its cell's middle along each axis, of the rich cells
+  local sums, sumsX, sumsZ, sumsRich, stride = {}, {}, {}, {}, w + 1
+  for i = 1, stride do sums[i], sumsX[i], sumsZ[i], sumsRich[i] = 0, 0, 0, 0 end
+  for z = 1, h do
+    local row, rowX, rowRich, at = 0, 0, 0, z * stride + 1
+    sums[at], sumsX[at], sumsZ[at], sumsRich[at] = 0, 0, 0, 0
+    for x = 1, w do
+      local m = bytes:byte((z - 1) * w + x)
+      row, rowX, rowRich = row + m, rowX + m * (2 * x - 1), m > ground and rowRich + 1 or rowRich
+      local i = at + x
+      local north = i - stride
+      sums[i], sumsX[i] = sums[north] + row, sumsX[north] + rowX
+      sumsZ[i], sumsRich[i] = sumsZ[north] + row * (2 * z - 1), sumsRich[north] + rowRich
+    end
+  end
+
+  local keys, metals, rich = {}, {}, {}
   for z = 0, 2 * r do
     for x = 0, 2 * r do
       local sx, sz = cx - r + x, cz - r + z
       if sx >= 0 and sz >= 0 and sx + e.w <= mapW and sz + e.h <= mapH then
         local a = z * stride + x + 1
         local b = a + e.h * stride
-        local metal = sums[b + e.w] - sums[a + e.w] - sums[b] + sums[a]
+        local metal = under(sums, a, b, e.w)
         if metal > 0 then
+          -- in sixteenths of half a cell
+          local offX = 16 * math.abs(under(sumsX, a, b, e.w) - metal * (2 * x + e.w)) // metal
+          local offZ = 16 * math.abs(under(sumsZ, a, b, e.w) - metal * (2 * z + e.h)) // metal
+          local off = math.min(offX * offX + offZ * offZ, 0x3ffff)
           local dx, dz = x - r, z - r
-          keys[#keys + 1] = -metal << 32 | (dx * dx + dz * dz) << 16 | z << 8 | x
+          keys[#keys + 1] = -metal << 46 | off << 28 | (dx * dx + dz * dz) << 16 | z << 8 | x
+          metals[z << 8 | x], rich[z << 8 | x] = metal, under(sumsRich, a, b, e.w)
         end
       end
     end
   end
   table.sort(keys)
 
-  local sites = {}
+  local sites = {metals = metals, rich = rich}
   for i, k in ipairs(keys) do
     sites[2 * i - 1], sites[2 * i] = cx - r + (k & 255), cz - r + (k >> 8 & 255)
   end
@@ -113,6 +137,40 @@ local function firstValid(type, sites)
   end
 end
 
+-- The first valid site within the radius that is not on the edge of a deposit that the radius ends in: a valid site beside such a
+-- one has more metal and more rich cells. The pointer's own site is taken as it is, and with an edge passed over nothing is taken but a deposit,
+-- so that the building never moves to a worse place.
+local function firstWhole(type, e, cx, cz, sites)
+  local r, metals, rich = e.radius + 1, sites.metals, sites.rich
+  local valid = {}
+  for from = 1, #sites, 2 * MAX_SITES do
+    local batch = table.move(sites, from, math.min(from + 2 * MAX_SITES - 1, #sites), 1, {})
+    for i, ok in ipairs(Site.test(type, batch)) do
+      valid[batch[2 * i] - cz + r << 8 | batch[2 * i - 1] - cx + r] = ok
+    end
+  end
+
+  local passed = false
+  for i = 1, #sites, 2 do
+    local x, z = sites[i] - cx, sites[i + 1] - cz
+    local at = z + r << 8 | x + r
+    if valid[at] and math.abs(x) < r and math.abs(z) < r then
+      if x == 0 and z == 0 then return cx, cz end
+      local edge = false
+      for dz = -256, 256, 256 do
+        for beside = at + dz - 1, at + dz + 1 do
+          edge = edge or valid[beside] and rich[beside] > rich[at] and metals[beside] > metals[at]
+        end
+      end
+      if not edge then
+        if passed and rich[at] == 0 then return end
+        return sites[i], sites[i + 1]
+      end
+      passed = true
+    end
+  end
+end
+
 local site = {}
 
 if METAL_RADIUS > 0 or GEO_RADIUS > 0 then
@@ -126,7 +184,11 @@ if METAL_RADIUS > 0 or GEO_RADIUS > 0 then
       site = {type = t.type, cx = t.cx, cz = t.cz, sites = (e.vent and vented or ranked)(e, t.cx, t.cz)}
     end
     if site.tick ~= tick then
-      site.x, site.z = firstValid(t.type, site.sites)
+      if e.vent then
+        site.x, site.z = firstValid(t.type, site.sites)
+      else
+        site.x, site.z = firstWhole(t.type, e, t.cx, t.cz, site.sites)
+      end
       site.tick = tick
     end
     if site.x and (site.x ~= t.cx or site.z ~= t.cz) then return site.x, site.z end
