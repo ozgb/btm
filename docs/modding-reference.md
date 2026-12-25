@@ -101,6 +101,29 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `AllowGuardMove` | Allow | unit, guarded, **type**, worked, answer | Whether a guarding unit may move to its place beside the unit it guards, asked about once a second while it has nothing to do there. *worked* is 1 once this guard order has given it work. See [builders](#builders) |
 | `AllowSiteClearing` | Allow | player, builder, **type**, x, z, unit, tries, answer | A builder finds its site blocked: whether *unit*, its player's own and idle on the site, is sent off it. The game says no, and `true` turns it around. See [builders](#builders) |
 | `AllowCommand` | Allow, for a list | player, **command**, x, z, target, what, amount, queued, units, answers | Whether a player's command is carried out. Each entry of *units* is a list of a unit and the number of the order that it would get, and the function gives back a list of answers in the same order. The [commands](#the-commands-of-allowcommand) are below. Computer players aren't asked |
+| `AIBuildRating` | Value | player, builder, **type**, rating | How much a computer player's builder wants this type next: 0 leaves it out, and above 0 the choice between the types goes by their numbers. See [computer players](#computer-players) |
+| `AIBuilderLimit` | Value | **player**, builders, limit | A computer player's commander builds while the player has fewer than *limit* units that can build, 5 as the game has it. After that it moves with the scouts |
+| `AIStockpile` | Value | player, unit, **type**, slot, held, rounds | How many more rounds a computer player orders now for a stockpiled weapon, such as a nuclear missile. The game says 0, so it orders none. See [computer players](#computer-players) |
+
+### Computer players
+
+A computer player's factories and builders choose what to build by a rating of each type, and the same choice can be steered with `AIBuildRating`. A computer player never orders a stockpiled round by itself. `AIStockpile` is asked when a launcher has no rounds on order. With this script the computer keeps up to three at hand for each launcher, and builds no more nuclear missile launchers than its profile says, which in the game's own is none:
+
+```lua
+Mod.on("AIStockpile", function(player, unit, type, slot, held, rounds)
+  return math.max(0, 3 - held)
+end)
+```
+
+It fires them without more help: its armed units fire at will. To have it build the launcher, change the `Limit` line in your mod's `ai/default.txt`, or give a rating with `AIBuildRating`:
+
+```lua
+Mod.on("AIBuildRating", function(player, builder, type, rating)
+  if Unit.typeName(type) == "ARMSILO" and Game.tick() > 30 * 60 * 20 then return 30 end
+end)
+```
+
+A rating given so is used also when the player has as many as its profile allows, so count them yourself if there is to be a most.
 
 ### Builders
 

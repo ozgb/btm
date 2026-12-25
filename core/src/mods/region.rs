@@ -5,7 +5,7 @@ use super::resolve::Resolved;
 use super::{h_sync, Digest, HOOKS};
 
 /// *N*: the hook ids of the `hooks` version this engine implements.
-pub const N: u32 = 33;
+pub const N: u32 = 36;
 pub const MAGIC: u32 = 0x524d_5442;
 pub const RECORD: u32 = 1048;
 pub const LUA_WINDOW: u32 = 3145728;
@@ -73,15 +73,7 @@ pub struct Layout {
     /// The filter record of each handler, in the hook handler order.
     pub filters: Vec<u32>,
     /// Word *h* of the hook-active words: the handlers on hook *h*.
-    pub counts: [u32; N as usize],
-}
-
-// an array of more than 32 words has no derived default
-impl Default for Layout {
-    fn default() -> Layout {
-        let (sections, mods, handler_windows, bitsets, filters) = Default::default();
-        Layout { size: 0, directory: 0, sections, mods, handler_windows, lua_window: 0, custom_keys: 0, bitsets, filters, counts: [0; N as usize] }
-    }
+    pub counts: Vec<u32>,
 }
 
 fn range_of(hook: u32) -> u32 {
@@ -104,7 +96,7 @@ impl Layout {
     pub fn of(s: &Shape) -> Result<Layout, String> {
         let p = up(4 * (1 + 2 * N as u64), 64);
         let m = s.mods.len() as u64;
-        let mut l = Layout { counts: [0; N as usize], ..Default::default() };
+        let mut l = Layout { counts: vec![0; N as usize], ..Default::default() };
         for h in &s.handlers {
             l.counts[*h as usize - 1] += 1;
         }
@@ -570,7 +562,7 @@ mod tests {
         assert_eq!(l.size, 131072);
         assert_eq!(l.sync_span(), (99328, 100472));
         assert_eq!(l.mods[0], ModAt { settings: 704, settings_count: 1, record: 99392, store: 98304, store_size: 1000, arena: 0, arena_size: 0, store_digest: 100440, arena_digest: 0 });
-        assert_eq!(l.counts, std::array::from_fn(|i| (i == 0) as u32));
+        assert_eq!(l.counts, (0..N).map(|i| (i == 0) as u32).collect::<Vec<_>>());
         let flags: Vec<u32> = l.sections.iter().map(|s| s.flags).collect();
         assert_eq!(flags, [0, 0, 0, 0, 1, 1, 1, 0, 0]);
     }
@@ -601,9 +593,9 @@ mod tests {
         assert_eq!(vm.read(base + 16, 32), [7; 32]);
         assert_eq!([vm.r32(base + 48), vm.r32(base + 52), vm.r32(base + 56), vm.r32(base + 60)], [0, 0, 9, 448]);
         assert_eq!(vm.r32(base + 64), 1);
-        assert_eq!(vm.r32(base + 128), 33);
+        assert_eq!(vm.r32(base + 128), 36);
         assert_eq!(vm.r32(base + 132), 1);
-        assert_eq!(vm.r32(base + 128 + 4 * 34), 689670272);
+        assert_eq!(vm.r32(base + 128 + 4 * 37), 689670272);
         assert_eq!(vm.read(base + 100480, 32), [0xff; 32]);
         assert_eq!([vm.r32(base + 448), vm.r32(base + 452), vm.r32(base + 456), vm.r32(base + 460)], [1, 640, 64, 0]);
         let e = base + 640;

@@ -87,18 +87,18 @@ mod raise {
         let ty = r16(u + U_DEF_INDEX) as i32;
         // the movement stance, which no function gives a script
         let stance = (r32(u + U_FLAGS) >> 18 & 3) as i32;
-        !wanted(31, ty, 65536) || ask(31, [number(u), work, ty, stance], 1) != 0
+        !wanted(34, ty, 65536) || ask(34, [number(u), work, ty, stance], 1) != 0
     }
 
     pub fn guard_worked(o: u32) {
-        if active(32) {
+        if active(35) {
             crate::ord::set42(o, crate::ord::flags42(o) | WORKED);
         }
     }
 
     pub fn guard_move(u: u32, g: u32, o: u32) -> bool {
         let ty = r16(u + U_DEF_INDEX) as i32;
-        !wanted(32, ty, 65536) || ask(32, [number(u), number(g), ty, (crate::ord::flags42(o) & WORKED != 0) as i32], 1) != 0
+        !wanted(35, ty, 65536) || ask(35, [number(u), number(g), ty, (crate::ord::flags42(o) & WORKED != 0) as i32], 1) != 0
     }
 
     /// The most units on one site that are asked about.
@@ -106,7 +106,7 @@ mod raise {
 
     /// `AllowSiteClearing`, for each idle unit of the builder's player on the site, and the move order off it for each yes.
     pub fn clear_site(u: u32, ty: u32, cell: [i16; 2], size: [i32; 2], tries: i32) {
-        if !wanted(33, ty as i32, 65536) {
+        if !wanted(36, ty as i32, 65536) {
             return;
         }
         let g = game();
@@ -139,7 +139,7 @@ mod raise {
             let middle = |i: usize| (at[i] * 16 + size[i] * 8) << 16 >> 16;
             let args = [player as i32, number(u), ty as i32, middle(0), middle(1), number(v), tries];
             // no, unless a mod says yes
-            if ask(33, args, 2) != 1 {
+            if ask(36, args, 2) != 1 {
                 continue;
             }
             if let Some(p) = beside(v, at, size, [w, h], tries) {

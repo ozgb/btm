@@ -57,11 +57,24 @@ Client.on("frame", function()
 
 impl Dir {
     pub fn new(name: &str) -> Dir {
-        Dir::changed(name, &[])
+        Dir::with(name, |_| ())
     }
 
     /// As `new`, with keys of unit files set: the unit, the key and its value.
     pub fn changed(name: &str, units: &[(&str, &str, &str)]) -> Dir {
+        Dir::with(name, |files| {
+            for (unit, key, to) in units {
+                let file = files.iter_mut().find(|f| f.0 == format!("units/{unit}.fbi")).unwrap();
+                let text = String::from_utf8(file.1.clone()).unwrap();
+                let at = text.find(&format!("{key}=")).unwrap_or_else(|| text.find('{').unwrap() + 1);
+                let end = if text[at..].starts_with(key) { at + text[at..].find(';').unwrap() + 1 } else { at };
+                file.1 = format!("{}\n\t{key}={to};{}", &text[..at], &text[end..]).into_bytes();
+            }
+        })
+    }
+
+    /// As `new`, with the made game's files changed by `change`.
+    pub fn with(name: &str, change: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) -> Dir {
         let dir = Dir(std::env::temp_dir().join(format!("btm-match-{name}-{}", std::process::id())));
         let _ = std::fs::remove_dir_all(&dir.0);
         // what the interface offers to build, which the made data has no menu pages for
@@ -73,13 +86,7 @@ impl Dir {
         // the cart has a key of the mod's own
         let cart = files.iter_mut().find(|f| f.0 == "units/REDCART.fbi").unwrap();
         cart.1 = String::from_utf8(cart.1.clone()).unwrap().replacen('{', "{\n\tlimited=1;", 1).into_bytes();
-        for (unit, key, to) in units {
-            let file = files.iter_mut().find(|f| f.0 == format!("units/{unit}.fbi")).unwrap();
-            let text = String::from_utf8(file.1.clone()).unwrap();
-            let at = text.find(&format!("{key}=")).unwrap_or_else(|| text.find('{').unwrap() + 1);
-            let end = if text[at..].starts_with(key) { at + text[at..].find(';').unwrap() + 1 } else { at };
-            file.1 = format!("{}\n\t{key}={to};{}", &text[..at], &text[end..]).into_bytes();
-        }
+        change(&mut files);
         btm_made_data::write_files(&dir.0.join("game"), &files).unwrap();
         dir
     }
