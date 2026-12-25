@@ -1,4 +1,5 @@
 //! The live loop (engine-play.md 4.11): menus, a match paced by a clock, its end, and the menus again.
+use super::super::client_sound::SoundOrder;
 use super::super::present::display::LiveOp;
 use super::super::routes::Module;
 use super::super::scene::Scene;
@@ -26,6 +27,8 @@ pub struct Packet {
     pub map: Option<String>,
     /// The mods' files are other ones since the frame before (`crate::mods::session::view_files` and `hidden`).
     pub new_files: bool,
+    /// The sounds the client scripts start and stop; each started one has its line in `sounds` too, of the kind `client_sound`.
+    pub client_sounds: Vec<SoundOrder>,
 }
 
 pub trait Front {
@@ -38,6 +41,11 @@ pub trait Front {
     fn wait_active(&mut self) -> bool;
     /// False runs as fast as it can, one tick a frame.
     fn realtime(&self) -> bool;
+    /// A player sits at it, so the client mods keep their texts in the player's own folder (`specs/client-lua.md`, section 4.3); false for a
+    /// run by a script.
+    fn player(&self) -> bool {
+        false
+    }
     /// The wait for the frame's thirtieth of a second is over: its work starts.
     fn paced(&mut self) {}
     /// The first value of the display size option, which the matches are shown at; the menus are 640 by 480.
@@ -184,6 +192,8 @@ struct Live<'f, F: Front> {
     /// The match between a player and nobody else starts again, from this text.
     #[cfg(feature = "mods")]
     again: Option<String>,
+    /// For the mixer with the next frame, before the scripts' own.
+    sound_orders: Vec<SoundOrder>,
 }
 
 impl<'f, F: Front> Live<'f, F> {
@@ -196,6 +206,7 @@ impl<'f, F: Front> Live<'f, F> {
             decided: false,
             left: false,
             closed: false,
+            sound_orders: Vec::new(),
             #[cfg(feature = "mods")]
             author: Default::default(),
             #[cfg(feature = "mods")]
@@ -332,7 +343,10 @@ impl<F: Front> Live<'_, F> {
             new_files: std::mem::take(&mut self.author.new_files),
             #[cfg(not(feature = "mods"))]
             new_files: false,
+            client_sounds: std::mem::take(&mut self.sound_orders),
         };
+        #[cfg(feature = "mods")]
+        let p = Packet { client_sounds: [p.client_sounds, super::super::client::sounds(host(c))].concat(), ..p };
         if !self.front.present(p) {
             self.closed = true;
             return Ok(Next::Quit);
@@ -628,7 +642,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         let mut ms = live_sess(&msc);
         ms.frame = s.frame;
         #[cfg(feature = "mods")]
-        super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""));
+        super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""), live.front.player());
         live.map = map;
         ms.push_outside(c, Outside::Load);
         for _ in 0..2 {
@@ -659,6 +673,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         }
         #[cfg(feature = "mods")]
         super::super::client::end_match(host(c));
+        live.sound_orders = vec![SoundOrder::StopAll];
         last_tick = host(c).tick;
         s = live_sess(&sc);
         s.frame = ms.frame;
@@ -944,6 +959,8 @@ impl<F: Front> Live<'_, F> {
         }
         // the viewer handling was this match's: the thread goes back to the menus, whose next match may be a single-player one
         viewer::disable();
+        // the machine that had the scripts is gone, and their sounds end with it
+        self.sound_orders = vec![SoundOrder::StopAll];
         // what the player was told of the match (paused, waiting) is over with it
         self.front.status(None);
         r
@@ -1032,7 +1049,7 @@ impl<F: Front> Live<'_, F> {
         load::load_match(c, &sc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
         #[cfg(feature = "mods")]
-        super::super::client::begin_match(host(c), sc.map.as_deref().unwrap_or(""));
+        super::super::client::begin_match(host(c), sc.map.as_deref().unwrap_or(""), self.front.player());
         self.map = sc.map.clone();
         s.push_outside(c, Outside::Load);
         for _ in 0..2 {

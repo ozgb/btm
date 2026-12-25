@@ -23,7 +23,7 @@ const REACH: i64 = 64 << 16;
 const SHOT_REACH: i64 = 256 << 16;
 
 /// The bit of `WeaponDef.flags` for `cruise`: the match keeps such a shot's aim point where the others have their start.
-const CRUISE: u32 = 1 << 25;
+pub const CRUISE: u32 = 1 << 25;
 
 type Place = [i32; 3];
 

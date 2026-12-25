@@ -178,9 +178,9 @@ recordings reach it: `mission-build-unit.txt`, tick 121 (radius 13107200, answer
   none". The lines only fix where each hook runs (ABI section 6, "Hook points"); in this kit version the module
   calls none and behaves as section 4 states. With the `mods` feature its mods build, the one that runs with a set other than
   the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CanTarget`, `CanReachOutOfWater`,
-  `VeterancyLevel` and `WeaponSlotsForOrder` (section 4, "The hooks"), and its entry differs from the one above in these only: `majors` has `hooks` 1;
+  `VeterancyLevel`, `WeaponSlotsForOrder`, `AllowCommand` and `AllowBuild` (section 4, "The hooks"), and its entry differs from the one above in these only: `majors` has `hooks` 1;
   `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then
-  `g_hookWords` last; and `raises` is `["CanTarget", "CanReachOutOfWater", "VeterancyLevel", "WeaponSlotsForOrder"]`.
+  `g_hookWords` last; and `raises` is `["CanTarget", "CanReachOutOfWater", "VeterancyLevel", "WeaponSlotsForOrder", "AllowCommand", "AllowBuild"]`.
 
 ### Arguments outside the block
 
@@ -1009,7 +1009,7 @@ is 0. Then, with *u* as the running unit *U*:
    i)` (asked only when W is not 0) is 0, or `D.weaponCategories{i}` contains `W.unitDefIndex` (looked at only when that
    answer was not 0): SET_UNIT (*i*, A).
 
-**The hooks.** In a build with the `mods` feature this module raises four hooks, each after the test of `specs/hooks.md`,
+**The hooks.** In a build with the `mods` feature this module raises six hooks, each after the test of `specs/hooks.md`,
 section 4.1, and as section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of
 this section states.
 
@@ -1039,6 +1039,26 @@ this section states.
 - `WeaponSlotsForOrder`, with the unit's type as the subject and the answer word 1, in place of the CLAIM (3) of these kinds'
   states: `Capture` (state 0), `HelpBuild` (state 1), `MobileBuild` (state 1), `ReclaimUnit` (state 0), `RepairUnit` (state 1)
   and `RepairUnitNoMove` (state 0). Allowed, the CLAIM (3) is published; refused, a RELEASE (3).
+- `AllowCommand`, in `ExpandGroupCommand`, with the command as the subject: 1 for GROUP_COMMAND, 2 for GROUP_BUILD, and 4 for either. Its items are the units a
+  COMMAND would be published for, in increasing *i*, each with its kind K, and the answer words are 1. They are in two raises, each made when it has an
+  item: first 1 or 2, of the units whose COMMAND adds an order, then 4, of those whose COMMAND by the command rule removes the order O that it matches. A
+  slot that holds no unit any more (`Unit.unitDefIndex` is 0) is in neither, and gets its COMMAND.
+  - The fixed words: the `playerIndex` of the raise's last unit; the subject; `pos[0]` >> 16 and `pos[2]` >> 16, or −1 and −1 when `hasPos`
+    is 0; the unit number of X, −1 for none and for GROUP_BUILD; what: for 1 the low byte of `mode`, for 2 the low 16 bits of `params[0]`, for 4 −1; the amount: for 1
+    `params[0]`, for 2 1, for 4 0; 1 when `queue` is not 0, else 0.
+  - When a handler may hear either raise (`specs/hooks.md`, section 4.1), K is found for every member, with the imports `GetOrderType` makes, before the first raise, and is
+    not found again; the COMMANDs are published after the last. A refused unit gets none and isn't in the result's count. It still
+    counts in *count*, *sx* and *sz*, so the others go where they would have gone. After a raise that refuses, the orders dirty mark is made once, for its first refused
+    unit: the order panel, which may show the order as given, reads the units again.
+- `AllowBuild`, with the type to be built (the low 16 bits of `ticks`) as the subject and the answer word 1, before each `units.CreateUnit`. The place
+  is `O.pos[0]` >> 16 and `O.pos[2]` >> 16 as they then are. Allowed, everything goes on as stated. Refused, there is speech (7, 0) and the result is 8, with these besides:
+
+| Kind | Asked | Refused |
+| --- | --- | --- |
+| `BuildingBuild`, state 2 | once the footprint is placed | after the speech: SET_STATE_BITS (1, 0); the build menu update |
+| `MobileBuild`, state 1 | once the footprint is placed, before the CLAIM | nothing more |
+| `VTOL_MobileBuild`, state 2 | once the footprint is placed, before the snap | nothing more |
+| `Resurrect`, state 5 | at the state's start, each time it runs | nothing more |
 
 ### `ExpandGroupCommand(command, size)`
 

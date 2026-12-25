@@ -171,11 +171,14 @@ In a client mod:
 | do something at a key | `Client.on("input", ...)` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know the units in sight | `View.units` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know what a unit or a weapon is like | `UnitDefs`, `WeaponDefs` | [the client starter](../mods/starters/client/main.lua) |
+| show the match's time, the wind and the tides | `Client.tick`, `View.wind`, `Map.windRange`, `Map.tidal` | [Weather](../mods/examples/weather/main.lua) |
 | select units or give orders | `UI.select`, `Order` | [Hook](../mods/hook/main.lua) |
 | change where a building or an order goes | `Client.on("site", ...)`, `Client.on("point", ...)` | [Snap](../mods/snap/main.lua) |
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
 | show what the mod's match script keeps | `Store.load` | [below](#showing-what-a-match-script-knows) |
+| play a sound | `Client.sound`, with the WAV file as a `data` part with `"synced": false` | [the reference](modding-reference.md#client-scripts-functions) |
+| keep something for the next match | `Client.save`, `Client.saved` | [the reference](modding-reference.md#client-scripts-functions) |
 | change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [the reference](modding-reference.md#shaders) |
 
 In a match mod:
@@ -197,6 +200,8 @@ In a match mod:
 | change the damage of a hit | `DamageAmount` | below |
 | change how much a player earns | `ResourceIncome` | [the reference](modding-reference.md#match-scripts-hooks) |
 | say what a weapon may shoot at | `CanTarget` and `CanFire` | [TADR keys](../mods/tadr-keys/nottoair.lua) |
+| say what may be built, where and when | `AllowBuild` | below |
+| refuse an order, or a gift to another player | `AllowCommand` | [the reference](modding-reference.md#the-commands-of-allowcommand) |
 | use a new key of my own in a unit's file | `data_keys` in the manifest, and `UnitDefs[type].custom` | [TADR keys](../mods/tadr-keys/mod.json) |
 
 This script halves all damage to commanders of the Arm and the Core. Its manifest lists the hook `DamageAmount`, and no `sends` or `store`:
@@ -216,7 +221,21 @@ end
 
 The filter matters. btm calls the function only for these two types, so the others cost no time. An empty list would mean every type, so the script checks for that.
 
-This one reads three things by name. Each function of `Read` takes a number and then the names of the [fields](modding-reference.md#match-scripts-fields) you want:
+This one lets each player have three units of the types whose files have the key `limited`, and no more. Its manifest lists the hook `AllowBuild`, and `limited` in `data_keys`:
+
+```lua
+Mod.on("AllowBuild", function(player, builder, unitType)
+  local count = 0
+  for _, unit in ipairs(Unit.all(player)) do
+    if Unit.type(unit) == unitType then count = count + 1 end
+  end
+  return count < 3
+end, {key = "limited"})
+```
+
+btm asks when the building would begin, so the player can still place it. When the answer is no, the builder says that it can't and goes on to its next order.
+
+Reading by name needs no hook. Each function of `Read` takes a number and then the names of the [fields](modding-reference.md#match-scripts-fields) you want:
 
 ```lua
 local speed, unitType, owner = Read.unit(unit, "speed", "type", "owner") -- speed is nil for a building
@@ -360,4 +379,4 @@ These are ideas with an open issue. None is promised.
 | More than three weapons on a unit | [#433](https://github.com/ozgb/btm/issues/433) |
 | Replacing one of btm's modules | [#11](https://github.com/ozgb/btm/issues/11) |
 | Player colours other than the game's ten | [#421](https://github.com/ozgb/btm/pull/421) |
-| Effects and sounds from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |
+| Effects such as smoke and light from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |

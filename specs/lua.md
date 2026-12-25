@@ -477,12 +477,12 @@ only a canonical encoding loads.
 - left out (`nil`), or `{subjects = {}}`, an explicitly empty list: **no guard**, the handler is called for every
   subject. These two are the only filters that mean every subject;
 - `{subjects = {s1, s2, ...}}`: the handler is called only for those subjects. Each is an integer in the hook's range
-  (0 to 255 for a weapon ID, 0 to 65535 for a value number, a unit type or a feature type, 0 to 31 for `GameFrame`'s phase, a player's number or a game type), at most 4096 of them, at keys 1 to *n* with
+  (0 to 255 for a weapon ID, 0 to 65535 for a value number, a unit type or a feature type, 0 to 31 for `GameFrame`'s phase, a player's number, a game type or a command), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
   for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater` and `WeaponFired`, the weapon's list; for `UnitCreated`,
   `AllowReclaim`, `VeterancyLevel`, `DeathWeapon`, `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`,
-  `DamageAmount` and `WeaponSlotsForOrder`, the unit type's list (`specs/units.md` and
+  `DamageAmount`, `WeaponSlotsForOrder` and `AllowBuild`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
@@ -491,7 +491,7 @@ A bad *filter* raises an error: a value that is neither `nil` nor a table; a tab
 neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
 an integer, or a subject outside the hook's range, or more than 4096 of them; a `key` that is not a string of the bytes
 above; and a `key` on a hook whose subject has no custom keys: `CobGetValue`, `CobSetValue`, `GameFrame`, `ResourceIncome`, `GameStart`,
-`PlayerDefeated` or `FeatureDestroyed`.
+`PlayerDefeated`, `FeatureDestroyed` or `AllowCommand`.
 
 ### 4.8 `Message(arena, buffer, size)`
 

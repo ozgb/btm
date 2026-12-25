@@ -517,6 +517,10 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
                 wake(o, 30);
                 return 2;
             }
+            if !crate::hooks::can_build(u, o, ticks as u32 & 0xffff) {
+                speech(u, 7, 0);
+                return 8;
+            }
             let q = opos(o);
             unsafe { snap_world_pos_to_footprint(b, addr_of(&q)) };
             let q = unsafe { core::ptr::read_volatile(&q) };

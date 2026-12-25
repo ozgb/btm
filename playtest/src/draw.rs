@@ -642,6 +642,7 @@ mod tests {
             sounds: vec![],
             map: Some("flat".into()),
             new_files: false,
+            client_sounds: vec![],
         }
     }
 

@@ -46,6 +46,8 @@ const struct hook_info hook_infos[HOOKS + 1] = {
     {"GameStart", 0, 1, 0, 32, 0},
     {"PlayerDefeated", 0, 1, 0, 32, 0},
     {"FeatureDestroyed", 0, 6, 0, 65536, 0},
+    {"AllowCommand", 1, 8, 2, 32, 0},
+    {"AllowBuild", 1, 5, 0, 65536, 2},
 };
 
 struct book *book_of(lua_State *L) {

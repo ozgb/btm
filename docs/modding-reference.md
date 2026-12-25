@@ -524,6 +524,22 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `ProjectileLeavesWater` | Allow | unit, **weapon**, target, answer | Whether a torpedo flies on above the water. The game says no, and `true` turns it around |
 | `AllowReclaim` | Allow | unit, target, **type**, answer | Whether a unit may reclaim another. `true` turns most refusals around, but not the one for a flying target |
 | `WeaponSlotsForOrder` | Allow | unit, order, **type**, answer | Whether an order to build, repair, reclaim or capture keeps the unit's weapons from picking targets |
+| `AllowBuild` | Allow | player, builder, **type**, x, z, answer | Whether a unit may start to build one of this type, just before it begins. Computer players are asked too. When refused, the builder goes on to its next order, and a factory drops the rest of that type |
+| `AllowCommand` | Allow, for a list | player, **command**, x, z, target, what, amount, queued, units, answers | Whether a player's command is carried out. Each entry of *units* is a list of a unit and the number of the order that it would get, and the function gives back a list of answers in the same order. The [commands](#the-commands-of-allowcommand) are below. Computer players aren't asked |
+
+### The commands of `AllowCommand`
+
+| *command* | It is | *target* | *what* | *amount* |
+| --- | --- | --- | --- | --- |
+| 1 | An order to units, at *x*, *z* or for *target* | a unit | 1 a plain click, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 10 stop, 11 teleport, 12 reclaim, 13 capture, 0 any other order | a stance's number |
+| 2 | To build at *x*, *z* | -1 | the type of the building | 1 |
+| 3 | To change what a factory is to build | -1 | the type, -1 for a stockpiled weapon | how many more, or fewer below 0 |
+| 4 | To cancel an order, also by queueing the same one again | as for 1 and 2 | -1 | 0 |
+| 5 | To give a unit away | the player who gets it | -1 | 0 |
+| 6 | To give energy or metal away | the player who gets it | 0 energy, 1 metal | how much |
+| 7 | To share the map | the player who gets it | -1 | 0 |
+
+*x* and *z* are -1 for a command without a place, and *target* is -1 for one without a target. *queued* is 1 when the order comes after the unit's others. Commands 6 and 7 have one entry in *units*, whose unit is -1. The numbers of the orders are in [orders.md](../specs/orders.md).
 
 ## Match scripts: changes
 
@@ -745,19 +761,28 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Store.load()` | The value that the mod's match script last saved with `Store.save`, or `nil`. Every player's computer has all of it, so it is no place for a secret |
 | `Store.size()`, `Store.read(offset, size)` | The size of the same store, and bytes of it as they are. All three give `nil` in a mod without a store, as every client mod is |
 | `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` |
+| `Client.save(text)`, `Client.saved()` | Keeps one text for the mod on this computer, up to 1 MiB, also for later matches; and gives it back, or `nil`. `string.pack` makes a text of numbers. `Client.save` gives `false` when the text isn't kept |
+| `Client.sound(path, volume[, x, z])` | Plays a WAV file of the mod, a `data` part with `"synced": false`. *volume* is 0 to 1; with a place it is heard from there. Gives the sound's number, or `nil` when it isn't played |
+| `Client.soundStop(sound)` | Ends a sound of the mod by its number |
+| `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order`. `speed` is in pixels a second, and `built` is 1000 for a finished unit |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
-| `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z` |
+| `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own`. Without `startSeen` the start is the shot's own place |
+| `View.explosions(columns)` | The explosions in sight. Columns: `id`, `x`, `y`, `z`, `frame`, `size`, `splash`. An `id` you haven't seen is a new explosion |
 | `View.features(columns)` | Trees, rocks, wrecks and the like, where the player has been. Columns: `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` |
 | `View.orders(unit, columns)` | The orders of an own unit. Columns: `kind`, `type`, `target`, `x`, `y`, `z` |
 | `View.players(columns)` | The players; the metal and energy of others are 0. Columns: `index`, `color`, `allied`, `metal`, `energy` |
 | `View.player()` | The player's own number |
+| `View.wind()` | The wind now: speed, strength from 0 to 1, and x and z, the direction smoke drifts in: four results. A wind generator makes strength times its `windgenerator` |
 | `View.sight(x, z)`, `View.sightGrid()` | 0 for a place never seen, 1 seen before, 2 in sight; and the same for the whole map as a string of bytes |
 | `Map.size()` | The map's width and height in cells, and the height of the water: three results |
+| `Map.lava()` | Whether the map's water is lava |
+| `Map.windRange()` | The map's least and greatest wind speed: two results |
+| `Map.tidal()` | The map's tidal strength. A tidal generator makes it times its `tidalgenerator` |
 | `Map.height(x, z)` | The height of the ground at a place |
 | `Map.metal(cx, cz, w, h)` | The metal in each cell of a rectangle, as a string of bytes |
-| `UnitDefs[type]` | A unit type. Fields: `custom`, `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons`, `categories` |
-| `WeaponDefs[weapon]` | A weapon. Fields: `custom`, `name`, `range`, `coverage`, `area`, `reload`, `targetable`, `interceptor` |
-| `FeatureDefs[type]` | A tree, rock or wreck. Fields: `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+| `UnitDefs[type]` | A unit type. Fields: `custom`, `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `needsGeothermal` (built only on a geothermal vent), `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons`, `categories` |
+| `WeaponDefs[weapon]` | A weapon. Fields: `custom`, `name`, `range`, `coverage`, `area`, `reload`, `kind`, `damage`, `velocity`, `shake`, `ballistic`, `startSmoke`, `targetable`, `interceptor` |
+| `FeatureDefs[type]` | A tree, rock or wreck. Fields: `name`, `category`, `height`, `model`, `flammable`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 | `UI.state()` | What the player's screen shows now. Fields: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover`, `hoverFeature`, `x`, `y`, `z`, `siteX`, `siteZ`, `siteValid`, `scale`, `zoom`, `screenX`, `screenY`, `covered`, `rightClick`, `dialog`, `typing`, `minimap`, `box` |
 | `UI.selection()`, `UI.select(units)` | The selected units, and selects others |
 | `UI.camera(x, z)` | Moves the view. *z* is the place's z less half its y |
@@ -778,6 +803,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Draw.site(type, cx, cz, color)` | The outline of a building at a cell |
 | `Draw.clip(x0, y0, x1, y1)` | Draws only inside a rectangle from now on; with no numbers, everywhere again |
 | `Draw.color(player)` | Draws nothing: the number of a player's colour |
+| `Draw.rgb(color)` | Draws nothing: the red, green and blue of a colour, three results from 0 to 1 |
 | `Draw.nano(colors)` | The colours of the nano spray |
 | `Image.pcx(path[, transparent])`, `Image.gaf(path, entry, frame)` | A picture from a file of the game or a mod, or `nil` |
 | `Image.pixels(w, h, bytes[, transparent])` | A picture from colour numbers, row by row |
