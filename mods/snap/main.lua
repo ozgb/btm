@@ -120,10 +120,11 @@ if METAL_RADIUS > 0 or GEO_RADIUS > 0 then
     if t.alt or t.covered then return end
     local e = snapping(t.type)
     if not e then return end
-    if site.type ~= t.type or site.cx ~= t.cx or site.cz ~= t.cz then
+    local tick = Client.tick()
+    -- metal is where it was, but a vent can be explored while the pointer rests
+    if site.type ~= t.type or site.cx ~= t.cx or site.cz ~= t.cz or e.vent and site.tick ~= tick then
       site = {type = t.type, cx = t.cx, cz = t.cz, sites = (e.vent and vented or ranked)(e, t.cx, t.cz)}
     end
-    local tick = Client.tick()
     if site.tick ~= tick then
       site.x, site.z = firstValid(t.type, site.sites)
       site.tick = tick

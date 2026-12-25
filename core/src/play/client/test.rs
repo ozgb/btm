@@ -1289,7 +1289,6 @@ fn snap_moves_a_plant_that_needs_a_vent_onto_it() {
     h.mem.w16(vent + F::footprintX, 1);
     h.mem.w16(vent + F::footprintZ, 1);
     h.mem.w16(vent + F::flags16, 1 << 5);
-    h.mem.w32(VIEW_BASE + PV::featureCount as u32, 1);
     let row = VIEW_BASE + PV::features as u32;
     h.mem.w16(row + ViewFeature::cellX as u32, 20);
     h.mem.w16(row + ViewFeature::cellZ as u32, 10);
@@ -1301,6 +1300,10 @@ fn snap_moves_a_plant_that_needs_a_vent_onto_it() {
         let moved = build_site(&mut g.m.store, STATE, ty, BUFFER).unwrap();
         (moved, mem.r32(BUFFER), mem.r32(BUFFER + 4))
     };
+    // the vent is not explored yet, and then is while the pointer rests
+    assert_eq!(site(1, 15, 10), (0, 15, 10));
+    mem.w32(VIEW_BASE + PV::featureCount as u32, 1);
+    mem.w32(VIEW_BASE + PV::tick as u32, 2);
     // onto the site that has the vent in its middle, from one that isn't valid and from one that is
     assert_eq!(site(1, 15, 10), (1, 18, 8));
     assert_eq!(site(1, 20, 10), (1, 18, 8));
