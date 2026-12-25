@@ -2833,7 +2833,10 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     match kind {
         256 | 257 => {
             let so = r32(ev + 8);
-            let att = if pool_unit(so as u32) { lin(so) } else { 0 };
+            if so != 0 && !pool_unit(so as u32) {
+                return 0;
+            }
+            let att = lin(so);
             let amount = r32(ev + 12);
             let dk = r32(ev + 16);
             let dir = r32(ev + 20);

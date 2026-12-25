@@ -266,8 +266,9 @@ not one of the six below (an effect kind included) changes nothing and gives 0.
 | 229 LIMIT | `AiLimit`, 80 bytes: `limit`, `fix`, `types[16]` | the limits are set, 1; 0 when the commands are off |
 | 230 RELOAD_PROFILES | the header alone, 8 bytes | the profiles are reloaded, 1 |
 
-An event's `unit` is a unit as its block offset; 0 is no unit. An event naming no unit where its kind needs one
-(REACT_TO_ATTACK, SET_SQUAD) gives 0. The recorder's schema names the kinds and events of the module: a
+An event's `unit` is a unit as its block offset; 0 is no unit, and neither is an offset that is not `Game.units` + 280 *k*
+for a record *k* of the unit table, whose last record is at `Game.unitsEnd`. An event naming no unit where its kind needs one
+(REACT_TO_ATTACK, SET_SQUAD) gives 0 and changes nothing (ozgb/btm#25; no recording holds one). The recorder's schema names the kinds and events of the module: a
 recording's `a event.kind` line gives the number and its other `a event.*` lines the fields.
 
 **REACT_TO_ATTACK.** If the unit's definition has `UnitDef.capture` (flags2 bit 12) set, its player is active

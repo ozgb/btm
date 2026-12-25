@@ -278,7 +278,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Weather](mods/examples/weather/main.lua) | `--client-mod` | The match's time, the wind and the tidal strength in a corner of the screen. The corner is a setting in the [mod menu](#the-mod-menu) |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |
-| [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). The mouse wheel can zoom too, with `wheel_zoom` on |
+| [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). Text looks most even at 200%, 300% or 400%. The mouse wheel can zoom too, with `wheel_zoom` on |
 | [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |

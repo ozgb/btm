@@ -1722,13 +1722,25 @@ fn cursor_pass(m: u32, pl: u32, force: bool) {
 // ---------------------------------------------------------------------------------------------
 // Slots
 
+/// The unit at a block offset, null for one that isn't a record of the unit table.
+fn unit_at(off: u32) -> u32 {
+    let first = ru32(gm() + G_UNITS);
+    let d = off.wrapping_sub(first);
+    if d.is_multiple_of(USTRIDE) && d <= ru32(gm() + G_UNITSEND).wrapping_sub(first) {
+        ad(off)
+    } else {
+        0
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
     if size < 8 {
         return 0;
     }
     let kind = r32(event);
-    let unit = ad(ru32(event + 4));
+    // null for an offset that isn't a unit, too
+    let unit = unit_at(ru32(event + 4));
     match kind {
         224 => {
             if size < 16 || unit == 0 {

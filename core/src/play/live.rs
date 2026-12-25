@@ -73,6 +73,12 @@ impl Clock {
         (self.start.elapsed().as_millis() as u64) * 30 / 1000
     }
 
+    /// The frame meant for `from` starts at `to`: the clock moves with it, or a frame a little short would now and then have a
+    /// `frameTime` of 0, and the one after it 2, which shows in the scrolling.
+    fn shift(&mut self, from: Instant, to: Instant) {
+        self.start = if to >= from { self.start + (to - from) } else { self.start.checked_sub(from - to).unwrap_or(self.start) };
+    }
+
     fn ticks<C: AsContextMut<Data = Host>>(&mut self, c: &mut C) -> u32 {
         let now = self.units();
         let d = now - self.last_pace;
@@ -101,6 +107,18 @@ impl Clock {
         }
         n as u32
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_clock_moves_with_the_frames() {
+    let ms = Duration::from_millis;
+    let start = Instant::now() - ms(10_000);
+    let mut c = Clock { start, last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 };
+    c.shift(start + ms(50), start + ms(52));
+    assert_eq!(c.start, start + ms(2));
+    c.shift(start + ms(50), start + ms(49));
+    assert_eq!(c.start, start + ms(1));
 }
 
 /// The session of a live match or of its menus.
@@ -222,7 +240,7 @@ impl<F: Front> Live<'_, F> {
 
     fn frame<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, s: &mut Sess, tick: u32, steps: u32, view: bool, ev: i32) -> Result<Next, String> {
         let now = self.clock.units();
-        s.frame_time = if self.front.realtime() { (now - self.clock.last_frame).min(30) as i32 } else { 1 };
+        s.frame_time = if self.front.realtime() { now.saturating_sub(self.clock.last_frame).min(30) as i32 } else { 1 };
         self.clock.last_frame = now;
         let inputs = self.front.input(s.frame + 1, view && ev != 2);
         s.pending_inputs.extend(inputs.into_iter().map(|e| (e, 0)));
@@ -542,6 +560,11 @@ impl<F: Front> Live<'_, F> {
                 self.front.status(notice.as_deref());
                 said = notice;
             }
+            if self.front.realtime() {
+                let at = ls.frame_start(n + 1, self.next);
+                self.clock.shift(self.next, at);
+                self.next = at;
+            }
             // a match between people does not stop while the window has no focus (engine-play.md, the live loop): the others play on
             self.wait_frame();
             let mut digest = Digest::unread();
@@ -758,15 +781,15 @@ impl<F: Front> Live<'_, F> {
     fn net_match_on(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
         #[cfg(feature = "mods")]
         let _set = crate::mods::session::enter_match(&m.scenario)?;
+        let sc = scenario::parse("match", &m.scenario)?;
         let mut mach = Machine::new_live()?;
-        mach.init_state();
+        mach.init_state_sized(sc.block_bytes);
         let c = &mut mach.store;
         host(c).test_mode = true;
         let mut files = files::vfs::GameFiles::new(game);
         mount_all(&mut files);
         #[cfg(feature = "mods")]
         crate::mods::session::layer(&mut files)?;
-        let sc = scenario::parse("match", &m.scenario)?;
         {
             let h = host(c);
             h.files = Some(files);
@@ -839,5 +862,39 @@ impl<F: Front> Live<'_, F> {
         }
         let why = self.play_net(c, &sc, &st, &mut s, ls, m)?;
         Ok((why, s.frame))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::machine;
+
+    /// What a match leaves in the block does not reach the next one: after the restore the block holds what the fresh one held, and what is
+    /// allocated then is all 0 and lies where it lay in the fresh block.
+    #[test]
+    fn a_restored_block_is_like_a_fresh_one() {
+        let mut store = machine::test_store();
+        let c = &mut store;
+        let fresh = Fresh::take(host(c));
+        let sizes = [8, 100, 4000, 1 << 20];
+        let mut first = Vec::new();
+        for _ in 0..2 {
+            let at = sizes.map(|n| machine::sim_alloc(c, n).unwrap());
+            for (a, n) in at.iter().zip(sizes) {
+                let h = host(c);
+                assert!(h.mem.read(*a, n as usize).iter().all(|b| *b == 0), "{n} bytes at {a:#x}");
+                h.mem.fill(*a, n as usize, 0xa5);
+            }
+            first.push(at);
+            // one freed below the others and one at the end, whose bytes the module leaves as they are
+            machine::sim_free(c, at[1]);
+            machine::sim_free(c, at[3]);
+            let h = host(c);
+            fresh.restore(h);
+            assert_eq!(h.block_extent() - BLOCK_BASE, fresh.block.len() as u32);
+            assert!(h.mem.read(BLOCK_BASE, fresh.block.len()) == fresh.block);
+        }
+        assert_eq!(first[0], first[1]);
     }
 }

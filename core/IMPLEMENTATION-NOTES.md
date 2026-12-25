@@ -603,7 +603,7 @@ The engine module (`/work/engine/`, first entry of the manifest, `data_base` 163
 ## The engine module: unclear in the specs and the kit
 
 - Where the game record lies (the transition spec lists three allocations through `SimAlloc`; the game record is a fourth, first).
-- Which block size the host writes at 0x18 (a multiple of 65536 from `block_size` to `block_max`: the core writes `block_max`).
+- Which block size the host writes at 0x18 (a multiple of 65536 from `block_size` to `block_max`: the core writes the scenario's `block_bytes`, or `block_max` when it gives none).
 - Whether the streams hold 0 or 1 in a new block (the ABI says 1; the `rand` group's `state` reads 0 of an unseeded stream).
 - That the ABI's "the host allocates the class word table by calling the module's `LoadAlloc`" means the process-start bracket of kind 0, which also holds `orders.RegisterAllOrderTypes` (the header's comment on `ENGINE_LOAD_PROCESS` says so).
 - What the host group's replayer does with a recorded import of a service the module answers (it answers `GameRand` from the recording and still calls the slot, so the words move as the module moves them).

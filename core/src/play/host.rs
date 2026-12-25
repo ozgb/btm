@@ -9,6 +9,7 @@ use crate::wasm::{Func, Instance};
 pub const SCRATCH_BASE: u32 = 720896;
 pub const SCRATCH_SIZE: u32 = 327680;
 pub const BLOCK_BASE: u32 = 1048576;
+pub const BLOCK_MIN: u32 = 33554432;
 pub const BLOCK_MAX: u32 = 268435456;
 pub const LOAD_BASE: u32 = 269484032;
 pub const LOAD_SIZE: u32 = 67108864;
@@ -462,11 +463,11 @@ pub struct RuleCtx<'a> {
 impl RouteCtx for RuleCtx<'_> {
     fn unit_has_script(&mut self, unit_block_off: u32) -> bool {
         use super::layout_gen::Unit;
-        let a = BLOCK_BASE + unit_block_off;
         if unit_block_off == 0 {
             return false;
         }
-        self.host.mem.r32(a + Unit::script) != 0
+        // an offset that isn't a unit is the subscriber's to refuse
+        self.host.mem.r32(BLOCK_BASE.wrapping_add(unit_block_off).wrapping_add(Unit::script)) != 0
     }
     fn unit_type_name(&mut self, type_index: i32) -> Vec<u8> {
         use super::layout_gen::{Game, UnitDef};

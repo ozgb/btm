@@ -39,12 +39,18 @@ const UNIT_BYTES: u64 = 12 << 10;
 /// What of the block's 256 MiB is left for units beside the map, the definitions and the match's other records.
 const BLOCK_FOR_UNITS: u64 = 192 << 20;
 
-/// The pages of the block's extension in a match of this limit: 0 when the block has room for ten players' units.
+/// The pages of the block's extension in a match of this limit: 0 when the block has room for ten players' units. The engine module keeps
+/// its live map of the extension in it, 1/64 of it, which comes on top of what the units take.
 pub fn extension_pages(limit: u32) -> u32 {
     if limit <= DEFAULT_LIMIT {
         return 0;
     }
-    ((limit.min(MAX_LIMIT) as u64 * 10 + 1) * UNIT_BYTES).saturating_sub(BLOCK_FOR_UNITS).div_ceil(65536) as u32
+    let units = ((limit.min(MAX_LIMIT) as u64 * 10 + 1) * UNIT_BYTES).saturating_sub(BLOCK_FOR_UNITS);
+    if units == 0 {
+        return 0;
+    }
+    // the map, and 64 bytes for the header and the roundings
+    (units + units.div_ceil(63) + 64).div_ceil(65536) as u32
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -235,7 +241,7 @@ mod tests {
     #[test]
     fn a_block_too_small_for_every_unit_has_an_extension() {
         assert_eq!([DEFAULT_LIMIT, STOCK_LIMIT, 1638].map(extension_pages), [0; 3]);
-        assert_eq!([1639, 3200, MAX_LIMIT].map(extension_pages), [2, 2929, 9216]);
+        assert_eq!([1639, 3200, MAX_LIMIT].map(extension_pages), [2, 2975, 9362]);
         // a block offset stays below 2^31, whose bit marks a refused candidate in the targeting module, with a mod region of 256 MiB
         assert!((crate::play::host::HOST_PAGES as u64 + 4096 + extension_pages(MAX_LIMIT) as u64) * 65536 < 1 << 31);
     }

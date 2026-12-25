@@ -166,7 +166,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         });
         super::view::REF_VIEW.with(|c| c.set(super::refviews::lookup(&stem)));
     }
-    m.init_state();
+    m.init_state_sized(sc.block_bytes);
     let store: &mut Store<Host> = &mut m.store;
     // the files service: mounted as the game's start does
     {
@@ -876,7 +876,7 @@ fn write_out(dir: &str, name: &str, b: &[u8]) -> Result<(), String> {
 }
 
 /// The scripted lines of tick `n`: all `spawn` lines, then all `order` lines, then all `console` lines, each in file order.
-fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32) -> Result<(), String> {
+pub(super) fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32) -> Result<(), String> {
     for l in sc.spawns.iter().filter(|l| l.tick == n) {
         cmds::spawn(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
     }

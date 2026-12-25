@@ -674,7 +674,14 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 
 - For a type with `extractsMetal` above 0, the site moves to the one with the most metal under the footprint among the
   valid sites within the radius of the pointer's site: at most that many cells away along each axis. Of equals it takes the
+  one whose middle is nearest the middle of that metal, each cell counted by its metal: the distances are compared by their
+  squares, with each axis's part rounded down to 1/32 of a cell. Of equals in that too it takes the
   nearest in a straight line, then the most northern, then the most western. With no metal in any, it doesn't move.
+- An extractor doesn't go to the edge of a deposit that the radius ends in. A cell is *rich* when it has more metal than the
+  poorest cell of the map under any site up to one cell past the radius, valid or not. A site is passed over, and the next best looked at,
+  when a valid site beside it, one cell away along either axis or both, has more metal and more rich cells under it, also when that one is
+  outside the radius. The pointer's own site is never passed over, and once a site was, one with no rich cell isn't
+  taken: the site then doesn't move.
 - For any other type with `needsGeothermal`, the site moves to the valid site within the radius whose middle is nearest the
   middle of a geothermal feature that the player has explored; a footprint that can't share the feature's middle takes the site
   half a cell to the west or north of it. Only features whose middle's site is within the radius and the footprint's size of
@@ -790,7 +797,8 @@ A place (x, y) of the screen's battle rect, *w* × *h* pixels, is over the view'
 likewise for y, with *vw* the view's width.
 
 **What is shown.** The screen's battle rect has, in each pixel, the view's pixel that it is over. A host with a window shows a screen that isn't of the match's size filled to the window, which it doesn't make larger for it, and shows the view
-there at the window's own resolution instead (`specs/host-window.md`, section 4.4). The score panel, the messages, the
+there at the window's own resolution instead (`specs/host-window.md`, section 4.4). Where that makes the screen larger, nothing on it is
+blended: a window pixel has the colour of the one screen pixel under its middle, so the text has hard edges at every UI scale. The score panel, the messages, the
 banners, the game's menus and the mod menu are drawn on the screen, at the UI scale.
 
 **After the match** the screen keeps its size until something sets another, and the next match starts with both scales 1.
