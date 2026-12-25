@@ -21,10 +21,11 @@ Words used below:
 
 ## Match scripts: functions
 
-Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. There is no `print`, `require`, `io`, `os` or `debug`.
+Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. There is no `print`, `io`, `os` or `debug`.
 
 | Function | What it does |
 | --- | --- |
+| `require(name)` | The value of a [library](modding.md#sharing-code-between-scripts-and-mods) of the mod. The first call runs it |
 | `Mod.on(hook, fn[, filter])` | Has *fn* called for a [hook](#match-scripts-hooks). Only while the script loads, once for each hook in a script |
 | `Mod.setting(n)` | The value of the mod's *n*th setting, from 1: a number, 1 or 0 for a `bool`, and for a `choice` its place in the list, from 0 |
 | `Mod.send(bytes)` | Asks for a [change](#match-scripts-changes). Gives a ticket, or `nil` when it was refused at once. Only inside a hook's function |
@@ -75,10 +76,15 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `UnitDestroyed` | Event | unit, **type**, player, attacker, killType | A unit is about to go. *attacker* is the last unit that hit it, or -1. *killType* is 1 for damage, 3 self-destruction, 4 captured or given away, 5 reclaimed, 6 lost with its transport |
 | `UnitTransfer` | Event | unit, **type**, player, oldUnit, oldPlayer | A unit changed owner. It is a new unit with a new number; the old one is destroyed after it |
 | `PlayerDefeated` | Event | **player** | The player's last unit is gone. It comes again if the player gets new units and loses those too |
+| `PlayerLeft` | Event | **player** | A player leaves a match between people. Their units are still there and are destroyed right after, but for those that the function gives away |
+| `MatchEnded` | Event | **player**, result | The match ends now. Once for each player: *result* is 1 for one who has won and 2 for one who has lost. In a match of one person only for that person |
 | `UnitDamaged` | Event | unit, **type**, amount, attacker, damageKind | A unit is about to lose *amount* health. *attacker* is -1 when there is none |
 | `WeaponFired` | Event | unit, slot, **weapon**, target | A weapon fired. *target* is -1 for a place on the ground |
 | `FeatureDestroyed` | Event | **type**, x, z, cause, weapon, unit | A tree, rock or wreck is destroyed. *x* and *z* are its cell. *cause* is 0 for a hit by *weapon*, 1 burnt out, 2 reclaimed by *unit*; the others are -1 |
 | `DamageAmount` | Value | unit, **type**, attacker, damageKind, amount | How much health a hit takes, 0 to 29999. For a paralysing hit (*damageKind* 2) it is the paralysis. A repair isn't asked about |
+| `WorkAmount` | Value | unit, target, **type**, work, amount | How fast a unit works, in thousandths: 1000 is as always, 500 half the speed, 2000 twice, and 0 makes it wait. The cost follows, so the whole costs the same. Whole steps are made: at 500 there is one in every second tick. *work* is 0 to build, 1 to repair, 2 when a unit heals itself (*target* is the unit then). Factories, helpers and repair pads are asked too; reclaiming and capturing aren't |
+| `ProjectileCreated` | Event | unit, **weapon**, target, shot, x, y, z, player | A shot begins, each one of a burst too. *unit* fired it, or -1, and *target* is the unit it aims at, or -1. *shot* is its [number](#steering-a-shot) |
+| `MatchResult` | Value | **player**, result | What the match has come to for a player: 0 it goes on, 1 won, 2 lost. See [who wins](#who-wins) |
 | `ResourceIncome` | Value | **player**, controller, difficulty, income | The player's income, in thousandths: 1000 is all of it. *controller* is 1 for a person and 2 for the computer |
 | `VeterancyLevel` | Value | unit, use, **type**, level | How much a unit gains from its kills. The seven uses are in [hooks.md](../specs/hooks.md#veterancylevel) |
 | `DeathWeapon` | Value | unit, selfDestruct, carried, **type**, weapon | The weapon that a dying unit sets off, -1 for none |
@@ -88,10 +94,146 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `CanFire` | Allow | unit, slot, **weapon**, target, answer | Whether a loaded weapon with a target may fire now, by a player's order too |
 | `CanReachOutOfWater` | Allow | unit, slot, **weapon**, target, answer | Whether a water weapon may attack a target above the water. The game says no, and `true` turns it around |
 | `ProjectileLeavesWater` | Allow | unit, **weapon**, target, answer | Whether a torpedo flies on above the water. The game says no, and `true` turns it around |
+| `ProjectileHit` | Allow | unit, **weapon**, target, cause, x, y, z, player, shot, answer | Whether a shot goes off now. *unit* fired it, or -1; *target* is the unit it met, or -1. The [causes](#the-causes-of-projectilehit), and what `false` does for each, are below |
 | `AllowReclaim` | Allow | unit, target, **type**, answer | Whether a unit may reclaim another. `true` turns most refusals around, but not the one for a flying target |
 | `WeaponSlotsForOrder` | Allow | unit, order, **type**, answer | Whether an order to build, repair, reclaim or capture keeps the unit's weapons from picking targets |
 | `AllowBuild` | Allow | player, builder, **type**, x, z, answer | Whether a unit may start to build one of this type, just before it begins. Computer players are asked too. When refused, the builder goes on to its next order, and a factory drops the rest of that type |
+| `AllowPatrolWork` | Allow | unit, work, **type**, stance, answer | Whether a patrolling builder may look for a kind of work. *work* is 1 to repair, 2 to help to build, 3 to reclaim. *stance* is 0 hold position, 1 maneuver, 2 roam. See [builders](#builders) |
+| `AllowGuardMove` | Allow | unit, guarded, **type**, worked, answer | Whether a guarding unit may move to its place beside the unit it guards, asked about once a second while it has nothing to do there. *worked* is 1 once this guard order has given it work. See [builders](#builders) |
+| `AllowSiteClearing` | Allow | player, builder, **type**, x, z, unit, tries, answer | A builder finds its site blocked: whether *unit*, its player's own and idle on the site, is sent off it. The game says no, and `true` turns it around. See [builders](#builders) |
 | `AllowCommand` | Allow, for a list | player, **command**, x, z, target, what, amount, queued, units, answers | Whether a player's command is carried out. Each entry of *units* is a list of a unit and the number of the order that it would get, and the function gives back a list of answers in the same order. The [commands](#the-commands-of-allowcommand) are below. Computer players aren't asked |
+| `AIBuildRating` | Value | player, builder, **type**, rating | How much a computer player's builder wants this type next: 0 leaves it out, and above 0 the choice between the types goes by their numbers. See [computer players](#computer-players) |
+| `AIBuilderLimit` | Value | **player**, builders, limit | A computer player's commander builds while the player has fewer than *limit* units that can build, 5 as the game has it. After that it moves with the scouts |
+| `AIStockpile` | Value | player, unit, **type**, slot, held, rounds | How many more rounds a computer player orders now for a stockpiled weapon, such as a nuclear missile. The game says 0, so it orders none. See [computer players](#computer-players) |
+
+### Computer players
+
+A computer player's factories and builders choose what to build by a rating of each type, and the same choice can be steered with `AIBuildRating`. A computer player never orders a stockpiled round by itself. `AIStockpile` is asked when a launcher has no rounds on order. With this script the computer keeps up to three at hand for each launcher, and builds no more nuclear missile launchers than its profile says, which in the game's own is none:
+
+```lua
+Mod.on("AIStockpile", function(player, unit, type, slot, held, rounds)
+  return math.max(0, 3 - held)
+end)
+```
+
+It fires them without more help: its armed units fire at will. To have it build the launcher, change the `Limit` line in your mod's `ai/default.txt`, or give a rating with `AIBuildRating`:
+
+```lua
+Mod.on("AIBuildRating", function(player, builder, type, rating)
+  if Unit.typeName(type) == "ARMSILO" and Game.tick() > 30 * 60 * 20 then return 30 end
+end)
+```
+
+A rating given so is used also when the player has as many as its profile allows, so count them yourself if there is to be a most.
+
+### Builders
+
+Three hooks say what builders do with their orders. All three are asked for computer players too. *type* is the unit type that a filter goes by: the patrolling or guarding unit's, and for `AllowSiteClearing` the type to be built.
+
+Construction units on hold position only reclaim while they patrol:
+
+```lua
+Mod.on("AllowPatrolWork", function(unit, work, type, stance)
+  if stance == 0 and work ~= 3 then return false end
+end)
+```
+
+A patrol on the ground reclaims only while energy or metal is below a fifth of its room, as it does without a mod.
+
+Builders that guard a factory stay where they are after they have helped with a build. Until then they come over as they always do:
+
+```lua
+Mod.on("AllowGuardMove", function(unit, guarded, type, worked)
+  if worked == 1 then return false end
+end)
+```
+
+Units that have nothing to do make room for a building:
+
+```lua
+Mod.on("AllowSiteClearing", function() return true end)
+```
+
+The builder tries the site again every second, and gives up after about eleven tries, as it does without a mod. A unit that has an order of its own is left alone. The hook is about a building whose order is there already: a player can't place one on a site that units stand on, unless the mod says so.
+
+To let players place a building where only their own mobile units stand, put this in the manifest. No script is needed:
+
+```json
+"options": {"build_over_own_units": 1}
+```
+
+The placement box is yellow on such a site, and the builder sends the idle units off when it gets there. A unit that has an order of its own is left alone; if it does not move away, the builder gives up as usual. A handler of `AllowSiteClearing` can still keep a unit where it is by returning `false`. Another player's units block a site as always.
+
+### The causes of `ProjectileHit`
+
+| Cause | The shot would go off | With `false` |
+| --- | --- | --- |
+| 0 | on the unit it met | it flies on through the unit |
+| 1 | on the ground | it is gone, with no blast |
+| 2 | on a tree, rock or wreck | it flies on through it |
+| 3 | on the sea | it goes on under the water |
+| 4 | because its time is up | it is gone, with no blast |
+| 5 | because it can't turn to its target | it flies on |
+| 6 | near the shot it was sent to stop | it flies on |
+
+A shot that passes through a unit is asked about in every tick that it is inside. Units that only the blast reaches aren't asked about: `DamageAmount` is for those. With this, the shots of a weapon with the key `ghost` pass through units of the type that fired them:
+
+```lua
+Mod.on("ProjectileHit", function(unit, weapon, target, cause)
+  if cause == 0 and unit ~= -1 and Unit.type(target) == Unit.type(unit) then return false end
+end, {key = "ghost"})
+```
+
+### Steering a shot
+
+`ProjectileCreated` gives each shot a number that it keeps until its end. With it, a script can send two changes:
+
+- `string.pack("<I4I4i4I4", 65538, 0, shot, explode)` ends the shot. *explode* is 1 to let it go off where it is, or 0.
+- Change 65537 sets parts of the shot. *what* adds up the numbers of the parts to set, and the others stay as they are.
+
+| *what* | Sets | Fields |
+| --- | --- | --- |
+| 1 | the place | *x*, *y*, *z* |
+| 2 | the speed and the direction, as the way it goes in a tick | *vx*, *vy*, *vz* |
+| 4 | the unit that a guided shot follows, -1 for none | *target* |
+| 8 | the place that a guided shot without a unit flies to | *tx*, *ty*, *tz* |
+| 16 | the ticks it has left | *ticks* |
+| 32 | the unit it counts as fired by, -1 for none. A shot doesn't hit units of its own player | *owner* |
+
+Places and ways are in world units times 65536. This shield sends the shots of a weapon with the key `laser` back when they meet its unit:
+
+```lua
+local SPEED = 10 -- world units a tick
+
+Mod.on("ProjectileHit", function(unit, weapon, target, cause, x, y, z, player, shot)
+  if cause ~= 0 or unit == -1 or Unit.typeName(Unit.type(target)) ~= "ARMSHLD" then return end
+  local ux, uy, uz = Unit.position(unit)
+  if not ux then return end
+  -- towards the one who fired, with time to get there, and from now on the shield's own
+  local dx, dz = ux - x, uz - z
+  local far = math.max(1, math.floor(math.sqrt(dx * dx + dz * dz)))
+  local vx, vz = (dx << 16) * SPEED // far, (dz << 16) * SPEED // far
+  Mod.send(string.pack("<I4I4i4I4i4i4i4i4i4i4i4i4i4i4i4i4", 65537, 0, shot, 2 + 16 + 32, 0, 0, 0, vx, 0, vz, 0, 0, 0, 0, far // SPEED + 10, target))
+  return false
+end, {key = "laser"})
+```
+
+### Who wins
+
+btm asks `MatchResult` once a second for each player who plays, computer players too, and again when its own answer changes. *result* is what the game says: a player with no units left has lost, and the others have won when all of them are allied. In a match of one person it asks only for that person, and in the campaign the game's answer follows the mission's goals.
+
+The match ends when nobody's result is 0, about five seconds later. So a mod that ends it answers for everyone:
+
+```lua
+local winner -- set by the mod's own rule
+
+Mod.on("MatchResult", function(player, result)
+  if not winner then return 0 end -- the match goes on, whatever units are left
+  return player == winner and 1 or 2
+end)
+```
+
+With `return 0`, a match in which everyone is allied goes on too. A player who loses all units can go on, and a mod may give them new ones.
 
 ### The commands of `AllowCommand`
 
@@ -118,6 +260,7 @@ These don't need to name a unit, so a script can send them today:
 | Pay a player | `string.pack("<I4I4I4I4ff", 4, player, 0, resources, energy, metal)`. *resources* is 1 for energy, 2 for metal, 3 for both. It counts as income |
 | Add to a player's store, or set it | `string.pack("<I4I4I4I4I4f", 197, 0, player, resource, add, amount)`. *resource* is 0 for energy and 1 for metal. *add* is 1 to add, and then the amount may be below 0, or 0 to set |
 | Make a finished unit | `string.pack("<I4I4I4I4i4i4i4", 395, 0, player, type, x << 16, y << 16, z << 16)` |
+| Make a player another's ally, or no longer | `string.pack("<I4I4I4I4I4", 65536, 0, from, to, allied)`. *allied* is 1 or 0. It says how *from* treats *to*: send it both ways for an alliance |
 | Set off a weapon's explosion at a place | `string.pack("<I4I4I4i4i4i4", 265, 0, weapon, x << 16, y << 16, z << 16)` |
 
 A change to a unit names it by its place in btm's memory, which no function gives yet ([#427](https://github.com/ozgb/btm/issues/427)). So a script can't move, heal, kill or give orders to a unit that is there.
@@ -263,6 +406,9 @@ A field takes 4 bytes, in this order, after the number itself; `[3]` is three fi
 | 418 | `SCRIPTS_FREE_STATE` | unit, state, feature |
 | 419 | `SCRIPTS_INIT_STATE` | unit, state, feature |
 | 448 | `PATHFINDING_SET_SEARCH` | steps, hasScale, scale |
+| 65536 | `PLAYERS_SET_ALLIED` | unit, from, to, allied |
+| 65537 | `WEAPONS_SET_PROJECTILE` | unit, shot, what, x, y, z, vx, vy, vz, target, tx, ty, tz, ticks, owner |
+| 65538 | `WEAPONS_END_PROJECTILE` | unit, shot, explode |
 <!-- end of changes -->
 
 ## Client scripts: callbacks
@@ -288,6 +434,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 
 | Function | What it does |
 | --- | --- |
+| `require(name)` | The value of a [library](modding.md#sharing-code-between-scripts-and-mods) of the mod. The first call runs it |
 | `Client.on(name, fn)` | Has *fn* called for a [callback](#client-scripts-callbacks) |
 | `Client.setting(n)` | The value of the mod's *n*th setting, as `Mod.setting` gives it |
 | `Client.log(text)` | Writes a line in the terminal that btm was started from |
@@ -298,6 +445,8 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.save(text)`, `Client.saved()` | Keeps one text for the mod on this computer, up to 1 MiB, also for later matches; and gives it back, or `nil`. `string.pack` makes a text of numbers. `Client.save` gives `false` when the text isn't kept |
 | `Client.sound(path, volume[, x, z])` | Plays a WAV file of the mod, a `data` part with `"synced": false`. *volume* is 0 to 1; with a place it is heard from there. Gives the sound's number, or `nil` when it isn't played |
 | `Client.soundStop(sound)` | Ends a sound of the mod by its number |
+| `Client.soundRule(name[, play[, gap]])` | [Silences, replaces or thins out](#sounds-messages-and-walls-of-the-game) a sound of the game |
+| `Client.textRule(text[, replacement])` | [Writes another text](#sounds-messages-and-walls-of-the-game) in place of a message of the game |
 | `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order`. `speed` is in pixels a second, and `built` is 1000 for a finished unit |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own`. Without `startSeen` the start is the shot's own place |
@@ -307,6 +456,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `View.players(columns)` | The players; the metal and energy of others are 0. Columns: `index`, `color`, `allied`, `metal`, `energy` |
 | `View.player()` | The player's own number |
 | `View.wind()` | The wind now: speed, strength from 0 to 1, and x and z, the direction smoke drifts in: four results. A wind generator makes strength times its `windgenerator` |
+| `View.result()` | `"won"` or `"lost"` once the match is over, else `nil` |
 | `View.sight(x, z)`, `View.sightGrid()` | 0 for a place never seen, 1 seen before, 2 in sight; and the same for the whole map as a string of bytes |
 | `Map.size()` | The map's width and height in cells, and the height of the water: three results |
 | `Map.lava()` | Whether the map's water is lava |
@@ -323,6 +473,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `UI.mode(mode[, type])` | Picks an order, or a building to place: 1 none, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 12 reclaim, 13 capture, 14 build |
 | `UI.toScreen(x, y, z)` | Where a place of the map is on the screen: two results |
 | `UI.scale(s)`, `UI.zoom(z[, x, y])` | The size of the panels, and of the battle view |
+| `UI.keepMapFeatures(on)` | Keeps the map's own [dragon's teeth and walls](#sounds-messages-and-walls-of-the-game) on the screen out of sight |
 | `UI.cover(on[, x, y, w, h])`, `UI.pointAt(x, y, z[, unit])` | Puts a picture of the mod's own in place of the battle view, and says what place is under the pointer there. Megamap is the example |
 | `Order.give(units, mode, x, y, z, target, queue)` | Gives an order. *units* is a list, or `nil` for the selection; *mode* as for `UI.mode`; *target* is a unit or `nil`; *queue* is `true` to add it after the others |
 | `Order.stop(units)` | Tells units to stop |
@@ -347,6 +498,32 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
 | `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
+
+## Sounds, messages and walls of the game
+
+A rule is set once, such as at the script's start, and no script runs for each sound or message. With two mods' rules for the same sound or text, the one of the mod later in the list wins. A mod's rules end with the mod and with the match.
+
+`Client.soundRule(name, play, gap)`: *name* is the sound's, as the game's files name it, without `.wav`: a name of `gamedata/allsound.tdf`, a weapon's sound, or a file that a unit's category names in `gamedata/sound.tdf`. *play* is `false` for silence, `true` for the sound itself, or another sound's name; with no *play* the rule is gone. With a *gap*, in ticks (30 to a second), the sound isn't played again while the game keeps asking for it: only after *gap* ticks without a request. To change a sound for everyone who plays your mod, without a script, put a file of the same name in a `data` part.
+
+`Client.textRule(text, replacement)`: *text* is a whole line of the message log, or what follows the name in a unit's line `Name: text`. A *replacement* of `""` shows no line.
+
+`UI.keepMapFeatures(true)`: the dragon's teeth and fortification walls that the map itself has stay on the screen where they are out of sight, as trees do. Ones that players built don't, and one that you haven't seen destroyed still looks as if it stands. A match loaded from a saved game has none.
+
+```lua
+-- the "working" line of a builder that reclaims a tree comes every second: play it once
+Client.soundRule("nanlath1", true, 45)
+Client.textRule("Ressurection failed", "Resurrection failed")
+UI.keepMapFeatures(true)
+
+local said = false
+Client.on("frame", function()
+  if not said and View.result() == "won" then
+    said = true
+    -- a data part of the mod with "synced": false; it plays on after the match
+    Client.sound("sounds/complete.wav", 1)
+  end
+end)
+```
 
 ## Shaders
 

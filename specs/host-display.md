@@ -1250,7 +1250,7 @@ left, and the pixels from the start to the clip's right column exclusive take th
 
 #### Replaced player colours
 
-A host can be given a red, green and blue in the place of any of the ten player colours (`specs/client-lua.md`, section 4.17). Without
+A host can be given a red, green and blue in the place of any of the ten player colours (`specs/client-lua.md`, section 4.18). Without
 one nothing here applies, and no stored frame has one. With one, for a colour `c`:
 
 - **The pictures.** Frame `c` of a player texture, on a model but for a projectile's and as the picture of an item (`shard` and the logos of the panels), and frame `c` of the entries
