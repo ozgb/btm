@@ -904,6 +904,8 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.save(text)`, `Client.saved()` | Keeps one text for the mod on this computer, up to 1 MiB, also for later matches; and gives it back, or `nil`. `string.pack` makes a text of numbers. `Client.save` gives `false` when the text isn't kept |
 | `Client.sound(path, volume[, x, z])` | Plays a WAV file of the mod, a `data` part with `"synced": false`. *volume* is 0 to 1; with a place it is heard from there. Gives the sound's number, or `nil` when it isn't played |
 | `Client.soundStop(sound)` | Ends a sound of the mod by its number |
+| `Client.soundRule(name[, play[, gap]])` | [Silences, replaces or thins out](#sounds-messages-and-walls-of-the-game) a sound of the game |
+| `Client.textRule(text[, replacement])` | [Writes another text](#sounds-messages-and-walls-of-the-game) in place of a message of the game |
 | `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order`. `speed` is in pixels a second, and `built` is 1000 for a finished unit |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own`. Without `startSeen` the start is the shot's own place |
@@ -913,6 +915,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `View.players(columns)` | The players; the metal and energy of others are 0. Columns: `index`, `color`, `allied`, `metal`, `energy` |
 | `View.player()` | The player's own number |
 | `View.wind()` | The wind now: speed, strength from 0 to 1, and x and z, the direction smoke drifts in: four results. A wind generator makes strength times its `windgenerator` |
+| `View.result()` | `"won"` or `"lost"` once the match is over, else `nil` |
 | `View.sight(x, z)`, `View.sightGrid()` | 0 for a place never seen, 1 seen before, 2 in sight; and the same for the whole map as a string of bytes |
 | `Map.size()` | The map's width and height in cells, and the height of the water: three results |
 | `Map.lava()` | Whether the map's water is lava |
@@ -929,6 +932,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `UI.mode(mode[, type])` | Picks an order, or a building to place: 1 none, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 12 reclaim, 13 capture, 14 build |
 | `UI.toScreen(x, y, z)` | Where a place of the map is on the screen: two results |
 | `UI.scale(s)`, `UI.zoom(z[, x, y])` | The size of the panels, and of the battle view |
+| `UI.keepMapFeatures(on)` | Keeps the map's own [dragon's teeth and walls](#sounds-messages-and-walls-of-the-game) on the screen out of sight |
 | `UI.cover(on[, x, y, w, h])`, `UI.pointAt(x, y, z[, unit])` | Puts a picture of the mod's own in place of the battle view, and says what place is under the pointer there. Megamap is the example |
 | `Order.give(units, mode, x, y, z, target, queue)` | Gives an order. *units* is a list, or `nil` for the selection; *mode* as for `UI.mode`; *target* is a unit or `nil`; *queue* is `true` to add it after the others |
 | `Order.stop(units)` | Tells units to stop |
@@ -952,6 +956,32 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
 | `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
+
+## Sounds, messages and walls of the game
+
+A rule is set once, such as at the script's start, and no script runs for each sound or message. With two mods' rules for the same sound or text, the one of the mod later in the list wins. A mod's rules end with the mod and with the match.
+
+`Client.soundRule(name, play, gap)`: *name* is the sound's, as the game's files name it, without `.wav`: a name of `gamedata/allsound.tdf`, a weapon's sound, or a file that a unit's category names in `gamedata/sound.tdf`. *play* is `false` for silence, `true` for the sound itself, or another sound's name; with no *play* the rule is gone. With a *gap*, in ticks (30 to a second), the sound isn't played again while the game keeps asking for it: only after *gap* ticks without a request. To change a sound for everyone who plays your mod, without a script, put a file of the same name in a `data` part.
+
+`Client.textRule(text, replacement)`: *text* is a whole line of the message log, or what follows the name in a unit's line `Name: text`. A *replacement* of `""` shows no line.
+
+`UI.keepMapFeatures(true)`: the dragon's teeth and fortification walls that the map itself has stay on the screen where they are out of sight, as trees do. Ones that players built don't, and one that you haven't seen destroyed still looks as if it stands. A match loaded from a saved game has none.
+
+```lua
+-- the "working" line of a builder that reclaims a tree comes every second: play it once
+Client.soundRule("nanlath1", true, 45)
+Client.textRule("Ressurection failed", "Resurrection failed")
+UI.keepMapFeatures(true)
+
+local said = false
+Client.on("frame", function()
+  if not said and View.result() == "won" then
+    said = true
+    -- a data part of the mod with "synced": false; it plays on after the match
+    Client.sound("sounds/complete.wav", 1)
+  end
+end)
+```
 
 ## Shaders
 

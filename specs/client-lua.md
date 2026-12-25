@@ -69,6 +69,7 @@ to `exports` and `slots`.
 | `client.Input` | `[linear, linear, int] -> int` | once a frame, before it looks at any input of the frame, in a frame that has a view and whose battle state is made (section 4.2), until the player has asked to leave the match |
 | `client.Actions` | `[linear, int] -> int` | right after `Input`, again and again until it gives 0 |
 | `client.Covers` | `[linear] -> int` | once a frame, right after the last `Actions` |
+| `client.Message` | `[linear, int] -> int` | for each text the message log is about to get (`specs/presentation-battle.md`, 4.A.7), whatever it comes from |
 | `client.Draw` | `[linear, int] -> void` | at the four draw points (section 4.6) |
 | `client.Selection` | `[linear] -> int` | for each selection box the battle view has (section 4.6), before its lines are made |
 | `client.Nano` | `[int] -> int` | seven times a frame, before `Covers`: once for each colour of a nano particle, 161 to 167 |
@@ -84,6 +85,8 @@ to `exports` and `slots`.
   presentation then uses that count wherever it used the frame's.
 - `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
   when none is queued. *size* is at least 32768. The presentation applies each action before it asks for the next.
+- `Message(text, len)`: *text* is the *len* bytes of a message, at most 63, in a buffer of 63. The host may write another text
+  there and returns its length; 0 gives the log no message. It reads the rules of section 4.17.2 and runs no script.
 - `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
 - `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer, 3 the ground layer, 4 the world layer.
 - `Selection(box)`: *box* is nine i32: the unit number, then x and y on the screen of the box's four corners, in the order of
@@ -203,7 +206,7 @@ Within one call, only the order of import calls is observable.
 - A match loaded from a saved game starts them the same way, with `Client.startTick` the tick it starts at.
 - A mod that the mod menu changes starts anew during the match (section 4.10), in the same way. So does one from a mod folder of which a file
   changed (`specs/mods.md`, section 4.20).
-- They end when the match is left or its last frame is shown. The menus and the screens after a match have none.
+- They end when the match is left or its last frame is shown. The frame of that last tick runs the callbacks as any other. The menus and the screens after a match have none.
 - **Nothing runs** in a replay of a record, in a headless match with no presentation, or in a run that is judged against
   the kit.
 
@@ -241,6 +244,8 @@ that is not the match's. `require` is that of `specs/lua.md`, section 4.10, for 
 | `Client.saved()` | the string kept last, in this match or in an earlier one, or `nil` |
 | `Client.sound(path, volume[, x, z])` | plays a sound file of the player's namespace (below). The result is the number of the sound, which is above 0, or `nil` when none is played. *volume* is an amplitude, any finite number, held to 0 to 1; *x*, *z* a place in world pixels, both or neither |
 | `Client.soundStop(sound)` | ends the sound of that number at once, if the mod started it and it still plays. Any other number does nothing |
+| `Client.soundRule(name[, play[, gap]])` | sets the mod's rule for a sound of the game (section 4.17.1) |
+| `Client.textRule(text[, replacement])` | sets the mod's rule for a message of the game (section 4.17.2) |
 | `Client.log(text)` | writes one line, the mod's name first, on the error stream |
 
 **Kept texts.** Each mod has one, by its manifest's name, so a later version of the mod finds it. It is a file named from the name's letters and
@@ -261,7 +266,8 @@ hash, record or save of the match. A script that makes orders depend on it makes
   game's own in the positional sound mode is, whatever the player's sound mode: the place it is given has the ground's height there, or the sea's where that is higher, and is taken
   from the middle of the battle rect as `specs/presentation-sound.md`, section 4.5, does it.
 - At most 16 sounds of scripts play at once: one more cuts the oldest. They take none of the voices of the game's own sounds, which play as they do without
-  them, and they end when the game stops all of its sounds. A mod's sounds end when it is dropped, or started anew or switched off in the mod menu, and all of them when the match does.
+  them, and they end when the game stops all of its sounds. A mod's sounds end when it is dropped, or started anew or switched off in the mod menu, and all of them when the match does,
+  but for those started while `View.result()` is not `nil`: they play on after the match, until the game next stops all of its sounds.
 - No two sounds that play have the same number, whichever mods started them. What a stopped sound leaves in the sound log is the line of its start.
 - Each sound played is a line of the frame's sound log, after those of the presentation: the tick, `client_sound`, the mod's name, `/` and the path (a byte that is not
   printable ASCII as `?`), the volume in thousandths, then x, `-` and z of the place from the middle, or three `-`. A run with no window logs it and plays nothing. The counts and
@@ -336,6 +342,7 @@ of water: the picture is the game's own (index 0 of `specs/presentation-battle.m
 | Function | Result |
 | --- | --- |
 | `View.player()`, `View.players(columns)` | the viewer's index; the players: `index`, `color`, `allied`, `metal`, `energy` (the last two 0 but for the viewer and the player it controls, as in the view: an ally's too) |
+| `View.result()` | "won" or "lost" once the match is over for the player with that result (the view's `endFlags` 0x4 with 0x20 or 0x40), else `nil` |
 | `View.sight(x, z)` | 0 unexplored, 1 explored, 2 in sight, for a world pixel; 0 outside the map. With line of sight off every explored cell is 2 |
 | `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each square of 32 pixels of the flat picture of the ground, where a point is at z − floor(y / 2), row by row, then its width and height |
 | `Map.size()` | the width and height in cells, then the sea level |
@@ -402,6 +409,7 @@ script can't write it, and no function names a mod: an argument past those below
 | `UI.scale(s)` | queues action 6: the UI scale, a number above 0 |
 | `UI.zoom(z[, x, y])` | queues action 7: the zoom, a number above 0, and the place that stays where it is |
 | `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
+| `UI.keepMapFeatures(on)` | whether this mod has the map's walls shown out of sight (section 4.17.3) |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
 | `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
 
@@ -607,9 +615,11 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.2. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.4. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1 and `if View.wind then` for 1.2, has all of that version. Version 1.2 added `View.wind`,
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3 and `if Store then` for 1.4, has all of that version. Version 1.4 added `Store.size`,
+`Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
+`Client.textRule`, `View.result` and `UI.keepMapFeatures`, and let a sound started once the match is won or lost play on after it. Version 1.2 added `View.wind`,
 `Map.windRange`, `Map.tidal` and the field `needsGeothermal` of `UnitDefs`. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Client.soundStop`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
 columns `pitch`, `bank`, `moving`, `flying`, `speed` and `built` of `View.units` and all but `weapon`, `x`, `y` and `z` of `View.projectiles`, and
 the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth` and `modelLength` of
@@ -915,6 +925,61 @@ they work on, for the shaders that need them; that frame has no effects.
 with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.
 
 **Limits.** A mod has 8 shaders, 64 settings, 256 values from its scripts for each shader and frame, and no texture or buffer of its own, so no mod takes another's share. The pictures between the effects are btm's and are shared: two, as large as the battle rect is drawn.
+
+### 4.17 Rules for what the game plays and shows
+
+A script sets these once; the host applies them, and no Lua runs for a sound, a message or a feature. They are each mod's own:
+they end when the mod is dropped, started anew or switched off, and with the match. Where two running mods have a rule for the
+same sound or the same text, the whole rule of the one later in the running order is used. A mod holds at most 256 rules of
+each kind, with names and texts of at most 255 bytes. None of them changes a command, a record, a match text or a hash, or what
+another player hears or sees.
+
+#### 4.17.1 Sounds
+
+`Client.soundRule(name, play[, gap])`. *name* is a sound as the sound log spells it (`specs/presentation-sound.md`): the name
+of a `play` request, or the file of a unit's speech line (`play_file`). It is compared without regard to the case of `A` to `Z`
+or to an ending `.wav`. The rule is for both kinds of request. It is not for the loop of the menus, or for a script's own
+sounds. *play* is:
+
+| *play* | A request of the sound |
+| --- | --- |
+| `true` | is made as it is |
+| `false` | is left out: silence |
+| a name, with or without `.wav` | is made with that name in place of its own, at the same volume and place: for a `play` request a name of the sound table (`specs/presentation-sound.md`, 4.3), for a speech line a file of `sounds/`, which a data part may bring. Printable ASCII, with no directory |
+| `nil` or absent | the mod's rule for the name is taken out |
+
+With a *gap* above 0, in ticks, a request is also left out when the same name was asked for fewer than *gap* ticks before,
+whether that request was made or not. So a sound that the game asks for again and again, as the "working" line of a builder
+that reclaims a feature (`specs/orders.md`, `Reclaim`), is played once, and again only after *gap* ticks without a request.
+The names are those of files and not of units, so a rule holds for every unit whose sound category names that file.
+
+The rules are applied to the requests after the presentation made them: its speech queue, cooldowns and random draws are what
+they are without them, and so are the counts and digests of its requests (section 4.3, "Sounds"). The sound log holds what is
+left.
+
+#### 4.17.2 Messages
+
+`Client.textRule(text, replacement)` gives the message log *replacement* in place of *text*; with no *replacement* the mod's rule
+for *text* is taken out. A message matches when it is *text* byte for byte; failing that, when what follows its first `": "`, as
+in a unit's line `<name>: <text>`, is, and then only that part is replaced. The result is cut to 63 bytes. A *replacement* of ""
+gives the log no message, the speaker's name and all. A rule is for messages added after it is set. No other text of the game
+is changed.
+
+#### 4.17.3 The map's walls
+
+The game draws the features with `nodrawundergray`, and the dragon's teeth and fortification walls of the four stock names,
+only while their cell is in sight or the viewer's own (`specs/presentation-battle.md`, 4.B.7). With `UI.keepMapFeatures(true)`
+of any running mod, those of them that are **the map's** are drawn out of sight too, where they stood, under the fog as other
+features are. They are the ones that are on the map, owned by no player, when the match is loaded, and that are drawn as a
+picture. A match loaded from a saved game has none, as its map is not the one it started with.
+
+Nothing that the game hides is told by this. From the start of the match, whether or not a mod asks, the host notes each of
+these features that the player has seen to be gone: its cell was in sight (4.B.7's two points) or its row was drawn, and no
+drawn row of its type was there. Such a feature is never put back. Any other is shown as it was at the start, whether it still
+stands, was destroyed out of sight, or has another wall in its place: the view's row for its cell, which the game does not draw,
+takes its type and is drawn, or a row is put in for it, in map order. A feature built by a player is never shown by this. The
+rows are changed in the player's own view before the frame is drawn, so `View.features` has them too, with `seen` false. The
+simulation and the commands do not read them.
 
 ## 5. Exactness
 

@@ -84,6 +84,15 @@ pub const NAMES: &[(&str, Api)] = &[
     }),
     ("Client.sound", super::sounds::sound),
     ("Client.soundStop", super::sounds::stop),
+    ("Client.soundRule", super::rules::sound_rule),
+    ("Client.textRule", super::rules::text_rule),
+    ("View.result", |c, _, o| {
+        match result(host(c)) {
+            Some(won) => o.str(if won { b"won" } else { b"lost" }),
+            None => o.nil(),
+        };
+        Ok(())
+    }),
     ("Client.log", |c, a, _| {
         let t = String::from_utf8_lossy(text(a, 0)?).replace(['\n', '\r'], " ");
         let cl = running(host(c)).0;
@@ -239,6 +248,12 @@ pub const NAMES: &[(&str, Api)] = &[
         let cl = running(host(c)).0;
         let m = &mut cl.mods[cl.cur];
         (m.cover, m.map_rect) = (on, rect.filter(|_| on));
+        Ok(())
+    }),
+    ("UI.keepMapFeatures", |c, a, _| {
+        let on = flag(a, 0);
+        let cl = running(host(c)).0;
+        cl.mods[cl.cur].map_features = on;
         Ok(())
     }),
     ("UI.pointAt", |c, a, _| {
@@ -532,6 +547,13 @@ fn is_contact(m: &Mem, id: i32) -> bool {
 
 fn grid(m: &Mem) -> (i32, i32) {
     (vw(m, PV::gridWidth).max(0), vw(m, PV::gridHeight).max(0))
+}
+
+/// Whether the match is over for the local player with a result: true when won. Its end flags have bit 2 once it is over, with bit 5
+/// for won or bit 6 for lost (`specs/players.md`).
+pub(super) fn result(h: &Host) -> Option<bool> {
+    let f = h.g16(crate::play::layout_gen::Game::endGameFlags);
+    (f & 4 != 0 && f & 0x60 != 0).then_some(f & 0x20 != 0)
 }
 
 /// A byte of the view's grid as 0, 1 or 2.
