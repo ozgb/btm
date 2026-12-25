@@ -1204,7 +1204,7 @@ impl Machine {
             #[cfg(feature = "mods")]
             if let (Some(k), Some(raises)) = (self.store.data_mut().hooks.as_deref_mut(), own.manifest["raises"].as_array()) {
                 for id in raises.iter().filter_map(|n| n.as_str().and_then(crate::mods::hooks::id_of)) {
-                    k.raises[module as usize] |= 1 << id;
+                    k.raises[module as usize] |= 1u64 << id;
                 }
             }
             instances.push((module, instance, exports, data));

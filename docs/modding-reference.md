@@ -100,15 +100,15 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `AllowCommand` | Allow, for a list | player, **command**, x, z, target, what, amount, queued, units, answers | Whether a player's command is carried out. Each entry of *units* is a list of a unit and the number of the order that it would get, and the function gives back a list of answers in the same order. The [commands](#the-commands-of-allowcommand) are below. Computer players aren't asked |
 | `AIBuildRating` | Value | player, builder, **type**, rating | How much a computer player's builder wants this type next: 0 leaves it out, and above 0 the choice between the types goes by their numbers. See [computer players](#computer-players) |
 | `AIBuilderLimit` | Value | **player**, builders, limit | A computer player's commander builds while the player has fewer than *limit* units that can build, 5 as the game has it. After that it moves with the scouts |
-| `AIStockpile` | Value | player, unit, **type**, slot, held, ordered, rounds | How many more rounds a computer player orders now for a stockpiled weapon, such as a nuclear missile. The game says 0, so it orders none. See [computer players](#computer-players) |
+| `AIStockpile` | Value | player, unit, **type**, slot, held, rounds | How many more rounds a computer player orders now for a stockpiled weapon, such as a nuclear missile. The game says 0, so it orders none. See [computer players](#computer-players) |
 
 ### Computer players
 
-A computer player's factories and builders choose what to build by a rating of each type, and the same choice can be steered with `AIBuildRating`. A computer player never orders a stockpiled round by itself. With this script it keeps up to three at hand for each launcher, and builds no more nuclear missile launchers than its profile says, which in the game's own is none:
+A computer player's factories and builders choose what to build by a rating of each type, and the same choice can be steered with `AIBuildRating`. A computer player never orders a stockpiled round by itself. `AIStockpile` is asked when a launcher has no rounds on order. With this script the computer keeps up to three at hand for each launcher, and builds no more nuclear missile launchers than its profile says, which in the game's own is none:
 
 ```lua
-Mod.on("AIStockpile", function(player, unit, type, slot, held, ordered, rounds)
-  return math.max(0, 3 - held - ordered)
+Mod.on("AIStockpile", function(player, unit, type, slot, held, rounds)
+  return math.max(0, 3 - held)
 end)
 ```
 

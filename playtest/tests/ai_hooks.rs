@@ -87,10 +87,10 @@ at_end(function() say(shots > 0 and "fired" or "no shot", most, orders > 0) end)
         r#"{count}
 local on = Mod.on
 Mod.on = function(hook, fn)
-  on(hook, function(player, unit, type, slot, held, ordered, rounds)
+  on(hook, function(player, unit, type, slot, held, rounds)
     assert(player == 0 and Unit.typeName(type) == "REDPOST" and slot == 0 and rounds == 0)
-    local more = fn(player, unit, type, slot, held, ordered, rounds)
-    orders, most = orders + more, math.max(most, held + ordered + more)
+    local more = fn(player, unit, type, slot, held, rounds)
+    orders, most = orders + more, math.max(most, held + more)
     return more
   end)
 end
@@ -100,4 +100,16 @@ end
     assert_eq!(dir.play(&scenario, "", &["AIStockpile", "WeaponFired"], &script), ["fired 3 true"]);
     let dir = Dir::with("stock-off", launcher);
     assert_eq!(dir.play(&scenario, "", &["WeaponFired"], count), ["no shot 0 false"]);
+}
+
+#[test]
+fn the_references_rating_example_has_a_computer_player_build_a_type() {
+    let reference = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/modding-reference.md")).unwrap();
+    let at = reference.find("Mod.on(\"AIBuildRating\"").unwrap();
+    let example = &reference[at..at + reference[at..].find("```").unwrap()];
+    // the made game's tower for the game's launcher, and from the start
+    let script = example.replace("ARMSILO", "REDPOST").replace("30 * 60 * 20", "0").replace("return 30 end", "return 1000 end");
+    assert_ne!(script, example);
+    let said = play("rating-example", &["AIBuildRating"], &script);
+    assert!(said[0].contains("REDPOST"), "{said:?}");
 }

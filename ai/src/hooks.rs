@@ -24,7 +24,6 @@ const U_LIST2: u32 = 96;
 const W_STOCKPILE: u32 = 26;
 const O_KIND: u32 = 4;
 const O_TICKS: u32 = 54;
-const O_RADIUS: u32 = 58;
 const O_NEXT: u32 = 74;
 
 /// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
@@ -91,16 +90,16 @@ pub fn stockpile(pl: u32, u: u32) {
         if wd == 0 || ru32(wd + W_FLAGS) & WF_STOCKPILE == 0 || !wanted(AI_STOCKPILE, ty, 65536) {
             continue;
         }
-        let mut queued = 0i32;
+        // one order at a time: two orders for a weapon would both charge
         let mut o = ad(ru32(u + U_LIST2));
-        while o != 0 {
-            if ru8(o + O_KIND) as i32 == BUILD_WEAPON && ru32(o + O_TICKS) == slot {
-                queued = queued.wrapping_add(r32(o + O_RADIUS));
-            }
+        while o != 0 && !(ru8(o + O_KIND) as i32 == BUILD_WEAPON && ru32(o + O_TICKS) == slot) {
             o = ad(ru32(o + O_NEXT));
         }
+        if o != 0 {
+            continue;
+        }
         let held = ru8(w + W_STOCKPILE) as i32;
-        let args = [ru8(pl + P_INDEX) as i32, unit_number(u), ty, slot as i32, held, queued];
+        let args = [ru8(pl + P_INDEX) as i32, unit_number(u), ty, slot as i32, held];
         let n = clamp_i(ask(AI_STOCKPILE, args, 0), 0, MOST_ROUNDS);
         if n > 0 {
             eff_add_order(u, BUILD_WEAPON, 1, 0, None, slot as i32, n);

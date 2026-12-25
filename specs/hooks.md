@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.8 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.9 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -563,7 +563,7 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 30 | `ProjectileCreated` | Event | 8: the unit number of the unit that fired it (−1 none), the weapon's ID, the unit number of its target unit (−1 none), the projectile's number, its *x*, *y* and *z* in whole world units, the number of the player it belongs to (10 for nobody) | 0 | weapons |
 | 31 | `AIBuildRating` | Value | 3: the player's number, the builder's unit number, the `unitDefIndex` of the type that is rated | 0 | ai |
 | 32 | `AIBuilderLimit` | Value | 2: the player's number, its number of units that build | 0 | ai |
-| 33 | `AIStockpile` | Value | 6: the player's number, the unit's unit number, its `unitDefIndex`, weapon slot (0 to 2), the rounds it holds, the rounds it has ordered | 0 | ai |
+| 33 | `AIStockpile` | Value | 5: the player's number, the unit's unit number, its `unitDefIndex`, weapon slot (0 to 2), the rounds it holds | 0 | ai |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -980,14 +980,15 @@ with the scout squad.
 
 #### `AIStockpile`
 
-How many more rounds does a computer player order for this weapon? 3.1c orders none, so a computer player's nuclear missile and anti-missile launchers never fire unless a mod has it order them.
+How many more rounds does a computer player order for this weapon? By its own rules it orders none for the launchers of the game's data: it orders only unit types that a unit's build list holds, and those launchers have no list. So its
+nuclear missile and anti-missile launchers never fire unless a mod has it order rounds.
 
 - **Raised** by ai in the assignment pass, every 30 ticks, for each finished unit of a computer player that may be selected and each of its weapon slots whose weapon has `stockpile`
-  (`specs/ai.md`, "The hooks").
+  and has no order to make rounds (`specs/ai.md`, "The hooks"). While such an order lasts it isn't raised for the slot.
 - **The engine's answer** is 0, none.
-- **The result** is held to 0 to 200. Above 0, ai gives the unit an order for that many rounds, `BuildWeapon` (`specs/orders.md`), behind its other orders for this weapon. The order
-  charges the player as a person's does. The rounds ordered that the handler is told are those of the unit's orders for the slot that haven't been made yet, the one being made
-  included, so a handler that answers *most* − held − ordered, at 0 or more, keeps *most* at hand and never queues more.
+- **The result** is held to 0 to 200. Above 0, ai gives the unit an order for that many rounds, `BuildWeapon` (`specs/orders.md`), which makes them one after another and charges the
+  player as a person's does. The handler is told the rounds held, so one that answers *most* − held, at 0 or more, keeps about *most* at hand: a round fired while the order lasts
+  is made up by the next order.
 - **Draws.** None: the order draws nothing from any stream when it is added.
 - **Firing** needs no hook: a computer player's armed units fire at will and are given targets as `specs/ai.md`, "Retargeting one slot", says, stockpiled weapons among them.
 - **Building** the launcher is another matter. A stock profile sets the launchers' limit to 0, which a mod changes in its data or overrules with `AIBuildRating`.

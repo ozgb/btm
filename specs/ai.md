@@ -678,9 +678,9 @@ A computer player is played on every machine of a match, from the same state and
 - **`AIBuilderLimit`**, in `ScoutTimer`: once, before the first pass, with the player's number and `builders`. The result takes the place of the 5 that `builders` is compared with,
   in both passes, as a signed compare.
 - **`AIStockpile`**, in the assignment pass: after a unit's SET_STATES and before it joins a squad. For each unit whose `Unit.alive` is set, `killPending` clear and `buildLeft` 0.0, and
-  for each of its weapon slots 0 to 2 in turn whose `WeaponDef` has `flags` bit 28 (`stockpile`), with the unit type as the subject: the rounds held are the slot's `stockpile`, and the
-  rounds ordered the sum, wrapping, of `Order.radius` over the orders of the unit's second list (`Unit.list2`) whose `kind` is `BuildWeapon` (13) and whose `Order.ticks` is the slot.
-  A result above 0 publishes ADD_ORDER for the unit: `type` 13, `queue` 1, no target and no position, `params` the slot and the result.
+  for each of its weapon slots 0 to 2 in turn whose `WeaponDef` has `flags` bit 28 (`stockpile`), with the unit type as the subject. A slot for which the unit's second list
+  (`Unit.list2`) holds an order whose `kind` is `BuildWeapon` (13) and whose `Order.ticks` is the slot is passed over, with no raise: the orders of the list all run, so two for one
+  weapon would charge side by side. The rounds held are the slot's `stockpile`. A result above 0 publishes ADD_ORDER for the unit: `type` 13, `queue` 1, no target and no position, `params` the slot and the result.
 
 ### WriteState(writer)
 
