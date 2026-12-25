@@ -12,6 +12,13 @@ impl Bytes {
         self.0.extend(v.iter().flat_map(|x| x.to_le_bytes()));
     }
 
+    /// Writes over what is at this byte.
+    pub fn put(&mut self, at: usize, v: &[u32]) {
+        for (to, x) in self.0[at..].as_chunks_mut::<4>().0.iter_mut().zip(v) {
+            *to = x.to_le_bytes();
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }

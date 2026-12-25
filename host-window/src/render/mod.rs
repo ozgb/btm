@@ -78,8 +78,9 @@ const MOST_TAKEN: usize = 4;
 /// What the rasteriser goes on from when the adapter reports an error for the frame that is drawn: its targets as they were before.
 struct Before {
     screen: ScreenBefore,
-    /// Of the texture colours in this.
+    /// Of the texture colours in this, and the replaced player colours' as in `GpuRenderer`.
     palette: Vec<u8>,
+    players: Vec<u8>,
     /// The targets that were taken then, or have been since.
     taken: HashMap<String, TakenBefore>,
 }
@@ -88,14 +89,14 @@ enum ScreenBefore {
     /// Its own pixels.
     Kept(Target),
     /// The frame given last, how many times its size it is drawn, and what its overlay lies on.
-    Given { frame: Frame, scale: u32, overlaid: Option<Overlaid> },
+    Given { frame: Frame, scale: u32, overlaid: Option<Overlaid>, altered: bool },
 }
 
 enum TakenBefore {
     /// The rasteriser's own, if it had one.
     Kept(Option<Target>),
-    /// The texture, and how many times the target's size it is.
-    Drawn(Arc<wgpu::Texture>, u32),
+    /// The texture, how many times the target's size it is, and whether it is altered.
+    Drawn(Arc<wgpu::Texture>, u32, bool),
 }
 
 /// Where a frame has an overlay, cut to the frame, and what is under it.
@@ -112,6 +113,8 @@ struct Surface {
     taken: bool,
     /// The area that something was drawn in. The rest of a taken target is index 0.
     used: [i32; 4],
+    /// Mods' shaders gave some of its colours, which can be near a replaced player colour and be no player's.
+    altered: bool,
     /// When it was last drawn on or shown, as `GpuRenderer::uses` counts.
     last_use: u64,
     size: (u32, u32),
@@ -136,6 +139,7 @@ impl Surface {
             name: name.to_string(),
             taken: false,
             used: [0; 4],
+            altered: false,
             last_use: 0,
             size,
             scale,
@@ -173,6 +177,10 @@ pub struct GpuRenderer {
     palette: Vec<u8>,
     /// The entry each entry is under water.
     tint: Vec<u8>,
+    /// The palettes of the replaced player colours, 1024 bytes a colour: empty when none is.
+    players: Vec<u8>,
+    /// `players` or what it goes by changed since it was sent.
+    players_changed: bool,
     before: Option<Before>,
     kept: Atlas,
     frame: Atlas,
@@ -198,7 +206,8 @@ pub struct GpuRenderer {
     blacks: Vec<draw::Quad>,
     /// Whether an item's picture kept by its key has a depth plane, as the rasteriser's `kept` says.
     has_depth: HashMap<String, bool>,
-    nearest: HashMap<[u8; 3], u8>,
+    /// The index nearest to a colour, and the owner of the palette that is of. Per colour, and whether it is of an altered surface.
+    nearest: HashMap<([u8; 3], bool), (u8, u8)>,
     buffers: Vec<(wgpu::Buffer, wgpu::BufferUsages)>,
     /// The mods' shaders, when the player has them on.
     effects: Option<Box<effects::Effects>>,
@@ -285,6 +294,8 @@ impl GpuRenderer {
             queue,
             palette: palette.to_vec(),
             tint: (0..=255).collect(),
+            players: Vec::new(),
+            players_changed: false,
             before: None,
             kept_slots: HashMap::new(),
             glyphs: HashMap::new(),
@@ -352,7 +363,7 @@ impl GpuRenderer {
             return;
         }
         if let Some(b) = &mut self.before {
-            b.taken.entry(name.to_string()).or_insert_with(|| TakenBefore::Kept(r.targets.get(name).map(same)));
+            b.taken.entry(name.to_string()).or_insert_with(|| TakenBefore::Kept(r.targets.get(name).cloned()));
         }
         let was = self.on.name.clone();
         self.draw_on("screen");
@@ -423,7 +434,7 @@ impl GpuRenderer {
         self.flush();
         let inside = |a: [i32; 4], (w, h): (u32, u32)| a[0] >= 0 && a[1] >= 0 && a[2] <= w as i32 && a[3] <= h as i32 && a[0] < a[2] && a[1] < a[3];
         let (part, fits) = (from.map(|v| v.saturating_mul(self.on.scale as i32)), inside(from, self.on.size));
-        let view = self.on.screen.flat.clone();
+        let (view, altered) = (self.on.screen.flat.clone(), self.on.altered);
         self.draw_on("screen");
         // A drawing on it after this goes on another texture. Set once it is aside: leaving a surface that is not started copies it.
         if let Some(s) = self.aside.iter_mut().find(|s| s.name == name) {
@@ -432,6 +443,7 @@ impl GpuRenderer {
         if !fits || !inside(to, self.on.size) {
             return;
         }
+        self.on.altered |= altered;
         self.on.hole = Some(Hole { view, part, rect: to, filled: Vec::new() });
         self.shows_view = true;
         self.punch(to);
@@ -465,10 +477,10 @@ impl GpuRenderer {
                     why => failed = failed.or(why),
                 }
             }
-            taken.insert(s.name.clone(), TakenBefore::Drawn(kept, s.scale));
+            taken.insert(s.name.clone(), TakenBefore::Drawn(kept, s.scale, s.altered));
         }
-        let screen = ScreenBefore::Given { frame: self.given(), scale: self.on.scale, overlaid: self.on.overlaid.clone() };
-        self.before = Some(Before { screen, palette: self.palette.clone(), taken });
+        let screen = ScreenBefore::Given { frame: self.given(), scale: self.on.scale, overlaid: self.on.overlaid.clone(), altered: self.on.altered };
+        self.before = Some(Before { screen, palette: self.palette.clone(), players: self.players.clone(), taken });
         failed.map_or(Ok(()), Err)
     }
 
@@ -482,7 +494,10 @@ impl GpuRenderer {
         self.draw_on("screen");
         self.shows_view = false;
         self.view_scale = view_scale;
-        self.tint.clone_from(&r.tab.tint);
+        if self.tint != r.tab.tint {
+            self.tint.clone_from(&r.tab.tint);
+            self.players_changed = true;
+        }
         self.frame.clear();
         self.frame_slots.clear();
         self.target_slots.clear();
@@ -499,6 +514,17 @@ impl GpuRenderer {
             self.put_screen_back(r);
         }
         self.meshes.animate(r);
+        self.meshes.replace(r, &mut |p| self.kept.add(&self.device, &self.queue, p));
+    }
+
+    /// The palettes of the replaced player colours from here on, `btm_raster::raster::player_palette`'s for each of the ten colours,
+    /// or nothing when none is replaced.
+    pub fn set_players(&mut self, palettes: &[u8]) {
+        if palettes != self.players {
+            self.players = palettes.to_vec();
+            self.players_changed = true;
+            self.nearest.clear();
+        }
     }
 
     /// A renderer on the same adapter that has kept nothing of the game's files or of the mods' shaders, which it runs if this one does.
@@ -536,7 +562,7 @@ impl GpuRenderer {
 
     /// The first frame after ones the rasteriser drew, on what it left on its screen.
     pub fn enter(&mut self, r: &mut Renderer, palette: &[u8], scale: u32, view_scale: u32) {
-        self.before = r.targets.get("screen").map(|t| Before { screen: ScreenBefore::Kept(same(t)), palette: Vec::new(), taken: HashMap::new() });
+        self.before = r.targets.get("screen").map(|t| Before { screen: ScreenBefore::Kept(t.clone()), palette: Vec::new(), players: Vec::new(), taken: HashMap::new() });
         self.resize(r.frame.0, r.frame.1);
         self.palette = palette.to_vec();
         self.nearest.clear();
@@ -578,10 +604,11 @@ impl GpuRenderer {
         // the models' pictures are of before this one drew them
         r.kept.clear();
         let GpuRenderer { device, queue, before, .. } = self;
-        let Some(Before { screen, palette, taken }) = before else { return false };
+        let Some(Before { screen, palette, players, taken }) = before else { return false };
         let mut whole = true;
-        let mut read = |frame: &Frame, scale, overlaid| {
-            let (t, error) = crate::gpu::own_errors(|| given_indexes(&device, &queue, frame, scale, &palette, overlaid));
+        let mut read = |frame: &Frame, scale, overlaid, altered| {
+            let index = |c| nearest_index(&palette, &players, c, altered);
+            let (t, error) = crate::gpu::own_errors(|| given_indexes(&device, &queue, frame, scale, overlaid, index));
             if error.is_none() {
                 return t;
             }
@@ -595,16 +622,16 @@ impl GpuRenderer {
                     continue;
                 }
                 TakenBefore::Kept(Some(t)) => t,
-                TakenBefore::Drawn(texture, scale) => {
+                TakenBefore::Drawn(texture, scale, altered) => {
                     let ext = r.targets.get(&name).and_then(|t| t.ext);
-                    Target { ext, ..read(&Frame { texture, view: None }, scale, None) }
+                    Target { ext, ..read(&Frame { texture, view: None }, scale, None, altered) }
                 }
             };
             r.targets.insert(name, t);
         }
         let screen = match screen {
             ScreenBefore::Kept(t) => t,
-            ScreenBefore::Given { frame, scale, overlaid } => read(&frame, scale, overlaid),
+            ScreenBefore::Given { frame, scale, overlaid, altered } => read(&frame, scale, overlaid, altered),
         };
         r.targets.insert("screen".to_string(), screen);
         whole
@@ -631,28 +658,29 @@ impl GpuRenderer {
         self.on.size
     }
 
-    /// The colours of the indexes change, those of the screen's too.
-    pub fn set_palette(&mut self, r: &mut Renderer, palette: &[u8]) {
+    /// The colours of the indexes change, those of the screen's too, and with them the palettes of the replaced player colours.
+    pub fn set_palette(&mut self, r: &mut Renderer, palette: &[u8], players: &[u8]) {
         if palette == self.palette || palette.len() < 1024 {
             return;
         }
         self.give_all_back(r);
         let was = self.on.name.clone();
         self.draw_on("screen");
-        self.recolour(r, palette);
+        self.recolour(r, palette, players);
         self.draw_on(&was);
     }
 
-    fn recolour(&mut self, r: &mut Renderer, palette: &[u8]) {
-        if self.on.fresh && self.steps.is_empty() {
-            self.palette = palette.to_vec();
-            self.nearest.clear();
-            return;
+    fn recolour(&mut self, r: &mut Renderer, palette: &[u8], players: &[u8]) {
+        let blank = self.on.fresh && self.steps.is_empty();
+        if !blank {
+            self.read_screen(r);
         }
-        self.read_screen(r);
         self.palette = palette.to_vec();
         self.nearest.clear();
-        self.put_screen_back(r);
+        self.set_players(players);
+        if !blank {
+            self.put_screen_back(r);
+        }
     }
 
     /// Draws the rasteriser's screen over the whole of this one.
@@ -836,7 +864,7 @@ impl GpuRenderer {
     fn send(&mut self) -> wgpu::BindGroup {
         use wgpu::BufferUsages as U;
         if self.buffers.is_empty() {
-            for usage in [U::VERTEX, U::UNIFORM, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE] {
+            for usage in [U::VERTEX, U::UNIFORM, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE] {
                 let b = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("frame data"),
                     size: 8192,
@@ -860,6 +888,16 @@ impl GpuRenderer {
         for (slot, bytes) in self.buffers.iter_mut().zip(lists) {
             Self::fill(&self.device, &self.queue, slot, &bytes.0);
         }
+        if std::mem::take(&mut self.players_changed) {
+            let mut players = Bytes::default();
+            for of in self.players.as_chunks::<1024>().0 {
+                let of = of.as_chunks::<4>().0;
+                for c in of.iter().chain(self.tint.iter().map(|&i| &of[i as usize])) {
+                    players.f32s(&[c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
+                }
+            }
+            Self::fill(&self.device, &self.queue, &mut self.buffers[7], &players.0);
+        }
         if self.meshes.changed {
             let make = |usage, b: &Bytes| {
                 let mut slot = (self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("models"), size: 16, usage: usage | U::COPY_DST, mapped_at_creation: false }), usage);
@@ -876,7 +914,7 @@ impl GpuRenderer {
         let (tile_map, tiles) = self.terrain.as_ref().map_or((&self.no_terrain, &self.no_terrain), |t| (&t.tile_map, &t.tiles));
         let v = wgpu::BindingResource::TextureView;
         let b = |i: usize| self.buffers[i].0.as_entire_binding();
-        let all = [b(1), v(&kept), v(&frame), v(tile_map), v(tiles), v(&behind), b(2), b(3), b(4), b(5), b(6), v(&view), v(&source)];
+        let all = [b(1), v(&kept), v(&frame), v(tile_map), v(tiles), v(&behind), b(2), b(3), b(4), b(5), b(6), v(&view), v(&source), b(7)];
         let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
         self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("frame"), layout: &self.pipes.layout, entries: &entries })
     }
@@ -998,7 +1036,7 @@ impl GpuRenderer {
         let name = self.on.name.clone();
         let t = r.target_mut(&name);
         if (t.w, t.h) != (w, h) {
-            (t.w, t.h, t.pix) = (w, h, vec![0; w as usize * h as usize]);
+            (t.w, t.h, t.pix, t.own) = (w, h, vec![0; w as usize * h as usize], None);
         } else if self.on.read_back {
             return;
         }
@@ -1019,39 +1057,46 @@ impl GpuRenderer {
         let (w, h, s) = (self.on.size.0 as i32, self.on.size.1 as i32, self.on.scale as usize);
         let name = self.on.name.clone();
         let row = (from[2] - from[0]) as usize * s;
-        let mut last = ([0; 3], self.index_of([0; 3]));
+        let altered = self.on.altered;
+        let mut last = ([0; 3], self.index_of([0; 3], altered));
         let t = r.target_mut(&name);
         if (t.w, t.h) != (w, h) {
-            (t.w, t.h, t.pix) = (w, h, vec![0; w as usize * h as usize]);
+            (t.w, t.h, t.pix, t.own) = (w, h, vec![0; w as usize * h as usize], None);
         }
+        t.wipe(a);
         for y in a[1]..a[3] {
             for x in a[0]..a[2] {
                 let at = (((y - from[1]) as usize * s + s / 2) * row + (x - from[0]) as usize * s + s / 2) * 4;
                 let c = [rgba[at], rgba[at + 1], rgba[at + 2]];
                 if c != last.0 {
-                    last = (c, self.index_of(c));
+                    last = (c, self.index_of(c, altered));
                 }
-                t.pix[(y * w + x) as usize] = last.1;
+                let (index, owner) = last.1;
+                if owner == 0 {
+                    t.pix[(y * w + x) as usize] = index;
+                } else {
+                    t.put(x, y, index, owner);
+                }
             }
         }
     }
 
-    fn index_of(&mut self, c: [u8; 3]) -> u8 {
-        *self.nearest.entry(c).or_insert_with(|| nearest_index(&self.palette, c))
+    fn index_of(&mut self, c: [u8; 3], altered: bool) -> (u8, u8) {
+        *self.nearest.entry((c, altered)).or_insert_with(|| nearest_index(&self.palette, &self.players, c, altered))
     }
 }
 
-fn same(t: &Target) -> Target {
-    Target { w: t.w, h: t.h, pix: t.pix.clone(), ext: t.ext }
-}
-
-fn nearest_index(palette: &[u8], c: [u8; 3]) -> u8 {
+/// The index nearest to a colour and whose it is: a player's only where that is nearer than any in the palette, and `altered` only
+/// where it is that very colour.
+fn nearest_index(palette: &[u8], players: &[u8], c: [u8; 3], altered: bool) -> (u8, u8) {
     let far = |e: &[u8; 4]| (0..3).map(|k| (e[k] as i32 - c[k] as i32).pow(2)).sum::<i32>();
-    palette.as_chunks::<4>().0.iter().take(256).enumerate().min_by_key(|(_, e)| far(e)).map_or(0, |(i, _)| i as u8)
+    let palettes = std::iter::once(palette).chain(players.as_chunks::<1024>().0.iter().map(|p| p.as_slice()));
+    let entries = palettes.enumerate().flat_map(|(owner, p)| p.as_chunks::<4>().0.iter().take(256).enumerate().map(move |(i, e)| ((i as u8, owner as u8), e)));
+    entries.filter(|((_, owner), e)| !altered || *owner == 0 || far(e) == 0).min_by_key(|(_, e)| far(e)).map_or((0, 0), |(of, _)| of)
 }
 
-/// A given frame with its view and without its overlay, as its palette's nearest colours.
-fn given_indexes(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, scale: u32, palette: &[u8], overlaid: Option<Overlaid>) -> Target {
+/// A given frame with its view and without its overlay, as the index of each colour and whose it is.
+fn given_indexes(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, scale: u32, overlaid: Option<Overlaid>, index: impl Fn([u8; 3]) -> (u8, u8)) -> Target {
     // a few rows at a time: the adapter may have little memory left
     const ROWS: u32 = 64;
     // the middle texel of each of the frame's pixels
@@ -1063,7 +1108,7 @@ fn given_indexes(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, scal
     let (w, h) = (frame.texture.width() / scale, frame.texture.height() / scale);
     let under = overlaid.map(|o| (o.area.map(|v| v as u32), texels(&o.under, 0, o.under.height() / scale)));
     let mut nearest = HashMap::new();
-    let mut pix = Vec::with_capacity((w * h) as usize);
+    let mut to = Target::new(w as i32, h as i32);
     for top in (0..h).step_by(ROWS as usize) {
         let end = h.min(top + ROWS);
         let mut part = texels(&frame.texture, top, end - top);
@@ -1093,9 +1138,16 @@ fn given_indexes(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, scal
                 }
             }
         }
-        pix.extend(part.iter().map(|c| *nearest.entry([c[0], c[1], c[2]]).or_insert_with_key(|&c| nearest_index(palette, c))));
+        for (i, c) in part.iter().enumerate() {
+            let (i, (of, owner)) = (i as u32 + top * w, *nearest.entry([c[0], c[1], c[2]]).or_insert_with_key(|&c| index(c)));
+            if owner == 0 {
+                to.pix[i as usize] = of;
+            } else {
+                to.put((i % w) as i32, (i / w) as i32, of, owner);
+            }
+        }
     }
-    Target { pix, ..Target::new(w as i32, h as i32) }
+    to
 }
 
 pub use wgpu::{Adapter, Device, Queue};
@@ -1160,8 +1212,54 @@ fn read_texture_part(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Textu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use btm_raster::raster::COLOURS;
     use btm_raster::tables::Tables;
     use btm_raster::vfs::Vfs;
+
+    #[test]
+    fn a_replaced_colours_pixels_are_drawn_read_and_put_back_as_the_players() {
+        let Ok((_, device, queue)) = windowless() else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        let grays = |by: u8| (0..=255u8).flat_map(|i| [i, i, i / by, 0]).collect::<Vec<u8>>();
+        let mut r = Renderer::new(Vfs::mount(std::path::Path::new("no such directory")), Tables::new(grays(1)));
+        r.resize_screen(4, 1);
+        let mut g = GpuRenderer::new(device, queue, &grays(1));
+        // the palette of the player of colour c has no red, and green for its indexes
+        let players = |green: u8| (0..COLOURS as u8).flat_map(|c| (0..=255u8).flat_map(move |i| [0, i, green + c, 0])).collect::<Vec<u8>>();
+        g.set_players(&players(100));
+        g.enter(&mut r, &grays(1), 1, 1);
+        let p = Picture { w: 4, h: 1, transparent: 9, pix: vec![50, 60, 9, 70], owners: vec![0, 3, 0, 1], ..Default::default() };
+        r.pics.insert("@p".into(), Rc::new(p));
+        g.item(&mut r, &["sprite_opaque", "screen", "0", "0", "4", "1", "@p", "0", "0"]);
+        let shown = |g: &mut GpuRenderer| {
+            g.finish(None);
+            g.read_shown().chunks(4).map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&mut g), [[50; 3], [0, 60, 102], [9; 3], [0, 70, 100]]);
+        // what is read is owned as it was drawn, so that it follows a change of both palettes
+        g.set_palette(&mut r, &grays(2), &players(150));
+        let t = &r.targets["screen"];
+        assert_eq!((t.pix.as_slice(), t.owners([0, 0, 4, 1])), (&[50, 60, 9, 70][..], vec![0, 3, 0, 1]));
+        assert_eq!(shown(&mut g), [[50, 50, 25], [0, 60, 152], [9, 9, 4], [0, 70, 150]]);
+        // so is a copy of the screen that stayed here, once it goes back, and it is shown in the new colours after that
+        g.take(&mut r, "PANEL");
+        g.draw_on("PANEL");
+        g.item(&mut r, &["blit", "PANEL", "1", "0", "4", "1", "screen", "0", "0"]);
+        g.draw_on("screen");
+        g.item(&mut r, &["blit", "screen", "0", "0", "4", "1", "PANEL", "0", "0"]);
+        assert_eq!(shown(&mut g), [[0; 3], [0, 60, 152], [9, 9, 4], [0, 70, 150]]);
+        r.target_mut("PANEL").put(1, 0, 8, 5);
+        g.give_all_back(&mut r);
+        let t = &r.targets["PANEL"];
+        assert_eq!((t.pix.as_slice(), t.owners([0, 0, 4, 1])), (&[0, 60, 9, 70][..], vec![0, 3, 0, 1]));
+        g.set_players(&players(200));
+        g.take(&mut r, "PANEL");
+        g.item(&mut r, &["blit", "screen", "0", "0", "4", "1", "PANEL", "0", "0"]);
+        assert_eq!(shown(&mut g), [[0; 3], [0, 60, 202], [9, 9, 4], [0, 70, 200]]);
+        assert_eq!(crate::gpu::take_failure(), None);
+    }
 
     #[test]
     fn a_scaled_view_shows_through_the_screen_and_under_what_changes_its_colours() {
@@ -1350,7 +1448,7 @@ mod tests {
         let more = |g: &mut GpuRenderer, r: &mut Renderer| {
             g.read_screen(r);
             g.make_ready(r, 1, 1);
-            g.set_palette(r, &[9; 1024]);
+            g.set_palette(r, &[9; 1024], &[]);
         };
         assert_eq!(start(&["fill screen 0 0 8 70 5"], &more), [6; 8 * 70]);
         let left_half: Vec<u8> = (0..8 * 70).map(|i| if i % 8 < 4 { 5 } else { 6 }).collect();

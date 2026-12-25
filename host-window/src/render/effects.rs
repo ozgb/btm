@@ -461,6 +461,8 @@ impl GpuRenderer {
     pub fn set_effects(&mut self, mods: &[ModEffects], new_match: bool, on: &str) {
         let Some(mut fx) = self.effects.take() else { return };
         fx.ran = None;
+        // these are drawn anew
+        [&mut self.on].into_iter().chain(&mut self.aside).filter(|s| !s.taken).for_each(|s| s.altered = false);
         let same = |m: &Mod, n: &ModEffects| m.name == n.name && m.shaders.len() == n.shaders.len() && m.shaders.iter().zip(&n.shaders).all(|(a, b)| Arc::ptr_eq(&a.text, b.text));
         if fx.mods.len() != mods.len() || !fx.mods.iter().zip(mods).all(|(m, n)| same(m, n)) {
             fx.mods = mods.iter().map(|m| self.load(&mut fx, m)).collect();
@@ -550,6 +552,7 @@ impl GpuRenderer {
             Ok(None) => {}
             Ok(Some(a)) => {
                 self.drew(a);
+                self.on.altered = true;
                 fx.ran = Some((a, fx.worlds[0].clone()));
             }
             Err((of, e)) => fx.fail(&e, |i, used, _| used && of.is_none_or(|k| k == i)),
@@ -573,6 +576,7 @@ impl GpuRenderer {
         enc.copy_texture_to_texture(before.as_image_copy(), to, before.size());
         self.queue.submit([enc.finish()]);
         self.drew(rect);
+        [&mut self.on].into_iter().chain(&mut self.aside).filter(|s| !s.taken).for_each(|s| s.altered = false);
         Some(Kept { shown, rect })
     }
 }

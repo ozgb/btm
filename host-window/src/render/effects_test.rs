@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use btm_raster::formats::{Model, Tnt};
+use btm_raster::formats::{Model, Picture, Tnt};
 use btm_raster::raster::Renderer;
 use btm_raster::{tables::Tables, vfs::Vfs};
 
@@ -214,6 +214,26 @@ fn the_rasteriser_goes_on_from_the_world_without_effects() {
         assert!(left[0] == left[1], "{n} at {scale}");
         s.g.enter(&mut s.r, &s.g.palette.clone(), scale, 1);
     }
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn an_effect_reads_replaced_player_colours_and_makes_no_pixel_a_players() {
+    let Some(mut s) = Stage::new() else { return };
+    // the player of colour 2 is shown in greens with much blue; the effect makes most of the world nearly one of them
+    let own = |c: usize| (0..=255u8).flat_map(move |i| if c == 2 { [0, i, 255, 0] } else { [i, i / 2, i.wrapping_mul(7), 0] });
+    s.g.set_players(&(0..10).flat_map(own).collect::<Vec<u8>>());
+    s.r.pics.insert("@p".into(), Rc::new(Picture { w: 4, h: 4, pix: vec![60; 16], owners: vec![3; 16], ..Default::default() }));
+    let m = files("Near", &["fn effect(at: vec2<f32>) -> vec3<f32> { return select(vec3<f32>(1.0, 61.0, 254.0) / 255.0, btm_world(at), at.x < 100.0); }"]);
+    let shown = s.frame(1, &[(&m, true)], |s| s.item("sprite_opaque screen 0 0 640 480 @p 150 100"));
+    assert_eq!((at(&shown, 1, 151, 101), at(&shown, 1, 400, 300)), ([0, 60, 255], [1, 61, 254]));
+    s.g.take(&mut s.r, "PANEL");
+    s.g.draw_on("PANEL");
+    s.item("blit PANEL 0 0 640 480 screen 0 0");
+    s.g.give_all_back(&mut s.r);
+    let t = &s.r.targets["PANEL"];
+    assert_eq!((t.get(151, 101), t.owners([151, 101, 152, 102])), (60, vec![3]));
+    assert!(t.owners([300, 300, 640, 448]).iter().all(|&o| o == 0));
     assert_eq!(crate::gpu::take_failure(), None);
 }
 

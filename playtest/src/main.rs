@@ -675,10 +675,6 @@ fn shot(dir: &str, frame: u32, (w, h): (u32, u32), rgb: &[u8]) -> Result<(), Str
     e.write_header().and_then(|mut w| w.write_image_data(rgb)).map_err(|e| e.to_string())
 }
 
-fn colours(pix: &[u8], pal: &[u8]) -> Vec<u8> {
-    pix.iter().flat_map(|&i| pal[i as usize * 4..i as usize * 4 + 3].to_vec()).collect()
-}
-
 /// Has the frames drawn on the adapter when that is asked for; the rasteriser draws them where the adapter cannot.
 #[cfg(feature = "gpu-renderer")]
 fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_window::render::Device, host_window::render::Queue), String>, mod_shaders: bool) {
@@ -740,7 +736,7 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         if script.iter().any(|(f, t)| *f == n && t == "shot") {
             println!("shot of frame {n}, tick {}", p.tick);
             let (size, rgb) = match &shown {
-                Shown::Indexes(pix) => (d.size(), colours(pix, &d.palette)),
+                Shown::Indexes(pix) => (d.size(), draw::rgb(pix, d.size().0, &d.palette, d.players.as_ref())),
                 #[cfg(feature = "gpu-renderer")]
                 Shown::Drawn(f) => {
                     let (rgba, error) = host_window::gpu::own_errors(|| d.gpu.as_ref().map(|g| g.read_shown()).unwrap_or_default());
@@ -844,6 +840,7 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 struct Drawn {
     shown: Shown,
     view: Option<draw::View>,
+    players: Option<host_window::display::Players>,
     palette: Vec<u8>,
     size: (u32, u32),
     cursor: Vec<(i32, i32, u8)>,
@@ -886,7 +883,7 @@ fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Count
         );
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { shown, view: d.view.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, client_sounds: p.client_sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { shown, view: d.view.take(), players: d.players.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, client_sounds: p.client_sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -972,10 +969,10 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         // The counter shows the readings before this frame: presenting it is part of what it counts.
         let t = match f.shown {
             Shown::Indexes(mut pix) => {
-                fps.draw(&mut pix, f.size, &f.palette);
+                fps.draw(&mut pix, f.players.as_mut(), f.size, &f.palette);
                 let t = Instant::now();
-                let under = f.view.take().map(|v| v.under(&pix, f.size));
-                host_window::listplayer::present_over(&pix, &f.palette, f.cursor, f.cursor_at, under);
+                let under = f.view.take().map(|v| v.under(&pix, f.players.as_mut(), f.size));
+                host_window::listplayer::present_over(&pix, &f.palette, f.cursor, f.cursor_at, under, f.players);
                 t
             }
             #[cfg(feature = "gpu-renderer")]

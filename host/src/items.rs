@@ -39,7 +39,8 @@ impl Renderer {
                     pix.push(t.get(x, y));
                 }
             }
-            return Some(Rc::new(Picture { w, h, xo: 0, yo: 0, transparent: 255, pix, ..Default::default() }));
+            let owners = t.owners([0, 0, w, h]);
+            return Some(Rc::new(Picture { w, h, xo: 0, yo: 0, transparent: 255, pix, owners, ..Default::default() }));
         }
         self.picture(raw)
     }
@@ -72,6 +73,7 @@ impl Renderer {
                 for p in t.pix.iter_mut() {
                     *p = c;
                 }
+                t.wipe([0, 0, t.w, t.h]);
             }
             "fill" => {
                 let c = arg(0) as u8;
@@ -82,6 +84,7 @@ impl Renderer {
                         t.pix[(y * t.w + xa) as usize..(y * t.w + xb) as usize].fill(c);
                     }
                 }
+                t.wipe([x0, y0, x1, y1]);
             }
             "pixel" => {
                 let (x, y, c) = (arg(0), arg(1), arg(2) as u8);
@@ -101,6 +104,7 @@ impl Renderer {
                         }
                     }
                 }
+                t.wipe([x0, y0, x1, y1]);
             }
             "fade" => {
                 let level = arg(0);
@@ -138,6 +142,7 @@ impl Renderer {
                         let i = y as i64 * tw as i64 + x as i64;
                         if (x.wrapping_add(y).wrapping_add(phase)) & 1 == 0 && i < tw as i64 * th as i64 {
                             t.pix[i as usize] = 0;
+                            t.free(i as usize);
                         }
                     }
                 }
@@ -245,11 +250,15 @@ impl Renderer {
                     let spix = t.pix.clone();
                     let (sw, sh) = (t.w, t.h);
                     blit_copy(&mut t, (x0, y0, x1, y1), &spix, sw, sh, bx, by);
+                    let own = t.own.clone();
+                    t.own_as([x0, y0, x1, y1], own.as_deref(), (bx, by));
                 } else if let Some(s) = this.targets.get(src) {
                     blit_copy(&mut t, (x0, y0, x1, y1), &s.pix, s.w, s.h, bx, by);
+                    t.own_as([x0, y0, x1, y1], s.own.as_deref(), (bx, by));
                 } else {
                     let z = vec![0u8; 640 * 480];
                     blit_copy(&mut t, (x0, y0, x1, y1), &z, 640, 480, bx, by);
+                    t.wipe([x0, y0, x1, y1]);
                 }
                 });
             }
@@ -260,6 +269,7 @@ impl Renderer {
                     Some(s) => (s.w, s.h, s.pix.clone()),
                     None => (640, 480, vec![0u8; 640 * 480]),
                 };
+                let own = self.targets.get(src).and_then(|s| s.own.clone());
                 let t = self.target_mut(tname);
                 let (sx1, sy1) = (sx1 as i64, sy1 as i64);
                 let (sx0, sy0, dx, dy) = (sx0 as i64, sy0 as i64, dx as i64, dy as i64);
@@ -271,6 +281,9 @@ impl Renderer {
                         let v = if sx >= 0 && sy >= 0 && sx < sw as i64 && sy < sh as i64 { spix[(sy * sw as i64 + sx) as usize] } else { 0 };
                         t.set((dx + i) as i32, (dy + j) as i32, v);
                     }
+                }
+                if let Some(own) = own {
+                    t.own_as([dx + ilo, dy + jlo, dx + ihi + 1, dy + jhi + 1].map(|c| c as i32), Some(&own), ((dx - sx0) as i32, (dy - sy0) as i32));
                 }
             }
             "pixels" => {
@@ -286,7 +299,7 @@ impl Renderer {
                     for j in jlo..h.min(th - y0 as i64) {
                         for i in ilo..w.min(tw - x0 as i64) {
                             if let Some(&v) = p.pix.get((j * w + i) as usize) {
-                                t.set((x0 as i64 + i) as i32, (y0 as i64 + j) as i32, v);
+                                t.put((x0 as i64 + i) as i32, (y0 as i64 + j) as i32, v, p.owner((j * w + i) as usize));
                             }
                         }
                     }
@@ -338,6 +351,7 @@ impl Renderer {
                     } else {
                         copy_cells(&mut t, clip, l, x, y);
                     }
+                    own_cells(t, clip, l, x, y, if layered && l.blend != 0 { Owns::Mixed } else { Owns::Cells });
                 }
             }
             SK::Opaque => {
@@ -349,6 +363,7 @@ impl Renderer {
                             t.pix[(ty * t.w + tx) as usize] = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
                         }
                     }
+                    own_cells(t, clip, p, x, y, Owns::Whole);
                 } else {
                     for l in layers {
                         if layered && l.blend != 0 {
@@ -356,12 +371,14 @@ impl Renderer {
                         } else {
                             copy_cells(&mut t, clip, l, x, y);
                         }
+                        own_cells(t, clip, l, x, y, if layered && l.blend != 0 { Owns::Mixed } else { Owns::Cells });
                     }
                 }
             }
             SK::Blend => {
                 for l in layers {
                     draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
+                    own_cells(t, clip, l, x, y, Owns::Mixed);
                 }
             }
             SK::Gray => {
@@ -371,6 +388,7 @@ impl Renderer {
                             continue;
                         }
                         draw_cells(&mut t, clip, l, x, y, |d, _| *d = gray[*d as usize]);
+                        own_cells(t, clip, l, x, y, Owns::Nothing);
                     }
                 }
             }
@@ -388,10 +406,12 @@ impl Renderer {
                 if layered {
                     for l in layers {
                         draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
+                        own_cells(t, clip, l, x, y, Owns::Mixed);
                     }
                 } else if p.compressed != 0 {
                     let row = (row & 31) as usize;
                     draw_cells(&mut t, clip, p, x, y, |d, s| *d = light[row * 256 + s as usize]);
+                    own_cells(t, clip, p, x, y, Owns::Cells);
                 } else {
                     // uncompressed: the key is the row, the light table is read at 256*s + d
                     let ox = x.wrapping_sub(p.xo);
@@ -423,7 +443,7 @@ impl Renderer {
                             for tx in cl.max(ox).max(0)..(cr.wrapping_add(1)).min(ox.wrapping_add(l.w)).min(t.w) {
                                 let i = ((ty - oy) * l.w + (tx - ox)) as usize;
                                 if l.present(i) && ((tx + ty) & 1) == (parity & 1) {
-                                    t.pix[(ty * t.w + tx) as usize] = 0;
+                                    t.set(tx, ty, 0);
                                 }
                             }
                         }
@@ -461,7 +481,7 @@ impl Renderer {
             let off = quad_offset(w, a[0], a[1]);
             if off >= 0 {
                 if let Some(&b) = pic.pix.get(off as usize) {
-                    t.set(x, y, b);
+                    t.put(x, y, b, pic.owner(off as usize));
                 }
             }
         });
@@ -522,11 +542,13 @@ impl Renderer {
                 return;
             }
         };
-        let (vx, vy) = (128, 32);
+        let (vx, vy) = (128i32, 32i32);
         let t = self.target_mut(tname);
         let (xa, xb) = (area.0.max(0), area.2.min(t.w));
         // the map's columns of a row's pixels take no wrap: a run of a tile's row is one copy
         let unwrapped = (sx as i64 + xa as i64 - vx as i64) >= i32::MIN as i64 && (sx as i64 + xb as i64 - 1 - vx as i64) <= i32::MAX as i64;
+        // what lies off the map's left and top is not drawn
+        t.wipe([area.0.max(vx.saturating_sub(sx)), area.1.max(vy.saturating_sub(sy)), area.2, area.3]);
         for y in area.1.max(0)..area.3.min(t.h) {
             let my = sy.wrapping_add(y).wrapping_sub(vy);
             if my < 0 || xa >= xb {

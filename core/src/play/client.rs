@@ -10,7 +10,7 @@ use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
 use super::scene::ShaderState;
-use super::view::layout::PlayerView as PV;
+use super::view::layout::{PlayerView as PV, ViewPlayer};
 use crate::mods::author::{self, Track};
 use crate::mods::session::{self, ScriptMod};
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
@@ -62,6 +62,8 @@ const DRAWWORLD: u32 = 8;
 const SELECTION: u32 = 9;
 /// The first of the nano particles' own colours (`specs/presentation-battle.md`, 4.D.4.5).
 const NANO_FIRST: i32 = 161;
+/// The players' colours of the game.
+pub const COLORS: usize = 10;
 
 /// The state record's words, by offset / 4 (`specs/client-lua.md`, section 2).
 mod word {
@@ -188,6 +190,8 @@ struct RunMod {
     images: Vec<Option<draw::Image>>,
     /// The nano particles' colours it gives, and the turn it gave them in: the latest are used.
     nano: Option<(u32, Vec<i32>)>,
+    /// By the game's colour, the one it gives in its place, and the turn it gave it in: the latest are used.
+    player_colors: [Option<(u32, [u8; 3])>; COLORS],
     /// What its scripts gave each of its shaders for the next frame; empty when nothing.
     sent: Vec<Vec<u8>>,
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
@@ -196,7 +200,7 @@ struct RunMod {
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, sent: Vec::new(), banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], sent: Vec::new(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; CAPS.len()], false);
@@ -252,6 +256,10 @@ pub struct Client {
     ground: draw::Ground,
     /// How many lists of nano colours the mods have given.
     nano_turn: u32,
+    /// How many player colours the mods have given.
+    color_turn: u32,
+    /// By player, the number of its colour when it was last seen active in this match: what it leaves behind keeps that colour.
+    colors: [Option<u8>; COLORS],
     blasts: blasts::Blasts,
     motion: motion::Motion,
     saves: saves::Saves,
@@ -446,6 +454,8 @@ impl Client {
             script: Default::default(),
             ground: Default::default(),
             nano_turn: 0,
+            color_turn: 0,
+            colors: [None; COLORS],
             blasts: Default::default(),
             motion: Default::default(),
             saves: Default::default(),
@@ -497,6 +507,7 @@ pub fn end_match(h: &mut Host) {
     (cl.playing, cl.started, cl.covered, cl.scaled) = (false, false, false, false);
     cl.menu = Default::default();
     cl.scaled_by = [None; 2];
+    cl.colors = [None; COLORS];
     cl.actions.clear();
     cl.held = [false; 256];
     cl.eaten = [false; 4];
@@ -589,6 +600,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
         cl.spare.extend(inst);
     }
     m.nano = None;
+    m.player_colors = [None; COLORS];
     m.cover = false;
     m.rules = Default::default();
     m.map_features = false;
@@ -711,6 +723,9 @@ fn count<C: AsContextMut<Data = Host>>(c: &mut C) -> usize {
 pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n: i32) -> Result<i32, Error> {
     let h = host(c);
     let mem = h.mem;
+    if h.client.as_deref().is_some_and(|cl| cl.playing) {
+        note_colors(h);
+    }
     let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.playing) else { return Ok(n) };
     cl.state = State::read(&mem, state);
     let w = cl.state.w;
@@ -953,6 +968,25 @@ fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<boo
 fn nano(h: &Host, own: i32) -> i32 {
     let latest = h.client.as_deref().and_then(|cl| cl.mods.iter().filter_map(|m| m.nano.as_ref()).max_by_key(|n| n.0));
     latest.map_or(own, |(_, v)| v[(own - NANO_FIRST).rem_euclid(v.len() as i32) as usize])
+}
+
+/// By the game's colour, the red, green and blue that the running mods give it (`Draw.playerColor`).
+pub fn player_colors(h: &Host) -> [Option<[u8; 3]>; COLORS] {
+    let mods = h.client.as_deref().map_or(&[][..], |cl| &cl.mods);
+    std::array::from_fn(|c| mods.iter().filter_map(|m| m.player_colors[c]).max_by_key(|v| v.0).map(|v| v.1))
+}
+
+/// Notes the colours of the players that are active. A slot that never had one has another player's colour: an empty one 0, and an
+/// open one, which is active but of no type, its own number.
+fn note_colors(h: &mut Host) {
+    let m = h.mem;
+    let Some(cl) = h.client.as_deref_mut() else { return };
+    for (i, color) in cl.colors.iter_mut().enumerate() {
+        let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE * i) as u32;
+        if m.r8(player + ViewPlayer::active as u32) != 0 && m.r8(player + ViewPlayer::type_ as u32) != 0 {
+            *color = Some(m.r8(player + ViewPlayer::color as u32));
+        }
+    }
 }
 
 fn hook_keys(t: &mut Enc, cl: &Client) {

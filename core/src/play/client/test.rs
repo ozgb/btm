@@ -398,6 +398,43 @@ fn nano_particles_take_the_colours_given_last() {
     assert_eq!(colours(&mut g), [161, 162, 163, 164]);
 }
 
+#[test]
+fn a_player_is_shown_in_the_colour_given_last() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Draw.playerColor(1, 212, 255, 30) Draw.playerColor(2, 9, 9, 9) Draw.playerColor(3, 7, 7, 7)",
+        "local n = 0 Client.on('frame', function() n = n + 1 if n == 1 then Draw.playerColor(1, 1, 2, 3) else Draw.playerColor(1) end end)",
+        "Client.on('frame', function()
+            for _, a in ipairs({{10, 0, 0, 0}, {-1, 0, 0, 0}, {1, 256, 0, 0}, {1, 0, -1, 0}, {1, 0, 0}, {1, 0.5, 0, 0}}) do
+              if pcall(Draw.playerColor, table.unpack(a)) then error('no', 0) end
+            end
+            error('refused', 0)
+          end)",
+    ]);
+    // player 1 has colour 4, nobody is in slot 2, and slot 3 is open and has the colour of its number
+    let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE) as u32;
+    let h = g.m.store.data_mut();
+    h.mem.w8(player + ViewPlayer::active as u32, 1);
+    h.mem.w8(player + ViewPlayer::type_ as u32, 1);
+    h.mem.w8(player + ViewPlayer::color as u32, 4);
+    let open = VIEW_BASE + (PV::players + ViewPlayer::SIZE * 3) as u32;
+    h.mem.w8(open + ViewPlayer::active as u32, 1);
+    h.mem.w8(open + ViewPlayer::color as u32, 3);
+    let only = |rgb| std::array::from_fn(|c| if c == 4 { rgb } else { None });
+    assert_eq!(player_colors(g.m.store.data()), only(None));
+    g.input(&[]);
+    assert_eq!(player_colors(g.m.store.data()), only(Some([1, 2, 3])));
+    assert_eq!(g.said(2), ["refused"]);
+    g.input(&[]);
+    assert_eq!(player_colors(g.m.store.data()), only(Some([212, 255, 30])));
+    // the player leaves: a mod that starts anew can still give what is left of it a colour
+    g.m.store.data_mut().mem.w8(player + ViewPlayer::active as u32, 0);
+    start_mod(&mut g.m.store, 0).unwrap();
+    assert_eq!(player_colors(g.m.store.data()), only(Some([212, 255, 30])));
+    drop_mod(g.m.store.data_mut(), 0, "a test", false);
+    assert_eq!(player_colors(g.m.store.data()), only(None));
+}
+
 /// Calls the presentation's own fuel export.
 fn fuel(g: &mut Game, set: Option<i64>) -> i64 {
     let i = g.m.store.data().mods[Module::Presentation as usize].instance.unwrap();

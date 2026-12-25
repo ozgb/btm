@@ -2,7 +2,7 @@
 //! presentation's own drawing is made of.
 use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{is_covered, map_size, read_bank, read_file, running, spend, test_sites, Cost};
+use super::{is_covered, map_size, note_colors, player_colors, read_bank, read_file, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -41,10 +41,16 @@ pub struct Ground {
     pub sites: HashMap<(i32, i32, i32), i32>,
 }
 
+/// The index that pictures are see-through in, unless they say another.
+const SEE_THROUGH: usize = 9;
+
 impl Ground {
     /// The palette's index nearest a colour; without a palette, black or white.
     pub fn nearest(&self, rgb: [i32; 3]) -> i32 {
-        self.palette.as_ref().map_or(if rgb.iter().sum::<i32>() > 382 { 255 } else { 0 }, |p| p.nearest(rgb) as i32)
+        self.nearest_but(rgb, None)
+    }
+    fn nearest_but(&self, rgb: [i32; 3], not: Option<usize>) -> i32 {
+        self.palette.as_ref().map_or(if rgb.iter().sum::<i32>() > 382 { 255 } else { 0 }, |p| p.nearest_but(rgb, not) as i32)
     }
 }
 
@@ -66,8 +72,11 @@ impl Palette {
         gui.chunks_exact(4).take(256).map(|c| (0..self.rgb.len()).min_by_key(|i| far(c, &self.rgb[*i])).unwrap_or(0) as u8).collect()
     }
     fn nearest(&self, c: [i32; 3]) -> u8 {
+        self.nearest_but(c, None)
+    }
+    fn nearest_but(&self, c: [i32; 3], not: Option<usize>) -> u8 {
         let far = |p: &[i32; 3]| (0..3).map(|i| (p[i] - c[i]) * (p[i] - c[i])).sum::<i32>();
-        (0..self.rgb.len()).min_by_key(|i| far(&self.rgb[*i])).unwrap_or(0) as u8
+        (0..self.rgb.len()).filter(|i| Some(*i) != not).min_by_key(|i| far(&self.rgb[*i])).unwrap_or(0) as u8
     }
 }
 
@@ -231,14 +240,26 @@ pub fn site(c: C, a: &[Arg], _: &mut Enc) -> Out {
     Ok(())
 }
 
-/// A player's colour: the middle of its logo on the minimap, whose frames are by colour.
-pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
+/// Where the view has the player that argument 1 is the index of.
+fn player_arg(a: &[Arg]) -> Out<u32> {
     let player = int(a, 0)?;
     if !(0..PV::players_N as i32).contains(&player) {
         return bad("no such player");
     }
+    Ok(VIEW_BASE + (PV::players + ViewPlayer::SIZE * player as usize) as u32)
+}
+
+/// The palette index of a player's colour: the nearest to the one a mod gave it, else the middle of its logo on the minimap, whose
+/// frames are by colour.
+pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let player = player_arg(a)?;
     let h = host(c);
-    let frame = h.mem.r8(VIEW_BASE + (PV::players + ViewPlayer::SIZE * player as usize + ViewPlayer::color) as u32) as i32;
+    let frame = h.mem.r8(player + ViewPlayer::color as u32) as i32;
+    if let Some(rgb) = player_colors(h).get(frame as usize).copied().flatten() {
+        // a picture that a script recolours with it must not become see-through
+        o.int(running(h).0.ground.nearest_but(rgb.map(i32::from), Some(SEE_THROUGH)));
+        return Ok(());
+    }
     if let Some(v) = running(h).0.ground.colors.get(&frame) {
         o.int(*v);
         return Ok(());
@@ -247,6 +268,30 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
     running(host(c)).0.ground.colors.insert(frame, v);
     o.int(v);
+    Ok(())
+}
+
+/// The red, green and blue a player's colour is shown in from now on; the game's own again without them.
+pub fn player_color(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    player_arg(a)?;
+    let rgb = if matches!(a.get(1), None | Some(Arg::Nil)) {
+        None
+    } else {
+        let v = [int(a, 1)?, int(a, 2)?, int(a, 3)?];
+        if v.iter().any(|v| !(0..=255).contains(v)) {
+            return bad("red, green and blue are from 0 to 255");
+        }
+        Some(v.map(|v| v as u8))
+    };
+    let h = host(c);
+    note_colors(h);
+    let cl = running(h).0;
+    cl.color_turn += 1;
+    let given = rgb.map(|v| (cl.color_turn, v));
+    let color = cl.colors[int(a, 0)? as usize];
+    if let Some(slot) = color.and_then(|v| cl.mods[cl.cur].player_colors.get_mut(v as usize)) {
+        *slot = given;
+    }
     Ok(())
 }
 

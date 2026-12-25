@@ -8,7 +8,7 @@ use std::path::Path;
 use btm_raster::run::{make_renderer, next_frame, Run};
 
 use crate::cursor::{cursor_pixels, FrameCounts};
-use crate::display::{CursorAt, Under};
+use crate::display::{CursorAt, Players, Under};
 use crate::slots::{
     host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock,
     host_palette_create, host_palette_get, HostFrame,
@@ -111,16 +111,17 @@ pub fn present_drawn(frame: crate::gpu::Frame, palette: &[u8], cursor: Overlay, 
 
 /// `present` with the cursor's pixels relative to `at`.
 pub fn present_at(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt) {
-    present_over(pixels, palette, cursor, at, None);
+    present_over(pixels, palette, cursor, at, None, None);
 }
 
-/// `present_at` with a picture under the frame.
+/// `present_at` with a picture under the frame, and with replaced player colours.
 pub fn present_over(
     pixels: &[u8],
     palette: &[u8],
     cursor: Overlay,
     at: CursorAt,
     under: Option<Under>,
+    players: Option<Players>,
 ) {
     unsafe {
         // The palette is sent when the display's own differs (or there is no display to ask yet): a display closed and set
@@ -151,6 +152,7 @@ pub fn present_over(
         let mut d = lock(&shared().display);
         d.set_cursor(cursor, at);
         d.set_under(under);
+        d.set_players(players);
         d.kind() == Some(crate::display::Kind::Windowed)
     };
     if windowed {

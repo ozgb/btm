@@ -387,7 +387,8 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         w.gpu.resize(f.size);
         if f.drawn.is_none() {
             w.gpu.upload_palette(&f.palette);
-            w.gpu.upload_frame(&f.pixels, f.under.as_deref());
+            w.gpu
+                .upload_frame(&f.pixels, f.under.as_deref(), f.players.as_deref());
             w.gpu.convert_frame();
         }
         w.gpu.set_drawn(f.drawn);

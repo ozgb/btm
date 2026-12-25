@@ -230,7 +230,7 @@ impl GpuRenderer {
         let slot = if w <= PAGE as i32 && h <= PAGE as i32 {
             let row = |y: i32| (y * t.w + part[0]) as usize..(y * t.w + part[2]) as usize;
             let pix = (part[1]..part[3]).flat_map(|y| &t.pix[row(y)]).copied().collect();
-            self.frame.add(&self.device, &self.queue, &Picture { w, h, pix, ..Default::default() })
+            self.frame.add(&self.device, &self.queue, &Picture { w, h, pix, owners: t.owners(part), ..Default::default() })
         } else {
             None
         };
@@ -307,7 +307,9 @@ impl GpuRenderer {
         let Some(s) = self.aside.iter_mut().find(|s| s.name == source) else { return };
         self.uses += 1;
         s.last_use = self.uses;
-        let (texture, from) = (s.screen.flat.clone(), from.map(|v| v * s.scale as i32));
+        let (texture, altered, from) = (s.screen.flat.clone(), s.altered, from.map(|v| v * s.scale as i32));
+        let all = at == [0, 0, self.on.size.0 as i32, self.on.size.1 as i32];
+        self.on.altered = altered || self.on.altered && !all;
         if self.source.as_ref().is_some_and(|t| !std::sync::Arc::ptr_eq(t, &texture)) {
             self.flush();
         }
@@ -470,7 +472,7 @@ impl GpuRenderer {
     fn runs(&mut self, draw: impl FnOnce(&mut Target, &mut dyn FnMut(i32, i32)), put: impl Fn(&mut GpuRenderer, Area)) {
         let mut runs: Vec<Area> = Vec::new();
         // the size alone bounds a line; no pixel is written
-        let mut t = Target { w: self.on.size.0 as i32, h: self.on.size.1 as i32, pix: Vec::new(), ext: None };
+        let mut t = Target { w: self.on.size.0 as i32, h: self.on.size.1 as i32, pix: Vec::new(), ext: None, own: None };
         draw(&mut t, &mut |x, y| match runs.last_mut() {
             Some(r) if y == r[1] && r[3] == y + 1 && x == r[2] => r[2] += 1,
             Some(r) if x == r[0] && r[2] == x + 1 && y == r[3] => r[3] += 1,

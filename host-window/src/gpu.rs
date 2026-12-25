@@ -11,12 +11,15 @@
 //! A picture under the frame (`Under`) is converted to a texture of its own. The frame's index texture then has a second byte a
 //! pixel, not 0 where the picture shows; the frame texture has alpha 0 there, and the scaling step draws the picture at its own
 //! scale behind it. A frame drawn on the adapter (`Frame`) can come with such a picture too, as a texture.
+//!
+//! With replaced player colours (`Players`) their pixels are drawn over the converted ones (`recolour`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::display::Under;
+use crate::display::{Players, Under};
 use crate::keys::Fit;
+use crate::recolour::{Layer, Recolour};
 
 pub const W: u32 = 640;
 pub const H: u32 = 480;
@@ -261,6 +264,7 @@ struct Sized {
     src_group: wgpu::BindGroup,
     shade_group: wgpu::BindGroup,
     under: Option<UnderTex>,
+    owned: Option<Layer>,
 }
 
 /// The textures of a picture under the frame.
@@ -269,6 +273,7 @@ struct UnderTex {
     index_tex: wgpu::Texture,
     colour_tex: wgpu::Texture,
     src_group: wgpu::BindGroup,
+    owned: Option<Layer>,
 }
 
 /// A frame drawn on the adapter.
@@ -311,6 +316,8 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     size: (u32, u32),
     sized: Sized,
+    /// Made for the first frame with replaced player colours.
+    recolour: Option<Recolour>,
     drawn: Option<Drawn>,
     scaled: Option<Scaled>,
     /// Where the picture under the frame lies.
@@ -441,6 +448,7 @@ impl Sized {
                 src_group: group(&index_tex),
                 index_tex,
                 colour_tex,
+                owned: None,
             }
         });
         let index_tex = tex(
@@ -481,6 +489,7 @@ impl Sized {
             src_group,
             shade_group,
             under,
+            owned: None,
         }
     }
 }
@@ -602,6 +611,7 @@ impl Gpu {
             &pipe_layout_convert,
             "convert",
             F::Rgba8Unorm,
+            &[],
         );
         let size = (W, H);
         let sized = Sized::new(
@@ -620,6 +630,7 @@ impl Gpu {
             queue,
             size,
             sized,
+            recolour: None,
             drawn: None,
             scaled: None,
             rect: (0, 0, 0, 0),
@@ -642,12 +653,13 @@ impl Gpu {
         g
     }
 
-    fn pipeline(
+    pub(crate) fn pipeline(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
         entry: &str,
         format: wgpu::TextureFormat,
+        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
     ) -> wgpu::RenderPipeline {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(entry),
@@ -656,7 +668,7 @@ impl Gpu {
                 module: shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers,
             },
             fragment: Some(wgpu::FragmentState {
                 module: shader,
@@ -722,13 +734,20 @@ impl Gpu {
         });
     }
 
-    /// Send the frame up with the picture under it, if any. A change of that picture's size takes the cursor away.
-    pub fn upload_frame(&mut self, pixels: &[u8], under: Option<&Under>) {
+    /// Send the frame up with the picture under it and the replaced player colours, if any. A change of that picture's size takes
+    /// the cursor away.
+    pub fn upload_frame(
+        &mut self,
+        pixels: &[u8],
+        under: Option<&Under>,
+        players: Option<&Players>,
+    ) {
         let under = under.filter(|u| u.fits(self.size));
         let size = under.map(|u| u.size);
         if self.sized.under.as_ref().map(|u| u.size) != size {
             self.make_sized(size);
         }
+        self.upload_players(players.filter(|p| p.fits(self.size, under)));
         let (Some(u), Some(t)) = (under, &self.sized.under) else {
             return self.upload_indices(pixels);
         };
@@ -743,6 +762,26 @@ impl Gpu {
             }
         }
         self.upload_bytes(&self.sized.index_tex, self.size, 2, &both);
+    }
+
+    fn upload_players(&mut self, players: Option<&Players>) {
+        let s = &mut self.sized;
+        let Some(p) = players else {
+            s.owned = None;
+            if let Some(u) = &mut s.under {
+                u.owned = None;
+            }
+            return;
+        };
+        let (device, queue) = (&self.device, &self.queue);
+        let r = self
+            .recolour
+            .get_or_insert_with(|| Recolour::new(device));
+        r.set_palettes(queue, &p.palettes);
+        r.send(device, queue, &mut s.owned, &s.index_tex, &p.frame);
+        if let Some(u) = &mut s.under {
+            r.send(device, queue, &mut u.owned, &u.index_tex, &p.under);
+        }
     }
 
     fn upload_bytes(&self, to: &wgpu::Texture, (w, h): (u32, u32), each: u32, bytes: &[u8]) {
@@ -788,13 +827,18 @@ impl Gpu {
     /// The conversion step: the indices and the palette into the frame texture, and into that of the picture under it.
     pub fn convert_frame(&mut self) {
         self.frame_changed();
-        self.convert_into(&self.sized.frame_tex, &self.sized.src_group);
+        self.convert_into(&self.sized.frame_tex, &self.sized.src_group, self.sized.owned.as_ref());
         if let Some(u) = &self.sized.under {
-            self.convert_into(&u.colour_tex, &u.src_group);
+            self.convert_into(&u.colour_tex, &u.src_group, u.owned.as_ref());
         }
     }
 
-    fn convert_into(&self, target: &wgpu::Texture, from: &wgpu::BindGroup) {
+    fn convert_into(
+        &self,
+        target: &wgpu::Texture,
+        from: &wgpu::BindGroup,
+        owned: Option<&Layer>,
+    ) {
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut enc = self
             .device
@@ -821,6 +865,9 @@ impl Gpu {
             pass.set_pipeline(&self.convert);
             pass.set_bind_group(0, from, &[]);
             pass.draw(0..3, 0..1);
+            if let (Some(r), Some(l)) = (&self.recolour, owned) {
+                r.draw(&mut pass, l);
+            }
         }
         self.queue.submit([enc.finish()]);
     }
@@ -941,7 +988,7 @@ impl Gpu {
     /// `fit`.
     pub fn scale_into(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat, window: (u32, u32), fit: Fit, cursor: bool) {
         if !self.scale.contains_key(&format) {
-            let pipe = |entry| Self::pipeline(&self.device, &self.shader, &self.pipe_layout_scale, entry, format);
+            let pipe = |entry| Self::pipeline(&self.device, &self.shader, &self.pipe_layout_scale, entry, format, &[]);
             let pipes = [pipe("scale"), pipe("copy")];
             self.scale.insert(format, pipes);
         }
@@ -1232,6 +1279,7 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::display::Owned;
 
     #[test]
     fn an_earlier_failure_survives_a_scope_and_the_scopes_own_is_returned() {
@@ -1278,7 +1326,7 @@ mod tests {
                 .collect()
         };
         // twice as large, each picture pixel is a window pixel, but where the frame lies over it and outside the rect
-        g.upload_frame(&[7; 48], Some(&under));
+        g.upload_frame(&[7; 48], Some(&under), None);
         let out = red(&mut g, (16, 12));
         assert_eq!(take_failure(), None);
         for (i, &c) in out.iter().enumerate() {
@@ -1294,8 +1342,39 @@ mod tests {
         // at the frame's own size a window pixel is the mean of four
         let out = red(&mut g, (8, 6));
         assert!((122..=123).contains(&out[2 * 8 + 3]));
-        g.upload_frame(&[7; 48], None);
+        g.upload_frame(&[7; 48], None, None);
         assert!(red(&mut g, (16, 12)).iter().all(|&c| c == 7));
+        // the pixels of a replaced colour take its palette, in the frame and in the picture under it
+        let owned = |areas: &[[u32; 4]], cells: &[u8]| Owned {
+            areas: areas.to_vec(),
+            cells: cells.to_vec(),
+        };
+        let players = |under: Owned| Players {
+            frame: owned(&[[0, 0, 2, 1], [4, 5, 1, 1]], &[2, 0, 1]),
+            under,
+            palettes: [[50u8; 1024], [200u8; 1024]].concat(),
+        };
+        g.upload_frame(&[7; 48], None, Some(&players(Owned::default())));
+        let out = red(&mut g, (8, 6));
+        assert_eq!((out[0], out[1], out[5 * 8 + 4]), (200, 7, 50));
+        let inner = owned(&[[6, 7, 2, 1]], &[0, 1]);
+        g.upload_frame(&[7; 48], Some(&under), Some(&players(inner)));
+        let out = red(&mut g, (16, 12));
+        assert_eq!(take_failure(), None);
+        assert_eq!(
+            (out[0], out[2], out[9 * 16 + 10], out[9 * 16 + 11]),
+            (200, 7, 162, 50)
+        );
+        // an owner of an earlier frame is gone
+        let mut later = players(Owned::default());
+        later.frame = owned(&[[4, 5, 1, 1]], &[1]);
+        g.upload_frame(&[7; 48], None, Some(&later));
+        let out = red(&mut g, (8, 6));
+        assert_eq!((out[0], out[5 * 8 + 4]), (7, 50));
+        // ones that don't fit the frame are left out
+        later.frame = owned(&[[8, 5, 1, 1]], &[1]);
+        g.upload_frame(&[7; 48], None, Some(&later));
+        assert!(red(&mut g, (8, 6)).iter().all(|&c| c == 7));
     }
 
     #[cfg(feature = "gpu-renderer")]
@@ -1310,7 +1389,7 @@ mod tests {
         let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i.wrapping_mul(7), 255 - i, 0]).collect();
         g.upload_palette(&palette);
         let pixels: Vec<u8> = (0..48).map(|i| i * 5).collect();
-        g.upload_frame(&pixels, None);
+        g.upload_frame(&pixels, None, None);
         g.convert_frame();
         let windows = [(16, 12), (12, 9), (21, 16)];
         let want = windows.map(|w| g.scaled_to(w, true));
@@ -1337,7 +1416,7 @@ mod tests {
         let clear: Vec<u8> = (0..16).map(|i| (i % 5 != 0) as u8).collect();
         let under = Under { size: (6, 6), pixels: (100..136).collect(), rect: (2, 1, 4, 4), clear: clear.clone() };
         g.set_drawn(None);
-        g.upload_frame(&pixels, Some(&under));
+        g.upload_frame(&pixels, Some(&under), None);
         g.convert_frame();
         let want = windows.map(|w| g.scaled_to(w, true));
         let colour = |i: u8| [i, i.wrapping_mul(7), 255 - i, 255];
@@ -1382,7 +1461,7 @@ mod tests {
         // 125%, 150%, 175%, 200%, 250% and one step short of 150%
         let windows = [(30, 22), (36, 27), (42, 31), (48, 36), (60, 45), (35, 26)];
         let exact = windows.map(|(x, y)| if y * w == x * h { (x, y) } else { Fit::with((w, h), (x, y), true).shown });
-        g.upload_frame(&pixels, None);
+        g.upload_frame(&pixels, None, None);
         g.convert_frame();
         for window in exact {
             let fit = Fit { shown: window, offset: (0, 0), ..sharp(window) };
@@ -1403,7 +1482,7 @@ mod tests {
         g.set_cursor(&[]);
         // over a battle view the screen's pixels keep their edges, and the view is as without the UI scale
         let under = Under { size: (12, 12), pixels: vec![200; 144], rect: (6, 4, 8, 8), clear: (0..64).map(|i| (i % 3 != 0) as u8).collect() };
-        g.upload_frame(&pixels, Some(&under));
+        g.upload_frame(&pixels, Some(&under), None);
         g.convert_frame();
         let over_view = |x: u32, y: u32| {
             let inside = (6..14).contains(&x) && (4..12).contains(&y);
@@ -1427,7 +1506,7 @@ mod tests {
         let cursor = |x: i32, y: i32| [(x, y, [255, 0, 0]), (x + 1, y, [0, 255, 0]), (x, y + 2, [0, 0, 255])];
         for window in [(48, 36), (61, 47), (90, 40), (17, 13)] {
             for shade in [3u8, 5] {
-                g.upload_frame(&(0..w * h).map(|i| (i as u8).wrapping_mul(shade)).collect::<Vec<_>>(), None);
+                g.upload_frame(&(0..w * h).map(|i| (i as u8).wrapping_mul(shade)).collect::<Vec<_>>(), None, None);
                 g.convert_frame();
                 let plain = g.scaled_with(window, true, false);
                 for (x, y) in [(9, 7), (10, 7), (0, 0), (-1, 0), (22, 16), (23, 17)] {

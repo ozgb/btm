@@ -209,6 +209,25 @@ function icons.drawHover(kind, owner, selected, x, y)
   return hovered.image ~= nil
 end
 
+-- Whether a player's colour has changed since the icons were made; those are then given up, to be made anew.
+function icons.recoloured()
+  local changed = false
+  for owner, c in pairs(colours) do changed = changed or Draw.color(owner) ~= c end
+  if not changed then return false end
+  if hovered.image and hovered.image ~= hovered.picture.image then Image.free(hovered.image) end
+  for _, picture in pairs(bases) do
+    if picture then
+      for _, g in pairs(picture.tints) do
+        if g.image and g.image ~= picture.image then Image.free(g.image) end
+      end
+      picture.tints = {}
+    end
+  end
+  for _, info in pairs(types) do info.plain, info.chosen = {}, {} end
+  groups, dots, colours, hovered, contacts = {}, {}, {}, {}, nil
+  return true
+end
+
 function icons.clear()
   for i = 1, #groups do groups[i].n = 0 end
 end

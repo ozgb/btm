@@ -25,6 +25,8 @@ pub struct Packet {
     pub sounds: Vec<String>,
     /// The map of a match that has just been loaded.
     pub map: Option<String>,
+    /// By a player's colour, the red, green and blue that a client script shows it in (`specs/client-lua.md`, section 4.18).
+    pub player_colors: [Option<[u8; 3]>; 10],
     /// The mods' files are other ones since the frame before (`crate::mods::session::view_files` and `hidden`).
     pub new_files: bool,
     /// The sounds the client scripts start and stop; each started one has its line in `sounds` too, of the kind `client_sound`.
@@ -344,9 +346,9 @@ impl<F: Front> Live<'_, F> {
             crate::mods::author::draw(host(c));
         }
         #[cfg(feature = "mods")]
-        let scene = super::super::client::scene::take(host(c));
+        let (scene, player_colors) = (super::super::client::scene::take(host(c)), super::super::client::player_colors(host(c)));
         #[cfg(not(feature = "mods"))]
-        let scene = None;
+        let (scene, player_colors) = (None, [None; 10]);
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
@@ -357,6 +359,7 @@ impl<F: Front> Live<'_, F> {
             cursor: st.disp.frame.cursor.clone(),
             sounds: std::mem::take(&mut st.sound),
             map: self.map.take(),
+            player_colors,
             #[cfg(feature = "mods")]
             new_files: std::mem::take(&mut self.author.new_files),
             #[cfg(not(feature = "mods"))]
@@ -901,6 +904,9 @@ impl<F: Front> Live<'_, F> {
                     self.front.status(None);
                 }
                 removal::remove_match(c, &mut digest)?;
+                // the screens after the match have no client mods and show the game's own colours
+                #[cfg(feature = "mods")]
+                super::super::client::end_match(host(c));
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
                 // the match is over; the window stays, with what the module shows after a match, until the player closes it

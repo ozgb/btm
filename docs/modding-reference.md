@@ -947,6 +947,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Draw.site(type, cx, cz, color)` | The outline of a building at a cell |
 | `Draw.clip(x0, y0, x1, y1)` | Draws only inside a rectangle from now on; with no numbers, everywhere again |
 | `Draw.color(player)` | Draws nothing: the number of a player's colour |
+| `Draw.playerColor(player, red, green, blue)`, `Draw.playerColor(player)` | Shows a player in any colour, each part from 0 to 255, and gives that up. It draws nothing, and can be called at any time |
 | `Draw.rgb(color)` | Draws nothing: the red, green and blue of a colour, three results from 0 to 1 |
 | `Draw.nano(colors)` | The colours of the nano spray |
 | `Image.pcx(path[, transparent])`, `Image.gaf(path, entry, frame)` | A picture from a file of the game or a mod, or `nil` |

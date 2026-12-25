@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use btm_raster::formats::Model;
 use btm_raster::model::{MItem, K_TURN};
-use btm_raster::raster::Renderer;
+use btm_raster::raster::{Renderer, COLOURS};
 
 use super::atlas::Atlas;
 use super::bytes::Bytes;
@@ -41,13 +41,35 @@ pub struct Meshes {
     /// The buffers grew since they were last sent.
     pub changed: bool,
     pub rects: Bytes,
-    /// Per texture: first rectangle, frames, kind, frame now.
+    /// Per texture: first rectangle, frames, kind, and the frame now or the first rectangle for the replaced colours.
     pub texrefs: Vec<[u32; 4]>,
     textures: HashMap<String, u32>,
     moving: Vec<Moving>,
+    /// The textures with a frame a player's colour, and which colours' replaced frames are sent.
+    players: Vec<(Moving, [bool; COLOURS])>,
 }
 
 impl Meshes {
+    /// Sends the frames for the replaced colours that are missing. They stay sent, as they don't depend on the new colour.
+    pub fn replace(&mut self, r: &mut Renderer, add: &mut dyn FnMut(&btm_raster::formats::Picture) -> Option<super::atlas::Slot>) {
+        for (t, sent) in &mut self.players {
+            for (c, sent) in sent.iter_mut().enumerate() {
+                if *sent || !r.replaces(c as i32) {
+                    continue;
+                }
+                *sent = true;
+                let slot = r.replaced_frame(&t.file, t.entry, c, false).and_then(|p| add(&p));
+                let Some(s) = slot else { continue };
+                let now = &mut self.texrefs[t.texref][3];
+                if *now == 0 {
+                    *now = (self.rects.len() / 16) as u32;
+                    self.rects.u32s(&[0; 4 * COLOURS]);
+                }
+                self.rects.put(*now as usize * 16 + c * 16, &[s.x | s.y << 16, s.page, s.w, s.h]);
+            }
+        }
+    }
+
     fn texture(&mut self, r: &mut Renderer, name: &str, add: &mut dyn FnMut(&btm_raster::formats::Picture) -> Option<super::atlas::Slot>) -> u32 {
         let key = name.to_ascii_lowercase();
         if let Some(t) = self.textures.get(&key) {
@@ -76,6 +98,9 @@ impl Meshes {
         self.texrefs.push([first as u32, count as u32, kind, 0]);
         if kind == 2 {
             self.moving.push(Moving { texref: id, file, entry });
+        } else if kind == 1 {
+            self.players.push((Moving { texref: id, file, entry }, [false; COLOURS]));
+            self.replace(r, add);
         }
         self.textures.insert(key, id as u32);
         id as u32

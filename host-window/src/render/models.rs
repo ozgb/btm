@@ -21,6 +21,8 @@ const ALL_KEPT: u32 = 128;
 const KEPT_ONLY: u32 = 256;
 const WIRE: u32 = 512;
 const SMOOTH: u32 = 1024;
+/// Its player's colour is replaced.
+const REPLACED: u32 = 2048;
 
 /// Below every height: no water.
 const DRY: f32 = -1e9;
@@ -60,6 +62,10 @@ struct Carried {
 struct Path {
     no_picture: bool,
     no_depth: bool,
+}
+
+fn replaced(r: &Renderer, colour: i32) -> u32 {
+    if r.replaces(colour) { REPLACED } else { 0 }
 }
 
 impl GpuRenderer {
@@ -163,7 +169,7 @@ impl GpuRenderer {
             pieces,
             light,
             colour: it.colour as u32,
-            bits: 0,
+            bits: replaced(r, it.colour),
             water: DRY,
             faces,
             alpha: 1.0,
@@ -278,7 +284,7 @@ impl GpuRenderer {
             item.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
             item.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
             (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
-            item.bits = base.bits & 0xffff & !(ALL_KEPT | ALL_LIVE | SMOOTH);
+            item.bits = base.bits & 0xffff & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
             if no_depth {
                 item.alpha = 1.0;
             }
@@ -322,7 +328,8 @@ impl GpuRenderer {
             pieces: pieces.wrapping_sub(i as u32),
             light: NONE,
             colour: colour as u32,
-            bits: NO_DEPTH | ALL_LIVE | self.model_height(0),
+            // a projectile is in the game's own colour
+            bits: NO_DEPTH | ALL_LIVE | self.model_height(0) | if kind == "debris" { replaced(r, colour) } else { 0 },
             water: DRY,
             faces: mesh.face_count[i],
             alpha: 1.0,

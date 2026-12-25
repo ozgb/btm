@@ -46,6 +46,7 @@ struct TexRef {
     count: u32,
     // 0 one frame, 1 a frame a team colour, 2 animated.
     kind: u32,
+    // Animated: the frame shown. A frame a team colour: the first of the frames for the replaced colours, or 0.
     now: u32,
 }
 
@@ -62,6 +63,19 @@ struct TexRef {
 @group(0) @binding(10) var<storage, read> lights: array<f32>;
 @group(0) @binding(11) var view: texture_2d<f32>;
 @group(0) @binding(12) var source: texture_2d<f32>;
+// Per player's colour that can be replaced: the colours its pixels have for the indexes, and those under water.
+@group(0) @binding(13) var<storage, read> players: array<vec4<f32>>;
+
+// A cell is its index, and whose it is: 0 no player's, else one more than the player's colour.
+fn colour(cell: vec2<u32>) -> vec3<f32> {
+    if (cell.y != 0u) { return players[(cell.y - 1u) * 512u + cell.x].rgb; }
+    return g.pal[cell.x].rgb;
+}
+
+fn colour_wet(cell: vec2<u32>) -> vec3<f32> {
+    if (cell.y != 0u) { return players[(cell.y - 1u) * 512u + 256u + cell.x].rgb; }
+    return g.tint[cell.x].rgb;
+}
 
 fn to_clip(p: vec2<f32>, z: f32) -> vec4<f32> {
     return vec4<f32>(p.x / g.frame.x * 2.0 - 1.0, 1.0 - p.y / g.frame.y * 2.0, z, 1.0);
@@ -124,8 +138,8 @@ fn cut(f: vec2<f32>, clip: vec4<f32>) -> bool {
     return f.x < clip.x || f.y < clip.y || f.x >= clip.z || f.y >= clip.w;
 }
 
-// The picture's cell under the fragment: its index and whether it is present.
-fn cell(q: QuadOut) -> vec2<u32> {
+// The picture's cell under the fragment: its index, whose it is and whether it is present.
+fn cell(q: QuadOut) -> vec3<u32> {
     let c = vec2<i32>(clamp(floor(q.uv), q.cells.xy, q.cells.zw));
     let page = i32(q.what.y);
     var t: vec4<u32>;
@@ -135,9 +149,9 @@ fn cell(q: QuadOut) -> vec2<u32> {
         t = textureLoad(kept_pages, c, page, 0);
     }
     if ((q.what.x & WHOLE) != 0u) {
-        t.g = 1u;
+        t.g |= 1u;
     }
-    return t.rg;
+    return vec3<u32>(t.r, t.g >> 1u, t.g & 1u);
 }
 
 fn lit(c: vec3<f32>, by: f32) -> vec3<f32> {
@@ -168,15 +182,17 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
     if (cut(f, q.clip)) { discard; }
     if ((q.what.x & CHECKED) != 0u && ((i32(f.x) + i32(f.y) + i32(q.how.z)) & 1) != 0) { discard; }
     var index = q.what.z;
+    var owner = 0u;
     switch (q.what.x & 0xffu) {
         case PICTURE: {
             let t = cell(q);
-            if (t.g == 0u) { discard; }
-            index = t.r;
+            if (t.z == 0u) { discard; }
+            index = t.x;
+            owner = t.y;
         }
         case GLYPH: {
             let t = cell(q);
-            index = select((q.what.z >> 8u) & 255u, q.what.z & 255u, t.r != 0u);
+            index = select((q.what.z >> 8u) & 255u, q.what.z & 255u, t.x != 0u);
             if (index == ((q.what.z >> 16u) & 255u)) { discard; }
         }
         case TERRAIN: {
@@ -206,8 +222,11 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
         }
         default: {}
     }
-    if ((q.what.x & BLACK) != 0u) { index = 0u; }
-    return vec4<f32>(lit(g.pal[index].rgb, q.how.x) * q.how.y, q.how.y);
+    if ((q.what.x & BLACK) != 0u) {
+        index = 0u;
+        owner = 0u;
+    }
+    return vec4<f32>(lit(colour(vec2<u32>(index, owner)), q.how.x) * q.how.y, q.how.y);
 }
 
 // The target times (1 + the colour).
@@ -218,8 +237,8 @@ fn lighten_fs(q: QuadOut) -> @location(0) vec4<f32> {
     var by = q.how.x;
     if ((q.what.x & 0xffu) == LIGHTEN_ROWS) {
         let t = cell(q);
-        let row = i32(t.r) - i32(q.how.z);
-        if (t.g == 0u || i32(t.r) == i32(q.how.w) || row < 0 || row > 31) { discard; }
+        let row = i32(t.x) - i32(q.how.z);
+        if (t.z == 0u || i32(t.x) == i32(q.how.w) || row < 0 || row > 31) { discard; }
         by = f32(row) / 30.0;
     }
     return vec4<f32>(by, by, by, 1.0);
@@ -229,7 +248,7 @@ fn lighten_fs(q: QuadOut) -> @location(0) vec4<f32> {
 fn gray_fs(q: QuadOut) -> @location(0) vec4<f32> {
     let f = floor(q.pos.xy / g.scale);
     if (cut(f, q.clip)) { discard; }
-    if ((q.what.x & 0xffu) == PICTURE && cell(q).g == 0u) { discard; }
+    if ((q.what.x & 0xffu) == PICTURE && cell(q).z == 0u) { discard; }
     let c = textureLoad(behind, vec2<i32>(q.pos.xy), 0).rgb;
     return vec4<f32>(vec3<f32>((c.r + c.g + c.b) / 3.0), 1.0);
 }
@@ -247,6 +266,7 @@ const ALL_KEPT: u32 = 128u;
 const KEPT_ONLY: u32 = 256u;
 const WIRE: u32 = 512u;
 const SMOOTH: u32 = 1024u;
+const REPLACED: u32 = 2048u;
 
 const NONE: u32 = 0xffffffffu;
 
@@ -297,6 +317,10 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
         if (t.kind == 2u && !kept) { frame = t.now; }
         if (frame >= t.count) { return o; }
         o.rect = rects[t.first + frame];
+        if (t.kind == 1u && t.now != 0u && (it.bits & REPLACED) != 0u) {
+            let own = rects[t.now + frame];
+            if (own.w != 0u) { o.rect = own; }
+        }
         if (o.rect.w == 0u) { return o; }
     }
 
@@ -320,12 +344,14 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     return o;
 }
 
-fn mesh_index(m: MeshOut, uv: vec2<f32>) -> u32 {
-    if (m.rect.y == NONE) { return m.rect.x; }
+// The index under the fragment and whose it is.
+fn mesh_cell(m: MeshOut, uv: vec2<f32>) -> vec2<u32> {
+    if (m.rect.y == NONE) { return vec2<u32>(m.rect.x, 0u); }
     let size = vec2<f32>(m.rect.zw);
     let c = clamp(floor(uv * size), vec2<f32>(0.0), size - 1.0);
     let at = vec2<u32>(m.rect.x & 0xffffu, m.rect.x >> 16u) + vec2<u32>(c);
-    return textureLoad(kept_pages, vec2<i32>(at), i32(m.rect.y), 0).r;
+    let t = textureLoad(kept_pages, vec2<i32>(at), i32(m.rect.y), 0);
+    return vec2<u32>(t.r, t.g >> 1u);
 }
 
 @fragment
@@ -339,21 +365,21 @@ fn mesh_pixel(m: MeshOut) -> MeshPixel {
     let dy = dpdy(m.uv) * 0.25;
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
     let under = m.z <= it.water;
-    var index = mesh_index(m, m.uv);
-    var plain = g.pal[index].rgb;
-    var wet = g.tint[index].rgb;
+    let own = mesh_cell(m, m.uv);
+    var plain = colour(own);
+    var wet = colour_wet(own);
     // Index 1 is the key of the pictures the game draws its models on.
-    var hole = index == 1u;
+    var hole = own.x == 1u;
     if (m.kept == 2u && m.rect.y != NONE) {
         var at = array<vec2<f32>, 4>(m.uv - dx - dy, m.uv + dx - dy, m.uv - dx + dy, m.uv + dx + dy);
         var n = 0.0;
         plain = vec3<f32>(0.0);
         wet = vec3<f32>(0.0);
         for (var i = 0; i < 4; i++) {
-            let one = mesh_index(m, at[i]);
-            if (one != 1u) {
-                plain += g.pal[one].rgb;
-                wet += g.tint[one].rgb;
+            let one = mesh_cell(m, at[i]);
+            if (one.x != 1u) {
+                plain += colour(one);
+                wet += colour_wet(one);
                 n += 1.0;
             }
         }

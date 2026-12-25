@@ -69,6 +69,7 @@ impl Pipelines {
             list,
             picture(wgpu::TextureSampleType::Float { filterable: false }, one),
             picture(wgpu::TextureSampleType::Float { filterable: false }, one),
+            list,
         ];
         let entries: Vec<_> = types.into_iter().enumerate().map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: stages, ty, count: None }).collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("frame"), entries: &entries });

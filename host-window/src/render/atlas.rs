@@ -101,7 +101,7 @@ impl Atlas {
         self.shelves = Shelves { shelves: Vec::new(), used: vec![PAGE; self.most as usize] };
     }
 
-    /// Packs the cells of `p`, each with whether it is present. `None` for an empty picture and when there is no room.
+    /// Packs the cells of `p`, each with whether it is present and, in the bits above that, whose it is. `None` for an empty picture and when there is no room.
     pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, p: &Picture) -> Option<Slot> {
         let (w, h) = (p.w.max(0) as u32, p.h.max(0) as u32);
         let n = w as usize * h as usize;
@@ -117,8 +117,8 @@ impl Atlas {
             self.grow(device, queue, (slot.page + 1).max(pages * 2).min(self.most));
         }
         self.bytes.clear();
-        self.bytes.extend((0..n).flat_map(|i| [p.pix[i], p.present(i) as u8]));
-        slot.black = (0..n).all(|i| p.pix[i] == 0 || !p.present(i));
+        self.bytes.extend((0..n).flat_map(|i| [p.pix[i], p.present(i) as u8 | p.owner(i) << 1]));
+        slot.black = (0..n).all(|i| (p.pix[i] == 0 && p.owner(i) == 0) || !p.present(i));
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.texture,

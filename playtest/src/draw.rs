@@ -1,6 +1,7 @@
 //! Draws a frame's operations with the gate host's rasteriser.
 use btm_raster::formats::Picture;
-use btm_raster::raster::{Renderer, Target};
+use btm_raster::owners::Owners;
+use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
 use host_window::render::{Became, Frame, GpuRenderer, Kept, ModEffects, ModShader, Shows, World};
@@ -9,7 +10,7 @@ use engine_core::play::scene::{Kind, Layer, Scene};
 use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
-use host_window::display::Under;
+use host_window::display::{Owned, Players, Under};
 #[cfg(feature = "gpu-renderer")]
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -42,14 +43,85 @@ pub struct View {
     rect: (u32, u32, u32, u32),
     /// The frame's pixels there as the view alone made them.
     alone: Vec<u8>,
+    /// The owned pixels of the view, and those of the frame's pixels there as the view alone made them.
+    own: Owned,
+    own_alone: Owned,
+}
+
+/// What is drawn over a view can differ from it in the owners alone. `clear` is 0 in those pixels then.
+fn covered(alone: &Owned, frame: &Owned, (x, y, w, h): (u32, u32, u32, u32), clear: &mut [u8]) {
+    // the frame's owners in the view's rectangle, until the view's are found to be the same
+    let mut other = vec![0u8; clear.len()];
+    for ([l, t, aw, _], cells) in frame.parts() {
+        for (row, cells) in (t..).zip(cells.chunks_exact(aw as usize)).filter(|(r, _)| (y..y + h).contains(r)) {
+            let (from, to) = (l.max(x), (l + aw).min(x + w));
+            if from < to {
+                let at = ((row - y) * w + from - x) as usize;
+                other[at..at + (to - from) as usize].copy_from_slice(&cells[(from - l) as usize..(to - l) as usize]);
+            }
+        }
+    }
+    for ([l, t, aw, _], cells) in alone.parts() {
+        for (row, cells) in (t..).zip(cells.chunks_exact(aw as usize)) {
+            let at = (row * w + l) as usize;
+            for ((o, c), &a) in other[at..].iter_mut().zip(&mut clear[at..]).zip(cells) {
+                *c &= (*o == a) as u8;
+                *o = 0;
+            }
+        }
+    }
+    for ([l, t, aw, ah], _) in frame.parts() {
+        for row in t.max(y)..(t + ah).min(y + h) {
+            for col in l.max(x)..(l + aw).min(x + w) {
+                let i = ((row - y) * w + col - x) as usize;
+                clear[i] &= (other[i] == 0) as u8;
+            }
+        }
+    }
+}
+
+/// The owned pixels of a picture made of `own`'s with these columns and rows of it.
+fn stretched(own: &Owned, columns: &[usize], rows: &[usize]) -> Owned {
+    let mut to = Owned::default();
+    for ([l, t, w, h], cells) in own.parts() {
+        let part = |of: &[usize], from: u32, n: u32| {
+            let at = |v: u32| of.partition_point(|&c| c < v as usize) as u32;
+            (at(from), at(from + n) - at(from))
+        };
+        let ((x, n), (y, m)) = (part(columns, l, w), part(rows, t, h));
+        if n > 0 && m > 0 {
+            to.areas.push([x, y, n, m]);
+            for &row in &rows[y as usize..(y + m) as usize] {
+                let row = &cells[(row - t as usize) * w as usize..][..w as usize];
+                to.cells.extend(columns[x as usize..(x + n) as usize].iter().map(|&c| row[c - l as usize]));
+            }
+        }
+    }
+    to
+}
+
+/// The owned pixels of an area of a target, for the window.
+fn owned(o: Option<&Owners>, [l, t, r, b]: [i32; 4]) -> Owned {
+    let Some(o) = o else { return Owned::default() };
+    let areas: Vec<_> = o.areas().map(|a| [a[0].max(l), a[1].max(t), a[2].min(r), a[3].min(b)]).filter(|a| a[0] < a[2] && a[1] < a[3]).collect();
+    let mut cells = Vec::with_capacity(areas.iter().map(|a| ((a[2] - a[0]) * (a[3] - a[1])) as usize).sum());
+    for &[x0, y0, x1, y1] in &areas {
+        (y0..y1).for_each(|y| cells.extend_from_slice(o.run(x0, y, (x1 - x0) as usize)));
+    }
+    Owned { areas: areas.iter().map(|a| [a[0] - l, a[1] - t, a[2] - a[0], a[3] - a[1]].map(|c| c as u32)).collect(), cells }
 }
 
 impl View {
-    /// The view for the window, which shows it at the screen's own resolution where nothing is drawn over it in `pix`.
-    pub fn under(self, pix: &[u8], (w, _): (u32, u32)) -> Under {
+    /// The view for the window, which shows it at the screen's own resolution where nothing is drawn over it in `pix`. `players`
+    /// takes its owned pixels.
+    pub fn under(self, pix: &[u8], players: Option<&mut Players>, (w, _): (u32, u32)) -> Under {
         let (x, y, rw, _) = self.rect;
         let rows = pix.chunks_exact(w as usize).skip(y as usize).map(|r| &r[x as usize..(x + rw) as usize]);
-        let clear = self.alone.chunks_exact(rw as usize).zip(rows).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a == b) as u8)).collect();
+        let mut clear: Vec<u8> = self.alone.chunks_exact(rw as usize).zip(rows).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a == b) as u8)).collect();
+        if let Some(p) = players {
+            covered(&self.own_alone, &p.frame, self.rect, &mut clear);
+            p.under = self.own;
+        }
         Under { size: self.size, pixels: self.pix, rect: self.rect, clear }
     }
 }
@@ -59,6 +131,10 @@ pub struct Drawer {
     pub r: Renderer,
     pub view: Option<View>,
     pub palette: Vec<u8>,
+    /// The replaced player colours of the frame last drawn, for the window: `None` when there are none.
+    pub players: Option<Players>,
+    /// The colours that replace the players', by colour, with the palette they were made with and their own palettes.
+    colours: ([Option<[u8; 3]>; COLOURS], Vec<u8>, Vec<u8>),
     /// The match's map file: a campaign's `terrain` items carry the settings' map name instead.
     map: String,
     /// Draws the screen in place of the rasteriser, which keeps the other targets.
@@ -77,6 +153,20 @@ pub struct Drawer {
     told: bool,
 }
 
+/// The red, green and blue of each pixel.
+pub fn rgb(pix: &[u8], w: u32, palette: &[u8], players: Option<&Players>) -> Vec<u8> {
+    let of = |p: &[u8], i: u8| [p[i as usize * 4], p[i as usize * 4 + 1], p[i as usize * 4 + 2]];
+    let mut out: Vec<u8> = pix.iter().flat_map(|&i| of(palette, i)).collect();
+    for ([l, t, aw, _], cells) in players.iter().flat_map(|p| p.frame.parts()) {
+        for (k, &o) in cells.iter().enumerate().filter(|(_, o)| **o != 0) {
+            let i = (t as usize + k / aw as usize) * w as usize + l as usize + k % aw as usize;
+            let own = players.map_or(palette, |p| &p.palettes[(o as usize - 1) * 1024..]);
+            out[i * 3..i * 3 + 3].copy_from_slice(&of(own, pix[i]));
+        }
+    }
+    out
+}
+
 impl Drawer {
     pub fn new(game: &str) -> Option<Drawer> {
         let mut r = make_renderer(game)?;
@@ -87,6 +177,8 @@ impl Drawer {
             r,
             view: None,
             palette,
+            players: None,
+            colours: Default::default(),
             map: String::new(),
             #[cfg(feature = "gpu-renderer")]
             gpu: None,
@@ -106,11 +198,15 @@ impl Drawer {
     }
 
     /// The mods' files are other ones (`btm_raster::vfs::set_mod_files`): what was read of files is read anew. What was drawn stays.
-    fn read_anew(&mut self) {
+    fn read_anew(&mut self, colours: [Option<[u8; 3]>; COLOURS]) {
         let Some(new) = make_renderer(&self.game) else { return };
         #[cfg(feature = "gpu-renderer")]
         self.gpu_anew();
+        // what was drawn with the logos of before is given back with them
+        self.r.replace_colours(colours.map(|c| c.is_some()));
         let old = std::mem::replace(&mut self.r, new);
+        // the palettes of the replaced colours are made anew, as the logos may be other ones
+        self.colours.1.clear();
         self.r.frame = old.frame;
         self.r.targets = old.targets;
         self.r.pics = old.pics;
@@ -157,33 +253,42 @@ impl Drawer {
 
     pub fn draw(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
         if p.new_files {
-            self.read_anew();
+            self.read_anew(p.player_colors);
         }
         #[cfg(feature = "gpu-renderer")]
         if self.gpu.is_some() && (self.on_gpu || for_gpu(&p.ops)) {
-            let ops = p.ops.clone();
+            let (ops, before) = (p.ops.clone(), self.colours.0);
             let twice = not_drawn_twice(&ops);
             let held = |name: &str| self.gpu.as_ref().is_some_and(|g| g.holds(name));
-            let now = |name: &str| self.r.targets.get(name).map(|t| Target { w: t.w, h: t.h, pix: t.pix.clone(), ext: t.ext });
+            let now = |name: &str| self.r.targets.get(name).cloned();
             let others: Vec<_> = twice.iter().filter(|name| !held(name)).map(|name| (name.to_string(), now(name))).collect();
             let (shown, error) = host_window::gpu::own_errors(|| {
-                let mut kept = None;
                 if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
                     if let Err(why) = g.keep_given(|name| twice.contains(name)) {
                         self.start(p);
                         return Err(why);
                     }
-                    if !for_gpu(&ops) {
-                        kept = self.without_effects();
+                }
+                // before `start`: what stays has the colours it was drawn in
+                if self.on_gpu && !for_gpu(&ops) {
+                    let kept = self.without_effects();
+                    if let Some(g) = &mut self.gpu {
+                        g.leave(&mut self.r, kept);
                     }
+                } else if let Some(g) = self.gpu.as_mut().filter(|_| p.player_colors != before) {
+                    // the copies of the screen that it keeps are in the colours of before, and show the new ones once they are drawn anew
+                    g.give_all_back(&mut self.r);
                 }
                 self.start(p);
-                Ok(self.draw_ops(p, how, kept))
+                Ok(self.draw_ops(p, how))
             });
             let why = match (shown, error) {
                 (Ok(shown), None) => return shown,
                 (Err(why), _) | (_, Some(why)) => why,
             };
+            // what the adapter gives is in the colours of before too, and a colour that is no longer replaced is given up after that
+            let now = p.player_colors.map(|c| c.is_some());
+            self.r.replace_colours(std::array::from_fn(|c| now[c] || before[c].is_some()));
             self.gpu_stopped(&why, true);
             for (name, t) in others {
                 match t {
@@ -191,22 +296,21 @@ impl Drawer {
                     None => self.r.targets.remove(&name),
                 };
             }
+            self.r.replace_colours(now);
             // the whole frame again, as the game counts on all of it being drawn
             p.ops = ops;
             self.start_ops();
-            return self.draw_ops(p, OnGpu::default(), None);
+            return self.draw_ops(p, OnGpu::default());
         }
         self.start(p);
         self.draw_ops(
             p,
             #[cfg(feature = "gpu-renderer")]
             how,
-            #[cfg(feature = "gpu-renderer")]
-            None,
         )
     }
 
-    fn draw_ops(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu, #[cfg(feature = "gpu-renderer")] kept: Option<Kept>) -> Shown {
+    fn draw_ops(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
             let was = std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops));
@@ -214,9 +318,10 @@ impl Drawer {
             match (was, self.on_gpu) {
                 (true, true) => g.begin(&mut self.r, scale, view_scale),
                 (false, true) => g.enter(&mut self.r, &self.palette, scale, view_scale),
-                (true, false) => g.leave(&mut self.r, kept),
-                (false, false) => {}
+                (_, false) => {}
             }
+            // only now: the frame before has the colours it was drawn in
+            g.set_players(&self.colours.2);
             if self.on_gpu {
                 set_effects(g, p.scene.as_deref(), std::mem::take(&mut self.new_match));
             }
@@ -224,8 +329,13 @@ impl Drawer {
         self.ops(p);
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+            self.players = None;
             return Shown::Drawn(g.finish(how.overlay));
         }
+        self.players = (!self.colours.2.is_empty()).then(|| {
+            let s = &self.r.targets["screen"];
+            Players { frame: owned(s.own.as_deref(), [0, 0, s.w, s.h]), under: Owned::default(), palettes: self.colours.2.clone() }
+        });
         Shown::Indexes(self.r.targets["screen"].pix.clone())
     }
 
@@ -252,6 +362,8 @@ impl Drawer {
         }
         self.r.clock += p.steps as u64;
         self.r.tick = p.tick as i32;
+        self.r.replace_colours(p.player_colors.map(|c| c.is_some()));
+        self.replaced(p.player_colors);
         self.start_ops();
     }
 
@@ -285,11 +397,12 @@ impl Drawer {
             match std::mem::replace(&mut ops[i], LiveOp::Screen(0, 0)) {
                 LiveOp::Line(_) => {}
                 LiveOp::Palette(b) => {
+                    self.palette = b;
+                    self.replaced(p.player_colors);
                     #[cfg(feature = "gpu-renderer")]
                     if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
-                        g.set_palette(&mut self.r, &b);
+                        g.set_palette(&mut self.r, &self.palette, &self.colours.2);
                     }
-                    self.palette = b
                 }
                 LiveOp::Screen(w, h) => {
                     #[cfg(feature = "gpu-renderer")]
@@ -330,7 +443,8 @@ impl Drawer {
                             pix.push(t.get(x, y));
                         }
                     }
-                    self.keep(keys, Picture { w: x1 - x0 + 1, h: y1 - y0 + 1, pix, ..Default::default() })
+                    let owners = t.owners([x0, y0, x1 + 1, y1 + 1]);
+                    self.keep(keys, Picture { w: x1 - x0 + 1, h: y1 - y0 + 1, pix, owners, ..Default::default() })
                 }
             }
         }
@@ -372,6 +486,17 @@ impl Drawer {
         Some(kept)
     }
 
+    /// Makes the palettes of the colours that replace the players', where these or the palette changed.
+    fn replaced(&mut self, colours: [Option<[u8; 3]>; COLOURS]) {
+        if colours.iter().all(Option::is_none) {
+            self.colours = Default::default();
+        } else if (colours, &self.palette) != (self.colours.0, &self.colours.1) {
+            let own = self.r.logo_index().unwrap_or(0);
+            let palettes = colours.iter().flat_map(|c| c.map_or_else(|| self.palette.clone(), |rgb| player_palette(&self.palette, own, rgb))).collect();
+            self.colours = (colours, self.palette.clone(), palettes);
+        }
+    }
+
     fn show_view(&mut self, view: &str, from: [i32; 4], to: [i32; 4]) {
         let Some(v) = self.r.targets.get(view) else { return };
         let (v_w, v_h, vw, vh) = (v.w, v.h, from[2] - from[0], from[3] - from[1]);
@@ -393,12 +518,24 @@ impl Drawer {
             let row = &pix[nearest(y, vh, h) * vw as usize..][..vw as usize];
             alone.extend(columns.iter().map(|&x| row[x]));
         }
+        let own = owned(v.own.as_deref(), from);
+        let rows: Vec<usize> = (0..h).map(|y| nearest(y, vh, h)).collect();
+        let own_alone = stretched(&own, &columns, &rows);
         let s = self.r.target_mut("screen");
         for (y, row) in alone.chunks_exact(w as usize).enumerate() {
             let at = (to[1] as usize + y) * s.w as usize + to[0] as usize;
             s.pix[at..at + w as usize].copy_from_slice(row);
         }
-        self.view = Some(View { size: (vw as u32, vh as u32), pix, rect: (to[0] as u32, to[1] as u32, w as u32, h as u32), alone });
+        s.wipe(to);
+        for (a, cells) in own_alone.parts() {
+            let [x, y, n, m] = a.map(|c| c as i32);
+            let (x, y) = (to[0] + x, to[1] + y);
+            let o = s.own([x, y, x + n, y + m]);
+            for (y, row) in (y..).zip(cells.chunks_exact(n as usize)) {
+                o.row(x, y, n as usize).copy_from_slice(row);
+            }
+        }
+        self.view = Some(View { size: (vw as u32, vh as u32), pix, rect: (to[0] as u32, to[1] as u32, w as u32, h as u32), alone, own, own_alone });
     }
 
     /// A backing picture that the module makes a target for and sends no pixels of (`bitmaps\Skirmsetup4x.PCX`,
@@ -412,7 +549,7 @@ impl Drawer {
         let file = target.replace("%20", " ").replace("%25", "%").replace('\\', "/");
         let t = match self.r.vfs.read(&file).and_then(|d| files::pcx::Pcx::parse(&d).ok()) {
             Some(p) if p.pixels.len() == p.width as usize * p.height as usize => {
-                Target { w: p.width as i32, h: p.height as i32, pix: p.pixels, ext: None }
+                Target { w: p.width as i32, h: p.height as i32, pix: p.pixels, ext: None, own: None }
             }
             // Asked for once: a picture that cannot be read stays blank.
             _ => Target::new(640, 480),
@@ -611,6 +748,41 @@ fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
         .collect()
 }
 
+#[cfg(test)]
+mod colour_tests {
+    use super::*;
+
+    fn owned_at(area: [u32; 4], cells: &[u8]) -> Owned {
+        Owned { areas: vec![area], cells: cells.to_vec() }
+    }
+
+    #[test]
+    fn what_is_drawn_over_a_view_in_another_colour_alone_hides_it_too() {
+        // a frame of 3 by 2 whose bottom right shows a view of 2 by 1, both pixels owned by 2; the last is drawn over in no colour
+        let view = |own: Owned| View { size: (2, 1), pix: vec![3, 3], rect: (1, 1, 2, 1), alone: vec![3, 3], own: own.clone(), own_alone: own };
+        let mut p = Players { frame: owned_at([0, 0, 3, 2], &[0, 0, 0, 0, 2, 0]), under: Owned::default(), palettes: [[0; 1024], [9; 1024]].concat() };
+        let pix = [1, 2, 1, 4, 3, 3];
+        assert_eq!(rgb(&pix, 3, &[4; 1024], Some(&p)), [[4; 3], [4; 3], [4; 3], [4; 3], [9; 3], [4; 3]].concat());
+        assert_eq!(rgb(&pix, 3, &[4; 1024], None), [4; 18]);
+        let under = view(owned_at([0, 0, 2, 1], &[2, 2])).under(&pix, Some(&mut p), (3, 2));
+        assert_eq!((under.pixels, under.clear, p.under.cells.as_slice()), (vec![3, 3], vec![1, 0], &[2, 2][..]));
+        // drawn over in a colour where the view has none, and with a view that no player owns any pixel of
+        let under = view(Owned::default()).under(&pix, Some(&mut p), (3, 2));
+        assert_eq!(under.clear, [0, 1]);
+        assert_eq!(view(Owned::default()).under(&pix, None, (3, 2)).clear, [1, 1]);
+    }
+
+    #[test]
+    fn a_stretched_view_keeps_whose_each_pixel_is() {
+        let own = owned_at([1, 0, 2, 2], &[1, 2, 3, 4]);
+        let same = stretched(&own, &[0, 1, 2, 3], &[0, 1]);
+        assert_eq!((&same.areas, &same.cells), (&own.areas, &own.cells));
+        let double = stretched(&own, &[0, 0, 1, 1, 2, 2], &[1, 1]);
+        assert_eq!((double.areas, double.cells), (vec![[2, 0, 4, 2]], vec![3, 3, 4, 4, 3, 3, 4, 4]));
+        assert!(stretched(&own, &[0, 3], &[0]).areas.is_empty());
+    }
+}
+
 #[cfg(all(test, feature = "gpu-renderer"))]
 mod tests {
     use super::*;
@@ -640,6 +812,7 @@ mod tests {
             scene: Some(Box::new(Scene { view, layers, things, shaders })),
             cursor: String::new(),
             sounds: vec![],
+            player_colors: [None; COLOURS],
             map: Some("flat".into()),
             new_files: false,
             client_sounds: vec![],
@@ -750,6 +923,30 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_that_stays_after_a_match_is_in_the_games_own_colours() {
+        let Some(mut d) = drawer("colours") else { return };
+        for of in ["btm_world(at)", "btm_world(at) * 0.5"] {
+            d.r.pics.insert("@p".into(), Rc::new(Picture { w: 4, h: 4, pix: vec![60; 16], owners: vec![1; 16], ..Default::default() }));
+            let mut p = packet(&shader(of), false);
+            p.player_colors[0] = Some([0, 0, 200]);
+            // over the interface too, where a shader leaves it alone
+            p.ops.insert(4, LiveOp::Line("sprite_opaque screen 0 0 640 480 @p 300 200".into()));
+            p.ops.push(LiveOp::Line("sprite_opaque screen 0 0 640 480 @p 600 460".into()));
+            let s = p.scene.as_mut().unwrap();
+            s.layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..5), (Layer::Fog, 5..6), (Layer::Interface, 6..8)];
+            d.draw(&mut p, OnGpu::default());
+            let shown = d.gpu.as_ref().unwrap().read_shown();
+            let blue = |x: usize, y: usize| shown[(y * 640 + x) * 4 + 2] > 2 * shown[(y * 640 + x) * 4];
+            assert!(blue(301, 201) && blue(601, 461), "{of}");
+            d.draw(&mut Packet { ops: vec![], scene: None, ..packet(&shader(of), false) }, OnGpu::default());
+            let left = &d.r.targets["screen"];
+            assert_eq!([left.get(301, 201), left.get(601, 461), left.get(310, 201)], [60, 60, 50], "{of}");
+            assert!(left.own.is_none() && d.players.is_none());
+        }
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
     fn the_rasteriser_goes_on_from_a_zoomed_view_without_effects() {
         let Some(mut d) = drawer("zoomed") else { return };
         // the battle on a view twice as large as the screen's, which shows it whole
@@ -839,6 +1036,49 @@ mod tests {
     }
 
     #[test]
+    fn after_an_error_a_panel_has_the_player_colours_of_the_frame() {
+        let (Some(mut d), Some(mut soft)) = (drawer("error-colours"), drawer("error-colours-soft")) else { return };
+        soft.gpu = None;
+        let frame = |colours: [Option<[u8; 3]>; 3], bad: bool| {
+            let mut p = packet(&shader("btm_world(at)"), false);
+            p.player_colors[..3].copy_from_slice(&colours);
+            if bad {
+                p.ops.push(LiveOp::View("large".into(), 1 << 20, 1));
+            }
+            p
+        };
+        let first = [Some([0, 0, 200]), Some([10, 200, 90]), None];
+        for d in [&mut d, &mut soft] {
+            d.draw(&mut frame(first, false), OnGpu::default());
+            for owner in 1..3 {
+                d.r.pics.insert(format!("@{owner}"), Rc::new(Picture { w: 4, h: 4, pix: vec![60; 16], owners: vec![owner; 16], ..Default::default() }));
+            }
+            if let Some(g) = &mut d.gpu {
+                g.take(&mut d.r, "still");
+                g.draw_on("still");
+            }
+            for l in ["fill still 0 0 90 90 7", "sprite_opaque still 0 0 640 480 @1 20 20", "sprite_opaque still 0 0 640 480 @2 40 20"] {
+                let l: Vec<&str> = l.split(' ').collect();
+                match &mut d.gpu {
+                    Some(g) => g.item(&mut d.r, &l),
+                    None => d.r.item(&l),
+                }
+            }
+            if let Some(g) = &mut d.gpu {
+                g.draw_on("screen");
+            }
+            // the first colour changes, the second is given up and the third is new
+            d.draw(&mut frame([Some([200, 0, 0]), None, Some([0, 99, 99])], true), OnGpu::default());
+        }
+        assert!(d.gpu.is_none());
+        let of = |d: &Drawer| { let t = &d.r.targets["still"]; (t.pix.clone(), t.owners([0, 0, 90, 90])) };
+        assert!(of(&d) == of(&soft) && d.colours == soft.colours);
+        let t = &d.r.targets["still"];
+        assert_eq!((t.get(21, 21), t.owners([21, 21, 22, 22]), t.get(41, 21), t.owners([41, 21, 42, 22])), (60, vec![1], 60, vec![0]));
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
     fn what_was_drawn_stays_when_the_files_are_read_anew() {
         let Some(mut d) = drawer("anew") else { return };
         let dark = shader("btm_world(at) * 0.5");
@@ -870,6 +1110,33 @@ mod tests {
             assert!(d.on_gpu && d.gpu.as_ref().unwrap().has_effects());
         }
         assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn a_colour_given_up_as_the_files_are_read_anew_is_given_back() {
+        let (Some(mut anew), Some(mut same)) = (drawer("anew-colours"), drawer("anew-colours-same")) else { return };
+        for (d, new_files) in [(&mut anew, true), (&mut same, false)] {
+            d.gpu = None;
+            let frame = |colour, new_files| {
+                let mut p = Packet { new_files, ..packet(&shader("btm_world(at)"), false) };
+                p.player_colors[0] = colour;
+                p
+            };
+            d.draw(&mut frame(Some([0, 0, 200]), false), OnGpu::default());
+            d.r.pics.insert("@1".into(), Rc::new(Picture { w: 4, h: 4, pix: vec![60; 16], owners: vec![1; 16], ..Default::default() }));
+            for l in ["fill still 0 0 90 90 7", "sprite_opaque still 0 0 640 480 @1 20 20"] {
+                d.r.item(&l.split(' ').collect::<Vec<_>>());
+            }
+            assert_eq!(d.r.targets["still"].owners([21, 21, 22, 22]), vec![1]);
+            // the colour is given up in the frame that reads the files anew
+            let dir = folder(if new_files { "anew-colours" } else { "anew-colours-same" });
+            d.draw(&mut frame(None, new_files), OnGpu::default());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        let of = |d: &Drawer| (d.r.targets["still"].pix.clone(), d.r.targets["still"].owners([0, 0, 90, 90]));
+        assert!(of(&anew) == of(&same));
+        assert!(of(&anew).1.iter().all(|&o| o == 0));
+        assert!(anew.players.is_none());
     }
 
     #[test]
