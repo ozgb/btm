@@ -472,7 +472,7 @@ only a canonical encoding loads.
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
   for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater`, `WeaponFired`, `ProjectileHit` and `ProjectileCreated`, the weapon's list; for `UnitCreated`,
   `AllowReclaim`, `VeterancyLevel`, `DeathWeapon`, `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`,
-  `DamageAmount`, `WeaponSlotsForOrder`, `AllowBuild` and `WorkAmount`, the unit type's list (`specs/units.md` and
+  `DamageAmount`, `WeaponSlotsForOrder`, `AllowBuild`, `WorkAmount`, `AIBuildRating` and `AIStockpile`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
@@ -481,7 +481,7 @@ A bad *filter* raises an error: a value that is neither `nil` nor a table; a tab
 neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
 an integer, or a subject outside the hook's range, or more than 4096 of them; a `key` that is not a string of the bytes
 above; and a `key` on a hook whose subject has no custom keys: `CobGetValue`, `CobSetValue`, `GameFrame`, `ResourceIncome`, `GameStart`,
-`PlayerDefeated`, `FeatureDestroyed`, `AllowCommand`, `MatchResult`, `PlayerLeft` or `MatchEnded`.
+`PlayerDefeated`, `FeatureDestroyed`, `AllowCommand`, `MatchResult`, `PlayerLeft`, `MatchEnded` or `AIBuilderLimit`.
 
 ### 4.8 `Message(arena, buffer, size)`
 

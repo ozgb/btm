@@ -71,6 +71,9 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "PlayerLeft", kind: Kind::Event, fixed: 1, item: 0, subject: 0, range: 32 },
     Point { name: "MatchEnded", kind: Kind::Event, fixed: 2, item: 0, subject: 0, range: 32 },
     Point { name: "ProjectileCreated", kind: Kind::Event, fixed: 8, item: 0, subject: 1, range: 256 },
+    Point { name: "AIBuildRating", kind: Kind::Value, fixed: 3, item: 0, subject: 2, range: 65536 },
+    Point { name: "AIBuilderLimit", kind: Kind::Value, fixed: 2, item: 0, subject: 0, range: 32 },
+    Point { name: "AIStockpile", kind: Kind::Value, fixed: 6, item: 0, subject: 2, range: 65536 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {

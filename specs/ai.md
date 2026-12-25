@@ -665,6 +665,23 @@ the probe's whole x divided by 32, and its whole z minus half its whole y, that 
 is compared as unsigned against the player's
 explored width and height, and the byte at the row times the width plus the column is the answer.
 
+### The hooks
+
+A build with the `mods` feature, which a mod set other than the base set runs (`specs/hooks.md`), raises three hooks. Each is preceded by the test of `specs/hooks.md`,
+section 4.1: with no handler the module reads one word and goes on, so its imports, writes and draws are those of this spec. Its entry differs from section 2's in these only:
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last; and `raises`
+is `["AIBuildRating", "AIBuilderLimit", "AIStockpile"]`.
+
+A computer player is played on every machine of a match, from the same state and the same draws, so the raises happen on every machine alike.
+
+- **`AIBuildRating`**, in "the build choice": after the build rating of each entry, with the type as the subject. The result takes the rating's place.
+- **`AIBuilderLimit`**, in `ScoutTimer`: once, before the first pass, with the player's number and `builders`. The result takes the place of the 5 that `builders` is compared with,
+  in both passes, as a signed compare.
+- **`AIStockpile`**, in the assignment pass: after a unit's SET_STATES and before it joins a squad. For each unit whose `Unit.alive` is set, `killPending` clear and `buildLeft` 0.0, and
+  for each of its weapon slots 0 to 2 in turn whose `WeaponDef` has `flags` bit 28 (`stockpile`), with the unit type as the subject: the rounds held are the slot's `stockpile`, and the
+  rounds ordered the sum, wrapping, of `Order.radius` over the orders of the unit's second list (`Unit.list2`) whose `kind` is `BuildWeapon` (13) and whose `Order.ticks` is the slot.
+  A result above 0 publishes ADD_ORDER for the unit: `type` 13, `queue` 1, no target and no position, `params` the slot and the result.
+
 ### WriteState(writer)
 
 The engine slot the harness calls once per dump. It writes record 43, never hashed, as

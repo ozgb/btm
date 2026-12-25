@@ -57,6 +57,11 @@ Client.on("frame", function()
 
 impl Dir {
     pub fn new(name: &str) -> Dir {
+        Dir::with(name, |_| ())
+    }
+
+    /// As `new`, with the made game's files changed by `change`.
+    pub fn with(name: &str, change: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) -> Dir {
         let dir = Dir(std::env::temp_dir().join(format!("btm-match-{name}-{}", std::process::id())));
         let _ = std::fs::remove_dir_all(&dir.0);
         // what the interface offers to build, which the made data has no menu pages for
@@ -68,6 +73,7 @@ impl Dir {
         // the cart has a key of the mod's own
         let cart = files.iter_mut().find(|f| f.0 == "units/REDCART.fbi").unwrap();
         cart.1 = String::from_utf8(cart.1.clone()).unwrap().replacen('{', "{\n\tlimited=1;", 1).into_bytes();
+        change(&mut files);
         btm_made_data::write_files(&dir.0.join("game"), &files).unwrap();
         dir
     }
