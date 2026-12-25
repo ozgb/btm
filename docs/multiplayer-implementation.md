@@ -709,7 +709,7 @@ it: each peer adds its own slot, the one thing that differs.
   protocol number stays. A peer takes the line out of the text once the match is fixed, before the match is loaded and its record begun: the
   colours are display only, and no command, record or sync hash has them (a guest that doesn't know the line keeps it in its own record, as a comment). Six hex digits or `-`, and at most ten values: a
   line with anything else gives no colours, and the peer says so. They are shown as `Draw.playerColor`'s are, which wins on
-  its player's machine (`specs/client-lua.md`, section 4.17).
+  its player's machine (`specs/client-lua.md`, section 4.18).
 - **Teams.** `playerN.team`; players of one team are allies for the whole match.
 - **Computer players** are slots with `playerN.controller ai`; every peer runs them itself.
 - **Game type** 2, the skirmish. In game type 3 the features module refuses weapon damage unless the viewed

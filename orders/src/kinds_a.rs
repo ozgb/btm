@@ -951,6 +951,7 @@ pub fn k_follow_ground(r: &Run) -> u32 {
             if !repaired(g) && has(def_flags1(d), 0x40) {
                 let k = get_order_type(8, u, g, 0);
                 if k != 0 {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(k, g, None, 0, 0, 0);
                     insert_front(u, no);
@@ -965,6 +966,7 @@ pub fn k_follow_ground(r: &Run) -> u32 {
                 let lt = tgt(l);
                 let actionable = (has(lf, 0x200) && lt != 0) || has(lf, 0x400);
                 if lk != kid(25) && lk != kid(12) && actionable {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(lk, lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
@@ -972,12 +974,19 @@ pub fn k_follow_ground(r: &Run) -> u32 {
                     return 3;
                 }
                 if (lk == kid(25) || lk == kid(12)) && lt != 0 {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(kid(23), lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
                 }
+            }
+            if !crate::hooks::guard_move(u, g, o) {
+                release(r);
+                wake(o, 30);
+                gain(o, 0x18);
+                return 2;
             }
             let gp = upos_of(g);
             let op = opos(o);
