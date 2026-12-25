@@ -625,7 +625,7 @@ fn a_client_script_requires_a_library_and_a_new_start_runs_it_again() {
     g.input(&[]);
     assert_eq!(g.action()[2..4], [6, 12]);
     assert!(g.runs(0) && !g.runs(1), "the second mod has no such library");
-    begin_match(g.m.store.data_mut(), "Nowhere");
+    begin_match(g.m.store.data_mut(), "Nowhere", false);
     g.input(&[]);
     assert_eq!(g.action()[2..4], [6, 12]);
 }
