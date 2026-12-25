@@ -187,6 +187,16 @@ fn the_largest_unit_limit_and_search_steps_of_the_set_count() {
     assert_eq!((units, steps), (1500, 6665));
 }
 
+/// The manifest of an example with a script names the script by its digest.
+#[test]
+fn the_example_of_the_unit_grid_is_a_mod() {
+    let t = TestStore::new("near-units");
+    let script = t.put(include_bytes!("../../../mods/examples/near-units/main.lua"));
+    let example = t.put(include_bytes!("../../../mods/examples/near-units/manifest.json"));
+    let r = resolve(&[entry(example)], &t.store(), &base(&[("units", "GameFrame")]), None).unwrap_or_else(|e| panic!("{e}: main.lua is {}", hex(&script)));
+    assert!(r.has_lua);
+}
+
 #[test]
 fn the_largest_number_delay_counts_and_any_mod_turns_allied_jamming_off() {
     let t = TestStore::new("rules");

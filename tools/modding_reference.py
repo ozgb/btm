@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """docs/modding-reference.md against the code: the functions, fields, callbacks and hooks that scripts and shaders have must all be in it, with
-nothing else, and its list of changes is made here.
+nothing else. Its list of changes, which is specs/lua.md's too, is made here, and so are its tables of the fields of Read, and those of
+specs/lua-read.md.
 
-usage: python3 -I tools/modding_reference.py            writes the list of changes, and checks the rest
+usage: python3 -I tools/modding_reference.py            writes the lists that are made here, and checks the rest
        python3 -I tools/modding_reference.py --check    checks all of it and writes nothing
 """
 import re
@@ -11,9 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = "docs/modding-reference.md"
-BEGIN, END = "<!-- changes: made by tools/modding_reference.py -->\n", "<!-- end of changes -->"
-# as apply_target of core/src/mods/hooks.rs has them
-MODULES = ["wind_meteors", "los_radar", "economy", "features", "targeting", "map", "players", "ai", "weapons", "orders", "movement", "units", "scripts", "pathfinding"]
+LUA_SPEC = "specs/lua.md"
+READ_SPEC = "specs/lua-read.md"
+# the list of changes, which core/src/mods/change_test.rs holds against btm's kinds
+CHANGES = "lua/src/change_kinds.h"
 
 
 def read(path):
@@ -32,7 +34,7 @@ def shared_functions():
 
 
 def match_functions():
-    c = body(read("lua/src/api.c"), "void open_api(")
+    c = body(read("lua/src/api.c"), "void open_api(") + body(read("lua/src/read.c"), "void open_read(")
     names = {f"{t}[]" for t in re.findall(r'defs\(L, "(\w+)"', c)} | {"Mod.index"}
     for entries, table in re.findall(r"static const luaL_Reg \w+\[\] = \{(.*?)\};.*?lua_setglobal\(L, \"(\w+)\"\)", c, re.S):
         names |= {f"{table}.{n}" for n in re.findall(r'\{"(\w+)"', entries)}
@@ -76,29 +78,82 @@ def hooks():
     return {n: (kind, int(fixed), int(item), int(subject)) for n, kind, fixed, item, subject in points}
 
 
+def shown(rest):
+    """A field's type as the tables write it, from what stands after its offset in the list."""
+    word = re.match(r"\w+", rest).group()
+    inside = re.match(r"\w+\(([^)]*)\)", rest)
+    given = inside.group(1).split(", ") if inside else []
+    if word in ("LIST", "UP_TO"):
+        length, item = re.match(r"\w+\((\d+), (.*)", rest).groups()
+        return f"{'up to ' * (word == 'UP_TO')}{length} of {shown(item)}"
+    if word == "INT":
+        return f"{given[0]} to {given[1]}"
+    if word == "BITS":
+        return "bits" if given[0] == "-1" else f"bits of {int(given[0], 0):#x}"
+    if word == "PIECE":
+        return "piece" + " or -1" * (given[1] == "-1")
+    return {"WHOLE": "integer", "FLAG": "flag", "ANGLE": "angle", "NUMBER": "number", "FIXED": "fixed", "POINT": "point", "TEXT": "text",
+            "UNIT": "unit", "UNIT_OR_NONE": "unit", "UNIT_NUMBER": "unit or -1", "TYPE": "unit type", "TYPES": "unit types"}[word]
+
+
 def changes():
-    gen = read("core/src/play/routes_gen.rs")
-    names = {}
-    for n, k in re.findall(r"^        (\d+) => Some\(\"(\w+)\"\)", body(gen, "pub fn kind_name("), re.M):
-        names[int(n)] = k
     out = []
-    for n, listed in re.findall(r"^        (\d+) => Some\(&\[(.*)\]\),", body(gen, "pub fn fields_of("), re.M):
-        name = names[int(n)]
-        module = next((m for m in MODULES if name.startswith(m.upper() + "_")), None)
-        # as apply_target: neither an effect nor a group order, which no module takes
-        if not module or "_EFFECT_" in name or name.startswith("ORDERS_GROUP_"):
+    for line in read(CHANGES).split("*/", 1)[1].splitlines():
+        entry = re.fullmatch(r"(\w+)\((.*)\)", line)
+        if not entry:
             continue
-        all_fields = re.findall(r'\("([^"]+)", (\d+), (\d+)\)', listed)
-        shown = []
-        for f, _, size in all_fields[1:]:
-            if any(o.startswith(f + ".") for o, _, _ in all_fields) or re.search(r"\[\d+\]$", f):
-                continue
-            items = sum(1 for o, _, _ in all_fields if re.fullmatch(re.escape(f) + r"\[\d+\]", o))
-            shown.append(f"{f}[{items}]" if items else f if size == "4" else f"{f} ({size} bytes)")
-        out.append(f"| {n} | `{name}` | {', '.join(shown)} |")
-    for n, name, listed in re.findall(r'\((\d+), "(\w+)", &\[([^\]]*)\], Module::', read("core/src/mods/hooks.rs")):
-        out.append(f"| {n} | `{name}` | {', '.join(re.findall(r'[a-z]+', listed))} |")
-    return "| Number | Change | Fields |\n| --- | --- | --- |\n" + "\n".join(out) + "\n"
+        what, inside = entry.groups()
+        if what == "FIELD":
+            name, _, rest = inside.split(", ", 2)
+            name = name.split(".")[-1]
+            if rest == "FILLED":
+                out[-1][2].append(f"({name})")
+            else:
+                left_out = rest == "UNIT_OR_NONE" or re.search(r", (MAY|SETS\(.*\))$", rest)
+                out[-1][2].append(f"{name}{'?' if left_out else '*' if ', WITH(' in rest else ''}: {shown(rest)}")
+        else:
+            name, number, _, *why = inside.split(", ", 3)
+            out.append((number, name, [f"not for scripts: {why[0][1:-1]}"] if why else []))
+    return "| Number | Change | Fields |\n| --- | --- | --- |\n" + "".join(f"| {n} | `{k}` | {', '.join(f) or 'none'} |\n" for n, k, f in out)
+
+
+# how specs/lua-read.md, section 4, names each kind of lua/src/read_fields.h; {a} is the entry's argument
+KINDS = {
+    "U8": "u8", "U16": "u16", "I16": "i16", "I32": "i32", "F32": "f32", "F64": "f64", "FIX": "fixed", "YES8": "not 0", "YESF": "not 0.0",
+    "FLAG": "bit {a}", "BITS2": "bits {a} and {b}", "BITS3": "bits {a} to {c}", "AIR": "air", "TEXT": "text {a}", "UNIT": "unit", "UNITID": "unit number",
+    "TYPE": "type", "TYPES": "types", "WEAPON": "weapon", "ARM": "weapon or none", "FEATURE": "feature type", "PLAYER": "player", "PIECE": "piece",
+    "PLAYERS": "players", "MOTION": "motion", "INFO": "info", "SLOT_UNIT": "aimed unit", "SLOT_PLACE": "aimed place", "ORDER_NAME": "order name",
+    "ORDER_TYPE": "ordered type", "ORDER_COUNT": "ordered count", "CELL_FEATURE": "cell's feature", "CELL_UNITS": "square's units", "PLACE": "place {a}",
+    "FEATURE_OWNER": "owner", "FEATURE_DAMAGE": "damage", "FEATURE_BURNS": "burning",
+}
+
+
+def read_fields():
+    """The fields of Read, by its functions in the list's order."""
+    out = {}
+    line = r'^F\((\w+), (\w+), (\w+), ([\w.]+), (\d+), (\d+), (\w+), (\w+), "(.*)"\)$'
+    for record, name, kind, source, offset, arg, why, mark, meaning in re.findall(line, read("lua/src/read_fields.h"), re.M):
+        a = int(arg)
+        kind = KINDS[kind].format(a=a, b=a + 1, c=a + 2)
+        out.setdefault(record, []).append((name, kind, source, offset, why, mark == "trial", meaning))
+    return out
+
+
+def page_fields():
+    out = ""
+    for record, listed in read_fields().items():
+        out += f"\n### Read.{record}\n\n| Field | What it is |\n| --- | --- |\n"
+        out += "".join(f"| `{name}`{' (trial)' * trial} | {meaning} |\n" for name, _, _, _, _, trial, meaning in listed)
+    return out + "\n"
+
+
+def spec_fields():
+    out = ""
+    for record, listed in read_fields().items():
+        out += f"\n**`Read.{record}`**\n\n| Field | Value | From | Class | Meaning |\n| --- | --- | --- | --- | --- |\n"
+        for name, kind, source, offset, why, trial, meaning in listed:
+            out += f"| `{name}` | {kind} | `{source}`, {offset} | {why}{', trial' * trial} | {meaning} |\n"
+    return out + "\n"
 
 
 def rows(page, heading):
@@ -149,17 +204,20 @@ def problems(page):
 def main(args):
     if args not in ([], ["--check"]):
         sys.exit(__doc__)
-    page = read(PAGE)
-    start, end = page.index(BEGIN) + len(BEGIN), page.index(END)
-    made = changes()
-    wrong = problems(page)
-    if page[start:end] != made:
+    wrong = [f"{PAGE}: {w}" for w in problems(read(PAGE))]
+    of_changes = changes()
+    for path, what, made in [(PAGE, "changes", of_changes), (LUA_SPEC, "changes", of_changes), (PAGE, "fields", page_fields()), (READ_SPEC, "fields", spec_fields())]:
+        text = read(path)
+        begin = f"<!-- {what}: a made table -->\n"
+        start, end = text.index(begin) + len(begin), text.index(f"<!-- end of {what} -->")
+        if text[start:end] == made:
+            continue
         if args:
-            wrong.append("the list of changes is not the code's: run python3 -I tools/modding_reference.py")
+            wrong.append(f"{path}: the list of {what} is not the code's: run python3 -I tools/modding_reference.py")
         else:
-            (ROOT / PAGE).write_text(page[:start] + made + page[end:], encoding="utf-8", newline="\n")
+            (ROOT / path).write_text(text[:start] + made + text[end:], encoding="utf-8", newline="\n")
     if wrong:
-        sys.exit("\n".join(f"{PAGE}: {w}" for w in wrong))
+        sys.exit("\n".join(wrong))
 
 
 if __name__ == "__main__":

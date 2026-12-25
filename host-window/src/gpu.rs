@@ -6,6 +6,7 @@
 //! factor and offset of section 4.4. Neither step changes a byte: the targets are formats with no conversion. A frame shown at
 //! a scale that is not whole (a match size other than 640 by 480, or a 640 by 480 frame filled to the window, `keys::set_fill`)
 //! is not covered by section 4.4: it is drawn sharp-bilinear, whole blocks with their edges blended, so that its pixels are even.
+//! A screen with a UI scale (`Fit::sharp`) is not blended where it is made larger: it is mostly text, which blending blurs.
 //!
 //! A picture under the frame (`Under`) is converted to a texture of its own. The frame's index texture then has a second byte a
 //! pixel, not 0 where the picture shows; the frame texture has alpha 0 there, and the scaling step draws the picture at its own
@@ -139,7 +140,8 @@ fn scale(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (params.filtered != 0) {
         c = sharp_bilinear(p, dims);
     } else {
-        c = shown_texel(p * dims / params.shown);
+        // the frame's pixel under the middle of the window's
+        c = shown_texel((2 * p + 1) * dims / (2 * params.shown));
     }
     if (params.under != 0 && c.a < 1.0) {
         return vec4<f32>(c.rgb + under_at(p, dims) * (1.0 - c.a), 1.0);
@@ -941,11 +943,15 @@ impl Gpu {
         }
         p.extend_from_slice(&(cursor as i32).to_le_bytes());
         // a picture drawn at the size it is shown at, or shown at whole steps of its own, needs no filter
-        let whole = match &self.drawn {
-            Some(d) => fit.shown.0.is_multiple_of(d.frame.texture.width()) && fit.shown.1.is_multiple_of(d.frame.texture.height()),
-            None => fit.is_whole(),
+        let (whole, size) = match &self.drawn {
+            Some(d) => {
+                let (w, h) = (d.frame.texture.width(), d.frame.texture.height());
+                (fit.shown.0.is_multiple_of(w) && fit.shown.1.is_multiple_of(h), (w, h))
+            }
+            None => (fit.is_whole(), fit.frame),
         };
-        p.extend_from_slice(&(!whole as i32).to_le_bytes());
+        let sharp = fit.sharp && fit.shown.0 >= size.0 && fit.shown.1 >= size.1;
+        p.extend_from_slice(&((!whole && !sharp) as i32).to_le_bytes());
         let under = match (&self.drawn, &self.sized.under) {
             (Some(d), _) => d.frame.view.as_ref().map(|v| {
                 let k = d.frame.texture.width() / self.size.0;
@@ -1053,7 +1059,11 @@ impl Gpu {
         self.scaled_with(window, fill, false)
     }
 
-    fn scaled_with(&mut self, (w, h): (u32, u32), fill: bool, cursor: bool) -> Vec<u8> {
+    fn scaled_with(&mut self, window: (u32, u32), fill: bool, cursor: bool) -> Vec<u8> {
+        self.fitted(window, Fit::with(self.size, window, fill), cursor)
+    }
+
+    fn fitted(&mut self, (w, h): (u32, u32), fit: Fit, cursor: bool) -> Vec<u8> {
         let target = tex(
             &self.device,
             "offscreen",
@@ -1063,7 +1073,6 @@ impl Gpu {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         );
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let fit = Fit::with(self.size, (w, h), fill);
         self.scale_into(&view, wgpu::TextureFormat::Rgba8Unorm, (w, h), fit, cursor);
         self.read_texture(&target, w, h)
     }
@@ -1426,6 +1435,60 @@ mod tests {
         let frame = Frame { texture: texture((8, 6), &screen), view: Some(view) };
         g.set_drawn(Some(frame));
         assert_eq!(windows.map(|w| g.scaled_to(w, true)), want);
+        assert_eq!(take_failure(), None);
+    }
+
+    #[test]
+    fn a_screen_with_a_ui_scale_is_made_larger_without_blending() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(mut g) = Gpu::new(instance, None) else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        let (w, h) = (24u32, 18u32);
+        g.resize((w, h));
+        let colour = |i: u8| [i, i.wrapping_mul(7), 255 - i, 255];
+        let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i.wrapping_mul(7), 255 - i, 0]).collect();
+        g.upload_palette(&palette);
+        let pixels: Vec<u8> = (0..w * h).map(|i| (i as u8).wrapping_mul(37)).collect();
+        let sharp = |window| Fit { sharp: true, ..Fit::with((w, h), window, true) };
+        // the frame's pixel under the middle of each of the window's
+        let want = |window: (u32, u32), at: &dyn Fn(u32, u32) -> [u8; 4]| -> Vec<u8> {
+            let under = |p: u32, frame: u32, shown: u32| (2 * p + 1) * frame / (2 * shown);
+            (0..window.1).flat_map(|y| (0..window.0).map(move |x| (x, y))).flat_map(|(x, y)| at(under(x, w, window.0), under(y, h, window.1))).collect()
+        };
+        let frame = |x: u32, y: u32| colour(pixels[(y * w + x) as usize]);
+        // 125%, 150%, 175%, 200%, 250% and one step short of 150%
+        let windows = [(30, 22), (36, 27), (42, 31), (48, 36), (60, 45), (35, 26)];
+        let exact = windows.map(|(x, y)| if y * w == x * h { (x, y) } else { Fit::with((w, h), (x, y), true).shown });
+        g.upload_frame(&pixels, None, None);
+        g.convert_frame();
+        for window in exact {
+            let fit = Fit { shown: window, offset: (0, 0), ..sharp(window) };
+            assert!(g.fitted(window, fit, false) == want(window, &frame), "{window:?}");
+        }
+        // blended without the UI scale, and where the window makes the screen smaller
+        assert!(g.scaled_to((36, 27), true) != want((36, 27), &frame));
+        assert!(g.fitted((20, 15), sharp((20, 15)), false) == g.scaled_to((20, 15), true));
+        // the cursor's pixels are whole too, and only its part of the kept picture is drawn again
+        g.set_cursor(&[(9, 7, [255, 0, 0]), (10, 7, [0, 255, 0]), (9, 9, [0, 0, 255])]);
+        let with_cursor = |x: u32, y: u32| match (x, y) {
+            (9, 7) => [255, 0, 0, 255],
+            (10, 7) => [0, 255, 0, 255],
+            (9, 9) => [0, 0, 255, 255],
+            _ => frame(x, y),
+        };
+        assert!(g.fitted((36, 27), sharp((36, 27)), true) == want((36, 27), &with_cursor));
+        g.set_cursor(&[]);
+        // over a battle view the screen's pixels keep their edges, and the view is as without the UI scale
+        let under = Under { size: (12, 12), pixels: vec![200; 144], rect: (6, 4, 8, 8), clear: (0..64).map(|i| (i % 3 != 0) as u8).collect() };
+        g.upload_frame(&pixels, Some(&under), None);
+        g.convert_frame();
+        let over_view = |x: u32, y: u32| {
+            let inside = (6..14).contains(&x) && (4..12).contains(&y);
+            if inside && !((y - 4) * 8 + x - 6).is_multiple_of(3) { colour(200) } else { frame(x, y) }
+        };
+        assert!(g.fitted((36, 27), sharp((36, 27)), false) == want((36, 27), &over_view));
         assert_eq!(take_failure(), None);
     }
 

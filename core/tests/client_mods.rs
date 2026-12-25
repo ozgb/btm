@@ -1,5 +1,5 @@
-//! The client mods of the folder mods/: each manifest names its files by their digests, and is a client mod's (`specs/mods.md`,
-//! section 4.16).
+//! The mods of the folder mods/ with a client part: each manifest names its files by their digests, and is a client mod's
+//! (`specs/mods.md`, section 4.16) when it has no match script.
 #![cfg(feature = "mods")]
 
 #[test]
@@ -23,8 +23,10 @@ fn manifests() {
             let name = e.unwrap().file_name().to_string_lossy().into_owned();
             assert!(!(name.ends_with(".lua") || name.ends_with(".wgsl")) || names.contains(&name), "{}/{name} is not a part of the mod", dir.display());
         }
-        assert!(engine_core::mods::manifest::read(&manifest).ok().unwrap().is_client_mod(), "{}", dir.display());
-        checked += 1;
+        // one with a match script too is the match's mod, whose client part each player may switch off
+        let client = m["requires"].get("lua").is_none();
+        assert_eq!(engine_core::mods::manifest::read(&manifest).ok().unwrap().is_client_mod(), client, "{}", dir.display());
+        checked += client as u32;
     }
     assert!(checked >= 5);
 }

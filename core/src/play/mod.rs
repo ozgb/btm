@@ -40,10 +40,15 @@ pub mod lockstep_hook;
 pub mod syncdiag;
 pub mod viewer;
 pub mod netlobby;
+#[cfg(test)]
+mod read_fields_test;
 #[cfg(feature = "mods")]
 pub mod client;
 pub mod client_kind;
 pub mod fastimports;
+// Only with the compiled runtime, as tests/made_data.rs.
+#[cfg(all(test, feature = "jit"))]
+mod malformed_test;
 
 pub fn run(args: &[String]) -> i32 {
     let child = std::thread::Builder::new().name("match".to_string()).stack_size(1 << 30).spawn({

@@ -1,4 +1,5 @@
-/* Store.save and Store.load: the store encoding of specs/lua.md, section 4.7. */
+/* Store.save and Store.load: the store encoding of specs/lua.md, section 4.7. The client Lua module has store_decode of it
+ * (specs/client-lua.md, section 4.5). */
 #include "btm.h"
 #include "lauxlib.h"
 #include <math.h>
@@ -291,6 +292,20 @@ static void decode(struct dec *d, int depth, int as_key) {
   }
 }
 
+/* Pushes the value that the store of size bytes at base holds, nil when it was never saved to. */
+void store_decode(lua_State *L, const unsigned char *base, uint32_t size) {
+  struct dec d = {L, base, base + size};
+  uint32_t len = size < 4 ? 0 : get_u32(&d);
+  if (len == 0) {
+    lua_pushnil(L);
+    return;
+  }
+  if (len > size - 4) bad(L);
+  d.end = d.p + len;
+  decode(&d, 1, 0);
+  if (d.p != d.end) bad(L);
+}
+
 int store_load(lua_State *L) {
   int32_t mod = lua_isnoneornil(L, 1) ? book_of(L)->index : arg_i32(L, 1);
   int32_t size = hooks_store_size(mod);
@@ -299,16 +314,7 @@ int store_load(lua_State *L) {
     return 1;
   }
   const unsigned char *base = (const unsigned char *)(uintptr_t)hooks_store(mod);
-  struct dec d = {L, base, base + size};
-  uint32_t len = get_u32(&d);
-  if (len == 0) {
-    lua_pushnil(L);
-    return 1;
-  }
-  if (len > (uint32_t)size - 4) bad(L);
-  d.end = d.p + len;
   lua_settop(L, 1);
-  decode(&d, 1, 0);
-  if (d.p != d.end) bad(L);
+  store_decode(L, base, (uint32_t)size);
   return 1;
 }

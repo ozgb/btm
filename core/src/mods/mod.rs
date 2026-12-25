@@ -1,7 +1,9 @@
 //! Mods (`specs/mods.md`): the manifest, the local store, resolving a list of mods into the resolved mod set, its digest,
 //! the mod region and the sync hash with mods. Everything here is behind the `mods` feature.
+pub mod author;
 pub mod check;
 pub mod command;
+pub mod folder;
 pub mod gamedata;
 pub mod handler_module;
 pub mod hooks;
@@ -10,11 +12,14 @@ pub mod json;
 pub mod lua;
 pub mod manifest;
 pub mod region;
+pub mod reload;
 pub mod resolve;
 pub mod result;
 pub mod session;
 pub mod store;
 
+#[cfg(test)]
+mod change_test;
 #[cfg(test)]
 mod check_test;
 #[cfg(test)]
@@ -32,7 +37,7 @@ mod resolve_test;
 
 pub type Digest = [u8; 32];
 
-/// The hook points of the `hooks` group, version 1.10 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
+/// The hook points of the `hooks` group, version 1.11 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
 /// subject, and whether the subject has custom keys.
 pub const HOOKS: [(&str, u32, u32, bool); 36] = [
     ("CanTarget", 1, 256, true),

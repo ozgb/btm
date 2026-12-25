@@ -30,6 +30,7 @@ use btm_net::join::{self, Hello, Lobby, LobbyState, Refusal, Seat, Welcome};
 use btm_net::mac;
 use btm_net::msg::Verdict;
 use btm_net::packet::{self, Type};
+use btm_net::playout::Playout;
 use btm_net::session::{Event, Guest, Host};
 use btm_net::stun;
 use engine_core::play::lockstep_hook::{self as ls, Cmd, Command, Gate, Lockstep, RecordWriter};
@@ -1059,6 +1060,7 @@ enum Role {
     },
     Guest {
         guest: Guest<SocketAddr>,
+        playout: Playout,
     },
 }
 
@@ -1262,7 +1264,7 @@ impl Inner {
                     _ => host.receive(&from, d, now),
                 }
             }
-            Role::Guest { guest } => {
+            Role::Guest { guest, playout } => {
                 // the host's word that it removed this guest, which may come at any time
                 if let Ok((Type::Lobby, _)) = packet::peek(d) {
                     if Lobby::open(&self.secret, &self.nonce, d).is_some_and(|l| l.state == LobbyState::Kicked) {
@@ -1270,7 +1272,11 @@ impl Inner {
                     }
                     return;
                 }
-                guest.receive(&from, d, now)
+                let before = guest.newest();
+                guest.receive(&from, d, now);
+                if guest.newest() > before {
+                    playout.arrived(guest.newest(), self.epoch.elapsed().as_micros() as u64);
+                }
             }
         }
     }
@@ -1698,7 +1704,7 @@ impl Inner {
                     let _ = sock.send_to(&d, to);
                 }
             }
-            Role::Guest { guest } => {
+            Role::Guest { guest, .. } => {
                 if self.leaving && self.byes < 3 {
                     self.byes += 1;
                     let out = if self.byes == 1 { guest.leave(now) } else { guest.bye() };
@@ -1767,7 +1773,7 @@ impl Inner {
                     host.stalled().map(|s| format!("waiting for slot {s}"))
                 }
             }
-            Role::Guest { guest } => {
+            Role::Guest { guest, .. } => {
                 if guest.host_paused {
                     Some("paused by a player".to_string())
                 } else if guest.tick == 0 && guest.waiting() == 0 {
@@ -1795,6 +1801,44 @@ pub struct NetHook {
     backlog: VecDeque<Vec<u8>>,
     /// the most the backlog keeps: 0 without a mod that raises the unit limit, and a command with no room is then dropped
     max_backlog: usize,
+    pacing: Option<PacingLog>,
+}
+
+/// A frame of the live loop, in microseconds.
+const FRAME: u64 = 1_000_000 / 30;
+
+/// `BTM_NET_PACING=FILE` (measurement aid): a guest's frames, a line each: `<start us> <last tick> <ticks played> <the longest a tick of
+/// it waited, us> <margin us, or -> <1 when the frames follow the ticks>`.
+struct PacingLog {
+    out: std::io::BufWriter<std::fs::File>,
+    /// the frame that runs: its start, margin and whether it follows
+    frame: Option<(u64, Option<u64>, bool)>,
+    tick: u32,
+    steps: u32,
+    waited: u64,
+}
+
+impl PacingLog {
+    fn open() -> Option<PacingLog> {
+        let path = std::env::var_os("BTM_NET_PACING")?;
+        let out = std::io::BufWriter::new(std::fs::File::create(path).ok()?);
+        Some(PacingLog { out, frame: None, tick: 0, steps: 0, waited: 0 })
+    }
+
+    fn played(&mut self, tick: u32, waited: u64) {
+        self.tick = tick;
+        self.steps += 1;
+        self.waited = self.waited.max(waited);
+    }
+
+    fn frame(&mut self, start: u64, margin: Option<u64>, follows: bool) {
+        use std::io::Write;
+        if let Some((at, margin, follows)) = self.frame.replace((start, margin, follows)) {
+            let margin = margin.map_or("-".to_string(), |m| m.to_string());
+            let _ = writeln!(self.out, "{at} {} {} {} {margin} {}", self.tick, self.steps, self.waited, follows as u8);
+        }
+        (self.steps, self.waited) = (0, 0);
+    }
 }
 
 /// `NetHook::max_backlog` with such a mod: some keys' worth for an army of 6,553.
@@ -1823,12 +1867,12 @@ impl Lockstep for NetHook {
         let mut g = self.inner.lock().unwrap();
         match &mut g.role {
             Role::Host { host, .. } => host.submit(w),
-            Role::Guest { guest } if self.max_backlog == 0 => {
+            Role::Guest { guest, .. } if self.max_backlog == 0 => {
                 if !guest.submit(w) {
                     eprintln!("netplay: an order is dropped: too many wait for the host");
                 }
             }
-            Role::Guest { guest } => {
+            Role::Guest { guest, .. } => {
                 if cmd.cmd == Cmd::Leave {
                     // nothing a player asked matters once it leaves
                     self.backlog.clear();
@@ -1846,21 +1890,29 @@ impl Lockstep for NetHook {
     fn room(&self) -> usize {
         match &self.inner.lock().unwrap().role {
             Role::Host { .. } => usize::MAX,
-            Role::Guest { guest } => guest.room(),
+            Role::Guest { guest, .. } => guest.room(),
         }
     }
 
     fn gate(&mut self, next_tick: u32) -> Gate {
         let mut g = self.inner.lock().unwrap();
+        let now = g.epoch.elapsed().as_micros() as u64;
         // what has arrived is played before an end is acted on: the host's goodbye comes after its last bundle
         let got = match &mut g.role {
             Role::Host { ready, .. } => match ready.front() {
                 Some((t, _)) if *t == next_tick => ready.pop_front().map(|(_, c)| c),
                 _ => None,
             },
-            Role::Guest { guest } => {
+            Role::Guest { guest, playout } => {
                 send_waiting(guest, &mut self.backlog);
-                guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b))
+                let cmds = guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b));
+                if cmds.iter().flatten().any(|c| matches!(c.cmd, Cmd::Speed(_))) {
+                    playout.restart();
+                }
+                if let (Some(_), Some(log)) = (&cmds, self.pacing.as_mut()) {
+                    log.played(next_tick, now.saturating_sub(playout.came(next_tick).unwrap_or(now)));
+                }
+                cmds
             }
         };
         match got {
@@ -1878,6 +1930,21 @@ impl Lockstep for NetHook {
         }
     }
 
+    fn frame_start(&mut self, next_tick: u32, at: Instant) -> Instant {
+        let g = self.inner.lock().unwrap();
+        let Role::Guest { playout, .. } = &g.role else { return at };
+        let was = at.saturating_duration_since(g.epoch).as_micros() as u64;
+        let to = playout.frame_start(next_tick, was, FRAME);
+        if let Some(log) = self.pacing.as_mut() {
+            log.frame(to, playout.margin(), playout.follows(FRAME));
+        }
+        if to >= was {
+            at + Duration::from_micros(to - was)
+        } else {
+            at - Duration::from_micros(was - to)
+        }
+    }
+
     fn hash(&mut self, tick: u32, sync: u64) {
         if let Some(r) = self.record.as_mut() {
             r.hash(tick, sync);
@@ -1888,7 +1955,7 @@ impl Lockstep for NetHook {
                 host.hash(tick, sync);
                 *loaded = true;
             }
-            Role::Guest { guest } => guest.hash(tick, sync),
+            Role::Guest { guest, .. } => guest.hash(tick, sync),
         }
     }
 
@@ -1904,7 +1971,7 @@ impl Lockstep for NetHook {
         let g = self.inner.lock().unwrap();
         let refused = match &g.role {
             Role::Host { host, .. } => host.rejected,
-            Role::Guest { guest } => guest.rejected,
+            Role::Guest { guest, .. } => guest.rejected,
         };
         format!("{refused} datagrams refused")
     }
@@ -2548,7 +2615,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         secret = key.to_vec();
         raw = sec;
         (slot, delay, hash_every, nonce) = (j.slot, j.delay, j.hash_every, j.nonce);
-        role = Role::Guest { guest: j.guest };
+        role = Role::Guest { guest: j.guest, playout: Playout::default() };
     }
     let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
@@ -2614,7 +2681,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     }
     let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
-    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 } }, net, shared, player_colors, slot, hash_every })))
+    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 }, pacing: PacingLog::open() }, net, shared, player_colors, slot, hash_every })))
 }
 
 /// Says where the program died when it dies of a fault the system raises (an access violation, a stack overflow): the fault, its

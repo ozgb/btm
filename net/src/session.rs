@@ -629,6 +629,11 @@ impl<A: Clone + PartialEq> Guest<A> {
         Some((tick, b))
     }
 
+    /// The last tick whose bundle has come, with those of every tick before it.
+    pub fn newest(&self) -> u32 {
+        self.bundles.next().saturating_sub(1)
+    }
+
     /// How many bundles wait to be played.
     pub fn waiting(&self) -> usize {
         self.ready.len()

@@ -97,6 +97,7 @@ struct Sess<'a> {
 
 /// What a stopped frame's trial call may change, kept to take it back: the presentation module's memory, the host's records of the frame
 /// (the logs, the display state) and the session's own counters.
+#[derive(Clone)]
 struct Snap {
     win: Vec<u8>,
     heap: Vec<u8>,

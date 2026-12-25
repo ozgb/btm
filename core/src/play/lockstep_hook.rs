@@ -44,6 +44,11 @@ pub trait Lockstep {
         usize::MAX
     }
     fn gate(&mut self, next_tick: u32) -> Gate;
+    /// When the live loop starts the frame it meant to start at `at`, whose first tick is `next_tick`: a little earlier or later, for
+    /// the frames to follow the ticks of another machine. Asked before each frame of a loop that runs in real time.
+    fn frame_start(&mut self, _next_tick: u32, at: std::time::Instant) -> std::time::Instant {
+        at
+    }
     /// The sync hash after `tick`.
     fn hash(&mut self, tick: u32, sync: u64);
     /// Whether the hook needs the sync hash after `tick` even when the interval gives none there.
@@ -67,6 +72,12 @@ pub trait Lockstep {
     fn notice(&mut self) -> Option<String> {
         None
     }
+    /// Whether nobody else plays the match, so that this machine may start it again.
+    fn alone(&self) -> bool {
+        false
+    }
+    /// The match of a hook that is `alone` starts again, from its first tick.
+    fn restart(&mut self) {}
 }
 
 /// A hook another program made, for the next headless match of this process (`btm-netplay` makes one that speaks to the network).

@@ -228,6 +228,43 @@ fn a_match_after_one_left_at_another_scale_is_played() {
     played.two_new_matches();
 }
 
+/// Ctrl+F12 in a skirmish from the menus, with a mod from its folder: the same match from its first tick, and the menus after it.
+#[cfg(feature = "mods")]
+#[test]
+fn a_skirmish_that_starts_again_is_the_same_match() {
+    const F12: u32 = 0x7b;
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    (0..20).for_each(|_| s.shot());
+    s.line(&format!("key down {CTRL}"));
+    s.key(F12);
+    s.line(&format!("key up {CTRL}"));
+    s.wait(50);
+    (0..30).for_each(|_| s.shot());
+    s.key(F2);
+    s.click(OPTIONS_EXIT);
+    s.click(EXIT_TO_MENU);
+    s.click(YES);
+    s.wait(10);
+    s.skirmish();
+    let p = s.play_with("again", |run, dir| {
+        let folder = dir.join("own");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("mod.json"), r#"{"format": 1, "name": "Own", "version": "1", "requires": {"hooks": 1, "lua": 1}, "parts": [{"kind": "lua", "name": "main.lua"}], "hooks": [{"hook": "GameFrame", "part": "main.lua"}]}"#).unwrap();
+        std::fs::write(folder.join("main.lua"), "Mod.on('GameFrame', function(t) if t == 9 then Mod.log(math.random(1000000)) end end)").unwrap();
+        run.arg("--mod-dir").arg(folder);
+    });
+    assert_eq!(p.matches.len(), 3, "{}", p.text);
+    assert_eq!(p.matches[0], p.matches[1]);
+    let drawn: Vec<&str> = p.text.lines().filter(|l| l.starts_with("Own: tick 9: ")).collect();
+    assert!(drawn.len() == 3 && drawn[0] == drawn[1], "the seeds are the same, and new for another match: {drawn:?}");
+    let shots: Vec<_> = p.ticks.iter().zip(&p.pictures).collect();
+    let (first, second) = (&shots[..21], &shots[21..51]);
+    let same: Vec<bool> = second.iter().filter_map(|(tick, a)| Some(*a == first.iter().find(|(t, _)| t == tick)?.1)).collect();
+    assert!(same.len() > 8 && same.iter().all(|s| *s), "{same:?}: {}", p.text);
+}
+
 /// #388: the sparks behind the main menu were worked out and never drawn. Nothing else on it moves.
 #[test]
 fn the_sparks_of_the_main_menu_move() {

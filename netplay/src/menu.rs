@@ -379,6 +379,19 @@ impl MenuLobby {
         a
     }
 
+    /// The mod folders are read as they are now, and stay so for the room and its match. False, with the reason shown, when one can't be.
+    #[cfg(feature = "mods")]
+    fn read_folders(&mut self, a: &mut Args) -> bool {
+        match a.mods.reread() {
+            Ok(m) => a.mods = m,
+            Err(e) => {
+                self.fail_now(&e);
+                return false;
+            }
+        }
+        true
+    }
+
     fn host(&mut self, internet: bool) -> bool {
         if self.sess.is_some() || self.playing.is_some() {
             return false;
@@ -402,6 +415,10 @@ impl MenuLobby {
             }
         };
         let mut a = self.base_args();
+        #[cfg(feature = "mods")]
+        if !self.read_folders(&mut a) {
+            return false;
+        }
         a.host = true;
         a.players = SEATS;
         let mut g = g;
@@ -479,6 +496,10 @@ impl MenuLobby {
             return false;
         }
         let mut a = self.base_args();
+        #[cfg(feature = "mods")]
+        if !self.read_folders(&mut a) {
+            return false;
+        }
         a.join = Some(code.to_string());
         self.begin(a, false);
         true

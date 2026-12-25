@@ -109,6 +109,11 @@ pub fn attach<T: HasEngine + 'static>(l: &mut Loader<T>) {
 
 /// Calls a slot of the engine module with the data words written first. The result is the slot's, 0 for a slot with none.
 pub fn call<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
+    call_vals(c, slot, &args.iter().map(|v| Val::I32(*v)).collect::<Vec<_>>())
+}
+
+/// `call` for a slot that takes a float.
+pub fn call_vals<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &str, params: &[Val]) -> Result<i32, wasmi::Error> {
     let (f, mem, words, vals) = {
         let mut cx = c.as_context_mut();
         let st = cx.data_mut().eng();
@@ -124,10 +129,9 @@ pub fn call<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &
             }
         }
     }
-    let params: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
     let mut out = [Val::I32(0)];
     let n = f.ty(&*c).results().len();
-    f.call(&mut *c, &params, &mut out[..n])?;
+    f.call(&mut *c, params, &mut out[..n])?;
     Ok(match out[0] {
         Val::I32(v) if n > 0 => v,
         _ => 0,
@@ -269,6 +273,38 @@ mod tests {
     }
 
     #[test]
+    fn bytes_that_look_like_a_chunk_do_not_make_an_address_live() {
+        let mut l = rig();
+        let a = slot(&mut l, "SimAlloc", &[256]) as u32;
+        let next = slot(&mut l, "SimAlloc", &[16]) as u32;
+        // the header the module keeps before a live allocation, copied into the allocation as if the 64 bytes at `inner` were one
+        let inner = a + 128;
+        let head = [80, 64, rd32(&mut l.store, a - 8) ^ (a - 16) ^ (inner - 16), 0];
+        for (i, w) in head.iter().enumerate() {
+            wr32(&mut l.store, inner - 16 + 4 * i as u32, *w);
+        }
+        let before = bytes(&mut l.store)[a as usize..a as usize + 256].to_vec();
+        slot(&mut l, "SimFree", &[inner as i32]);
+        assert_eq!(slot(&mut l, "SimRealloc", &[inner as i32, 32]), 0);
+        assert_eq!(slot(&mut l, "SimRealloc", &[inner as i32, 0]), 0);
+        assert!(bytes(&mut l.store)[a as usize..a as usize + 256] == before);
+        // nothing was given back: a request the freed bytes would have served lies outside the allocation
+        let b = slot(&mut l, "SimAlloc", &[64]) as u32;
+        assert!(b >= next + 16, "{b:#x} is in the allocation at {a:#x}");
+    }
+
+    #[test]
+    fn an_address_is_live_from_its_allocation_to_its_free() {
+        let mut l = rig();
+        let ps: Vec<i32> = [0, 1, 8, 100, 1040, 5000].iter().map(|n| slot(&mut l, "SimAlloc", &[*n])).collect();
+        for p in &ps {
+            assert_eq!(slot(&mut l, "SimRealloc", &[*p, 1]), *p);
+            slot(&mut l, "SimFree", &[*p]);
+            assert_eq!(slot(&mut l, "SimRealloc", &[*p, 1]), 0);
+        }
+    }
+
+    #[test]
     fn free_and_realloc_outside_the_block_are_refused() {
         let mut l = rig();
         assert_eq!(failure(&mut l, "SimFree", &[16]), "import SimFree: the pointer is outside the sim block");
@@ -338,12 +374,74 @@ mod tests {
         }
         slot(&mut l, "SimFree", &[moved as i32]);
         // the free space of both is merged, each on its own: the extension takes a request as large as itself, the block one it has room for
-        let big = slot(&mut l, "SimAlloc", &[65536 - 16]) as u32;
-        assert_eq!(big, bb + more + 32);
+        let big = slot(&mut l, "SimAlloc", &[65536 - 1032 - 16]) as u32;
+        // after the extension's header, its live map of 1/64 of it and the chunk's header
+        assert_eq!(big, bb + more + 16 + 1032 + 16);
         assert!((slot(&mut l, "SimAlloc", &[3000]) as u32) < bb + size);
         // what lies between them is outside, and a request neither holds ends the run
         assert!(failure(&mut l, "SimFree", &[(bb + size + 64) as i32]).contains("outside the sim block"));
         assert!(failure(&mut l, "SimAlloc", &[8000]).starts_with("sim block: out of memory"));
+    }
+
+    /// A block filled up to its last 1,000 bytes, with an extension of 64 KiB `gap` bytes after it: the block's base, the extension's
+    /// offset and the range the block's allocations lie in.
+    fn full_block(l: &mut Loader<Group>, gap: u32) -> (u32, u32, std::ops::Range<usize>) {
+        let (bb, size) = with_eng(&mut l.store, |e| (e.block_base, 33554432u32));
+        let low = slot(l, "SimAlloc", &[64]) as u32;
+        // 0 is the end of the block's size: the live map of the block was sized for it, and stays so
+        let more = size + gap;
+        wr32(&mut l.store, bb + more, 65536);
+        wr32(&mut l.store, bb + HEAD_MORE, more);
+        let top = rd32(&mut l.store, bb);
+        let n = size - top - 16 - 1000;
+        let big = slot(l, "SimAlloc", &[n as i32]) as u32;
+        bytes(&mut l.store)[big as usize..(big + n) as usize].fill(0x5a);
+        let game = with_eng(&mut l.store, |e| e.game);
+        assert!(low < big);
+        (bb, more, game as usize - 16..(big + n) as usize)
+    }
+
+    #[test]
+    fn liveness_is_exact_in_the_extension() {
+        for gap in [4096, 64 << 20] {
+            let mut l = rig();
+            let (bb, more, block) = full_block(&mut l, gap);
+            let before = bytes(&mut l.store)[block.clone()].to_vec();
+            let p = slot(&mut l, "SimAlloc", &[2000]) as u32;
+            assert!(p > bb + more + 16 && p + 2000 <= bb + more + 16 + 65536);
+            assert!(bytes(&mut l.store)[block.clone()] == before[..], "an allocation in the extension wrote into the block");
+            bytes(&mut l.store)[p as usize..p as usize + 2000].fill(7);
+            // bad addresses: inside an allocation, with the header of a chunk copied before them, and the start of the extension
+            let inner = p + 128;
+            let head = [80, 64, rd32(&mut l.store, p - 8) ^ (p - 16) ^ (inner - 16), 0];
+            for (i, w) in head.iter().enumerate() {
+                wr32(&mut l.store, inner - 16 + 4 * i as u32, *w);
+            }
+            for bad in [inner, p + 4, p + 8, bb + more + 16] {
+                slot(&mut l, "SimFree", &[bad as i32]);
+                assert_eq!(slot(&mut l, "SimRealloc", &[bad as i32, 8]), 0, "{bad:#x}");
+            }
+            // live: it stays where it is, moves with its bytes, and the old address is dead
+            assert_eq!(slot(&mut l, "SimRealloc", &[p as i32, 2000]) as u32, p);
+            let next = slot(&mut l, "SimAlloc", &[1000]) as u32;
+            let q = slot(&mut l, "SimRealloc", &[p as i32, 5000]) as u32;
+            assert!(q != p && q > next && bytes(&mut l.store)[q as usize..q as usize + 100] == [7; 100]);
+            assert_eq!(slot(&mut l, "SimRealloc", &[p as i32, 8]), 0);
+            for at in [q, next] {
+                slot(&mut l, "SimFree", &[at as i32]);
+                slot(&mut l, "SimFree", &[at as i32]);
+                assert_eq!(slot(&mut l, "SimRealloc", &[at as i32, 8]), 0);
+            }
+            assert!(bytes(&mut l.store)[block] == before[..]);
+        }
+    }
+
+    #[test]
+    fn without_an_extension_the_blocks_map_is_all_the_allocator_keeps() {
+        let mut l = rig();
+        // the first record lies after the head, the lists and the map of 1/64 of the block, and its chunk's header
+        let (bb, game) = with_eng(&mut l.store, |e| (e.block_base, e.game));
+        assert_eq!(game, bb + (576 + 33554432 / 64 + 1u32).next_multiple_of(8) + 16);
     }
 
     #[test]

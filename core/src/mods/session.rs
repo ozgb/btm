@@ -28,6 +28,8 @@ pub struct Session {
 pub struct ScriptMod {
     pub digest: Digest,
     pub name: String,
+    /// Its index in the mod set: None for a client mod of the player's.
+    pub index: Option<u32>,
     /// The player has the mod's unsynced parts switched on.
     pub on: bool,
     /// In the manifest's order.
@@ -99,6 +101,11 @@ pub fn recall(m: &mut ScriptMod) {
     }
 }
 
+/// Whether the player has set the mod in the mod menu.
+pub fn is_chosen(d: &Digest) -> bool {
+    lock(&CHOSEN).contains_key(d)
+}
+
 /// Data files with their paths in the game's namespace.
 pub type Files = Vec<(Vec<u8>, Arc<Vec<u8>>)>;
 
@@ -156,7 +163,7 @@ pub fn record_lines(slot: u8) -> Result<Option<String>, String> {
     }
     let encoding = match &s.set {
         Some(r) => r.encoding.clone(),
-        None => resolve(&[], &Store::locate(launch().store.as_deref()), &build_base(), None)?.encoding,
+        None => resolve(&[], &launch().open_store(), &build_base(), None)?.encoding,
     };
     let game_data = lock(&GAME_DATA).ok_or("mods: the record needs the game data digest, and no game data was mounted")?;
     let mut out = format!("mod_set {}\ngame_data {}\n", hex(&encoding), hex(&game_data));
@@ -170,6 +177,16 @@ pub fn record_lines(slot: u8) -> Result<Option<String>, String> {
 /// Keeps the program's mod arguments, for the matches it starts later from a match text.
 pub fn set_launch(a: LaunchArgs) {
     *LAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(a);
+}
+
+/// Whether the program was given mod folders.
+pub fn has_folders() -> bool {
+    lock(&LAUNCH).as_ref().is_some_and(|a| !a.folders.is_empty())
+}
+
+/// Whether the active session plays with any mod.
+pub fn has_mods() -> bool {
+    lock(&ACTIVE).as_ref().is_some_and(|s| s.set.is_some() || !s.client_mods.is_empty())
 }
 
 pub fn launch() -> LaunchArgs {
@@ -209,7 +226,7 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
     }
     let values_of = |digest: &Digest, m: &Manifest| args.client_values(digest, m);
     let mut script_mods = Vec::new();
-    let mut add = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
+    let mut add = |digest: &Digest, index: Option<u32>, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
         let (scripts, shaders) = resolve::unsynced_scripts(m, files);
         if scripts.is_empty() && shaders.is_empty() {
             return;
@@ -224,13 +241,13 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
             };
             Setting { name: s.name.clone(), kind: s.kind.clone(), word: v.word(), change }
         };
-        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), on, scripts, libraries: resolve::libraries(m, files), shaders, settings: m.setting_order.iter().map(setting).collect() });
+        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), index, on, scripts, libraries: resolve::libraries(m, files), shaders, settings: m.setting_order.iter().map(setting).collect() });
     };
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate() {
-        add(&m.digest, &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);
+        add(&m.digest, Some(i as u32), &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);
     }
     for (d, m, files) in client {
-        add(d, m, files, true, &[], &values_of(d, m)?);
+        add(d, None, m, files, true, &[], &values_of(d, m)?);
     }
     let mut out = Files::new();
     for (d, m, files) in client.iter().rev() {
@@ -312,7 +329,7 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
     if !named && args.client_mods.is_empty() && args.client_settings.is_empty() {
         return Ok(Session { declared: keys.client_mods, ..Default::default() });
     }
-    let store = Store::locate(args.store.as_deref());
+    let store = args.open_store();
     let base = build_base();
     let mut sets: Vec<(&str, Resolved)> = Vec::new();
     if let Some(enc) = record {
@@ -368,7 +385,7 @@ pub fn client_mod_lines(args: &LaunchArgs, slot: u8) -> String {
 /// A guest's check of the host's match text against its own launch arguments (section 4.11), before it loads.
 pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
     let keys = match_keys(host_text)?;
-    let store = Store::locate(args.store.as_deref());
+    let store = args.open_store();
     if !keys_name_mods(&keys) && args.mod_set.is_none() {
         return check_client_mods(args, None, &keys.policy, &store).map(|_| ());
     }

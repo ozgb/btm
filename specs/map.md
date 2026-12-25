@@ -571,12 +571,12 @@ any of these holds:
 | `size` < 8 (unsigned) | 0 |
 | `size` < the payload size of `h.kind` (unsigned): 12 for `MAP_SET_YARD` (`MapSetYard`), 24 for `MAP_PASS_MAPS` (`MapPassMaps`), 12 for `MAP_LOAD_PATH_LOCK_STAMP` (`MapPathLockStamp`), 12 for `MAP_SET_SEA_LEVEL` (`MapSetSeaLevel`), 16 for `MAP_SET_EDGE` (`MapSetEdge`), 32 for kind 176 (`MapCellsChanged`), 8 for any other kind | 0 |
 | the kind is `MAP_PASS_MAPS`, `MAP_SET_SEA_LEVEL` or `MAP_SET_EDGE` | that kind's effects, below (`h.unit` isn't read) |
-| `h.unit` is 0 | 0 |
+| `h.unit` is not a unit: it is 0, or not `Game.units` + 280 *k* for a record *k* of the unit table, whose last record is at `Game.unitsEnd` | 0 |
 | the kind is one of `MAP_ADD_UNIT`, `MAP_REMOVE_UNIT`, `MAP_CLEAR_UNIT`, `MAP_RECLAIM_FOOTPRINT`, `MAP_SET_YARD`, `MAP_BUCKET_UNLINK`, `MAP_BUCKET_PREPEND`, `MAP_LOAD_PATH_LOCK_STAMP` | that kind's effects, below, for the unit at block offset `h.unit` |
 | any other kind (167, 176, any value outside `MapEventKind`) | 0 |
 
 The kinds are the `MapEventKind` values of `kit:interfaces/map.h`. Bytes of the event beyond its payload aren't read
-(X4). "The unit" below is the unit `h.unit` names, *u* its id (`Unit.id`), (x, y) its `Unit.cell` and (w, h)
+(X4). A `h.unit` other than 0 that is not a unit has no result in the reference, and no recording holds one: that outcome is ozgb/btm#25's rule. "The unit" below is the unit `h.unit` names, *u* its id (`Unit.id`), (x, y) its `Unit.cell` and (w, h)
 its `Unit.footprint`.
 
 #### `MAP_ADD_UNIT` (160)
@@ -1583,7 +1583,7 @@ at this kit.
   state, Q25, Q24, Q26), the four plot map slots (every outcome of the load tables, Q18, Q17), `WriteState` and
   `PathLockStamp`.
 - **`Apply`:** `MAP_RECLAIM_FOOTPRINT`, `MAP_LOAD_PATH_LOCK_STAMP`, the refusal of `MAP_BUCKET_PREPEND`, every outcome
-  0 (each size check, the null unit, the unknown kinds, a negative `MAP_PASS_MAPS` size, the two refusals of
+  0 (each size check, the null unit and the offset that is not a unit, the unknown kinds, a negative `MAP_PASS_MAPS` size, the two refusals of
   `MAP_SET_YARD` and of `MAP_BUCKET_UNLINK`, `MAP_LOAD_PATH_LOCK_STAMP` without motion), `MAP_ADD_UNIT` off the map
   (the off-map bucket), a re-claim, a take of a cell held by another unit (either player case), the payload values of
   a CELL_HEIGHTS publish and of a report (the recorder writes only the publisher and the size), a `MAP_PASS_MAPS` with

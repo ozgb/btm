@@ -1,5 +1,6 @@
 //! The Lua runtime module in a match (`specs/lua.md`): its calls at the mods' load point and for Lua handlers, the text of
 //! a mod's errors, and its globals and statics put back after a trap. Everything here is behind the `mods` feature.
+use super::author::error;
 use super::hooks::{as_loading_mod, data_word, Kind, DATA_WORDS};
 use super::manifest::PartKind;
 use super::resolve::Mod;
@@ -92,6 +93,7 @@ pub fn check_place(wasm: &[u8], window: (u32, u32), slots: (u32, u32)) -> Result
 struct Funcs {
     exports: [Func; 7],
     fuel_set: Func,
+    fuel_get: Func,
     /// The addresses of the data words, in the order of `DATA_WORDS`.
     data: [u32; 5],
 }
@@ -123,7 +125,7 @@ fn instantiate<C: AsContextMut<Data = Host>>(c: &mut C, module: &Module, linker:
         _ => Err(format!("{who}: missing export {n}")),
     };
     let exports = [func(EXPORTS[0])?, func(EXPORTS[1])?, func(EXPORTS[2])?, func(EXPORTS[3])?, func(EXPORTS[4])?, func(EXPORTS[5])?, func(EXPORTS[6])?];
-    let fuel_set = func("__fuel_set")?;
+    let (fuel_set, fuel_get) = (func("__fuel_set")?, func("__fuel_get")?);
     let mut data = [0; 5];
     for (i, w) in DATA_WORDS.iter().enumerate() {
         data[i] = match instance.get_export(&mut *c, w).map(|g| match g {
@@ -134,7 +136,7 @@ fn instantiate<C: AsContextMut<Data = Host>>(c: &mut C, module: &Module, linker:
             _ => return Err(format!("{who}: missing data word {w}")),
         };
     }
-    Ok(Funcs { exports, fuel_set, data })
+    Ok(Funcs { exports, fuel_set, fuel_get, data })
 }
 
 impl Lua {
@@ -198,7 +200,7 @@ pub fn trapped<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, e: &Error) -> Re
     let h = host(c);
     drop_mod(h, m);
     let Some(mut l) = h.hooks.as_deref_mut().and_then(|k| k.lua.take()) else { return Ok(()) };
-    l.failed.push((m, Some(e.to_string())));
+    l.failed.push((m, Some(crate::wasm::cause(e))));
     if let Some(t) = l.trapped.get_mut(m as usize) {
         *t = true;
     }
@@ -228,13 +230,20 @@ pub fn handler<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, script: u32, hoo
         Kind::Value => 4,
     };
     let (a, _) = arena(host(c), m);
-    call(c, f, FUEL_CALL, &[a as i32, script as i32, hook as i32, args as i32, count as i32, current as i32, out as i32])
+    let r = call(c, f, FUEL_CALL, &[a as i32, script as i32, hook as i32, args as i32, count as i32, current as i32, out as i32]);
+    let fuel_get = lua(host(c)).map(|l| l.funcs.fuel_get);
+    super::hooks::spent(c, m, fuel_get, FUEL_CALL);
+    r
 }
 
 /// `Start`, then `Load` for each of its libraries and then of its scripts, for each mod with an arena in load order, at the mods' load point
 /// (`specs/lua.md`, sections 4.1 and 4.2). A mod whose call fails or traps is dropped and loads no more scripts.
 pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let Some(n) = lua(host(c)).map(|l| l.arenas.len()) else { return Ok(()) };
+    let Some(l) = lua(host(c)) else { return Ok(()) };
+    // of the match before on this machine: an error of this one is told again
+    l.reported.iter_mut().for_each(Vec::clear);
+    l.trapped.fill(false);
+    let n = l.arenas.len();
     for m in 0..n as u32 {
         let (a, size) = arena(host(c), m);
         if size == 0 {
@@ -325,7 +334,7 @@ fn report_one<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, trap: Option<Stri
     {
         let name = host(c).hooks.as_ref().and_then(|k| k.names.get(m as usize).cloned()).unwrap_or_default();
         if let Some(t) = trap {
-            eprintln!("mods: {name}: dropped: the Lua runtime trapped: {t}");
+            error("mods: ", &name, &format!("dropped: the Lua runtime trapped: {t}"));
             return Ok(());
         }
         if lua(host(c)).is_some_and(|l| l.trapped[m as usize]) {
@@ -349,13 +358,13 @@ fn report_one<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, trap: Option<Stri
         let is_dropped = dropped(h, m);
         let Some(l) = lua(h) else { return Ok(()) };
         if is_dropped && text.is_empty() {
-            eprintln!("mods: {name}: dropped: its Lua state doesn't fit its arena");
+            error("mods: ", &name, "dropped: its Lua state doesn't fit its arena");
             return Ok(());
         }
         if text.is_empty() || (!is_dropped && l.reported[m as usize] == text) {
             return Ok(());
         }
-        eprintln!("mods: {name}: {}{}", if is_dropped { "dropped: " } else { "" }, String::from_utf8_lossy(&text));
+        error("mods: ", &name, &format!("{}{}", if is_dropped { "dropped: " } else { "" }, String::from_utf8_lossy(&text)));
         l.reported[m as usize] = text;
     }
     Ok(())

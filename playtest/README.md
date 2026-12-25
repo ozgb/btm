@@ -28,7 +28,7 @@ the play-test's own, for debugging, and is not the game's `FRATE` debug text.
 
 The frame fills the window or the screen as far as its shape allows. Where that is not a whole step, the frame is scaled
 sharp-bilinear: each pixel becomes a block of the whole step and only the blocks' edges are blended, so pixels come out even and
-not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
+not blocky. A screen that a client mod scales (`mods/scale`) isn't blended where it is made larger, so that its text stays sharp. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
 ## The GPU renderer
@@ -136,6 +136,12 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
 
 `--headless` takes them the same way. What a script logs, and its errors, go to the error stream. The texts a mod keeps (`Client.save`)
 are kept in the player's own folder when it plays in the window; `--headless` keeps none, unless `BTM_CLIENT_SAVES=DIR` names a folder.
+
+`--mod-dir FOLDER` loads a mod of either kind from its folder (`specs/mods.md`, sections 4.2 and 4.20). In a match that nobody else plays, client scripts and shaders start anew
+when a file of the folder changes, and Ctrl+F12 starts the match again with the folder's files. Ctrl+F11 shows what each mod costs, as `--mod-costs` does
+from the start, and `--log-changes` writes a line for each applied change of the match.
+
+With `--headless` the program ends with 1 when a script raised an error, in place of 0.
 
 F10 in a match opens the mod menu, where each mod with client scripts and its client settings can be switched without leaving the match. What
 is set there holds until the program ends; `--client-setting DIGEST:NAME=VALUE` sets a value from the start.

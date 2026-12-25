@@ -3,6 +3,7 @@ use super::*;
 use crate::mods::machine_test::ONE_AT_A_TIME;
 use crate::mods::manifest::SettingKind;
 use crate::mods::session::{activate, Change, Script, Session, Setting};
+use crate::mods::store::TestStore;
 use crate::play::machine::Machine;
 use crate::play::present::display::LiveOp;
 use crate::play::present::Request;
@@ -24,11 +25,16 @@ impl Game {
         Game::of(scripts.iter().enumerate().map(|(i, s)| ScriptMod { name: format!("M{i}"), on: true, scripts: vec![script(s, None)], settings: vec![int(1), int(7)], ..Default::default() }).collect())
     }
     fn of(script_mods: Vec<ScriptMod>) -> Game {
-        activate(Some(Session { script_mods, ..Default::default() }));
+        Game::in_session(Session { script_mods, ..Default::default() })
+    }
+    fn in_session(s: Session) -> Game {
+        activate(Some(s));
         let m = Machine::new_live();
         activate(None);
         let mut g = Game { m: m.expect("the machine") };
         g.m.init_state();
+        crate::play::load::begin_mods(g.m.store.data_mut(), 7);
+        crate::mods::hooks::load_point(&mut g.m.store).unwrap();
         let h = g.m.store.data_mut();
         h.present = Some(Default::default());
         let put = |at: usize, v: u32| h.mem.w32(VIEW_BASE + at as u32, v);
@@ -451,6 +457,32 @@ fn a_mods_player_colour_wins_over_the_hosts() {
     assert_eq!(shown(&g), (Some([212, 255, 30]), Some([9, 9, 9]), 2));
 }
 
+#[test]
+fn the_hosts_player_colour_holds_when_the_mods_are_read_anew() {
+    let _one = lock();
+    let mods = |digest: u8, text: &str| vec![ScriptMod { digest: [digest; 32], name: "A".into(), on: true, scripts: vec![script(text, None)], ..Default::default() }];
+    let mut g = Game::of(mods(1, "Draw.playerColor(1, 1, 2, 3)"));
+    let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE) as u32;
+    let h = g.m.store.data_mut();
+    h.mem.w8(player + ViewPlayer::active as u32, 1);
+    h.mem.w8(player + ViewPlayer::type_ as u32, 1);
+    h.mem.w8(player + ViewPlayer::color as u32, 4);
+    h.present.get_or_insert_with(Default::default).player_colors[4] = Some([212, 255, 30]);
+    let shown = |g: &Game| player_colors(g.m.store.data())[4];
+    g.input(&[]);
+    assert_eq!(shown(&g), Some([1, 2, 3]));
+    // the mod is another one, which gives no colour
+    renew(g.m.store.data_mut(), mods(2, ""));
+    g.input(&[]);
+    assert_eq!(shown(&g), Some([212, 255, 30]));
+    renew(g.m.store.data_mut(), mods(3, "Draw.playerColor(1, 4, 5, 6)"));
+    g.input(&[]);
+    assert_eq!(shown(&g), Some([4, 5, 6]));
+    // another list of mods: none of their colours stays, also before the next frame
+    renew(g.m.store.data_mut(), Vec::new());
+    assert_eq!(shown(&g), Some([212, 255, 30]));
+}
+
 /// Calls the presentation's own fuel export.
 fn fuel(g: &mut Game, set: Option<i64>) -> i64 {
     let i = g.m.store.data().mods[Module::Presentation as usize].instance.unwrap();
@@ -497,6 +529,167 @@ fn files_read_have_a_cap_though_none_is_found() {
          end)"]);
     g.input(&[]);
     assert_eq!(g.said(0), ["2000 1023 false"]);
+}
+
+/// A match of a set, each mod with a store of that size (0 for none), a script of its match part and a client script; and of the
+/// player's own client mods.
+fn with_stores(set: &[(u32, &str, &str)], own: &[&str]) -> Game {
+    let ts = TestStore::new("client-store");
+    let hex = |b: &[u8]| crate::mods::hex(&ts.put(b));
+    let client = |s: &str| format!(r#"{{"kind": "lua", "name": "client.lua", "digest": "{}", "synced": false}}"#, hex(s.as_bytes()));
+    let mut args = crate::mods::input::LaunchArgs::default();
+    args.store = Some(ts.dir.to_string_lossy().into_owned());
+    let list = set.iter().enumerate().map(|(i, (size, script, view))| {
+        let (part, store) = (hex(script.as_bytes()), if *size > 0 { format!(r#", "store": {size}"#) } else { String::new() });
+        let m = format!(r#"{{"format": 1, "name": "S{i}", "version": "1", "parts": [{{"kind": "lua", "name": "match.lua", "digest": "{part}"}}, {}], "lua_memory": 16777216{store}}}"#, client(view));
+        ts.put(m.as_bytes())
+    });
+    args.mod_set = Some(list.collect());
+    args.client_mods = own.iter().enumerate().map(|(i, s)| ts.put(format!(r#"{{"format": 1, "name": "C{i}", "version": "1", "parts": [{}]}}"#, client(s)).as_bytes())).collect();
+    let s = session::start(&args, None, None).unwrap();
+    Game::in_session(s)
+}
+
+/// Puts bytes at the start of the store of the set's mod `i`.
+fn put_store(g: &Game, i: i32, bytes: &[u8]) {
+    let h = g.m.store.data();
+    h.mem.write(crate::mods::hooks::store_of(h, i).unwrap().0, bytes);
+}
+
+/// Gives what `f` returns as the text of an error, a frame's.
+const SAY: &str = "local function say(f) Client.on('frame', function() local t = table.pack(f()) for i = 1, t.n do t[i] = tostring(t[i]) end error(table.concat(t, ' '), 0) end) end ";
+
+#[test]
+fn a_script_reads_the_store_of_its_own_mod() {
+    let _one = lock();
+    let reads = format!("{SAY} loaded = Store.load() say(function()
+        local v = Store.load()
+        return loaded.who, v.who, v[1], v[2][1.5], v[true], v[2].deep.x, math.type(v.f), Store.size(), string.unpack('<I4', Store.read(0, 4)), #Store.read(0, Store.size()),
+          Store.read(Store.size(), 0) == '', Store.read(1, Store.size()), Store.read(-1, 1), Store.read(0, -1), Store.write, Store.save
+      end)");
+    let none = format!("{SAY} say(function() return Store.size(), Store.read(0, 0), Store.load() end)");
+    let asks = format!("{SAY} say(function()
+        local function why(f, ...) local ok, e = pcall(f, ...) return tostring(ok) .. ' ' .. e .. ';' end
+        return why(Store.load, nil, 0), why(Store.size, nil, 1), why(Store.read, 0, 4, nil, 0), why(Store.load, 0), why(Store.size, 0), why(Store.read, 0, 0, 4), why(Store.read, 'x', 4), why(Store.read, 1.5, 4), Store.load(nil), Store.read(0.0, 4.0) == ('\\0'):rep(4)
+      end)");
+    let write = |who: &str| format!("Store.save({{'one', {{[1.5] = 'half', deep = {{x = 'y'}}}}, [true] = false, f = 2.0, who = '{who}'}})");
+    let mut g = with_stores(&[(200, &write("A"), &reads), (300, &write("BB"), &reads), (0, "", &none), (8, "", &asks)], &[&none]);
+    g.input(&[]);
+    let nils = "true nil nil nil nil nil";
+    assert_eq!(g.said(0), [format!("A A one half false y float 200 111 200 {nils}")]);
+    assert_eq!(g.said(1), [format!("BB BB one half false y float 300 112 300 {nils}")]);
+    assert_eq!(g.said(2), ["nil nil nil"]);
+    let past = "too many arguments: a client script reads the store of its own mod only, and names none;";
+    let int = "is not a 32-bit integer;";
+    assert_eq!(g.said(3), [format!("false Store.load: {past} false Store.size: {past} false Store.read: {past} false Store.load: {past} false Store.size: {past} false Store.read: {past} false Store.read: argument 1 {int} false Store.read: argument 1 {int} nil true")]);
+    assert_eq!(g.said(4), ["nil nil nil"]);
+}
+
+#[test]
+fn a_frame_reads_the_store_as_the_match_left_it() {
+    let _one = lock();
+    let mut g = with_stores(&[(64, "Store.save('one')", &format!("{SAY} say(function() local v = Store.load() if v ~= last then last = v return v end end)"))], &[]);
+    g.input(&[]);
+    put_store(&g, 0, b"\x08\0\0\0\x05\x03\0\0\0two");
+    g.input(&[]);
+    // the scripts read it while they load too, when they start late
+    put_store(&g, 0, b"\x0a\0\0\0\x05\x05\0\0\0three");
+    let said = g.said(0);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said.contains(&"one".to_string()) && said.contains(&"two".to_string()), "{said:?}");
+    g.client().defs[0].scripts[0].text = Arc::new(b"local v = Store.load() Client.on('frame', function() error(v, 0) end)".to_vec());
+    g.client().mods[0].stale = true;
+    g.input(&[]);
+    assert_eq!(g.said(0), ["three"]);
+}
+
+/// The match's own runtime and a client script's read the same bytes alike, those that hold no value too.
+#[test]
+fn a_store_is_read_as_in_the_match() {
+    const SIZE: u32 = 1024;
+    let _one = lock();
+    let holds = |len: u32, bytes: &[u8]| [&len.to_le_bytes()[..], bytes].concat();
+    let broken = "false bad store encoding";
+    let cases = [
+        (holds(0, b""), "true nil"),
+        (holds(1, b"\0"), "true nil"),
+        (holds(1, b"\x02"), "true true"),
+        (holds(9, b"\x04\0\0\0\0\0\0\0\x80"), "true -0.0"),
+        (holds(7, b"\x06\x01\0\0\0\x01\x02"), "true table"),
+        (holds(1, b"\x07"), broken),                                 // no such tag
+        (holds(2, b"\x02\x02"), broken),                             // bytes left over
+        (holds(SIZE - 4, b"\x02"), broken),                          // as many as the store has
+        (holds(SIZE - 3, b"\x02"), broken),                          // more than the store has
+        (holds(u32::MAX, b"\x02"), broken),
+        (holds(5, b"\x05\x01\0\0\0"), broken),                       // a string that is cut off
+        (holds(9, b"\x06\x02\0\0\0\x02\x02\x02\x02"), broken),       // a key twice
+        (holds(9, b"\x06\x02\0\0\0\x02\x02\x01\x02"), broken),       // keys out of order
+        (holds(7, b"\x06\x01\0\0\0\0\x02"), broken),                 // nil as a key
+        (holds(7, b"\x06\x01\0\0\0\x02\0"), broken),                 // nil as a value
+        (holds(14, b"\x06\x01\0\0\0\x04\0\0\0\0\0\0\xf0\x3f"), broken), // 1.0 as a key
+    ];
+    let texts: Vec<String> = cases.iter().map(|(b, _)| format!("'{}'", b.iter().map(|x| format!("\\{x:03}")).collect::<String>())).collect();
+    const LOAD: &str = "local function load() local ok, v = pcall(Store.load) return tostring(ok) .. ' ' .. (type(v) == 'table' and 'table' or tostring(v)) end ";
+    let in_match = format!("{LOAD} local all = {{}} for i, b in ipairs({{{}}}) do Store.write(0, b) all[i] = load() end Store.write(256, table.concat(all, ';'))", texts.join(", "));
+    let mut g = with_stores(&[(SIZE, &in_match, &format!("{SAY} {LOAD} say(load)"))], &[]);
+    let at = crate::mods::hooks::store_of(g.m.store.data(), 0).unwrap().0;
+    let want: Vec<&str> = cases.iter().map(|c| c.1).collect();
+    let answers = g.m.store.data().mem.read(at + 256, SIZE as usize - 256);
+    assert_eq!(String::from_utf8_lossy(&answers).trim_end_matches('\0'), want.join(";"));
+    for (i, (bytes, want)) in cases.iter().enumerate() {
+        put_store(&g, 0, bytes);
+        g.input(&[]);
+        assert_eq!(g.said(0), [*want], "case {i}");
+        g.client().mods[0].said.clear();
+    }
+}
+
+/// The largest store that a manifest can give, full of tables, entries or strings, which cost much to read, is read in one call of a callback.
+#[test]
+fn a_full_store_is_read_within_a_callbacks_fuel() {
+    const SIZE: usize = 1_048_576;
+    let _one = lock();
+    let table = |n: usize, pair: &dyn Fn(usize) -> Vec<u8>| {
+        let mut b = [&b"\0\0\0\0\x06"[..], &(n as u32).to_le_bytes()].concat();
+        (0..n).for_each(|i| b.extend(pair(i)));
+        let len = b.len() as u32 - 4;
+        b[..4].copy_from_slice(&len.to_le_bytes());
+        b
+    };
+    let key = |i: usize| [&b"\x03"[..], &(i as u64 + 1).to_le_bytes()].concat();
+    let name = |i: usize| [&b"\x05\x03\0\0\0"[..], &[1 + (i >> 14) as u8, 1 + (i >> 7 & 127) as u8, 1 + (i & 127) as u8]].concat();
+    let stores = [
+        (table(104_800, &|i| [&key(i)[..], b"\x02"].concat()), "104800"),
+        (table(116_500, &|i| [&name(i)[..], b"\x02"].concat()), "116500"),
+        (table(74_890, &|i| [&key(i)[..], b"\x06\0\0\0\0"].concat()), "74890"),
+    ];
+    // more than one goes past what a frame's callbacks may take, so a mod each
+    let count = format!("{SAY} say(function() local n, v = 0, Store.load() for _ in next, v do n = n + 1 end v = nil return n end)");
+    let set = vec![(SIZE as u32, "", count.as_str()); stores.len()];
+    let mut g = with_stores(&set, &[]);
+    for (i, (b, _)) in stores.iter().enumerate() {
+        assert!(b.len() <= SIZE && b.len() > SIZE - 1024, "{}", b.len());
+        put_store(&g, i as i32, b);
+    }
+    g.input(&[]);
+    for (i, (_, want)) in stores.iter().enumerate() {
+        assert_eq!(g.said(i), [*want]);
+    }
+}
+
+#[test]
+fn the_bytes_read_of_a_store_have_a_cap() {
+    let _one = lock();
+    let script = format!("{SAY} say(function()
+        local n = 0
+        while pcall(Store.read, 0, Store.size()) do n = n + 1 end
+        return n, Store.read(0, 0) == '', select(2, pcall(Store.load))
+      end)");
+    let mut g = with_stores(&[(1_048_576, "Store.save('x')", &script)], &[]);
+    for _ in 0..2 {
+        g.input(&[]);
+        assert_eq!(g.said(0), ["64 true Store.load: more than 67108864 bytes of the store are read in a frame"]);
+    }
 }
 
 #[test]
@@ -609,7 +802,7 @@ fn told(digest: u8) -> ScriptMod {
         Setting { change: Change::Never, ..setting("rules", SettingKind::Bool { default: true }, 1) },
     ];
     let main = "local size = Client.setting(2) Client.on('frame', function() n = (n or 0) + 1 UI.camera(size * 10 + Client.setting(3), extra or 0) UI.mode(n % 10 + 1) end)";
-    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], shaders: Vec::new(), libraries: Vec::new(), settings }
+    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], settings, ..Default::default() }
 }
 
 #[test]
@@ -656,7 +849,7 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
 #[test]
 fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
     let _one = lock();
-    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], shaders: Vec::new(), libraries: Vec::new(), settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
+    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], settings: vec![setting("run", SettingKind::Bool { default: true }, 1)], ..Default::default() };
     let cover = ScriptMod { digest: [4; 32], name: "Cover".into(), on: true, scripts: vec![script("Client.on('frame', function() UI.cover(true) end)", None)], ..Default::default() };
     let mut g = Game::of(vec![broken, cover]);
     g.input(&[F10]);
@@ -705,7 +898,7 @@ fn a_mod_switched_off_gives_up_its_nano_colours() {
 fn a_menu_longer_than_the_view_scrolls() {
     let _one = lock();
     let int = |i: usize| setting(&format!("s{i}"), SettingKind::Bool { default: false }, 0);
-    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], shaders: Vec::new(), libraries: Vec::new(), settings: (0..40).map(int).collect() }]);
+    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], settings: (0..40).map(int).collect(), ..Default::default() }]);
     let on = |g: &mut Game| -> Vec<usize> { g.client().defs[0].settings.iter().enumerate().filter(|(_, s)| s.word != 0).map(|(i, _)| i).collect() };
     // 416 - 16 - 44 pixels show 22 rows of 41
     let at = |line: i32| click(22, line, 100);
@@ -736,6 +929,67 @@ fn starting_failing_mods_again_uses_bounded_memory() {
         g.input(&click(2, 1, 100));
     }
     assert_eq!((g.client().traps[1], g.runs(1)), (MAX_TRAPS, false));
+}
+
+/// Nothing of a mod's state is left when its folder changed, and the other mods run on.
+#[test]
+fn a_mod_that_is_another_than_it_was_starts_anew() {
+    let _one = lock();
+    let one = |digest: u8, name: &str, text: &str| ScriptMod { digest: [digest; 32], name: name.into(), on: true, scripts: vec![script(text, None)], ..Default::default() };
+    let counts = "n = 0 Client.on('frame', function() n = n + 1 UI.cover(n > 1) end)";
+    let covered = |g: &mut Game| {
+        g.input(&[]);
+        (g.runs(0), covers(g.m.store.data_mut(), STATE))
+    };
+    let mut g = Game::of(vec![one(1, "A", "error('no')"), one(2, "B", counts)]);
+    assert_eq!((covered(&mut g), covered(&mut g)), ((false, 0), (false, 1)));
+    assert!(author::failed());
+    assert_eq!(renew(g.m.store.data_mut(), vec![one(9, "A", ""), one(2, "B", counts)]), ["A"]);
+    assert_eq!(covered(&mut g), (true, 1));
+    assert_eq!(renew(g.m.store.data_mut(), vec![one(9, "A", ""), one(8, "B", counts)]), ["B"]);
+    assert_eq!((covered(&mut g), covered(&mut g)), ((true, 0), (true, 1)));
+    assert!(renew(g.m.store.data_mut(), vec![one(9, "A", ""), one(8, "B", counts)]).is_empty());
+    // another list of mods: all of them
+    assert_eq!(renew(g.m.store.data_mut(), vec![one(8, "B", counts)]), ["B"]);
+    assert_eq!((covered(&mut g), covered(&mut g)), ((true, 0), (true, 1)));
+    assert_eq!(g.client().mods.len(), 1);
+}
+
+#[test]
+fn errors_and_costs_are_drawn_over_the_battle() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() end)"]);
+    author::forget(None);
+    let drawn = |g: &mut Game| {
+        g.input(&[]);
+        let h = g.m.store.data_mut();
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        author::draw(h);
+        h.present.as_deref_mut().unwrap().disp.live.take().unwrap().len()
+    };
+    assert_eq!(drawn(&mut g), 0);
+    author::error("", "M0", "main.lua:1: no");
+    let line = drawn(&mut g);
+    assert!(line > 0);
+    // the lines that are shown at once are four
+    (0..9).for_each(|_| author::error("", "M0", "again"));
+    assert!((line + 1..=4 * line).contains(&drawn(&mut g)));
+    author::forget(Some("M1"));
+    assert!(drawn(&mut g) > line);
+    author::forget(Some("M0"));
+    assert_eq!(drawn(&mut g), 0);
+    author::error("", "M0", "for a while");
+    assert_eq!((0..500).filter(|_| drawn(&mut g) > 0).count(), 450);
+    author::set_costs(true);
+    assert_eq!(drawn(&mut g), 0, "no table in a match without mods");
+    activate(Some(Session { client_mods: vec![([1; 32], Default::default())], ..Default::default() }));
+    let table = drawn(&mut g);
+    activate(None);
+    let measured = g.client().costs().map(|(n, t)| (n.to_string(), t.periods)).collect::<Vec<_>>();
+    author::set_costs(false);
+    assert!(table > 0);
+    assert_eq!(measured, [("M0".to_string(), 2)]);
+    assert_eq!(drawn(&mut g), 0);
 }
 
 #[test]
@@ -1025,6 +1279,9 @@ fn a_mod_stops_its_own_sounds_and_they_end_with_it() {
     begin_match(g.m.store.data_mut(), "", false);
     g.client().sounds.give(b"a.wav", Some(Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })));
     assert_eq!(sound_orders(&mut g), "end 0 0:4 end 1");
+    // the list of mods changes between two frames: all of them end
+    renew(g.m.store.data_mut(), Vec::new());
+    assert_eq!(sound_orders(&mut g), "end 0 end 1");
 }
 
 #[test]
@@ -1232,6 +1489,28 @@ fn the_scene_has_a_mods_shaders_as_the_menu_sets_them() {
     assert_eq!(seen(&mut g).0, [false, false]);
 }
 
+/// The renderer tells a shader from another by its text's place, so a changed folder gives it a new one.
+#[test]
+fn a_shader_of_a_changed_folder_takes_the_place_of_the_old_one() {
+    let _one = lock();
+    let mist = |digest: u8, text: &str| ScriptMod { digest: [digest; 32], name: "Mist".into(), on: true, shaders: vec![script(text, None)], ..Default::default() };
+    let mut g = Game::of(vec![mist(1, "old")]);
+    let drawn = |g: &mut Game| {
+        g.input(&[]);
+        let h = g.m.store.data_mut();
+        h.present.as_deref_mut().unwrap().disp.ensure();
+        h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
+        scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+        scene::take(h).unwrap().shaders.remove(0).shaders.remove(0)
+    };
+    let old = drawn(&mut g);
+    old.shown.set(ShaderState::Failed);
+    assert_eq!(*old.text, b"old");
+    assert_eq!(renew(g.m.store.data_mut(), vec![mist(2, "new")]), ["Mist"]);
+    let new = drawn(&mut g);
+    assert_eq!((&new.text[..], new.shown.get()), (&b"new"[..], ShaderState::Waiting));
+}
+
 #[test]
 fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     let _one = lock();
@@ -1248,7 +1527,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
           end
           error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl'), 0)
         end)";
-    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], libraries: Vec::new(), shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)] };
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)], ..Default::default() };
     let mut g = Game::of(vec![m]);
     let frame = |g: &mut Game, scene: bool| {
         g.input(&[]);
@@ -1322,6 +1601,93 @@ fn a_script_reads_the_wind_and_the_tides() {
     draw_layer(&mut g.m.store, STATE, 2).unwrap();
     // the settings of this game make the corner the top right one (1)
     assert_eq!(g.said(0), ["390,39 1:02:05   Tidal 20 | 390,50 Wind 2500 to W, 50% (100-3000); 2500; 0.5; -5000; 0; 100; 3000; 20.0"]);
+}
+
+#[test]
+fn snap_puts_an_extractor_on_the_whole_of_a_deposit_or_leaves_it() {
+    let _one = lock();
+    // deposits (west, north, size, metal of a cell) on ground with a little metal; no site is valid on column 60 or beyond, where the
+    // third has its last column, nor is the one at (6, 25)
+    let stub = "local DEPOSITS = {{20, 10, 3, 200}, {40, 10, 2, 200}, {58, 10, 3, 200},
+          {10, 25, 3, 50}, {15, 25, 3, 200},
+          {30, 25, 3, 100}, {34, 25, 3, 255}, {45, 25, 3, 100}, {48, 25, 3, 255}, {4, 35, 3, 200},
+          {44, 33, 2, 200}, {46, 33, 3, 50}}
+        Map = {size = function() return 80, 40 end, metal = function(cx, cz, w, h)
+          local cells = {}
+          for z = cz, cz + h - 1 do
+            for x = cx, cx + w - 1 do
+              local m = (x < 0 or z < 0 or x >= 80 or z >= 40) and 0 or 3
+              for _, d in ipairs(DEPOSITS) do
+                if x >= d[1] and x < d[1] + d[3] and z >= d[2] and z < d[2] + d[3] then m = d[4] end
+              end
+              cells[#cells + 1] = string.char(m)
+            end
+          end
+          return table.concat(cells)
+        end}
+        Site = {test = function(type, sites)
+          local valid = {}
+          for i = 1, #sites // 2 do
+            local x, z = sites[2 * i - 1], sites[2 * i]
+            valid[i] = x + UnitDefs[type].footprintX <= 60 and not (x == 6 and z == 25)
+          end
+          return valid
+        end}\n";
+    let script = format!("{stub}{}", include_str!("../../../../mods/snap/main.lua"));
+    let settings = [3, 1, 3].map(|w| setting("n", SettingKind::Int { default: 0, min: 0, max: 10 }, w)).to_vec();
+    let mut g = Game::of(vec![ScriptMod { name: "Snap".into(), on: true, scripts: vec![self::script(&script, None)], settings, ..Default::default() }]);
+    const DEFS: u32 = 0x40_0000;
+    let h = g.m.store.data_mut();
+    use L::UnitDef as U;
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    // an extractor of 3 by 3 cells and one of 5 by 5
+    for (ty, size) in [(1u32, 3), (2, 5)] {
+        let d = h.blk(DEFS) + U::SIZE * ty;
+        h.mem.w16(d + U::footprintx, size);
+        h.mem.w16(d + U::footprintz, size);
+        h.mem.w32(d + U::extractsMetal, 0.001f32.to_bits());
+    }
+    let mem = g.m.store.data().mem;
+    let mut site = |ty: i32, cx: u32, cz: u32| {
+        // a frame each, as in a match: the limit of instructions is a frame's
+        g.input(&[]);
+        mem.w32(BUFFER, cx);
+        mem.w32(BUFFER + 4, cz);
+        let moved = build_site(&mut g.m.store, STATE, ty, BUFFER).unwrap();
+        (moved, mem.r32(BUFFER), mem.r32(BUFFER + 4))
+    };
+    // from every site near the deposit: onto the whole of it when that is within the radius, and else not at all, never onto its edge
+    for cz in 3..=17u32 {
+        for cx in 13..=27u32 {
+            let near = cx.abs_diff(20) <= 3 && cz.abs_diff(10) <= 3;
+            let want = if near && (cx, cz) != (20, 10) { (1, 20, 10) } else { (0, cx, cz) };
+            assert_eq!(site(1, cx, cz), want, "from {cx}, {cz}");
+            // the larger one covers it from up to a cell off its middle, and goes as near the middle as the radius lets it
+            let near = cx.abs_diff(19) <= 4 && cz.abs_diff(9) <= 4;
+            let want = if near && (cx, cz) != (19, 9) { (1, 19u32.clamp(cx - 3, cx + 3), 9u32.clamp(cz.saturating_sub(3), cz + 3)) } else { (0, cx, cz) };
+            assert_eq!(site(2, cx, cz), want, "from {cx}, {cz}");
+        }
+    }
+    // four sites have the smaller deposit equally near their middle: the nearest of them, from either side
+    assert_eq!(site(1, 37, 8), (1, 39, 9));
+    assert_eq!(site(1, 42, 8), (1, 40, 9));
+    assert_eq!(site(1, 37, 12), (1, 39, 10));
+    assert_eq!(site(1, 42, 12), (1, 40, 10));
+    // where the whole deposit has no valid site, the best of those that are
+    assert_eq!(site(1, 55, 10), (1, 57, 10));
+    // a deposit within the radius, with a richer one that the radius ends in on its other side, with a richer one a cell from it, and
+    // with a richer one that touches it
+    assert_eq!(site(1, 11, 25), (1, 10, 25));
+    assert_eq!(site(1, 27, 25), (1, 30, 25));
+    assert_eq!(site(1, 42, 25), (1, 45, 25));
+    // a small one with more metal than the larger one that touches it
+    assert_eq!(site(1, 46, 32), (1, 44, 33));
+    // the radius ends in the only deposit: not to bare ground either, from a site that isn't valid; and at the map's border
+    assert_eq!(site(1, 6, 25), (0, 6, 25));
+    assert_eq!(site(1, 0, 34), (0, 0, 34));
+    // away from any deposit, on ground that is the same everywhere
+    assert_eq!(site(1, 50, 30), (0, 50, 30));
 }
 
 #[test]
@@ -1458,7 +1824,10 @@ fn a_script_is_told_the_result_and_its_sound_then_plays_on() {
     };
     // not over; over with no result, as for a player who leaves; won
     assert_eq!([frame(&mut g, 0), frame(&mut g, 4), frame(&mut g, 0x24)], [false, false, true]);
-    assert_eq!(g.said(0), ["nil", "won"]);
+    // in no order: a set keeps them
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said, ["nil", "won"]);
     assert!(frame(&mut g, 0x44));
     assert!(g.said(0).contains(&"lost".to_string()));
 }

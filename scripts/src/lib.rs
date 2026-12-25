@@ -219,6 +219,7 @@ const G_PLAYER_SIZE: u32 = 331;
 const G_PLAYER_INDEX: u32 = 10819;
 const G_FEATURES: u32 = 82543;
 const G_UNITS: u32 = 82775;
+const G_UNITS_END: u32 = 82779;
 const FEATURE_SIZE: u32 = 256;
 const F_OBJECT: u32 = 152;
 const LOAD_DATA: u32 = 0x1010_0000;
@@ -1468,6 +1469,13 @@ fn start_with_args(sc: u32, index: i32, callback: u32, update: i32, count: i32, 
 
 // ---------------------------------------------------------------- slots
 
+/// Whether a block offset is a record of the unit table.
+fn is_unit(off: u32) -> bool {
+    let first = r32(game() + G_UNITS);
+    let d = off.wrapping_sub(first);
+    off != 0 && d.is_multiple_of(UNIT_SIZE) && d <= r32(game() + G_UNITS_END).wrapping_sub(first)
+}
+
 #[no_mangle]
 pub extern "C" fn Apply(event: u32, size: u32) -> i32 {
     if size < 8 {
@@ -1487,7 +1495,7 @@ pub extern "C" fn Apply(event: u32, size: u32) -> i32 {
     match kind {
         416 => {
             let form = ri(event + 8);
-            if obj == 0 || form < 0 || form > 2 {
+            if !is_unit(obj) || form < 0 || form > 2 {
                 return 0;
             }
             let unit = blk() + obj;
@@ -1529,7 +1537,7 @@ pub extern "C" fn Apply(event: u32, size: u32) -> i32 {
             1
         }
         417 => {
-            if obj == 0 {
+            if !is_unit(obj) {
                 return 0;
             }
             let unit = blk() + obj;

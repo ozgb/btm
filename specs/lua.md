@@ -11,7 +11,7 @@ fuel and sandbox, and named by its digest in the resolved module set, so a repla
 module. It holds one Lua state per mod, in an arena of the shared memory, loads each mod's scripts at the match load,
 and runs a script's function when the engine calls one of the mod's Lua handlers (`specs/hooks.md`, section 4.3). The
 language is Lua 5.4, as PUC Lua 5.4.9 implements it, with the configuration of section 5 so that every machine gives
-the same results. A script reads unit and weapon definitions and a little unit state, answers hooks, sends effects,
+the same results. A script reads the match's records (`specs/lua-read.md`), answers hooks, sends effects,
 and reads and writes its mod's store, and nothing else: it has no files, no clock, no output and no host random
 source.
 
@@ -79,12 +79,13 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | Import | Used for |
 | --- | --- |
 | `hooks.Random` | seeding `math.random` (section 4.1, and `math.randomseed` in section 4.5) |
-| `hooks.Send` | `Mod.send` |
+| `hooks.Send` | `Mod.send` and `Mod.change` |
 | `hooks.Outcome` | `Mod.outcome` |
 | `hooks.Self` | `Mod.index`, read once in `Start` |
 | `hooks.FindMod` | `Mod.find` |
 | `hooks.Store`, `hooks.StoreSize` | `Store.read`, `Store.load` and `Store.size` |
 | `hooks.StoreWrite` | `Store.write` and `Store.save` |
+| `hooks.Log` | `Mod.log` |
 
   The runtime imports no `services` name, no interface group, no WASI name and no `hooks.Raise`. A `Start` or
   `Load` call acts for the mod it loads, for every `hooks` import but `Send` (`specs/hooks.md`, section 2), so those
@@ -169,8 +170,13 @@ whole and the trapped mod's as the trap left it (section 4.6).
 - **The map**, through `g_game`: `width`, `height`, `seaLevel` and the cells' heights, as `specs/map.md` reads them for
   `GetGroundHeight`.
 - **The weapons' names** of `Game.weapons`.
+- **The fields of `Read`**, of the records that `specs/lua-read.md` lists, through `g_game` and `g_simGlobals`.
 - **The custom-key tables** of section 2, read only, each time a script reads an entry of `UnitDefs` or `WeaponDefs`
   (section 4.7).
+- **What `Mod.change` checks a field with** (section 4.11): of the unit pool, the `unitDefIndex` of the units named; `Game.unitDefCount`;
+  and the piece count at the start of the model state (`Unit.state`, `kit:layout.json`) of a unit whose piece is named.
+- **The mod's own hook state record**, through `g_modRegion` and the mod's entry of the mod table (`specs/mods.md`, section 3.4): its
+  `sent` and `tickFirst` (`specs/hooks.md`, section 3.2), read only, after a `hooks.Send` of `Mod.change` that gives 0.
 - **The mod's settings words**, through `g_modRegion` and the mod's entry of the mod table (`specs/mods.md`, sections
   3.4 and 4.7), read only.
 - **Stores**, any mod's, at the address `hooks.Store` gives.
@@ -208,7 +214,7 @@ Makes the mod's Lua state in the arena, in this order:
 4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
    `math.randomseed(d1, d2)` seeds it, each draw read as a signed 32-bit value.
 5. The globals of section 4.7 and `require` (section 4.10) are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
-   `Weapon`, `Store` and `Mod`.
+   `Weapon`, `Store` and `Mod`, and `Read` and `Feature` of `specs/lua-read.md`.
 
 The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
 
@@ -409,6 +415,8 @@ is not a slot of the unit pool. Three more take no unit number:
 | `Game.sea()` | `Game.seaLevel` |
 | `Player.energy(p)`, `Player.metal(p)` | two floats: what player *p* has of the resource, and its capacity; one `nil` when *p* is not an active player, 0 to 9 |
 
+**`Read`** and **`Feature`**, readers of any allowed field of a record by its name, are in `specs/lua-read.md`.
+
 **`Store`**, the stores of `specs/hooks.md`, section 4.8, as Lua strings of bytes (`string.pack` and
 `string.unpack` read and write numbers in them):
 
@@ -460,8 +468,10 @@ only a canonical encoding loads.
 | `Mod.find(name)` | `hooks.FindMod(name)`: another mod's index, or `nil` for −1 |
 | `Mod.on(hook, fn[, filter])` | registers *fn* as the running script's handler for the hook named *hook* (a catalogue name of `specs/hooks.md`, section 4.9, as `"CanTarget"`), with *filter* as its filter (below). Only while a `Load` runs; at any other time, for a name not in the catalogue, for a *fn* that is not a function, for a bad *filter*, or a second time for the same script and hook, it raises an error, which fails the `Load` when the chunk doesn't catch it (section 4.2). The mod's manifest decides which handlers are called (`specs/mods.md`); a registration the manifest does not name is never called |
 | `Mod.send(effect)` | `hooks.Send(effect, #effect)` with the string's bytes: the ticket, or `nil` when it gives 0. Only inside a handler call; during a `Load` it raises an error |
+| `Mod.change(name[, fields])` | sends the change of the kind named *name*, made from the table *fields* (section 4.11): the ticket, or `nil` when the mod has sent 1024 effects in the tick. Only inside a handler call; anything else wrong raises an error |
 | `Mod.outcome(ticket)` | `hooks.Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied, −1 no such ticket |
 | `Mod.setting(n)` | the word of the mod's own setting number *n*, counted from 1 in declaration order (`specs/mods.md`, section 4.7), as an integer: 0 or 1 for a boolean, the integer for an integer, the choice's index from 0 for a choice; `nil` when the mod has no setting *n*. A non-integer *n* raises an error |
+| `Mod.log(text)` | `hooks.Log(text, #text)`: writes *text*, a string or a number, as a line on the error stream with the mod's name and the tick, and returns nothing. In a load and in a handler call; of one text at most 1024 bytes and in one tick at most 100 lines are written (`specs/hooks.md`, section 2). A *text* of another type raises an error |
 
 **A handler's filter** (`specs/hooks.md`, section 3.5) is the third argument of `Mod.on`:
 
@@ -527,6 +537,227 @@ It runs no Lua function and makes no import.
 
 A library's compiled text and its values are in the mod's arena, so they are saved and hashed with it, and count towards its size. Two mods that use one library file each run a copy of
 their own, and neither sees the other's values. What a library costs in loading and memory is there whether or not it is asked for; a library that is not asked for doesn't run.
+
+### 4.11 `Mod.change(name[, fields])`
+
+Sends one effect, as `Mod.send` does, from the name of its kind and a table of its fields: the runtime makes the payload and passes it to
+`hooks.Send`. `Mod.change` can send nothing that `Mod.send` can't. When the effect is applied, and what a failed handler does to it, is `specs/hooks.md`, section 4.5.
+
+**The kinds** are in the table at the end of this section, each with its number and its fields in the order of its payload. The payload is the
+kind's number and then the fields, all 32-bit little-endian words with nothing between them: a field takes 4 bytes, `n of` something 4 *n* bytes, a text
+32 and a set of unit types 64. A field's name is the one that the interface header of the kind's module gives it (`kit:interfaces/units.h` for a `UNITS_` kind),
+without the structure it is in: `record.hitPoints` is `hitPoints`. A name followed by `?` is a field that may be left out, and is then
+0. A name followed by `*` goes with `present`: it is needed when `present` is given as true, and is an error otherwise. Every other field is needed. A name in brackets is a
+word that the runtime fills in (below), which no script gives.
+
+| Type | What the script gives | The word | In an error, after `must be` |
+| --- | --- | --- | --- |
+| `a to b` | an integer in the range | it, as 32 bits | `an integer from a to b` |
+| `integer` | an integer from −2147483648 to 2147483647 | it, as 32 bits | `an integer from -2147483648 to 2147483647` |
+| `bits of m`, `bits` | an integer from −2147483648 to 4294967295; with *m*, no bit set outside it | its low 32 bits | `an integer with no other bits than those of m`, *m* being `0xffffffff` for `bits` |
+| `flag` | `true` or `false`, or 1 or 0 | 1 or 0 | `true or false` |
+| `angle` | an integer from −32768 to 65535, 65536 being a full turn | it, as 32 bits | `an integer from -32768 to 65535` |
+| `number` | a number that is not a NaN and is at most the largest finite 32-bit float in size | the nearest 32-bit float | `a number a 32-bit float can hold` |
+| `fixed` | a number from −32768 to below 32768; a position is in the units of `Unit.position` | the number times 65536, rounded down | `a number from -32768 to below 32768` |
+| `point` | a list of 3 `fixed`: *x*, *y* and *z* | as `fixed` | as a list of 3 `fixed` |
+| `text` | a string of at most 31 bytes, none of them 0 | its bytes, then 0 bytes to 32 | `a string of at most 31 bytes, none of them 0` |
+| `unit` | the number of a unit: a slot of the unit pool, from 1, whose `unitDefIndex` is not 0. Where the field may be left out, 0 or −1 is no unit too | the block offset of its record, 0 for none | `a unit's number`, and `, or 0 or nil for none` where the field may be left out. For an integer from 1 that is no unit's number, the error of step 7 |
+| `unit or -1` | the number of a unit, as `unit`; 0, −1 or nil is no unit | the number itself, −1 for no unit | `a unit's number, or -1 for none`. For an integer from 1 that is no unit's number, the error of step 7 |
+| `unit type` | an integer from 1 to `Game.unitDefCount` − 1 | it | `a unit type from 1 to n` |
+| `unit types` | a list of unit types, each below 512 too: a table with them at keys 1 on and no other key | bit *k* mod 8 of byte *k* div 8 set for each type *k* | `a list of unit types from 1 to n` |
+| `piece` | a piece of the unit in a field before it (`target` for `UNITS_ATTACH_TO_PIECE`, else `unit`): an integer from 0 to its model state's count − 1; `or -1`: −1 too | it, as 32 bits | `a piece of the unit, from a to n`, or `a piece of the unit, which has none` |
+| `n of t`, `up to n of t` | a list of *n* values, or at most *n*, of the type *t*: a table with them at keys 1 on and no other key | theirs, in order; 0 for those not given | `a list of n, each ` or `a list of at most n, each `, and then *t*'s |
+
+An integer may be a float whose value is an integer; a string is never read as a number. *fields* and the lists in it are read raw, with no metamethod.
+*fields* may be left out for a kind that needs no field. One field, `until`, has a name that is a word of Lua, so a script writes it `["until"] =`.
+
+**Two ranges** are narrower or wider than the word: `steps` of `PATHFINDING_SET_SEARCH` is at most 100000, the most that
+`options.search_steps` takes (`specs/mods.md`), because the search takes its steps in every tick whether or not a unit waits for a
+path, so a number near the word's limit keeps the match from going on; and `group` of `UNITS_SET_STANCE` may be −1, which is a
+unit in no group. An `ORDERS_ADD` or `ORDERS_COMMAND` of order type 13, `BuildWeapon`, whose first `params` is not a weapon slot from
+0 to 2 raises an error, because no other slot is specified (`specs/orders.md`). The other orders' `params` are not checked.
+
+**btm's own kinds**, those from 65536 on (`specs/hooks.md`, section 4.5), are in the table too. Their names are not from the kit: `from` and `to`
+of `PLAYERS_SET_ALLIED` are players, and `shot` is a shot's number. The places of `WEAPONS_SET_PROJECTILE`, three words each in `hooks.md`, are
+one `point` each here: `pos` for `x`, `y`, `z`, `vel` for `vx`, `vy`, `vz` and `targetPos` for `tx`, `ty`, `tz`. A field of that kind that is given sets its part, and the
+others stay.
+
+**The words the runtime fills in**: `unit` of btm's own kinds is 0; `what` of `WEAPONS_SET_PROJECTILE` has bits 0 to 5 for `pos`, `vel`, `target`,
+`targetPos`, `ticks` and `owner`, those that are given; `resources` of the economy kinds has bit 0 when `energy` is given and bit 1 when `metal` is; `flags` of
+`FEATURES_PLACE` gets bit 0 when `pos` is given and bit 1 when `rot` is, beside the bit 2 a script may give; `hasPos` is 1 when `pos` is
+given; `fields` of `UNITS_SET_STANCE` has bits 0, 1 and 2 for `moveOrder`, `fireOrder` and `group`, and of `UNITS_SET_ANGLES` for `bank`, `heading` and
+`pitch`; `hasScale` is 1 when `scale` is given; for `SCRIPTS_START`, `count` is the number of `args`, `form` is 2 when `index` is given, else 1 when `args` has a
+value, else 0, and `callback` is 0.
+
+**Errors**, checked in this order. Each is raised before anything is sent, its text after the position that `error` adds being:
+
+1. *name* is not a string: Lua's own error for a wrong argument.
+2. No handler call runs: `Mod.change: only in a handler call`.
+3. No kind has the name (an effect kind, one with `_EFFECT_` in its name, is none): `Mod.change: no kind named 'X'`.
+4. The kind is not for scripts: `Mod.change: X is not for scripts: ` and the reason in the table.
+5. *fields* is neither a table nor left out: Lua's own error for a wrong argument.
+6. For each key of *fields*, in the order `next` gives them: `Mod.change: X: a field is given by its name` for a key that is not a string, `Mod.change: X has no field 'f'`, or
+   `Mod.change: X: f is filled in by btm, not by a script`.
+7. For each field, in the order of the table: `Mod.change: X: f goes with present = true`; `Mod.change: X needs the field 'f'`; `Mod.change: X: f: there is no unit with the number n`;
+   or `Mod.change: X: f must be ` and the text of its type.
+8. `SCRIPTS_START` with both `name` and `index`, or neither: `Mod.change: SCRIPTS_START needs the field 'name' or the field 'index', and not both`.
+9. `hooks.Send` gives 0 with fewer than 1024 effects sent in the tick: `Mod.change: X is not in the manifest's sends`.
+
+**The kinds that are not for scripts** are those that act on this machine's own player or view, which would differ between machines; the `LOAD` kinds, which
+put back a part of a saved game that a script doesn't have; those that name a place in btm's memory that no script has a number for; those that no module's `Apply` takes; and `UNITS_SEND`, whose hand-over to
+another machine btm doesn't make. `PLAYERS_END_GAME` and `PLAYERS_LEAVE_GAME` are for scripts, though they look like a player's own: they write
+`endGameFlags` and `endGameVictory` (`specs/players.md`) the same on every machine. In a match between people the
+match still ends by who is left (`specs/engine-play.md`), so a mod ends one with `PLAYERS_KILL_UNITS`.
+
+**Paying.** A change of a player's store counts as what its kind is. `ECONOMY_REQUEST` is spending: it shows as such, and it
+is refused (outcome 0) while the account is stalled (`specs/economy.md`). `ECONOMY_INCOME` is income. `PLAYERS_SET_STORE` writes the store at once and counts as neither, and
+may take it below 0 (`specs/players.md`). `Apply` looks at none of this before the handler ends, so a script that sells something reads `Player.energy` first.
+
+The table:
+
+<!-- changes: a made table -->
+| Number | Change | Fields |
+| --- | --- | --- |
+| 0 | `ECONOMY_RESET` | player: 0 to 9, unit?: unit |
+| 1 | `ECONOMY_LOAD` | not for scripts: it is for loading a saved game |
+| 2 | `ECONOMY_REQUEST` | player: 0 to 9, unit?: unit, (resources), energy?: number, metal?: number |
+| 3 | `ECONOMY_SPEND` | not for scripts: the economy never takes it as a change: ECONOMY_REQUEST is the one that spends |
+| 4 | `ECONOMY_INCOME` | player: 0 to 9, unit?: unit, (resources), energy?: number, metal?: number |
+| 32 | `FEATURES_PLACE` | x: 0 to 32767, z: 0 to 32767, feature: 0 to 65535, flags?: bits of 0x4, owner: 0 to 10, pos?: point, rot?: 3 of angle |
+| 33 | `FEATURES_REMOVE` | x: 0 to 32767, z: 0 to 32767, force: flag |
+| 34 | `FEATURES_DAMAGE` | x: 0 to 32767, z: 0 to 32767, weapon: 0 to 255 |
+| 35 | `FEATURES_RECLAIM` | unit: unit, pos: point |
+| 36 | `FEATURES_REMOVE_ALL` | none |
+| 64 | `WIND_METEORS_ENABLE` | none |
+| 65 | `WIND_METEORS_DISABLE` | none |
+| 66 | `WIND_METEORS_PARAMS` | weapon: text, radius: integer, density: number, duration: number, interval: number |
+| 67 | `WIND_METEORS_START` | none |
+| 68 | `WIND_METEORS_LIMITS` | min: integer, max: integer |
+| 69 | `WIND_METEORS_RESET` | none |
+| 96 | `TARGETING_SET_UNIT` | unit: unit, weapon: 0 to 2, target: unit |
+| 97 | `TARGETING_SET_POS` | unit: unit, weapon: 0 to 2, pos: point |
+| 98 | `TARGETING_CLEAR` | unit: unit, weapon: 0 to 2 |
+| 99 | `TARGETING_RESET` | unit: unit, weapon: 0 to 2 |
+| 100 | `TARGETING_LOAD` | not for scripts: it is for loading a saved game |
+| 128 | `LOS_RADAR_UPDATE_UNIT` | unit: unit |
+| 129 | `LOS_RADAR_REMOVE_UNIT` | unit: unit |
+| 130 | `LOS_RADAR_REVEAL_UNIT` | unit: unit |
+| 131 | `LOS_RADAR_ADD_EYEBALL` | not for scripts: it gives sight to the player this machine shows, who is not the same on every machine |
+| 132 | `LOS_RADAR_CELL_HEIGHTS` | cell: 2 of -32768 to 32767, size: 2 of 0 to 32767 |
+| 133 | `LOS_RADAR_RECALCULATE` | reset: flag |
+| 134 | `LOS_RADAR_SHARE_MAPPING` | player: 0 to 9 |
+| 135 | `LOS_RADAR_SHARE_RADAR` | player: 0 to 9 |
+| 136 | `LOS_RADAR_SHARE_MAP` | from: 0 to 9, to: 0 to 9 |
+| 137 | `LOS_RADAR_SIGHT_RESET` | unit: unit |
+| 138 | `LOS_RADAR_SIGHT_LOAD` | not for scripts: it is for loading a saved game |
+| 139 | `LOS_RADAR_SET_MODE` | clear: bits of 0x7, set: bits of 0x7 |
+| 160 | `MAP_ADD_UNIT` | unit: unit |
+| 161 | `MAP_REMOVE_UNIT` | unit: unit |
+| 162 | `MAP_CLEAR_UNIT` | unit: unit |
+| 163 | `MAP_RECLAIM_FOOTPRINT` | unit: unit |
+| 164 | `MAP_SET_YARD` | unit: unit, open: flag |
+| 165 | `MAP_BUCKET_UNLINK` | unit: unit |
+| 166 | `MAP_BUCKET_PREPEND` | unit: unit |
+| 168 | `MAP_PASS_MAPS` | unit?: unit, cell: 2 of -32768 to 32767, size: 2 of 0 to 32767 |
+| 169 | `MAP_LOAD_PATH_LOCK_STAMP` | not for scripts: it is for loading a saved game |
+| 170 | `MAP_SET_SEA_LEVEL` | unit?: unit, level: 0 to 255 |
+| 171 | `MAP_SET_EDGE` | unit?: unit, x: integer, z: integer |
+| 192 | `PLAYERS_GIVE_UNIT` | unit: unit, player: 0 to 9, present?: flag, hitPoints*: -32768 to 32767, buildPercent*: 0 to 1, angles*: 3 of angle, stockpiles*: 3 of 0 to 255 |
+| 193 | `PLAYERS_KILL_UNITS` | unit?: unit, player: 0 to 10 |
+| 194 | `PLAYERS_UNIT_CREATED` | unit: unit |
+| 195 | `PLAYERS_UNIT_DIED` | unit: unit |
+| 196 | `PLAYERS_TRANSFER` | unit?: unit, from: 0 to 10, to: 0 to 10, resource: 0 to 1, amount: number, announce: flag |
+| 197 | `PLAYERS_SET_STORE` | unit?: unit, player: 0 to 9, resource: 0 to 1, add: flag, amount: number |
+| 198 | `PLAYERS_SET_TYPE` | unit?: unit, player: 0 to 9, type: 0 to 255 |
+| 199 | `PLAYERS_END_GAME` | unit?: unit, victory: flag |
+| 200 | `PLAYERS_DEACTIVATE_CONDITIONS` | unit?: unit |
+| 201 | `PLAYERS_SET_CHEATS` | unit?: unit, clear: bits of 0x788, set: bits of 0x788 |
+| 202 | `PLAYERS_LEAVE_GAME` | unit?: unit |
+| 203 | `PLAYERS_SET_CONTROL` | not for scripts: it sets which player this machine plays |
+| 204 | `PLAYERS_SET_VIEW` | not for scripts: it sets which player this machine shows |
+| 205 | `PLAYERS_COMPACT_RANKS` | unit?: unit |
+| 206 | `PLAYERS_SET_WATCHING` | unit?: unit, player: 0 to 9, watching: flag |
+| 224 | `AI_REACT_TO_ATTACK` | unit: unit, attacker?: unit, damage?: integer |
+| 226 | `AI_SET_SQUAD` | unit: unit, squad: -1 to 9 |
+| 227 | `AI_PLAN` | unit?: unit, difficulties: bits of 0xf |
+| 228 | `AI_WEIGHT` | unit?: unit, scale: number, fix: flag, types: unit types |
+| 229 | `AI_LIMIT` | unit?: unit, limit: integer, fix: flag, types: unit types |
+| 230 | `AI_RELOAD_PROFILES` | unit?: unit |
+| 256 | `WEAPONS_DAMAGE` | unit: unit, source?: unit, amount: integer, damageKind: 0 to 255, direction?: angle |
+| 257 | `WEAPONS_REMOTE_DAMAGE` | unit: unit, source?: unit, amount: 0 to 65535, damageKind: 0 to 255, direction?: angle |
+| 258 | `WEAPONS_DETONATE` | unit: unit, selfDestruct: 0 to 257 |
+| 259 | `WEAPONS_RELEASE` | unit: unit, weapon: 0 to 3 |
+| 260 | `WEAPONS_CLAIM` | unit: unit, weapon: 0 to 3 |
+| 261 | `WEAPONS_INIT_SLOTS` | unit: unit |
+| 262 | `WEAPONS_REMOVE_PROJECTILES` | unit: unit |
+| 263 | `WEAPONS_AIM_DONE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 264 | `WEAPONS_EXPLODE_PIECE` | unit: unit, piece: piece, flags: bits |
+| 265 | `WEAPONS_AREA_DAMAGE` | unit?: unit, weapon: 0 to 255, pos: point |
+| 266 | `WEAPONS_SPAWN` | unit?: unit, weapon: 0 to 255, pos: point, vel: point, announce: flag |
+| 267 | `WEAPONS_SET_STOCKPILES` | unit: unit, stockpiles: 3 of 0 to 255 |
+| 269 | `WEAPONS_ADD_STOCKPILE` | unit: unit, weapon: 0 to 2 |
+| 288 | `ORDERS_ADD` | unit: unit, type: 0 to 255, queue: flag, target?: unit, (hasPos), pos?: point, params?: 2 of integer |
+| 289 | `ORDERS_QUEUE_BUILD` | unit: unit, count: integer, name: text |
+| 290 | `ORDERS_STOP` | unit: unit, all: flag |
+| 291 | `ORDERS_BE_CARRIED` | unit: unit |
+| 292 | `ORDERS_STATUS_FLAGS` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 293 | `ORDERS_ATTACKED` | unit: unit, attacker?: unit |
+| 294 | `ORDERS_PARALYZE` | unit: unit, ticks: integer |
+| 295 | `ORDERS_COMMAND` | unit: unit, type: 0 to 255, queue: flag, target?: unit, (hasPos), pos?: point, params?: 2 of integer |
+| 296 | `ORDERS_CANCEL` | unit: unit, type: 0 to 255 |
+| 297 | `ORDERS_GROUP_COMMAND` | not for scripts: no module takes it as a change: send ORDERS_COMMAND for each unit |
+| 298 | `ORDERS_GROUP_BUILD` | not for scripts: no module takes it as a change: send ORDERS_COMMAND for each unit |
+| 320 | `MOVEMENT_NEW` | unit: unit |
+| 321 | `MOVEMENT_DESTROY` | unit: unit |
+| 322 | `MOVEMENT_LOAD` | not for scripts: it is for loading a saved game |
+| 323 | `MOVEMENT_SET_MODE` | unit: unit, mode: 0 to 3 |
+| 324 | `MOVEMENT_SET_SPEED` | unit: unit, speed: fixed |
+| 326 | `MOVEMENT_SET_TARGET` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 327 | `MOVEMENT_DESTROY_TARGET` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 328 | `MOVEMENT_SET_FLIGHT_MODE` | unit: unit, mode: 0 to 3 |
+| 329 | `MOVEMENT_SET_ALTITUDE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 330 | `MOVEMENT_SET_APPROACH_RADIUS` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 331 | `MOVEMENT_SET_HEADING` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 352 | `UNITS_SET_STATE_BITS` | unit: unit, mask: bits of 0xff, set: flag |
+| 353 | `UNITS_SET_FLAGS` | unit: unit, clear: bits, set: bits |
+| 354 | `UNITS_SET_NET_DIRTY` | unit: unit, clear: bits of 0xffff, set: bits of 0xffff |
+| 355 | `UNITS_SET_WORK_TIME` | unit: unit, until: integer |
+| 356 | `UNITS_SET_POSITION` | unit: unit, pos: point, mode: 0 to 3 |
+| 357 | `UNITS_ATTACH_TO_PIECE` | unit: unit, target?: unit, piece: piece or -1, mode: 0 to 3 |
+| 358 | `UNITS_FINISH_CONSTRUCTION` | unit: unit, builder: unit |
+| 359 | `UNITS_BUILD_DECAY` | unit: unit, ticks: integer |
+| 360 | `UNITS_REPAIR` | unit: unit, builder: unit, amount: number |
+| 361 | `UNITS_UNLINK` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 362 | `UNITS_SET_STANCE` | unit: unit, (fields), moveOrder?: 0 to 3, fireOrder?: 0 to 3, group?: -1 to 255 |
+| 363 | `UNITS_SET_ANGLES` | unit: unit, (fields), bank?: angle, heading?: angle, pitch?: angle |
+| 364 | `UNITS_SET_BUILD_STATE` | unit: unit, buildLeft: number, health: -32768 to 32767 |
+| 365 | `UNITS_TURN` | unit: unit, delta: angle |
+| 366 | `UNITS_MOVE` | unit: unit, pos: point |
+| 367 | `UNITS_CHANGE_CELL` | unit: unit, pos: point, cell: 2 of -32768 to 32767, mode: 0 to 3 |
+| 384 | `UNITS_SET_MOVED` | unit: unit, moved: flag |
+| 385 | `UNITS_SFX_OCCUPY` | unit: unit |
+| 386 | `UNITS_SCRIPT_VALUE` | unit: unit, which: 1 to 20, value: integer |
+| 387 | `UNITS_NOTIFY_REFS` | unit: unit, event: bits |
+| 388 | `UNITS_ATTACKED_SPEECH` | unit: unit |
+| 389 | `UNITS_MARK_DAMAGED` | unit: unit |
+| 390 | `UNITS_DAMAGE_RECORD` | unit: unit, damageKind: 0 to 255, attacker?: unit |
+| 391 | `UNITS_SET_HEALTH` | unit: unit, health: -32768 to 32767, dying: flag |
+| 392 | `UNITS_KILL` | unit: unit, selfDestruct: flag |
+| 393 | `UNITS_SEND` | not for scripts: it hands the unit to another machine of a kind of match btm doesn't have, and here only ends it: send UNITS_CAPTURE |
+| 394 | `UNITS_CAPTURE` | unit: unit, player: 0 to 9, present?: flag, hitPoints*: -32768 to 32767, buildPercent*: 0 to 1, angles*: 3 of angle, stockpiles*: 3 of 0 to 255 |
+| 395 | `UNITS_CREATE` | unit?: unit, player: 0 to 10, type: unit type, pos: point |
+| 396 | `UNITS_KILL_ALL` | unit?: unit |
+| 397 | `UNITS_RELOAD_TYPE` | unit?: unit, type: unit type |
+| 398 | `UNITS_FORGET_ATTACKER` | unit: unit |
+| 416 | `SCRIPTS_START` | unit: unit, (form), index?: 0 to 65535, name?: text, (callback), update?: flag, (count), args?: up to 4 of integer |
+| 417 | `SCRIPTS_DETACH_PIECE` | unit: unit, piece: piece, pose: flag |
+| 418 | `SCRIPTS_FREE_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 419 | `SCRIPTS_INIT_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 100000, (hasScale), scale?: fixed |
+| 65536 | `PLAYERS_SET_ALLIED` | (unit), from: 0 to 9, to: 0 to 9, allied: flag |
+| 65537 | `WEAPONS_SET_PROJECTILE` | (unit), shot: integer, (what), pos?: point, vel?: point, target?: unit or -1, targetPos?: point, ticks?: integer, owner?: unit or -1 |
+| 65538 | `WEAPONS_END_PROJECTILE` | (unit), shot: integer, explode: flag |
+<!-- end of changes -->
 
 ## 5. Exactness
 
@@ -635,6 +866,9 @@ No recording of the kit runs Lua. These follow from this spec's definitions; the
    the engine's 0 (section 4.3). The script pushes 7. With value set 1 on, a GET_UNIT_VALUE of 71 pushes the unit's
    `id` and calls no handler, even one whose list holds 71: a number of a value set that is on is never raised
    (`specs/hooks.md`, `CobGetValue`).
+8. **A change by name.** With unit 3 in the pool and `Game.units` *g*, `Mod.change("UNITS_SET_POSITION", {unit = 3, pos = {100, -1.5, 2000.25}, mode = 1})` sends the
+   24 bytes of the words 356, *g* + 840, 6553600, −98304, 131088384 and 1. `Mod.change("PLAYERS_SET_STORE", {player = 5, resource = 0, add = true, amount = -60})` sends 197, 0, 5, 0, 1 and the
+   float −60. `Mod.change("UNITS_KILL", {unit = 3})` raises `Mod.change: UNITS_KILL needs the field 'selfDestruct'`.
 
 **Not covered:** the runtime is new to btm, so the kit's gate judges none of it. The mods MVP's tests (#199, #196,
 "Done when") cover it.
