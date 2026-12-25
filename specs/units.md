@@ -201,11 +201,12 @@ the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_O
 `mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
 
 With the `mods` feature its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
-section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises nine hooks, as `specs/hooks.md`, section
+section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises ten hooks, as `specs/hooks.md`, section
 4.9, defines them, and no other: `DeathWeapon` in Death and in `Apply`'s KILL (section 4, "The `DeathWeapon` hook"), `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
-`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). `GameFrame`,
+`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"), and
+`WorkAmount` in Build and Repair (section 4, "The `WorkAmount` hook"). `GameFrame`,
 `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `GameStart` and `PlayerDefeated` are section 4, "The event hooks". The hooking build's entry differs from the one above in these only:
-`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer", "GameStart", "PlayerDefeated"]`.
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer", "GameStart", "PlayerDefeated", "WorkAmount"]`.
 
 ### Events
 
@@ -605,6 +606,20 @@ min(Tr(((*D* × *x*) − 1) / *T* + 1), 1) and
 `economy.RequestGranted(b, 1)`; ECON_REQUEST(b, 1, float(*n2*), 0); when the request gave non-zero,
 DAMAGE(b, u, *n1*, 10) and the result is 1; otherwise the result is 0. The module writes nothing. The damage
 is of kind 10 (Terms), and the recordings show its subscriber's write as an `m Unit#N.health` line after it.
+
+**The `WorkAmount` hook.** In a build with the `mods` feature, Build with *x* > 0, where it would work out *N*, and Repair, where it would ask
+`RequestGranted`, make the test of `specs/hooks.md`, section 4.1, for `WorkAmount`, with *b*'s type as the subject. When it passes they raise the hook once,
+with the unit numbers of *b* and *u*, *b*'s `unitDefIndex` and the work (0 in Build; in Repair 2 when *b* is *u*, else 1), and the answer word 1000. With *v*
+the answer word `Raise` wrote back, held to 0 to 1000000, and *k* `Game.ticks`, for work 2 `Game.ticks` div 8, the number of steps made is
+*s* = (*k* + 1) × *v* div 1000 − *k* × *v* div 1000, in 64 bits. So the parts of a step that one tick leaves out come in later ones:
+
+- *v* = 0: the result is 0, with no import and no other write.
+- otherwise, *s* = 0: the result is 1 when `RequestGranted(b, 3)` in Build, or `RequestGranted(b, 1)` in Repair, gives non-zero, else 0, with no other import or write.
+- otherwise, in Build: *x* × *s*, rounded to single, takes the place of *x*. With *s* = 1 everything is as above.
+- otherwise, in Repair: with *m* = min(*s*, *D* − `health`), *n1* × *m* and *n2* × *m* take the places of *n1* and *n2*. As *n1* is at most 1, no
+  energy is asked for a point that the unit doesn't need. With *s* = 1 everything is as above.
+
+With the base set, a word of 0 or the type's bit 0, both are exactly as above.
 
 **Create(p, ty, pos, fin, mode, id)**, *p* a player index (0 to 255), *ty* a type index (0 to 65535), *id* a
 unit id or 0, the result a unit or 0. *Pl* is `Game.players_1b63[p]` and *d* = `Game.defs[ty]`. The result is 0,

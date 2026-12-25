@@ -1490,7 +1490,7 @@ fn collide_unit(p: u32, ua: u32, lo_check: bool) -> bool {
     let upy = r32(ua + U_POS + 4);
     let hi = r32(def + D_MAX_Y).wrapping_add(upy);
     let ok = if lo_check { y >= r32(def + D_MIN_Y).wrapping_add(upy) && y <= hi } else { y < hi };
-    if r8(ua + U_PLAYER_INDEX) != r8(p + P_OWNER) && ok {
+    if r8(ua + U_PLAYER_INDEX) != r8(p + P_OWNER) && ok && hooks::goes_off(p, ua, hooks::UNIT) {
         detonate(p, ua);
         return true;
     }
@@ -1510,7 +1510,7 @@ fn collision(p: u32) {
         let q = lin(inter) + P_POS;
         let s = sq_dist3(p + P_POS, &[r32(q), r32(q + 4), r32(q + 8)]);
         let aoe = r16u(wd + W_AOE);
-        if s < (aoe as i32).wrapping_mul(aoe as i32) {
+        if s < (aoe as i32).wrapping_mul(aoe as i32) && hooks::goes_off(p, 0, hooks::SHOT) {
             detonate(p, 0);
         }
     }
@@ -1557,7 +1557,7 @@ fn collision(p: u32) {
             feature = 0;
         }
     }
-    if feature != 0 {
+    if feature != 0 && hooks::goes_off(p, 0, hooks::FEATURE) {
         detonate(p, 0);
         return;
     }
@@ -1566,7 +1566,7 @@ fn collision(p: u32) {
             let dy = r32(p + P_DIR + 4);
             w32(p + P_DIR + 4, (dy >> 2).wrapping_neg());
         } else {
-            detonate(p, 0);
+            hooks::end(p, hooks::GROUND);
         }
         return;
     }
@@ -1574,7 +1574,7 @@ fn collision(p: u32) {
         return;
     }
     let (_, nosea) = mission_flags();
-    if nosea != 0 {
+    if nosea != 0 || !hooks::goes_off(p, 0, hooks::SEA) {
         return;
     }
     detonate(p, 0);
@@ -1744,7 +1744,7 @@ pub extern "C" fn UpdateProjectiles() {
                     let seek = if fl & WF_TWO_PHASE != 0 { state > 0 } else { fl & WF_GUIDANCE != 0 };
                     if seek {
                         let a = aim_point(p, wd);
-                        if turn_toward(p, wd, &a) == 0 {
+                        if turn_toward(p, wd, &a) == 0 && hooks::goes_off(p, 0, hooks::TURN) {
                             detonate(p, 0);
                         } else {
                             set_direction(p, sp);
@@ -1754,7 +1754,7 @@ pub extern "C" fn UpdateProjectiles() {
                     }
                 }
             } else if fl & WF_BURN_BLOW != 0 {
-                detonate(p, 0);
+                hooks::end(p, hooks::TIME);
                 continue_step(p, wd, fl, y0, tick);
                 continue;
             } else {
@@ -1790,7 +1790,7 @@ pub extern "C" fn UpdateProjectiles() {
                 if time > tick {
                     move_ballistic(p);
                 } else if fl & WF_BURN_BLOW != 0 {
-                    detonate(p, 0);
+                    hooks::end(p, hooks::TIME);
                 } else {
                     white_smoke(p);
                     untrack(p);

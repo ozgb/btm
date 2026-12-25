@@ -65,6 +65,8 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "FeatureDestroyed", kind: Kind::Event, fixed: 6, item: 0, subject: 0, range: 65536 },
     Point { name: "AllowCommand", kind: Kind::Allow, fixed: 8, item: 2, subject: 1, range: 32 },
     Point { name: "AllowBuild", kind: Kind::Allow, fixed: 5, item: 0, subject: 2, range: 65536 },
+    Point { name: "ProjectileHit", kind: Kind::Allow, fixed: 8, item: 0, subject: 1, range: 256 },
+    Point { name: "WorkAmount", kind: Kind::Value, fixed: 4, item: 0, subject: 2, range: 65536 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {

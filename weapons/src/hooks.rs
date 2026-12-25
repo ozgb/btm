@@ -28,6 +28,15 @@ const VETERANCY_LEVEL: u32 = 9;
 const UNIT_DAMAGED: u32 = 15;
 const DAMAGE_AMOUNT: u32 = 16;
 const WEAPON_FIRED: u32 = 17;
+const PROJECTILE_HIT: u32 = 25;
+/// The causes of `ProjectileHit`.
+pub const UNIT: i32 = 0;
+pub const GROUND: i32 = 1;
+pub const FEATURE: i32 = 2;
+pub const SEA: i32 = 3;
+pub const TIME: i32 = 4;
+pub const TURN: i32 = 5;
+pub const SHOT: i32 = 6;
 
 /// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
 fn wanted(hook: u32, subject: i32, range: u32) -> bool {
@@ -148,6 +157,25 @@ pub fn reaches_out_of_water(u: u32, w: u32, wd: u32, target: u32) -> bool {
 pub fn leaves_water(p: u32, wd: u32) -> bool {
     let id = weapon_index(wd);
     wanted(PROJECTILE_LEAVES_WATER, id, 256) && ask(PROJECTILE_LEAVES_WATER, [number(lin(r32(p + P_ATTACKER))), id, number(lin(r32(p + P_TARGET_UNIT)))], 2) != 0
+}
+
+/// Whether the projectile `p` goes off, for the cause `why`, on unit `hit` when it met one (`ProjectileHit`).
+pub fn goes_off(p: u32, hit: u32, why: i32) -> bool {
+    let id = weapon_index(lin(r32(p + P_TYPE)));
+    if !wanted(PROJECTILE_HIT, id, 256) {
+        return true;
+    }
+    let at = |k: u32| r32(p + P_POS + 4 * k) >> 16;
+    ask(PROJECTILE_HIT, [number(lin(r32(p + P_ATTACKER))), id, number(hit), why, at(0), at(1), at(2), r8(p + P_OWNER)], 1) != 0
+}
+
+/// Ends the projectile `p` at the ground or its time: it goes off, or is gone without that. One that outlives its detonation stays.
+pub fn end(p: u32, why: i32) {
+    if goes_off(p, 0, why) {
+        detonate(p, 0);
+    } else if wflags(lin(r32(p + P_TYPE))) & WF_NO_EXPLODE == 0 {
+        untrack(p);
+    }
 }
 
 /// The weapon a dying unit sets off (specs/weapons.md, DETONATE): from 2 on, `select` is a weapon's ID plus 2.

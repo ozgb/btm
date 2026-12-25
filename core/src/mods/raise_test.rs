@@ -4,8 +4,9 @@ use super::lua_test::{lua_mod, set_of};
 use super::machine_test::ONE_AT_A_TIME;
 use super::store::TestStore;
 use crate::play::layout_gen as L;
-use crate::play::machine::{call_i, Machine};
+use crate::play::machine::{call_i, call_void, invoke, Machine};
 use crate::play::routes::Module;
+use crate::wasm::{val_f32, Val};
 
 const WATER: u32 = 1 << 16;
 
@@ -118,5 +119,71 @@ end)"#;
         assert_eq!(call_i(&mut m.store, Module::Features, "Apply", &[ev as i32, 20]).unwrap(), 1);
         assert_eq!(m.store.data().mem.r16(origin + L::Cell::feature), 0xffff, "it is gone");
         assert_eq!(store_bytes(&m, 0, 4), u32::to_le_bytes(raised), "flag {flag}, burns {burns}");
+    }
+}
+
+/// The energy unit 0 has asked for in this second.
+fn asked(m: &mut Machine, us: &[u32]) -> f32 {
+    let account = crate::play::machine::sim_alloc(&mut m.store, 48).unwrap();
+    let unit = m.store.data().off(us[0]) as i32;
+    call_void(&mut m.store, Module::Economy, "UnitAccount", &[unit, account as i32]).unwrap();
+    f32::from_bits(m.store.data().mem.r32(account + 4))
+}
+
+/// Unit 0 makes a step of work, `AddBuildProgress` or `AddRepairProgress`, on unit 1: the result, and the energy it asked for.
+fn work(m: &mut Machine, us: &[u32], slot: &str) -> (i32, f32) {
+    let before = asked(m, us);
+    let mut r = [Val::I32(0)];
+    invoke(&mut m.store, Module::Units, slot, &[Val::I32(us[0] as i32), Val::I32(us[1] as i32), val_f32(1.0)], &mut r).unwrap();
+    let Val::I32(r) = r[0] else { panic!("no result") };
+    (r, asked(m, us) - before)
+}
+
+#[test]
+fn work_is_paid_for_by_what_is_done() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("raise-work");
+    // energy 75000 for a building time of 75000: a step of 1 costs 1
+    let ready = |answer: i32, left: f32, health: u32| {
+        let script = format!(r#"Mod.on("WorkAmount", function(unit, target, ty, work, amount) assert(unit == 0 and target == 1 and ty == 7 and amount == 1000) return {answer} end)"#);
+        let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Work", &script, &["WorkAmount"])]));
+        let us = units(&mut m);
+        // the economy has an account for each of the four units
+        let info = crate::play::machine::sim_alloc(&mut m.store, 64).unwrap();
+        let accounts = crate::play::machine::sim_alloc(&mut m.store, 4 * 48).unwrap();
+        m.store.data().mem.fill(accounts, 4 * 48, 0);
+        m.store.data().mem.w32(info, 4);
+        call_void(&mut m.store, Module::Economy, "Init", &[info as i32, 0, accounts as i32, 4 * 48]).unwrap();
+        let h = m.store.data();
+        let def = h.mem.r32(us[0] + L::Unit::def) + (us[0] - h.off(us[0]));
+        h.mem.w32(def + L::UnitDef::maxHealth, 100);
+        h.mem.w32(def + L::UnitDef::buildtime, 75000);
+        h.mem.w32(def + L::UnitDef::energyCost, 75000f32.to_bits());
+        for u in &us {
+            h.mem.w32(u + L::Unit::flags, 1 << 28);
+            h.mem.w16(u + L::Unit::health, health as u16);
+        }
+        h.mem.w32(us[1] + L::Unit::buildLeft, left.to_bits());
+        (m, us)
+    };
+    let health = |m: &Machine, us: &[u32]| m.store.data().mem.r16(us[1] + L::Unit::health);
+    // the last point costs what one point costs, however fast the work is
+    for (answer, from, to, cost) in [(1000, 99, 100, 1.0), (1_000_000, 99, 100, 1.0), (4000, 50, 54, 4.0), (i32::MAX, 0, 100, 100.0)] {
+        let (mut m, us) = ready(answer, 0.0, from);
+        assert_eq!((work(&mut m, &us, "AddRepairProgress"), health(&m, &us)), ((1, cost), to), "{answer} from {from}");
+    }
+    // the slowest builder makes one step of a thousand, and none is lost to rounding
+    let (mut m, us) = ready(1, 1.0, 1);
+    let left = |m: &Machine| f32::from_bits(m.store.data().mem.r32(us[1] + L::Unit::buildLeft));
+    let tick = m.store.data().game + L::Game::ticks;
+    m.store.data().mem.w32(tick, 998);
+    assert_eq!((work(&mut m, &us, "AddBuildProgress"), left(&m)), ((1, 0.0), 1.0), "it goes on, and nothing is paid");
+    m.store.data().mem.w32(tick, 999);
+    let (done, cost) = work(&mut m, &us, "AddBuildProgress");
+    assert!(done == 1 && left(&m) < 1.0 && (cost - 1.0).abs() < 0.01, "{cost} for {}", left(&m));
+    for answer in [0, -5] {
+        let (mut m, us) = ready(answer, 1.0, 1);
+        assert_eq!(work(&mut m, &us, "AddBuildProgress"), (0, 0.0), "it waits");
+        assert_eq!(work(&mut m, &us, "AddRepairProgress"), (0, 0.0));
     }
 }

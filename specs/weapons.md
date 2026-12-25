@@ -159,7 +159,7 @@ exactly (ABI 9.1). In full:
   one that runs with a set other than the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`,
   section 1): its entry also has `hooks` 1 in `majors`, `hooks.Raise`, of the kinds
   `[["int", "linear", "int", "linear"], "int"]`, in `imports`, and
-  `raises` `["CanTarget", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "VeterancyLevel", "UnitDamaged", "DamageAmount", "WeaponFired"]` (section 4, "The hooks").
+  `raises` `["CanTarget", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "VeterancyLevel", "UnitDamaged", "DamageAmount", "WeaponFired", "ProjectileHit"]` (section 4, "The hooks").
 
 ### Arguments outside the block
 
@@ -1073,7 +1073,7 @@ above.
 
 ### The hooks
 
-In a build with the `mods` feature this module raises eight hooks, each after the test of `specs/hooks.md`, section 4.1, and as
+In a build with the `mods` feature this module raises nine hooks, each after the test of `specs/hooks.md`, section 4.1, and as
 section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of this section
 states.
 
@@ -1104,6 +1104,14 @@ states.
   MARK_DAMAGED is published, with the unit's type as the subject. REMOTE_DAMAGE, which is the application alone, raises it too.
 - **`WeaponFired`**, in `UpdateUnitWeapons`, when a slot's handler has fired, before the stock or the reload is written, with the
   weapon's ID as the subject and the target unit of step 9.
+- **`ProjectileHit`**, in `UpdateProjectiles`, right before each detonation that "A projectile's collision" and the steps of `UpdateProjectiles` make, once
+  the tests for it have passed, with the weapon's ID as the subject and the answer word 1. The causes are: 0 steps 4 and 5 of the collision, with
+  the unit; 1 step 8; 2 step 7, a surviving feature; 3 step 9; 4 the end of a `burnBlow` weapon's `time`; 5 a turn of 0; 6 step 2. The
+  place is the high 16 bits of each of `pos`'s words, read as signed, and the player is the projectile's owner. Allowed, the projectile detonates.
+  Refused, it doesn't, and for cause 1, which ends the rule, and cause 4 it is untracked and its `dead` bit is set, unless its weapon has
+  `noExplode`. For causes 0, 2 and 6 the rule goes on with the next step, for cause 3 it ends, and for cause 5 the step goes on as after another
+  turn. A projectile that has gone off by step 2 and meets a later one is asked about again there, as it would detonate again. A raise comes also before a detonation that
+  "A detonation", step 3, then ends. A detonation by an interceptor's area damage and DETONATE raise nothing.
 
 DETONATE's `selfDestruct`, in such a build, also takes 2 to 257: the weapon is then `Game.weapons[selfDestruct − 2]`, which
 units' `DeathWeapon` hook answered (`specs/units.md`).
