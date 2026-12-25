@@ -11,8 +11,9 @@ const ENOUGH: usize = 32;
 pub const MARGIN_MAX: f64 = 15_000.0;
 /// What the margin has beyond the lateness seen, for the wait of the threads for each other.
 const SLACK: f64 = 2_000.0;
-/// An arrival this far off is no jitter. Arrivals that stay off for `MOVED` mean that the host's clock moved (a pause, a stall).
-const OFF: f64 = 100_000.0;
+/// An arrival this far off is no jitter. Arrivals that stay off for `MOVED` mean that the host's clock or
+/// the way here changed (a pause, a stall, another route).
+const OFF: f64 = 2.0 * MARGIN_MAX;
 const MOVED: u64 = 250_000;
 /// The most one frame's start is moved, later and earlier. Earlier has to make up for a tick of 33 ms against a frame of 33.3.
 const LATER: f64 = 2_000.0;
@@ -94,7 +95,7 @@ impl Playout {
         let first = line(&points)?;
         let off = off_line(&points, first);
         let middle = off[off.len() / 2];
-        points.retain(|p| (p.1 - first.0 - p.0 * first.1 - middle).abs() <= 2.0 * MARGIN_MAX);
+        points.retain(|p| (p.1 - first.0 - p.0 * first.1 - middle).abs() <= OFF);
         let l = if points.len() >= ENOUGH / 2 { line(&points)? } else { first };
         let off = off_line(&points, l);
         if off.is_empty() || l.1 <= 0.0 {
@@ -243,6 +244,17 @@ mod tests {
         a.extend(arrivals(600 * 33_000 + 7_012_000, 601, 3_000, 33_000, 3_000, 0));
         let after = play(&a, true, 600 * 33_000 + 7_012_000 + 3_000_000);
         assert!(after.uneven <= 5 && after.wait <= 6_000, "{after:?}");
+    }
+
+    #[test]
+    fn frames_follow_again_after_the_way_gets_longer() {
+        for step in [35_000, 50_000, 65_000, 95_000] {
+            let from = 600 * 33_000 + step;
+            let mut a = arrivals(0, 1, 600, 33_000, 4_000, 0);
+            a.extend(arrivals(from, 601, 1_000, 33_000, 4_000, 0));
+            let after = play(&a, true, from + 2_000_000);
+            assert!(after.uneven <= 3 && after.wait <= 6_000, "step {step}: {after:?}");
+        }
     }
 
     #[test]

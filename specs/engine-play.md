@@ -955,8 +955,8 @@ runs none and the next one two. So a guest moves its frames after the ticks:
 3. While the line's time per tick is within 2% of a frame, a frame is meant to start at the expected arrival of its first tick plus the
    margin, or a whole number of ticks before or after that, whichever is nearest. One frame's start moves at most 2 ms later
    or 0.5 ms earlier than 1/30 second after the last one's. At any other pace (another game speed) the frames keep the cadence above.
-4. The arrivals start anew when a tick changes the game speed, and when arrivals have been more than 100 ms off the line for 250 ms
-   (a pause, a stall).
+4. The arrivals start anew when a tick changes the game speed, and when arrivals have been more than 30 ms off the line for 250 ms
+   (a pause, a stall, another route).
 
 The clock of "The clock unit" moves with the start of a frame, so `frameTime` stays 1 while the frames follow the ticks. None of this
 changes what a tick does or which commands it has.
