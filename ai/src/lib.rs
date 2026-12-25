@@ -1750,7 +1750,7 @@ pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
             let pl = ad(ru32(unit + U_PLAYER));
             if d != 0 && pl != 0 && ru32(d + D_FLAGS2) & 0x1000 != 0 && r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 {
                 let m = ad(ru32(pl + P_AI));
-                if m != 0 {
+                if m != 0 && hooks::plays(pl) {
                     let v = rnd(300);
                     wu32(m + M_NEXTACTION, (v as u32).wrapping_add(ticks()).wrapping_add(30));
                     publish(&[243, of(unit) as i32, 0]);
@@ -2023,7 +2023,7 @@ pub extern "C" fn UpdateSquads(player: i32) {
     if m == 0 {
         return;
     }
-    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 {
+    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 && hooks::plays(pl) {
         let c = r32(m + M_COUNTDOWN) - 1;
         w32(m + M_COUNTDOWN, c);
         if c <= 0 {

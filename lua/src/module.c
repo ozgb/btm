@@ -60,6 +60,7 @@ const struct hook_info hook_infos[HOOKS + 1] = {
     {"AllowPatrolWork", 1, 4, 0, 65536, 2},
     {"AllowGuardMove", 1, 4, 0, 65536, 2},
     {"AllowSiteClearing", 1, 7, 0, 65536, 2},
+    {"AllowComputerPlay", 1, 1, 0, 32, 0},
 };
 
 struct book *book_of(lua_State *L) {

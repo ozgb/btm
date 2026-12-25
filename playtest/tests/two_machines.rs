@@ -71,3 +71,37 @@ end)
         assert!(host.iter().any(|l| l.starts_with(&format!("{hook} ")) && !l.ends_with(" 0")), "{hook}: {host:?}");
     }
 }
+
+/// Each machine plays the computer players itself, so both must hear the same about them. The mod takes the first of the two over.
+#[test]
+fn two_machines_agree_on_who_plays_a_computer_player() {
+    let script = r#"
+local asked = {}
+Mod.on("AllowComputerPlay", function(player)
+  asked[player] = (asked[player] or 0) + 1
+  return player ~= 2
+end)
+each_tick(function(t)
+  if t == 550 then
+    for player = 0, 3 do say(player, asked[player] or 0, #Unit.all(player) > 1) end
+  end
+end)"#;
+    let seats = "player2.controller ai\nplayer2.side RED\nplayer3.controller ai\nplayer3.side BLUE\n";
+    // two more places to start at, for the computer players
+    let dir = Dir::with("pair-computer", |files| {
+        let map = files.iter_mut().find(|f| f.0 == format!("maps/{}.ota", btm_made_data::MAP)).unwrap();
+        let text = String::from_utf8(map.1.clone()).unwrap();
+        let at = text.find("[special0]").unwrap();
+        let place = |n: u32, z: u32| format!("[special{n}]\n{{\nspecialwhat=StartPos{};\nXPos=1024;\nZPos={z};\n}}\n", n + 1);
+        map.1 = format!("{}{}{}{}", &text[..at], place(2, 500), place(3, 1500), &text[at..]).into_bytes();
+    });
+    let ends = dir.pair(seats, "", &["AllowComputerPlay"], script, [1200, 1200]);
+    for (said, end) in &ends {
+        assert_eq!(said.len(), 4, "{ends:?}");
+        assert_eq!(said[..2], ["0 0 false", "1 0 false"], "a person's units are no matter of the hook: {ends:?}");
+        assert!(said[2].starts_with("2 5") && said[2].ends_with(" false"), "{ends:?}");
+        assert!(said[3].starts_with("3 5") && said[3].ends_with(" true"), "{ends:?}");
+        assert!(!end.contains("desync"), "{ends:?}");
+    }
+    assert_eq!(ends[0].0, ends[1].0);
+}

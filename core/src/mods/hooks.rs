@@ -79,6 +79,7 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "AllowPatrolWork", kind: Kind::Allow, fixed: 4, item: 0, subject: 2, range: 65536 },
     Point { name: "AllowGuardMove", kind: Kind::Allow, fixed: 4, item: 0, subject: 2, range: 65536 },
     Point { name: "AllowSiteClearing", kind: Kind::Allow, fixed: 7, item: 0, subject: 2, range: 65536 },
+    Point { name: "AllowComputerPlay", kind: Kind::Allow, fixed: 1, item: 0, subject: 0, range: 32 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {

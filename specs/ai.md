@@ -668,10 +668,10 @@ explored width and height, and the byte at the row times the width plus the colu
 
 ### The hooks
 
-A build with the `mods` feature, which a mod set other than the base set runs (`specs/hooks.md`), raises three hooks. Each is preceded by the test of `specs/hooks.md`,
+A build with the `mods` feature, which a mod set other than the base set runs (`specs/hooks.md`), raises four hooks. Each is preceded by the test of `specs/hooks.md`,
 section 4.1: with no handler the module reads one word and goes on, so its imports, writes and draws are those of this spec. Its entry differs from section 2's in these only:
 `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last; and `raises`
-is `["AIBuildRating", "AIBuilderLimit", "AIStockpile"]`.
+is `["AIBuildRating", "AIBuilderLimit", "AIStockpile", "AllowComputerPlay"]`.
 
 A computer player is played on every machine of a match, from the same state and the same draws, so the raises happen on every machine alike.
 
@@ -682,6 +682,12 @@ A computer player is played on every machine of a match, from the same state and
   for each of its weapon slots 0 to 2 in turn whose `WeaponDef` has `flags` bit 28 (`stockpile`), with the unit type as the subject. A slot for which the unit's second list
   (`Unit.list2`) holds an order whose `kind` is `BuildWeapon` (13) and whose `Order.ticks` is the slot is passed over, with no raise: the orders of the list all run, so two for one
   weapon would charge side by side. The rounds held are the slot's `stockpile`. A result above 0 publishes ADD_ORDER for the unit: `type` 13, `queue` 1, no target and no position, `params` the slot and the result.
+- **`AllowComputerPlay`**, with the player's number as the only fixed word and the subject, and the answer word 1, at two points:
+  - in `UpdateSquads`, once the player is found to have a manager, to be active and of type 2, before `countdown` is written. Refused, the rest of the call is the other branch's: the
+    cursor pass without force, and no write of `countdown` or of a timer.
+  - in `Apply` of REACT_TO_ATTACK, once the unit's definition is found to have `UnitDef.capture`, its player to be active and of type 2, and the player to have a manager, before the draw. Refused, nothing changes: no draw,
+    no write of `nextAction` and no STOP. The result is still 1.
+  `UpdatePlayerAI` doesn't raise it: its unit tables and its draw are the same with any answer.
 
 ### WriteState(writer)
 

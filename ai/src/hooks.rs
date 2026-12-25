@@ -15,6 +15,7 @@ pub static mut g_hookWords: u32 = 0;
 const AI_BUILD_RATING: u32 = 31;
 const AI_BUILDER_LIMIT: u32 = 32;
 const AI_STOCKPILE: u32 = 33;
+const ALLOW_COMPUTER_PLAY: u32 = 37;
 /// The most a changed build rating or a stockpile order can be.
 const MOST_RATING: i32 = 1_000_000;
 const MOST_ROUNDS: i32 = 200;
@@ -42,7 +43,7 @@ fn wanted(hook: u32, subject: i32, range: u32) -> bool {
     byte >> (subject as u32 % 8) & 1 != 0
 }
 
-/// Raises a Value hook of one item and gives its answer word as `Raise` wrote it back.
+/// Raises a hook of one item and gives its answer word as `Raise` wrote it back.
 fn ask<const N: usize>(hook: u32, args: [i32; N], engine: i32) -> i32 {
     let mut answer = [engine];
     unsafe {
@@ -66,6 +67,12 @@ pub fn build_rating(pl: u32, unit: u32, ty: i32, engine: i32) -> i32 {
     } else {
         clamp_i(r, 0, MOST_RATING)
     }
+}
+
+/// Whether the game plays for this computer player. If not, ai treats its units as a person's.
+pub fn plays(pl: u32) -> bool {
+    let p = ru8(pl + P_INDEX) as i32;
+    !wanted(ALLOW_COMPUTER_PLAY, p, 32) || ask(ALLOW_COMPUTER_PLAY, [p], 1) != 0
 }
 
 /// Below how many units that build a computer player's commander builds.

@@ -492,7 +492,7 @@ A bad *filter* raises an error: a value that is neither `nil` nor a table; a tab
 neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
 an integer, or a subject outside the hook's range, or more than 4096 of them; a `key` that is not a string of the bytes
 above; and a `key` on a hook whose subject has no custom keys: `CobGetValue`, `CobSetValue`, `GameFrame`, `ResourceIncome`, `GameStart`,
-`PlayerDefeated`, `FeatureDestroyed`, `AllowCommand`, `MatchResult`, `PlayerLeft`, `MatchEnded` or `AIBuilderLimit`.
+`PlayerDefeated`, `FeatureDestroyed`, `AllowCommand`, `MatchResult`, `PlayerLeft`, `MatchEnded`, `AIBuilderLimit` or `AllowComputerPlay`.
 
 ### 4.8 `Message(arena, buffer, size)`
 
