@@ -31,7 +31,8 @@
 #define TYPE_SET 512
 
 enum type { T_KIND, T_REFUSED, T_FILLED, T_INT, T_BITS, T_FLAG, T_ANGLE, T_NUMBER, T_FIXED, T_TEXT, T_UNIT, T_UNIT_OR_NONE,
-            T_UNIT_NUMBER,            T_TYPE, T_TYPES, T_PIECE };
+            T_UNIT_NUMBER,
+            T_TYPE, T_TYPES, T_PIECE };
 enum need { NEEDED, N_MAY, N_SETS, N_WITH };
 
 /* A kind, or a field of the kind before it. */

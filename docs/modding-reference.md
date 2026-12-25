@@ -630,7 +630,7 @@ The fields are `pos`, the place; `vel`, the speed and the direction, as the way 
 Places and ways are in pixels, as `Unit.position` gives them, and may have a fraction. This shield sends the shots of a weapon with the key `laser` back when they meet its unit:
 
 ```lua
-local SPEED = 10 -- world units a tick
+local SPEED = 10 -- pixels a tick
 
 Mod.on("ProjectileHit", function(unit, weapon, target, cause, x, y, z, player, shot)
   if cause ~= 0 or unit == -1 or Unit.typeName(Unit.type(target)) ~= "ARMSHLD" then return end

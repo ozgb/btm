@@ -1194,6 +1194,9 @@ fn a_mod_stops_its_own_sounds_and_they_end_with_it() {
     begin_match(g.m.store.data_mut(), "", false);
     g.client().sounds.give(b"a.wav", Some(Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })));
     assert_eq!(sound_orders(&mut g), "end 0 0:4 end 1");
+    // the list of mods changes between two frames: all of them end
+    renew(g.m.store.data_mut(), Vec::new());
+    assert_eq!(sound_orders(&mut g), "end 0 end 1");
 }
 
 #[test]

@@ -7,6 +7,7 @@
  * more after it: MAY, a field that may be left out and is then 0; SETS(offset, bits), one that may be left out too, and
  * when given sets those bits of another word; WITH(offset), one that goes with that word: needed when the word isn't 0,
  * and refused when it is. FILLED is a field the runtime fills in, which no script gives.
+ * The kinds from 65536 on are btm's own (specs/hooks.md, section 4.5): OWN_KINDS of core/src/mods/hooks.rs.
  * REFUSED(name, number, size, why) is a kind that no script may send. */
 
 KIND(ECONOMY_RESET, 0, 12)
@@ -444,7 +445,6 @@ FIELD(steps, 4, INT(0, 100000))
 FIELD(hasScale, 8, FILLED)
 FIELD(scale, 12, FIXED, SETS(8, 1))
 
-/* btm's own kinds (specs/hooks.md, section 4.5): OWN_KINDS of core/src/mods/hooks.rs. */
 KIND(PLAYERS_SET_ALLIED, 65536, 20)
 FIELD(unit, 4, FILLED)
 FIELD(from, 8, INT(0, 9))

@@ -523,6 +523,7 @@ pub fn renew(h: &mut Host, defs: Vec<ScriptMod>) -> Vec<String> {
         }
         let Some(cl) = h.client.as_deref_mut() else { return Vec::new() };
         (0..cl.mods.len()).for_each(|i| unscale(cl, i));
+        (0..cl.mods.len()).for_each(|i| cl.sounds.end_mod_between_frames(i));
         cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
         (cl.started, cl.covered, cl.menu) = (false, false, Default::default());
         cl.defs = defs;
