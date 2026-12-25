@@ -908,17 +908,27 @@ unsafe fn create(p: u32, ty: u32, pos: [u32; 3], fin: u32, mode: u32, id: u32) -
     }
     let u;
     if id == 0 {
-        let mut x = begin;
-        loop {
-            if x > end {
+        #[cfg(not(feature = "mods"))]
+        {
+            let mut x = begin;
+            loop {
+                if x > end {
+                    return 0;
+                }
+                if r16(x + U_DEFINDEX) == 0 {
+                    break;
+                }
+                x += U_SIZE;
+            }
+            u = x;
+        }
+        #[cfg(feature = "mods")]
+        {
+            u = free_record(begin, end);
+            if u == 0 {
                 return 0;
             }
-            if r16(x + U_DEFINDEX) == 0 {
-                break;
-            }
-            x += U_SIZE;
         }
-        u = x;
     } else {
         let x = ub.wrapping_add(id * U_SIZE);
         if x < begin || x > end || r16(x + U_DEFINDEX) != 0 {
@@ -1370,6 +1380,10 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
     }
     w16(u + U_DEFINDEX, 0);
     w32(u + U_DEF, of(def_at(0)));
+    #[cfg(feature = "mods")]
+    if number_delay() != 0 {
+        w32(u + U_WORKTIME, r32(g + G_TICKS).wrapping_add(number_delay()));
+    }
     clr_flags_bits(u, 0x1000_0000 | 0x30);
     let cnt = r16(p + P_UCOUNT).wrapping_sub(1) & 0xffff;
     w16(p + P_UCOUNT, cnt);
@@ -2192,7 +2206,9 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             1
         }
         355 => {
-            w32(u + U_WORKTIME, r32(ev + 8));
+            if !holds_number(u) {
+                w32(u + U_WORKTIME, r32(ev + 8));
+            }
             1
         }
         356 => {
@@ -2542,4 +2558,52 @@ unsafe fn detonate(u: u32, s: u32, held: bool) {
 #[inline(always)]
 unsafe fn detonate(u: u32, s: u32, _held: bool) {
     emit(&[258, of(u), s]);
+}
+
+// ---------------------------------------------------------------- the unit number delay
+
+/// The record a new unit takes in the slice `begin` to `end` when no id is given: the first that holds no unit and whose number
+/// is not held back (specs/units.md, "The unit number delay"), or 0 when every record holds a unit. A dead unit's `workTime`
+/// is the tick its number is free from. When every free record is held, the one free from the earliest tick.
+#[cfg(feature = "mods")]
+unsafe fn free_record(begin: u32, end: u32) -> u32 {
+    let held_back = number_delay() != 0;
+    let now = r32(game() + G_TICKS);
+    let (mut oldest, mut from) = (0, u32::MAX);
+    let mut x = begin;
+    while x <= end {
+        if r16(x + U_DEFINDEX) == 0 {
+            let free_from = r32(x + U_WORKTIME);
+            if !held_back || free_from <= now {
+                return x;
+            }
+            if free_from < from {
+                (oldest, from) = (x, free_from);
+            }
+        }
+        x += U_SIZE;
+    }
+    oldest
+}
+
+/// The options record's `unitNumberDelay` (specs/mods.md, section 3.3).
+#[cfg(feature = "mods")]
+unsafe fn number_delay() -> u32 {
+    let region = read_volatile(&raw const g_modRegion);
+    if region == 0 {
+        0
+    } else {
+        r32(region + 64 + 4 * 12)
+    }
+}
+
+/// Whether `u` holds no unit and its `workTime` is its number's hold, which SET_WORK_TIME then leaves as it is.
+#[cfg(feature = "mods")]
+unsafe fn holds_number(u: u32) -> bool {
+    r16(u + U_DEFINDEX) == 0 && number_delay() != 0
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn holds_number(_u: u32) -> bool {
+    false
 }
