@@ -43,7 +43,10 @@ pub fn k_mobile_build(r: &Run) -> u32 {
             let fits = unsafe { can_place_unit_footprint(e, 0, cell.as_ptr() as u32, 1) };
             if fits == 0 {
                 let p = progress(o);
-                crate::hooks::clear_site(u, ticks as u32 & 0xffff, cell, [fx, fz], p);
+                // none is sent off for a builder that gives up in this run
+                if p <= 10 {
+                    crate::hooks::clear_site(u, ticks as u32 & 0xffff, cell, [fx, fz], p);
+                }
                 if p == 0 {
                     speech(u, 7, 43);
                 } else if p > 10 {

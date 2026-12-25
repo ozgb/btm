@@ -902,7 +902,8 @@ May this guarding unit take up its place beside the unit it guards?
   guard asks, a builder or not.
 - **The last word** is 1 when this guard order has at some time given the unit work: a repair, a build to help with, or a copy of the guarded unit's order. It is kept only
   while this hook has a handler.
-- **The engine's answer** is allowed. Refused, the unit drops the goal it has from the order and stays where it is, and the order goes on as ever: it still defends, repairs and
+- **The engine's answer** is allowed. Refused, the unit stays where it is (on the ground it drops the goal it has from the order; an aircraft, which flies on without a goal, is given the place
+  where it is, and may drift a little), and the order goes on as ever: it still defends, repairs and
   helps, and a build takes the unit as near as it needs.
 - **Draws.** `VTOL_Follow`'s draw for the next point of the circle isn't made when refused. `Follow_Ground` draws nothing here.
 - **Up to date.** As the order's run found the units.
@@ -911,11 +912,11 @@ May this guarding unit take up its place beside the unit it guards?
 
 A builder finds its building site blocked. Shall this unit, one of its player's own that stands on the site with nothing to do, be sent off it?
 
-- **Raised** by orders in `MobileBuild` and `VTOL_MobileBuild`, each time the footprint test refuses the site, computer players' builders too (`specs/orders.md`, "The hooks"):
+- **Raised** by orders in `MobileBuild` and `VTOL_MobileBuild`, each time the footprint test refuses the site, but not on the try that gives up, computer players' builders too (`specs/orders.md`, "The hooks"):
   once for each unit that a cell of the site holds and that is of the builder's player, is not the builder, is finished, moves, and is idle: it has no order, or its first
   order has `ORDER_FLAG_IDLE`. A site refused for another reason, with no such unit on it, raises nothing.
-- **The engine's answer** is no (2, which a yes overrules). Allowed, the unit gets a move order, as a player's move without queueing, to the nearest place straight along x or z
-  where it stands a cell clear of the site, when there is one on the map. The builder waits and tries again as ever, and gives up after the same number of tries.
+- **The engine's answer** is no (2, which a yes overrules). Allowed, the unit gets a move order, as a player's move without queueing, to a place straight along x or z
+  where it stands a cell clear of the site, when there is one on the map: the nearest one, and after each try that has failed the next one. The builder waits and tries again as ever, and gives up after the same number of tries.
 - **Draws.** The hook makes none. A unit that was sent off runs its move order, which draws as any move does.
 - **Up to date.** As the footprint test saw the site. The units asked about before have their orders.
 

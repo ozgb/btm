@@ -154,9 +154,12 @@ pub fn k_vtol_follow(r: &Run) -> u32 {
                 }
             }
             if !crate::hooks::guard_move(u, t, o) {
-                release(r);
+                // an aircraft with no goal flies on, so it is given the place where it is: with a radius of 0 that goal is never
+                // reached and let go
+                move_goal(r, upos_of(u), 0);
                 wake(o, 30);
-                gain(o, 0xf8);
+                // the timer only, so that no report of the movement asks again before its time
+                gain(o, 0x18);
                 return 2;
             }
             if has(c, 0xe0) {
@@ -516,7 +519,10 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
             let fits = unsafe { can_place_unit_footprint(b, 0, cell.as_ptr() as u32, 1) };
             if fits == 0 {
                 let p = progress(o);
-                crate::hooks::clear_site(u, ticks as u32 & 0xffff, cell, [fx, fz], p);
+                // none is sent off for a builder that gives up in this run
+                if p <= 10 {
+                    crate::hooks::clear_site(u, ticks as u32 & 0xffff, cell, [fx, fz], p);
+                }
                 if p == 0 {
                     speech(u, 7, 43);
                 } else if p > 10 {

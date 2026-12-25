@@ -150,7 +150,7 @@ pub struct Hooks {
     pub handlers: Vec<Handler>,
     pub modules: Vec<HandlerModule>,
     /// Per raising module (by `Module` index), bit *h* when its manifest entry lists hook *h* in `raises`.
-    pub raises: [u32; N as usize],
+    pub raises: [u64; N as usize],
     /// Per mod: its manifest name and its `sends` list.
     pub names: Vec<String>,
     pub sends: Vec<Vec<i32>>,

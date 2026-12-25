@@ -142,7 +142,7 @@ mod raise {
             if ask(33, args, 2) != 1 {
                 continue;
             }
-            if let Some(p) = beside(v, at, size, [w, h]) {
+            if let Some(p) = beside(v, at, size, [w, h], tries) {
                 let k = crate::gettype::get_order_type(2, v, 0, p.as_ptr() as u32);
                 if k != 0 {
                     crate::ord::add_order(v, k, 0, 0, Some(p), 0, 0);
@@ -151,21 +151,31 @@ mod raise {
         }
     }
 
-    /// The nearest place to unit `v`, straight along x or z, where it stands a cell clear of the site; `None` when none is on the map.
-    fn beside(v: u32, at: [i32; 2], size: [i32; 2], map: [i32; 2]) -> Option<[i32; 3]> {
+    /// A place straight along x or z where unit `v` stands a cell clear of the site: the nearest one on the map, and with each try that
+    /// has failed the next one, as the nearer one may be out of its reach. `None` when none is on the map.
+    fn beside(v: u32, at: [i32; 2], size: [i32; 2], map: [i32; 2], tries: i32) -> Option<[i32; 3]> {
         let pos = crate::ord::upos(v);
-        let mut best: Option<(i32, usize, i32)> = None;
+        let mut places = [(0i32, 0usize, 0i32); 4];
+        let mut n = 0;
         for axis in 0..2 {
             let half = ri16(v + U_FOOTPRINT + 2 * axis as u32) * 8 + 16;
             let now = pos[2 * axis] >> 16;
             for to in [at[axis] * 16 - half, (at[axis] + size[axis]) * 16 + half] {
-                let far = (to - now).abs();
-                if to >= 0 && to < map[axis] * 16 && best.map_or(true, |b| far < b.0) {
-                    best = Some((far, axis, to));
+                if to >= 0 && to < map[axis] * 16 {
+                    // after those as near, so that the first of equals stays first
+                    let far = (to - now).abs();
+                    let mut i = n;
+                    while i > 0 && places[i - 1].0 > far {
+                        places[i] = places[i - 1];
+                        i -= 1;
+                    }
+                    places[i] = (far, axis, to);
+                    n += 1;
                 }
             }
         }
-        best.map(|(_, axis, to)| {
+        (n > 0).then(|| {
+            let (_, axis, to) = places[tries as usize % n];
             let mut p = pos;
             p[2 * axis] = to << 16;
             p

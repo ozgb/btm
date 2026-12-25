@@ -1056,15 +1056,17 @@ this section states.
   the repairable list first loses the units of that kind, those whose `buildLeft` is 0.0 for work 1 and the others for work 2, and the test goes on with the rest. It is raised for work 3
   just before the reclaim pick (in `RepairPatrol` only when *low*); refused, there is no pick and the rows that need it don't hold.
 - `AllowGuardMove`, with the unit's type as the subject and the answer word 1, in place of the last state 1 row of `Follow_Ground` and of the circle of `VTOL_Follow`.
-  Refused: "release the target", a wake delay of 30, `flags` gains 0x18 in `Follow_Ground` and 0xf8 in `VTOL_Follow`, `ticks` stays and nothing is drawn, result 2.
+  Refused: "release the target" in `Follow_Ground`, and the move goal (`U.pos`, 0) in `VTOL_Follow`; in both a wake delay of 30, `ticks` stays, nothing is drawn and
+  the result is 2, and `flags` gains 0x18.
   While the hook has a handler, the guard order gains `flags_42` bit 0x4000000 before it gives its unit an order in the `GetOrderType(8)`, repair test, copy and help
   rows of those two kinds; the raise's last word is that bit.
 - `AllowSiteClearing`, with the type to be built as the subject and the answer word 2, in `MobileBuild`, state 1, and `VTOL_MobileBuild`, state 2, once
-  `map.CanPlaceUnitFootprint` has answered 0 and before the rows that wait or give up. The site is the cell that test was given, with *E*'s footprint. The units on it are the
+  `map.CanPlaceUnitFootprint` has answered 0 and before the rows that wait or give up, and not in the run that gives up. The site is the cell that test was given, with *E*'s footprint. The units on it are the
   different `Cell.unit` values other than 0 of its cells that are on the map, row by row, at most 64. For each in turn that `specs/hooks.md` 4.9 says is asked about, the
   hook is raised. Its place is the cell times 16 plus the footprint times 8, along x and z. Allowed, the unit V gets the move off the site: of the two places along x and the
-  two along z, in that order, where V's middle is *Vf* × 8 + 16 world units outside the site, *Vf* its `footprint` along that axis, the nearest one that is on the map, the
-  first of equals; V's other coordinates stay. With K = `GetOrderType(2, V, none, the place)` not 0: adding an order (K, queue 0, no target, the place, 0, 0) to V.
+  two along z, in that order, where V's middle is *Vf* × 8 + 16 world units outside the site, *Vf* its `footprint` along that axis. Of those that are on the map, taken from
+  the nearest to the farthest (equals in the order above), V gets number *tries* modulo their count, counted from 0, *tries* being the raise's last word; V's other
+  coordinates stay. With K = `GetOrderType(2, V, none, the place)` not 0: adding an order (K, queue 0, no target, the place, 0, 0) to V.
 - `AllowBuild`, with the type to be built (the low 16 bits of `ticks`) as the subject and the answer word 1, before each `units.CreateUnit`. The place
   is `O.pos[0]` >> 16 and `O.pos[2]` >> 16 as they then are. Allowed, everything goes on as stated. Refused, there is speech (7, 0) and the result is 8, with these besides:
 

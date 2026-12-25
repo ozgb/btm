@@ -59,7 +59,7 @@ pub struct ModAt {
     pub arena_digest: u32,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub size: u32,
     pub directory: u32,
@@ -74,6 +74,14 @@ pub struct Layout {
     pub filters: Vec<u32>,
     /// Word *h* of the hook-active words: the handlers on hook *h*.
     pub counts: [u32; N as usize],
+}
+
+// an array of more than 32 words has no derived default
+impl Default for Layout {
+    fn default() -> Layout {
+        let (sections, mods, handler_windows, bitsets, filters) = Default::default();
+        Layout { size: 0, directory: 0, sections, mods, handler_windows, lua_window: 0, custom_keys: 0, bitsets, filters, counts: [0; N as usize] }
+    }
 }
 
 fn range_of(hook: u32) -> u32 {
@@ -601,7 +609,7 @@ mod tests {
         let e = base + 640;
         assert_eq!(vm.read(e, 32), [9; 32]);
         let words: Vec<u32> = (0..8).map(|k| vm.r32(e + 32 + 4 * k)).collect();
-        assert_eq!(words, [640, 1, 99392, 98304, 1000, 0, 0, 0]);
+        assert_eq!(words, [704, 1, 99392, 98304, 1000, 0, 0, 0]);
         assert_eq!(vm.r32(base + 704), 25);
         assert_eq!(&vm.read(base + 99328, 16), b"btm sync 1\0\0\0\0\0\0");
         assert_eq!(vm.r32(base + 100544), 1);
