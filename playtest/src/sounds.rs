@@ -89,7 +89,11 @@ pub fn play(line: &str) {
 
 /// Plays the client scripts' own sounds, whose samples the host's mixer takes once.
 #[derive(Default)]
-pub struct Player(std::collections::HashMap<usize, (Arc<Pcm>, Arc<Sound>)>);
+pub struct Player {
+    samples: std::collections::HashMap<usize, (Arc<Pcm>, Arc<Sound>)>,
+    /// Those that play on after the match.
+    kept: std::collections::HashSet<(usize, u32)>,
+}
 
 impl Player {
     /// More than the core keeps in a match.
@@ -99,13 +103,19 @@ impl Player {
         let s = match order {
             SoundOrder::Play(s) => s,
             SoundOrder::Stop { by, id } => return requests::client_sound_stop(|(m, i)| m == *by && id.is_none_or(|id| id == i)),
-            SoundOrder::StopAll => return requests::client_sound_stop(|_| true),
+            SoundOrder::StopAll => {
+                let kept = std::mem::take(&mut self.kept);
+                return requests::client_sound_stop(|of| !kept.contains(&of));
+            }
         };
-        if self.0.len() >= Self::MOST {
-            self.0.clear();
+        if s.keep {
+            self.kept.insert((s.by, s.id));
+        }
+        if self.samples.len() >= Self::MOST {
+            self.samples.clear();
         }
         // the entry keeps the samples, so their address stays theirs
-        let (_, sound) = self.0.entry(Arc::as_ptr(&s.sound) as usize).or_insert_with(|| {
+        let (_, sound) = self.samples.entry(Arc::as_ptr(&s.sound) as usize).or_insert_with(|| {
             let p = &s.sound;
             (p.clone(), Arc::new(Sound { rate: p.rate, channels: p.channels, data: p.data.clone() }))
         });

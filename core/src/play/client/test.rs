@@ -1312,3 +1312,176 @@ fn snap_moves_a_plant_that_needs_a_vent_onto_it() {
     assert_eq!(site(1, 8, 10), (0, 8, 10));
     assert_eq!(site(2, 15, 10), (0, 15, 10));
 }
+
+fn pcm() -> Arc<crate::play::client_sound::Pcm> {
+    Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })
+}
+
+/// The sound requests that the mods' rules leave of `lines`.
+fn ruled(g: &mut Game, lines: &[&str]) -> Vec<String> {
+    let mut l: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+    super::rules::sounds(g.m.store.data_mut(), &mut l, 0);
+    l
+}
+
+#[test]
+fn sounds_are_silenced_replaced_and_not_repeated_by_name() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.soundRule('Lasrfir1', false) Client.soundRule('nanlath1.wav', true, 45) Client.soundRule('button5', 'other.wav')
+         Client.soundRule('both', false) assert(not pcall(Client.soundRule, 'a', 'x/y')) assert(not pcall(Client.soundRule, 'a', 1))
+         Client.on('frame', function() end)",
+        "Client.soundRule('both', 'second') Client.soundRule('count1', 'two.wav') Client.on('frame', function() if off then return end off = 1 end)",
+    ]);
+    g.input(&[]);
+    let lines = ["9 play lasrfir1 -585 - - -", "9 play BUTTON5 -1585 10 0 -3", "9 play_file count1.WAV -585 - - -", "9 play Victory Condition -585 - - -", "9 play both -585 - - -", "9 stop_all - - - - -"];
+    assert_eq!(ruled(&mut g, &lines), ["9 play other -1585 10 0 -3", "9 play_file two.WAV -585 - - -", "9 play Victory Condition -585 - - -", "9 play second -585 - - -", "9 stop_all - - - - -"]);
+    // a sound asked for again and again is played once, until 45 ticks pass with no request
+    let asked: Vec<usize> = [30, 60, 90, 135, 180].iter().map(|t| ruled(&mut g, &[&format!("{t} play_file nanlath1.WAV -585 - - -")]).len()).collect();
+    assert_eq!(asked, [1, 0, 0, 1, 1]);
+    // a mod that is switched off takes its rules along
+    g.client().defs[1].on = false;
+    g.client().mods[1].stale = true;
+    g.input(&[]);
+    assert_eq!(ruled(&mut g, &["200 play both -585 - - -", "200 play_file count1.WAV -585 - - -"]), ["200 play_file count1.WAV -585 - - -"]);
+}
+
+/// What the message log gets for `text`.
+fn written(g: &mut Game, text: &str) -> String {
+    let h = g.m.store.data_mut();
+    h.mem.write(BUFFER, text.as_bytes());
+    let n = super::rules::message(h, BUFFER, text.len() as i32);
+    String::from_utf8(h.mem.read(BUFFER, n as usize)).unwrap()
+}
+
+#[test]
+fn a_message_has_the_text_a_mod_gives_it() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.textRule('Ressurection failed', 'Resurrection failed') Client.textRule('Arrived', '') Client.textRule('Guarding', 'first')",
+        "Client.textRule('Guarding', 'second') Client.textRule('Building', string.rep('x', 70)) Client.textRule('Landing', 'no') Client.textRule('Landing')",
+    ]);
+    g.input(&[]);
+    assert_eq!(written(&mut g, "Necro: Ressurection failed"), "Necro: Resurrection failed");
+    assert_eq!(written(&mut g, "Ressurection failed"), "Resurrection failed");
+    assert_eq!(written(&mut g, "Necro: Arrived"), "");
+    assert_eq!(written(&mut g, "Necro: Guarding"), "Necro: second");
+    assert_eq!(written(&mut g, "Building").len(), 63);
+    for same in ["Necro: Landing", "Arrived at last", "<Player> hello"] {
+        assert_eq!(written(&mut g, same), same);
+    }
+}
+
+#[test]
+fn a_script_is_told_the_result_and_its_sound_then_plays_on() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() local r = View.result() Client.sound('a.wav', 1) error(tostring(r), 0) end)"]);
+    g.client().sounds.give(b"a.wav", Some(pcm()));
+    let frame = |g: &mut Game, flags: u16| {
+        g.m.store.data_mut().gw16(L::Game::endGameFlags, flags);
+        g.input(&[]);
+        started(g.m.store.data_mut())[0].keep
+    };
+    // not over; over with no result, as for a player who leaves; won
+    assert_eq!([frame(&mut g, 0), frame(&mut g, 4), frame(&mut g, 0x24)], [false, false, true]);
+    assert_eq!(g.said(0), ["nil", "won"]);
+    assert!(frame(&mut g, 0x44));
+    assert!(g.said(0).contains(&"lost".to_string()));
+}
+
+/// The view's feature rows as cx, cz, type and whether drawn.
+fn features(h: &Host) -> Vec<(u16, u16, u16, u8)> {
+    (0..h.mem.r32(VIEW_BASE + PV::featureCount as u32)).map(|i| {
+        let r = VIEW_BASE + PV::features as u32 + ViewFeature::SIZE as u32 * i;
+        (h.mem.r16(r + ViewFeature::cellX as u32), h.mem.r16(r + ViewFeature::cellZ as u32), h.mem.r16(r + ViewFeature::featureIndex as u32), h.mem.r8(r + ViewFeature::drawn as u32))
+    }).collect()
+}
+
+fn set_features(h: &Host, rows: &[(u16, u16, u16, u8)]) {
+    h.mem.w32(VIEW_BASE + PV::featureCount as u32, rows.len() as u32);
+    for (i, &(cx, cz, ty, drawn)) in rows.iter().enumerate() {
+        let r = VIEW_BASE + PV::features as u32 + ViewFeature::SIZE as u32 * i as u32;
+        h.mem.w16(r + ViewFeature::cellX as u32, cx);
+        h.mem.w16(r + ViewFeature::cellZ as u32, cz);
+        h.mem.w16(r + ViewFeature::featureIndex as u32, ty);
+        h.mem.w8(r + ViewFeature::drawn as u32, drawn);
+    }
+}
+
+#[test]
+fn the_maps_walls_are_shown_until_they_are_seen_gone() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() UI.keepMapFeatures(on ~= false) on = not UI.selection()[1] end)"]);
+    const DEFS: u32 = 0x40_0000;
+    const CELLS: u32 = 0x50_0000;
+    let h = g.m.store.data_mut();
+    for (f, v) in [(L::Game::width, 64), (L::Game::height, 64), (L::Game::features, DEFS), (L::Game::featureCount, 4), (L::Game::cells, CELLS)] {
+        h.gw32(f, v);
+    }
+    // 1 is a wall, 2 another kind of wall, 3 a tree
+    for (i, flags) in [(1u32, 8u8), (2, 8), (3, 0)] {
+        let d = h.blk(DEFS) + L::Feature::SIZE * i;
+        // a picture; `flagsHigh` is the high byte of these flags
+        h.mem.w16(d + L::Feature::flags16, 1 | (flags as u16) << 8);
+    }
+    let cells = h.blk(CELLS);
+    for i in 0..64 * 64 {
+        h.mem.w16(cells + L::Cell::SIZE * i + L::Cell::feature, 0xffff);
+    }
+    // on the map: walls of nobody at (40, 1), (50, 2) and (4, 3), one of player 0 at (41, 1), and a tree at (42, 1)
+    for (cx, cz, ty, owner) in [(40u32, 1u32, 1u16, 10u8), (50, 2, 1, 10), (4, 3, 1, 10), (41, 1, 1, 0), (42, 1, 3, 10)] {
+        let c = cells + L::Cell::SIZE * (cz * 64 + cx);
+        h.mem.w16(c + L::Cell::feature, ty);
+        h.mem.w8(c + 12, owner << 3);
+    }
+    half_in_sight(h);
+    h.gw32(L::Game::ticks, 0);
+    begin_match(h, "Nowhere", false);
+    g.input(&[]);
+    let frame = |g: &mut Game, rows: &[(u16, u16, u16, u8)]| {
+        let h = g.m.store.data_mut();
+        set_features(h, rows);
+        super::walls::frame(h);
+        features(h)
+    };
+    // out of sight: one that the game hides is drawn, one that the view no longer has comes back in its place, and a wall that
+    // another stands on now is still shown as it was; the player's and the tree are as the view has them
+    let got = frame(&mut g, &[(40, 1, 1, 0), (42, 1, 3, 1), (20, 5, 3, 1), (4, 60, 3, 1)]);
+    assert_eq!(got, [(40, 1, 1, 1), (42, 1, 3, 1), (50, 2, 1, 1), (20, 5, 3, 1), (4, 60, 3, 1)]);
+    assert_eq!(frame(&mut g, &[(40, 1, 2, 0)]), [(40, 1, 1, 1), (50, 2, 1, 1)]);
+    // (4, 3) was in sight with no wall: it was seen to be gone, and stays so when the sight is lost
+    let h = g.m.store.data_mut();
+    for i in 0..1024 {
+        h.mem.w8(VIEW_BASE + PV::sight as u32 + i, 1);
+    }
+    assert_eq!(frame(&mut g, &[]), [(40, 1, 1, 1), (50, 2, 1, 1)]);
+    // switched off, nothing is added
+    g.client().mods[0].map_features = false;
+    assert_eq!(frame(&mut g, &[(40, 1, 1, 0)]), [(40, 1, 1, 0)]);
+    // a saved game has none: its map is not the one the match started with
+    g.m.store.data_mut().gw32(L::Game::ticks, 900);
+    begin_match(g.m.store.data_mut(), "Nowhere", false);
+    g.input(&[]);
+    assert_eq!(frame(&mut g, &[]), []);
+}
+
+/// The example of `docs/modding-reference.md`, as it is written there.
+#[test]
+fn the_examples_rules_and_result_work() {
+    let _one = lock();
+    let page = include_str!("../../../../docs/modding-reference.md").replace("\r\n", "\n");
+    let script = page.split("## Sounds, messages and walls of the game").nth(1).unwrap().split("```lua\n").nth(1).unwrap().split("```").next().unwrap().to_string();
+    let mut g = Game::new(&[&script]);
+    g.client().sounds.give(b"sounds/complete.wav", Some(pcm()));
+    g.input(&[]);
+    assert!(g.client().mods[0].map_features);
+    assert_eq!(ruled(&mut g, &["9 play_file nanlath1.WAV -585 - - -", "39 play_file nanlath1.WAV -585 - - -"]).len(), 1);
+    assert_eq!(written(&mut g, "Necro: Ressurection failed"), "Necro: Resurrection failed");
+    g.m.store.data_mut().gw16(L::Game::endGameFlags, 0x24);
+    let mut heard = Vec::new();
+    for _ in 0..2 {
+        g.input(&[]);
+        heard.extend(started(g.m.store.data_mut()));
+    }
+    assert_eq!((heard.len(), heard[0].keep, g.said(0).len()), (1, true, 0));
+}

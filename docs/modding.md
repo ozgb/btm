@@ -176,6 +176,9 @@ In a client mod:
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
 | play a sound | `Client.sound`, with the WAV file as a `data` part with `"synced": false` | [the reference](modding-reference.md#client-scripts-functions) |
+| silence or change a sound of the game, or a message | `Client.soundRule`, `Client.textRule` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
+| play a sound when the match is won or lost | `View.result`, `Client.sound` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
+| see the map's own walls out of sight | `UI.keepMapFeatures` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
 | keep something for the next match | `Client.save`, `Client.saved` | [the reference](modding-reference.md#client-scripts-functions) |
 | change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [the reference](modding-reference.md#shaders) |
 
@@ -283,7 +286,7 @@ These are ideas with an open issue. None is promised.
 | Watching the changes that btm itself makes, beyond the hooks | [#21](https://github.com/ozgb/btm/issues/21) |
 | Giving one unit other numbers than the rest of its type | [#429](https://github.com/ozgb/btm/issues/429) |
 | Client scripts in the menus | [#289](https://github.com/ozgb/btm/issues/289) |
-| Changing how the game draws a thing, or which sound it plays | [#336](https://github.com/ozgb/btm/issues/336) |
+| Changing how the game draws a thing | [#336](https://github.com/ozgb/btm/issues/336) |
 | Sharing Lua files between mods, and reading files in a match script | [#431](https://github.com/ozgb/btm/issues/431) |
 | Saving a match and going back to it | [#432](https://github.com/ozgb/btm/issues/432) |
 | More than three weapons on a unit | [#433](https://github.com/ozgb/btm/issues/433) |

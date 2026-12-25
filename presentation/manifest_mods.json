@@ -13,6 +13,7 @@
       "Input": [["linear", "linear", "int"], "int"],
       "Actions": [["linear", "int"], "int"],
       "Covers": [["linear"], "int"],
+      "Message": [["linear", "int"], "int"],
       "Draw": [["linear", "int"], "void"],
       "BuildSite": [["linear", "int", "linear"], "int"],
       "OrderPoint": [["linear", "int", "linear"], "int"],

@@ -30,4 +30,6 @@ pub struct ClientSound {
     pub sound: Arc<Pcm>,
     pub volume: f32,
     pub place: Option<(i32, i32)>,
+    /// Started when the match was won or lost: it plays on after the match.
+    pub keep: bool,
 }
