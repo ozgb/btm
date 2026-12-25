@@ -128,7 +128,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
 | `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.4) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
-| `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
+| `client_lua` | the major of the client Lua runtime and its API, `specs/client-lua.md` | 1 (API version 1.1, its section 4.11) |
 | `shaders` | what a `shader` part is given and gives, `specs/client-lua.md`, section 4.16 | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 

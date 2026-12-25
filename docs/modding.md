@@ -174,6 +174,8 @@ In a client mod:
 | change where a building or an order goes | `Client.on("site", ...)`, `Client.on("point", ...)` | [Snap](../mods/snap/main.lua) |
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
+| play a sound | `Client.sound`, with the WAV file as a `data` part with `"synced": false` | [the reference](modding-reference.md#client-scripts-functions) |
+| keep something for the next match | `Client.save`, `Client.saved` | [the reference](modding-reference.md#client-scripts-functions) |
 | change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [the reference](modding-reference.md#shaders) |
 
 In a match mod:
@@ -302,4 +304,4 @@ These are ideas with an open issue. None is promised.
 | Loading a mod straight from its folder, and seeing its errors in the game | [#434](https://github.com/ozgb/btm/issues/434) |
 | Replacing one of btm's modules | [#11](https://github.com/ozgb/btm/issues/11) |
 | Player colours other than the game's ten | [#421](https://github.com/ozgb/btm/pull/421) |
-| Effects and sounds from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |
+| Effects such as smoke and light from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |
