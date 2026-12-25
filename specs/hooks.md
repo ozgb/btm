@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.8 those are targeting, units, scripts, orders, weapons, economy, features and players. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.9 those are targeting, units, scripts, orders, weapons, economy, features and players. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.8
+### The `hooks` import group, version 1.9
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,7 +188,7 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 30 at version 1.8 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 33 at version 1.9 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
@@ -252,6 +252,8 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `FeatureDestroyed` | the feature type's number, fixed word 1 | 65536 |
 | `AllowCommand` | the command, fixed word 2; it is 1 to 7 | 32 |
 | `AllowBuild` | the type of the unit to be built, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AllowPatrolWork`, `AllowGuardMove` | the patrolling or guarding unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AllowSiteClearing` | the type of the unit to be built, its `unitDefIndex`, fixed word 3 | 65536 |
 | `ProjectileHit`, `ProjectileCreated` | the weapon's ID, fixed word 2 | 256 |
 | `WorkAmount` | the working unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 
@@ -523,7 +525,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.8 of the group has these hooks; version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.9 of the group has these hooks; version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -558,6 +560,9 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 28 | `PlayerLeft` | Event | 1: the player's number | 0 | the engine |
 | 29 | `MatchEnded` | Event | 2: the player's number, the result: 1 won, 2 lost | 0 | players, the engine |
 | 30 | `ProjectileCreated` | Event | 8: the unit number of the unit that fired it (−1 none), the weapon's ID, the unit number of its target unit (−1 none), the projectile's number, its *x*, *y* and *z* in whole world units, the number of the player it belongs to (10 for nobody) | 0 | weapons |
+| 31 | `AllowPatrolWork` | Allow | 4: the patrolling unit's unit number, the work (1 to 3, below), its `unitDefIndex`, its movement stance (0 to 3) | 0 | orders |
+| 32 | `AllowGuardMove` | Allow | 4: the guarding unit's unit number, the guarded unit's unit number, the guarding unit's `unitDefIndex`, 1 when the guard order has given it work else 0 | 0 | orders |
+| 33 | `AllowSiteClearing` | Allow | 7: the player's number, the builder's unit number, the `unitDefIndex` of the unit to be built, the *x* and *z* of its place in whole world units, the unit number of the unit on the site, the blocked tries before this one | 0 | orders |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -869,6 +874,51 @@ builder, a computer player's too.
   ends with all that it still had to build of that type. The unit goes on to its next order.
 - **Up to date.** As the order's run found the unit. Nothing is paid yet.
 
+#### `AllowPatrolWork`
+
+May this patrolling unit look for this kind of work?
+
+| Work | It is | A patrol does it |
+| --- | --- | --- |
+| 1 | to repair a finished unit | while its player's energy is at 20% of its room or more |
+| 2 | to help to build an unfinished unit | the same |
+| 3 | to reclaim a feature | on the ground while energy or metal is below 20% of its room and it has found nothing to repair; in the air whenever it has found nothing to repair |
+
+- **Raised** by orders in the state 1 run of `RepairPatrol` and `VTOL_RepairPatrol` (`specs/orders.md`, "The hooks"), in each run that would look for the work, computer
+  players' units too: 1 then 2, together, before the search for a unit, and 3 before the search for a feature. A patrol that wouldn't look, for the last column above, doesn't ask.
+- **The movement stance** is bits 18 and 19 of `Unit.flags`: 0 hold position, 1 maneuver, 2 roam. No function gives a script a unit's stance, so the raise carries it.
+- **The engine's answer** is allowed. Refused, the patrol doesn't see that work and goes on. With 1 or 2 refused, the unit to work on is drawn from the rest; with both
+  refused no search is made.
+- **Draws.** Allowed, the draws are those of the base set. A refusal changes them: with one of 1 and 2 refused the draw is over a shorter list, or isn't made when the list
+  is empty; with both refused it isn't made; with 3 refused map's draws of the reclaim pick aren't made.
+- **Up to date.** The order's run so far: the patrol has its movement goal.
+
+#### `AllowGuardMove`
+
+May this guarding unit take up its place beside the unit it guards?
+
+- **Raised** by orders in `Follow_Ground`, before the approach goal that takes the unit to its place beside the guarded one, and in `VTOL_Follow`, before the circle's move
+  goal (`specs/orders.md`, "The hooks"): in each run that has found nothing to attack, repair or help with, about once a second, computer players' units too. Every
+  guard asks, a builder or not.
+- **The last word** is 1 when this guard order has at some time given the unit work: a repair, a build to help with, or a copy of the guarded unit's order. It is kept only
+  while this hook has a handler.
+- **The engine's answer** is allowed. Refused, the unit drops the goal it has from the order and stays where it is, and the order goes on as ever: it still defends, repairs and
+  helps, and a build takes the unit as near as it needs.
+- **Draws.** `VTOL_Follow`'s draw for the next point of the circle isn't made when refused. `Follow_Ground` draws nothing here.
+- **Up to date.** As the order's run found the units.
+
+#### `AllowSiteClearing`
+
+A builder finds its building site blocked. Shall this unit, one of its player's own that stands on the site with nothing to do, be sent off it?
+
+- **Raised** by orders in `MobileBuild` and `VTOL_MobileBuild`, each time the footprint test refuses the site, computer players' builders too (`specs/orders.md`, "The hooks"):
+  once for each unit that a cell of the site holds and that is of the builder's player, is not the builder, is finished, moves, and is idle: it has no order, or its first
+  order has `ORDER_FLAG_IDLE`. A site refused for another reason, with no such unit on it, raises nothing.
+- **The engine's answer** is no (2, which a yes overrules). Allowed, the unit gets a move order, as a player's move without queueing, to the nearest place straight along x or z
+  where it stands a cell clear of the site, when there is one on the map. The builder waits and tries again as ever, and gives up after the same number of tries.
+- **Draws.** The hook makes none. A unit that was sent off runs its move order, which draws as any move does.
+- **Up to date.** As the footprint test saw the site. The units asked about before have their orders.
+
 #### `ProjectileHit`
 
 Does this projectile go off now?
@@ -952,10 +1002,9 @@ The match ends, with this result for the player: 1 won, 2 lost.
 
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.8. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.9. Each gets an id, its words and
 its raise when its spec is written:
 
-- What work a patrolling builder may look for.
 - Does this unit give sight.
 - AI decisions.
 - `UnitWaterState`.
@@ -1048,5 +1097,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.8, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.9, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

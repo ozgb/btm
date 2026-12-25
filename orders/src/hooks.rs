@@ -83,6 +83,95 @@ mod raise {
         !wanted(24, ty as i32, 65536) || ask(24, [r8(u + U_PLAYER_INDEX) as i32, number(u), ty as i32, at(O_POS_X), at(O_POS_Z)], 1) != 0
     }
 
+    pub fn patrol_work(u: u32, work: i32) -> bool {
+        let ty = r16(u + U_DEF_INDEX) as i32;
+        // the movement stance, which no function gives a script
+        let stance = (r32(u + U_FLAGS) >> 18 & 3) as i32;
+        !wanted(31, ty, 65536) || ask(31, [number(u), work, ty, stance], 1) != 0
+    }
+
+    pub fn guard_worked(o: u32) {
+        if active(32) {
+            crate::ord::set42(o, crate::ord::flags42(o) | WORKED);
+        }
+    }
+
+    pub fn guard_move(u: u32, g: u32, o: u32) -> bool {
+        let ty = r16(u + U_DEF_INDEX) as i32;
+        !wanted(32, ty, 65536) || ask(32, [number(u), number(g), ty, (crate::ord::flags42(o) & WORKED != 0) as i32], 1) != 0
+    }
+
+    /// The most units on one site that are asked about.
+    const MOST_ON_SITE: usize = 64;
+
+    /// `AllowSiteClearing`, for each idle unit of the builder's player on the site, and the move order off it for each yes.
+    pub fn clear_site(u: u32, ty: u32, cell: [i16; 2], size: [i32; 2], tries: i32) {
+        if !wanted(33, ty as i32, 65536) {
+            return;
+        }
+        let g = game();
+        let (w, h) = (ri32(g + G_WIDTH), ri32(g + G_HEIGHT));
+        let cells = lin(r32(g + G_CELLS));
+        let player = r8(u + U_PLAYER_INDEX);
+        let at = [cell[0] as i32, cell[1] as i32];
+        let mut seen = [0u32; MOST_ON_SITE];
+        let mut n = 0;
+        for z in at[1].max(0)..(at[1] + size[1]).min(h) {
+            for x in at[0].max(0)..(at[0] + size[0]).min(w) {
+                let id = r16(cells + CELL_SIZE * (z * w + x) as u32);
+                if id != 0 && n < MOST_ON_SITE && !seen[..n].contains(&id) {
+                    seen[n] = id;
+                    n += 1;
+                }
+            }
+        }
+        for &id in &seen[..n] {
+            let v = lin(r32(g + G_UNITS)) + UNIT_SIZE * id;
+            if v == u || r16(v + U_DEF_INDEX) == 0 || r8(v + U_PLAYER_INDEX) != player {
+                continue;
+            }
+            let first = first_order(v);
+            // one that has something to do moves, or stays, by its own order
+            if !crate::ord::has_motion(v) || !build_left_zero(v) || (first != 0 && crate::ord::flags42(first) & IDLE == 0) {
+                continue;
+            }
+            // the middle of the site's place, at the builder's order
+            let middle = |i: usize| (at[i] * 16 + size[i] * 8) << 16 >> 16;
+            let args = [player as i32, number(u), ty as i32, middle(0), middle(1), number(v), tries];
+            // no, unless a mod says yes
+            if ask(33, args, 2) != 1 {
+                continue;
+            }
+            if let Some(p) = beside(v, at, size, [w, h]) {
+                let k = crate::gettype::get_order_type(2, v, 0, p.as_ptr() as u32);
+                if k != 0 {
+                    crate::ord::add_order(v, k, 0, 0, Some(p), 0, 0);
+                }
+            }
+        }
+    }
+
+    /// The nearest place to unit `v`, straight along x or z, where it stands a cell clear of the site; `None` when none is on the map.
+    fn beside(v: u32, at: [i32; 2], size: [i32; 2], map: [i32; 2]) -> Option<[i32; 3]> {
+        let pos = crate::ord::upos(v);
+        let mut best: Option<(i32, usize, i32)> = None;
+        for axis in 0..2 {
+            let half = ri16(v + U_FOOTPRINT + 2 * axis as u32) * 8 + 16;
+            let now = pos[2 * axis] >> 16;
+            for to in [at[axis] * 16 - half, (at[axis] + size[axis]) * 16 + half] {
+                let far = (to - now).abs();
+                if to >= 0 && to < map[axis] * 16 && best.map_or(true, |b| far < b.0) {
+                    best = Some((far, axis, to));
+                }
+            }
+        }
+        best.map(|(_, axis, to)| {
+            let mut p = pos;
+            p[2 * axis] = to << 16;
+            p
+        })
+    }
+
     /// The words of one `AllowCommand` raise in the scratch space: the fixed words and two for each unit, then the answer words. The
     /// kinds of the range's units, by their place in it, are at its end, which the orders given later leave alone.
     const RANGE: usize = 512;
@@ -234,6 +323,44 @@ pub fn can_attack(_u: u32, _target: u32) -> bool {
 /// The bit of `Order.flags_42` that marks an attack order the unit gave itself; the engine uses it for nothing.
 #[cfg(feature = "mods")]
 const OWN_ATTACK: u32 = 0x200_0000;
+/// The bit that marks a guard order that has given its unit work; the engine uses it for nothing.
+#[cfg(feature = "mods")]
+const WORKED: u32 = 0x400_0000;
+/// `ORDER_FLAG_IDLE`.
+#[cfg(feature = "mods")]
+const IDLE: u32 = 0x2_0000;
+
+/// Whether the patrolling unit `u` may look for work of a kind: 1 to repair, 2 to help to build, 3 to reclaim (`AllowPatrolWork`).
+#[inline(always)]
+pub fn patrol_work(_u: u32, _work: i32) -> bool {
+    #[cfg(feature = "mods")]
+    return raise::patrol_work(_u, _work);
+    #[cfg(not(feature = "mods"))]
+    true
+}
+
+/// Marks the guard order `o`, which gives its unit work.
+#[inline(always)]
+pub fn guard_worked(_o: u32) {
+    #[cfg(feature = "mods")]
+    raise::guard_worked(_o);
+}
+
+/// Whether unit `u` may take up its place beside `g`, which its order `o` guards (`AllowGuardMove`).
+#[inline(always)]
+pub fn guard_move(_u: u32, _g: u32, _o: u32) -> bool {
+    #[cfg(feature = "mods")]
+    return raise::guard_move(_u, _g, _o);
+    #[cfg(not(feature = "mods"))]
+    true
+}
+
+/// Sends the idle units on a site that builder `u` finds blocked off it, when a mod says so (`AllowSiteClearing`).
+#[inline(always)]
+pub fn clear_site(_u: u32, _ty: u32, _cell: [i16; 2], _size: [i32; 2], _tries: i32) {
+    #[cfg(feature = "mods")]
+    raise::clear_site(_u, _ty, _cell, _size, _tries);
+}
 
 /// Gives order `o` the mark of order `from`.
 #[inline(always)]

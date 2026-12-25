@@ -43,6 +43,7 @@ pub fn k_mobile_build(r: &Run) -> u32 {
             let fits = unsafe { can_place_unit_footprint(e, 0, cell.as_ptr() as u32, 1) };
             if fits == 0 {
                 let p = progress(o);
+                crate::hooks::clear_site(u, ticks as u32 & 0xffff, cell, [fx, fz], p);
                 if p == 0 {
                     speech(u, 7, 43);
                 } else if p > 10 {
@@ -515,6 +516,23 @@ fn reclaim_pick_run(u: u32, rad: i32) -> Option<(Option<(V3, f32)>, Option<(V3, 
     }
 }
 
+/// Takes out of the repairable list the units of a kind that a patrolling unit may not look for: *may* is whether it may repair the
+/// finished ones and help to build the others. Both allowed, the list stays as it is. Gives the new length.
+pub fn work_left(list: *mut u32, n: usize, may: [bool; 2]) -> usize {
+    if may == [true; 2] {
+        return n;
+    }
+    let mut kept = 0;
+    for i in 0..n {
+        let v = unsafe { list.add(i).read() };
+        if may[(rf32(v + U_BUILD_LEFT) != 0.0) as usize] {
+            unsafe { list.add(kept).write(v) };
+            kept += 1;
+        }
+    }
+    kept
+}
+
 pub fn k_repair_patrol(r: &Run) -> u32 {
     let (u, o, c, d) = (r.u, r.o, r.c, r.d);
     match state(o) {
@@ -540,9 +558,11 @@ pub fn k_repair_patrol(r: &Run) -> u32 {
             let mec = rf32(p + P_METAL_CAP) as f64;
             let low = en < enc * 0.2 || me < mec * 0.2;
             let mut found = 0u32;
-            if en >= enc * 0.2 {
+            let may = if en >= enc * 0.2 { [crate::hooks::patrol_work(u, 1), crate::hooks::patrol_work(u, 2)] } else { [false; 2] };
+            if may != [false; 2] {
                 let list = scratch_big().cast::<u32>();
                 let n = repairable_list(u, ri16(d + D_RANGE).wrapping_shl(16), list);
+                let n = work_left(list, n, may);
                 if n > 0 {
                     let i = unsafe { random_int(n as i32) } as usize;
                     let v = unsafe { list.add(i).read() };
@@ -557,7 +577,7 @@ pub fn k_repair_patrol(r: &Run) -> u32 {
             if found != 0 {
                 return if repair_order(r, found) { 6 } else { 3 };
             }
-            if low {
+            if low && crate::hooks::patrol_work(u, 3) {
                 if let Some((e, m)) = reclaim_pick(u, ri16(d + D_RANGE).wrapping_shl(16)) {
                     if let Some(x) = reclaim_point(p, e, m) {
                         release(r);

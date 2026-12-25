@@ -32,9 +32,9 @@ mod resolve_test;
 
 pub type Digest = [u8; 32];
 
-/// The hook points of the `hooks` group, version 1.8 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
+/// The hook points of the `hooks` group, version 1.9 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
 /// subject, and whether the subject has custom keys.
-pub const HOOKS: [(&str, u32, u32, bool); 30] = [
+pub const HOOKS: [(&str, u32, u32, bool); 33] = [
     ("CanTarget", 1, 256, true),
     ("CobGetValue", 2, 65536, false),
     ("CobSetValue", 3, 65536, false),
@@ -65,6 +65,9 @@ pub const HOOKS: [(&str, u32, u32, bool); 30] = [
     ("PlayerLeft", 28, 32, false),
     ("MatchEnded", 29, 32, false),
     ("ProjectileCreated", 30, 256, true),
+    ("AllowPatrolWork", 31, 65536, true),
+    ("AllowGuardMove", 32, 65536, true),
+    ("AllowSiteClearing", 33, 65536, true),
 ];
 
 /// The hooks that only the engine's own code raises, so that no module lists them.

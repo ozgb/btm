@@ -97,7 +97,40 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `AllowReclaim` | Allow | unit, target, **type**, answer | Whether a unit may reclaim another. `true` turns most refusals around, but not the one for a flying target |
 | `WeaponSlotsForOrder` | Allow | unit, order, **type**, answer | Whether an order to build, repair, reclaim or capture keeps the unit's weapons from picking targets |
 | `AllowBuild` | Allow | player, builder, **type**, x, z, answer | Whether a unit may start to build one of this type, just before it begins. Computer players are asked too. When refused, the builder goes on to its next order, and a factory drops the rest of that type |
+| `AllowPatrolWork` | Allow | unit, work, **type**, stance, answer | Whether a patrolling builder may look for a kind of work. *work* is 1 to repair, 2 to help to build, 3 to reclaim. *stance* is 0 hold position, 1 maneuver, 2 roam. See [builders](#builders) |
+| `AllowGuardMove` | Allow | unit, guarded, **type**, worked, answer | Whether a guarding unit may move to its place beside the unit it guards, asked about once a second while it has nothing to do there. *worked* is 1 once this guard order has given it work. See [builders](#builders) |
+| `AllowSiteClearing` | Allow | player, builder, **type**, x, z, unit, tries, answer | A builder finds its site blocked: whether *unit*, its player's own and idle on the site, is sent off it. The game says no, and `true` turns it around. See [builders](#builders) |
 | `AllowCommand` | Allow, for a list | player, **command**, x, z, target, what, amount, queued, units, answers | Whether a player's command is carried out. Each entry of *units* is a list of a unit and the number of the order that it would get, and the function gives back a list of answers in the same order. The [commands](#the-commands-of-allowcommand) are below. Computer players aren't asked |
+
+### Builders
+
+Three hooks say what builders do with their orders. All three are asked for computer players too. *type* is the unit type that a filter goes by: the patrolling or guarding unit's, and for `AllowSiteClearing` the type to be built.
+
+Construction units on hold position only reclaim while they patrol:
+
+```lua
+Mod.on("AllowPatrolWork", function(unit, work, type, stance)
+  if stance == 0 and work ~= 3 then return false end
+end)
+```
+
+A patrol on the ground reclaims only while energy or metal is below a fifth of its room, as it does without a mod.
+
+Builders that guard a factory stay where they are after they have helped with a build. Until then they come over as they always do:
+
+```lua
+Mod.on("AllowGuardMove", function(unit, guarded, type, worked)
+  if worked == 1 then return false end
+end)
+```
+
+Units that have nothing to do make room for a building:
+
+```lua
+Mod.on("AllowSiteClearing", function() return true end)
+```
+
+The builder tries the site again every second, and gives up after about eleven tries, as it does without a mod. A unit that has an order of its own is left alone. The hook is about a building whose order is there already: a player can't place one on a site that units stand on.
 
 ### The causes of `ProjectileHit`
 
