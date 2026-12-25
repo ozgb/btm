@@ -18,8 +18,8 @@ source.
 Terms used below:
 
 - **Mod**, **mod set**, **load order** and a mod's **index** are those of `specs/hooks.md`, section 1. A mod's
-  **scripts** are the synced `lua` parts its manifest lists (`specs/mods.md`, section 4.16), in the order of its `parts`; a script's **number**
-  is its position in that list, from 0, and its **name** is the part's `name`.
+  **scripts** are the synced `lua` parts its manifest lists (`specs/mods.md`, section 4.16) that aren't libraries, in the order of its `parts`; a script's **number**
+  is its position in that list, from 0, and its **name** is the part's `name`. Its **libraries** are the synced `lua` parts with `library` true, by their names (section 4.10).
 - A **handler** is an entry of a mod's hook handler list whose part is a Lua script (`specs/hooks.md`, section 1).
 - The **Lua manual** is the Lua 5.4 Reference Manual, https://www.lua.org/manual/5.4/manual.html. Where this spec says
   "as Lua 5.4.9", it means the C sources of the Lua 5.4.9 release (section 5, "Build inputs") built with the
@@ -35,7 +35,7 @@ Terms used below:
 | Export | When the engine calls it |
 | --- | --- |
 | `Start` | at the match load, once for each mod with at least one script, in load order (section 4.1) |
-| `Load` | right after a mod's `Start`, once for each of its scripts, in the manifest's order (section 4.2) |
+| `Load` | right after a mod's `Start`, once for each of its libraries and then for each of its scripts, both in the manifest's order (section 4.2) |
 | `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (`specs/hooks.md`, sections 2 and 4.3; section 4.3 here) |
 | `Message` | when the host wants the text of a mod's last error, for a player or a log; never during a module run |
 | `Filter` | at the mods' load point, after the last `Load`, once for each Lua handler of the manifest whose mod is not dropped, in the hook handler order (section 4.9) |
@@ -68,7 +68,7 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | Export | Kinds | Arguments |
 | --- | --- | --- |
 | `Start` | `[linear, int] -> int` | the mod's arena and its size in bytes |
-| `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number, its name and the name's length, its text and the text's length |
+| `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number or −1 for a library, its name and the name's length, its text and the text's length |
 | `Event`, `Allow`, `Value` | `[linear, int, int, linear, int, linear, linear] -> int` | the arena, the script's number, then `hook`, `args`, `count`, `current` and `out` as `specs/hooks.md`, section 4.3, gives them |
 | `Message` | `[linear, linear, int] -> int` | the arena, a buffer and its size |
 | `Filter` | `[linear, int, int, linear] -> int` | the arena, the script's number, the hook's id, and the address of byte 8 of the handler's filter record |
@@ -207,7 +207,7 @@ Makes the mod's Lua state in the arena, in this order:
 3. `hooks.Self()` gives the mod's index, which becomes `Mod.index`.
 4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
    `math.randomseed(d1, d2)` seeds it, each draw read as a signed 32-bit value.
-5. The globals of section 4.7 are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
+5. The globals of section 4.7 and `require` (section 4.10) are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
    `Weapon`, `Store` and `Mod`.
 
 The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
@@ -221,7 +221,8 @@ The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
 
 Compiles the text as a Lua chunk, in text mode only, with the chunk name `@` followed by the script's name (so messages
 start `<name>:<line>:`), and runs it once with no arguments, on the mod's main thread, with the instruction limit of
-a load (section 4.4). While it runs, `Mod.on` registers handlers for this script's number.
+a load (section 4.4). While it runs, `Mod.on` registers handlers for this script's number. With *script* below 0 the text is a library: it is compiled the same way
+and kept under its name, and not run. A text that doesn't compile drops the mod, whether or not a script would ask for it.
 
 | Outcome | Result |
 | --- | --- |
@@ -320,7 +321,7 @@ A script gets these, as the Lua manual, chapter 6, defines them:
 | `math` | all of section 6.7; `math.randomseed` as below |
 | `utf8` | all of section 6.5 |
 
-There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script this runtime runs is synced.
+There is no `io`, `os`, `package` or `debug` library; `require` is section 4.10's. Every script this runtime runs is synced.
 
 **Synced and unsynced.** A synced script runs here, in its mod's arena in the mod region, may answer hooks, send
 effects and write its mod's store, and is saved and hashed as section 3.4 says. An unsynced part (`specs/mods.md`,
@@ -467,12 +468,12 @@ only a canonical encoding loads.
 - left out (`nil`), or `{subjects = {}}`, an explicitly empty list: **no guard**, the handler is called for every
   subject. These two are the only filters that mean every subject;
 - `{subjects = {s1, s2, ...}}`: the handler is called only for those subjects. Each is an integer in the hook's range
-  (0 to 255 for a weapon ID, 0 to 65535 for a value number, a unit type or a feature type, 0 to 31 for `GameFrame`'s phase, a player's number or a game type), at most 4096 of them, at keys 1 to *n* with
+  (0 to 255 for a weapon ID, 0 to 65535 for a value number, a unit type or a feature type, 0 to 31 for `GameFrame`'s phase, a player's number, a game type or a command), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
-  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater` and `WeaponFired`, the weapon's list; for `UnitCreated`,
+  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater`, `WeaponFired`, `ProjectileHit` and `ProjectileCreated`, the weapon's list; for `UnitCreated`,
   `AllowReclaim`, `VeterancyLevel`, `DeathWeapon`, `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`,
-  `DamageAmount` and `WeaponSlotsForOrder`, the unit type's list (`specs/units.md` and
+  `DamageAmount`, `WeaponSlotsForOrder`, `AllowBuild`, `WorkAmount`, `AllowPatrolWork`, `AllowGuardMove`, `AllowSiteClearing`, `AIBuildRating` and `AIStockpile`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
@@ -481,7 +482,7 @@ A bad *filter* raises an error: a value that is neither `nil` nor a table; a tab
 neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
 an integer, or a subject outside the hook's range, or more than 4096 of them; a `key` that is not a string of the bytes
 above; and a `key` on a hook whose subject has no custom keys: `CobGetValue`, `CobSetValue`, `GameFrame`, `ResourceIncome`, `GameStart`,
-`PlayerDefeated` or `FeatureDestroyed`.
+`PlayerDefeated`, `FeatureDestroyed`, `AllowCommand`, `MatchResult`, `PlayerLeft`, `MatchEnded` or `AIBuilderLimit`.
 
 ### 4.8 `Message(arena, buffer, size)`
 
@@ -512,6 +513,20 @@ trap, it writes nothing and returns 1, and the engine writes `kind` 1 with every
 engine doesn't call `Filter` for a mod that is dropped (its hook state record's `status` is 1, a trap's drop among
 them) and writes the empty set itself (`specs/hooks.md`, section 3.5).
 It runs no Lua function and makes no import.
+
+### 4.10 Libraries
+
+`require(name)` gives the value of the mod's library named *name*, compared byte for byte.
+
+- The first call runs the library, in the mod's own state, with its name as the one argument (`...`), and keeps its first result, or `true` when that is `nil`. That
+  call and every later one give the kept value.
+- A library runs as a part of the call that asks for it: under its instruction limit, and with what it may do, so `Mod.on` in a library registers a handler of the script that is loading.
+- It may ask for other libraries of the mod. The names are those of the mod's manifest, whoever wrote the library.
+- An error in a library is an error of the `require` that ran it. Nothing is kept then, and a later call runs it again.
+- `require` raises an error when the mod has no library of that name, and when that library is still running, which is so when libraries ask for each other in a circle.
+
+A library's compiled text and its values are in the mod's arena, so they are saved and hashed with it, and count towards its size. Two mods that use one library file each run a copy of
+their own, and neither sees the other's values. What a library costs in loading and memory is there whether or not it is asked for; a library that is not asked for doesn't run.
 
 ## 5. Exactness
 

@@ -597,6 +597,7 @@ mod tests {
             cursor: String::new(),
             sounds: vec![],
             map: Some("flat".into()),
+            client_sounds: vec![],
         }
     }
 

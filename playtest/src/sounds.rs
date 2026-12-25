@@ -1,7 +1,10 @@
 //! The sound table (host-display.md, "The sound table") and the sound requests.
 use files::tdf::Document;
 use files::vfs::{GameFiles, LoadOutcome};
+use engine_core::play::client_sound::{Pcm, SoundOrder};
 use host_window::requests;
+use host_window::sound::Sound;
+use std::sync::Arc;
 
 fn same(a: &str, b: &str) -> bool {
     a.chars().take(32).map(|c| c.to_ascii_lowercase()).eq(b.chars().take(32).map(|c| c.to_ascii_lowercase()))
@@ -70,8 +73,8 @@ pub fn set_table(game: &str) -> usize {
 /// Plays one line of the sound log: `<tick> <kind> <name> <volume> <x> <y> <z>`, whose name may hold spaces.
 pub fn play(line: &str) {
     let w: Vec<&str> = line.split(' ').collect();
-    // the music player has taken these from the module's calls (music.rs)
-    if w.len() < 7 || w[1] == "narration" || w[1].starts_with("music_") {
+    // the music player has taken these from the module's calls (music.rs), and `Player` has the scripts' own
+    if w.len() < 7 || w[1] == "narration" || w[1] == "client_sound" || w[1].starts_with("music_") {
         return;
     }
     let n = w.len();
@@ -82,6 +85,42 @@ pub fn play(line: &str) {
         _ => None,
     };
     requests::sound_request(w[1], &name, num(n - 4).unwrap_or(0), pos, "");
+}
+
+/// Plays the client scripts' own sounds, whose samples the host's mixer takes once.
+#[derive(Default)]
+pub struct Player {
+    samples: std::collections::HashMap<usize, (Arc<Pcm>, Arc<Sound>)>,
+    /// Those that play on after the match.
+    kept: std::collections::HashSet<(usize, u32)>,
+}
+
+impl Player {
+    /// More than the core keeps in a match.
+    const MOST: usize = 128;
+
+    pub fn follow(&mut self, order: &SoundOrder) {
+        let s = match order {
+            SoundOrder::Play(s) => s,
+            SoundOrder::Stop { by, id } => return requests::client_sound_stop(|(m, i)| m == *by && id.is_none_or(|id| id == i)),
+            SoundOrder::StopAll => {
+                let kept = std::mem::take(&mut self.kept);
+                return requests::client_sound_stop(|of| !kept.contains(&of));
+            }
+        };
+        if s.keep {
+            self.kept.insert((s.by, s.id));
+        }
+        if self.samples.len() >= Self::MOST {
+            self.samples.clear();
+        }
+        // the entry keeps the samples, so their address stays theirs
+        let (_, sound) = self.samples.entry(Arc::as_ptr(&s.sound) as usize).or_insert_with(|| {
+            let p = &s.sound;
+            (p.clone(), Arc::new(Sound { rate: p.rate, channels: p.channels, data: p.data.clone() }))
+        });
+        requests::client_sound((s.by, s.id), sound.clone(), s.volume, s.place);
+    }
 }
 
 #[cfg(test)]

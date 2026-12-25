@@ -57,7 +57,7 @@ program. **Side B** is the presentation's mods build. The boundary between them 
 ### The presentation's mods build
 
 The same source as the plain presentation built with the feature "mods", or with "mods" and "mp". A machine loads one of
-the two, by whether it plays with "mp", exactly when the session has at least one script mod; every other machine loads
+the two, by whether it plays with "mp", exactly when the session has at least one script mod, or its set has the option `build_over_own_units` (`specs/mods.md`, section 4.6), which with no script mod has no mod menu; every other machine loads
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
@@ -69,10 +69,12 @@ to `exports` and `slots`.
 | `client.Input` | `[linear, linear, int] -> int` | once a frame, before it looks at any input of the frame, in a frame that has a view and whose battle state is made (section 4.2), until the player has asked to leave the match |
 | `client.Actions` | `[linear, int] -> int` | right after `Input`, again and again until it gives 0 |
 | `client.Covers` | `[linear] -> int` | once a frame, right after the last `Actions` |
+| `client.Message` | `[linear, int] -> int` | for each text the message log is about to get (`specs/presentation-battle.md`, 4.A.7), whatever it comes from |
 | `client.Draw` | `[linear, int] -> void` | at the four draw points (section 4.6) |
 | `client.Selection` | `[linear] -> int` | for each selection box the battle view has (section 4.6), before its lines are made |
 | `client.Nano` | `[int] -> int` | seven times a frame, before `Covers`: once for each colour of a nano particle, 161 to 167 |
 | `client.BuildSite` | `[linear, int, linear] -> int` | section 4.7 |
+| `client.SiteRule` | `[] -> int` | at the start of each build site test: 1 when the set has the option `build_over_own_units`, else 0 |
 | `client.OrderPoint` | `[linear, int, linear] -> int` | section 4.7 |
 | `client.BuildCount` | `[linear, int, int] -> int` | section 4.7 |
 | `client.View` | `[int, int] -> void` | twice a frame while a scale is not 1: before it draws the battle, and after the battle layer (section 4.14) |
@@ -83,6 +85,8 @@ to `exports` and `slots`.
   presentation then uses that count wherever it used the frame's.
 - `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
   when none is queued. *size* is at least 32768. The presentation applies each action before it asks for the next.
+- `Message(text, len)`: *text* is the *len* bytes of a message, at most 63, in a buffer of 63. The host may write another text
+  there and returns its length; 0 gives the log no message. It reads the rules of section 4.17.2 and runs no script.
 - `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
 - `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer, 3 the ground layer, 4 the world layer.
 - `Selection(box)`: *box* is nine i32: the unit number, then x and y on the screen of the box's four corners, in the order of
@@ -185,7 +189,7 @@ goes on with what it had before the call, and it has the full fuel again with ea
 
 - **Owned:** the mod menu's state, each running mod's Lua state, its images (section 4.6), its count of errors, and the queue of actions. All of
   it is the player's machine's own, outside the shared memory. It is never hashed, saved or recorded, and it ends with
-  the match. What the player set in the mod menu stays until the program ends.
+  the match, but for the text of `Client.save`. What the player set in the mod menu stays until the program ends.
 - **Read:** the player's view of the last tick, the map, the unit, weapon and feature definitions, and the files of the
   player's own namespace (`specs/mods.md`, section 4.4).
 - **Between frames** the presentation keeps whether the view is covered and the pointed place.
@@ -197,11 +201,11 @@ Within one call, only the order of import calls is observable.
 ### 4.1 Starting and ending
 
 - The running mods start in the first frame of a match that has a view, before that frame's input: for each, in the running
-  order, its state is made and its scripts run, in the manifest's order, in that one state.
+  order, its state is made, its libraries are compiled, and its scripts run, each in the manifest's order, in that one state.
 - A script that raises an error, doesn't compile, or reaches a limit while it loads drops its mod (section 4.8).
 - A match loaded from a saved game starts them the same way, with `Client.startTick` the tick it starts at.
 - A mod that the mod menu changes starts anew during the match (section 4.10), in the same way.
-- They end when the match is left or its last frame is shown. The menus and the screens after a match have none.
+- They end when the match is left or its last frame is shown. The frame of that last tick runs the callbacks as any other. The menus and the screens after a match have none.
 - **Nothing runs** in a replay of a record, in a headless match with no presentation, or in a run that is judged against
   the kit.
 
@@ -223,7 +227,7 @@ it takes the same tick as a command the presentation sends in that frame.
 ### 4.3 Script API: `Client`
 
 The libraries are those of `specs/lua.md`, section 4.5, with one difference: `math.random` is seeded by the host from a source
-that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, but `UnitDefs` and `WeaponDefs`, which section
+that is not the match's. `require` is that of `specs/lua.md`, section 4.10, for the mod's libraries, synced and unsynced. The API of `specs/lua.md`, section 4.7, is not there, but `UnitDefs` and `WeaponDefs`, which section
 4.5 here extends. Globals a script makes are seen by its mod's other scripts only.
 
 | Name | What it is |
@@ -234,7 +238,38 @@ that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, b
 | `Client.time()` | milliseconds of a clock that never goes back, from 0 at the match's first frame with a view |
 | `Client.setting(n)` | the value of the mod's *n*th setting, from 1, in declaration order, as `Mod.setting` of `specs/lua.md` gives it; for a client setting, the player's value |
 | `Client.file(path)` | the bytes of a file of the player's namespace as a string, or `nil`. A mod's own icons and texts are unsynced "data" parts, read this way |
+| `Client.save(text)` | keeps a string of at most 1048576 bytes, any bytes, for the mod on this machine, in place of the one before. `true` when it is kept; `false` when it is longer or this run keeps nothing (below) |
+| `Client.saved()` | the string kept last, in this match or in an earlier one, or `nil` |
+| `Client.sound(path, volume[, x, z])` | plays a sound file of the player's namespace (below). The result is the number of the sound, which is above 0, or `nil` when none is played. *volume* is an amplitude, any finite number, held to 0 to 1; *x*, *z* a place in world pixels, both or neither |
+| `Client.soundStop(sound)` | ends the sound of that number at once, if the mod started it and it still plays. Any other number does nothing |
+| `Client.soundRule(name[, play[, gap]])` | sets the mod's rule for a sound of the game (section 4.17.1) |
+| `Client.textRule(text[, replacement])` | sets the mod's rule for a message of the game (section 4.17.2) |
 | `Client.log(text)` | writes one line, the mod's name first, on the error stream |
+
+**Kept texts.** Each mod has one, by its manifest's name, so a later version of the mod finds it. It is a file named from the name's letters and
+digits and a digest of the whole name, in the folder that the environment variable `BTM_CLIENT_SAVES` names when it is set and not empty,
+else in the folder `client-saves` beside the default mod store's `store` (`specs/mods.md`, section 4.2). Without the variable, a run with no
+player at it (a headless one, in real time or not) keeps nothing and reads nothing. A changed text is written beside the frames and at
+the match's end. Between two writes during a match there is at least a second, or a second for each whole 65536 bytes of the text when that is more; the file is replaced whole. A file that is missing, longer or can't be read counts as none, and one that can't be written
+is a line on the error stream, once until it is written, and is tried again after the pause and at the match's end: neither is an error of the script. The text is the player's own: no other machine is told of it, and it is in no
+hash, record or save of the match. A script that makes orders depend on it makes them as a player would.
+
+**Sounds.** *path* is as in `Client.file`, so a mod's own sounds are unsynced "data" parts. The file is a RIFF WAVE file of at most 1048576 bytes with a
+"fmt " chunk before its "data" chunk: format 1 (PCM), 1 or 2 channels, 8 or 16 bits a sample, 8000 to 48000 frames a second, and at least one frame. A
+"data" chunk that is cut short plays as far as it goes. It is played once from its start.
+
+- The result is `nil`, and nothing plays, for a file that is missing or is not as above, when the scripts of all mods have started 8 sounds in this frame, and
+  for a new path when 64 paths have been asked for in the match or the sounds kept would pass 16777216 samples. A path is read once a match, and that reading counts as one of `Client.file`.
+- The amplitude is *volume* times the player's volume of the game's effects. With a place, it is also panned and fainter with distance as a sound of the
+  game's own in the positional sound mode is, whatever the player's sound mode: the place it is given has the ground's height there, or the sea's where that is higher, and is taken
+  from the middle of the battle rect as `specs/presentation-sound.md`, section 4.5, does it.
+- At most 16 sounds of scripts play at once: one more cuts the oldest. They take none of the voices of the game's own sounds, which play as they do without
+  them, and they end when the game stops all of its sounds. A mod's sounds end when it is dropped, or started anew or switched off in the mod menu, and all of them when the match does,
+  but for those started while `View.result()` is not `nil`: they play on after the match, until the game next stops all of its sounds.
+- No two sounds that play have the same number, whichever mods started them. What a stopped sound leaves in the sound log is the line of its start.
+- Each sound played is a line of the frame's sound log, after those of the presentation: the tick, `client_sound`, the mod's name, `/` and the path (a byte that is not
+  printable ASCII as `?`), the volume in thousandths, then x, `-` and z of the place from the middle, or three `-`. A run with no window logs it and plays nothing. The counts and
+  digests of the presentation's own sound requests leave it out.
 
 ### 4.4 Input
 
@@ -268,32 +303,76 @@ are as the event it is given leaves them, and `shift`, `ctrl` and `alt` too; `UI
 **Column reads.** A function below with *columns* takes a list of column names and returns a table with a list for each,
 all of one length and order, and that length as `n`. An unknown column is an error. It is one host call whatever the
 number of rows. A column, a definition's field or a state's field that says whether something is so is a boolean: `own`,
-`allied`, `selectable`, `building`, `sonar`, `seen`, `builder`, `flying`, `mobile`, `reclaimable`, `indestructible` and
-`geothermal`, and the flags and buttons of `UI.state()`. `building` is true while the unit is under construction. A feature's
+`allied`, `selectable`, `building`, `moving`, `sonar`, `seen`, `startSeen`, `splash`, `builder`, `flying`, `mobile`, `canHover`, `floater`,
+`amphibious`, `reclaimable`, `indestructible` and `geothermal`, and the flags and buttons of `UI.state()`. `building` is true while the unit is under construction. A feature's
 `cx`, `cz` are its north-west cell.
 
 | Function | Rows | Columns |
 | --- | --- | --- |
-| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1` |
+| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1`. The `health` of a unit that is dying is 0 |
 | `View.contacts(columns)` | radar and sonar contacts with no row in `View.units` | `id`, `owner`, `x`, `y`, `z`, `sonar` |
-| `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z` |
+| `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own` |
+| `View.explosions(columns)` | the explosions in sight, splashes included | `id`, `x`, `y`, `z`, `frame`, `size`, `splash` |
 | `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
 | `View.orders(u, columns)` | the queue of a unit the player owns or controls; no row for any other | `kind`, `type` (a build's), `target` (−1 for none, or when the view doesn't show that unit), `x`, `y`, `z` (0 for an order with no place, and for one whose target the view doesn't show) |
 
 A contact has no type, and its position is the one the radar shows, not the unit's. A feature's `x` and `z` are the middle of its
 footprint, and `y` the ground there; its sight is that of the middle of its north-west cell.
 
+`flying` is true for a unit in the air (bits 0 and 1 of the view's `flags` are 2), so not for an aircraft that has landed. `speed` is how fast the unit's place moved over the ground between the last two views, in pixels a
+second of 30 ticks, rounded; it is 0 for a unit that the view before didn't show, and in the first frame in which a script asks for it. `built` is how far the unit is built, from 0 to 1000 for a finished one, rounded down.
+
+A unit's `y` is its own height, in the air for an aircraft. `heading`, `pitch` and `bank` are its angles, 65536 to a turn: `heading` from 0 to 65535, the other two from
+-32768 to 32767. `moving` is true when its own movement changed its place in the last tick; it is false for a structure and for a unit that is carried.
+
+`own` of a projectile is true for one that the player fired. A projectile's `kind` is its weapon's shot kind, 0 to 7 (`specs/presentation-battle.md`, section 4.D.5): 0 a beam, 1, 3 and 6 a model,
+2 a lens, 4 a shell, 5 a flame, 7 lightning. `startX`, `startY`, `startZ` are where it was fired from, the place of the weapon's muzzle piece, in world pixels, and `tick` the tick it was fired
+at. A start that is not in sight would tell of a unit the player doesn't see: `startSeen` is then false and the start is the
+projectile's own place. It is so too for every shot of a weapon with `cruise`, as the match keeps where that one flies to in its place. The start of a beam follows its end once the beam's `duration` is over (`specs/weapons.md`), so the muzzle is the start in the row's first ticks. `color` is the palette index that a beam or a lightning is drawn in, and -1 for the other kinds.
+
+An explosion is a row of the view's debris that has a picture and whose place is in sight by the test of
+`specs/presentation-battle.md`, section 4.B.7. The view holds the rows of unseen places too, and a script isn't given them. `id` is a
+number from 1 that stays with the explosion and is not used again in the match. It is given when the explosion is first
+read in sight, so an `id` that a script hasn't seen is a new explosion, and the numbers tell nothing of those that nobody saw. `frame` is the
+number of its picture's frame, from 0, and `size` that frame's longer side in pixels, 0 when it isn't known. `splash` is true for a splash
+of water: the picture is the game's own (index 0 of `specs/presentation-battle.md`, section 4.D.6.1), or a weapon's water explosion on a map without lava. One that is also the picture of an explosion counts where the ground is below the water.
+
 | Function | Result |
 | --- | --- |
 | `View.player()`, `View.players(columns)` | the viewer's index; the players: `index`, `color`, `allied`, `metal`, `energy` (the last two 0 but for the viewer and the player it controls, as in the view: an ally's too) |
+| `View.result()` | "won" or "lost" once the match is over for the player with that result (the view's `endFlags` 0x4 with 0x20 or 0x40), else `nil` |
 | `View.sight(x, z)` | 0 unexplored, 1 explored, 2 in sight, for a world pixel; 0 outside the map. With line of sight off every explored cell is 2 |
 | `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each square of 32 pixels of the flat picture of the ground, where a point is at z − floor(y / 2), row by row, then its width and height |
 | `Map.size()` | the width and height in cells, then the sea level |
+| `Map.lava()` | `true` when the map's sea is lava: its `lavaworld` is not 0 |
+| `Map.windRange()` | the map's least and greatest wind speed, as the match took them from the map's `minwindspeed` and `maxwindspeed` |
+| `Map.tidal()` | the map's tidal strength, a number |
+| `View.wind()` | the wind now: its speed, its strength, and x and z, the wind the player's view holds (below) |
 | `Map.height(x, z)` | the ground's height at a world pixel |
 | `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
-| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
-| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), and the booleans `targetable` and `interceptor`, the weapon file's keys of those names |
-| `FeatureDefs[k]` | `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `needsGeothermal`, `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
+| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), `kind` (a projectile's, above), `damage` (the default one), `velocity` (pixels a tick), `shake` (the key `shakemagnitude`), and the booleans `ballistic`, `startSmoke`, `targetable` and `interceptor`, the weapon file's keys of those names |
+| `FeatureDefs[k]` | `name`, `category`, `height`, `model`, `flammable`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+
+A feature type's `category` is the key of that name in the feature's file, in lower case, and "" without one; `height` is the key `height` as the game keeps it, 0 to
+255; `model` is true for one drawn as a model, a wreck for example, and false for one drawn as a picture; `flammable` is the key `flamable`.
+
+**Wind and tides.** The speed is the match's wind speed, in the units of `Map.windRange()`, and the strength the number that wind
+generators are paid by (`specs/wind_meteors.md`): the speed / 5000, at most 1. A wind generator makes the strength times its
+`windgenerator` in energy and a tidal generator `Map.tidal()` times its `tidalgenerator` (`specs/economy.md`), unless a mod of the
+match changes what they make. x and z are the view's `windX` and `windZ`, by which smoke drifts (`specs/presentation-battle.md`): only
+their direction is given a meaning, the wind blows towards (x, z) from the middle, with z down the map. None of this is hidden from a
+player: the map's range and tidal strength are in its file, a generator shows what it makes, and smoke shows the wind. Before the
+wind's first change the speed is 0. The match's time is `Client.tick()`, 30 to a second at normal speed; in a match loaded from a
+saved game it goes on from the save's.
+
+`needsGeothermal` is true for a type whose yard map has a cell that needs a geothermal feature under it
+(`specs/presentation-interface.md`, the yard map), and so can only be built on a vent.
+
+`canHover`, `floater`, `amphibious`, `waterline` and `minWaterDepth` are the keys of the unit's file of those names, as
+`specs/units.md` reads them. `movementClass` is the name of the type's movement class, as the game's `gamedata/moveinfo.tdf` writes it, and "" for a type without one. `modelHeight`, `modelWidth` (along x) and `modelLength` (along z) are the size in pixels of the type's
+model at rest and unturned: the height is the one the game itself uses, and the other two are over the corners of the model's faces, but
+for a piece's selection face and faces of fewer than 3 corners, rounded up. They are 16 times the footprint when the match has no model for the type.
 
 **The interface.**
 
@@ -307,6 +386,7 @@ footprint, and `y` the ground there; its sight is that of the middle of its nort
 | `UI.scale(s)` | queues action 6: the UI scale, a number above 0 |
 | `UI.zoom(z[, x, y])` | queues action 7: the zoom, a number above 0, and the place that stays where it is |
 | `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
+| `UI.keepMapFeatures(on)` | whether this mod has the map's walls shown out of sight (section 4.17.3) |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
 | `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
 
@@ -373,6 +453,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour |
 | `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
+| `Draw.rgb(color)` | not a drawing: the red, green and blue of a palette index, three numbers from 0 to 1. It can be called at any time |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
 at any time. `Image.free(image)` gives one up. A mod holds at most 256 images and 16777216 pixels; past that the
@@ -419,6 +500,25 @@ what the one before it left. They don't run for an order that a script gives.
 - An answer that is not of integers, or a cell or place outside the map, counts as no change and as an error of the mod.
 - A replaced point keeps the unit under the pointer: an order on a unit stays on that unit.
 
+#### Building over your own units
+
+This is a rule of the match's set, not of a client mod: the option `build_over_own_units` (`specs/mods.md`, section 4.6), so that every player of a match has it
+alike. It takes a set with the option; no script is needed.
+
+**The test.** In step 3 of the build site test (`specs/presentation-interface.md`, 4.4.7) a cell that would fail for its unit (an open or closed yard cell, a unit
+not 0, *S* 1) passes when the unit is **the player's own and can leave**: a row of `PlayerView.units` whose `owner` is `PlayerView.controller`, `immobile` 0 and
+`buildLeft` 0.0, whose number has the cell's entry as its low 15 bits (the entry 256 for the number 32768) and whose `x` and `z` are within 8 cells of the cell along each axis. Any other unit fails the
+cell as before, whatever the player knows of it, so that the test tells nothing the game did not. Every other step is unchanged. The test is the one of the preview,
+the click, `Site.test`, `Order.build` and `Draw.site`.
+
+**The box.** Where the site is valid and a cell passed by this rule, the placement box (`specs/presentation-battle.md`, 4.A.5) has the colour `UiColour[14]`, yellow.
+The state record's validity (section 4.4, what `UI.state().siteValid` gives) is 1 there, as for any valid site.
+
+**The arrival.** The builder's order clears the site as `specs/hooks.md`, `AllowSiteClearing`, says: under this option the engine's answer is yes. It sends off
+units that are idle. The builder tries again every 30 ticks and gives up after about eleven tries, with what it says without this rule, when a unit does not leave:
+one that has an order of its own and stays by it, one that a handler of `AllowSiteClearing` holds back, one that cannot move (paralysed, or walled in). A unit that
+leaves by its own order before the last try lets the building begin. A carried unit holds no cell. Computer players' own site tests are the game's, unchanged.
+
 ### 4.8 Limits, errors and dropped mods
 
 - **Instructions** are counted as `specs/lua.md`, section 4.4, counts them. A script's load may take 10000 firings, a
@@ -429,7 +529,7 @@ what the one before it left. They don't run for an order that a script gives.
   tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
   67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Image.pcx` and `Image.gaf`
   count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
-  GAF frame with those of its parts, or their runs where they are more. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
+  GAF frame with those of its parts, or their runs where they are more. `Client.save` and `Client.saved` count as reading a file of the text's length. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
   find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for,
   and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
   times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
@@ -490,9 +590,21 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.3. No manifest gives it, and a mod of
+version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2 and `if View.result then` for 1.3, has all of that version. Version 1.3 added `Client.soundRule`,
+`Client.textRule`, `View.result` and `UI.keepMapFeatures`, and let a sound started once the match is won or lost play on after it. Version 1.2 added `View.wind`,
+`Map.windRange`, `Map.tidal` and the field `needsGeothermal` of `UnitDefs`. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Client.soundStop`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
+columns `pitch`, `bank`, `moving`, `flying`, `speed` and `built` of `View.units` and all but `weapon`, `x`, `y` and `z` of `View.projectiles`, and
+the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth` and `modelLength` of
+`UnitDefs`, `kind`, `damage`, `velocity`, `shake`, `ballistic` and `startSmoke` of `WeaponDefs`, and `category`, `height`, `model` and `flammable` of
+`FeatureDefs`. It also made the `health` of a dying unit 0, which 1.0 gave as 65536 less what it was below 0.
+
 ### 4.12 The reference mods
 
-Six client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
+Six client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. An example of
+section 4.3's reads is in `mods/examples/weather/`: the match's time, the wind and the tides in a corner of the screen, the corner its one
+setting. The six are
 not part of the base game and run only when a player loads them, or a set lists them. They are written from the
 descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
 
@@ -556,11 +668,16 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 | `key` | choice: x, c, v | x |
 | `spacing` | int, 0 to 16 | 0 |
 
-**Snap** (`mods/snap/`): build sites that go to the metal, and reclaim orders that go to the wreck.
+**Snap** (`mods/snap/`): build sites that go to the metal or onto a vent, and reclaim orders that go to the wreck.
 
 - For a type with `extractsMetal` above 0, the site moves to the one with the most metal under the footprint among the
   valid sites within the radius of the pointer's site: at most that many cells away along each axis. Of equals it takes the
   nearest in a straight line, then the most northern, then the most western. With no metal in any, it doesn't move.
+- For any other type with `needsGeothermal`, the site moves to the valid site within the radius whose middle is nearest the
+  middle of a geothermal feature that the player has explored; a footprint that can't share the feature's middle takes the site
+  half a cell to the west or north of it. Only features whose middle's site is within the radius and the footprint's size of
+  the pointer's site, along each axis, are looked at. Of equals it takes the site nearest the pointer's, then the most northern,
+  then the most western. With no such feature, or no valid site, it doesn't move. A valid site that is off a vent's middle moves too.
 - In the reclaim mode with no unit or feature under the pointer, the point moves to the middle of the nearest
   reclaimable feature within the wreck radius: at most 16 pixels for each cell of it between the point and the feature's footprint, along each
   axis. Both are taken where they are seen, at z − floor(y / 2), so a wreck under water is found under the pointer although the
@@ -571,6 +688,7 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 | --- | --- | --- |
 | `metal_radius` | int, 0 to 10 | 3 |
 | `wreck_radius` | int, 0 to 10 | 1 |
+| `geo_radius` | int, 0 to 10 | 3 |
 
 **Hotkeys** (`mods/hotkeys/`): selection keys. Each consumes its key, so the game's own act of that key doesn't happen.
 
@@ -618,7 +736,9 @@ ground near the sea's height, and glints move on the water. What is black stays 
 
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
 - Keys can't be set freely: a setting is a bool, an integer or a choice.
-- A script keeps nothing from one match to the next, and makes no sound.
+- A script keeps only one text from one match to the next (`Client.save`).
+- A sound of a script can't be changed while it plays, but for its end, and it plays once.
+- The option that turns the game's sounds off doesn't reach `Client.sound`, only the volume of the effects does: a mod with sounds has a setting of its own.
 - A mod's unsynced data parts can't be switched on or off during a match, and what the mod menu sets isn't kept when the
   program ends.
 - Damage flashes on the megamap: the view tells of recent damage, and this version gives it no column.
@@ -779,6 +899,61 @@ they work on, for the shaders that need them; that frame has no effects.
 with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.
 
 **Limits.** A mod has 8 shaders, 64 settings, 256 values from its scripts for each shader and frame, and no texture or buffer of its own, so no mod takes another's share. The pictures between the effects are btm's and are shared: two, as large as the battle rect is drawn.
+
+### 4.17 Rules for what the game plays and shows
+
+A script sets these once; the host applies them, and no Lua runs for a sound, a message or a feature. They are each mod's own:
+they end when the mod is dropped, started anew or switched off, and with the match. Where two running mods have a rule for the
+same sound or the same text, the whole rule of the one later in the running order is used. A mod holds at most 256 rules of
+each kind, with names and texts of at most 255 bytes. None of them changes a command, a record, a match text or a hash, or what
+another player hears or sees.
+
+#### 4.17.1 Sounds
+
+`Client.soundRule(name, play[, gap])`. *name* is a sound as the sound log spells it (`specs/presentation-sound.md`): the name
+of a `play` request, or the file of a unit's speech line (`play_file`). It is compared without regard to the case of `A` to `Z`
+or to an ending `.wav`. The rule is for both kinds of request. It is not for the loop of the menus, or for a script's own
+sounds. *play* is:
+
+| *play* | A request of the sound |
+| --- | --- |
+| `true` | is made as it is |
+| `false` | is left out: silence |
+| a name, with or without `.wav` | is made with that name in place of its own, at the same volume and place: for a `play` request a name of the sound table (`specs/presentation-sound.md`, 4.3), for a speech line a file of `sounds/`, which a data part may bring. Printable ASCII, with no directory |
+| `nil` or absent | the mod's rule for the name is taken out |
+
+With a *gap* above 0, in ticks, a request is also left out when the same name was asked for fewer than *gap* ticks before,
+whether that request was made or not. So a sound that the game asks for again and again, as the "working" line of a builder
+that reclaims a feature (`specs/orders.md`, `Reclaim`), is played once, and again only after *gap* ticks without a request.
+The names are those of files and not of units, so a rule holds for every unit whose sound category names that file.
+
+The rules are applied to the requests after the presentation made them: its speech queue, cooldowns and random draws are what
+they are without them, and so are the counts and digests of its requests (section 4.3, "Sounds"). The sound log holds what is
+left.
+
+#### 4.17.2 Messages
+
+`Client.textRule(text, replacement)` gives the message log *replacement* in place of *text*; with no *replacement* the mod's rule
+for *text* is taken out. A message matches when it is *text* byte for byte; failing that, when what follows its first `": "`, as
+in a unit's line `<name>: <text>`, is, and then only that part is replaced. The result is cut to 63 bytes. A *replacement* of ""
+gives the log no message, the speaker's name and all. A rule is for messages added after it is set. No other text of the game
+is changed.
+
+#### 4.17.3 The map's walls
+
+The game draws the features with `nodrawundergray`, and the dragon's teeth and fortification walls of the four stock names,
+only while their cell is in sight or the viewer's own (`specs/presentation-battle.md`, 4.B.7). With `UI.keepMapFeatures(true)`
+of any running mod, those of them that are **the map's** are drawn out of sight too, where they stood, under the fog as other
+features are. They are the ones that are on the map, owned by no player, when the match is loaded, and that are drawn as a
+picture. A match loaded from a saved game has none, as its map is not the one it started with.
+
+Nothing that the game hides is told by this. From the start of the match, whether or not a mod asks, the host notes each of
+these features that the player has seen to be gone: its cell was in sight (4.B.7's two points) or its row was drawn, and no
+drawn row of its type was there. Such a feature is never put back. Any other is shown as it was at the start, whether it still
+stands, was destroyed out of sight, or has another wall in its place: the view's row for its cell, which the game does not draw,
+takes its type and is drawn, or a row is put in for it, in map order. A feature built by a player is never shown by this. The
+rows are changed in the player's own view before the frame is drawn, so `View.features` has them too, with `seen` false. The
+simulation and the commands do not read them.
 
 ## 5. Exactness
 

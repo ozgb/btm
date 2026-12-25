@@ -117,6 +117,7 @@ pub fn k_vtol_follow(r: &Run) -> u32 {
                 k = get_order_type(8, u, t, 0);
             }
             if k != 0 {
+                crate::hooks::guard_worked(o);
                 release(r);
                 let no = new_order(k, t, None, 0, 0, 0);
                 insert_front(u, no);
@@ -136,6 +137,7 @@ pub fn k_vtol_follow(r: &Run) -> u32 {
                 let building = lc == 25 || lc == 12 || lc == 54;
                 let actionable = (has(lf, 0x200) && lt != 0) || has(lf, 0x400);
                 if !building && actionable {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(if vtol_kind(lc) == lc { lk } else { kid(vtol_kind(lc)) }, lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
@@ -143,12 +145,22 @@ pub fn k_vtol_follow(r: &Run) -> u32 {
                     return 3;
                 }
                 if building && lt != 0 {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(kid(51), lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
                 }
+            }
+            if !crate::hooks::guard_move(u, t, o) {
+                // an aircraft with no goal flies on, so it is given the place where it is: with a radius of 0 that goal is never
+                // reached and let go
+                move_goal(r, upos_of(u), 0);
+                wake(o, 30);
+                // the timer only, so that no report of the movement asks again before its time
+                gain(o, 0x18);
+                return 2;
             }
             if has(c, 0xe0) {
                 let rr = unsafe { random_int(0x2000) };
@@ -507,6 +519,10 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
             let fits = unsafe { can_place_unit_footprint(b, 0, cell.as_ptr() as u32, 1) };
             if fits == 0 {
                 let p = progress(o);
+                // none is sent off for a builder that gives up in this run
+                if p <= 10 {
+                    crate::hooks::clear_site(u, ticks as u32 & 0xffff, cell, [fx, fz], p);
+                }
                 if p == 0 {
                     speech(u, 7, 43);
                 } else if p > 10 {
@@ -516,6 +532,10 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
                 set_progress(o, p.wrapping_add(1));
                 wake(o, 30);
                 return 2;
+            }
+            if !crate::hooks::can_build(u, o, ticks as u32 & 0xffff) {
+                speech(u, 7, 0);
+                return 8;
             }
             let q = opos(o);
             unsafe { snap_world_pos_to_footprint(b, addr_of(&q)) };
@@ -869,9 +889,11 @@ pub fn k_vtol_repair_patrol(r: &Run) -> u32 {
             let mut v = 0u32;
             let mut a1 = 0;
             let mut a2 = 0;
-            if en >= enc * 0.2 {
+            let may = if en >= enc * 0.2 { [crate::hooks::patrol_work(u, 1), crate::hooks::patrol_work(u, 2)] } else { [false; 2] };
+            if may != [false; 2] {
                 let list = scratch_big().cast::<u32>();
                 let n = repairable_list(u, ri16(d + D_RANGE).wrapping_shl(16), list);
+                let n = crate::kinds_b::work_left(list, n, may);
                 if n > 0 {
                     let i = unsafe { random_int(n as i32) } as usize;
                     v = unsafe { list.add(i).read() };
@@ -891,13 +913,15 @@ pub fn k_vtol_repair_patrol(r: &Run) -> u32 {
                 set_oflags(o, 0);
                 return 3;
             }
-            if let Some((e, m)) = reclaim_pick(u, 0xf00000) {
-                if let Some(x) = reclaim_point(p, e, m) {
-                    release(r);
-                    let no = new_order(kid(58), 0, Some(x), 0, 0, 0);
-                    insert_front(u, no);
-                    set_oflags(o, 0);
-                    return 3;
+            if crate::hooks::patrol_work(u, 3) {
+                if let Some((e, m)) = reclaim_pick(u, 0xf00000) {
+                    if let Some(x) = reclaim_point(p, e, m) {
+                        release(r);
+                        let no = new_order(kid(58), 0, Some(x), 0, 0, 0);
+                        insert_front(u, no);
+                        set_oflags(o, 0);
+                        return 3;
+                    }
                 }
             }
             2

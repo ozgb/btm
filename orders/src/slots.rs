@@ -150,6 +150,32 @@ pub fn apply(ev: u32, size: u32) -> u32 {
     }
 }
 
+/// The order that a queued command of kind `k` takes out of the unit's list instead of adding one, 0 when it adds one.
+#[inline(always)]
+fn taken_out(f: u32, k: u32, t: u32, p: Option<[i32; 3]>) -> u32 {
+    let mut o = f;
+    while o != 0 {
+        let mut m = r8(o + O_KIND) == k;
+        if m && t != 0 && t != tgt(o) {
+            m = false;
+        }
+        if m {
+            if let Some(pp) = p {
+                let dx = pp[0].wrapping_sub(ri32(o + O_POS_X));
+                let dz = pp[2].wrapping_sub(ri32(o + O_POS_Z));
+                if (dx as u32).wrapping_add(0x100000) > 0x200000 || (dz as u32).wrapping_add(0x100000) > 0x200000 {
+                    m = false;
+                }
+            }
+        }
+        if m {
+            break;
+        }
+        o = next_of(o);
+    }
+    o
+}
+
 fn command_rule(u: u32, ev: u32) {
     let k = r32(ev + 8) & 0xff;
     let queue = r32(ev + 12);
@@ -157,26 +183,10 @@ fn command_rule(u: u32, ev: u32) {
     let p = if r32(ev + 20) != 0 { Some([ri32(ev + 24), ri32(ev + 28), ri32(ev + 32)]) } else { None };
     if queue != 0 {
         let f = first_order(u);
-        let mut o = f;
-        while o != 0 {
-            let mut m = r8(o + O_KIND) == k;
-            if m && t != 0 && t != tgt(o) {
-                m = false;
-            }
-            if m {
-                if let Some(pp) = p {
-                    let dx = pp[0].wrapping_sub(ri32(o + O_POS_X));
-                    let dz = pp[2].wrapping_sub(ri32(o + O_POS_Z));
-                    if (dx as u32).wrapping_add(0x100000) > 0x200000 || (dz as u32).wrapping_add(0x100000) > 0x200000 {
-                        m = false;
-                    }
-                }
-            }
-            if m {
-                remove(u, o, f);
-                return;
-            }
-            o = next_of(o);
+        let o = taken_out(f, k, t, p);
+        if o != 0 {
+            remove(u, o, f);
+            return;
         }
     }
     add_order(u, k, queue, t, p, ri32(ev + 36), ri32(ev + 40));
@@ -348,24 +358,41 @@ pub fn expand_group_command(cmd: u32, size: u32) -> u32 {
         let ax = (sx / cnt).wrapping_mul(65536);
         let az = (sz / cnt).wrapping_mul(65536);
         let range = cnt.wrapping_mul(3000);
+        let kind_of = |u: u32| if mode == 0 { ty & 0xff } else { get_order_type(mode, u, x, cmd + 28) & 0xff };
+        let skips = |u: u32, k: u32| {
+            let d = unit_def(u);
+            k == 0 || (k == kid(43) && r8(d + D_FLAGS2) & 0x2 == 0) || (k == kid(44) && r8(d + D_FLAGS2) & 0x1 == 0)
+        };
+        let place = |u: u32, k: u32| {
+            let mut ps = pos;
+            if has_pos && table_flags(k) & 0x2 != 0 {
+                let dx = ri32(u + U_POS_X).wrapping_sub(ax);
+                let dz = ri32(u + U_POS_Z).wrapping_sub(az);
+                let e = hi_sq(dx).wrapping_add(hi_sq(dz));
+                if e <= range {
+                    ps = [pos[0].wrapping_add(ri32(u + U_POS_X)).wrapping_sub(ax), pos[1], pos[2].wrapping_add(ri32(u + U_POS_Z)).wrapping_sub(az)];
+                }
+            }
+            ps
+        };
+        let asked = crate::hooks::command_asked(cmd, n, x, |i, u| {
+            if !in_group(i) || u == x {
+                return (0, false);
+            }
+            let k = kind_of(u);
+            if skips(u, k) {
+                return (0, false);
+            }
+            (k, queue != 0 && taken_out(first_order(u), k, x, has_pos.then(|| place(u, k))) != 0)
+        });
         i = 0;
         while i < n {
             if in_group(i) {
                 let u = f + UNIT_SIZE * i as u32;
                 if u != x {
-                    let k = if mode == 0 { ty & 0xff } else { get_order_type(mode, u, x, cmd + 28) & 0xff };
-                    let d = unit_def(u);
-                    let skip = k == 0 || (k == kid(43) && r8(d + D_FLAGS2) & 0x2 == 0) || (k == kid(44) && r8(d + D_FLAGS2) & 0x1 == 0);
-                    if !skip {
-                        let mut ps = pos;
-                        if has_pos && table_flags(k) & 0x2 != 0 {
-                            let dx = ri32(u + U_POS_X).wrapping_sub(ax);
-                            let dz = ri32(u + U_POS_Z).wrapping_sub(az);
-                            let e = hi_sq(dx).wrapping_add(hi_sq(dz));
-                            if e <= range {
-                                ps = [pos[0].wrapping_add(ri32(u + U_POS_X)).wrapping_sub(ax), pos[1], pos[2].wrapping_add(ri32(u + U_POS_Z)).wrapping_sub(az)];
-                            }
-                        }
+                    let k = if asked { crate::hooks::command_kind(i) } else { kind_of(u) };
+                    if !skips(u, k) {
+                        let ps = place(u, k);
                         let (hp, pp) = if has_pos { (true, ps) } else { (false, [0, 0, 0]) };
                         command(u, k, queue, x, hp, pp, p0, p1);
                         count += 1;
@@ -377,14 +404,25 @@ pub fn expand_group_command(cmd: u32, size: u32) -> u32 {
         return count;
     }
     if kind == 298 {
+        let kind_of = |f1: u32| if has(f1, 0x800) { kid(54) } else { kid(25) };
+        let asked = crate::hooks::command_asked(cmd, n, 0, |i, u| {
+            if !in_group(i) {
+                return (0, false);
+            }
+            let f1 = def_flags1(unit_def(u));
+            if !has(f1, 0x40) {
+                return (0, false);
+            }
+            (kind_of(f1), queue != 0 && taken_out(first_order(u), kind_of(f1), 0, has_pos.then_some(pos)) != 0)
+        });
         let mut i = 0;
         while i < n {
             if in_group(i) {
                 let u = f + UNIT_SIZE * i as u32;
                 let d = unit_def(u);
                 let f1 = def_flags1(d);
-                if has(f1, 0x40) {
-                    let k = if has(f1, 0x800) { kid(54) } else { kid(25) };
+                if has(f1, 0x40) && !(asked && crate::hooks::command_kind(i) == 0) {
+                    let k = kind_of(f1);
                     let (hp, pp) = if has_pos { (true, pos) } else { (false, [0, 0, 0]) };
                     command(u, k, queue, 0, hp, pp, p0, p1);
                     count += 1;

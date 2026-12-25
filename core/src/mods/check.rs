@@ -4,7 +4,7 @@ use super::input::LaunchArgs;
 use super::manifest::{Manifest, FORMAT, IMPORTS, OPTIONS, SUPPORTED, TOP};
 use super::resolve::{self, build_base, Resolved, Value};
 use super::session::{self, Session};
-use super::{fold, hex, HOOKS};
+use super::{fold, hex, ENGINE_RAISES, HOOKS};
 use serde_json::{json, Map, Value as Json};
 use std::collections::BTreeMap;
 
@@ -13,7 +13,7 @@ const SCHEMA: u32 = 1;
 /// What a mod may ask of this build, as JSON. `version` names the build.
 pub fn interfaces(version: &str) -> Json {
     let base = build_base();
-    let hooks: Vec<&str> = HOOKS.iter().map(|h| h.0).filter(|n| base.iter().any(|b| b.raises.iter().any(|r| r == n))).collect();
+    let hooks: Vec<&str> = HOOKS.iter().map(|h| h.0).filter(|n| ENGINE_RAISES.contains(n) || base.iter().any(|b| b.raises.iter().any(|r| r == n))).collect();
     let options: Map<String, Json> = OPTIONS.iter().map(|(n, min, max)| (n.to_string(), json!({ "min": min, "max": max }))).collect();
     json!({
         "schema": SCHEMA,
@@ -85,6 +85,7 @@ fn report(args: &LaunchArgs, session: Session) -> Result<Report, String> {
     r.options.extend(largest(&set, "search_steps", |m| m.search_steps));
     r.options.extend(largest(&set, "unit_number_delay", |m| m.unit_number_delay));
     r.options.extend(largest(&set, "no_allied_jamming", |m| m.no_allied_jamming));
+    r.options.extend(largest(&set, "build_over_own_units", |m| m.build_over_own_units));
     let mut paths: BTreeMap<Vec<u8>, Vec<usize>> = BTreeMap::new();
     for (i, m) in set.mods.iter().enumerate() {
         for s in &m.manifest.cob_value_sets {

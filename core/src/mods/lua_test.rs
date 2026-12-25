@@ -147,6 +147,36 @@ error("stops here")
 }
 
 #[test]
+fn mods_share_a_library_file_and_each_has_its_own_copy() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-library");
+    let script = hex(&ts.put(br#"
+local count = require("count")
+Mod.on("CobGetValue", function() return count() end, {subjects = {BASE}})
+"#));
+    let old = "local n = 0 return function() n = n + 1 return n end";
+    let new = "local n = 0 return function() n = n + 10 return n end";
+    // the scripts differ in the value they answer, which a setting would give in a real mod
+    let entry = |name: &str, subject: u32, library: &str| {
+        let base = hex(&ts.put(format!("BASE = {subject}").as_bytes()));
+        let part = |name: &str, digest: &str, more: &str| format!(r#"{{"kind": "lua", "digest": "{digest}", "name": "{name}"{more}}}"#);
+        // a library is there for a script that comes before it
+        let parts = [part("base.lua", &base, ""), part("main.lua", &script, ""), part("count", &hex(&ts.put(library.as_bytes())), r#", "library": true"#)];
+        let manifest = format!(
+            r#"{{"format": 1, "name": "{name}", "version": "1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{}], "hooks": [{{"hook": "CobGetValue", "part": "main.lua"}}], "lua_memory": 1048576}}"#,
+            parts.join(", ")
+        );
+        Entry { digest: ts.put(manifest.as_bytes()), settings: Vec::new() }
+    };
+    let set_ = set_of(&ts, &[entry("A", 5001, old), entry("B", 5002, old), entry("C", 5003, new)]);
+    let mut m = machine(&set_);
+    assert!((0..3).all(|i| !dropped(&m, i)));
+    let answers: Vec<i32> = [5001, 5001, 5002, 5003, 5003, 5001].map(|v| get(&mut m, v)).to_vec();
+    assert_eq!(answers, [1, 2, 1, 10, 20, 3]);
+    assert_ne!(entry("A", 5001, old).digest, entry("A", 5001, new).digest, "another library makes another mod");
+}
+
+#[test]
 fn a_lua_state_lives_in_its_arena_through_a_region_round_trip() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let ts = TestStore::new("lua-trip");

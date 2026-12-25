@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.4 those are targeting, units, scripts, orders, weapons, economy and features. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.10 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.4
+### The `hooks` import group, version 1.10
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,12 +188,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 22 at version 1.4 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 36 at version 1.10 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 22 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 36 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -247,9 +247,18 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`, `DamageAmount` | the unit's type, its `unitDefIndex`, fixed word 2 | 65536 |
 | `WeaponFired` | the weapon's ID, fixed word 3 | 256 |
 | `WeaponSlotsForOrder` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
-| `ResourceIncome`, `PlayerDefeated` | the player's number, fixed word 1 | 32 |
+| `ResourceIncome`, `PlayerDefeated`, `MatchResult`, `PlayerLeft`, `MatchEnded` | the player's number, fixed word 1 | 32 |
 | `GameStart` | the game type, fixed word 1; it is 1, 2 or 3 | 32 |
 | `FeatureDestroyed` | the feature type's number, fixed word 1 | 65536 |
+| `AllowCommand` | the command, fixed word 2; it is 1 to 7 | 32 |
+| `AllowBuild` | the type of the unit to be built, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AllowPatrolWork`, `AllowGuardMove` | the patrolling or guarding unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AllowSiteClearing` | the type of the unit to be built, its `unitDefIndex`, fixed word 3 | 65536 |
+| `ProjectileHit`, `ProjectileCreated` | the weapon's ID, fixed word 2 | 256 |
+| `WorkAmount` | the working unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AIBuildRating` | the type that is rated, its `unitDefIndex`, fixed word 3 | 65536 |
+| `AIBuilderLimit` | the player's number, fixed word 1 | 32 |
+| `AIStockpile` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 
 A subject below 0 or at or above *R* is **out of range**.
 
@@ -334,6 +343,7 @@ The result, and what is written:
 | Case | Handlers called | Written | Result |
 | --- | --- | --- | --- |
 | `hook` is not 1 to *N*, or is not in the module's `raises`, or `count` is outside 0 to 8192, or is not 1 for a hook with *I* = 0, or an Allow answer word is not 0, 1 or 2, or `args` or `answers` runs past the module memory | none | nothing | the import refuses the call (a trap, `import hooks.Raise: ` and the cause) |
+| the argument list has more than 8208 words, *F* + `count` × *I*, so that the hook buffer (section 4.3) can't hold it | none | nothing | the same |
 | `count` is 0 | none | nothing | 0 |
 | otherwise | the hook's handlers that are not of a dropped mod and whose filter holds the raise's subject (section 3.5), in order (section 4.3) | for Allow and Value, each answer word becomes the item's result (section 4.4): for Allow, 1 allowed or 0 refused; for Event, nothing | the number of items whose result differs from the engine's answer, an overrulable refusal (2) that stays refused counting as unchanged; 0 for Event |
 
@@ -343,6 +353,14 @@ after the last handler; the effects the handlers sent are applied after the modu
 result from its answer word as `Raise` wrote it back, never from `Raise`'s result, which only counts the items that
 changed.
 
+**A raise by the engine.** Some decisions are made and some events happen in the engine's own code and not in a module: the commands 3 to 7 of
+`AllowCommand`, `PlayerLeft`, and in a match between people `MatchResult` and `MatchEnded` (section 4.9). The engine raises the hook there itself, by the same rules: the test of section 4.1 first, except that
+the handlers of a dropped mod don't count in it, then the calls of section 4.3 with one item, and its result by section 4.4.
+No module's `Raise` is called and no module is running, so the effects the handlers sent are applied when the decision has
+been carried out (section 4.5). For `PlayerLeft`, `MatchResult` and `MatchEnded` they are applied when the hook's last handler has returned, for
+`MatchResult` after the last player asked about. In a match between people the engine's raises of `MatchResult` and `MatchEnded` are the only ones: a module's `Raise` of
+either calls no handler there and returns 0.
+
 ### 4.3 Calling the handlers
 
 The handlers of a hook run in the load order of their mods, and those of one mod in the order of its handler list.
@@ -351,8 +369,8 @@ whose filter doesn't hold the raise's subject (section 3.5, read from the handle
 
 Before the first handler, the engine copies the argument list into the **hook buffer**: the 126976 bytes from address
 69632 to 196607, after the zero area at 65536 and before the first module window, wind_meteors' at its `data_base` 196608 in `kit:wasm/modules.json` (`specs/mods.md`, section 3.1), which the engine owns and no module writes but
-through a handler's `out`. It holds the largest raise of version 1.0, 98328 bytes for 8192 items with its `current`
-and `out`. The raising module's own `args` and `answers` stay in its memory (section 4.2). For each handler it then fills two arrays of `count` words in the hook buffer:
+through a handler's `out`. It holds an argument list of 8208 words, 16 fixed words and 8192 items of one word, and the `current`
+and `out` of 8192 items, in 98368 bytes. The raising module's own `args` and `answers` stay in its memory (section 4.2). For each handler it then fills two arrays of `count` words in the hook buffer:
 
 - `current`: each item's answer so far (section 4.4): for Allow, 1 allowed, 0 refused, 2 refused and overrulable;
   for Value, the value so far.
@@ -407,6 +425,15 @@ it: an inbox kind of a subsystem's `Apply` (the module specs list each kind and 
 | otherwise | yes | the new ticket: `sent` is incremented, and its value is the ticket *t*; outcome byte of *t* becomes 2 |
 
 A refused `Send` changes no state and issues no ticket.
+
+**btm's own kinds.** The kinds from 65536 on are no kit's: this spec gives them, and the mods build of the module that the name begins with takes
+them in its `Apply`. A `sends` list names them like any other. Every field is a 32-bit word, in this order after the kind:
+
+| Kind | Name | Fields | What it does |
+| --- | --- | --- | --- |
+| 65536 | `PLAYERS_SET_ALLIED` | `unit` (not read), `from`, `to`, `allied` | whether player `from` holds player `to` an ally, 1 or 0 (`specs/players.md`, "The hooks"). An alliance is two of them, one each way |
+| 65537 | `WEAPONS_SET_PROJECTILE` | `unit` (not read), `shot`, `what`, `x`, `y`, `z`, `vx`, `vy`, `vz`, `target`, `tx`, `ty`, `tz`, `ticks`, `owner` | sets parts of the projectile with the number `shot`: its place, its velocity, its target, its time or whose it is (`specs/weapons.md`, "The hooks") |
+| 65538 | `WEAPONS_END_PROJECTILE` | `unit` (not read), `shot`, `explode` | ends the projectile with the number `shot`; with `explode` 1 it goes off first (`specs/weapons.md`, "The hooks") |
 
 **Applying.** When a module run ends, the engine applies the queued effects, oldest first, before it makes its next
 call: each effect is delivered to the `Apply` slot of **its kind's module**, the module whose name, in capitals, begins
@@ -501,7 +528,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.4 of the group has these hooks; version 1.3 had the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.10 of the group has these hooks; version 1.9 had the first thirty-three, version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -528,6 +555,20 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 20 | `GameStart` | Event | 1: the game type (`mission.GetGameType`: 1 campaign, 2 skirmish, 3 multiplayer) | 0 | units |
 | 21 | `PlayerDefeated` | Event | 1: the player's number | 0 | units |
 | 22 | `FeatureDestroyed` | Event | 6: the feature type's number (its index in `Game.features`), the column and the row of the feature's origin cell, the cause (below), the weapon's ID (−1 none), the reclaiming unit's unit number (−1 none) | 0 | features |
+| 23 | `AllowCommand` | Allow, batched | 8: the player's number, the command (1 to 7, below), a place's *x* and *z* in whole world units (−1 and −1 none), the target (−1 none), what the command is about (−1 nothing), an amount, 1 when the orders are queued behind the unit's others else 0 | 2: the unit's unit number (−1 none), the order's kind (`specs/orders.md`; 0 none) | orders, the engine |
+| 24 | `AllowBuild` | Allow | 5: the player's number, the builder's unit number, the `unitDefIndex` of the unit to be built, the *x* and *z* of its place in whole world units | 0 | orders |
+| 25 | `ProjectileHit` | Allow | 9: the unit number of the unit that fired it (−1 none), the weapon's ID, the unit number of the unit it met (−1 none), the cause (0 to 6, below), the projectile's *x*, *y* and *z* in whole world units, the number of the player it belongs to, the projectile's number | 0 | weapons |
+| 26 | `WorkAmount` | Value | 4: the working unit's unit number, the unit number of the unit it works on, the working unit's `unitDefIndex`, the work: 0 to build, 1 to repair, 2 when a unit heals itself | 0 | units |
+| 27 | `MatchResult` | Value | 1: the player's number | 0 | players, the engine |
+| 28 | `PlayerLeft` | Event | 1: the player's number | 0 | the engine |
+| 29 | `MatchEnded` | Event | 2: the player's number, the result: 1 won, 2 lost | 0 | players, the engine |
+| 30 | `ProjectileCreated` | Event | 8: the unit number of the unit that fired it (−1 none), the weapon's ID, the unit number of its target unit (−1 none), the projectile's number, its *x*, *y* and *z* in whole world units, the number of the player it belongs to (10 for nobody) | 0 | weapons |
+| 31 | `AIBuildRating` | Value | 3: the player's number, the builder's unit number, the `unitDefIndex` of the type that is rated | 0 | ai |
+| 32 | `AIBuilderLimit` | Value | 2: the player's number, its number of units that build | 0 | ai |
+| 33 | `AIStockpile` | Value | 5: the player's number, the unit's unit number, its `unitDefIndex`, weapon slot (0 to 2), the rounds it holds | 0 | ai |
+| 34 | `AllowPatrolWork` | Allow | 4: the patrolling unit's unit number, the work (1 to 3, below), its `unitDefIndex`, its movement stance (0 to 3) | 0 | orders |
+| 35 | `AllowGuardMove` | Allow | 4: the guarding unit's unit number, the guarded unit's unit number, the guarding unit's `unitDefIndex`, 1 when the guard order has given it work else 0 | 0 | orders |
+| 36 | `AllowSiteClearing` | Allow | 7: the player's number, the builder's unit number, the `unitDefIndex` of the unit to be built, the *x* and *z* of its place in whole world units, the unit number of the unit on the site, the blocked tries before this one | 0 | orders |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -763,7 +804,7 @@ A player has lost its last unit.
 - **Raised** by units' Death, at its end, when the dying unit was the last its player had (`unitCount` is now 0) and the player *plays*
   (`specs/players.md`, section 3, "Words used here"). So it is told of the player who is from then on no longer *still in*, by the rule the
   players module has for every player. That module's own defeat, with its countdown, watch mode and respawn, is for the local player alone, who
-  differs from machine to machine, and raises nothing.
+  differs from machine to machine: `MatchResult` and `MatchEnded` are of it.
 - It follows the units, whatever takes the last one: a kill, a capture, a commander's death that takes its player's units with it, or a player who
   leaves a network match, whose units are destroyed. A player that gets units again, by a respawn or a gift, is still in again, and is defeated again
   when it loses them.
@@ -794,17 +835,225 @@ A feature (a tree, a rock, a wreck) is destroyed.
 - The cell is in the map's cells of 16 units: column × 16 and row × 16 are the *x* and *z* of `Unit.position` (`specs/lua.md`).
 - **Up to date.** The feature is still on the map. A reclaim's energy and metal are on their way.
 
+#### `AllowCommand`
+
+May this player give this command? Batched: for an order to a group, each unit has an answer of its own.
+
+- **Raised** when a player's command is carried out, on every machine in the same tick, before anything of it is done but the finding of each unit's order. The
+  commands, and the words that say more of each:
+
+| Command | It is | Target | What | Amount | Order |
+| --- | --- | --- | --- | --- | --- |
+| 1 | an order to units | the unit it is about | the mode: 1 a click with no order picked, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 10 stop, 11 teleport, 12 reclaim, 13 capture; 0 an order given by its kind, as a stance or a self-destruction | the order's first parameter, as a stance's number | the kind of the order that this unit gets, which one mode makes different for different units |
+| 2 | to build at a place | −1 | the `unitDefIndex` of the building | 1 | `MobileBuild` (25), `VTOL_MobileBuild` (54) for an aircraft |
+| 3 | to change what a factory is to build | −1 | the `unitDefIndex`, −1 for a stockpiled weapon | how many more; fewer when below 0 | `BuildingBuild` (12), `BuildWeapon` (13) for a stockpiled weapon, `MobileBuild` (25) for a unit that moves |
+| 4 | to cancel an order | as for 1 and 2 | −1 | 0 | the kind that is taken out |
+| 5 | to give a unit away | the receiving player's number | −1 | 0 | 0 |
+| 6 | to give a resource away | the receiving player's number | 0 energy, 1 metal | how much, in whole units | 0 |
+| 7 | to share the map | the receiving player's number | −1 | 0 | 0 |
+
+- The place is a command's of 1 and 2 that has one. The target is a unit number for command 1, and the unit of the item is −1 for 6 and 7. The
+  *player* is the unit's, or the one that gives.
+- An order that a player gives a second time while queueing takes the first one out (`specs/orders.md`, "The command rule"). For the units that lose an order so, it is
+  a command 4 and not a 1 or 2: with its place and target, and 1 for queued. The interface's own cancel has none of these.
+- Orders raises 1 and 2, and 4 for them, in `ExpandGroupCommand` (`specs/orders.md`, "The hooks"): one raise for the units that would get an order, and one for those that
+  would lose one. A command names units of 512 slots, so an order to more is several commands. The engine raises 3 to 7 (section 4.2, "A raise by the
+  engine"), before it publishes the event: ORDERS_QUEUE_BUILD, ORDERS_CANCEL, PLAYERS_GIVE_UNIT, PLAYERS_TRANSFER and LOS_RADAR_SHARE_MAP. It
+  raises nothing when the event names no unit where it needs one, or a unit type that isn't there: such a command does nothing.
+- Every unit of an item is there. One that died between the command and its tick is left out.
+- **The engine's answer** is allowed, for each item. Refused, a unit of 1 or 2 gets no order and keeps those it has, and one of 3 to 7 is
+  dropped whole. Nothing on the screen says so; the order panel shows what the units really have.
+- It is not raised for what is no player's command: a computer player's orders, the orders that units give themselves, the effects of mods, a mission's
+  initial orders, and the share of its income that a player passes on to its allies. Nor for a player's squads, a pause, the speed or leaving the match. The
+  scripted commands of a scenario file count as a player's.
+- **Up to date.** The match as the commands before this one, of the same tick, have left it.
+
+#### `AllowBuild`
+
+May this unit start to build this one? A yes or no of the moment, unlike `AllowCommand`: it is asked when the building would begin, for every
+builder, a computer player's too.
+
+- **Raised** by orders before each `units.CreateUnit` (`specs/orders.md`, "The hooks"): by a factory, a builder on the ground or in the air, and a
+  unit that brings a wreck back to life. The place has been found free. It is asked once for each unit, and again only when
+  the unit couldn't be made, as at the unit limit, and the order tries again: not while it is being built, nor of the units that help. The start units, those of a mission and those a unit's transfer makes aren't built, and raise nothing.
+- **The engine's answer** is allowed. Refused, the builder says that it can't, and the order ends, as one that is impossible does; a factory's order
+  ends with all that it still had to build of that type. The unit goes on to its next order.
+- **Up to date.** As the order's run found the unit. Nothing is paid yet.
+
+#### `AllowPatrolWork`
+
+May this patrolling unit look for this kind of work?
+
+| Work | It is | A patrol does it |
+| --- | --- | --- |
+| 1 | to repair a finished unit | while its player's energy is at 20% of its room or more |
+| 2 | to help to build an unfinished unit | the same |
+| 3 | to reclaim a feature | on the ground while energy or metal is below 20% of its room and it has found nothing to repair; in the air whenever it has found nothing to repair |
+
+- **Raised** by orders in the state 1 run of `RepairPatrol` and `VTOL_RepairPatrol` (`specs/orders.md`, "The hooks"), in each run that would look for the work, computer
+  players' units too: 1 then 2, together, before the search for a unit, and 3 before the search for a feature. A patrol that wouldn't look, for the last column above, doesn't ask.
+- **The movement stance** is bits 18 and 19 of `Unit.flags`: 0 hold position, 1 maneuver, 2 roam. No function gives a script a unit's stance, so the raise carries it.
+- **The engine's answer** is allowed. Refused, the patrol doesn't see that work and goes on. With 1 or 2 refused, the unit to work on is drawn from the rest; with both
+  refused no search is made.
+- **Draws.** Allowed, the draws are those of the base set. A refusal changes them: with one of 1 and 2 refused the draw is over a shorter list, or isn't made when the list
+  is empty; with both refused it isn't made; with 3 refused map's draws of the reclaim pick aren't made.
+- **Up to date.** The order's run so far: the patrol has its movement goal.
+
+#### `AllowGuardMove`
+
+May this guarding unit take up its place beside the unit it guards?
+
+- **Raised** by orders in `Follow_Ground`, before the approach goal that takes the unit to its place beside the guarded one, and in `VTOL_Follow`, before the circle's move
+  goal (`specs/orders.md`, "The hooks"): in each run that has found nothing to attack, repair or help with, about once a second, computer players' units too. Every
+  guard asks, a builder or not.
+- **The last word** is 1 when this guard order has at some time given the unit work: a repair, a build to help with, or a copy of the guarded unit's order. It is kept only
+  while this hook has a handler.
+- **The engine's answer** is allowed. Refused, the unit stays where it is (on the ground it drops the goal it has from the order; an aircraft, which flies on without a goal, is given the place
+  where it is, and may drift a little), and the order goes on as ever: it still defends, repairs and
+  helps, and a build takes the unit as near as it needs.
+- **Draws.** `VTOL_Follow`'s draw for the next point of the circle isn't made when refused. `Follow_Ground` draws nothing here.
+- **Up to date.** As the order's run found the units.
+
+#### `AllowSiteClearing`
+
+A builder finds its building site blocked. Shall this unit, one of its player's own that stands on the site with nothing to do, be sent off it?
+
+- **Raised** by orders in `MobileBuild` and `VTOL_MobileBuild`, each time the footprint test refuses the site, but not on the try that gives up, computer players' builders too (`specs/orders.md`, "The hooks"):
+  once for each unit that a cell of the site holds and that is of the builder's player, is not the builder, is finished, moves, and is idle: it has no order, or its first
+  order has `ORDER_FLAG_IDLE`. A site refused for another reason, with no such unit on it, raises nothing.
+- **The engine's answer** is no (2, which a yes overrules), and yes (1) under the set's option `build_over_own_units` (`specs/mods.md`, section 4.6), when the units
+  are sent off with no handler too. Allowed, the unit gets a move order, as a player's move without queueing, to a place straight along x or z
+  where it stands a cell clear of the site, when there is one on the map: the nearest one, and after each try that has failed the next one. The builder waits and tries again as ever, and gives up after the same number of tries.
+- **Draws.** The hook makes none. A unit that was sent off runs its move order, which draws as any move does.
+- **Up to date.** As the footprint test saw the site. The units asked about before have their orders.
+
+#### `ProjectileHit`
+
+Does this projectile go off now?
+
+- **Raised** by weapons' projectile update, right before a projectile would go off (`specs/weapons.md`, "The hooks"). The causes, and what a refusal does:
+
+| Cause | It would go off | Refused |
+| --- | --- | --- |
+| 0 | on the unit it met | it flies on through the unit |
+| 1 | at the ground | it is gone, without going off |
+| 2 | at a feature | it flies on through the feature |
+| 3 | at the sea | it goes on under the water |
+| 4 | because its time is over | it is gone, without going off |
+| 5 | because it can't turn to what it follows | it flies on |
+| 6 | near the projectile it was sent to stop | it flies on |
+
+- A projectile that flies on is asked about again in the next tick that has a reason: a unit it passes through is several ticks long. A
+  projectile whose weapon has `noExplode` goes off and flies on as it is, so it is asked about each time, and a refusal of causes 1 and 4 doesn't end it.
+- It is not raised for a projectile that ends without going off (one with no `burnBlow` whose time is over, or that leaves the map), for one that
+  bounces off the ground, for one that another's blast sets off, for the units a blast reaches, or for the weapon a death sets off.
+- **The engine's answer** is allowed. The place is where the projectile is, which for cause 0 is inside the unit.
+- **Up to date.** The projectiles before this one, in the order of the table, have made their step of the tick, and their damage is done.
+
+#### `ProjectileCreated`
+
+A projectile begins its flight.
+
+- **Raised** by weapons when a projectile has all that it starts with (`specs/weapons.md`, "The hooks"): by a unit's shot, by each shot of a burst, and by SPAWN. The entry
+  that a burst's shots come from stands still at the gun and isn't told of.
+- **The number** is the projectile's own from its start to its end. They are given from 1 up in each match, and none is given twice. `ProjectileHit` has it, and the
+  changes `WEAPONS_SET_PROJECTILE` and `WEAPONS_END_PROJECTILE` take it.
+- What a handler sends for it is applied before the projectile makes its first step, but for a shot of a burst, which is made while the projectiles make theirs and takes its first in the next tick.
+- For the first shot of a unit's weapon it comes before `WeaponFired`.
+- **Up to date.** As the unit's update has it: the weapon isn't reloading yet.
+
+#### `WorkAmount`
+
+How fast does this unit do its work? A unit that builds or repairs makes a step in each tick, and one that heals itself in each eighth.
+
+- **Raised** by units' building and repair (`specs/units.md`, "The `WorkAmount` hook"), before the step is paid for: for a builder, a factory and each
+  unit that helps, for repairs by a unit or a repair pad, and for a unit that heals itself, one that is still being built included. Not for a step on a unit that needs no more, for
+  a building that decays because its builder has gone, or for reclaiming and capturing.
+- **The engine's answer** is 1000, one step. **The result** is in thousandths of a step and held to 0 to 1000000. Whole steps are made, by the tick's number: 500 makes
+  one in every second tick, 1500 one and two in turn, 2000 two in each. Each step costs what it does without the hook, so the whole costs the same. With 0 no step is
+  made and nothing is asked for: the unit keeps its order and asks again in the next tick, as when resources run out.
+- **Up to date.** The match as the orders and units before this one, of the same tick, have left it.
+
+#### `MatchResult`
+
+What has the match come to for this player: 0 it goes on, 1 the player has won, 2 the player has lost?
+
+- **In a match with a local player**, a skirmish or a campaign mission, players raises it at each of the local player's checks from tick 1 on, every 30 ticks, and for no other player (`specs/players.md`, "The hooks").
+  The engine's answer is 1 or 2 when its own victory or defeat check is met, else 0.
+- **In a match between people** the engine raises it itself, for each player that plays, a computer player too, in slot order, after the logic of tick 1, of each tick divisible by 30, of the
+  scenario's last tick, and of a tick in which the engine's answer for some player has changed (`specs/engine-play.md`, 4.8, "A match between people"). The engine's answer is 2 for a player that is out, 1 for the others when the match is decided, and else 0.
+- **The result** is 0, 1 or 2, and any other value counts as 0. The match ends by the countdown that the engine's own end has, so some seconds after the answer. In a match between people that is when no
+  player's result is 0, and with these results. Where a handler's result is 0 and the match isn't decided, the countdown is taken back, so a wait that is broken off starts anew.
+- In a match with a local player a 2 where the engine's answer isn't 2 ends the match, too, where a player who loses its last unit would get a new commander or watch on.
+- An answer doesn't change what the player has or may do: one who has lost by it and still has units plays on until the match ends.
+- **Up to date.** In a match between people the tick is complete. In one with a local player, as the players pass has left it.
+
+#### `PlayerLeft`
+
+A player leaves a match between people, or the connection to it is lost.
+
+- **Raised** by the engine, for a player that plays, when it delivers the player's first `Leave`, before the tick of the command. The player's units are destroyed right after, so what the
+  handlers send comes first: a unit given to another player stays.
+- It is not raised in a match with a local player, whose end it would be, nor when the host's leaving breaks the session off.
+- **Up to date.** The match as the commands before this one, of the same tick, have left it.
+
+#### `MatchEnded`
+
+The match ends, with this result for the player: 1 won, 2 lost.
+
+- **In a match with a local player**, players raises it for the local player when it ends the match: by the countdown, after a defeat that no watch mode follows, or by a
+  `PLAYERS_END_GAME`. It comes before the end is written, and once: not when `endGameFlags` has bit 2 already.
+- **In a match between people** the engine raises it for each player that plays, in slot order, after the logic of the tick the match ends at, before that tick is hashed.
+- It is not raised when the player leaves the match, when a session breaks off, or when the host leaves while the end is awaited. A `PLAYERS_END_GAME` ends no match between people, and
+  raises nothing there.
+- **Up to date.** The match's last tick, complete.
+
+#### `AIBuildRating`
+
+How much does a computer player want this type next?
+
+- **Raised** by ai in the build choice (`specs/ai.md`, "The hooks"): for each entry of a factory's or a building unit's build list, when the choice is made.
+- **The engine's answer** is the type's build rating, 0 when the player is short of energy or metal or has as many as its profile allows.
+- **The result.** Above 0 the type is a candidate, and its chance is the result against the others' ratings; 0 leaves it out. A result that isn't the engine's is held
+  to 0 to 1000000. A type of another side than the builder's is still dropped.
+- **Draws.** The choice draws `RandomInt` once for each candidate, so an answer that makes a type a candidate, or takes one out, adds or takes away a draw, and one that
+  changes a rating changes the ranges of this draw and the later ones of the same choice.
+- **Up to date.** The player's resources and unit counts as `UpdatePlayerAI` and the match left them.
+
+#### `AIBuilderLimit`
+
+A computer player's commander, the unit whose definition can capture, builds while the player has fewer than this many units that can build. From that many on, it builds no more and moves
+with the scout squad.
+
+- **Raised** by ai at the start of each run of a player's `ScoutTimer`, every 90 ticks, whether or not the squad has such a unit. One answer serves the whole run.
+- **The engine's answer** is 5.
+- **Draws.** A commander that builds makes the build choice and the search for a place, with their draws, and one that moves may draw a direction. So another answer can change the draws of
+  the run.
+
+#### `AIStockpile`
+
+How many more rounds does a computer player order for this weapon? By its own rules it orders none for the launchers of the game's data: it orders only unit types that a unit's build list holds, and those launchers have no list. So its
+nuclear missile and anti-missile launchers never fire unless a mod has it order rounds.
+
+- **Raised** by ai in the assignment pass, every 30 ticks, for each finished unit of a computer player that may be selected and each of its weapon slots whose weapon has `stockpile`
+  and has no order to make rounds (`specs/ai.md`, "The hooks"). While such an order lasts it isn't raised for the slot.
+- **The engine's answer** is 0, none.
+- **The result** is held to 0 to 200. Above 0, ai gives the unit an order for that many rounds, `BuildWeapon` (`specs/orders.md`), which makes them one after another and charges the
+  player as a person's does. The handler is told the rounds held, so one that answers *most* − held, at 0 or more, keeps about *most* at hand: a round fired while the order lasts
+  is made up by the next order.
+- **Draws.** None: the order draws nothing from any stream when it is added.
+- **Firing** needs no hook: a computer player's armed units fire at will and are given targets as `specs/ai.md`, "Retargeting one slot", says, stockpiled weapons among them.
+- **Building** the launcher is another matter. A stock profile sets the launchers' limit to 0, which a mod changes in its data or overrules with `AIBuildRating`.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.4. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.10. Each gets an id, its words and
 its raise when its spec is written:
 
-- Does this projectile hit this unit.
-- What work a patrolling builder may look for.
 - Does this unit give sight.
-- AI decisions.
-- `UnitWaterState`, `SelfHeal`.
-- `AllowCommand`, `AllowBuild`, `AllowCloak`, `RepairAmount`, `StatsAccumulate`,
+- The other decisions of computer players than `AIBuildRating`, `AIBuilderLimit` and `AIStockpile`.
+- `UnitWaterState`.
+- `AllowCloak`, `StatsAccumulate`,
   `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSpread`, `ProjectileExpired`.
 - `GuardResponse` and other points whose answer is richer than the three kinds, such as a chosen action.
 - Hooks that do not affect the simulation, such as the interface's, are not of this spec: `specs/client-lua.md` has them.
@@ -815,11 +1064,11 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
 
 - a handler names a hook that is not 1 to *N* of this build's version;
 - a handler names a hook that no module of the resolved set lists in its `raises`, so a fork that stops raising a
-  hook is found before the match;
+  hook is found before the match. `PlayerLeft`, which only the engine raises, is in no such list and is not refused;
 - a handler names a WASM export its module's entry does not list, or a Lua script the mod does not have;
 - a module lists a hook in `raises` and does not import `hooks.Raise`;
 - a WASM handler's `filter` lists a subject outside its hook's range, or gives a key for a hook whose subject has no
-  custom keys (a COB value number, a tick's phase, a player's number, a game type, a feature type).
+  custom keys (a COB value number, a tick's phase, a player's number, a game type, a feature type, a command).
 
 Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook of this spec calls it, and it can't call `Send`
 or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and version 1 of that API reads no
@@ -893,5 +1142,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.4, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.10, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

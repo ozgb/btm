@@ -143,6 +143,10 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 - Hooks: every slot of `kit:interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
   `UnitTransfer`, whose point is the `Apply` of a `PLAYERS_GIVE_UNIT` (ABI 6, "Hook points"). The kit defines no
   way to raise a hook and the import list has none, so the module raises none; no recording shows one.
+- With the `mods` feature the module's mods build, the one that runs with a set other than the base set (`specs/mods.md`, section 4.5), is its
+  hooking build (`specs/hooks.md`, section 1). Its entry differs from this one in these only: `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the
+  kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last; and `raises` is
+  `["MatchResult", "MatchEnded"]` (section 4, "The hooks").
 
 ### Routes and the recordings
 
@@ -694,6 +698,34 @@ The imports, in order:
 
 A delivery or an import of another subsystem can change the block, and each read above is made at its place
 in the order: the recordings set what those calls changed from their `o` lines.
+
+### The hooks
+
+In a build with the `mods` feature this module raises two hooks, each after the test of `specs/hooks.md`, section 4.1, with the player's number as the
+subject, and its `Apply` takes one kind more. Without a handler everything is as above.
+
+**`MatchResult`**, in step 3 of `UpdatePlayerBody` with *stream* 0, for *p* = *L* below 10, in place of the table's effects. The engine's answer *e* comes from the same checks in the same order, with their
+imports: for *g* = 1, 1 when *V* is 1, else 2 when *D* is 1, else 0; for *g* ≠ 1 and a player *L* that is active with its info flag 0x40 set, 1 when *V* is 1, else 0; for any other,
+2 when *D* is 1, else 1 when *V* is 1, else 0. The raise has the fixed word *L* and the answer word *e*, and its result *r* takes effect so:
+
+| *r* | Effect |
+| --- | --- |
+| 1 | advance the countdown with 1 |
+| 2, with *g* = 1 or the flag case, or with *e* ≠ 2 | advance the countdown with 0 |
+| 2, any other case | what the table's rows for *D* = 1 do, by the countdown |
+| 0 or any other value | the countdown becomes −1 |
+
+The load's pass, with *stream* 1, doesn't raise it and does what the table says: in a match between people every machine still has its own local player there, and
+would ask its mods about another one than the others do.
+
+While a handler hears `MatchResult`, for whatever player, `UpdatePlayersFinish` doesn't advance the countdown for want of a combat player.
+
+**`MatchEnded`**, right before `endGameFlags` gets bit 2 from the countdown, from watch mode's case in which *W* doesn't hold, or from a
+`PLAYERS_END_GAME` that isn't refused, when *L* is below 10 and the bit is clear. The fixed words are *L* and 1 for a victory or 2.
+
+**`PLAYERS_SET_ALLIED`** (`specs/hooks.md`, section 4.5), 20 bytes. `Apply` refuses it, with outcome 0 and no change, when `from` or `to` is above 9 (unsigned), the two are
+equal, `allied` is not 0 or 1, or one of the two players doesn't play. Otherwise `players[from].allied[to]` and `players[to].alliedBy[from]` become `allied`, and the outcome is 1. No import. What reads
+`allied` takes it from then on: the enemies a unit finds, the orders for a unit of that player, the sharing, and the end of the match. An order that a unit has already, and a weapon's target, stay until they end or are chosen again.
 
 ## 5. Exactness
 

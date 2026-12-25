@@ -170,10 +170,16 @@ In a client mod:
 | do something at a key | `Client.on("input", ...)` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know the units in sight | `View.units` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know what a unit or a weapon is like | `UnitDefs`, `WeaponDefs` | [the client starter](../mods/starters/client/main.lua) |
+| show the match's time, the wind and the tides | `Client.tick`, `View.wind`, `Map.windRange`, `Map.tidal` | [Weather](../mods/examples/weather/main.lua) |
 | select units or give orders | `UI.select`, `Order` | [Hook](../mods/hook/main.lua) |
 | change where a building or an order goes | `Client.on("site", ...)`, `Client.on("point", ...)` | [Snap](../mods/snap/main.lua) |
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
 | make the panels or the view larger | `UI.scale`, `UI.zoom` | [Scale](../mods/scale/main.lua) |
+| play a sound | `Client.sound`, with the WAV file as a `data` part with `"synced": false` | [the reference](modding-reference.md#client-scripts-functions) |
+| silence or change a sound of the game, or a message | `Client.soundRule`, `Client.textRule` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
+| play a sound when the match is won or lost | `View.result`, `Client.sound` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
+| see the map's own walls out of sight | `UI.keepMapFeatures` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
+| keep something for the next match | `Client.save`, `Client.saved` | [the reference](modding-reference.md#client-scripts-functions) |
 | change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [the reference](modding-reference.md#shaders) |
 
 In a match mod:
@@ -188,9 +194,19 @@ In a match mod:
 | give metal, energy or a unit | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
 | keep a value during a match | `store` in the manifest, `Store.save` and `Store.load` | the walkthrough |
 | let people choose a number for the match | `settings` in the manifest, and `Mod.setting` | the walkthrough |
+| say who wins, and when the match ends | `MatchResult` | [who wins](modding-reference.md#who-wins) |
+| make players allies or enemies | `Mod.send` | [the reference](modding-reference.md#match-scripts-changes) |
+| do something when a player leaves, such as give their units away | `PlayerLeft` | [the reference](modding-reference.md#match-scripts-hooks) |
 | change the damage of a hit | `DamageAmount` | below |
 | change how much a player earns | `ResourceIncome` | [the reference](modding-reference.md#match-scripts-hooks) |
 | say what a weapon may shoot at | `CanTarget` and `CanFire` | [TADR keys](../mods/tadr-keys/nottoair.lua) |
+| say what may be built, where and when | `AllowBuild` | below |
+| let shots pass through a unit, or end without going off | `ProjectileHit` | [the reference](modding-reference.md#the-causes-of-projectilehit) |
+| turn, move or end a shot in the air | `ProjectileCreated` and `Mod.send` | [the reference](modding-reference.md#steering-a-shot) |
+| change how fast a unit builds, repairs or heals | `WorkAmount` | [the reference](modding-reference.md#match-scripts-hooks) |
+| steer what computer players build, and have them stockpile nuclear missiles | `AIBuildRating`, `AIBuilderLimit` and `AIStockpile` | [the reference](modding-reference.md#computer-players) |
+| say what patrolling builders look for, whether guards follow, and whether idle units leave a building site | `AllowPatrolWork`, `AllowGuardMove`, `AllowSiteClearing` | [the reference](modding-reference.md#builders) |
+| refuse an order, or a gift to another player | `AllowCommand` | [the reference](modding-reference.md#the-commands-of-allowcommand) |
 | use a new key of my own in a unit's file | `data_keys` in the manifest, and `UnitDefs[type].custom` | [TADR keys](../mods/tadr-keys/mod.json) |
 
 This script halves all damage to commanders of the Arm and the Core. Its manifest lists the hook `DamageAmount`, and no `sends` or `store`:
@@ -209,6 +225,24 @@ end
 ```
 
 The filter matters. btm calls the function only for these two types, so the others cost no time. An empty list would mean every type, so the script checks for that.
+
+This one lets each player have three units of the types whose files have the key `limited`, and no more. Its manifest lists the hook `AllowBuild`, and `limited` in `data_keys`:
+
+```lua
+Mod.on("AllowBuild", function(player, builder, unitType)
+  local count = 0
+  for _, unit in ipairs(Unit.all(player)) do
+    if Unit.type(unit) == unitType then count = count + 1 end
+  end
+  return count < 3
+end, {key = "limited"})
+```
+
+btm asks when the building would begin, so the player can still place it. When the answer is no, the builder says that it can't and goes on to its next order.
+
+### Building over your own units
+
+`"options": {"build_over_own_units": 1}` in the manifest lets a player place a building where only their own mobile units stand. The placement box is yellow there, and the units make room when the builder arrives. See [builders](modding-reference.md#builders).
 
 ### Choosing a unit limit
 
@@ -239,6 +273,51 @@ Two rules of the game need no script:
 - `no_allied_jamming`: with 1, an ally's radar or sonar jammer no longer hides anything from your radar and sonar. An enemy's still does, and your own never did.
 
 Everyone in a match has the same numbers, as with all match mods. When two mods set one, the larger counts.
+
+### Sharing code between scripts and mods
+
+A library is a Lua file that doesn't run by itself. A script asks for it by name with `require`, and gets what the library returns. This one, `timers.lua`, calls a function some ticks later:
+
+```lua
+local timers, waiting = {}, {}
+
+function timers.after(ticks, fn)
+  waiting[#waiting + 1] = {at = Game.tick() + ticks, fn = fn}
+end
+
+-- to be called in each tick
+function timers.run()
+  local now = waiting
+  waiting = {}
+  for _, t in ipairs(now) do
+    if t.at <= Game.tick() then t.fn() else waiting[#waiting + 1] = t end
+  end
+end
+
+return timers
+```
+
+List it in the manifest's `parts` with `"library": true`:
+
+```json
+{"kind": "lua", "name": "main.lua", "digest": ""},
+{"kind": "lua", "name": "timers.lua", "digest": "", "library": true}
+```
+
+The script then uses it:
+
+```lua
+local timers = require("timers.lua")
+
+Mod.on("GameFrame", timers.run)
+Mod.on("UnitFinished", function(unit, unitType, player)
+  timers.after(300, function() pay(player) end)
+end)
+```
+
+- To use a library of someone else, put its file in your mod's folder and list it like your own. Your mod keeps the version that it was made with, whatever other mods use.
+- Each mod has its own copy of what a library keeps. Two mods with the same library don't see each other's values.
+- Client scripts can use the libraries too. A client mod lists them with `"synced": false`.
 
 ## Testing a mod
 
@@ -295,11 +374,11 @@ These are ideas with an open issue. None is promised.
 | Watching the changes that btm itself makes, beyond the hooks | [#21](https://github.com/ozgb/btm/issues/21) |
 | Giving one unit other numbers than the rest of its type | [#429](https://github.com/ozgb/btm/issues/429) |
 | Client scripts in the menus | [#289](https://github.com/ozgb/btm/issues/289) |
-| Changing how the game draws a thing, or which sound it plays | [#336](https://github.com/ozgb/btm/issues/336) |
+| Changing how the game draws a thing | [#336](https://github.com/ozgb/btm/issues/336) |
 | Sharing Lua files between mods, and reading files in a match script | [#431](https://github.com/ozgb/btm/issues/431) |
 | Saving a match and going back to it | [#432](https://github.com/ozgb/btm/issues/432) |
 | More than three weapons on a unit | [#433](https://github.com/ozgb/btm/issues/433) |
 | Loading a mod straight from its folder, and seeing its errors in the game | [#434](https://github.com/ozgb/btm/issues/434) |
 | Replacing one of btm's modules | [#11](https://github.com/ozgb/btm/issues/11) |
 | Player colours other than the game's ten | [#421](https://github.com/ozgb/btm/pull/421) |
-| Effects and sounds from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |
+| Effects such as smoke and light from a client mod | [#405](https://github.com/ozgb/btm/pull/405) |

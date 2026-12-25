@@ -275,6 +275,9 @@ impl live::Front for Front {
     fn realtime(&self) -> bool {
         self.realtime
     }
+    fn player(&self) -> bool {
+        !self.headless
+    }
     fn paced(&mut self) {
         self.work_from = Instant::now();
     }
@@ -815,6 +818,7 @@ struct Drawn {
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
     sounds: Vec<String>,
+    client_sounds: Vec<engine_core::play::client_sound::SoundOrder>,
     map: Option<String>,
     /// The game's work on the frame, and the drawing so far.
     game: Duration,
@@ -845,7 +849,7 @@ fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Count
         );
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { shown, view: d.view.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { shown, view: d.view.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, client_sounds: p.client_sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -864,6 +868,7 @@ fn follow_session() {
 fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link, own: (u32, u32)) -> Result<(), String> {
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
+    let mut scripts = sounds::Player::default();
     let mut size = MIN_SIZE;
     let mut scaled = false;
     link.queues.lock().unwrap().resize(size);
@@ -926,6 +931,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
             link.queues.lock().unwrap().resize(size);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
+        f.client_sounds.iter().for_each(|s| scripts.follow(s));
         // The counter shows the readings before this frame: presenting it is part of what it counts.
         let t = match f.shown {
             Shown::Indexes(mut pix) => {

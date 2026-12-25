@@ -164,13 +164,22 @@ pub fn unsynced_scripts(m: &Manifest, files: &[Arc<Vec<u8>>]) -> (Vec<Script>, V
     let (mut scripts, mut shaders) = (Vec::new(), Vec::new());
     for (p, f) in m.parts.iter().zip(files) {
         let (name, list) = match &p.kind {
-            PartKind::Lua { name, synced: false } => (name, &mut scripts),
+            PartKind::Lua { name, synced: false, library: false } => (name, &mut scripts),
             PartKind::Shader { name } => (name, &mut shaders),
             _ => continue,
         };
         list.push(Script { name: name.clone(), text: f.clone(), when: p.when.as_ref().and_then(place), shown: Status::default() });
     }
     (scripts, shaders)
+}
+
+/// The libraries that one mod's unsynced scripts can require: the synced ones too.
+pub fn libraries(m: &Manifest, files: &[Arc<Vec<u8>>]) -> Vec<Script> {
+    let of = |(p, f): (&manifest::Part, &Arc<Vec<u8>>)| match &p.kind {
+        PartKind::Lua { name, library: true, .. } => Some(Script { name: name.clone(), text: f.clone(), when: None, shown: Status::default() }),
+        _ => None,
+    };
+    m.parts.iter().zip(files).filter_map(of).collect()
 }
 
 fn used_parts<'a>(m: &'a Manifest, files: &'a [Arc<Vec<u8>>], values: &'a [Value]) -> impl Iterator<Item = (&'a PartKind, &'a Arc<Vec<u8>>)> {
@@ -275,6 +284,7 @@ pub const OPTION_MAX_UNITS: usize = 3;
 pub const OPTION_SEARCH_STEPS: usize = 11;
 pub const OPTION_UNIT_NUMBER_DELAY: usize = 12;
 pub const OPTION_NO_ALLIED_JAMMING: usize = 13;
+pub const OPTION_BUILD_OVER_OWN_UNITS: usize = 14;
 
 /// Resolves an input list (section 4.3): the mods with their settings, the data files, the module set, the hook handler
 /// order, the options record and the mod-set digest. `mod_set` is the match text's key, which the digest must equal.
@@ -309,7 +319,7 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
     for (i, m) in mods.iter().enumerate() {
         for (k, h) in m.manifest.hooks.iter().enumerate() {
             let &(_, id, ..) = HOOKS.iter().find(|(n, ..)| *n == h.hook).expect("checked with the manifest");
-            if !base.iter().any(|b| b.raises.contains(&h.hook)) {
+            if !super::ENGINE_RAISES.contains(&h.hook.as_str()) && !base.iter().any(|b| b.raises.contains(&h.hook)) {
                 return refuse(format!("{}: hook {} is raised by no module of the set", m.label(), h.hook));
             }
             if let Some(export) = &h.export {
@@ -331,6 +341,7 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
         options[OPTION_SEARCH_STEPS] = options[OPTION_SEARCH_STEPS].max(m.manifest.search_steps);
         options[OPTION_UNIT_NUMBER_DELAY] = options[OPTION_UNIT_NUMBER_DELAY].max(m.manifest.unit_number_delay);
         options[OPTION_NO_ALLIED_JAMMING] = options[OPTION_NO_ALLIED_JAMMING].max(m.manifest.no_allied_jamming);
+        options[OPTION_BUILD_OVER_OWN_UNITS] = options[OPTION_BUILD_OVER_OWN_UNITS].max(m.manifest.build_over_own_units);
     }
     let has_lua = mods.iter().any(|m| m.manifest.has_synced_lua());
     let mut r = Resolved { mods, modules, handlers, options, has_lua, encoding: Vec::new(), digest: [0; 32] };

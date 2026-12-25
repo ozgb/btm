@@ -6,7 +6,7 @@ use crate::mods::session::{activate, Change, Script, Session, Setting};
 use crate::play::machine::Machine;
 use crate::play::present::display::LiveOp;
 use crate::play::present::Request;
-use crate::play::view::layout::{ViewPlayer, ViewUnit};
+use crate::play::view::layout::{ViewFeature, ViewPlayer, ViewUnit};
 
 const STATE: u32 = super::super::host::SCRATCH_BASE as u32;
 const EVENTS: u32 = STATE + 4096;
@@ -48,7 +48,7 @@ impl Game {
         }
         h.mem.w32(STATE + 4 * word::BUFFER as u32, BUFFER);
         h.mem.w32(STATE + 4 * word::BUFFER as u32 + 4, BUFFER_SIZE as u32);
-        begin_match(h, "Nowhere");
+        begin_match(h, "Nowhere", false);
         g
     }
     /// A frame's `Input`: the events the presentation is left with.
@@ -193,6 +193,7 @@ fn a_scaled_view_has_coordinates_and_a_surface_of_its_own() {
     view(h, 1152, 896);
     draw_layer(&mut g.m.store, STATE, 1).unwrap();
     view(g.m.store.data_mut(), 0, 0);
+    g.m.store.data_mut().present.as_deref_mut().unwrap().disp.ensure();
     draw_layer(&mut g.m.store, STATE, 2).unwrap();
     let ops = g.m.store.data_mut().present.as_deref_mut().unwrap().disp.live.take().unwrap();
     let ops: Vec<String> = ops.into_iter().map(|o| match o {
@@ -260,7 +261,7 @@ fn a_match_after_the_first_starts_the_mods_anew() {
         g.input(&[]);
         assert_eq!(g.action(), [2, 2, 1, 7]);
         let h = g.m.store.data_mut();
-        begin_match(h, "Nowhere");
+        begin_match(h, "Nowhere", false);
     }
 }
 
@@ -454,7 +455,7 @@ fn the_costs_of_a_frame_have_caps() {
         while !g.action().is_empty() {}
     }
     assert_eq!(g.said(0), ["64 Site.test: more than 16384 sites are tested in a frame"]);
-    assert_eq!(g.said(1), ["10 UI.select: more than 65536 numbers are queued in actions"]);
+    assert_eq!(g.said(1), ["9 UI.select: more than 65536 numbers are queued in actions"]);
 }
 
 #[test]
@@ -549,7 +550,7 @@ fn told(digest: u8) -> ScriptMod {
         Setting { change: Change::Never, ..setting("rules", SettingKind::Bool { default: true }, 1) },
     ];
     let main = "local size = Client.setting(2) Client.on('frame', function() n = (n or 0) + 1 UI.camera(size * 10 + Client.setting(3), extra or 0) UI.mode(n % 10 + 1) end)";
-    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], shaders: Vec::new(), settings }
+    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], shaders: Vec::new(), libraries: Vec::new(), settings }
 }
 
 #[test]
@@ -589,14 +590,14 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
     assert_eq!(frame(&mut g, &[[1, 27, 0], [3, 27, 0], [2, 27, 0], [1, 27, 0], [3, 27, 0]]).0, 3);
     assert_eq!(frame(&mut g, &click(10, 1, 30)).0, 2);
     // the next match has what was set
-    begin_match(g.m.store.data_mut(), "Nowhere");
+    begin_match(g.m.store.data_mut(), "Nowhere", false);
     assert_eq!(frame(&mut g, &[]).1, [1, 5, 2, 0]);
 }
 
 #[test]
 fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
     let _one = lock();
-    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], shaders: Vec::new(), settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
+    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], shaders: Vec::new(), libraries: Vec::new(), settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
     let cover = ScriptMod { digest: [4; 32], name: "Cover".into(), on: true, scripts: vec![script("Client.on('frame', function() UI.cover(true) end)", None)], ..Default::default() };
     let mut g = Game::of(vec![broken, cover]);
     g.input(&[F10]);
@@ -615,6 +616,21 @@ fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
 }
 
 #[test]
+fn a_client_script_requires_a_library_and_a_new_start_runs_it_again() {
+    let _one = lock();
+    let library = Script { name: "size".into(), ..script("local n = Client.setting(1) return {twice = function() n = n * 2 return n end}", None) };
+    let main = "local size = require('size') Client.on('frame', function() UI.camera(size.twice(), require('size').twice()) end)";
+    let of = |digest: u8, libraries: Vec<Script>| ScriptMod { digest: [digest; 32], name: "Sized".into(), on: true, scripts: vec![script(main, None)], libraries, settings: vec![setting("n", SettingKind::Int { default: 3, min: 0, max: 9 }, 3)], ..Default::default() };
+    let mut g = Game::of(vec![of(9, vec![library]), of(10, Vec::new())]);
+    g.input(&[]);
+    assert_eq!(g.action()[2..4], [6, 12]);
+    assert!(g.runs(0) && !g.runs(1), "the second mod has no such library");
+    begin_match(g.m.store.data_mut(), "Nowhere");
+    g.input(&[]);
+    assert_eq!(g.action()[2..4], [6, 12]);
+}
+
+#[test]
 fn a_mod_switched_off_gives_up_its_nano_colours() {
     let _one = lock();
     let mut g = Game::of(vec![ScriptMod { digest: [8; 32], name: "Nano".into(), on: true, scripts: vec![script("Draw.nano({5})", None)], ..Default::default() }]);
@@ -630,7 +646,7 @@ fn a_mod_switched_off_gives_up_its_nano_colours() {
 fn a_menu_longer_than_the_view_scrolls() {
     let _one = lock();
     let int = |i: usize| setting(&format!("s{i}"), SettingKind::Bool { default: false }, 0);
-    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], shaders: Vec::new(), settings: (0..40).map(int).collect() }]);
+    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], shaders: Vec::new(), libraries: Vec::new(), settings: (0..40).map(int).collect() }]);
     let on = |g: &mut Game| -> Vec<usize> { g.client().defs[0].settings.iter().enumerate().filter(|(_, s)| s.word != 0).map(|(i, _)| i).collect() };
     // 416 - 16 - 44 pixels show 22 rows of 41
     let at = |line: i32| click(22, line, 100);
@@ -661,6 +677,397 @@ fn starting_failing_mods_again_uses_bounded_memory() {
         g.input(&click(2, 1, 100));
     }
     assert_eq!((g.client().traps[1], g.runs(1)), (MAX_TRAPS, false));
+}
+
+#[test]
+fn a_mod_keeps_no_text_in_a_run_without_a_player() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() error(tostring(Client.save('x')) .. tostring(Client.saved()), 0) end)"]);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["falsenil"]);
+}
+
+#[test]
+fn a_units_state_is_told() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local u, t = View.units{'built', 'flying', 'speed', 'moving', 'pitch', 'bank', 'health'}, {}
+        for i = 1, u.n do t[i] = table.concat({u.built[i], tostring(u.flying[i]), u.speed[i], tostring(u.moving[i]), u.pitch[i], u.bank[i], u.health[i]}, ',') end
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    let mem = g.m.store.data().mem;
+    let unit = |i: usize, f: usize| VIEW_BASE + (PV::units + ViewUnit::SIZE * i + f) as u32;
+    mem.w32(unit(1, ViewUnit::buildLeft), 0.25f32.to_bits());
+    mem.w32(unit(2, ViewUnit::flags), 2);
+    mem.w8(unit(2, ViewUnit::moved), 1);
+    mem.w16(unit(2, ViewUnit::pitch), -5i16 as u16);
+    mem.w16(unit(2, ViewUnit::bank), 7);
+    mem.w16(unit(0, ViewUnit::health), 40);
+    // one that is dying
+    mem.w16(unit(1, ViewUnit::health), -3i16 as u16);
+    g.input(&[]);
+    // the first is another unit two ticks later, and the third went 3 by 4 pixels
+    mem.w32(VIEW_BASE + PV::tick as u32, 3);
+    mem.w16(unit(0, ViewUnit::id), 9);
+    mem.w32(unit(2, ViewUnit::x), 105 << 16);
+    mem.w32(unit(2, ViewUnit::z), 4 << 16);
+    g.input(&[]);
+    let first = "1000,false,0,false,0,0,40 750,false,0,false,0,0,0 1000,true,0,true,-5,7,0";
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said, [first, "1000,false,0,false,0,0,40 750,false,0,false,0,0,0 1000,true,75,true,-5,7,0"]);
+}
+
+/// A sight grid of 32 by 32 squares, with line of sight on and only the west half in sight.
+fn half_in_sight(h: &Host) {
+    h.mem.w32(VIEW_BASE + PV::gridWidth as u32, 32);
+    h.mem.w32(VIEW_BASE + PV::gridHeight as u32, 32);
+    h.mem.w16(VIEW_BASE + PV::sightOptions as u32, 2);
+    for i in 0..1024 {
+        h.mem.w8(VIEW_BASE + PV::sight as u32 + i, if i % 32 < 16 { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn a_shots_start_out_of_sight_is_not_told() {
+    use crate::play::view::layout::ViewProjectile as P;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local p, t = View.projectiles({'kind', 'x', 'startX', 'startY', 'startZ', 'startSeen', 'tick', 'color'}), {}
+        for i = 1, p.n do t[i] = table.concat({p.kind[i], p.x[i], p.startX[i], p.startY[i], p.startZ[i], tostring(p.startSeen[i]), p.tick[i], p.color[i]}, ',') end
+        error(table.concat(t, ' ') .. ' ' .. tostring(Map.lava()), 0)
+    end)"]);
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    for (k, kind, colour) in [(3u32, 0u8, 9u8), (4, 4, 1), (5, 1, 1)] {
+        let w = h.game + L::Game::weapons + L::WeaponDef::SIZE * k;
+        h.mem.w8(w + L::WeaponDef::shotKind, kind);
+        h.mem.w8(w + L::WeaponDef::colour, colour);
+        // the last is a cruise weapon, whose shots have their aim point there
+        h.mem.w32(w + L::WeaponDef::flags, if k == 5 { 1 << 25 } else { 0 });
+    }
+    h.mem.w32(VIEW_BASE + PV::projectileCount as u32, 4);
+    for (i, (weapon, start)) in (0u32..).zip([(3u16, 200), (3, 700), (4, 210), (5, 220)]) {
+        let r = VIEW_BASE + PV::projectiles as u32 + P::SIZE as u32 * i;
+        h.mem.w16(r + P::weaponIndex as u32, weapon);
+        for (f, v) in [(P::x, 100), (P::y, 10), (P::z, 90), (P::startX, start), (P::startY, 20), (P::startZ, 80)] {
+            h.mem.w32(r + f as u32, v << 16);
+        }
+        h.mem.w32(r + P::spawnTick as u32, 77);
+    }
+    g.input(&[]);
+    assert_eq!(g.said(0), ["0,100,200,20,80,true,77,9 0,100,100,10,90,false,77,9 4,100,210,20,80,true,77,-1 1,100,100,10,90,false,77,-1 false"]);
+}
+
+#[test]
+fn explosions_keep_their_numbers_and_unseen_ones_are_left_out() {
+    use crate::play::view::layout::ViewDebris as D;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local e, t = View.explosions({'id', 'x', 'frame', 'size', 'splash'}), {}
+        for i = 1, e.n do t[i] = table.concat({e.id[i], e.x[i], e.frame[i], e.size[i], tostring(e.splash[i])}, ',') end
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    const SEQUENCE: u32 = 0x40_0000;
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    let (sequence, picture) = (h.blk(SEQUENCE), h.blk(SEQUENCE + 256));
+    h.mem.w16(sequence, 20);
+    for f in 0..20 {
+        h.mem.w32(sequence + 40 + 8 * f, picture);
+    }
+    h.mem.w16(picture + L::GafFrame::width, 30);
+    h.mem.w16(picture + L::GafFrame::height, 44);
+    h.gw32(L::Game::src1 + 4 * 3, sequence);
+    let w = h.game + L::Game::weapons + L::WeaponDef::SIZE * 2;
+    h.mem.w32(w + L::WeaponDef::splash, sequence);
+    h.gw32(L::Game::net, 0x45_0000);
+    let (mem, lava) = (h.mem, h.blk(0x45_0000) + L::Mission::lavaWorld);
+    let mut told = |tick: u32, rows: &[(u16, u16, u32)]| -> String {
+        let h = g.m.store.data_mut();
+        h.mem.w32(VIEW_BASE + PV::tick as u32, tick);
+        h.mem.w32(VIEW_BASE + PV::debrisCount as u32, rows.len() as u32);
+        for (i, (sprite, frame, x)) in (0u32..).zip(rows) {
+            let r = VIEW_BASE + PV::debris as u32 + D::SIZE as u32 * i;
+            h.mem.w16(r + D::sprite as u32, *sprite);
+            h.mem.w16(r + D::frame as u32, *frame);
+            h.mem.w32(r + D::x as u32, x << 16);
+            h.mem.w32(r + D::z as u32, 100 << 16);
+        }
+        // the mod starts in the first of these frames
+        if let Some(m) = g.client().mods.first_mut() {
+            m.said.clear();
+            m.errors = 0;
+        }
+        g.input(&[]);
+        g.said(0).remove(0)
+    };
+    // the second has no picture, and the third is out of sight
+    assert_eq!(told(1, &[(3, 15, 100), (0xffff, 0, 90), (3, 0, 700), (13, 2, 50)]), "1,100,15,44,false 2,50,2,44,true");
+    assert_eq!(told(1, &[(3, 15, 100), (0xffff, 0, 90), (3, 0, 700), (13, 2, 50)]), "1,100,15,44,false 2,50,2,44,true");
+    // one more on the place of the first, which goes on
+    assert_eq!(told(2, &[(3, 16, 100), (13, 3, 50), (3, 0, 100)]), "1,100,16,44,false 2,50,3,44,true 3,100,0,44,false");
+    // the first ended, and a new one started where it was
+    assert_eq!(told(3, &[(3, 1, 100), (3, 0, 100)]), "3,100,1,44,false 4,100,0,44,false");
+    // a picture goes on by a frame a tick at the most
+    assert_eq!(told(5, &[(3, 4, 100)]), "5,100,4,44,false");
+    // the weapon's splash has the same picture, so over water it is taken for one, but not over lava
+    mem.w32(VIEW_BASE + PV::seaLevel as u32, 20);
+    assert_eq!(told(6, &[(3, 5, 100)]), "5,100,5,44,true");
+    mem.w32(lava, 1);
+    assert_eq!(told(7, &[(3, 6, 100)]), "5,100,6,44,false");
+}
+
+#[test]
+fn an_explosion_after_a_pause_in_the_reads_has_a_new_number() {
+    use crate::play::view::layout::ViewDebris as D;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() if Client.tick() % 30 == 1 then error(tostring(View.explosions({'id'}).id[1]), 0) end end)"]);
+    half_in_sight(g.m.store.data_mut());
+    let row = VIEW_BASE + PV::debris as u32;
+    for tick in 1..=31u32 {
+        let mem = g.m.store.data().mem;
+        mem.w32(VIEW_BASE + PV::tick as u32, tick);
+        // one for three ticks, and another in its place later
+        mem.w32(VIEW_BASE + PV::debrisCount as u32, (tick < 4 || tick > 28) as u32);
+        mem.w16(row + D::sprite as u32, 3);
+        mem.w32(row + D::x as u32, 100 << 16);
+        mem.w32(row + D::z as u32, 100 << 16);
+        mem.w16(row + D::frame as u32, if tick < 4 { tick } else { tick.saturating_sub(29) } as u16);
+        g.input(&[]);
+    }
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said, ["1", "2"]);
+}
+
+#[test]
+fn a_type_tells_how_it_floats_and_its_models_size() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local t = {}
+        for k = 1, 2 do
+          local d = UnitDefs[k]
+          t[k] = table.concat({tostring(d.floater), tostring(d.canHover), tostring(d.amphibious), d.movementClass, d.waterline, d.minWaterDepth, d.modelHeight, d.modelWidth, d.modelLength}, ',')
+        end
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    const DEFS: u32 = 0x40_0000;
+    const TYPES: u32 = 0x41_0000;
+    const MODEL: u32 = 0x42_0000;
+    let h = g.m.store.data_mut();
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    h.gw32(L::Game::types, TYPES);
+    use L::UnitDef as U;
+    for (ty, flags) in [(1, 1u32 << 19), (2, 1 << 12 | 1 << 21)] {
+        let d = h.blk(DEFS) + U::SIZE * ty;
+        h.mem.w32(d + U::flags1, flags);
+        h.mem.w8(d + U::draft, 6);
+        h.mem.w16(d + U::minwaterdepth, 12);
+        h.mem.w16(d + U::modelMaxYHigh, 31);
+        h.mem.w16(d + U::footprintx, 3);
+        h.mem.w16(d + U::footprintz, 5);
+    }
+    h.mem.w32(h.blk(DEFS) + U::SIZE * 2 + U::movementclass, MODEL + 4096);
+    let class = h.blk(MODEL + 4096);
+    h.mem.w32(class + L::MovementClass::name, class + 64);
+    h.mem.write(class + 64, b"TANKSH2\0");
+    // the first type's model: a piece with a selection face, which doesn't count, and a child 10 to the east
+    use L::{Object3do as O, PieceFrame as F};
+    let at = h.blk(MODEL);
+    h.mem.w32(h.blk(TYPES) + 4, at);
+    for (i, (x, z)) in (0u32..).zip([(-90i32, -90i32), (90, -90), (0, 90), (-8, -20), (8, -20), (0, 20)]) {
+        h.mem.w32(at + 512 + 12 * i, (x << 16) as u32);
+        h.mem.w32(at + 512 + 12 * i + 8, (z << 16) as u32);
+        h.mem.w16(at + 800 + 2 * i, i as u16);
+    }
+    for (node, first, east, faces, n, child) in [(at, 0u32, 0u32, 1024, 2, at + 64), (at + 64, u32::MAX, 10, 1056, 1, 0)] {
+        for (f, v) in [(O::firstFace, first), (O::box_x, east << 16), (O::vertices, at + 512), (O::faces, at + faces), (O::faceCount, n), (O::child, child)] {
+            h.mem.w32(node + f, v);
+        }
+    }
+    for (face, corners) in [(at + 1024, at + 800), (at + 1056, at + 806)] {
+        h.mem.w32(face + F::count, 3);
+        h.mem.w32(face + F::indices, corners);
+    }
+    g.input(&[]);
+    assert_eq!(g.said(0), ["true,false,false,,6,12,31,26,40 false,true,true,TANKSH2,6,12,31,48,80"]);
+}
+
+#[test]
+fn a_mods_sound_is_placed_in_the_view_and_logged() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local t = {}
+        local r = {Client.sound('a.wav', 0.5), Client.sound('a.wav', 3, 700, 300), Client.sound('b.wav', 1)}
+        for i = 1, 3 do t[i] = tostring(r[i]) end
+        for i = 1, 7 do t[#t + 1] = tostring(Client.sound('a.wav', 1)) end
+        t[#t + 1] = select(2, pcall(Client.sound, 'a.wav', 1, 5))
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    let pcm = Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] });
+    for (at, v) in [(word::RECT + 2, 512), (word::RECT + 3, 416), (word::SCROLL, 100), (word::SCROLL + 1, 50)] {
+        g.m.store.data().mem.w32(STATE + 4 * at as u32, v);
+    }
+    g.m.store.data().mem.w32(VIEW_BASE + PV::seaLevel as u32, 20);
+    g.client().sounds.give(b"a.wav", Some(pcm.clone()));
+    g.client().sounds.give(b"b.wav", None);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["1 2 nil 3 4 5 6 7 8 nil Client.sound: a place is both x and z"]);
+    let h = g.m.store.data_mut();
+    let (all, lines) = (started(h), sound_lines(h));
+    assert_eq!((all.len(), all[0].volume, all[0].place), (8, 0.5, None));
+    assert_eq!((all[1].volume, all[1].place, Arc::ptr_eq(&all[1].sound, &pcm)), (1.0, Some((344, -32)), true));
+    assert_eq!(lines[..2], ["1 client_sound M0/a.wav 500 - - -", "1 client_sound M0/a.wav 1000 344 - -32"]);
+    assert_eq!((sounds(h).len(), sound_lines(h).len()), (0, 0));
+}
+
+fn started(h: &mut Host) -> Vec<crate::play::client_sound::ClientSound> {
+    use crate::play::client_sound::SoundOrder;
+    sounds(h).into_iter().map(|s| if let SoundOrder::Play(s) = s { s } else { panic!("{s:?}") }).collect()
+}
+
+/// The frame's orders to the mixer: a number of a sound, one less than 0 for the end of it, and `end M` for all of a mod's.
+fn sound_orders(g: &mut Game) -> String {
+    use crate::play::client_sound::SoundOrder;
+    g.input(&[]);
+    let of = |s| match s {
+        SoundOrder::Play(s) => format!("{}:{}", s.by, s.id),
+        SoundOrder::Stop { by, id: Some(id) } => format!("{by}:-{id}"),
+        SoundOrder::Stop { by, id: None } => format!("end {by}"),
+        SoundOrder::StopAll => "end".into(),
+    };
+    sounds(g.m.store.data_mut()).into_iter().map(of).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_mod_stops_its_own_sounds_and_they_end_with_it() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "local n, first = 0, Client.sound('a.wav', 1) Client.on('frame', function()
+           n = n + 1
+           if n == 2 then for i = 1, 3 do Client.soundStop(first) end Client.soundStop(0) Client.soundStop(-1) Client.soundStop(4) end
+         end)",
+        "local n = 0 Client.on('frame', function()
+           n = n + 1
+           if n == 1 then Client.sound('a.wav', 1) Client.sound('a.wav', 1) end
+           if n == 3 then error(string.rep('x', 10) .. n) end
+         end)",
+    ]);
+    g.client().sounds.give(b"a.wav", Some(Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })));
+    // the first is started while its script loads
+    assert_eq!([sound_orders(&mut g), sound_orders(&mut g), sound_orders(&mut g)], ["0:1 end 1 1:2 1:3", "0:-1", ""]);
+    // the second mod is switched off
+    g.client().defs[1].on = false;
+    g.client().mods[1].stale = true;
+    assert_eq!(sound_orders(&mut g), "end 1");
+    // the numbers go on in the next match
+    begin_match(g.m.store.data_mut(), "", false);
+    g.client().sounds.give(b"a.wav", Some(Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })));
+    assert_eq!(sound_orders(&mut g), "end 0 0:4 end 1");
+}
+
+#[test]
+fn a_long_text_is_kept() {
+    let _one = lock();
+    let store = crate::mods::store::TestStore::new("saves");
+    let mut g = Game::new(&["local n = 0 Client.on('frame', function()
+        n = n + 1
+        local t = ('x'):rep(1048575)
+        if n == 1 then error(tostring(Client.saved()) .. ' ' .. tostring(Client.save(t .. 'yz')) .. ' ' .. tostring(Client.save(t .. 'y')), 0) end
+        local calls = 0
+        while pcall(Client.saved) do calls = calls + 1 end
+        error(tostring(select(2, pcall(Client.saved))) .. ' ' .. calls, 0)
+      end)"]);
+    g.client().saves = saves::Saves::at(&store.dir);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["nil false true"]);
+    g.input(&[]);
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said[0], "Client.saved: more than 67108864 bytes of files are read in a frame 60");
+    end_match(g.m.store.data_mut());
+    let mut again = saves::Saves::at(&store.dir);
+    let kept = again.get("M0").unwrap();
+    assert_eq!((kept.len(), &kept[1048570..]), (1 << 20, &b"xxxxxy"[..]));
+}
+
+/// The client module counts instructions in place (lua/src/config.h): the count, the errors' places and coroutines are Lua's own.
+#[test]
+fn instructions_are_counted_as_luas_hook_counts_them() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.on('frame', function() for i = 1, 500000 do end end)
+         Client.on('input', function()
+           local co = coroutine.wrap(function() for i = 1, 300000 do if i % 1000 == 0 then coroutine.yield(i) end end return 0 end)
+           while co() ~= 0 do end
+         end)",
+        "local function inner(t)
+           local a = 1
+           return a + t.x.y
+         end
+         local function sorted() table.sort({3, 1, 2}, function(a, b)
+           return a < b.z end) end
+         Client.on('frame', function()
+           local t = {select(2, pcall(inner, {})), select(2, pcall(sorted)), select(2, pcall(function() return 1 < {} end)),
+             select(2, coroutine.resume(coroutine.create(function()
+               local s = 'a' .. {}
+             end))), select(2, pcall(function() local n = 0 for i = 1, 'x' do n = n + i end end)), select(2, pcall(function() error('own') end)),
+             select(2, pcall(string.rep))}
+           error(table.concat(t, '; '), 0)
+         end)",
+    ]);
+    g.input(&[[4, 200, 200]]);
+    // as with the hook called for every instruction
+    assert_eq!(g.client().mods[0].tally, 1402);
+    assert_eq!(g.said(1), ["main.lua:3: attempt to index a nil value (field 'x'); main.lua:6: attempt to index a number value (local 'b'); main.lua:8: attempt to compare number with table; \
+        main.lua:10: attempt to concatenate a table value; main.lua:11: bad 'for' limit (number expected, got string); main.lua:11: own; bad argument #1 to 'string.rep' (string expected, got no value)"]);
+}
+
+/// Errors unwind the module's own calls (tools/wasm_unwind.py) from any depth, and leave Lua fit to go on.
+#[test]
+fn errors_unwind_from_any_depth() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "local function deep(n) return (string.gsub('a', 'a', function() if n == 0 then error({n = 7}) end return deep(n - 1) end)) end
+         local function endless() return (string.gsub('a', 'a', endless)) end
+         local function stack() return 1 + stack() end
+         local keep = {}
+         local function memory() for i = 1, 1e6 do keep[i] = string.rep('x', 1000000) .. i end end
+         local function closed(log)
+           local a <close> = setmetatable({}, {__close = function(_, e) log[#log + 1] = 'a' .. e error('second', 0) end})
+           local b <close> = setmetatable({}, {__close = function(_, e) log[#log + 1] = 'b' .. e end})
+           error('first', 0)
+         end
+         Client.on('frame', function()
+           local t = {}
+           for i = 1, 300 do local ok, e = pcall(deep, i % 40) assert(not ok and e.n == 7) end
+           local function add(...) local ok, e = pcall(...) t[#t + 1] = tostring(ok) .. ' ' .. tostring(e):gsub('^main.lua:%d+: ', ''):sub(1, 40) end
+           for i = 1, 3 do add(endless) end
+           add(stack)
+           add(memory) keep = {} collectgarbage()
+           local log = {} add(closed, log) t[#t + 1] = table.concat(log, ',')
+           add(coroutine.wrap(function() pcall(coroutine.yield) coroutine.yield() end))
+           local co = coroutine.create(function() local ok, e = pcall(function() coroutine.yield(1) deep(20) end) error(e.n, 0) end)
+           coroutine.resume(co) t[#t + 1] = tostring(select(2, coroutine.resume(co)))
+           add(function() xpcall(deep, function(e) error('in the handler', 0) end, 3) return 'after' end)
+           add(pcall, pcall, error, 'x')
+           add(load, 'x = = 1') t[#t + 1] = select(2, load('x = = 1'))
+           add(function() return #string.rep('ab', 1000) + select('#', table.unpack({}, 1, 200)) end)
+           t[#t + 1] = tostring(select('#', string.byte(string.rep('a', 100), 1, -1)))
+           error(table.concat(t, '; '), 0)
+         end)",
+        // the limit is reached in the depth, and again after it is caught
+        "Client.on('frame', function() for i = 1, 3 do pcall(function() string.gsub('a', 'a', function() while true do end end) end) end while true do end end)
+         Client.on('input', function() error('still here', 0) end)",
+    ]);
+    g.input(&[[4, 200, 200]]);
+    assert_eq!(g.said(0), ["false C stack overflow; false C stack overflow; false C stack overflow; false not enough memory; false not enough memory; false second; bfirst,afirst; true nil; 7; \
+        true after; true true; true nil; [string \"x = = 1\"]:1: unexpected symbol near '='; true 2200; 100"]);
+    let mut said = g.said(1);
+    said.sort();
+    assert_eq!(said, ["instruction limit reached", "still here"]);
 }
 
 /// Draws `n` operations.
@@ -782,7 +1189,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
           end
           error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl'), 0)
         end)";
-    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)] };
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], libraries: Vec::new(), shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)] };
     let mut g = Game::of(vec![m]);
     let frame = |g: &mut Game, scene: bool| {
         g.input(&[]);
@@ -823,4 +1230,273 @@ fn numbers_for_a_frame_without_a_scene_are_gone() {
     assert!(scene::take(h).is_none());
     scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
     assert!(scene::take(h).unwrap().shaders[0].shaders[0].data.is_empty());
+}
+
+#[test]
+fn a_script_reads_the_wind_and_the_tides() {
+    let _one = lock();
+    // the example mod itself, with its texts taken instead of drawn
+    let taken = "local t = {}
+        Draw = {fill = function() end, text = function(x, y, s)
+            t[#t + 1] = x .. ',' .. y .. ' ' .. s
+            if #t == 2 then
+                local speed, strength, dx, dz = View.wind()
+                local lo, hi = Map.windRange()
+                error(table.concat({table.concat(t, ' | '), speed, strength, dx, dz, lo, hi, Map.tidal()}, '; '), 0)
+            end
+        end}\n";
+    let script = format!("{taken}{}", include_str!("../../../../mods/examples/weather/main.lua"));
+    let digest = crate::mods::hex(&crate::mods::sha256(include_bytes!("../../../../mods/examples/weather/main.lua")));
+    assert!(include_str!("../../../../mods/examples/weather/mod.json").contains(&digest), "mods/examples/weather/mod.json names main.lua by its digest, {digest}");
+    let mut g = Game::new(&[&script]);
+    let h = g.m.store.data_mut();
+    h.gw32(L::Game::windSpeed, 2500);
+    h.gw32(L::Game::windStrength, 0.5f32.to_bits());
+    h.gw32(L::Game::windSpeedMin, 100);
+    h.gw32(L::Game::windSpeedMax, 3000);
+    h.gw32(L::Game::tidal, 20f32.to_bits());
+    h.mem.w32(VIEW_BASE + PV::windX as u32, -5000i32 as u32);
+    h.mem.w32(VIEW_BASE + PV::windZ as u32, 0);
+    h.mem.w32(VIEW_BASE + PV::tick as u32, 30 * 3725);
+    g.input(&[]);
+    g.m.store.data_mut().present.as_deref_mut().unwrap().disp.ensure();
+    draw_layer(&mut g.m.store, STATE, 2).unwrap();
+    // the settings of this game make the corner the top right one (1)
+    assert_eq!(g.said(0), ["390,39 1:02:05   Tidal 20 | 390,50 Wind 2500 to W, 50% (100-3000); 2500; 0.5; -5000; 0; 100; 3000; 20.0"]);
+}
+
+#[test]
+fn snap_moves_a_plant_that_needs_a_vent_onto_it() {
+    let _one = lock();
+    // a site is valid for the plant of 4 by 4 cells when the vent at (20, 10) is under it, as the yard map below would have it
+    let stub = "Site = {test = function(type, sites)
+          local valid = {}
+          for i = 1, #sites // 2 do
+            local x, z = sites[2 * i - 1], sites[2 * i]
+            valid[i] = x <= 20 and x + 4 > 20 and z <= 10 and z + 4 > 10
+          end
+          return valid
+        end}\n";
+    let script = format!("{stub}{}", include_str!("../../../../mods/snap/main.lua"));
+    let settings = [3, 1, 3].map(|w| setting("n", SettingKind::Int { default: 0, min: 0, max: 10 }, w)).to_vec();
+    let mut g = Game::of(vec![ScriptMod { name: "Snap".into(), on: true, scripts: vec![self::script(&script, None)], settings, ..Default::default() }]);
+    const DEFS: u32 = 0x40_0000;
+    const YARD: u32 = 0x41_0000;
+    const FEATURES: u32 = 0x42_0000;
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    use L::{Feature as F, UnitDef as U};
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    // the first type has a yard map with vent cells, the second one without
+    for (ty, cell) in [(1u32, 0x8f_u8), (2, 0x2f)] {
+        let d = h.blk(DEFS) + U::SIZE * ty;
+        h.mem.w16(d + U::footprintx, 4);
+        h.mem.w16(d + U::footprintz, 4);
+        h.mem.w32(d + U::yardmap, YARD + 64 * ty);
+        for i in 0..16 {
+            h.mem.w8(h.blk(YARD + 64 * ty) + i, cell);
+        }
+    }
+    h.gw32(L::Game::featureCount, 1);
+    h.gw32(L::Game::features, FEATURES);
+    let vent = h.blk(FEATURES);
+    h.mem.w16(vent + F::footprintX, 1);
+    h.mem.w16(vent + F::footprintZ, 1);
+    h.mem.w16(vent + F::flags16, 1 << 5);
+    let row = VIEW_BASE + PV::features as u32;
+    h.mem.w16(row + ViewFeature::cellX as u32, 20);
+    h.mem.w16(row + ViewFeature::cellZ as u32, 10);
+    g.input(&[]);
+    let mem = g.m.store.data().mem;
+    let mut site = |ty: i32, cx: u32, cz: u32| {
+        mem.w32(BUFFER, cx);
+        mem.w32(BUFFER + 4, cz);
+        let moved = build_site(&mut g.m.store, STATE, ty, BUFFER).unwrap();
+        (moved, mem.r32(BUFFER), mem.r32(BUFFER + 4))
+    };
+    // the vent is not explored yet, and then is while the pointer rests
+    assert_eq!(site(1, 15, 10), (0, 15, 10));
+    mem.w32(VIEW_BASE + PV::featureCount as u32, 1);
+    mem.w32(VIEW_BASE + PV::tick as u32, 2);
+    // onto the site that has the vent in its middle, from one that isn't valid and from one that is
+    assert_eq!(site(1, 15, 10), (1, 18, 8));
+    assert_eq!(site(1, 20, 10), (1, 18, 8));
+    assert_eq!(site(1, 18, 8), (0, 18, 8));
+    // too far from the vent, and a building that needs none: left where they are
+    assert_eq!(site(1, 8, 10), (0, 8, 10));
+    assert_eq!(site(2, 15, 10), (0, 15, 10));
+}
+
+fn pcm() -> Arc<crate::play::client_sound::Pcm> {
+    Arc::new(crate::play::client_sound::Pcm { rate: 22050, channels: 1, data: vec![1] })
+}
+
+/// The sound requests that the mods' rules leave of `lines`.
+fn ruled(g: &mut Game, lines: &[&str]) -> Vec<String> {
+    let mut l: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+    super::rules::sounds(g.m.store.data_mut(), &mut l, 0);
+    l
+}
+
+#[test]
+fn sounds_are_silenced_replaced_and_not_repeated_by_name() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.soundRule('Lasrfir1', false) Client.soundRule('nanlath1.wav', true, 45) Client.soundRule('button5', 'other.wav')
+         Client.soundRule('both', false) assert(not pcall(Client.soundRule, 'a', 'x/y')) assert(not pcall(Client.soundRule, 'a', 1))
+         Client.on('frame', function() end)",
+        "Client.soundRule('both', 'second') Client.soundRule('count1', 'two.wav') Client.on('frame', function() if off then return end off = 1 end)",
+    ]);
+    g.input(&[]);
+    let lines = ["9 play lasrfir1 -585 - - -", "9 play BUTTON5 -1585 10 0 -3", "9 play_file count1.WAV -585 - - -", "9 play Victory Condition -585 - - -", "9 play both -585 - - -", "9 stop_all - - - - -"];
+    assert_eq!(ruled(&mut g, &lines), ["9 play other -1585 10 0 -3", "9 play_file two.WAV -585 - - -", "9 play Victory Condition -585 - - -", "9 play second -585 - - -", "9 stop_all - - - - -"]);
+    // a sound asked for again and again is played once, until 45 ticks pass with no request
+    let asked: Vec<usize> = [30, 60, 90, 135, 180].iter().map(|t| ruled(&mut g, &[&format!("{t} play_file nanlath1.WAV -585 - - -")]).len()).collect();
+    assert_eq!(asked, [1, 0, 0, 1, 1]);
+    // a mod that is switched off takes its rules along
+    g.client().defs[1].on = false;
+    g.client().mods[1].stale = true;
+    g.input(&[]);
+    assert_eq!(ruled(&mut g, &["200 play both -585 - - -", "200 play_file count1.WAV -585 - - -"]), ["200 play_file count1.WAV -585 - - -"]);
+}
+
+/// What the message log gets for `text`.
+fn written(g: &mut Game, text: &str) -> String {
+    let h = g.m.store.data_mut();
+    h.mem.write(BUFFER, text.as_bytes());
+    let n = super::rules::message(h, BUFFER, text.len() as i32);
+    String::from_utf8(h.mem.read(BUFFER, n as usize)).unwrap()
+}
+
+#[test]
+fn a_message_has_the_text_a_mod_gives_it() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.textRule('Ressurection failed', 'Resurrection failed') Client.textRule('Arrived', '') Client.textRule('Guarding', 'first')",
+        "Client.textRule('Guarding', 'second') Client.textRule('Building', string.rep('x', 70)) Client.textRule('Landing', 'no') Client.textRule('Landing')",
+    ]);
+    g.input(&[]);
+    assert_eq!(written(&mut g, "Necro: Ressurection failed"), "Necro: Resurrection failed");
+    assert_eq!(written(&mut g, "Ressurection failed"), "Resurrection failed");
+    assert_eq!(written(&mut g, "Necro: Arrived"), "");
+    assert_eq!(written(&mut g, "Necro: Guarding"), "Necro: second");
+    assert_eq!(written(&mut g, "Building").len(), 63);
+    for same in ["Necro: Landing", "Arrived at last", "<Player> hello"] {
+        assert_eq!(written(&mut g, same), same);
+    }
+}
+
+#[test]
+fn a_script_is_told_the_result_and_its_sound_then_plays_on() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() local r = View.result() Client.sound('a.wav', 1) error(tostring(r), 0) end)"]);
+    g.client().sounds.give(b"a.wav", Some(pcm()));
+    let frame = |g: &mut Game, flags: u16| {
+        g.m.store.data_mut().gw16(L::Game::endGameFlags, flags);
+        g.input(&[]);
+        started(g.m.store.data_mut())[0].keep
+    };
+    // not over; over with no result, as for a player who leaves; won
+    assert_eq!([frame(&mut g, 0), frame(&mut g, 4), frame(&mut g, 0x24)], [false, false, true]);
+    assert_eq!(g.said(0), ["nil", "won"]);
+    assert!(frame(&mut g, 0x44));
+    assert!(g.said(0).contains(&"lost".to_string()));
+}
+
+/// The view's feature rows as cx, cz, type and whether drawn.
+fn features(h: &Host) -> Vec<(u16, u16, u16, u8)> {
+    (0..h.mem.r32(VIEW_BASE + PV::featureCount as u32)).map(|i| {
+        let r = VIEW_BASE + PV::features as u32 + ViewFeature::SIZE as u32 * i;
+        (h.mem.r16(r + ViewFeature::cellX as u32), h.mem.r16(r + ViewFeature::cellZ as u32), h.mem.r16(r + ViewFeature::featureIndex as u32), h.mem.r8(r + ViewFeature::drawn as u32))
+    }).collect()
+}
+
+fn set_features(h: &Host, rows: &[(u16, u16, u16, u8)]) {
+    h.mem.w32(VIEW_BASE + PV::featureCount as u32, rows.len() as u32);
+    for (i, &(cx, cz, ty, drawn)) in rows.iter().enumerate() {
+        let r = VIEW_BASE + PV::features as u32 + ViewFeature::SIZE as u32 * i as u32;
+        h.mem.w16(r + ViewFeature::cellX as u32, cx);
+        h.mem.w16(r + ViewFeature::cellZ as u32, cz);
+        h.mem.w16(r + ViewFeature::featureIndex as u32, ty);
+        h.mem.w8(r + ViewFeature::drawn as u32, drawn);
+    }
+}
+
+#[test]
+fn the_maps_walls_are_shown_until_they_are_seen_gone() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() UI.keepMapFeatures(on ~= false) on = not UI.selection()[1] end)"]);
+    const DEFS: u32 = 0x40_0000;
+    const CELLS: u32 = 0x50_0000;
+    let h = g.m.store.data_mut();
+    for (f, v) in [(L::Game::width, 64), (L::Game::height, 64), (L::Game::features, DEFS), (L::Game::featureCount, 4), (L::Game::cells, CELLS)] {
+        h.gw32(f, v);
+    }
+    // 1 is a wall, 2 another kind of wall, 3 a tree
+    for (i, flags) in [(1u32, 8u8), (2, 8), (3, 0)] {
+        let d = h.blk(DEFS) + L::Feature::SIZE * i;
+        // a picture; `flagsHigh` is the high byte of these flags
+        h.mem.w16(d + L::Feature::flags16, 1 | (flags as u16) << 8);
+    }
+    let cells = h.blk(CELLS);
+    for i in 0..64 * 64 {
+        h.mem.w16(cells + L::Cell::SIZE * i + L::Cell::feature, 0xffff);
+    }
+    // on the map: walls of nobody at (40, 1), (50, 2) and (4, 3), one of player 0 at (41, 1), and a tree at (42, 1)
+    for (cx, cz, ty, owner) in [(40u32, 1u32, 1u16, 10u8), (50, 2, 1, 10), (4, 3, 1, 10), (41, 1, 1, 0), (42, 1, 3, 10)] {
+        let c = cells + L::Cell::SIZE * (cz * 64 + cx);
+        h.mem.w16(c + L::Cell::feature, ty);
+        h.mem.w8(c + 12, owner << 3);
+    }
+    half_in_sight(h);
+    h.gw32(L::Game::ticks, 0);
+    begin_match(h, "Nowhere", false);
+    g.input(&[]);
+    let frame = |g: &mut Game, rows: &[(u16, u16, u16, u8)]| {
+        let h = g.m.store.data_mut();
+        set_features(h, rows);
+        super::walls::frame(h);
+        features(h)
+    };
+    // out of sight: one that the game hides is drawn, one that the view no longer has comes back in its place, and a wall that
+    // another stands on now is still shown as it was; the player's and the tree are as the view has them
+    let got = frame(&mut g, &[(40, 1, 1, 0), (42, 1, 3, 1), (20, 5, 3, 1), (4, 60, 3, 1)]);
+    assert_eq!(got, [(40, 1, 1, 1), (42, 1, 3, 1), (50, 2, 1, 1), (20, 5, 3, 1), (4, 60, 3, 1)]);
+    assert_eq!(frame(&mut g, &[(40, 1, 2, 0)]), [(40, 1, 1, 1), (50, 2, 1, 1)]);
+    // (4, 3) was in sight with no wall: it was seen to be gone, and stays so when the sight is lost
+    let h = g.m.store.data_mut();
+    for i in 0..1024 {
+        h.mem.w8(VIEW_BASE + PV::sight as u32 + i, 1);
+    }
+    assert_eq!(frame(&mut g, &[]), [(40, 1, 1, 1), (50, 2, 1, 1)]);
+    // switched off, nothing is added
+    g.client().mods[0].map_features = false;
+    assert_eq!(frame(&mut g, &[(40, 1, 1, 0)]), [(40, 1, 1, 0)]);
+    // a saved game has none: its map is not the one the match started with
+    g.m.store.data_mut().gw32(L::Game::ticks, 900);
+    begin_match(g.m.store.data_mut(), "Nowhere", false);
+    g.input(&[]);
+    assert_eq!(frame(&mut g, &[]), []);
+}
+
+/// The example of `docs/modding-reference.md`, as it is written there.
+#[test]
+fn the_examples_rules_and_result_work() {
+    let _one = lock();
+    let page = include_str!("../../../../docs/modding-reference.md").replace("\r\n", "\n");
+    let script = page.split("## Sounds, messages and walls of the game").nth(1).unwrap().split("```lua\n").nth(1).unwrap().split("```").next().unwrap().to_string();
+    let mut g = Game::new(&[&script]);
+    g.client().sounds.give(b"sounds/complete.wav", Some(pcm()));
+    g.input(&[]);
+    assert!(g.client().mods[0].map_features);
+    assert_eq!(ruled(&mut g, &["9 play_file nanlath1.WAV -585 - - -", "39 play_file nanlath1.WAV -585 - - -"]).len(), 1);
+    assert_eq!(written(&mut g, "Necro: Ressurection failed"), "Necro: Resurrection failed");
+    g.m.store.data_mut().gw16(L::Game::endGameFlags, 0x24);
+    let mut heard = Vec::new();
+    for _ in 0..2 {
+        g.input(&[]);
+        heard.extend(started(g.m.store.data_mut()));
+    }
+    assert_eq!((heard.len(), heard[0].keep, g.said(0).len()), (1, true, 0));
 }

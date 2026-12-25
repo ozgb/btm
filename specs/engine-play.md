@@ -765,6 +765,9 @@ machine shares, so that all of them end the match at the same tick:
 - A match that is decided at the scenario's last tick (`ticks`) ends at that tick, whatever is left of the countdown.
 - The match ends with the standing of its last tick: a player that plays and is not out has won, any other has lost. A player
   who leaves loses every unit, so one who leaves before the end has not won.
+- With a handler of `MatchResult` (`specs/hooks.md`, section 4.9), the results of a match are the handlers'. At each tick the countdown is checked at, at the scenario's last, and at one after which the engine's own results below aren't those of the last raise, the core raises it for
+  each player that plays, with 2 for one that is out, else 1 when the match is decided, else 0. The results hold until the next raise; a player whom no handler hears it for has the engine's, of the tick. A player with the result 2 is then
+  out, and the match is decided when every player that plays has the result 1 or 2. While it isn't, and some handler was heard, the countdown is not running.
 - When the host leaves, or the connection to it is lost, while the match is decided, the match ends at the last tick played, with
   that result. A session that breaks off for any other reason gives no result, and neither does a desync.
 
@@ -814,7 +817,8 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   core's bus, and is recorded in `commands.txt` as an `interface` line stamped with the frame's `tick` plus 1; the event is
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
   `created`, and it comes before any scripted line of the next tick (`kit:docs/commands.md`, section 1). A kind or a size
-  the kit does not allow is refused (`kit:docs/module-abi.md`, section 17).
+  the kit does not allow is refused (`kit:docs/module-abi.md`, section 17). With a mod that has a handler on `AllowCommand`, the event is published only
+  when that hook allows it, and a scenario's scripted command alike (`specs/hooks.md`, section 4.9).
 - **`LeaveMatch()`** (since interface 1.16) takes nothing and returns nothing. While a match is loaded it removes every unit of the
   match, which raises the removal's events (4.8); the session goes on in the menus with no `Shutdown` and no `Load`. A leave is not an end by play: the rule that the frame of the tick that ends a match has `matchEvent` `PRESENTATION_MATCH_ENDED` is for a match that ends by play, no tick runs inside the call, and no frame says `PRESENTATION_MATCH_ENDED` for a leave (the kit's `LeaveMatch` comment).
   In a match between people the call leaves the match, as `Frame` returning 1 does: the player's `Leave` goes to the other machines, which play on. After the call the main menu opens; after a `Frame` of 1 the session ends.
