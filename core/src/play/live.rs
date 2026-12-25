@@ -8,6 +8,10 @@ use super::super::scenario;
 use super::*;
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(feature = "mods")]
+#[path = "live_mods.rs"]
+mod author;
+
 /// What one `Frame` call drew and asked for.
 pub struct Packet {
     pub frame: u32,
@@ -23,6 +27,8 @@ pub struct Packet {
     pub map: Option<String>,
     /// By a player's colour, the red, green and blue that a client script shows it in (`specs/client-lua.md`, section 4.18).
     pub player_colors: [Option<[u8; 3]>; 10],
+    /// The mods' files are other ones since the frame before (`crate::mods::session::view_files` and `hidden`).
+    pub new_files: bool,
     /// The sounds the client scripts start and stop; each started one has its line in `sounds` too, of the kind `client_sound`.
     pub client_sounds: Vec<SoundOrder>,
 }
@@ -69,6 +75,10 @@ struct Clock {
 }
 
 impl Clock {
+    fn new() -> Clock {
+        Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }
+    }
+
     fn units(&self) -> u64 {
         (self.start.elapsed().as_millis() as u64) * 30 / 1000
     }
@@ -197,8 +207,83 @@ struct Live<'f, F: Front> {
     left: bool,
     /// The session ends: the window was closed, or the player left a match for the desktop.
     closed: bool,
+    #[cfg(feature = "mods")]
+    author: author::Author,
+    /// The match between a player and nobody else starts again, from this text.
+    #[cfg(feature = "mods")]
+    again: Option<String>,
     /// For the mixer with the next frame, before the scripts' own.
     sound_orders: Vec<SoundOrder>,
+}
+
+impl<'f, F: Front> Live<'f, F> {
+    fn new(front: &'f mut F) -> Live<'f, F> {
+        Live {
+            front,
+            clock: Clock::new(),
+            next: Instant::now(),
+            map: None,
+            decided: false,
+            left: false,
+            closed: false,
+            sound_orders: Vec::new(),
+            #[cfg(feature = "mods")]
+            author: Default::default(),
+            #[cfg(feature = "mods")]
+            again: None,
+        }
+    }
+}
+
+/// How `Live::play` ended.
+enum Played {
+    /// The match is over, or the player left it for the menus.
+    Over,
+    /// The session ends.
+    Quit,
+    /// The match starts again, with the mods as their folders are now.
+    #[cfg(feature = "mods")]
+    Again(Box<crate::mods::reload::Renewed>),
+}
+
+/// A match started at the menus, to be started again on another machine.
+#[derive(Clone)]
+#[cfg_attr(not(feature = "mods"), allow(dead_code))]
+struct Again {
+    rec: present::MatchRecord,
+    game_seed: u32,
+    /// The session's text, whose seeds the menus were loaded with.
+    text: String,
+    /// The presentation and its session, as the menus started the match.
+    snap: Snap,
+    /// The engine's words that the session before the match leaves in it.
+    left: Left,
+    /// The session's last frame.
+    frame: u32,
+}
+
+/// The words of the engine that a session's menus and matches hand on: the random streams, the speeds and the interface's options.
+#[derive(Clone)]
+struct Left {
+    streams: (u32, u32),
+    words: [u16; 3],
+}
+
+const LEFT_WORDS: [u32; 3] = [L::Game::gameSpeed, L::Game::effectiveGameSpeed, L::Game::uiOptionFlags];
+
+impl Left {
+    #[cfg_attr(not(feature = "mods"), allow(dead_code))]
+    fn take(h: &Host) -> Left {
+        Left { streams: (h.head(crate::engine::HEAD_MAIN), h.head(crate::engine::HEAD_LOAD)), words: LEFT_WORDS.map(|w| h.g16(w)) }
+    }
+
+    fn put(&self, h: &mut Host) {
+        h.set_head(crate::engine::HEAD_MAIN, self.streams.0);
+        h.set_head(crate::engine::HEAD_LOAD, self.streams.1);
+        for (w, v) in LEFT_WORDS.into_iter().zip(self.words) {
+            h.gw16(w, v);
+        }
+    }
 }
 
 /// What the menus' frames ended with.
@@ -242,7 +327,10 @@ impl<F: Front> Live<'_, F> {
         let now = self.clock.units();
         s.frame_time = if self.front.realtime() { now.saturating_sub(self.clock.last_frame).min(30) as i32 } else { 1 };
         self.clock.last_frame = now;
-        let inputs = self.front.input(s.frame + 1, view && ev != 2);
+        #[allow(unused_mut)]
+        let mut inputs = self.front.input(s.frame + 1, view && ev != 2);
+        #[cfg(feature = "mods")]
+        self.author.take(&mut inputs, view);
         s.pending_inputs.extend(inputs.into_iter().map(|e| (e, 0)));
         {
             let st = host(c).present.get_or_insert_with(Default::default);
@@ -253,6 +341,10 @@ impl<F: Front> Live<'_, F> {
             st.scopes.clear();
         }
         let out = s.draw(c, tick, steps, view, ev)?;
+        #[cfg(feature = "mods")]
+        if view {
+            crate::mods::author::draw(host(c));
+        }
         #[cfg(feature = "mods")]
         let (scene, player_colors) = (super::super::client::scene::take(host(c)), super::super::client::player_colors(host(c)));
         #[cfg(not(feature = "mods"))]
@@ -268,6 +360,10 @@ impl<F: Front> Live<'_, F> {
             sounds: std::mem::take(&mut st.sound),
             map: self.map.take(),
             player_colors,
+            #[cfg(feature = "mods")]
+            new_files: std::mem::take(&mut self.author.new_files),
+            #[cfg(not(feature = "mods"))]
+            new_files: false,
             client_sounds: std::mem::take(&mut self.sound_orders),
         };
         #[cfg(feature = "mods")]
@@ -302,15 +398,19 @@ impl<F: Front> Live<'_, F> {
         }
     }
 
-    /// Plays a loaded match until it is over or the player leaves it for the menus. False: the session ends.
-    fn play<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess) -> Result<bool, String> {
+    /// Plays a loaded match until it is over or the player leaves it for the menus.
+    fn play<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess) -> Result<Played, String> {
         let mut n = 0u32;
         self.clock.last_pace = self.clock.units();
         self.clock.owed = 0.0;
         self.clock.streak = 0;
         loop {
             if !self.pace() {
-                return Ok(false);
+                return Ok(Played::Quit);
+            }
+            #[cfg(feature = "mods")]
+            if let Some(r) = self.author.follow(host(c), None) {
+                return Ok(Played::Again(Box::new(r)));
             }
             let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
@@ -353,16 +453,16 @@ impl<F: Front> Live<'_, F> {
                 continue;
             }
             s.first_view = false;
-            let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok(false) };
+            let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok(Played::Quit) };
             if out.ret != 0 {
-                return Ok(false);
+                return Ok(Played::Quit);
             }
             let left = out.requests.iter().any(|r| matches!(r, Request::LeaveMatch));
             if over || left {
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
                 host(c).present.get_or_insert_with(Default::default).match_left();
-                return Ok(true);
+                return Ok(Played::Over);
             }
         }
     }
@@ -376,22 +476,51 @@ pub fn mount_all(files: &mut files::vfs::GameFiles) {
     }
 }
 
-/// Plays a session against the game in `game` until the player quits.
+/// Plays a session against the game in `game` until the player quits. A match that starts again takes the session to another machine,
+/// since its mods may have other modules and options.
 pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
-    let mut m = Machine::new_live()?;
-    m.init_state();
-    let r = session(&mut m.store, game, front);
-    // `CORE_PROFILE=1`: where the session's time went
-    crate::play::run::print_profile(&mut m.store);
-    r
+    let mut live = Live::new(front);
+    let mut again: Option<Again> = None;
+    loop {
+        #[cfg(feature = "mods")]
+        let same = again.clone();
+        let mut m = match Machine::new_live() {
+            // mods that can't be loaded don't end the session: the match goes on with those it had
+            #[cfg(feature = "mods")]
+            Err(e) if live.author.back(&e) => Machine::new_live()?,
+            made => made?,
+        };
+        m.init_state();
+        let r = session(&mut m.store, game, &mut live, again.take());
+        // `CORE_PROFILE=1`: where the session's time went
+        crate::play::run::print_profile(&mut m.store);
+        // nor do those with which the match can't be loaded
+        #[cfg(feature = "mods")]
+        let r = match r {
+            Err(e) if same.is_some() && live.author.back(&e) => {
+                again = same;
+                continue;
+            }
+            r => r,
+        };
+        match r? {
+            None => return Ok(()),
+            next => again = next,
+        }
+    }
 }
 
-fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F) -> Result<(), String> {
+/// The session on one machine, from the menus or from a match that starts again. The match that does so after it; None: the player quit.
+fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Live<F>, again: Option<Again>) -> Result<Option<Again>, String> {
     let mut files = files::vfs::GameFiles::new(game);
     mount_all(&mut files);
     #[cfg(feature = "mods")]
     crate::mods::session::layer(&mut files)?;
-    let mut sc = scenario::parse("live", &format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1))?;
+    let text = match &again {
+        Some(a) => a.text.clone(),
+        None => format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1),
+    };
+    let mut sc = scenario::parse("live", &text)?;
     sc.after_end = Some(1);
     {
         let h = host(c);
@@ -410,25 +539,64 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         let p = host(c).present.get_or_insert_with(Default::default);
         p.sides = sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
         p.disp.live = Some(Vec::new());
-        p.music = front.music();
+        p.music = live.front.music();
+        // what the match before played is over with it
+        if let Some(m) = p.music.as_mut().filter(|_| again.is_some()) {
+            m.stop();
+        }
     }
-    let (width, height) = front.display_size();
+    let (width, height) = live.front.display_size();
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
     present::load(c, &rec)?;
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false, sound_orders: Vec::new() };
+    (live.clock, live.next) = (Clock::new(), Instant::now());
     let mut s = live_sess(&sc);
     let mut last_tick = 0;
     let mut played = false;
+    let mut again = again;
+    if let Some(a) = &again {
+        s.restore(c, a.snap.clone());
+        s.frame = a.frame;
+        // the screen is as the menus had it, as after a match of a machine of its own
+        if let Some(p) = host(c).present.as_mut() {
+            p.disp.ensure();
+            let (w, h) = (p.disp.surfaces[0].w, p.disp.surfaces[0].h);
+            p.disp.target_create(b"screen", w, h);
+        }
+    }
     loop {
-        let rec = match live.menus(c, &mut s, last_tick)? {
-            None => return Ok(()),
-            Some(Menus::Start(rec)) => rec,
+        let same = again.take();
+        #[cfg(feature = "mods")]
+        let mods = author::MenuMods::now();
+        let menus = match &same {
+            Some(a) => Some(Menus::Start(a.rec.clone())),
+            None => live.menus(c, &mut s, last_tick)?,
+        };
+        let rec = match menus {
+            None => return Ok(None),
+            Some(Menus::Start(rec)) => {
+                #[cfg(feature = "mods")]
+                if same.is_none() {
+                    mods.back();
+                }
+                rec
+            }
             Some(Menus::Net(n)) => {
                 // a match between people, from the multiplayer build's menus: played by a machine of its own, made as `run_match`
                 // makes one, so that it is the match every peer and the record's replay compute; this machine and its menus wait
                 let mut hook = n.hook;
                 let m = NetMatch { scenario: n.scenario, hash_every: n.hash_every, dump_dir: n.dump_dir };
+                #[cfg(feature = "mods")]
+                let other_files = mods.differ();
+                #[cfg(feature = "mods")]
+                {
+                    live.author.new_files |= other_files;
+                }
                 let r = live.net_match(game, &m, hook.as_mut(), s.frame);
+                #[cfg(feature = "mods")]
+                {
+                    mods.back();
+                    live.author.new_files |= other_files;
+                }
                 let status = hook.status();
                 // the hook says goodbye and the network thread ends before the backend is told
                 drop(hook);
@@ -448,13 +616,15 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
                 eprintln!("lockstep: {why}");
                 netlobby::with(|b| b.match_over(&why, failed));
                 if live.closed {
-                    return Ok(());
+                    return Ok(None);
                 }
                 continue;
             }
         };
         let mut msc = scenario_from_record(&sc, &rec);
-        msc.game_seed = seed();
+        msc.game_seed = same.as_ref().map_or_else(seed, |a| a.game_seed);
+        #[cfg(feature = "mods")]
+        let snap = crate::mods::session::has_folders().then(|| s.snapshot(c));
         let mut map = msc.map.clone();
         let mut campaignside = None;
         if let (1, Some(camp)) = (rec.game_type, &rec.campaign) {
@@ -467,6 +637,11 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
             fresh.restore(host(c));
         }
         played = true;
+        if let Some(a) = &same {
+            a.left.put(host(c));
+        }
+        #[cfg(feature = "mods")]
+        let left = Left::take(host(c));
         let sides = setup::load_sides(c);
         if let Some(cs) = &campaignside {
             setup::menu_mission_sides(&mut msc.slots, &sides, cs.as_deref());
@@ -493,11 +668,29 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         ms.push_outside(c, Outside::Load);
         for _ in 0..2 {
             if let Next::Quit = live.frame(c, &mut ms, 0, 0, false, 0)? {
-                return Ok(());
+                return Ok(None);
             }
         }
-        if !live.play(c, &msc, &st, &mut ms)? {
-            return Ok(());
+        #[cfg(feature = "mods")]
+        {
+            live.author.begin(true);
+        }
+        let ended = live.play(c, &msc, &st, &mut ms)?;
+        #[cfg(feature = "mods")]
+        {
+            live.author.alone = false;
+            crate::mods::author::tell_costs(host(c));
+            crate::mods::author::forget(None);
+        }
+        match ended {
+            Played::Over => {}
+            Played::Quit => return Ok(None),
+            #[cfg(feature = "mods")]
+            Played::Again(r) => {
+                live.author.enter(*r);
+                eprintln!("mods: the match starts again");
+                return Ok(snap.map(|snap| Again { rec, game_seed: msc.game_seed, text, snap, left, frame: ms.frame }));
+            }
         }
         #[cfg(feature = "mods")]
         super::super::client::end_match(host(c));
@@ -547,6 +740,10 @@ impl<F: Front> Live<'_, F> {
         {
             host(c).hash_every = every;
         }
+        #[cfg(feature = "mods")]
+        {
+            self.author.begin(ls.alone());
+        }
         // the hash of the loaded match, before anyone has played
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
@@ -567,6 +764,15 @@ impl<F: Front> Live<'_, F> {
             }
             // a match between people does not stop while the window has no focus (engine-play.md, the live loop): the others play on
             self.wait_frame();
+            #[cfg(feature = "mods")]
+            if ls.alone() {
+                if let Some(r) = self.author.follow(host(c), Some(&m.scenario)) {
+                    self.again = r.text.clone();
+                    self.author.enter(r);
+                    ls.restart();
+                    return Ok("the match starts again".to_string());
+                }
+            }
             let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
@@ -745,8 +951,28 @@ impl<F: Front> Live<'_, F> {
 /// Plays one match between people against the game in `game`, with no menus: the match is the scenario every machine agreed on, and
 /// `ls` carries the players' commands. Returns why the match ended.
 pub fn run_match<F: Front>(game: &str, front: &mut F, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep) -> Result<String, String> {
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false, sound_orders: Vec::new() };
-    live.net_match(game, m, ls, 0).map(|(why, _)| why)
+    let mut live = Live::new(front);
+    #[allow(unused_mut)]
+    let (mut why, mut _frame) = live.net_match(game, m, ls, 0)?;
+    // a match with nobody else may start again, with its mods as their folders are then
+    #[cfg(feature = "mods")]
+    {
+        let mut now = m.scenario.clone();
+        while let Some(new) = live.again.take() {
+            eprintln!("mods: {why}");
+            let mut play = |live: &mut Live<F>, text: &str| {
+                live.net_match(game, &NetMatch { scenario: text.to_string(), hash_every: m.hash_every, dump_dir: m.dump_dir.clone() }, ls, _frame)
+            };
+            (why, _frame) = match play(&mut live, &new) {
+                Err(e) if live.author.back(&e) => play(&mut live, &now)?,
+                played => {
+                    now = new;
+                    played?
+                }
+            };
+        }
+    }
+    Ok(why)
 }
 
 impl<F: Front> Live<'_, F> {
@@ -861,6 +1087,12 @@ impl<F: Front> Live<'_, F> {
             }
         }
         let why = self.play_net(c, &sc, &st, &mut s, ls, m)?;
+        #[cfg(feature = "mods")]
+        {
+            self.author.alone = false;
+            crate::mods::author::tell_costs(host(c));
+            crate::mods::author::forget(None);
+        }
         Ok((why, s.frame))
     }
 }

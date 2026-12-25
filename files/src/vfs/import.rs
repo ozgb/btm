@@ -2,8 +2,9 @@
 //! (`specs/mods.md`, sections 2 and 4.2).
 //!
 //! Every file of the archive becomes a synced `data` part, in the archive's stored order, so the game lists and reads them
-//! as it would from an archive mounted before all others. The manifest is a function of the archive's bytes, the name and
-//! the version alone, so every player who imports the same archive gets the same mod digest.
+//! as it would from an archive mounted before all others, unless a directory is renamed. The manifest is a function of the
+//! archive's bytes and the `ImportOptions` alone, so every player who imports the same archive with the same options gets the
+//! same mod digest.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ use crate::digest::{hex, sha256};
 
 /// The most parts a manifest may have.
 const MAX_PARTS: usize = 4096;
+/// The most paths a manifest may hide.
+const MAX_HIDES: usize = 256;
 
 /// What to import, and as what.
 #[derive(Debug, Clone, Default)]
@@ -25,6 +28,12 @@ pub struct ImportOptions {
     /// Leaves out the files whose paths a manifest can't hold and those that can't be unpacked, in place of refusing the
     /// archive.
     pub leave_out: bool,
+    /// Directories of the archive's root to import under another name, as `(from, to)`: for a game program that was changed to
+    /// read `from` where the game reads `to`. The archive's own files under `to`, which such a program never reads, are not
+    /// imported, and `Imported::unread` names them.
+    pub rename: Vec<(String, String)>,
+    /// The manifest's `hides`: files and directories of the game's own data that the mod takes away.
+    pub hide: Vec<String>,
 }
 
 /// An imported mod.
@@ -38,6 +47,8 @@ pub struct Imported {
     pub parts: usize,
     /// The files left out, as `ImportOptions::leave_out` allows.
     pub left_out: Vec<String>,
+    /// The files not imported because a rename gave their directory to other files.
+    pub unread: Vec<String>,
 }
 
 /// Imports the archive at `archive` into the store `store`, which is made when it isn't there.
@@ -56,19 +67,30 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     };
     people_text("name", &name, 64)?;
     people_text("version", &version, 32)?;
+    if options.hide.len() > MAX_HIDES {
+        return Err(format!("a mod hides at most {MAX_HIDES} paths"));
+    }
+    if let Some(path) = options.hide.iter().find(|p| !holds(p)) {
+        return Err(format!("{path:?} is not a path a manifest can hide"));
+    }
 
     let size = whole.len() as u64;
     let read = Archive::new(archive, whole, size, ArchiveOptions::default())
         .map_err(|e| format!("{}: {e}", archive.display()))?;
     let mut found = Vec::new();
     walk(read.tree(), 0, &[], &mut found);
+    let unread = rename(&mut found, &options.rename)?;
 
     let mut files = Vec::with_capacity(found.len());
     let mut left_out = Vec::new();
     for (components, record) in found {
         match data_path(&components) {
             Some(path) => files.push((path, record)),
-            None => left_out.push(components.join(&b'/').escape_ascii().to_string()),
+            None => left_out.push(
+                in_archive(&components.join(&b'/'), &options.rename)
+                    .escape_ascii()
+                    .to_string(),
+            ),
         }
     }
     if !left_out.is_empty() && !options.leave_out {
@@ -90,7 +112,8 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     files.retain(|(path, record)| match unpack(*record) {
         Ok(_) => true,
         Err(e) => {
-            damaged.push(format!("{path}: {e}"));
+            let path = in_archive(path.as_bytes(), &options.rename);
+            damaged.push(format!("{}: {e}", path.escape_ascii()));
             false
         }
     });
@@ -120,9 +143,16 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
             json_text(path)
         ));
     }
+    let hides = match options.hide.as_slice() {
+        [] => String::new(),
+        paths => {
+            let paths: Vec<String> = paths.iter().map(|p| json_text(p)).collect();
+            format!("\n  \"hides\": [{}],", paths.join(", "))
+        }
+    };
     // The manifest goes in last, so a mod whose manifest is in the store is whole.
     let manifest = format!(
-        "{{\n  \"format\": 1,\n  \"name\": {},\n  \"version\": {},\n  \"parts\": [\n{}\n  ]\n}}\n",
+        "{{\n  \"format\": 1,\n  \"name\": {},\n  \"version\": {},{hides}\n  \"parts\": [\n{}\n  ]\n}}\n",
         json_text(&name),
         json_text(&version),
         parts.join(",\n")
@@ -133,7 +163,80 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
         version,
         parts: files.len(),
         left_out,
+        unread,
     })
+}
+
+/// Applies `ImportOptions::rename` to the files `walk` found, and gives the paths of those that a rename leaves unread.
+fn rename(
+    found: &mut Vec<(Vec<Vec<u8>>, HpiRecord)>,
+    names: &[(String, String)],
+) -> Result<Vec<String>, String> {
+    let under = |path: &[Vec<u8>], dir: &str| {
+        path.len() > 1
+            && path
+                .first()
+                .is_some_and(|c| c.eq_ignore_ascii_case(dir.as_bytes()))
+    };
+    for (n, (from, to)) in names.iter().enumerate() {
+        if let Some(name) = [from, to].iter().find(|d| !holds(d) || d.contains('/')) {
+            return Err(format!(
+                "{name:?} is not the name of a directory of the root"
+            ));
+        }
+        if from.eq_ignore_ascii_case(to) {
+            return Err(format!("{from:?} can't be renamed to itself"));
+        }
+        let same =
+            |(f, t): &(String, String)| f.eq_ignore_ascii_case(from) || t.eq_ignore_ascii_case(to);
+        if names.iter().skip(n + 1).any(same) {
+            return Err(format!(
+                "{from:?} to {to:?} shares a directory with another rename"
+            ));
+        }
+        if !found.iter().any(|(path, _)| under(path, from)) {
+            return Err(format!("the archive has no directory {from:?} to rename"));
+        }
+    }
+    let mut unread = Vec::new();
+    found.retain_mut(|(path, _)| {
+        if let Some((_, to)) = names.iter().find(|(from, _)| under(path, from)) {
+            if let Some(first) = path.first_mut() {
+                *first = to.as_bytes().to_vec();
+            }
+            return true;
+        }
+        // A file at the root with the name of a directory that is renamed to can't be beside it.
+        let taken = names.iter().any(|(_, to)| {
+            path.first()
+                .is_some_and(|c| c.eq_ignore_ascii_case(to.as_bytes()))
+        });
+        if taken {
+            unread.push(path.join(&b'/').escape_ascii().to_string());
+        }
+        !taken
+    });
+    Ok(unread)
+}
+
+/// The path in the archive of the file that a rename put at `path`.
+fn in_archive(path: &[u8], names: &[(String, String)]) -> Vec<u8> {
+    let mut components: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
+    if let [first, _, ..] = components.as_mut_slice() {
+        if let Some((from, _)) = names
+            .iter()
+            .find(|(_, to)| first.eq_ignore_ascii_case(to.as_bytes()))
+        {
+            *first = from.as_bytes();
+        }
+    }
+    components.join(&b'/')
+}
+
+/// Whether a manifest can hold `path`, written with `/`.
+fn holds(path: &str) -> bool {
+    let components: Vec<Vec<u8>> = path.split('/').map(|c| c.as_bytes().to_vec()).collect();
+    data_path(&components).is_some()
 }
 
 /// The files under directory `at`, depth first in stored order, each with the components of its path. Of the entries of a

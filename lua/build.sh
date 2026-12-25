@@ -20,7 +20,7 @@ TABLE_BASE=${TABLE_BASE:-560}
 UNWIND_BUFFER=${UNWIND_BUFFER:-65536}
 obj=$PWD/work/obj
 . ./common.sh
-for f in module api store arena unwind libc; do
+for f in module api change read store log arena unwind libc; do
   # shellcheck disable=SC2086
   "$CC" $cflags -DBTM_UNWIND_BUFFER="$UNWIND_BUFFER" ${BTM_CFLAGS:-} -Wall -Wextra -c "src/$f.c" -o "$obj/$f.o" & pids="$pids $!"
 done
@@ -52,7 +52,7 @@ python3 -I ../tools/wasm_fuel.py lua.wasm --check
 # grows the memory and has no saturating conversions.
 "$WASM_TOOLS" print lua.wasm > "$work/lua.wat"
 imports=$(grep -E '^  \(import ' "$work/lua.wat" | grep -vE '\(import "env" "(memory" \(memory|__indirect_function_table" \(table) ' |
-  grep -vE '\(import "hooks" "(Random|Send|Outcome|Self|FindMod|Store|StoreSize|StoreWrite)" \(func ' || true)
+  grep -vE '\(import "hooks" "(Random|Send|Outcome|Self|FindMod|Store|StoreSize|StoreWrite|Log)" \(func ' || true)
 [ -z "$imports" ] || { echo "build: lua.wasm imports more than specs/lua.md lists:" >&2; echo "$imports" >&2; exit 1; }
 ! grep -qE 'memory\.grow|trunc_sat' "$work/lua.wat" || { echo "build: lua.wasm grows memory or uses trunc_sat" >&2; exit 1; }
 exports=$(grep -E '^  \(export ' "$work/lua.wat" | sed -E 's/^  \(export "([^"]+)".*/\1/' | LC_ALL=C sort | tr '\n' ' ')

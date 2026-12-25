@@ -72,6 +72,12 @@ pub trait Lockstep {
     fn notice(&mut self) -> Option<String> {
         None
     }
+    /// Whether nobody else plays the match, so that this machine may start it again.
+    fn alone(&self) -> bool {
+        false
+    }
+    /// The match of a hook that is `alone` starts again, from its first tick.
+    fn restart(&mut self) {}
 }
 
 /// A hook another program made, for the next headless match of this process (`btm-netplay` makes one that speaks to the network).

@@ -9,8 +9,8 @@ and 4.17).
 ## 1. Role
 
 The client Lua runtime runs mods' unsynced Lua scripts on one player's machine. A script sees the player's input before
-the game does, reads the match as that player sees it, draws over the battle view or in its place, changes the player's
-own interface (selection, camera, order mode), moves the points of the player's orders and build sites, and gives orders
+the game does, reads the match as that player sees it and the store of its own mod's match part, draws over the battle view or in its
+place, changes the player's own interface (selection, camera, order mode), moves the points of the player's orders and build sites, and gives orders
 as the player. It never writes match state: what it does to the match is only the commands a player could give, and they
 go the way the player's own commands go. Another player's machine never runs it, and a match with it and one without it
 that are given the same commands are the same match.
@@ -190,8 +190,8 @@ goes on with what it had before the call, and it has the full fuel again with ea
 - **Owned:** the mod menu's state, each running mod's Lua state, its images (section 4.6), its count of errors, and the queue of actions. All of
   it is the player's machine's own, outside the shared memory. It is never hashed, saved or recorded, and it ends with
   the match, but for the text of `Client.save`. What the player set in the mod menu stays until the program ends.
-- **Read:** the player's view of the last tick, the map, the unit, weapon and feature definitions, and the files of the
-  player's own namespace (`specs/mods.md`, section 4.4).
+- **Read:** the player's view of the last tick, the map, the unit, weapon and feature definitions, the store of the script's own
+  mod (section 4.5), and the files of the player's own namespace (`specs/mods.md`, section 4.4).
 - **Between frames** the presentation keeps whether the view is covered and the pointed place.
 
 ## 4. Behaviour
@@ -204,7 +204,8 @@ Within one call, only the order of import calls is observable.
   order, its state is made, its libraries are compiled, and its scripts run, each in the manifest's order, in that one state.
 - A script that raises an error, doesn't compile, or reaches a limit while it loads drops its mod (section 4.8).
 - A match loaded from a saved game starts them the same way, with `Client.startTick` the tick it starts at.
-- A mod that the mod menu changes starts anew during the match (section 4.10), in the same way.
+- A mod that the mod menu changes starts anew during the match (section 4.10), in the same way. So does one from a mod folder of which a file
+  changed (`specs/mods.md`, section 4.20).
 - They end when the match is left or its last frame is shown. The frame of that last tick runs the callbacks as any other. The menus and the screens after a match have none.
 - **Nothing runs** in a replay of a record, in a headless match with no presentation, or in a run that is judged against
   the kit.
@@ -213,7 +214,8 @@ Within one call, only the order of import calls is observable.
 
 In a frame with a view, in this order:
 
-1. The host offers each input event, in order, to the mod menu (section 4.10), then to the "input" callbacks (section 4.4).
+1. The host offers each input event, in order, to the mod menu (section 4.10), then to the "input" callbacks (section 4.4). The keys of
+   `specs/mods.md`, section 4.20, are the host's before that.
 2. The mods that the mod menu changed in step 1 start anew, in the running order. Then the "frame" callbacks run, once each.
 3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
 4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
@@ -228,7 +230,7 @@ it takes the same tick as a command the presentation sends in that frame.
 
 The libraries are those of `specs/lua.md`, section 4.5, with one difference: `math.random` is seeded by the host from a source
 that is not the match's. `require` is that of `specs/lua.md`, section 4.10, for the mod's libraries, synced and unsynced. The API of `specs/lua.md`, section 4.7, is not there, but `UnitDefs` and `WeaponDefs`, which section
-4.5 here extends. Globals a script makes are seen by its mod's other scripts only.
+4.5 here extends, and the part of `Store` that section 4.5 gives. Globals a script makes are seen by its mod's other scripts only.
 
 | Name | What it is |
 | --- | --- |
@@ -373,6 +375,27 @@ saved game it goes on from the save's.
 `specs/units.md` reads them. `movementClass` is the name of the type's movement class, as the game's `gamedata/moveinfo.tdf` writes it, and "" for a type without one. `modelHeight`, `modelWidth` (along x) and `modelLength` (along z) are the size in pixels of the type's
 model at rest and unturned: the height is the one the game itself uses, and the other two are over the corners of the model's faces, but
 for a piece's selection face and faces of fewer than 3 corners, rounded up. They are 16 times the footprint when the match has no model for the type.
+
+**The store.** `Store` reads the store that the match part of the script's own mod writes (`specs/hooks.md`, section 4.8). A client
+script can't write it, and no function names a mod: an argument past those below is an error, so no other mod's store can be read.
+
+| Function | Result |
+| --- | --- |
+| `Store.size()` | the store's size in bytes |
+| `Store.read(offset, size)` | the *size* bytes of the store from *offset*, as a string; `nil` when *offset* or *size* is negative or `offset + size` is past the store's size |
+| `Store.load()` | the value whose store encoding is in the store, as `Store.load` of `specs/lua.md`, section 4.7, gives it, with its error `bad store encoding`, and `nil` for a store never saved to |
+
+- **Arguments.** An *offset* or *size* that is missing or isn't a whole number of 32 bits is an error, with or without a store. An extra argument
+  that is `nil` is as good as none.
+- **No store.** Each gives `nil` for a mod without a store: a client mod, in the player's list or in the set's, and a mod of the set whose
+  manifest gives no `store`.
+- **When.** The store is read as it stands after the last finished tick, with what handlers wrote since for a command that a single
+  match applies between two ticks. No part of the match runs during a frame, so all callbacks of a frame see the same bytes. The scripts' load
+  sees them too, so a script that starts late finds what the match part keeps. The store of a mod that was dropped from the match stays
+  readable, as it was then.
+- **Who sees it.** The store is the match's, not a player's: every machine holds the whole of it, whoever plays there. So a value that a mod
+  keeps for one player reaches the script of every player, and the script that shows it only to the one does so out of good
+  manners. It is no place for a secret.
 
 **The interface.**
 
@@ -534,22 +557,24 @@ leaves by its own order before the last try lets the building begin. A carried u
   find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for,
   and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
   times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
+  `Store.read` and `Store.load` count the bytes they read of the store to 67108864: `Store.load` the value's encoding and its length, not the rest of the store.
   A load counts as a frame of its own.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
-  each different message.
+  each different message, and over the battle view (`specs/mods.md`, section 4.20).
 - **A "selection" callback that fails** isn't called again in that frame, so a frame counts at most one error of it however
   many units are selected. The boxes of the units left are the game's own, unless another mod stands for them.
 - **A dropped mod** is called no more for the rest of the match, unless the player sets it anew in the mod menu (section 4.10): its covering ends, its images are freed, and one line on
-  the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
+  the error stream and over the battle view names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
   match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.
 - **Time.** On the machine the mods are measured on, a megamap over 1000 units and 1000 other rows keeps all its callbacks
   of one frame within 4 ms. It is a goal for the runtime and the mods, not a limit that is enforced.
 
 ### 4.9 What a script can see
 
-A script reads what the player's view holds and no more: `View` is made from that view, which leaves out what the player
-doesn't see. `View.features` leaves out unexplored cells, and `View.contacts` gives no type. The ground, its metal and
+Of the match, a script reads what the player's view holds and what its own mod's match part put in its store (section 4.5), and no
+more. `View` is made from that view, which leaves out what the player doesn't see. The store holds what the mod chose, which may be something
+that the player doesn't see. `View.features` leaves out unexplored cells, and `View.contacts` gives no type. The ground, its metal and
 the definitions are the map's and the game's data, which every player has. Of what the view holds of another player's unit, a script gets only what the
 interface shows (section 4.5), but for its type, which the view gives as it is: a decoy commander's is its own. As `specs/mods.md`, section 4.16, says, this is
 no sandbox against a player who changes btm itself.
@@ -591,9 +616,10 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.3. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.4. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2 and `if View.result then` for 1.3, has all of that version. Version 1.3 added `Client.soundRule`,
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3 and `if Store then` for 1.4, has all of that version. Version 1.4 added `Store.size`,
+`Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
 `Client.textRule`, `View.result` and `UI.keepMapFeatures`, and let a sound started once the match is won or lost play on after it. Version 1.2 added `View.wind`,
 `Map.windRange`, `Map.tidal` and the field `needsGeothermal` of `UnitDefs`. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Client.soundStop`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
 columns `pitch`, `bank`, `moving`, `flying`, `speed` and `built` of `View.units` and all but `weapon`, `x`, `y` and `z` of `View.projectiles`, and

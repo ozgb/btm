@@ -3,8 +3,8 @@
 
 usage: python3 -I tools/mod_store.py STORE MOD_FOLDER...
 
-A mod's folder holds its mod.json and the files its parts name. A part whose digest is not its file's is an error, with the
-right digest; with --fix before STORE the mod.json is corrected instead.
+A mod's folder holds its mod.json and the files its parts name. A part whose digest is not its file's, or that has none, is an
+error, with the right digest; with --fix before STORE the mod.json is corrected instead.
 """
 import hashlib
 import json
@@ -22,15 +22,22 @@ def put(store, data):
 
 
 def set_digests(manifest, digests):
-    """The manifest's text with its parts' digests replaced, in order, and nothing else changed."""
+    """The manifest's text with its parts' digests, in order, and nothing else changed. A part without one gets the key first."""
     text = manifest.decode()
-    start = re.search(r'"parts"\s*:\s*', text).end()
-    end = json.JSONDecoder().raw_decode(text, start)[1]
-    places = [m.span(1) for m in re.finditer(r'"digest"\s*:\s*"([^"]*)"', text[start:end])]
-    if len(places) != len(digests):
-        sys.exit("mod.json: its parts have a digest key that is not a part's: correct the digests by hand")
-    for (a, b), digest in reversed(list(zip(places, digests))):
-        text = text[: start + a] + digest + text[start + b :]
+    at = re.search(r'"parts"\s*:\s*\[', text).end()
+    for digest in digests:
+        start = text.index("{", at)
+        part, at = json.JSONDecoder().raw_decode(text, start)
+        places = [m.span(1) for m in re.finditer(r'"digest"\s*:\s*"([^"]*)"', text[start:at])]
+        if len(places) != ("digest" in part):
+            sys.exit("mod.json: its parts have a digest key that is not a part's: correct the digests by hand")
+        length = len(text)
+        if places:
+            (a, b) = places[0]
+            text = text[: start + a] + digest + text[start + b :]
+        else:
+            text = text[: start + 1] + f'"digest": "{digest}", ' + text[start + 1 :]
+        at += len(text) - length
     return text.encode()
 
 
@@ -41,7 +48,7 @@ def add(store, folder, fix):
         name = part.get("name") or part.get("path")
         digest = put(store, (folder / name.replace("\\", "/")).read_bytes())
         digests.append(digest)
-        if digest == part["digest"]:
+        if digest == part.get("digest"):
             continue
         if not fix:
             sys.exit(f"{folder}/mod.json: {name} is {digest}")

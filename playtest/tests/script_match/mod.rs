@@ -127,7 +127,9 @@ impl Dir {
         c.args(["--shots", shots.map_or(self.at("shots"), str::to_string).as_str()]);
         let done = c.output().unwrap();
         let said = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
-        assert!(done.status.success() && !said.contains("Orders: main"), "{said}");
+        // `say` is a failed handler's text, and a run without a window in which a script failed exits with 1
+        let ran = done.status.success() || said.contains("mods: a script raised an error");
+        assert!(ran && !said.contains("Orders: main"), "{said}");
         said
     }
 

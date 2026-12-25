@@ -22,4 +22,10 @@ impl Lockstep for Alone {
         if self.played { self.hook.gate(next_tick) } else { Gate::Wait }
     }
     fn hash(&mut self, _tick: u32, _sync: u64) {}
+    fn alone(&self) -> bool {
+        true
+    }
+    fn restart(&mut self) {
+        *self = Alone::new();
+    }
 }

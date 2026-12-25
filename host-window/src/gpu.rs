@@ -1461,7 +1461,7 @@ mod tests {
         // 125%, 150%, 175%, 200%, 250% and one step short of 150%
         let windows = [(30, 22), (36, 27), (42, 31), (48, 36), (60, 45), (35, 26)];
         let exact = windows.map(|(x, y)| if y * w == x * h { (x, y) } else { Fit::with((w, h), (x, y), true).shown });
-        g.upload_frame(&pixels, None);
+        g.upload_frame(&pixels, None, None);
         g.convert_frame();
         for window in exact {
             let fit = Fit { shown: window, offset: (0, 0), ..sharp(window) };
@@ -1482,7 +1482,7 @@ mod tests {
         g.set_cursor(&[]);
         // over a battle view the screen's pixels keep their edges, and the view is as without the UI scale
         let under = Under { size: (12, 12), pixels: vec![200; 144], rect: (6, 4, 8, 8), clear: (0..64).map(|i| (i % 3 != 0) as u8).collect() };
-        g.upload_frame(&pixels, Some(&under));
+        g.upload_frame(&pixels, Some(&under), None);
         g.convert_frame();
         let over_view = |x: u32, y: u32| {
             let inside = (6..14).contains(&x) && (4..12).contains(&y);

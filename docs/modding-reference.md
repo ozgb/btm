@@ -2,9 +2,10 @@
 
 Everything a mod's scripts can call, each hook, and each change a match script can send. The [mod guide](modding.md) shows how to use them.
 
-`tools/modding_reference.py` checks this page against btm's code, so a function, field or hook can't be missing from it. The exact rules are in [lua.md](../specs/lua.md), [hooks.md](../specs/hooks.md) and [client-lua.md](../specs/client-lua.md).
+`tools/modding_reference.py` checks this page against btm's code, so a function, field or hook can't be missing from it. The exact rules are in [lua.md](../specs/lua.md), [lua-read.md](../specs/lua-read.md), [hooks.md](../specs/hooks.md) and [client-lua.md](../specs/client-lua.md).
 
 - [Match scripts: functions](#match-scripts-functions)
+- [Match scripts: fields](#match-scripts-fields)
 - [Match scripts: hooks](#match-scripts-hooks)
 - [Match scripts: changes](#match-scripts-changes)
 - [Client scripts: callbacks](#client-scripts-callbacks)
@@ -28,8 +29,10 @@ Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. Th
 | `require(name)` | The value of a [library](modding.md#sharing-code-between-scripts-and-mods) of the mod. The first call runs it |
 | `Mod.on(hook, fn[, filter])` | Has *fn* called for a [hook](#match-scripts-hooks). Only while the script loads, once for each hook in a script |
 | `Mod.setting(n)` | The value of the mod's *n*th setting, from 1: a number, 1 or 0 for a `bool`, and for a `choice` its place in the list, from 0 |
-| `Mod.send(bytes)` | Asks for a [change](#match-scripts-changes). Gives a ticket, or `nil` when it was refused at once. Only inside a hook's function |
+| `Mod.change(name[, fields])` | Asks for a [change](#match-scripts-changes), such as `Mod.change("UNITS_KILL", {unit = unit, selfDestruct = false})`. Gives a ticket, or `nil` when the mod has asked for 1024 in this tick. Stops with an error that says what is wrong, such as a field that is missing. Only inside a hook's function |
+| `Mod.send(bytes)` | The same with the bytes of the change, made with `string.pack`. Gives `nil` for whatever is wrong |
 | `Mod.outcome(ticket)` | What became of a change: 1 done, 0 refused, 2 still waiting, -1 no such ticket. The answer is there in a later call, not in the one that sent it |
+| `Mod.log(text)` | Writes a line in the terminal that btm was started from, with the mod's name and the tick. While the script loads and inside a hook's function. A line has at most 1024 bytes, and a mod at most 100 lines in a tick. It gives nothing back |
 | `Mod.index` | The mod's own place in the match's list of mods, from 0. A number, not a function |
 | `Mod.find(name)` | Another mod's place in the list, by the `name` of its manifest, or `nil` |
 | `Store.save(value)` | Puts one value, such as a table, in the mod's store, in place of what was there |
@@ -54,8 +57,439 @@ Lua 5.4 with its `coroutine`, `table`, `string`, `math` and `utf8` libraries. Th
 | `Game.tick()` | The tick of the match |
 | `Game.size()` | The map's width and height in pixels: two results |
 | `Game.sea()` | The height of the water |
+| `Read.unit(unit, field, ...)` | Any [field](#match-scripts-fields) of a unit, by its name: `Read.unit(unit, "speed", "owner")` gives two results |
+| `Read.slot(unit, slot, field, ...)` | A field of a unit's weapon slot, 0 to 2 |
+| `Read.order(unit, n, field, ...)` | A field of a unit's *n*th order. 1 is the one it carries out now, and past the last you get `nil` |
+| `Read.piece(unit, piece, field, ...)` | A field of a piece of a unit's model, by the piece's number or name |
+| `Read.shot(shot, field, ...)` | A field of a shot in the air, 0 to 299. A shot's number changes when an earlier shot ends, so don't keep it for the next tick |
+| `Read.unitType(type, field, ...)`, `Read.weapon(weapon, field, ...)`, `Read.featureType(type, field, ...)` | A field of a unit type, of a weapon, and of a type of tree, rock or wreck: mostly the keys of its file |
+| `Read.player(player, field, ...)` | A field of a player |
+| `Read.game(field, ...)` | A field of the match |
+| `Read.cell(cx, cz, field, ...)` | A field of a cell of the map, by its column and row, from 0 |
+| `Read.feature(cx, cz, field, ...)` | A field of the tree, rock or wreck on a cell. It is the same for each cell that it covers |
+| `Read.units(fields[, player])` | Fields of all units at once, or of one player's: a list of the units, then one list for each field. `false` stands for `nil` in them |
+| `Read.shots(fields)` | The same for the shots in the air |
+| `Read.features(cx0, cz0, cx1, cz1[, type])` | The features in a rectangle of cells: three lists, of their columns, rows and types |
+| `Feature.name(type)`, `Feature.find(name)` | A feature type's name, and the type with a name |
 
 The functions of `Unit` give `nil` when there is no unit with that number, and stop with an error for something that can't be a unit's number.
+
+## Match scripts: fields
+
+What the functions of `Read` can give, one table for each.
+
+- There is no field for what differs between the computers of a match, such as what a player has selected. A name that isn't here stops the call with an error.
+- For something that isn't there, such as a unit that is gone, each field is `nil`. A number that nothing could have is an error.
+- A field that names a unit, a type or a weapon gives its number, or `nil` for none.
+- Places and speeds have their fraction: `100.5` is half a pixel past 100.
+- **(trial)** marks a name that may still change. The others stay.
+- Name all the fields you want in one call. For every unit, `Read.units({"x", "z"})` is about twice as fast as a `Read.unit` for each.
+
+<!-- fields: a made table -->
+
+### Read.unit
+
+| Field | What it is |
+| --- | --- |
+| `type` | its unit type |
+| `owner` | the number of the player it belongs to |
+| `x` | its place from the map's west edge, in world pixels |
+| `y` | its height, in world pixels |
+| `z` | its place from the map's north edge, in world pixels |
+| `heading` | the way it faces, 0 to 65535 for a full turn |
+| `pitch` | its lean forward or back, 65536 to a full turn |
+| `bank` | its lean to a side, 65536 to a full turn |
+| `speed` | its speed, in world pixels a tick; `nil` for a unit that can't move |
+| `velocityX` | its movement along x, in world pixels a tick; `nil` for a unit that can't move |
+| `velocityY` | the same along y |
+| `velocityZ` | the same along z |
+| `health` | its health; its type's `health` is the most it can have |
+| `kills` | the units it has killed |
+| `building` | whether it is under construction |
+| `buildLeft` | the part of it still to build, from 1.0 down to 0.0 |
+| `alive` | whether it is alive |
+| `dying` | whether its next update kills it |
+| `structure` | whether it is a building |
+| `armed` | whether it is armed |
+| `flying` | whether it is in the air now |
+| `selectable` | whether a player can select it |
+| `active` | whether it is switched on |
+| `armored` | whether its type's `damageModifier` scales the damage it takes now |
+| `cloaked` | whether it is cloaked now |
+| `cloakOrder` | whether it is ordered to cloak |
+| `working` (trial) | whether it is building something |
+| `moveOrder` | its movement stance: 0 hold position, 1 maneuver, 2 roam |
+| `fireOrder` | its fire stance: 0 hold fire, 1 return fire, 2 fire at will |
+| `cellX` | the column of the north-west cell of its footprint |
+| `cellZ` | the row of the same cell |
+| `footprintX` | how many columns of cells its footprint has |
+| `footprintZ` | how many rows of cells its footprint has |
+| `carrier` | the unit that carries it |
+| `carrierPiece` (trial) | the piece of its carrier that it hangs on |
+| `cargo` | the first unit it carries |
+| `nextUnit` | of a carried unit, the next one its carrier carries; of any other, the next one in the same square of the unit grid (`Read.cell`'s `firstUnit` is the first) |
+| `attacker` | the unit that last damaged it |
+| `attackerOwner` (trial) | the player whose unit last damaged it |
+| `damageKind` (trial) | the `damageKind` of the last damage it took |
+| `damagedTimer` (trial) | how many more ticks it counts as just damaged: 240 after a hit, then down to 0 |
+| `cloakTick` (trial) | the tick until which an enemy that came near keeps it from cloaking |
+| `metalYield` (trial) | the metal its place gives it, when its type extracts metal |
+| `buildStance` (trial) | whether its script has it ready to build (unit value 5) |
+| `busy` (trial) | whether its script has it busy (unit value 6) |
+| `yardOpen` | whether its yard is open (unit value 18) |
+| `group` (trial) | the squad a computer player has it in, 0 for none yet |
+
+### Read.slot
+
+| Field | What it is |
+| --- | --- |
+| `weapon` | its weapon |
+| `reload` | the ticks left of its reload, 0 when it is ready |
+| `stockpile` | the shots it has in stock |
+| `target` | the unit it aims at; `nil` for none and for a place |
+| `targetX` | the x of the place it aims at, in world pixels; `nil` when it aims at a unit or at nothing |
+| `targetZ` | the z of the same place |
+| `heading` (trial) | the heading of its last aim or shot, 65536 to a full turn: a turret's aim counts from its unit's `heading`, and after it fires, as for any other weapon, from where `heading` 0 is |
+| `pitch` (trial) | the pitch of its last aim, 65536 to a full turn |
+
+### Read.order
+
+| Field | What it is |
+| --- | --- |
+| `kind` | its kind, a number of the order type table |
+| `name` | its kind's name, such as `Move_Ground`; empty for kind 0 |
+| `target` | the unit it is about |
+| `x` | the place it is about, in world pixels; 0.0 when it has none |
+| `y` | the height of the same place |
+| `z` | the z of the same place |
+| `type` | the unit type it builds; `nil` when it builds none |
+| `count` (trial) | how many a factory's build order still has to build; `nil` for any other order |
+| `state` (trial) | how far it has come, a number that means something else for each kind |
+| `created` (trial) | the tick it was given |
+
+### Read.shot
+
+| Field | What it is |
+| --- | --- |
+| `weapon` | its weapon |
+| `owner` | the player whose unit fired it |
+| `attacker` | the unit that fired it |
+| `x` | its place from the map's west edge, in world pixels |
+| `y` | its height, in world pixels |
+| `z` | its place from the map's north edge, in world pixels |
+| `targetX` | the place it is aimed at, in world pixels |
+| `targetY` | the height of the same place |
+| `targetZ` | the z of the same place |
+| `target` | the unit it follows or was aimed at |
+| `startX` | the place it was fired from, in world pixels |
+| `startY` | the height of the same place |
+| `startZ` | the z of the same place |
+| `velocityX` (trial) | its movement along x, in world pixels a tick |
+| `velocityY` (trial) | the same along y |
+| `velocityZ` (trial) | the same along z |
+| `speed` | its speed, in world pixels a tick |
+| `heading` (trial) | the way it points, 0 to 65535 for a full turn |
+| `pitch` (trial) | how far it points up or down, 65536 to a full turn |
+| `fireTick` (trial) | the tick it was fired; of a burst that still fires, the tick of its last shot |
+| `endTick` (trial) | the tick its flight ends, or its engine stops |
+
+### Read.unitType
+
+| Field | What it is |
+| --- | --- |
+| `name` | the name players see |
+| `unitname` | its internal name, such as `ARMCOM` |
+| `description` | its description |
+| `side` | its side, such as `ARM` |
+| `footprintX` | how many columns of cells its footprint has |
+| `footprintZ` | how many rows of cells its footprint has |
+| `health` | the health of a new unit (`maxdamage`) |
+| `energy` | the energy to build one |
+| `metal` | the metal to build one |
+| `buildTime` | the work to build one |
+| `workerTime` | the work it does in a second as a builder |
+| `buildRange` | how far from itself it builds, in world pixels (`builddistance`) |
+| `builds` | a list of the unit types it can build, empty for none |
+| `healTime` (trial) | its `healtime` |
+| `maxSpeed` | its top speed, in world pixels a tick (`maxvelocity`) |
+| `acceleration` | the speed it gains in a tick |
+| `brakeRate` | the speed it loses in a tick when it brakes |
+| `turnRate` | how far it turns in a tick, 65536 to a full turn |
+| `moveRate1` (trial) | the speed above which its script gets `MoveRate2` |
+| `moveRate2` (trial) | the speed above which its script gets `MoveRate3` |
+| `bankScale` (trial) | its `bankscale` |
+| `pitchScale` (trial) | its `pitchscale` |
+| `cruiseAltitude` | how high it flies, in world pixels (`cruisealt`) |
+| `maxSlope` | the steepest ground it stands or is built on |
+| `maxWaterSlope` | the same under water |
+| `minWaterDepth` | the shallowest water it can be in |
+| `maxWaterDepth` | the deepest water it can be in |
+| `waterline` | how deep it lies in the water |
+| `sight` | how far it sees, in world pixels (`sightdistance`) |
+| `radar` | the range of its radar, in world pixels |
+| `sonar` | the range of its sonar |
+| `radarJammer` | the range of its radar jammer |
+| `sonarJammer` | the range of its sonar jammer |
+| `energyMake` | the energy it makes |
+| `energyUse` | the energy it uses while switched on; below 0 it makes energy |
+| `metalMake` | the metal it makes |
+| `makesMetal` | the metal it makes from energy |
+| `extractsMetal` | the share of the ground's metal it extracts, 0.0 for none |
+| `windGenerator` | the most energy it makes from the wind |
+| `tidalGenerator` | what it makes of the tide |
+| `energyStorage` | the energy it stores |
+| `metalStorage` | the metal it stores |
+| `cloakCost` | the energy it uses while cloaked and still |
+| `cloakCostMoving` | the energy it uses while cloaked and moving |
+| `cloakDistance` | how near an enemy uncloaks it, in world pixels |
+| `weapon1` | its first weapon |
+| `weapon2` | its second weapon |
+| `weapon3` | its third weapon |
+| `explodeAs` | the weapon it dies with |
+| `selfDestructAs` | the weapon it destroys itself with |
+| `selfDestructTime` | the seconds of its self-destruct countdown |
+| `damageModifier` | the part of the damage it takes while armored |
+| `corpse` | the feature type it leaves behind |
+| `transportCapacity` | how many units it can carry |
+| `transportSize` | the largest footprint it can carry (`transportsize`) |
+| `maneuverLeash` (trial) | how far it chases from its post, in world pixels (`maneuverleashlength`) |
+| `attackRun` (trial) | its `attackrunlength`, in world pixels |
+| `kamikazeDistance` (trial) | how near its target it blows itself up, in world pixels |
+| `buildAngle` (trial) | how far the heading of a new one varies, 65536 to a full turn |
+| `defaultOrder` (trial) | the kind of the order it has when it has no other (`defaultmissiontype`) |
+| `sizeX` (trial) | the width of its footprint, in world pixels |
+| `sizeY` (trial) | the height of its model, in world pixels |
+| `sizeZ` (trial) | the depth of its footprint, in world pixels |
+| `radius` (trial) | a third of `sizeX` and `sizeZ` together, the size the game takes it for |
+| `mobile` | whether it can move (`bmcode`) |
+| `moveOrder` | the movement stance of a new one (`standingmoveorder`) |
+| `fireOrder` | the fire stance of a new one (`standingfireorder`) |
+| `startsCloaked` | whether a new one is cloaked (`init_cloaked`) |
+| `builder` | whether it builds |
+| `stealth` | whether radar and sonar miss it |
+| `airBase` | whether aircraft land on it for repair (`isairbase`) |
+| `targetingUpgrade` | whether it lets units shoot at radar contacts (`istargetingupgrade`) |
+| `flying` | whether it is an aircraft (`canfly`) |
+| `hover` | whether it moves over water as over land (`canhover`) |
+| `teleporter` | whether it teleports units |
+| `hideDamage` | whether other players are not shown its health |
+| `shootMe` (trial) | whether a person's units pick it as a target by themselves, as a computer player's do (`shootme`) |
+| `armoredState` | whether it has an armored state |
+| `activateWhenBuilt` | whether a new one is switched on |
+| `floater` | whether it stays on the water's surface |
+| `upright` | whether it stays upright on a slope |
+| `amphibious` | whether it moves on land and under water |
+| `isFeature` | whether a built one turns into its corpse at once |
+| `immuneToParalyzer` | whether a paralyzer does nothing to it |
+| `hoverAttack` | whether an aircraft attacks while it hovers |
+| `kamikaze` | whether it attacks by blowing itself up |
+| `antiWeapons` | whether it shoots down weapons |
+| `digger` (trial) | whether part of it lies in the ground |
+| `onOffable` | whether a player can switch it on and off |
+| `canStop` | whether it takes a stop order |
+| `canAttack` | whether it takes an attack order |
+| `canGuard` | whether it takes a guard order |
+| `canPatrol` | whether it takes a patrol order |
+| `canMove` | whether it takes a move order |
+| `canLoad` | whether it loads other units |
+| `canReclaim` | whether it reclaims (`canreclamate`) |
+| `canResurrect` | whether it resurrects wrecks |
+| `canCapture` | whether it captures units |
+| `canCloak` | whether it can cloak: its `cloakCost` is above 0.0 |
+| `canDgun` | whether it has a special weapon fired by an order of its own (`candgun`) |
+| `commander` | whether it is a commander |
+| `cantBeTransported` | whether no unit can carry it |
+
+### Read.weapon
+
+| Field | What it is |
+| --- | --- |
+| `name` | its name, such as `ARM_LASER` |
+| `description` | the name players see (its `name` key) |
+| `range` | its range, in world pixels |
+| `coverage` | how far an interceptor protects, in world pixels |
+| `reload` | the ticks of its reload |
+| `damage` | its damage to a unit type that its file doesn't name (`default`) |
+| `area` | the width of its explosion, in world pixels |
+| `edgeDamage` | the part of its damage at the explosion's edge (`edgeeffectiveness`) |
+| `energyPerShot` | the energy a shot costs |
+| `metalPerShot` | the metal a shot costs |
+| `speed` | the top speed of a shot, in world pixels a tick (`weaponvelocity`) |
+| `startSpeed` | the speed a shot starts with, in world pixels a tick |
+| `acceleration` | the speed a shot gains in a tick |
+| `turnRate` | how far a guided shot turns in a tick, 65536 to a full turn |
+| `burst` | the shots of a burst |
+| `burstRate` | the ticks between the shots of a burst |
+| `spray` | how far the shots of a burst spread, 65536 to a full turn (`sprayangle`) |
+| `duration` | the ticks a beam lasts |
+| `lifetime` | the ticks a shot lives (`weapontimer`) |
+| `randomDecay` (trial) | how far the lifetime of a burst's shots varies, in ticks |
+| `flightTime` (trial) | the ticks of a two-phase shot's second phase |
+| `accuracy` | how far a shot may miss, 65536 to a full turn |
+| `tolerance` | how far off its aim it still fires, 65536 to a full turn |
+| `pitchTolerance` | the same for the pitch alone; 0 takes `tolerance` |
+| `minPitch` (trial) | the lowest its barrel points, in radians (`minbarrelangle`) |
+| `fireStarter` | how likely it sets a feature on fire, in percent |
+| `lineOfSight` | whether its shot flies straight (`lineofsight`) |
+| `ballistic` | whether its shot flies in an arc |
+| `beam` | whether it is a beam (`beamweapon`) |
+| `vlaunch` | whether its shot starts straight up |
+| `meteor` (trial) | whether it is a meteor |
+| `noRadar` | whether radar doesn't show its shot |
+| `paralyzer` | whether it paralyzes instead of damaging |
+| `dropped` | whether it is a bomb |
+| `guided` | whether its shot steers (`guidance`) |
+| `tracks` | whether its shot follows its target |
+| `unitsOnly` | whether its shot passes through features |
+| `groundBounce` | whether its shot bounces off the ground |
+| `waterWeapon` | whether its shot goes through water |
+| `toAir` | whether it shoots at aircraft alone (`toairweapon`) |
+| `turret` | whether it turns on its unit |
+| `selfPropelled` | whether its shot has an engine (`selfprop`) |
+| `noExplode` | whether its shot goes on after a hit |
+| `burnBlow` | whether its shot explodes at the end of its range |
+| `twoPhase` | whether its shot flies in two phases |
+| `cruise` | whether its shot flies high to its target before it comes down |
+| `commandFire` | whether it fires only at an order |
+| `noAutoRange` (trial) | whether its shot goes on past its range |
+| `stockpiled` | whether its shots are built first (`stockpile`) |
+| `targetable` | whether an interceptor can shoot it down |
+| `interceptor` | whether it shoots down targetable shots |
+
+### Read.player
+
+| Field | What it is |
+| --- | --- |
+| `name` | the player's name |
+| `controller` | who plays it: 1 a person, 2 the computer |
+| `side` | its side, a number: 0 Arm, 1 Core in the game's own data |
+| `color` | its color, 0 to 9 |
+| `energy` | the energy it has |
+| `metal` | the metal it has |
+| `energyCapacity` | the energy it can store |
+| `metalCapacity` | the metal it can store |
+| `energyIncome` | the energy it makes in a second |
+| `metalIncome` | the metal it makes in a second |
+| `energyUsage` | the energy it asks for in a second |
+| `metalUsage` | the metal it asks for in a second |
+| `energyMade` | the energy it has made in the match |
+| `metalMade` | the metal it has made in the match |
+| `energyUsed` | the energy it has used in the match |
+| `metalUsed` | the metal it has used in the match |
+| `energyWasted` | the energy it had no room for |
+| `metalWasted` | the metal it had no room for |
+| `energyBonus` (trial) | the energy it can store without any unit |
+| `metalBonus` (trial) | the metal it can store without any unit |
+| `energyKept` (trial) | the energy above which it shares with its allies |
+| `metalKept` (trial) | the metal above which it shares with its allies |
+| `kills` | the units it has killed |
+| `losses` | the units it has lost |
+| `commanderKills` | the commanders it has killed |
+| `commanderLosses` | the commanders it has lost |
+| `unitCount` | the units it has |
+| `unitsCreated` | the units it has had |
+| `firstUnit` | the lowest unit number its units can have |
+| `lastUnit` | the highest unit number its units can have |
+| `allied` | for each player's number, whether this one is allied to it |
+| `alliedBy` | for each player's number, whether that one is allied to this one |
+| `sharesSight` (trial) | for each player's number, the mark that sight is shared with it |
+| `sharesMap` (trial) | for each player's number, the mark that the explored map is shared with it |
+| `rank` (trial) | its place in the match, 0 for the first |
+| `team` (trial) | the team it chose before the match, 5 for none |
+
+### Read.game
+
+| Field | What it is |
+| --- | --- |
+| `tick` | the tick, 30 to a second of the match |
+| `cellsX` | how many columns of cells the map has, each 16 world pixels wide |
+| `cellsZ` | how many rows of cells the map has |
+| `playableX` (trial) | the world pixels from the west edge that units can use |
+| `playableZ` (trial) | the world pixels from the north edge that units can use |
+| `seaLevel` | the height of the sea, in world pixels |
+| `gravity` | the speed that a falling thing gains in a tick, in world pixels a tick |
+| `tidal` | the strength of the tide, which `tidalGenerator` is multiplied by |
+| `windMin` | the least `windSpeed` of the map |
+| `windMax` | the most `windSpeed` of the map |
+| `windSpeed` | the speed of the wind now, in the map's own numbers |
+| `windStrength` | the strength of the wind now, which `windGenerator` is multiplied by |
+| `windDirection` | the way the wind blows to, as a unit's `heading`: 0 to 65535 for a full turn |
+| `unitSlots` | one more than the highest unit number there can be |
+| `unitsPerPlayer` | how many units a player can have |
+| `unitTypes` | one more than the highest unit type number |
+| `featureTypes` | one more than the highest feature type number |
+| `shots` | one more than the highest number of a shot in the air now |
+| `players` | how many players the match has |
+| `difficulty` | how hard the computer players are: 0 easy, 1 medium, 2 hard |
+| `commanderDeath` (trial) | what a commander's death does: 2 lets the player start again |
+
+### Read.cell
+
+| Field | What it is |
+| --- | --- |
+| `height` | the ground's height at its north-west corner, in world pixels |
+| `low` | the lowest of the ground's height at its four corners |
+| `high` | the highest of the same |
+| `metal` | the metal in its ground |
+| `unit` | the unit that stands on it |
+| `airUnit` | the aircraft in the air that holds it |
+| `feature` | the type of the feature that covers it |
+| `firstUnit` | the first unit in the square of the unit grid that it lies in; `Read.unit`'s `nextUnit` gives the rest |
+
+### Read.feature
+
+| Field | What it is |
+| --- | --- |
+| `type` | its feature type |
+| `cx` | the column of the north-west cell of its footprint |
+| `cz` | the row of the same cell |
+| `x` | the middle of its footprint from the map's west edge, in world pixels |
+| `y` | the ground's height there |
+| `z` | the middle of its footprint from the map's north edge, in world pixels |
+| `owner` (trial) | the player it belongs to, for a wreck |
+| `damage` (trial) | the damage it has taken; `nil` for a flat picture that burns or is being reclaimed, which keeps none |
+| `burning` | whether it is on fire |
+
+### Read.featureType
+
+| Field | What it is |
+| --- | --- |
+| `name` | its name |
+| `description` | the name players see |
+| `footprintX` | how many columns of cells its footprint has |
+| `footprintZ` | how many rows of cells its footprint has |
+| `height` | its height, in world pixels |
+| `energy` | the energy that reclaiming it gives |
+| `metal` | the metal that reclaiming it gives |
+| `health` | the damage that destroys it (`damage`) |
+| `blocking` | whether units can't pass it |
+| `reclaimable` | whether a unit can reclaim it |
+| `autoReclaimable` | whether units reclaim it by themselves |
+| `indestructible` | whether damage does nothing to it |
+| `geothermal` | whether it is a geothermal vent |
+| `flammable` | whether it can burn (`flamable`) |
+| `burnWeapon` | the weapon its fire hits its surroundings with |
+| `burnTime` (trial) | how long it burns before the fire spreads, in ticks (`sparktime`) |
+| `spreadChance` | how likely its fire spreads, in percent |
+| `seedChance` (trial) | how likely it makes a new one of itself (`reproduce`) |
+| `seedArea` (trial) | how far from it the new one stands (`reproducearea`) |
+| `dead` | the feature type it becomes when it is destroyed |
+| `burnt` | the feature type it becomes when it has burnt |
+| `reclaimed` | the feature type it becomes when it is reclaimed |
+
+### Read.piece
+
+| Field | What it is |
+| --- | --- |
+| `moveX` | how far its script has moved it along x, in world pixels |
+| `moveY` | the same along y |
+| `moveZ` | the same along z |
+| `turnX` | how far its script has turned it about x, 65536 to a full turn |
+| `turnY` | the same about y |
+| `turnZ` | the same about z |
+| `visible` | whether its script shows it |
+
+<!-- end of fields -->
 
 ## Match scripts: hooks
 
@@ -188,22 +622,15 @@ end, {key = "ghost"})
 
 `ProjectileCreated` gives each shot a number that it keeps until its end. With it, a script can send two changes:
 
-- `string.pack("<I4I4i4I4", 65538, 0, shot, explode)` ends the shot. *explode* is 1 to let it go off where it is, or 0.
-- Change 65537 sets parts of the shot. *what* adds up the numbers of the parts to set, and the others stay as they are.
+- `Mod.change("WEAPONS_END_PROJECTILE", {shot = shot, explode = false})` ends the shot. With *explode* `true` it goes off where it is.
+- `WEAPONS_SET_PROJECTILE` sets parts of the shot. Give the fields that you want to set, at least one; the others stay as they are.
 
-| *what* | Sets | Fields |
-| --- | --- | --- |
-| 1 | the place | *x*, *y*, *z* |
-| 2 | the speed and the direction, as the way it goes in a tick | *vx*, *vy*, *vz* |
-| 4 | the unit that a guided shot follows, -1 for none | *target* |
-| 8 | the place that a guided shot without a unit flies to | *tx*, *ty*, *tz* |
-| 16 | the ticks it has left | *ticks* |
-| 32 | the unit it counts as fired by, -1 for none. A shot doesn't hit units of its own player | *owner* |
+The fields are `pos`, the place; `vel`, the speed and the direction, as the way it goes in a tick; `target`, the unit that a guided shot follows, -1 for none; `targetPos`, the place that a guided shot without a unit flies to; `ticks`, the ticks it has left; and `owner`, the unit it counts as fired by, -1 for none. A shot doesn't hit units of its own player.
 
-Places and ways are in world units times 65536. This shield sends the shots of a weapon with the key `laser` back when they meet its unit:
+Places and ways are in pixels, as `Unit.position` gives them, and may have a fraction. This shield sends the shots of a weapon with the key `laser` back when they meet its unit:
 
 ```lua
-local SPEED = 10 -- world units a tick
+local SPEED = 10 -- pixels a tick
 
 Mod.on("ProjectileHit", function(unit, weapon, target, cause, x, y, z, player, shot)
   if cause ~= 0 or unit == -1 or Unit.typeName(Unit.type(target)) ~= "ARMSHLD" then return end
@@ -212,8 +639,8 @@ Mod.on("ProjectileHit", function(unit, weapon, target, cause, x, y, z, player, s
   -- towards the one who fired, with time to get there, and from now on the shield's own
   local dx, dz = ux - x, uz - z
   local far = math.max(1, math.floor(math.sqrt(dx * dx + dz * dz)))
-  local vx, vz = (dx << 16) * SPEED // far, (dz << 16) * SPEED // far
-  Mod.send(string.pack("<I4I4i4I4i4i4i4i4i4i4i4i4i4i4i4i4", 65537, 0, shot, 2 + 16 + 32, 0, 0, 0, vx, 0, vz, 0, 0, 0, 0, far // SPEED + 10, target))
+  local vx, vz = dx * SPEED / far, dz * SPEED / far
+  Mod.change("WEAPONS_SET_PROJECTILE", {shot = shot, vel = {vx, 0, vz}, ticks = far // SPEED + 10, owner = target})
   return false
 end, {key = "laser"})
 ```
@@ -251,164 +678,194 @@ With `return 0`, a match in which everyone is allied goes on too. A player who l
 
 ## Match scripts: changes
 
-`Mod.send` takes the bytes of one change, made with `string.pack`. The manifest's `sends` must list the change's number. btm makes the change after the hook's function has ended, and checks it first.
+A script asks for a change with `Mod.change`: its name, and a table of its fields. The manifest's `sends` must list the name.
 
-These don't need to name a unit, so a script can send them today:
+```lua
+Mod.change("UNITS_SET_POSITION", {unit = unit, pos = {x, y, z}, mode = 1})
+```
 
-| Change | The bytes |
+btm makes the change after the hook's function has ended, in the same tick and in the order of asking, and checks it first. `Mod.outcome` says in a later call whether it was made. When the function stops with an error, none of the changes it asked for in that call are made. [hooks.md](../specs/hooks.md) has the exact moment for each hook.
+
+These are the ones that most mods need:
+
+| To | Use | Good to know |
+| --- | --- | --- |
+| pay a player | `ECONOMY_INCOME` | It counts as income |
+| make a player pay | `ECONOMY_REQUEST` | It counts as spending, and is refused while the player has nothing left. See with `Player.energy` first |
+| set a player's store, or add to it | `PLAYERS_SET_STORE` | *resource* is 0 for energy and 1 for metal. It is done at once and counts as neither income nor spending. With *add* the amount may be below 0, and then the store can go below 0 too |
+| make a unit | `UNITS_CREATE` | It is finished at once |
+| move a unit | `UNITS_SET_POSITION` | *mode* is 1 on the ground and 2 in the air. A unit on the ground gets the ground's height by itself. btm doesn't look whether the place is free |
+| heal or hurt a unit | `UNITS_SET_HEALTH`, `WEAPONS_DAMAGE` | `UNITS_SET_HEALTH` with *dying* `false` only sets the number. `WEAPONS_DAMAGE` is a hit, from *source* |
+| destroy a unit | `UNITS_KILL` | |
+| give a unit to another player | `UNITS_CAPTURE` | The new owner gets a new unit with a new number |
+| make a player another's ally, or no longer | `PLAYERS_SET_ALLIED` | *allied* says how *from* treats *to*: send it both ways for an alliance |
+| give an order | `ORDERS_COMMAND`, `ORDERS_STOP` | *type* is the order's number in the order type table of [orders.md](../specs/orders.md), such as 26 to move on the ground to *pos*. What *params* mean depends on the order. btm checks only the weapon slot of a stockpile order (type 13), so give the others no values they can't use |
+| set off a weapon at a place | `WEAPONS_AREA_DAMAGE`, `WEAPONS_SPAWN` | `WEAPONS_SPAWN` makes a shot, with *vel* as its speed |
+| steer or end a shot | `WEAPONS_SET_PROJECTILE`, `WEAPONS_END_PROJECTILE` | [Steering a shot](#steering-a-shot) |
+
+Below are all of them. What each one does is in the spec of its module, the first word of its name, under `Apply`. Many are btm's own housekeeping, such as those of `MAP` and `MOVEMENT`: a script that uses one without knowing what it does can break the match. The ones marked "not for scripts" can't be sent with `Mod.change`.
+
+A field with `?` may be left out. One with `*` is needed when `present` is `true`, and is an error otherwise. A field in brackets is filled in by btm. `until` is a word of Lua itself, so write that field as `["until"] = tick`. What a field takes:
+
+| Type | Give |
 | --- | --- |
-| Pay a player | `string.pack("<I4I4I4I4ff", 4, player, 0, resources, energy, metal)`. *resources* is 1 for energy, 2 for metal, 3 for both. It counts as income |
-| Add to a player's store, or set it | `string.pack("<I4I4I4I4I4f", 197, 0, player, resource, add, amount)`. *resource* is 0 for energy and 1 for metal. *add* is 1 to add, and then the amount may be below 0, or 0 to set |
-| Make a finished unit | `string.pack("<I4I4I4I4i4i4i4", 395, 0, player, type, x << 16, y << 16, z << 16)` |
-| Make a player another's ally, or no longer | `string.pack("<I4I4I4I4I4", 65536, 0, from, to, allied)`. *allied* is 1 or 0. It says how *from* treats *to*: send it both ways for an alliance |
-| Set off a weapon's explosion at a place | `string.pack("<I4I4I4i4i4i4", 265, 0, weapon, x << 16, y << 16, z << 16)` |
+| `0 to 9`, `integer` | A whole number, in that range when there is one |
+| `number` | Any number |
+| `flag` | `true` or `false` |
+| `unit` | A unit's number. When the field may be left out, 0 or -1 means no unit |
+| `unit type`, `unit types` | A unit type's number, or a list of them |
+| `point` | A place: a list of x, y and z, in pixels as `Unit.position` gives them. It may have a fraction |
+| `fixed` | A number from -32768 to 32768, which may have a fraction |
+| `angle` | -32768 to 65535. A full turn is 65536 |
+| `text` | A text of at most 31 bytes |
+| `piece` | The number of a piece of the unit's model, from 0 |
+| `bits`, `bits of 0x7` | A whole number whose bits each mean something, with no others than those |
+| `3 of ...`, `up to 4 of ...` | A list of so many |
 
-A change to a unit names it by its place in btm's memory, which no function gives yet ([#427](https://github.com/ozgb/btm/issues/427)). So a script can't move, heal, kill or give orders to a unit that is there.
+The numbers are for `Mod.send`, and `sends` takes them too. Its bytes are the change's number and then the fields in this order, each 4 bytes: `<i4` for a whole number and for a `fixed`, which is multiplied by 65536, and `<f` for a `number`. A `text` has 32 bytes, `unit types` 64, and a list all its places. A unit is given by its place in btm's memory there, which only `Mod.change` knows.
 
-All the numbers follow, to look one up. What each change does is in its module's spec, under `Apply`. Most of them are btm's own housekeeping: a match script that sends one can break the match. Never send `PLAYERS_SET_CONTROL` or `PLAYERS_SET_VIEW`, which say who is playing on this computer.
-
-A field takes 4 bytes, in this order, after the number itself; `[3]` is three fields and `(32 bytes)` a text.
-
-<!-- changes: made by tools/modding_reference.py -->
+<!-- changes: a made table -->
 | Number | Change | Fields |
 | --- | --- | --- |
-| 0 | `ECONOMY_RESET` | player, unit |
-| 1 | `ECONOMY_LOAD` | player, unit, account.energy.make, account.energy.use, account.energy.usePaid, account.energy.stall, account.energy.makePrev, account.energy.usePrev, account.metal.make, account.metal.use, account.metal.usePaid, account.metal.stall, account.metal.makePrev, account.metal.usePrev |
-| 2 | `ECONOMY_REQUEST` | player, unit, resources, energy, metal |
-| 3 | `ECONOMY_SPEND` | player, unit, resources, energy, metal |
-| 4 | `ECONOMY_INCOME` | player, unit, resources, energy, metal |
-| 32 | `FEATURES_PLACE` | x, z, feature, flags, owner, pos[3], rot[3] |
-| 33 | `FEATURES_REMOVE` | x, z, force |
-| 34 | `FEATURES_DAMAGE` | x, z, weapon |
-| 35 | `FEATURES_RECLAIM` | unit, pos[3] |
-| 36 | `FEATURES_REMOVE_ALL` |  |
-| 64 | `WIND_METEORS_ENABLE` |  |
-| 65 | `WIND_METEORS_DISABLE` |  |
-| 66 | `WIND_METEORS_PARAMS` | params.weapon (32 bytes), params.radius, params.density, params.duration, params.interval |
-| 67 | `WIND_METEORS_START` |  |
-| 68 | `WIND_METEORS_LIMITS` | min, max |
-| 69 | `WIND_METEORS_RESET` |  |
-| 96 | `TARGETING_SET_UNIT` | unit, weapon, target |
-| 97 | `TARGETING_SET_POS` | unit, weapon, pos[3] |
-| 98 | `TARGETING_CLEAR` | unit, weapon |
-| 99 | `TARGETING_RESET` | unit, weapon |
-| 100 | `TARGETING_LOAD` | unit, weapon, xOrUnit, zOrSentinel |
-| 128 | `LOS_RADAR_UPDATE_UNIT` | unit |
-| 129 | `LOS_RADAR_REMOVE_UNIT` | unit |
-| 130 | `LOS_RADAR_REVEAL_UNIT` | unit |
-| 131 | `LOS_RADAR_ADD_EYEBALL` | pos[3], sightDistance, eyeHeight, lifetime |
-| 132 | `LOS_RADAR_CELL_HEIGHTS` | cell[2], size[2] |
-| 133 | `LOS_RADAR_RECALCULATE` | reset |
-| 134 | `LOS_RADAR_SHARE_MAPPING` | player |
-| 135 | `LOS_RADAR_SHARE_RADAR` | player |
-| 136 | `LOS_RADAR_SHARE_MAP` | from, to |
-| 137 | `LOS_RADAR_SIGHT_RESET` | unit |
-| 138 | `LOS_RADAR_SIGHT_LOAD` | unit, cell, frameIdx |
-| 139 | `LOS_RADAR_SET_MODE` | clear, set |
-| 160 | `MAP_ADD_UNIT` | unit |
-| 161 | `MAP_REMOVE_UNIT` | unit |
-| 162 | `MAP_CLEAR_UNIT` | unit |
-| 163 | `MAP_RECLAIM_FOOTPRINT` | unit |
-| 164 | `MAP_SET_YARD` | unit, open |
-| 165 | `MAP_BUCKET_UNLINK` | unit |
-| 166 | `MAP_BUCKET_PREPEND` | unit |
-| 168 | `MAP_PASS_MAPS` | unit, cell[2], size[2] |
-| 169 | `MAP_LOAD_PATH_LOCK_STAMP` | unit, stamp |
-| 170 | `MAP_SET_SEA_LEVEL` | unit, level |
-| 171 | `MAP_SET_EDGE` | unit, x, z |
-| 192 | `PLAYERS_GIVE_UNIT` | unit, player, record.present, record.hitPoints, record.buildPercent, record.angles[3], record.stockpiles[3] |
-| 193 | `PLAYERS_KILL_UNITS` | unit, player |
-| 194 | `PLAYERS_UNIT_CREATED` | unit |
-| 195 | `PLAYERS_UNIT_DIED` | unit |
-| 196 | `PLAYERS_TRANSFER` | unit, from, to, resource, amount, announce |
-| 197 | `PLAYERS_SET_STORE` | unit, player, resource, add, amount |
-| 198 | `PLAYERS_SET_TYPE` | unit, player, type |
-| 199 | `PLAYERS_END_GAME` | unit, victory |
-| 200 | `PLAYERS_DEACTIVATE_CONDITIONS` | unit |
-| 201 | `PLAYERS_SET_CHEATS` | unit, clear, set |
-| 202 | `PLAYERS_LEAVE_GAME` | unit |
-| 203 | `PLAYERS_SET_CONTROL` | unit, player |
-| 204 | `PLAYERS_SET_VIEW` | unit, player |
-| 205 | `PLAYERS_COMPACT_RANKS` | unit |
-| 206 | `PLAYERS_SET_WATCHING` | unit, player, watching |
-| 224 | `AI_REACT_TO_ATTACK` | unit, attacker, damage |
-| 226 | `AI_SET_SQUAD` | unit, squad |
-| 227 | `AI_PLAN` | unit, difficulties |
-| 228 | `AI_WEIGHT` | unit, scale, fix, types[16] |
-| 229 | `AI_LIMIT` | unit, limit, fix, types[16] |
-| 230 | `AI_RELOAD_PROFILES` | unit |
-| 256 | `WEAPONS_DAMAGE` | unit, source, amount, damageKind, direction |
-| 257 | `WEAPONS_REMOTE_DAMAGE` | unit, source, amount, damageKind, direction |
-| 258 | `WEAPONS_DETONATE` | unit, selfDestruct |
-| 259 | `WEAPONS_RELEASE` | unit, weapon |
-| 260 | `WEAPONS_CLAIM` | unit, weapon |
-| 261 | `WEAPONS_INIT_SLOTS` | unit |
-| 262 | `WEAPONS_REMOVE_PROJECTILES` | unit |
-| 263 | `WEAPONS_AIM_DONE` | unit, callback, result |
-| 264 | `WEAPONS_EXPLODE_PIECE` | unit, piece, flags |
-| 265 | `WEAPONS_AREA_DAMAGE` | unit, weapon, pos[3] |
-| 266 | `WEAPONS_SPAWN` | unit, weapon, pos[3], vel[3], announce |
-| 267 | `WEAPONS_SET_STOCKPILES` | unit, stockpiles[3] |
-| 269 | `WEAPONS_ADD_STOCKPILE` | unit, weapon |
-| 288 | `ORDERS_ADD` | unit, type, queue, target, hasPos, pos[3], params[2] |
-| 289 | `ORDERS_QUEUE_BUILD` | unit, count, name (32 bytes) |
-| 290 | `ORDERS_STOP` | unit, all |
-| 291 | `ORDERS_BE_CARRIED` | unit |
-| 292 | `ORDERS_STATUS_FLAGS` | unit, order, flags |
-| 293 | `ORDERS_ATTACKED` | unit, attacker |
-| 294 | `ORDERS_PARALYZE` | unit, ticks |
-| 295 | `ORDERS_COMMAND` | unit, type, queue, target, hasPos, pos[3], params[2] |
-| 296 | `ORDERS_CANCEL` | unit, type |
-| 320 | `MOVEMENT_NEW` | unit |
-| 321 | `MOVEMENT_DESTROY` | unit |
-| 322 | `MOVEMENT_LOAD` | unit, state.velocity[3], state.smoothedAcceleration[3], state.speed, state.turn, state.mode, state.flag |
-| 323 | `MOVEMENT_SET_MODE` | unit, mode |
-| 324 | `MOVEMENT_SET_SPEED` | unit, speed |
-| 326 | `MOVEMENT_SET_TARGET` | unit, target |
-| 327 | `MOVEMENT_DESTROY_TARGET` | unit, target |
-| 328 | `MOVEMENT_SET_FLIGHT_MODE` | unit, mode |
-| 329 | `MOVEMENT_SET_ALTITUDE` | unit, target, value |
-| 330 | `MOVEMENT_SET_APPROACH_RADIUS` | unit, target, value |
-| 331 | `MOVEMENT_SET_HEADING` | unit, target, value |
-| 352 | `UNITS_SET_STATE_BITS` | unit, mask, set |
-| 353 | `UNITS_SET_FLAGS` | unit, clear, set |
-| 354 | `UNITS_SET_NET_DIRTY` | unit, clear, set |
-| 355 | `UNITS_SET_WORK_TIME` | unit, until |
-| 356 | `UNITS_SET_POSITION` | unit, pos[3], mode |
-| 357 | `UNITS_ATTACH_TO_PIECE` | unit, target, piece, mode |
-| 358 | `UNITS_FINISH_CONSTRUCTION` | unit, builder |
-| 359 | `UNITS_BUILD_DECAY` | unit, ticks |
-| 360 | `UNITS_REPAIR` | unit, builder, amount |
-| 361 | `UNITS_UNLINK` | unit, ref |
-| 362 | `UNITS_SET_STANCE` | unit, fields, moveOrder, fireOrder, group |
-| 363 | `UNITS_SET_ANGLES` | unit, fields, bank, heading, pitch |
-| 364 | `UNITS_SET_BUILD_STATE` | unit, buildLeft, health |
-| 365 | `UNITS_TURN` | unit, delta |
-| 366 | `UNITS_MOVE` | unit, pos[3] |
-| 367 | `UNITS_CHANGE_CELL` | unit, pos[3], cell[2], mode |
-| 384 | `UNITS_SET_MOVED` | unit, moved |
-| 385 | `UNITS_SFX_OCCUPY` | unit |
-| 386 | `UNITS_SCRIPT_VALUE` | unit, which, value |
-| 387 | `UNITS_NOTIFY_REFS` | unit, event |
-| 388 | `UNITS_ATTACKED_SPEECH` | unit |
-| 389 | `UNITS_MARK_DAMAGED` | unit |
-| 390 | `UNITS_DAMAGE_RECORD` | unit, damageKind, attacker |
-| 391 | `UNITS_SET_HEALTH` | unit, health, dying |
-| 392 | `UNITS_KILL` | unit, selfDestruct |
-| 393 | `UNITS_SEND` | unit, player |
-| 394 | `UNITS_CAPTURE` | unit, player, present, hitPoints, buildPercent, angles[3], stockpiles[3] |
-| 395 | `UNITS_CREATE` | unit, player, type, pos[3] |
-| 396 | `UNITS_KILL_ALL` | unit |
-| 397 | `UNITS_RELOAD_TYPE` | unit, type |
-| 398 | `UNITS_FORGET_ATTACKER` | unit |
-| 416 | `SCRIPTS_START` | unit, form, index, name (32 bytes), callback, update, count, args[4] |
-| 417 | `SCRIPTS_DETACH_PIECE` | unit, piece, pose |
-| 418 | `SCRIPTS_FREE_STATE` | unit, state, feature |
-| 419 | `SCRIPTS_INIT_STATE` | unit, state, feature |
-| 448 | `PATHFINDING_SET_SEARCH` | steps, hasScale, scale |
-| 65536 | `PLAYERS_SET_ALLIED` | unit, from, to, allied |
-| 65537 | `WEAPONS_SET_PROJECTILE` | unit, shot, what, x, y, z, vx, vy, vz, target, tx, ty, tz, ticks, owner |
-| 65538 | `WEAPONS_END_PROJECTILE` | unit, shot, explode |
+| 0 | `ECONOMY_RESET` | player: 0 to 9, unit?: unit |
+| 1 | `ECONOMY_LOAD` | not for scripts: it is for loading a saved game |
+| 2 | `ECONOMY_REQUEST` | player: 0 to 9, unit?: unit, (resources), energy?: number, metal?: number |
+| 3 | `ECONOMY_SPEND` | not for scripts: the economy never takes it as a change: ECONOMY_REQUEST is the one that spends |
+| 4 | `ECONOMY_INCOME` | player: 0 to 9, unit?: unit, (resources), energy?: number, metal?: number |
+| 32 | `FEATURES_PLACE` | x: 0 to 32767, z: 0 to 32767, feature: 0 to 65535, flags?: bits of 0x4, owner: 0 to 10, pos?: point, rot?: 3 of angle |
+| 33 | `FEATURES_REMOVE` | x: 0 to 32767, z: 0 to 32767, force: flag |
+| 34 | `FEATURES_DAMAGE` | x: 0 to 32767, z: 0 to 32767, weapon: 0 to 255 |
+| 35 | `FEATURES_RECLAIM` | unit: unit, pos: point |
+| 36 | `FEATURES_REMOVE_ALL` | none |
+| 64 | `WIND_METEORS_ENABLE` | none |
+| 65 | `WIND_METEORS_DISABLE` | none |
+| 66 | `WIND_METEORS_PARAMS` | weapon: text, radius: integer, density: number, duration: number, interval: number |
+| 67 | `WIND_METEORS_START` | none |
+| 68 | `WIND_METEORS_LIMITS` | min: integer, max: integer |
+| 69 | `WIND_METEORS_RESET` | none |
+| 96 | `TARGETING_SET_UNIT` | unit: unit, weapon: 0 to 2, target: unit |
+| 97 | `TARGETING_SET_POS` | unit: unit, weapon: 0 to 2, pos: point |
+| 98 | `TARGETING_CLEAR` | unit: unit, weapon: 0 to 2 |
+| 99 | `TARGETING_RESET` | unit: unit, weapon: 0 to 2 |
+| 100 | `TARGETING_LOAD` | not for scripts: it is for loading a saved game |
+| 128 | `LOS_RADAR_UPDATE_UNIT` | unit: unit |
+| 129 | `LOS_RADAR_REMOVE_UNIT` | unit: unit |
+| 130 | `LOS_RADAR_REVEAL_UNIT` | unit: unit |
+| 131 | `LOS_RADAR_ADD_EYEBALL` | not for scripts: it gives sight to the player this machine shows, who is not the same on every machine |
+| 132 | `LOS_RADAR_CELL_HEIGHTS` | cell: 2 of -32768 to 32767, size: 2 of 0 to 32767 |
+| 133 | `LOS_RADAR_RECALCULATE` | reset: flag |
+| 134 | `LOS_RADAR_SHARE_MAPPING` | player: 0 to 9 |
+| 135 | `LOS_RADAR_SHARE_RADAR` | player: 0 to 9 |
+| 136 | `LOS_RADAR_SHARE_MAP` | from: 0 to 9, to: 0 to 9 |
+| 137 | `LOS_RADAR_SIGHT_RESET` | unit: unit |
+| 138 | `LOS_RADAR_SIGHT_LOAD` | not for scripts: it is for loading a saved game |
+| 139 | `LOS_RADAR_SET_MODE` | clear: bits of 0x7, set: bits of 0x7 |
+| 160 | `MAP_ADD_UNIT` | unit: unit |
+| 161 | `MAP_REMOVE_UNIT` | unit: unit |
+| 162 | `MAP_CLEAR_UNIT` | unit: unit |
+| 163 | `MAP_RECLAIM_FOOTPRINT` | unit: unit |
+| 164 | `MAP_SET_YARD` | unit: unit, open: flag |
+| 165 | `MAP_BUCKET_UNLINK` | unit: unit |
+| 166 | `MAP_BUCKET_PREPEND` | unit: unit |
+| 168 | `MAP_PASS_MAPS` | unit?: unit, cell: 2 of -32768 to 32767, size: 2 of 0 to 32767 |
+| 169 | `MAP_LOAD_PATH_LOCK_STAMP` | not for scripts: it is for loading a saved game |
+| 170 | `MAP_SET_SEA_LEVEL` | unit?: unit, level: 0 to 255 |
+| 171 | `MAP_SET_EDGE` | unit?: unit, x: integer, z: integer |
+| 192 | `PLAYERS_GIVE_UNIT` | unit: unit, player: 0 to 9, present?: flag, hitPoints*: -32768 to 32767, buildPercent*: 0 to 1, angles*: 3 of angle, stockpiles*: 3 of 0 to 255 |
+| 193 | `PLAYERS_KILL_UNITS` | unit?: unit, player: 0 to 10 |
+| 194 | `PLAYERS_UNIT_CREATED` | unit: unit |
+| 195 | `PLAYERS_UNIT_DIED` | unit: unit |
+| 196 | `PLAYERS_TRANSFER` | unit?: unit, from: 0 to 10, to: 0 to 10, resource: 0 to 1, amount: number, announce: flag |
+| 197 | `PLAYERS_SET_STORE` | unit?: unit, player: 0 to 9, resource: 0 to 1, add: flag, amount: number |
+| 198 | `PLAYERS_SET_TYPE` | unit?: unit, player: 0 to 9, type: 0 to 255 |
+| 199 | `PLAYERS_END_GAME` | unit?: unit, victory: flag |
+| 200 | `PLAYERS_DEACTIVATE_CONDITIONS` | unit?: unit |
+| 201 | `PLAYERS_SET_CHEATS` | unit?: unit, clear: bits of 0x788, set: bits of 0x788 |
+| 202 | `PLAYERS_LEAVE_GAME` | unit?: unit |
+| 203 | `PLAYERS_SET_CONTROL` | not for scripts: it sets which player this machine plays |
+| 204 | `PLAYERS_SET_VIEW` | not for scripts: it sets which player this machine shows |
+| 205 | `PLAYERS_COMPACT_RANKS` | unit?: unit |
+| 206 | `PLAYERS_SET_WATCHING` | unit?: unit, player: 0 to 9, watching: flag |
+| 224 | `AI_REACT_TO_ATTACK` | unit: unit, attacker?: unit, damage?: integer |
+| 226 | `AI_SET_SQUAD` | unit: unit, squad: -1 to 9 |
+| 227 | `AI_PLAN` | unit?: unit, difficulties: bits of 0xf |
+| 228 | `AI_WEIGHT` | unit?: unit, scale: number, fix: flag, types: unit types |
+| 229 | `AI_LIMIT` | unit?: unit, limit: integer, fix: flag, types: unit types |
+| 230 | `AI_RELOAD_PROFILES` | unit?: unit |
+| 256 | `WEAPONS_DAMAGE` | unit: unit, source?: unit, amount: integer, damageKind: 0 to 255, direction?: angle |
+| 257 | `WEAPONS_REMOTE_DAMAGE` | unit: unit, source?: unit, amount: 0 to 65535, damageKind: 0 to 255, direction?: angle |
+| 258 | `WEAPONS_DETONATE` | unit: unit, selfDestruct: 0 to 257 |
+| 259 | `WEAPONS_RELEASE` | unit: unit, weapon: 0 to 3 |
+| 260 | `WEAPONS_CLAIM` | unit: unit, weapon: 0 to 3 |
+| 261 | `WEAPONS_INIT_SLOTS` | unit: unit |
+| 262 | `WEAPONS_REMOVE_PROJECTILES` | unit: unit |
+| 263 | `WEAPONS_AIM_DONE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 264 | `WEAPONS_EXPLODE_PIECE` | unit: unit, piece: piece, flags: bits |
+| 265 | `WEAPONS_AREA_DAMAGE` | unit?: unit, weapon: 0 to 255, pos: point |
+| 266 | `WEAPONS_SPAWN` | unit?: unit, weapon: 0 to 255, pos: point, vel: point, announce: flag |
+| 267 | `WEAPONS_SET_STOCKPILES` | unit: unit, stockpiles: 3 of 0 to 255 |
+| 269 | `WEAPONS_ADD_STOCKPILE` | unit: unit, weapon: 0 to 2 |
+| 288 | `ORDERS_ADD` | unit: unit, type: 0 to 255, queue: flag, target?: unit, (hasPos), pos?: point, params?: 2 of integer |
+| 289 | `ORDERS_QUEUE_BUILD` | unit: unit, count: integer, name: text |
+| 290 | `ORDERS_STOP` | unit: unit, all: flag |
+| 291 | `ORDERS_BE_CARRIED` | unit: unit |
+| 292 | `ORDERS_STATUS_FLAGS` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 293 | `ORDERS_ATTACKED` | unit: unit, attacker?: unit |
+| 294 | `ORDERS_PARALYZE` | unit: unit, ticks: integer |
+| 295 | `ORDERS_COMMAND` | unit: unit, type: 0 to 255, queue: flag, target?: unit, (hasPos), pos?: point, params?: 2 of integer |
+| 296 | `ORDERS_CANCEL` | unit: unit, type: 0 to 255 |
+| 297 | `ORDERS_GROUP_COMMAND` | not for scripts: no module takes it as a change: send ORDERS_COMMAND for each unit |
+| 298 | `ORDERS_GROUP_BUILD` | not for scripts: no module takes it as a change: send ORDERS_COMMAND for each unit |
+| 320 | `MOVEMENT_NEW` | unit: unit |
+| 321 | `MOVEMENT_DESTROY` | unit: unit |
+| 322 | `MOVEMENT_LOAD` | not for scripts: it is for loading a saved game |
+| 323 | `MOVEMENT_SET_MODE` | unit: unit, mode: 0 to 3 |
+| 324 | `MOVEMENT_SET_SPEED` | unit: unit, speed: fixed |
+| 326 | `MOVEMENT_SET_TARGET` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 327 | `MOVEMENT_DESTROY_TARGET` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 328 | `MOVEMENT_SET_FLIGHT_MODE` | unit: unit, mode: 0 to 3 |
+| 329 | `MOVEMENT_SET_ALTITUDE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 330 | `MOVEMENT_SET_APPROACH_RADIUS` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 331 | `MOVEMENT_SET_HEADING` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 352 | `UNITS_SET_STATE_BITS` | unit: unit, mask: bits of 0xff, set: flag |
+| 353 | `UNITS_SET_FLAGS` | unit: unit, clear: bits, set: bits |
+| 354 | `UNITS_SET_NET_DIRTY` | unit: unit, clear: bits of 0xffff, set: bits of 0xffff |
+| 355 | `UNITS_SET_WORK_TIME` | unit: unit, until: integer |
+| 356 | `UNITS_SET_POSITION` | unit: unit, pos: point, mode: 0 to 3 |
+| 357 | `UNITS_ATTACH_TO_PIECE` | unit: unit, target?: unit, piece: piece or -1, mode: 0 to 3 |
+| 358 | `UNITS_FINISH_CONSTRUCTION` | unit: unit, builder: unit |
+| 359 | `UNITS_BUILD_DECAY` | unit: unit, ticks: integer |
+| 360 | `UNITS_REPAIR` | unit: unit, builder: unit, amount: number |
+| 361 | `UNITS_UNLINK` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 362 | `UNITS_SET_STANCE` | unit: unit, (fields), moveOrder?: 0 to 3, fireOrder?: 0 to 3, group?: -1 to 255 |
+| 363 | `UNITS_SET_ANGLES` | unit: unit, (fields), bank?: angle, heading?: angle, pitch?: angle |
+| 364 | `UNITS_SET_BUILD_STATE` | unit: unit, buildLeft: number, health: -32768 to 32767 |
+| 365 | `UNITS_TURN` | unit: unit, delta: angle |
+| 366 | `UNITS_MOVE` | unit: unit, pos: point |
+| 367 | `UNITS_CHANGE_CELL` | unit: unit, pos: point, cell: 2 of -32768 to 32767, mode: 0 to 3 |
+| 384 | `UNITS_SET_MOVED` | unit: unit, moved: flag |
+| 385 | `UNITS_SFX_OCCUPY` | unit: unit |
+| 386 | `UNITS_SCRIPT_VALUE` | unit: unit, which: 1 to 20, value: integer |
+| 387 | `UNITS_NOTIFY_REFS` | unit: unit, event: bits |
+| 388 | `UNITS_ATTACKED_SPEECH` | unit: unit |
+| 389 | `UNITS_MARK_DAMAGED` | unit: unit |
+| 390 | `UNITS_DAMAGE_RECORD` | unit: unit, damageKind: 0 to 255, attacker?: unit |
+| 391 | `UNITS_SET_HEALTH` | unit: unit, health: -32768 to 32767, dying: flag |
+| 392 | `UNITS_KILL` | unit: unit, selfDestruct: flag |
+| 393 | `UNITS_SEND` | not for scripts: it hands the unit to another machine of a kind of match btm doesn't have, and here only ends it: send UNITS_CAPTURE |
+| 394 | `UNITS_CAPTURE` | unit: unit, player: 0 to 9, present?: flag, hitPoints*: -32768 to 32767, buildPercent*: 0 to 1, angles*: 3 of angle, stockpiles*: 3 of 0 to 255 |
+| 395 | `UNITS_CREATE` | unit?: unit, player: 0 to 10, type: unit type, pos: point |
+| 396 | `UNITS_KILL_ALL` | unit?: unit |
+| 397 | `UNITS_RELOAD_TYPE` | unit?: unit, type: unit type |
+| 398 | `UNITS_FORGET_ATTACKER` | unit: unit |
+| 416 | `SCRIPTS_START` | unit: unit, (form), index?: 0 to 65535, name?: text, (callback), update?: flag, (count), args?: up to 4 of integer |
+| 417 | `SCRIPTS_DETACH_PIECE` | unit: unit, piece: piece, pose: flag |
+| 418 | `SCRIPTS_FREE_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 419 | `SCRIPTS_INIT_STATE` | not for scripts: it names a place in btm's memory that no script has a number for |
+| 448 | `PATHFINDING_SET_SEARCH` | steps: 0 to 100000, (hasScale), scale?: fixed |
+| 65536 | `PLAYERS_SET_ALLIED` | (unit), from: 0 to 9, to: 0 to 9, allied: flag |
+| 65537 | `WEAPONS_SET_PROJECTILE` | (unit), shot: integer, (what), pos?: point, vel?: point, target?: unit or -1, targetPos?: point, ticks?: integer, owner?: unit or -1 |
+| 65538 | `WEAPONS_END_PROJECTILE` | (unit), shot: integer, explode: flag |
 <!-- end of changes -->
 
 ## Client scripts: callbacks
@@ -442,6 +899,8 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.tick()`, `Client.time()` | The match's tick, and milliseconds since the match began on this screen |
 | `Client.startTick`, `Client.late` | The tick the script started at, and whether that was after the match's start. Values, not functions |
 | `Client.file(path)` | The bytes of a file of the game or of a mod, or `nil` |
+| `Store.load()` | The value that the mod's match script last saved with `Store.save`, or `nil`. Every player's computer has all of it, so it is no place for a secret |
+| `Store.size()`, `Store.read(offset, size)` | The size of the same store, and bytes of it as they are. All three give `nil` in a mod without a store, as every client mod is |
 | `Client.save(text)`, `Client.saved()` | Keeps one text for the mod on this computer, up to 1 MiB, also for later matches; and gives it back, or `nil`. `string.pack` makes a text of numbers. `Client.save` gives `false` when the text isn't kept |
 | `Client.sound(path, volume[, x, z])` | Plays a WAV file of the mod, a `data` part with `"synced": false`. *volume* is 0 to 1; with a place it is heard from there. Gives the sound's number, or `nil` when it isn't played |
 | `Client.soundStop(sound)` | Ends a sound of the mod by its number |

@@ -718,3 +718,37 @@ fn other_mod<R: Runtime>(t: T<R>) {
     assert_eq!(&t.l.store_bytes(1)[..6], b"\x02\0\0\0b1");
 }
 both!(two_mods, two(), other_mod);
+
+/// Mod.log while a script loads and in a handler, one that fails too (specs/lua.md, section 4.7).
+fn logs<R: Runtime>(t: T<R>) {
+    let mut t = t.started();
+    let s = t.script(
+        0,
+        "Mod.log('loading')\nMod.on('UnitCreated', function(u) assert(select('#', Mod.log('unit ' .. u)) == 0) error('after') end)",
+    );
+    t.l.rt.host().log.clear();
+    assert_eq!(t.l.event(0, s, UNIT_CREATED, &[7, 2, 3]), 1);
+    assert_eq!(t.l.rt.host().log, vec!["Log 6".to_string()]);
+    let lines = t.l.rt.host().lines.clone();
+    assert_eq!(lines, vec![(0, b"loading".to_vec()), (0, b"unit 7".to_vec())]);
+    for bad in ["Mod.log()", "Mod.log(nil)", "Mod.log(true)", "Mod.log({})"] {
+        let got = t.probe(0, bad);
+        assert!(
+            got.starts_with("error: ") && got.contains("string expected"),
+            "{bad}: {got}"
+        );
+    }
+    assert_eq!(t.l.rt.host().lines.len(), 2);
+    assert_eq!(
+        t.probe(0, "Mod.log(('x'):rep(100000) .. '\\0y') return 1"),
+        "1"
+    );
+    assert_eq!(t.l.rt.host().lines[2].1.len(), 100_002);
+    assert_eq!(t.probe(0, "Mod.log(5) Mod.log(0.5) return 1"), "1");
+    let numbers: Vec<_> = t.l.rt.host().lines[3..]
+        .iter()
+        .map(|l| l.1.clone())
+        .collect();
+    assert_eq!(numbers, [b"5".to_vec(), b"0.5".to_vec()]);
+}
+both!(mod_log, one(), logs);

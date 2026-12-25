@@ -1,6 +1,8 @@
 //! The input list of a mod set (`specs/mods.md`, section 4.1): the launch arguments and the match text's keys.
+use super::folder::Folder;
 use super::manifest::Manifest;
 use super::resolve::{self, Value};
+use super::store::Store;
 use super::{label, unhex32, Digest};
 
 /// One mod of the input list, with the settings the list gives it as text.
@@ -29,6 +31,8 @@ pub struct LaunchArgs {
     pub unsynced_off: Vec<usize>,
     /// The player's values of its mods' settings of scope `client`: the mod, the name and the value.
     pub client_settings: Vec<(Digest, String, String)>,
+    /// The mod folders, as they were when last read. The digest of each is in `mod_set`, or in `client_mods` for a client mod.
+    pub folders: Vec<Folder>,
 }
 
 /// The mod keys of a match text (section 4.1).
@@ -54,7 +58,7 @@ fn position(flag: &str, s: &str) -> Result<usize, String> {
 
 impl LaunchArgs {
     /// The mod arguments' names: each takes a value.
-    pub const FLAGS: [&'static str; 6] = ["--mod-set", "--mod-setting", "--mod-store", "--client-mod", "--mod-unsynced-off", "--client-setting"];
+    pub const FLAGS: [&'static str; 7] = ["--mod-set", "--mod-setting", "--mod-store", "--client-mod", "--mod-unsynced-off", "--client-setting", "--mod-dir"];
 
     /// Takes one argument and its value: `Ok(false)` when `flag` is not a mod argument.
     pub fn take(&mut self, flag: &str, value: Option<&str>) -> Result<bool, String> {
@@ -68,7 +72,23 @@ impl LaunchArgs {
                 if list.len() > 64 {
                     return Err("--mod-set: more than 64 mods".to_string());
                 }
-                self.mod_set = Some(list);
+                // the last --mod-set counts, and the folders given before it stay before it
+                let mut set = self.mod_set.take().unwrap_or_default();
+                set.retain(|d| self.folders.iter().any(|f| f.digest == *d));
+                set.extend(list);
+                self.mod_set = Some(set);
+            }
+            "--mod-dir" => {
+                let f = Folder::read(v)?;
+                if self.folders.iter().any(|o| o.digest == f.digest) {
+                    return Err(format!("--mod-dir: {v} is given twice"));
+                }
+                if f.client {
+                    self.client_mods.push(f.digest);
+                } else {
+                    self.mod_set.get_or_insert_default().push(f.digest);
+                }
+                self.folders.push(f);
             }
             "--mod-setting" => {
                 let (n, rest) = v.split_once(':').ok_or_else(|| format!("--mod-setting: {v:?} is not N:NAME=VALUE"))?;
@@ -77,9 +97,16 @@ impl LaunchArgs {
             }
             "--client-setting" => {
                 let bad = || format!("--client-setting: {v:?} is not D:NAME=VALUE");
-                let (d, rest) = v.split_once(':').ok_or_else(bad)?;
+                let of_folder = |f: &Folder| Some((f.digest, v.strip_prefix(f.path.as_str())?.strip_prefix(':')?));
+                let (digest, rest) = match self.folders.iter().find_map(of_folder) {
+                    Some(found) => found,
+                    None => {
+                        let (d, rest) = v.split_once(':').ok_or_else(bad)?;
+                        (digest_arg(flag, d)?, rest)
+                    }
+                };
                 let (name, value) = rest.split_once('=').ok_or_else(bad)?;
-                self.client_settings.push((digest_arg(flag, d)?, name.to_string(), value.to_string()));
+                self.client_settings.push((digest, name.to_string(), value.to_string()));
             }
             "--mod-store" => self.store = Some(v.to_string()),
             "--client-mod" => self.client_mods.push(digest_arg(flag, v)?),
@@ -94,14 +121,14 @@ impl LaunchArgs {
         let mut out: Vec<Entry> = mods.iter().map(|d| Entry { digest: *d, settings: Vec::new() }).collect();
         for (n, name, value) in &self.settings {
             if self.mod_set.is_none() {
-                return Err("--mod-setting needs --mod-set".to_string());
+                return Err("--mod-setting needs --mod-set or --mod-dir".to_string());
             }
-            let e = out.get_mut(n - 1).ok_or_else(|| format!("--mod-setting: {n} is not a position of --mod-set"))?;
+            let e = out.get_mut(n - 1).ok_or_else(|| format!("--mod-setting: {n} is not a position of the list of mods"))?;
             e.settings.push((name.clone(), value.clone()));
         }
         for n in &self.unsynced_off {
             if *n > mods.len() {
-                return Err(format!("--mod-unsynced-off: {n} is not a position of --mod-set"));
+                return Err(format!("--mod-unsynced-off: {n} is not a position of the list of mods"));
             }
         }
         if self.client_mods.len() > 16 {
@@ -125,12 +152,51 @@ impl LaunchArgs {
         *self == LaunchArgs::default()
     }
 
+    /// The store, with the files of the mod folders.
+    pub fn open_store(&self) -> Store {
+        Store { folders: self.folders.iter().map(|f| f.files.clone()).collect(), ..Store::locate(self.store.as_deref()) }
+    }
+
+    /// The same arguments with the mod folders read anew: each has its place, and its settings, under its new digest.
+    pub fn reread(&self) -> Result<LaunchArgs, String> {
+        let mut a = self.clone();
+        for (i, was) in self.folders.iter().enumerate() {
+            let now = Folder::read(&was.path)?;
+            if now.client != was.client {
+                return Err(format!("mods: {} is now {}: start btm again", was.path, if now.client { "a client mod" } else { "a mod for the match" }));
+            }
+            if a.folders[..i].iter().any(|f| f.digest == now.digest) {
+                return Err(format!("mods: {} is the same mod as another folder", was.path));
+            }
+            a.folders[i] = now;
+        }
+        for d in a.mod_set.iter_mut().flatten().chain(&mut a.client_mods).chain(a.client_settings.iter_mut().map(|(d, ..)| d)) {
+            if let Some(i) = self.folders.iter().position(|f| f.digest == *d) {
+                *d = a.folders[i].digest;
+            }
+        }
+        Ok(a)
+    }
+
     /// The arguments again, to hand to another program of btm.
     pub fn to_args(&self) -> Vec<String> {
         let mut v = Vec::new();
-        if let Some(m) = &self.mod_set {
-            v.push("--mod-set".to_string());
-            v.push(m.iter().map(|d| super::hex(d)).collect::<Vec<_>>().join(","));
+        // the digests of --mod-set are together, between the folders given before it and those after it
+        let mut digests: Vec<String> = Vec::new();
+        for d in self.mod_set.iter().flatten().chain(&self.client_mods) {
+            if let Some(f) = self.folders.iter().find(|f| f.digest == *d) {
+                if !digests.is_empty() {
+                    v.extend(["--mod-set".to_string(), std::mem::take(&mut digests).join(",")]);
+                }
+                v.extend(["--mod-dir".to_string(), f.path.clone()]);
+            } else if self.client_mods.contains(d) {
+                v.extend(["--client-mod".to_string(), super::hex(d)]);
+            } else {
+                digests.push(super::hex(d));
+            }
+        }
+        if !digests.is_empty() {
+            v.extend(["--mod-set".to_string(), digests.join(",")]);
         }
         for (n, name, value) in &self.settings {
             v.push("--mod-setting".to_string());
@@ -139,10 +205,6 @@ impl LaunchArgs {
         if let Some(s) = &self.store {
             v.push("--mod-store".to_string());
             v.push(s.clone());
-        }
-        for d in &self.client_mods {
-            v.push("--client-mod".to_string());
-            v.push(super::hex(d));
         }
         for n in &self.unsynced_off {
             v.push("--mod-unsynced-off".to_string());
@@ -218,6 +280,7 @@ impl Policy {
 
 #[cfg(test)]
 mod tests {
+    use super::super::sha256;
     use super::*;
 
     const A: &str = "9c1e05a7b3f2000000000000000000000000000000000000000000000000000a";
@@ -236,7 +299,7 @@ mod tests {
         assert_eq!(l[1].settings, [("range_bonus".to_string(), "25".to_string()), ("label".to_string(), "a=b".to_string())]);
         let mut b = LaunchArgs::default();
         b.take("--mod-setting", Some("1:x=1")).unwrap();
-        assert_eq!(b.list().unwrap_err(), "--mod-setting needs --mod-set");
+        assert_eq!(b.list().unwrap_err(), "--mod-setting needs --mod-set or --mod-dir");
         a.take("--mod-setting", Some("3:x=1")).unwrap();
         assert!(a.list().is_err());
         assert!(LaunchArgs::default().take("--mod-set", Some("abc")).is_err());
@@ -255,6 +318,63 @@ mod tests {
             b.take(&p[0], Some(&p[1])).unwrap();
         }
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn folders_stand_in_the_list_where_they_are_given() {
+        use super::super::folder::tests::{TestFolder, CLIENT};
+        let set = |name: &str| format!(r#"{{"format": 1, "name": "{name}", "version": "1", "parts": []}}"#);
+        let (one, two) = (TestFolder::new("one", &[("mod.json", &set("one"))]), TestFolder::new("two", &[("mod.json", &set("two"))]));
+        let own = TestFolder::new("own", &[("mod.json", CLIENT), ("main.lua", "")]);
+        let mut a = LaunchArgs::default();
+        let given = [("--mod-dir", one.path()), ("--mod-dir", own.path()), ("--mod-set", A), ("--mod-dir", two.path()), ("--client-mod", B), ("--mod-set", B), ("--mod-setting", "3:x=1")];
+        for (f, v) in given {
+            assert!(a.take(f, Some(v)).unwrap());
+        }
+        a.take("--client-setting", Some(&format!("{}:snow=a:b", own.path()))).unwrap();
+        let digest = |t: &TestFolder| t.read().unwrap().digest;
+        // the last --mod-set counts, after the folders before it
+        assert_eq!(a.mod_set, Some(vec![digest(&one), digest(&two), unhex32(B).unwrap()]));
+        assert_eq!(a.client_mods, [digest(&own), unhex32(B).unwrap()]);
+        assert_eq!(a.client_settings, [(digest(&own), "snow".to_string(), "a:b".to_string())]);
+        assert_eq!(a.list().unwrap()[2].settings.len(), 1);
+        assert!(a.take("--mod-dir", Some(one.path())).unwrap_err().contains("given twice"));
+        assert!(a.take("--mod-dir", Some("no such folder")).is_err());
+        // the store has the folders' files
+        assert!(a.open_store().read(&digest(&one)).is_ok());
+        assert!(a.open_store().read(&sha256(b"")).is_ok(), "main.lua");
+
+        // read anew, a folder keeps its place and its settings under its new digest
+        assert_eq!(a.reread().unwrap(), a);
+        two.write("mod.json", &set("other"));
+        own.write("main.lua", "x = 1");
+        let b = a.reread().unwrap();
+        assert_ne!(b, a);
+        assert_eq!(b.mod_set, Some(vec![digest(&one), digest(&two), unhex32(B).unwrap()]));
+        assert_eq!((b.client_mods[0], b.client_settings[0].0), (digest(&own), digest(&own)));
+        two.write("mod.json", &set("one"));
+        assert!(a.reread().unwrap_err().contains("the same mod as another folder"));
+        two.write("mod.json", CLIENT);
+        two.write("main.lua", "");
+        assert!(a.reread().unwrap_err().contains("is now a client mod: start btm again"));
+    }
+
+    #[test]
+    fn folders_round_trip_in_their_places() {
+        use super::super::folder::tests::{TestFolder, CLIENT};
+        let one = TestFolder::new("trip", &[("mod.json", r#"{"format": 1, "name": "one", "version": "1", "parts": []}"#)]);
+        let own = TestFolder::new("trip", &[("mod.json", CLIENT), ("main.lua", "")]);
+        for order in [[("--mod-set", A), ("--mod-dir", one.path())], [("--mod-dir", one.path()), ("--mod-set", A)]] {
+            let mut a = LaunchArgs::default();
+            for (f, v) in order.into_iter().chain([("--client-mod", B), ("--mod-dir", own.path())]) {
+                a.take(f, Some(v)).unwrap();
+            }
+            let mut b = LaunchArgs::default();
+            for p in a.to_args().chunks(2) {
+                b.take(&p[0], Some(&p[1])).unwrap();
+            }
+            assert_eq!(a, b);
+        }
     }
 
     #[test]

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "Pads",
+  "version": "0.1",
+  "requires": {"hooks": 1, "lua": 1, "client_lua": 1},
+  "parts": [
+    {"kind": "lua", "name": "main.lua", "digest": "d32b9377ea4b789975bcbf65dacf182de880d6e8e387103b55d1a3bdd1dc25e7"},
+    {"kind": "lua", "name": "draw.lua", "digest": "136af03569e709221c04b0865491bc332cd7150491d9c94dc44499e9245c9364", "synced": false}
+  ],
+  "hooks": [
+    {"hook": "GameFrame", "part": "main.lua"}
+  ],
+  "sends": ["ECONOMY_REQUEST", "ORDERS_STOP", "UNITS_SET_POSITION"],
+  "store": 16384,
+  "settings": [
+    {"name": "first_x", "type": "int", "default": 25, "min": 0, "max": 100},
+    {"name": "first_z", "type": "int", "default": 30, "min": 0, "max": 100},
+    {"name": "second_x", "type": "int", "default": 75, "min": 0, "max": 100},
+    {"name": "second_z", "type": "int", "default": 70, "min": 0, "max": 100},
+    {"name": "price", "type": "int", "default": 500, "min": 0, "max": 100000},
+    {"name": "rest", "type": "int", "default": 10, "min": 1, "max": 600}
+  ]
+}

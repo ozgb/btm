@@ -22,6 +22,7 @@ const T_MAP: u32 = 7;
 const T_ERROR: u32 = 8;
 const T_LIST: u32 = 9;
 const T_STRINGS: u32 = 10;
+const T_STORE: u32 = 12;
 
 /// Values for a script, in the form `push` of client.c reads.
 #[derive(Default)]
@@ -57,6 +58,11 @@ impl Enc {
     }
     pub fn str(&mut self, v: &[u8]) -> &mut Enc {
         self.bytes(T_STRING, v);
+        self
+    }
+    /// The value that a store's bytes hold, which the module reads as match Lua's `Store.load` does (`lua/src/store.c`).
+    pub fn stored(&mut self, v: &[u8]) -> &mut Enc {
+        self.bytes(T_STORE, v);
         self
     }
     pub fn ints(&mut self, v: &[i32]) -> &mut Enc {

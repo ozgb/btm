@@ -127,6 +127,7 @@ impl View {
 }
 
 pub struct Drawer {
+    game: String,
     pub r: Renderer,
     pub view: Option<View>,
     pub palette: Vec<u8>,
@@ -172,6 +173,7 @@ impl Drawer {
         r.read_ahead();
         let palette = r.tab.pal.to_vec();
         Some(Drawer {
+            game: game.to_string(),
             r,
             view: None,
             palette,
@@ -195,6 +197,53 @@ impl Drawer {
         (self.r.frame.0 as u32, self.r.frame.1 as u32)
     }
 
+    /// The mods' files are other ones (`btm_raster::vfs::set_mod_files`): what was read of files is read anew. What was drawn stays.
+    fn read_anew(&mut self, colours: [Option<[u8; 3]>; COLOURS]) {
+        let Some(new) = make_renderer(&self.game) else { return };
+        #[cfg(feature = "gpu-renderer")]
+        self.gpu_anew();
+        // what was drawn with the logos of before is given back with them
+        self.r.replace_colours(colours.map(|c| c.is_some()));
+        let old = std::mem::replace(&mut self.r, new);
+        // the palettes of the replaced colours are made anew, as the logos may be other ones
+        self.colours.1.clear();
+        self.r.frame = old.frame;
+        self.r.targets = old.targets;
+        self.r.pics = old.pics;
+        self.r.clock = old.clock;
+    }
+
+    /// The rasteriser takes what the GPU renderer has drawn, and another one that has read no file draws from here on.
+    #[cfg(feature = "gpu-renderer")]
+    fn gpu_anew(&mut self) {
+        let drew = self.on_gpu;
+        let (new, error) = host_window::gpu::own_errors(|| {
+            if let Some(g) = self.gpu.as_mut().filter(|_| drew) {
+                g.keep_given(|_| true)?;
+                let kept = self.without_effects();
+                if let Some(g) = &mut self.gpu {
+                    g.leave(&mut self.r, kept);
+                }
+            }
+            Ok(self.gpu.as_ref().map(|g| g.anew(&self.palette)))
+        });
+        match (new, error) {
+            (Ok(new), None) => (self.gpu, self.on_gpu) = (new, false),
+            (Err(why), _) | (_, Some(why)) => self.gpu_stopped(&why, drew),
+        }
+    }
+
+    /// The adapter reported an error: the rasteriser draws from here on, on what there was before the frame if the renderer had `begun` one.
+    #[cfg(feature = "gpu-renderer")]
+    fn gpu_stopped(&mut self, why: &str, begun: bool) {
+        eprintln!("btm-playtest: warning: the GPU renderer stopped, and the software renderer draws from here on: {why}");
+        (self.on_gpu, self.over) = (false, None);
+        let whole = self.gpu.take().is_none_or(|g| !begun || g.fall_back(&mut self.r));
+        if !whole {
+            eprintln!("btm-playtest: warning: the last picture is lost: parts of the screen stay black until the game draws them again");
+        }
+    }
+
     fn keep(&mut self, keys: Vec<String>, p: Picture) {
         let p = Rc::new(p);
         for k in keys {
@@ -203,6 +252,9 @@ impl Drawer {
     }
 
     pub fn draw(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
+        if p.new_files {
+            self.read_anew(p.player_colors);
+        }
         #[cfg(feature = "gpu-renderer")]
         if self.gpu.is_some() && (self.on_gpu || for_gpu(&p.ops)) {
             let (ops, before) = (p.ops.clone(), self.colours.0);
@@ -234,14 +286,10 @@ impl Drawer {
                 (Ok(shown), None) => return shown,
                 (Err(why), _) | (_, Some(why)) => why,
             };
-            eprintln!("btm-playtest: warning: the GPU renderer stopped, and the software renderer draws from here on: {why}");
-            (self.on_gpu, self.over) = (false, None);
-            // what it gives is in the colours of before too, and a colour that is no longer replaced is given up after that
+            // what the adapter gives is in the colours of before too, and a colour that is no longer replaced is given up after that
             let now = p.player_colors.map(|c| c.is_some());
             self.r.replace_colours(std::array::from_fn(|c| now[c] || before[c].is_some()));
-            if !self.gpu.take().is_some_and(|g| g.fall_back(&mut self.r)) {
-                eprintln!("btm-playtest: warning: the last picture is lost: parts of the screen stay black until the game draws them again");
-            }
+            self.gpu_stopped(&why, true);
             for (name, t) in others {
                 match t {
                     Some(t) => self.r.targets.insert(name, t),
@@ -766,6 +814,7 @@ mod tests {
             sounds: vec![],
             player_colors: [None; COLOURS],
             map: Some("flat".into()),
+            new_files: false,
             client_sounds: vec![],
         }
     }
@@ -786,11 +835,17 @@ mod tests {
         assert_eq!(shows(s)[4], Other);
     }
 
-    /// With the GPU renderer, where there is an adapter for it, and the map "flat". `name` is the test's.
-    fn drawer(name: &str) -> Option<Drawer> {
+    /// The game's folder of a test, with a palette alone.
+    fn folder(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("btm-playtest-draw-{name}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("palettes")).unwrap();
         std::fs::write(dir.join("palettes/PALETTE.PAL"), (0..=255u8).flat_map(|i| [i, i / 2, i / 3, 0]).collect::<Vec<_>>()).unwrap();
+        dir
+    }
+
+    /// With the GPU renderer, where there is an adapter for it, and the map "flat". `name` is the test's.
+    fn drawer(name: &str) -> Option<Drawer> {
+        let dir = folder(name);
         let mut d = Drawer::new(dir.to_str().unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let Ok((adapter, device, queue)) = host_window::render::windowless() else {
@@ -1021,6 +1076,67 @@ mod tests {
         let t = &d.r.targets["still"];
         assert_eq!((t.get(21, 21), t.owners([21, 21, 22, 22]), t.get(41, 21), t.owners([41, 21, 42, 22])), (60, vec![1], 60, vec![0]));
         assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn what_was_drawn_stays_when_the_files_are_read_anew() {
+        let Some(mut d) = drawer("anew") else { return };
+        let dark = shader("btm_world(at) * 0.5");
+        let mut frame = packet(&dark, false);
+        // a dialog on a copy of the world, and one the adapter alone has
+        frame.ops.extend(["blit dialog 0 0 640 480 screen 0 0", "fill kept 0 0 640 480 3", "blit kept 0 0 300 200 kept 0 0"].map(|l| LiveOp::Line(l.into())));
+        let maps = d.r.maps.clone();
+        let left = [false, true].map(|new_files| {
+            d.draw(&mut Packet { ops: frame.ops.clone(), ..packet(&dark, false) }, OnGpu::default());
+            let g = d.gpu.as_mut().unwrap();
+            g.take(&mut d.r, "kept");
+            g.draw_on("kept");
+            g.item(&mut d.r, &["fill", "kept", "10", "10", "90", "90", "7"]);
+            g.draw_on("screen");
+            let dir = folder("anew");
+            d.draw(&mut Packet { ops: vec![], scene: None, new_files, ..packet(&dark, false) }, OnGpu::default());
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(!d.on_gpu && d.gpu.as_ref().is_some_and(|g| g.runs_shaders()));
+            ["screen", "dialog", "kept"].map(|n| d.r.targets[n].pix.clone())
+        });
+        assert!(left[0] == left[1]);
+        assert_eq!((left[1][0][305 * 640 + 160], left[1][2][50 * 640 + 50]), (30, 7));
+        // the fresh renderer draws with the shader, also when the files change under a battle
+        for new_files in [false, true] {
+            d.r.maps = maps.clone();
+            let dir = folder("anew");
+            d.draw(&mut Packet { new_files, ..packet(&dark, false) }, OnGpu::default());
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(d.on_gpu && d.gpu.as_ref().unwrap().has_effects());
+        }
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn a_colour_given_up_as_the_files_are_read_anew_is_given_back() {
+        let (Some(mut anew), Some(mut same)) = (drawer("anew-colours"), drawer("anew-colours-same")) else { return };
+        for (d, new_files) in [(&mut anew, true), (&mut same, false)] {
+            d.gpu = None;
+            let frame = |colour, new_files| {
+                let mut p = Packet { new_files, ..packet(&shader("btm_world(at)"), false) };
+                p.player_colors[0] = colour;
+                p
+            };
+            d.draw(&mut frame(Some([0, 0, 200]), false), OnGpu::default());
+            d.r.pics.insert("@1".into(), Rc::new(Picture { w: 4, h: 4, pix: vec![60; 16], owners: vec![1; 16], ..Default::default() }));
+            for l in ["fill still 0 0 90 90 7", "sprite_opaque still 0 0 640 480 @1 20 20"] {
+                d.r.item(&l.split(' ').collect::<Vec<_>>());
+            }
+            assert_eq!(d.r.targets["still"].owners([21, 21, 22, 22]), vec![1]);
+            // the colour is given up in the frame that reads the files anew
+            let dir = folder(if new_files { "anew-colours" } else { "anew-colours-same" });
+            d.draw(&mut frame(None, new_files), OnGpu::default());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        let of = |d: &Drawer| (d.r.targets["still"].pix.clone(), d.r.targets["still"].owners([0, 0, 90, 90]));
+        assert!(of(&anew) == of(&same));
+        assert!(of(&anew).1.iter().all(|&o| o == 0));
+        assert!(anew.players.is_none());
     }
 
     #[test]

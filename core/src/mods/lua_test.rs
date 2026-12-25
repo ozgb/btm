@@ -99,6 +99,46 @@ end)
 }
 
 #[test]
+fn a_script_logs_while_it_loads_and_in_a_handler_that_fails() {
+    use crate::mods::{author, hooks};
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-log");
+    let script = "Mod.log('load') Mod.on('CobSetValue', function(_, _, v) for i = 1, v do Mod.log('line ' .. i) end error('no') end)";
+    let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Logs", script, &["CobSetValue"])]));
+    let logged = |m: &Machine| m.store.data().hooks.as_ref().unwrap().logged[0];
+    assert_eq!(logged(&m), 1);
+    author::set_costs(true);
+    set(&mut m, 5000, 200);
+    assert_eq!(logged(&m), 201);
+    hooks::new_tick(m.store.data_mut());
+    author::set_costs(false);
+    assert_eq!(logged(&m), 0);
+    assert!(!dropped(&m, 0));
+    let spent = m.store.data().hooks.as_ref().unwrap().costs[0].total;
+    assert!(spent > 200 * 5, "{spent}");
+    assert!(author::failed());
+}
+
+#[test]
+fn a_match_loaded_again_counts_from_nothing() {
+    use crate::mods::{author, hooks};
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-again");
+    let script = "Mod.log('load') Mod.on('CobSetValue', function() Mod.log('set') end)";
+    let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Again", script, &["CobSetValue"])]));
+    author::set_costs(true);
+    set(&mut m, 5000, 1);
+    hooks::new_tick(m.store.data_mut());
+    set(&mut m, 5000, 1);
+    author::set_costs(false);
+    // the next match of the session, on the same machine
+    hooks::load_point(&mut m.store).unwrap();
+    let k = m.store.data().hooks.as_ref().unwrap();
+    assert_eq!(k.logged[0], 1, "the line of this load alone");
+    assert_eq!((k.costs[0].periods, k.costs[0].total), (0, 0));
+}
+
+#[test]
 fn a_trap_drops_only_its_mod_and_the_runtime_runs_on() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let ts = TestStore::new("lua-trap");
@@ -115,6 +155,8 @@ end)
     assert_eq!(get(&mut m, 5000), 10001);
     assert_eq!(get(&mut m, 5001), 5001, "the trapping handler fails, and the other adds the value number to the engine's value");
     assert!(dropped(&m, 0) && !dropped(&m, 1));
+    let told = crate::mods::author::on_screen();
+    assert!(told.iter().any(|l| l.starts_with("Spin: dropped: the Lua runtime trapped: ") && !l.contains("backtrace")), "{told:?}");
     assert_eq!(get(&mut m, 5000), 5000, "the dropped mod's handler is skipped");
     assert_eq!(get(&mut m, 5007), 5007);
     let mut twin = machine(&set_);

@@ -22,6 +22,8 @@ pub struct Sounds {
     files: HashMap<Vec<u8>, Option<Arc<Pcm>>>,
     /// What the scripts want in this frame, for the window.
     pub now: Vec<SoundOrder>,
+    /// The stops wanted since the last frame.
+    between: Vec<SoundOrder>,
     /// The number of the sound started last. The numbers go on from match to match, as a sound may.
     last: u32,
     /// The stops of this frame, so that each is wanted of the mixer once.
@@ -51,9 +53,16 @@ impl Sounds {
         }
     }
 
+    /// As `end_mod`, outside a frame: the order goes with the next one.
+    pub fn end_mod_between_frames(&mut self, m: usize) {
+        if self.last > 0 {
+            self.between.push(SoundOrder::Stop { by: m, id: None });
+        }
+    }
+
     /// A frame starts. What the last one wanted was taken, but in a run that has no use for it.
     pub fn new_frame(&mut self) {
-        self.now.clear();
+        self.now = std::mem::take(&mut self.between);
         self.stopped.clear();
     }
 
