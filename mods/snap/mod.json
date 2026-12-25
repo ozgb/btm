@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "Snap",
-  "version": "0.1",
+  "version": "0.2",
   "requires": {"client_lua": 1},
   "parts": [
     {"kind": "lua", "digest": "540e0dc5d014aa2c46cb350706b64882b1159de87d92cab01b4f43f825403f00", "name": "main.lua", "synced": false}
