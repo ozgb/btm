@@ -783,7 +783,8 @@ A place (x, y) of the screen's battle rect, *w* × *h* pixels, is over the view'
 likewise for y, with *vw* the view's width.
 
 **What is shown.** The screen's battle rect has, in each pixel, the view's pixel that it is over. A host with a window shows a screen that isn't of the match's size filled to the window, which it doesn't make larger for it, and shows the view
-there at the window's own resolution instead (`specs/host-window.md`, section 4.4). The score panel, the messages, the
+there at the window's own resolution instead (`specs/host-window.md`, section 4.4). Where that makes the screen larger, nothing on it is
+blended: a window pixel has the colour of the one screen pixel under its middle, so the text has hard edges at every UI scale. The score panel, the messages, the
 banners, the game's menus and the mod menu are drawn on the screen, at the UI scale.
 
 **After the match** the screen keeps its size until something sets another, and the next match starts with both scales 1.

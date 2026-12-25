@@ -222,8 +222,9 @@ shader running, its picture is the same as if there were none. A shader that han
 **A picture under the frame.** A frame can come with a second picture of palette indices, of a size of its own, which lies in a rectangle of the frame: a
 scaled battle view (`specs/client-lua.md`, section 4.14). It takes the same palette. Where the frame's pixel is what the picture alone had made
 there, the window shows the picture, stretched from its own size to the rectangle's place in the window; everywhere else it shows the frame, and the cursor over both. A picture
-pixel larger than a window pixel is drawn as a block, with only its edges blended; of smaller ones a window pixel has the mean. A frame with no such
-picture is shown as above.
+pixel larger than a window pixel is drawn as a block, with only its edges blended; of smaller ones a window pixel has the mean. A frame that is a
+screen with a UI scale (the same section) and is made larger is not blended, nor is the cursor on it: a window pixel has the colour of the one frame pixel
+under its middle. A frame with no such picture is shown as above.
 
 **Palette changes.** A call of `host_palette_create`, `host_palette_set` or `host_palette_apply` changes the palette the next
 redraw uses; the host redraws within the next 100 ms of its clock or at the next presented frame, whichever is first; the redraw needs no call of `host_pump_events` and no present.
