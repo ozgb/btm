@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.6 those are targeting, units, scripts, orders, weapons, economy and features. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.7 those are targeting, units, scripts, orders, weapons, economy, features and players. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.6
+### The `hooks` import group, version 1.7
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,7 +188,7 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 26 at version 1.6 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 29 at version 1.7 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
@@ -247,7 +247,7 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`, `DamageAmount` | the unit's type, its `unitDefIndex`, fixed word 2 | 65536 |
 | `WeaponFired` | the weapon's ID, fixed word 3 | 256 |
 | `WeaponSlotsForOrder` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
-| `ResourceIncome`, `PlayerDefeated` | the player's number, fixed word 1 | 32 |
+| `ResourceIncome`, `PlayerDefeated`, `MatchResult`, `PlayerLeft`, `MatchEnded` | the player's number, fixed word 1 | 32 |
 | `GameStart` | the game type, fixed word 1; it is 1, 2 or 3 | 32 |
 | `FeatureDestroyed` | the feature type's number, fixed word 1 | 65536 |
 | `AllowCommand` | the command, fixed word 2; it is 1 to 7 | 32 |
@@ -348,11 +348,13 @@ after the last handler; the effects the handlers sent are applied after the modu
 result from its answer word as `Raise` wrote it back, never from `Raise`'s result, which only counts the items that
 changed.
 
-**A raise by the engine.** Some decisions are made in the engine's own code and not in a module: the commands 3 to 7 of
-`AllowCommand` (section 4.9). The engine raises the hook there itself, by the same rules: the test of section 4.1 first, except that
+**A raise by the engine.** Some decisions are made and some events happen in the engine's own code and not in a module: the commands 3 to 7 of
+`AllowCommand`, `PlayerLeft`, and in a match between people `MatchResult` and `MatchEnded` (section 4.9). The engine raises the hook there itself, by the same rules: the test of section 4.1 first, except that
 the handlers of a dropped mod don't count in it, then the calls of section 4.3 with one item, and its result by section 4.4.
 No module's `Raise` is called and no module is running, so the effects the handlers sent are applied when the decision has
-been carried out (section 4.5).
+been carried out (section 4.5). For `PlayerLeft`, `MatchResult` and `MatchEnded` they are applied when the hook's last handler has returned, for
+`MatchResult` after the last player asked about. In a match between people the engine's raises of `MatchResult` and `MatchEnded` are the only ones: a module's `Raise` of
+either calls no handler there and returns 0.
 
 ### 4.3 Calling the handlers
 
@@ -418,6 +420,13 @@ it: an inbox kind of a subsystem's `Apply` (the module specs list each kind and 
 | otherwise | yes | the new ticket: `sent` is incremented, and its value is the ticket *t*; outcome byte of *t* becomes 2 |
 
 A refused `Send` changes no state and issues no ticket.
+
+**btm's own kinds.** The kinds from 65536 on are no kit's: this spec gives them, and the mods build of the module that the name begins with takes
+them in its `Apply`. A `sends` list names them like any other. Every field is a 32-bit word, in this order after the kind:
+
+| Kind | Name | Fields | What it does |
+| --- | --- | --- | --- |
+| 65536 | `PLAYERS_SET_ALLIED` | `unit` (not read), `from`, `to`, `allied` | whether player `from` holds player `to` an ally, 1 or 0 (`specs/players.md`, "The hooks"). An alliance is two of them, one each way |
 
 **Applying.** When a module run ends, the engine applies the queued effects, oldest first, before it makes its next
 call: each effect is delivered to the `Apply` slot of **its kind's module**, the module whose name, in capitals, begins
@@ -512,7 +521,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.6 of the group has these hooks; version 1.5 had the first twenty-four, version 1.4 the first twenty-two, version 1.3 had the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.7 of the group has these hooks; version 1.6 had the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -543,6 +552,9 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 24 | `AllowBuild` | Allow | 5: the player's number, the builder's unit number, the `unitDefIndex` of the unit to be built, the *x* and *z* of its place in whole world units | 0 | orders |
 | 25 | `ProjectileHit` | Allow | 8: the unit number of the unit that fired it (−1 none), the weapon's ID, the unit number of the unit it met (−1 none), the cause (0 to 6, below), the projectile's *x*, *y* and *z* in whole world units, the number of the player it belongs to | 0 | weapons |
 | 26 | `WorkAmount` | Value | 4: the working unit's unit number, the unit number of the unit it works on, the working unit's `unitDefIndex`, the work: 0 to build, 1 to repair, 2 when a unit heals itself | 0 | units |
+| 27 | `MatchResult` | Value | 1: the player's number | 0 | players, the engine |
+| 28 | `PlayerLeft` | Event | 1: the player's number | 0 | the engine |
+| 29 | `MatchEnded` | Event | 2: the player's number, the result: 1 won, 2 lost | 0 | players, the engine |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -778,7 +790,7 @@ A player has lost its last unit.
 - **Raised** by units' Death, at its end, when the dying unit was the last its player had (`unitCount` is now 0) and the player *plays*
   (`specs/players.md`, section 3, "Words used here"). So it is told of the player who is from then on no longer *still in*, by the rule the
   players module has for every player. That module's own defeat, with its countdown, watch mode and respawn, is for the local player alone, who
-  differs from machine to machine, and raises nothing.
+  differs from machine to machine: `MatchResult` and `MatchEnded` are of it.
 - It follows the units, whatever takes the last one: a kill, a capture, a commander's death that takes its player's units with it, or a player who
   leaves a network match, whose units are destroyed. A player that gets units again, by a respawn or a gift, is still in again, and is defeated again
   when it loses them.
@@ -889,9 +901,43 @@ How fast does this unit do its work? A unit that builds or repairs makes a step 
   made and nothing is asked for: the unit keeps its order and asks again in the next tick, as when resources run out.
 - **Up to date.** The match as the orders and units before this one, of the same tick, have left it.
 
+#### `MatchResult`
+
+What has the match come to for this player: 0 it goes on, 1 the player has won, 2 the player has lost?
+
+- **In a match with a local player**, a skirmish or a campaign mission, players raises it at each of the local player's checks from tick 1 on, every 30 ticks, and for no other player (`specs/players.md`, "The hooks").
+  The engine's answer is 1 or 2 when its own victory or defeat check is met, else 0.
+- **In a match between people** the engine raises it itself, for each player that plays, a computer player too, in slot order, after the logic of tick 1, of each tick divisible by 30, of the
+  scenario's last tick, and of a tick in which the engine's answer for some player has changed (`specs/engine-play.md`, 4.8, "A match between people"). The engine's answer is 2 for a player that is out, 1 for the others when the match is decided, and else 0.
+- **The result** is 0, 1 or 2, and any other value counts as 0. The match ends by the countdown that the engine's own end has, so some seconds after the answer. In a match between people that is when no
+  player's result is 0, and with these results. Where a handler's result is 0 and the match isn't decided, the countdown is taken back, so a wait that is broken off starts anew.
+- In a match with a local player a 2 where the engine's answer isn't 2 ends the match, too, where a player who loses its last unit would get a new commander or watch on.
+- An answer doesn't change what the player has or may do: one who has lost by it and still has units plays on until the match ends.
+- **Up to date.** In a match between people the tick is complete. In one with a local player, as the players pass has left it.
+
+#### `PlayerLeft`
+
+A player leaves a match between people, or the connection to it is lost.
+
+- **Raised** by the engine, for a player that plays, when it delivers the player's first `Leave`, before the tick of the command. The player's units are destroyed right after, so what the
+  handlers send comes first: a unit given to another player stays.
+- It is not raised in a match with a local player, whose end it would be, nor when the host's leaving breaks the session off.
+- **Up to date.** The match as the commands before this one, of the same tick, have left it.
+
+#### `MatchEnded`
+
+The match ends, with this result for the player: 1 won, 2 lost.
+
+- **In a match with a local player**, players raises it for the local player when it ends the match: by the countdown, after a defeat that no watch mode follows, or by a
+  `PLAYERS_END_GAME`. It comes before the end is written, and once: not when `endGameFlags` has bit 2 already.
+- **In a match between people** the engine raises it for each player that plays, in slot order, after the logic of the tick the match ends at, before that tick is hashed.
+- It is not raised when the player leaves the match, when a session breaks off, or when the host leaves while the end is awaited. A `PLAYERS_END_GAME` ends no match between people, and
+  raises nothing there.
+- **Up to date.** The match's last tick, complete.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.6. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.7. Each gets an id, its words and
 its raise when its spec is written:
 
 - What work a patrolling builder may look for.
@@ -909,7 +955,7 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
 
 - a handler names a hook that is not 1 to *N* of this build's version;
 - a handler names a hook that no module of the resolved set lists in its `raises`, so a fork that stops raising a
-  hook is found before the match;
+  hook is found before the match. `PlayerLeft`, which only the engine raises, is in no such list and is not refused;
 - a handler names a WASM export its module's entry does not list, or a Lua script the mod does not have;
 - a module lists a hook in `raises` and does not import `hooks.Raise`;
 - a WASM handler's `filter` lists a subject outside its hook's range, or gives a key for a hook whose subject has no
@@ -987,5 +1033,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.6, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.7, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

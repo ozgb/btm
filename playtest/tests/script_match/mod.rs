@@ -1,7 +1,8 @@
 //! Matches of 600 ticks on made game data (`made-data`), with a match mod's script, and a client mod that gives a player's orders.
+#![allow(dead_code)] // each test file uses a part of it
 use engine_core::mods::{hex, sha256};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 /// A folder of its own with the made game and a mod store.
 pub struct Dir(PathBuf);
@@ -13,16 +14,18 @@ impl Drop for Dir {
 }
 
 /// Before each match script: `say` shows a line, one in each tick, as the text of a failed handler, which changes nothing; `at_end` has a
-/// function called at tick 550; `tell` says how many of each type player 0 has.
+/// function called at tick 550, and `each_tick` one called with every tick; `tell` says how many of each type player 0 has.
 const MATCH: &str = r#"
-local said, last = {}, nil
+local said, last, each = {}, nil, nil
 local function say(...)
   local words = {...}
   for i, w in ipairs(words) do words[i] = tostring(w) end
   said[#said + 1] = table.concat(words, " ")
 end
 local function at_end(f) last = f end
+local function each_tick(f) each = f end
 Mod.on("GameFrame", function(tick)
+  if each then each(tick) end
   if tick == 550 and last then last() end
   if said[1] then error("say: " .. table.remove(said, 1), 0) end
 end)
@@ -77,28 +80,104 @@ impl Dir {
         digest
     }
 
-    /// Plays 600 ticks of `scenario` with a match mod whose script has handlers on `hooks` and may set off explosions, and player 0 giving `orders`: what the script said.
+    /// Plays 600 ticks of `scenario` with a match mod whose script has handlers on `hooks`, and player 0 giving `orders`: what the script said.
     pub fn play(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str) -> Vec<String> {
-        let part = self.put(format!("{CLIENT}{orders}\nend)").as_bytes());
-        let client = self.put(format!(r#"{{"format": 1, "name": "Orders", "version": "1", "requires": {{"client_lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}", "synced": false}}]}}"#).as_bytes());
-        let part = self.put(format!("{MATCH}{script}").as_bytes());
-        let hooks: Vec<String> = hooks.iter().chain(&["GameFrame"]).map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
-        let hooks = hooks.join(", ");
-        let set = self.put(format!(r#"{{"format": 1, "name": "Rules", "version": "1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [265], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes());
-        let [(red, _), (blue, _)] = btm_made_data::SIDES;
-        let head = format!("map {}\ngame_seed 7\nticks 100000\nstart_positions fixed\nplayer0.side {red}\nplayer1.side {blue}\n", btm_made_data::MAP);
-        let at = |file: &str| self.0.join(file).to_str().unwrap().to_string();
-        std::fs::write(at("scenario.txt"), head + scenario).unwrap();
-        std::fs::write(at("script.txt"), "").unwrap();
-        let done = Command::new(env!("CARGO_BIN_EXE_btm-playtest"))
-            .args(["--headless", "--game", &at("game"), "--scenario", &at("scenario.txt"), "--script", &at("script.txt"), "--tick-ms", "1", "--frames", "602"])
-            .args(["--mod-store", &at("store"), "--mod-set", &set, "--client-mod", &client])
+        self.watch(scenario, orders, hooks, script).0
+    }
+
+    /// As `play`, with the tick that the match ended at. The script may set off explosions, destroy a player's units and set alliances.
+    pub fn watch(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str) -> (Vec<String>, Option<u32>) {
+        let client = self.client_mod(orders);
+        let set = self.match_mod(hooks, script);
+        self.scenario(scenario);
+        let done = self
+            .command("1", 602)
+            .args(["--scenario", &self.at("scenario.txt"), "--mod-set", &set, "--client-mod", &client])
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
         assert!(done.status.success() && !said.contains("Orders: main"), "{said}");
-        said.lines().filter_map(|l| l.split_once("mods: Rules: ")).map(|l| l.1.trim_start_matches("say: ").to_string()).collect()
+        let over = said.split_once("the match is over after tick ").and_then(|s| s.1.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
+        (lines(&said), over)
     }
+
+    fn at(&self, file: &str) -> String {
+        self.0.join(file).to_str().unwrap().to_string()
+    }
+
+    fn client_mod(&self, orders: &str) -> String {
+        let part = self.put(format!("{CLIENT}{orders}\nend)").as_bytes());
+        self.put(format!(r#"{{"format": 1, "name": "Orders", "version": "1", "requires": {{"client_lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}", "synced": false}}]}}"#).as_bytes())
+    }
+
+    /// The set of one match mod with this script, which has handlers on `hooks` and `GameFrame`.
+    fn match_mod(&self, hooks: &[&str], script: &str) -> String {
+        let part = self.put(format!("{MATCH}{script}").as_bytes());
+        let hooks: Vec<String> = hooks.iter().chain(&["GameFrame"]).map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
+        let hooks = hooks.join(", ");
+        self.put(format!(r#"{{"format": 1, "name": "Rules", "version": "1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [193, 265, 65536], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes())
+    }
+
+    fn scenario(&self, scenario: &str) {
+        let [(red, _), (blue, _)] = btm_made_data::SIDES;
+        let head = format!("map {}\ngame_seed 7\nticks 100000\nstart_positions fixed\nplayer0.side {red}\nplayer1.side {blue}\n", btm_made_data::MAP);
+        std::fs::write(self.at("scenario.txt"), head + scenario).unwrap();
+        std::fs::write(self.at("script.txt"), "").unwrap();
+    }
+
+    fn command(&self, tick_ms: &str, frames: u32) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_btm-playtest"));
+        c.args(["--headless", "--game", &self.at("game"), "--script", &self.at("script.txt"), "--tick-ms", tick_ms, "--frames", &frames.to_string()]);
+        c.args(["--mod-store", &self.at("store")]);
+        c
+    }
+
+    /// Plays a match between two copies of btm on this machine, for at most `frames` frames of each, `orders` being each player's: what the
+    /// script said on each, and how the match ended there.
+    pub fn pair(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str, frames: [u32; 2]) -> [(Vec<String>, String); 2] {
+        let set = self.match_mod(hooks, script);
+        let client = self.client_mod(orders);
+        self.scenario(&(PEOPLE.to_string() + scenario));
+        let start = |frames: u32, out: &str, args: &[&str]| {
+            let mut c = self.command("8", frames);
+            c.args(["--mod-set", &set, "--client-mod", &client, "--no-stun", "--net-out", &self.at(out)]).args(args);
+            Running(Some(c.stdout(Stdio::null()).stderr(std::fs::File::create(self.at(&format!("{out}.txt"))).unwrap()).spawn().unwrap()))
+        };
+        let host = start(frames[0], "host", &["--host", "--scenario", &self.at("scenario.txt"), "--advertise", "127.0.0.1", "--auto-start"]);
+        let read = |file: &str| std::fs::read_to_string(self.at(file)).unwrap_or_default();
+        let code = (0..600).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            Some(read("host/invite.txt")).filter(|t| t.ends_with('\n'))
+        });
+        let code = code.unwrap_or_else(|| panic!("no invite: {}", read("host.txt")));
+        let guest = start(frames[1], "guest", &["--join", code.trim()]);
+        guest.wait();
+        host.wait();
+        ["host", "guest"].map(|who| (lines(&read(&format!("{who}.txt"))), read(&format!("{who}/lockstep.txt"))))
+    }
+}
+
+/// A copy of btm, which doesn't outlive a test that fails.
+struct Running(Option<Child>);
+
+impl Running {
+    fn wait(mut self) {
+        self.0.take().unwrap().wait().unwrap();
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(c) = &mut self.0 {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// What the match script said.
+fn lines(text: &str) -> Vec<String> {
+    text.lines().filter_map(|l| l.split_once("mods: Rules: ")).map(|l| l.1.trim_start_matches("say: ").to_string()).collect()
 }
 
 pub const PEOPLE: &str = "player0.controller human\nplayer1.controller human\n";

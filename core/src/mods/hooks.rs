@@ -67,6 +67,9 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "AllowBuild", kind: Kind::Allow, fixed: 5, item: 0, subject: 2, range: 65536 },
     Point { name: "ProjectileHit", kind: Kind::Allow, fixed: 8, item: 0, subject: 1, range: 256 },
     Point { name: "WorkAmount", kind: Kind::Value, fixed: 4, item: 0, subject: 2, range: 65536 },
+    Point { name: "MatchResult", kind: Kind::Value, fixed: 1, item: 0, subject: 0, range: 32 },
+    Point { name: "PlayerLeft", kind: Kind::Event, fixed: 1, item: 0, subject: 0, range: 32 },
+    Point { name: "MatchEnded", kind: Kind::Event, fixed: 2, item: 0, subject: 0, range: 32 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {
@@ -150,6 +153,8 @@ pub struct Hooks {
     running: Option<Running>,
     queue: VecDeque<Queued>,
     delivering: bool,
+    /// Bit *p* when player *p*'s `Leave` was delivered: a guest who leaves by the menu has two.
+    left: u16,
     /// The raises that reached the dispatch, for the tests.
     pub raised: u64,
     /// The Lua runtime, when the set has it.
@@ -158,7 +163,7 @@ pub struct Hooks {
 
 impl Hooks {
     pub fn new(names: Vec<String>, sends: Vec<Vec<i32>>) -> Hooks {
-        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0, lua: None }
+        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, left: 0, raised: 0, lua: None }
     }
 }
 
@@ -254,7 +259,9 @@ fn raise(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate
     if point.kind == Kind::Allow && engine.iter().any(|w| *w > 2) {
         return refuse("Raise", "an Allow answer word is not 0, 1 or 2");
     }
-    if count == 0 {
+    // in a match between people the engine raises these itself, for every player
+    let engines = matches!(point.name, "MatchResult" | "MatchEnded") && crate::play::viewer::on();
+    if count == 0 || engines {
         ret_i32(r, 0);
         return Ok(());
     }
@@ -286,8 +293,29 @@ pub fn wanted(h: &mut Host, hook: u32, s: i32) -> bool {
 /// Raises an Allow hook of one item from the engine's own code, which the engine allows: whether it stays allowed. The effects its
 /// handlers send are applied at the next `deliver`.
 pub fn allowed<C: AsContextMut<Data = Host>>(c: &mut C, hook: u32, words: &[i32]) -> Result<bool, crate::wasm::Error> {
+    Ok(value(c, hook, words, 1)? == 1)
+}
+
+/// Raises a Value hook from the engine's own code, whose value is `engine`: the handlers' value. Effects as for `allowed`.
+pub fn value<C: AsContextMut<Data = Host>>(c: &mut C, hook: u32, words: &[i32], engine: i32) -> Result<i32, crate::wasm::Error> {
     let list: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    Ok(dispatch(c, hook, &list, 1, &[1])? == [1])
+    Ok(dispatch(c, hook, &list, 1, &[engine as u32])?.first().map_or(engine, |v| *v as i32))
+}
+
+/// Notes that player `p` leaves the match; whether it is the first time.
+pub fn leaves(h: &mut Host, p: u8) -> bool {
+    parts(h).is_some_and(|(_, k)| {
+        let first = k.left >> p & 1 == 0;
+        k.left |= 1 << p;
+        first
+    })
+}
+
+/// Raises an Event hook from the engine's own code. Effects as for `allowed`.
+pub fn tell<C: AsContextMut<Data = Host>>(c: &mut C, hook: u32, words: &[i32]) -> Result<(), crate::wasm::Error> {
+    let list: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    dispatch(c, hook, &list, 1, &[])?;
+    Ok(())
 }
 
 /// Calls the hook's handlers in order with the argument list `list` and combines their answers (sections 4.3 and 4.4): each item's
@@ -441,9 +469,21 @@ fn random(c: &mut Caller<'_, Host>, _: &[Val], r: &mut [Val]) -> Result<(), crat
     Ok(())
 }
 
+/// btm's own kinds, which no kit has (section 4.5): the kind, its name, the words after it, and the module whose mods build takes it.
+type OwnKind = (u32, &'static str, &'static [&'static str], Module);
+pub const OWN_KINDS: [OwnKind; 1] = [(65536, "PLAYERS_SET_ALLIED", &["unit", "from", "to", "allied"], Module::Players)];
+
+/// The size of a kind's payload.
+fn payload_size(kind: u32) -> Option<usize> {
+    OWN_KINDS.iter().find(|k| k.0 == kind).map(|k| 4 + 4 * k.2.len()).or_else(|| crate::play::routes::payload_size(kind))
+}
+
 /// The kind's module (section 4.5), whose `Apply` takes it: the interface its name starts with, for a kind that is not an
 /// effect. Orders' group kinds are `ExpandGroupCommand`'s, and its `Apply` refuses them.
 fn apply_target(kind: u32) -> Option<Module> {
+    if let Some(k) = OWN_KINDS.iter().find(|k| k.0 == kind) {
+        return Some(k.3);
+    }
     use crate::play::routes::kind;
     let name = crate::play::routes_gen::kind_name(kind)?;
     if name.contains("_EFFECT_") || kind == kind::ORDERS_GROUP_COMMAND || kind == kind::ORDERS_GROUP_BUILD {
@@ -472,7 +512,7 @@ fn send(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate:
     let mem = h.mem;
     let Some((reg, k)) = parts(h) else { return refuse("Send", "no handler is running") };
     let listed = k.sends.get(m as usize).is_some_and(|s| s.contains(&(kind as i32)));
-    let sized = crate::play::routes::payload_size(kind) == Some(size as usize);
+    let sized = payload_size(kind) == Some(size as usize);
     let rec = record(reg, m);
     let (sent, first) = (mem.r32(rec + 4), mem.r32(rec + 16));
     let (Some(target), true, true, true) = (target, listed, sized, sent.wrapping_sub(first) < SENDS_PER_TICK) else {

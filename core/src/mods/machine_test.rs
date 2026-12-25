@@ -102,12 +102,12 @@ fn a_set_other_than_the_base_set_loads_the_mods_builds() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let base = HOST_PAGES * 65536;
     let mut plain = machine_with(None);
-    for m in [Module::Scripts, Module::Units, Module::Weapons] {
+    for m in [Module::Scripts, Module::Units, Module::Weapons, Module::LosRadar] {
         assert_eq!(data_word(&plain, m, "g_modRegion"), None, "{m:?}");
     }
     assert_eq!(query_value_69(&mut plain), 0);
     let mut off = machine_with(Some(set_with(&[], false)));
-    for m in [Module::Scripts, Module::Units, Module::Weapons] {
+    for m in [Module::Scripts, Module::Units, Module::Weapons, Module::LosRadar] {
         assert!(data_word(&off, m, "g_modRegion").is_some(), "{m:?} has no g_modRegion");
     }
     assert_eq!(query_value_69(&mut off), 0, "set 1 off");

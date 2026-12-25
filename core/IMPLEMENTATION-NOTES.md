@@ -649,3 +649,18 @@ req4 (core of the review-fix commit, sha256 17112c0a...): groups commands, conso
 
 Renamed the test variable `GAME` to `game_base` in src/play/fastimports.rs (non-snake-case lint). No behaviour change. `cargo clippy --all-targets --target x86_64-unknown-linux-musl -- -D warnings` prints no error. Gate verdict of this build: see below.
 Verdict of req1 (clippy fix): `commands`, `console`, `events`, `fuel`, `hash`, `host` (64), `loader` (165), `rand` equal; `files`, `raster`, `raster-made` failed (no game, as baseline); `play`: `commands` and `setup` equal, `display`, `sound`, `ui` differ, `events`, `trace` failed, the same per-kind statuses as the baseline; nothing worse.
+
+## Open slot names (branch impl/engine-open-slot-names)
+
+Change: `setup_player_of_side` (`src/play/eslots_players.rs`) now, in game types 1 and 2 and for every slot type, writes the text of
+`name` and its terminator over the start of `fullName`. Before, only human and computer slots did, so an open slot below the count
+kept `Player <i> Second` in `fullName` (spec 4.2 item 5, Q4, example 9a). Verdicts: see below.
+
+Build note: `cargo build --release` without `--target` fails on this musl host (`cannot produce proc-macro for async-trait`, the
+`.cargo/config.toml` flags reach the host build); I built with `--target x86_64-unknown-linux-musl`, which on the baseline tree
+fails the same way without it. Not changed.
+
+Verdicts: req1 — play trace 156 equal (the eight scenarios now equal), 9 differ and 5 failed as on the baseline (the nine
+named scenarios and the five screen-* ones); events 156/9/5, display 147/18, sound 159/6, ui 158/12, commands 165, setup 11,
+as the baseline. Other groups as the baseline. Specs/kit: unclear only that `cargo build --release` without `--target` fails on
+this musl host.

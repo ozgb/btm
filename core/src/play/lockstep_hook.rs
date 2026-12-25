@@ -264,6 +264,10 @@ pub fn apply<C: AsContextMut<Data = Host>>(c: &mut C, cmd: &Command) -> Result<b
                 return Ok(false);
             }
             // the player's units are destroyed, so that the ordinary rules of a player with no units follow on every peer
+            #[cfg(feature = "mods")]
+            if seats(host(c)).plays[cmd.slot as usize] {
+                crate::mods::result::left(c, cmd.slot)?;
+            }
             let ev = super::cmds::Ev::new(K::PLAYERS_KILL_UNITS).u("player", cmd.slot as u32);
             super::viewer::as_player(c, super::viewer::NOBODY, |c| publish(c, Module::Engine, &ev.b))?;
             Ok(true)
@@ -604,6 +608,20 @@ impl Standing {
     pub fn remaining(&self) -> Vec<u8> {
         (0..10u8).filter(|p| self.plays[*p as usize] && !self.out[*p as usize]).collect()
     }
+
+    /// What the match has come to for each slot that plays: 0 it goes on, 1 won, 2 lost.
+    #[cfg(feature = "mods")]
+    fn results(&self) -> [Option<i32>; 10] {
+        std::array::from_fn(|p| self.plays[p].then_some(if self.out[p] { 2 } else { self.over as i32 }))
+    }
+
+    /// The standing with the mods' answers in place of the engine's: the match is over when it goes on for no player.
+    #[cfg(feature = "mods")]
+    fn with(&self, said: &[Option<i32>; 10]) -> Standing {
+        let results: [Option<i32>; 10] = std::array::from_fn(|p| self.results()[p].map(|r| said[p].unwrap_or(r)));
+        let over = results.iter().any(|r| r.is_some()) && results.iter().flatten().all(|r| matches!(r, 1 | 2));
+        Standing { plays: self.plays, out: results.map(|r| r == Some(2)), over }
+    }
 }
 
 /// `count` and `created` are each player's `unitCount` and `unitsCreated`; `allied[a][b]` is whether *a* holds *b* an ally.
@@ -644,12 +662,30 @@ pub struct Ending {
     stand: Standing,
     /// the scenario's last tick
     last: u32,
+    /// what the mods answered when they were last asked, and the engine's own results then
+    #[cfg(feature = "mods")]
+    said: [Option<i32>; 10],
+    #[cfg(feature = "mods")]
+    asked: [Option<i32>; 10],
+    /// whether the match's end was told
+    #[cfg(feature = "mods")]
+    told: bool,
 }
 
 impl Ending {
     /// `last`: the scenario's last tick. No tick comes after it, so a match decided by then ends there, whatever is left to count.
     pub fn new(last: u32) -> Ending {
-        Ending { countdown: -1, stand: Standing::default(), last }
+        Ending {
+            countdown: -1,
+            stand: Standing::default(),
+            last,
+            #[cfg(feature = "mods")]
+            said: [None; 10],
+            #[cfg(feature = "mods")]
+            asked: [None; 10],
+            #[cfg(feature = "mods")]
+            told: false,
+        }
     }
 
     /// Takes the standing after tick `n`; whether the match ends at that tick.
@@ -659,7 +695,7 @@ impl Ending {
             return true;
         }
         // a check that finds the match open again leaves the countdown as it is, as the module's does
-        if !self.stand.over || (n != 1 && n % 30 != 0) {
+        if !self.stand.over || !is_check(n) {
             return false;
         }
         self.countdown = if self.countdown < 0 { 4 } else { self.countdown - 1 };
@@ -676,6 +712,38 @@ impl Ending {
     pub fn waiting(&self) -> bool {
         self.stand.over
     }
+}
+
+/// Whether the end of the match is checked at tick `n`.
+fn is_check(n: u32) -> bool {
+    n == 1 || n % 30 == 0
+}
+
+/// Finds after tick `n`'s logic whether the match ends at it, asks the mods at a check and when its own
+/// results have changed, and tells them the end.
+pub fn judge<C: AsContextMut<Data = Host>>(c: &mut C, ending: &mut Ending, n: u32) -> Result<bool, crate::wasm::Error> {
+    let stand = standing(host(c));
+    #[cfg(feature = "mods")]
+    let stand = {
+        let engine = stand.results();
+        if is_check(n) || n >= ending.last || engine != ending.asked {
+            ending.said = crate::mods::result::ask(c, &engine)?;
+            ending.asked = engine;
+        }
+        let with = stand.with(&ending.said);
+        // where a mod says that the match goes on, the wait starts anew when it is decided again
+        if !with.over && ending.said.iter().any(|s| s.is_some()) {
+            ending.countdown = -1;
+        }
+        with
+    };
+    let over = ending.after_tick(n, stand);
+    #[cfg(feature = "mods")]
+    if over && !ending.told {
+        ending.told = true;
+        crate::mods::result::ended(c, &ending.stand.results())?;
+    }
+    Ok(over)
 }
 
 /// The dump of a desync (section 4.7), in `<dir>/desync-<tick>-slot<p>/`: the hash of each section of the state under the viewer mask,
@@ -817,6 +885,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         }
         let t0 = std::time::Instant::now();
         tick::logic(c, digest).map_err(|e| fatal(c, e))?;
+        let ends = judge(c, &mut ending, n).map_err(|e| fatal(c, e))?;
         tick::drain(c, digest, "sharing");
         let logic_ns = t0.elapsed().as_nanos();
         let rows = super::run::rows_for(c)?;
@@ -848,14 +917,14 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             msg = format!("lockstep: desync at tick {t}; stopped after tick {n}");
             break;
         }
-        let st = standing(host(c));
+        let out = ending.standing().out;
         for p in 0..10 {
-            if st.out[p] && !was_out[p] {
+            if out[p] && !was_out[p] {
                 eprintln!("lockstep: slot {p} is out after tick {n}");
             }
         }
-        was_out = st.out;
-        if ending.after_tick(n, st) && opts.end_when_over {
+        was_out = out;
+        if ends && opts.end_when_over {
             // the hash of this tick is compared like any other, so the peers agree on the tick the match ended at
             if !hashed {
                 let v = sync_hash(c)?;

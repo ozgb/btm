@@ -428,17 +428,19 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             Ok(())
         },
         // `LeaveMatch` and `GraphicsRuntimeTooOld` (engine-play.md 4.9): only a live session acts on a leave (live.rs); the gate's host
-        // does not end the match at one, and answers 1.
-        // The platform's own graphics check is not made here.
+        // logs it and does not end the match. That host answers 1, and a live session 0: the platform's check was the window's opening.
         ("interface", "LeaveMatch") => |c, _, _| {
             let s = st(c);
+            if s.disp.live.is_none() {
+                eprintln!("testpresent: LeaveMatch");
+            }
             if s.match_loaded {
                 s.requests.push(Request::LeaveMatch);
             }
             Ok(())
         },
-        ("interface", "GraphicsRuntimeTooOld") => |_, _, r| {
-            ret_i32(r, 1);
+        ("interface", "GraphicsRuntimeTooOld") => |c, _, r| {
+            ret_i32(r, st(c).disp.live.is_none() as i32);
             Ok(())
         },
         ("interface", "RestoreSpeed") => |c, p, _| {
@@ -504,6 +506,20 @@ mod tests {
         r.local_player = 1;
         assert!(setup_text(&r, &sides).contains("player1.side Arm\nplayer1.metal 2000\n"));
         assert!(setup_text(&r, &sides).contains("start_positions random\nplayer_slots 4\nlocal_player 1\n"));
+    }
+
+    #[test]
+    fn only_the_gates_host_calls_the_graphics_too_old() {
+        let mut store = crate::play::machine::test_store();
+        let ty = crate::wasm::func_type(store.engine(), vec![], vec![crate::wasm::ValType::I32]);
+        let answer = resolve("interface", "GraphicsRuntimeTooOld").unwrap();
+        let f = crate::wasm::host_func(&mut store, ty, move |mut c, p, r| answer(&mut c, p, r));
+        for (live, want) in [(None, 1), (Some(Vec::new()), 0)] {
+            store.data_mut().present.get_or_insert_with(Default::default).disp.live = live;
+            let mut r = [Val::I32(-1)];
+            f.call(&mut store, &[], &mut r).unwrap();
+            assert_eq!(r[0].i32(), Some(want));
+        }
     }
 
     #[test]

@@ -1,11 +1,15 @@
 [package]
 name = "players"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib"]
+
+[features]
+# The hooks of specs/hooks.md and the alliances a mod sets, and the data words they need (manifest_mods.json).
+mods = []
 
 [profile.release]
 panic = "abort"
