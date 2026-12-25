@@ -701,6 +701,12 @@ pub fn k_building_build(r: &Run) -> u32 {
                 gain(o, 2);
                 return 2;
             }
+            if !crate::hooks::can_build(u, o, ticks as u32 & 0xffff) {
+                speech(u, 7, 0);
+                set_state_bits(u, 1, 0);
+                menu_update(u);
+                return 8;
+            }
             let n = unsafe { create_unit(r8(u + U_PLAYER_INDEX) as i32, (ticks & 0xffff) as i32, o + O_POS, 0, 1, 0) };
             unsafe { unit_ref_set_unit(link, n) };
             let v = tgt(o);
