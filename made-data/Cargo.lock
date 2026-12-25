@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "btm-files"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "miniz_oxide",
  "sha2",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "btm-made-data"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "btm-files",
 ]
