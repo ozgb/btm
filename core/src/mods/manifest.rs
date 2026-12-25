@@ -73,6 +73,8 @@ pub struct Manifest {
     /// The units each player can have (`options.sizes.max_units`) and the pathfinding steps of a tick (`options.search_steps`); 0 when left out.
     pub max_units: u32,
     pub search_steps: u32,
+    /// 1 when a building may be placed where only the player's own mobile units stand (`options.build_over_own_units`).
+    pub build_over_own_units: u32,
     pub data_keys: Option<(Vec<String>, Vec<String>)>,
     /// The files and directories of the game's own data that the set doesn't see.
     pub hides: Vec<String>,
@@ -104,8 +106,12 @@ pub struct Bad {
 /// The manifest's `format`.
 pub const FORMAT: i64 = 1;
 /// The options a mod may set, each with the least and the largest value it takes.
-pub const OPTIONS: [(&str, i64, i64); 3] =
-    [("cob_value_sets", 1, 2), ("sizes.max_units", DEFAULT_LIMIT as i64, MAX_LIMIT as i64), ("search_steps", STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)];
+pub const OPTIONS: [(&str, i64, i64); 4] = [
+    ("cob_value_sets", 1, 2),
+    ("sizes.max_units", DEFAULT_LIMIT as i64, MAX_LIMIT as i64),
+    ("search_steps", STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS),
+    ("build_over_own_units", 0, 1),
+];
 pub const SUPPORTED: [(&str, i64); 6] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1), ("shaders", 1)];
 /// The shader parts a mod may have.
 const MAX_SHADERS: usize = 8;
@@ -291,6 +297,7 @@ fn check(v: &Json) -> Result<Manifest, String> {
                     }
                 }
                 "search_steps" => m.search_steps = option(&o, k, val)? as u32,
+                "build_over_own_units" => m.build_over_own_units = option(&o, k, val)? as u32,
                 _ => {
                     m.unsupported_option.get_or_insert_with(|| k.clone());
                 }
@@ -662,7 +669,7 @@ mod tests {
         let m = of(r#"{"sizes": {"max_units": 6553}, "search_steps": 6665}"#).unwrap();
         assert_eq!((m.max_units, m.search_steps), (6553, 6665));
         assert!(m.check_rest().is_ok());
-        for bad in [r#"{"sizes": {"max_units": 249}}"#, r#"{"sizes": {"max_units": 6554}}"#, r#"{"sizes": 1500}"#, r#"{"search_steps": 1332}"#, r#"{"search_steps": 100001}"#] {
+        for bad in [r#"{"sizes": {"max_units": 249}}"#, r#"{"sizes": {"max_units": 6554}}"#, r#"{"sizes": 1500}"#, r#"{"search_steps": 1332}"#, r#"{"search_steps": 100001}"#, r#"{"build_over_own_units": 2}"#, r#"{"build_over_own_units": true}"#] {
             assert!(of(bad).is_err(), "{bad}");
         }
     }

@@ -921,7 +921,8 @@ A builder finds its building site blocked. Shall this unit, one of its player's 
 - **Raised** by orders in `MobileBuild` and `VTOL_MobileBuild`, each time the footprint test refuses the site, but not on the try that gives up, computer players' builders too (`specs/orders.md`, "The hooks"):
   once for each unit that a cell of the site holds and that is of the builder's player, is not the builder, is finished, moves, and is idle: it has no order, or its first
   order has `ORDER_FLAG_IDLE`. A site refused for another reason, with no such unit on it, raises nothing.
-- **The engine's answer** is no (2, which a yes overrules). Allowed, the unit gets a move order, as a player's move without queueing, to a place straight along x or z
+- **The engine's answer** is no (2, which a yes overrules), and yes (1) under the set's option `build_over_own_units` (`specs/mods.md`, section 4.6), when the units
+  are sent off with no handler too. Allowed, the unit gets a move order, as a player's move without queueing, to a place straight along x or z
   where it stands a cell clear of the site, when there is one on the map: the nearest one, and after each try that has failed the next one. The builder waits and tries again as ever, and gives up after the same number of tries.
 - **Draws.** The hook makes none. A unit that was sent off runs its move order, which draws as any move does.
 - **Up to date.** As the footprint test saw the site. The units asked about before have their orders.

@@ -1711,7 +1711,7 @@ import_group!(client, "client", {
     Actions(a, b) -> i32;
     Covers(a) -> i32;
     Draw(a, b);
-    BuildSite(a, b, c) -> i32;
+    BuildSite(a, b, c) -> i32; SiteRule() -> i32;
     OrderPoint(a, b, c) -> i32;
     BuildCount(a, b, c) -> i32;
     Selection(a) -> i32;

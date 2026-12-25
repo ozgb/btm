@@ -106,18 +106,29 @@ impl Dir {
 
     /// As `play`, with the tick that the match ended at. The script may set off explosions, destroy a player's units and set alliances.
     pub fn watch(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str) -> (Vec<String>, Option<u32>) {
-        let client = self.client_mod(orders);
-        let set = self.match_mod(hooks, script);
-        self.scenario(scenario);
-        let done = self
-            .command("1", 602)
-            .args(["--scenario", &self.at("scenario.txt"), "--mod-set", &set, "--client-mod", &client])
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
-        assert!(done.status.success() && !said.contains("Orders: main"), "{said}");
+        let said = self.run(scenario, orders, &self.match_mod(hooks, script), "", None);
         let over = said.split_once("the match is over after tick ").and_then(|s| s.1.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
         (lines(&said), over)
+    }
+
+    /// As `play`, with further keys of the match mod's manifest and the input of a headless script, whose screenshots go to `shots`: all
+    /// that the run wrote.
+    pub fn input(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str, (keys, input, shots): (&str, &str, Option<&str>)) -> String {
+        self.run(scenario, orders, &self.match_mod_with(hooks, script, keys), input, shots)
+    }
+
+    fn run(&self, scenario: &str, orders: &str, set: &str, input: &str, shots: Option<&str>) -> String {
+        let client = self.client_mod(orders);
+        self.scenario(scenario);
+        std::fs::write(self.at("script.txt"), input).unwrap();
+        let mut c = self.command("1", 602);
+        c.args(["--scenario", &self.at("scenario.txt"), "--mod-set", set, "--client-mod", &client]);
+        // without one, a script's screenshots would land in the folder the tests run in
+        c.args(["--shots", shots.map_or(self.at("shots"), str::to_string).as_str()]);
+        let done = c.output().unwrap();
+        let said = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success() && !said.contains("Orders: main"), "{said}");
+        said
     }
 
     fn at(&self, file: &str) -> String {
@@ -131,10 +142,15 @@ impl Dir {
 
     /// The set of one match mod with this script, which has handlers on `hooks` and `GameFrame`.
     fn match_mod(&self, hooks: &[&str], script: &str) -> String {
+        self.match_mod_with(hooks, script, "")
+    }
+
+    /// As `match_mod`, with further keys of the manifest, each with a comma after it.
+    fn match_mod_with(&self, hooks: &[&str], script: &str, keys: &str) -> String {
         let part = self.put(format!("{MATCH}{script}").as_bytes());
         let hooks: Vec<String> = hooks.iter().chain(&["GameFrame"]).map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
         let hooks = hooks.join(", ");
-        self.put(format!(r#"{{"format": 1, "name": "Rules", "version": "1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [193, 197, 265, 65536, 65537, 65538], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes())
+        self.put(format!(r#"{{"format": 1, "name": "Rules", "version": "1", {keys} "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [193, 197, 265, 65536, 65537, 65538], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes())
     }
 
     fn scenario(&self, scenario: &str) {
@@ -195,7 +211,7 @@ impl Drop for Running {
 }
 
 /// What the match script said.
-fn lines(text: &str) -> Vec<String> {
+pub fn lines(text: &str) -> Vec<String> {
     text.lines().filter_map(|l| l.split_once("mods: Rules: ")).map(|l| l.1.trim_start_matches("say: ").to_string()).collect()
 }
 

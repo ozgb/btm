@@ -256,6 +256,7 @@ pub fn declare(core: &mut serde_json::Value) {
         "Covers": [["linear"], "int"],
         "Draw": [["linear", "int"], "void"],
         "BuildSite": [["linear", "int", "linear"], "int"],
+        "SiteRule": [[], "int"],
         "OrderPoint": [["linear", "int", "linear"], "int"],
         "BuildCount": [["linear", "int", "int"], "int"],
         "Selection": [["linear"], "int"],
@@ -286,6 +287,10 @@ pub fn resolve(name: &str) -> Option<Native> {
             Ok(())
         },
         "Draw" => |c, p, _| draw_layer(c, au32(p, 0), ai32(p, 1)),
+        "SiteRule" => |_, _, r| {
+            ret_i32(r, session::builds_over_own_units() as i32);
+            Ok(())
+        },
         "BuildSite" => |c, p, r| {
             let v = build_site(c, au32(p, 0), ai32(p, 1), au32(p, 2))?;
             ret_i32(r, v);

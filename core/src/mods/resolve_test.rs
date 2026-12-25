@@ -188,6 +188,18 @@ fn the_largest_unit_limit_and_search_steps_of_the_set_count() {
 }
 
 #[test]
+fn any_mod_of_the_set_turns_on_building_over_ones_own_units() {
+    let t = TestStore::new("over-own");
+    let b = base(&[]);
+    let put = |name: &str, options: &str| t.put(format!(r#"{}, "options": {options}}}"#, manifest(name, "")).as_bytes());
+    let on = put("On", r#"{"build_over_own_units": 1}"#);
+    let off = put("Off", r#"{"build_over_own_units": 0}"#);
+    let word = |list: &[Entry]| resolve(list, &t.store(), &b, None).unwrap().options[OPTION_BUILD_OVER_OWN_UNITS];
+    assert_eq!(word(&[entry(off)]), 0);
+    assert_eq!(word(&[entry(on), entry(off)]), 1);
+}
+
+#[test]
 fn the_encoding_reads_back_and_the_mod_set_key_is_checked() {
     let t = TestStore::new("decode");
     let m = t.put(format!(r#"{}, "settings": [{{"name": "on", "type": "bool", "default": false}}, {{"name": "mode", "type": "choice", "default": "a", "choices": ["a", "b c"]}}, {{"name": "n", "type": "int", "default": -3, "min": -5, "max": 5}}]}}"#, manifest("S", "")).as_bytes());

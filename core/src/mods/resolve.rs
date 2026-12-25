@@ -273,6 +273,7 @@ fn wasm_exports(bytes: &[u8]) -> Vec<String> {
 /// The words of the options record (section 3.3) that hold the unit limit and the pathfinding steps, 0 for the stock ones.
 pub const OPTION_MAX_UNITS: usize = 3;
 pub const OPTION_SEARCH_STEPS: usize = 11;
+pub const OPTION_BUILD_OVER_OWN_UNITS: usize = 12;
 
 /// Resolves an input list (section 4.3): the mods with their settings, the data files, the module set, the hook handler
 /// order, the options record and the mod-set digest. `mod_set` is the match text's key, which the digest must equal.
@@ -327,6 +328,7 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
         }
         options[OPTION_MAX_UNITS] = options[OPTION_MAX_UNITS].max(m.manifest.max_units);
         options[OPTION_SEARCH_STEPS] = options[OPTION_SEARCH_STEPS].max(m.manifest.search_steps);
+        options[OPTION_BUILD_OVER_OWN_UNITS] = options[OPTION_BUILD_OVER_OWN_UNITS].max(m.manifest.build_over_own_units);
     }
     let has_lua = mods.iter().any(|m| m.manifest.has_synced_lua());
     let mut r = Resolved { mods, modules, handlers, options, has_lua, encoding: Vec::new(), digest: [0; 32] };

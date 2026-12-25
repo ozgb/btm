@@ -233,6 +233,10 @@ end, {key = "limited"})
 
 btm asks when the building would begin, so the player can still place it. When the answer is no, the builder says that it can't and goes on to its next order.
 
+### Building over your own units
+
+`"options": {"build_over_own_units": 1}` in the manifest lets a player place a building where only their own mobile units stand. The placement box is yellow there, and the units make room when the builder arrives. See [builders](modding-reference.md#builders).
+
 ### Choosing a unit limit
 
 `"options": {"sizes": {"max_units": 1500}}` in the manifest lets each player have 1500 units, as [large-armies](../mods/examples/large-armies/manifest.json) does. The game's own limit is 250, and the highest a mod can set is 6553.

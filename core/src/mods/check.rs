@@ -83,6 +83,7 @@ fn report(args: &LaunchArgs, session: Session) -> Result<Report, String> {
     let Some(set) = r.session.set.clone() else { return Ok(r) };
     r.options.extend(largest(&set, "max_units", |m| m.max_units));
     r.options.extend(largest(&set, "search_steps", |m| m.search_steps));
+    r.options.extend(largest(&set, "build_over_own_units", |m| m.build_over_own_units));
     let mut paths: BTreeMap<Vec<u8>, Vec<usize>> = BTreeMap::new();
     for (i, m) in set.mods.iter().enumerate() {
         for s in &m.manifest.cob_value_sets {

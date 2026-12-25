@@ -250,7 +250,8 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 3 | `maxUnits` | the most units each player can have, 250 to 6553 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
 | 4 to 10 | | reserved for the other table sizes of #200, which are deferred: 0, the stock size |
 | 11 | `searchSteps` | the pathfinding steps of a tick, 1333 to 100000; 0, the stock number |
-| 12 to 15 | | reserved: 0 |
+| 12 | `buildOverOwnUnits` | 1 when a building may be placed where only mobile units of the player's own stand (`specs/client-lua.md`, section 4.7, "Building over your own units"); else 0 |
+| 13 to 15 | | reserved: 0 |
 
 What each set answers is `specs/scripts.md`. With the base set both toggles are off: there is no region, and a module
 that finds `g_modRegion` 0 behaves as if every word of this record but `optionsVersion` were 0.
@@ -558,7 +559,9 @@ on. The options record (section 3.3) is the union over the set: `cobValuesSet1` 
 It may also hold these keys, whose word of the options record is the largest value a mod of the set gives, or 0 when none gives one:
 
 - `sizes`, an object with the key `max_units`, an integer from 250 to 6553: the most units each player can have (`maxUnits`);
-- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`).
+- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`);
+- `build_over_own_units`, 0 or 1: with 1 a building may be placed where only mobile units of the player's own stand, and the builder's order sends them off
+  the site (`buildOverOwnUnits`, `specs/client-lua.md`, section 4.7, "Building over your own units").
 
 They change a match as `specs/engine-play.md`, section 4.14, says, and nothing else can: no key of the match text, launch argument or option of
 the battle room sets them, so a match of the base set always has 3.1c's. Any other key, of `options` or of `sizes`, makes the mod refused, as an
@@ -836,7 +839,7 @@ error stream; an error in the arguments is written there too. Without `--json` i
   `client_mods`: the player's, each with `digest`, `name` and `version`; `options` and `warnings`, below;
 - when it is refused, `ok`: `false` and `error`: the line.
 
-A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units` and `search_steps` are each
+A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units`, `search_steps` and `build_over_own_units` (a mod that sets 0 is not listed) are each
 `{"value": V, "from": N, "overrides": [{"mod": M, "value": W}, ...]}`, with the value the match has, the first mod that asks for it, and every mod that asks for
 less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods that turn each set on.
 

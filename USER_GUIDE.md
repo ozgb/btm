@@ -338,7 +338,7 @@ The main keys of the manifest are:
 | `parts` | yes | The mod's files (below). It may be empty |
 | `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
 | `settings` | no | What players can set (below) |
-| `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit |
+| `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit, or `{"build_over_own_units": 1}`: you can place a building where only your own mobile units stand (the box is yellow there), and the builder sends them off |
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
 | `sends` | no | The numbers of the changes that the mod's scripts may send, such as `[4]` for income ([list](docs/modding-reference.md#match-scripts-changes)). Without it they can send none |

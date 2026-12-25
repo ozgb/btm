@@ -153,7 +153,15 @@ Units that have nothing to do make room for a building:
 Mod.on("AllowSiteClearing", function() return true end)
 ```
 
-The builder tries the site again every second, and gives up after about eleven tries, as it does without a mod. A unit that has an order of its own is left alone. The hook is about a building whose order is there already: a player can't place one on a site that units stand on.
+The builder tries the site again every second, and gives up after about eleven tries, as it does without a mod. A unit that has an order of its own is left alone. The hook is about a building whose order is there already: a player can't place one on a site that units stand on, unless the mod says so.
+
+To let players place a building where only their own mobile units stand, put this in the manifest. No script is needed:
+
+```json
+"options": {"build_over_own_units": 1}
+```
+
+The placement box is yellow on such a site, and the builder sends the idle units off when it gets there. A unit that has an order of its own is left alone; if it does not move away, the builder gives up as usual. A handler of `AllowSiteClearing` can still keep a unit where it is by returning `false`. Another player's units block a site as always.
 
 ### The causes of `ProjectileHit`
 
