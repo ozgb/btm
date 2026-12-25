@@ -106,8 +106,8 @@ mod raise {
 
     /// `AllowSiteClearing`, for each idle unit of the builder's player on the site, and the move order off it for each yes.
     pub fn clear_site(u: u32, ty: u32, cell: [i16; 2], size: [i32; 2], tries: i32) {
-        // under the rule of the set's options record (word 12) the units go without a hook; a handler may still hold one back
-        let rule = r32(unsafe { read_volatile(&raw const g_modRegion) } + 64 + 4 * 12) != 0;
+        // under the rule of the set's options record (word 14) the units go without a hook; a handler may still hold one back
+        let rule = r32(unsafe { read_volatile(&raw const g_modRegion) } + 64 + 4 * 14) != 0;
         let asked = wanted(36, ty as i32, 65536);
         if !rule && !asked {
             return;

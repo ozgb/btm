@@ -73,6 +73,10 @@ pub struct Manifest {
     /// The units each player can have (`options.sizes.max_units`) and the pathfinding steps of a tick (`options.search_steps`); 0 when left out.
     pub max_units: u32,
     pub search_steps: u32,
+    /// The ticks a dead unit's number stays unused (`options.unit_number_delay`) and whether allies' jammers are left out
+    /// (`options.no_allied_jamming`, 0 or 1); 0 when left out.
+    pub unit_number_delay: u32,
+    pub no_allied_jamming: u32,
     /// 1 when a building may be placed where only the player's own mobile units stand (`options.build_over_own_units`).
     pub build_over_own_units: u32,
     pub data_keys: Option<(Vec<String>, Vec<String>)>,
@@ -95,6 +99,7 @@ pub struct Manifest {
 /// The pathfinding steps of a tick without a mod, and the most a mod may ask for.
 const STOCK_SEARCH_STEPS: i64 = 1333;
 const MAX_SEARCH_STEPS: i64 = 100_000;
+const MAX_UNIT_NUMBER_DELAY: i64 = 18_000;
 
 /// Why a manifest is refused: the mod's name and version when they could be read, and what is wrong.
 #[derive(Debug, PartialEq)]
@@ -106,10 +111,12 @@ pub struct Bad {
 /// The manifest's `format`.
 pub const FORMAT: i64 = 1;
 /// The options a mod may set, each with the least and the largest value it takes.
-pub const OPTIONS: [(&str, i64, i64); 4] = [
+pub const OPTIONS: [(&str, i64, i64); 6] = [
     ("cob_value_sets", 1, 2),
     ("sizes.max_units", DEFAULT_LIMIT as i64, MAX_LIMIT as i64),
     ("search_steps", STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS),
+    ("unit_number_delay", 0, MAX_UNIT_NUMBER_DELAY),
+    ("no_allied_jamming", 0, 1),
     ("build_over_own_units", 0, 1),
 ];
 pub const SUPPORTED: [(&str, i64); 6] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1), ("shaders", 1)];
@@ -297,6 +304,8 @@ fn check(v: &Json) -> Result<Manifest, String> {
                     }
                 }
                 "search_steps" => m.search_steps = option(&o, k, val)? as u32,
+                "unit_number_delay" => m.unit_number_delay = option(&o, k, val)? as u32,
+                "no_allied_jamming" => m.no_allied_jamming = option(&o, k, val)? as u32,
                 "build_over_own_units" => m.build_over_own_units = option(&o, k, val)? as u32,
                 _ => {
                     m.unsupported_option.get_or_insert_with(|| k.clone());
@@ -659,6 +668,22 @@ mod tests {
 
     fn bad(t: &str) -> String {
         read(t.as_bytes()).err().unwrap_or_else(|| panic!("{t} was read")).what
+    }
+
+    #[test]
+    fn a_mod_sets_the_number_delay_and_allied_jamming_in_their_ranges() {
+        let of = |o: &str| read(format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [], "options": {o}}}"#).as_bytes());
+        let m = of("{}").unwrap();
+        assert_eq!((m.unit_number_delay, m.no_allied_jamming), (0, 0));
+        // the example of docs/modding.md, "Rules in the manifest"
+        assert!(include_str!("../../../docs/modding.md").contains(r#""options": {"unit_number_delay": 150, "no_allied_jamming": 1}"#));
+        let m = of(r#"{"unit_number_delay": 150, "no_allied_jamming": 1}"#).unwrap();
+        assert_eq!((m.unit_number_delay, m.no_allied_jamming), (150, 1));
+        let m = of(r#"{"unit_number_delay": 18000, "no_allied_jamming": 1}"#).unwrap();
+        assert_eq!((m.unit_number_delay, m.no_allied_jamming), (18000, 1));
+        for bad in [r#"{"unit_number_delay": -1}"#, r#"{"unit_number_delay": 18001}"#, r#"{"no_allied_jamming": 2}"#, r#"{"no_allied_jamming": true}"#] {
+            assert!(of(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

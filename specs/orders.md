@@ -1062,7 +1062,7 @@ this section states.
   rows of those two kinds; the raise's last word is that bit.
 - `AllowSiteClearing`, with the type to be built as the subject and the answer word 2, in `MobileBuild`, state 1, and `VTOL_MobileBuild`, state 2, once
   `map.CanPlaceUnitFootprint` has answered 0 and before the rows that wait or give up, and not in the run that gives up.
-  With word 12 of the options record (`specs/mods.md`, section 3.3) not 0 the units are gone through with no handler too, and the answer word is 1, not 2. The site is the cell that test was given, with *E*'s footprint. The units on it are the
+  With word 14 of the options record (`specs/mods.md`, section 3.3) not 0 the units are gone through with no handler too, and the answer word is 1, not 2. The site is the cell that test was given, with *E*'s footprint. The units on it are the
   different `Cell.unit` values other than 0 of its cells that are on the map, row by row, at most 64. For each in turn that `specs/hooks.md` 4.9 says is asked about, the
   hook is raised. Its place is the cell times 16 plus the footprint times 8, along x and z. Allowed, the unit V gets the move off the site: of the two places along x and the
   two along z, in that order, where V's middle is *Vf* × 8 + 16 world units outside the site, *Vf* its `footprint` along that axis. Of those that are on the map, taken from
