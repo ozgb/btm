@@ -61,6 +61,7 @@ Mod.on('AIBuilderLimit', function(player, builders) return 1 end)"#;
 }
 
 /// A tower with a weapon that is stockpiled and fired by command, as a missile launcher is.
+#[allow(clippy::ptr_arg)] // Dir::with hands the list of files
 fn launcher(files: &mut Vec<(String, Vec<u8>)>) {
     edit(files, "units/REDPOST.fbi", "MADELASER", "MADEMISSILE");
     let weapons = files.iter_mut().find(|f| f.0 == "weapons/made.tdf").unwrap();
