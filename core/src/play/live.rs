@@ -25,7 +25,7 @@ pub struct Packet {
     pub sounds: Vec<String>,
     /// The map of a match that has just been loaded.
     pub map: Option<String>,
-    /// By a player's colour, the red, green and blue that a client script shows it in (`specs/client-lua.md`, section 4.18).
+    /// By a player's colour, the red, green and blue that a client script (`specs/client-lua.md`, section 4.18) or the match's host shows it in.
     pub player_colors: [Option<[u8; 3]>; 10],
     /// The mods' files are other ones since the frame before (`crate::mods::session::view_files` and `hidden`).
     pub new_files: bool,
@@ -348,7 +348,7 @@ impl<F: Front> Live<'_, F> {
         #[cfg(feature = "mods")]
         let (scene, player_colors) = (super::super::client::scene::take(host(c)), super::super::client::player_colors(host(c)));
         #[cfg(not(feature = "mods"))]
-        let (scene, player_colors) = (None, [None; 10]);
+        let (scene, player_colors) = (None, host(c).present.as_ref().map_or([None; 10], |p| p.player_colors));
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
@@ -584,7 +584,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
                 // a match between people, from the multiplayer build's menus: played by a machine of its own, made as `run_match`
                 // makes one, so that it is the match every peer and the record's replay compute; this machine and its menus wait
                 let mut hook = n.hook;
-                let m = NetMatch { scenario: n.scenario, hash_every: n.hash_every, dump_dir: n.dump_dir };
+                let m = NetMatch { scenario: n.scenario, player_colors: n.player_colors, hash_every: n.hash_every, dump_dir: n.dump_dir };
                 #[cfg(feature = "mods")]
                 let other_files = mods.differ();
                 #[cfg(feature = "mods")]
@@ -720,6 +720,8 @@ use super::super::{lockstep, lockstep_hook, netlobby, viewer};
 /// What a match between people is played from: the scenario every machine was given, with this machine's `local_player`.
 pub struct NetMatch {
     pub scenario: String,
+    /// by slot, the red, green and blue the player is shown in, in the place of the game's colour: display only
+    pub player_colors: [Option<[u8; 3]>; 10],
     /// the sync hash is given to the hook after every so many ticks
     pub hash_every: u32,
     /// where a desync's dump is written
@@ -907,6 +909,7 @@ impl<F: Front> Live<'_, F> {
                 // the screens after the match have no client mods and show the game's own colours
                 #[cfg(feature = "mods")]
                 super::super::client::end_match(host(c));
+                host(c).present.get_or_insert_with(Default::default).player_colors = [None; 10];
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
                 // the match is over; the window stays, with what the module shows after a match, until the player closes it
@@ -961,7 +964,7 @@ pub fn run_match<F: Front>(game: &str, front: &mut F, m: &NetMatch, ls: &mut dyn
         while let Some(new) = live.again.take() {
             eprintln!("mods: {why}");
             let mut play = |live: &mut Live<F>, text: &str| {
-                live.net_match(game, &NetMatch { scenario: text.to_string(), hash_every: m.hash_every, dump_dir: m.dump_dir.clone() }, ls, _frame)
+                live.net_match(game, &NetMatch { scenario: text.to_string(), player_colors: m.player_colors, hash_every: m.hash_every, dump_dir: m.dump_dir.clone() }, ls, _frame)
             };
             (why, _frame) = match play(&mut live, &new) {
                 Err(e) if live.author.back(&e) => play(&mut live, &now)?,
@@ -1029,6 +1032,9 @@ impl<F: Front> Live<'_, F> {
         end_process_load(c);
         let mut st = setup::setup_match(c, &sc, sides)?;
         setup_game_record(c, &sc, &mut st)?;
+        // two players of one colour are both shown in the first one's
+        let own: Vec<_> = std::iter::zip(st.slot_color, m.player_colors).filter_map(|(c, rgb)| Some((c as usize, rgb?))).collect();
+        host(c).present.get_or_insert_with(Default::default).player_colors = std::array::from_fn(|c| own.iter().find(|v| v.0 == c).map(|v| v.1));
         let side = {
             let h = host(c);
             let lp = h.g8(L::Game::localPlayer) as u32;

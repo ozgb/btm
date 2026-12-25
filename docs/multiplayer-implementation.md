@@ -356,7 +356,7 @@ From the menus: section 10. From the command line:
 
 ```
 btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
-             [--ai SLOTS] [--commander-death 0|1]
+             [--player-colors RRGGBB,-,...] [--ai SLOTS] [--commander-death 0|1]
              (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
              [--name S] [--auto-start]
 btm-playtest --game DIR --host --scenario FILE ...
@@ -366,7 +366,7 @@ btm-playtest --version
 
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
 btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--teams ...] [--colors ...] [--ai SLOTS]
-            [--commander-death 0|1] [--ticks N]
+            [--player-colors ...] [--commander-death 0|1] [--ticks N]
 btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
@@ -383,6 +383,8 @@ btm-netplay --version
   `--players N` counts every seat, people and computer players (2 to 10). `--sides`, `--teams` (0 no team, 1 to 4)
   and `--colors` (0 to 9, all different) give one value per seat, in slot order; `--ai SLOTS` names the seats of
   computer players (not slot 0). The host's terminal can still change all of them before the start.
+- `--player-colors` gives a value per seat too: six hex digits of red, green and blue, or `-` for the game's colour. It is for
+  `--host --map` alone, and what every machine shows (section 7). The room still shows the game's colours.
 - `--port P` on a guest binds that port in the place of any free one.
 - `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
   host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
@@ -398,7 +400,7 @@ belong to the port, so btm binding the same port within a second keeps them. btm
 ```
 btm-playtest --game DIR --host --port P --advertise IP --no-stun --secret - \
     --map NAME --players N --sides ARM,CORE,... --teams 1,2,... --colors 0,1,... [--ai 2,3] \
-    --commander-death 0|1 --auto-start --name NAME --net-out DIR
+    [--player-colors RRGGBB,-,...] --commander-death 0|1 --auto-start --name NAME --net-out DIR
 btm-playtest --game DIR --join --port Q --no-stun --slot S --name NAME --net-out DIR
 ```
 
@@ -706,6 +708,13 @@ it: each peer adds its own slot, the one thing that differs.
   one.
 - **Names.** `playerN.name NAME` for each player that has one (at most 20 bytes, no control characters). A
   player with no name keeps the default.
+- **The players' own colours** (`--player-colors`): one line, `# player_colors D4FF1E,-,FF8000`, the values by the slots of
+  the match, up to the last that has one; no line when none has. A line that begins with `#` is a comment in the scenario
+  format, so a guest of another build that doesn't know this one plays the same match in the game's colours, and the join
+  protocol number stays. A peer takes the line out of the text once the match is fixed, before the match is loaded and its record begun: the
+  colours are display only, and no command, record or sync hash has them (a guest that doesn't know the line keeps it in its own record, as a comment). Six hex digits or `-`, and at most ten values: a
+  line with anything else gives no colours, and the peer says so. They are shown as `Draw.playerColor`'s are, which wins on
+  its player's machine (`specs/client-lua.md`, section 4.18).
 - **Teams.** `playerN.team`; players of one team are allies for the whole match.
 - **Computer players** are slots with `playerN.controller ai`; every peer runs them itself.
 - **Game type** 2, the skirmish. In game type 3 the features module refuses weapon damage unless the viewed
@@ -881,6 +890,7 @@ Unit tests in `lockstep_hook.rs` cover validation, the wire form, the record's p
 - joins: by invite code, with `--lan`, with another scenario or another secret, another build and other data
   (test knobs `BTM_NET_TEST_BUILD_SALT`, `BTM_NET_TEST_DATA_SALT`), the lobby's commands, the computer-player
   mod's digest;
+- a host's `--player-colors` with two players and with three: every machine has them, and no record;
 - fake STUN servers on loopback: a code made from their answer, two that disagree, one that does not answer,
   the keepalive; the reply code and the punch against a host that hears no hello (`--deaf`).
 

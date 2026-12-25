@@ -37,6 +37,8 @@ pub fn declare(core: &mut serde_json::Value) {
 pub struct NetStart {
     /// The match's text with this machine's `local_player` line.
     pub scenario: String,
+    /// By slot, the red, green and blue a player is shown in.
+    pub player_colors: [Option<[u8; 3]>; 10],
     pub hash_every: u32,
     /// Where a desync's dump goes.
     pub dump_dir: Option<String>,

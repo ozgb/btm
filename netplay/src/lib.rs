@@ -96,7 +96,7 @@ pub struct Args {
     pub mods: engine_core::mods::input::LaunchArgs,
 }
 
-pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
+pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--player-colors RRGGBB,-,...] [--ai SLOTS] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
 
 /// A match made of the host's flags (`--map`), not of a file: people in the first slots, a side each. The lobby makes its text again
 /// for the people present when the match starts, so that no slot of somebody absent is left in it.
@@ -121,6 +121,51 @@ pub struct Generated {
     pub colors: Vec<u8>,
     pub teams: Vec<u8>,
     pub ai: Vec<bool>,
+    /// by lobby slot, the red, green and blue every machine shows the player in, in the place of the game's colour (`--player-colors`)
+    pub player_colors: SeatColors,
+}
+
+/// By slot, the red, green and blue a player is shown in; `None` leaves it the game's colour.
+pub type SeatColors = [Option<[u8; 3]>; 10];
+
+/// How the line of a match's text begins that gives the players' own colours (section 7). It is a comment to a program that doesn't
+/// know it.
+const PLAYER_COLORS: &str = "# player_colors ";
+
+/// The values of `--player-colors`: for each slot six hex digits, or `-` for the game's colour. None when one is neither.
+fn seat_colors(s: &str) -> Option<Vec<Option<[u8; 3]>>> {
+    s.split(',')
+        .map(|v| match v.trim() {
+            "-" => Some(None),
+            v if v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()) => u32::from_str_radix(v, 16).ok().map(|n| Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The line of a match's text with the players' own colours; empty when there are none.
+fn player_colors_line(colors: &SeatColors) -> String {
+    let Some(last) = colors.iter().rposition(Option::is_some) else { return String::new() };
+    let one = |c: &Option<[u8; 3]>| c.map_or("-".to_string(), |[r, g, b]| format!("{r:02X}{g:02X}{b:02X}"));
+    format!("{PLAYER_COLORS}{}\n", colors[..=last].iter().map(one).collect::<Vec<_>>().join(","))
+}
+
+/// The match's text without the players' own colours, which are no part of the match, and those colours. The text can come from
+/// another machine: a line that isn't as `player_colors_line` makes it gives no colours.
+fn take_player_colors(text: &str) -> (String, SeatColors) {
+    let mut colors = SeatColors::default();
+    let is_line = |l: &&str| l.starts_with(PLAYER_COLORS);
+    if let Some(l) = text.lines().find(is_line) {
+        match seat_colors(&l[PLAYER_COLORS.len()..]).filter(|v| v.len() <= colors.len()) {
+            Some(v) => {
+                colors[..v.len()].copy_from_slice(&v);
+                eprintln!("netplay: the host's player colours: {}", l[PLAYER_COLORS.len()..].trim());
+            }
+            None => eprintln!("netplay: the match's player colours can't be read: the game's are shown"),
+        }
+        return (text.split_inclusive('\n').filter(|l| !is_line(l)).collect(), colors);
+    }
+    (text.to_string(), colors)
 }
 
 impl Generated {
@@ -148,6 +193,7 @@ impl Generated {
             colors: (0..v.len() as u8).collect(),
             teams: vec![0; v.len()],
             ai: vec![false; v.len()],
+            player_colors: Default::default(),
             sides: v,
             commander_death,
             seeds: random_seeds(),
@@ -199,6 +245,19 @@ impl Generated {
         if self.teams[0] != 0 && self.teams.iter().all(|t| *t == self.teams[0]) {
             return Err("--teams puts every seat on one team: the match would be over at once".to_string());
         }
+        Ok(())
+    }
+
+    /// `--player-colors`: a value per seat in slot order. An empty one leaves the game's colours.
+    pub fn set_player_colors(&mut self, values: &str) -> Result<(), String> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        let v = seat_colors(values).ok_or_else(|| format!("--player-colors takes colours such as D4FF1E, or - for the game's, separated by commas, not {values:?}"))?;
+        if v.len() != self.sides.len() {
+            return Err(format!("--player-colors needs a value for each of the {} seats, in slot order", self.sides.len()));
+        }
+        self.player_colors[..v.len()].copy_from_slice(&v);
         Ok(())
     }
 
@@ -417,6 +476,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
     let mut a = Args::new();
     let (mut map, mut sides, mut commander_death, mut ticks): (Option<String>, Vec<String>, u32, Option<u32>) = (None, Vec::new(), 1, None);
     let (mut teams, mut colors, mut ai): (Vec<u8>, Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new(), Vec::new());
+    let mut player_colors = String::new();
     let mut it = v.iter().peekable();
     while let Some(opt) = it.next() {
         // `--join` may stand with no value
@@ -466,6 +526,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--teams" => teams = seat_numbers(opt, &val()?)?,
             "--colors" => colors = seat_numbers(opt, &val()?)?,
             "--ai" => ai = seat_numbers(opt, &val()?)?,
+            "--player-colors" => player_colors = val()?,
             "--commander-death" => commander_death = num(val()?)?.min(100) as u32,
             "--ticks" => ticks = Some(num(val()?)?.clamp(1, u32::MAX as u64) as u32),
             "--lobby" => a.auto_start = false,
@@ -486,10 +547,11 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
         }
         let mut g = Generated::new(m, a.players, &sides, commander_death, ticks)?;
         g.set_seats(&teams, &colors, &ai)?;
+        g.set_player_colors(&player_colors)?;
         g.check_host_slot(a.slot)?;
         a.generate = Some(g);
-    } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty()) {
-        return Err("--teams, --colors and --ai are for a host with --map".to_string());
+    } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty() && player_colors.is_empty()) {
+        return Err("--teams, --colors, --ai and --player-colors are for a host with --map".to_string());
     }
     if a.host == a.join.is_some() || (a.host && a.scenario.is_none() && a.generate.is_none()) {
         return Err(USAGE.to_string());
@@ -1267,6 +1329,19 @@ impl Inner {
             fin.push_str(&engine_core::mods::session::client_mod_lines(&room.mods.1, me));
         }
         room.people = names.iter().map(|(s, _)| *s).collect();
+        if let Base::Generated(g) = &mut room.base {
+            let mut colors = SeatColors::default();
+            for (from, to) in &moves {
+                colors[*to as usize] = g.player_colors[*from as usize];
+            }
+            g.player_colors = colors;
+            let line = player_colors_line(&colors);
+            if fin.len() + line.len() > join::MAX_MATCH_TEXT {
+                self.notes.push("netplay: the match leaves no room for the players' own colours: the game's are shown".to_string());
+            } else {
+                fin.push_str(&line);
+            }
+        }
         match &mut room.base {
             Base::Generated(g) => {
                 // the room shows the match as it was fixed: its seats are the match's slots now, each with what its lobby slot had
@@ -2232,8 +2307,10 @@ pub struct Connected {
     pub hook: NetHook,
     /// the network thread; it ends when the hook is dropped
     pub net: std::thread::JoinHandle<()>,
-    /// the match's text, without a `local_player` line
+    /// the match's text, without a `local_player` line and the players' own colours
     pub shared: String,
+    /// by slot, the colours the host gave the players on every machine: display only, and in no record
+    pub player_colors: SeatColors,
     pub slot: u8,
     pub hash_every: u32,
 }
@@ -2581,6 +2658,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+    let (shared, player_colors) = take_player_colors(&shared);
     let replays = format!("{}/replays", a.out);
     std::fs::create_dir_all(&replays).map_err(|e| e.to_string())?;
     let rec_path = format!("{replays}/match-{}-slot{slot}.btmrec", stamp());
@@ -2603,7 +2681,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     }
     let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
-    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 }, pacing: PacingLog::open() }, net, shared, slot, hash_every })))
+    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 }, pacing: PacingLog::open() }, net, shared, player_colors, slot, hash_every })))
 }
 
 /// Says where the program died when it dies of a fault the system raises (an access violation, a stack overflow): the fault, its
@@ -2796,6 +2874,37 @@ mod tests {
         assert!(args("--game G --out O --host --map M --players 4 --lan --ai 3 --slot 3").err().unwrap_or_default().contains("--ai gives that seat to the computer"));
         assert!(args("--game G --out O --host scenario.txt --lan --teams 1,2").is_err());
         assert!(args("--game G --out O --join --ai 1").is_err());
+    }
+
+    #[test]
+    fn the_players_own_colours_are_given_a_value_a_seat() {
+        let of = |v: &str| args(&format!("--game G --out O --host --map M --players 3 --lan --player-colors {v}")).map(|a| a.generate.unwrap().player_colors);
+        let mut want = SeatColors::default();
+        assert_eq!(of("-,-,-").unwrap(), want);
+        (want[0], want[2]) = (Some([0xd4, 0xff, 0x1e]), Some([0xff, 0x80, 0]));
+        assert_eq!(of("D4FF1E,-,ff8000").unwrap(), want);
+        for bad in ["D4FF1E", "D4FF1E,-", "D4FF1E,-,-,-", "D4FF1E,,-", "D4FF1,-,-", "D4FF1E0,-,-", "#D4FF1,-,-", "+4FF1E,-,-", "G4FF1E,-,-", "3,-,-", "\u{e9}\u{e9}\u{e9},-,-"] {
+            assert!(of(bad).is_err(), "{bad}");
+        }
+        assert!(args("--game G --out O --host scenario.txt --lan --player-colors -,-").is_err());
+        assert!(args("--game G --out O --join --player-colors -,-").is_err());
+    }
+
+    #[test]
+    fn the_players_own_colours_are_taken_from_the_matchs_text() {
+        let mut colors = SeatColors::default();
+        assert_eq!(player_colors_line(&colors), "");
+        (colors[1], colors[9]) = (Some([1, 2, 255]), Some([0; 3]));
+        let line = player_colors_line(&colors);
+        assert_eq!(line, "# player_colors -,0102FF,-,-,-,-,-,-,-,000000\n");
+        assert_eq!(take_player_colors(&format!("ticks 9\n{line}map M\n")), ("ticks 9\nmap M\n".to_string(), colors));
+        // a program that doesn't know the line reads the same match
+        assert!(engine_core::play::scenario::parse("t", &format!("ticks 9\n{line}")).is_ok());
+        // what isn't such a line gives none, and is no part of the match either
+        for bad in ["", "x", "0102FF,", "0102FG", "\u{e9}\u{e9}\u{e9}", "-,-,-,-,-,-,-,-,-,-,0102FF"] {
+            assert_eq!(take_player_colors(&format!("ticks 9\n# player_colors {bad}\n")), ("ticks 9\n".to_string(), SeatColors::default()), "{bad}");
+        }
+        assert_eq!(take_player_colors("ticks 9"), ("ticks 9".to_string(), SeatColors::default()));
     }
 
     #[test]

@@ -52,7 +52,7 @@ fn screens(game: &str, size: (i32, i32)) -> [Vec<(i32, i32)>; 2] {
         btm_made_data::MAP
     );
     let mut battle = Front { size, screens: Vec::new() };
-    let m = live::NetMatch { scenario, hash_every: 0, dump_dir: None };
+    let m = live::NetMatch { scenario, player_colors: Default::default(), hash_every: 0, dump_dir: None };
     live::run_match(game, &mut battle, &m, &mut Hook).unwrap();
     [menus.screens, battle.screens]
 }

@@ -30,5 +30,8 @@ with `--fix` before STORE, which corrects the digest in `mod.json`.
 
 ## Colours that every player sees
 
+The host of a match started with `--host --map` can give them with no mod at all: `--player-colors D4FF1E,-,FF8000`. This mod wins over them on your
+own screen, and `game` brings the host's colour back.
+
 A mod of the set can do the same for everyone: give its settings the scope `synced`, and keep the script unsynced. Every
 machine then runs the script with the same values. The one function it needs is `Draw.playerColor(player, red, green, blue)`.

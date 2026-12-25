@@ -75,7 +75,7 @@ fn every_frame_after_the_load_is_paced_once() {
             btm_made_data::MAP
         );
         let mut front = Front::default();
-        let m = live::NetMatch { scenario, hash_every: 30, dump_dir: None };
+        let m = live::NetMatch { scenario, player_colors: Default::default(), hash_every: 30, dump_dir: None };
         let why = live::run_match(&game, &mut front, &m, &mut Hook::default()).unwrap();
         (why, front.wrong)
     });

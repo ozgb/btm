@@ -99,7 +99,7 @@ fn play(game: &str) -> Vec<String> {
     let (game, music) = (game.to_string(), Music::default());
     let mut front = Front { music: music.clone(), frames: u32::MAX };
     let why = deep(move || {
-        let m = live::NetMatch { scenario, hash_every: 1, dump_dir: None };
+        let m = live::NetMatch { scenario, player_colors: Default::default(), hash_every: 1, dump_dir: None };
         live::run_match(&game, &mut front, &m, &mut Hook::default()).unwrap()
     });
     assert_eq!(why, "the host is gone");

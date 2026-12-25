@@ -42,6 +42,9 @@ Every socket is on the loopback address; nothing here reaches another machine.
   * lobbyfile: with a scenario file the map cannot be changed, and a match started with fewer people than its slots of people
     keeps the others as players who do nothing.
 
+  * playercolors: a host gives `--player-colors` and its guests nothing: with two players and with three of four seats, every
+    machine says the same colours, by the slots of the match, no record holds them, and the records are equal and replay.
+
 In the other cases the guest is given the host's address and the secret apart, so that a proxy can stand between them.
 
     netplay_check.py --netplay btm-netplay.exe --game TA_DIR --out DIR [--only NAME[,NAME]]
@@ -319,6 +322,32 @@ def lobby_case(a, d, res):
     res.append(("the match holds the people present and their names", texts["carol"] == t == texts["dave"] and names and "map Painted Desert" in t and "player3." not in t, ""))
 
 
+def player_colors_case(a, d, res, seats, given, taken, want):
+    """A match of `seats` seats with the host's `--player-colors`; `taken` are the guests' slots, `want` the colours of the match's slots."""
+    port, ticks = free_port(), 300
+    host, hout = peer(a, d, None, None, ["--host", "--players", str(seats), "--port", str(port), "--advertise", LOOP, "--lobby", "--map", "Painted Desert", "--ticks", str(ticks), "--player-colors", given], tag="host", stdin=subprocess.PIPE)
+    wait_for(os.path.join(hout, "port.txt"))
+    peers = {"host": (host, hout)}
+    for s in taken:
+        peers["guest%d" % s] = peer(a, d, None, s, ["--join", "%s:%d" % (LOOP, port), "--name", "G%d" % s], tag="guest%d" % s)
+        wait_log(hout, 'joined as "G%d"' % s)
+    typed(host, "start")
+    for k, (p, out) in peers.items():
+        try:
+            code = p.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            code = "timeout"
+        res.append(("%s of %d reaches the last tick" % (k, seats), code == 0 and last_line(out).startswith("lockstep: reached tick %d;" % ticks), "exit %s, %s" % (code, last_line(out))))
+        res.append(("%s of %d has the host's colours" % (k, seats), ("the host's player colours: %s\n" % want) in log_of(out), want))
+        t = scenario_of(out)
+        res.append(("%s of %d has none in its record" % (k, seats), "map Painted Desert" in t and "player_colors" not in t, ""))
+    recs = [record(out)[1] for _, out in peers.values()]
+    res.append(("the records of %d seats are equal" % seats, len(recs[0]) > 0 and all(r == recs[0] for r in recs), "%d lines" % len(recs[0])))
+    code, line = replay(a, d, record(hout)[0], 1)
+    res.append(("the record of %d seats replays" % seats, code == 0 and ("%d sync hashes equal" % sum(l[0] == "h" for l in recs[0])) in line, line))
+
+
 def map_case(a, d, res):
     """A host with `--lobby` and a match made of its flags changes the map; a guest that joined in the last slot of three plays in slot
     1 of a match made again for the two people present."""
@@ -515,6 +544,10 @@ def run_case(a, case):
             check_sync(a, os.path.join(d, name), name, [0, 1], res)
     elif case == "sync3":
         check_sync(a, d, "defeat3", [0, 1, 2], res)
+    elif case == "playercolors":
+        player_colors_case(a, os.path.join(d, "two"), res, 2, "D4FF1E,ff8000", [1], "D4FF1E,FF8000")
+        # nobody takes slot 2: the player of slot 3 is slot 2 of the match
+        player_colors_case(a, os.path.join(d, "three"), res, 4, "D4FF1E,-,0000FF,FF8000", [1, 3], "D4FF1E,-,FF8000")
     elif case == "luamod":
         store, digest = lua_mod(d)
         check_sync(a, d, "combat", [0, 1], res, mods=["--mod-store", store, "--mod-set", digest])
@@ -746,7 +779,7 @@ def main():
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     a.netplay = os.path.abspath(a.netplay)
-    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "luamod", "mod", "refused", "lobby", "kickstart", "lobbymap", "lobbyfile"]
+    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "luamod", "mod", "refused", "lobby", "kickstart", "lobbymap", "lobbyfile", "playercolors"]
     if a.only:
         cases = [c for c in cases if c in a.only.split(",")]
     bad = n = 0

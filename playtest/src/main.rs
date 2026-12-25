@@ -42,9 +42,11 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
   --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
-  --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1]
+  --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS]
+         [--player-colors RRGGBB,-,...] [--commander-death 0|1]
          host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
-         none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots
+         none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots; --player-colors
+         gives each seat the red, green and blue every player sees it in, such as D4FF1E, or - for the game's colour
          one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
          [--port P] [--secret HEX | --secret -] [--auto-start]: the host's terminal is the lobby: type start to begin (players,
          map NAME, kick SLOT also work); with --auto-start the match starts by itself when every seat that is not a computer's
@@ -427,6 +429,7 @@ struct Args {
     teams: Vec<u8>,
     colors: Vec<u8>,
     ai: Vec<u8>,
+    player_colors: String,
     commander_death: u32,
     #[cfg(feature = "mods")]
     mods: engine_core::mods::input::LaunchArgs,
@@ -466,6 +469,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         teams: Vec::new(),
         colors: Vec::new(),
         ai: Vec::new(),
+        player_colors: String::new(),
         commander_death: 1,
         #[cfg(feature = "mods")]
         mods: Default::default(),
@@ -516,6 +520,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--teams" => a.teams = btm_netplay::seat_numbers(&k, &v()?)?,
             "--colors" => a.colors = btm_netplay::seat_numbers(&k, &v()?)?,
             "--ai" => a.ai = btm_netplay::seat_numbers(&k, &v()?)?,
+            "--player-colors" => a.player_colors = v()?,
             "--commander-death" => a.commander_death = num(v()?)? as u32,
             "--lan" => n.lan = true,
             "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
@@ -585,6 +590,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             let map = a.map.clone().ok_or("--host needs --map NAME or --scenario FILE")?;
             let mut g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
             g.set_seats(&a.teams, &a.colors, &a.ai)?;
+            g.set_player_colors(&a.player_colors)?;
             g.check_host_slot(n.slot)?;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
@@ -618,9 +624,9 @@ fn net_out_of(argv: &[String]) -> Option<String> {
 
 /// What the flags of a match between people allow together, before anything is read.
 fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
-    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty());
+    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty() && a.player_colors.is_empty());
     if seats && (!n.host || a.map.is_none() || n.scenario.is_some()) {
-        return Err("--teams, --colors and --ai are for --host --map".into());
+        return Err("--teams, --colors, --ai and --player-colors are for --host --map".into());
     }
     if n.secret_stdin && !n.host {
         return Err("--secret - is for --host: a guest reads its invite code from stdin".into());
@@ -1052,7 +1058,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
             #[cfg(feature = "mods")]
             text.push_str(&engine_core::mods::session::host_lines(&a.mods, Some(&text))?);
             std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
-                let m = live::NetMatch { scenario: std::mem::take(&mut text), hash_every: 30, dump_dir: None };
+                let m = live::NetMatch { scenario: std::mem::take(&mut text), player_colors: Default::default(), hash_every: 30, dump_dir: None };
                 let mut hook = alone::Alone::new();
                 eprintln!("{}", live::run_match(&game, &mut front, &m, &mut hook)?);
                 Ok(0)
@@ -1064,7 +1070,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
             std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
                 use engine_core::play::lockstep_hook::Lockstep;
                 let c = *c;
-                let m = live::NetMatch { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(out.clone()) };
+                let m = live::NetMatch { scenario: format!("{}local_player {}\n", c.shared, c.slot), player_colors: c.player_colors, hash_every: c.hash_every, dump_dir: Some(out.clone()) };
                 let mut hook = c.hook;
                 let why = live::run_match(&game, &mut front, &m, &mut hook)?;
                 let msg = format!("lockstep: {why}; {}", hook.status());

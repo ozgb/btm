@@ -616,9 +616,10 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.4. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.5. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3 and `if Store then` for 1.4, has all of that version. Version 1.4 added `Store.size`,
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4 and `if Draw.playerColor then` for 1.5, has all of that version. Version 1.5 added `Draw.playerColor`
+(section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
 `Client.textRule`, `View.result` and `UI.keepMapFeatures`, and let a sound started once the match is won or lost play on after it. Version 1.2 added `View.wind`,
 `Map.windRange`, `Map.tidal` and the field `needsGeothermal` of `UnitDefs`. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Client.soundStop`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
@@ -626,7 +627,6 @@ columns `pitch`, `bank`, `moving`, `flying`, `speed` and `built` of `View.units`
 the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth` and `modelLength` of
 `UnitDefs`, `kind`, `damage`, `velocity`, `shake`, `ballistic` and `startSmoke` of `WeaponDefs`, and `category`, `height`, `model` and `flammable` of
 `FeatureDefs`. It also made the `health` of a dying unit 0, which 1.0 gave as 65536 less what it was below 0.
-`Draw.playerColor` (section 4.18) has no number yet: a script tests for it by itself.
 
 ### 4.12 The reference mods
 
@@ -1014,7 +1014,9 @@ the same colours to all.
   colour, so two players of one colour are both shown in the new one. A
   player that has left the match keeps its colour, and can be given one. For a slot that has had no player in the match it does nothing.
 - **When.** From the frame of the call on. It stays until the mod gives another, gives it up, is dropped or starts anew (section 4.10),
-  or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used.
+  or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used, else
+  the one that the match's host gave that player. The host's colours come with the match to every player's machine and are shown as a
+  script's are, by the player's number of colour, in a build without client scripts too.
   A script can give a new one each frame. What the game doesn't draw anew in each frame, the dots of the minimap and the logos of the panels, can take it
   up to a second later, and the dots not before a paused match goes on.
 - **What.** Everything the game draws in the player's colour: the player textures of units, buildings and their debris, the logos of the

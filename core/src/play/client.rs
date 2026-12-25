@@ -970,10 +970,11 @@ fn nano(h: &Host, own: i32) -> i32 {
     latest.map_or(own, |(_, v)| v[(own - NANO_FIRST).rem_euclid(v.len() as i32) as usize])
 }
 
-/// By the game's colour, the red, green and blue that the running mods give it (`Draw.playerColor`).
+/// By the game's colour, the red, green and blue that the running mods give it (`Draw.playerColor`), else that the match's host gave.
 pub fn player_colors(h: &Host) -> [Option<[u8; 3]>; COLORS] {
     let mods = h.client.as_deref().map_or(&[][..], |cl| &cl.mods);
-    std::array::from_fn(|c| mods.iter().filter_map(|m| m.player_colors[c]).max_by_key(|v| v.0).map(|v| v.1))
+    let match_colors = h.present.as_deref().map_or([None; COLORS], |p| p.player_colors);
+    std::array::from_fn(|c| mods.iter().filter_map(|m| m.player_colors[c]).max_by_key(|v| v.0).map(|v| v.1).or(match_colors[c]))
 }
 
 /// Notes the colours of the players that are active. A slot that never had one has another player's colour: an empty one 0, and an
