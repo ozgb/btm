@@ -214,7 +214,8 @@ limit, so the module there does what the kit says.
 
 **The extension** is memory after the block that `SimAlloc` and `SimRealloc` take from when the block has no room. Its first 16 bytes are a header
 whose first word, which the host writes, is the number of bytes after it. An allocation lies wholly in the block or wholly in the extension, and its
-offset still counts from the block's base. With an extension:
+offset still counts from the block's base. How much of the extension the module takes for records of its own, as of the block (4.3), is the
+module's own; the host's header word counts all of it. With an extension:
 
 - a request fails (4.3) only when neither can hold it, and a size up to the larger of the two is in the contract;
 - the last 16 bytes of the block's size may stay unused;

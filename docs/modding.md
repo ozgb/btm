@@ -258,7 +258,7 @@ btm asks when the building would begin, so the player can still place it. When t
 
 So plan for about 3,000 units in the whole match: 1500 each for two players, or 750 each for four. A match with more still plays, but slower than normal, and a slower computer reaches that point sooner. In a match between people, everyone's computer has to keep up.
 
-A limit above 1638 also takes more memory, up to 576 MiB at 6553.
+A limit above 1638 also takes more memory, up to about 585 MiB at 6553.
 
 ### Rules in the manifest
 

@@ -166,7 +166,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         });
         super::view::REF_VIEW.with(|c| c.set(super::refviews::lookup(&stem)));
     }
-    m.init_state();
+    m.init_state_sized(sc.block_bytes);
     let store: &mut Store<Host> = &mut m.store;
     // the files service: mounted as the game's start does
     {

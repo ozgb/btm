@@ -9,6 +9,7 @@ use crate::wasm::{Func, Instance};
 pub const SCRATCH_BASE: u32 = 720896;
 pub const SCRATCH_SIZE: u32 = 327680;
 pub const BLOCK_BASE: u32 = 1048576;
+pub const BLOCK_MIN: u32 = 33554432;
 pub const BLOCK_MAX: u32 = 268435456;
 pub const LOAD_BASE: u32 = 269484032;
 pub const LOAD_SIZE: u32 = 67108864;

@@ -1147,7 +1147,8 @@ pass the scratch area.
   sizes to 0x34 and 0x38 (`specs/engine.md`, section 3, "Larger sizes"). At 250 or below the offsets are those of the block's own and the sizes are 0.
 - **The block's extension.** A unit takes 5 to 8 KiB of the sim block, most of it its script and its copy of the model's points, so the block's 256 MiB
   hold about 40,000 units. The host's memory therefore goes on after the mod region (`specs/mods.md`, 3.1) with an extension of the block of 12 KiB
-  for each of the 10 x limit + 1 units, less 192 MiB, in whole pages of 64 KiB: none up to a limit of 1,638, and 576 MiB at 6,553. The core writes its
+  for each of the 10 x limit + 1 units, less 192 MiB, then 1/63 of that (for the engine module's own records, `specs/engine.md`, section 3,
+  "Larger sizes") and 64 bytes, in whole pages of 64 KiB: none up to a limit of 1,638, and 9,362 pages (about 585 MiB) at 6,553. The core writes its
   offset to the head's word 0x3c at each match load.
 
 **Above 500** also:
