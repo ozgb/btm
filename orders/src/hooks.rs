@@ -78,6 +78,100 @@ mod raise {
         !wanted(18, ty, 65536) || ask(18, [number(u), kind as i32, ty], 1) != 0
     }
 
+    pub fn can_build(u: u32, o: u32, ty: u32) -> bool {
+        let at = |a: u32| ri32(o + a) >> 16;
+        !wanted(24, ty as i32, 65536) || ask(24, [r8(u + U_PLAYER_INDEX) as i32, number(u), ty as i32, at(O_POS_X), at(O_POS_Z)], 1) != 0
+    }
+
+    /// The words of one `AllowCommand` raise in the scratch space: the fixed words and two for each unit, then the answer words. The
+    /// kinds of the range's units, by their place in it, are at its end, which the orders given later leave alone.
+    const RANGE: usize = 512;
+    const FIXED: usize = 8;
+    const ANSWERS: usize = FIXED + 2 * RANGE;
+    const KINDS: usize = crate::ord::BIG_LEN - RANGE;
+    const _: () = assert!(ANSWERS + RANGE <= KINDS);
+    /// Beside a kind: the command takes such an order out of the unit's list.
+    const TAKES_OUT: i32 = 0x100;
+    const CANCEL: i32 = 4;
+
+    fn word(i: usize) -> *mut i32 {
+        unsafe { crate::ord::scratch_big().cast::<i32>().add(i) }
+    }
+
+    pub fn command(cmd: u32, n: i32, target: u32, item: impl Fn(i32, u32) -> (u32, bool)) -> bool {
+        let given = if r32(cmd) == 298 { 2 } else { 1 };
+        let hears = [given, CANCEL].map(|c| wanted(23, c, 32));
+        if hears == [false; 2] {
+            return false;
+        }
+        let first = lin(r32(cmd + 4));
+        for i in 0..n {
+            let (k, takes_out) = item(i, first + UNIT_SIZE * i as u32);
+            unsafe { word(KINDS + i as usize).write(k as i32 | if takes_out { TAKES_OUT } else { 0 }) };
+        }
+        if hears[0] {
+            ask_units(cmd, n, target, given);
+        }
+        if hears[1] {
+            ask_units(cmd, n, target, CANCEL);
+        }
+        true
+    }
+
+    /// One raise for the units that get an order of the command `what`, or for `CANCEL` those that lose one. A refused unit's kind becomes 0.
+    fn ask_units(cmd: u32, n: i32, target: u32, what: i32) {
+        let first = lin(r32(cmd + 4));
+        let put = |i: usize, v: i32| unsafe { word(i).write(v) };
+        // a slot whose unit is gone gets its order as ever, and is no item
+        let unit_of = |i: i32| {
+            let (u, k) = (first + UNIT_SIZE * i as u32, unsafe { read_volatile(word(KINDS + i as usize)) });
+            (k & 0xff != 0 && (k & TAKES_OUT != 0) == (what == CANCEL) && r16(u + U_DEF_INDEX) != 0).then_some((u, k as u32 & 0xff))
+        };
+        let (mut count, mut player) = (0, 0);
+        for i in 0..n {
+            if let Some((u, k)) = unit_of(i) {
+                player = r8(u + U_PLAYER_INDEX) as i32;
+                put(FIXED + 2 * count, number(u));
+                put(FIXED + 2 * count + 1, crate::gettype::canon(k) as i32);
+                put(ANSWERS + count, 1);
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return;
+        }
+        let (has_pos, param) = (r32(cmd + 24) != 0, ri32(cmd + 40));
+        let at = |a: u32| if has_pos { ri32(cmd + a) >> 16 } else { -1 };
+        let (about, amount) = match what {
+            1 => (r32(cmd + 8) as i32 & 0xff, param),
+            2 => (param & 0xffff, 1),
+            _ => (-1, 0),
+        };
+        let target = if target == 0 { -1 } else { number(target) };
+        for (i, v) in [player, what, at(28), at(36), target, about, amount, (r32(cmd + 16) != 0) as i32].into_iter().enumerate() {
+            put(i, v);
+        }
+        unsafe { hooks_raise(23, word(0) as u32, count as i32, word(ANSWERS) as u32) };
+        let (mut asked, mut marked) = (0, false);
+        for i in 0..n {
+            if let Some((u, _)) = unit_of(i) {
+                if unsafe { read_volatile(word(ANSWERS + asked)) } == 0 {
+                    put(KINDS + i as usize, 0);
+                    // the order panel may show the order as given, and one mark has it read every selected unit
+                    if !marked {
+                        crate::api::dirty_mark(u);
+                    }
+                    marked = true;
+                }
+                asked += 1;
+            }
+        }
+    }
+
+    pub fn command_kind(i: i32) -> u32 {
+        unsafe { read_volatile(word(KINDS + i as usize)) as u32 & 0xff }
+    }
+
     pub fn level(u: u32, use_: i32, engine: i32) -> i32 {
         let ty = r16(u + U_DEF_INDEX) as i32;
         if !wanted(9, ty, 65536) {
@@ -85,6 +179,34 @@ mod raise {
         }
         ask(9, [number(u), use_, ty], engine).clamp(0, 1000)
     }
+}
+
+/// Whether unit `u` may start a unit of type `ty` for its order `o`, at the order's position (`AllowBuild`).
+#[inline(always)]
+pub fn can_build(_u: u32, _o: u32, _ty: u32) -> bool {
+    #[cfg(feature = "mods")]
+    return raise::can_build(_u, _o, _ty);
+    #[cfg(not(feature = "mods"))]
+    true
+}
+
+/// Raises `AllowCommand` for the group command at `cmd`, whose range has `n` units: `item(i, u)` is the order kind of the COMMAND that unit
+/// *i* of the range, at `u`, is to get, 0 for none, and whether that takes such an order out; `target` is the unit they are about, 0 for
+/// none. False when no handler hears it; otherwise `command_kind(i)` is the kind that is left to the unit.
+#[inline(always)]
+pub fn command_asked(_cmd: u32, _n: i32, _target: u32, _item: impl Fn(i32, u32) -> (u32, bool)) -> bool {
+    #[cfg(feature = "mods")]
+    return raise::command(_cmd, _n, _target, _item);
+    #[cfg(not(feature = "mods"))]
+    false
+}
+
+#[inline(always)]
+pub fn command_kind(_i: i32) -> u32 {
+    #[cfg(feature = "mods")]
+    return raise::command_kind(_i);
+    #[cfg(not(feature = "mods"))]
+    0
 }
 
 /// Whether slot `w` may take `target`, which the engine chose (`CanTarget`).

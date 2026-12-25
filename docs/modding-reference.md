@@ -90,6 +90,22 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `ProjectileLeavesWater` | Allow | unit, **weapon**, target, answer | Whether a torpedo flies on above the water. The game says no, and `true` turns it around |
 | `AllowReclaim` | Allow | unit, target, **type**, answer | Whether a unit may reclaim another. `true` turns most refusals around, but not the one for a flying target |
 | `WeaponSlotsForOrder` | Allow | unit, order, **type**, answer | Whether an order to build, repair, reclaim or capture keeps the unit's weapons from picking targets |
+| `AllowBuild` | Allow | player, builder, **type**, x, z, answer | Whether a unit may start to build one of this type, just before it begins. Computer players are asked too. When refused, the builder goes on to its next order, and a factory drops the rest of that type |
+| `AllowCommand` | Allow, for a list | player, **command**, x, z, target, what, amount, queued, units, answers | Whether a player's command is carried out. Each entry of *units* is a list of a unit and the number of the order that it would get, and the function gives back a list of answers in the same order. The [commands](#the-commands-of-allowcommand) are below. Computer players aren't asked |
+
+### The commands of `AllowCommand`
+
+| *command* | It is | *target* | *what* | *amount* |
+| --- | --- | --- | --- | --- |
+| 1 | An order to units, at *x*, *z* or for *target* | a unit | 1 a plain click, 2 move, 3 attack, 4 D-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 10 stop, 11 teleport, 12 reclaim, 13 capture, 0 any other order | a stance's number |
+| 2 | To build at *x*, *z* | -1 | the type of the building | 1 |
+| 3 | To change what a factory is to build | -1 | the type, -1 for a stockpiled weapon | how many more, or fewer below 0 |
+| 4 | To cancel an order, also by queueing the same one again | as for 1 and 2 | -1 | 0 |
+| 5 | To give a unit away | the player who gets it | -1 | 0 |
+| 6 | To give energy or metal away | the player who gets it | 0 energy, 1 metal | how much |
+| 7 | To share the map | the player who gets it | -1 | 0 |
+
+*x* and *z* are -1 for a command without a place, and *target* is -1 for one without a target. *queued* is 1 when the order comes after the unit's others. Commands 6 and 7 have one entry in *units*, whose unit is -1. The numbers of the orders are in [orders.md](../specs/orders.md).
 
 ## Match scripts: changes
 
