@@ -962,7 +962,7 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
         35 => {
             let unit = r32(e + 4);
             let units = gi(G_UNITS);
-            if unit == 0 || (unit as u32) < units as u32 || (unit as u32) >= gi(G_UNITS_END) as u32 {
+            if unit == 0 || (unit as u32) < units as u32 || (unit as u32) > gi(G_UNITS_END) as u32 {
                 return 0;
             }
             if (unit as u32 - units as u32) % 280 != 0 {

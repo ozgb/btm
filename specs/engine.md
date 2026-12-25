@@ -471,7 +471,8 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
   `human` is 1 when `PlayerInfo.kind` of *i* is 1; `shareMetal`, `shareEnergy` and `shareMapping` are its bits 1, 2 and 5 of the byte at 151.
   `inGame` is 1 when `Player.unitCount` is not 0 or `Player.unitsCreated` is 0, and 0 otherwise; `storage` is bit 0 of `Player.flags`.
 - **`Allied(from, to)`** returns 1 when byte `to` (0 to 10, the eleven bytes of the field) of `Player.allied` of player `from` is not 0, else 0.
-- **`UnitSlot(unit)`** returns (`unit` − `Game.units`) divided by 280, as a signed int.
+- **`UnitSlot(unit)`** returns (`unit` − `Game.units`) divided by 280, as a signed int, and −1 when that isn't a whole number, so an offset
+  inside a record is no unit's slot (ozgb/btm#25; economy refuses it: `specs/economy.md`, "Refused events"). No recording has such an offset.
 - **`UnitInfo(unit, out)`** fills `EconUnitInfo` from the record, whether or not the unit is in play: `player` is `Unit.playerIndex`; `type`
   `Unit.unitDefIndex`; `structure` bit 29 of `Unit.flags`; `active` bit 0 of `Unit.activateFlags`; `cloakOn` bit 11 of `Unit.flags` (the bit
   that `Unit.cloakOn` is); `cloakBlocked` bit 12; `moving` 1 when bit 2 or bit 3 of `Unit.flags` is set (`kit:layout.json` names those two bits `unknown_110_2`, so the kit does not define them; the vector `world_unit_info` judges the reading, bit 2 alone and bit 3 alone; the bit 16 that the layout calls `moved` is not read); `workTime` `Unit.workTime` read as unsigned; `buildLeft` and `extraction` the two words as they are;

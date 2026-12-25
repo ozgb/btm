@@ -639,13 +639,14 @@ writes, and a check that says the rule ends leaves the later ones unmade:
 The event is refused, with outcome 0 and no change, when any of these holds (which of them is met first is not
 observable): a `size` below 8, the size of the `WeaponsEventHeader` (`kit:docs/module-abi.md`, section 6.1: the
 test is made before `kind` is read); a `kind` that is not one of the event kinds of the table below; a `size` below
-the kind's payload; for every kind but SPAWN, AREA_DAMAGE and AIM_DONE, a `unit` of 0 (null); RELEASE or CLAIM a
-`weapon` outside 0 to 3; ADD_STOCKPILE a `weapon` outside 0 to 2; AIM_DONE a `callback` of 0; SPAWN a `weapon`
-below −1 or above 255; AREA_DAMAGE a `weapon` below 0 or above 255. These are the refusals of
-`kit:interfaces/weapons.h`. The reference tests nothing else: a non-null `unit` or `callback` that names no unit of the
-pool or no slot's aim callback has no reference result and is outside the contract, and no recording or vector holds
-one. No weapons recording carries a `Game.poolCount` line, so a replay does not define what a module reads there, and a
-refusal must not depend on it (section 8). A SPAWN with `weapon` −1 is not refused (the header allows it: it
+the kind's payload; for every kind but SPAWN, AREA_DAMAGE and AIM_DONE, a `unit` that is 0 (null) or not a unit; DAMAGE or
+REMOTE_DAMAGE a `source` that is neither 0 nor a unit; RELEASE or CLAIM a
+`weapon` outside 0 to 3; ADD_STOCKPILE a `weapon` outside 0 to 2; AIM_DONE a `callback` that is 0 or not an aim callback of a slot of a living unit; SPAWN a `weapon`
+below −1 or above 255; AREA_DAMAGE a `weapon` below 0 or above 255. *A unit* here is the block offset `Game.units` + 280 *k*
+of a slot 0 ≤ *k* < `Game.poolCount`, whether or not the slot's unit is alive. The refusals of an offset that is not 0 are the
+rule of ozgb/btm#25; the others are those of `kit:interfaces/weapons.h`. The reference tests nothing else: it has no result for a
+non-null `unit`, `source` or `callback` that names no unit of the pool or no slot's aim callback, and no recording or vector holds
+one. No weapons recording carries a `Game.poolCount` line, so none shows these refusals (section 8). A SPAWN with `weapon` −1 is not refused (the header allows it: it
 names no weapon); the reference has no result for it, so what it does is outside the contract, no recording or
 scenario holds one, and the module must not trap on it (a module may answer 0 with no change).
 
@@ -666,8 +667,8 @@ scenario holds one, and the module must not trap on it (a module may answer 0 wi
 | ADD_STOCKPILE 269 | the slot's stockpile rises by one (8 bits) | 1 |
 
 **The `source` of DAMAGE and REMOTE_DAMAGE** is 0 (no attacker) or the block offset of a unit (the first slot of
-`Game.units` included). Any other value is outside the contract: the reference has no result for it, and no
-recording holds one. The event is not refused for it.
+`Game.units` included). An event with any other value is refused, as above: the reference has no result for it, and no
+recording holds one.
 
 **A unit's slots set up** (INIT_SLOTS): for each slot *w*: `reloadTimer` 0; `flags` keeps bits 5 to 7,
 its bit 0 becomes 0, bits 2 and 3 become *w*, its bit 4 becomes 1 and its bit 1 becomes 1 when the

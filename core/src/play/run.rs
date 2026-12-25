@@ -876,7 +876,7 @@ fn write_out(dir: &str, name: &str, b: &[u8]) -> Result<(), String> {
 }
 
 /// The scripted lines of tick `n`: all `spawn` lines, then all `order` lines, then all `console` lines, each in file order.
-fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32) -> Result<(), String> {
+pub(super) fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32) -> Result<(), String> {
     for l in sc.spawns.iter().filter(|l| l.tick == n) {
         cmds::spawn(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
     }
