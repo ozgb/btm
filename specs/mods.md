@@ -454,10 +454,22 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   store a mod with a synced `data` part for each file of an `.hpi`, `.ufo`, `.ccx` or `.gp3` archive, in the archive's
   stored order, with its own bytes, and prints the mod digest. Of the entries of a directory with one folded name only the
   last is taken, as a lookup reaches only that one. The name is the archive's file name and the version the
-  first 12 digits of the archive's SHA-256, unless `--name` and `--version` give others, so the same archive under the
-  same name makes the same mod for every player. An archive with a path that a part can't have (section 2), such as one
+  first 12 digits of the archive's SHA-256, unless `--name` and `--version` give others. The manifest follows from the
+  archive's bytes and these arguments alone, so the same archive with the same arguments makes the same mod for every
+  player. An archive with a path that a part can't have (section 2), such as one
   with a byte outside ASCII, or with a file that can't be unpacked, is refused with those files listed, and nothing is written;
   `--leave-out` imports the other files and lists the ones left out.
+- **Renaming and hiding at import.** A game program that was changed may read its own directory where the game reads
+  another. `--rename FROM=TO`, which may be given more than once, imports the files under the root directory `FROM` of
+  the archive with `TO` in its place, both compared after folding (section 4.4). The archive's own files under `TO`, and a
+  file at its root that folds like `TO`, are then not imported, and are listed; files under `TO` that another rename
+  takes elsewhere are imported there. The import is refused, and nothing is
+  written, when the archive has no file under `FROM`, when `FROM` and `TO` fold alike, when two renames have the same
+  `FROM` or the same `TO`, or when either is not the name of one directory that a part's path can have. Renames are made
+  together, so two directories can trade names. `--hide PATH`, which may be given more than once, at most 256 times,
+  puts `PATH` in the manifest's `hides` (section 2), in the order given; a path that `hides` can't hold refuses the
+  import. A directory that is renamed to is not hidden unless `--hide` names it too: without that, the game's own files
+  in it stay beside the mod's.
 - **Reading.** btm reads the store only while it resolves a set (section 4.3), replays a record (section 4.8) or loads a
   saved game (section 4.9). It checks the digest of every file it reads; a file whose bytes don't have the digest of its
   name counts as missing, and the message says it doesn't match.
