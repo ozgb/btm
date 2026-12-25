@@ -12,6 +12,9 @@ Both sizes are in the mod menu, F10, and change while you play:
 | `wheel_zoom` | the wheel over the battle zooms too, towards the pointer, and the middle button goes back to `view_size` | off |
 | `keys` | Ctrl with plus or minus makes the panels a quarter larger or smaller | on |
 
+The text and the panels have hard edges at every size. In full screen at the monitor's own size, 200%, 300% and 400% make all of
+their pixels equally large; at the sizes between, some pixels are one wider than others.
+
 The two sizes don't change each other. The panels get no larger than a screen of 640 by 480 allows, and the view shows no
 more of the map than a screen of 3840 by 2160 does.
 

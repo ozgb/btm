@@ -28,7 +28,7 @@ the play-test's own, for debugging, and is not the game's `FRATE` debug text.
 
 The frame fills the window or the screen as far as its shape allows. Where that is not a whole step, the frame is scaled
 sharp-bilinear: each pixel becomes a block of the whole step and only the blocks' edges are blended, so pixels come out even and
-not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
+not blocky. A screen that a client mod scales (`mods/scale`) isn't blended where it is made larger, so that its text stays sharp. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
 ## The GPU renderer
