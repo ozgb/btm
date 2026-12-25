@@ -105,6 +105,13 @@ pub const NAMES: &[(&str, Api)] = &[
         Ok(())
     }),
     ("View.players", players),
+    ("View.wind", |c, _, o| {
+        let h = host(c);
+        let m = h.mem;
+        o.int(h.g32(L::Game::windSpeed) as i32).float(f32::from_bits(h.g32(L::Game::windStrength)) as f64);
+        o.int(vw(&m, PV::windX)).int(vw(&m, PV::windZ));
+        Ok(())
+    }),
     ("View.sight", |c, a, o| {
         let (x, z) = (int(a, 0)?, int(a, 1)?);
         let h = host(c);
@@ -120,6 +127,15 @@ pub const NAMES: &[(&str, Api)] = &[
         let m = host(c).mem;
         let (w, d) = map_size(&m);
         o.int(w).int(d).int(vw(&m, PV::seaLevel));
+        Ok(())
+    }),
+    ("Map.windRange", |c, _, o| {
+        let h = host(c);
+        o.int(h.g32(L::Game::windSpeedMin) as i32).int(h.g32(L::Game::windSpeedMax) as i32);
+        Ok(())
+    }),
+    ("Map.tidal", |c, _, o| {
+        o.float(f32::from_bits(host(c).g32(L::Game::tidal)) as f64);
         Ok(())
     }),
     ("Map.height", |c, a, o| {
@@ -943,6 +959,11 @@ fn unit_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
     t.key("movementClass").str(&if class == 0 { Vec::new() } else { cstr(&m, class, 100) });
     t.key("waterline").int(m.r8(d + U::draft) as i32);
     t.key("minWaterDepth").int(half(U::minwaterdepth) as i16 as i32);
+    // a cell of the yard map with this bit has to hold a geothermal feature (presentation-interface spec, the yard map)
+    const VENT: u8 = 0x80;
+    let yard = m.r32(d + U::yardmap);
+    let cells = (half(U::footprintx) * half(U::footprintz)).clamp(0, 400) as usize;
+    t.key("needsGeothermal").bool(yard != 0 && m.read(h.blk(yard), cells).iter().any(|c| c & VENT != 0));
     t.key("modelHeight").int(half(U::modelMaxYHigh) as i16 as i32);
     let (width, length) = model_size(h, k).unwrap_or((16 * half(U::footprintx), 16 * half(U::footprintz)));
     t.key("modelWidth").int(width);

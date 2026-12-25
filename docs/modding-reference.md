@@ -290,12 +290,15 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `View.orders(unit, columns)` | The orders of an own unit. Columns: `kind`, `type`, `target`, `x`, `y`, `z` |
 | `View.players(columns)` | The players; the metal and energy of others are 0. Columns: `index`, `color`, `allied`, `metal`, `energy` |
 | `View.player()` | The player's own number |
+| `View.wind()` | The wind now: speed, strength from 0 to 1, and x and z, the direction smoke drifts in: four results. A wind generator makes strength times its `windgenerator` |
 | `View.sight(x, z)`, `View.sightGrid()` | 0 for a place never seen, 1 seen before, 2 in sight; and the same for the whole map as a string of bytes |
 | `Map.size()` | The map's width and height in cells, and the height of the water: three results |
 | `Map.lava()` | Whether the map's water is lava |
+| `Map.windRange()` | The map's least and greatest wind speed: two results |
+| `Map.tidal()` | The map's tidal strength. A tidal generator makes it times its `tidalgenerator` |
 | `Map.height(x, z)` | The height of the ground at a place |
 | `Map.metal(cx, cz, w, h)` | The metal in each cell of a rectangle, as a string of bytes |
-| `UnitDefs[type]` | A unit type. Fields: `custom`, `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons`, `categories` |
+| `UnitDefs[type]` | A unit type. Fields: `custom`, `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `needsGeothermal` (built only on a geothermal vent), `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons`, `categories` |
 | `WeaponDefs[weapon]` | A weapon. Fields: `custom`, `name`, `range`, `coverage`, `area`, `reload`, `kind`, `damage`, `velocity`, `shake`, `ballistic`, `startSmoke`, `targetable`, `interceptor` |
 | `FeatureDefs[type]` | A tree, rock or wreck. Fields: `name`, `category`, `height`, `model`, `flammable`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 | `UI.state()` | What the player's screen shows now. Fields: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover`, `hoverFeature`, `x`, `y`, `z`, `siteX`, `siteZ`, `siteValid`, `scale`, `zoom`, `screenX`, `screenY`, `covered`, `rightClick`, `dialog`, `typing`, `minimap`, `box` |

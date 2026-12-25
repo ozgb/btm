@@ -6,7 +6,7 @@ use crate::mods::session::{activate, Change, Script, Session, Setting};
 use crate::play::machine::Machine;
 use crate::play::present::display::LiveOp;
 use crate::play::present::Request;
-use crate::play::view::layout::{ViewPlayer, ViewUnit};
+use crate::play::view::layout::{ViewFeature, ViewPlayer, ViewUnit};
 
 const STATE: u32 = super::super::host::SCRATCH_BASE as u32;
 const EVENTS: u32 = STATE + 4096;
@@ -193,6 +193,7 @@ fn a_scaled_view_has_coordinates_and_a_surface_of_its_own() {
     view(h, 1152, 896);
     draw_layer(&mut g.m.store, STATE, 1).unwrap();
     view(g.m.store.data_mut(), 0, 0);
+    g.m.store.data_mut().present.as_deref_mut().unwrap().disp.ensure();
     draw_layer(&mut g.m.store, STATE, 2).unwrap();
     let ops = g.m.store.data_mut().present.as_deref_mut().unwrap().disp.live.take().unwrap();
     let ops: Vec<String> = ops.into_iter().map(|o| match o {
@@ -1214,4 +1215,97 @@ fn numbers_for_a_frame_without_a_scene_are_gone() {
     assert!(scene::take(h).is_none());
     scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
     assert!(scene::take(h).unwrap().shaders[0].shaders[0].data.is_empty());
+}
+
+#[test]
+fn a_script_reads_the_wind_and_the_tides() {
+    let _one = lock();
+    // the example mod itself, with its texts taken instead of drawn
+    let taken = "local t = {}
+        Draw = {fill = function() end, text = function(x, y, s)
+            t[#t + 1] = x .. ',' .. y .. ' ' .. s
+            if #t == 2 then
+                local speed, strength, dx, dz = View.wind()
+                local lo, hi = Map.windRange()
+                error(table.concat({table.concat(t, ' | '), speed, strength, dx, dz, lo, hi, Map.tidal()}, '; '), 0)
+            end
+        end}\n";
+    let script = format!("{taken}{}", include_str!("../../../../mods/examples/weather/main.lua"));
+    let digest = crate::mods::hex(&crate::mods::sha256(include_bytes!("../../../../mods/examples/weather/main.lua")));
+    assert!(include_str!("../../../../mods/examples/weather/mod.json").contains(&digest), "mods/examples/weather/mod.json names main.lua by its digest, {digest}");
+    let mut g = Game::new(&[&script]);
+    let h = g.m.store.data_mut();
+    h.gw32(L::Game::windSpeed, 2500);
+    h.gw32(L::Game::windStrength, 0.5f32.to_bits());
+    h.gw32(L::Game::windSpeedMin, 100);
+    h.gw32(L::Game::windSpeedMax, 3000);
+    h.gw32(L::Game::tidal, 20f32.to_bits());
+    h.mem.w32(VIEW_BASE + PV::windX as u32, -5000i32 as u32);
+    h.mem.w32(VIEW_BASE + PV::windZ as u32, 0);
+    h.mem.w32(VIEW_BASE + PV::tick as u32, 30 * 3725);
+    g.input(&[]);
+    g.m.store.data_mut().present.as_deref_mut().unwrap().disp.ensure();
+    draw_layer(&mut g.m.store, STATE, 2).unwrap();
+    // the settings of this game make the corner the top right one (1)
+    assert_eq!(g.said(0), ["390,39 1:02:05   Tidal 20 | 390,50 Wind 2500 to W, 50% (100-3000); 2500; 0.5; -5000; 0; 100; 3000; 20.0"]);
+}
+
+#[test]
+fn snap_moves_a_plant_that_needs_a_vent_onto_it() {
+    let _one = lock();
+    // a site is valid for the plant of 4 by 4 cells when the vent at (20, 10) is under it, as the yard map below would have it
+    let stub = "Site = {test = function(type, sites)
+          local valid = {}
+          for i = 1, #sites // 2 do
+            local x, z = sites[2 * i - 1], sites[2 * i]
+            valid[i] = x <= 20 and x + 4 > 20 and z <= 10 and z + 4 > 10
+          end
+          return valid
+        end}\n";
+    let script = format!("{stub}{}", include_str!("../../../../mods/snap/main.lua"));
+    let settings = [3, 1, 3].map(|w| setting("n", SettingKind::Int { default: 0, min: 0, max: 10 }, w)).to_vec();
+    let mut g = Game::of(vec![ScriptMod { name: "Snap".into(), on: true, scripts: vec![self::script(&script, None)], settings, ..Default::default() }]);
+    const DEFS: u32 = 0x40_0000;
+    const YARD: u32 = 0x41_0000;
+    const FEATURES: u32 = 0x42_0000;
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    use L::{Feature as F, UnitDef as U};
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    // the first type has a yard map with vent cells, the second one without
+    for (ty, cell) in [(1u32, 0x8f_u8), (2, 0x2f)] {
+        let d = h.blk(DEFS) + U::SIZE * ty;
+        h.mem.w16(d + U::footprintx, 4);
+        h.mem.w16(d + U::footprintz, 4);
+        h.mem.w32(d + U::yardmap, YARD + 64 * ty);
+        for i in 0..16 {
+            h.mem.w8(h.blk(YARD + 64 * ty) + i, cell);
+        }
+    }
+    h.gw32(L::Game::featureCount, 1);
+    h.gw32(L::Game::features, FEATURES);
+    let vent = h.blk(FEATURES);
+    h.mem.w16(vent + F::footprintX, 1);
+    h.mem.w16(vent + F::footprintZ, 1);
+    h.mem.w16(vent + F::flags16, 1 << 5);
+    h.mem.w32(VIEW_BASE + PV::featureCount as u32, 1);
+    let row = VIEW_BASE + PV::features as u32;
+    h.mem.w16(row + ViewFeature::cellX as u32, 20);
+    h.mem.w16(row + ViewFeature::cellZ as u32, 10);
+    g.input(&[]);
+    let mem = g.m.store.data().mem;
+    let mut site = |ty: i32, cx: u32, cz: u32| {
+        mem.w32(BUFFER, cx);
+        mem.w32(BUFFER + 4, cz);
+        let moved = build_site(&mut g.m.store, STATE, ty, BUFFER).unwrap();
+        (moved, mem.r32(BUFFER), mem.r32(BUFFER + 4))
+    };
+    // onto the site that has the vent in its middle, from one that isn't valid and from one that is
+    assert_eq!(site(1, 15, 10), (1, 18, 8));
+    assert_eq!(site(1, 20, 10), (1, 18, 8));
+    assert_eq!(site(1, 18, 8), (0, 18, 8));
+    // too far from the vent, and a building that needs none: left where they are
+    assert_eq!(site(1, 8, 10), (0, 8, 10));
+    assert_eq!(site(2, 15, 10), (0, 15, 10));
 }

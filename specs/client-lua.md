@@ -337,14 +337,29 @@ of water: the picture is the game's own (index 0 of `specs/presentation-battle.m
 | `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each square of 32 pixels of the flat picture of the ground, where a point is at z − floor(y / 2), row by row, then its width and height |
 | `Map.size()` | the width and height in cells, then the sea level |
 | `Map.lava()` | `true` when the map's sea is lava: its `lavaworld` is not 0 |
+| `Map.windRange()` | the map's least and greatest wind speed, as the match took them from the map's `minwindspeed` and `maxwindspeed` |
+| `Map.tidal()` | the map's tidal strength, a number |
+| `View.wind()` | the wind now: its speed, its strength, and x and z, the wind the player's view holds (below) |
 | `Map.height(x, z)` | the ground's height at a world pixel |
 | `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
-| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
+| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `needsGeothermal`, `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
 | `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), `kind` (a projectile's, above), `damage` (the default one), `velocity` (pixels a tick), `shake` (the key `shakemagnitude`), and the booleans `ballistic`, `startSmoke`, `targetable` and `interceptor`, the weapon file's keys of those names |
 | `FeatureDefs[k]` | `name`, `category`, `height`, `model`, `flammable`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 
 A feature type's `category` is the key of that name in the feature's file, in lower case, and "" without one; `height` is the key `height` as the game keeps it, 0 to
 255; `model` is true for one drawn as a model, a wreck for example, and false for one drawn as a picture; `flammable` is the key `flamable`.
+
+**Wind and tides.** The speed is the match's wind speed, in the units of `Map.windRange()`, and the strength the number that wind
+generators are paid by (`specs/wind_meteors.md`): the speed / 5000, at most 1. A wind generator makes the strength times its
+`windgenerator` in energy and a tidal generator `Map.tidal()` times its `tidalgenerator` (`specs/economy.md`), unless a mod of the
+match changes what they make. x and z are the view's `windX` and `windZ`, by which smoke drifts (`specs/presentation-battle.md`): only
+their direction is given a meaning, the wind blows towards (x, z) from the middle, with z down the map. None of this is hidden from a
+player: the map's range and tidal strength are in its file, a generator shows what it makes, and smoke shows the wind. Before the
+wind's first change the speed is 0. The match's time is `Client.tick()`, 30 to a second at normal speed; in a match loaded from a
+saved game it goes on from the save's.
+
+`needsGeothermal` is true for a type whose yard map has a cell that needs a geothermal feature under it
+(`specs/presentation-interface.md`, the yard map), and so can only be built on a vent.
 
 `canHover`, `floater`, `amphibious`, `waterline` and `minWaterDepth` are the keys of the unit's file of those names, as
 `specs/units.md` reads them. `movementClass` is the name of the type's movement class, as the game's `gamedata/moveinfo.tdf` writes it, and "" for a type without one. `modelHeight`, `modelWidth` (along x) and `modelLength` (along z) are the size in pixels of the type's
@@ -547,9 +562,10 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.1. No manifest gives it, and a mod of
-version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of 1.1, as
-with `if Client.save then`, has all of 1.1. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Client.soundStop`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.2. No manifest gives it, and a mod of
+version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
+version, as with `if Client.save then` for 1.1 and `if View.wind then` for 1.2, has all of that version. Version 1.2 added `View.wind`,
+`Map.windRange`, `Map.tidal` and the field `needsGeothermal` of `UnitDefs`. Version 1.1 added `Client.save`, `Client.saved`, `Client.sound`, `Client.soundStop`, `Draw.rgb`, `Map.lava`, `View.explosions`, the
 columns `pitch`, `bank`, `moving`, `flying`, `speed` and `built` of `View.units` and all but `weapon`, `x`, `y` and `z` of `View.projectiles`, and
 the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth` and `modelLength` of
 `UnitDefs`, `kind`, `damage`, `velocity`, `shake`, `ballistic` and `startSmoke` of `WeaponDefs`, and `category`, `height`, `model` and `flammable` of
@@ -557,7 +573,9 @@ the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `m
 
 ### 4.12 The reference mods
 
-Six client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
+Six client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. An example of
+section 4.3's reads is in `mods/examples/weather/`: the match's time, the wind and the tides in a corner of the screen, the corner its one
+setting. The six are
 not part of the base game and run only when a player loads them, or a set lists them. They are written from the
 descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
 
@@ -621,11 +639,16 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 | `key` | choice: x, c, v | x |
 | `spacing` | int, 0 to 16 | 0 |
 
-**Snap** (`mods/snap/`): build sites that go to the metal, and reclaim orders that go to the wreck.
+**Snap** (`mods/snap/`): build sites that go to the metal or onto a vent, and reclaim orders that go to the wreck.
 
 - For a type with `extractsMetal` above 0, the site moves to the one with the most metal under the footprint among the
   valid sites within the radius of the pointer's site: at most that many cells away along each axis. Of equals it takes the
   nearest in a straight line, then the most northern, then the most western. With no metal in any, it doesn't move.
+- For any other type with `needsGeothermal`, the site moves to the valid site within the radius whose middle is nearest the
+  middle of a geothermal feature that the player has explored; a footprint that can't share the feature's middle takes the site
+  half a cell to the west or north of it. Only features whose middle's site is within the radius and the footprint's size of
+  the pointer's site, along each axis, are looked at. Of equals it takes the site nearest the pointer's, then the most northern,
+  then the most western. With no such feature, or no valid site, it doesn't move. A valid site that is off a vent's middle moves too.
 - In the reclaim mode with no unit or feature under the pointer, the point moves to the middle of the nearest
   reclaimable feature within the wreck radius: at most 16 pixels for each cell of it between the point and the feature's footprint, along each
   axis. Both are taken where they are seen, at z − floor(y / 2), so a wreck under water is found under the pointer although the
@@ -636,6 +659,7 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 | --- | --- | --- |
 | `metal_radius` | int, 0 to 10 | 3 |
 | `wreck_radius` | int, 0 to 10 | 1 |
+| `geo_radius` | int, 0 to 10 | 3 |
 
 **Hotkeys** (`mods/hotkeys/`): selection keys. Each consumes its key, so the game's own act of that key doesn't happen.
 

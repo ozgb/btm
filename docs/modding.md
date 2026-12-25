@@ -170,6 +170,7 @@ In a client mod:
 | do something at a key | `Client.on("input", ...)` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know the units in sight | `View.units` | [Hotkeys](../mods/hotkeys/main.lua) |
 | know what a unit or a weapon is like | `UnitDefs`, `WeaponDefs` | [the client starter](../mods/starters/client/main.lua) |
+| show the match's time, the wind and the tides | `Client.tick`, `View.wind`, `Map.windRange`, `Map.tidal` | [Weather](../mods/examples/weather/main.lua) |
 | select units or give orders | `UI.select`, `Order` | [Hook](../mods/hook/main.lua) |
 | change where a building or an order goes | `Client.on("site", ...)`, `Client.on("point", ...)` | [Snap](../mods/snap/main.lua) |
 | let the player choose something | `settings` with `"scope": "client"`, and `Client.setting` | [the client starter](../mods/starters/client/mod.json) |
