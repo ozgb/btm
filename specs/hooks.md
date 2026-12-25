@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.11 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.12 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.11
+### The `hooks` import group, version 1.12
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -196,12 +196,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 36 at version 1.11 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 37 at version 1.12 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 36 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 37 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -265,7 +265,7 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `ProjectileHit`, `ProjectileCreated` | the weapon's ID, fixed word 2 | 256 |
 | `WorkAmount` | the working unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 | `AIBuildRating` | the type that is rated, its `unitDefIndex`, fixed word 3 | 65536 |
-| `AIBuilderLimit` | the player's number, fixed word 1 | 32 |
+| `AIBuilderLimit`, `AllowComputerPlay` | the player's number, fixed word 1 | 32 |
 | `AIStockpile` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 
 A subject below 0 or at or above *R* is **out of range**.
@@ -461,7 +461,7 @@ delivers. An event that a phase leaves in an inbox, and that is delivered after 
 | --- | --- | --- |
 | the units pass | `GameStart`, `GameFrame`, and what a unit's own turn raises: `CanTarget`, `CanFire`, `WeaponFired`, `CobGetValue`, `CobSetValue`, `AllowReclaim`, `UnitFinished` | in the same tick, after the last unit's turn and before the projectiles move |
 | the projectiles' or the explosions' pass | what a projectile and its hit raise: `ProjectileLeavesWater`, `DamageAmount`, `UnitDamaged` | in the same tick, right after that pass |
-| the players' pass | `ResourceIncome` of a settlement | in the same tick, right after that pass |
+| the players' pass | `ResourceIncome` of a settlement, and what the computer players' turns raise: `AllowComputerPlay`, `AIBuildRating`, `AIBuilderLimit`, `AIStockpile` | in the same tick, right after that pass |
 | the features' pass | `FeatureDestroyed` of a feature that has burnt out | in the same tick, right after that pass |
 | an event delivered between two phases, or a console's or scenario's command | whatever the event does, as the death of a unit | right after that `Apply` |
 | an effect of a mod that is being applied | whatever it does, as `UnitCreated` for `UNITS_CREATE` | in the same delivery, after every effect queued before it (Recursion, below) |
@@ -555,7 +555,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.10 of the group has these hooks, and version 1.11 the same with the import `Log`; version 1.9 had the first thirty-three, version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.12 of the group has these hooks; version 1.11 had the first thirty-six, and version 1.10 the same without the import `Log`; version 1.9 had the first thirty-three, version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -596,6 +596,7 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 34 | `AllowPatrolWork` | Allow | 4: the patrolling unit's unit number, the work (1 to 3, below), its `unitDefIndex`, its movement stance (0 to 3) | 0 | orders |
 | 35 | `AllowGuardMove` | Allow | 4: the guarding unit's unit number, the guarded unit's unit number, the guarding unit's `unitDefIndex`, 1 when the guard order has given it work else 0 | 0 | orders |
 | 36 | `AllowSiteClearing` | Allow | 7: the player's number, the builder's unit number, the `unitDefIndex` of the unit to be built, the *x* and *z* of its place in whole world units, the unit number of the unit on the site, the blocked tries before this one | 0 | orders |
+| 37 | `AllowComputerPlay` | Allow | 1: the player's number | 0 | ai |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -1072,13 +1073,31 @@ nuclear missile and anti-missile launchers never fire unless a mod has it order 
 - **Firing** needs no hook: a computer player's armed units fire at will and are given targets as `specs/ai.md`, "Retargeting one slot", says, stockpiled weapons among them.
 - **Building** the launcher is another matter. A stock profile sets the launchers' limit to 0, which a mod changes in its data or overrules with `AIBuildRating`.
 
+#### `AllowComputerPlay`
+
+Does the game play for this computer player? With a no its units are left to the mod, which gives them their orders and queues their builds with `Send`.
+
+- **Raised** by ai (`specs/ai.md`, "The hooks") for an active player of type 2 that has a squad manager: in each players' pass, before anything of the player's squads
+  is done, which is once a tick and once at the end of the match load; and each time a unit of the player whose definition can capture, its commander, is attacked, before ai stops it.
+- **The engine's answer** is allowed.
+- **Refused in the players' pass**, `UpdateSquads` does for the player what it does for a person's: it only finds new targets for the weapons of units that fire at will, but not for those that
+  fire by command, such as a D-gun. So for that tick ai sets no unit's stances, puts none in a squad, runs no squad timer, and so chooses no build and gives no order. `AIBuildRating`, `AIBuilderLimit` and `AIStockpile`, which are
+  asked in what is left out, aren't raised.
+- **Refused at an attack**, the unit keeps its orders. Allowed, ai publishes its STOP, and gives the commander nothing to build for the next 30 to 329 ticks.
+- **What goes on.** A no takes back nothing: orders, builds and squads stay as they are. The player's unit counts and base position are kept up to date. `Player.type` is still 2, so the match,
+  its result and every other module treat the player as a computer player. The orders that units give themselves, as in retaliation, are not ai's.
+- **A yes after a no.** The timers whose tick has passed all run in that tick, and a unit made meanwhile joins a squad in the next assignment pass.
+- **Draws.** What isn't run draws nothing, so a no changes the later draws of `RandomInt`, which are every computer player's.
+- **Up to date.** In the players' pass, the match as the units, projectiles and explosions of the tick have left it. At an attack, the hit is still being applied (`specs/weapons.md`, "The application"): the unit's health, its last
+  attacker and the kind of its last damage are those from before the hit.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.11. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.12. Each gets an id, its words and
 its raise when its spec is written:
 
 - Does this unit give sight.
-- The other decisions of computer players than `AIBuildRating`, `AIBuilderLimit` and `AIStockpile`.
+- The other decisions of computer players than `AIBuildRating`, `AIBuilderLimit`, `AIStockpile` and `AllowComputerPlay`.
 - `UnitWaterState`.
 - `AllowCloak`, `StatsAccumulate`,
   `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSpread`, `ProjectileExpired`.
@@ -1169,5 +1188,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.11, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.12, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

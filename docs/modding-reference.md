@@ -539,6 +539,7 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `AIBuildRating` | Value | player, builder, **type**, rating | How much a computer player's builder wants this type next: 0 leaves it out, and above 0 the choice between the types goes by their numbers. See [computer players](#computer-players) |
 | `AIBuilderLimit` | Value | **player**, builders, limit | A computer player's commander builds while the player has fewer than *limit* units that can build, 5 as the game has it. After that it moves with the scouts |
 | `AIStockpile` | Value | player, unit, **type**, slot, held, rounds | How many more rounds a computer player orders now for a stockpiled weapon, such as a nuclear missile. The game says 0, so it orders none. See [computer players](#computer-players) |
+| `AllowComputerPlay` | Allow | **player**, answer | Whether the game plays for this computer player, asked every tick and when its commander is attacked. `false` leaves its units to your mod. See [computer players](#computer-players) |
 
 ### Computer players
 
@@ -559,6 +560,22 @@ end)
 ```
 
 A rating given so is used also when the player has as many as its profile allows, so count them yourself if there is to be a most.
+
+A mod can be the computer player itself. This takes all of them away from the game:
+
+```lua
+Mod.on("AllowComputerPlay", function() return false end)
+```
+
+Their units then do no more than a person's units do by themselves: they shoot at what comes near and fight back. Your mod gives the orders, with `ORDERS_COMMAND` and `ORDERS_QUEUE_BUILD`. Don't do it in this function, which can be called more than once in a tick, but in `GameFrame`. With `{subjects = {1}}` as the filter it is about player 1 only. When the function gives `true` or nothing again, the game goes on with the units there are.
+
+To take only some units from the game, give them the squad -1: `Mod.change("AI_SET_SQUAD", {unit = unit, squad = -1})`. The game then builds nothing with the unit and sends it nowhere, but three things go on:
+
+- each second it sets the unit's stances again;
+- it aims weapons that fire by command, such as a D-gun, by itself;
+- it stops a commander each time it is hit, which ends the order you gave.
+
+Only `false` from `AllowComputerPlay` ends these, and it is for the whole player.
 
 ### Builders
 
