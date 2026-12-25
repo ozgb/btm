@@ -1739,7 +1739,10 @@ fn a_script_is_told_the_result_and_its_sound_then_plays_on() {
     };
     // not over; over with no result, as for a player who leaves; won
     assert_eq!([frame(&mut g, 0), frame(&mut g, 4), frame(&mut g, 0x24)], [false, false, true]);
-    assert_eq!(g.said(0), ["nil", "won"]);
+    // in no order: a set keeps them
+    let mut said = g.said(0);
+    said.sort();
+    assert_eq!(said, ["nil", "won"]);
     assert!(frame(&mut g, 0x44));
     assert!(g.said(0).contains(&"lost".to_string()));
 }
