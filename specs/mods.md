@@ -126,7 +126,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.7) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.8) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
 | `shaders` | what a `shader` part is given and gives, `specs/client-lua.md`, section 4.16 | 1 |
@@ -179,8 +179,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 ### 3.2 The layout
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
-the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (29 at version
-1.7, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (30 at version
+1.8, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -214,7 +214,7 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.7 they take at most 21056
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.8 they take at most 21056
 bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
@@ -913,14 +913,14 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.7 (*N* = 29, so *P* = 256): the hook-active words are at
+   handler, on `CanTarget` with no filter, at catalogue version 1.8 (*N* = 30, so *P* = 256): the hook-active words are at
    128, and the directory at 384 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
    528. The mod table is at 576 (64 bytes), the settings at 640 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
-   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 30 is 689670272, the bitset's address. The mod
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 31 is 689670272, the bitset's address. The mod
    table's entry has the settings offset 640 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
    689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`

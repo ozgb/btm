@@ -159,7 +159,7 @@ exactly (ABI 9.1). In full:
   one that runs with a set other than the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`,
   section 1): its entry also has `hooks` 1 in `majors`, `hooks.Raise`, of the kinds
   `[["int", "linear", "int", "linear"], "int"]`, in `imports`, and
-  `raises` `["CanTarget", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "VeterancyLevel", "UnitDamaged", "DamageAmount", "WeaponFired", "ProjectileHit"]` (section 4, "The hooks").
+  `raises` `["CanTarget", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "VeterancyLevel", "UnitDamaged", "DamageAmount", "WeaponFired", "ProjectileHit", "ProjectileCreated"]` (section 4, "The hooks").
 
 ### Arguments outside the block
 
@@ -1073,7 +1073,7 @@ above.
 
 ### The hooks
 
-In a build with the `mods` feature this module raises nine hooks, each after the test of `specs/hooks.md`, section 4.1, and as
+In a build with the `mods` feature this module raises ten hooks, each after the test of `specs/hooks.md`, section 4.1, and as
 section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of this section
 states.
 
@@ -1107,11 +1107,35 @@ states.
 - **`ProjectileHit`**, in `UpdateProjectiles`, right before each detonation that "A projectile's collision" and the steps of `UpdateProjectiles` make, once
   the tests for it have passed, with the weapon's ID as the subject and the answer word 1. The causes are: 0 steps 4 and 5 of the collision, with
   the unit; 1 step 8; 2 step 7, a surviving feature; 3 step 9; 4 the end of a `burnBlow` weapon's `time`; 5 a turn of 0; 6 step 2. The
-  place is the high 16 bits of each of `pos`'s words, read as signed, and the player is the projectile's owner. Allowed, the projectile detonates.
+  place is the high 16 bits of each of `pos`'s words, read as signed, the player is the projectile's owner, and the last word its number. Allowed, the projectile detonates.
   Refused, it doesn't, and for cause 1, which ends the rule, and cause 4 it is untracked and its `dead` bit is set, unless its weapon has
   `noExplode`. For causes 0, 2 and 6 the rule goes on with the next step, for cause 3 it ends, and for cause 5 the step goes on as after another
   turn. A projectile that has gone off by step 2 and meets a later one is asked about again there, as it would detonate again. A raise comes also before a detonation that
   "A detonation", step 3, then ends. A detonation by an interceptor's area damage and DETONATE raise nothing.
+
+- **`ProjectileCreated`**, with the weapon's ID as the subject, for an entry whose `active` is 0: as the last act of the handlers that make a projectile, after
+  the direction, `time`, `targetUnit` and `active` are written and the unit has rocked; in `UpdateProjectiles` for a burst's copy, after *p*'s spread; and as the last act of SPAWN.
+
+**A projectile's number.** Such a build counts the entries it allocates, from 1 after each `AllocWeaponArray`, and keeps the count with each entry, the entry of a burst included. A compaction moves the
+number with its entry. It is no part of the record.
+
+**The changes to one projectile.** `Apply` takes two more kinds (`specs/hooks.md`, section 4.5). Both name a projectile by its number, and are refused, with outcome 0 and no change, when no live entry
+whose `active` is 0 has it.
+
+`WEAPONS_SET_PROJECTILE`, 64 bytes, sets the parts whose bits `what` has, in this order. It is refused as a whole, too, when `what` is 0 or above 63, or when a part it sets can't be:
+
+| Bit | Fields | What is set | Refused |
+| --- | --- | --- | --- |
+| 1 | `x`, `y`, `z`, 16 fractional bits | `position`; `start` moves by the same way | |
+| 2 | `vx`, `vy`, `vz`, 16 fractional bits, a tick's way | `direction`; `speed`, the length of the three, truncated; `pitch`, the angle of `vy` over the length of (`vx`, `vz`); and `heading`, so that "the direction from angles" gives them back, unless `vx` and `vz` are 0 | a length of 2147483648 or more |
+| 4 | `target`, a unit number, −1 for none | `targetUnit`; `interceptedProjectile` becomes 0 | a number of no living unit |
+| 8 | `tx`, `ty`, `tz`, 16 fractional bits | `target` | |
+| 16 | `ticks` | `time`, the current tick plus `ticks` | below 0 or above 1048576 |
+| 32 | `owner`, a unit number, −1 for none | `attacker`, and `owner`: the unit's `playerIndex`, or 10 | a number of no living unit |
+
+The projectile's next step goes on from there by its weapon's rules: gravity and the wind still act on one that they act on, and one that seeks turns to its target again.
+
+`WEAPONS_END_PROJECTILE`, 16 bytes, is refused when `explode` isn't 0 or 1. With 1 the projectile detonates with no unit, and raises no `ProjectileHit`. Then it is untracked if it isn't dead, and the table is compacted at once.
 
 DETONATE's `selfDestruct`, in such a build, also takes 2 to 257: the weapon is then `Game.weapons[selfDestruct − 2]`, which
 units' `DeathWeapon` hook answered (`specs/units.md`).

@@ -43,8 +43,8 @@ at_end(function() local s = hands() say(Unit.health(s[1]) < 600, Unit.health(s[2
 fn a_shot_that_hits_has_its_words() {
     let script = r#"
 local heard = {}
-Mod.on("ProjectileHit", function(unit, weapon, target, cause, x, y, z, player, answer, more)
-  assert(more == nil and answer == 1 and player == 0 and Unit.player(unit) == 0)
+Mod.on("ProjectileHit", function(unit, weapon, target, cause, x, y, z, player, shot, answer, more)
+  assert(more == nil and shot > 0 and answer == 1 and player == 0 and Unit.player(unit) == 0)
   assert(Weapon.name(weapon) == (name(unit) == "REDPOST" and "MADELASER" or "MADECANNON"))
   assert((cause == 0) == (target ~= -1))
   if target ~= -1 then

@@ -1089,7 +1089,7 @@ fn alloc_projectile() -> u32 {
     w32(game(G_PROJ_COUNT), n + 1);
     w16(p + P_FLAGS, r16u(p + P_FLAGS) & !2);
     w32(p + P_TARGET_UNIT, 0);
-    p
+    hooks::numbered(p)
 }
 
 fn compact() {
@@ -1106,7 +1106,7 @@ fn compact() {
         if !is_dead(p) {
             if i != j {
                 let q = proj_at(j);
-                copy(q, p, P_SIZE);
+                hooks::move_down(q, p);
                 if r32(game(G_TRACKED)) == boff(p) {
                     w32(game(G_TRACKED), boff(q));
                 }
@@ -1713,7 +1713,7 @@ pub extern "C" fn UpdateProjectiles() {
                         let sc = cosine(pitch, r32(p + P_SPEED));
                         w32(p + P_DIR, sine(ang, sc).wrapping_neg());
                         w32(p + P_DIR + 8, cosine(ang, sc).wrapping_neg());
-                    }
+                    } hooks::created(q); // not on a line of its own: see the end of the file
                 }
                 if r16(p + P_ACTIVE) == 0 {
                     untrack(p);
@@ -2289,7 +2289,7 @@ fn make_los(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32) -> bool 
     w32(p + P_TARGET_UNIT, boff(tu));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
     rock_and_fire(u, w, wd, muzzle);
-    true
+    hooks::created(p)
 }
 
 /// The vertical-launch projectile.
@@ -2311,7 +2311,7 @@ fn make_vlaunch(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32, inte
     w32(p + P_INTERCEPT, boff(inter));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
     rock_and_fire(u, w, wd, muzzle);
-    true
+    hooks::created(p)
 }
 
 /// The ballistic projectile.
@@ -2342,7 +2342,7 @@ fn make_ballistic(u: u32, w: u32, wd: u32, muzzle: &V3, aim: &V3, tu: u32) -> bo
     w32(p + P_TARGET_UNIT, boff(tu));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
     rock_and_fire(u, w, wd, muzzle);
-    true
+    hooks::created(p)
 }
 
 fn pitch_of(dy: i32, dx: i32, dz: i32) -> i32 {
@@ -2487,7 +2487,7 @@ fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     if netgame() {
         send_fire(u, slot, tu, &muzzle, pos);
     }
-    true
+    hooks::created(p)
 }
 
 #[no_mangle]
@@ -2820,7 +2820,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         265 => 24,
         266 => 40,
         267 => 20,
-        _ => return 0,
+        _ => return hooks::apply(kind, ev, size),
     };
     if (size as i32) < need as i32 {
         return 0;
@@ -2943,7 +2943,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 unsafe { net_weapon_fire_at(widx, core::ptr::addr_of!(a) as u32, core::ptr::addr_of!(b) as u32) };
                 core::hint::black_box((&a, &b));
             }
-            1
+            hooks::created(p) as i32
         }
         267 => {
             let mut w = 0;

@@ -82,6 +82,7 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `FeatureDestroyed` | Event | **type**, x, z, cause, weapon, unit | A tree, rock or wreck is destroyed. *x* and *z* are its cell. *cause* is 0 for a hit by *weapon*, 1 burnt out, 2 reclaimed by *unit*; the others are -1 |
 | `DamageAmount` | Value | unit, **type**, attacker, damageKind, amount | How much health a hit takes, 0 to 29999. For a paralysing hit (*damageKind* 2) it is the paralysis. A repair isn't asked about |
 | `WorkAmount` | Value | unit, target, **type**, work, amount | How fast a unit works, in thousandths: 1000 is as always, 500 half the speed, 2000 twice, and 0 makes it wait. The cost follows, so the whole costs the same. Whole steps are made: at 500 there is one in every second tick. *work* is 0 to build, 1 to repair, 2 when a unit heals itself (*target* is the unit then). Factories, helpers and repair pads are asked too; reclaiming and capturing aren't |
+| `ProjectileCreated` | Event | unit, **weapon**, target, shot, x, y, z, player | A shot begins, each one of a burst too. *unit* fired it, or -1, and *target* is the unit it aims at, or -1. *shot* is its [number](#steering-a-shot) |
 | `MatchResult` | Value | **player**, result | What the match has come to for a player: 0 it goes on, 1 won, 2 lost. See [who wins](#who-wins) |
 | `ResourceIncome` | Value | **player**, controller, difficulty, income | The player's income, in thousandths: 1000 is all of it. *controller* is 1 for a person and 2 for the computer |
 | `VeterancyLevel` | Value | unit, use, **type**, level | How much a unit gains from its kills. The seven uses are in [hooks.md](../specs/hooks.md#veterancylevel) |
@@ -92,7 +93,7 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `CanFire` | Allow | unit, slot, **weapon**, target, answer | Whether a loaded weapon with a target may fire now, by a player's order too |
 | `CanReachOutOfWater` | Allow | unit, slot, **weapon**, target, answer | Whether a water weapon may attack a target above the water. The game says no, and `true` turns it around |
 | `ProjectileLeavesWater` | Allow | unit, **weapon**, target, answer | Whether a torpedo flies on above the water. The game says no, and `true` turns it around |
-| `ProjectileHit` | Allow | unit, **weapon**, target, cause, x, y, z, player, answer | Whether a shot goes off now. *unit* fired it, or -1; *target* is the unit it met, or -1. The [causes](#the-causes-of-projectilehit), and what `false` does for each, are below |
+| `ProjectileHit` | Allow | unit, **weapon**, target, cause, x, y, z, player, shot, answer | Whether a shot goes off now. *unit* fired it, or -1; *target* is the unit it met, or -1. The [causes](#the-causes-of-projectilehit), and what `false` does for each, are below |
 | `AllowReclaim` | Allow | unit, target, **type**, answer | Whether a unit may reclaim another. `true` turns most refusals around, but not the one for a flying target |
 | `WeaponSlotsForOrder` | Allow | unit, order, **type**, answer | Whether an order to build, repair, reclaim or capture keeps the unit's weapons from picking targets |
 | `AllowBuild` | Allow | player, builder, **type**, x, z, answer | Whether a unit may start to build one of this type, just before it begins. Computer players are asked too. When refused, the builder goes on to its next order, and a factory drops the rest of that type |
@@ -116,6 +117,40 @@ A shot that passes through a unit is asked about in every tick that it is inside
 Mod.on("ProjectileHit", function(unit, weapon, target, cause)
   if cause == 0 and unit ~= -1 and Unit.type(target) == Unit.type(unit) then return false end
 end, {key = "ghost"})
+```
+
+### Steering a shot
+
+`ProjectileCreated` gives each shot a number that it keeps until its end. With it, a script can send two changes:
+
+- `string.pack("<I4I4i4I4", 65538, 0, shot, explode)` ends the shot. *explode* is 1 to let it go off where it is, or 0.
+- Change 65537 sets parts of the shot. *what* adds up the numbers of the parts to set, and the others stay as they are.
+
+| *what* | Sets | Fields |
+| --- | --- | --- |
+| 1 | the place | *x*, *y*, *z* |
+| 2 | the speed and the direction, as the way it goes in a tick | *vx*, *vy*, *vz* |
+| 4 | the unit that a guided shot follows, -1 for none | *target* |
+| 8 | the place that a guided shot without a unit flies to | *tx*, *ty*, *tz* |
+| 16 | the ticks it has left | *ticks* |
+| 32 | the unit it counts as fired by, -1 for none. A shot doesn't hit units of its own player | *owner* |
+
+Places and ways are in world units times 65536. This shield sends the shots of a weapon with the key `laser` back when they meet its unit:
+
+```lua
+local SPEED = 10 -- world units a tick
+
+Mod.on("ProjectileHit", function(unit, weapon, target, cause, x, y, z, player, shot)
+  if cause ~= 0 or unit == -1 or Unit.typeName(Unit.type(target)) ~= "ARMSHLD" then return end
+  local ux, uy, uz = Unit.position(unit)
+  if not ux then return end
+  -- towards the one who fired, with time to get there, and from now on the shield's own
+  local dx, dz = ux - x, uz - z
+  local far = math.max(1, math.floor(math.sqrt(dx * dx + dz * dz)))
+  local vx, vz = (dx << 16) * SPEED // far, (dz << 16) * SPEED // far
+  Mod.send(string.pack("<I4I4i4I4i4i4i4i4i4i4i4i4i4i4i4i4", 65537, 0, shot, 2 + 16 + 32, 0, 0, 0, vx, 0, vz, 0, 0, 0, 0, far // SPEED + 10, target))
+  return false
+end, {key = "laser"})
 ```
 
 ### Who wins
@@ -307,6 +342,8 @@ A field takes 4 bytes, in this order, after the number itself; `[3]` is three fi
 | 419 | `SCRIPTS_INIT_STATE` | unit, state, feature |
 | 448 | `PATHFINDING_SET_SEARCH` | steps, hasScale, scale |
 | 65536 | `PLAYERS_SET_ALLIED` | unit, from, to, allied |
+| 65537 | `WEAPONS_SET_PROJECTILE` | unit, shot, what, x, y, z, vx, vy, vz, target, tx, ty, tz, ticks, owner |
+| 65538 | `WEAPONS_END_PROJECTILE` | unit, shot, explode |
 <!-- end of changes -->
 
 ## Client scripts: callbacks

@@ -12,9 +12,9 @@ use std::collections::VecDeque;
 pub const HOOK_BUFFER: u32 = 69632;
 const CURRENT: u32 = HOOK_BUFFER + 4 * (FIXED_MOST + MAX_ITEMS);
 /// The most fixed words of a hook.
-const FIXED_MOST: u32 = 8;
+const FIXED_MOST: u32 = 16;
 const OUT: u32 = CURRENT + 4 * MAX_ITEMS;
-/// The buffer's 126976 bytes, to the first module window's `data_base` in the manifest; 98336 of them are in use.
+/// The buffer's 126976 bytes, to the first module window's `data_base` in the manifest; 98368 of them are in use.
 const HOOK_BUFFER_END: u32 = 196608;
 const _: () = assert!(OUT + 4 * MAX_ITEMS <= HOOK_BUFFER_END);
 const MAX_ITEMS: u32 = 8192;
@@ -65,11 +65,12 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "FeatureDestroyed", kind: Kind::Event, fixed: 6, item: 0, subject: 0, range: 65536 },
     Point { name: "AllowCommand", kind: Kind::Allow, fixed: 8, item: 2, subject: 1, range: 32 },
     Point { name: "AllowBuild", kind: Kind::Allow, fixed: 5, item: 0, subject: 2, range: 65536 },
-    Point { name: "ProjectileHit", kind: Kind::Allow, fixed: 8, item: 0, subject: 1, range: 256 },
+    Point { name: "ProjectileHit", kind: Kind::Allow, fixed: 9, item: 0, subject: 1, range: 256 },
     Point { name: "WorkAmount", kind: Kind::Value, fixed: 4, item: 0, subject: 2, range: 65536 },
     Point { name: "MatchResult", kind: Kind::Value, fixed: 1, item: 0, subject: 0, range: 32 },
     Point { name: "PlayerLeft", kind: Kind::Event, fixed: 1, item: 0, subject: 0, range: 32 },
     Point { name: "MatchEnded", kind: Kind::Event, fixed: 2, item: 0, subject: 0, range: 32 },
+    Point { name: "ProjectileCreated", kind: Kind::Event, fixed: 8, item: 0, subject: 1, range: 256 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {
@@ -471,7 +472,11 @@ fn random(c: &mut Caller<'_, Host>, _: &[Val], r: &mut [Val]) -> Result<(), crat
 
 /// btm's own kinds, which no kit has (section 4.5): the kind, its name, the words after it, and the module whose mods build takes it.
 type OwnKind = (u32, &'static str, &'static [&'static str], Module);
-pub const OWN_KINDS: [OwnKind; 1] = [(65536, "PLAYERS_SET_ALLIED", &["unit", "from", "to", "allied"], Module::Players)];
+pub const OWN_KINDS: [OwnKind; 3] = [
+    (65536, "PLAYERS_SET_ALLIED", &["unit", "from", "to", "allied"], Module::Players),
+    (65537, "WEAPONS_SET_PROJECTILE", &["unit", "shot", "what", "x", "y", "z", "vx", "vy", "vz", "target", "tx", "ty", "tz", "ticks", "owner"], Module::Weapons),
+    (65538, "WEAPONS_END_PROJECTILE", &["unit", "shot", "explode"], Module::Weapons),
+];
 
 /// The size of a kind's payload.
 fn payload_size(kind: u32) -> Option<usize> {
