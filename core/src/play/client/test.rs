@@ -625,7 +625,7 @@ fn a_client_script_requires_a_library_and_a_new_start_runs_it_again() {
     g.input(&[]);
     assert_eq!(g.action()[2..4], [6, 12]);
     assert!(g.runs(0) && !g.runs(1), "the second mod has no such library");
-    begin_match(g.m.store.data_mut(), "Nowhere");
+    begin_match(g.m.store.data_mut(), "Nowhere", false);
     g.input(&[]);
     assert_eq!(g.action()[2..4], [6, 12]);
 }
@@ -1263,6 +1263,93 @@ fn a_script_reads_the_wind_and_the_tides() {
     draw_layer(&mut g.m.store, STATE, 2).unwrap();
     // the settings of this game make the corner the top right one (1)
     assert_eq!(g.said(0), ["390,39 1:02:05   Tidal 20 | 390,50 Wind 2500 to W, 50% (100-3000); 2500; 0.5; -5000; 0; 100; 3000; 20.0"]);
+}
+
+#[test]
+fn snap_puts_an_extractor_on_the_whole_of_a_deposit_or_leaves_it() {
+    let _one = lock();
+    // deposits (west, north, size, metal of a cell) on ground with a little metal; no site is valid on column 60 or beyond, where the
+    // third has its last column, nor is the one at (6, 25)
+    let stub = "local DEPOSITS = {{20, 10, 3, 200}, {40, 10, 2, 200}, {58, 10, 3, 200},
+          {10, 25, 3, 50}, {15, 25, 3, 200},
+          {30, 25, 3, 100}, {34, 25, 3, 255}, {45, 25, 3, 100}, {48, 25, 3, 255}, {4, 35, 3, 200},
+          {44, 33, 2, 200}, {46, 33, 3, 50}}
+        Map = {size = function() return 80, 40 end, metal = function(cx, cz, w, h)
+          local cells = {}
+          for z = cz, cz + h - 1 do
+            for x = cx, cx + w - 1 do
+              local m = (x < 0 or z < 0 or x >= 80 or z >= 40) and 0 or 3
+              for _, d in ipairs(DEPOSITS) do
+                if x >= d[1] and x < d[1] + d[3] and z >= d[2] and z < d[2] + d[3] then m = d[4] end
+              end
+              cells[#cells + 1] = string.char(m)
+            end
+          end
+          return table.concat(cells)
+        end}
+        Site = {test = function(type, sites)
+          local valid = {}
+          for i = 1, #sites // 2 do
+            local x, z = sites[2 * i - 1], sites[2 * i]
+            valid[i] = x + UnitDefs[type].footprintX <= 60 and not (x == 6 and z == 25)
+          end
+          return valid
+        end}\n";
+    let script = format!("{stub}{}", include_str!("../../../../mods/snap/main.lua"));
+    let settings = [3, 1, 3].map(|w| setting("n", SettingKind::Int { default: 0, min: 0, max: 10 }, w)).to_vec();
+    let mut g = Game::of(vec![ScriptMod { name: "Snap".into(), on: true, scripts: vec![self::script(&script, None)], settings, ..Default::default() }]);
+    const DEFS: u32 = 0x40_0000;
+    let h = g.m.store.data_mut();
+    use L::UnitDef as U;
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    // an extractor of 3 by 3 cells and one of 5 by 5
+    for (ty, size) in [(1u32, 3), (2, 5)] {
+        let d = h.blk(DEFS) + U::SIZE * ty;
+        h.mem.w16(d + U::footprintx, size);
+        h.mem.w16(d + U::footprintz, size);
+        h.mem.w32(d + U::extractsMetal, 0.001f32.to_bits());
+    }
+    let mem = g.m.store.data().mem;
+    let mut site = |ty: i32, cx: u32, cz: u32| {
+        // a frame each, as in a match: the limit of instructions is a frame's
+        g.input(&[]);
+        mem.w32(BUFFER, cx);
+        mem.w32(BUFFER + 4, cz);
+        let moved = build_site(&mut g.m.store, STATE, ty, BUFFER).unwrap();
+        (moved, mem.r32(BUFFER), mem.r32(BUFFER + 4))
+    };
+    // from every site near the deposit: onto the whole of it when that is within the radius, and else not at all, never onto its edge
+    for cz in 3..=17u32 {
+        for cx in 13..=27u32 {
+            let near = cx.abs_diff(20) <= 3 && cz.abs_diff(10) <= 3;
+            let want = if near && (cx, cz) != (20, 10) { (1, 20, 10) } else { (0, cx, cz) };
+            assert_eq!(site(1, cx, cz), want, "from {cx}, {cz}");
+            // the larger one covers it from up to a cell off its middle, and goes as near the middle as the radius lets it
+            let near = cx.abs_diff(19) <= 4 && cz.abs_diff(9) <= 4;
+            let want = if near && (cx, cz) != (19, 9) { (1, 19u32.clamp(cx - 3, cx + 3), 9u32.clamp(cz.saturating_sub(3), cz + 3)) } else { (0, cx, cz) };
+            assert_eq!(site(2, cx, cz), want, "from {cx}, {cz}");
+        }
+    }
+    // four sites have the smaller deposit equally near their middle: the nearest of them, from either side
+    assert_eq!(site(1, 37, 8), (1, 39, 9));
+    assert_eq!(site(1, 42, 8), (1, 40, 9));
+    assert_eq!(site(1, 37, 12), (1, 39, 10));
+    assert_eq!(site(1, 42, 12), (1, 40, 10));
+    // where the whole deposit has no valid site, the best of those that are
+    assert_eq!(site(1, 55, 10), (1, 57, 10));
+    // a deposit within the radius, with a richer one that the radius ends in on its other side, with a richer one a cell from it, and
+    // with a richer one that touches it
+    assert_eq!(site(1, 11, 25), (1, 10, 25));
+    assert_eq!(site(1, 27, 25), (1, 30, 25));
+    assert_eq!(site(1, 42, 25), (1, 45, 25));
+    // a small one with more metal than the larger one that touches it
+    assert_eq!(site(1, 46, 32), (1, 44, 33));
+    // the radius ends in the only deposit: not to bare ground either, from a site that isn't valid; and at the map's border
+    assert_eq!(site(1, 6, 25), (0, 6, 25));
+    assert_eq!(site(1, 0, 34), (0, 0, 34));
+    // away from any deposit, on ground that is the same everywhere
+    assert_eq!(site(1, 50, 30), (0, 50, 30));
 }
 
 #[test]

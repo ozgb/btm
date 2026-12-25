@@ -6,7 +6,7 @@ it. The preview shows where the building goes. Hold Alt to place it exactly unde
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `metal_radius` | 3 | how many cells away the site may move, 0 to 10; 0 switches it off |
+| `metal_radius` | 3 | how many cells away the site may move, 0 to 10; 0 switches it off. A deposit that is only partly within reach is left alone |
 | `wreck_radius` | 1 | how many cells from the pointer a wreck may be, as it is seen on the screen, 0 to 10; 0 switches it off |
 | `geo_radius` | 3 | how many cells away the site of a building that needs a vent may move, 0 to 10; 0 switches it off |
 

@@ -4,7 +4,7 @@
   "version": "0.1",
   "requires": {"client_lua": 1},
   "parts": [
-    {"kind": "lua", "digest": "7277aa73417f7d4dd45abf65409502ac7ef731c6e6e78b18fa1d82c72d12bd06", "name": "main.lua", "synced": false}
+    {"kind": "lua", "digest": "540e0dc5d014aa2c46cb350706b64882b1159de87d92cab01b4f43f825403f00", "name": "main.lua", "synced": false}
   ],
   "settings": [
     {"name": "metal_radius", "type": "int", "scope": "client", "default": 3, "min": 0, "max": 10},
