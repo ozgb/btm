@@ -89,7 +89,12 @@ fn setup_player_of_side<C: AsContextMut<Data = Host>>(c: &mut C, i: u32, ty: i32
             _ => "Core",
         };
         put_text(h, p + L::Player::name, text);
-        put_text(h, p + L::Player::fullName, text);
+    }
+    if gt == 1 || gt == 2 {
+        // whatever the type, `fullName` takes the text of `name` over its own start (item 5, Q4)
+        let name = h.mem.field_str(p + L::Player::name, 30);
+        h.mem.write(p + L::Player::fullName, &name);
+        h.mem.w8(p + L::Player::fullName + name.len() as u32, 0);
     }
 }
 
