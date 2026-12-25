@@ -947,6 +947,24 @@ A machine that cannot run 5 ticks a pass therefore runs slower than real time, n
 900 or more slows the rate by (3600 - lag) / 2700 (lag capped at 3600, a floor of 0.01 on the factor); a single machine has no such
 player. Network play is outside this contract.
 
+**The frames of a guest.** In a match between people whose ticks another machine (the host) closes, a frame runs every tick that has come, at most 5.
+Ticks that come at the pace of the frames but not in step with them would now and then miss their frame, which then
+runs none and the next one two. So a guest moves its frames after the ticks:
+
+1. The expected arrival of a tick is the least-squares line through the arrivals of the last 128 ticks, moved to the median of their
+   distances from it. Of ticks that come together only the last counts, arrivals more than 30 ms from the median are left
+   out, and there is no line before 32 arrivals.
+2. The margin is the lateness that 97% of those arrivals do not exceed, plus 2 ms, and at most 15 ms. A tick that is later is
+   played a frame late.
+3. While the line's time per tick is within 2% of a frame, a frame is meant to start at the expected arrival of its first tick plus the
+   margin, or a whole number of ticks before or after that, whichever is nearest. One frame's start moves at most 2 ms later
+   or 0.5 ms earlier than 1/30 second after the last one's. At any other pace (another game speed) the frames keep the cadence above.
+4. The arrivals start anew when a tick changes the game speed, and when arrivals have been more than 30 ms off the line for 250 ms
+   (a pause, a stall, another route).
+
+The clock of "The clock unit" moves with the start of a frame, so `frameTime` stays 1 while the frames follow the ticks. None of this
+changes what a tick does or which commands it has.
+
 **While paused** the pacer is not run at all (the pacing clock, the remainder and the streak keep their old values) and no
 tick runs; **while a dialog that stops ticks is open** the same. The first pass after either finds *d* equal to the whole time
 away, and so runs a burst of up to 5 ticks and increases the streak once. A host may instead set the pacing clock to now
