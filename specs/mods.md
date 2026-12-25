@@ -84,7 +84,7 @@ top-level object:
 | `hides` | no | an array of at most 256 paths, each as a `data` part's `path`: the files and directories of the game's own data that the set doesn't see (section 4.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
-| `sends` | no | an array of at most 1024 distinct effect kinds: those its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused. A kind is its number, an integer from 0 to 2147483647, or its name, a string, such as `"PLAYERS_SET_STORE"` for 197: the name, in capitals, of a kind of section 4.10 of `specs/lua.md` that some module's `Apply` takes, those not for scripts included. A name and its number are the same kind, so a list with both repeats it. The name is only another way to write the number |
+| `sends` | no | an array of at most 1024 distinct effect kinds: those its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused. A kind is its number, an integer from 0 to 2147483647, or its name, a string, such as `"PLAYERS_SET_STORE"` for 197: the name, in capitals, of a kind of section 4.11 of `specs/lua.md` that some module's `Apply` takes, those not for scripts included. A name and its number are the same kind, so a list with both repeats it. The name is only another way to write the number |
 | `store` | no | an integer from 0 to 1048576: the bytes of the mod's store (`specs/hooks.md`, section 3.3); 0 when left out |
 | `lua_memory` | no | an integer: the bytes of the mod's Lua arena (section 3.4) |
 
@@ -100,10 +100,12 @@ top-level object:
 | `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (`specs/hooks.md`, section 4.6) |
 | `imports` | `module` without `replaces` | required: an array of the names of the `hooks` import group the module imports, each once, `Raise` not among them (`specs/hooks.md`, section 2) |
 | `synced` | `data`, `lua`, optional | `true` or `false`: whether the part is synced; `true` when left out (section 4.16) |
-| `when` | `data`, `lua`, `shader`, optional | the name of a `bool` setting of the mod whose `scope` is `client` (section 4.7): the part is used only by a player whose value of it is true. Only on an unsynced part: on a synced one the mod is refused |
+| `library` | `lua`, optional | `true` or `false`: whether the part is a **library**, which isn't run by itself but when a script of the mod asks for it with `require` (`specs/lua.md`, section 4.10); `false` when left out |
+| `when` | `data`, `lua`, `shader`, optional | the name of a `bool` setting of the mod whose `scope` is `client` (section 4.7): the part is used only by a player whose value of it is true. Only on an unsynced part, and not on a library: on another the mod is refused |
 
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
-of a Lua script (`specs/lua.md`). A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `shader` part is a WGSL file for the player's own renderer
+of a Lua script or library (`specs/lua.md`). A mod's scripts are its `lua` parts that aren't libraries. A synced library is there for all scripts of its mod, an unsynced one for its unsynced
+scripts only. Several mods share a library by naming the same digest, or use different versions of it by naming others: each has a copy of its own. A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `shader` part is a WGSL file for the player's own renderer
 (`specs/client-lua.md`, section 4.16), and is always an unsynced part; a mod has at most 8. A `module` part is a WebAssembly module: a handler module that answers hooks
 (`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two synced `data` parts of one mod whose paths are equal after folding (section 4.4) make
@@ -138,7 +140,7 @@ mod refused, with a message naming the mod, the key and the version it needs (se
 **A handler** is an object with the keys `hook`, the name of a hook point of the catalogue of `specs/hooks.md`; `part`,
 the `name` of one of the mod's `lua` or `module` parts; and, for a `module` part only, `export`, the name of the
 module's function export that answers (1 to 64 bytes of ASCII letters, digits and `_`). A hook name the catalogue
-doesn't have, a part the mod doesn't have, a handler on an unsynced part, a handler on a `module` part with `replaces`
+doesn't have, a part the mod doesn't have, a handler on an unsynced part or on a library, a handler on a `module` part with `replaces`
 (which stands in for a base module and is no handler part: it is refused as a part the mod doesn't have), a `module` handler without `export` and a
 `lua` handler with one make the mod refused. A part may answer several hooks, and a hook may have several handlers
 in one mod. How a Lua part's code is reached for a hook is `specs/lua.md`. A `module` handler may also have `filter`, an
@@ -803,7 +805,7 @@ client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer s
 
 Five mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
 in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, one of a higher unit limit, in
-`mods/examples/large-armies/`, one of changes by name (`specs/lua.md`, section 4.10), in `mods/pads/`, and one that finds units with
+`mods/examples/large-armies/`, one of changes by name (`specs/lua.md`, section 4.11), in `mods/pads/`, and one that finds units with
 the unit grid, in `mods/examples/near-units/` (`specs/lua-read.md`). They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a

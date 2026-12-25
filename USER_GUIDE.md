@@ -368,7 +368,7 @@ btm refuses a manifest with a key it doesn't know.
 **A part** has a `kind` and, in the store, its file's `digest`:
 
 - `data` is a game file. Its `path` is where the game looks for it, such as `units/ARMCOM.FBI`, and it replaces the game's file there. In the mod's folder the file is at the same path.
-- `lua` is a script, with a `name`.
+- `lua` is a script, with a `name`. With `"library": true` it is a library, which runs when a script of the mod calls `require` with its name ([mod guide](docs/modding.md#sharing-code-between-scripts-and-mods)).
 - `shader` is a [shader](#shaders), with a `name`.
 - `module` is a WebAssembly module that answers hooks, with a `name`, a `fuel_budget` and its `imports` ([mods.md](specs/mods.md), section 2).
 

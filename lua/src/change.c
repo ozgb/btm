@@ -1,4 +1,4 @@
-/* Mod.change (specs/lua.md, section 4.10): a change named as btm names it, its fields a table, made into the bytes that
+/* Mod.change (specs/lua.md, section 4.11): a change named as btm names it, its fields a table, made into the bytes that
  * hooks.Send takes. The kinds are change_kinds.h's. */
 #include "btm.h"
 #include "lauxlib.h"

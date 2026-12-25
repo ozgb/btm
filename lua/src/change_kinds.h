@@ -1,4 +1,4 @@
-/* The changes of Mod.change (specs/lua.md, section 4.10): every kind of event a module's Apply takes, with its fields, or
+/* The changes of Mod.change (specs/lua.md, section 4.11): every kind of event a module's Apply takes, with its fields, or
  * why no script may send it. Written by hand. core/src/mods/change_test.rs checks the names, numbers, offsets and sizes
  * against core/src/play/routes_gen.rs, and tools/modding_reference.py makes the reference's table from it, so an entry
  * is on one line, with its reason in one string.

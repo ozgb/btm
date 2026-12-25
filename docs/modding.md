@@ -294,6 +294,51 @@ Two rules of the game need no script:
 
 Everyone in a match has the same numbers, as with all match mods. When two mods set one, the larger counts.
 
+### Sharing code between scripts and mods
+
+A library is a Lua file that doesn't run by itself. A script asks for it by name with `require`, and gets what the library returns. This one, `timers.lua`, calls a function some ticks later:
+
+```lua
+local timers, waiting = {}, {}
+
+function timers.after(ticks, fn)
+  waiting[#waiting + 1] = {at = Game.tick() + ticks, fn = fn}
+end
+
+-- to be called in each tick
+function timers.run()
+  local now = waiting
+  waiting = {}
+  for _, t in ipairs(now) do
+    if t.at <= Game.tick() then t.fn() else waiting[#waiting + 1] = t end
+  end
+end
+
+return timers
+```
+
+List it in the manifest's `parts` with `"library": true`:
+
+```json
+{"kind": "lua", "name": "main.lua", "digest": ""},
+{"kind": "lua", "name": "timers.lua", "digest": "", "library": true}
+```
+
+The script then uses it:
+
+```lua
+local timers = require("timers.lua")
+
+Mod.on("GameFrame", timers.run)
+Mod.on("UnitFinished", function(unit, unitType, player)
+  timers.after(300, function() pay(player) end)
+end)
+```
+
+- To use a library of someone else, put its file in your mod's folder and list it like your own. Your mod keeps the version that it was made with, whatever other mods use.
+- Each mod has its own copy of what a library keeps. Two mods with the same library don't see each other's values.
+- Client scripts can use the libraries too. A client mod lists them with `"synced": false`.
+
 ## Showing what a match script knows
 
 A match mod can have a client script too, as a part with `"synced": false`. Everyone who plays the match gets both. The client script can read the store that the match script writes, and so show it on the screen. It can't write it.

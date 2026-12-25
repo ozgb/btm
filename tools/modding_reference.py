@@ -28,17 +28,22 @@ def body(text, start, end="\n}\n"):
     return text[at : text.index(end, at)]
 
 
+def shared_functions():
+    """The globals that both runtimes make beside Lua's own."""
+    return set(re.findall(r'lua_setglobal\(L, "(\w+)"\)', body(read("lua/src/state.h"), "static void open_require(")))
+
+
 def match_functions():
     c = body(read("lua/src/api.c"), "void open_api(") + body(read("lua/src/read.c"), "void open_read(")
     names = {f"{t}[]" for t in re.findall(r'defs\(L, "(\w+)"', c)} | {"Mod.index"}
     for entries, table in re.findall(r"static const luaL_Reg \w+\[\] = \{(.*?)\};.*?lua_setglobal\(L, \"(\w+)\"\)", c, re.S):
         names |= {f"{table}.{n}" for n in re.findall(r'\{"(\w+)"', entries)}
-    return names
+    return names | shared_functions()
 
 
 def client_functions():
     names = body(read("core/src/play/client/api.rs"), "pub const NAMES", "\n];")
-    return {"Client.on"} | {n.rstrip("=") for n in re.findall(r'^    \("([\w.]+(?:\[\]|=)?)", ', names, re.M)}
+    return {"Client.on"} | shared_functions() | {n.rstrip("=") for n in re.findall(r'^    \("([\w.]+(?:\[\]|=)?)", ', names, re.M)}
 
 
 def callbacks():

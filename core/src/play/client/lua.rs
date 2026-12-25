@@ -228,13 +228,13 @@ impl Inst {
         self.mem.write(self.record + RECORD_INBOX, &b[..b.len().min(INBOX)]);
     }
 
-    /// Runs the script the host's reader holds (`Read`).
-    pub fn load<C: AsContextMut<Data = Host>>(&self, c: &mut C, name: &str, limit: u32) -> Result<(), Failed> {
+    /// Runs the script the host's reader holds (`Read`), or keeps it for `require` when it is a library.
+    pub fn load<C: AsContextMut<Data = Host>>(&self, c: &mut C, name: &str, library: bool, limit: u32) -> Result<(), Failed> {
         let mut chunk = vec![b'@'];
         chunk.extend(name.bytes().take(255));
         chunk.push(0);
         self.inbox(&chunk);
-        self.call(c, self.load, &[Val::I32(limit as i32)], LOAD_FUEL)
+        self.call(c, self.load, &[Val::I32(library as i32), Val::I32(limit as i32)], LOAD_FUEL)
     }
 
     /// Calls the callback `event` with one value: its two results, and the firings of its count hook, which an error gives too.

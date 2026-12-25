@@ -1,4 +1,4 @@
-//! The list of changes that `Mod.change` sends (`lua/src/change_kinds.h`, `specs/lua.md`, section 4.10) against the kinds the engine
+//! The list of changes that `Mod.change` sends (`lua/src/change_kinds.h`, `specs/lua.md`, section 4.11) against the kinds the engine
 //! has: every kind that isn't an effect is in it, under its name and number, with its size and each of its fields where it lies.
 //! And changes sent through the runtime in a machine.
 use super::hex;

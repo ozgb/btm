@@ -18,8 +18,8 @@ source.
 Terms used below:
 
 - **Mod**, **mod set**, **load order** and a mod's **index** are those of `specs/hooks.md`, section 1. A mod's
-  **scripts** are the synced `lua` parts its manifest lists (`specs/mods.md`, section 4.16), in the order of its `parts`; a script's **number**
-  is its position in that list, from 0, and its **name** is the part's `name`.
+  **scripts** are the synced `lua` parts its manifest lists (`specs/mods.md`, section 4.16) that aren't libraries, in the order of its `parts`; a script's **number**
+  is its position in that list, from 0, and its **name** is the part's `name`. Its **libraries** are the synced `lua` parts with `library` true, by their names (section 4.10).
 - A **handler** is an entry of a mod's hook handler list whose part is a Lua script (`specs/hooks.md`, section 1).
 - The **Lua manual** is the Lua 5.4 Reference Manual, https://www.lua.org/manual/5.4/manual.html. Where this spec says
   "as Lua 5.4.9", it means the C sources of the Lua 5.4.9 release (section 5, "Build inputs") built with the
@@ -35,7 +35,7 @@ Terms used below:
 | Export | When the engine calls it |
 | --- | --- |
 | `Start` | at the match load, once for each mod with at least one script, in load order (section 4.1) |
-| `Load` | right after a mod's `Start`, once for each of its scripts, in the manifest's order (section 4.2) |
+| `Load` | right after a mod's `Start`, once for each of its libraries and then for each of its scripts, both in the manifest's order (section 4.2) |
 | `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (`specs/hooks.md`, sections 2 and 4.3; section 4.3 here) |
 | `Message` | when the host wants the text of a mod's last error, for a player or a log; never during a module run |
 | `Filter` | at the mods' load point, after the last `Load`, once for each Lua handler of the manifest whose mod is not dropped, in the hook handler order (section 4.9) |
@@ -68,7 +68,7 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | Export | Kinds | Arguments |
 | --- | --- | --- |
 | `Start` | `[linear, int] -> int` | the mod's arena and its size in bytes |
-| `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number, its name and the name's length, its text and the text's length |
+| `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number or −1 for a library, its name and the name's length, its text and the text's length |
 | `Event`, `Allow`, `Value` | `[linear, int, int, linear, int, linear, linear] -> int` | the arena, the script's number, then `hook`, `args`, `count`, `current` and `out` as `specs/hooks.md`, section 4.3, gives them |
 | `Message` | `[linear, linear, int] -> int` | the arena, a buffer and its size |
 | `Filter` | `[linear, int, int, linear] -> int` | the arena, the script's number, the hook's id, and the address of byte 8 of the handler's filter record |
@@ -173,7 +173,7 @@ whole and the trapped mod's as the trap left it (section 4.6).
 - **The fields of `Read`**, of the records that `specs/lua-read.md` lists, through `g_game` and `g_simGlobals`.
 - **The custom-key tables** of section 2, read only, each time a script reads an entry of `UnitDefs` or `WeaponDefs`
   (section 4.7).
-- **What `Mod.change` checks a field with** (section 4.10): of the unit pool, the `unitDefIndex` of the units named; `Game.unitDefCount`;
+- **What `Mod.change` checks a field with** (section 4.11): of the unit pool, the `unitDefIndex` of the units named; `Game.unitDefCount`;
   and the piece count at the start of the model state (`Unit.state`, `kit:layout.json`) of a unit whose piece is named.
 - **The mod's own hook state record**, through `g_modRegion` and the mod's entry of the mod table (`specs/mods.md`, section 3.4): its
   `sent` and `tickFirst` (`specs/hooks.md`, section 3.2), read only, after a `hooks.Send` of `Mod.change` that gives 0.
@@ -213,7 +213,7 @@ Makes the mod's Lua state in the arena, in this order:
 3. `hooks.Self()` gives the mod's index, which becomes `Mod.index`.
 4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
    `math.randomseed(d1, d2)` seeds it, each draw read as a signed 32-bit value.
-5. The globals of section 4.7 are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
+5. The globals of section 4.7 and `require` (section 4.10) are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
    `Weapon`, `Store` and `Mod`, and `Read` and `Feature` of `specs/lua-read.md`.
 
 The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
@@ -227,7 +227,8 @@ The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
 
 Compiles the text as a Lua chunk, in text mode only, with the chunk name `@` followed by the script's name (so messages
 start `<name>:<line>:`), and runs it once with no arguments, on the mod's main thread, with the instruction limit of
-a load (section 4.4). While it runs, `Mod.on` registers handlers for this script's number.
+a load (section 4.4). While it runs, `Mod.on` registers handlers for this script's number. With *script* below 0 the text is a library: it is compiled the same way
+and kept under its name, and not run. A text that doesn't compile drops the mod, whether or not a script would ask for it.
 
 | Outcome | Result |
 | --- | --- |
@@ -326,7 +327,7 @@ A script gets these, as the Lua manual, chapter 6, defines them:
 | `math` | all of section 6.7; `math.randomseed` as below |
 | `utf8` | all of section 6.5 |
 
-There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script this runtime runs is synced.
+There is no `io`, `os`, `package` or `debug` library; `require` is section 4.10's. Every script this runtime runs is synced.
 
 **Synced and unsynced.** A synced script runs here, in its mod's arena in the mod region, may answer hooks, send
 effects and write its mod's store, and is saved and hashed as section 3.4 says. An unsynced part (`specs/mods.md`,
@@ -467,7 +468,7 @@ only a canonical encoding loads.
 | `Mod.find(name)` | `hooks.FindMod(name)`: another mod's index, or `nil` for −1 |
 | `Mod.on(hook, fn[, filter])` | registers *fn* as the running script's handler for the hook named *hook* (a catalogue name of `specs/hooks.md`, section 4.9, as `"CanTarget"`), with *filter* as its filter (below). Only while a `Load` runs; at any other time, for a name not in the catalogue, for a *fn* that is not a function, for a bad *filter*, or a second time for the same script and hook, it raises an error, which fails the `Load` when the chunk doesn't catch it (section 4.2). The mod's manifest decides which handlers are called (`specs/mods.md`); a registration the manifest does not name is never called |
 | `Mod.send(effect)` | `hooks.Send(effect, #effect)` with the string's bytes: the ticket, or `nil` when it gives 0. Only inside a handler call; during a `Load` it raises an error |
-| `Mod.change(name[, fields])` | sends the change of the kind named *name*, made from the table *fields* (section 4.10): the ticket, or `nil` when the mod has sent 1024 effects in the tick. Only inside a handler call; anything else wrong raises an error |
+| `Mod.change(name[, fields])` | sends the change of the kind named *name*, made from the table *fields* (section 4.11): the ticket, or `nil` when the mod has sent 1024 effects in the tick. Only inside a handler call; anything else wrong raises an error |
 | `Mod.outcome(ticket)` | `hooks.Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied, −1 no such ticket |
 | `Mod.setting(n)` | the word of the mod's own setting number *n*, counted from 1 in declaration order (`specs/mods.md`, section 4.7), as an integer: 0 or 1 for a boolean, the integer for an integer, the choice's index from 0 for a choice; `nil` when the mod has no setting *n*. A non-integer *n* raises an error |
 | `Mod.log(text)` | `hooks.Log(text, #text)`: writes *text*, a string or a number, as a line on the error stream with the mod's name and the tick, and returns nothing. In a load and in a handler call; of one text at most 1024 bytes and in one tick at most 100 lines are written (`specs/hooks.md`, section 2). A *text* of another type raises an error |
@@ -523,7 +524,21 @@ engine doesn't call `Filter` for a mod that is dropped (its hook state record's 
 them) and writes the empty set itself (`specs/hooks.md`, section 3.5).
 It runs no Lua function and makes no import.
 
-### 4.10 `Mod.change(name[, fields])`
+### 4.10 Libraries
+
+`require(name)` gives the value of the mod's library named *name*, compared byte for byte.
+
+- The first call runs the library, in the mod's own state, with its name as the one argument (`...`), and keeps its first result, or `true` when that is `nil`. That
+  call and every later one give the kept value.
+- A library runs as a part of the call that asks for it: under its instruction limit, and with what it may do, so `Mod.on` in a library registers a handler of the script that is loading.
+- It may ask for other libraries of the mod. The names are those of the mod's manifest, whoever wrote the library.
+- An error in a library is an error of the `require` that ran it. Nothing is kept then, and a later call runs it again.
+- `require` raises an error when the mod has no library of that name, and when that library is still running, which is so when libraries ask for each other in a circle.
+
+A library's compiled text and its values are in the mod's arena, so they are saved and hashed with it, and count towards its size. Two mods that use one library file each run a copy of
+their own, and neither sees the other's values. What a library costs in loading and memory is there whether or not it is asked for; a library that is not asked for doesn't run.
+
+### 4.11 `Mod.change(name[, fields])`
 
 Sends one effect, as `Mod.send` does, from the name of its kind and a table of its fields: the runtime makes the payload and passes it to
 `hooks.Send`. `Mod.change` can send nothing that `Mod.send` can't. When the effect is applied, and what a failed handler does to it, is `specs/hooks.md`, section 4.5.

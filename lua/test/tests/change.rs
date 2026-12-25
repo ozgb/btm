@@ -1,4 +1,4 @@
-//! Mod.change (specs/lua.md, section 4.10): the bytes each form of a field becomes, and every error. That the list of kinds
+//! Mod.change (specs/lua.md, section 4.11): the bytes each form of a field becomes, and every error. That the list of kinds
 //! is btm's is core/src/mods/change_test.rs's.
 
 mod common;

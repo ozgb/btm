@@ -23,6 +23,8 @@ struct book {
   uint32_t tally, limit;
   /* Registry references: the handler table, keyed by HANDLER_KEY. */
   int handlers;
+  /* The libraries that aren't run yet or were, compiled, by name (specs/lua.md, section 4.10). */
+  int libraries;
   uint32_t error_length;
   char error[ERROR_RECORD];
 };

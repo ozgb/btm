@@ -783,6 +783,21 @@ fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
 }
 
 #[test]
+fn a_client_script_requires_a_library_and_a_new_start_runs_it_again() {
+    let _one = lock();
+    let library = Script { name: "size".into(), ..script("local n = Client.setting(1) return {twice = function() n = n * 2 return n end}", None) };
+    let main = "local size = require('size') Client.on('frame', function() UI.camera(size.twice(), require('size').twice()) end)";
+    let of = |digest: u8, libraries: Vec<Script>| ScriptMod { digest: [digest; 32], name: "Sized".into(), on: true, scripts: vec![script(main, None)], libraries, settings: vec![setting("n", SettingKind::Int { default: 3, min: 0, max: 9 }, 3)], ..Default::default() };
+    let mut g = Game::of(vec![of(9, vec![library]), of(10, Vec::new())]);
+    g.input(&[]);
+    assert_eq!(g.action()[2..4], [6, 12]);
+    assert!(g.runs(0) && !g.runs(1), "the second mod has no such library");
+    begin_match(g.m.store.data_mut(), "Nowhere", false);
+    g.input(&[]);
+    assert_eq!(g.action()[2..4], [6, 12]);
+}
+
+#[test]
 fn a_mod_switched_off_gives_up_its_nano_colours() {
     let _one = lock();
     let mut g = Game::of(vec![ScriptMod { digest: [8; 32], name: "Nano".into(), on: true, scripts: vec![script("Draw.nano({5})", None)], ..Default::default() }]);
