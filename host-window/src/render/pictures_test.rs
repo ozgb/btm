@@ -783,7 +783,7 @@ fn an_adapter_without_memory_for_a_picture_goes_on_without_its_shaders() {
     let large = |name| ModPicture { levels: 13, ..picture(name, Size::Fixed(4096, 4096), true, true) };
     // each is there twice, as a shader reads the one it draws into: 2 times 341 MiB
     let again = |k| effect("btm_picture(0, at) + 0.1", Some(k), &[k]);
-    let m = Steps("Large", vec![large("one"), large("two"), picture("p", VIEW, false, false)], vec![again(0), again(1), effect("btm_picture(0, at).xyz + btm_picture(1, at).xyz", None, &[0, 1]), effect("vec4<f32>(1.0)", Some(2), &[])]);
+    let m = Steps("Large", vec![large("one"), large("two"), picture("p", VIEW, false, false)], vec![effect("vec4<f32>(1.0)", Some(2), &[]), again(0), again(1), effect("btm_picture(0, at).xyz + btm_picture(1, at).xyz", None, &[0, 1])]);
     // the least part with which the small one runs, as the frame and the other programs need some too
     let made = (5..100).step_by(5).find_map(|part| {
         let thresholds = wgpu::MemoryBudgetThresholds { for_resource_creation: Some(part), for_device_loss: None };
@@ -795,22 +795,23 @@ fn an_adapter_without_memory_for_a_picture_goes_on_without_its_shaders() {
         (!refused).then(|| (s, plain, only_half, part))
     });
     let Some((mut s, plain, only_half, part)) = made else { return eprintln!("no adapter: not checked") };
-    let shown = s.see(1, &[&m, &half]);
+    // the small pictures are made first, so that they have their place before the large ones find none
+    let shown = s.see(1, &[&half, &m]);
     let said = s.g.messages();
     eprintln!("with {part} % of the memory: {said:?}");
     if said.is_empty() {
-        return eprintln!("this adapter tells no memory budget: not checked");
+        return eprintln!("all of it had a place, or this adapter tells no memory budget: not checked");
     }
     // no shader of that place runs in this frame, and those that need no such picture in the next
     assert!(shown == plain);
     for _ in 0..4 {
-        s.see(1, &[&m, &half]);
+        s.see(1, &[&half, &m]);
     }
-    assert!(s.see(1, &[&m, &half]) == only_half);
+    assert!(s.see(1, &[&half, &m]) == only_half);
     let why = |k: &str| format!("is off: there is no memory for the picture {k}: the graphics adapter refuses it: ");
     let more = s.g.messages();
     assert!(said.iter().chain(&more).all(|m| m.starts_with("mod Large: the shader a.wgsl ") && (m.contains(&why("one")) || m.contains(&why("two")) || m.contains("which draws into it, is off"))), "{said:?} {more:?}");
-    assert_eq!((s.g.became(0, 2), s.g.became(0, 3), s.g.became(1, 0)), (Some(Became::Failed), Some(Became::Runs), Some(Became::Runs)));
+    assert_eq!((s.g.became(0, 0), s.g.became(1, 0), s.g.became(1, 3)), (Some(Became::Runs), Some(Became::Runs), Some(Became::Failed)));
     assert_eq!(crate::gpu::take_failure(), None);
 }
 
