@@ -1,5 +1,5 @@
-// The inputs of a mod's shader, version 1.2 (specs/client-lua.md, section 4.16). This goes after the mod's own text, so that the lines
-// an error names are those of the mod's file. normals.wgsl goes after this.
+// The inputs of a mod's shader, version 1.3 (specs/client-lua.md, section 4.16). This goes after the mod's own text, so that the lines
+// an error names are those of the mod's file. normals.wgsl and pictures.wgsl go after this.
 
 // What btm_kind gives.
 const BTM_BLACK: i32 = 0;
@@ -35,8 +35,11 @@ struct BtmOwn {
     corner: vec2<f32>,
     // The target's pixels for each world pixel, each way.
     fine: vec2<f32>,
-    btm_pad: vec2<f32>,
+    // How many places it is wide and high.
+    extent: vec2<f32>,
     settings: array<vec4<i32>, 16>,
+    // The same of the pictures that it reads, and 1 for one that goes on from its other side past the edge.
+    pictures: array<vec4<f32>, 8>,
 }
 
 struct BtmMap {
@@ -124,7 +127,7 @@ fn btm_map_colour(point: vec2<f32>) -> vec3<f32> {
     return btm_map.colours[min(index, 255u)].rgb;
 }
 
-// The world pixel under a pixel of the pass's target.
+// The place under a pixel of the pass's target: the world's pixel, or that of a picture with a size of its own.
 fn btm_place(pixel: vec2<f32>) -> vec2<f32> {
     return (pixel - btm_own.origin) / btm_own.fine;
 }

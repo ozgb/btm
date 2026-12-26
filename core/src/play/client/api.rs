@@ -370,6 +370,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.size", draw::image_size),
     ("Image.free", draw::image_free),
     ("Shader.send", shader::send),
+    ("Shader.made", shader::made),
     ("Shader.state", shader::state),
     ("Shader.time", shader::time),
     ("Shader.version", shader::version),

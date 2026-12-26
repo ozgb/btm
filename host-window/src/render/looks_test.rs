@@ -8,7 +8,7 @@ use btm_raster::formats::{Model, Picture, Tnt};
 use btm_raster::raster::Renderer;
 use btm_raster::{tables::Tables, vfs::Vfs};
 
-use super::super::{windowless, At, Draws, GpuRenderer, Is, ModEffects, ModShader, Over, Shows, World};
+use super::super::{windowless, At, Draws, GpuRenderer, Is, ModEffects, ModPicture, ModShader, Over, Shows, Size, World};
 use super::*;
 
 const VIEW: [i32; 4] = [128, 32, 640, 448];
@@ -151,11 +151,22 @@ impl Stage {
 
     /// The same as a shader shows it, if there is one.
     fn frame_by(&mut self, shader: &str, world: impl FnOnce(&mut Stage)) -> Shown {
+        self.frame_of(&[shader], world)
+    }
+
+    /// The last of these on the world. Each of the others draws into a picture of the mod's own, which the next one can read.
+    fn frame_of(&mut self, steps: &[&str], world: impl FnOnce(&mut Stage)) -> Shown {
         self.g.begin(&mut self.r, self.scale as u32, 1);
-        let text = Arc::new(shader.as_bytes().to_vec());
-        let shader = ModShader { name: "a.wgsl", text: &text, on: true, at: At::End, draws: Draws::Effect, data: &[], shapes: 0 };
-        let mods = [ModEffects { name: "Heights", settings: &[], shaders: vec![shader] }];
-        self.g.set_effects(if text.is_empty() { &[] } else { &mods }, false, "screen");
+        let texts: Vec<_> = steps.iter().map(|s| Arc::new(s.as_bytes().to_vec())).collect();
+        let shaders = texts.iter().enumerate().map(|(i, text)| {
+            let mut from = [None; 8];
+            from[0] = (i as u8).checked_sub(1);
+            let into = (i + 1 < texts.len()).then_some(i as u8);
+            ModShader { name: "a.wgsl", text, on: true, at: At::End, draws: Draws::Effect, into, from, data: &[], shapes: 0 }
+        });
+        let picture = ModPicture { name: "seen", size: Size::View(1), wide: false, keep: false, repeat: false, levels: 1 };
+        let mods = [ModEffects { name: "Heights", settings: &[], shaders: shaders.collect(), pictures: vec![picture; texts.len() - 1] }];
+        self.g.set_effects(if texts[0].is_empty() { &[] } else { &mods }, false, "screen");
         self.item(&format!("terrain screen 128 32 640 448 {} 0 0", self.map));
         self.g.shows(Shows::Thing(40, Is::Unit));
         world(self);
@@ -442,6 +453,23 @@ fn a_solid_thing_has_a_height_however_much_shows_through() {
             let mut draw = |shader| s.frame_by(shader, |s| s.unit(Look { solid, ..Look::default() }, 0.0, "nz", &[]));
             draw(HEIGHT_SEEN).has(&[((192, 181), gray(high))]);
             draw(TOLD_SEEN).has(&[((192, 181), if solid { [70, 20, 0] } else { [0, 10, 70] })]);
+        }
+    });
+}
+
+#[test]
+fn a_solid_look_reaches_a_step_that_draws_into_a_picture() {
+    at_scales(|s| {
+        for solid in [true, false] {
+            let look = Look { paint: Paint { alpha: 0.38, ..Paint::default() }, up: 40.0, solid, ..Look::default() };
+            for seen in [HEIGHT_SEEN, TOLD_SEEN, WAY_SEEN] {
+                let mut draw = |steps: &[&str]| s.frame_of(steps, |s| { s.unit(look, 0.0, "nz", &[]); s.tree(look); });
+                let into = seen.replace("-> vec3<f32> { return ", "-> vec4<f32> { return vec4<f32>(").replace("; }", ", 1.0); }");
+                let shown = draw(&[&into, "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_picture(0, at).xyz; }"]);
+                assert!(shown.0 == draw(&[seen]).0, "{seen}, solid: {solid}");
+            }
+            let told = s.frame_by(TOLD_SEEN, |s| { s.unit(look, 0.0, "nz", &[]); s.tree(look); });
+            told.has(&[((192, 179), if solid { [70, 20, 0] } else { [0, 10, 70] })]);
         }
     });
 }

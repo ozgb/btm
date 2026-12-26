@@ -12,7 +12,7 @@ struct BtmBetween {
 fn btm_vs(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> BtmBetween {
     let c: BtmCorner = corner(i32(n), i32(i));
     let nowhere = any((bitcast<vec2<u32>>(c.at) & vec2<u32>(0x7fffffffu)) > vec2<u32>(0x49742400u));
-    let p = c.at / btm_view.size * 2.0 - 1.0;
+    let p = c.at / btm_own.extent * 2.0 - 1.0;
     return BtmBetween(select(vec4<f32>(p.x, -p.y, 0.0, 1.0), vec4<f32>(0.0, 0.0, -1.0, 1.0), nowhere), i32(n), c.a, c.b, c.c);
 }
 

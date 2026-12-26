@@ -150,6 +150,8 @@ pub struct ModShaders {
     pub name: String,
     /// In the manifest's order.
     pub shaders: Vec<Shader>,
+    /// The pictures of its own that they draw into and read, in the manifest's order.
+    pub pictures: Vec<Picture>,
     /// Its settings' values now, in declaration order.
     pub settings: Vec<i32>,
     /// Where the renderer says how long they take.
@@ -176,6 +178,39 @@ pub struct ShaderPart {
     pub at: ShaderAt,
     /// How many corners each shape has, and how they are put on the picture. None: it gives the whole picture anew.
     pub shapes: Option<(u32, ShaderBlend)>,
+    /// The place in the mod's pictures of the one that it draws into. None: the world.
+    pub into: Option<u8>,
+    /// Those of the ones that it reads, the first ones here.
+    pub reads: [Option<u8>; READS],
+}
+
+/// The most pictures that a shader reads.
+pub const READS: usize = 8;
+
+/// A picture of a mod's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub name: String,
+    pub size: PictureSize,
+    /// Of 16-bit floats, over 1 and below 0 too, and not of 8 bits from 0 to 1.
+    pub wide: bool,
+    /// It holds what was drawn into it in earlier frames.
+    pub keep: bool,
+    /// It goes on from the other side past its edge.
+    pub repeat: bool,
+    /// How many it is, each with half of the sides of the one before: 1 or more.
+    pub levels: u32,
+    pub made: Count,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PictureSize {
+    /// The view as it is drawn, with each side divided by this.
+    View(u32),
+    /// The view in pixels of the world, which is as large at every scale, with each side divided by this.
+    World(u32),
+    /// Its width and height.
+    Fixed(u32, u32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -195,6 +230,10 @@ pub enum ShaderBlend {
     Over,
     Add,
     Max,
+    /// The colour is added, and the larger alpha stays. Only into a picture of the mod's.
+    AddMax,
+    /// It takes the place of what is there, the alpha as well. Only into a picture of the mod's.
+    Set,
     /// Over, and with a height.
     Solid,
 }
@@ -273,3 +312,25 @@ impl PartialEq for Status {
 }
 
 impl Eq for Status {}
+
+/// How often the renderer made a picture, which is all 0 then. The match and the renderer share it, each on its own thread.
+#[derive(Clone, Debug, Default)]
+pub struct Count(Arc<AtomicU32>);
+
+impl Count {
+    pub fn get(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub fn add(&self, n: u32) {
+        self.0.fetch_add(n, Ordering::Relaxed);
+    }
+}
+
+impl PartialEq for Count {
+    fn eq(&self, other: &Count) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for Count {}

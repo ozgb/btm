@@ -308,6 +308,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Low Sun](mods/low-sun/README.md) | `--client-mod` | Lights slopes, buildings and units from one side, and gives the hills long shadows, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Sparks](mods/sparks/README.md) | `--client-mod` | Units leave tracks and footprints on the ground, and explosions throw sparks, with shaders. Each can be switched off in the [mod menu](#the-mod-menu). It needs `--gpu-renderer --mod-shaders` |
+| [Glow](mods/glow/README.md) | `--client-mod` | Puts light around shots, explosions, flames and the brightest places of units, with shaders. How strong it is is in the [mod menu](#the-mod-menu). It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
@@ -393,7 +394,7 @@ btm refuses a manifest with a key it doesn't know.
 
 - `data` is a game file. Its `path` is where the game looks for it, such as `units/ARMCOM.FBI`, and it replaces the game's file there. In the mod's folder the file is at the same path.
 - `lua` is a script, with a `name`. With `"library": true` it is a library, which runs when a script of the mod calls `require` with its name ([mod guide](docs/modding.md#sharing-code-between-scripts-and-mods)).
-- `shader` is a [shader](#shaders), with a `name`. It may have `at`, `corners`, `blend` and `solid`, which are explained there.
+- `shader` is a [shader](#shaders), with a `name`. It may have `at`, `corners`, `blend`, `solid`, `into` and `reads`, which are explained there.
 - `module` is a WebAssembly module that answers hooks, with a `name`, a `fuel_budget` and its `imports` ([mods.md](specs/mods.md), section 2).
 
 `"synced": false` makes a `data` or `lua` part a client part, which only affects the player who has it. A `shader` part always is one, and has no `synced`. A mod for `--client-mod` has only such parts, and only settings of scope `client`. Files that decide the match, such as units, weapons and maps, can't be client parts.
@@ -457,6 +458,34 @@ These keys of a `shader` part say where and how it draws:
 | `solid` | `true`: other shaders see the shape as a thing with a height. Then `paint` gives a `BtmSolid` |
 
 [Sparks](mods/sparks/README.md) is an example.
+
+Some looks take several steps: a glow finds what is bright, blurs it, and adds it to the world. For that a mod can have **pictures** of its own. One shader draws into a picture, and a later one reads it:
+
+```json
+  "pictures": [
+    {"name": "light", "size": "world/8"}
+  ],
+  "parts": [
+    {"kind": "shader", "name": "bright.wgsl", "digest": "", "into": "light"},
+    {"kind": "shader", "name": "glow.wgsl", "digest": "", "reads": ["light"]}
+  ]
+```
+
+```wgsl
+// bright.wgsl: what is very bright, and black elsewhere
+fn effect(at: vec2<f32>) -> vec3<f32> {
+    return btm_world(at) * smoothstep(0.7, 1.0, btm_world(at).r);
+}
+```
+
+```wgsl
+// glow.wgsl: the world, and the light on it. The picture is small, so it is soft when it is read
+fn effect(at: vec2<f32>) -> vec3<f32> {
+    return btm_world(at) + btm_picture(0, at).rgb;
+}
+```
+
+A picture can be as large as the view, a part of it, or of a size of its own, it can repeat like a tile, and it can keep what earlier frames drew ([the reference](docs/modding-reference.md#shaders)). [Glow](mods/glow/README.md) is an example.
 
 Shaders run only with `--gpu-renderer --mod-shaders`; without them the mod loads and the picture is the normal one. A shader with a mistake is switched off, with a message in the terminal, and the match goes on. So are the shaders of a mod that takes too long to draw, where the graphics adapter can time it.
 
