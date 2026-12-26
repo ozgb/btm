@@ -106,13 +106,13 @@ impl GpuRenderer {
         self.with_heights && self.on.name == self.world_on
     }
 
-    /// The height that a quad puts in the heights. One that lets the world through leaves them as they are.
+    /// The height that a quad puts in the heights. One that lets the world through leaves them as they are, unless its look is solid.
     pub(super) fn quad_height(&self, kind: Kind, alpha: f32) -> u32 {
-        if !self.has_heights() || kind != Kind::Over || alpha != 1.0 {
+        if !self.has_heights() || kind != Kind::Over || alpha != 1.0 && (!self.looks.own.solid || self.looks.shadow) {
             return 0;
         }
         match self.shows {
-            Shows::Thing(h) => code(h),
+            Shows::Thing(h) => code(h + self.looks.own.up.round() as i32),
             Shows::Fog => code(0),
             Shows::Other => 0,
         }

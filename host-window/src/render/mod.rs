@@ -12,6 +12,7 @@ mod bytes;
 mod draw;
 mod effects;
 mod heights;
+mod looks;
 mod mesh;
 mod models;
 mod pipelines;
@@ -30,6 +31,7 @@ use pipelines::{Kind, Pipelines};
 
 pub use effects::{Became, Kept, ModEffects, ModShader, World};
 pub use heights::Shows;
+pub use looks::{Look, Paint};
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -218,6 +220,8 @@ pub struct GpuRenderer {
     /// The target that the world is drawn on, and that the shaders run on.
     world_on: String,
     shows: Shows,
+    /// How the next operation is drawn.
+    looks: looks::Looks,
 }
 
 fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -321,6 +325,7 @@ impl GpuRenderer {
             with_heights: false,
             world_on: "screen".to_string(),
             shows: Shows::Other,
+            looks: Default::default(),
         }
     }
 
