@@ -110,7 +110,7 @@ top-level object:
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
 of a Lua script or library (`specs/lua.md`). A mod's scripts are its `lua` parts that aren't libraries. A synced library is there for all scripts of its mod, an unsynced one for its unsynced
 scripts only. Several mods share a library by naming the same digest, or use different versions of it by naming others: each has a copy of its own. A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `shader` part is a WGSL file for the player's own renderer
-(`specs/client-lua.md`, section 4.16, which says what `at`, `corners`, `blend` and `solid` do), and is always an unsynced part; a mod has at most 32. One with the key `corners`, `blend` or `solid` draws shapes, whatever its file says. A `module` part is a WebAssembly module: a handler module that answers hooks
+(`specs/client-lua.md`, section 4.16, which says what `at`, `corners`, `blend` and `solid` do), and is always an unsynced part; a mod has at most 64. One with the key `corners`, `blend` or `solid` draws shapes, whatever its file says. A `module` part is a WebAssembly module: a handler module that answers hooks
 (`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two synced `data` parts of one mod whose paths are equal after folding (section 4.4) make
 the mod refused, and so do two unsynced ones, whatever their `when`; a synced and an unsynced one may have the same path. An unsynced part makes the mod

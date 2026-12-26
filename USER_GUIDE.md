@@ -410,7 +410,7 @@ A mod can change how the world looks with shaders, which are WGSL files:
   ]
 ```
 
-`requires` must name the version of the interface, which is `1`. A mod has at most 32 shaders. A `shader` part may have a `when`, the name of an on/off setting of scope `client` that turns it on.
+`requires` must name the version of the interface, which is `1`. A mod has at most 64 shaders. A `shader` part may have a `when`, the name of an on/off setting of scope `client` that turns it on.
 
 Each file has a function `effect`, which gives the new colour of a place in the battle view. This one takes the colours out:
 

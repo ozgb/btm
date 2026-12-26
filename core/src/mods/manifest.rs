@@ -124,7 +124,7 @@ pub const OPTIONS: [(&str, i64, i64); 6] = [
 ];
 pub const SUPPORTED: [(&str, i64); 6] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1), ("shaders", 1)];
 /// The shader parts a mod may have.
-const MAX_SHADERS: usize = 32;
+const MAX_SHADERS: usize = 64;
 /// The corners of a shader's shapes: a multiple of 3 up to the most.
 const CORNERS: i64 = 6;
 const MAX_CORNERS: i64 = 36;
@@ -919,8 +919,8 @@ mod tests {
         assert_eq!(m(&part("a.wgsl", r#", "synced": false"#), "{}").unwrap_err(), "key parts[0].synced is not a key of parts[0]");
         assert!(m(&[part("a", ""), part("a", "")].join(","), "{}").unwrap_err().contains("repeats the name a"));
         let many = |n: usize| (0..n).map(|i| part(&i.to_string(), "")).collect::<Vec<_>>().join(",");
-        assert!(m(&many(32), "{}").is_ok());
-        assert_eq!(m(&many(33), "{}").unwrap_err(), "key parts has more than 32 shader parts");
+        assert!(m(&many(64), "{}").is_ok());
+        assert_eq!(m(&many(65), "{}").unwrap_err(), "key parts has more than 64 shader parts");
     }
 
     #[test]
