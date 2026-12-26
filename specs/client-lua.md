@@ -819,6 +819,13 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
 | `prints` | bool | true |
 | `sparks` | bool | true |
 
+**Glow** (`mods/glow/`): five effects (section 4.16, version 1.3) that put light around fire, by four pictures of the mod's own. The first finds what gives light: shots, explosions and flames, and the places of units that are brighter than `threshold`. Two spread it in smaller and smaller pictures, one puts the three widths together, and the last adds the light to the world: none where the fog is black, and half where it is gray.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `strength` | int, 0 to 100 | 50 |
+| `threshold` | int, 0 to 99: how bright a place of a unit must be to give light | 75 |
+
 ### 4.13 Known gaps
 
 - **True colours in drawings.** The draw functions and images take palette indices, so what a script draws in a replaced player colour is in
@@ -937,10 +944,10 @@ system may then reset the graphics adapter, and btm ends (`specs/host-window.md`
 
 **The version.** `requires` in the mod's manifest must have the key `shaders`, the major version of what this section gives a shader. It is 1. A mod with a shader and without the key, or with
 another version, is refused before the match as `specs/mods.md`, section 4.14, says. A later major is for a change that would break a shader; names added to this list
-are none, so a mod's own names must not start with `btm_`, `BTM_` or `Btm`. What is added raises a minor version, which this spec alone names: it is 1.2, and no manifest gives it. A script asks for it with
+are none, so a mod's own names must not start with `btm_`, `BTM_` or `Btm`. What is added raises a minor version, which this spec alone names: it is 1.3, and no manifest gives it. A script asks for it with
 `Shader.version` below. A shader that uses a name which the btm it runs on doesn't have is not valid there, and is off as below. Version 1.1 added `btm_normal`, `btm_kind` and `btm_over` with their constants, `btm_unit`, `btm_sight`,
 `btm_ground`, `btm_map_height`, `btm_map_colour`, `btm_map_size` and `Shader.version`. Version 1.2 added shapes, with `btm_shapes` and `BTM_MOD`, the keys `at`, `corners`, `blend` and `solid` of a part, `Shader.rows`, `Shader.time` and the third argument of
-`Shader.send`, and made the shaders of a mod 64 where they were 8. A manifest that has one of these keys, or more than 8 shaders, is refused by a btm of an earlier version.
+`Shader.send`, and made the shaders of a mod 64 where they were 8. Version 1.3 added pictures of a mod's own, with `btm_picture`, `btm_picture_level`, `btm_picture_pixel` and `btm_picture_size`, the key `pictures` of a mod, the keys `into` and `reads` of a part, its `blend`s "add-max" and "set", and `Shader.made`. A manifest that has one of these keys or blends, or more than 8 shaders, is refused by a btm of an earlier version.
 
 **The file** is WGSL text in UTF-8, of at most 65536 bytes. That of an effect defines
 
@@ -970,6 +977,10 @@ which gives the new colour of the place `at`. That of shapes defines `corner` an
 | `btm_count() -> i32` | how many values the mod's script gave this shader for this frame: 0 to 256, and to 65536 for shapes |
 | `btm_data(i: i32) -> vec4<f32>` | the value *i* of them, from 0; zeros when there is none |
 | `btm_shapes() -> i32` | only for shapes: how many of them the frame has, 1 to 65536 |
+| `btm_picture(k: i32, at: vec2<f32>) -> vec4<f32>` | what the picture *k* of the part's `reads`, from 0, holds at a place, blended between the four pixels around it. See **Pictures of the mod's own** below. Zeros when there is none of that number |
+| `btm_picture_level(k: i32, at: vec2<f32>, level: f32) -> vec4<f32>` | the same of one of its smaller levels, where it has some |
+| `btm_picture_pixel(k: i32, xy: vec2<i32>) -> vec4<f32>` | what one pixel of it holds, counted from (0, 0) at its top left |
+| `btm_picture_size(k: i32) -> vec2<f32>` | how many pixels it is wide and high; 1 by 1 when there is none of that number |
 
 | Constant | Value | What shows |
 | --- | --- | --- |
@@ -1040,6 +1051,48 @@ The shapes of a file are drawn in their order, and so are the triangles of a sha
 `height` there, which faces along `normal`. `btm_height`, `btm_normal` and `btm_kind` give these, and `BTM_MOD`, to the shaders that run later, as they give those of a unit; `btm_unit` and `btm_over` give 0. A shape that isn't solid changes none of these, so `btm_over` doesn't tell of it. `height` is cut to −32767 to 32767, and one that is no number is 0. `normal` need not be of the length 1; one of no length, or that is no number, is straight up.
 What the game or another solid shape draws there later takes its place, however high it is, and the fog covers it as it does the ground. A solid shape doesn't hide itself behind what is higher: `paint` can compare its height with `btm_height` and give an alpha of 0.
 
+**Pictures of the mod's own.** A mod can have pictures that only its own shaders draw into and read, so that a look can be made in several steps, or worked out once and used in many frames. The manifest's `pictures` names them. A part with `into` draws into that picture in place of the world's, and a
+part with `reads`, a list of up to 8 of them, reads these: `btm_picture(0, at)` is of the first in the list. A picture has four numbers at each pixel: red, green, blue and alpha when it is a colour, and whatever the mod means by them when it isn't. Another mod's picture of the same name is another picture.
+
+| `format` | What each of the four numbers is |
+| --- | --- |
+| `"colour"`, or left out | one of the 256 steps from 0 to 1, as in the world's picture. What is less or more is cut |
+| `"wide"` | a 16-bit float, from −65504 to 65504: so a light can be brighter than white, and a slope less than 0. What is less or more is cut. It has 11 binary digits, so a place on a large map isn't exact in it |
+
+| `size` | Its pixels | Its places |
+| --- | --- | --- |
+| `"view"` | as many as the battle rect is drawn in: `btm_view.size * btm_view.scale` | the world's |
+| `"world"` | as many as the battle rect has places, `btm_view.size`: the same at every scale, so that what spreads from pixel to pixel reaches as far at each | the world's |
+| `"view/2"` or `"world/2"`, and so with 4, 8, 16, 32 and 64 | those of the one before the stroke, each way divided by the number and rounded up | the world's |
+| `[w, h]` | *w* by *h*, each from 1 to 4096, whatever the view's size is | its own: one for each pixel, from its top left corner, so that the middle of the first is (0.5, 0.5) |
+
+A picture of the view or the world always covers the whole battle rect and nothing else: the place `at` is at its pixel `at / btm_view.size * btm_picture_size(k)`. In a zoomed view (section 4.14) the size, the scale and the places are those of its own surface. The places are those of the picture that is drawn into or read, for `effect`, for the
+`at` of a `BtmCorner` and of a `BtmPoint`, and for `btm_picture`. So a shader that draws into a picture with a size of its own and reads the world, or the other way round, says itself which place is which; for a picture of the whole map, `at / vec2(w, h) * btm_map_size()` is the map's point. `btm_view` is the world's in every shader.
+
+Past its edge a picture has what its edge has. With `"repeat": true` it goes on from its other side instead, as a tile of noise or of waves does, for `btm_picture_pixel` as for the smooth reads. What is drawn over its edge isn't drawn on the other side.
+
+With `"levels": n`, from 1 to 13, a picture has smaller ones of itself: each is half as wide and high as the one before, rounded down and at least 1, and each of its pixels is the mean of what it covers there. They end with one of a single pixel, however large *n* is. `btm_picture_level(k, at, level)` reads the level, 0 being the picture itself, and between two whole ones it blends evenly between what both have at the place; a level past the last gives the last. btm makes them after a shader drew into the picture, before the next one reads it. So a mean over a wide place, as for a soft shadow or a glow, is one read.
+
+- **An effect** with `into` gives the picture anew, all of it. It may have a fourth number: `fn effect(at: vec2<f32>) -> vec4<f32>` is as good there, and only there. With three the fourth is 1.
+- **Shapes** with `into` are drawn on what the picture holds, by the part's `blend`. "over" is for colours. With the others the four numbers that `paint` gives are taken as they are, the alpha among them, and it multiplies nothing. So a shape can add, say, a height, foam and a direction at once. The last two are only for a part with `into`, as the world has no alpha:
+
+| `blend` | The new four numbers, with those of the picture *p* and those of the shape *c*, whose alpha is *a* |
+| --- | --- |
+| `"over"`, or left out | *c* · *a* + *p* · (1 − *a*) for red, green and blue, and *a* + *p* · (1 − *a*) for the alpha. *a* is cut to 0 to 1 |
+| `"add"` | *p* + *c* for each |
+| `"max"` | the larger of *p* and *c* for each |
+| `"add-max"` | *p* + *c* for red, green and blue, and the larger of the two alphas |
+| `"set"` | *c* |
+
+  What goes into a picture of the format "colour" is cut to 0 to 1 before it is blended, and what becomes of it after. A sum that is out of the range of "wide" is infinite. A number that is none is drawn as 0. Solid shapes can't be drawn into a picture.
+- **What it holds.** At the start of a frame all four numbers are 0 everywhere, and a shader reads what those before it in the frame drew. Nothing is wrong with a picture that none has drawn into: it is 0. A shader may read the picture that it draws into. It then reads what the picture held before that shader, so an effect can move or blur
+  what is there, and shapes don't see each other.
+- **`"keep": true`.** The picture isn't cleared at the start of a frame: it holds what the last frame left in it. All of it is 0 again in the first frame of a match; when it is of the view or the world and gets another size, as when the window, the zoom or, for "view", the scale changes; when no shader that is switched on draws into it or reads it, as when the mod is switched
+  off or found slow; after an error of one of the mod's shaders while they ran; and when the mod's files are read anew (`specs/mods.md`, section 4.20). A frame in which no shader runs, as in a menu or a covered view, changes nothing in it, and nor does one in which none of its shaders has shapes to draw. A shader that writes a 1 somewhere finds a 0 there when it is to start again, and a script asks `Shader.made` below. A step is
+  a drawn frame and not a tick, a pause has steps as well, and the view may have moved since the last one: a shader can keep `btm_view.time` and `btm_view.camera` in a picture too. An effect runs in each frame, but shapes only in one for which the script gave some. So what is needed once, such as a map of how far the coast is, can be drawn once, as one shape over the whole picture.
+
+A shader that is to blur can do it in small pictures: each pixel of "world/8" stands for 64 of the world, so a few reads reach far.
+
 **Where they run.** The part's `at` says it. All are on the battle rect and nothing else, and a zoomed view (section 4.14) has them on its own surface, before the screen shows it.
 
 | `at` | When, by the layers of section 4.15 |
@@ -1057,8 +1110,8 @@ A frame that the rasteriser draws has none: the menus, a covered view (section 4
 **The order.** At each of the three, the mods' shaders run in the running order, and a mod's in the order of its parts, each on what the last one gave. So a shader of a later mod at "ground" runs before one of an earlier mod at "world". A part whose `when` is false, and the parts of a mod that is
 switched off, are left out. A change in the mod menu counts from the next frame.
 
-**Numbers from a script.** The mod's own unsynced scripts have `Shader.version()`, which gives the minor version of this section as an integer, 2. A btm with version 1.0 has no such function, so a script tests
-`Shader.version and Shader.version() >= 1`. They have four more functions. All but `Shader.time` take the `name` of one of the mod's shader parts first; another name is an error.
+**Numbers from a script.** The mod's own unsynced scripts have `Shader.version()`, which gives the minor version of this section as an integer, 3. A btm with version 1.0 has no such function, so a script tests
+`Shader.version and Shader.version() >= 1`. They have five more functions. `Shader.time` takes no name, `Shader.made` that of one of the mod's pictures, and the others take the `name` of one of its shader parts first; another name is an error.
 
 - `Shader.send(name, bytes[, shapes])`: the values of that shader's `btm_data` in the frame that is drawn next. *bytes* is a string of 32-bit little-endian floats, four for each value,
   as `string.pack("<ffff", ...)` makes them; a length that isn't a multiple of 16, or over 4096 for an effect and 1048576 for shapes, is an error. *shapes* is how many shapes are drawn, an integer from 0 to 65536, and another number is an error; left out, there is one for each value. An effect draws none and doesn't
@@ -1069,6 +1122,7 @@ switched off, are left out. A change in the mod menu counts from the next frame.
 - `Shader.state(name)`: what became of the shader, as a string. `"off"`: the player has it switched off, or its `when` is false. `"waiting"`: no frame was drawn since the match began. `"on"`: it runs.
   `"unavailable"`: the host runs no shaders, as with the software renderer or when the player hasn't allowed them. `"failed"` and `"slow"`: it was switched off as below. The host draws after the scripts have run, so a change
   can take a few frames to show here. A frame that no shader runs in, as above, changes nothing in it. It differs between players, and enters nothing but what a client script may do anyway.
+- `Shader.made(name)`: how often btm has made the mod's picture of that name, all 0, since the mod was loaded: an integer, 0 before the first shader that draws into it or reads it ran. The name of no picture is an error. For a picture with `keep` it goes up each time that the picture is all 0 again, as **Pictures of the mod's own** says; one without is cleared in each frame, and that doesn't count. As with `Shader.state` the script sees it a few frames later. So a script that draws something once into a kept picture draws it when the number is another than when it drew last, and always in its first frame.
 - `Shader.time()`, without a name: how long the graphics adapter took for all of the mod's shaders in one frame, at the three places together, in milliseconds as a float. It is what "A slow one" below goes by, so a script can give its shaders less to do before the mod is slow. It is of one frame and no mean, so it can jump from one to the next:
   the last frame that was timed and whose time has come back, which is mostly two to four frames old. While a time is on its way no other frame is timed. A frame that none of them ran in took 0. It is `nil` while there is none: before the first has come, where the adapter can't time them or the host runs no shaders, and while they are switched off. Like `Shader.state` it differs between players, and it tells nothing of other mods.
 
@@ -1077,7 +1131,9 @@ Of a unit, a piece and a wreck that is a model they are those of its surface, an
 What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things without flag 2, shapes that aren't solid, and all of the layers 1, 3 and 4.
 
 At "ground" and "world" the heights, directions, kinds and units, and what lies over them, are of what is drawn up to there: at "ground" of the terrain alone, and of solid shapes before it. The fog comes later, so `btm_sight` gives 2 everywhere in the map, and the heights are not 0 where the fog will be black. That tells no more than a script knows: they are of the
-ground, and of things whose own place the player sees. But the picture at "world" can show parts of things that the fog will cover, and a shader could draw them somewhere else. So a shader at "world" that uses `btm_world` is not valid. At "ground" there is nothing but the terrain and what scripts drew, and it may.
+ground, and of things whose own place the player sees. But the picture at "world" can show parts of things that the fog will cover, and a shader could draw them somewhere else. So a shader at "world" that uses `btm_world` is not valid, one that draws into a picture of the mod's own included. At "ground" there is nothing but the terrain and what scripts drew, and it may.
+
+A picture of the mod's own could carry what a shader reads at "world" past the fog: to a shader at "end", or, when it is kept, to a later frame, whose fog lies elsewhere. So a picture that a shader at "world" draws into is read by shaders at "world" alone, and can't have `keep`; a manifest with another one is refused (`specs/mods.md`, section 2). What such a shader makes of it is then on the world before the fog, which covers it. All that the pictures of shaders at "ground" and "end" can hold is what the map's file has, what scripts gave, and what this player could see in a frame that was shown. So nothing more has to be cleared from a kept one when a thing goes out of sight, or the view moves.
 
 `btm_normal`, `btm_kind` and `btm_unit` are of the same things as the height, at the same pixels. So a thing without flag 2, which the picture may show in the gray, is the ground to all four, and nothing under the black gives any of them. The kind doesn't
 say whose a unit is or of what type. Its number doesn't either, but a script of the mod can look it up in `View.units` and send the shader what it needs with `Shader.send`.
@@ -1094,13 +1150,17 @@ With the game's option for a dithered fog the gray is drawn as black dots. `btm_
 **A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, or `corner` or `paint` of the types above, uses `discard`, an optional WGSL feature or a
 resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with
 the file's line where it is known. The match and the other shaders go on. The same holds when the adapter reports an error while a mod's shaders run, for that mod, and when it can't make the pictures
-they work on, for the shaders that need them; in that frame no more shaders run at that place, and what had been drawn may stay.
+they work on, for the shaders that need them; in that frame no more shaders run at that place, and what had been drawn may stay. A shader that reads a picture which one that is off for such a reason draws into is off as well, and so are those that read what it draws in turn, each with a line that says so: they would show the zeros of a step that is missing. A shader that the player has switched off by its `when` does no such thing to others.
 
 **A slow one.** Where the adapter can, the host times each mod's shaders on it. A mod is **slow** in a frame in which they took over 10 ms, those at all three places together. When it has been slow for 3 seconds longer than it was not, counted from 0, its shaders are switched off,
 with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.
 
-**Limits.** A mod has 64 shaders, 64 settings, and no texture or buffer of its own, so no mod takes another's share. For each frame its scripts give an effect at most 256 values, and shapes 65536 values and as many shapes. All that they send for a frame counts together towards the 262144 things of section 4.8, so it is at most 4 MiB. The pictures between the shaders are btm's and are shared: two, as large as the
+**Limits.** A mod has 64 shaders, 64 settings, 48 pictures, of which a shader reads 8, and no other texture or buffer of its own, so no mod takes another's share. For each frame its scripts give an effect at most 256 values, and shapes 65536 values and as many shapes. All that they send for a frame counts together towards the 262144 things of section 4.8, so it is at most 4 MiB. The pictures between the shaders are btm's and are shared: two, as large as the
 battle rect is drawn, and three more, as large as the screen or the zoomed view is, when a solid shape reads what it draws on.
+
+What btm gives a shader takes 8 textures and its mod's pictures 8: these are the 16 that a stage has on every adapter, so a shader can use all of them.
+
+A mod's own pictures take at most 768 MiB of the adapter's memory, and those of all mods 1536 MiB. A picture counts 4 bytes for each pixel of all its levels, 8 when it is "wide", and twice that when a shader reads the picture that it draws into. It is made, and counted, in the first frame in which a shader that runs draws into it or reads it, and given back when no shader that is switched on does. One that would pass a limit isn't made: the shaders that draw into it or read it are off, with a line that names the picture, the view's size, and what they would take. The same holds when the adapter itself has no memory for one. So a mod that is near the limit can run in a small window and not in a large one: "wide" pictures of the view take 63 MiB each at 3840 by 2160. `Shader.state` gives "failed" for these shaders, so a script can have a simpler shader, which needs no such picture, take their place.
 
 ### 4.17 Rules for what the game plays and shows
 

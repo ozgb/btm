@@ -972,11 +972,12 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.map(w, h[, fog])`, `Image.refresh(image)` | A picture of the whole map, and the newest fog in it |
 | `Image.recolor(image, from, to)` | A copy with one colour changed |
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
+| `Shader.made(name)` | How often a [picture of the mod's own](#shaders) was made, all 0. When it changes, draw again what should stay in a kept picture |
 | `Shader.rows(name, n, ...)` | Has one of the mod's [shaders](#shaders) draw *n* shapes in the next frame, up to 65536. Then come 1 to 16 columns, each a list of *n* numbers, or one number for all: `Shader.rows("rings.wgsl", units.n, units.x, units.y, units.z, 24)`. The first four columns of the shape *s* are `btm_data(s)`; with 5 to 8 columns they are `btm_data(2 * s)` and the others `btm_data(2 * s + 1)`, and so on. Give them again for each frame |
 | `Shader.send(name, bytes, shapes?)` | Gives one of the mod's [shaders](#shaders) values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. An effect takes up to 256, and shapes up to 65536. *shapes* is how many shapes to draw: without it, one for each value. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
 | `Shader.time()` | How many milliseconds the graphics adapter took for all of the mod's shaders in one of the last frames, or `nil` when that isn't known. Over 10 for some seconds, and they are switched off: draw less before that |
-| `Shader.version()` | The minor version of what [shaders](#shaders) can read and do: 2. A btm with version 1.0 has no such function |
+| `Shader.version()` | The minor version of what [shaders](#shaders) can read and do: 3. A btm with version 1.0 has no such function |
 
 ## Sounds, messages and walls of the game
 
@@ -1013,7 +1014,7 @@ A `shader` part is a WGSL file of one of two kinds:
 
 A part's keys `at`, `corners`, `blend` and `solid` say where in the frame it is drawn, and how. [The user guide](../USER_GUIDE.md#shaders) has them and small examples, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
 
-A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_`, `BTM_` or `Btm`. A later version may add kinds, and more that lies over a place. Those from `btm_normal` to `btm_map_size` are of version 1.1: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
+A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_`, `BTM_` or `Btm`. A later version may add kinds, and more that lies over a place. Those from `btm_normal` to `btm_map_size` are of version 1.1, and those with `btm_picture` of 1.3: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
 
 | Name | What it is |
 | --- | --- |
@@ -1039,6 +1040,10 @@ A place is in pixels of the map from the view's top left corner. Colours go from
 | `btm_count()` | How many values the script gave for this frame: an `i32` |
 | `btm_data(i)` | One of them, from 0: a `vec4<f32>` |
 | `btm_shapes()` | How many shapes there are in this frame: an `i32`. Only for shapes |
+| `btm_picture(k, at)` | What a picture of the mod's own holds at a place: a `vec4<f32>`, smoothed between its pixels. *k* is its number in the part's `reads`, from 0 |
+| `btm_picture_level(k, at, level)` | The same, from a smaller one of a picture with `levels`: 1 is half as large, 2 a quarter. The higher, the wider the mean around the place |
+| `btm_picture_pixel(k, xy)` | What one pixel of it holds: a `vec4<f32>`. *xy* is a `vec2<i32>`, from (0, 0) at the top left |
+| `btm_picture_size(k)` | How many pixels it is wide and high: a `vec2<f32>` |
 
 Shapes have these types:
 
@@ -1049,3 +1054,32 @@ Shapes have these types:
 | `BtmSolid(colour, height, normal)` | What `paint` gives in a part with `"solid": true`: the colour and alpha, how high the shape is there, and which way it faces. Where the alpha is 0.5 or more, `btm_height`, `btm_normal` and `btm_kind` of later shaders show the shape |
 
 A shader at `"world"` is under the fog, so it can't read `btm_world`, and `btm_sight` is 2 everywhere for it and for one at `"ground"`.
+
+**Pictures of the mod's own** need version 1.3. They are for a look that takes more than one step: one shader draws into a picture, and a later one reads it. The manifest names them, and the parts say which they use:
+
+```json
+  "pictures": [
+    {"name": "light", "size": "world/4", "format": "wide"}
+  ],
+  "parts": [
+    {"kind": "shader", "name": "bright.wgsl", "digest": "", "into": "light"},
+    {"kind": "shader", "name": "glow.wgsl", "digest": "", "reads": ["light"]}
+  ]
+```
+
+A picture has these keys:
+
+- `name`: Its name, for `into` and `reads`. A mod has up to 48 pictures.
+- `size`: `"view"`: as large as the view is drawn. `"world"`: as large as it is in pixels of the map, so that a blur reaches as far at every scale. A part of either each way: `"world/2"`, and so on with 4, 8, 16, 32 and 64. The places of all these are those of the world. Or its own size in pixels, such as `[256, 256]`, up to 4096 each way: then a place in it is one of its pixels.
+- `format`: `"colour"`: numbers from 0 to 1. `"wide"`: numbers that can be larger or less than 0.
+- `keep`: `true`: it holds what earlier frames drew. Without it, it is all 0 at the start of each frame.
+- `repeat`: `true`: past its edge it goes on from its other side, as a tile does. Without it, it has there what its edge has.
+- `levels`: Up to 13: btm makes so many smaller ones of it, each half as large, for `btm_picture_level`.
+
+How they behave:
+
+- An effect that draws into a picture may give a `vec4<f32>`. Shapes with the blend `"add"` or `"max"` put all four numbers into it as they are, `"add-max"` adds three and takes the larger fourth, and `"set"` puts them in the place of what was there.
+- A shader can read up to 8 pictures. The one it draws into can be among them: it reads that as it was before.
+- A kept picture is all 0 again when a match starts, when the view gets another size, and when the mod is switched off and on. A script sees it by `Shader.made`, and a shader that writes a 1 somewhere finds a 0 there.
+- A picture that a shader at `"world"` draws into can only be read by others at `"world"`, and can't be kept.
+- When a shader fails, those that read its picture are off too. The terminal says so.

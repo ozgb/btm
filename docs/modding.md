@@ -184,6 +184,7 @@ In a client mod:
 | keep something for the next match | `Client.save`, `Client.saved` | [the reference](modding-reference.md#client-scripts-functions) |
 | change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [Low Sun](../mods/low-sun/sun.wgsl), [the reference](modding-reference.md#shaders) |
 | draw many small things on the world, such as tracks, sparks or rings | `Shader.rows` or `Shader.send`, and a `shader` part that draws shapes. The player must have mod shaders on | [Sparks](../mods/sparks/main.lua), [the reference](modding-reference.md#shaders) |
+| make a look in several steps, such as a glow or a blur, or have a shader remember something | `pictures` in the manifest, and `shader` parts with `into` and `reads`. The player must have mod shaders on | [Glow](../mods/glow/mod.json), [the reference](modding-reference.md#shaders) |
 
 In a match mod:
 

@@ -85,6 +85,7 @@ top-level object:
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
 | `sends` | no | an array of at most 1024 distinct effect kinds: those its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused. A kind is its number, an integer from 0 to 2147483647, or its name, a string, such as `"PLAYERS_SET_STORE"` for 197: the name, in capitals, of a kind of section 4.11 of `specs/lua.md` that some module's `Apply` takes, those not for scripts included. A name and its number are the same kind, so a list with both repeats it. The name is only another way to write the number |
+| `pictures` | no | an array of at most 48 picture objects (below): those that the mod's shaders draw into and read; none when left out |
 | `store` | no | an integer from 0 to 1048576: the bytes of the mod's store (`specs/hooks.md`, section 3.3); 0 when left out |
 | `lua_memory` | no | an integer: the bytes of the mod's Lua arena (section 3.4) |
 
@@ -103,14 +104,16 @@ top-level object:
 | `library` | `lua`, optional | `true` or `false`: whether the part is a **library**, which isn't run by itself but when a script of the mod asks for it with `require` (`specs/lua.md`, section 4.10); `false` when left out |
 | `at` | `shader`, optional | `"ground"`, `"world"` or `"end"`: where in the frame the shader runs; `"end"` when left out |
 | `corners` | `shader`, optional | an integer from 3 to 36, a multiple of 3: the corners of each shape that the shader draws; 6 when left out |
-| `blend` | `shader`, optional | `"over"`, `"add"` or `"max"`: how its shapes are put on the picture; `"over"` when left out |
+| `blend` | `shader`, optional | `"over"`, `"add"`, `"max"` or, with `into`, `"add-max"` or `"set"`: how its shapes are put on the picture; `"over"` when left out |
 | `solid` | `shader`, optional | `true` or `false`: whether its shapes give their height and direction; `false` when left out. With `true` there is no other `blend` than `"over"` |
+| `into` | `shader`, optional | the name of one of the mod's `pictures`: the shader draws into it, and not on the world's picture. Not with `solid` |
+| `reads` | `shader`, optional | an array of at most 8 distinct names of the mod's `pictures`: those that the shader can read, in the order of their numbers there |
 | `when` | `data`, `lua`, `shader`, optional | the name of a `bool` setting of the mod whose `scope` is `client` (section 4.7): the part is used only by a player whose value of it is true. Only on an unsynced part, and not on a library: on another the mod is refused |
 
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
 of a Lua script or library (`specs/lua.md`). A mod's scripts are its `lua` parts that aren't libraries. A synced library is there for all scripts of its mod, an unsynced one for its unsynced
 scripts only. Several mods share a library by naming the same digest, or use different versions of it by naming others: each has a copy of its own. A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `shader` part is a WGSL file for the player's own renderer
-(`specs/client-lua.md`, section 4.16, which says what `at`, `corners`, `blend` and `solid` do), and is always an unsynced part; a mod has at most 64. One with the key `corners`, `blend` or `solid` draws shapes, whatever its file says. A `module` part is a WebAssembly module: a handler module that answers hooks
+(`specs/client-lua.md`, section 4.16, which says what `at`, `corners`, `blend`, `solid`, `into` and `reads` do), and is always an unsynced part; a mod has at most 64. One with the key `corners`, `blend` or `solid` draws shapes, whatever its file says. A `module` part is a WebAssembly module: a handler module that answers hooks
 (`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two synced `data` parts of one mod whose paths are equal after folding (section 4.4) make
 the mod refused, and so do two unsynced ones, whatever their `when`; a synced and an unsynced one may have the same path. An unsynced part makes the mod
@@ -126,6 +129,19 @@ refused when its folded path is that of a file the simulation and the presentati
 
 So an unsynced part can be a picture, a model, an animation, a sound, a palette, a font, a text or any other screen. An unsynced
 model keeps the piece names of the one it replaces, by which the presentation matches it to the unit's script.
+
+**A picture** is an object. What it is for is in `specs/client-lua.md`, section 4.16:
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `name` | yes | as a part's `name`; unique among the mod's pictures. A part may have the same name |
+| `size` | yes | `"view"`: as large as the battle view is drawn; `"world"`: as large as it is in pixels of the world; one of these with `/2`, `/4`, `/8`, `/16`, `/32` or `/64` after it, such as `"world/4"`: that part of it each way; or an array of two integers from 1 to 4096: its width and height in pixels |
+| `format` | no | `"colour"` or `"wide"`: what a pixel can hold; `"colour"` when left out |
+| `keep` | no | `true` or `false`: whether it holds from one frame to the next what was drawn into it; `false` when left out |
+| `repeat` | no | `true` or `false`: whether it goes on from its other side past its edge; `false` when left out |
+| `levels` | no | an integer from 1 to 13: how many it is, each with half of the sides of the one before; 1 when left out |
+
+A picture that a part with the `at` `"world"` draws into can't have `keep`, and no part with another `at` can read it: the mod is refused otherwise.
 
 **`requires`** maps each of these keys to a positive integer, the major version the mod needs:
 
@@ -779,7 +795,7 @@ file holds. Those warnings are deferred.
   `specs/client-lua.md` states when they run, what they can read and change, and their limits. Running them changes no
   record, match text, digest or hash.
 - **`shader` parts** change only the picture of the player's own renderer (`specs/client-lua.md`, section 4.16). They read nothing but that picture and
-  what goes with it, and give no command.
+  what goes with it, and give no command. The mod's own pictures are the renderer's alone.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
   scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `hides`,
   when a player loads it with `--client-mod`. Its scripts and shaders are text, so any player can read what it does. A player's client
