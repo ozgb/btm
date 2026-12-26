@@ -1619,6 +1619,9 @@ fn the_scene_covers_the_operations_and_tells_new_units_from_old() {
     end_match(h);
     let other = ids(&frame(h));
     assert!(other.iter().all(|id| !ids(&s).contains(id) && !next.contains(id)));
+    // one that the view marks unseen, as a carrier's cargo may be, is no thing: a shader is told of no unit that `View.units` leaves out
+    h.mem.w8(VIEW_BASE + PV::units as u32 + 2 * ViewUnit::SIZE as u32 + ViewUnit::relation as u32, 16);
+    assert_eq!(frame(h).things.iter().map(|t| t.unit).collect::<Vec<_>>(), [Some(2)]);
 }
 
 #[test]
@@ -1851,6 +1854,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     let main = "local n = 0
         Client.on('frame', function()
           n = n + 1
+          assert(Shader.version() == 1)
           if n == 1 then Shader.send('b.wgsl', string.pack('<ffffffff', 1, 2, 3, 4, 0/0, 1/0, -1/0, -0.5)) end
           if n == 2 then
             Shader.send('a.wgsl', ('x'):rep(4096)) Shader.send('a.wgsl', '')

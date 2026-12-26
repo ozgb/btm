@@ -219,6 +219,9 @@ the place of the pointer in the frame are the same. A host whose adapter cannot 
 Such a renderer may run the shaders of the player's mods on the world's picture, when the player has allowed that apart from choosing the renderer (`specs/client-lua.md`, section 4.16). With no such
 shader running, its picture is the same as if there were none. It may draw units and features as the scripts of the player's mods have them (the same spec, section 4.19), which needs no such leave;
 where no script has, its picture is the same as if none could. A shader that hangs the adapter can lose it for good: section 4.9 then ends the program.
+Where the player has allowed both and the machine has more than one adapter, the host asks for the fastest that can show the window, as a mod is switched off for being slow. It takes the one it would have
+taken otherwise where that one gives no device, has no format for the surface or can't run the renderer. The player's own choice goes before both, by the environment variable `WGPU_POWER_PREF`: `high`, `low`, or `none` for the
+host's usual choice. The host names the adapter that the shaders run on on standard error.
 
 **A picture under the frame.** A frame can come with a second picture of palette indices, of a size of its own, which lies in a rectangle of the frame: a
 scaled battle view (`specs/client-lua.md`, section 4.14). It takes the same palette. Where the frame's pixel is what the picture alone had made

@@ -6,6 +6,7 @@ use btm_raster::model::{parse_mitem, pose, rot, whole, BuildBands, MItem};
 use btm_raster::raster::{decode_name, name_str, pnum, Renderer};
 use std::rc::Rc;
 
+use super::heights::{facing, Over};
 use super::looks::{bent, height_of, Look, Paint};
 use super::mesh::{place_pieces, Mesh, Place, NONE};
 use super::pipelines::Kind;
@@ -40,7 +41,10 @@ struct Item {
     pieces: u32,
     light: u32,
     colour: u32,
-    /// The upper half is what is added to the pieces' heights for the world's (`heights::code`).
+    /// The number of the unit it is (`unit_number`), which goes with the colour.
+    unit: u16,
+    /// The upper half is what is added to the pieces' heights for the world's, and the 4 bits below it what the model is (`model_height`),
+    /// or without a height what lies over the world (`model_over`).
     bits: u32,
     water: f32,
     faces: u32,
@@ -72,6 +76,8 @@ struct Painted {
 const SOLID: u32 = 1 << 16;
 /// The item draws no colour: it gives the heights of a solid model where the model's alpha is 0.
 const UNSEEN: u32 = 1 << 17;
+/// Only what lets nothing through is drawn of the item.
+const DENSE: u32 = 1 << 18;
 
 impl Painted {
     const NOT: Painted = Painted { tint: 0, above_tint: 0, above_alpha: 1.0, split: f32::MAX, up: [0.0; 3], bend: [0.0; 2], more: 0 };
@@ -99,6 +105,11 @@ impl Item {
 
     fn hidden(&self) -> bool {
         self.alpha == 0.0 && (self.paint.split == f32::MAX || self.paint.above_alpha == 0.0)
+    }
+
+    /// A part of it, or all of it, has such an alpha.
+    fn any(&self, alpha: impl Fn(f32) -> bool) -> bool {
+        alpha(self.alpha) || self.paint.split != f32::MAX && alpha(self.paint.above_alpha)
     }
 }
 
@@ -133,11 +144,23 @@ impl GpuRenderer {
         if faces.is_empty() {
             return;
         }
+        // of one with a height that hides the world in a part of it alone, the rest is drawn as what only lies over the world
+        let solid = it.paint.more & (SOLID | DENSE) != 0;
+        if kind == Kind::ModelNearest && it.bits >> 16 != 0 && !solid && self.model_over(Over::Ghost) != 0 && it.any(|a| a > 0.0 && a < 1.0) {
+            let dense = Item { paint: Painted { more: it.paint.more | DENSE, ..it.paint }, ..*it };
+            self.mesh_step(kind, faces.clone(), &dense, slice);
+            let rest = Item { bits: it.bits & 0xfff | self.model_over(Over::Ghost), unit: 0, ..*it };
+            return self.mesh_step(kind, faces, &rest, slice);
+        }
+        // one that says what lies over the world, and has no height, leaves the rest
+        let over = kind == Kind::ModelNearest && it.bits >> 16 == 0 && it.bits >> 12 != 0;
+        let kind = if over { Kind::ModelOver } else { kind };
         self.put_blacks();
         let n = (self.items.len() / ITEM) as u32;
         self.items.f32s(&[it.origin[0], it.origin[1], it.z_add, slice as f32]);
         self.items.f32s(&it.clip.map(|c| c as f32));
-        self.items.u32s(&[it.pieces, it.light, it.colour, it.bits]);
+        // no model has so many colours that this makes one of another
+        self.items.u32s(&[it.pieces, it.light, it.colour.min(0xffff) | (it.unit as u32) << 16, it.bits]);
         self.items.f32s(&[it.water, it.faces as f32, it.alpha, it.level, it.low]);
         self.items.u32s(&[it.above as u32, it.below as u32, it.between as u32]);
         let p = &it.paint;
@@ -243,6 +266,7 @@ impl GpuRenderer {
             pieces,
             light,
             colour: it.colour as u32,
+            unit: 0,
             bits: replaced(r, it.colour),
             water: DRY,
             faces,
@@ -270,7 +294,7 @@ impl GpuRenderer {
             s.origin = [(it.x + 5) as f32 + by[0], (it.y + (wy >> 1) - (ground >> 1)) as f32 + by[1]];
             s.alpha = own.shadow;
             s.paint = Painted { up: paint.up, bend: paint.bend, ..Painted::NOT };
-            s.bits = SHADOW;
+            s.bits = SHADOW | self.model_over(Over::Shadow);
             let cast = if hover && !path.no_depth {
                 s.bits |= HOVER;
                 true
@@ -313,9 +337,7 @@ impl GpuRenderer {
         }
         base.alpha = veil * own.paint.alpha;
         base.paint = paint;
-        if !it.cloak || own.solid {
-            base.bits |= self.model_height(wy_up - bias);
-        }
+        self.say_of(&mut base, wy_up - bias, 0);
         // a structure has no shadow under it, which shows where the effect leaves the structure out
         let cuts = see_through && structure;
         let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, &it, base, (place.as_ref(), mesh.top), path.no_depth, cargos) };
@@ -367,6 +389,14 @@ impl GpuRenderer {
         }
     }
 
+    /// Has the item say what it shows, the `n`th of its operation: its height, by what is added to its pieces', and whose it is; or, if it
+    /// lets the world through everywhere and isn't solid, that it lies over that.
+    fn say_of(&self, item: &mut Item, add: i32, n: usize) {
+        let shows = item.paint.more & SOLID != 0 || item.any(|a| a == 1.0);
+        item.bits |= if shows { self.model_height(add) } else { self.model_over(Over::Ghost) };
+        item.unit = if shows { self.unit_number(n) } else { 0 };
+    }
+
     /// Gives the heights of the part of a solid item that has an alpha of 0, if it has one.
     fn unseen(&mut self, mesh: &Rc<Mesh>, item: &Item, slice: u32) {
         let p = item.paint;
@@ -414,15 +444,13 @@ impl GpuRenderer {
             let deep = if own.up == 0.0 { in_game } else { (foot + up).clamp(in_game.min(16), in_game.max(highest)) };
             item.z_add = deep as f32;
             (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
-            item.bits = base.bits & 0xffff & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
+            item.bits = base.bits & 0xfff & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
             let veil = if it.cloak && !no_depth { 0.5 } else { 1.0 };
             item.alpha = veil * own.paint.alpha;
             item.paint = Painted::new(&own, turned_by.as_ref(), mesh.top, veil);
-            if veil == 1.0 || own.solid {
-                // `up` has what a script moves it by over its carrier in it
-                let moved = carrier.up.round() as i32 + up - dy;
-                item.bits |= self.model_height(whole(ci.w[1]) + moved - item.z_add as i32);
-            }
+            // its height: `up` has what a script moves it by over its carrier in it
+            let moved = whole(ci.w[1]) + carrier.up.round() as i32 + up - dy;
+            self.say_of(&mut item, moved - deep, k + 1);
             self.has_depth.insert(ci.key.clone(), true);
             let bands = (!no_depth && ci.build.to_bits() != 0 && own.split.is_none()).then(|| BuildBands::new(&ci, tick));
             carried.push(Carried { mesh, item, bands, up: deep - foot });
@@ -460,6 +488,7 @@ impl GpuRenderer {
             pieces: pieces.wrapping_sub(i as u32),
             light: NONE,
             colour: colour as u32,
+            unit: 0,
             // a projectile is in the game's own colour
             bits: NO_DEPTH | ALL_LIVE | self.model_height(0) | if kind == "debris" { replaced(r, colour) } else { 0 },
             water: DRY,
@@ -483,14 +512,16 @@ impl GpuRenderer {
         }
         const FACES: [[usize; 4]; 6] = [[1, 2, 3, 4], [3, 2, 7, 6], [1, 4, 5, 8], [2, 1, 8, 7], [4, 3, 6, 5], [5, 6, 7, 8]];
         let a = |i: usize| pnum(f[i]);
-        let points: [[f32; 2]; 8] = std::array::from_fn(|i| {
+        let points: [[f32; 3]; 8] = std::array::from_fn(|i| {
             let (x, rest) = f[7 + i].split_once(',').unwrap_or((f[7 + i], ""));
             let (y, z) = pair(rest);
             let v = rot([pnum(x), y, z], a(4), a(5), a(6));
-            let [x, y, z] = [v[0].wrapping_add(a(1)), v[1].wrapping_add(a(2)), a(3).wrapping_sub(v[2])].map(|c| c as f32 / 65536.0);
-            [128.0 + x, 32.0 + z - y / 2.0]
+            [v[0].wrapping_add(a(1)), v[1].wrapping_add(a(2)), a(3).wrapping_sub(v[2])].map(|c| c as f32 / 65536.0)
         });
-        let faces = FACES.map(|c| c.map(|i| points[i - 1]));
+        let faces = FACES.map(|c| {
+            let c = c.map(|i| points[i - 1]);
+            (c.map(|[x, y, z]| [128.0 + x, 32.0 + z - y / 2.0]), facing([c[0], c[1], c[2]]))
+        });
         let flat = f[0].strip_prefix('#').or_else(|| f[0].strip_prefix("%23")).map(|s| pnum(s) as u8);
         let p = if flat.is_none() { r.picture(f[0]) } else { None };
         let made = f[0].starts_with('@') || f[0].starts_with('?');

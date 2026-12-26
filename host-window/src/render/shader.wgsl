@@ -28,8 +28,9 @@ struct Item {
     clip: vec4<f32>,
     pieces: u32,
     light: u32,
+    // The upper half is the unit's number, for faces.wgsl.
     colour: u32,
-    // The upper half is for heights.wgsl.
+    // The upper half is for heights.wgsl, and the 4 bits below it for faces.wgsl.
     bits: u32,
     water: f32,
     faces: f32,
@@ -56,6 +57,8 @@ struct Item {
 const SOLID: u32 = 0x10000u;
 // The item is what doesn't show of a solid one, at an alpha of 0, for its heights alone.
 const UNSEEN: u32 = 0x20000u;
+// Only what lets nothing through is drawn of the item: another has the rest.
+const DENSE: u32 = 0x40000u;
 
 // The colour with some of another in it: its red, green and blue, and how much. `shade` is how much of the light and shade that has.
 fn tinted(c: vec3<f32>, code: u32, shade: f32) -> vec3<f32> {
@@ -257,6 +260,10 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
 // The target times (1 + the colour).
 @fragment
 fn lighten_fs(q: QuadOut) -> @location(0) vec4<f32> {
+    return lighten_pixel(q);
+}
+
+fn lighten_pixel(q: QuadOut) -> vec4<f32> {
     let f = floor(q.pos.xy / g.scale);
     if (cut(f, q.clip)) { discard; }
     var by = q.how.x;
@@ -271,6 +278,10 @@ fn lighten_fs(q: QuadOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn gray_fs(q: QuadOut) -> @location(0) vec4<f32> {
+    return gray_pixel(q);
+}
+
+fn gray_pixel(q: QuadOut) -> vec4<f32> {
     let f = floor(q.pos.xy / g.scale);
     if (cut(f, q.clip)) { discard; }
     if ((q.what.x & 0xffu) == PICTURE && cell(q).z == 0u) { discard; }
@@ -340,7 +351,7 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     if ((v.at.y & 0x80000000u) == 0u) {
         let t = texrefs[v.at.y];
         var frame = 0u;
-        if (t.kind == 1u) { frame = it.colour; }
+        if (t.kind == 1u) { frame = it.colour & 0xffffu; }
         if (t.kind == 2u && !kept) { frame = t.now; }
         if (frame >= t.count) { return o; }
         o.rect = rects[t.first + frame];
@@ -452,6 +463,7 @@ fn mesh_pixel(m: MeshOut) -> MeshPixel {
         c = tinted(c, it.tint, unpack4x8unorm(it.more).x);
     }
     if ((alpha == 0.0) != ((it.more & UNSEEN) != 0u)) { discard; }
+    if (alpha < 1.0 && (it.more & DENSE) != 0u) { discard; }
     // The game compares whole heights, and of two faces at one height the later one shows: faces lie a fraction above others.
     var d = (floor(clamp(m.z, 0.0, 255.0)) + m.order) / 258.0;
     if ((it.bits & NO_DEPTH) != 0u) { d = m.order; }
@@ -460,6 +472,10 @@ fn mesh_pixel(m: MeshOut) -> MeshPixel {
 
 @fragment
 fn shadow_fs(m: MeshOut) -> @location(0) vec4<f32> {
+    return shadow_pixel(m);
+}
+
+fn shadow_pixel(m: MeshOut) -> vec4<f32> {
     let it = items[m.item];
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
     if (m.z <= it.water) { discard; }
@@ -469,6 +485,10 @@ fn shadow_fs(m: MeshOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn wire_fs(m: MeshOut) -> @location(0) vec4<f32> {
+    return wire_pixel(m);
+}
+
+fn wire_pixel(m: MeshOut) -> vec4<f32> {
     let it = items[m.item];
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
     if (cut_off(m, it)) { discard; }

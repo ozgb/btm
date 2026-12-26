@@ -4,9 +4,9 @@ use btm_raster::owners::Owners;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{Became, Frame, GpuRenderer, Kept, Look, ModEffects, ModShader, Paint, Shows, World};
+use host_window::render::{Became, Frame, GpuRenderer, Is, Kept, Look, ModEffects, ModShader, Over, Paint, Shows, World};
 #[cfg(feature = "gpu-renderer")]
-use engine_core::play::scene::{self, Kind, Layer, Scene};
+use engine_core::play::scene::{self, Kind, Layer, Scene, Thing};
 use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
@@ -392,6 +392,9 @@ impl Drawer {
             #[cfg(feature = "gpu-renderer")]
             if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
                 w.before(g, i, p.tick);
+                if g.wants_units() {
+                    g.units(w.units(&ops, i));
+                }
                 w.looks(g, i, &ops);
             }
             if let LiveOp::Line(l) = &ops[i] {
@@ -736,16 +739,56 @@ impl<'a> Around<'a> {
         let layer = layers.get(self.layer).filter(|(_, r)| r.contains(&i)).map(|(l, _)| *l);
         match (layer, things.get(self.thing).filter(|t| t.ops.contains(&i))) {
             (Some(Layer::Fog), _) => Shows::Fog,
-            // what the game draws under the fog, or that has no place of its own, gives no height
-            (Some(Layer::World), Some(t)) if t.seen && !t.shadow && solid(t.kind) => Shows::Thing(t.at[1] >> 16),
+            // what the game draws under the fog, or that has no place of its own, gives nothing
+            (Some(Layer::World), Some(t)) if t.seen => match over(t) {
+                Some(what) => Shows::Over(what),
+                None => solid(t.kind).map_or(Shows::Other, |is| Shows::Thing(t.at[1] >> 16, is)),
+            },
             _ => Shows::Other,
         }
     }
+
+    /// The numbers of the units that the operation shows, after `shows`: its own, and after a model's those of its `cargo` lines, each a
+    /// thing of its own. 0 for one that the player doesn't see.
+    fn units(&self, ops: &[LiveOp], i: usize) -> Vec<u16> {
+        let things = &self.scene.things[self.thing..];
+        let number = |i: usize| {
+            let shown = things.iter().take_while(|t| t.ops.start <= i).find(|t| t.ops.contains(&i));
+            shown.filter(|t| t.kind == Kind::Unit && t.seen && !t.shadow).and_then(|t| t.unit).unwrap_or(0)
+        };
+        let mut numbers = vec![number(i)];
+        if matches!(&ops[i], LiveOp::Line(l) if l.starts_with("model ")) {
+            numbers.extend(cargos_at(&ops[i + 1..]).map(|(k, _)| number(i + 1 + k)));
+        }
+        numbers
+    }
 }
 
+/// What a thing is to a mod's shader, if it only lies over the world.
 #[cfg(feature = "gpu-renderer")]
-fn solid(k: Kind) -> bool {
-    matches!(k, Kind::Unit | Kind::Feature | Kind::Shot | Kind::Blast | Kind::Shard | Kind::Piece | Kind::Flame)
+fn over(t: &Thing) -> Option<Over> {
+    Some(match t.kind {
+        // an explosion's shadow is the light it throws
+        Kind::Blast if t.shadow => Over::Light,
+        _ if t.shadow => Over::Shadow,
+        Kind::Smoke => Over::Smoke,
+        Kind::Nano => Over::Spark,
+        Kind::Wake => Over::Foam,
+        _ => return None,
+    })
+}
+
+/// What a thing is to a mod's shader, if it hides what is behind it.
+#[cfg(feature = "gpu-renderer")]
+fn solid(k: Kind) -> Option<Is> {
+    Some(match k {
+        Kind::Unit => Is::Unit,
+        Kind::Feature => Is::Feature,
+        Kind::Shot => Is::Shot,
+        Kind::Blast | Kind::Flame => Is::Blast,
+        Kind::Shard | Kind::Piece => Is::Wreck,
+        Kind::Selection | Kind::Smoke | Kind::Nano | Kind::Wake => return None,
+    })
 }
 
 /// Whether the GPU renderer draws the frame: one with the battle, on the screen or on the target of a scaled view. The rasteriser
@@ -843,7 +886,7 @@ mod colour_tests {
 mod tests {
     use super::*;
     use btm_raster::formats::Tnt;
-    use engine_core::play::scene::{ModShaders, Shader, Thing, View as Place};
+    use engine_core::play::scene::{ModShaders, Shader, View as Place};
     use std::sync::Arc;
 
     /// A frame of a flat map 40 high, `with` a blast under the fog that the player doesn't see. The shader is `text`.
@@ -880,16 +923,42 @@ mod tests {
         let mut p = packet(&Arc::new(vec![]), true);
         let s = p.scene.as_mut().unwrap();
         let shows = |s: &Scene| (0..7).map({ let mut a = Around::new(s, true); move |i| a.shows(i) }).collect::<Vec<_>>();
+        use host_window::render::Over as Lies;
         use Shows::*;
-        assert_eq!(shows(s), [Other, Other, Thing(90), Other, Other, Fog, Other]);
+        assert_eq!(shows(s), [Other, Other, Thing(90, Is::Unit), Over(Lies::Smoke), Other, Fog, Other]);
         assert_eq!(Around::new(s, true).end, Some(6));
         assert_eq!(Around::new(s, false).end, None);
         s.things[0].shadow = true;
         s.things[2].seen = true;
-        assert_eq!(shows(s)[2..5], [Other, Other, Thing(222)]);
+        assert_eq!(shows(s)[2..5], [Over(Lies::Shadow), Over(Lies::Smoke), Thing(222, Is::Blast)]);
+        // an explosion's shadow is its light, and what the player doesn't see tells nothing
+        s.things[2].shadow = true;
+        (s.things[0].kind, s.things[1].kind) = (Kind::Selection, Kind::Nano);
+        s.things[0].shadow = false;
+        assert_eq!(shows(s)[2..5], [Other, Over(Lies::Spark), Over(Lies::Light)]);
+        s.things[1].kind = Kind::Wake;
+        assert_eq!(shows(s)[3], Over(Lies::Foam));
+        s.things.iter_mut().for_each(|t| t.seen = false);
+        assert_eq!(shows(s)[2..5], [Other, Other, Other]);
+        s.things[2].seen = true;
         // the same thing among the marks has none
         s.layers[1].0 = Layer::Marks;
         assert_eq!(shows(s)[4], Other);
+    }
+
+    #[test]
+    fn a_model_is_told_with_the_units_it_carries() {
+        let mut p = packet(&Arc::new(vec![]), false);
+        p.ops = ["fill screen 0 0 9 9 9", "model a", "cargo b", "fill screen 0 0 9 9 7", "cargo c", "model d", "cargo e", "fill screen 0 0 9 9 7"].map(|l| LiveOp::Line(l.into())).into();
+        let s = p.scene.as_mut().unwrap();
+        let first = s.things[0].clone();
+        let unit = |ops, kind, seen, unit| Thing { ops, kind, seen, unit: Some(unit), ..first.clone() };
+        // the second cargo is in no sight of the player's, and the last operation is of a selection box
+        s.things = vec![unit(1..2, Kind::Unit, true, 7), unit(2..4, Kind::Unit, true, 8), unit(4..5, Kind::Unit, false, 9), unit(5..6, Kind::Unit, true, 10), unit(6..7, Kind::Unit, true, 11), unit(7..8, Kind::Selection, true, 10)];
+        s.layers = vec![(Layer::World, 0..8)];
+        let mut a = Around::new(s, true);
+        let told: Vec<_> = (0..8).map(|i| { a.shows(i); a.units(&p.ops, i) }).collect();
+        assert_eq!(told, [vec![0], vec![7, 8, 0], vec![8], vec![8], vec![0], vec![10, 11], vec![11], vec![0]]);
     }
 
     /// The game's folder of a test, with a palette alone.

@@ -975,6 +975,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
 | `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
+| `Shader.version()` | The minor version of what [shaders](#shaders) can read and do: 1. A btm with version 1.0 has no such function |
 | `Look.unit(id, fields)`, `Look.feature(cx, cz, fields)` | How the next frame draws a unit or a feature: a table of [fields](#looks-of-units-and-features) |
 | `Look.units(ids, columns)`, `Look.features(cxs, czs, columns)` | The same for many at once: each field is a list with a number for each of them, or one number for all |
 | `Look.shadows(on)` | `false` leaves out all shadows of the next frame |
@@ -1020,7 +1021,7 @@ A look says how the next frame draws a unit or a feature. Only the picture chang
 | `shade` | How much of the thing's own light and shade that colour keeps, from 0 to 1. With 0 a full `tint` is one flat colour |
 | `alpha` | How much of the thing shows, from 0 to 1 |
 | `shadow` | How much is left of its shadow, from 0 to 1 |
-| `solid` | 1: `btm_height` of [shaders](#shaders) has the thing's height also where its alpha is below 1, even at 0. Otherwise a half transparent thing has the height of what is behind it |
+| `solid` | 1: `btm_height`, `btm_normal`, `btm_kind` and `btm_unit` of [shaders](#shaders) are the thing's also where its alpha is below 1, even at 0. Otherwise a half transparent thing has those of what is behind it, and `btm_over` is `BTM_GHOST` there |
 | `split` | The part of its height, from 0 to 1, above which the next fields hold. On a unit under construction it takes the place of the game's own effect |
 | `aboveRed`, `aboveGreen`, `aboveBlue`, `aboveTint`, `aboveShade`, `aboveAlpha` | The colour, the tint, the shade and the alpha above the split |
 
@@ -1053,12 +1054,23 @@ end)
 
 A `shader` part is a WGSL file with a function `fn effect(at: vec2<f32>) -> vec3<f32>`. It gives the new colour of each place of the battle view, before the panels are drawn. [The user guide](../USER_GUIDE.md#shaders) has the manifest and a small example, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
 
-A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_`.
+A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_` or `BTM_`. A later version may add kinds, and more that lies over a place. Those from `btm_normal` to `btm_map_size` are of version 1.1: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
 
 | Name | What it is |
 | --- | --- |
 | `btm_world(at)` | The colour of the world at a place: a `vec3<f32>`, with the fog on it |
-| `btm_height(at)` | How high what shows there is: the ground, or a unit, shot, tree or explosion in sight. A half transparent thing has one only with `solid` in its [look](#looks-of-units-and-features). 0 where it is black |
+| `btm_height(at)` | How high what shows there is: the ground, or a unit, shot, tree or explosion in sight. A half transparent thing has one only with `solid` in its [look](#looks-of-units-and-features), and so with the next names up to `btm_unit`. 0 where it is black |
+| `btm_normal(at)` | Which way what shows there faces: a `vec3<f32>` of length 1, with *x* to the right, *y* up and *z* down the map. A flat picture, such as a tree, faces the viewer |
+| `btm_kind(at)` | What shows there, one of the next row's: an `i32`. What the player doesn't see now is the ground |
+| `BTM_BLACK`, `BTM_GROUND`, `BTM_UNIT`, `BTM_FEATURE`, `BTM_SHOT`, `BTM_BLAST`, `BTM_WRECK` | The kinds, from 0 to 6: black fog, the ground, a unit, a feature, a shot, an explosion or a flame, and a flying piece of a unit |
+| `btm_unit(at)` | The number of the unit that shows there, its `id` in `View.units`, and 0 where none does: an `i32`. A script can send facts about each unit with `Shader.send`, and the shader finds them by it |
+| `btm_over(at)` | What lies over it and has no height, one of the next row's, and 0 for nothing: an `i32`. What was drawn last decides |
+| `BTM_SHADOW`, `BTM_SMOKE`, `BTM_FLAME`, `BTM_SPARK`, `BTM_FOAM`, `BTM_LIGHT`, `BTM_GHOST` | What can lie over a place, from 1 to 7: a shadow, smoke, a half transparent flame, nano particles, a wake, an explosion's light, and anything else half transparent, such as a cloaked unit or one that a look lets the ground through |
+| `btm_sight(at)` | 0 where the fog is black, 1 where it is gray and 2 in sight: an `i32` |
+| `btm_ground(at)` | How high the ground is there, whatever stands on it |
+| `btm_map_height(point)` | How high the ground is at a point (*x*, *z*) of the map, on the view or off it |
+| `btm_map_colour(point)` | The colour of the map's own picture at one of its pixels, on the view or off it: a `vec3<f32>`. The pixel at a place is `at + btm_view.camera` |
+| `btm_map_size()` | The size of the map in pixels: a `vec2<f32>` |
 | `btm_view.camera` | The place of the view's corner on the map: a `vec2<f32>`. Add it to *at* for a pattern that stays on the ground |
 | `btm_view.size` | The size of the view |
 | `btm_view.time` | The match's time in seconds. It stands still in a pause |

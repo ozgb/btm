@@ -8,13 +8,21 @@ use btm_raster::formats::{Model, Picture, Tnt};
 use btm_raster::raster::Renderer;
 use btm_raster::{tables::Tables, vfs::Vfs};
 
-use super::super::{windowless, GpuRenderer, ModEffects, ModShader, Shows, World};
+use super::super::{windowless, GpuRenderer, Is, ModEffects, ModShader, Over, Shows, World};
 use super::*;
 
 const VIEW: [i32; 4] = [128, 32, 640, 448];
 const HEIGHT_SEEN: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return vec3<f32>(btm_height(at) / 255.0); }";
 /// The picture as it is, by a shader that has the heights drawn.
 const COLOURS_SEEN: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) + min(btm_height(at), 0.0); }";
+/// The same by one that has the numbers of the units and the directions drawn too.
+const ALL_SEEN: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) + min(btm_height(at) + f32(btm_unit(at) + btm_kind(at)), 0.0); }";
+/// The number of the unit, the kind of what shows and what lies over it, each times 10.
+const TOLD_SEEN: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return vec3<f32>(vec3<i32>(btm_unit(at), btm_kind(at), btm_over(at)) * 10) / 255.0; }";
+/// Which way it faces, with 128 for 0. The ground and a picture have the two after it.
+const WAY_SEEN: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return btm_normal(at) * 0.5 + 0.5; }";
+const UPWARD: [u8; 3] = [128, 255, 128];
+const TO_VIEWER: [u8; 3] = [128, 242, 185];
 /// The colours of the ground, of what stands on it and of a shadow, and half of the first two.
 const GROUND: [u8; 3] = [100, 40, 0];
 const THING: [u8; 3] = [0, 200, 40];
@@ -148,7 +156,7 @@ impl Stage {
         let mods = [ModEffects { name: "Heights", settings: &[], shaders: vec![ModShader { name: "a.wgsl", text: &text, on: true, data: &[] }] }];
         self.g.set_effects(if shader.is_empty() { &[] } else { &mods }, false, "screen");
         self.item(&format!("terrain screen 128 32 640 448 {} 0 0", self.map));
-        self.g.shows(Shows::Thing(40));
+        self.g.shows(Shows::Thing(40, Is::Unit));
         world(self);
         self.g.looks(VIEW, Look::default(), false, vec![]);
         self.g.shows(Shows::Other);
@@ -165,12 +173,14 @@ impl Stage {
         self.g.item(&mut self.r, &line.split(' ').collect::<Vec<_>>());
     }
 
-    /// The model with its foot at (200, 200), on the ground. `draw` are the item's letters, `build` what is left to build of it.
+    /// The model with its foot at (200, 200), on the ground, for the unit 7 and its cargo from 8 on. `draw` are the item's letters, `build` what is left to build of it.
     fn unit(&mut self, look: Look, build: f32, draw: &str, cargo: &[(&str, Look)]) {
         let (model, cloak, raised) = (self.model, self.cloak as i32, self.raised << 16);
         let line = |kind: &str, at: &str, key: &str| format!("{kind} screen 128 32 640 448 x {model} {at} {:x} {cloak} 0,bf800000,0 {key} n {draw} p,7,0,0,0,0,{raised},0", build.to_bits());
         let own = line("model", UNIT, "u1");
         let lines: Vec<String> = cargo.iter().enumerate().map(|(i, c)| line("cargo", c.0, &format!("c{i}"))).collect();
+        self.g.shows(Shows::Thing(40, Is::Unit));
+        self.g.units((7..).take(1 + cargo.len()).collect());
         self.g.looks(VIEW, look, false, cargo.iter().map(|c| c.1).collect());
         let cargo: Vec<Vec<&str>> = lines.iter().map(|l| l.split(' ').collect()).collect();
         self.g.model(&mut self.r, &own.split(' ').collect::<Vec<_>>(), 0, &cargo);
@@ -179,6 +189,7 @@ impl Stage {
     /// The tree with its foot at (400, 200), on its shadow. As the game's, its operations have room for the pictures as they stand alone.
     fn tree(&mut self, look: Look) {
         for (shadow, line) in [(true, "sprite_blend screen 400 190 410 200 @shade 400 200"), (false, "sprite screen 395 180 405 200 @tree 400 200")] {
+            self.g.shows(if shadow { Shows::Over(Over::Shadow) } else { Shows::Thing(40, Is::Feature) });
             self.g.looks(VIEW, look, shadow, vec![]);
             self.item(line);
         }
@@ -407,6 +418,18 @@ fn a_solid_thing_has_a_height_however_much_shows_through() {
             assert!(seen.0 == draw(Look { solid: false, ..solid }, false).0);
             let split = Look { split: Some((0.5, part(alpha))), solid: true, ..Look::default() };
             draw(split, true).has(&[((192, 181), gray(78)), ((192, 199), gray(41))]);
+
+            // which unit and what it is, and which way that faces, come and go with the height: the card stands and faces down the map
+            let mut draw = |shader, look: Look| s.frame_by(shader, |s| { s.unit(look, 0.0, "nz", &[(at, look)]); s.tree(look); });
+            let clear = |look: Look| Look { solid: false, ..look };
+            let ghost = [0, 10, if alpha == 0.0 { 0 } else { 70 }];
+            draw(TOLD_SEEN, solid).has(&[((192, 179), [70, 20, 0]), ((260, 159), [80, 20, 0]), ((396, 165), [0, 30, 0]), ((402, 192), [0, 10, 10])]);
+            draw(TOLD_SEEN, clear(solid)).has(&[((192, 179), ghost), ((260, 159), ghost), ((396, 165), ghost), ((402, 192), [0, 10, 10])]);
+            draw(WAY_SEEN, solid).has(&[((192, 179), [128, 128, 255]), ((260, 159), [128, 128, 255]), ((396, 165), TO_VIEWER), ((402, 192), UPWARD)]);
+            draw(WAY_SEEN, clear(solid)).has(&[((192, 179), UPWARD), ((260, 159), UPWARD), ((396, 165), UPWARD)]);
+            draw(TOLD_SEEN, split).has(&[((192, 181), [70, 20, 0]), ((192, 199), [70, 20, 0]), ((396, 181), [0, 30, 0])]);
+            draw(TOLD_SEEN, clear(split)).has(&[((192, 181), ghost), ((192, 199), [70, 20, 0]), ((396, 181), ghost), ((396, 199), [0, 30, 0])]);
+            draw(WAY_SEEN, clear(split)).has(&[((192, 181), UPWARD), ((192, 199), [128, 128, 255])]);
         }
         // where some of it shows, or of its cargo behind it, that is what the height is of
         let clear = Look { paint: part(0.0), solid: true, ..Look::default() };
@@ -415,8 +438,53 @@ fn a_solid_thing_has_a_height_however_much_shows_through() {
         draw(Look::default(), clear).has(&[((192, 181), gray(78)), ((212, 190), gray(68))]);
         s.cloak = true;
         for (solid, high) in [(false, 40), (true, 78)] {
-            s.frame_with(true, |s| s.unit(Look { solid, ..Look::default() }, 0.0, "nz", &[])).has(&[((192, 181), gray(high))]);
+            let mut draw = |shader| s.frame_by(shader, |s| s.unit(Look { solid, ..Look::default() }, 0.0, "nz", &[]));
+            draw(HEIGHT_SEEN).has(&[((192, 181), gray(high))]);
+            draw(TOLD_SEEN).has(&[((192, 181), if solid { [70, 20, 0] } else { [0, 10, 70] })]);
         }
+    });
+}
+
+#[test]
+fn what_a_look_lets_through_lies_over_what_is_behind_it() {
+    at_scales(|s| {
+        let half = Paint { alpha: 0.5, ..Paint::default() };
+        let whole = Look { paint: half, ..Look::default() };
+        let split = Look { split: Some((0.5, half)), ..Look::default() };
+        let (behind, own) = ([50, 20, 70], [70, 20, 0]);
+        // a unit's number behind the look of another stays, also where a part of that one hides it
+        let mut draw = |look: Look, cargo: &[(&str, Look)]| s.frame_by(TOLD_SEEN, |s| {
+            s.g.units(vec![5]);
+            s.item("fill screen 150 150 450 210 30");
+            s.unit(look, 0.0, "nz", cargo);
+            s.tree(look);
+        });
+        draw(whole, &[]).has(&[((192, 181), behind), ((192, 199), behind), ((396, 181), behind), ((170, 190), [50, 20, 0]), ((403, 196), behind)]);
+        draw(split, &[]).has(&[((192, 181), behind), ((192, 199), own), ((396, 181), behind), ((396, 199), [0, 30, 0])]);
+        // the same of a cargo, beside its carrier
+        let at = "260 200 3932160 2621440 0 0 0 0 0";
+        draw(Look::default(), &[(at, split)]).has(&[((192, 181), own), ((260, 181), behind), ((260, 199), [80, 20, 0])]);
+        draw(split, &[(at, Look::default())]).has(&[((192, 181), behind), ((192, 199), own), ((260, 181), [80, 20, 0])]);
+    });
+}
+
+#[test]
+fn a_model_faces_as_its_look_has_turned_it() {
+    at_scales(|s| {
+        // the card leans away from the viewer, or its top is moved up the screen: both turn its face up
+        let way = |v: [f32; 3]| v.map(|v| ((v * 0.5 + 0.5) * 255.0).round() as u8);
+        let mut draw = |look: Look| s.frame_by(WAY_SEEN, |s| { s.unit(look, 0.0, "nz", &[]); s.tree(look); });
+        let away = Look { lean: 0.6, toward: -FRAC_PI_2, ..Look::default() };
+        // a picture faces the viewer however it lies
+        draw(away).has(&[((192, 180), way([0.0, 0.6f32.sin(), 0.6f32.cos()])), ((400, 195), TO_VIEWER)]);
+        let long = 40f32.hypot(8.0);
+        draw(Look { bend: [0.0, -8.0], ..Look::default() }).has(&[((192, 185), way([0.0, 8.0 / long, 40.0 / long]))]);
+        // a flat roof that leans to the east
+        s.model = "stack";
+        let mut draw = |look: Look| s.frame_by(WAY_SEEN, |s| s.unit(look, 0.0, "nz", &[]));
+        draw(Look::default()).has(&[((200, 170), UPWARD)]);
+        let turned = Look { lean: 0.4, ..Look::default() };
+        draw(turned).has(&[((205, 185), way([0.4f32.sin(), 0.4f32.cos(), 0.0]))]);
     });
 }
 
@@ -442,6 +510,13 @@ fn a_solid_look_changes_no_colour() {
                     s.tree(Look { solid, ..own });
                 }).0;
                 assert!(draw(true) == draw(false), "{letters} {own:?} {cargo:?}");
+                // nor does what the shaders read
+                let mut by = |shader: &str, solid| s.frame_by(shader, |s| {
+                    s.unit(Look { solid, ..own }, 0.0, letters, &[(at, Look { solid, ..cargo })]);
+                    s.tree(Look { solid, ..own });
+                }).0;
+                let plain = by("", false);
+                assert!(by(ALL_SEEN, false) == plain && by(ALL_SEEN, true) == plain, "{letters} {own:?} {cargo:?}");
             }
         }
     });

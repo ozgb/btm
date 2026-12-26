@@ -1,4 +1,4 @@
-//! What a client script has of its mod's shaders (`specs/client-lua.md`, section 4.16): `Shader.send` and `Shader.state`.
+//! What a client script has of its mod's shaders (`specs/client-lua.md`, section 4.16): `Shader.send`, `Shader.state` and `Shader.version`.
 use super::api::{bad, text, Out};
 use super::lua::{Arg, Enc};
 use super::{running, spend, Client, Cost};
@@ -11,6 +11,9 @@ type C<'a, 'b> = &'a mut Caller<'b, Host>;
 
 /// The most a script gives a shader for a frame: 256 `vec4<f32>`.
 const MAX_SENT: usize = 256 * 16;
+
+/// The minor version of what shaders and these functions have. The major one is `requires.shaders` of a mod's manifest.
+const MINOR: i32 = 1;
 
 /// The place of the shader that argument 1 names among the running mod's.
 fn named(c: C, a: &[Arg]) -> Out<usize> {
@@ -57,6 +60,11 @@ pub fn state(c: C, a: &[Arg], o: &mut Enc) -> Out {
         ShaderState::Slow => "slow",
     };
     o.str(state.as_bytes());
+    Ok(())
+}
+
+pub fn version(_: C, _: &[Arg], o: &mut Enc) -> Out {
+    o.int(MINOR);
     Ok(())
 }
 

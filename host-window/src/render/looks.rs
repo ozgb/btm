@@ -20,7 +20,7 @@ pub struct Look {
     pub split: Option<(f32, Paint)>,
     /// How much is left of its shadow.
     pub shadow: f32,
-    /// It has a height where its alpha lets the world through too.
+    /// The shaders have its height, and what goes with that, where its alpha lets the world through too.
     pub solid: bool,
 }
 

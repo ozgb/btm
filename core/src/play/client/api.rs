@@ -371,6 +371,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.free", draw::image_free),
     ("Shader.send", shader::send),
     ("Shader.state", shader::state),
+    ("Shader.version", shader::version),
     ("Look.shadows", look::shadows),
     ("Look.state", look::state),
     // Look.unit, Look.feature, Look.units and Look.features are in prelude.lua

@@ -30,13 +30,18 @@ use mesh::Meshes;
 use pipelines::{Kind, Pipelines};
 
 pub use effects::{Became, Kept, ModEffects, ModShader, World};
-pub use heights::Shows;
+pub use heights::{Is, Over, Shows};
 pub use looks::{Look, Paint};
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Of the heights of what shows.
 const HEIGHT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// Of which way it faces, what it is and the gray of the fog (`faces.wgsl`).
+const FACES: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
+/// Of the number of the unit that shows, its higher byte first, and of what lies over it. No format of one 16-bit number can be blended on
+/// every adapter, which leaving a pixel as it is needs, and be exact.
+const UNITS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The bytes of a quad.
 const QUAD: u64 = 128;
 /// More models than this in one pass would leave the depth buffer too coarse.
@@ -213,13 +218,15 @@ pub struct GpuRenderer {
     buffers: Vec<(wgpu::Buffer, wgpu::BufferUsages)>,
     /// The mods' shaders, when the player has them on.
     effects: Option<Box<effects::Effects>>,
-    /// Made when a mod's shader first reads the heights.
+    /// Made when a mod's shader first reads the heights or what comes with them.
     heights: Option<heights::Heights>,
-    /// A shader reads this frame's heights.
-    with_heights: bool,
+    /// What this frame's shaders read of the world beside its picture.
+    reads: heights::Reads,
     /// The target that the world is drawn on, and that the shaders run on.
     world_on: String,
     shows: Shows,
+    /// The numbers of the units that the next operation shows (`GpuRenderer::units`).
+    units: Vec<u16>,
     /// How the next operation is drawn.
     looks: looks::Looks,
 }
@@ -322,9 +329,10 @@ impl GpuRenderer {
             buffers: Vec::new(),
             effects: None,
             heights: None,
-            with_heights: false,
+            reads: heights::Reads::default(),
             world_on: "screen".to_string(),
             shows: Shows::Other,
+            units: Vec::new(),
             looks: Default::default(),
         }
     }
@@ -937,14 +945,22 @@ impl GpuRenderer {
         let flat = self.on.screen.flat.create_view(&Default::default());
         let size = (self.on.screen.flat.width(), self.on.screen.flat.height());
         let with_heights = self.has_heights();
-        let mut blank = match self.heights.as_mut().filter(|_| with_heights).map(|h| h.fit(&self.device, size)) {
+        let reads = self.reads;
+        let mut blank = match self.heights.as_mut().filter(|_| with_heights).map(|h| h.fit(&self.device, size, reads)) {
             Some(Err(e)) => {
                 self.drop_heights(&e);
                 false
             }
             fits => fits.is_some_and(|b| b == Ok(true)),
         };
-        let heights = self.heights.as_ref().filter(|_| with_heights).map(|h| (h, h.view()));
+        let heights = self.heights.as_ref().filter(|_| with_heights).map(|h| (h, h.views(reads)));
+        if let Some((h, [_, _, Some(alone), _])) = &heights {
+            let cells = steps.iter().find_map(|s| if let Step::Ground(n) = s { Some(*n) } else { None });
+            if blank || cells.is_some() {
+                h.draw_alone(&mut enc, &group, alone, cells.unwrap_or(0));
+            }
+        }
+        let more = heights.as_ref().and_then(|(h, _)| h.pipes(reads));
         let mut rest = &steps[..];
         loop {
             let n = rest.iter().position(|s| matches!(s, Step::Copy(_))).unwrap_or(rest.len());
@@ -956,10 +972,12 @@ impl GpuRenderer {
             };
             let load = if std::mem::take(&mut self.on.fresh) { wgpu::LoadOp::Clear(colour) } else { wgpu::LoadOp::Load };
             let mut targets = vec![onto(&flat, load)];
-            if let Some((_, view)) = &heights {
-                targets.push(onto(view, if std::mem::take(&mut blank) { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }));
+            if let Some((_, [height, face, _, unit])) = &heights {
+                let load = if std::mem::take(&mut blank) { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+                targets.extend([height, face, unit].map(|v| v.as_ref().and_then(|v| onto(v, load))));
+                targets.truncate(reads.targets());
             }
-            let pipe = |k: Kind| heights.as_ref().map_or_else(|| self.pipes.of(k), |(h, _)| h.pipes.of(k));
+            let pipe = |k: Kind| more.map_or_else(|| self.pipes.of(k), |m| m.of(k));
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
                 color_attachments: &targets,
@@ -993,8 +1011,8 @@ impl GpuRenderer {
                         pass.draw_indexed(faces.clone(), 0, *item..*item + 1);
                     }
                     Step::Ground(cells) => {
-                        if let Some((h, _)) = &heights {
-                            h.draw_ground(&mut pass, *cells);
+                        if let (Some((h, _)), Some(m)) = (&heights, more) {
+                            h.draw_ground(&mut pass, &m.ground, *cells);
                         }
                     }
                     Step::Copy(_) => {}

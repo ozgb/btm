@@ -15,7 +15,10 @@
 //! With replaced player colours (`Players`) their pixels are drawn over the converted ones (`recolour`).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+use wgpu::PowerPreference;
 
 use crate::display::{Players, Under};
 use crate::keys::Fit;
@@ -494,6 +497,42 @@ impl Sized {
     }
 }
 
+static FAST: AtomicBool = AtomicBool::new(false);
+
+/// From here on a device is of the fast adapter of a PC that has two, for the shaders of mods, which can be far too slow on the other.
+pub fn prefer_fast() {
+    FAST.store(true, Ordering::Relaxed);
+}
+
+/// What `make` gives for the adapter that the user chose, for the fast one, or else for the one that `wgpu` picks by itself. That one is
+/// also the way out where the first can't be used.
+fn by_preference<T>(chosen: Option<PowerPreference>, fast: bool, mut make: impl FnMut(PowerPreference) -> Result<T, GpuError>) -> Result<T, GpuError> {
+    let usual = PowerPreference::default();
+    let first = chosen.unwrap_or(if fast { PowerPreference::HighPerformance } else { usual });
+    match make(first) {
+        Err(_) if first != usual => make(usual),
+        made => made,
+    }
+}
+
+/// Why the GPU renderer can't use this adapter, if it can't.
+fn renderer_refusal(adapter: &wgpu::Adapter) -> Option<String> {
+    #[cfg(feature = "gpu-renderer")]
+    let why = crate::render::GpuRenderer::refusal(adapter);
+    #[cfg(not(feature = "gpu-renderer"))]
+    let why = Some(format!("this build has none for {}", adapter.get_info().name));
+    why
+}
+
+/// The format to show frames on `surface` in: one that writes bytes as they are.
+fn plain_format(surface: &wgpu::Surface<'_>, adapter: &wgpu::Adapter) -> Result<wgpu::TextureFormat, GpuError> {
+    let formats = surface.get_capabilities(adapter).formats;
+    formats
+        .into_iter()
+        .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
+        .ok_or_else(|| GpuError("the surface has no format that writes bytes as they are".into()))
+}
+
 impl Gpu {
     /// Find an adapter (that can show `surface` when one is given) and make the device and the fixed resources.
     pub fn new(
@@ -501,19 +540,45 @@ impl Gpu {
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Gpu, GpuError> {
         // test knob: a windowless device of the adapter that has this in its name
-        let adapter = match std::env::var("WGPU_ADAPTER_NAME") {
-            Ok(name) if surface.is_none() => pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+        if let (Ok(name), None) = (std::env::var("WGPU_ADAPTER_NAME"), surface) {
+            let adapter = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
                 .into_iter()
                 .find(|a| a.get_info().name.to_lowercase().contains(&name.to_lowercase()))
-                .ok_or_else(|| GpuError(format!("no graphics adapter has {name} in its name")))?,
-            _ => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::default(),
-                force_fallback_adapter: false,
-                compatible_surface: surface,
-                apply_limit_buckets: false,
-            }))
-            .map_err(|e| GpuError(format!("no graphics adapter can show the window: {e}")))?,
-        };
+                .ok_or_else(|| GpuError(format!("no graphics adapter has {name} in its name")))?;
+            return Gpu::of(instance, adapter);
+        }
+        // `WGPU_POWER_PREF`
+        Gpu::choose(&instance, surface, PowerPreference::from_env(), FAST.load(Ordering::Relaxed), renderer_refusal)
+    }
+
+    /// `refusal` says why the renderer that runs the shaders can't use an adapter. One that the user chose is taken all the same.
+    fn choose(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, chosen: Option<PowerPreference>, fast: bool, refusal: impl Fn(&wgpu::Adapter) -> Option<String>) -> Result<Gpu, GpuError> {
+        by_preference(chosen, fast, |p| {
+            let adapter = Gpu::adapter(instance, surface, p)?;
+            if chosen.is_none() && p == PowerPreference::HighPerformance {
+                if let Some(why) = refusal(&adapter) {
+                    return Err(GpuError(why));
+                }
+            }
+            Gpu::of(instance.clone(), adapter)
+        })
+    }
+
+    fn adapter(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, power_preference: PowerPreference) -> Result<wgpu::Adapter, GpuError> {
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference,
+            force_fallback_adapter: false,
+            compatible_surface: surface,
+            apply_limit_buckets: false,
+        }))
+        .map_err(|e| GpuError(format!("no graphics adapter can show the window: {e}")))?;
+        if let Some(s) = surface {
+            plain_format(s, &adapter)?;
+        }
+        Ok(adapter)
+    }
+
+    fn of(instance: wgpu::Instance, adapter: wgpu::Adapter) -> Result<Gpu, GpuError> {
         // the GPU renderer times the shaders of mods
         let timed = if cfg!(feature = "gpu-renderer") { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -1147,19 +1212,7 @@ impl Screen {
             .map_err(|e| GpuError(format!("no surface for the window: {e}")))?;
         let gpu = Gpu::new(instance, Some(&surface))?;
         let caps = surface.get_capabilities(&gpu.adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| {
-                matches!(
-                    f,
-                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-                )
-            })
-            .ok_or_else(|| {
-                GpuError("the surface has no format that writes bytes as they are".into())
-            })?;
+        let format = plain_format(&surface, &gpu.adapter)?;
         // Mailbox where there is it: with Fifo a cursor that moves queues a picture for each refresh, and the game's next frame
         // waits behind them.
         let present_mode = [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Fifo]
@@ -1293,6 +1346,46 @@ mod tests {
         assert_eq!(take_failure().as_deref(), Some("device lost"));
         let (_, mine) = scoped_failure(|| ());
         assert!(mine.is_none() && take_failure().is_none());
+    }
+
+    #[test]
+    fn mods_shaders_ask_for_the_fast_adapter() {
+        use PowerPreference::{HighPerformance as Fast, LowPower, None as Usual};
+        let asked = |chosen, fast, fails: &[PowerPreference]| {
+            let mut asked = Vec::new();
+            let got = by_preference(chosen, fast, |p| {
+                asked.push(p);
+                if fails.contains(&p) { Err(GpuError(format!("no {p:?}"))) } else { Ok(p) }
+            });
+            (asked, got.map_err(|e| e.to_string()))
+        };
+        assert_eq!(asked(None, false, &[]), (vec![Usual], Ok(Usual)));
+        assert_eq!(asked(None, true, &[]), (vec![Fast], Ok(Fast)));
+        // what the user chose wins, also when that is to have none
+        for (chosen, fast) in [(LowPower, true), (Usual, true), (Fast, false)] {
+            assert_eq!(asked(Some(chosen), fast, &[]), (vec![chosen], Ok(chosen)));
+        }
+        // one that can't be used leaves the usual one, whose fault is told when there is none at all
+        assert_eq!(asked(None, true, &[Fast]), (vec![Fast, Usual], Ok(Usual)));
+        assert_eq!(asked(Some(LowPower), false, &[LowPower]), (vec![LowPower, Usual], Ok(Usual)));
+        assert_eq!(asked(None, true, &[Fast, Usual]), (vec![Fast, Usual], Err("no None".into())));
+        assert_eq!(asked(None, false, &[Usual]), (vec![Usual], Err("no None".into())));
+
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let choose = |chosen, fast, refused: &str| Gpu::choose(&instance, None, chosen, fast, |a| (a.get_info().name == refused).then(|| "it lacks something".into())).map(|g| g.adapter.get_info());
+        let (Ok(usual), Ok(fast)) = (choose(None, false, ""), choose(None, true, "")) else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        eprintln!("usual: {} ({:?}); fast: {} ({:?})", usual.name, usual.backend, fast.name, fast.backend);
+        let all = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+        if all.iter().any(|a| a.get_info().device_type == wgpu::DeviceType::DiscreteGpu) {
+            assert_eq!(fast.device_type, wgpu::DeviceType::DiscreteGpu);
+        }
+        // a fast one that the renderer can't use leaves the usual one, and is still what a user who chose it gets
+        assert_eq!(choose(None, true, &fast.name).unwrap().name, usual.name);
+        assert_eq!(choose(Some(Fast), true, &fast.name).unwrap().name, fast.name);
+        assert_eq!(choose(None, false, &usual.name).unwrap().name, usual.name);
     }
 
     #[test]
