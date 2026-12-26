@@ -443,6 +443,7 @@ them in its `Apply`. A `sends` list names them like any other. Every field is a 
 | 65537 | `WEAPONS_SET_PROJECTILE` | `unit` (not read), `shot`, `what`, `x`, `y`, `z`, `vx`, `vy`, `vz`, `target`, `tx`, `ty`, `tz`, `ticks`, `owner` | sets parts of the projectile with the number `shot`: its place, its velocity, its target, its time or whose it is (`specs/weapons.md`, "The hooks") |
 | 65538 | `WEAPONS_END_PROJECTILE` | `unit` (not read), `shot`, `explode` | ends the projectile with the number `shot`; with `explode` 1 it goes off first (`specs/weapons.md`, "The hooks") |
 | 65539 | `LOS_RADAR_SET_FULL_SENSORS` | `unit` (not read), `player`, `on` | whether every unit is on the radar and the sonar of player `player`, 1 or 0 (`specs/los_radar.md`, "The mods build") |
+| 65540 | `LOS_RADAR_SET_SEE_CLOAKED` | `unit` (not read), `player`, `on` | whether player `player` sees cloaked units, 1 or 0 (`specs/los_radar.md`, "The mods build") |
 
 **Applying.** When a module run ends, the engine applies the queued effects, oldest first, before it makes its next
 call: each effect is delivered to the `Apply` slot of **its kind's module**, the module whose name, in capitals, begins

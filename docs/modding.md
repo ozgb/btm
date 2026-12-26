@@ -206,6 +206,7 @@ In a match mod:
 | say who wins, and when the match ends | `MatchResult` | [who wins](modding-reference.md#who-wins) |
 | make players allies or enemies | `Mod.change` with `PLAYERS_SET_ALLIED` | [the reference](modding-reference.md#match-scripts-changes) |
 | show a player units under water and past jammers, for example one who is out and watches | `Mod.change` with `LOS_RADAR_SET_FULL_SENSORS` | [the reference](modding-reference.md#match-scripts-changes) |
+| show a player cloaked units as their owner sees them | `Mod.change` with `LOS_RADAR_SET_SEE_CLOAKED` | [the reference](modding-reference.md#match-scripts-changes) |
 | do something when a player leaves, such as give their units away | `PlayerLeft` | [the reference](modding-reference.md#match-scripts-hooks) |
 | change the damage of a hit | `DamageAmount` | below |
 | change how much a player earns | `ResourceIncome` | [the reference](modding-reference.md#match-scripts-hooks) |

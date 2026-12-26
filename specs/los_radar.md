@@ -178,25 +178,28 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
 
 With btm's `mods` feature and a set other than the base set, the module that runs is its **mods build**
 (`specs/mods.md`, section 4.5), whose `data` also has `g_modRegion` last. It runs with the base set too in a match whose teams
-share their sight (`specs/engine-play.md`, section 4.2, item 5). It differs in three things:
+share their sight (`specs/engine-play.md`, section 4.2, item 5). It differs in four things:
 
 - pass 3 of `UpdateSensorRadarAndCloak`, when a mod sets the option `no_allied_jamming`;
 - "Shared sight" (section 4), when a player's `shareLos` marks another player;
 - **full sensors**, which a mod gives a player with the change `LOS_RADAR_SET_FULL_SENSORS` (`specs/hooks.md`, section 4.5). While a player
   has them, every unit is on its radar and on its sonar, and no jammer hides one from it. So it is told where every unit is, and a unit under
-  water is drawn for it where it has sight.
+  water is drawn for it where it has sight;
+- **sight of cloaked units**, which a mod gives a player with the change `LOS_RADAR_SET_SEE_CLOAKED`: only the picture on that player's screen changes.
 
 `Apply` takes the kind 65539, `LOS_RADAR_SET_FULL_SENSORS`: `unit` (not read), `player` and `on`, 16 bytes with the kind. It refuses it, with
 outcome 0 and no change, when `size` is below 16, `player` is above 9 (unsigned) or `on` is above 1 (unsigned). Otherwise `player` has full
-sensors when `on` is 1 and no longer has them when it is 0, and the outcome is 1. No player has them when a match starts.
+sensors when `on` is 1 and no longer has them when it is 0, and the outcome is 1. No player has them when a match starts. It takes the kind
+65540, `LOS_RADAR_SET_SEE_CLOAKED`, in the same way: `player` then sees cloaked units, or no longer does.
 
-The module keeps three things for it in the region, past the sight caches (section 3):
+The module keeps four things for them in the region, past the sight caches (section 3):
 
 | Offset, from 5 × `unitSlots` | Field | Type | Meaning |
 | --- | --- | --- | --- |
 | 0 | *full* | u16 | bit *p* is set while player *p*, 0 to 9, has full sensors |
 | 2 | *shown* | u16 | bit *v* is set while `Unit.flags` has 0x300 on every unit for the viewed player *v* |
-| 4 + *k* | *found* | u8 | for the unit of slot *k*, 0x300 of its `flags` as the passes left them for that player, shifted right by 8 |
+| 4 | *cloaked* | u16 | bit *p* is set while player *p*, 0 to 9, sees cloaked units |
+| 6 + *k* | *found* | u8 | for the unit of slot *k*, 0x300 of its `flags` as the passes left them for that player, shifted right by 8 |
 
 - **`UpdateSensorRadarAndCloak`** runs its five passes for *v* as without full sensors. After them, for *v* up to 9: when *v* has no full
   sensors, bit *v* of *shown* becomes 0. When it has them, the bit becomes 1, and for each of the units *found* becomes its 0x300 bits (0 for one
@@ -211,6 +214,10 @@ Full sensors are not watch mode (info flag 0x40), which also shows a player ever
 ranks leave a player in watch mode out (`specs/players.md`), and read nothing of full sensors. A player with them has the same sight as
 without them. As with radar, the place of a cloaked unit is told, and the unit isn't drawn. The player's units find targets by the same rules,
 from what its radar and sonar then have.
+
+**Sight of cloaked units.** The module only keeps *cloaked*; none of its functions reads it. The engine reads it when it makes the view of the viewed player
+*v*: with bit *v* set, a cloaked unit of another player is in the view when it would be if it weren't cloaked, with bit 2 of its `activateFlags` as it is. So it is
+drawn as its owner sees it, half transparent. `IsUnitVisibleToPlayer` and the unit index answer as without it: the player's units find no cloaked target.
 
 ### Arguments outside the block
 
@@ -276,7 +283,7 @@ values the module puts in them.
 - **The region**: 5 bytes for each unit slot, `unitSlots` × 5 bytes, compared byte for byte at the end of
   every recorded call (the pseudo-field `region` of `kit:docs/replay-format.md`, "A module's region and world
   view"). The bytes of slot *k* are at 5 *k*: the *sight cache* of the unit in slot *k*, a `LosSightCache`
-  of `kit:interfaces/los_radar.h`, packed with no padding. In the mods build 4 + `unitSlots` bytes follow, at 5 × `unitSlots`
+  of `kit:interfaces/los_radar.h`, packed with no padding. In the mods build 6 + `unitSlots` bytes follow, at 5 × `unitSlots`
   (section 2, "The mods build"). A slot's bytes:
 
 | Offset | Field | Type | Meaning |
@@ -766,7 +773,7 @@ off the same maps it was put on. With no mark set, the mods build does what the 
   further: it is not passed on by them.
 - **Wide counts.** The sights of a team can cover a cell more than 255 times, so each player who shares with any other also has a u16
   for each cell of its explored map: *w*·*h* of them for player *p*, *w* and *h* the halves of `Game.width` and `Game.height`, at
-  6 × `Game.poolCount` + 4 + 2·*w*·*h*·*p* of the region, after what full sensors need (section 2, "The mods build"). A sight changes that count, and the byte of `explored` becomes the count, or 255
+  6 × `Game.poolCount` + 6 + 2·*w*·*h*·*p* of the region, after what full sensors need (section 2, "The mods build"). A sight changes that count, and the byte of `explored` becomes the count, or 255
   when it is more; RECALCULATE sets the counts to what it fills `explored` with. `RegionSize` returns 2·*w*·*h* more for each player up to the last who shares; the marks have to go both ways.
 - **Pass 1** of `UpdateSensorRadarAndCloak` sets 0x300 for an alive unit whose player shares with *v*, too.
 - **Pass 2** is made for *pl*, then for each player that shares with *v*, in order, with that player's units in the place of *pl*'s. What it
@@ -822,7 +829,7 @@ When `g_losUnitIndex` is 0, the three return 0 and write nothing (no recording r
 
 ### `RegionSize(map)`, `Init(map, region, size)`, `Shutdown()`
 
-`RegionSize` returns `map.unitSlots` × 5, and `map.unitSlots` + 4 more in the mods build, and there also what "Shared sight" adds. `Init` keeps the region and writes nothing in it (it is zero).
+`RegionSize` returns `map.unitSlots` × 5, and `map.unitSlots` + 6 more in the mods build, and there also what "Shared sight" adds. `Init` keeps the region and writes nothing in it (it is zero).
 `Shutdown` returns the region and forgets it.
 
 ### `LoadTntMap()`

@@ -103,6 +103,15 @@ impl Default for ViewCtl {
     }
 }
 
+/// Whether a mod shows the viewed player cloaked units: its bit of the u16 *cloaked*, which only the mods build of `los_radar` has, as it has the
+/// data word `g_modRegion` (`specs/los_radar.md`, "The mods build").
+fn sees_cloaked(h: &Host) -> bool {
+    let mods = |m: &&super::host::ModInfo| m.region != 0 && m.data_words.iter().any(|(n, _)| n == "g_modRegion");
+    let Some(m) = h.mods.get(Module::LosRadar as usize).filter(mods) else { return false };
+    let (player, slots) = (h.g8(G::Game::playerIndex), h.g16(G::Game::poolCount) as u32);
+    player < 10 && h.mem.r16(m.region + 5 * slots + 4) >> player & 1 != 0
+}
+
 fn low<'a>(mem: &'a Mem) -> Rd<'a> {
     let all = mem.all();
     Rd::new(&all[..all.len().min(VIEW_BASE as usize)], all)
@@ -319,7 +328,7 @@ impl ViewCtl {
         let mem = h.mem;
         let econ_region = h.mods.get(Module::Economy as usize).map_or(0, |m| m.region);
         self.tex_gafs = h.tex_gafs.clone();
-        let env = fill::Env { game: h.game, sim: h.sim, econ_region };
+        let env = fill::Env { game: h.game, sim: h.sim, econ_region, sees_cloaked: sees_cloaked(h) };
         {
             let rd = low(&mem);
             self.stash_exploded(&rd, env.game, env.sim);
