@@ -306,6 +306,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). Text looks most even at 200%, 300% or 400%. The mouse wheel can zoom too, with `wheel_zoom` on |
 | [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Low Sun](mods/low-sun/README.md) | `--client-mod` | Lights slopes, buildings and units from one side, and gives the hills long shadows, with a shader. It needs `--gpu-renderer --mod-shaders` |
+| [Sparks](mods/sparks/README.md) | `--client-mod` | Units leave tracks and footprints on the ground, and explosions throw sparks, with shaders. Each can be switched off in the [mod menu](#the-mod-menu). It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
@@ -391,7 +392,7 @@ btm refuses a manifest with a key it doesn't know.
 
 - `data` is a game file. Its `path` is where the game looks for it, such as `units/ARMCOM.FBI`, and it replaces the game's file there. In the mod's folder the file is at the same path.
 - `lua` is a script, with a `name`. With `"library": true` it is a library, which runs when a script of the mod calls `require` with its name ([mod guide](docs/modding.md#sharing-code-between-scripts-and-mods)).
-- `shader` is a [shader](#shaders), with a `name`.
+- `shader` is a [shader](#shaders), with a `name`. It may have `at`, `corners`, `blend` and `solid`, which are explained there.
 - `module` is a WebAssembly module that answers hooks, with a `name`, a `fuel_budget` and its `imports` ([mods.md](specs/mods.md), section 2).
 
 `"synced": false` makes a `data` or `lua` part a client part, which only affects the player who has it. A `shader` part always is one, and has no `synced`. A mod for `--client-mod` has only such parts, and only settings of scope `client`. Files that decide the match, such as units, weapons and maps, can't be client parts.
@@ -409,7 +410,7 @@ A mod can change how the world looks with shaders, which are WGSL files:
   ]
 ```
 
-`requires` must name the version of the interface, which is `1`. A mod has at most 8 shaders. A `shader` part may have a `when`, the name of an on/off setting of scope `client` that turns it on.
+`requires` must name the version of the interface, which is `1`. A mod has at most 32 shaders. A `shader` part may have a `when`, the name of an on/off setting of scope `client` that turns it on.
 
 Each file has a function `effect`, which gives the new colour of a place in the battle view. This one takes the colours out:
 
@@ -421,6 +422,40 @@ fn effect(at: vec2<f32>) -> vec3<f32> {
 ```
 
 It can also read how high what shows is, which way it faces, what it is and which unit, what smoke or shadow lies over it, where the fog lies, the map's own heights and picture, the camera, the match's time, the mod's settings, and numbers that a script of the mod sends it for each frame ([client-lua.md](specs/client-lua.md), section 4.16). It never changes or reads the panels and menus. [Dusk](mods/dusk/README.md) and [Low Sun](mods/low-sun/README.md) are examples.
+
+A shader can also draw **shapes** on the world: sparks, tracks, rings, smoke, as many as 65536 in a frame. Such a file has two functions in place of `effect`. `corner` says where each corner of each shape is, and `paint` what colour and alpha a pixel in it has. A script of the mod gives each shape its numbers. This one draws a ring around each unit in sight:
+
+```wgsl
+fn corner(shape: i32, corner: i32) -> BtmCorner {
+    let unit = btm_data(shape); // x, y and z on the map, and the ring's radius
+    let side = vec2<f32>(select(-1.0, 1.0, corner == 1 || corner == 3 || corner == 4), select(-1.0, 1.0, corner == 2 || corner == 4 || corner == 5));
+    let at = vec2<f32>(unit.x, unit.z - unit.y / 2.0) - btm_view.camera + side * unit.w;
+    return BtmCorner(at, vec4<f32>(side, 0.0, 0.0), vec4<f32>(0.0), vec4<f32>(0.0));
+}
+
+fn paint(p: BtmPoint) -> vec4<f32> {
+    let edge = smoothstep(0.8, 0.9, length(p.a.xy)) * (1.0 - smoothstep(0.9, 1.0, length(p.a.xy)));
+    return vec4<f32>(0.3, 0.9, 1.0, edge);
+}
+```
+
+```lua
+Client.on("frame", function()
+  local units = View.units({"x", "y", "z"})
+  Shader.rows("rings.wgsl", units.n, units.x, units.y, units.z, 24)
+end)
+```
+
+These keys of a `shader` part say where and how it draws:
+
+| Key | What it is |
+| --- | --- |
+| `at` | `"ground"`: on the terrain, under everything that stands on it. `"world"`: over the units and explosions, and under the fog. `"end"`, or left out: over all of the world, the fog included |
+| `corners` | How many corners a shape has: 6, which is two triangles, or another multiple of 3 up to 36 |
+| `blend` | `"over"`: the shape covers what is there by its alpha. `"add"`: it adds its light. `"max"`: the brighter of the two stays |
+| `solid` | `true`: other shaders see the shape as a thing with a height. Then `paint` gives a `BtmSolid` |
+
+[Sparks](mods/sparks/README.md) is an example.
 
 Shaders run only with `--gpu-renderer --mod-shaders`; without them the mod loads and the picture is the normal one. A shader with a mistake is switched off, with a message in the terminal, and the match goes on. So are the shaders of a mod that takes too long to draw, where the graphics adapter can time it.
 

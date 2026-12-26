@@ -43,7 +43,9 @@ def match_functions():
 
 def client_functions():
     names = body(read("core/src/play/client/api.rs"), "pub const NAMES", "\n];")
-    return {"Client.on"} | shared_functions() | {n.rstrip("=") for n in re.findall(r'^    \("([\w.]+(?:\[\]|=)?)", ', names, re.M)}
+    names = {n.rstrip("=") for n in re.findall(r'^    \("([\w.]+(?:\[\]|=)?)", ', names, re.M) if not n.startswith("Prelude.")}
+    in_lua = re.findall(r"^function (\w+\.\w+)\(", read("core/src/play/client/prelude.lua"), re.M)
+    return {"Client.on"} | shared_functions() | names | set(in_lua)
 
 
 def callbacks():
@@ -51,8 +53,9 @@ def callbacks():
 
 
 def shader_names():
-    code = read("host-window/src/render/inputs.wgsl")
-    names = set(re.findall(r"^(?:fn|const) (btm_\w+|BTM_\w+)", code, re.M)) - {"btm_pixel"}
+    code, shapes = read("host-window/src/render/inputs.wgsl"), read("host-window/src/render/shapes.wgsl")
+    names = set(re.findall(r"^(?:fn|const) (btm_\w+|BTM_\w+)", code + shapes, re.M)) - {"btm_pixel", "btm_place"}
+    names |= set(re.findall(r"^struct (Btm\w+)", shapes, re.M)) - {"BtmSent"}
     view = re.findall(r"^    (\w+):", body(code, "struct BtmView {", "\n}\n"), re.M)
     return names | {f"btm_view.{f}" for f in view if not f.startswith("btm_")}
 

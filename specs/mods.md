@@ -101,12 +101,16 @@ top-level object:
 | `imports` | `module` without `replaces` | required: an array of the names of the `hooks` import group the module imports, each once, `Raise` not among them (`specs/hooks.md`, section 2) |
 | `synced` | `data`, `lua`, optional | `true` or `false`: whether the part is synced; `true` when left out (section 4.16) |
 | `library` | `lua`, optional | `true` or `false`: whether the part is a **library**, which isn't run by itself but when a script of the mod asks for it with `require` (`specs/lua.md`, section 4.10); `false` when left out |
+| `at` | `shader`, optional | `"ground"`, `"world"` or `"end"`: where in the frame the shader runs; `"end"` when left out |
+| `corners` | `shader`, optional | an integer from 3 to 36, a multiple of 3: the corners of each shape that the shader draws; 6 when left out |
+| `blend` | `shader`, optional | `"over"`, `"add"` or `"max"`: how its shapes are put on the picture; `"over"` when left out |
+| `solid` | `shader`, optional | `true` or `false`: whether its shapes give their height and direction; `false` when left out. With `true` there is no other `blend` than `"over"` |
 | `when` | `data`, `lua`, `shader`, optional | the name of a `bool` setting of the mod whose `scope` is `client` (section 4.7): the part is used only by a player whose value of it is true. Only on an unsynced part, and not on a library: on another the mod is refused |
 
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
 of a Lua script or library (`specs/lua.md`). A mod's scripts are its `lua` parts that aren't libraries. A synced library is there for all scripts of its mod, an unsynced one for its unsynced
 scripts only. Several mods share a library by naming the same digest, or use different versions of it by naming others: each has a copy of its own. A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `shader` part is a WGSL file for the player's own renderer
-(`specs/client-lua.md`, section 4.16), and is always an unsynced part; a mod has at most 8. A `module` part is a WebAssembly module: a handler module that answers hooks
+(`specs/client-lua.md`, section 4.16, which says what `at`, `corners`, `blend` and `solid` do), and is always an unsynced part; a mod has at most 32. One with the key `corners`, `blend` or `solid` draws shapes, whatever its file says. A `module` part is a WebAssembly module: a handler module that answers hooks
 (`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two synced `data` parts of one mod whose paths are equal after folding (section 4.4) make
 the mod refused, and so do two unsynced ones, whatever their `when`; a synced and an unsynced one may have the same path. An unsynced part makes the mod
