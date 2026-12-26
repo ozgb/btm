@@ -83,7 +83,8 @@ impl Painted {
         let shade = |p: &Paint| (p.shade * 255.0).round() as u32;
         let more = shade(&look.paint) | if look.solid { SOLID } else { 0 };
         let all = Painted { tint, up, bend: look.bend, more, ..Painted::NOT };
-        match look.split {
+        // above a split of 1 there is nothing, not even a flat roof or a piece that an animation raises over the model at rest
+        match look.split.filter(|s| s.0 < 1.0) {
             None => all,
             Some((split, above)) => Painted { above_tint: above.code(), above_alpha: above.alpha * alpha, split, more: more | shade(&above) << 8, ..all },
         }

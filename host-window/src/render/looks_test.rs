@@ -82,6 +82,8 @@ struct Stage {
     map: &'static str,
     model: &'static str,
     cloak: bool,
+    /// How much higher an animation has the model's piece.
+    raised: i32,
 }
 
 /// A frame's colours.
@@ -131,7 +133,7 @@ impl Stage {
         let mut g = GpuRenderer::new(device, queue, &palette);
         g.allow_shaders();
         g.enter(&mut r, &palette, scale as u32, 1);
-        Some(Stage { g, r, scale, map: "m", model: "card", cloak: false })
+        Some(Stage { g, r, scale, map: "m", model: "card", cloak: false, raised: 0 })
     }
 
     /// A frame of the ground and what `world` draws on it, with its heights in place of its colours.
@@ -165,8 +167,8 @@ impl Stage {
 
     /// The model with its foot at (200, 200), on the ground. `draw` are the item's letters, `build` what is left to build of it.
     fn unit(&mut self, look: Look, build: f32, draw: &str, cargo: &[(&str, Look)]) {
-        let (model, cloak) = (self.model, self.cloak as i32);
-        let line = |kind: &str, at: &str, key: &str| format!("{kind} screen 128 32 640 448 x {model} {at} {:x} {cloak} 0,bf800000,0 {key} n {draw} p,7,0,0,0,0,0,0", build.to_bits());
+        let (model, cloak, raised) = (self.model, self.cloak as i32, self.raised << 16);
+        let line = |kind: &str, at: &str, key: &str| format!("{kind} screen 128 32 640 448 x {model} {at} {:x} {cloak} 0,bf800000,0 {key} n {draw} p,7,0,0,0,0,{raised},0", build.to_bits());
         let own = line("model", UNIT, "u1");
         let lines: Vec<String> = cargo.iter().enumerate().map(|(i, c)| line("cargo", c.0, &format!("c{i}"))).collect();
         self.g.looks(VIEW, look, false, cargo.iter().map(|c| c.1).collect());
@@ -235,6 +237,13 @@ fn a_part_of_a_models_height_has_a_paint_of_its_own() {
         ours.has(&[((192, 188), over), ((192, 192), THING)]);
         assert!(built.at(192, 192) != ours.at(192, 192));
         draw(Look { split: Some((1.0, BLUE)), ..half }, 0.97, "nslz").has(&[((192, 182), THING), ((192, 198), THING)]);
+        // nothing is above a split of 1: not a piece that an animation raises, nor a flat roof
+        let full = Look { split: Some((1.0, glass)), ..Look::default() };
+        s.raised = 20;
+        s.frame(|s| s.unit(full, 0.0, "nz", &[])).has(&[((192, 172), THING), ((192, 188), THING), ((192, 192), GROUND)]);
+        s.raised = 0;
+        s.model = "stack";
+        s.frame(|s| s.unit(full, 0.0, "nz", &[])).has(&[((200, 170), THING), ((200, 210), [200, 0, 200])]);
     });
 }
 

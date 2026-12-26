@@ -1085,7 +1085,7 @@ command, record or hash.
 | `alpha` | 0 to 1 | 1 | how much of the thing shows over what is behind it. With 0 it is not drawn. Its shadow has no part in this |
 | `shadow` | 0 to 1 | 1 | how much is left of its shadow |
 | `solid` | 0 to 1 | 0 | whether shaders have its height where its alpha lets something through too, or all of it: 0 is no and anything else yes. It holds above the split as well |
-| `split` | 0 to 1 | none | the part of the thing's height, from its foot, above which it has the `above` fields in place of the colour, the tint, the shade and the alpha |
+| `split` | 0 to 1 | none | the part of the thing's height, from its foot, above which it has the `above` fields in place of the colour, the tint, the shade and the alpha. With 1 there is nothing above it, not even a piece that a model's animation raises over its height at rest |
 | `aboveRed`, `aboveGreen`, `aboveBlue`, `aboveTint`, `aboveShade`, `aboveAlpha` | 0 to 1 | the thing's own | those, above the split |
 
 **The colours.** Where the thing's own colour is *c*, in its light and with its parts from 0 to 1, and the given one is *g*, it gets *c* × (1 − `tint`) + *g* × (1 − `shade` + `shade` × *b*) × `tint`,
