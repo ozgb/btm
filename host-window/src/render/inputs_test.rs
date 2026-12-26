@@ -103,6 +103,39 @@ fn the_ground_has_its_height_its_slope_and_the_maps_picture() {
     assert_eq!(crate::gpu::take_failure(), None);
 }
 
+#[test]
+fn the_ground_at_the_maps_last_cells_has_its_own_slope() {
+    let Some(mut s) = hilly() else { return };
+    let (normal, height) = (mod_of(&seen(NORMAL)), mod_of(&seen("vec3<f32>(btm_ground(at) / 255.0)")));
+    let mut see = |m: &Files, scale, camera: (i32, i32)| {
+        let mods = [ModEffects { name: m.0, settings: &[], shaders: m.1.iter().map(|t| ModShader { name: "a.wgsl", text: t, on: true, data: &[] }).collect() }];
+        s.g.begin(&mut s.r, scale, 1);
+        s.g.set_effects(&mods, false, "screen");
+        s.item(&format!("terrain screen 128 32 640 448 m {} {}", camera.0, camera.1));
+        s.g.run_effects(&World { rect: WORLD, camera, time: 2.0 });
+        s.g.finish(None);
+        s.g.read_shown()
+    };
+    // The point (x, z) of the ground, h high, shows at the picture's (x, z - h / 2). Between the last cells' corners and the map's edge
+    // are 16 pixels more, over which it is as high as those corners.
+    let across = |x: usize| (x / 4, shown([-0.25, 1.0, 0.0]));
+    let down = |z: usize| (3 * z / 16, shown([0.0, 1.0, -3.0 / 16.0]));
+    let bottom = [(200, 1012), (484, 1012), (484, 1020), (600, 1022)].map(|(x, z)| (x, z, across(x)));
+    let right = [(1012, 200), (1020, 200), (1012, 500), (1022, 500)].map(|(x, z)| (x, z, down(z)));
+    for scale in [1, 2] {
+        for (x, z, (h, want)) in bottom.into_iter().chain(right) {
+            let y = z - h / 2;
+            let camera = (x.saturating_sub(300).min(1024 - 512), y.saturating_sub(200).min(1024 - 416));
+            let place = (128 + x - camera.0, 32 + y - camera.1);
+            let camera = (camera.0 as i32, camera.1 as i32);
+            close(at(&see(&height, scale, camera), scale as usize, place.0, place.1), [h as u8; 3], &format!("the height at {x}, {z}"));
+            close(at(&see(&normal, scale, camera), scale as usize, place.0, place.1), want, &format!("the slope at {x}, {z}"));
+        }
+    }
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
 /// A model of one face, given by its corners in a model file's axes: x to the left, y up and z down the map.
 fn model_of(face: [[i32; 3]; 4]) -> Model {
     let mut d = vec![0u8; 52];

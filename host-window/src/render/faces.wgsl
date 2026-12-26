@@ -117,10 +117,11 @@ struct GroundFace {
     @location(1) @interpolate(linear) slope: vec2<f32>,
 }
 
-// The rise between the two cells beside this one, over their distance.
+// The rise between the two cells beside this one, over their distance. The corners past the last cells are as high as those.
 fn rise(c: vec2<i32>, along: vec2<i32>) -> f32 {
-    let a = max(c - along, vec2<i32>(0));
-    let b = min(c + along, vec2<i32>(textureDimensions(cells)) - 1);
+    let last = vec2<i32>(textureDimensions(cells)) - 1;
+    let a = clamp(c - along, vec2<i32>(0), last);
+    let b = min(c + along, last);
     let far = max((b.x - a.x) + (b.y - a.y), 1);
     return (cell_height(b) - cell_height(a)) / (f32(far) * 16.0);
 }
