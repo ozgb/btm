@@ -314,6 +314,9 @@ fn a_file_of_shapes_is_checked_before_it_runs() {
     // in either function, and also one that only finds a corner's place
     assert!(checked(&full.replace("return p.a", "return vec4<f32>(btm_world(p.at), 1.0)"), 6, Blend::Over).unwrap().reads.world);
     assert!(checked(&full.replace("let r = btm_data(2 * shape)", "let r = btm_data(2 * shape) + btm_height(vec2<f32>(1.0))"), 6, Blend::Over).unwrap().reads.heights);
+    for (file, at) in [(&include_bytes!("../../../mods/sparks/prints.wgsl")[..], At::Ground), (include_bytes!("../../../mods/sparks/sparks.wgsl"), At::World)] {
+        assert_eq!(check(file, at, Draws::Shapes(6, Blend::Over)).unwrap().reads, Reads::default());
+    }
     let (corner, paint) = ("it has no fn corner(shape: i32, corner: i32) -> BtmCorner", "it has no fn paint(p: BtmPoint) -> vec4<f32>");
     assert_eq!((why(PAINT), why(RECTS), why(&solid)), (corner.into(), paint.into(), paint.into()));
     assert_eq!(checked(&full, 6, Blend::Solid).unwrap_err(), "it has no fn paint(p: BtmPoint) -> BtmSolid");
