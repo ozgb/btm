@@ -2,7 +2,7 @@
 //! faces, what it is, which unit, and whether the fog is on it, on targets as large as the frame, and the map's heights.
 //!
 //! Only what the player may know goes in: the ground, the things of the scene that are marked as seen, and 0 where the fog is black.
-//! What no shader of the frame reads is not drawn.
+//! What no shader that is switched on reads is not drawn.
 
 use std::rc::Rc;
 

@@ -539,6 +539,23 @@ fn solid_shapes_give_their_height_to_the_shaders_after_them() {
 }
 
 #[test]
+fn how_many_shapes_there_are_changes_nothing_of_what_the_world_is_drawn_with() {
+    let Some(mut s) = Stage::new() else { return };
+    let heights = files("Heights", &[HEIGHT_SEEN]);
+    let (one, kind) = ([([20.0, 30.0, 60.0, 50.0], [1.0; 4])], "fn paint(p: BtmPoint) -> vec4<f32> { return p.a * f32(btm_kind(p.at)); }");
+    let solid = "fn paint(p: BtmPoint) -> BtmSolid { return BtmSolid(p.a, 9.0, vec3<f32>(0.0)); }";
+    for (paint, blend, units) in [(kind, Blend::Add, false), (solid, Blend::Solid, true)] {
+        // none in the first frame, as before the first explosion
+        for all in [&one[..0], &one[..]] {
+            let shapes = rects("S", paint, At::World, blend, all);
+            s.frame(1, &[(&shapes, true), (&heights, true)], |_| {});
+            assert_eq!(s.g.reads, Reads { heights: true, faces: true, units, ..Reads::default() });
+        }
+    }
+    assert_eq!((s.g.messages(), crate::gpu::take_failure()), (vec![], None));
+}
+
+#[test]
 fn a_solid_shape_is_no_unit_and_nothing_lies_over_it() {
     let Some(mut s) = Stage::new() else { return };
     s.r.pics.insert("@smoke".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: vec![60; 400], ..Default::default() }));

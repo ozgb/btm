@@ -361,9 +361,14 @@ struct Mod {
 }
 
 impl Mod {
-    /// Its shaders that run in this frame. One with no shapes to draw does not.
+    /// Its shaders that are switched on, and work.
+    fn in_use(&self) -> impl Iterator<Item = &Loaded> {
+        self.shaders.iter().filter(|s| s.on && !self.off && s.pipes.is_some())
+    }
+
+    /// Those that run in this frame. One with no shapes to draw does not.
     fn running(&self) -> impl Iterator<Item = &Loaded> {
-        self.shaders.iter().filter(|s| s.on && !self.off && s.pipes.is_some() && (s.draws == Draws::Effect || s.shapes > 0))
+        self.in_use().filter(|s| s.draws == Draws::Effect || s.shapes > 0)
     }
 
     fn running_at(&self, at: At) -> impl Iterator<Item = &Loaded> {
@@ -801,9 +806,12 @@ impl GpuRenderer {
             m.used = used && !m.off;
         }
         self.world_on = on.to_string();
-        self.reads = fx.mods.iter().flat_map(Mod::running).fold(Reads::default(), |all, s| all.and(s.reads));
+        // also of those that have no shapes to draw now: each set of reads has pipelines of its own, and making them takes too long for a
+        // frame of a battle
+        let in_use = || fx.mods.iter().flat_map(Mod::in_use);
+        self.reads = in_use().fold(Reads::default(), |all, s| all.and(s.reads));
         // solid shapes give all of these or none
-        if (self.reads.heights || self.reads.faces || self.reads.units) && fx.mods.iter().flat_map(Mod::running).any(Loaded::solid) {
+        if (self.reads.heights || self.reads.faces || self.reads.units) && in_use().any(Loaded::solid) {
             (self.reads.heights, self.reads.faces, self.reads.units) = (true, true, true);
         }
         self.shows = super::Shows::Other;
