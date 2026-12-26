@@ -177,8 +177,23 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
 ### The mods build
 
 With btm's `mods` feature and a set other than the base set, the module that runs is its **mods build**
-(`specs/mods.md`, section 4.5), whose `data` also has `g_modRegion` last. It differs only in pass 3 of
-`UpdateSensorRadarAndCloak`, when a mod sets the option `no_allied_jamming`.
+(`specs/mods.md`, section 4.5), whose `data` also has `g_modRegion` last. It differs in two things:
+
+- pass 3 of `UpdateSensorRadarAndCloak`, when a mod sets the option `no_allied_jamming`;
+- **full sensors**, which a mod gives a player with the change `LOS_RADAR_SET_FULL_SENSORS` (`specs/hooks.md`, section 4.5). While a player
+  has them, every unit is on its radar and on its sonar, and no jammer hides one from it. So it is told of every unit, and a unit under water
+  is drawn for it where it has sight.
+
+The players with full sensors are the module's own state: a u16 in the region, past the sight caches (section 3), whose bit *p* is set while
+player *p*, 0 to 9, has them. No player has them when a match starts.
+
+`Apply` takes the kind 65539, `LOS_RADAR_SET_FULL_SENSORS`: `unit` (not read), `player` and `on`, 16 bytes with the kind. It refuses it, with
+outcome 0 and no change, when `size` is below 16, `player` is above 9 (unsigned) or `on` is above 1 (unsigned). Otherwise the bit of `player`
+becomes `on`, and the outcome is 1. The bits of the units' `flags` follow at that player's next `UpdateSensorRadarAndCloak`.
+
+Full sensors are not watch mode (info flag 0x40), which also shows a player every unit in pass 1: the rules of victory, of defeat and of the
+ranks leave a player in watch mode out (`specs/players.md`), and read nothing of full sensors. A player with them has the same sight as
+without them, a cloaked unit stays hidden, and its units find targets by the same rules, from what its radar and sonar then show.
 
 ### Arguments outside the block
 
@@ -244,7 +259,8 @@ values the module puts in them.
 - **The region**: 5 bytes for each unit slot, `unitSlots` × 5 bytes, compared byte for byte at the end of
   every recorded call (the pseudo-field `region` of `kit:docs/replay-format.md`, "A module's region and world
   view"). The bytes of slot *k* are at 5 *k*: the *sight cache* of the unit in slot *k*, a `LosSightCache`
-  of `kit:interfaces/los_radar.h`, packed with no padding:
+  of `kit:interfaces/los_radar.h`, packed with no padding. In the mods build 2 bytes follow, at 5 × `unitSlots`: the players with full
+  sensors (section 2, "The mods build"). A slot's bytes:
 
 | Offset | Field | Type | Meaning |
 | --- | --- | --- | --- |
@@ -413,7 +429,8 @@ the gate sees.
 
 The region holds each unit slot's sight cache; `Game.eyes` and `Game.count_14277` the live eyeballs; the
 explored maps hold the sight counts of the sights the caches and eyes say are on the map, and the visibility
-mask what has been seen. The unit index is in the block. The module keeps nothing else.
+mask what has been seen. The unit index is in the block. The mods build also keeps the players with full sensors in the region. The module
+keeps nothing else.
 
 ## 4. Behaviour
 
@@ -519,7 +536,7 @@ then, true type: the sight is moved; circle type: the cache becomes (*cx*, *cy*,
 `size` below 4, or below the payload size of its kind (section 2: 8 for UPDATE_UNIT, REMOVE_UNIT,
 REVEAL_UNIT, SIGHT_RESET, RECALCULATE, SHARE_MAPPING and SHARE_RADAR; 28 ADD_EYEBALL; 20 CELL_HEIGHTS; 12
 SHARE_MAP and SET_MODE; 16 SIGHT_LOAD; 4 for any other kind): outcome 0, nothing else. A kind not in
-`LosRadarEventKind`: outcome 0, nothing else.
+`LosRadarEventKind`: outcome 0, nothing else. The mods build takes one more kind (section 2, "The mods build").
 
 **The limits** (ozgb/btm#25): an event outside them changes nothing, writes nothing, does not trap and has
 outcome 0.
@@ -675,7 +692,7 @@ offset `SimCaptureAlloc` writes is the u32 the recording gives as the suffix of 
 Nothing when `Game.numPlayers` < 2. Otherwise, with *v* = `Game.playerIndex` and *pl* = `Game.players`[*v*],
 five passes in order. "The units" are slots 1 to the slot of `Game.unitsEnd`; *alive* is flag 0x10000000.
 
-1. Each alive unit *a*: 0x1000 is cleared; then 0x300 is set when *a*.`playerIndex` = *v*, or *a*.`player`.`allied`[*pl*.`index`] ≠ 0 and *a*.`player`.`info`.`flags_97` bit 6 is set, or *pl*.`active` ≠ 0 and *pl*.`info`.`flags_9b` bit 6 is set; otherwise 0x700 is cleared.
+1. Each alive unit *a*: 0x1000 is cleared; then 0x300 is set when *a*.`playerIndex` = *v*, or *a*.`player`.`allied`[*pl*.`index`] ≠ 0 and *a*.`player`.`info`.`flags_97` bit 6 is set, or *pl*.`active` ≠ 0 and *pl*.`info`.`flags_9b` bit 6 is set; otherwise 0x700 is cleared. In the mods build, when *v* has full sensors, 0x300 is set and 0x400 cleared for every *a* instead.
 2. Each unit *s* from *pl*.`unitsBegin` to *pl*.`unitsEnd` that is ready, switched on (`activateFlags` bit 0),
    and whose def has *R* = `radardistance` or *N* = `sonardistance` ≠ 0: *rr* = (*R* + 2 × *s*.`yWhole`)² and
    *ss* = *N*², 32-bit; the range is max(*R*, *N*) × 65536. The units in range (below) of *s*.`pos` each get,
@@ -688,7 +705,8 @@ five passes in order. "The units" are slots 1 to the slot of `Game.unitsEnd`; *a
    (every unit the import gives, the jammer and its own side's included: Q11). Only the viewing player's own jammers are
    left out: an ally's takes enemy units within its range off this player's radar and sonar, and takes shared allied units
    off them too. In the mods build, when the options record's `noAlliedJamming` (`specs/mods.md`, section 3.3) is 1, a jammer
-   *j* with *j*.`player`.`allied`[*pl*.`index`] ≠ 0 is left out as well: nothing of it is cleared or set.
+   *j* with *j*.`player`.`allied`[*pl*.`index`] ≠ 0 is left out as well: nothing of it is cleared or set. In the mods build, when *v* has
+   full sensors, every jammer is left out.
 4. Each alive unit *c* whose player has `active` ≠ 0 and `type` 1 or 2, and whose def's `flags2` bit 13 is
    set: when a ready unit of entry *c*.`playerIndex`'s `visible` has the distance from *c*.`pos` ≤
    def.`mincloakdistance` squared (32-bit), `workTime` = `Game.ticks` + 90 and 0x1000 is set.
@@ -763,7 +781,7 @@ When `g_losUnitIndex` is 0, the three return 0 and write nothing (no recording r
 
 ### `RegionSize(map)`, `Init(map, region, size)`, `Shutdown()`
 
-`RegionSize` returns `map.unitSlots` × 5. `Init` keeps the region and writes nothing in it (it is zero).
+`RegionSize` returns `map.unitSlots` × 5, and 2 more in the mods build. `Init` keeps the region and writes nothing in it (it is zero).
 `Shutdown` returns the region and forgets it.
 
 ### `LoadTntMap()`

@@ -685,7 +685,7 @@ pub extern "C" fn Apply(ev: u32, size: i32) -> i32 {
         132 => 20,
         136 | 139 => 12,
         138 => 16,
-        _ => return 0,
+        _ => return own_change(kind, ev, size),
     };
     if size < need as i32 {
         return 0;
@@ -1313,7 +1313,7 @@ pub extern "C" fn UpdateSensorRadarAndCloak() {
             ru8(apa + P_ALLIED + pidx) != 0 && ru8(info_of(apa) + I_FLAGS97) & 0x40 != 0
         };
         let watch = ru32(pl + P_ACTIVE) != 0 && ru8(info_of(pl) + I_FLAGS9B) & 0x40 != 0;
-        if ru8(a + U_PLAYERINDEX) == v || allied_share || watch {
+        if full_sensors(v) { f = f & !0x400 | 0x300; } else if ru8(a + U_PLAYERINDEX) == v || allied_share || watch {
             f |= 0x300;
         } else {
             f &= !0x700;
@@ -1369,7 +1369,7 @@ pub extern "C" fn UpdateSensorRadarAndCloak() {
         let j = unit_at(k);
         k += 1;
         if ru32(j + U_FLAGS) & ALIVE == 0
-            || ru8(j + U_PLAYERINDEX) == pidx || allied_jammer(j, pidx)
+            || ru8(j + U_PLAYERINDEX) == pidx || allied_jammer(j, pidx) || full_sensors(v)
             || ru8(j + U_ACTIVATE) & 1 == 0
             || ru32(j + U_DEF) == 0
         {
@@ -1668,7 +1668,7 @@ pub extern "C" fn ExpireEyeballs() {
 
 #[no_mangle]
 pub extern "C" fn RegionSize(map: u32) -> i32 {
-    ri32(map).wrapping_mul(5)
+    ri32(map).wrapping_mul(5).wrapping_add(OWN_BYTES)
 }
 
 #[no_mangle]
@@ -2364,7 +2364,7 @@ pub extern "C" fn InitRadar() {
     w16(a, (ru16(a) & !1) | 4);
 }
 
-// ---------------------------------------------------------------- the rule of a mod, at the file's end so that the plain build's
+// ---------------------------------------------------------------- what only a mod reaches, at the file's end so that the plain build's
 // panic lines, and so its bytes, stay as they are
 
 #[cfg(feature = "mods")]
@@ -2383,4 +2383,47 @@ fn allied_jammer(j: u32, pidx: u32) -> bool {
 #[inline(always)]
 fn allied_jammer(_j: u32, _pidx: u32) -> bool {
     false
+}
+
+/// The bytes of this build's region past the sight caches: bit `p` of the u16 there is set while player `p` has full sensors
+/// (specs/los_radar.md, "The mods build").
+#[cfg(feature = "mods")]
+const OWN_BYTES: i32 = 2;
+#[cfg(not(feature = "mods"))]
+const OWN_BYTES: i32 = 0;
+
+#[cfg(feature = "mods")]
+fn full_sensors_at() -> u32 {
+    region() + 5 * ru16(gm(G_POOLCOUNT))
+}
+
+/// Whether every unit is on player `p`'s radar and sonar.
+#[cfg(feature = "mods")]
+fn full_sensors(p: u32) -> bool {
+    p < 10 && ru16(full_sensors_at()) >> p & 1 != 0
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn full_sensors(_p: u32) -> bool {
+    false
+}
+
+/// The change that only this build takes: `LOS_RADAR_SET_FULL_SENSORS`.
+#[cfg(feature = "mods")]
+fn own_change(kind: u32, ev: u32, size: i32) -> i32 {
+    if kind != 65539 || size < 16 {
+        return 0;
+    }
+    let (p, on) = (ru32(ev + 8), ru32(ev + 12));
+    if p > 9 || on > 1 {
+        return 0;
+    }
+    let at = full_sensors_at();
+    w16(at, ru16(at) & !(1 << p) | on << p);
+    1
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn own_change(_kind: u32, _ev: u32, _size: i32) -> i32 {
+    0
 }
