@@ -183,7 +183,7 @@ In a client mod:
 | see the map's own walls out of sight | `UI.keepMapFeatures` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
 | keep something for the next match | `Client.save`, `Client.saved` | [the reference](modding-reference.md#client-scripts-functions) |
 | change the light, the colours or the weather | No script: a `shader` part. The player must have mod shaders on | [Dusk](../mods/dusk/dusk.wgsl), [Low Sun](../mods/low-sun/sun.wgsl), [the reference](modding-reference.md#shaders) |
-| draw many small things on the world, such as tracks, sparks or rings | `Shader.rows` and a `shader` part that draws shapes. The player must have mod shaders on | [Sparks](../mods/sparks/main.lua), [the reference](modding-reference.md#shaders) |
+| draw many small things on the world, such as tracks, sparks or rings | `Shader.rows` or `Shader.send`, and a `shader` part that draws shapes. The player must have mod shaders on | [Sparks](../mods/sparks/main.lua), [the reference](modding-reference.md#shaders) |
 
 In a match mod:
 
