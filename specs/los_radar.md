@@ -185,7 +185,7 @@ share their sight (`specs/engine-play.md`, section 4.2, item 5). It differs in f
 - **full sensors**, which a mod gives a player with the change `LOS_RADAR_SET_FULL_SENSORS` (`specs/hooks.md`, section 4.5). While a player
   has them, every unit is on its radar and on its sonar, and no jammer hides one from it. So it is told where every unit is, and a unit under
   water is drawn for it where it has sight;
-- **sight of cloaked units**, which a mod gives a player with the change `LOS_RADAR_SET_SEE_CLOAKED`: only the picture on that player's screen changes.
+- **sight of cloaked units**, which a mod gives a player with the change `LOS_RADAR_SET_SEE_CLOAKED`: only what that player's view has changes.
 
 `Apply` takes the kind 65539, `LOS_RADAR_SET_FULL_SENSORS`: `unit` (not read), `player` and `on`, 16 bytes with the kind. It refuses it, with
 outcome 0 and no change, when `size` is below 16, `player` is above 9 (unsigned) or `on` is above 1 (unsigned). Otherwise `player` has full
@@ -217,7 +217,9 @@ from what its radar and sonar then have.
 
 **Sight of cloaked units.** The module only keeps *cloaked*; none of its functions reads it. The engine reads it when it makes the view of the viewed player
 *v*: with bit *v* set, a cloaked unit of another player is in the view when it would be if it weren't cloaked, with bit 2 of its `activateFlags` as it is. So it is
-drawn as its owner sees it, half transparent. `IsUnitVisibleToPlayer` and the unit index answer as without it: the player's units find no cloaked target.
+drawn as its owner sees it, half transparent. `IsUnitVisibleToPlayer` and the unit index answer as without it: the player's units find no cloaked target
+by themselves. A person who sees such a unit can point at it as at any unit in the view, and order an attack on it: the orders have no test of cloaking, with the change
+or without it.
 
 ### Arguments outside the block
 

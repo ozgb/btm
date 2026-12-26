@@ -827,7 +827,7 @@ all (not specified, A-U9). While the controller is not the viewer the view does 
 a target, where 3.1c would take its position anew (Gap, A-U9).
 
 *The controller sees a target* when the target is the controller's own unit. Else it does not when bit 0x4 of the target's
-`activateFlags` is set (cloaked), nor when its `flags` lack bit 0x200 (sonar has it) and `y + H` is below `seaLevel << 16`
+`activateFlags` is set (cloaked; btm's mods builds leave this test out while the controller is the viewer, whom a mod can show cloaked units, `specs/los_radar.md`, "The mods build"), nor when its `flags` lack bit 0x200 (sonar has it) and `y + H` is below `seaLevel << 16`
 (`y` the target's 16.16 height, `H` its definition's model height, 4.C.2). Else it does when one of four points counts. With
 `lo` and `hi` the target's position plus the low and high model corners of its definition (4.C.2; 32-bit 16.16 sums), the points
 are `(lo.x, hi.y, lo.z)`, `(hi.x, hi.y, lo.z)`, `(hi.x, lo.y, hi.z)` and `(lo.x, lo.y, hi.z)`. A point counts when its cell of

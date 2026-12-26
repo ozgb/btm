@@ -721,7 +721,7 @@ These are the ones that most mods need:
 | set off a weapon at a place | `WEAPONS_AREA_DAMAGE`, `WEAPONS_SPAWN` | `WEAPONS_SPAWN` makes a shot, with *vel* as its speed |
 | steer or end a shot | `WEAPONS_SET_PROJECTILE`, `WEAPONS_END_PROJECTILE` | [Steering a shot](#steering-a-shot) |
 | put every unit on a player's radar and sonar | `LOS_RADAR_SET_FULL_SENSORS` | *on* `false` ends it. Jammers don't hide a unit from that player, and a unit under water is drawn where the player has sight. The place of a cloaked unit is on the minimap and in `View.contacts`, as with radar, but the unit isn't drawn. The player's units find targets with it too. It gives no sight and doesn't change who wins |
-| show a player cloaked units | `LOS_RADAR_SET_SEE_CLOAKED` | *on* `false` ends it. A cloaked unit where the player has sight is drawn half transparent, as its owner sees it, and is in `View.units`. The player's units still find no cloaked target |
+| show a player cloaked units | `LOS_RADAR_SET_SEE_CLOAKED` | *on* `false` ends it. A cloaked unit where the player has sight is drawn half transparent, as its owner sees it, and is in `View.units`. The player's units still find no cloaked target by themselves, but the player can point at a cloaked unit that they see and order an attack on it |
 
 Below are all of them. What each one does is in the spec of its module, the first word of its name, under `Apply`. Many are btm's own housekeeping, such as those of `MAP` and `MOVEMENT`: a script that uses one without knowing what it does can break the match. The ones marked "not for scripts" can't be sent with `Mod.change`.
 

@@ -107,7 +107,7 @@ unsafe fn controller_sees(t: usize) -> bool {
     if r8(t + U_OWNER) == r8(v + V_CONTROLLER) {
         return true;
     }
-    if r32(t + U_ACTIVATE_FLAGS) & 4 != 0 {
+    if r32(t + U_ACTIVATE_FLAGS) & 4 != 0 && !shown_cloaked() {
         return false;
     }
     let def = r16(t + U_UNIT_DEF_INDEX);
@@ -596,4 +596,16 @@ unsafe fn unit_rings(u: usize, row: usize, tick: i32) {
             circle(pos, range, wc, Some((lb.bytes(), i as i32)));
         }
     }
+}
+
+/// Whether the controller sees a cloaked unit that has a row: a mod can show the viewer those of other players (`LOS_RADAR_SET_SEE_CLOAKED`). At the
+/// file's end, so that the plain build stays as it is.
+#[cfg(feature = "mods")]
+unsafe fn shown_cloaked() -> bool {
+    r8(view() + V_CONTROLLER) == r8(view() + V_VIEWER)
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn shown_cloaked() -> bool {
+    false
 }

@@ -65,6 +65,34 @@ at_end(function() say(offered) end)"
     assert_eq!(offered("cloaked-target-not", "0"), ["true"]);
 }
 
+/// An order to attack is no search for a target: it is carried out on a cloaked unit too, with the change and without it.
+#[test]
+fn a_unit_attacks_a_cloaked_one_when_ordered_to() {
+    let hurt = |name: &str, script: &str| {
+        let keys = [("REDPOST", "cloakcost", "1"), ("REDPOST", "init_cloaked", "1"), ("REDPOST", "mincloakdistance", "20")];
+        let script = format!(
+            "{CHANGE}
+local function first(player, type) for _, u in ipairs(Unit.all(player)) do if name(u) == type then return u end end end
+local before, cloaked_before, hit_while_cloaked
+each_tick(function(t)
+  local u = first(0, 'REDPOST')
+  if t < 10 or not u then return end
+  if t == 10 then before = Unit.health(u) end
+  if t > 10 and hit_while_cloaked == nil and Unit.health(u) < before then hit_while_cloaked = cloaked_before end
+  cloaked_before = Read.unit(u, 'cloaked')
+  {script}
+end)
+at_end(function() say(tostring(hit_while_cloaked), cloaked_before) end)"
+        );
+        let players = "player0.controller human\nplayer1.controller ai\nline_of_sight 1\nmapping 1\nspawn 5 0 REDPOST 800 400\nspawn 5 1 BLUPOST 1000 400\n";
+        Dir::changed(name, &keys).play(players, "", &[], &script)
+    };
+    let order = "if t == 20 then assert(Mod.change('ORDERS_COMMAND', {unit = first(1, 'BLUPOST'), type = 8, queue = false, target = first(0, 'REDPOST')})) end";
+    // never hit, and cloaked to the end; hit while it was cloaked
+    assert_eq!(hurt("cloaked-left", ""), ["nil true"]);
+    assert!(hurt("cloaked-ordered", order)[0].starts_with("true "));
+}
+
 #[test]
 fn a_change_that_names_no_player_or_no_flag_is_refused() {
     let script = "local sent each_tick(function(t)
