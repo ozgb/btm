@@ -719,7 +719,7 @@ These are the ones that most mods need:
 | give an order | `ORDERS_COMMAND`, `ORDERS_STOP` | *type* is the order's number in the order type table of [orders.md](../specs/orders.md), such as 26 to move on the ground to *pos*. What *params* mean depends on the order. btm checks only the weapon slot of a stockpile order (type 13), so give the others no values they can't use |
 | set off a weapon at a place | `WEAPONS_AREA_DAMAGE`, `WEAPONS_SPAWN` | `WEAPONS_SPAWN` makes a shot, with *vel* as its speed |
 | steer or end a shot | `WEAPONS_SET_PROJECTILE`, `WEAPONS_END_PROJECTILE` | [Steering a shot](#steering-a-shot) |
-| put every unit on a player's radar and sonar | `LOS_RADAR_SET_FULL_SENSORS` | *on* `false` ends it. Jammers don't hide a unit from that player, and a unit under water is drawn where the player has sight. It gives no sight, shows no cloaked unit, and doesn't change who wins |
+| put every unit on a player's radar and sonar | `LOS_RADAR_SET_FULL_SENSORS` | *on* `false` ends it. Jammers don't hide a unit from that player, and a unit under water is drawn where the player has sight. The place of a cloaked unit is on the minimap and in `View.contacts`, as with radar, but the unit isn't drawn. The player's units find targets with it too. It gives no sight and doesn't change who wins |
 
 Below are all of them. What each one does is in the spec of its module, the first word of its name, under `Apply`. Many are btm's own housekeeping, such as those of `MAP` and `MOVEMENT`: a script that uses one without knowing what it does can break the match. The ones marked "not for scripts" can't be sent with `Mod.change`.
 

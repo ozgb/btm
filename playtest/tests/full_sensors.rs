@@ -50,6 +50,35 @@ fn a_player_with_full_sensors_sees_units_under_water_and_past_jammers() {
     assert_eq!(seen("sensors-sonar", "600"), [without, full, full, without, without, without]);
 }
 
+/// Player 1, the computer, has a gun at the lake, and player 0 a generator on the lake's bed in the gun's sight, with its top under water.
+/// Whether the gun is offered the generator before tick 200 and after it, when `player` has full sensors.
+fn offered(name: &str, player: u32) -> Vec<String> {
+    let dir = Dir::with(name, |files| {
+        for (_, text) in files.iter_mut().filter(|f| f.0.starts_with("weapons/")) {
+            *text = String::from_utf8(text.clone()).unwrap().replace("[MADELASER]\n\t{", "[MADELASER]\n\t{\n\twaterweapon=1;").into_bytes();
+        }
+    });
+    let script = format!(
+        "{CHANGES}
+local before, after = false, false
+Mod.on('CanTarget', function(_, _, _, targets)
+  for _, u in ipairs(targets) do
+    if name(u) == 'REDGEN' then before, after = before or Game.tick() <= 200, after or Game.tick() > 200 end
+  end
+end)
+each_tick(function(t) if t == 200 then sensors({player}, 1) end end)
+at_end(function() say(before, after) end)"
+    );
+    dir.play("player0.controller human\nplayer1.controller ai\nline_of_sight 1\nmapping 1\nspawn 5 0 REDGEN 1104 1024\nspawn 5 1 BLUPOST 1310 1024\n", "", &["CanTarget"], &script)
+}
+
+#[test]
+fn units_find_targets_with_their_own_players_full_sensors_alone() {
+    // core/tests/full_sensors.rs has the match on one machine, where the bits of the units are not kept for each player
+    assert_eq!(offered("sensors-other", 0), ["false false"]);
+    assert_eq!(offered("sensors-own", 1), ["false true"]);
+}
+
 #[test]
 fn full_sensors_change_nothing_of_who_wins() {
     let watch = |name: &str, script: &str| Dir::new(name).watch(PEOPLE, "", &[], &format!("{CHANGES}{script}"));
