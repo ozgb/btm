@@ -305,6 +305,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). Text looks most even at 200%, 300% or 400%. The mouse wheel can zoom too, with `wheel_zoom` on |
 | [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders` |
+| [Low Sun](mods/low-sun/README.md) | `--client-mod` | Lights slopes, buildings and units from one side, and gives the hills long shadows, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
@@ -419,7 +420,7 @@ fn effect(at: vec2<f32>) -> vec3<f32> {
 }
 ```
 
-It can also read the height of what shows, the camera, the match's time, the mod's settings, and numbers that a script of the mod sends it for each frame ([client-lua.md](specs/client-lua.md), section 4.16). It never changes or reads the panels and menus. [Dusk](mods/dusk/README.md) is an example.
+It can also read how high what shows is, which way it faces and what it is, where the fog lies, the map's own heights and picture, the camera, the match's time, the mod's settings, and numbers that a script of the mod sends it for each frame ([client-lua.md](specs/client-lua.md), section 4.16). It never changes or reads the panels and menus. [Dusk](mods/dusk/README.md) and [Low Sun](mods/low-sun/README.md) are examples.
 
 Shaders run only with `--gpu-renderer --mod-shaders`; without them the mod loads and the picture is the normal one. A shader with a mistake is switched off, with a message in the terminal, and the match goes on. So are the shaders of a mod that takes too long to draw, where the graphics adapter can time it.
 

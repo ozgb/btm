@@ -974,6 +974,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
 | `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
+| `Shader.version()` | The minor version of what [shaders](#shaders) can read and do: 1. A btm with version 1.0 has no such function |
 
 ## Sounds, messages and walls of the game
 
@@ -1005,12 +1006,20 @@ end)
 
 A `shader` part is a WGSL file with a function `fn effect(at: vec2<f32>) -> vec3<f32>`. It gives the new colour of each place of the battle view, before the panels are drawn. [The user guide](../USER_GUIDE.md#shaders) has the manifest and a small example, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
 
-A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_`.
+A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_` or `BTM_`. Those from `btm_normal` to `btm_map_size` are of version 1.1: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
 
 | Name | What it is |
 | --- | --- |
 | `btm_world(at)` | The colour of the world at a place: a `vec3<f32>`, with the fog on it |
 | `btm_height(at)` | How high what shows there is: the ground, or a unit, shot, tree or explosion in sight. 0 where it is black |
+| `btm_normal(at)` | Which way what shows there faces: a `vec3<f32>` of length 1, with *x* to the right, *y* up and *z* down the map. A flat picture, such as a tree, faces the viewer |
+| `btm_kind(at)` | What shows there, one of the next row's: an `i32`. What the player doesn't see now is the ground |
+| `BTM_BLACK`, `BTM_GROUND`, `BTM_UNIT`, `BTM_FEATURE`, `BTM_SHOT`, `BTM_BLAST`, `BTM_WRECK` | The kinds, from 0 to 6: black fog, the ground, a unit, a feature, a shot, an explosion or a flame, and a flying piece of a unit |
+| `btm_sight(at)` | 0 where the fog is black, 1 where it is gray and 2 in sight: an `i32` |
+| `btm_ground(at)` | How high the ground is there, whatever stands on it |
+| `btm_map_height(point)` | How high the ground is at a point (*x*, *z*) of the map, on the view or off it |
+| `btm_map_colour(point)` | The colour of the map's own picture at one of its pixels, on the view or off it: a `vec3<f32>`. The pixel at a place is `at + btm_view.camera` |
+| `btm_map_size()` | The size of the map in pixels: a `vec2<f32>` |
 | `btm_view.camera` | The place of the view's corner on the map: a `vec2<f32>`. Add it to *at* for a pattern that stays on the ground |
 | `btm_view.size` | The size of the view |
 | `btm_view.time` | The match's time in seconds. It stands still in a pause |

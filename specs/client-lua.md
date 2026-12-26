@@ -799,6 +799,17 @@ ground near the sea's height, and glints move on the water. What is black stays 
 | `strength` | int, 0 to 100 | 100 |
 | `mist` | int, 0 to 100 | 60 |
 
+**Low Sun** (`mods/low-sun/`): one shader (section 4.16, version 1.1) that lights the world from a low sun. Each place is as bright as it faces the sun, by `btm_normal`, and flat ground in the open keeps about its brightness; what turns away is dark and a little
+blue. Hills throw soft shadows, which it finds along `btm_map_height`, those of hills outside the view too. Shots, explosions and flames are left as they are, the water is taken as flat, and in the gray the light is gray and half as strong.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `strength` | int, 0 to 100 | 80 |
+| `direction` | int, 0 to 359: where the sun stands, 0 up the screen and 90 to the right | 300 |
+| `height` | int, 10 to 80 degrees | 32 |
+| `shadows` | int, 0 to 100 | 80 |
+| `outlines` | bool: a dark line around each unit | false |
+
 ### 4.13 Known gaps
 
 - **True colours in drawings.** The draw functions and images take palette indices, so what a script draws in a replaced player colour is in
@@ -917,7 +928,9 @@ system may then reset the graphics adapter, and btm ends (`specs/host-window.md`
 
 **The version.** `requires` in the mod's manifest must have the key `shaders`, the major version of what this section gives a shader. It is 1. A mod with a shader and without the key, or with
 another version, is refused before the match as `specs/mods.md`, section 4.14, says. A later major is for a change that would break a shader; names added to this list
-are none, so a mod's own names must not start with `btm_`.
+are none, so a mod's own names must not start with `btm_` or `BTM_`. What is added raises a minor version, which this spec alone names: it is 1.1, and no manifest gives it. A script asks for it with
+`Shader.version` below. A shader that uses a name which the btm it runs on doesn't have is not valid there, and is off as below. Version 1.1 added `btm_normal`, `btm_kind` with its constants, `btm_sight`,
+`btm_ground`, `btm_map_height`, `btm_map_colour`, `btm_map_size` and `Shader.version`.
 
 **The file** is WGSL text in UTF-8, of at most 65536 bytes. It defines
 
@@ -929,6 +942,13 @@ which gives the new colour of the place `at`. It may have other functions, const
 | --- | --- |
 | `btm_world(at: vec2<f32>) -> vec3<f32>` | the picture's colour at a place, blended between the four pixels around it; past the edge, the edge's |
 | `btm_height(at: vec2<f32>) -> f32` | how high what shows at a place is, in world pixels as the map's heights are; past the edge, the edge's |
+| `btm_normal(at: vec2<f32>) -> vec3<f32>` | which way what shows at a place faces: a direction of length 1 in the map's axes, *x* to the right, *y* up and *z* down the map; past the edge, the edge's |
+| `btm_kind(at: vec2<f32>) -> i32` | what shows at a place, one of the constants below; past the edge, the edge's |
+| `btm_sight(at: vec2<f32>) -> i32` | 0 where the fog is black, 1 where it is gray, 2 where there is none; past the edge, the edge's |
+| `btm_ground(at: vec2<f32>) -> f32` | how high the ground is that shows at a place when nothing stands on it, under the black too; past the edge, the edge's |
+| `btm_map_height(point: vec2<f32>) -> f32` | how high the map's ground is at its point (*x*, *z*), in the view or not |
+| `btm_map_colour(point: vec2<f32>) -> vec3<f32>` | the colour of the map's own picture at its pixel (*x*, *y*), in the view or not |
+| `btm_map_size() -> vec2<f32>` | the size of the map in its pixels, of its picture as of its ground: 16 for each cell |
 | `btm_view.camera: vec2<f32>` | the scroll position: the map's point (*x*, *y*, *z*) is at the place (*x*, *z* − *y* / 2) − `camera` |
 | `btm_view.size: vec2<f32>` | the size of the battle rect, in world pixels: a zoomed view (section 4.14) has its own |
 | `btm_view.time: f32` | the seconds the match has run: its tick / 30. It stands still in a pause |
@@ -938,8 +958,30 @@ which gives the new colour of the place `at`. It may have other functions, const
 | `btm_count() -> i32` | how many values the mod's script gave this shader for this frame: 0 to 256 |
 | `btm_data(i: i32) -> vec4<f32>` | the value *i* of them, from 0; zeros when there is none |
 
+| Constant | Value | What shows |
+| --- | --- | --- |
+| `BTM_BLACK` | 0 | nothing: the fog is black there, or it is past the map's edge |
+| `BTM_GROUND` | 1 | the ground, or the bed of the sea |
+| `BTM_UNIT` | 2 | a unit, or one that it carries |
+| `BTM_FEATURE` | 3 | a feature, such as a tree, a rock or a wreck that lies there |
+| `BTM_SHOT` | 4 | a projectile |
+| `BTM_BLAST` | 5 | the picture of an explosion, or a flame |
+| `BTM_WRECK` | 6 | a flying face or piece of a unit that broke up |
+
+They are `i32`. A later minor version may add kinds, so a shader takes one it doesn't know for something that stands on the ground.
+
 A place is in world pixels from the battle rect's top left corner, so an effect looks the same at every scale; the middle of the first pixel is at (0.5, 0.5) at scale 1. A colour is
 red, green and blue from 0 to 1, as the palette has them, with no conversion. What `effect` gives is cut to that range: nothing is brighter than white. Every other name that starts with `btm_` is btm's own and may change.
+
+**What faces where.** The ground's direction is that of its slope. At a cell's corner it goes by the heights of the cells on either side of it, 32 pixels apart, or 16 at the map's edge, and between the corners it changes evenly: the ground looks
+round, and not made of flat pieces. A model's is that of each of its faces, as the model stands and its pieces have turned, so its edges are sharp. A flying face has its own, to within 3 degrees. A picture has none: a tree, an explosion, a flame, a line or
+any other flat drawing faces the viewer, which is the direction (0, 2, 1) / √5, since the points (*x*, *y* + 2*t*, *z* + *t*) all show at one place. Where the kind is `BTM_BLACK` it is straight up, (0, 1, 0). All but a flying face's are to within half a degree, and
+flat ground is straight up exactly. The bed of the sea has its own slope and not the water's: a shader that wants the water's surface tests whether the ground's `btm_height` is below `btm_view.sea`.
+
+**The map.** Its heights and its picture are in the player's own files (section 4.9), so a shader is given all of both, explored or not. The two have different points. The ground's are (*x*, *z*): a cell's height is that of its corner at (16*cx*, 16*cz*),
+and `btm_map_height` blends evenly between the four around a point. The picture's are where the ground is drawn: the ground's point (*x*, *z*) at the height *h* is the picture's pixel (*x*, *z* − *h* / 2), and the picture's pixel `at + btm_view.camera` is at the
+place `at`. So `btm_map_colour(at + btm_view.camera)` is the terrain's own colour there, with no fog and nothing on it, and the point of the ground at a place is `at + btm_view.camera + vec2(0, btm_ground(at) / 2)`. `btm_map_colour` blends nothing: it is the
+colour of the one pixel that the point is in. Past the map's edge both give the edge's, and `btm_ground` gives 0.
 
 **Where they run.** After the last operation that is not the interface's (section 4.15) and before the first of the interface, on the battle rect and nothing else. A zoomed view (section 4.14) has them on its own surface, before the screen shows it. So an effect changes
 the terrain, the world, the order lines and hit point bars, what scripts draw on the world, and the fog; and never the panels, the mod menu, or what lies over the view, which it can't read either.
@@ -948,7 +990,8 @@ A frame that the rasteriser draws has none: the menus, a covered view (section 4
 **The order.** The mods' effects run in the running order, and a mod's in the order of its parts, each on what the last one gave. A part whose `when` is false, and the parts of a mod that is
 switched off, are left out. A change in the mod menu counts from the next frame.
 
-**Numbers from a script.** The mod's own unsynced scripts have two functions, each with the `name` of one of the mod's shader parts first; another name is an error.
+**Numbers from a script.** The mod's own unsynced scripts have `Shader.version()`, which gives the minor version of this section as an integer, 1. A btm with version 1.0 has no such function, so a script tests
+`Shader.version and Shader.version() >= 1`. They have two more functions, each with the `name` of one of the mod's shader parts first; another name is an error.
 
 - `Shader.send(name, bytes)`: the values of that shader's `btm_data` in the frame that is drawn next. *bytes* is a string of 32-bit little-endian floats, four for each value,
   as `string.pack("<ffff", ...)` makes them; a length that isn't a multiple of 16, or over 4096, is an error. The last call before the frame counts, for that frame only: with none the count is 0.
@@ -960,6 +1003,10 @@ switched off, are left out. A change in the mod menu counts from the next frame.
 **What an effect can't know.** The picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames with flag 2 of section 4.15. That flag is about a thing's own place, so a unit with only an edge in sight gives none.
 Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
 What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things without flag 2, and all of the layers 1, 3 and 4.
+
+`btm_normal` and `btm_kind` are of the same things as the height, at the same pixels. So a thing without flag 2, which the picture may show in the gray, is the ground to all three, and nothing under the black gives any of them. Neither
+says whose a unit is, which one, or of what type. `btm_ground` and the map's names tell only what the map's file does. `btm_sight` is of the fog as it is drawn, with its edges; a match that hides nothing of the map, or nothing that was explored, has no black or no gray.
+With the game's option for a dithered fog the gray is drawn as black dots. `btm_sight` is 1 on and between them, and the kind and the direction are of what the dots cover, but the height is 0 on a dot. A zoomed view (section 4.14) has all of these on its own surface, at the pixels it is drawn in.
 
 **A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, uses `discard`, an optional WGSL feature or a
 resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with

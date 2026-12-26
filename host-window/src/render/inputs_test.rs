@@ -370,3 +370,32 @@ fn a_direction_is_kept_in_two_numbers() {
     }
     assert_eq!(super::super::super::heights::facing([[1.0; 3]; 3]), 0);
 }
+
+#[test]
+fn the_low_sun_lights_what_faces_it_and_hills_throw_shadows() {
+    let text = include_str!("../../../mods/low-sun/sun.wgsl");
+    assert_eq!(check(text.as_bytes()).unwrap().reads, Reads { heights: true, faces: true, cells: true, ..Reads::default() });
+    let Some(mut s) = hilly() else { return };
+    let mut lit = |settings: [i32; 5]| {
+        let mut m = files("Low Sun", &[text]);
+        m.2 = settings.to_vec();
+        s.frame(1, &[(&m, true)], |s| {
+            s.g.shows(Shows::Thing(90, Is::Shot));
+            s.item("fill screen 300 100 320 120 200");
+            s.g.shows(Shows::Fog);
+            s.item("fill screen 500 90 600 300 0");
+            s.g.shows(Shows::Other);
+        })
+    };
+    let bright = |pic: &[u8], x, y| at(pic, 1, x, y).iter().map(|&c| c as u32).sum::<u32>();
+    let day = lit([0, 300, 32, 100, 0]);
+    let [left, right] = [270, 90].map(|from| lit([100, from, 32, 0, 0]));
+    // the slope of `hill` faces the left
+    assert!(bright(&left, 228, 232) > bright(&day, 228, 232) && bright(&right, 228, 232) < bright(&day, 228, 232));
+    // the low ground right behind its top
+    let shadow = lit([100, 270, 32, 100, 0]);
+    assert!(bright(&shadow, 408, 232) < bright(&left, 408, 232));
+    assert_eq!((at(&shadow, 1, 310, 110), at(&shadow, 1, 550, 200)), (colour(200), [0; 3]));
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}

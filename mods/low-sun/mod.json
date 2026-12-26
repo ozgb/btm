@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Low Sun",
+  "version": "1",
+  "parts": [
+    {"kind": "shader", "digest": "3c55a9aa6df95654bd832944f8e8e6852ab4ac5bbf17669beacde8ff9607d535", "name": "sun.wgsl"}
+  ],
+  "requires": {"shaders": 1},
+  "settings": [
+    {"name": "strength", "type": "int", "default": 80, "min": 0, "max": 100, "scope": "client"},
+    {"name": "direction", "type": "int", "default": 300, "min": 0, "max": 359, "scope": "client"},
+    {"name": "height", "type": "int", "default": 32, "min": 10, "max": 80, "scope": "client"},
+    {"name": "shadows", "type": "int", "default": 80, "min": 0, "max": 100, "scope": "client"},
+    {"name": "outlines", "type": "bool", "default": false, "scope": "client"}
+  ]
+}

@@ -52,7 +52,7 @@ def callbacks():
 
 def shader_names():
     code = read("host-window/src/render/inputs.wgsl")
-    names = set(re.findall(r"^fn (btm_\w+)", code, re.M))
+    names = set(re.findall(r"^(?:fn|const) (btm_\w+|BTM_\w+)", code, re.M)) - {"btm_pixel"}
     view = re.findall(r"^    (\w+):", body(code, "struct BtmView {", "\n}\n"), re.M)
     return names | {f"btm_view.{f}" for f in view if not f.startswith("btm_")}
 
