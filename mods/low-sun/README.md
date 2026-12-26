@@ -14,7 +14,7 @@ and the ground that they light up keep their own light, and the panels and the m
 
 All can be changed during a match in the mod menu (F10).
 
-It needs btm started with `--gpu-renderer` and `--mod-shaders`, and version 1.1 of what shaders can read, which came after btm 0.4.0.
+It needs btm started with `--gpu-renderer` and `--mod-shaders`, and version 1.1 of what shaders can read, which came after btm 0.4.1.
 Without them the world looks as it does without the mod.
 
 To play it, put it in a mod store and name the digest D that the tool prints in `--mod-store STORE --client-mod D`:
