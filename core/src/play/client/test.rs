@@ -1653,6 +1653,178 @@ fn the_scene_has_a_mods_shaders_as_the_menu_sets_them() {
     assert_eq!(seen(&mut g).0, [false, false]);
 }
 
+/// The scene of a frame that draws units 1 to 3, and features of type 7 at (3, 4), (5, 6) and (40, 6), each after its shadow. The
+/// player has not explored the last one's cell.
+fn frame_of_looks(g: &mut Game) -> Box<crate::play::scene::Scene> {
+    g.input(&[]);
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    (0..1024).filter(|i| i % 32 >= 16).for_each(|i| h.mem.w8(VIEW_BASE + PV::sight as u32 + i, 0));
+    set_features(h, &[(3, 4, 7, 1), (5, 6, 7, 1), (40, 6, 7, 1)]);
+    let disp = &mut h.present.as_deref_mut().unwrap().disp;
+    disp.ensure();
+    disp.live = Some(Vec::new());
+    scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+    scene::call(h, "Layer", &[2]);
+    for [kind, key, flags] in [[0, 1, 2], [0, 2, 2], [0, 3, 2], [1, 3, 2], [2, 0, 3], [2, 0, 2], [2, 1, 3], [2, 1, 2], [2, 2, 1], [2, 2, 0]] {
+        scene::call(h, "Thing", &[kind, key, flags, 0, 0, 0]);
+        draw_ops(h, 1);
+    }
+    scene::take(h).unwrap()
+}
+
+#[test]
+fn looks_reach_the_things_of_the_next_frame_alone() {
+    use crate::play::scene::{Look, Split};
+    let _one = lock();
+    let mut g = Game::new(&[
+        "local n = 0
+         Client.on('frame', function()
+           n = n + 1
+           if n == 2 then return end
+           Look.unit(1, {x = 1, y = -2, up = 30, lean = 0.5, toward = -1, bendX = 3, bendY = 4, red = 0.25, green = 0.5, blue = 0.75, tint = 0.5, shade = 0.25, alpha = 0.125, shadow = 0.5, solid = 1})
+           Look.unit(2, {tint = 1, red = 0, shade = 0.5, split = 0.5, aboveAlpha = 0.5, solid = 0})
+           Look.units({}, {up = {}})
+           Look.features({3, 5, 40, 9, -1, 70000}, {4, 6, 6, 9, 0, 0}, {bendX = {1, 2, 3, 4, 5, 6}, shadow = 0})
+           -- an earlier call's fields stay unless a later one gives them
+           Look.units({3, 3, 999, -5, 1 << 20}, {up = {7, 8, 9, 1, 1}, tint = 0.5})
+           Look.unit(3, {alpha = 0.5, tint = 0.25})
+           Look.shadows(false)
+           -- held to its range, and whole turns left out
+           if n == 3 then Look.unit(1, {up = 1e6, alpha = -5, lean = 20 * math.pi + 1, toward = -5 * math.pi / 2, split = 7}) end
+         end)",
+        // the later mod's fields stand
+        "local n = 0
+         Client.on('frame', function()
+           n = n + 1
+           if n == 1 then Look.unit(3, {up = 5}) Look.feature(5, 6, {bendX = -1}) end
+           if n == 3 then Look.shadows(true) end
+         end)",
+    ]);
+    let plain = Look::default();
+    let s = frame_of_looks(&mut g);
+    let first = Look { shift: [1.0, -2.0], up: 30.0, bend: [3.0, 4.0], colour: [0.25, 0.5, 0.75], tint: 0.5, shade: 0.25, alpha: 0.125, shadow: 0.5, solid: true, ..s.looks[0].1 };
+    assert!((first.lean - 0.5).abs() < 1e-5 && (first.toward + 1.0).abs() < 1e-5);
+    let colour = [0.0, 1.0, 1.0];
+    let tree = |x: f32| Look { bend: [x, 0.0], shadow: 0.0, ..plain };
+    assert_eq!(s.looks, [
+        (0, first),
+        (1, Look { colour, tint: 1.0, shade: 0.5, split: Some(Split { at: 0.5, colour, tint: 1.0, shade: 0.5, alpha: 0.5 }), ..plain }),
+        (2, Look { up: 5.0, tint: 0.25, alpha: 0.5, ..plain }),
+        // not the selection box, and not what the black covers
+        (4, tree(1.0)), (5, tree(1.0)), (6, tree(-1.0)), (7, tree(-1.0)),
+    ]);
+    assert!(!s.shadows);
+    let s = frame_of_looks(&mut g);
+    assert_eq!((s.looks.len(), s.shadows), (0, true));
+    let s = frame_of_looks(&mut g);
+    let l = s.looks[0].1;
+    assert_eq!((l.up, l.alpha, l.split.map(|s| s.at), s.shadows), (4096.0, 0.0, Some(1.0), true));
+    assert!((l.lean - 1.0).abs() < 1e-4 && (l.toward + std::f32::consts::FRAC_PI_2).abs() < 1e-5, "{l:?}");
+    assert_eq!((g.said(0), g.said(1)), (vec![], vec![]));
+    // a mod that is dropped has none
+    g.input(&[]);
+    drop_mod(g.m.store.data_mut(), 0, "a test", false);
+    let h = g.m.store.data_mut();
+    assert!(h.client.as_deref_mut().unwrap().mods[0].looks == Default::default());
+}
+
+#[test]
+fn breeze_bends_what_grows_with_the_wind() {
+    let _one = lock();
+    // three seconds to each frame, with an east wind from the second on, and two trees and a rock
+    let stub = "local t, wind = 0, 0
+        Client.setting = function() return 100 end
+        Client.tick = function() t = t + 90 return t end
+        View.wind = function() wind = wind + 1 if wind > 1 then return 3000, 0.25, 800, 0 end return 0, 0, 0, 0 end
+        View.features = function() return {n = 3, type = {1, 2, 1}, cx = {3, 5, 40}, cz = {4, 6, 6}, x = {56, 88, 9000}, z = {72, 104, 104}} end
+        FeatureDefs = {{energy = 250, metal = 0, height = 50}, {energy = 0, metal = 100, height = 20}}
+        UI.state = function() return {covered = false, scrollX = 0, scrollZ = 0, viewW = 512, viewH = 416} end\n";
+    let script = format!("{stub}{}", include_str!("../../../../mods/breeze/main.lua"));
+    let digest = crate::mods::hex(&crate::mods::sha256(include_bytes!("../../../../mods/breeze/main.lua")));
+    assert!(include_str!("../../../../mods/breeze/mod.json").contains(&digest), "mods/breeze/mod.json names main.lua by its digest, {digest}");
+    let mut g = Game::new(&[&script]);
+    // it stands still in a calm
+    assert!(frame_of_looks(&mut g).looks.is_empty());
+    let mut sways = Vec::new();
+    for _ in 0..4 {
+        let s = frame_of_looks(&mut g);
+        // the one tree in view, and its shadow
+        let [(4, a), (5, b)] = s.looks[..] else { panic!("{:?}", s.looks) };
+        assert!(a == b && a == crate::play::scene::Look { bend: a.bend, ..Default::default() });
+        assert!(a.bend[0].abs() < 6.0 && a.bend[1] == 0.0, "{a:?}");
+        sways.push(a.bend[0]);
+    }
+    assert!(sways.windows(2).all(|w| w[0] != w[1]) && sways.iter().sum::<f32>() > 0.0, "{sways:?}");
+    assert_eq!(g.said(0), Vec::<String>::new());
+    // the software renderer draws none
+    g.m.store.data_mut().client.as_deref_mut().unwrap().looked.set(crate::play::scene::ShaderState::Unavailable);
+    assert!(frame_of_looks(&mut g).looks.is_empty());
+}
+
+#[test]
+fn a_look_that_is_none_is_an_error_of_the_line_that_gives_it() {
+    let _one = lock();
+    let mut g = Game::new(&["local all, bad = {}, {
+           function() Look.unit(1, {high = 1}) end,
+           function() Look.unit(1, {[1] = 1}) end,
+           function() Look.unit(1) end,
+           function() Look.unit('a', {}) end,
+           function() Look.unit(1, {up = 'a'}) end,
+           function() Look.unit(1, {up = 0 / 0}) end,
+           function() Look.units({1, 2}, {up = 1e300}) end,
+           function() Look.units({1, 2}, {up = {1}}) end,
+           function() Look.units({1, 2.5}, {}) end,
+           function() Look.units(1, {}) end,
+           function() Look.features({1, 2}, {1}, {}) end,
+           function() Look.features({1}, nil, {}) end,
+           function() Look.feature(1, nil, {}) end,
+         }
+         Client.on('frame', function()
+           for i, f in ipairs(bad) do all[i] = select(2, pcall(f)) end
+           error(table.concat(all, '\\n'), 0)
+         end)"]);
+    let s = frame_of_looks(&mut g);
+    assert!(s.looks.is_empty());
+    let want = [
+        "unit: a look has no field high",
+        "unit: a field has no name",
+        "unit: the fields are not a table",
+        "unit: a unit is a whole number",
+        "unit: the field up is neither a list of numbers nor a number",
+        "unit: the field up has a number that is infinite, not a number or too large",
+        "units: the field up has a number that is infinite, not a number or too large",
+        "units: the field up has fewer than 2 numbers",
+        "units: bad argument #1 (a list of integers is expected)",
+        "units: a list is missing",
+        "features: the lists are not of one length",
+        "features: a list is missing",
+        "feature: a cell is two whole numbers",
+    ];
+    let want: Vec<String> = want.iter().enumerate().map(|(i, w)| format!("main.lua:{}: Look.{w}", i + 2)).collect();
+    assert_eq!(g.said(0)[0].lines().collect::<Vec<_>>(), want);
+}
+
+#[test]
+fn looks_count_towards_the_things_drawn_and_say_what_became_of_them() {
+    let _one = lock();
+    let mut g = Game::new(&["local ids = {} for i = 1, 65536 do ids[i] = i end
+         Client.on('frame', function()
+           -- each call counts one more than its things
+           for i = 1, 3 do Look.units(ids, {up = 1}) end
+           Look.units(ids, {}) error('no', 0)
+         end)", "Client.on('frame', function() error(Look.state(), 0) end)"]);
+    let shown = frame_of_looks(&mut g).looked;
+    assert_eq!(g.said(0), ["main.lua:5: Look.units: more than 262144 things are drawn in a frame"]);
+    for state in [ShaderState::Unavailable, ShaderState::On] {
+        shown.set(state);
+        frame_of_looks(&mut g);
+    }
+    let mut said = g.said(1);
+    said.sort();
+    assert_eq!(said, ["on", "unavailable", "waiting"]);
+}
+
 /// The renderer tells a shader from another by its text's place, so a changed folder gives it a new one.
 #[test]
 fn a_shader_of_a_changed_folder_takes_the_place_of_the_old_one() {

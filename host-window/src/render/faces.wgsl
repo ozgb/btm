@@ -85,15 +85,17 @@ fn mesh_faces_fs(m: MeshOut) -> MeshFaces {
     let up = vec2<f32>(dpdx(m.z), dpdy(m.z)) * g.scale;
     let n = normalize(vec3<f32>(-up.x, 1.0 + up.y * 0.5, -up.y));
     let p = mesh_pixel(m);
-    let bits = items[m.item].bits;
-    let height = bits >> 16u;
+    let it = items[m.item];
+    let height = mesh_code(it, p.colour.a);
     let shown = height != 0u;
-    return MeshFaces(p.colour, marked(height) + vec4<f32>(m.z, 0.0, 0.0, 0.0), face(btm_folded(n), (bits >> 12u) & 15u, shown), unit(items[m.item].colour >> 16u, shown), p.depth);
+    return MeshFaces(p.colour, marked(height) + vec4<f32>(m.z, 0.0, 0.0, 0.0), face(btm_folded(n), (it.bits >> 12u) & 15u, shown), unit(it.colour >> 16u, shown), p.depth);
 }
 
 @fragment
 fn mesh_mark_fs(m: MeshOut) -> MeshFaces {
     let p = mesh_pixel(m);
+    // a part of it that hides the world is another item's
+    if (p.colour.a >= 1.0) { discard; }
     return MeshFaces(p.colour, vec4<f32>(0.0), vec4<f32>(0.0), mesh_over(items[m.item].bits), p.depth);
 }
 

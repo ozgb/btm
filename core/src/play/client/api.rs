@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{blasts, draw, ground, map_size, offered, read_file, running, say, shader, spend, test_sites, word, scene::CRUISE, Cost, State, BOXED, COVERED, DIALOG, FILE_COST, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use super::{blasts, draw, ground, look, map_size, offered, read_file, running, say, shader, spend, test_sites, word, scene::CRUISE, Cost, State, BOXED, COVERED, DIALOG, FILE_COST, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::mods::hooks::store_of;
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
@@ -374,6 +374,10 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Shader.time", shader::time),
     ("Shader.version", shader::version),
     ("Prelude.shaderRows", shader::rows),
+    ("Look.shadows", look::shadows),
+    ("Look.state", look::state),
+    // Look.unit, Look.feature, Look.units and Look.features are in prelude.lua
+    ("Prelude.look", look::give),
     #[cfg(test)]
     ("Prelude.rows", |_, a, o| {
         let n = int(a, 0)? as usize;
@@ -472,6 +476,11 @@ impl Columns<'_> {
 
     pub fn len(&self) -> usize {
         self.0.len()
+    }
+
+    /// How many numbers a column has.
+    pub fn rows(&self, column: usize) -> usize {
+        self.0[column].len()
     }
 
     pub fn at(&self, column: usize, row: usize) -> f32 {
@@ -829,6 +838,11 @@ fn explosions(c: C, a: &[Arg], o: &mut Enc) -> Out {
         ("splash", true, &|r| splash(r) as i32),
     ];
     columns(at(a, 0), &rows, &known, o)
+}
+
+/// Whether the player has seen the middle of a cell, as a row of `View.features` must be.
+pub fn explored(h: &Host, cx: u16, cz: u16) -> bool {
+    sight(h, 16 * cx as i32 + 8, 16 * cz as i32 + 8) != 0
 }
 
 fn features(c: C, a: &[Arg], o: &mut Enc) -> Out {

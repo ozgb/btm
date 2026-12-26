@@ -3,7 +3,7 @@
 --
 -- The module carries lists of whole numbers and of strings only (`list` in lua/client/client.c), and eight arguments. A function that
 -- takes other numbers in lists, or a table with names, is written here and gives the host strings of packed numbers.
-local error, pcall, type = error, pcall, type
+local error, pairs, pcall, type = error, pairs, pcall, type
 local concat, unpack = table.concat, table.unpack
 local gsub, pack, rep = string.gsub, string.pack, string.rep
 
@@ -61,4 +61,41 @@ function Shader.rows(name, n, ...)
   end
   local wrong = ask(host.shaderRows, name, rows, columns)
   if wrong then error("Shader.rows: " .. wrong, 2) end
+end
+
+-- How units and features are drawn in the next frame. `zs` is nil for units.
+local function look(xs, zs, fields)
+  if type(xs) ~= "table" or (zs ~= nil and type(zs) ~= "table") then return "a list is missing" end
+  if type(fields) ~= "table" then return "the fields are not a table" end
+  local names, columns = {}, {}
+  for name, value in pairs(fields) do
+    if type(name) ~= "string" then return "a field has no name" end
+    local bytes, why = column(value, #xs)
+    if not bytes then return "the field " .. name .. " " .. why end
+    names[#names + 1] = name
+    columns[#columns + 1] = bytes
+  end
+  return ask(host.look, xs, zs, names, columns)
+end
+
+-- Raises what is wrong, if anything is, as an error of the line that called the function `name`.
+local function told(name, why)
+  if why then error(name .. ": " .. why, 3) end
+end
+
+function Look.unit(id, fields)
+  told("Look.unit", type(id) ~= "number" and "a unit is a whole number" or look({id}, nil, fields))
+end
+
+function Look.feature(cx, cz, fields)
+  local cell = type(cx) == "number" and type(cz) == "number"
+  told("Look.feature", not cell and "a cell is two whole numbers" or look({cx}, {cz}, fields))
+end
+
+function Look.units(ids, columns)
+  told("Look.units", look(ids, nil, columns))
+end
+
+function Look.features(cxs, czs, columns)
+  told("Look.features", look(cxs, czs or false, columns))
 end

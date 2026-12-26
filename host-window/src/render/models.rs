@@ -7,6 +7,7 @@ use btm_raster::raster::{decode_name, name_str, pnum, Renderer};
 use std::rc::Rc;
 
 use super::heights::{facing, Over};
+use super::looks::{bent, height_of, Look, Paint};
 use super::mesh::{place_pieces, Mesh, Place, NONE};
 use super::pipelines::Kind;
 use super::{GpuRenderer, Step, SLICES};
@@ -27,6 +28,9 @@ const REPLACED: u32 = 2048;
 
 /// Below every height: no water.
 const DRY: f32 = -1e9;
+
+/// The bytes of an entry of the shader's `items`.
+const ITEM: usize = 128;
 
 /// An entry of the shader's `items`.
 #[derive(Clone, Copy)]
@@ -50,6 +54,63 @@ struct Item {
     above: i32,
     below: i32,
     between: i32,
+    paint: Painted,
+}
+
+/// What a script gives of an item's colours, as the shader has it.
+#[derive(Clone, Copy)]
+struct Painted {
+    tint: u32,
+    above_tint: u32,
+    above_alpha: f32,
+    split: f32,
+    /// What gives the part of its height that a point has. 0 where the model stands as the game has it and has no split.
+    up: [f32; 3],
+    /// How far the top goes, and by it what is lower.
+    bend: [f32; 2],
+    /// The shades of the two tints, a byte each, and the two flags below.
+    more: u32,
+}
+
+/// The model has a height where it lets the world through too.
+const SOLID: u32 = 1 << 16;
+/// The item draws no colour: it gives the heights of a solid model where the model's alpha is 0.
+const UNSEEN: u32 = 1 << 17;
+/// Only what lets nothing through is drawn of the item.
+const DENSE: u32 = 1 << 18;
+
+impl Painted {
+    const NOT: Painted = Painted { tint: 0, above_tint: 0, above_alpha: 1.0, split: f32::MAX, up: [0.0; 3], bend: [0.0; 2], more: 0 };
+
+    /// The model is `top` high and turned by `place`, and all of it is thinned by `alpha`.
+    fn new(look: &Look, place: Option<&Place>, top: f32, alpha: f32) -> Painted {
+        let tint = look.paint.code();
+        let up = if look.split.is_some() || place.is_some() || look.bend != [0.0; 2] { height_of(place, top) } else { [0.0; 3] };
+        let shade = |p: &Paint| (p.shade * 255.0).round() as u32;
+        let more = shade(&look.paint) | if look.solid { SOLID } else { 0 };
+        let all = Painted { tint, up, bend: look.bend, more, ..Painted::NOT };
+        // above a split of 1 there is nothing, not even a flat roof or a piece that an animation raises over the model at rest
+        match look.split.filter(|s| s.0 < 1.0) {
+            None => all,
+            Some((split, above)) => Painted { above_tint: above.code(), above_alpha: above.alpha * alpha, split, more: more | shade(&above) << 8, ..all },
+        }
+    }
+}
+
+impl Item {
+    /// Some of it lets through what is behind.
+    fn see_through(&self) -> bool {
+        self.alpha < 1.0 || self.paint.above_alpha < 1.0
+    }
+
+    fn hidden(&self) -> bool {
+        self.alpha == 0.0 && (self.paint.split == f32::MAX || self.paint.above_alpha == 0.0)
+    }
+
+    /// A part of it, or all of it, has such an alpha.
+    fn any(&self, alpha: impl Fn(f32) -> bool) -> bool {
+        alpha(self.alpha) || self.paint.split != f32::MAX && alpha(self.paint.above_alpha)
+    }
 }
 
 /// A cargo as it is drawn.
@@ -58,7 +119,7 @@ struct Carried {
     item: Item,
     /// It is under construction.
     bands: Option<BuildBands>,
-    /// How much higher than its carrier it is.
+    /// How much higher than its carrier's its depths are.
     up: i32,
 }
 
@@ -83,17 +144,30 @@ impl GpuRenderer {
         if faces.is_empty() {
             return;
         }
+        // of one with a height that hides the world in a part of it alone, the rest is drawn as what only lies over the world
+        let solid = it.paint.more & (SOLID | DENSE) != 0;
+        if kind == Kind::ModelNearest && it.bits >> 16 != 0 && !solid && self.model_over(Over::Ghost) != 0 && it.any(|a| a > 0.0 && a < 1.0) {
+            let dense = Item { paint: Painted { more: it.paint.more | DENSE, ..it.paint }, ..*it };
+            self.mesh_step(kind, faces.clone(), &dense, slice);
+            let rest = Item { bits: it.bits & 0xfff | self.model_over(Over::Ghost), unit: 0, ..*it };
+            return self.mesh_step(kind, faces, &rest, slice);
+        }
         // one that says what lies over the world, and has no height, leaves the rest
         let over = kind == Kind::ModelNearest && it.bits >> 16 == 0 && it.bits >> 12 != 0;
         let kind = if over { Kind::ModelOver } else { kind };
         self.put_blacks();
-        let n = (self.items.len() / 80) as u32;
+        let n = (self.items.len() / ITEM) as u32;
         self.items.f32s(&[it.origin[0], it.origin[1], it.z_add, slice as f32]);
         self.items.f32s(&it.clip.map(|c| c as f32));
         // no model has so many colours that this makes one of another
         self.items.u32s(&[it.pieces, it.light, it.colour.min(0xffff) | (it.unit as u32) << 16, it.bits]);
         self.items.f32s(&[it.water, it.faces as f32, it.alpha, it.level, it.low]);
         self.items.u32s(&[it.above as u32, it.below as u32, it.between as u32]);
+        let p = &it.paint;
+        self.items.u32s(&[p.tint, p.above_tint]);
+        self.items.f32s(&[p.above_alpha, p.split, p.up[0], p.up[1], p.up[2]]);
+        self.items.u32s(&[p.more]);
+        self.items.f32s(&[p.bend[0], p.bend[1], 0.0, 0.0]);
         self.steps.push(Step::Mesh(kind, faces, n));
         self.drew(it.clip);
     }
@@ -119,11 +193,14 @@ impl GpuRenderer {
         Path { no_picture, no_depth }
     }
 
-    fn lights_of(&mut self, r: &Renderer, model: &Model, mesh: &Mesh, it: &MItem) -> u32 {
+    fn lights_of(&mut self, r: &Renderer, model: &Model, mesh: &Mesh, it: &MItem, place: Option<&Place>) -> u32 {
         let start = (self.lights.len() / 4) as u32;
         let vertices: usize = model.pieces.iter().map(|p| p.verts.len()).sum();
         let mut rows = vec![15.0; vertices];
-        let posed = pose(model, it);
+        let mut posed = pose(model, it);
+        if let Some(place) = place {
+            posed.verts.iter_mut().flatten().for_each(|v| *v = place.turned(*v));
+        }
         for pi in &posed.order {
             for (k, row) in r.shade_rows(model, &posed, pi, it.light).into_iter().enumerate() {
                 rows[mesh.first_vertex[pi.mi] as usize + k] = row as f32;
@@ -154,7 +231,7 @@ impl GpuRenderer {
         let clip = std::array::from_fn(|i| pnum(tk[2 + i]));
         let Some(it) = parse_mitem(&tk[6..]) else { return };
         let Some((model, mesh)) = self.mesh_of(r, &it.model) else { return };
-        if self.slices + 2 + cargos.len() as u32 >= SLICES {
+        if self.slices + 3 + cargos.len() as u32 >= SLICES {
             self.flush();
         }
         let path = self.path(&it);
@@ -164,14 +241,26 @@ impl GpuRenderer {
         let wy = whole(it.w[1]);
         let map = r.cur_map.clone().and_then(|m| r.map(&m));
         let sea = map.as_ref().map_or(0, |m| m.sea);
-        let water = if sea > wy && !path.no_depth { ((sea - wy + bias) as u8) as f32 } else { DRY };
+
+        // as a script has it drawn: higher, turned and in other colours
+        let own = self.looks.own;
+        let place = own.place();
+        let wy_up = wy.saturating_add(own.up.round() as i32);
 
         let pieces = (self.pieces.len() / 64) as u32;
-        let faces = place_pieces(&mut self.pieces, &model, &mesh, &it);
+        let faces = place_pieces(&mut self.pieces, &model, &mesh, &it, place.as_ref());
         let lit = structure && !it.has('l') && !path.no_picture;
-        let light = if lit { self.lights_of(r, &model, &mesh, &it) } else { NONE };
+        let light = if lit { self.lights_of(r, &model, &mesh, &it, place.as_ref()) } else { NONE };
+        // a thing on land gets no sea over it however low a script has it, nor does its shadow, which stays
+        let still = if sea > wy && !path.no_depth { ((sea - wy + bias) as u8) as f32 } else { DRY };
+        let water = match () {
+            _ if wy_up == wy || still == DRY => still,
+            _ if sea > wy_up => (sea - wy_up + bias).min(255) as f32,
+            _ => DRY,
+        };
+        let by = self.moved(&own, own.up);
         let mut base = Item {
-            origin: [it.x as f32, it.y as f32],
+            origin: [it.x as f32 + by[0], it.y as f32 + by[1]],
             z_add: bias as f32,
             clip,
             pieces,
@@ -187,16 +276,24 @@ impl GpuRenderer {
             above: -1,
             below: -1,
             between: -1,
+            paint: Painted::NOT,
         };
 
         // On an effect's or a cloaked model only the nearest faces show: they are found first.
-        let see_through = it.cloak || (structure && build && !path.no_depth);
+        let builds = structure && build && own.split.is_none();
+        let veil = if it.cloak { 0.5 } else { 1.0 };
+        let paint = Painted::new(&own, place.as_ref(), mesh.top, veil);
+        let see_through = it.cloak || (builds && !path.no_depth) || Item { alpha: own.paint.alpha, paint, ..base }.see_through();
         let mut shadow = None;
-        if !it.has('n') && !path.no_picture {
+        if !it.has('n') && !path.no_picture && own.shadow > 0.0 {
             // no `terrain` before the model: the ground counts as 0 (host/SPEC-QUESTIONS.md)
             let ground = map.as_ref().map_or(0, |m| m.ground(it.w[0], it.w[2]));
             let mut s = base;
-            s.origin = [(it.x + 5) as f32, (it.y + (wy >> 1) - (ground >> 1)) as f32];
+            // however high a script has it drawn, its shadow is on the ground under its place
+            let by = self.moved(&own, 0.0);
+            s.origin = [(it.x + 5) as f32 + by[0], (it.y + (wy >> 1) - (ground >> 1)) as f32 + by[1]];
+            s.alpha = own.shadow;
+            s.paint = Painted { up: paint.up, bend: paint.bend, ..Painted::NOT };
             s.bits = SHADOW | self.model_over(Over::Shadow);
             let cast = if hover && !path.no_depth {
                 s.bits |= HOVER;
@@ -205,7 +302,7 @@ impl GpuRenderer {
                 s.bits |= SKEWED | KEPT_ONLY;
                 it.has('u') || wy >= sea
             } else {
-                s.water = water;
+                s.water = still;
                 !it.has('v')
             };
             if !structure {
@@ -216,6 +313,8 @@ impl GpuRenderer {
             }
         }
 
+        // over the shadow, and under all that shows of it and of its cargo
+        let unseen = (own.solid || self.looks.cargo.iter().any(|l| l.solid)).then(|| self.next_slice());
         let slice = self.next_slice();
         if path.no_depth {
             base.bits |= NO_DEPTH;
@@ -236,79 +335,125 @@ impl GpuRenderer {
         if it.has('t') {
             base.bits |= TINTED;
         }
-        if it.cloak {
-            base.alpha = 0.5;
-            base.bits |= self.model_over(Over::Ghost);
-        } else {
-            base.bits |= self.model_height(wy - bias);
-            base.unit = self.unit_number(0);
-        }
+        base.alpha = veil * own.paint.alpha;
+        base.paint = paint;
+        self.say_of(&mut base, wy_up - bias, 0);
         // a structure has no shadow under it, which shows where the effect leaves the structure out
         let cuts = see_through && structure;
-        let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, &it, base, path.no_depth, cargos) };
-        if cuts {
+        let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, &it, base, (place.as_ref(), mesh.top), path.no_depth, cargos) };
+        let hidden = base.hidden();
+        if cuts && !hidden {
             self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &base, slice);
         }
         if let Some((s, slice)) = shadow {
             self.mesh_step(Kind::Shadow, mesh.all_faces.clone(), &s, slice);
         }
-        if !see_through {
+        if let Some(slice) = unseen {
+            self.unseen(&mesh, &base, slice);
+            for c in &carried {
+                self.unseen(&c.mesh, &c.item, slice);
+            }
+        }
+        if hidden {
+            // its cargo is a thing of its own
+        } else if !see_through {
             self.mesh_step(Kind::Model, mesh.all_faces.clone(), &base, slice);
         } else {
             if !cuts {
                 self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &base, slice);
             }
             // the carrier shows through none of its cargo, nor the cargo through it
-            for c in carried.iter().filter(|c| c.item.alpha < 1.0) {
+            for c in carried.iter().filter(|c| c.item.see_through() && !path.no_depth) {
                 self.mesh_step(Kind::ModelDepth, c.mesh.all_faces.clone(), &c.item, slice);
             }
-            if structure && build {
+            if builds {
                 self.built(&mesh, base, &BuildBands::new(&it, tick), 0, slice);
             } else {
                 self.mesh_step(Kind::ModelNearest, mesh.all_faces.clone(), &base, slice);
             }
         }
 
-        for c in &carried {
+        for c in carried.iter().filter(|c| !c.item.hidden()) {
             // a carrier with no depth is covered by its cargo
             let slice = if path.no_depth { self.next_slice() } else { slice };
             if let Some(bands) = &c.bands {
                 self.mesh_step(Kind::ModelDepth, c.mesh.all_faces.clone(), &c.item, slice);
                 self.built(&c.mesh, c.item, bands, c.up, slice);
             } else {
-                let kind = if c.item.alpha < 1.0 { Kind::ModelNearest } else { Kind::Model };
+                let kind = if c.item.see_through() { Kind::ModelNearest } else { Kind::Model };
+                if kind == Kind::ModelNearest && (!see_through || hidden || path.no_depth) {
+                    self.mesh_step(Kind::ModelDepth, c.mesh.all_faces.clone(), &c.item, slice);
+                }
                 self.mesh_step(kind, c.mesh.all_faces.clone(), &c.item, slice);
             }
         }
     }
 
-    /// The cargo of a model that is drawn as `base`.
-    fn carried(&mut self, r: &mut Renderer, tick: i32, it: &MItem, base: Item, no_depth: bool, cargos: &[Vec<&str>]) -> Vec<Carried> {
+    /// Has the item say what it shows, the `n`th of its operation: its height, by what is added to its pieces', and whose it is; or, if it
+    /// lets the world through everywhere and isn't solid, that it lies over that.
+    fn say_of(&self, item: &mut Item, add: i32, n: usize) {
+        let shows = item.paint.more & SOLID != 0 || item.any(|a| a == 1.0);
+        item.bits |= if shows { self.model_height(add) } else { self.model_over(Over::Ghost) };
+        item.unit = if shows { self.unit_number(n) } else { 0 };
+    }
+
+    /// Gives the heights of the part of a solid item that has an alpha of 0, if it has one.
+    fn unseen(&mut self, mesh: &Rc<Mesh>, item: &Item, slice: u32) {
+        let p = item.paint;
+        if p.more & SOLID != 0 && self.has_heights() && (item.alpha == 0.0 || p.split != f32::MAX && p.above_alpha == 0.0) {
+            let item = Item { paint: Painted { more: p.more | UNSEEN, ..p }, ..*item };
+            self.mesh_step(Kind::Model, mesh.all_faces.clone(), &item, slice);
+        }
+    }
+
+    /// The cargo of a model that is drawn as `base`, `top` high, and turned by `place`. What a script has of the carrier's place goes for
+    /// the cargo too, which has its own on top; the colours are each one's own.
+    #[allow(clippy::too_many_arguments)]
+    fn carried(&mut self, r: &mut Renderer, tick: i32, it: &MItem, base: Item, (place, top): (Option<&Place>, f32), no_depth: bool, cargos: &[Vec<&str>]) -> Vec<Carried> {
         let mut carried = Vec::new();
-        for (n, c) in cargos.iter().enumerate().filter(|(_, c)| c.len() >= 6) {
+        let carrier = self.looks.own;
+        for (k, c) in cargos.iter().enumerate().filter(|(_, c)| c.len() >= 6) {
+            let own = self.looks.cargo.get(k).copied().unwrap_or_default();
             let Some(ci) = parse_mitem(&c[6..]) else { continue };
             let Some((model, mesh)) = self.mesh_of(r, &ci.model) else { continue };
             let [dx, dy, dz] = std::array::from_fn(|k| whole(ci.w[k].wrapping_sub(it.w[k])));
             let pieces = (self.pieces.len() / 64) as u32;
-            let faces = place_pieces(&mut self.pieces, &model, &mesh, &ci);
+            let turned = own.place();
+            let turned_by = place.map(|p| turned.unwrap_or(Place::HERE).within(p)).or(turned);
+            let faces = place_pieces(&mut self.pieces, &model, &mesh, &ci, turned_by.as_ref());
+            // where it is from its carrier: to the right, down the screen, and higher by
+            let (mut right, mut down, rise) = match place {
+                None => (dx as f32, (dz - (dy >> 1)) as f32, dy as f32),
+                Some(p) => {
+                    let [x, y, z] = p.0.map(|r| r[0] * dx as f32 + r[1] * dy as f32 - r[2] * dz as f32);
+                    (x, -z - y / 2.0, y)
+                }
+            };
+            if carrier.bend != [0.0; 2] {
+                // as far as the carrier's own points where it is
+                let far = bent(dy as f32 * height_of(None, top)[1]);
+                (right, down) = (right + carrier.bend[0] * far, down + carrier.bend[1] * far);
+            }
+            let by = self.moved(&own, own.up);
             let mut item = base;
-            item.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
-            item.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
+            item.origin = [base.origin[0] + right + by[0], base.origin[1] + down + by[1]];
+            let up = (rise + own.up).round() as i32;
+            let foot = if ci.has('h') { 125 } else { 50 };
+            // the depths go from 0 to 255: one that a script has far up or down goes as far as its faces still have depths of their own
+            let (in_game, highest) = (foot + rise.round() as i32, 255 - mesh.top.ceil() as i32);
+            let deep = if own.up == 0.0 { in_game } else { (foot + up).clamp(in_game.min(16), in_game.max(highest)) };
+            item.z_add = deep as f32;
             (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
             item.bits = base.bits & 0xfff & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
-            if no_depth {
-                item.alpha = 1.0;
-            }
-            item.unit = 0;
-            if item.alpha == 1.0 {
-                item.bits |= self.model_height(whole(ci.w[1]) - item.z_add as i32);
-                item.unit = self.unit_number(n + 1);
-            } else {
-                item.bits |= self.model_over(Over::Ghost);
-            }
+            let veil = if it.cloak && !no_depth { 0.5 } else { 1.0 };
+            item.alpha = veil * own.paint.alpha;
+            item.paint = Painted::new(&own, turned_by.as_ref(), mesh.top, veil);
+            // its height: `up` has what a script moves it by over its carrier in it
+            let moved = whole(ci.w[1]) + carrier.up.round() as i32 + up - dy;
+            self.say_of(&mut item, moved - deep, k + 1);
             self.has_depth.insert(ci.key.clone(), true);
-            let bands = (!no_depth && ci.build.to_bits() != 0).then(|| BuildBands::new(&ci, tick));
-            carried.push(Carried { mesh, item, bands, up: dy });
+            let bands = (!no_depth && ci.build.to_bits() != 0 && own.split.is_none()).then(|| BuildBands::new(&ci, tick));
+            carried.push(Carried { mesh, item, bands, up: deep - foot });
         }
         carried
     }
@@ -354,6 +499,7 @@ impl GpuRenderer {
             above: -1,
             below: -1,
             between: -1,
+            paint: Painted::NOT,
         };
         let slice = self.next_slice();
         self.mesh_step(Kind::Model, mesh.faces[i].clone(), &it, slice);

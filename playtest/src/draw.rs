@@ -4,9 +4,9 @@ use btm_raster::owners::Owners;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{At, Became, Blend, Draws, Frame, GpuRenderer, Is, Kept, ModEffects, ModShader, Over, Shows, World};
+use host_window::render::{At, Became, Blend, Draws, Frame, GpuRenderer, Is, Kept, Look, ModEffects, ModShader, Over, Paint, Shows, World};
 #[cfg(feature = "gpu-renderer")]
-use engine_core::play::scene::{Kind, Layer, Scene, ShaderAt, ShaderBlend, Thing};
+use engine_core::play::scene::{self, Kind, Layer, Scene, ShaderAt, ShaderBlend, Thing};
 use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
@@ -148,7 +148,7 @@ pub struct Drawer {
     new_match: bool,
     /// The operations of the last frame, if mods' shaders ran in it, and the first one of its scene.
     #[cfg(feature = "gpu-renderer")]
-    over: Option<(Vec<LiveOp>, usize)>,
+    over: Option<Again>,
     /// The player was told that a mod's shaders don't run.
     told: bool,
 }
@@ -360,6 +360,13 @@ impl Drawer {
                 shaders.iter().flat_map(|m| &m.shaders).for_each(|s| s.shown.set(ShaderState::Unavailable));
             }
         }
+        if let Some(s) = &p.scene {
+            #[cfg(feature = "gpu-renderer")]
+            let draws = self.gpu.is_some();
+            #[cfg(not(feature = "gpu-renderer"))]
+            let draws = false;
+            s.looked.set(if draws { ShaderState::On } else { ShaderState::Unavailable });
+        }
         self.r.clock += p.steps as u64;
         self.r.tick = p.tick as i32;
         self.r.replace_colours(p.player_colors.map(|c| c.is_some()));
@@ -377,7 +384,10 @@ impl Drawer {
     fn ops(&mut self, p: &mut Packet) {
         let mut ops = std::mem::take(&mut p.ops);
         #[cfg(feature = "gpu-renderer")]
-        let mut world = p.scene.as_deref().filter(|_| self.on_gpu && self.gpu.as_ref().is_some_and(|g| g.has_effects())).map(Around::new);
+        let mut world = {
+            let effects = self.gpu.as_ref().is_some_and(|g| g.has_effects());
+            p.scene.as_deref().filter(|s| self.on_gpu && self.gpu.is_some() && (effects || !s.looks.is_empty() || !s.shadows)).map(|s| Around::new(s, effects))
+        };
         for i in 0..ops.len() {
             #[cfg(feature = "gpu-renderer")]
             if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
@@ -385,6 +395,7 @@ impl Drawer {
                 if g.wants_units() {
                     g.units(w.units(&ops, i));
                 }
+                w.looks(g, i, &ops);
             }
             if let LiveOp::Line(l) = &ops[i] {
                 self.line(l, p.tick as i32, &ops[i + 1..]);
@@ -454,11 +465,12 @@ impl Drawer {
         #[cfg(feature = "gpu-renderer")]
         if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
             w.before(g, ops.len(), p.tick);
+            w.looks(g, ops.len(), &ops);
         }
         #[cfg(feature = "gpu-renderer")]
         {
             // they don't run in a scene without a layer
-            self.over = world.and_then(|w| w.scene.layers.first()).map(|(_, first)| (ops, first.start));
+            self.over = world.and_then(|w| Some(Again { ops, from: w.scene.layers.first()?.1.start, view: w.scene.view.rect, looked: w.looked }));
         }
     }
 
@@ -466,11 +478,16 @@ impl Drawer {
     /// The terrain covers what they left, and the fog the rest.
     #[cfg(feature = "gpu-renderer")]
     fn without_effects(&mut self) -> Option<Kept> {
-        let (ops, from) = self.over.take()?;
+        let Again { ops, from, view, looked } = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
         // what is drawn on other targets is there already, but for those that got a copy of the picture
         let mut copies = Vec::new();
+        let mut looked = looked.into_iter().peekable();
         for i in from..ops.len() {
+            if let Some(g) = &mut self.gpu {
+                let (own, shadow, cargo) = looked.next_if(|(k, _)| *k == i).map(|(_, l)| l).unwrap_or_default();
+                g.looks(view, own, shadow, cargo);
+            }
             match (&ops[i], &mut self.gpu) {
                 (LiveOp::Line(l), Some(g)) => {
                     let mut words = l.split(' ').skip(1);
@@ -697,8 +714,24 @@ struct Around<'a> {
     /// The first thing and the first layer that don't end before the operation.
     thing: usize,
     layer: usize,
-    /// The places that are still to come, each before an operation. A scene without a layer has none.
+    /// The places that are still to come, each before an operation. A scene without a layer has none, and one without shaders either.
     places: Vec<(usize, At)>,
+    looked: Vec<(usize, Looked)>,
+}
+
+/// How an operation was drawn: its own look, whether it is a shadow, and the looks of a model's cargo.
+#[cfg(feature = "gpu-renderer")]
+type Looked = (Look, bool, Vec<Look>);
+
+/// What draws the world of a frame again without the mods' shaders.
+#[cfg(feature = "gpu-renderer")]
+struct Again {
+    ops: Vec<LiveOp>,
+    /// The first operation of the world.
+    from: usize,
+    /// The battle's rect, and by operation what a script had drawn otherwise than the game's way.
+    view: [i32; 4],
+    looked: Vec<(usize, Looked)>,
 }
 
 /// The operations before which the shaders of each place run, in the order of the places, which is theirs too.
@@ -716,8 +749,34 @@ fn places(layers: &[(Layer, std::ops::Range<usize>)]) -> Vec<(usize, At)> {
 
 #[cfg(feature = "gpu-renderer")]
 impl<'a> Around<'a> {
-    fn new(scene: &'a Scene) -> Around<'a> {
-        Around { scene, thing: 0, layer: 0, places: places(&scene.layers) }
+    fn new(scene: &'a Scene, effects: bool) -> Around<'a> {
+        Around { scene, thing: 0, layer: 0, places: if effects { places(&scene.layers) } else { Vec::new() }, looked: Vec::new() }
+    }
+
+    /// How the operation `i` is drawn, as the scripts have its thing. Asked for after `before`.
+    fn looks(&mut self, g: &mut GpuRenderer, i: usize, ops: &[LiveOp]) {
+        let shadow = self.scene.things.get(self.thing).is_some_and(|t| t.shadow && t.ops.contains(&i));
+        let own = self.look(i);
+        // a model is drawn with the cargo that follows it
+        let cargo: Vec<Look> = match ops.get(i) {
+            Some(LiveOp::Line(l)) if l.starts_with("model ") => cargos_at(&ops[i + 1..]).map(|(k, _)| self.look(i + 1 + k)).collect(),
+            _ => Vec::new(),
+        };
+        if own != Look::default() || cargo.iter().any(|l| *l != Look::default()) {
+            self.looked.push((i, (own, shadow, cargo.clone())));
+        }
+        g.looks(self.scene.view.rect, own, shadow, cargo);
+    }
+
+    /// The look of the thing that the operation `i` is of.
+    fn look(&self, i: usize) -> Look {
+        let s = self.scene;
+        let t = s.things.partition_point(|t| t.ops.end <= i);
+        if !s.things.get(t).is_some_and(|t| t.ops.contains(&i)) {
+            return Look::default();
+        }
+        let look = s.looks.binary_search_by_key(&t, |(t, _)| *t).map_or(Look::default(), |k| look(&s.looks[k].1));
+        Look { shadow: if s.shadows { look.shadow } else { 0.0 }, ..look }
     }
 
     /// The operation `i` is next.
@@ -756,7 +815,7 @@ impl<'a> Around<'a> {
         };
         let mut numbers = vec![number(i)];
         if matches!(&ops[i], LiveOp::Line(l) if l.starts_with("model ")) {
-            numbers.extend(cargo_lines(&ops[i + 1..]).map(|(k, _)| number(i + 1 + k)));
+            numbers.extend(cargos_at(&ops[i + 1..]).map(|(k, _)| number(i + 1 + k)));
         }
         numbers
     }
@@ -814,17 +873,35 @@ fn scales(ops: &[LiveOp], shown: Option<f32>) -> (u32, u32) {
     })
 }
 
-/// The `cargo` lines of a `model` line, from the operations after it, with their places among these.
-fn cargo_lines(rest: &[LiveOp]) -> impl Iterator<Item = (usize, &str)> {
-    rest.iter()
-        .enumerate()
-        .filter_map(|(i, o)| if let LiveOp::Line(l) = o { Some((i, &**l)) } else { None })
-        .take_while(|(_, l)| !l.starts_with("model "))
-        .filter(|(_, l)| l.starts_with("cargo "))
+/// A script's look as the renderer takes it.
+#[cfg(feature = "gpu-renderer")]
+fn look(l: &scene::Look) -> Look {
+    let paint = |colour, tint, shade, alpha| Paint { colour, tint, shade, alpha };
+    Look {
+        shift: l.shift,
+        up: l.up,
+        lean: l.lean,
+        toward: l.toward,
+        bend: l.bend,
+        paint: paint(l.colour, l.tint, l.shade, l.alpha),
+        split: l.split.map(|s| (s.at, paint(s.colour, s.tint, s.shade, s.alpha))),
+        shadow: l.shadow,
+        solid: l.solid,
+    }
 }
 
+/// The `cargo` lines of a `model` line, from the operations after it.
 fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
-    cargo_lines(rest).map(|(_, l)| l.split(' ').collect()).collect()
+    cargos_at(rest).map(|(_, l)| l.split(' ').collect()).collect()
+}
+
+/// The same, with their places among those operations.
+fn cargos_at(rest: &[LiveOp]) -> impl Iterator<Item = (usize, &str)> {
+    rest.iter()
+        .enumerate()
+        .filter_map(|(i, o)| if let LiveOp::Line(l) = o { Some((i, l.as_str())) } else { None })
+        .take_while(|(_, l)| !l.starts_with("model "))
+        .filter(|(_, l)| l.starts_with("cargo "))
 }
 
 #[cfg(test)]
@@ -888,7 +965,7 @@ mod tests {
             tick: 60,
             steps: 1,
             ops: lines.into_iter().map(|l| LiveOp::Line(l.into())).collect(),
-            scene: Some(Box::new(Scene { view, layers, things, shaders })),
+            scene: Some(Box::new(Scene { view, layers, things, shaders, looks: vec![], shadows: true, looked: Default::default() })),
             cursor: String::new(),
             sounds: vec![],
             player_colors: [None; COLOURS],
@@ -902,11 +979,12 @@ mod tests {
     fn the_scene_says_what_has_a_height() {
         let mut p = packet(&Arc::new(vec![]), true);
         let s = p.scene.as_mut().unwrap();
-        let shows = |s: &Scene| (0..7).map({ let mut a = Around::new(s); move |i| a.shows(i) }).collect::<Vec<_>>();
+        let shows = |s: &Scene| (0..7).map({ let mut a = Around::new(s, true); move |i| a.shows(i) }).collect::<Vec<_>>();
         use host_window::render::Over as Lies;
         use Shows::*;
         assert_eq!(shows(s), [Other, Other, Thing(90, Is::Unit), Over(Lies::Smoke), Other, Fog, Other]);
-        assert_eq!(Around::new(s).places, [(2, At::Ground), (5, At::World), (6, At::End)]);
+        assert_eq!(Around::new(s, true).places, [(2, At::Ground), (5, At::World), (6, At::End)]);
+        assert_eq!(Around::new(s, false).places, []);
         s.things[0].shadow = true;
         s.things[2].seen = true;
         assert_eq!(shows(s)[2..5], [Over(Lies::Shadow), Over(Lies::Smoke), Thing(222, Is::Blast)]);
@@ -935,7 +1013,7 @@ mod tests {
         // the second cargo is in no sight of the player's, and the last operation is of a selection box
         s.things = vec![unit(1..2, Kind::Unit, true, 7), unit(2..4, Kind::Unit, true, 8), unit(4..5, Kind::Unit, false, 9), unit(5..6, Kind::Unit, true, 10), unit(6..7, Kind::Unit, true, 11), unit(7..8, Kind::Selection, true, 10)];
         s.layers = vec![(Layer::World, 0..8)];
-        let mut a = Around::new(s);
+        let mut a = Around::new(s, true);
         let told: Vec<_> = (0..8).map(|i| { a.shows(i); a.units(&p.ops, i) }).collect();
         assert_eq!(told, [vec![0], vec![7, 8, 0], vec![8], vec![8], vec![0], vec![10, 11], vec![11], vec![0]]);
     }
@@ -1024,6 +1102,121 @@ mod tests {
         for (x, y, want) in [(160, 305, 30u8), (555, 102, 30), (300, 200, 50), (250, 340, 0), (410, 310, 77), (5, 5, 9)] {
             assert_eq!(left[y * 640 + x], want, "{x} {y}");
         }
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    /// `packet` with a tree at (300, 200) for its unit, after its shadow, and no shader. Each has an area as large as itself, as the game
+    /// gives it. The fog is over it from 200 to 300 across and 280 to 380 down.
+    fn tree(looks: &[scene::Look], shadows: bool) -> Packet {
+        let mut p = packet(&Arc::new(vec![]), false);
+        let line = |l: &str| LiveOp::Line(l.into());
+        p.ops[2] = line("sprite_blend screen 300 190 310 200 @shade 300 200");
+        p.ops[3] = line("sprite screen 295 180 305 200 @tree 300 200");
+        let s = p.scene.as_mut().unwrap();
+        s.shaders.clear();
+        s.things[0] = Thing { kind: Kind::Feature, shadow: true, ..s.things[0].clone() };
+        s.things[1] = Thing { kind: Kind::Feature, ..s.things[0].clone() };
+        (s.things[1].shadow, s.things[1].ops) = (false, 3..4);
+        s.looks = looks.iter().flat_map(|l| [(0, *l), (1, *l)]).collect();
+        s.shadows = shadows;
+        p
+    }
+
+    fn with_tree(d: &mut Drawer) {
+        let picture = |w, h, xo, yo, c| Rc::new(Picture { w, h, xo, yo, transparent: 9, pix: vec![c; (w * h) as usize], ..Default::default() });
+        d.r.pics.insert("@tree".into(), picture(10, 20, 5, 20, 200));
+        d.r.pics.insert("@shade".into(), picture(10, 10, 0, 10, 0));
+    }
+
+    #[test]
+    fn a_things_look_is_drawn_without_shaders_and_under_the_fog() {
+        let Some(mut d) = drawer("looks") else { return };
+        with_tree(&mut d);
+        let mut draw = |looks: &[scene::Look], shadows| {
+            let mut p = tree(looks, shadows);
+            d.draw(&mut p, OnGpu::default());
+            assert_eq!(p.scene.unwrap().looked.get(), ShaderState::On);
+            d.gpu.as_ref().unwrap().read_shown()
+        };
+        // the red of a pixel, which is its index
+        let at = |p: &[u8], x: usize, y: usize| p[(y * 640 + x) * 4];
+        let plain = scene::Look::default();
+        let own = draw(&[], true);
+        assert_eq!([(296, 181), (307, 195), (200, 200)].map(|(x, y)| at(&own, x, y)), [200, 25, 50]);
+        let up = draw(&[scene::Look { up: 40.0, ..plain }], true);
+        assert_eq!([(296, 161), (296, 185), (302, 195)].map(|(x, y)| at(&up, x, y)), [200, 50, 25]);
+        // a tree that is moved half under the black, and over the panel at the left, which it stays clear of
+        let down = draw(&[scene::Look { shift: [-1.0, 100.0], ..plain }], true);
+        assert_eq!([(301, 295), (298, 295), (301, 275)].map(|(x, y)| at(&down, x, y)), [200, 0, 50]);
+        let left = draw(&[scene::Look { shift: [-172.0, 0.0], ..plain }], true);
+        assert_eq!([(129, 190), (126, 190)].map(|(x, y)| at(&left, x, y)), [200, 9]);
+        // no shadow at all, with a look and with none
+        for looks in [&[][..], &[scene::Look { tint: 0.01, ..plain }]] {
+            assert_eq!([(307, 195), (307, 185)].map(|(x, y)| at(&draw(looks, false), x, y)), [50, 50]);
+        }
+        // the look is of its frame alone
+        assert!(draw(&[], true) == own);
+        assert_eq!(host_window::gpu::take_failure(), None);
+
+        // the software renderer takes the scene and draws the game's own picture
+        let [soft, looked] = [vec![], vec![scene::Look { up: 40.0, ..plain }]].map(|looks| {
+            let mut d = drawer("looks-soft").unwrap();
+            d.gpu = None;
+            with_tree(&mut d);
+            let mut p = tree(&looks, looks.is_empty());
+            let Shown::Indexes(pix) = d.draw(&mut p, OnGpu::default()) else { panic!("drawn on the adapter") };
+            assert_eq!(p.scene.unwrap().looked.get(), ShaderState::Unavailable);
+            pix
+        });
+        assert!(soft == looked && soft[181 * 640 + 296] == 200);
+    }
+
+    #[test]
+    fn the_picture_without_the_shaders_has_the_looks() {
+        let Some(mut d) = drawer("looks-without") else { return };
+        with_tree(&mut d);
+        let up = [scene::Look { up: 40.0, ..Default::default() }];
+        let mut looked = |shaders: bool, shadows| {
+            let mut p = tree(&up, shadows);
+            if shaders {
+                p.scene.as_mut().unwrap().shaders = packet(&shader("btm_world(at) * 0.5"), false).scene.unwrap().shaders;
+            }
+            d.draw(&mut p, OnGpu::default());
+            let shown = d.gpu.as_ref().unwrap().read_shown();
+            let ran = d.without_effects().is_some();
+            (shown, ran, d.gpu.as_ref().unwrap().read_shown())
+        };
+        for shadows in [true, false] {
+            let (alone, ran, stays) = looked(false, shadows);
+            assert!(!ran && alone == stays);
+            let (dark, ran, stays) = looked(true, shadows);
+            assert!(ran && dark != alone && stays == alone);
+        }
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn a_look_on_a_zoomed_view_is_in_the_views_pixels() {
+        let Some(mut d) = drawer("looks-zoomed") else { return };
+        with_tree(&mut d);
+        // the battle on a view twice as large as the screen's, which shows it whole
+        let mut p = tree(&[scene::Look { shift: [100.0, 0.0], ..Default::default() }], true);
+        let line = |l: &str| LiveOp::Line(l.into());
+        p.ops = vec![
+            LiveOp::View("view".into(), 1152, 896),
+            line("terrain view 128 32 1152 864 any 0 0"),
+            line("sprite_blend view 600 390 610 400 @shade 600 400"),
+            line("sprite view 595 380 605 400 @tree 600 400"),
+            LiveOp::ShowView { view: "view".into(), from: [128, 32, 1152, 864], to: [128, 32, 640, 448] },
+        ];
+        let s = p.scene.as_mut().unwrap();
+        (s.view.target, s.view.rect) = ("view".into(), [128, 32, 1152, 864]);
+        s.layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..4), (Layer::Interface, 4..5)];
+        d.draw(&mut p, OnGpu::default());
+        let shown = d.gpu.as_ref().unwrap().read_shown();
+        // from (700, 390) in the view
+        let at = |x: usize, y: usize| shown[((32 + (y - 32) / 2) * 640 + 128 + (x - 128) / 2) * 4];
+        assert_eq!([at(700, 390), at(600, 390), at(707, 396)], [200, 50, 25]);
         assert_eq!(host_window::gpu::take_failure(), None);
     }
 
