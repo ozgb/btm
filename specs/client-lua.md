@@ -978,7 +978,7 @@ which gives the new colour of the place `at`. It may have other functions, const
 | `BTM_SPARK` | 4 | a nano particle |
 | `BTM_FOAM` | 5 | a particle of a wake |
 | `BTM_LIGHT` | 6 | the light that an explosion throws |
-| `BTM_GHOST` | 7 | anything else that is half transparent, such as a cloaked unit, and the outline of a unit under construction |
+| `BTM_GHOST` | 7 | anything else that is half transparent, such as a cloaked unit or what is left of a burnt tree, and the outline of a unit under construction |
 
 They are `i32`. A later minor version may add to both lists. A shader takes a kind it doesn't know for something that stands on the ground, and an unknown value of `btm_over` for something that lies over the place.
 

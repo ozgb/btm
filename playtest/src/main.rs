@@ -687,14 +687,15 @@ fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_wi
     use host_window::render::GpuRenderer;
     let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
         None => match host_window::gpu::own_errors(|| GpuRenderer::new(device, queue, &d.palette)) {
-            (g, None) => Ok(g),
+            (g, None) => Ok((g, adapter.get_info().name)),
             (_, Some(why)) => Err(why),
         },
         Some(why) => Err(why),
     });
     match made {
-        Ok(mut g) => {
+        Ok((mut g, name)) => {
             if mod_shaders {
+                eprintln!("btm-playtest: the shaders of mods run on {name}");
                 g.allow_shaders();
             }
             d.gpu = Some(g);
@@ -1003,6 +1004,10 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
     let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
+    #[cfg(feature = "gpu-renderer")]
+    if a.gpu_renderer && a.mod_shaders {
+        host_window::gpu::prefer_fast();
+    }
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus, and only its notice is installed, below
     engine_core::play::machine::use_presentation_mp(true);

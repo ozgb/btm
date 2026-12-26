@@ -70,7 +70,7 @@ fps = false
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
 | `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
-| `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm |
+| `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm. On a PC with two graphics adapters btm then runs on the fast one, which uses more power; the environment variable `WGPU_POWER_PREF` set to `low` or `high` chooses one yourself |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -433,7 +433,7 @@ The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [cli
 - **A mod doesn't load**: run `--check-mods` with the same mod flags. It names the mod and what is wrong.
 - **F10 does nothing**: no mod with client scripts or shaders is loaded, or a dialog or the chat line is open.
 - **A mod is "Stopped by an error"** in the mod menu: its errors were on the screen, and are in the terminal that btm was started from. Switch it off and on to start it again.
-- **A mod's shader does nothing**: it needs `--gpu-renderer` and `--mod-shaders`. The terminal that btm was started from says when a shader is off, and why.
+- **A mod's shader does nothing**: it needs `--gpu-renderer` and `--mod-shaders`. The terminal that btm was started from says when a shader is off, and why, and which graphics adapter the shaders run on.
 - **A match between people fails**: see [docs/multiplayer.md](docs/multiplayer.md#if-something-goes-wrong).
 
 When you report a problem, include the line that `--version` prints.
