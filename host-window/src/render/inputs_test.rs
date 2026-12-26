@@ -107,11 +107,10 @@ fn the_ground_at_the_maps_last_cells_has_its_own_slope() {
     let Some(mut s) = hilly() else { return };
     let (normal, height) = (mod_of(&seen(NORMAL)), mod_of(&seen("vec3<f32>(btm_ground(at) / 255.0)")));
     let mut see = |m: &Files, scale, camera: (i32, i32)| {
-        let mods = [ModEffects { name: m.0, settings: &[], shaders: m.1.iter().map(|t| ModShader { name: "a.wgsl", text: t, on: true, data: &[] }).collect() }];
         s.g.begin(&mut s.r, scale, 1);
-        s.g.set_effects(&mods, false, "screen");
+        s.g.set_effects(&[m.mod_of(true)], false, "screen");
         s.item(&format!("terrain screen 128 32 640 448 m {} {}", camera.0, camera.1));
-        s.g.run_effects(&World { rect: WORLD, camera, time: 2.0 });
+        s.g.run_effects(At::End, &World { rect: WORLD, camera, time: 2.0 });
         s.g.finish(None);
         s.g.read_shown()
     };
