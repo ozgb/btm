@@ -1727,6 +1727,39 @@ fn looks_reach_the_things_of_the_next_frame_alone() {
 }
 
 #[test]
+fn breeze_bends_what_grows_with_the_wind() {
+    let _one = lock();
+    // three seconds to each frame, with an east wind from the second on, and two trees and a rock
+    let stub = "local t, wind = 0, 0
+        Client.setting = function() return 100 end
+        Client.tick = function() t = t + 90 return t end
+        View.wind = function() wind = wind + 1 if wind > 1 then return 3000, 0.25, 800, 0 end return 0, 0, 0, 0 end
+        View.features = function() return {n = 3, type = {1, 2, 1}, cx = {3, 5, 40}, cz = {4, 6, 6}, x = {56, 88, 9000}, z = {72, 104, 104}} end
+        FeatureDefs = {{energy = 250, metal = 0, height = 50}, {energy = 0, metal = 100, height = 20}}
+        UI.state = function() return {covered = false, scrollX = 0, scrollZ = 0, viewW = 512, viewH = 416} end\n";
+    let script = format!("{stub}{}", include_str!("../../../../mods/breeze/main.lua"));
+    let digest = crate::mods::hex(&crate::mods::sha256(include_bytes!("../../../../mods/breeze/main.lua")));
+    assert!(include_str!("../../../../mods/breeze/mod.json").contains(&digest), "mods/breeze/mod.json names main.lua by its digest, {digest}");
+    let mut g = Game::new(&[&script]);
+    // it stands still in a calm
+    assert!(frame_of_looks(&mut g).looks.is_empty());
+    let mut sways = Vec::new();
+    for _ in 0..4 {
+        let s = frame_of_looks(&mut g);
+        // the one tree in view, and its shadow
+        let [(4, a), (5, b)] = s.looks[..] else { panic!("{:?}", s.looks) };
+        assert!(a == b && a == crate::play::scene::Look { bend: a.bend, ..Default::default() });
+        assert!(a.bend[0].abs() < 6.0 && a.bend[1] == 0.0, "{a:?}");
+        sways.push(a.bend[0]);
+    }
+    assert!(sways.windows(2).all(|w| w[0] != w[1]) && sways.iter().sum::<f32>() > 0.0, "{sways:?}");
+    assert_eq!(g.said(0), Vec::<String>::new());
+    // the software renderer draws none
+    g.m.store.data_mut().client.as_deref_mut().unwrap().looked.set(crate::play::scene::ShaderState::Unavailable);
+    assert!(frame_of_looks(&mut g).looks.is_empty());
+}
+
+#[test]
 fn a_look_that_is_none_is_an_error_of_the_line_that_gives_it() {
     let _one = lock();
     let mut g = Game::new(&["local all, bad = {}, {

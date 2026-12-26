@@ -217,7 +217,8 @@ graphics adapter, in true colour and at a whole number of times the frame's size
 chosen, its picture need only be close to the rasteriser's and is not judged, and it changes nothing else: the game, its records and
 the place of the pointer in the frame are the same. A host whose adapter cannot do it shows the rasteriser's frame, and so may any host for some of the frames.
 Such a renderer may run the shaders of the player's mods on the world's picture, when the player has allowed that apart from choosing the renderer (`specs/client-lua.md`, section 4.16). With no such
-shader running, its picture is the same as if there were none. A shader that hangs the adapter can lose it for good: section 4.9 then ends the program.
+shader running, its picture is the same as if there were none. It may draw units and features as the scripts of the player's mods have them (the same spec, section 4.19), which needs no such leave;
+where no script has, its picture is the same as if none could. A shader that hangs the adapter can lose it for good: section 4.9 then ends the program.
 
 **A picture under the frame.** A frame can come with a second picture of palette indices, of a size of its own, which lies in a rectangle of the frame: a
 scaled battle view (`specs/client-lua.md`, section 4.14). It takes the same palette. Where the frame's pixel is what the picture alone had made
