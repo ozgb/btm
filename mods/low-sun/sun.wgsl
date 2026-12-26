@@ -48,8 +48,8 @@ fn effect(at: vec2<f32>) -> vec3<f32> {
     let sun = to_sun();
     var faces = btm_normal(at);
     var height = btm_height(at);
-    // A flat picture, such as a tree, faces the viewer: it gets the light of the ground it stands on, or it would lie there as a dark sheet.
-    if (dot(faces, vec3<f32>(0.0, 0.8944, 0.4472)) > 0.9999) { faces = vec3<f32>(0.0, 1.0, 0.0); }
+    // A feature that is a flat picture, such as a tree, faces the viewer: it gets the light of flat ground, or it would lie there as a dark sheet.
+    if (kind == BTM_FEATURE && dot(faces, vec3<f32>(0.0, 0.8944, 0.4472)) > 0.9999) { faces = vec3<f32>(0.0, 1.0, 0.0); }
     if (kind == BTM_GROUND && height < btm_view.sea) {
         // the water is flat, whatever its bed is
         faces = vec3<f32>(0.0, 1.0, 0.0);

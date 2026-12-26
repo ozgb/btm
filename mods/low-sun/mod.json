@@ -3,7 +3,7 @@
   "name": "Low Sun",
   "version": "1",
   "parts": [
-    {"kind": "shader", "digest": "3c55a9aa6df95654bd832944f8e8e6852ab4ac5bbf17669beacde8ff9607d535", "name": "sun.wgsl"}
+    {"kind": "shader", "digest": "c70b4d1bc90c5ce65afd720cc7a4756a6da4a2ac0eaef1444ec7b98743410675", "name": "sun.wgsl"}
   ],
   "requires": {"shaders": 1},
   "settings": [
