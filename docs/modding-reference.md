@@ -1006,7 +1006,7 @@ end)
 
 A `shader` part is a WGSL file with a function `fn effect(at: vec2<f32>) -> vec3<f32>`. It gives the new colour of each place of the battle view, before the panels are drawn. [The user guide](../USER_GUIDE.md#shaders) has the manifest and a small example, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
 
-A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_` or `BTM_`. Those from `btm_normal` to `btm_map_size` are of version 1.1: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
+A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_` or `BTM_`. A later version may add kinds, and more that lies over a place. Those from `btm_normal` to `btm_map_size` are of version 1.1: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
 
 | Name | What it is |
 | --- | --- |
@@ -1016,6 +1016,8 @@ A place is in pixels of the map from the view's top left corner. Colours go from
 | `btm_kind(at)` | What shows there, one of the next row's: an `i32`. What the player doesn't see now is the ground |
 | `BTM_BLACK`, `BTM_GROUND`, `BTM_UNIT`, `BTM_FEATURE`, `BTM_SHOT`, `BTM_BLAST`, `BTM_WRECK` | The kinds, from 0 to 6: black fog, the ground, a unit, a feature, a shot, an explosion or a flame, and a flying piece of a unit |
 | `btm_unit(at)` | The number of the unit that shows there, its `id` in `View.units`, and 0 where none does: an `i32`. A script can send facts about each unit with `Shader.send`, and the shader finds them by it |
+| `btm_over(at)` | What lies over it and has no height, one of the next row's, and 0 for nothing: an `i32`. What was drawn last decides |
+| `BTM_SHADOW`, `BTM_SMOKE`, `BTM_FLAME`, `BTM_SPARK`, `BTM_FOAM`, `BTM_LIGHT`, `BTM_GHOST` | What can lie over a place, from 1 to 7: a shadow, smoke, a half transparent flame, nano particles, a wake, an explosion's light, and anything else half transparent, such as a cloaked unit |
 | `btm_sight(at)` | 0 where the fog is black, 1 where it is gray and 2 in sight: an `i32` |
 | `btm_ground(at)` | How high the ground is there, whatever stands on it |
 | `btm_map_height(point)` | How high the ground is at a point (*x*, *z*) of the map, on the view or off it |

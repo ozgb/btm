@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------- what shows, and which way it faces
 // Goes after heights.wgsl and normals.wgsl. The third target holds the direction (red and green), what it is (blue) and whether the
-// fog is gray there (alpha), and the fourth the number of the unit that shows, in two bytes. A mod's shader reads them as inputs.wgsl says.
+// fog is gray there (alpha). The fourth holds the number of the unit that shows, in two bytes (red and green), and what lies over what
+// shows without a height (blue). A mod's shader reads them as inputs.wgsl says.
 // A frame may lack any of the last three.
 
 struct WithFaces {
@@ -27,6 +28,22 @@ fn unit(number: u32, shown: bool) -> vec4<f32> {
     return vec4<f32>(f32((number >> 8u) & 255u) / 255.0, f32(number & 255u) / 255.0, 0.0, select(0.0, 1.0, shown));
 }
 
+// What lies over what shows, which leaves the number. A thing that hides what is behind it has nothing over it until something is drawn there.
+fn over(code: u32) -> vec4<f32> {
+    return vec4<f32>(0.0, 0.0, f32(code) / 255.0, select(0.0, 1.0, code != 0u));
+}
+
+// Of a quad: what lies over is in the place of what it shows, without a height.
+fn quad_over(q: QuadOut) -> vec4<f32> {
+    let what = (q.what.w >> 16u) & 15u;
+    return over(select(0u, what, (q.what.w & 0xffffu) == 0u && what != GRAY));
+}
+
+// Of a model, in the same way.
+fn mesh_over(bits: u32) -> vec4<f32> {
+    return over(select(0u, (bits >> 12u) & 15u, (bits >> 16u) == 0u));
+}
+
 // A quad's last number has its height in the lower half, then 4 bits of what it shows, and 6 and 6 of which way it faces, 0 for a picture.
 @fragment
 fn over_faces_fs(q: QuadOut) -> WithFaces {
@@ -38,10 +55,15 @@ fn over_faces_fs(q: QuadOut) -> WithFaces {
     return WithFaces(over_pixel(q), marked(height), face(kept, what, shown), unit(u32(q.how.w), shown));
 }
 
-// These two change the alpha alone, which keeps the largest it is given.
+// The next ones change of the third target the alpha alone, which keeps the largest it is given, and of the fourth the blue.
 @fragment
 fn over_mark_fs(q: QuadOut) -> WithFaces {
-    return WithFaces(over_pixel(q), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, (q.what.w >> 16u) == GRAY)), vec4<f32>(0.0));
+    return WithFaces(over_pixel(q), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, (q.what.w >> 16u) == GRAY)), quad_over(q));
+}
+
+@fragment
+fn lighten_mark_fs(q: QuadOut) -> WithFaces {
+    return WithFaces(lighten_pixel(q), vec4<f32>(0.0), vec4<f32>(0.0), quad_over(q));
 }
 
 @fragment
@@ -67,6 +89,25 @@ fn mesh_faces_fs(m: MeshOut) -> MeshFaces {
     let height = bits >> 16u;
     let shown = height != 0u;
     return MeshFaces(p.colour, marked(height) + vec4<f32>(m.z, 0.0, 0.0, 0.0), face(btm_folded(n), (bits >> 12u) & 15u, shown), unit(items[m.item].colour >> 16u, shown), p.depth);
+}
+
+@fragment
+fn mesh_mark_fs(m: MeshOut) -> MeshFaces {
+    let p = mesh_pixel(m);
+    return MeshFaces(p.colour, vec4<f32>(0.0), vec4<f32>(0.0), mesh_over(items[m.item].bits), p.depth);
+}
+
+@fragment
+fn shadow_mark_fs(m: MeshOut) -> WithFaces {
+    return WithFaces(shadow_pixel(m), vec4<f32>(0.0), vec4<f32>(0.0), mesh_over(items[m.item].bits));
+}
+
+// The outline of a unit under construction, of which the parts that are there have a height.
+const GHOST: u32 = 7u;
+
+@fragment
+fn wire_mark_fs(m: MeshOut) -> WithFaces {
+    return WithFaces(wire_pixel(m), vec4<f32>(0.0), vec4<f32>(0.0), over(select(0u, GHOST, ((items[m.item].bits >> 12u) & 15u) != 0u)));
 }
 
 struct GroundFace {

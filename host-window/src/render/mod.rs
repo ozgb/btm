@@ -29,7 +29,7 @@ use mesh::Meshes;
 use pipelines::{Kind, Pipelines};
 
 pub use effects::{Became, Kept, ModEffects, ModShader, World};
-pub use heights::{Is, Shows};
+pub use heights::{Is, Over, Shows};
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -37,9 +37,9 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const HEIGHT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// Of which way it faces, what it is and the gray of the fog (`faces.wgsl`).
 const FACES: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
-/// Of the number of the unit that shows, its higher byte first. No format of one 16-bit number can be blended on every adapter, which
-/// leaving a pixel as it is needs, and be exact.
-const UNITS: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
+/// Of the number of the unit that shows, its higher byte first, and of what lies over it. No format of one 16-bit number can be blended on
+/// every adapter, which leaving a pixel as it is needs, and be exact.
+const UNITS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The bytes of a quad.
 const QUAD: u64 = 128;
 /// More models than this in one pass would leave the depth buffer too coarse.

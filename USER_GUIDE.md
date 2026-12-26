@@ -420,7 +420,7 @@ fn effect(at: vec2<f32>) -> vec3<f32> {
 }
 ```
 
-It can also read how high what shows is, which way it faces, what it is and which unit, where the fog lies, the map's own heights and picture, the camera, the match's time, the mod's settings, and numbers that a script of the mod sends it for each frame ([client-lua.md](specs/client-lua.md), section 4.16). It never changes or reads the panels and menus. [Dusk](mods/dusk/README.md) and [Low Sun](mods/low-sun/README.md) are examples.
+It can also read how high what shows is, which way it faces, what it is and which unit, what smoke or shadow lies over it, where the fog lies, the map's own heights and picture, the camera, the match's time, the mod's settings, and numbers that a script of the mod sends it for each frame ([client-lua.md](specs/client-lua.md), section 4.16). It never changes or reads the panels and menus. [Dusk](mods/dusk/README.md) and [Low Sun](mods/low-sun/README.md) are examples.
 
 Shaders run only with `--gpu-renderer --mod-shaders`; without them the mod loads and the picture is the normal one. A shader with a mistake is switched off, with a message in the terminal, and the match goes on. So are the shaders of a mod that takes too long to draw, where the graphics adapter can time it.
 

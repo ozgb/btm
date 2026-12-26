@@ -10,6 +10,15 @@ const BTM_SHOT: i32 = 4;
 const BTM_BLAST: i32 = 5;
 const BTM_WRECK: i32 = 6;
 
+// What btm_over gives. 0 is nothing.
+const BTM_SHADOW: i32 = 1;
+const BTM_SMOKE: i32 = 2;
+const BTM_FLAME: i32 = 3;
+const BTM_SPARK: i32 = 4;
+const BTM_FOAM: i32 = 5;
+const BTM_LIGHT: i32 = 6;
+const BTM_GHOST: i32 = 7;
+
 struct BtmView {
     camera: vec2<f32>,
     size: vec2<f32>,
@@ -52,7 +61,7 @@ struct BtmMap {
 @group(0) @binding(9) var btm_tile_map: texture_2d<u32>;
 @group(0) @binding(10) var btm_tiles: texture_2d<u32>;
 @group(0) @binding(11) var<uniform> btm_map: BtmMap;
-// The number of the unit that shows, in two bytes.
+// The number of the unit that shows, in two bytes, and what lies over what shows.
 @group(0) @binding(12) var btm_unit_picture: texture_2d<f32>;
 
 fn btm_world(at: vec2<f32>) -> vec3<f32> {
@@ -83,6 +92,10 @@ fn btm_kind(at: vec2<f32>) -> i32 {
 fn btm_unit(at: vec2<f32>) -> i32 {
     let n = vec2<i32>(round(textureLoad(btm_unit_picture, btm_pixel(at), 0).rg * 255.0));
     return n.x * 256 + n.y;
+}
+
+fn btm_over(at: vec2<f32>) -> i32 {
+    return i32(round(textureLoad(btm_unit_picture, btm_pixel(at), 0).b * 255.0));
 }
 
 fn btm_sight(at: vec2<f32>) -> i32 {

@@ -23,7 +23,7 @@ pub struct Reads {
     pub faces: bool,
     /// How high the ground is, whatever stands on it.
     pub ground: bool,
-    /// The number of the unit that shows.
+    /// The number of the unit that shows, and what lies over what shows: one picture has both.
     pub units: bool,
     /// The map's heights.
     pub cells: bool,
@@ -63,6 +63,8 @@ impl Reads {
 pub enum Shows {
     /// A thing in the world that the player sees, this high above the map's 0.
     Thing(i32, Is),
+    /// What lies over it and has no height, of a thing that the player sees.
+    Over(Over),
     /// The fog, whose black hides the height too.
     Fog,
     /// What has no height, or none that may be told.
@@ -77,6 +79,19 @@ pub enum Is {
     Shot = 4,
     Blast = 5,
     Wreck = 6,
+}
+
+/// What lies over what shows, to a shader, as the constants of `inputs.wgsl` number it. 0 is nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Over {
+    Shadow = 1,
+    Smoke = 2,
+    Flame = 3,
+    Spark = 4,
+    Foam = 5,
+    Light = 6,
+    /// What else is half transparent, such as a cloaked unit.
+    Ghost = 7,
 }
 
 /// In the place of what a quad shows (`faces.wgsl`): the fog's gray.
@@ -257,13 +272,27 @@ impl GpuRenderer {
         self.reads.drawn() && self.on_world()
     }
 
+    /// What lies over what shows, as a list holds it: nothing when no shader reads it.
+    pub(super) fn over(&self, what: Over) -> u32 {
+        if self.reads.units && self.on_world() { what as u32 } else { 0 }
+    }
+
+    /// What a model's bits have for its shadow, or for one that is half transparent.
+    pub(super) fn model_over(&self, what: Over) -> u32 {
+        if matches!(self.shows, Shows::Thing(..)) { self.over(what) << 12 } else { 0 }
+    }
+
     /// What a quad says of what it shows: its height in the lower half, and what it is above that. One that lets the world through leaves
-    /// all of it as it is.
+    /// all of it as it is, and has no height and above that what lies over the world.
     pub(super) fn quad_height(&self, kind: Kind, alpha: f32) -> u32 {
         if !self.has_heights() {
             return 0;
         }
         match (self.shows, kind) {
+            (Shows::Over(what), Kind::Over | Kind::Lighten) => self.over(what) << 16,
+            (Shows::Thing(..), Kind::Lighten) => self.over(Over::Light) << 16,
+            (Shows::Thing(_, Is::Shot | Is::Blast), Kind::Over) if alpha != 1.0 => self.over(Over::Flame) << 16,
+            (Shows::Thing(..), Kind::Over) if alpha != 1.0 => self.over(Over::Ghost) << 16,
             (Shows::Fog, Kind::Gray) => GRAY << 16,
             (_, Kind::Over) if alpha != 1.0 => 0,
             (Shows::Thing(h, is), Kind::Over) => code(h) | (is as u32) << 16,

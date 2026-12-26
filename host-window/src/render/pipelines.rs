@@ -21,6 +21,8 @@ pub enum Kind {
     Wire,
     /// Behind what is there, as far as that lets it through.
     Fill,
+    /// `ModelNearest` of a see-through model, where a shader reads what lies over the world (`WithMore` alone).
+    ModelOver,
 }
 
 pub struct Pipelines {
@@ -38,8 +40,13 @@ pub struct WithMore {
 
 impl WithMore {
     pub fn of(&self, kind: Kind) -> &wgpu::RenderPipeline {
-        &self.kinds[kind as usize].1
+        of(&self.kinds, kind)
     }
+}
+
+/// The list is in the order of the kinds.
+fn of(kinds: &[(Kind, wgpu::RenderPipeline)], kind: Kind) -> &wgpu::RenderPipeline {
+    &kinds.get(kind as usize).unwrap_or(&kinds[Kind::ModelNearest as usize]).1
 }
 
 /// The factors of the colours, and those of the alphas: an opaque screen stays opaque with each pair used here.
@@ -120,8 +127,7 @@ impl Pipelines {
     }
 
     pub fn of(&self, kind: Kind) -> &wgpu::RenderPipeline {
-        // the list is in the order of the kinds
-        &self.kinds[kind as usize].1
+        of(&self.kinds, kind)
     }
 }
 
@@ -153,7 +159,7 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
             blend: gives.then_some(BlendState { color: keep, alpha: keep }),
             write_mask: if gives { wgpu::ColorWrites::RED } else { wgpu::ColorWrites::empty() },
         };
-        // those that say where the fog is gray, which stays said
+        // those that say where the fog is gray, which stays said, and what lies over what shows
         let marks = fs.contains("_mark_");
         let most = BlendComponent { src_factor: F::One, dst_factor: F::One, operation: BlendOperation::Max };
         let face = wgpu::ColorTargetState {
@@ -163,8 +169,9 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
         };
         let unit = wgpu::ColorTargetState {
             format: UNITS,
-            blend: faces.then_some(BlendState { color: keep, alpha: keep }),
-            write_mask: if faces { wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN } else { wgpu::ColorWrites::empty() },
+            blend: (faces || marks).then_some(BlendState { color: keep, alpha: keep }),
+            // what lies over a thing leaves whose number it is
+            write_mask: if faces { wgpu::ColorWrites::COLOR } else if marks { wgpu::ColorWrites::BLUE } else { wgpu::ColorWrites::empty() },
         };
         let targets = [Some(wgpu::ColorTargetState { format: COLOUR, blend, write_mask }), more.heights.then_some(height), more.faces.then_some(face), more.units.then_some(unit)];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -206,18 +213,22 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
         Reads { heights: true, .. } => ["over_fs", "over_height_fs", "gray_fs", "mesh_height_fs", "ground_fs"],
         _ => ["over_fs", "over_fs", "gray_fs", "mesh_fs", ""],
     };
-    let kinds = vec![
+    let [lighten_fs, shadow_fs, wire_fs] = if more.units { ["lighten_mark_fs", "shadow_mark_fs", "wire_mark_fs"] } else { ["lighten_fs", "shadow_fs", "wire_fs"] };
+    let mut kinds = vec![
         (Kind::Over, make(over_fs, false, over, all, flat, triangles)),
         (Kind::Opaque, make(opaque_fs, false, None, all, flat, triangles)),
-        (Kind::Lighten, make("lighten_fs", false, blend((F::Dst, F::One), (F::Zero, F::One)), all, flat, triangles)),
+        (Kind::Lighten, make(lighten_fs, false, blend((F::Dst, F::One), (F::Zero, F::One)), all, flat, triangles)),
         (Kind::Gray, make(gray_fs, false, None, all, flat, triangles)),
         (Kind::Model, make(mesh_fs, true, over, all, Some((C::GreaterEqual, true)), triangles)),
         (Kind::ModelDepth, make("mesh_fs", true, None, none, Some((C::GreaterEqual, true)), triangles)),
         (Kind::ModelNearest, make(mesh_fs, true, over, all, Some((C::Equal, false)), triangles)),
-        (Kind::Shadow, make("shadow_fs", true, over, all, Some((C::Greater, true)), triangles)),
-        (Kind::Wire, make("wire_fs", true, over, all, Some((C::GreaterEqual, false)), lines)),
+        (Kind::Shadow, make(shadow_fs, true, over, all, Some((C::Greater, true)), triangles)),
+        (Kind::Wire, make(wire_fs, true, over, all, Some((C::GreaterEqual, false)), lines)),
         (Kind::Fill, make("over_fs", false, behind, all, flat, triangles)),
     ];
+    if more.units {
+        kinds.push((Kind::ModelOver, make("mesh_mark_fs", true, over, all, Some((C::Equal, false)), triangles)));
+    }
     let last = if ground_fs.is_empty() { make("over_fs", false, over, all, None, triangles) } else { make(ground_fs, false, None, none, flat, triangles) };
     (kinds, last)
 }

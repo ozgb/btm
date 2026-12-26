@@ -233,6 +233,10 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
 // The target times (1 + the colour).
 @fragment
 fn lighten_fs(q: QuadOut) -> @location(0) vec4<f32> {
+    return lighten_pixel(q);
+}
+
+fn lighten_pixel(q: QuadOut) -> vec4<f32> {
     let f = floor(q.pos.xy / g.scale);
     if (cut(f, q.clip)) { discard; }
     var by = q.how.x;
@@ -418,6 +422,10 @@ fn mesh_pixel(m: MeshOut) -> MeshPixel {
 
 @fragment
 fn shadow_fs(m: MeshOut) -> @location(0) vec4<f32> {
+    return shadow_pixel(m);
+}
+
+fn shadow_pixel(m: MeshOut) -> vec4<f32> {
     let it = items[m.item];
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
     if (m.z <= it.water) { discard; }
@@ -427,6 +435,10 @@ fn shadow_fs(m: MeshOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn wire_fs(m: MeshOut) -> @location(0) vec4<f32> {
+    return wire_pixel(m);
+}
+
+fn wire_pixel(m: MeshOut) -> vec4<f32> {
     let it = items[m.item];
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
     if ((it.bits & HOVER) != 0u && m.z <= 125.0) { discard; }

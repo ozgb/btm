@@ -4,9 +4,9 @@ use btm_raster::owners::Owners;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{Became, Frame, GpuRenderer, Is, Kept, ModEffects, ModShader, Shows, World};
+use host_window::render::{Became, Frame, GpuRenderer, Is, Kept, ModEffects, ModShader, Over, Shows, World};
 #[cfg(feature = "gpu-renderer")]
-use engine_core::play::scene::{Kind, Layer, Scene};
+use engine_core::play::scene::{Kind, Layer, Scene, Thing};
 use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
@@ -704,8 +704,11 @@ impl<'a> Around<'a> {
         let layer = layers.get(self.layer).filter(|(_, r)| r.contains(&i)).map(|(l, _)| *l);
         match (layer, things.get(self.thing).filter(|t| t.ops.contains(&i))) {
             (Some(Layer::Fog), _) => Shows::Fog,
-            // what the game draws under the fog, or that has no place of its own, gives no height
-            (Some(Layer::World), Some(t)) if t.seen && !t.shadow => solid(t.kind).map_or(Shows::Other, |is| Shows::Thing(t.at[1] >> 16, is)),
+            // what the game draws under the fog, or that has no place of its own, gives nothing
+            (Some(Layer::World), Some(t)) if t.seen => match over(t) {
+                Some(what) => Shows::Over(what),
+                None => solid(t.kind).map_or(Shows::Other, |is| Shows::Thing(t.at[1] >> 16, is)),
+            },
             _ => Shows::Other,
         }
     }
@@ -724,6 +727,20 @@ impl<'a> Around<'a> {
         }
         numbers
     }
+}
+
+/// What a thing is to a mod's shader, if it only lies over the world.
+#[cfg(feature = "gpu-renderer")]
+fn over(t: &Thing) -> Option<Over> {
+    Some(match t.kind {
+        // an explosion's shadow is the light it throws
+        Kind::Blast if t.shadow => Over::Light,
+        _ if t.shadow => Over::Shadow,
+        Kind::Smoke => Over::Smoke,
+        Kind::Nano => Over::Spark,
+        Kind::Wake => Over::Foam,
+        _ => return None,
+    })
 }
 
 /// What a thing is to a mod's shader, if it hides what is behind it.
@@ -816,7 +833,7 @@ mod colour_tests {
 mod tests {
     use super::*;
     use btm_raster::formats::Tnt;
-    use engine_core::play::scene::{ModShaders, Shader, Thing, View as Place};
+    use engine_core::play::scene::{ModShaders, Shader, View as Place};
     use std::sync::Arc;
 
     /// A frame of a flat map 40 high, `with` a blast under the fog that the player doesn't see. The shader is `text`.
@@ -853,12 +870,23 @@ mod tests {
         let mut p = packet(&Arc::new(vec![]), true);
         let s = p.scene.as_mut().unwrap();
         let shows = |s: &Scene| (0..7).map({ let mut a = Around::new(s); move |i| a.shows(i) }).collect::<Vec<_>>();
+        use host_window::render::Over as Lies;
         use Shows::*;
-        assert_eq!(shows(s), [Other, Other, Thing(90, Is::Unit), Other, Other, Fog, Other]);
+        assert_eq!(shows(s), [Other, Other, Thing(90, Is::Unit), Over(Lies::Smoke), Other, Fog, Other]);
         assert_eq!(Around::new(s).end, Some(6));
         s.things[0].shadow = true;
         s.things[2].seen = true;
-        assert_eq!(shows(s)[2..5], [Other, Other, Thing(222, Is::Blast)]);
+        assert_eq!(shows(s)[2..5], [Over(Lies::Shadow), Over(Lies::Smoke), Thing(222, Is::Blast)]);
+        // an explosion's shadow is its light, and what the player doesn't see tells nothing
+        s.things[2].shadow = true;
+        (s.things[0].kind, s.things[1].kind) = (Kind::Selection, Kind::Nano);
+        s.things[0].shadow = false;
+        assert_eq!(shows(s)[2..5], [Other, Over(Lies::Spark), Over(Lies::Light)]);
+        s.things[1].kind = Kind::Wake;
+        assert_eq!(shows(s)[3], Over(Lies::Foam));
+        s.things.iter_mut().for_each(|t| t.seen = false);
+        assert_eq!(shows(s)[2..5], [Other, Other, Other]);
+        s.things[2].seen = true;
         // the same thing among the marks has none
         s.layers[1].0 = Layer::Marks;
         assert_eq!(shows(s)[4], Other);

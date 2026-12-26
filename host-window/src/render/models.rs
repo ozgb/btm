@@ -6,7 +6,7 @@ use btm_raster::model::{parse_mitem, pose, rot, whole, BuildBands, MItem};
 use btm_raster::raster::{decode_name, name_str, pnum, Renderer};
 use std::rc::Rc;
 
-use super::heights::facing;
+use super::heights::{facing, Over};
 use super::mesh::{place_pieces, Mesh, Place, NONE};
 use super::pipelines::Kind;
 use super::{GpuRenderer, Step, SLICES};
@@ -39,7 +39,8 @@ struct Item {
     colour: u32,
     /// The number of the unit it is (`unit_number`), which goes with the colour.
     unit: u16,
-    /// The upper half is what is added to the pieces' heights for the world's, and the 4 bits below it what the model is (`model_height`).
+    /// The upper half is what is added to the pieces' heights for the world's, and the 4 bits below it what the model is (`model_height`),
+    /// or without a height what lies over the world (`model_over`).
     bits: u32,
     water: f32,
     faces: u32,
@@ -82,6 +83,9 @@ impl GpuRenderer {
         if faces.is_empty() {
             return;
         }
+        // one that says what lies over the world, and has no height, leaves the rest
+        let over = kind == Kind::ModelNearest && it.bits >> 16 == 0 && it.bits >> 12 != 0;
+        let kind = if over { Kind::ModelOver } else { kind };
         self.put_blacks();
         let n = (self.items.len() / 80) as u32;
         self.items.f32s(&[it.origin[0], it.origin[1], it.z_add, slice as f32]);
@@ -193,7 +197,7 @@ impl GpuRenderer {
             let ground = map.as_ref().map_or(0, |m| m.ground(it.w[0], it.w[2]));
             let mut s = base;
             s.origin = [(it.x + 5) as f32, (it.y + (wy >> 1) - (ground >> 1)) as f32];
-            s.bits = SHADOW;
+            s.bits = SHADOW | self.model_over(Over::Shadow);
             let cast = if hover && !path.no_depth {
                 s.bits |= HOVER;
                 true
@@ -234,6 +238,7 @@ impl GpuRenderer {
         }
         if it.cloak {
             base.alpha = 0.5;
+            base.bits |= self.model_over(Over::Ghost);
         } else {
             base.bits |= self.model_height(wy - bias);
             base.unit = self.unit_number(0);
@@ -290,7 +295,7 @@ impl GpuRenderer {
             item.origin = [(it.x + dx) as f32, (it.y + dz - (dy >> 1)) as f32];
             item.z_add = (if ci.has('h') { 125 } else { 50 } + dy) as f32;
             (item.pieces, item.faces, item.light, item.colour) = (pieces, faces, NONE, ci.colour as u32);
-            item.bits = base.bits & 0xffff & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
+            item.bits = base.bits & 0xfff & !(ALL_KEPT | ALL_LIVE | SMOOTH | REPLACED) | replaced(r, ci.colour);
             if no_depth {
                 item.alpha = 1.0;
             }
@@ -298,6 +303,8 @@ impl GpuRenderer {
             if item.alpha == 1.0 {
                 item.bits |= self.model_height(whole(ci.w[1]) - item.z_add as i32);
                 item.unit = self.unit_number(n + 1);
+            } else {
+                item.bits |= self.model_over(Over::Ghost);
             }
             self.has_depth.insert(ci.key.clone(), true);
             let bands = (!no_depth && ci.build.to_bits() != 0).then(|| BuildBands::new(&ci, tick));

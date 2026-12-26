@@ -1,4 +1,5 @@
 //! What a mod's shader reads of the world beside its picture (`specs/client-lua.md`, section 4.16): the version 1.1 names, on made pictures.
+use super::super::super::heights::Over;
 use super::*;
 
 /// A shader that shows this, a `vec3<f32>`.
@@ -287,6 +288,131 @@ fn which_unit_shows_is_told_by_its_number() {
     assert_eq!(crate::gpu::take_failure(), None);
 }
 
+/// What lies over a place times 10, the unit's number and the kind times 10, as bytes.
+const OVER: &str = "vec3<f32>(f32(btm_over(at)) * 10.0, f32(btm_unit(at)), f32(btm_kind(at)) * 10.0) / 255.0";
+
+/// The model "flat" of `model_of` at the screen's (200, 200) and 60 high, whose shadow has its middle at (205, 220). `build` is what is left of it.
+fn with_shadow(s: &mut Stage, draw: &str, build: f32, cloak: u8) {
+    let line = format!("model screen 128 32 640 448 x flat 200 200 0 {} 0 0 0 0 0 {:x} {cloak} 0,3f800000,0 k{draw}{build}{cloak} n {draw} p,3,0,0,0,0,0,0", 60 << 16, build.to_bits());
+    s.g.model(&mut s.r, &line.split(' ').collect::<Vec<_>>(), 0, &[]);
+}
+
+#[test]
+fn what_lies_over_a_place_is_what_was_drawn_there_last() {
+    let Some(mut s) = hilly() else { return };
+    let m = mod_of(&seen(OVER));
+    s.r.pics.insert("@puff".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: (0..400).map(|i| if i % 20 < 10 { 60 } else { 9 }).collect(), ..Default::default() }));
+    let puff = |s: &mut Stage, x: i32| s.item(&format!("sprite_blend screen 128 32 640 448 @puff {x} 60"));
+    let world = |s: &mut Stage, unseen: bool| {
+        let fill = |s: &mut Stage, x: i32| s.item(&format!("fill screen {x} 60 {} 80 30", x + 20));
+        // a unit under each of the first four
+        for (i, what) in [Over::Smoke, Over::Spark, Over::Light, Over::Shadow].into_iter().enumerate() {
+            let x = 140 + 40 * i as i32;
+            s.g.shows(Shows::Thing(90, Is::Unit));
+            s.g.units(vec![9]);
+            fill(s, x);
+            s.g.shows(Shows::Over(what));
+            match what {
+                // one that hides the unit's colour, and one that makes it brighter
+                Over::Spark => s.item(&format!("fill screen {x} 60 {} 80 44", x + 10)),
+                Over::Light => s.item(&format!("fade screen {x} 60 {} 80 9", x + 10)),
+                _ => puff(s, x),
+            }
+        }
+        // what hides the shadow's own left quarter again
+        s.g.shows(Shows::Thing(90, Is::Feature));
+        s.item("fill screen 260 60 265 80 30");
+        // on the ground: a half transparent flame with smoke over a part of it, a shot, a unit, and foam
+        s.g.shows(Shows::Thing(90, Is::Blast));
+        puff(s, 300);
+        s.g.shows(Shows::Over(Over::Smoke));
+        puff(s, 305);
+        s.g.shows(Shows::Thing(90, Is::Shot));
+        puff(s, 340);
+        s.g.shows(Shows::Thing(90, Is::Unit));
+        s.g.units(vec![9]);
+        puff(s, 380);
+        s.g.shows(Shows::Over(Over::Foam));
+        s.item("fill screen 420 60 430 80 44");
+        // the fog: gray over smoke, dots over smoke, and the black over smoke
+        for x in [460, 500, 540] {
+            s.g.shows(Shows::Over(Over::Smoke));
+            puff(s, x);
+        }
+        // what the player doesn't see, over the ground and over the foam
+        if unseen {
+            s.g.shows(Shows::Other);
+            puff(s, 580);
+            puff(s, 420);
+            s.item("fade screen 580 90 600 110 9");
+        }
+        s.g.shows(Shows::Fog);
+        s.item("gray screen 450 50 480 90");
+        s.item("dither screen 490 50 520 90 0");
+        s.item("fill screen 530 50 560 90 0");
+        s.g.shows(Shows::Other);
+    };
+    for scale in [1, 2] {
+        let k = scale as usize;
+        let pic = s.frame(scale, &[(&m, true)], |s| world(s, false));
+        let told = |x| at(&pic, k, x, 70);
+        assert_eq!([145, 185, 225, 267].map(told), [[20, 9, 20], [40, 9, 20], [60, 9, 20], [10, 9, 20]]);
+        // beside the picture, which is only half there, and on what was drawn over the shadow
+        assert_eq!([155, 195, 235, 275, 262].map(told), [[0, 9, 20], [0, 9, 20], [0, 9, 20], [0, 9, 20], [0, 0, 30]]);
+        assert_eq!([302, 307, 312, 345, 385, 425].map(told), [[30, 0, 10], [20, 0, 10], [20, 0, 10], [30, 0, 10], [70, 0, 10], [50, 0, 10]]);
+        assert_eq!([465, 503, 504, 545, 585].map(told), [[20, 0, 10], [20, 0, 10], [20, 0, 10], [0, 0, 0], [0, 0, 10]]);
+        assert!(s.frame(scale, &[(&m, true)], |s| world(s, true)) == pic);
+    }
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn a_shadow_tells_only_of_a_unit_that_the_player_sees() {
+    let Some(mut s) = hilly() else { return };
+    s.r.models.insert("flat".into(), Some(Rc::new(model_of([[-20, 20, -20], [20, 20, -20], [20, 20, 20], [-20, 20, 20]]))));
+    let (m, sight) = (mod_of(&seen(OVER)), mod_of(&seen(KIND)));
+    // the shadow lies on the ground at (205, 230), and the model hides it at (200, 190)
+    let world = |s: &mut Stage, what: Shows, cloak: u8, gray: &str| {
+        s.g.shows(what);
+        s.g.units(vec![7]);
+        with_shadow(s, "z", 0.0, cloak);
+        s.g.shows(Shows::Fog);
+        s.item(&format!("gray screen {gray}"));
+        s.g.shows(Shows::Other);
+    };
+    let unit = Shows::Thing(60, Is::Unit);
+    for scale in [1, 2] {
+        let k = scale as usize;
+        let mut told = |of: &Files, what, cloak, gray: &str| {
+            let pic = s.frame(scale, &[(of, true)], |s| world(s, what, cloak, gray));
+            [at(&pic, k, 200, 190), at(&pic, k, 205, 230)]
+        };
+        // a unit in sight, whose shadow reaches into the gray
+        let below = "128 215 640 448";
+        assert_eq!(told(&m, unit, 0, below), [[0, 7, 20], [10, 0, 10]]);
+        assert_eq!(told(&sight, unit, 0, below).map(|c| c[1]), [100, 50]);
+        // one that the player doesn't see in the gray, whose shadow reaches out of it
+        let above = "128 32 640 215";
+        assert_eq!(told(&sight, Shows::Other, 0, above).map(|c| c[1]), [50, 100]);
+        assert_eq!(told(&m, Shows::Other, 0, above), [[0, 0, 10]; 2]);
+        // a cloaked one is no unit to a shader, and lies over the ground
+        assert_eq!(told(&m, unit, 1, below)[0], [70, 0, 10]);
+        assert_eq!(told(&m, Shows::Other, 1, above), [[0, 0, 10]; 2]);
+    }
+    // the outline of a building that is not finished lies over it, and there is none of a finished one
+    let outline = [0.5, 0.0].map(|left| {
+        let pic = s.frame(1, &[(&m, true)], |s| {
+            s.g.shows(unit);
+            with_shadow(s, "szn", left, 0);
+        });
+        pic.chunks(4).filter(|c| c[0] == 70).count()
+    });
+    assert!(outline[0] > 0 && outline[1] == 0, "{outline:?}");
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
 #[test]
 fn a_flying_face_faces_as_it_has_turned() {
     let Some(mut s) = hilly() else { return };
@@ -375,20 +501,33 @@ fn only_what_a_running_shader_reads_is_drawn() {
         assert_eq!(reads(of), Reads { faces: true, ..none });
     }
     assert_eq!(reads("vec3<f32>(btm_ground(at))"), Reads { ground: true, ..none });
-    assert_eq!(reads("vec3<f32>(f32(btm_unit(at)))"), Reads { units: true, ..none });
+    // one picture has both
+    for of in ["vec3<f32>(f32(btm_unit(at)))", "vec3<f32>(f32(btm_over(at) + BTM_GHOST))"] {
+        assert_eq!(reads(of), Reads { units: true, ..none });
+    }
     assert_eq!(reads("vec3<f32>(btm_map_height(at))"), Reads { cells: true, ..none });
     assert_eq!((reads("btm_map_colour(at)"), reads("btm_map_size().xyx")), (Reads { map: true, ..none }, Reads { map: true, ..none }));
 
     let Some(mut s) = hilly() else { return };
+    s.r.models.insert("flat".into(), Some(Rc::new(model_of([[-20, 20, -20], [20, 20, -20], [20, 20, 20], [-20, 20, 20]]))));
+    s.r.pics.insert("@puff".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: (0..400).map(|i| if i % 20 < 10 { 60 } else { 9 }).collect(), ..Default::default() }));
     let plain = s.frame(1, &[], |s| stand(s, "none", 0, 0));
     let same = files("Same", &[SAME]);
     assert!(s.frame(1, &[(&same, true)], |_| {}) == plain);
     assert!(s.g.heights.is_none());
     // one that reads all of it and shows nothing of it: the world's own pixels are drawn with the other targets, and are the same
-    let all = "select(btm_world(at), vec3<f32>(btm_height(at) + btm_ground(at) + btm_map_height(at) + f32(btm_kind(at) + btm_unit(at)), btm_map_size()) + btm_normal(at) + btm_map_colour(at), at.x < -1.0)";
+    let all = "select(btm_world(at), vec3<f32>(btm_height(at) + btm_ground(at) + btm_map_height(at) + f32(btm_kind(at) + btm_unit(at) + btm_over(at)), btm_map_size()) + btm_normal(at) + btm_map_colour(at), at.x < -1.0)";
     let world = |s: &mut Stage| {
         s.g.shows(Shows::Thing(90, Is::Unit));
         s.item("fill screen 200 100 220 120 30");
+        for (draw, build, cloak) in [("z", 0.0, 0), ("z", 0.0, 1), ("sz", 0.5, 0)] {
+            with_shadow(s, draw, build, cloak);
+        }
+        for (i, what) in [Over::Spark, Over::Light, Over::Smoke].into_iter().enumerate() {
+            s.g.shows(Shows::Over(what));
+            let line = ["fill screen 205 95 215 105 44", "fade screen 180 180 230 200 9", "sprite_blend screen 128 32 640 448 @puff 190 190"][i];
+            s.item(line);
+        }
         s.g.shows(Shows::Fog);
         s.item("gray screen 210 90 300 130");
         s.item("dither screen 200 300 240 340 1");
@@ -397,7 +536,7 @@ fn only_what_a_running_shader_reads_is_drawn() {
     };
     for scale in [1, 2] {
         let plain = s.frame(scale, &[], world);
-        for of in [all, "btm_world(at) + 0.0 * btm_normal(at)", "btm_world(at) + 0.0 * btm_ground(at)"] {
+        for of in [all, "btm_world(at) + 0.0 * btm_normal(at)", "btm_world(at) + 0.0 * btm_ground(at)", "btm_world(at) + 0.0 * f32(btm_over(at))"] {
             assert!(s.frame(scale, &[(&mod_of(&seen(of)), true)], world) == plain, "{of}");
         }
         // two mods that read different ones, and one of them alone after that

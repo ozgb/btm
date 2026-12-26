@@ -112,7 +112,9 @@ impl GpuRenderer {
     }
 
     fn push(&mut self, kind: Kind, q: Quad) {
-        let kind = if kind == Kind::Over && (q.what[0] & 0xff == TERRAIN || q.how[1] == 1.0) { Kind::Opaque } else { kind };
+        // what only lies over the world leaves its height, though it hides its colour
+        let lies = q.what[3] & 0xffff == 0 && !matches!(q.what[3] >> 16 & 15, 0 | GRAY);
+        let kind = if kind == Kind::Over && !lies && (q.what[0] & 0xff == TERRAIN || q.how[1] == 1.0) { Kind::Opaque } else { kind };
         let n = (self.quads.len() as u64 / super::QUAD) as u32;
         self.quads.f32s(q.at.as_flattened());
         self.quads.f32s(q.from.as_flattened());
