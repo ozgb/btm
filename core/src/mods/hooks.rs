@@ -511,10 +511,11 @@ fn random(c: &mut Caller<'_, Host>, _: &[Val], r: &mut [Val]) -> Result<(), crat
 
 /// btm's own kinds, which no kit has (section 4.5): the kind, its name, the words after it, and the module whose mods build takes it.
 type OwnKind = (u32, &'static str, &'static [&'static str], Module);
-pub const OWN_KINDS: [OwnKind; 3] = [
+pub const OWN_KINDS: [OwnKind; 4] = [
     (65536, "PLAYERS_SET_ALLIED", &["unit", "from", "to", "allied"], Module::Players),
     (65537, "WEAPONS_SET_PROJECTILE", &["unit", "shot", "what", "x", "y", "z", "vx", "vy", "vz", "target", "tx", "ty", "tz", "ticks", "owner"], Module::Weapons),
     (65538, "WEAPONS_END_PROJECTILE", &["unit", "shot", "explode"], Module::Weapons),
+    (65539, "LOS_RADAR_SET_FULL_SENSORS", &["unit", "player", "on"], Module::LosRadar),
 ];
 
 /// The size of a kind's payload.

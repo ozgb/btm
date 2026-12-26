@@ -689,7 +689,7 @@ pub extern "C" fn Apply(ev: u32, size: i32) -> i32 {
         132 => 20,
         136 | 139 => 12,
         138 => 16,
-        _ => return 0,
+        _ => return own_change(kind, ev, size),
     };
     if size < need as i32 {
         return 0;
@@ -845,7 +845,7 @@ pub extern "C" fn Apply(ev: u32, size: i32) -> i32 {
             let c = region() + 5 * ((u - ru32(g + G_UNITS)) / UNIT_SIZE);
             if kind == 137 {
                 w32(c, 0);
-                w8(c + 4, 0);
+                w8(c + 4, 0); forget_found(u);
             } else {
                 let cell = ru32(ev + 8);
                 w16(c, cell);
@@ -1032,7 +1032,7 @@ fn visible_to(player: u32, u: u32) -> bool {
     let qx = ri32(d + D_MINX).wrapping_add(ri32(u + U_POS));
     let qy = ri32(d + D_MAXY).wrapping_add(ri32(u + U_POS + 4));
     let qz = ri32(d + D_MINZ).wrapping_add(ri32(u + U_POS + 8));
-    if ru32(u + U_FLAGS) & 0x200 == 0 && qy < sea_level().wrapping_mul(65536) {
+    if flags_for(player, u) & 0x200 == 0 && qy < sea_level().wrapping_mul(65536) {
         return false;
     }
     let sx = ri32(d + D_SIZEX);
@@ -1436,7 +1436,7 @@ pub extern "C" fn UpdateSensorRadarAndCloak() {
         if visible(pl, ri32(u + U_POS), ri32(u + U_POS + 4), ri32(u + U_POS + 8)) {
             w32(u + U_FLAGS, f | 0x100);
         }
-    }
+    } show_every_unit(v, last);
 }
 
 // ---- the unit index ------------------------------------------------------
@@ -1549,7 +1549,7 @@ pub extern "C" fn RefreshUnitIndex(p: u32) {
             if visible_to(o, u) && ru32(u + U_FLAGS) & 0x8000 == 0 {
                 list_push(e + L_VISIBLE, u);
             }
-            if ru32(u + U_FLAGS) & 0x100 != 0 {
+            if flags_for(o, u) & 0x100 != 0 {
                 list_push(e + L_KNOWN, u);
             }
         } else if uidx == ru8(o + P_INDEX)
@@ -1679,7 +1679,7 @@ pub extern "C" fn ExpireEyeballs() {
 
 #[no_mangle]
 pub extern "C" fn RegionSize(map: u32) -> i32 {
-    ri32(map).wrapping_mul(5).wrapping_add(wide_size())
+    ri32(map).wrapping_mul(5).wrapping_add(own_bytes(map)).wrapping_add(wide_size())
 }
 
 #[no_mangle]
@@ -2375,7 +2375,7 @@ pub extern "C" fn InitRadar() {
     w16(a, (ru16(a) & !1) | 4);
 }
 
-// ---------------------------------------------------------------- the rule of a mod, at the file's end so that the plain build's
+// ---------------------------------------------------------------- what only a mod reaches, at the file's end so that the plain build's
 // panic lines, and so its bytes, stay as they are
 
 #[cfg(feature = "mods")]
@@ -2395,6 +2395,113 @@ fn allied_jammer(j: u32, pidx: u32) -> bool {
 #[inline(always)]
 fn allied_jammer(_j: u32, _pidx: u32) -> bool {
     false
+}
+
+// Full sensors (specs/los_radar.md, "The mods build"). Past the sight caches this build's region has a u16 with bit `p` set while player `p`
+// has them, a u16 with bit `v` set while `Unit.flags` shows the viewed player `v` every unit, and for each unit slot a byte: bits 8 and 9 of
+// the unit's flags as the passes left them for that player.
+
+/// The size of that. The counts of shared sight come after it (`wide_counts`).
+#[cfg(feature = "mods")]
+fn own_bytes(map: u32) -> i32 {
+    ri32(map).wrapping_add(4)
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn own_bytes(_map: u32) -> i32 {
+    0
+}
+
+#[cfg(feature = "mods")]
+fn full_at() -> u32 {
+    region() + 5 * ru16(gm(G_POOLCOUNT))
+}
+
+#[cfg(feature = "mods")]
+fn found_at(u: u32) -> u32 {
+    full_at() + 4 + (u - base() - ru32(gm(G_UNITS))) / UNIT_SIZE
+}
+
+/// Whether the bit of player `p` is set in the u16 at `at`.
+#[cfg(feature = "mods")]
+fn has(at: u32, p: u32) -> bool {
+    p < 10 && ru16(at) >> p & 1 != 0
+}
+
+#[cfg(feature = "mods")]
+fn put(at: u32, p: u32, on: bool) {
+    w16(at, ru16(at) & !(1 << p) | (on as u32) << p);
+}
+
+/// The flags of the unit `u` as the player at `player` has them: with both bits for one with full sensors, and as the passes left them for
+/// any other than the viewed player.
+#[cfg(feature = "mods")]
+fn flags_for(player: u32, u: u32) -> u32 {
+    let f = ru32(u + U_FLAGS);
+    let (p, v) = (player.wrapping_sub(player_addr(0)) / PLAYER_SIZE, view_index());
+    if has(full_at(), p) {
+        f | 0x300
+    } else if p != v && has(full_at() + 2, v) {
+        f & !0x300 | ru8(found_at(u)) << 8
+    } else {
+        f
+    }
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn flags_for(_player: u32, u: u32) -> u32 {
+    ru32(u + U_FLAGS)
+}
+
+/// After the passes for the viewed player `v`: keeps what they found and shows it every unit, when it has full sensors.
+#[cfg(feature = "mods")]
+fn show_every_unit(v: u32, last: u32) {
+    if v > 9 {
+        return;
+    }
+    let on = has(full_at(), v);
+    put(full_at() + 2, v, on);
+    let mut k = 1;
+    while on && k <= last {
+        let u = unit_at(k);
+        k += 1;
+        let f = ru32(u + U_FLAGS);
+        w8(found_at(u), if f & ALIVE != 0 { f >> 8 & 3 } else { 0 });
+        if f & ALIVE != 0 {
+            w32(u + U_FLAGS, f | 0x300);
+        }
+    }
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn show_every_unit(_v: u32, _last: u32) {}
+
+/// A new unit's slot: nothing is found of it yet.
+#[cfg(feature = "mods")]
+fn forget_found(u: u32) {
+    w8(found_at(base() + u), 0);
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn forget_found(_u: u32) {}
+
+/// The change that only this build takes: `LOS_RADAR_SET_FULL_SENSORS`.
+#[cfg(feature = "mods")]
+fn own_change(kind: u32, ev: u32, size: i32) -> i32 {
+    if kind != 65539 || size < 16 {
+        return 0;
+    }
+    let (p, on) = (ru32(ev + 8), ru32(ev + 12));
+    if p > 9 || on > 1 {
+        return 0;
+    }
+    put(full_at(), p, on != 0);
+    1
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn own_change(_kind: u32, _ev: u32, _size: i32) -> i32 {
+    0
 }
 
 // ---- shared sight (specs/los_radar.md, "Shared sight")
@@ -2462,7 +2569,7 @@ fn wide_size() -> i32 {
 fn wide_counts(_pl: u32) -> u32 {
     #[cfg(feature = "mods")]
     if shares_any(_pl) {
-        return region() + 5 * ru16(gm(G_POOLCOUNT)) + ru8(_pl + P_INDEX) * wide_stride() as u32;
+        return full_at() + 4 + ru16(gm(G_POOLCOUNT)) + ru8(_pl + P_INDEX) * wide_stride() as u32;
     }
     0
 }

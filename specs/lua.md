@@ -578,7 +578,7 @@ unit in no group. An `ORDERS_ADD` or `ORDERS_COMMAND` of order type 13, `BuildWe
 0 to 2 raises an error, because no other slot is specified (`specs/orders.md`). The other orders' `params` are not checked.
 
 **btm's own kinds**, those from 65536 on (`specs/hooks.md`, section 4.5), are in the table too. Their names are not from the kit: `from` and `to`
-of `PLAYERS_SET_ALLIED` are players, and `shot` is a shot's number. The places of `WEAPONS_SET_PROJECTILE`, three words each in `hooks.md`, are
+of `PLAYERS_SET_ALLIED` and `player` of `LOS_RADAR_SET_FULL_SENSORS` are players, and `shot` is a shot's number. The places of `WEAPONS_SET_PROJECTILE`, three words each in `hooks.md`, are
 one `point` each here: `pos` for `x`, `y`, `z`, `vel` for `vx`, `vy`, `vz` and `targetPos` for `tx`, `ty`, `tz`. A field of that kind that is given sets its part, and the
 others stay.
 
@@ -757,6 +757,7 @@ The table:
 | 65536 | `PLAYERS_SET_ALLIED` | (unit), from: 0 to 9, to: 0 to 9, allied: flag |
 | 65537 | `WEAPONS_SET_PROJECTILE` | (unit), shot: integer, (what), pos?: point, vel?: point, target?: unit or -1, targetPos?: point, ticks?: integer, owner?: unit or -1 |
 | 65538 | `WEAPONS_END_PROJECTILE` | (unit), shot: integer, explode: flag |
+| 65539 | `LOS_RADAR_SET_FULL_SENSORS` | (unit), player: 0 to 9, on: flag |
 <!-- end of changes -->
 
 ## 5. Exactness
